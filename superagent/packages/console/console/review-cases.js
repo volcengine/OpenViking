@@ -31,7 +31,6 @@ const reportActions = localized(() => ({
 const sentMessageLabels = localized(() => ({
   'message.reply': t("回复已发送"), 'message.send': t("消息已发送"),
 }));
-const labels = localized(() => [['reasonable',t("合理")],['unreasonable',t("不合理")],['insufficient',t("证据不足")]]);
 const instant = (value) => value ? new Date(value).toLocaleString(language === 'zh' ? 'zh-CN' : 'en', {hour12:false}) : '—';
 const clockTime = (value) => new Date(value).toLocaleTimeString(language === 'zh' ? 'zh-CN' : 'en', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
@@ -111,12 +110,12 @@ export function reviewLookup(h, select, value = '') {
     else if (/^[1-9]\d{0,15}$/.test(target)) select('seq', target);
     else invalid.textContent = t("请输入任务 ID 或正整数输入序号。");
   });
-  form.append(input, h('button', { type:'submit', class:'btn small primary' }, t("查看会话")), invalid);
+  form.append(input, h('button', { type:'submit', class:'btn small primary' }, t("打开任务历程")), invalid);
   return form;
 }
 
-export function createReviewCasePage({ h, errorText, select, channelLabel, createSelect }) {
-  return function reviewPage({ identity, instance, sourceId, alive, scopeLabel, topicLabel, senderLabel, onLabelChange, onLoad }) {
+export function createReviewCasePage({ h, errorText, select, channelLabel }) {
+  return function reviewPage({ identity, instance, alive, scopeLabel, topicLabel, senderLabel, onLoad, initialResult, expectedSeq, inline = false }) {
     const initial = identity?.value && (identity.kind === 'seq' ? { seq: identity.value }
       : identity.kind === 'task' ? { task: identity.value, round: identity.round } : null);
     const root = h('div', { class: 'trace-browser review-case' });
@@ -131,18 +130,15 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
     root.append(pane);
 
     let previousTarget;
-    let view = 'before';
     let current;
     let traceRequest;
     let toolTrace;
     let traceError;
-    const drafts = new Map();
     let phase = 'before';
     let offsets = [0];
     let generation = 0;
     let pending = false;
     let lastContext = null;
-    let lastDrawnContext;
     let contextRows = [];
     const contextFeed = h('ol', { class: 'trace-browser-timeline review-context-timeline' });
     const contextScroll = timelineScroll(contextFeed, { loadOlder: () => {
@@ -151,10 +147,6 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
         load();
       }
     } });
-
-    function fields(id) {
-      try { return JSON.parse(localStorage.getItem('vika-review:' + id)) ?? {}; } catch { return {}; }
-    }
 
     function referenceLine(record) {
       const ref = record.seq != null ? t("输入 #") + record.seq
@@ -210,9 +202,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
       const prepend = phase === 'before' && lastContext?.caseId === result.caseId &&
         lastContext.phase === phase && context.offset > lastContext.offset;
       lastContext = { ...context, caseId: result.caseId };
-      const samePage = lastDrawnContext === context;
-      lastDrawnContext = context;
-      if (!samePage) contextRows = prepend ? [...context.entries, ...contextRows] : context.entries;
+      contextRows = prepend ? [...context.entries, ...contextRows] : context.entries;
       const list = messages(contextRows);
       contextFeed.replaceChildren(...(contextRows.length ? Array.from(list.children) : [h('li', { class: 'muted' }, t("当前范围没有可展示的消息。"))]));
       requestAnimationFrame(() => {
@@ -257,71 +247,12 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
             h('li', {}, chip(entry.role), detail(t("片段"), entry.content))))));
     }
 
-    function annotation(result) {
-      const id = sourceId + ':' + result.caseId + ':' + result.anchor.eventId;
-      const key = 'vika-review:' + id;
-      const values = drafts.get(id) ?? fields(id);
-      drafts.set(id, values);
-      const feedback = note(Object.values(values).some(Boolean) ? t("当前浏览器已有标注。") : t("标注保存在当前浏览器。"));
-      const change = (name, value) => {
-        const wasMarked = Object.values(values).some(Boolean);
-        values[name] = value;
-        try {
-          localStorage.setItem(key, JSON.stringify(values));
-          feedback.textContent = t("已保存到当前浏览器。");
-          if (wasMarked !== Object.values(values).some(Boolean)) onLabelChange?.();
-        }
-        catch { feedback.textContent = t("浏览器无法保存，仍可导出当前标注。"); }
-      };
-      const options = (name, label) => h('fieldset', {class:'review-choices'}, h('legend', {}, label), labels.map(([value,title]) =>
-        h('label', {}, h('input', {type:'radio', name:id+name, value, checked: values[name]===value,
-          onchange: () => change(name,value)}), ' ', title)));
-      function save(includeResults) {
-        const payload = {
-          version: 1, caseId: result.caseId, source: sourceId,
-          modelInput: {
-            status:'review_only', cutoff:result.decisionPoint.ts, anchor:result.anchor,
-            observedRuntimeExcerpts:result.router.observed, coverage:result.coverage,
-          },
-        };
-        if (includeResults) {
-          payload.review = {
-            labels: values, decisionPoint:result.decisionPoint, scope: result.scope,
-            localContextPage:result.localContext, displayedContext: { phase:result.localContext.phase, entries: lastDrawnContext === result.localContext ? contextRows : result.localContext.entries },
-            actionEvidence:result.router.actionEvidence, sideEffects:result.router.sideEffects, memory:result.router.memory,
-            targets:result.targets, workerExcerpt:result.workerExcerpt,
-          };
-        }
-        const url = URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
-        const a = h('a', {href:url, download:'vika-review-'+result.anchor.seq+(includeResults?'-review':'-input')+'.json'});
-        root.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),2000);
-      }
-      return card(t("记录你的判断"),
-        options('decision', t("Router 的决策是否合理")),
-        h('div', { class: 'review-boundary' }, t("期望的 Router 动作 "), createSelect({
-          label: t("期望的 Router 动作 "), className: 'select-sm select-up', value: values.expectedAction || '',
-          options: [['', t("未选择")], ['reply', t("直接回复")], ['wait', t("等待更多信息")], ['silent', t("不回复")],
-            ['create', decisions.create], ['route', decisions.route], ['reopen', decisions.reopen],
-            ['other', t("其他（写入依据）")]],
-          onChange: (value) => change('expectedAction', value),
-        }).el),
-        (result.targets.length > 0 || values.delegation) && options('delegation', t("Worker 的选择与任务范围是否合理")),
-        h('textarea', {class:'trace-browser-search', rows:'3', 'aria-label':t("判定依据记录"),
-          placeholder:t("写下依据、未观察到的条件或替代动作"), oninput:(event)=>change('note',event.target.value)}, values.note ?? ''),
-        feedback,
-        h('div',{class:'trace-browser-actions'},button(t("导出已记录输入"),()=>save(false)),button(t("导出审阅包"),()=>save(true))),
-        note(t("审阅包保存当前展示的上下文和分页位置。输入只包含现有证据，仍需补齐历史上下文才能精确复放。")));
-    }
-
-    const views = [['before', t("Router 看到了什么")], ['after', t("执行与后续")], ['verdict', t("人工评审")]];
+    const views = [['before', t("Router 看到了什么")], ['after', t("执行与后续")]];
     function chooseView(id) {
-      if (view === id) return;
-      view = id;
-      if (id !== 'verdict' && phase !== id) {
-        phase = id;
-        offsets = [0];
-        load();
-      } else if (!pending) draw(current);
+      if (phase === id) return;
+      phase = id;
+      offsets = [0];
+      load();
     }
 
     function actionLabel(result) {
@@ -454,7 +385,7 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
       const el = h('span', {}, hint);
       const showTarget = (seq) => {
         if (seq) el.replaceChildren(t("表情加在其他用户的消息上，未交给 Router。"), ' ',
-          link(t("查看原消息 #{0}", seq), '#/router-review/seq/' + seq));
+          link(t("查看原消息 #{0}", seq), '#/task-history/seq/' + seq));
       };
       if ('reactionTargetSeq' in anchor) showTarget(anchor.reactionTargetSeq);
       else if (anchor.parentId && anchor.seq > 1) {
@@ -503,21 +434,21 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
       const heading = card(t("消息 #") + result.anchor.seq,
         h('div', {class:'review-message-line'}, h('strong', { title: actor }, actor),
           h('time', {}, instant(result.anchor.knownAt || result.anchor.at)), h('span', {}, scopeText)),
-        view !== 'after' && sequence(result),
+        !inline && phase === 'before' && sequence(result),
         anchorMessage(result.anchor),
         result.selectedTaskRounds.length > 1 && h('div', {class:'trace-browser-actions'}, t("任务轮次"),
           result.selectedTaskRounds.filter((round) => round.seq).map((round) => button(t("第 ") + round.round + t(" 轮"),
             () => select('task', identity.value, round.round), {'aria-pressed':String(round.round === result.selectedTask?.round)}))));
-      const actions = h('div', {class:'review-view-switch', 'aria-label':t("审查内容"), role:'group'},
-        views.map(([id, label]) => button(label, () => chooseView(id), {'aria-pressed':String(view === id)})));
+      const actions = h('div', {class:'review-view-switch', 'aria-label':t("决策详情"), role:'group'},
+        views.map(([id, label]) => button(label, () => chooseView(id), {'aria-pressed':String(phase === id)})));
       const sections = [];
-      if (view === 'before') {
+      if (phase === 'before') {
         sections.push(workerContext(result.router.observed), card(t("Router 实际读到的片段"),
           note(result.coverage.fullModelContext ? t("已有完整模型上下文。") : t("这里展示留存的回合输入、追加输入和部分工具返回。系统提示和此前的完整模型会话无法从这些记录还原。")),
           result.router.observed.length ? steps(result.router.observed) : note(t("未找到决策前的 Router 输入片段。")),
           result.router.memory.length ? h('details', {class:'review-disclosure'}, h('summary', {}, t("关联记忆记录")), steps(result.router.memory)) : null),
         reviewContext(result));
-      } else if (view === 'after') {
+      } else {
         sections.push(sequence(result, true),
           result.targets.length > 0 && workerRounds(result),
           result.router.actionEvidence.length > 0 && h('details', { class: 'review-extra' },
@@ -527,11 +458,9 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
             open: Boolean(pane.querySelector('.review-execution-context[open]')),
             ontoggle: (event) => { if (event.currentTarget.open) contextScroll.latest(); },
           }, h('summary', {}, t("同一会话之后的消息")), reviewContext(result)));
-      } else {
-        sections.push(annotation(result));
       }
       const workbarHadFocus = pane.querySelector('.review-view-switch')?.contains(document.activeElement);
-      pane.replaceChildren(heading, actions,
+      pane.replaceChildren(...(inline ? [actions, heading] : [heading, actions]),
         (result.coverage.truncatedEvidence || result.coverage.promptClipped) &&
           h('p', {class:'review-status'}, t("部分证据已截断。")) || '',
         ...sections.filter(Boolean));
@@ -550,14 +479,14 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
       } catch (err) {
         traceError = errorText(err);
       } finally { traceRequest = null; }
-      if (alive() && view === 'after' && current?.anchor.seq === result.anchor.seq) {
+      if (alive() && phase === 'after' && current?.anchor.seq === result.anchor.seq) {
         pane.querySelector('.review-execution')?.replaceWith(sequence(current, true));
       }
     }
 
     async function load() {
       if (!initial) {
-        pane.replaceChildren(card(t("查看消息详情"), note(t("输入消息序号或任务 ID，也可以从「消息与决策」或 Worker 任务打开消息详情。"))));
+        pane.replaceChildren(card(t("任务历程"), note(t("输入消息序号或任务 ID，也可从「会话」打开任务历程。"))));
         return;
       }
       const token = ++generation;
@@ -567,9 +496,14 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
       try {
         const result = await instance.reviewCase({ ...initial, phase, offset: offsets.at(-1) || undefined });
         if (token !== generation || !alive()) return;
+        if (expectedSeq && result.anchor.seq !== expectedSeq) {
+          pane.replaceChildren(card(t("此轮任务对应的是另一条消息。"),
+            button(t("查看这条消息的记录"), () => select('seq', expectedSeq))));
+          return;
+        }
         onLoad?.(result);
         draw(result);
-        if (view === 'after') loadToolTrace(result);
+        if (phase === 'after') loadToolTrace(result);
       } catch (err) {
         if (token === generation && alive()) {
           const missing = err?.code === 'review_case_not_found';
@@ -581,8 +515,13 @@ export function createReviewCasePage({ h, errorText, select, channelLabel, creat
       }
     }
 
-    pane.append(note(t("正在加载消息详情…")));
-    load();
+    if (initialResult) {
+      onLoad?.(initialResult);
+      draw(initialResult);
+    } else {
+      pane.append(note(t("正在加载消息详情…")));
+      load();
+    }
     return root;
   };
 }

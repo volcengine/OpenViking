@@ -883,6 +883,7 @@ export class SessionRuntime {
       note: inTurn((text) => this.telemetry.note(text)),
       // (text): one finished block of the model's reasoning; '' when the CLI
       // only says that there was one.
+      contextCompacted: inTurn(() => this.telemetry.contextCompacted()),
       thinking: inTurn((text) => this.telemetry.thinking(text)),
       // ({ id, name, title, label, server, input }): once, when the call has
       // its input.
@@ -890,8 +891,9 @@ export class SessionRuntime {
       // ({ id, failed, output, exitCode }): `output` is the error of a failed call.
       toolEnded: inTurn((tool) => this.telemetry.toolEnded(tool)),
       // ({ inputTokens, cachedInputTokens, outputTokens, reasoningTokens,
-      // contextWindow, costUsd }): the turn's counts so far; the driver does
-      // any summing.
+      // contextWindow, costUsd, inputScope }): the driver does any summing.
+      // Declare 'lastCall' or 'turn' only for paired totals that include
+      // cached reads in inputTokens and count those reads in cachedInputTokens.
       usage: inTurn((counts) => this.telemetry.usage(counts)),
       // (method): the driver declined a request for a person's decision.
       interactionDeclined: (method) => this.telemetry.interactionDeclined(method),

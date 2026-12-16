@@ -290,7 +290,7 @@ describe('qoder driver', () => {
     const ended = context.seen.find(([name]) => name === 'ended');
     assert.deepEqual(ended, ['ended', { error: null }]);
     assert.deepEqual(context.seen.find(([name]) => name === 'usage'), ['usage', {
-      inputTokens: 16, cachedInputTokens: 4, outputTokens: 7,
+      inputScope: 'turn', inputTokens: 16, cachedInputTokens: 4, outputTokens: 7,
     }]);
   });
 
@@ -367,7 +367,7 @@ describe('qoder driver', () => {
     await settle();
     assert.equal(ended, 1, 'the turn ends at the last run it owes');
     assert.deepEqual(context.seen.filter(([name]) => name === 'usage').at(-1),
-      ['usage', { inputTokens: 3, cachedInputTokens: 0, outputTokens: 4 }]);
+      ['usage', { inputScope: 'turn', inputTokens: 3, cachedInputTokens: 0, outputTokens: 4 }]);
   });
 
   it('takes back what the interrupted turn left unread', async () => {

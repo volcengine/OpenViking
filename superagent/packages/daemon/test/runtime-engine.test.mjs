@@ -421,6 +421,7 @@ describe('SessionRuntime: turns', () => {
     assert.equal(env.runtime.modelWorking, false);
     host.toolEnded({ id: 'tool-1', failed: false, output: 'a.txt' });
     assert.equal(env.runtime.modelWorking, true);
+    host.usage({ inputScope: 'lastCall', inputTokens: 1_000, cachedInputTokens: 800 });
     host.usage({ inputTokens: 1_200, contextWindow: 200_000 });
     host.usage({ outputTokens: 34, reasoningTokens: 5 });
     host.interactionDeclined('session/request_permission');

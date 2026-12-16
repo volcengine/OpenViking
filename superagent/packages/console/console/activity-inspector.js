@@ -4,26 +4,7 @@
 import { language, localized, t } from './i18n.js';
 import { inputSections, readableText, routerInputView } from './router-input.js';
 
-const REVIEW_PREFIX = 'vika-review:';
-const REVIEW_SUFFIX_RE = /^(?:routing:t\d+:\d+|decision:-:-):.+/;
 const CACHE_LIMIT = 64;
-const memoryReviews = new Map();
-
-export const VERDICT_META = localized(() => ({
-  reasonable: { label: t("合理"), icon: '✓', cls: 'verdict-reasonable' },
-  unreasonable: { label: t("不合理"), icon: '✕', cls: 'verdict-unreasonable' },
-  insufficient: { label: t("证据不足"), icon: '!', cls: 'verdict-insufficient' },
-}));
-
-export const EXPECTED_ACTIONS = localized(() => ([
-  ['reply', t("直接回复")],
-  ['silent', t("不回复（静默）")],
-  ['wait', t("等待更多信息")],
-  ['create', t("新建 Worker")],
-  ['route', t("交给已有任务")],
-  ['reopen', t("开启新一轮")],
-  ['other', t("其他")],
-]));
 
 const DRAWER_TABS = localized(() => ([
   { id: 'context', label: t("对话上下文"), hint: t("人视角的真实聊天记录"), icon: 'chat' },
@@ -79,7 +60,6 @@ const INPUT_ROLES = localized(() => ({
 }));
 
 const ICONS = {
-  pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
   pulse: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
@@ -102,151 +82,6 @@ const instant = (ms) => ms ? new Date(ms).toLocaleString(language === 'zh' ? 'zh
 const clockTime = (ms) => ms ? new Date(ms).toLocaleTimeString(language === 'zh' ? 'zh-CN' : 'en', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 }) : '—';
-
-export function expectedActionLabel(id) {
-  return EXPECTED_ACTIONS.find(([key]) => key === id)?.[1] || '';
-}
-
-function reviewKeyPrefix(sourceId, instanceId, seq) {
-  return `${REVIEW_PREFIX}${sourceId || 'local'}:${instanceId}:${seq}:`;
-}
-
-function storageEntriesWithPrefix(prefix) {
-  try {
-    const out = [];
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const key = localStorage.key(i);
-      if (key?.startsWith(prefix)) out.push([key, localStorage.getItem(key)]);
-    }
-    return out;
-  } catch {
-    return [...memoryReviews.entries()].filter(([key]) => key.startsWith(prefix));
-  }
-}
-
-function readStorageValue(key) {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return memoryReviews.get(key) ?? null;
-  }
-}
-
-function parseReviewValue(key, raw) {
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && (parsed.decision || parsed.expectedAction || parsed.delegation || parsed.note)) {
-      return { key, ...parsed };
-    }
-  } catch {}
-  return null;
-}
-
-function findReviewKeyInStorage(sourceId, instanceId, seq) {
-  const prefix = reviewKeyPrefix(sourceId, instanceId, seq);
-  for (const [key] of storageEntriesWithPrefix(prefix)) {
-    if (REVIEW_SUFFIX_RE.test(key.slice(prefix.length))) return key;
-  }
-  return null;
-}
-
-export function buildReviewIndex(sourceId, instanceId) {
-  const index = new Map();
-  if (!instanceId) return index;
-  const prefix = `${REVIEW_PREFIX}${sourceId || 'local'}:${instanceId}:`;
-  const seqPattern = /^(\d+):(?:routing:t\d+:\d+|decision:-:-):.+$/;
-  for (const [key, raw] of storageEntriesWithPrefix(prefix)) {
-    const match = seqPattern.exec(key.slice(prefix.length));
-    if (!match) continue;
-    const parsed = parseReviewValue(key, raw);
-    if (!parsed) continue;
-    const seq = Number(match[1]);
-    const prev = index.get(seq);
-    if (!prev || (!prev.decision && parsed.decision)) index.set(seq, parsed);
-  }
-  return index;
-}
-
-export function canonicalReviewKey({ sourceId, instanceId, seq, reviewCase, round }) {
-  if (reviewCase?.caseId && reviewCase?.anchor?.eventId) {
-    return `${REVIEW_PREFIX}${sourceId || 'local'}:${reviewCase.caseId}:${reviewCase.anchor.eventId}`;
-  }
-  const existing = findReviewKeyInStorage(sourceId, instanceId, seq);
-  if (existing) return existing;
-  const task = round?.tasks?.[0];
-  const segment = task ? `routing:${task.id}:1` : 'decision:-:-';
-  const eventId = round?.eventId || `seq-${seq}`;
-  return `${REVIEW_PREFIX}${sourceId || 'local'}:${instanceId}:${seq}:${segment}:${eventId}`;
-}
-
-export function readReviewForSeq({ sourceId, instanceId, seq, reviewCase = null, round = null }) {
-  if (seq == null) return null;
-  const keys = [];
-  if (reviewCase?.caseId && reviewCase?.anchor?.eventId) {
-    keys.push(`${REVIEW_PREFIX}${sourceId || 'local'}:${reviewCase.caseId}:${reviewCase.anchor.eventId}`);
-  }
-  const existing = findReviewKeyInStorage(sourceId, instanceId, seq);
-  if (existing && !keys.includes(existing)) keys.push(existing);
-  if (round) {
-    const fallback = canonicalReviewKey({ sourceId, instanceId, seq, reviewCase, round });
-    if (!keys.includes(fallback)) keys.push(fallback);
-  }
-  for (const key of keys) {
-    const parsed = parseReviewValue(key, readStorageValue(key));
-    if (parsed) return parsed;
-  }
-  return null;
-}
-
-export function writeReviewForSeq({ sourceId, instanceId, seq, reviewCase = null, round = null, values }) {
-  const key = canonicalReviewKey({ sourceId, instanceId, seq, reviewCase, round });
-  const prefix = reviewKeyPrefix(sourceId, instanceId, seq);
-  // Keep exact 4-field schema shared with review-cases.js / router-review.js.
-  const payload = {
-    decision: values.decision || '',
-    expectedAction: values.expectedAction || '',
-    delegation: values.delegation || '',
-    note: values.note || '',
-  };
-  const serialized = JSON.stringify(payload);
-  let persisted = true;
-  try {
-    const stale = [];
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const k = localStorage.key(i);
-      if (k?.startsWith(prefix) && k !== key) stale.push(k);
-    }
-    for (const k of stale) localStorage.removeItem(k);
-    localStorage.setItem(key, serialized);
-  } catch {
-    persisted = false;
-    for (const k of [...memoryReviews.keys()]) {
-      if (k.startsWith(prefix) && k !== key) memoryReviews.delete(k);
-    }
-    memoryReviews.set(key, serialized);
-  }
-  return { key, saved: payload, persisted };
-}
-
-export function clearReviewForSeq({ sourceId, instanceId, seq, reviewCase = null }) {
-  const prefix = reviewKeyPrefix(sourceId, instanceId, seq);
-  try {
-    const toRemove = [];
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const key = localStorage.key(i);
-      if (key?.startsWith(prefix)) toRemove.push(key);
-    }
-    if (reviewCase?.caseId && reviewCase?.anchor?.eventId) {
-      toRemove.push(`${REVIEW_PREFIX}${sourceId || 'local'}:${reviewCase.caseId}:${reviewCase.anchor.eventId}`);
-    }
-    for (const key of toRemove) localStorage.removeItem(key);
-  } catch {
-    for (const key of [...memoryReviews.keys()]) {
-      if (key.startsWith(prefix)) memoryReviews.delete(key);
-    }
-  }
-}
 
 export function renderHighlightedJson(h, raw) {
   let formatted = '';
@@ -286,26 +121,6 @@ export function renderHighlightedJson(h, raw) {
   }
   if (last < formatted.length) pre.append(document.createTextNode(formatted.slice(last)));
   return pre;
-}
-
-export function renderReviewButton(h, review, { onClick, compact = false, seq = null } = {}) {
-  const verdict = review?.decision ? VERDICT_META[review.decision] : null;
-  if (!verdict) {
-    return h('button', {
-      type: 'button',
-      class: `review-action-btn${compact ? ' compact' : ''}`,
-      title: t("对该 AI 回复发起人工评审"),
-      'aria-label': seq != null ? t("评审消息 #{0}", seq) : t("评审"),
-      onclick: onClick,
-    }, iconSvg('pencil', 'review-action-ico'), h('span', {}, t("评审")));
-  }
-  return h('button', {
-    type: 'button',
-    class: `review-action-btn ${verdict.cls}${compact ? ' compact' : ''}`,
-    title: t("查看或修改人工评审"),
-    'aria-label': seq != null ? t("消息 #{0} 评审：{1}", seq, verdict.label) : verdict.label,
-    onclick: onClick,
-  }, h('span', { 'aria-hidden': 'true' }, verdict.icon), h('span', {}, verdict.label));
 }
 
 function routingLabel(target, seq) {
@@ -378,45 +193,33 @@ function buildMilestoneTimeline(result) {
   return events.sort((a, b) => (a.at || Infinity) - (b.at || Infinity));
 }
 
-function downloadReviewBundle(result, sourceId, values, includeResults, displayedContext = null) {
+function downloadRouterInput(result, sourceId) {
   const payload = {
     version: 1,
     caseId: result.caseId,
     source: sourceId || 'local',
     modelInput: {
-      status: 'review_only',
       cutoff: result.decisionPoint.ts,
       anchor: result.anchor,
       observedRuntimeExcerpts: result.router.observed,
       coverage: result.coverage,
     },
   };
-  if (includeResults) {
-    payload.review = {
-      labels: values ?? {},
-      decisionPoint: result.decisionPoint,
-      scope: result.scope,
-      localContextPage: result.localContext,
-      ...(displayedContext ? { displayedContext } : {}),
-      actionEvidence: result.router.actionEvidence,
-      sideEffects: result.router.sideEffects,
-      memory: result.router.memory,
-      targets: result.targets,
-      workerExcerpt: result.workerExcerpt,
-    };
-  }
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url;
-  a.download = `vika-review-${result.anchor.seq}${includeResults ? '-review' : '-input'}.json`;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  a.download = `vika-router-${result.anchor.seq}-input.json`;
+  const url = URL.createObjectURL(blob);
+  try {
+    a.href = url;
+    document.body.append(a);
+    a.click();
+  } finally {
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
 }
 
-export function showConsoleToast(message, tone = 'ok') {
+function showConsoleToast(message, tone = 'ok') {
   const el = document.getElementById('console-toast');
   if (!el) return;
   clearTimeout(el._timer);
@@ -456,35 +259,13 @@ function roundExecSummary(round, duration) {
   ].filter(Boolean).join(' · ');
 }
 
-function roundReplyPlain(round, decisionLabel) {
-  const said = (round.replies || []).filter((r) => !r.reaction && r.state !== 'silent');
-  if (said.length) return said.map((r) => r.text).filter(Boolean).join(' ');
-  const silent = (round.replies || []).find((r) => r.state === 'silent');
-  if (silent?.reason) return silent.reason;
-  return decisionLabel;
-}
-
-function handleRadioGroupKeydown(event, keys, currentIdx, onPick) {
-  let nextIdx = null;
-  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIdx = (currentIdx + 1) % keys.length;
-  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIdx = (currentIdx - 1 + keys.length) % keys.length;
-  else if (event.key === 'Home') nextIdx = 0;
-  else if (event.key === 'End') nextIdx = keys.length - 1;
-  if (nextIdx == null) return;
-  event.preventDefault();
-  onPick(keys[nextIdx]);
-}
-
 export function createActivityInspector({
   h, api, getInstanceId, getSourceId, errorText, duration, tokens, runtimeLabel,
   channelLabel, buildTrace, shortTool, deliveryText, deliverySummary,
-  decisionMeta, openRawDrawer, closeRawDrawer, reviewModalEl,
+  decisionMeta, openRawDrawer, closeRawDrawer,
 }) {
   const reviewCaseCache = new Map();
   let activeDrawer = null;
-  let modalReturnFocus = null;
-  let modalOpen = false;
-  let modalGen = 0;
 
   function cacheGet(key) {
     if (!reviewCaseCache.has(key)) return undefined;
@@ -518,295 +299,13 @@ export function createActivityInspector({
     return result;
   }
 
-  function closeReviewModal() {
-    modalGen += 1;
-    if (!reviewModalEl?.open) return;
-    modalOpen = false;
-    reviewModalEl.close();
-  }
-
-  if (reviewModalEl && !reviewModalEl._boundInspector) {
-    reviewModalEl._boundInspector = true;
-    reviewModalEl.addEventListener('click', (event) => {
-      if (event.target !== reviewModalEl) return;
-      const rect = reviewModalEl.getBoundingClientRect();
-      if (event.clientX < rect.left || event.clientX > rect.right ||
-          event.clientY < rect.top || event.clientY > rect.bottom) {
-        closeReviewModal();
-      }
-    });
-    reviewModalEl.addEventListener('close', () => {
-      modalOpen = false;
-      modalGen += 1;
-      const target = modalReturnFocus;
-      modalReturnFocus = null;
-      if (typeof target === 'function') {
-        const resolved = target();
-        if (resolved?.isConnected) resolved.focus({ preventScroll: true });
-      } else if (target?.isConnected) {
-        target.focus({ preventScroll: true });
-      }
-    });
-  }
-
-  // ===================== CENTERED HUMAN REVIEW MODAL =====================
-  function openReviewModal({ round, triggerEl, restoreFocus = null, onSaved, onOpenDrawer }) {
-    if (!reviewModalEl || !round || round.seq == null) return;
-    closeRawDrawer();
-    const myModalGen = ++modalGen;
-    modalReturnFocus = restoreFocus ?? triggerEl ?? null;
-
-    const instanceId = getInstanceId();
-    const sourceId = getSourceId();
-    const instance = api();
-    const seq = round.seq;
-    const existing = readReviewForSeq({ sourceId, instanceId, seq, round });
-    const draft = existing
-      ? { decision: existing.decision || '', expectedAction: existing.expectedAction || '', delegation: existing.delegation || '', note: existing.note || '' }
-      : { decision: '', expectedAction: '', delegation: '', note: '' };
-
-    let dirty = false;
-    let saving = false;
-    let loadedCase = cacheGet(`${sourceId}:${instanceId}:${seq}:before:0`) ?? null;
-    const [, decisionLabel] = decisionMeta(round);
-    const scopeText = roundScopePath(round, channelLabel);
-    const execText = roundExecSummary(round, duration);
-    const worker = round.tasks?.[0] ?? null;
-
-    const pendingCasePromise = loadedCase
-      ? Promise.resolve(loadedCase)
-      : fetchReviewCase(instance, seq, 'before', 0).then((res) => {
-        if (myModalGen !== modalGen) return res;
-        loadedCase = res;
-        if (modalOpen && reviewModalEl.open && !dirty) {
-          const canonical = readReviewForSeq({ sourceId, instanceId, seq, reviewCase: res, round });
-          if (canonical && !existing) {
-            Object.assign(draft, {
-              decision: canonical.decision || '',
-              expectedAction: canonical.expectedAction || '',
-              delegation: canonical.delegation || '',
-              note: canonical.note || '',
-            });
-            renderModal();
-          } else if (res.targets?.length && !worker) {
-            // Reveal Worker evaluation section if reviewCase found a routed Worker task.
-            renderModal();
-          }
-        }
-        return res;
-      }).catch(() => null);
-
-    function renderModal(focusSelector = null) {
-      if (myModalGen !== modalGen) return;
-      const isUnreasonable = draft.decision === 'unreasonable';
-      const hasExisting = Boolean(existing?.decision);
-      const replyPlain = roundReplyPlain(round, decisionLabel);
-      const effectiveWorker = worker ?? (loadedCase?.targets?.[0]
-        ? { id: loadedCase.targets[0].id, title: loadedCase.targets[0].title, reopened: loadedCase.targets[0].relation === 'reopen' }
-        : null);
-
-      const head = h('header', { class: 'review-modal-head' },
-        h('div', { class: 'review-modal-title-wrap' },
-          h('h2', { id: 'review-modal-title' }, t("人工评审")),
-          h('span', { class: 'chip num' }, `#${seq}`),
-          scopeText ? h('span', { class: 'chip' }, scopeText) : null),
-        h('button', {
-          type: 'button', class: 'icon-btn', 'aria-label': t("关闭"),
-          onclick: closeReviewModal,
-        }, iconSvg('close', 'act-ico')));
-
-      const preview = h('div', { class: 'review-modal-preview' },
-        h('div', { class: 'review-modal-preview-row' },
-          h('span', { class: 'review-modal-preview-tag' }, t("收到")),
-          h('span', { class: 'review-modal-preview-text' },
-            t("{0}：{1}", round.sender || t("发言者未知"), round.text || `[${round.messageType || t("消息")}]`))),
-        h('div', { class: 'review-modal-preview-row' },
-          h('span', { class: 'review-modal-preview-tag' }, t("AI 回复")),
-          h('span', { class: 'review-modal-preview-text muted' }, `[${decisionLabel}] ${replyPlain}`)),
-        h('div', { class: 'review-modal-preview-foot' },
-          h('span', { class: 'num' }, [instant(round.at), execText].filter(Boolean).join(' · ')),
-          h('button', {
-            type: 'button', class: 'review-inline-link',
-            onclick: () => {
-              modalReturnFocus = null;
-              closeReviewModal();
-              onOpenDrawer?.(round, 'basis', triggerEl);
-            },
-          }, t("查看决策依据 ›"))));
-
-      const verdictKeys = ['reasonable', 'unreasonable', 'insufficient'];
-      const verdictGroup = h('div', { class: 'review-field-group' },
-        h('div', { class: 'review-field-label' },
-          h('span', {}, t("本次 AI 处理是否合理？")),
-          h('small', {}, t("点击快速判定"))),
-        h('div', { class: 'review-verdict-grid', role: 'radiogroup', 'aria-label': t("本次 AI 处理是否合理？") },
-          verdictKeys.map((key, idx) => {
-            const meta = VERDICT_META[key];
-            const selected = draft.decision === key;
-            const tabIdx = selected || (!draft.decision && idx === 0) ? '0' : '-1';
-            return h('button', {
-              type: 'button',
-              role: 'radio',
-              tabindex: tabIdx,
-              'aria-checked': String(selected),
-              'data-verdict': key,
-              class: `review-verdict-btn${selected ? ` selected-${key}` : ''}`,
-              onclick: () => {
-                dirty = true;
-                draft.decision = key;
-                renderModal(`[data-verdict="${key}"]`);
-              },
-              onkeydown: (event) => handleRadioGroupKeydown(event, verdictKeys, idx, (nextKey) => {
-                dirty = true;
-                draft.decision = nextKey;
-                renderModal(`[data-verdict="${nextKey}"]`);
-              }),
-            }, h('span', { 'aria-hidden': 'true' }, meta.icon), h('span', {}, meta.label));
-          })));
-
-      const actionGroup = h('div', { class: `review-field-group${isUnreasonable ? ' review-correction-highlight' : ''}` },
-        h('div', { class: 'review-field-label' },
-          h('span', {}, isUnreasonable ? t("期望的 AI 动作（纠正方向）") : t("期望的 AI 动作")),
-          h('small', {}, isUnreasonable ? t("建议选择正确动作") : t("可选"))),
-        h('div', { class: 'review-action-pills', role: 'group', 'aria-label': t("期望的 AI 动作") },
-          EXPECTED_ACTIONS.map(([id, label]) => h('button', {
-            type: 'button',
-            'data-action': id,
-            'aria-pressed': String(draft.expectedAction === id),
-            class: `review-action-pill${draft.expectedAction === id ? ' active' : ''}`,
-            onclick: () => {
-              dirty = true;
-              draft.expectedAction = draft.expectedAction === id ? '' : id;
-              renderModal(`[data-action="${id}"]`);
-            },
-          }, label))));
-
-      const workerGroup = (effectiveWorker || draft.delegation) ? h('div', { class: 'review-field-group' },
-        h('div', { class: 'review-field-label' },
-          h('span', {}, t("Worker 选择与任务范围是否合理")),
-          effectiveWorker ? h('small', { class: 'num' }, [effectiveWorker.id, effectiveWorker.reopened ? t("开启新一轮") : t("新建 Worker")].join(' · ')) : null),
-        h('div', { class: 'review-worker-box' },
-          h('span', { class: 'review-worker-title' }, effectiveWorker?.title || t("关联 Worker 任务")),
-          h('div', { class: 'review-worker-seg', role: 'radiogroup', 'aria-label': t("Worker 选择与任务范围是否合理") },
-            verdictKeys.map((key, idx) => {
-              const selected = draft.delegation === key;
-              const tabIdx = selected || (!draft.delegation && idx === 0) ? '0' : '-1';
-              return h('button', {
-                type: 'button',
-                role: 'radio',
-                tabindex: tabIdx,
-                'aria-checked': String(selected),
-                'data-delegation': key,
-                class: selected ? `active-${key}` : '',
-                onclick: () => {
-                  dirty = true;
-                  draft.delegation = draft.delegation === key ? '' : key;
-                  renderModal(`[data-delegation="${key}"]`);
-                },
-                onkeydown: (event) => handleRadioGroupKeydown(event, verdictKeys, idx, (nextKey) => {
-                  dirty = true;
-                  draft.delegation = nextKey;
-                  renderModal(`[data-delegation="${nextKey}"]`);
-                }),
-              }, VERDICT_META[key].label);
-            })))) : null;
-
-      const noteInput = h('textarea', {
-        class: 'review-textarea',
-        rows: '3',
-        placeholder: t("例如：群里明确在问 PR 状态，不应保持静默，应先查任务记录再直接回复"),
-        'aria-label': t("纠正说明 / 判定依据"),
-        oninput: (event) => {
-          dirty = true;
-          draft.note = event.target.value;
-        },
-      });
-      noteInput.value = draft.note;
-
-      const noteGroup = h('div', { class: 'review-field-group' },
-        h('div', { class: 'review-field-label' },
-          h('span', {}, t("纠正说明 / 判定依据")),
-          h('small', {}, t("支持记录未观察到的条件或替代回复"))),
-        noteInput);
-
-      const exportBtn = h('button', {
-        type: 'button', class: 'btn small ghost',
-        onclick: async () => {
-          try {
-            const res = loadedCase ?? await fetchReviewCase(instance, seq, 'before', 0);
-            loadedCase = res;
-            downloadReviewBundle(res, sourceId, draft, true);
-            showConsoleToast(t("已导出消息 #{0} 的审阅包", seq));
-          } catch (err) {
-            showConsoleToast(errorText(err), 'bad');
-          }
-        },
-      }, t("导出审阅包"));
-
-      const saveBtn = h('button', {
-        type: 'button', class: 'btn small primary', disabled: !draft.decision || saving,
-        onclick: async () => {
-          if (!draft.decision || saving) return;
-          saving = true;
-          renderModal();
-          const resolvedCase = loadedCase ?? await pendingCasePromise;
-          if (myModalGen !== modalGen) return;
-          if (resolvedCase) loadedCase = resolvedCase;
-          const { persisted } = writeReviewForSeq({
-            sourceId, instanceId, seq, reviewCase: loadedCase, round, values: draft,
-          });
-          saving = false;
-          closeReviewModal();
-          onSaved?.();
-          showConsoleToast(persisted
-            ? t("已保存对消息 #{0} 的人工评审（{1}）", seq, VERDICT_META[draft.decision].label)
-            : t("浏览器无法保存，仍可导出当前标注。"), persisted ? 'ok' : 'warn');
-        },
-      }, saving ? t("保存中…") : t("保存评审"));
-
-      const foot = h('footer', { class: 'review-modal-foot' },
-        h('div', { class: 'review-modal-foot-left' },
-          hasExisting ? h('button', {
-            type: 'button', class: 'btn small danger-ghost',
-            onclick: () => {
-              clearReviewForSeq({ sourceId, instanceId, seq, reviewCase: loadedCase });
-              closeReviewModal();
-              onSaved?.();
-              showConsoleToast(t("已清除消息 #{0} 的评审记录", seq));
-            },
-          }, t("清除评审")) : h('span', {}, t("标注保存在当前浏览器")),
-          exportBtn),
-        h('div', { class: 'review-modal-foot-right' },
-          h('button', { type: 'button', class: 'btn small', onclick: closeReviewModal }, t("取消")),
-          saveBtn));
-
-      const activeTag = document.activeElement?.tagName;
-      const selStart = activeTag === 'TEXTAREA' ? document.activeElement.selectionStart : null;
-      reviewModalEl.replaceChildren(head, h('div', { class: 'review-modal-body' },
-        preview, verdictGroup, actionGroup, workerGroup, noteGroup), foot);
-      if (focusSelector) {
-        reviewModalEl.querySelector(focusSelector)?.focus({ preventScroll: true });
-      } else if (selStart != null) {
-        noteInput.focus();
-        noteInput.setSelectionRange(selStart, selStart);
-      }
-    }
-
-    renderModal();
-    modalOpen = true;
-    if (!reviewModalEl.open) reviewModalEl.showModal();
-  }
-
-  // ===================== SINGLE-LAYER 3-TAB RIGHT DRAWER =====================
   function openActivityDrawer({
     round, rounds, initialTab = 'basis', triggerEl = null,
-    onStateChange, onReviewChange, onClose, resolveReviewTrigger = null,
+    onStateChange, onClose,
   }) {
     if (!round || round.seq == null) return;
-    closeReviewModal();
 
     const instance = api();
-    const instanceId = getInstanceId();
     const sourceId = getSourceId();
     let currentRound = round;
     let currentTab = initialTab;
@@ -836,8 +335,7 @@ export function createActivityInspector({
     const contextStripEl = h('div', { class: 'act-drawer-context' });
     const tabsEl = h('nav', { class: 'act-drawer-tabs', role: 'tablist', 'aria-label': t("详情视图") });
     const bodyEl = h('div', { class: 'act-drawer-body' });
-    const footEl = h('footer', { class: 'act-drawer-foot' });
-    shell.append(headEl, contextStripEl, tabsEl, bodyEl, footEl);
+    shell.append(headEl, contextStripEl, tabsEl, bodyEl);
 
     activeDrawer = { get seq() { return currentRound.seq; }, get tab() { return currentTab; } };
 
@@ -892,7 +390,6 @@ export function createActivityInspector({
           if (shell.isConnected) {
             renderHeader();
             if (currentTab === 'context' || currentTab === 'basis') renderBody();
-            renderFooter();
           }
         }
       }
@@ -1005,7 +502,6 @@ export function createActivityInspector({
           ? h('span', { class: 'chip' }, t("已静默"))
           : null;
       const workerId = currentRound.tasks?.[0]?.id ?? caseBefore?.targets?.[0]?.id;
-      const review = readReviewForSeq({ sourceId, instanceId, seq: currentRound.seq, reviewCase: caseBefore, round: currentRound });
       const idx = rounds.findIndex((r) => r.seq === currentRound.seq);
 
       const left = h('div', { class: 'act-drawer-head-left' },
@@ -1025,27 +521,12 @@ export function createActivityInspector({
           onclick: () => { if (idx >= 0 && idx < rounds.length - 1) selectRound(rounds[idx + 1], 'next'); },
         }, iconSvg('down')));
 
-      const reviewBtn = renderReviewButton(h, review, {
-        compact: true,
-        seq: currentRound.seq,
-        onClick: () => openReviewModal({
-          round: currentRound,
-          triggerEl,
-          restoreFocus: resolveReviewTrigger ? () => resolveReviewTrigger(currentRound.seq) : triggerEl,
-          onSaved: () => onReviewChange?.(),
-          onOpenDrawer: (targetRound, tab, focus) => openActivityDrawer({
-            round: targetRound, rounds, initialTab: tab, triggerEl: focus,
-            onStateChange, onReviewChange, onClose, resolveReviewTrigger,
-          }),
-        }),
-      });
-
       const closeBtn = h('button', {
         type: 'button', class: 'icon-btn act-drawer-close', 'aria-label': t("关闭"),
         onclick: closeRawDrawer,
       }, iconSvg('close'));
 
-      headEl.replaceChildren(left, h('div', { class: 'act-drawer-head-right' }, stepper, reviewBtn, closeBtn));
+      headEl.replaceChildren(left, h('div', { class: 'act-drawer-head-right' }, stepper, closeBtn));
     }
 
     function renderContextStrip() {
@@ -1184,7 +665,7 @@ export function createActivityInspector({
         h('div', { class: 'act-ev-card-head' },
           h('h3', {}, t("处理节点时间线")),
           h('button', {
-            type: 'button', class: 'review-inline-link',
+            type: 'button', class: 'act-inline-link',
             onclick: () => switchTab('trace'),
           }, t("看详细工具调用 ›"))),
         h('ol', { class: 'act-compact-timeline' },
@@ -1233,7 +714,15 @@ export function createActivityInspector({
       const memoryRows = result.router?.memory ?? [];
       nodes.push(h('section', { class: 'act-ev-card' },
         h('div', { class: 'act-ev-card-head' },
-          h('h3', {}, t("喂给 AI 的偏好、记忆与输入片段"))),
+          h('h3', {}, t("喂给 AI 的偏好、记忆与输入片段")),
+          h('button', { type: 'button', class: 'act-inline-link', onclick: () => {
+            try {
+              downloadRouterInput(result, sourceId);
+              showConsoleToast(t("已导出消息 #{0} 的输入 JSON", result.anchor.seq));
+            } catch (err) {
+              showConsoleToast(errorText(err), 'bad');
+            }
+          } }, t("导出输入 JSON"))),
         h('p', { class: 'act-ev-note' }, t("用来排查“AI 当时有没有漏看偏好、记忆或上下文”，按来源结构化拆块展示。")),
         observed.length ? observed.map((record) => {
           const isPrompt = ['agent.turn_started', 'agent.steered'].includes(record.kind);
@@ -1355,7 +844,7 @@ export function createActivityInspector({
             ? t("当前轨迹片段中没有找到关联回合。")
             : traceData.focus?.missing ? t("没有找到这条消息的处理记录。") : t("这条消息还没有进入 Router 的回合。")),
           h('div', { style: 'margin-top:10px;' },
-            h('a', { class: 'review-inline-link', href: `#/activity/${seq}`, onclick: closeRawDrawer }, t("在实时事件中打开 ›"))))];
+            h('a', { class: 'act-inline-link', href: `#/activity/${seq}`, onclick: closeRawDrawer }, t("在实时事件中打开 ›"))))];
       }
 
       const meta = turn.meta || {};
@@ -1518,7 +1007,7 @@ export function createActivityInspector({
           h('span', { class: 'chip' }, t("元数据")),
           h('span', { class: 'act-trace-preview' }, t("回合原始元数据（firstId / lastId / epoch）")),
           h('a', {
-            class: 'review-inline-link',
+            class: 'act-inline-link',
             style: 'margin-left:auto;',
             href: `#/activity/${seq}`,
             onclick: (e) => { e.stopPropagation(); closeRawDrawer(); },
@@ -1549,43 +1038,11 @@ export function createActivityInspector({
       bodyEl.replaceChildren(...content);
     }
 
-    function renderFooter() {
-      const review = readReviewForSeq({ sourceId, instanceId, seq: currentRound.seq, reviewCase: caseBefore, round: currentRound });
-      const statusEl = review?.decision
-        ? h('div', { class: 'act-drawer-foot-status' },
-          t("当前评审："),
-          h('strong', {}, VERDICT_META[review.decision]?.label || review.decision))
-        : h('div', { class: 'act-drawer-foot-status' }, t("当前消息尚未人工评审 · 可点击右上角「评审」记录判断"));
-
-      const exportPayload = async (includeResults) => {
-        try {
-          const res = caseBefore ?? await fetchReviewCase(instance, currentRound.seq, 'before', 0);
-          caseBefore = res;
-          const displayedContext = includeResults && beforeEntries.length
-            ? { phase: 'before', entries: beforeEntries }
-            : null;
-          downloadReviewBundle(res, sourceId, review ?? {}, includeResults, displayedContext);
-          showConsoleToast(includeResults
-            ? t("已导出消息 #{0} 的审阅包", currentRound.seq)
-            : t("已导出消息 #{0} 的输入 JSON", currentRound.seq));
-        } catch (err) {
-          showConsoleToast(errorText(err), 'bad');
-        }
-      };
-
-      footEl.replaceChildren(
-        statusEl,
-        h('div', { class: 'act-drawer-foot-actions' },
-          h('button', { type: 'button', class: 'btn small', onclick: () => exportPayload(false) }, t("导出输入 JSON")),
-          h('button', { type: 'button', class: 'btn small', onclick: () => exportPayload(true) }, t("导出审阅包"))));
-    }
-
     function renderAll() {
       renderHeader();
       renderContextStrip();
       renderTabs();
       renderBody();
-      renderFooter();
     }
 
     renderAll();
@@ -1593,17 +1050,8 @@ export function createActivityInspector({
   }
 
   return {
-    openReviewModal,
-    closeReviewModal,
     openActivityDrawer,
     invalidateCache,
     getActiveDrawer: () => activeDrawer,
-    buildReviewIndex: () => buildReviewIndex(getSourceId(), getInstanceId()),
-    readReview: (round) => readReviewForSeq({
-      sourceId: getSourceId(),
-      instanceId: getInstanceId(),
-      seq: round?.seq,
-      round,
-    }),
   };
 }

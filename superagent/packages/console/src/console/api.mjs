@@ -15,6 +15,10 @@
 import { createChannelFlows, FlowError } from './channel-flow.mjs';
 import { createInstanceCreator } from './instance-create.mjs';
 import { readDshSettings, saveDshSettings } from './dsh.mjs';
+import { qualityOverview, qualityReader } from './quality.mjs';
+import { requestRange } from '../../console/quality-range.js';
+import { analysisRoute, createQualityJobs } from './quality-jobs.mjs';
+import { studyModel } from './quality-config.mjs';
 import { readActivity } from './activity.mjs';
 import { readChat, readChats } from './chats.mjs';
 import { readConversation } from './conversation.mjs';
@@ -61,6 +65,16 @@ const PARAMS = {
 // { agent, params, query, env, fetchImpl, lark } and returns the JSON body, or
 // { type, body } for an image.
 const ROUTES = [
+  ['quality', async ({ agent, query, quality }) => {
+    const range = requestRange(query);
+    if (!range) throw new ApiError(400, 'invalid_query');
+    const study = query.get('study') ?? '';
+    if (study && !studyModel(study)) throw new ApiError(400, 'invalid_query');
+    const mode = query.get('rulesOnly') === '1' ? 'rules' : query.get('mode') ?? '';
+    if (!['','rules','overview'].includes(mode)) throw new ApiError(400, 'invalid_query');
+    const data = await quality(agent, range, study, mode === 'rules');
+    return mode === 'overview' ? qualityOverview(data) : data;
+  }],
   ['status', ({ agent, fetchImpl }) => readStatus(agent, { fetchImpl })],
   ['runtime', ({ agent, env }) => readRuntime(agent, { env })],
   ['conversation', ({ agent, query }) => readConversation(agent, { before: int(query, 'before') })],
@@ -220,12 +234,21 @@ async function setupRoute(url, { method, body, setup, writable, channelFlows, in
 // `writable`: whether the web setup wizard may run; it requires an API key.
 // DSH settings retain the server's local-origin/Bearer protection.
 export function createConsoleApi({
+  archiveWindow = null, qualityAnalysis = null,
   env = process.env, fetchImpl = globalThis.fetch, lark = createLarkReader({ env }),
   writable = false, setup = createSetupSessions({ env }), jobs = null, service = createService({ env, jobs }),
   channelFlows = createChannelFlows({ env, fetchImpl, jobs, setup }),
   instanceCreator = createInstanceCreator({ env, fetchImpl, jobs, channelFlows }),
 } = {}) {
+  const quality = qualityReader(archiveWindow);
+  const analysis = qualityAnalysis && createQualityJobs({...qualityAnalysis,archive:archiveWindow,quality});
   async function route(url, { method, body }) {
+    const batch = analysisRoute.exec(url.pathname);
+    if (batch) {
+      if (!analysis || method !== (batch[2] ? 'POST' : 'GET')) throw new ApiError(404,'not_found');
+      const agent = found(listInstances(env).find(item => item.id === batch[1]),'instance_not_found');
+      return analysis.handle(agent,batch[2],body);
+    }
     if (url.pathname === '/api/setup' || url.pathname.startsWith('/api/setup/')) {
       return setupRoute(url, { method, body, setup, writable, channelFlows, instanceCreator });
     }
@@ -288,12 +311,13 @@ export function createConsoleApi({
       const match = pattern.exec(url.pathname);
       if (!match) continue;
       const agent = found(listInstances(env).find((item) => item.id === match[1]), 'instance_not_found');
-      return handler({ agent, params: match.slice(2), query: url.searchParams, env, fetchImpl, lark, service, writable });
+      return handler({ agent, quality, params: match.slice(2), query: url.searchParams, env, fetchImpl, lark, service, writable });
     }
     throw new ApiError(404, 'not_found');
   }
 
   return {
+    close: () => analysis?.close(),
     async handle(url, { method = 'GET', body: sent = null } = {}) {
       try {
         const body = await route(url, { method, body: sent });

@@ -794,7 +794,7 @@ export class Store {
   // canonical envelope, not a separate message ledger. No provider raw is stored.
   // `listen` is the gate's verdict for a gated group line ('pending', 'judge' or 'held';
   // null = routed); `listenMeta` ({ level, reasons }) goes into its activity.
-  ingest(event, filterReason = null, now = Date.now(), { journal = true, listen = null, listenMeta = null } = {}) {
+  ingest(event, filterReason = null, now = Date.now(), { journal = true, listen = null, listenMeta = null, address = null } = {}) {
     return this.transaction(() => {
       const existing = this.getInboundByEvent.get(event.connectorInstance, event.eventId);
       if (existing) return { inserted: false, inbound: rowToInbound(existing), filterReason: existing.filter_reason };
@@ -864,6 +864,10 @@ export class Store {
             source: event.source || 'lark',
             eventKind: event.kind,
             filterReason,
+            ...(address ? { address: {
+              mention: ['me', 'other', 'mixed'].includes(address.mention) ? address.mention : null,
+              replyToBot: address.replyToBot === true,
+            } } : {}),
             ...(listenMeta ? { listen: listen ?? 'routed', level: listenMeta.level, reasons: listenMeta.reasons } : {}),
             ...(Number.isFinite(event.createTimeMs) ? { latencyMs: Math.max(0, now - event.createTimeMs) } : {}),
           },

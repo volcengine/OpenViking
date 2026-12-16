@@ -76,7 +76,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
         counts.cachedInputTokens += number(data.usage.cacheReadTokens);
         counts.outputTokens += number(data.usage.outputTokens);
         counts.reasoningTokens += number(data.usage.reasoningTokens);
-        host.usage(counts);
+        host.usage({ inputScope: 'turn', ...counts });
       }
     } else if (type === 'tool/call') {
       host.modelWorking(false);

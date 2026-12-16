@@ -93,6 +93,8 @@ test('configured remote sources share one tunnel and allow scoped GETs only', { 
     assert.equal(starts, 1);
     assert.deepEqual(requests.map(({ path }) => path).sort(), ['/api/instances', '/api/instances/alpha/review-case?task=t1']);
     assert.ok(requests.every(({ method, host, auth }) => method === 'GET' && host === '127.0.0.1:3737' && auth === 'Bearer remote-test-key'));
+    assert.equal((await get(prefix + '/alpha/quality?days=7')).status, 200);
+    assert.equal(requests.at(-1).path, '/api/instances/alpha/quality?days=7');
     for (const route of ['/alpha/tasks', '/alpha/tasks/t1']) {
       assert.equal((await (await get(prefix + route)).json()).writable, false);
     }

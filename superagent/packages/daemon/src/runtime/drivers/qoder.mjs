@@ -179,7 +179,7 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
     turn.usage.outputTokens += output;
     // The CN gateway bills `auto` in credits and leaves the token counts at zero;
     // whatever it does report goes up as it stands.
-    host.usage({ ...turn.usage, ...(Number.isFinite(message.total_cost_usd) ? { costUsd: message.total_cost_usd } : {}) });
+    host.usage({ inputScope: 'turn', ...turn.usage, ...(Number.isFinite(message.total_cost_usd) ? { costUsd: message.total_cost_usd } : {}) });
   }
 
   // One `user` frame. Its uuid is what the worker's lifecycle frames name, so

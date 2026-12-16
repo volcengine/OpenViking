@@ -1,0 +1,1513 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as delay } from 'node:timers/promises';
+import test from 'node:test';
+import { createConsoleClient } from '../console/client.js';
+import { contextGroups } from '../console/quality-context.js';
+import { historySamples, matchingGoal, messageNumber, savedForMessage } from '../console/quality-history.js';
+import { callReceipts, eventMessages, eventSummary, featuredFeedback, messageHref, processLanes, feedbackSummary, latestResponse, recordedProgress } from '../console/quality-history-timeline.js';
+import { t as translate } from '../console/i18n.js';
+import { historyHref, returnTaskHref, switchRange, withTask } from '../console/quality-range.js';
+import { withDatabase } from '../src/console/instance.mjs';
+import { prepareHistory } from '../src/console/history-source.mjs';
+import { localTimeline } from '../src/console/history-timeline.mjs';
+import { historyEstimate, historyFormat, studyHistory } from '../src/console/history-model.mjs';
+import { createConsoleServer } from '../src/console/server.mjs';
+import { arkEndpoint } from '../src/console/quality-config.mjs';
+import { arkJudge, inferStep } from '../src/console/quality-judge.mjs';
+
+// Cross-topic follow-ups, a quoted card, a neighbouring input which is NOT
+// the actual reply target, and multiple assignments of the same message.
+const start=1, end=9000, ep='ep-test-history';
+function fixture(t) {
+  const root=mkdtempSync(join(tmpdir(),'history-'));
+  const dataDir=join(root,'index');
+  mkdirSync(dataDir);
+  const file=join(dataDir,'superagent.sqlite3');
+  const db=new DatabaseSync(file);
+  t.after(()=>{db.close();rmSync(root,{recursive:true,force:true});});
+  db.exec(`
+    CREATE TABLE connector_events(seq INTEGER PRIMARY KEY,kind,event_id,connector_instance,chat_type,sender_type,
+      thread_id,received_at_ms,chat_id,create_time_ms,content,mentions_json,message_type,tenant_key,sender_id,
+      message_id,scope_key,parent_id,conv_key,root_id);
+    CREATE TABLE activities(id INTEGER PRIMARY KEY,kind,inbound_seq,status,occurred_at_ms,recorded_at_ms,detail_json,summary);
+    CREATE TABLE decisions(seq,outcome,decided_at_ms,event_id,connector_instance,covered_by);
+    CREATE TABLE outbox(id,inbound_seq,action,status,sent_at_ms,created_at_ms,updated_at_ms,payload_json,connector,chat_id,conv_key,remote_message_id);
+    CREATE TABLE task_inputs(id INTEGER PRIMARY KEY,task_id,seq,role,created_at_ms,handed_back_at_ms,round,seen_at_ms);
+    CREATE TABLE task_rounds(task_id,round,origin_seq,outcome,opened_at_ms,ended_at_ms);
+    CREATE TABLE task_reports(id,task_id,round,state,summary,draft,created_at_ms);
+    CREATE TABLE task_report_deliveries(report_id,outbox_id);
+  `);
+  const put=db.prepare(`INSERT INTO connector_events VALUES (?,'message.created',?,?,?,?,
+    ?,?,?,?,?,'[]','text','tenant',?,?,?, ?,?,NULL)`);
+  function message(seq,at,text,{thread='red',chat='room',sender='author',kind='user',connector='lark',parent=null,privateChat=false}={}) {
+    put.run(seq,'evt'+seq,connector,privateChat?'p2p':'group',kind,thread,at,chat,at-1,text,sender,'msg'+seq,'scope-'+thread,parent,'conv-'+thread);
+  }
+  const activity=(id,kind,seq,at,detail,status=null,summary='',recorded=at)=>
+    db.prepare('INSERT INTO activities VALUES(?,?,?,?,?,?,?,?)').run(id,kind,seq,status,at,recorded,JSON.stringify(detail),summary);
+  const line=(n,text,thread='red',extra='')=>
+    '[chat=room thread='+thread+' source=lark chat_type=group message_id=msg'+n+' event=evt'+n+' from=Alice'+extra+'] '+text;
+  const input=(n,body)=>({inboundSeqs:[n],input:line(n,body,'red',' mention=me')});
+  message(1,100,'Please write a guide. https://example.test/private');
+  message(2,200,'Add an external link',{sender:'peer',thread:'blue'});
+  message(3,230,'Run an unrelated test');
+  message(4,490,'Rewrite the guide for the SDK');
+  message(5,580,'Make it shorter',{thread:'green',parent:'out-reply'});
+  message(6,600,'Stop working on it');
+  message(7,630,'not a human confirmation',{kind:'bot'});
+  message(8,50,'private_message',{chat:'private',privateChat:true});
+  message(9,80,'elsewhere',{chat:'room-b',connector:'channel-b'});
+  message(10,520,'password: do_not_send');
+  message(11,700,'Did we forget this?',{thread:'lone'});
+  message(12,800,'later_reply');
+  message(13,10,'Previous group discussion');
+  db.exec(`
+    UPDATE connector_events SET mentions_json='[{"name":"Alice"}]' WHERE seq=1;
+    INSERT INTO decisions VALUES (1,'delivered',292,'evt1','lark',NULL),(3,'silent',339,'evt3','lark',NULL);
+    INSERT INTO task_inputs VALUES
+     (1,'t1',1,'owner',165,NULL,1,168),(2,'t1',2,'owner',211,NULL,1,222),
+     (3,'t1',3,'owner',333,NULL,2,335),(4,'t2',1,'owner',380,404,3,381),
+     (5,'t3',1,'owner',435,NULL,4,436),(6,'t4',8,'owner',80,NULL,1,81),
+     (7,'t4',5,'owner',585,NULL,1,586);
+    INSERT INTO task_rounds VALUES
+     ('t1',1,1,'done',165,291),('t1',2,3,'done',333,344),('t2',3,1,'handed_back',380,405),
+     ('t3',4,1,'done',435,470),('t4',1,8,'done',80,650);
+    INSERT INTO task_reports VALUES
+     (1,'t1',1,'done','The draft was sent','hidden_draft',285),
+     (2,'t1',2,'done','unrelated_round','hidden_draft',340),
+     (3,'t2',3,'dropped','belongs elsewhere',NULL,405),
+     (4,'t4',1,'done','private_report',NULL,649);
+    INSERT INTO task_report_deliveries VALUES(1,10);
+    INSERT INTO outbox VALUES
+     (10,8,'message.reply','SENT',310,300,310,
+      '{"message_id":"msg1","content":{"type":"card","card":{"header":{"title":{"content":"Guide"}},"body":{"elements":[{"tag":"markdown","content":"The card body includes a link","value":{"text":"hidden_payload"}}]}}}}',
+      'lark','room','other','out-reply'),
+     (11,1,'message.reply','SENT',515,514,515,'{"message_id":"msg4","content":{"text":"Correction delivered"}}','lark','room','conv-red','out-fix'),
+     (12,1,'message.reply','SENT',517,516,517,'{"message_id":"msg9","content":{"text":"outside_chat"}}','channel-b','room-b','conv-red','outside'),
+     (13,1,'message.reply','UNCERTAIN',NULL,450,475,'{"message_id":"msg1","content":{"text":"unsent_draft"}}','lark','room','conv-red','unsure');
+  `);
+  activity(1,'agent.turn_started',1,111,input(1,'Original request\n[daemon context message_id=msg1: recent]\n'+
+    '- 2026-01-01T10:10Z from=Alice message_id=msg13: Visible discussion\n'+
+    '- 2026-01-01T10:11Z from=Alice message_id=msg8: cross_chat_context\n'+
+    '[daemon preferences msg=msg1: preferences]\n<memory>hidden_memory</memory>'));
+  const tool=(n,task,role='owner')=>({toolName:'task_route',toolId:'call'+n,
+    input:JSON.stringify({trigger_ids:['evt1'],role,task_id:task,additional:'tool_secret'})});
+  activity(2,'agent.tool_called',1,160,tool(1,'t1'));
+  activity(3,'agent.tool_completed',1,170,{toolName:'task_route',toolId:'call1',output:'raw_output'},'COMPLETED');
+  activity(4,'task.turn_started',1,180,{task:'t1',round:1},null,'t1 Write a guide');
+  activity(5,'task.tool_called',1,230,{task:'t1',toolName:'read_file',round:1});
+  activity(6,'task.tool_completed',1,231,{task:'t1',toolName:'read_file',round:1},'COMPLETED');
+  activity(7,'agent.steered',null,293,{inboundSeqs:[],input:
+    '[task report] task=t1 round=1 state=done title="Draft"\norigin: chat=room thread=red msg=msg1 event=evt1\nsummary:\n| Wrote a draft\n| hidden_note'});
+  activity(8,'agent.tool_called',3,355,tool(2,'t2','context'));
+  activity(9,'agent.tool_completed',3,365,{toolName:'task_route',toolId:'call2',output:'sensitive_error'},'FAILED');
+  activity(10,'agent.tool_called',3,370,tool(3,'t2'));
+  activity(11,'task.handed_back',1,404,{task:'t2',round:3},null,'t2 handed back 1: Different goal');
+  activity(12,'agent.turn_started',null,411,{inboundSeqs:[],input:
+    '[task handback] task=t2 title="other" reason="Different goal"\n'+line(1,'Original request')});
+  activity(13,'agent.tool_called',null,430,tool(4,'t3'));
+  activity(14,'agent.turn_started',4,500,{inboundSeqs:[4,8],input:
+    line(4,'Please fix the old guide','red',' owner=1 reply_to=me quote=Prior_answer')+'\n'+
+    '[daemon tasks] near this input: t1 [done 2m ago] "Guide title" · t4 [active] "private_task"\n'+
+    '[daemon context msg=msg4: recent]\n- 2026-01-01T10:12Z from=me: The initial mistake\n'+
+    line(8,'private_header')});
+  activity(15,'agent.turn_started',11,710,{inboundSeqs:[11],input:'[chat=room truncated…'});
+  const agent={id:'demo',dataDir};
+  const plan=(seqs=[1],other={})=>withDatabase(agent,r=>prepareHistory(r,{seqs,start,end,...other}));
+  return {root,file,agent,db,plan,message,activity,line,tool};
+}
+
+test('the rule shortlist and independent spot checks do not promote previous verdicts to goals',()=>{
+  const sample=(seq,flags={},extra={})=>({seq,flags,chatType:'group',received:seq,...extra});
+  const rows=[sample(1,{redispatch:true}),sample(2,{complaint:true}),sample(3,{returned:true}),
+    sample(4,{tokens:true}),sample(5,{}, {controlFor:1}),sample(6,{complaint:true},{chatType:'p2p'}), sample(8,{}, {chatType:'doc_comment'})];
+  const {matches,audit}=historySamples({rows,audit:[sample(7)]});
+  assert.deepEqual(matches.map(m=>m.seq),[1,6,2,3,4]);
+  assert.deepEqual(audit.map(m=>m.seq),[7,5]);
+  assert.equal(switchRange(30,new URLSearchParams('view=history&seq=1&wide=1&run=x&goal=1')),'#/task-history?days=30');
+});
+
+test('message links round trip a task selection, review or activity, never a redirect or a screening conclusion',()=>{
+  const query=href=>new URLSearchParams(href.split('?')[1]);
+  const run='01234567-0000-1234-5678-9abcdef01234';
+  const message='#/router-review?chat=chat&connector=lark&message=22&at=123';
+  for (const selection of [
+    {seq:10,focus:'I3162',origin:22,evidence:22},
+    {seq:22,worker:'t1597',round:3,evidence:22},
+    {run,goal:1,focus:'A294925',origin:21},
+    {seq:22,focus:'Ft45-3',origin:22},
+  ]) {
+    const original=historyHref(30,selection);
+    const link=withTask(message,original+'&rule=complaint&issue=bad&key=not-a-key');
+    assert.doesNotMatch(link,/complaint|not-a-key|issue/);
+    assert.equal(returnTaskHref(query(link)),original);
+    assert.equal(returnTaskHref(query(withTask('#/router-review/seq/22',original))),original);
+    assert.equal(switchRange(7,query(original),true),historyHref(7,selection));
+    assert.equal(query(link).get('message'),'22');
+  }
+  assert.equal(withTask(message,null),message);
+  assert.equal(returnTaskHref(query(message+'&task=https://untrusted.invalid/')),null);
+  assert.equal(returnTaskHref(query(message+'&task=seq%3D1%26days%3D2')),null);
+  assert.equal(returnTaskHref(query(message+'&task=seq%3D1%26focus%3Dmalformed')),historyHref(7,{seq:1}));
+});
+
+test('a Worker round is never applied to a multi-message or unrelated selection',()=>{
+  for (const params of ['seq=1&worker=other&round=1','seq=1&worker=t2&round=-1','seq=1,2&worker=t2&round=2',
+    'seq=1&run=01234567-0000-1234-5678-9abcdef01234&worker=t2&round=3']) {
+    assert.doesNotMatch(switchRange(7,new URLSearchParams('view=history&'+params)),/worker|round/);
+  }
+});
+
+test('each candidate is counted in only one evidence category',()=>{
+  const messages=[{seq:1,seed:true},{seq:2,seed:true,via:'worker'},{seq:3},{seq:4,via:'quote'},
+    {seq:5,via:'reply'},{seq:6,via:'worker'},{seq:7,via:'origin'}].map(m=>({type:'message',...m}));
+  assert.deepEqual(contextGroups(messages).map(g=>[g.key,g.count]),
+    [['seed',2],['dialogue',1],['worker',1],['reference',2],['origin',1]]);
+});
+
+test('search by follow-up message opens its goal even if the review started in another group',()=>{
+  const item={seqs:[1,3],goals:[{name:'API',main:[1,220]},{name:'Website',main:[2,22]}]};
+  for (const term of ['#22','22','website']) assert.equal(matchingGoal(item,term),1);
+  for (const term of ['#3','api','']) assert.equal(matchingGoal(item,term),0);
+  assert.equal(matchingGoal(item,'#9'),-1);
+});
+
+test('timeline summaries separate retained input, task ownership and the actual reply target',()=>{
+  const byId=new Map([['A51',{type:'tool',tool:'task_create',activity:51}]]);
+  const input={type:'input',seqs:[8,9],retained:[9],clipped:true};
+  assert.equal(eventSummary(input,byId).detail,translate('保留了 {0}/{1} 条正文',1,2));
+  assert.equal(eventSummary({...input,retained:[]},byId).status,translate('仅有消息编号'));
+  const assignment={type:'assign',decisionActivity:51,seqs:[8,9]};
+  assert.equal(eventSummary(assignment,byId).status,translate('新建任务'));
+  assert.equal(eventSummary({...assignment,type:'context'},byId).status,translate('仅供参考'));
+  assert.equal(eventSummary({...assignment,decisionActivity:52},byId).status,translate('派发任务'));
+  const reply={type:'send',state:'UNCERTAIN',target:20,seqs:[8,9]};
+  assert.equal(eventSummary(reply,byId).detail,translate('回复对象 #{0}',20));
+  byId.set('M20',{type:'message',seq:20,actor:'u47'});
+  assert.equal(eventSummary(reply,byId).detail,translate('回复 {0}',translate('成员 {0}',47))+' · #20');
+  assert.equal(eventSummary(reply,byId).status,translate('结果不确定'));
+  assert.equal(eventSummary({...reply,target:undefined},byId).detail,undefined);
+  assert.equal(eventSummary({...reply,state:'FAILED'},byId).tone,'bad');
+  assert.equal(eventSummary({type:'report',state:'needs_user'},byId).status,translate('需要用户补充'));
+  assert.equal(eventSummary({type:'blocked',state:'stale_decision'},byId).status,translate('收到新消息，需要重新判断'));
+  assert.equal(eventSummary({type:'workerTool',state:'RUNNING'},byId).status,translate('发起调用'));
+});
+
+test('timeline links and timings require an unambiguous match to the recorded call',()=>{
+  const call={type:'tool',tool:'reply_message',activity:45,at:200,seqs:[1]};
+  const byId=new Map([['A45',call],['A46',{...call,activity:46,at:201}]]);
+  const result={type:'result',tool:call.tool,state:'COMPLETED',call:45,at:222};
+  assert.equal(eventSummary(result,byId).detail,translate('耗时 {0} 毫秒',22));
+  assert.equal(eventSummary(result,byId).status,translate('调用成功'));
+  assert.equal(eventSummary({...result,state:'FAILED'},byId).status,translate('调用失败'));
+  for (const override of [{at:199},{call:undefined},{call:47},{tool:'task_create'}]) {
+    assert.equal(eventSummary({...result,...override},byId).detail,undefined);
+  }
+  const sent={type:'send',id:'S1',decisionActivity:45,seqs:[1]};
+  const retry={...sent,id:'S2',decisionActivity:46};
+  const receipts=callReceipts([call,result,sent,retry,{...sent,background:true},{...retry,id:'S3'}]);
+  assert.equal(receipts.get(45),sent);
+  assert.equal(receipts.get(46),null);
+});
+
+test('a task node links every visible input to its own thread, without guessing decisions or pulling in a hidden message',()=>{
+  const message=(seq,thread)=>({type:'message',seq,source:{chat:'group'+seq,connector:'lark',thread,at:seq*10}});
+  const a=message(1,'alpha'), b=message(2,null), visible=new Map([['M1',a],['M2',b]]);
+  const pick=(scope,channel,focus)=>[scope.chat,scope.view,scope.thread,focus.seq,focus.at];
+  const links=eventMessages(visible,{type:'assign',seqs:[1,2,2,99]});
+  assert.deepEqual(links.map(m=>messageHref(pick,m)),[['group1','thread','alpha',1,10],['group2','main',null,2,20]]);
+  assert.deepEqual(eventMessages(visible,b),[b]);
+  assert.deepEqual(eventMessages(visible,{type:'report',seqs:[99]}),[]);
+});
+
+test('join by target, report and Worker round, keep retries, separate parallel activity and old owners',t=>{
+  const f=fixture(t),plan=f.plan(),local=localTimeline(plan);
+  const main=local.rows.filter(e=>!e.background);
+  assert.deepEqual(main.filter(e=>e.type==='assign').map(e=>[e.task,e.round]),[['t1',1],['t2',3],['t3',4]]);
+  assert.equal(main.filter(e=>e.outbox===10 && e.type==='send').length,1);
+  assert.ok(main.find(e=>e.id==='S10').body);
+  assert.match(main.find(e=>e.id==='S10').text,/card body/);
+  assert.equal(main.find(e=>e.id==='S10').report,1);
+  assert.equal(main.find(e=>e.id==='A4').text,'Write a guide');
+  assert.equal(main.find(e=>e.id==='A5').tool,'read_file');
+  assert.equal(main.find(e=>e.id==='A9').state,'FAILED');
+  assert.deepEqual(main.find(e=>e.id==='A10').seqs,[1]);
+  assert.equal(main.find(e=>e.id==='H4').text,'Different goal');
+  assert.equal(main.find(e=>e.id==='S13').state,'UNCERTAIN');
+  assert.doesNotMatch(JSON.stringify(main),/unrelated_round|Correction delivered|unsent_draft/);
+  assert.doesNotMatch(JSON.stringify(plan),/private_message|hidden_payload|do_not_send|hidden_draft|outside_chat|tool_secret/);
+  assert.deepEqual(local.rows.map(e=>e.at),local.rows.map(e=>e.at).sort((a,b)=>a-b));
+  assert.equal(new Set(local.rows.map(e=>e.id)).size,local.rows.length);
+  const anchor=plan.messages.find(m=>m.seed);
+  assert.ok(anchor.peers.includes(2));
+  assert.notEqual(anchor.actor,plan.messages.find(m=>m.seq===2).actor);
+  const quoted=localTimeline(f.plan([5]));
+  assert.deepEqual(quoted.rows.find(r=>r.seq===5).refs,[1,2]);
+  assert.equal(quoted.rows.find(r=>r.id==='S10').background,true);
+  assert.ok(quoted.gaps.some(g=>g.need==='scope'));
+  assert.doesNotMatch(JSON.stringify(quoted),/private_report|hidden_payload/);
+  const controls=localTimeline(f.plan([3]));
+  assert.equal(controls.rows.some(r=>!r.background && r.id==='A10'),false);
+  f.db.exec("UPDATE task_inputs SET handed_back_at_ms=245 WHERE id=1");
+  const early=localTimeline(f.plan([1])).rows.filter(r=>!r.background);
+  assert.ok(early.find(e=>e.id==='H1'));
+  assert.ok(!early.some(e=>e.id==='R1'));
+});
+
+test('cross-group reading is explicit, tenant collisions cannot grant outbox access and no reply stays unknown',t=>{
+  const {db,plan}=fixture(t);
+  assert.deepEqual(plan([8]).messages.map(m=>m.seq),[8]);
+  assert.throws(()=>plan([8,1]),{code:'history_scope'});
+  assert.throws(()=>plan([10]),{code:'history_scope'});
+  assert.throws(()=>plan([1],{start:200}),{code:'history_scope'});
+  assert.equal(plan([1]).messages.some(m=>m.seq===9),false);
+  assert.equal(plan([1,9]).groups.length,2);
+  const lone=localTimeline(plan([11]));
+  assert.ok(lone.gaps.some(g=>g.need==='input'));
+  assert.ok(lone.gaps.some(g=>g.need==='response'));
+  assert.deepEqual(lone.main,[11]);
+  assert.ok(!lone.rows.some(r=>r.choice));
+  db.exec("UPDATE connector_events SET tenant_key='different' WHERE seq=2");
+  assert.throws(()=>plan([1,2]),{code:'history_scope'});
+  assert.ok(!plan().events.some(e=>e.id==='S10'));
+  db.exec('DROP TABLE task_inputs; DROP TABLE decisions; DROP TABLE activities; DROP TABLE outbox');
+  assert.ok(localTimeline(plan()).gaps.some(g=>g.need==='tasks'));
+});
+
+const requestStep=(id,kind='request')=>({id,kind,change:'Relevant instruction'});
+const group=(steps,needs=[])=>({goals:[{name:'Publish the guide',steps,needs}],unrelated:[]});
+const statement=(text,...evidence)=>({text,evidence});
+const vote=(input,action=input.action)=>({
+  verdict:'reasonable',expected:'Use the original requirement',reason:'Related to the request',
+  evidence:[action,...input.records.at(-1).inputs.slice(0,1)],
+});
+function simulate(input) {
+  if (input.dialogue) return group([requestStep(input.seeds[0])]);
+  if (input.proposals) {
+    const steps=[requestStep(input.seeds[0])];
+    const peer=input.records.find(m=>m.text==='Add an external link');
+    if (peer) steps.push(requestStep(peer.id,'add'));
+    return group(steps);
+  }
+  if (input.action) return vote(input);
+  if (input.goal) {
+    const message=input.goal.steps[0].id;
+    const receipt=input.records.find(r=>r.type==='send' && r.state==='SENT' && !input.background.includes(r.id));
+    if (!receipt) return {status:'insufficient',outcome:statement('No evidence of a reply',message)};
+    return {status:'sent',outcome:statement('Sent without independent confirmation',message,receipt.id)};
+  }
+  assert.fail('unexpected request');
+}
+
+test('message lookup reopens the exact saved goal, including a later requirement',()=>{
+  const item={seqs:[12],goals:[{main:[12,23]},{main:[12,42]}]};
+  assert.equal(messageNumber(' #42 '),42);
+  for (const invalid of ['0','-1','2,3','12e3','##1','t22','9999999999999999']) assert.equal(messageNumber(invalid),null);
+  assert.deepEqual(savedForMessage([item],42),{item,index:1});
+  assert.equal(savedForMessage([item],2),undefined);
+  assert.equal(savedForMessage([item],14),undefined);
+  assert.equal(savedForMessage([{seqs:[42],goals:[]}],42).index,0);
+  assert.equal(recordedProgress([{type:'send',state:'SENT'}]),translate('已发送回复，是否完成待核实'));
+  assert.equal(recordedProgress([{type:'send',state:'SENT',background:true}]),translate('尚未核实任务结果'));
+});
+
+test('one message reaches another group only through a shared Worker round, then the model checks relevance',async t=>{
+  const {db,message,plan}=fixture(t);
+  db.exec("UPDATE connector_events SET chat_id='second' WHERE seq IN (2,3)");
+  message(88,204,'Unrelated from other group',{chat:'second',thread:'blue',sender:'peer'});
+  const p=plan();
+  assert.deepEqual(p.groups.map(g=>g.chat),['room','second']);
+  assert.deepEqual(p.messages.filter(m=>m.room===2).map(m=>m.seq),[2]);
+  assert.ok(!p.messages.some(m=>m.seq===8));
+  const {goals:[g]}=await studyHistory(p,{infer:async(_,input)=>({tokens:1,raw:simulate(input)})});
+  assert.deepEqual(g.main,[1,2]);
+  assert.equal(g.assessment.status,'sent');
+  const rows=g.rows.filter(r=>!r.background);
+  for (const mode of ['person','room']) {
+    const {lanes,bands}=processLanes(rows,mode);
+    assert.equal(lanes[0].id,'agent');
+    assert.equal(lanes.filter(l=>l.kind==='person').length,2);
+    assert.ok(lanes.some(l=>l.id==='worker-t1'));
+    assert.deepEqual(bands.flatMap(b=>[...b.events.values()]),rows);
+    assert.ok(bands.some(b=>b.events.get(lanes[0])?.type==='assign'));
+  }
+  db.exec("UPDATE connector_events SET tenant_key='elsewhere' WHERE seq=2");
+  assert.equal(plan().groups.length,1);
+});
+
+test('participant and conversation columns keep distinct starts for messages handled in one batch',()=>{
+  const rows=[
+    {type:'message',seq:2,actor:'u1',room:1,thread:3,at:20},
+    {type:'message',seq:3,actor:'u2',room:1,thread:3,at:30},
+    {type:'input',id:'A1',at:31,seqs:[2,3]},
+    {type:'work',task:'t2',at:32,seqs:[2,3]},
+    {type:'runtime',task:'t2',at:33,seqs:[2]},
+    {type:'message',seq:4,actor:'u2',room:1,thread:3,at:34},
+  ];
+  const {lanes,bands}=processLanes(rows);
+  assert.deepEqual(lanes.map(l=>l.kind),['agent','person','person','worker']);
+  assert.deepEqual(bands.map(b=>[...b.events.values()]),[rows.slice(0,4),rows.slice(4)]);
+  assert.deepEqual(bands[0].cells.map(c=>c.span),[2,2,1,1]);
+  assert.deepEqual(processLanes(rows,'room').lanes.map(l=>l.kind),['agent','person','worker']);
+});
+
+test('role columns keep batched messages and parallel Worker events in their original order',()=>{
+  const rows=[
+    {type:'message',id:'M2',seq:2,actor:'u1',at:20},
+    {type:'message',id:'M3',seq:3,actor:'u2',at:30},
+    {type:'input',id:'A1',at:31,seqs:[2,3]},
+    {type:'work',id:'A2',task:'t2',at:32,seqs:[2]},
+    {type:'work',id:'A3',task:'t3',at:33,seqs:[3]},
+    {type:'report',id:'R4',task:'t2',at:34,seqs:[2]},
+    {type:'message',id:'M4',seq:4,actor:'u2',at:35},
+  ];
+  const {lanes,bands}=processLanes(rows,'role');
+  assert.deepEqual(lanes.map(l=>l.kind),['agent','person','worker']);
+  assert.deepEqual(bands.map(b=>[...b.events.values()]),[
+    [rows[0]],rows.slice(1,4),[rows[4]],rows.slice(5),
+  ]);
+  assert.equal(processLanes(rows,'person').lanes.length,5);
+});
+
+test('same-second dispatch and Worker start align below the previous reply in all column layouts',()=>{
+  const t=new Date(2026,11,8,11,34,4).getTime();
+  const msg={id:'M1',type:'message',at:t-1,seq:1,actor:'u1'};
+  const reply={id:'S2',type:'send',at:t+216,seqs:[1]};
+  const assign={id:'I3',type:'assign',at:t+288,seqs:[1],task:'t1'};
+  const work={id:'A4',type:'work',at:t+293,seqs:[1],task:'t1'};
+  const follow={id:'M5',type:'message',at:t+1000,seq:5,actor:'u1'};
+  for (const mode of ['role','person','room']) {
+    const {bands}=processLanes([work,reply,assign,follow,msg],mode);
+    assert.deepEqual(bands.map(b=>[...b.events.values()]),[[msg],[reply],[assign,work],[follow]]);
+    assert.deepEqual(bands[2].cells.map(c=>c.event),[assign,work]);
+  }
+});
+
+test('a shared dispatch cannot place a later reply above work or a user correction in another lane',()=>{
+  const day=new Date(2026,11,9).getTime();
+  const rows=[
+    {id:'M1',type:'message',actor:'u1',seq:1,at:day-331},
+    {id:'A2',type:'input',seqs:[1],at:day-210},
+    {id:'I3',type:'assign',seqs:[1],task:'t1',at:day-193},
+    {id:'V3',type:'seen',seqs:[1],task:'t1',at:day-183},
+    {id:'A4',type:'work',seqs:[1],task:'t1',at:day-183},
+    {id:'M5',type:'message',actor:'u2',seq:5,at:day-81},
+    {id:'R6',type:'report',seqs:[1,5],task:'t1',at:day-5},
+    {id:'S7',type:'send',seqs:[1,5],decisionAt:day-100,at:day-1},
+    {id:'S8',type:'send',seqs:[1,5],at:day+1},
+  ];
+  const mixed=Object.freeze([rows[8],rows[0],rows[2],rows[1],rows[7],...rows.slice(3,7)]);
+  for (const mode of ['role','person','room']) {
+    const {lanes,bands}=processLanes(mixed,mode);
+    assert.deepEqual(bands.flatMap(b=>[...b.events.values()]),rows);
+    assert.notEqual(bands.at(-1).day,bands.at(-2).day);
+    assert.deepEqual(bands.map(b=>b.events.size),[2,2,2,2,1]);
+    // Each event starts in the correct open column. Spanning cells cannot
+    // cross midnight or cover a later card in the same column.
+    const free=lanes.map(()=>0);
+    for (const [i,band] of bands.entries()) {
+      assert.deepEqual(band.cells.map(c=>c.lane),lanes.filter((_,col)=>free[col]===i));
+      assert.equal(band.cells.filter(c=>c.event).length,band.events.size);
+      for (const {lane,span} of band.cells) {
+        assert.equal(bands[i+span-1].day,band.day);
+        free[lanes.indexOf(lane)]=i+span;
+      }
+    }
+    assert.ok(free.every(end=>end===bands.length));
+  }
+});
+
+test('direct messages include only the same person and conversation',t=>{
+  const {plan,message}=fixture(t);
+  const direct={chat:'private',privateChat:true};
+  message(50,145,'A follow-up',direct);
+  message(51,146,'Someone else',{...direct,sender:'peer'});
+  message(52,147,'Separate conversation',{...direct,thread:'other'});
+  assert.deepEqual(plan([8]).messages.map(m=>m.seq),[8,50]);
+});
+
+test('the local summary follows a quoted send across threads without inferring user sentiment',t=>{
+  const {plan,message}=fixture(t);
+  message(15,615,'Automated reaction',{parent:'out-reply',kind:'bot'});
+  const {rows,main}=localTimeline(plan());
+  const followUp=latestResponse(rows);
+  assert.equal(followUp.seq,5);
+  assert.equal(followUp.background,true);
+  assert.deepEqual(main,[1]);
+  assert.equal(latestResponse(rows.filter(e=>e.id!=='S10')),undefined);
+});
+
+test('the outcome quote leads the summary without reordering history or inferring sentiment',()=>{
+  const byId=new Map([['M1','request'],['M2','feedback'],['M3','takeover']].map(([id,kind])=>[id,{id,change:{kind}}]));
+  const feedback=[{id:'M1',tone:'neutral'},{id:'M2',tone:'negative'},{id:'M3',tone:'neutral'}];
+  const summary={outcome:{evidence:['M1','M3']},feedback};
+  assert.deepEqual(featuredFeedback(summary,byId).map(v=>v.id),['M3','M2','M1']);
+  assert.deepEqual(feedback.map(v=>v.id),['M1','M2','M3']);
+  const fallback=featuredFeedback({...summary,feedback:[]},byId);
+  assert.deepEqual(fallback,[{id:'M3',reason:translate('用户补做')}]);
+  byId.get('M3').background=true;
+  assert.deepEqual(featuredFeedback({...summary,feedback:[]},byId),[]);
+});
+
+test('feedback cites goal participants independently of the outcome, preserving mixed reactions',async t=>{
+  const {plan}=fixture(t);
+  const analyze=(seqs,signals)=>studyHistory(plan(seqs),{infer:async(_,i)=>{
+    if (i.seeds) return {raw:group(i.seeds.map((id,index)=>requestStep(id,['request','feedback','accept'][index]))),tokens:1};
+    if (!i.goal) return {raw:simulate(i),tokens:1};
+    const ids=i.goal.steps.map(s=>s.id);
+    const sent=i.records.findLast(r=>r.type==='send' && r.state==='SENT' && !i.background.includes(r.id));
+    return {raw:{status:ids.length>2?'accepted':'sent',outcome:statement('Delivered',sent.id,ids.at(-1)),feedback:signals(ids,i)},tokens:1};
+  }});
+  const signal=(id,tone='negative')=>({id,tone,reason:'Explicit feedback'});
+  const {goals:[goal]}=await analyze([1,4,6],ids=>[signal(ids[2],'positive'),signal(ids[1])]);
+  assert.equal(goal.assessment.status,'accepted');
+  assert.deepEqual(goal.assessment.feedback.map(s=>s.id),['M4','M6']);
+  assert.equal(feedbackSummary(goal.assessment.feedback),translate('有肯定，也有不满'));
+  assert.equal(feedbackSummary([]),translate('未见明确表态'));
+  assert.equal(feedbackSummary(undefined),translate('未评估'));
+  await assert.rejects(analyze([1,7],ids=>[signal(ids[1])]),/invalid_assessment/);
+  await assert.rejects(analyze([1],(_,i)=>[signal(i.background[0])]),/invalid_assessment/);
+  await assert.rejects(analyze([1],ids=>[signal(ids[0]),signal(ids[0])]),/invalid_assessment/);
+});
+
+test('a sent card with only a title cannot establish a usable delivery',async t=>{
+  const {db,plan}=fixture(t);
+  const payload={message_id:'msg1',content:{type:'card',card:{header:{title:{content:'Guide'}}}}};
+  db.prepare('UPDATE outbox SET payload_json=? WHERE id=10').run(JSON.stringify(payload));
+  const {goals:[goal]}=await studyHistory(plan(),{infer:async(_,i)=>({raw:simulate(i),tokens:1})});
+  assert.equal(goal.rows.find(row=>row.id==='S10').body,false);
+  assert.equal(goal.assessment.status,'insufficient');
+});
+
+test('a user finishing an omitted requirement is distinct from ordinary sign-off and must be cited',async t=>{
+  const {plan,message}=fixture(t);
+  message(60,720,'Merged after I fixed the link myself.',{sender:'reviewer'});
+  const run=(status,cite=true)=>studyHistory(plan([1,60]),{infer:async(_,i)=>{
+    if (i.seeds) return {raw:group([requestStep(i.seeds[0]),requestStep(i.seeds[1],'takeover')]),tokens:1};
+    if (!i.goal) return {raw:simulate(i),tokens:1};
+    const [request,fix]=i.goal.steps;
+    assert.equal(i.milestones.takeover,fix.id);
+    assert.deepEqual(historyFormat(i).schema.properties.status.enum,['unmet','insufficient']);
+    const refs=[request.id,...i.milestones.sent];
+    if (cite) refs.push(fix.id);
+    return {raw:{status,outcome:statement('The reviewer fixed it',...refs)},tokens:1};
+  }});
+  assert.equal((await run('unmet')).goals[0].assessment.status,'unmet');
+  assert.equal((await run('unmet',false)).goals[0].assessment.status,'insufficient');
+  for (const status of ['sent','accepted']) {
+    assert.equal((await run(status)).goals[0].assessment.status,'insufficient');
+  }
+});
+
+test('an ongoing task needs a cited start and cannot already have ended',async t=>{
+  const {plan}=fixture(t);
+  // #2 adds a new requirement after the first Worker started.
+  for (const [end,status] of [[200,'ongoing'],[230,'insufficient'],[400,'insufficient']]) {
+    const {goals:[g]}=await studyHistory(plan([1],{end}),{infer:async(_,i)=>{
+      if (i.action) assert.ok(!Object.hasOwn(i,'observationEndSeconds'));
+      if (!i.goal) return {raw:simulate(i),tokens:1};
+      assert.equal(i.observationEndSeconds,Math.floor((end-1-100)/1000));
+      assert.ok(i.records.every(r=>r.seconds<=i.observationEndSeconds));
+      const work=i.records.find(e=>e.type==='work');
+      return {raw:{status:'ongoing',outcome:statement('Running',work.id)},tokens:1};
+    }});
+    assert.equal(g.assessment.status,status);
+  }
+});
+
+test('ongoing can recover a single start on the cited input, never an ambiguous or unrelated one',async t=>{
+  const {plan}=fixture(t);
+  const run=async mode=>{
+    const p=plan([1],{end:200});
+    const start=p.events.find(e=>e.type==='work');
+    if (mode==='multiple') p.events.push({...start,id:'A99',task:'t99'});
+    if (mode==='other') start.seqs=[13];
+    const {goals:[g]}=await studyHistory(p,{infer:async(_,input)=>{
+      if (!input.goal) return {raw:simulate(input),tokens:1};
+      return {raw:{status:'ongoing',outcome:statement('Being reviewed',input.goal.steps[0].id)},tokens:1};
+    }});
+    return g.assessment;
+  };
+  const unique=await run('unique');
+  assert.equal(unique.status,'ongoing');
+  assert.deepEqual(unique.outcome.evidence,['M1','A4']);
+  assert.equal((await run('multiple')).status,'insufficient');
+  assert.equal((await run('other')).status,'insufficient');
+});
+
+test('a missing quote still permits verifying progress only on the exact open input',async t=>{
+  const {plan}=fixture(t);
+  const run=async(need,{other=false,end=200}={})=>{
+    const p=plan([1],{end});
+    if (other) p.events.find(e=>e.type==='work').seqs=[13];
+    const {goals:[g]}=await studyHistory(p,{infer:async(_,i)=>{
+      if (i.seeds) {
+        const [id]=i.seeds;
+        return {raw:group([requestStep(id)],[{id,need}]),tokens:1};
+      }
+      if (i.action) return {raw:vote(i),tokens:1};
+      const open=need==='quote' && !other && end===200;
+      assert.deepEqual(i.statusOptions,open ? ['ongoing','insufficient'] : ['insufficient']);
+      assert.equal(i.milestones.running.length,open ? 1 : 0);
+      return {raw:{status:'ongoing',outcome:statement('Started',i.goal.steps[0].id)},tokens:1};
+    }});
+    assert.equal(g.needs[0].need,need);
+    return g.assessment.status;
+  };
+  assert.equal(await run('quote'),'ongoing');
+  assert.equal(await run('quote',{other:true}),'insufficient');
+  assert.equal(await run('quote',{end:400}),'insufficient');
+  assert.equal(await run('permission'),'insufficient');
+  assert.equal(await run('delivery'),'insufficient');
+});
+
+test('each independent prompt gives the product context, but only the final review has time-checked milestones',async t=>{
+  const {plan,db,activity}=fixture(t);
+  db.exec("UPDATE task_reports SET summary='Two files +36 / -21' WHERE id=1");
+  activity(20,'delivery.blocked',1,290,{code:'stale_decision'});
+  const phases=new Set();
+  await studyHistory(plan(),{infer:async(prompt,input)=>{
+    assert.match(prompt,/OVSA/);
+    assert.match(prompt,/Router/);
+    assert.match(prompt,/Worker/);
+    if (input.dialogue) phases.add('dialogue');
+    if (input.proposals) phases.add('check');
+    if (input.action) {
+      phases.add('action');
+      if (input.records.at(-1).type==='blocked') {
+        phases.add('blocked');
+        assert.match(prompt,/stale_decision.*重新判断/);
+      }
+      assert.equal(input.milestones,undefined);
+      if (!input.records.some(r=>r.type==='report')) assert.doesNotMatch(JSON.stringify(input),/Two files|net":15/);
+    }
+    if (input.goal) {
+      phases.add('goal');
+      assert.deepEqual(input.milestones.running,[]);
+      assert.deepEqual(input.milestones.sent,[input.records.find(r=>r.type==='send' && r.state==='SENT').id]);
+      const report=input.records.find(r=>r.type==='report' && r.text.includes('Two files'));
+      assert.deepEqual(report.deltas,[{excerpt:'+36 / -21',net:15}]);
+    }
+    return {raw:simulate(input),tokens:1};
+  }});
+  assert.deepEqual([...phases],['dialogue','check','action','blocked','goal']);
+});
+
+test('a continuing task can recover an earlier owner for a follow-up without importing other rounds',async t=>{
+  const {plan,db,message}=fixture(t);
+  message(50,665,'Was that part of it?',{thread:'later'});
+  db.exec("INSERT INTO task_inputs VALUES(10,'t1',50,'owner',670,NULL,3,680);"+
+    "INSERT INTO task_rounds VALUES('t1',3,50,'done',670,750)");
+  const p=plan([50]);
+  assert.deepEqual(p.messages.find(m=>m.seq===50).origins,[1]);
+  assert.equal(p.messages.find(m=>m.seq===1).via,'origin');
+  assert.ok(!p.initial.includes(1));
+  const {goals:[g]}=await studyHistory(p,{infer:async(_,input)=>{
+    if (!input.seeds) return {raw:simulate(input),tokens:1};
+    const seed=input.seeds[0];
+    const steps=[requestStep(seed,'feedback')];
+    if (input.dialogue) assert.doesNotMatch(JSON.stringify(input),/write a guide|unrelated_round/);
+    else {
+      const first=input.records.find(m=>m.text?.includes('write a guide'));
+      const reply=input.records.find(r=>r.type==='send' && r.state==='SENT' && r.target===first.id);
+      assert.deepEqual(input.origins,[{seed,first:first.id,reply:reply.id}]);
+      assert.doesNotMatch(JSON.stringify(input),/unrelated_round|private_message/);
+      steps.unshift(requestStep(first.id));
+    }
+    return {raw:group(steps),tokens:1};
+  }});
+  assert.deepEqual(g.main,[1,50]);
+  db.exec("UPDATE task_inputs SET task_id='t4' WHERE id=10");
+  assert.equal(plan([50]).messages.find(m=>m.seq===50).origins,undefined);
+});
+
+test('a later correction is a candidate even if the first pass missed it, not proof of acceptance',async t=>{
+  const {plan,message}=fixture(t);
+  message(50,880,'合了，最后一步我自己改了。',{sender:'reviewer'});
+  message(51,899,'合了，另一份也改了。',{thread:'other'});
+  const {goals:[g]}=await studyHistory(plan(),{infer:async(_,input)=>{
+    if (input.proposals) {
+      const correction=input.records.find(m=>m.text?.includes('最后一步'));
+      assert.deepEqual(input.followups.map(x=>x.after),[correction.id]);
+      assert.doesNotMatch(JSON.stringify(input),/另一份也改了/);
+      return {raw:group([requestStep(input.seeds[0]),requestStep(correction.id,'feedback')]),tokens:1};
+    }
+    if (input.goal) {
+      assert.equal(input.milestones.accept,undefined);
+      return {raw:{status:'unmet',outcome:statement('Corrected by the reviewer',...input.goal.steps.map(s=>s.id))},tokens:1};
+    }
+    if (input.action) assert.doesNotMatch(JSON.stringify(input),/最后一步|followups/);
+    return {raw:simulate(input),tokens:1};
+  }});
+  assert.deepEqual(g.main,[1,50]);
+  assert.equal(g.assessment.status,'unmet');
+});
+
+test('only goals involving a selected message are reviewed and their other references are still validated',async t=>{
+  const {plan}=fixture(t);
+  const run=bad=>studyHistory(plan(),{infer:async(_,i)=>{
+    if (!i.dialogue) return {raw:simulate(i),tokens:1};
+    const other=i.dialogue.find(m=>!i.seeds.includes(m.id)).id;
+    const raw=simulate(i);
+    raw.goals.push(...group([requestStep(other)]).goals);
+    raw.unrelated=[{id:other}];
+    if (bad) raw.goals[0].steps.push(requestStep('M99999'));
+    return {raw,tokens:1};
+  }});
+  assert.equal((await run(false)).goals.length,1);
+  await assert.rejects(run(true),/invalid_assessment/);
+});
+
+test('a second pass can explicitly split a separate deliverable off the proposed goal',async t=>{
+  const {plan}=fixture(t);
+  for (const split of ['goals','excluded']) {
+    let other;
+    const {goals:[g]}=await studyHistory(plan(),{infer:async(_,input)=>{
+      if (input.dialogue) {
+        other=input.dialogue.find(m=>m.text==='Run an unrelated test').id;
+        return {raw:group([requestStep(input.seeds[0]),requestStep(other,'add')]),tokens:1};
+      }
+      const raw=simulate(input);
+      if (input.proposals) {
+        const reply=input.records.find(r=>r.type==='send');
+        raw.goals[0].steps.push(requestStep(reply.id,'context'));
+        if (input.records.some(r=>r.id===other)) {
+          if (split==='excluded') raw.excluded=[other];
+          else raw.goals.push({name:'Another deliverable',steps:[requestStep(other)]});
+        }
+      }
+      return {raw,tokens:1};
+    }});
+    assert.deepEqual(g.main,[1,2]);
+    assert.ok(g.steps.every(s=>s.id.startsWith('M')));
+  }
+});
+
+test('the call limit leaves room for the final judgment and flags unreviewed actions',async t=>{
+  const {plan}=fixture(t);
+  let left=3,outcomes=0;
+  const {goals:[g]}=await studyHistory(plan(),{remaining:()=>left,infer:async(_,input)=>{
+    if (!input.seeds) { assert.ok(left>0); left--; }
+    const raw=simulate(input);
+    if (input.goal) {
+      assert.equal(input.checks.length,1);
+      assert.ok(input.records.some(r=>r.type==='send' && r.state==='SENT'));
+      if (++outcomes===1) raw.missing='not a statement';
+    }
+    return {raw,tokens:1};
+  }});
+  assert.equal(left,0);
+  assert.equal(g.assessment.status,'sent');
+  assert.ok(g.checks.some(c=>c.skipped));
+  assert.ok(g.checks.filter(c=>c.skipped).every(c=>c.verdict==='insufficient'));
+});
+
+test('a long timeline keeps direct evidence and cited background without resending every parallel reply',async t=>{
+  const {plan}=fixture(t);
+  const p=plan();
+  for (let n=0;n<132;n++) p.events.push({type:'send',state:'SENT',id:'S'+(200+n),target:3,seqs:[3],
+    text:'Separate reply '+n,at:300+n/2});
+  let selected,final;
+  const {goals:[g]}=await studyHistory(p,{infer:async(prompt,input)=>{
+    if (input.goal) final=input;
+    if (!input.action) return {raw:simulate(input),tokens:1};
+    const raw=vote(input);
+    if (prompt.includes('条较早的记录')) {
+      const target=input.records.at(-1);
+      assert.equal(target.id,input.action);
+      assert.equal(input.records.length,60);
+      assert.ok(input.records.every(r=>r.seconds<=0));
+      assert.ok(input.records.some(r=>r.type==='message' && r.text.includes('Original request')));
+      assert.ok(!input.records.some(r=>r.text==='Separate reply 0'));
+      const recent=input.records.findLast(r=>r.text?.startsWith('Separate reply'));
+      if (recent && !selected) {
+        selected=recent;
+        raw.evidence.push(recent.id);
+      }
+    }
+    return {raw,tokens:1};
+  }});
+  assert.ok(selected);
+  assert.equal(g.rows.filter(r=>r.text?.startsWith('Separate reply')).length,132);
+  assert.deepEqual(final.records.filter(r=>r.text?.startsWith('Separate reply')).map(r=>r.id),[selected.id]);
+  assert.ok(final.background.includes(selected.id));
+  assert.ok(final.checks.flatMap(c=>c.evidence).every(id=>final.records.some(r=>r.id===id)));
+});
+
+test('decision prompts use the current action and direct input IDs, then correct the failed constraint only',async t=>{
+  const {plan}=fixture(t);
+  let retry,checked=0;
+  const result=await studyHistory(plan(),{infer:async(prompt,input)=>{
+    if (!input.action) return {raw:simulate(input),tokens:1};
+    const target=input.records.at(-1);
+    const refs=[target.id,...target.inputs.slice(0,1)];
+    assert.ok(prompt.includes('"evidence":'+JSON.stringify(refs)));
+    assert.doesNotMatch(prompt,/Write a guide|Add an external link|Publish the guide|hidden_memory/);
+    if (!retry && target.inputs.length && target.id!=='E1') {
+      retry=input;
+      return {raw:{...vote(input),evidence:[target.id]},tokens:1};
+    }
+    if (retry?.action===input.action) {
+      assert.deepEqual(input,retry);
+      assert.ok(prompt.includes('缺少本次动作的直接输入'));
+      assert.ok(prompt.includes(target.inputs[0]));
+      assert.doesNotMatch(prompt,/无法定位异常就选/);
+      checked++;
+    }
+    return {raw:{...vote(input),evidence:refs.map(ref=>' '+ref+' ')},tokens:1};
+  }});
+  assert.equal(checked,1);
+  assert.ok(result.goals[0].checks.length);
+});
+
+test('model identifiers in prose resolve to local records only for validated citations',async t=>{
+  const {plan}=fixture(t);
+  const {goals:[goal]}=await studyHistory(plan(),{infer:async(_,input)=>{
+    const raw=simulate(input);
+    if (input.action && input.records.at(-1).type==='assign') {
+      const [action,message]=raw.evidence;
+      const {task}=input.records.at(-1);
+      raw.reason=message+' joined '+task+' at '+action;
+    }
+    if (input.goal) {
+      const [message,receipt]=raw.outcome.evidence;
+      const other=input.goal.steps[1].id;
+      raw.outcome.text=message+' via '+receipt+' / '+other+' / '+message+'x';
+    }
+    return {raw,tokens:1};
+  }});
+  assert.equal(goal.checks.find(c=>c.id==='I1').reason,'#1 joined t1 at 任务输入 #1');
+  assert.match(goal.assessment.outcome.text,/^#1 via 发送记录 #10 \/ M\d+ \/ M\d+x$/);
+  assert.deepEqual(goal.assessment.outcome.evidence,['M1','S10']);
+});
+
+test('malformed provider responses get specific safe retry instructions and count their tokens',async()=>{
+  for (const [status,reason] of [['completed','无法解析'],['incomplete','未完整返回']]) {
+    const prompts=[];
+    const infer=arkJudge({ep,key:'test-key',fetchImpl:async(_,init)=>{
+      prompts.push(JSON.parse(init.body).input[0].content);
+      return Response.json({status:prompts.length===1?status:'completed',usage:{total_tokens:19},
+        output:[{type:'message',content:[{type:'output_text',text:prompts.length===1?'private_bad_payload':'{"ok":true}'}]}]});
+    }});
+    const result=await inferStep(infer,'instructions',{},value=>value);
+    assert.deepEqual(result,{value:{ok:true},calls:2,tokens:38});
+    assert.ok(prompts[1].includes(reason));
+    assert.doesNotMatch(prompts[1],/private_bad_payload|test-key|insufficient/);
+  }
+});
+
+test('a second author found in a Worker round is judged by the model, not by the join',async t=>{
+  const {plan}=fixture(t);
+  const p=plan();
+  assert.ok(!p.initial.includes(2));
+  assert.ok(p.messages.find(m=>m.seq===2 && m.via==='worker'));
+  const requests=[];
+  const {goals:[goal],stages}=await studyHistory(p,{infer:async(_,input)=>{
+    requests.push(input);
+    return {raw:simulate(input),tokens:5};
+  }});
+  assert.deepEqual(goal.main,[1,2]);
+  assert.ok(stages[0].added.includes('M2'));
+  assert.equal(goal.steps[1].kind,'add');
+  assert.ok(goal.rows.find(r=>r.id==='M3').background);
+  assert.ok(!goal.rows.find(r=>r.id==='M2').background);
+  assert.equal(goal.rows.filter(r=>r.id==='S10').length,1);
+  assert.equal(goal.assessment.status,'sent');
+  assert.ok(goal.checks.some(r=>r.id==='I1'));
+  const before=requests.find(r=>r.action);
+  assert.doesNotMatch(JSON.stringify(before),/Add an external link|The draft was sent|Publish the guide|"Write a guide"|"replies"|handover|expected/);
+  assert.doesNotMatch(JSON.stringify(requests),/tenant|chat_id|msg1|evt1|private_message|tool_secret|hidden_draft|hidden_memory|hidden_payload|example\.test/);
+  const views=requests.filter(p=>p.action);
+  for (const payload of views) {
+    assert.ok(payload.records.every(r=>r.seconds<=0));
+    assert.equal(payload.records.at(-1).id,payload.action);
+    assert.equal(Object.hasOwn(payload,'goal'),false);
+  }
+  const ignored=await studyHistory(p,{infer:async(_,input)=>({raw:input.proposals?
+    group([requestStep(input.seeds[0])]):simulate(input),tokens:1})});
+  assert.deepEqual(ignored.goals[0].main,[1]);
+  assert.ok(ignored.goals[0].rows.find(r=>r.id==='M2').background);
+  assert.deepEqual(ignored.goals[0].rows.filter(r=>r.type==='assign' && !r.background).map(e=>e.id),['I1','I4','I5']);
+});
+
+test('a referenced card is available for audit, without importing unrelated operations or implying the Router read it',async t=>{
+  const {plan,db,activity,line}=fixture(t);
+  activity(16,'agent.turn_started',5,583,{inboundSeqs:[5],input:line(5,'Make it shorter','green')+
+    '\n[daemon context message_id=msg5: recent]\n- 2026-01-01T10:12Z from=me: [interactive card]'});
+  db.exec("INSERT INTO task_inputs VALUES(9,'t7',2,'owner',250,NULL,1,251);"+
+    "INSERT INTO task_rounds VALUES('t7',1,2,'done',250,280);"+
+    "INSERT INTO task_reports VALUES(5,'t7',1,'done','another task altogether',NULL,276)");
+  const p=plan([5]);
+  const calls=[];
+  const {goals:[g]}=await studyHistory(p,{infer:async(_,i)=>{
+    if (i.seeds) return {raw:group([requestStep(i.seeds[0])]),tokens:1};
+    if (i.action || i.goal) calls.push(i);
+    return {raw:simulate(i),tokens:1};
+  }});
+  assert.ok(calls.some(c=>c.action) && calls.some(c=>c.goal));
+  for (const call of calls) {
+    const card=call.records.find(r=>r.card);
+    assert.match(card.text,/card body/);
+    if (call.goal) assert.ok(call.background.includes(card.id));
+    if (call.action) assert.deepEqual(call.confirmedRead,call.records.at(-1).inputs);
+    assert.doesNotMatch(JSON.stringify(call),/another task altogether|hidden_payload/);
+  }
+  assert.equal(g.assessment.status,'insufficient');
+  assert.ok(!g.rows.some(r=>r.task==='t7'));
+});
+
+test('a neighbouring message is visible in the timeline but not in a decision until read',async t=>{
+  const {plan,activity,line}=fixture(t);
+  activity(16,'agent.steered',3,415,{inboundSeqs:[3],input:line(3,'Run an unrelated test')});
+  const views=[];
+  await studyHistory(plan(),{infer:async(_,i)=>{
+    if (i.action) views.push(i);
+    return {raw:simulate(i),tokens:1};
+  }});
+  const read=i=>i.records.some(r=>r.type==='message' && r.text==='Run an unrelated test' && i.confirmedRead.includes(r.id));
+  assert.ok(views.some(i=>i.records.at(-1).type==='handback'));
+  const before=views.find(i=>i.records.at(-1).type==='handback');
+  assert.doesNotMatch(JSON.stringify(before),/Run an unrelated test/);
+  assert.ok(views.some(read));
+});
+
+test('a long dialogue keeps the same seeds in every chunk, merges across channels, and permits two goals for one message',async t=>{
+  const {plan,message}=fixture(t);
+  for (let i=0;i<80;i++) message(i+100,1000+i,'A long intervening conversation. '.repeat(21));
+  const p=plan([1,9]);
+  const {chunks}=historyEstimate(p);
+  assert.ok(chunks>=3);
+  let first=0;
+  const study=await studyHistory(p,{infer:async(_,input)=>{
+    if (input.seeds) {
+      if (input.dialogue) {
+        first++;
+        assert.equal(input.dialogue.filter(m=>input.seeds.includes(m.id)).length,2);
+      }
+      const [s1,s2]=input.seeds;
+      return {raw:{goals:[
+        {name:'One',steps:[requestStep(s1),requestStep(s2,'add')]},
+        {name:'Two',steps:[requestStep(s1)]},
+      ]},tokens:1};
+    }
+    return {raw:simulate(input),tokens:1};
+  }});
+  assert.equal(first,chunks);
+  assert.equal(study.goals.length,2);
+  assert.deepEqual(study.goals[0].main,[9,1]);
+  assert.deepEqual(study.goals[1].main,[1]);
+  for (const g of study.goals) assert.equal(g.rows.filter(r=>r.id==='M1').length,1);
+});
+
+test('a withdrawal changes the final assessment without rewriting the earlier decisions or hiding cost',async t=>{
+  const {plan}=fixture(t);
+  const early=[];
+  const {goals:[goal]}=await studyHistory(plan([1,6]),{infer:async(_,input)=>{
+    if (input.seeds) return {raw:group([requestStep(input.seeds[0]),requestStep(input.seeds[1],'stop')]),tokens:1};
+    if (input.action) early.push(input);
+    if (input.goal) {
+      const [request,withdraw]=input.goal.steps;
+      const sent=input.records.find(e=>e.type==='send'&&e.state==='SENT');
+      return {raw:{status:'withdrawn',outcome:statement('User cancelled',withdraw.id),first:statement('Old error',request.id),
+        repair:statement('Stopped after feedback',withdraw.id),cost:statement('An extra reply',sent.id)},tokens:1};
+    }
+    return {raw:simulate(input),tokens:1};
+  }});
+  assert.equal(goal.assessment.status,'withdrawn');
+  assert.equal(goal.assessment.first.text,'Old error');
+  assert.equal(goal.assessment.cost.evidence[0],'S10');
+  assert.equal(goal.assessment.repair.evidence[0],'M6');
+  assert.doesNotMatch(JSON.stringify(early),/Stop working on it|withdraw/);
+});
+
+test('no reply, open authority conflicts and unverified receipt claims cannot become a successful delivery',async t=>{
+  const {plan}=fixture(t);
+  const lone=await studyHistory(plan([11]),{infer:async(_,input)=>({raw:simulate(input),tokens:1})});
+  assert.deepEqual(lone.goals[0].main,[11]);
+  assert.deepEqual(lone.goals[0].checks,[]);
+  assert.equal(lone.goals[0].assessment.status,'insufficient');
+  for (const status of ['accepted','unmet','sent','withdrawn']) {
+    const {goals:[g]}=await studyHistory(plan([11]),{infer:async(_,i)=>({
+      raw:i.goal?{status,outcome:statement('unsupported',i.goal.steps[0].id)}:simulate(i),tokens:1})});
+    assert.equal(g.assessment.status,'insufficient');
+    assert.doesNotMatch(g.assessment.outcome.text,/unsupported/);
+  }
+  for (const kind of ['conflict','feedback','accept']) {
+    const {goals:[g]}=await studyHistory(plan([1,4]),{infer:async(_,i)=>{
+      if (i.seeds) return {raw:group([requestStep(i.seeds[0]),requestStep(i.seeds[1],kind)],
+        kind==='conflict'?[{id:i.seeds[1],need:'permission'}]:[]),tokens:1};
+      if (i.goal) return {raw:{status:'accepted',outcome:statement('Confirmed',i.goal.steps[1].id,
+        i.records.find(r=>r.type==='send' && r.state==='SENT').id)},tokens:1};
+      return {raw:simulate(i),tokens:1};
+    }});
+    assert.equal(g.assessment.status,kind==='accept'?'accepted':'insufficient');
+  }
+  const {goals:[noReceipt]}=await studyHistory(plan([1,4]),{infer:async(_,i)=>{
+    if (i.seeds) return {raw:group([requestStep(i.seeds[0]),requestStep(i.seeds[1],'accept')]),tokens:1};
+    if (i.goal) return {raw:{status:'accepted',outcome:statement('Confirmed',i.goal.steps[1].id)},tokens:1};
+    return {raw:simulate(i),tokens:1};
+  }});
+  assert.equal(noReceipt.assessment.status,'insufficient');
+});
+
+test('reject invented references, a bot signing off and references to a later event',async t=>{
+  const {plan}=fixture(t);
+  const bad=async(p,wrong)=>assert.rejects(studyHistory(p,{infer:async(_,input)=>({raw:wrong(input),tokens:1})}),/invalid_assessment/);
+  await bad(plan(),()=>group([requestStep('M99999')]));
+  await bad(plan([7]),i=>group([requestStep(i.seeds[0],'accept')]));
+  await bad(plan([7]),i=>group([requestStep(i.seeds[0],'takeover')]));
+  await bad(plan(),i=>i.action?vote(i,'E99999'):simulate(i));
+  await bad(plan(),i=>i.goal?{status:'insufficient',outcome:statement('Invalid','E99999')}:simulate(i));
+});
+
+// The omitted requirement never reaches a Worker. It must already be in
+// the conversation-only pass, independently of the later SQL joins.
+test('two authors, one dispatch: check the unforwarded requirement against the actual delivery',async t=>{
+  const {db,plan,message,activity,line}=fixture(t);
+  const thread='guide';
+  message(21,1000,'Send the guide as a document',{thread});
+  message(22,1005,'Please include a public link too',{thread,sender:'second'});
+  message(23,1180,'The document has no link. Please fix it.',{thread,sender:'second'});
+  activity(30,'agent.turn_started',22,1010,{inboundSeqs:[21,22],
+    input:line(21,'Send the guide as a document',thread)+'\n'+line(22,'Please include a public link too',thread)});
+  const call=(id,name,seq,at,args)=>{
+    activity(id,'agent.tool_called',seq,at,{toolName:name,toolId:'call'+id,input:JSON.stringify(args)});
+    activity(id+1,'agent.tool_completed',seq,at+5,{toolName:name,toolId:'call'+id},'COMPLETED');
+  };
+  call(31,'task_route',22,1030,{role:'owner',task_id:'t8',trigger_ids:['evt21']});
+  db.exec(`
+    INSERT INTO task_inputs VALUES(8,'t8',21,'owner',1031,NULL,1,1040);
+    INSERT INTO task_rounds VALUES('t8',1,21,'done',1031,1100);
+    INSERT INTO task_reports VALUES(8,'t8',1,'done','Prepared document only',NULL,1099);
+    INSERT INTO task_report_deliveries VALUES(8,18);
+    INSERT INTO outbox VALUES(18,22,'message.reply','SENT',1140,1130,1140,
+      '{"message_id":"msg21","content":{"text":"Here is the document without a link"}}',
+      'lark','room','conv-guide','out-doc');
+  `);
+  activity(33,'agent.steered',null,1101,{inboundSeqs:[],input:
+    '[task report] task=t8 round=1 state=done title="Guide"\norigin: chat=room thread=guide msg=msg21 event=evt21\nsummary:\n| Prepared document only'});
+  call(34,'reply_message',22,1130,{message_id:'msg21'});
+  activity(36,'agent.steered',23,1185,{inboundSeqs:[23],input:line(23,'The document has no link. Please fix it.',thread)});
+  call(37,'reply_message',23,1190,{message_id:'msg23'});
+  const p=plan([21]);
+  assert.ok(p.initial.includes(22));
+  assert.equal(p.events.some(e=>e.seqs.includes(22) && ['assign','context','send'].includes(e.type)),false);
+  const decisions=[];
+  let dialogue,final;
+  const {goals:[g]}=await studyHistory(p,{infer:async(_,i)=>{
+    if (i.seeds) {
+      const rows=i.dialogue??i.records;
+      if (i.dialogue) dialogue=i;
+      const add=rows.find(m=>m.text==='Please include a public link too');
+      const complaint=rows.find(m=>m.text?.startsWith('The document has no link'));
+      assert.ok(add && complaint);
+      return {raw:group([requestStep(i.seeds[0]),requestStep(add.id,'add'),requestStep(complaint.id,'feedback')]),tokens:1};
+    }
+    if (i.action) {
+      decisions.push(i);
+      return {raw:vote(i),tokens:1};
+    }
+    final=i;
+    const add=i.goal.steps[1].id;
+    const sent=i.records.find(e=>e.type==='send' && e.state==='SENT');
+    return {raw:{status:'unmet',outcome:statement('The requested link was missing',add,sent.id),
+      first:statement('The second requirement was omitted',add,i.records.find(e=>e.type==='assign').id)},tokens:1};
+  }});
+  assert.doesNotMatch(JSON.stringify(dialogue),/task_route|assign|Worker|t8|handback|report|Prepared document/);
+  assert.deepEqual(g.main,[21,22,23]);
+  assert.equal(g.assessment.status,'unmet');
+  assert.deepEqual(g.assessment.outcome.evidence,['M22','S18']);
+  const [a,b]=final.goal.steps;
+  assert.deepEqual(final.records.find(r=>r.type==='assign').inputs,[a.id]);
+  assert.deepEqual(final.records.find(r=>r.type==='input').retained,[a.id,b.id]);
+  assert.deepEqual(decisions[0].confirmedRead,[a.id,b.id]);
+  assert.doesNotMatch(JSON.stringify(decisions[0]),/document only|without a link|Please fix/);
+  // A second pass that follows only Worker associations must not silently
+  // erase the other author's requirement from the independent reading.
+  const reconcile=async answer=>studyHistory(p,{infer:async(_,input)=>{
+    if (input.dialogue) {
+      const second=input.dialogue.find(m=>m.text==='Please include a public link too');
+      return {raw:group([requestStep(input.seeds[0]),requestStep(second.id,'add')]),tokens:1};
+    }
+    if (input.pending) {
+      const [id]=input.pending;
+      assert.equal(input.pending.length,1);
+      assert.equal(input.records.find(r=>r.id===id).text,'Please include a public link too');
+      assert.deepEqual(historyFormat(input).schema.required,[id]);
+      assert.ok(input.records.every(r=>r.type==='message'));
+      return {raw:answer ? {[id]:answer} : {},tokens:1};
+    }
+    if (input.proposals) return {raw:group([requestStep(input.seeds[0])]),tokens:1};
+    return {raw:simulate(input),tokens:1};
+  }});
+  await assert.rejects(reconcile(),/invalid_assessment/);
+  await assert.rejects(reconcile('guess'),/invalid_assessment/);
+  const kept=(await reconcile('keep')).goals[0];
+  assert.deepEqual(kept.main,[21,22]);
+  assert.equal(kept.steps[1].kind,'add');
+  assert.ok(!Object.hasOwn(kept,'pending'));
+  const context=(await reconcile('context')).goals[0];
+  assert.deepEqual(context.main,[21]);
+  assert.equal(context.steps[1].kind,'context');
+  const excluded=(await reconcile('exclude')).goals[0];
+  assert.deepEqual(excluded.steps.map(s=>s.id),['M21']);
+});
+
+test('the selected document retains the final questions without expanding the historical Router read',async t=>{
+  const {db,plan}=fixture(t);
+  const long='Review my plan. '+'正文 '.repeat(1800)+'Only at the end: verify the migration. https://example.test/private';
+  db.prepare('UPDATE connector_events SET content=? WHERE seq IN (1,2)').run(long);
+  const p=plan();
+  const selected=p.messages.find(m=>m.seq===1);
+  assert.match(selected.text,/^Review my plan.*中间内容已省略.*verify the migration/);
+  assert.ok(selected.text.length<=3020);
+  assert.doesNotMatch(selected.text,/example\.test/);
+  assert.doesNotMatch(p.messages.find(m=>m.seq===2).text,/verify the migration/);
+  let actions=0;
+  await studyHistory(p,{infer:async(prompt,input)=>{
+    if (input.focus) {
+      assert.match(prompt,/核对末尾/);
+      assert.equal(input.focus[0].text,selected.text);
+    }
+    if (input.action) {
+      actions++;
+      assert.doesNotMatch(JSON.stringify(input),/verify the migration/);
+    }
+    if (input.goal) assert.match(JSON.stringify(input.records),/verify the migration/);
+    return {raw:simulate(input),tokens:1};
+  }});
+  assert.ok(actions>0);
+  db.prepare('UPDATE connector_events SET content=? WHERE seq=1').run(long+' password: private_canary');
+  assert.throws(()=>plan(),/history_scope/);
+});
+
+test('a recorded context excerpt never authorises the rest of the original message',async t=>{
+  const {plan,message,line,db}=fixture(t);
+  message(70,90,'Include references. Unseen private continuation.',{sender:'other'});
+  const input=line(1,'Write a guide')+'\n[daemon context message_id=msg1: recent]\n'+
+    '- 2026-01-01T10:10Z from=Beth message_id=msg70: Include references.';
+  db.prepare('UPDATE activities SET detail_json=? WHERE id=1').run(JSON.stringify({inboundSeqs:[1],input}));
+  const views=[];
+  const {goals:[g]}=await studyHistory(plan([1]),{infer:async(_,i)=>{
+    if (i.seeds) {
+      const m=(i.dialogue??i.records).find(m=>m.text?.includes('references'));
+      return {raw:group([requestStep(m.id),requestStep(i.seeds[0],'add')]),tokens:1};
+    }
+    if (i.action) views.push(i);
+    return {raw:simulate(i),tokens:1};
+  }});
+  assert.deepEqual(g.main,[70,1]);
+  assert.equal(views[0].records[0].text,'Include references.');
+  assert.ok(views[0].confirmedRead.includes(views[0].records[0].id));
+  assert.doesNotMatch(JSON.stringify(views),/private continuation/);
+});
+
+test('removing one condition leaves the main request eligible for acceptance',async t=>{
+  const {plan,message}=fixture(t);
+  message(71,119,'Please include references too',{sender:'other'});
+  message(72,136,'No references needed. Just deliver the guide.');
+  message(73,407,'Guide received and accepted.');
+  const {goals:[g]}=await studyHistory(plan([1,71,72,73]),{infer:async(_,i)=>{
+    if (i.seeds) return {raw:group(i.seeds.map((id,k)=>requestStep(id,['request','add','withdraw','accept'][k]))),tokens:1};
+    if (i.goal) return {raw:{status:'accepted',outcome:statement('Guide received',i.goal.steps.at(-1).id,
+      i.records.find(r=>r.type==='send' && r.state==='SENT').id)},tokens:1};
+    return {raw:simulate(i),tokens:1};
+  }});
+  assert.equal(g.assessment.status,'accepted');
+});
+
+test('audit stops before a reliable call, not the later input write, send or receipt',async t=>{
+  const {db,plan,message,activity,line}=fixture(t);
+  const thread='calendar';
+  for (const [seq,at,text] of [[74,1010,'Organise a meeting'],[75,1041,'Send the minutes'],[76,1061,'Invite another person']]) {
+    message(seq,at,text,{thread});
+    activity(30+2*(seq-74)+(seq===76?1:0),seq===74?'agent.turn_started':'agent.steered',seq,at+1,
+      {inboundSeqs:[seq],input:line(seq,text,thread)});
+  }
+  activity(31,'agent.tool_called',74,1040,{toolName:'task_route',toolId:'route',
+    input:{trigger_ids:['evt74'],task_id:'t70',role:'owner'}});
+  activity(33,'agent.tool_completed',74,1050,{toolName:'task_route',toolId:'route',
+    output:'Routed 1 input(s) to t70 as owner'},'COMPLETED');
+  activity(34,'agent.tool_called',74,1060,{toolName:'reply_message',toolId:'reply',
+    input:{message_id:'msg74',decision_id:'evt74'}});
+  activity(36,'agent.tool_completed',74,1080,{toolName:'reply_message',toolId:'reply'},'COMPLETED');
+  db.exec(`
+    INSERT INTO task_inputs VALUES(37,'t70',74,'owner',1045,NULL,1,1047);
+    INSERT INTO task_rounds VALUES('t70',1,74,'done',1018,1120);
+    INSERT INTO outbox VALUES(58,74,'message.reply','SENT',1078,1065,1078,
+      '{"message_id":"msg74","content":{"text":"I have sent an invitation"}}','lark','room','conv-calendar','out-event');
+  `);
+  const views=[];
+  const {goals:[g]}=await studyHistory(plan([74,75,76]),{infer:async(_,i)=>{
+    if (i.seeds) return {raw:group(i.seeds.map((id,k)=>requestStep(id,k?'add':'request'))),tokens:1};
+    if (i.action) views.push(i);
+    return {raw:simulate(i),tokens:1};
+  }});
+  const moments=g.rows.filter(e=>e.choice).map(e=>[e.type,e.decisionAt,e.decisionActivity,e.at]);
+  assert.deepEqual(moments,[['assign',1040,31,1045],['send',1060,34,1078]]);
+  assert.equal(views.length,2);
+  const [assign,send]=views;
+  assert.doesNotMatch(JSON.stringify(assign),/Send the minutes|Invite another/);
+  assert.equal(send.records.at(-1).type,'send');
+  assert.equal(send.records.at(-1).state,undefined);
+  assert.match(JSON.stringify(send),/Send the minutes/);
+  assert.doesNotMatch(JSON.stringify(send),/Invite another/);
+});
+
+test('one proven call can have multiple input receipts, but similar calls and uncertain matches stay separate',async t=>{
+  const {db,plan,message,activity,line}=fixture(t);
+  const thread='team';
+  message(81,1010,'Write a schedule',{thread});
+  message(82,1015,'Use local dates',{thread,sender:'other'});
+  activity(30,'agent.turn_started',82,1020,{inboundSeqs:[81,82],
+    input:line(81,'Write a schedule',thread)+'\n'+line(82,'Use local dates',thread)});
+  const request=ids=>({trigger_ids:ids.map(s=>'evt'+s),task_id:'t80',role:'owner'});
+  function route(id,ids) {
+    const tool={toolName:'task_route',toolId:'route'+id};
+    activity(id,'agent.tool_called',82,1040,{...tool,input:request(ids)});
+    activity(id+1,'agent.tool_completed',82,1050,{...tool,output:'Routed '+ids.length+' input(s) to t80 as owner'},'COMPLETED');
+  }
+  route(31,[81,82]);
+  db.exec(`
+    INSERT INTO task_inputs VALUES(40,'t80',81,'owner',1045,NULL,1,1047),(41,'t80',82,'owner',1045,NULL,1,1047),
+      (42,'t81',81,'owner',1150,NULL,1,1155);
+    INSERT INTO task_rounds VALUES('t80',1,81,'done',1045,1100),('t81',1,81,'done',1150,1190);
+  `);
+  const views=[];
+  const {goals:[g]}=await studyHistory(plan([81,82]),{infer:async(_,i)=>{
+    if (i.seeds) return {raw:group(i.seeds.map((id,k)=>requestStep(id,k?'add':'request'))),tokens:1};
+    if (i.action) views.push(i);
+    return {raw:simulate(i),tokens:1};
+  }});
+  const choices=g.rows.filter(r=>r.choice && r.type==='assign');
+  assert.deepEqual(choices.map(e=>e.task),['t80','t81']);
+  assert.deepEqual(choices[0].seqs,[81,82]);
+  assert.deepEqual(choices[0].inputs.map(i=>[i.id,i.seq]),[[40,81],[41,82]]);
+  assert.deepEqual(views.map(i=>i.records.at(-1).inputs.length),[2,1]);
+  const dispatches=()=>localTimeline(plan([81,82])).rows.filter(e=>e.type==='assign' && e.task==='t80');
+  route(33,[81,82]);
+  assert.ok(dispatches().every(e=>e.ambiguousTime && !e.decisionActivity));
+  db.exec("DELETE FROM activities WHERE id>=31");
+  route(31,[81]);
+  route(33,[82]);
+  assert.deepEqual(dispatches().map(e=>e.decisionActivity),[31,33]);
+});
+
+async function serverFixture(t,respond) {
+  const f=fixture(t),historyDir=join(f.root,'separate'),old=join(f.root,'older'),config=join(f.root,'agents.json');
+  mkdirSync(old);
+  writeFileSync(join(old,'original.txt'),'prior analysis');
+  writeFileSync(config,JSON.stringify({version:1,defaultInstance:'demo',env:{},agents:[{
+    id:'demo',displayName:'Local',channel:'lark',profile:'demo',port:1,model:'mock',
+    dataDir:f.agent.dataDir,workspace:join(f.root,'work'),ovConfig:join(f.root,'ov.json'),
+  }]}));
+  const packets=[];
+  const fetchImpl=async(url,init)=>{
+    assert.equal(url,arkEndpoint);
+    assert.equal(init.headers.Authorization,'Bearer test-key');
+    const body=JSON.parse(init.body);
+    assert.equal(body.store,false);
+    assert.equal(body.model,ep);
+    assert.equal(body.tools,undefined);
+    const payload=JSON.parse(body.input[1].content);
+    packets.push(payload);
+    const result=await respond(payload,init);
+    return Response.json({status:'completed',usage:{total_tokens:11},
+      output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(result)}]}]});
+  };
+  const server=await createConsoleServer({port:0,apiKey:null,host:'127.0.0.1',readOnly:true,
+    env:{HOME:f.root,OV_SUPERAGENT_CONFIG:config},archiveWindow:{start,end,analysisDir:old},
+    qualityAnalysis:{fetchImpl,historyDir}});
+  t.after(()=>server.close());
+  const origin=new URL(server.url).origin;
+  const client=createConsoleClient({baseUrl:origin,fetch:(url,init)=>fetch(url,{...init,headers:{...init.headers,origin}})});
+  const api=client.instance('demo').analysis.history;
+  const call=(action,props={})=>api({action,...props});
+  async function done(){
+    for(let i=0;i<120;i++) {
+      const {job}=await call('status');
+      if (job && !['running','stopping'].includes(job.state)) return job;
+      await delay(12);
+    }
+    assert.fail('job did not complete');
+  }
+  return {...f,origin,client,old,historyDir,packets,call,done};
+}
+
+test('Ark receives a strict schema limited to the IDs of each independent request',async t=>{
+  const phases=new Set();
+  const {call,done}=await serverFixture(t,(input,init)=>{
+    const body=JSON.parse(init.body);
+    assert.equal(body.temperature,0);
+    const format=body.text.format;
+    assert.equal(format.type,'json_schema');
+    assert.equal(format.strict,true);
+    const {properties,required,additionalProperties}=format.schema;
+    assert.deepEqual(Object.keys(properties),required);
+    assert.equal(additionalProperties,false);
+    if (input.seeds) {
+      phases.add(input.dialogue?'group':'check');
+      const ids=(input.dialogue??input.records).filter(r=>r.type==='message').map(r=>r.id);
+      assert.equal(properties.goals.items.required[0],'question');
+      const step=properties.goals.items.properties.steps.items;
+      assert.deepEqual(new Set(step.properties.id.enum),new Set(ids));
+      assert.deepEqual(step.properties.id.enum.slice(0,input.seeds.length),input.seeds);
+      assert.deepEqual(input.focus.map(m=>m.id),input.seeds);
+      assert.deepEqual(properties.unrelated.items.enum,input.seeds);
+      assert.equal(!!properties.excluded,!!input.proposals);
+      if (input.proposals) assert.deepEqual(new Set(properties.excluded.items.enum),new Set(ids));
+    } else if (input.action) {
+      phases.add('decision');
+      assert.deepEqual(properties.evidence.items.enum,input.records.map(r=>r.id));
+      assert.deepEqual(properties.verdict.enum,['reasonable','risk','insufficient']);
+      assert.doesNotMatch(JSON.stringify(format),/milestones|accepted|outcome/);
+    } else {
+      phases.add('outcome');
+      assert.ok(properties.missing.anyOf.some(v=>v.type==='null'));
+      assert.deepEqual(properties.status.enum,input.statusOptions);
+      assert.ok(!input.statusOptions.includes('accepted'));
+      assert.ok(properties.feedback.items.properties.id.enum.every(id=>!input.background.includes(id)));
+    }
+    return simulate(input);
+  });
+  const p=await call('prepare',{days:7,seqs:[1]});
+  await call('start',{id:p.id,ep,key:'test-key',confirm:true});
+  assert.equal((await done()).state,'done');
+  assert.deepEqual([...phases],['group','check','decision','outcome']);
+});
+
+test('fall back only for the explicitly rejected option, within the same study and retry budget',async()=>{
+  const input={seeds:['M1'],dialogue:[{type:'message',id:'M1'}]};
+  const make=param=>{
+    const seen=[],temperatures=[];
+    const infer=arkJudge({ep,key:'test-key',responseFormat:historyFormat,temperature:0,fetchImpl:async(_,init)=>{
+      const body=JSON.parse(init.body);
+      seen.push(body.text?.format.type);
+      temperatures.push(body.temperature);
+      if (seen.length===1) return Response.json({error:{param,message:'private diagnostic'}},{status:400});
+      assert.doesNotMatch(JSON.stringify(body),/private diagnostic/);
+      return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'{}'}]}]});
+    }});
+    return {seen,temperatures,run:()=>inferStep(infer,'Use JSON',input,v=>v)};
+  };
+  const supported=make('text.format');
+  assert.equal((await supported.run()).calls,2);
+  assert.equal((await supported.run()).calls,1);
+  assert.deepEqual(supported.seen,['json_schema',undefined,undefined]);
+  assert.deepEqual(supported.temperatures,[0,0,0]);
+  const fixed=make('temperature');
+  assert.equal((await fixed.run()).calls,2);
+  assert.equal((await fixed.run()).calls,1);
+  assert.deepEqual(fixed.seen,['json_schema','json_schema','json_schema']);
+  assert.deepEqual(fixed.temperatures,[0,undefined,undefined]);
+  const other=make('model');
+  await assert.rejects(other.run(),/http_400/);
+  assert.deepEqual(other.seen,['json_schema']);
+});
+
+test('an invalid optional annotation is corrected once, then omitted without losing a supported outcome',async t=>{
+  const prompts=[];
+  const {call,done}=await serverFixture(t,(input,init)=>{
+    const raw=simulate(input);
+    if (!input.goal) return raw;
+    prompts.push(JSON.parse(init.body).input[0].content);
+    return {...raw,missing:prompts.length===1?'bad_private_detail':statement('invented','E9999')};
+  });
+  const p=await call('prepare',{days:7,seqs:[1]});
+  await call('start',{id:p.id,ep,key:'test-key',confirm:true});
+  const job=await done();
+  assert.equal(job.state,'done');
+  assert.equal(prompts.length,2);
+  assert.match(prompts[1],/missing 格式或引用错误/);
+  assert.doesNotMatch(prompts[1],/bad_private_detail/);
+  const saved=await call('open',{id:job.saved});
+  const summary=saved.goals[0].assessment;
+  assert.equal(summary.status,'sent');
+  assert.deepEqual(summary.omitted,['missing']);
+  assert.equal(summary.missing,null);
+  assert.ok(summary.outcome.evidence.includes('S10'));
+  assert.doesNotMatch(JSON.stringify(saved),/bad_private_detail|invented|E9999/);
+});
+
+test('a corrected annotation replaces the whole answer and invalid prose cannot create an issue',async t=>{
+  const {plan}=fixture(t);
+  let badAction,attempts=0,verdicts=0;
+  const {goals:[g]}=await studyHistory(plan(),{infer:async(_,input)=>{
+    let raw=simulate(input);
+    if (input.action && (badAction??=input.action)===input.action) {
+      verdicts++;
+      raw={...raw,verdict:'unknown_verdict',reason:'discard this guess'};
+    }
+    if (input.goal) {
+      assert.equal(input.checks.find(c=>c.id===badAction).verdict,'insufficient');
+      assert.doesNotMatch(JSON.stringify(input),/discard this guess/);
+      if (++attempts===1) raw={...raw,cost:statement('first response',input.goal.steps[0].id),missing:{}};
+      else raw={...raw,missing:statement('No sign-off',...raw.outcome.evidence)};
+    }
+    return {raw,tokens:1};
+  }});
+  assert.equal(verdicts,2);
+  assert.equal(attempts,2);
+  assert.equal(g.assessment.omitted,undefined);
+  assert.equal(g.assessment.cost,null);
+  assert.equal(g.assessment.missing.text,'No sign-off');
+  assert.equal(g.checks.filter(c=>c.verdict==='insufficient').length,1);
+});
+
+test('opening two history links keeps each preview independent, including after a failed read',async t=>{
+  const {packets,call}=await serverFixture(t,simulate);
+  const preview=seq=>call('prepare',{days:7,seqs:[seq]});
+  const [a,b]=await Promise.all([preview(1),preview(5)]);
+  assert.deepEqual(a.main,[1]);
+  assert.deepEqual(b.main,[5]);
+  assert.notEqual(a.id,b.id);
+  const [invalid,valid]=await Promise.allSettled([preview(99999),preview(1)]);
+  assert.equal(invalid.reason.code,'history_scope');
+  assert.deepEqual(valid.value.main,[1]);
+  assert.deepEqual(packets,[]);
+});
+
+test('saved reviews can be found by a later requirement but not by background messages or actions',async t=>{
+  const {call,done,packets}=await serverFixture(t,simulate);
+  const p=await call('prepare',{days:7,seqs:[1]});
+  await call('start',{id:p.id,ep,key:'test-key',confirm:true});
+  const {saved}=await done();
+  const before=packets.length;
+  const matching=async (start,end)=>(await call('list',{start,end})).items.map(item=>item.id);
+  assert.deepEqual(await matching(100,101),[saved]); // Original seed.
+  assert.deepEqual(await matching(200,230),[saved]); // #2 adds a requirement after the seed.
+  assert.deepEqual(await matching(230,250),[]); // #3 is background only.
+  assert.deepEqual(await matching(285,311),[]); // Report and send.
+  const item=await call('open',{id:saved});
+  assert.deepEqual([item.start,item.end,item.seqs],[p.start,p.end,[1]]);
+  assert.deepEqual(item.goals[0].main,[1,2]);
+  assert.equal(packets.length,before);
+});
+
+test('read-only local API previews, confirms one scoped run, reopens and removes only its own study',async t=>{
+  const {historyDir,old,packets,call,done,file,origin,client,db}=await serverFixture(t,simulate);
+  const savedBefore=readFileSync(file);
+  const p=await call('prepare',{days:7,seqs:[1]});
+  const legacy=await call('prepare',{days:7,seqs:[1],wide:false});
+  assert.equal(Object.hasOwn(p,'wide'),false);
+  assert.equal(legacy.wide,false);
+  assert.deepEqual(legacy.rows,p.rows);
+  assert.deepEqual(legacy.messages,p.messages);
+  assert.ok(p.estimate.chunks);
+  assert.deepEqual((await call('list',{days:7})).items,[]);
+  assert.ok((await call('inspect',{id:p.id,seq:2})).events.length);
+  assert.deepEqual(packets,[]);
+  const run={id:p.id,ep,key:'test-key',confirm:true};
+  const invalid=async (action,props,code='invalid_analysis')=>assert.rejects(call(action,props),e=>e.code===code);
+  await invalid('prepare',{days:7,seqs:[1],flags:{unanswered:1}});
+  await invalid('prepare',{days:7,seqs:[1],review:{verdict:'risk'}});
+  await invalid('start',{...run,input:'fake'});
+  await invalid('start',{...run,ep:'wrong_name'},'invalid_configuration');
+  await invalid('start',{...run,key:''},'analysis_key_required');
+  await invalid('start',{...run,confirm:false});
+  await invalid('point',{id:p.id,seq:1,activity:14});
+  await invalid('play',run);
+  await invalid('prepare',{days:7,seqs:[1,2]});
+  await invalid('prepare',{days:7,seqs:[1],wide:true});
+  await invalid('prepare',{days:7,seqs:[1],wide:'false'});
+  await invalid('prepare',{days:7,seqs:[1,2],wide:false});
+  await invalid('start',{...run,wide:false});
+  await invalid('open',{id:'../old'});
+  assert.equal(createConsoleClient({baseUrl:origin,source:'another'}).instance('demo').analysis,null);
+  const http=origin+'/api/instances/demo/quality/analysis/history';
+  for (const headers of [{},{origin:'https://external.invalid'},{origin,'x-forwarded-for':'127.0.0.1'}]) {
+    const res=await fetch(http,{method:'POST',headers:{'content-type':'application/json',...headers},body:'{"action":"status"}'});
+    assert.equal(res.status,403);
+  }
+  assert.deepEqual(packets,[]);
+  await call('start',run);
+  const result=await done();
+  assert.equal(result.state,'done',JSON.stringify(result));
+  assert.equal(result.tokens,packets.length*11);
+  assert.equal(result.calls,packets.length);
+  assert.ok(result.calls<=p.estimate.limit);
+  await invalid('start',run,'preview_expired');
+  const {items,window}=await call('list',{days:7});
+  assert.equal(items.length,1);
+  assert.equal(window.start,p.start);
+  assert.equal(window.end,p.end);
+  assert.deepEqual((await call('list',{start:250,end:500})).items,[]);
+  const id=items[0].id;
+  const read=await call('open',{id});
+  assert.equal(read.goals[0].assessment.status,'sent');
+  assert.deepEqual(items[0].goals[0].main,read.goals[0].main);
+  const stored=join(historyDir,readdirSync(historyDir)[0],id+'.json');
+  assert.doesNotMatch(readFileSync(stored,'utf8'),/test-key|hidden_payload|hidden_memory|private_message|unsent_draft/);
+  if (process.platform!=='win32') assert.equal(statSync(stored).mode & 0o777,0o600);
+  assert.equal((await call('list',{days:7})).items.length,1);
+  assert.deepEqual(readFileSync(file),savedBefore);
+  await invalid('remove',{id,confirm:false});
+  assert.deepEqual(await call('remove',{id,confirm:true}),{removed:true});
+  assert.equal((await call('list',{days:7})).items.length,0);
+  assert.equal(readFileSync(join(old,'original.txt'),'utf8'),'prior analysis');
+});
+
+test('resuming a failed study requires confirmation and reuses only validated steps in the same preview',async t=>{
+  let decisions=0;
+  const {call,done,packets}=await serverFixture(t,input=>{
+    if (input.action && ++decisions>=2 && decisions<=3) {
+      return {...vote(input),evidence:['invented_private_reference'],reason:'private_bad_answer'};
+    }
+    return simulate(input);
+  });
+  const p=await call('prepare',{days:7,seqs:[1]});
+  const run={id:p.id,ep,key:'test-key',confirm:true};
+  await assert.rejects(call('resume',{id:p.id}),e=>e.code==='preview_expired');
+  await call('start',run);
+  const failed=await done();
+  assert.deepEqual([failed.state,failed.error,failed.stage,failed.step,failed.problem],
+    ['failed','invalid_assessment','decision',2,'evidence']);
+  assert.equal(failed.retry.steps,packets.length-2);
+  assert.equal(failed.calls,packets.length);
+  assert.equal(failed.tokens,packets.length*11);
+  assert.deepEqual(packets.at(-1),packets.at(-2));
+  assert.deepEqual((await call('list',{days:7})).items,[]);
+  const id=failed.retry.id;
+  const retry=await call('resume',{id});
+  assert.deepEqual(retry.messages,p.messages);
+  assert.deepEqual(retry.resume,{model:ep,steps:failed.retry.steps});
+  assert.doesNotMatch(JSON.stringify([failed,retry]),/test-key|invented_private_reference|private_bad_answer|checkpoint/);
+  await assert.rejects(call('start',run),e=>e.code==='preview_expired');
+  await assert.rejects(call('start',{...run,id,ep:'ep-new-model'}),e=>e.code==='invalid_configuration');
+  await assert.rejects(call('start',{...run,id,confirm:false}),e=>e.code==='invalid_analysis');
+  assert.equal(packets.length,failed.calls);
+  await call('start',{...run,id});
+  const finished=await done();
+  assert.equal(finished.state,'done');
+  assert.equal(finished.reused,failed.retry.steps);
+  assert.deepEqual(packets[failed.calls],packets[failed.calls-1]);
+  assert.equal(packets.filter(p=>p.dialogue).length,1);
+  assert.equal(finished.calls,packets.length-failed.calls);
+  const saved=await call('open',{id:finished.saved});
+  assert.equal(saved.calls,packets.length);
+  assert.equal(saved.tokens,packets.length*11);
+  assert.equal(saved.goals[0].assessment.status,'sent');
+  assert.doesNotMatch(JSON.stringify(saved),/test-key|invented_private_reference|private_bad_answer|checkpoint/);
+  await assert.rejects(call('start',{...run,id}),e=>e.code==='preview_expired');
+  await assert.rejects(call('resume',{id}),e=>e.code==='preview_expired');
+});
+
+test('stopping an analysis prevents follow-up calls and committing partial results',async t=>{
+  const {call,done,packets}=await serverFixture(t,(_,init)=>new Promise((_,reject)=>{
+    init.signal.addEventListener('abort',()=>reject(new Error('aborted')),{once:true});
+  }));
+  const p=await call('prepare',{days:7,seqs:[1]});
+  const args={id:p.id,ep,key:'test-key',confirm:true};
+  const {job}=await call('start',args);
+  await assert.rejects(call('start',args),e=>e.code==='analysis_busy');
+  await call('cancel',{id:job.id});
+  assert.equal((await done()).state,'stopped');
+  assert.equal(packets.length,1);
+  assert.deepEqual((await call('list',{days:7})).items,[]);
+});

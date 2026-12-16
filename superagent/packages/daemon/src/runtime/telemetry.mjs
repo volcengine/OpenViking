@@ -132,6 +132,14 @@ export class Telemetry {
     this._flushNote();
   }
 
+  // Deliberately exclude the compacted summary and the original transcript.
+  contextCompacted() {
+    this._record('agent.context_compacted', {
+      inboundSeq: this.turn.lastSeq,
+      metadata: { runtime: this.runtime },
+    });
+  }
+
   // A finished block of the model's reasoning, for a CLI that shows it. The
   // row is kept without the text too: it says the model was thinking.
   thinking(text) {
@@ -182,6 +190,18 @@ export class Telemetry {
 
   // The turn's counts so far; a later value of a count replaces an earlier one.
   usage(counts) {
+    // Input and cache reads describe one snapshot. Output-only updates
+    // (Droid) leave it alone, but a new call cannot inherit old cache reads.
+    if ('inputTokens' in counts) {
+      const usage = this.turn.usage;
+      delete usage.inputTokens;
+      delete usage.cachedInputTokens;
+      if (counts.inputScope === 'turn' || counts.inputScope === 'lastCall') {
+        usage.inputScope = counts.inputScope;
+      } else {
+        delete usage.inputScope;
+      }
+    }
     for (const name of USAGE_COUNTS) {
       if (Number.isFinite(counts[name])) this.turn.usage[name] = counts[name];
     }

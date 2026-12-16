@@ -202,7 +202,7 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
       turn.usage.inputTokens += usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
       turn.usage.cachedInputTokens += usage.cache_read_input_tokens ?? 0;
       turn.usage.outputTokens += usage.output_tokens ?? 0;
-      host.usage({ ...turn.usage, costUsd: message.total_cost_usd });
+      host.usage({ inputScope: 'turn', ...turn.usage, costUsd: message.total_cost_usd });
     }
     if (!turn.lifecycle) {
       // This CLI does not say which messages a run read: by its result it is
