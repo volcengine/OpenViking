@@ -397,3 +397,35 @@ test('resolveDecisionPresentation differentiates reply, running, queued, task, s
   assert.equal(unrecorded.answerTone, 'tone-warn');
   assert.equal(unrecorded.tagKind, 'warn');
 });
+
+test('Activity summary renders scheduling mode as a single read-only status chip without a misleading settings-link seg-pill', async () => {
+  const [js, css] = await Promise.all([
+    readFile(new URL('../console/console.js', import.meta.url), 'utf8'),
+    readFile(new URL('../console/console.css', import.meta.url), 'utf8'),
+  ]);
+
+  const schedulerHelper = js.slice(js.indexOf('function schedulerChip('), js.indexOf('function schedulerChip(') + 320);
+  assert.match(schedulerHelper, /h\('span',\s*\{\s*class:\s*`chip\$\{tone\}\s+conv-scheduler-chip`,\s*title:\s*desc\s*\},\s*schedulerLabel\(mode\)\)/);
+  assert.doesNotMatch(schedulerHelper, /#\/settings/);
+  assert.doesNotMatch(schedulerHelper, /seg-pill/);
+
+  const summarySection = js.slice(js.indexOf('function drawSummary('), js.indexOf('drawSummary(data);'));
+  assert.match(summarySection, /schedulerChip\(scheduler\)/);
+  assert.doesNotMatch(summarySection, /class:\s*'seg-pill'/);
+  assert.doesNotMatch(summarySection, /#\/settings/);
+
+  // No segmented pill anywhere in console.js should disguise a jump to #/settings.
+  assert.doesNotMatch(js, /seg-pill[^;\n]*#\/settings|#\/settings[^;\n]*seg-pill/);
+  assert.match(css, /\.conv-scheduler-chip\s*\{\s*cursor:\s*default;\s*\}/);
+
+  // Activity toolbar drops the redundant #/router-review link and moves load-older to the feed edge matching sortDesc.
+  const toolbarSection = js.slice(js.indexOf("h('div', { class: 'conv-toolbar' }"), js.indexOf('if (focusSeq != null) {'));
+  assert.doesNotMatch(toolbarSection, /#\/router-review/);
+  assert.doesNotMatch(toolbarSection, /\bolderButton\b/);
+
+  const drawListSection = js.slice(js.indexOf('function drawList() {'), js.indexOf('function preserveScrollDuring('));
+  assert.match(drawListSection, /olderButton\.classList\.toggle\('is-down',\s*sortDesc\)/);
+  assert.match(drawListSection, /if \(cursor\)\s*\{\s*if \(sortDesc\) nodes\.push\(olderWrap\);\s*else nodes\.unshift\(olderWrap\);\s*\}/);
+  assert.match(css, /\.history-link\.is-down::before\s*\{/);
+  assert.match(css, /\.conv-more\s*\{/);
+});

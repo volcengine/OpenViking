@@ -300,6 +300,11 @@ function effortInline(item, defaultLabel = t("默认"), { compactFollow = false 
 function runtimeChip(runtime) {
   return h('span', { class: 'chip chip-brand' }, runtimeIcon(runtime), runtimeLabel(runtime));
 }
+function schedulerChip(mode) {
+  const tone = mode === 'workers' ? ' info' : '';
+  const desc = SCHEDULER_TEXT[mode]?.[1] || null;
+  return h('span', { class: `chip${tone} conv-scheduler-chip`, title: desc }, schedulerLabel(mode));
+}
 
 function channelInline(id, text = CHANNEL_LABELS[id] ?? id) {
   return h('span', { class: 'inline-brand' },
@@ -719,9 +724,7 @@ async function renderConversation(seq) {
         h('div', { class: 'conv-summary-item' }, h('span', {}, 'Router'), runtimeChip(snapshot.router?.runtime),
           snapshot.currentEpoch != null ? h('span', { class: 'num' }, `Epoch ${snapshot.currentEpoch}`) : null),
         h('div', { class: 'conv-summary-item' }, h('span', {}, t("调度")),
-          h(sourceState.id ? 'span' : 'a', { class: 'seg-pill', href: sourceState.id ? null : '#/settings', title: sourceState.id ? null : t("在实例设置中修改调度模式") },
-            h('span', { class: scheduler !== 'workers' ? 'active' : '' }, schedulerLabel(scheduler === 'workers' ? 'inbox' : scheduler)),
-            h('span', { class: scheduler === 'workers' ? 'active' : '' }, schedulerLabel('workers'))))));
+          schedulerChip(scheduler))));
   }
   drawSummary(data);
 
@@ -732,6 +735,7 @@ async function renderConversation(seq) {
   const notice = h('div', { class: 'banner bad', role: 'status', hidden: true });
   const olderLabel = t("加载更早的消息");
   const olderButton = h('button', { class: 'history-link', type: 'button', onclick: loadOlder }, olderLabel);
+  const olderWrap = h('div', { class: 'conv-more' }, olderButton);
 
   async function loadOlder() {
     if (!cursor || olderButton.disabled || seq !== state.seq) return;
@@ -746,11 +750,15 @@ async function renderConversation(seq) {
         loadedOlder = true;
       }
       cursor = page.nextBefore;
-      drawList();
+      preserveScrollDuring(drawList);
     } catch (error) {
       if (seq !== state.seq) return;
       if (error?.status === 401) showLogin();
-      else { notice.textContent = errorText(error); notice.hidden = false; }
+      else {
+        notice.textContent = errorText(error);
+        notice.hidden = false;
+        notice.scrollIntoView?.({ block: 'nearest' });
+      }
     } finally {
       olderButton.disabled = false;
       olderButton.textContent = olderLabel;
@@ -814,6 +822,7 @@ async function renderConversation(seq) {
     }, label, h('span', { class: 'tab-count num' }, n))));
     sortBtn.textContent = sortDesc ? t("最新在前 ↓") : t("最早在前 ↑");
     olderButton.hidden = !cursor;
+    olderButton.classList.toggle('is-down', sortDesc);
 
     const filtered = rounds.filter((round) => {
       if (filter === 'reviewed') return Boolean(reviewOf(round)?.decision);
@@ -878,6 +887,10 @@ async function renderConversation(seq) {
       }));
     });
     if (!ordered.length) nodes.push(h('div', { class: 'empty' }, filter === 'reviewed' ? t("当前筛选下暂无活动记录") : t("还没有收到消息。")));
+    if (cursor) {
+      if (sortDesc) nodes.push(olderWrap);
+      else nodes.unshift(olderWrap);
+    }
     listWrap.replaceChildren(...nodes);
   }
 
@@ -923,8 +936,7 @@ async function renderConversation(seq) {
     h('section', { class: 'panel' },
       h('div', { class: 'conv-toolbar' },
         tabs,
-        h('a', { class: 'link', href: '#/router-review' }, t("按群和话题查看 ›")),
-        h('div', { class: 'conv-toolbar-right' }, olderButton, sortBtn, h('span', { class: 'conv-dir-hint' }, t("左：入站消息 → 右：AI 决策与回复")))),
+        h('div', { class: 'conv-toolbar-right' }, sortBtn, h('span', { class: 'conv-dir-hint' }, t("左：入站消息 → 右：AI 决策与回复")))),
       notice, listWrap));
   if (focusSeq != null) {
     requestAnimationFrame(() => {
