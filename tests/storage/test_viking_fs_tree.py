@@ -436,13 +436,12 @@ async def test_tree_agent_structure(monkeypatch, fs):
     lookup = AsyncMock(return_value={"viking://resources/a": "File summary"})
     fs.vector_store = SimpleNamespace(get_l2_abstracts_by_uris=lookup)
 
-    light = await fs.tree("viking://resources", output="agent", ctx=_default_ctx())
-    assert all(not {"size", "mode", "modTime", "abstract"} & entry.keys() for entry in light)
-    summary.assert_not_awaited()
-    lookup.assert_not_awaited()
-    result = await fs.tree(
-        "viking://resources", output="agent", detail="full", include_abstract=True, ctx=_default_ctx()
-    )
+    light = await fs.tree("viking://resources", output="agent", abs_limit=5, ctx=_default_ctx())
+    assert all(not {"size", "mode", "modTime"} & entry.keys() for entry in light)
+    assert [entry["abstract"] for entry in light] == ["Fi...", "L0..."]
+    summary.reset_mock()
+    lookup.reset_mock()
+    result = await fs.tree("viking://resources", output="agent", detail="full", ctx=_default_ctx())
 
     assert result == [
         {
@@ -457,7 +456,7 @@ async def test_tree_agent_structure(monkeypatch, fs):
         },
         {
             "uri": "viking://resources/sub",
-            "size": 999,
+            "size": 0,
             "mode": 0o755,
             "isDir": True,
             "modTime": "2026-01-01T00:00:00.000Z",
@@ -597,7 +596,6 @@ async def test_ls_agent_preserves_metadata_acl_and_summary_controls(monkeypatch,
         "viking://resources",
         output="agent",
         detail="full",
-        include_abstract=True,
         abs_limit=256,
         show_all_hidden=False,
         ctx=_default_ctx(),

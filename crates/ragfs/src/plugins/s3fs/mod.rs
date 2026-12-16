@@ -715,7 +715,7 @@ impl FileSystem for S3FileSystem {
                 name: name.to_string(),
                 size: Some(obj.size as u64),
                 mode: Some(0o644),
-                mod_time: obj.last_modified,
+                mod_time: Some(obj.last_modified),
                 is_dir: false,
             });
         }
@@ -733,7 +733,7 @@ impl FileSystem for S3FileSystem {
                 name: name.to_string(),
                 size: Some(0),
                 mode: Some(0o755),
-                mod_time: None,
+                mod_time: Some(SystemTime::now()),
                 is_dir: true,
             });
         }
@@ -783,7 +783,7 @@ impl FileSystem for S3FileSystem {
                     name: Self::file_name(&normalized),
                     size: Some(meta.size as u64),
                     mode: Some(0o644),
-                    mod_time: Some(meta.last_modified.unwrap_or(std::time::UNIX_EPOCH)),
+                    mod_time: Some(meta.last_modified),
                     is_dir: false,
                 };
                 self.stat_cache

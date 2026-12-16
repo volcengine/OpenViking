@@ -2286,7 +2286,7 @@ class _OpsMixin:
         Returns:
             Entries in the requested output format.
         """
-        load_abstract = include_abstract is True
+        load_abstract = output == "agent" if include_abstract is None else include_abstract
         if output == "original":
             if extra_fields:
                 await self._augment_entries_extra_fields(entries, extra_fields, ctx=ctx)
@@ -2322,9 +2322,10 @@ class _OpsMixin:
                     "uri": entry.get("uri", ""),
                     "isDir": is_dir,
                 }
-                for key in ("size", "mode"):
-                    if entry.get(key) is not None:
-                        item[key] = entry[key]
+                if entry.get("size") is not None:
+                    item["size"] = 0 if is_dir else entry["size"]
+                if entry.get("mode") is not None:
+                    item["mode"] = entry["mode"]
                 if (mtime := _listing_mtime(entry)) is not None:
                     item["modTime"] = format_iso8601(mtime)
                 if recursive:
@@ -2835,7 +2836,7 @@ class _OpsMixin:
             uri: Viking URI
             output: str = "original"
             abs_limit: Maximum returned abstract length
-            include_abstract: Include directory L0 abstracts and file abstracts
+            include_abstract: Include directory L0 abstracts and file abstracts; defaults to the output format
             include_overview: Include directory L1 overviews
             overview_limit: Maximum returned overview length
             show_all_hidden: bool = False (list all hidden files, like -a)

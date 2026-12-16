@@ -53,9 +53,9 @@ OpenViking 提供类 Unix 的文件系统操作来管理上下文。
 | simple | bool | 否 | False | 仅返回相对路径 |
 | recursive | bool | 否 | False | 递归列出所有子目录 |
 | output | str | 否 | HTTP：`agent`；SDK：`original` | 输出格式：`agent` 或 `original` |
-| detail | str | 否 | 未设置 | 使用 `full` 返回可用的大小、文件模式和修改时间 |
+| detail | str | 否 | `full` | 使用 `none` 省略大小、文件模式和修改时间 |
 | abs_limit | int | 否 | 256 | 返回的摘要最大长度 |
-| include_abstract | bool | 否 | 未设置 | 是否返回目录 L0 摘要和文件摘要 |
+| include_abstract | bool | 否 | 未设置 | 是否返回目录 L0 摘要和文件摘要。未设置时沿用旧 `output` 语义（`agent` 返回，`original` 不返回） |
 | include_overview | bool | 否 | 未设置 | 是否返回目录 L1 概览。未设置时不返回 |
 | overview_limit | int | 否 | 4000 | 返回的概览最大长度 |
 | show_all_hidden | bool | 否 | False | 像 `-a` 一样包含隐藏文件 |
@@ -68,9 +68,9 @@ OpenViking 提供类 Unix 的文件系统操作来管理上下文。
 | include_tags | bool | 否 | False | 不按标签过滤时，也返回 tags |
 | tags | string[] | 否 | 未设置 | 仅返回同时匹配全部 `k=v` 检索标签的条目 |
 
-`detail` 与 `output` 独立，不影响分页。省略 `detail`，或在 Python SDK 中传入 `detail=None`，效果与 `detail=none` 相同，返回精简列表。传入 `detail=full` 返回可用的大小、文件模式和修改时间，其中目录大小为 `null`，空文件大小为 `0`。指定 `sort_by=mtime` 时，即使传入 `detail=none`，`ls` 也会返回详情。无效的 `detail` 值返回 HTTP 400（`INVALID_ARGUMENT`）。
+`detail` 与 `output` 独立，不影响分页。HTTP 默认使用 `full`；在 Python SDK 中传入 `detail=None` 会省略该参数，沿用 HTTP 默认值。传入 `detail=none` 返回精简列表，省略大小、文件模式和修改时间。详情模式中，`original` 保留后端返回的目录大小，`agent` 的目录大小为 `0`；两种格式的空文件大小均为 `0`。指定 `sort_by=mtime` 时，即使传入 `detail=none`，`ls` 也会返回详情。无效的 `detail` 值返回 HTTP 400（`INVALID_ARGUMENT`）。
 
-`tags` 使用 AND 语义，并在 `offset` 和 `limit` 前应用。摘要和概览只附加到分页选中的条目，不占用 `node_limit`。文件摘要读取向量库 L2 记录的 `abstract` 字段；未索引或没有摘要的文件返回空字符串，列举时不会现场生成摘要。目录摘要读取 `.abstract.md`；概览仍仅适用于目录，文件的 `overview` 为空。传入 `include_abstract=true` 获取摘要。带 tags 过滤的响应会返回 `tags`；未过滤时需传 `include_tags=true`（CLI：`-f tags`）才返回它们。HTTP 的 `simple=true` 保持仅返回路径；CLI 同时指定 `--simple` 和 `--fields` 时会获取条目对象，再按指定列输出。
+`tags` 使用 AND 语义，并在 `offset` 和 `limit` 前应用。摘要和概览只附加到分页选中的条目，不占用 `node_limit`。文件摘要读取向量库 L2 记录的 `abstract` 字段；未索引或没有摘要的文件返回空字符串，列举时不会现场生成摘要。目录摘要读取 `.abstract.md`；概览仍仅适用于目录，文件的 `overview` 为空。显式传入 `include_abstract=true|false` 会覆盖 `output` 隐含的旧行为。带 tags 过滤的响应会返回 `tags`；未过滤时需传 `include_tags=true`（CLI：`-f tags`）才返回它们。HTTP 的 `simple=true` 保持仅返回路径；CLI 同时指定 `--simple` 和 `--fields` 时会获取条目对象，再按指定列输出。
 
 **条目结构（`detail=full`）**
 
@@ -277,9 +277,9 @@ HTTP 响应中的 `result` 保持为条目数组。`has_more=true` 表示在应�
 |------|------|------|--------|------|
 | uri | str | 是 | - | 文件或目录的 Viking URI |
 | output | str | 否 | HTTP：`agent`；SDK：`original` | 输出格式：`agent` 或 `original` |
-| detail | str | 否 | 未设置 | 使用 `full` 返回可用的大小、文件模式和修改时间 |
+| detail | str | 否 | `full` | 使用 `none` 省略大小、文件模式和修改时间 |
 | abs_limit | int | 否 | HTTP：256；SDK：128 | 返回的摘要最大长度 |
-| include_abstract | bool | 否 | 未设置 | 是否返回目录 L0 摘要和文件摘要 |
+| include_abstract | bool | 否 | 未设置 | 是否返回目录 L0 摘要和文件摘要。未设置时沿用旧 `output` 语义（`agent` 返回，`original` 不返回） |
 | include_overview | bool | 否 | 未设置 | 是否返回目录 L1 概览。未设置时不返回 |
 | overview_limit | int | 否 | 4000 | 返回的概览最大长度 |
 | show_all_hidden | bool | 否 | False | 像 `-a` 一样包含隐藏文件 |
@@ -292,7 +292,7 @@ HTTP 响应中的 `result` 保持为条目数组。`has_more=true` 表示在应�
 | include_tags | bool | 否 | False | 不按标签过滤时，也返回 tags |
 | tags | string[] | 否 | 未设置 | 仅保留同时匹配全部 `k=v` 检索标签的节点 |
 
-目录过滤和 `tags` 均在 `offset`、`limit` 前应用。摘要和概览不占用 `node_limit`。与 `ls` 一样，文件摘要读取向量库 L2 记录，缺失时为空；概览仍仅适用于目录。传入 `include_abstract=true` 获取摘要。带 tags 过滤的响应会返回 `tags`；未过滤时需传 `include_tags=true` 才返回它们。
+目录过滤和 `tags` 均在 `offset`、`limit` 前应用。摘要和概览不占用 `node_limit`。与 `ls` 一样，文件摘要读取向量库 L2 记录，缺失时为空；概览仍仅适用于目录。显式传入 `include_abstract=true|false` 会覆盖 `output` 隐含的旧行为。带 tags 过滤的响应会返回 `tags`；未过滤时需传 `include_tags=true` 才返回它们。
 
 
 **Python SDK (HTTP)**
@@ -390,7 +390,7 @@ ov tree viking://resources/my-project/ \
   "result": [
     {
       "name": "docs",
-      "size": null,
+      "size": 0,
       "isDir": true,
       "rel_path": "docs/",
       "uri": "viking://resources/docs/",

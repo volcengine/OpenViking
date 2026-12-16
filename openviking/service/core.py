@@ -1296,6 +1296,7 @@ class OpenVikingService:
             raise InvalidArgumentError("Consistency check only supports directory URIs.")
         entries = await self._viking_fs.tree(
             uri,
+            detail="full",
             show_all_hidden=True,
             node_limit=None,
             level_limit=None,

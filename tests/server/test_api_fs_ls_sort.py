@@ -47,6 +47,7 @@ async def test_ls_sorts_before_applying_offset_and_node_limit(client, service):
         params={
             "uri": root_uri,
             "output": "original",
+            "detail": "none",
             "node_limit": 200,
             "sort_by": "mtime",
             "sort_order": "desc",
@@ -57,6 +58,7 @@ async def test_ls_sorts_before_applying_offset_and_node_limit(client, service):
         params={
             "uri": root_uri,
             "output": "original",
+            "detail": "none",
             "offset": 1,
             "node_limit": 2,
             "sort_by": "name",
@@ -67,7 +69,7 @@ async def test_ls_sorts_before_applying_offset_and_node_limit(client, service):
     assert mtime_response.status_code == 200
     first = mtime_response.json()["result"][0]
     assert first["name"] == "zz-newest"
-    assert first["size"] is None and first["mtime"]
+    assert first["size"] == 0 and first["mtime"]
     assert response.status_code == 200
     entries = response.json()["result"]
     assert [entry["name"] for entry in entries] == ["tasks", "a-299"]

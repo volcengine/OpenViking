@@ -147,7 +147,6 @@ async def _list_skills_from_root(
             root_uri,
             ctx=ctx,
             output="agent",
-            include_abstract=True,
             abs_limit=1024,
             # The internal history directory must not consume the caller's Skill quota.
             node_limit=node_limit + 1,
@@ -336,6 +335,8 @@ async def _list_skill_files(
         page = await service.fs.ls(
             current_uri,
             ctx=ctx,
+            output="agent",
+            abs_limit=1024,
             detail="full",
             show_all_hidden=True,
             node_limit=child_limit,

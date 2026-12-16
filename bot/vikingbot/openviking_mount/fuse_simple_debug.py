@@ -137,21 +137,19 @@ if FUSE_AVAILABLE:
                 parent_uri = self._path_to_uri(parent_path)
                 name = Path(path).name
 
-                items = self.mount._client.ls(parent_uri)
+                items = self.mount._list_for_getattr(parent_uri)
 
                 for item in items:
                     if isinstance(item, dict):
                         item_name = item.get("name", "")
                         is_dir = item.get("isDir", False)
-                        size = 0 if is_dir else item.get("size")
+                        size = item.get("size", 0)
                     else:
                         item_name = str(item)
                         is_dir = False
                         size = 0
 
                     if item_name == name:
-                        if size is None:
-                            size = self.mount._client.stat(self._path_to_uri(path))["size"]
                         mode = stat.S_IFDIR | 0o755 if is_dir else stat.S_IFREG | 0o644
                         result = {
                             "st_mode": mode,

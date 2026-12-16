@@ -38,7 +38,7 @@ where
     F: Fn(&str) -> String,
 {
     let mut seen_dirs = HashSet::new();
-    let mut entries: Vec<(String, bool, u64, Option<SystemTime>)> = Vec::new();
+    let mut entries: Vec<(String, bool, u64, SystemTime)> = Vec::new();
 
     for obj in objects {
         let raw_path = key_to_path(&obj.key);
@@ -54,7 +54,7 @@ where
                 continue;
             }
             if seen_dirs.insert(dir_path.clone()) {
-                entries.push((dir_path, true, 0, obj.last_modified));
+                entries.push((dir_path, true, 0, SystemTime::now()));
             }
         } else {
             let file_path = raw_path;
@@ -70,7 +70,7 @@ where
             for i in 1..rel_parts.len() {
                 let dir_path = format!("{}/{}", base, rel_parts[..i].join("/"));
                 if seen_dirs.insert(dir_path.clone()) {
-                    entries.push((dir_path, true, 0, None));
+                    entries.push((dir_path, true, 0, SystemTime::now()));
                 }
             }
         }
@@ -138,7 +138,7 @@ where
                 name,
                 size: Some(*size),
                 mode: Some(if *is_dir { 0o755 } else { 0o644 }),
-                mod_time: *mod_time,
+                mod_time: Some(*mod_time),
                 is_dir: *is_dir,
             },
             extra: std::collections::HashMap::new(),
@@ -202,7 +202,7 @@ mod tests {
         client::ObjectMeta {
             key: key.to_string(),
             size,
-            last_modified: Some(std::time::SystemTime::now()),
+            last_modified: std::time::SystemTime::now(),
             is_dir_marker,
         }
     }
@@ -243,7 +243,7 @@ mod tests {
         assert_eq!(dir.rel_path, "mydir");
         assert_eq!(dir.info.size, Some(0));
         assert_eq!(dir.info.mode, Some(0o755));
-        assert_eq!(dir.info.mod_time, objects[0].last_modified);
+        assert!(dir.info.mod_time.is_some());
     }
 
     #[test]
@@ -257,7 +257,7 @@ mod tests {
                 .unwrap();
         assert_eq!(result.len(), 2);
         assert!(result[0].info.is_dir);
-        assert!(result[0].info.mod_time.is_none());
+        assert!(result[0].info.mod_time.is_some());
         assert!(result[1].info.is_dir == false);
     }
 

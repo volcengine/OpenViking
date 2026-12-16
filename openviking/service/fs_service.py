@@ -456,7 +456,9 @@ class FSService:
             include_abstract, include_overview = False, False
 
         use_simple_paths = simple and not fields
-        want_abstract = not use_simple_paths and include_abstract is True
+        want_abstract = not use_simple_paths and (
+            output == "agent" if include_abstract is None else bool(include_abstract)
+        )
         prefetched_abstracts: Optional[Dict[str, str]] = {} if want_abstract else None
         normalized_tags = normalize_search_tags(tags, discard_invalid=True) if tags else []
         want_tags = False if use_simple_paths else (include_tags or bool(tags) or "tags" in fields)

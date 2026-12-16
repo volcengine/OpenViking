@@ -7,8 +7,8 @@ OpenViking 的所有重要变更都将记录在此文件中。
 
 ## 未发布
 
-- **目录列举默认精简**：`ls` 和 `tree` 默认省略大小、权限和修改时间。
-  依赖这些字段的调用请在 CLI 加 `--long`，或通过 HTTP/SDK 请求 `detail=full`。
+- **精简目录列举**：CLI 的 `ls` 和 `tree` 默认省略大小、权限和修改时间，加 `--long` 查看详情。
+  HTTP 默认仍返回详情；通过 HTTP 或 SDK 传 `detail=none` 可请求精简列表。
   见[文件系统参考](../api/03-filesystem.md#ls)。
 - **LangGraph Store 发现错误**：非语义 `search()` 和 `list_namespaces()` 现在会传播
   后端文件列表查询失败，包括权限和服务不可用错误。明确不存在的命名空间根路径仍返回空结果。

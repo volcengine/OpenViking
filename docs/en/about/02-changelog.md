@@ -7,10 +7,10 @@ This changelog is automatically generated from [GitHub Releases](https://github.
 
 ## Unreleased
 
-- **Compact directory listings by default**: `ls` and `tree` omit size, mode,
-  and modification time by default. Consumers that use these fields should
-  request `--long` in the CLI or `detail=full` via HTTP/SDK. See the
-  [filesystem reference](../api/03-filesystem.md#ls).
+- **Compact directory listings**: The CLI `ls` and `tree` omit size, mode, and
+  modification time by default; use `--long` to show them. HTTP keeps full
+  detail by default. Pass `detail=none` over HTTP or through an SDK to request
+  a compact listing. See the [filesystem reference](../api/03-filesystem.md#ls).
 - **LangGraph Store discovery errors**: Non-semantic `search()` and
   `list_namespaces()` now propagate backend listing failures, including permission
   and availability errors. Explicitly missing namespace roots still return empty results.

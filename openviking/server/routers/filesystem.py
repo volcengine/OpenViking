@@ -41,13 +41,6 @@ def _reject_managed_tools_uri(
             )
 
 
-def _null_listing_directory_sizes(entries: list[Any]) -> None:
-    """Use null size for directories only in detailed HTTP listings."""
-    for entry in entries:
-        if isinstance(entry, dict) and entry.get("isDir") and entry.get("access") != "denied":
-            entry["size"] = None
-
-
 @router.get("/ls")
 async def ls(
     uri: str = Query(..., description="File or directory Viking URI"),
@@ -57,7 +50,7 @@ async def ls(
     abs_limit: int = Query(256, description="Abstract limit (only for agent output)"),
     include_abstract: Optional[bool] = Query(
         None,
-        description="Include directory L0 abstracts and file abstracts",
+        description="Include directory L0 abstracts and file abstracts; defaults to the output format",
     ),
     include_overview: Optional[bool] = Query(None, description="Include directory L1 overviews"),
     overview_limit: int = Query(4000, ge=1, description="Maximum overview length"),
@@ -76,7 +69,7 @@ async def ls(
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
     include_tags: bool = Query(False, description="Include tags in each entry"),
     _ctx: RequestContext = Depends(get_request_context),
-    detail: Annotated[ListDetail | None, Query(description="Set full to include metadata")] = None,
+    detail: Annotated[ListDetail, Query(description="Set none to omit file metadata")] = "full",
 ):
     """List a directory's children or return the file itself."""
     service = get_service()
@@ -111,8 +104,6 @@ async def ls(
         if mapped is not None:
             raise mapped from e
         raise
-    if detail == "full" or sort_by == "mtime":
-        _null_listing_directory_sizes(page.entries)
     return ListingResponse(status="ok", result=page.entries, has_more=page.has_more)
 
 
@@ -123,7 +114,7 @@ async def tree(
     abs_limit: int = Query(256, description="Maximum returned abstract length"),
     include_abstract: Optional[bool] = Query(
         None,
-        description="Include directory L0 abstracts and file abstracts",
+        description="Include directory L0 abstracts and file abstracts; defaults to the output format",
     ),
     include_overview: Optional[bool] = Query(None, description="Include directory L1 overviews"),
     overview_limit: int = Query(4000, ge=1, description="Maximum overview length"),
@@ -139,7 +130,7 @@ async def tree(
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
     include_tags: bool = Query(False, description="Include tags in each entry"),
     _ctx: RequestContext = Depends(get_request_context),
-    detail: Annotated[ListDetail | None, Query(description="Set full to include metadata")] = None,
+    detail: Annotated[ListDetail, Query(description="Set none to omit file metadata")] = "full",
 ):
     """List directory descendants or return a file as a single-node tree."""
     service = get_service()
@@ -172,8 +163,6 @@ async def tree(
         if mapped is not None:
             raise mapped from e
         raise
-    if detail == "full":
-        _null_listing_directory_sizes(page.entries)
     return ListingResponse(status="ok", result=page.entries, has_more=page.has_more)
 
 

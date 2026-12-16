@@ -1396,7 +1396,7 @@ async def ls(
         limit: Optional maximum number of entries.
         sort_by: Optional name or modification-time ordering.
         sort_order: Ascending or descending order.
-        detail: Use full to show available file sizes; omitted sizes do not mean zero.
+        detail: Defaults to none; use full to show available file sizes.
 
     Returns:
         A line-oriented directory listing with available file and directory summaries.
@@ -1445,7 +1445,7 @@ async def ls(
             label = entry_uri
         else:
             label = name
-        if not is_dir and (detail == "full" or sort_by == "mtime"):
+        if not is_dir and detail == "full":
             size = e.get("size") if isinstance(e, dict) else getattr(e, "size", None)
             if size is not None:
                 label += f" ({size} B)"
@@ -1500,7 +1500,7 @@ async def tree(
     ] = False,
     offset: int = 0,
     limit: int | None = None,
-    detail: ListDetail | None = None,
+    detail: ListDetail = "full",
 ) -> str:
     """Show one directory-tree page or a file as a single-node tree.
 
@@ -1512,7 +1512,7 @@ async def tree(
             summary is its name and description).
         offset: Number of visible nodes to skip.
         limit: Optional result limit that overrides node_limit.
-        detail: Use full to show available file sizes; omitted sizes do not mean zero.
+        detail: Defaults to full to show file sizes; use none for a compact tree.
 
     Returns:
         An indented directory tree; with tags, one matching path per line.
@@ -1534,7 +1534,6 @@ async def tree(
             resolved_uri,
             ctx=ctx,
             output=output,
-            include_abstract=include_abstract,
             detail=detail,
             abs_limit=_TREE_ABSTRACT_LIMIT,
             node_limit=effective_limit,
@@ -1567,8 +1566,8 @@ async def tree(
             label = f"{indent}{name}/"
         else:
             label = f"{indent}{name}"
-            if detail == "full" and (size := e.get("size")) is not None:
-                label += f" ({size} B)"
+            if detail == "full":
+                label += f" ({e.get('size', 0)} B)"
         lines.append(label + (_format_tags(e.get("tags")) if include_tags else ""))
         abstract = _listing_abstract(e)
         if include_abstract and abstract:

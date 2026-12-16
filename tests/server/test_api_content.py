@@ -317,14 +317,14 @@ async def test_listing_a_file_returns_one_entry(client, service):
         assert entry["isDir"] is False
         assert entry["name" if endpoint == "ls" else "rel_path"] == "file.md"
         assert body["has_more"] is False
-        assert not {"size", "mode", "modTime", "mtime"} & entry.keys()
-        full = await client.get(
-            f"/api/v1/fs/{endpoint}", params={"uri": file_uri, "output": output, "detail": "full"}
+        assert entry["size"] == 0
+        assert entry["mode"] is not None and entry["modTime"]
+        compact = await client.get(
+            f"/api/v1/fs/{endpoint}", params={"uri": file_uri, "output": output, "detail": "none"}
         )
-        assert full.status_code == 200, full.text
-        (detailed,) = full.json()["result"]
-        assert detailed["size"] == 0
-        assert detailed["mode"] is not None and detailed["modTime"]
+        assert compact.status_code == 200, compact.text
+        (basic,) = compact.json()["result"]
+        assert not {"size", "mode", "modTime", "mtime"} & basic.keys()
 
     next_page = await client.get("/api/v1/fs/tree", params={"uri": file_uri, "offset": 1})
     assert next_page.status_code == 200, next_page.text
