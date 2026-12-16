@@ -9,18 +9,19 @@ from openviking_cli.exceptions import InvalidArgumentError
 
 
 class ParseMode(str, Enum):
-    """Controls whether parsed Markdown is split into multiple files."""
+    """Select normal parsing, unsplit parsing, or importing parsed artifacts."""
 
     DEFAULT = "default"
     NO_SPLIT = "no_split"
+    NONE = "none"
 
 
-ParseModeInput: TypeAlias = ParseMode | Literal["default", "no_split"]
+ParseModeInput: TypeAlias = ParseMode | Literal["default", "no_split", "none"]
 
 
 def normalize_parse_mode(value: str | ParseMode) -> ParseMode:
-    """Return a validated parse mode for HTTP and embedded callers."""
+    """Return a validated resource parsing mode."""
     try:
         return ParseMode(value)
     except (TypeError, ValueError) as exc:
-        raise InvalidArgumentError("parse_mode must be one of: default, no_split.") from exc
+        raise InvalidArgumentError("parse_mode must be one of: default, no_split, none.") from exc

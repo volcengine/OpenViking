@@ -9,16 +9,25 @@ from typing import Any, Dict, Optional
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.vikingdb_clients import VIKINGDB_APIS, VikingDBClient
 from openviking.storage.vectordb.collection.vikingdb_collection import VikingDBCollection
+from openviking.storage.vectordb.collection.vikingdb_item_collection import supports_item_catalog
 
-from .base import VIKINGDB_TEXT_FIELD_BYTE_LIMIT, CollectionAdapter
+from .base import (
+    VIKINGDB_STRING_FIELD_BYTE_LIMIT,
+    VIKINGDB_TEXT_FIELD_BYTE_LIMIT,
+    CollectionAdapter,
+)
 
 
 class VikingDBPrivateCollectionAdapter(CollectionAdapter):
     """Adapter for private VikingDB deployment."""
 
     _DATA_BATCH_SIZE = 100
+    _STRING_FIELD_BYTE_LIMIT = VIKINGDB_STRING_FIELD_BYTE_LIMIT
     _TEXT_FIELD_BYTE_LIMIT = VIKINGDB_TEXT_FIELD_BYTE_LIMIT
     USE_CONTENT_FIELD = True
+    supports_fulltext_grep = True
+    enable_path_glob = True
+    supports_item_search = True
 
     def __init__(
         self,
@@ -34,6 +43,7 @@ class VikingDBPrivateCollectionAdapter(CollectionAdapter):
         self._host = host
         self._headers = headers
         self._project_name = project_name
+        self._collection_meta: Dict[str, Any] = {}
 
     @classmethod
     def from_config(cls, config: Any):
@@ -69,6 +79,7 @@ class VikingDBPrivateCollectionAdapter(CollectionAdapter):
         meta = self._fetch_collection_meta()
         if meta is None:
             return
+        self._collection_meta = meta
         self._collection = Collection(
             VikingDBCollection(
                 host=self._host,
@@ -82,6 +93,11 @@ class VikingDBPrivateCollectionAdapter(CollectionAdapter):
         if self._collection is None:
             raise NotImplementedError("private vikingdb collection should be pre-created")
         return self._collection
+
+    def validate_item_support(self) -> None:
+        self.get_collection()
+        if not supports_item_catalog(self._collection_meta):
+            raise NotImplementedError("VikingDB collection does not have the Item schema")
 
     def _sanitize_scalar_index_fields(
         self,

@@ -1,5 +1,6 @@
 """Context builder for assembling agent prompts."""
 
+import asyncio
 import base64
 import mimetypes
 import platform
@@ -12,7 +13,9 @@ from loguru import logger
 
 from vikingbot.agent.memory import MemoryStore
 from vikingbot.agent.skills import SkillsLoader
+from vikingbot.agent.tools.base import MultimodalToolResult
 from vikingbot.config.schema import SessionKey
+from vikingbot.openviking_mount.ov_server import VikingClient
 from vikingbot.sandbox import SandboxManager
 from vikingbot.utils.helpers import ensure_non_empty_assistant_content
 
@@ -41,6 +44,7 @@ class ContextBuilder:
         is_group_chat: bool = False,
         eval: bool = False,
         openviking_connection: dict[str, Any] | None = None,
+        remote_skills_summary: str = "",
         enable_subagents: bool = True,
         config: "Config | None" = None,
     ):
@@ -55,6 +59,7 @@ class ContextBuilder:
         self._is_group_chat = is_group_chat
         self._eval = eval
         self._openviking_connection = openviking_connection
+        self._remote_skills_summary = remote_skills_summary
         self._enable_subagents = enable_subagents
         self._config = config
         self.latest_relevant_memories: str | None = None
@@ -126,6 +131,14 @@ class ContextBuilder:
         # Core identity
         parts.append(await self._get_identity(session_key))
 
+        if session_key.type == "feishu":
+            parts.append(
+                "## Feishu images\n\n"
+                "To display an OpenViking image, use ![description](viking://...) outside code.\n"
+                "To cite an image URI without displaying it, use inline code.\n"
+                "Reading an image does not send it to the user."
+            )
+
         # Sandbox environment info
         if self.sandbox_manager:
             sandbox_cwd = await self.sandbox_manager.get_sandbox_cwd(session_key)
@@ -134,7 +147,8 @@ class ContextBuilder:
             )
 
         # Bootstrap files
-        bootstrap = self._load_bootstrap_files()
+        agent_instructions = await self._load_viking_agent(workspace_id)
+        bootstrap = self._load_bootstrap_files(agent_instructions)
         if bootstrap:
             parts.append(bootstrap)
 
@@ -148,7 +162,7 @@ class ContextBuilder:
 
         # 2. Available skills: only show summary (agent uses read_file to load)
         skills_summary = self.skills.build_skills_summary()
-        if skills_summary:
+        if skills_summary or self._remote_skills_summary:
             required_skill_note = ""
             required_skill_candidates = [
                 "skills/experience_loader/SKILL.md",
@@ -161,17 +175,61 @@ class ContextBuilder:
                         f"`{skill_path}` and apply its instructions.\n"
                     )
                     break
+            local_section = ""
+            if skills_summary:
+                local_section = f"""## Local Skills
+
+Read local SKILL.md files with the read_file tool.
+{skills_summary}"""
+            remote_section = ""
+            if self._remote_skills_summary:
+                remote_section = f"""## OpenViking Skills
+
+These are remote Skill summaries. Read a selected SKILL.md with openviking_multi_read.
+Do not use read_file for their viking:// locations. Text references stay remote; the
+runtime automatically materializes files only when a tool requires a local path.
+After activation, use the canonical resource URIs appended to SKILL.md. When multiple
+remote Skills are active, their tool policies are intersected. Use `workspace:<relative-path>`
+or an absolute path for an ordinary workspace file.
+{self._remote_skills_summary}"""
             parts.append(f"""# Skills
 
-The following skills extend your capabilities. To use a skill, read its SKILL.md file using the read_file tool.
-Skills with available="false" need dependencies installed first - you can try installing them with apt/brew.
+The following local and remote Skills extend your capabilities.
 {required_skill_note}
-{skills_summary}""")
+{local_section}
+
+{remote_section}""")
 
         # Viking peer profile (only if ov tools are enabled). In the current
         # OpenViking identity model, the bot API key owns the User, and the
         # message sender is represented as a peer under that User.
         if ov_tools_enable:
+            parts.append(
+                "## MCP boundaries in VikingBot\n\n"
+                "- OpenViking MCP Interface is OpenViking's public MCP interface for external "
+                "MCP clients. The `openviking_*` tools visible here are VikingBot bindings to "
+                "the connected OpenViking service; they do not make OpenViking a "
+                "VikingBot-connected external MCP Server.\n"
+                "- OpenViking-registered MCP Servers are external services registered in "
+                "OpenViking. Their tools back arranged Live Context nodes and are discovered "
+                "only with openviking_find_mcp_tools, then invoked only with "
+                "openviking_invoke_mcp_tool using the returned viking:// URI unchanged.\n"
+                "- VikingBot-connected MCP Servers are configured independently under "
+                "bot.tools.mcp_servers. Their tools are already visible as "
+                "mcp_<server>_<tool>; do not search for them in the OpenViking catalog or pass "
+                "their names to openviking_invoke_mcp_tool.\n"
+                "- For operational or real-time data, first use openviking_search and "
+                "openviking_multi_read to look for an already-arranged Live Context node. Its "
+                "preset arguments are authoritative and must not be replaced or inferred.\n"
+                "- If no suitable Live Context node exists, use the matching route: use an "
+                "explicitly available mcp_<server>_<tool> directly, or use "
+                "openviking_find_mcp_tools for OpenViking-registered tools. Never call both "
+                "routes for the same operation.\n"
+                "- For an OpenViking discovery result, select one candidate, construct only "
+                "arguments allowed by its inputSchema, and inspect annotations before calling "
+                "openviking_invoke_mcp_tool. MCP calls may have external side effects and must "
+                "not be retried after an ambiguous failure."
+            )
             # Fetch the authenticated actor's peer profile.
             start = _time.time()
             profile = await self.memory.get_viking_peer_profile(
@@ -257,7 +315,7 @@ Skills with available="false" need dependencies installed first - you can try in
                 user_ids=memory_owner_user_ids if memory_owner_user_ids else None,
                 openviking_connection=self._openviking_connection,
             )
-            logger.info(f"viking_memory={viking_memory}")
+            logger.info(f"viking_memory={viking_memory[:200] if viking_memory else 'None'}")
             cost = round(_time.time() - start, 2)
             logger.info(
                 f"[READ_USER_MEMORY]: cost {cost}s, "
@@ -330,11 +388,41 @@ IMPORTANT:
 ## Memory
 - Remember important facts: using openviking_memory_commit tool to commit"""
 
-    def _load_bootstrap_files(self) -> str:
-        """Load all bootstrap files from workspace."""
+    async def _load_viking_agent(self, workspace_id: str) -> str:
+        """Prefer the current OpenViking user's static instructions when readable."""
+        if self._config is None or not self._config.ov_server.is_available():
+            return ""
+        client = None
+        try:
+            client = await VikingClient.create(
+                agent_id=workspace_id,
+                connection=self._openviking_connection,
+                actor_peer_id=self._actor_peer_id,
+                config=self._config,
+            )
+            # Bootstrap reads must not hold up a turn when the upstream is unavailable.
+            content = await asyncio.wait_for(
+                client.read_raw("viking://~/memories/soul.md"), timeout=5.0
+            )
+            return content if content.strip() else ""
+        except Exception as exc:
+            logger.debug("OpenViking soul.md unavailable; using local SOUL.md: {}", exc)
+            return ""
+        finally:
+            if client is not None:
+                try:
+                    await client.close()
+                except Exception as exc:
+                    logger.warning("Error closing VikingClient: {}", exc)
+
+    def _load_bootstrap_files(self, agent_instructions: str = "") -> str:
+        """Load workspace bootstrap files, replacing Soul with remote Agent instructions."""
         parts = []
 
         for filename in self.BOOTSTRAP_FILES:
+            if filename == "SOUL.md" and agent_instructions:
+                parts.append(f"## viking://~/memories/soul.md\n\n{agent_instructions}")
+                continue
             file_path = self.workspace / filename
             if file_path.exists():
                 content = file_path.read_text(encoding="utf-8")
@@ -356,6 +444,7 @@ IMPORTANT:
         experience_recall_enable: bool | None = None,
         exp_exclude_uris: list[str] | None = None,
         experience_case_lookup: dict[str, Any] | None = None,
+        include_system: bool = True,
     ) -> list[dict[str, Any]]:
         """
         Build the complete message list for an LLM call.
@@ -373,6 +462,8 @@ IMPORTANT:
                 from exposing OpenViking tools. Defaults to ov_tools_enable.
             exp_exclude_uris: Optional list of experience URIs that have already been recalled
                 in this session and should be skipped (deduplication).
+            include_system: Whether to prepend the system prompt. Steer inputs reuse the active
+                turn's existing system prompt and set this to False.
 
         Returns:
             List of messages including system prompt.
@@ -380,14 +471,15 @@ IMPORTANT:
         messages = []
 
         # System prompt
-        system_prompt = await self.build_system_prompt(
-            session_key,
-            ov_tools_enable=ov_tools_enable,
-            profile_user_list=profile_user_list,
-            memory_peer_ids=memory_peer_ids,
-            memory_owner_user_ids=memory_owner_user_ids,
-        )
-        messages.append({"role": "system", "content": system_prompt})
+        if include_system:
+            system_prompt = await self.build_system_prompt(
+                session_key,
+                ov_tools_enable=ov_tools_enable,
+                profile_user_list=profile_user_list,
+                memory_peer_ids=memory_peer_ids,
+                memory_owner_user_ids=memory_owner_user_ids,
+            )
+            messages.append({"role": "system", "content": system_prompt})
 
         # History
         if not self._eval:
@@ -490,7 +582,7 @@ IMPORTANT:
         return images + [{"type": "text", "text": text}]
 
     def add_tool_result(
-        self, messages: list[dict[str, Any]], tool_call_id: str, tool_name: str, result: str
+        self, messages: list[dict[str, Any]], tool_call_id: str, tool_name: str, result: Any
     ) -> list[dict[str, Any]]:
         """
         Add a tool result to the message list.
@@ -504,8 +596,9 @@ IMPORTANT:
         Returns:
             Updated message list.
         """
+        content = result.content if isinstance(result, MultimodalToolResult) else result
         messages.append(
-            {"role": "tool", "tool_call_id": tool_call_id, "name": tool_name, "content": result}
+            {"role": "tool", "tool_call_id": tool_call_id, "name": tool_name, "content": content}
         )
         return messages
 

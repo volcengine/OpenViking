@@ -14,13 +14,16 @@ os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 
 import litellm
 from litellm import acompletion, completion
+from litellm.types.utils import LlmProviders, all_litellm_params
+from litellm.utils import ProviderConfigManager
 
+from openviking.models.model_error import model_error_boundary
 from openviking.telemetry import tracer
-from openviking.utils.model_retry import retry_async, retry_sync
+from openviking.utils.message_format import format_messages, sanitize_openai_messages
 from openviking.utils.multimodal import redact_image_data_urls
 from openviking_cli.utils import get_logger
 
-from ..base import ToolCall, VLMBase, VLMResponse
+from ..base import ToolCall, ToolResultMediaMode, VLMBase, VLMResponse
 
 logger = get_logger(__name__)
 
@@ -164,6 +167,7 @@ class LiteLLMVLMProvider(VLMBase):
         self._provider_name = config.get("provider")
         self._extra_headers = config.get("extra_headers") or {}
         self._thinking = config.get("thinking", False)
+        self.reasoning_effort = config.get("reasoning_effort")
         self._forward_api_key = config.get("forward_api_key")
         self._detected_provider: str | None = None
 
@@ -172,6 +176,22 @@ class LiteLLMVLMProvider(VLMBase):
 
         litellm.suppress_debug_info = True
         litellm.drop_params = True
+
+    def _declared_provider(self, model: str | None) -> str | None:
+        """Read a transport declaration without changing legacy text routing."""
+        prefix, separator, _ = str(model or "").partition("/")
+        candidates = [str(self._provider_name or "").lower(), prefix.lower() if separator else ""]
+        if _has_litellm_prefix(
+            str(model or ""), (*EXPLICIT_LITELLM_PREFIXES, "openai/", *OLLAMA_LITELLM_PREFIXES)
+        ):
+            candidates.reverse()
+        for candidate in candidates:
+            if candidate and candidate != "litellm":
+                try:
+                    return LlmProviders(candidate).value
+                except ValueError:
+                    pass
+        return None
 
     def _setup_env(self, api_key: str, model: str | None) -> None:
         """Set environment variables based on detected provider."""
@@ -194,7 +214,7 @@ class LiteLLMVLMProvider(VLMBase):
         """Resolve model name by applying provider prefixes."""
         if _has_litellm_prefix(model, EXPLICIT_LITELLM_PREFIXES):
             return model
-        if model.lower().startswith("openai/"):
+        if model.lower().startswith(("openai/", *OLLAMA_LITELLM_PREFIXES)):
             return model
 
         provider = self._detected_provider or detect_provider_by_model(model)
@@ -211,6 +231,36 @@ class LiteLLMVLMProvider(VLMBase):
 
         return model
 
+    def resolved_provider(self, model: str | None = None) -> str | None:
+        """Return the provider LiteLLM will route this model to."""
+        resolved_model = self._resolve_model(model or self.model or "")
+        if "/" in resolved_model:
+            return resolved_model.split("/", 1)[0].lower()
+        return self._detected_provider or detect_provider_by_model(resolved_model) or self.provider
+
+    def tool_result_media_mode(self) -> ToolResultMediaMode:
+        """Select message placement, never infer a model's vision capability."""
+        provider = self._declared_provider(self.model)
+        if provider is None or not self.model:
+            return "user_message"
+        resolved = self._resolve_model(self.model)
+        actual_provider, separator, model = resolved.partition("/")
+        if not separator or actual_provider != provider:
+            return "user_message"
+        try:
+            config = ProviderConfigManager.get_provider_chat_config(
+                model=model, provider=LlmProviders(provider)
+            )
+        except ValueError:
+            return "user_message"
+        config_type = config if isinstance(config, type) else type(config)
+        native_protocols = ("AnthropicConfig", "AzureAnthropicConfig", "VertexAIAnthropicConfig")
+        return (
+            "native"
+            if config_type in tuple(getattr(litellm, name, None) for name in native_protocols)
+            else "user_message"
+        )
+
     def _should_forward_api_key(self, model: str) -> bool:
         if not self.api_key:
             return False
@@ -224,7 +274,11 @@ class LiteLLMVLMProvider(VLMBase):
         Supported formats: PNG, JPEG, GIF, WebP
         """
         if len(data) < 8:
-            logger.warning(f"[LiteLLMVLM] Image data too small: {len(data)} bytes")
+            logger.info(
+                "image input too small; using png format total=%d degraded=true",
+                len(data),
+                extra={"total": len(data), "degraded": True},
+            )
             return "image/png"
 
         if data[:8] == b"\x89PNG\r\n\x1a\n":
@@ -236,7 +290,9 @@ class LiteLLMVLMProvider(VLMBase):
         if data[:4] == b"RIFF" and len(data) >= 12 and data[8:12] == b"WEBP":
             return "image/webp"
 
-        logger.warning(f"[LiteLLMVLM] Unknown image format, magic bytes: {data[:8].hex()}")
+        logger.info(
+            "image format unknown; using png format degraded=true", extra={"degraded": True}
+        )
         return "image/png"
 
     def _prepare_image(self, image: Union[str, Path, bytes]) -> Dict[str, Any]:
@@ -276,16 +332,25 @@ class LiteLLMVLMProvider(VLMBase):
         tools: Optional[List[Dict[str, Any]]] = None,
         tool_choice: Optional[str] = None,
         thinking: Optional[bool] = None,
+        max_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> dict[str, Any]:
         """Build kwargs for LiteLLM call."""
         kwargs: dict[str, Any] = {
             "model": model,
-            "messages": messages,
-            "temperature": self.temperature,
+            "messages": sanitize_openai_messages(messages),
+            **({"temperature": self.temperature} if self.temperature is not None else {}),
             "timeout": self.timeout,
+            "num_retries": 0,
         }
-        if self.max_tokens is not None:
-            kwargs["max_tokens"] = self.max_tokens
+        effective_max_tokens = max_tokens if max_tokens is not None else self.max_tokens
+        if effective_max_tokens is not None:
+            kwargs["max_tokens"] = effective_max_tokens
+        effective_reasoning_effort = (
+            self.reasoning_effort if reasoning_effort is None else reasoning_effort
+        )
+        if effective_reasoning_effort is not None:
+            kwargs["reasoning_effort"] = effective_reasoning_effort
 
         if self._should_forward_api_key(model):
             kwargs["api_key"] = self.api_key
@@ -299,15 +364,43 @@ class LiteLLMVLMProvider(VLMBase):
             kwargs["tools"] = tools
             kwargs["tool_choice"] = tool_choice or "auto"
         if self.extra_request_body:
-            kwargs["extra_body"] = dict(self.extra_request_body)
+            if model.startswith("anthropic/"):
+                # LiteLLM serializes extra_body literally on its Anthropic route.
+                # Native body options must be kwargs, but must not become SDK controls.
+                reserved = set(all_litellm_params) | {
+                    "model",
+                    "messages",
+                    "tools",
+                    "tool_choice",
+                    "stream",
+                    "timeout",
+                    "extra_headers",
+                    "extra_body",
+                }
+                conflicts = reserved.intersection(self.extra_request_body)
+                if conflicts:
+                    raise ValueError(
+                        "Anthropic extra_request_body cannot set LiteLLM controls: "
+                        + ", ".join(sorted(conflicts))
+                    )
+                kwargs.update(self.extra_request_body)
+            else:
+                kwargs["extra_body"] = dict(self.extra_request_body)
 
         # Ollama-specific request options. Without an explicit num_ctx the server
         # truncates long prompts to its 4096-token default; thinking models left
         # in thinking mode emit only reasoning and stall on CPU. Set safe
         # defaults, but let extra_request_body override either.
+        #
+        # ``num_ctx`` must be a top-level argument, not part of ``extra_body``:
+        # LiteLLM forwards ``extra_body`` verbatim as top-level JSON while Ollama
+        # only reads ``num_ctx`` from ``options``, so an ``extra_body`` value is
+        # silently ignored and the window stays at the 4096 default. ``think`` is
+        # accepted top-level by Ollama either way.
         if _has_litellm_prefix(model, OLLAMA_LITELLM_PREFIXES):
             extra = kwargs.get("extra_body", {})
-            extra.setdefault("num_ctx", OLLAMA_DEFAULT_NUM_CTX)
+            num_ctx = extra.pop("num_ctx", None)
+            kwargs["num_ctx"] = num_ctx if num_ctx is not None else OLLAMA_DEFAULT_NUM_CTX
             extra.setdefault("think", self._effective_thinking(thinking))
             kwargs["extra_body"] = extra
 
@@ -325,11 +418,13 @@ class LiteLLMVLMProvider(VLMBase):
         # See BerriAI/litellm#17304 and PR #25659. Remove when LiteLLM ships
         # the fix.
         if provider == "gemini" and tools:
+            # Strip cache_control from the ALREADY-sanitized messages, not the raw
+            # input, so empty assistant turns removed above are not reintroduced.
             kwargs["messages"] = [
                 {k: v for k, v in msg.items() if k != "cache_control"}
                 if isinstance(msg, dict)
                 else msg
-                for msg in messages
+                for msg in kwargs["messages"]
             ]
 
         return kwargs
@@ -367,6 +462,9 @@ class LiteLLMVLMProvider(VLMBase):
                     "completion_tokens": response.usage.completion_tokens,
                     "total_tokens": response.usage.total_tokens,
                     "prompt_tokens_details": getattr(response.usage, "prompt_tokens_details", None),
+                    "completion_tokens_details": getattr(
+                        response.usage, "completion_tokens_details", None
+                    ),
                 }
 
             return VLMResponse(
@@ -384,10 +482,20 @@ class LiteLLMVLMProvider(VLMBase):
         tools: Optional[List[Dict[str, Any]]] = None,
         tool_choice: Optional[str] = None,
         messages: Optional[List[Dict[str, Any]]] = None,
+        max_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> dict[str, Any]:
         model = self._resolve_model(self.model or "gpt-4o-mini")
         kwargs_messages = messages or [{"role": "user", "content": prompt}]
-        return self._build_kwargs(model, kwargs_messages, tools, tool_choice, thinking=thinking)
+        return self._build_kwargs(
+            model,
+            kwargs_messages,
+            tools,
+            tool_choice,
+            thinking=thinking,
+            max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
+        )
 
     def _build_vision_kwargs(
         self,
@@ -410,6 +518,7 @@ class LiteLLMVLMProvider(VLMBase):
             kwargs_messages = [{"role": "user", "content": content}]
         return self._build_kwargs(model, kwargs_messages, tools, tool_choice, thinking=thinking)
 
+    @model_error_boundary
     def get_completion(
         self,
         prompt: str = "",
@@ -425,20 +534,18 @@ class LiteLLMVLMProvider(VLMBase):
             t0 = time.perf_counter()
             response = completion(**kwargs)
             elapsed = time.perf_counter() - t0
-            self._update_token_usage_from_response(response, duration_seconds=elapsed)
+            self._handle_chat_completion(response, duration_seconds=elapsed)
             tracer.info(f"response={response}")
-            if tools:
-                return self._build_vlm_response(response, has_tools=True)
+            if tools is not None:
+                result = self._build_vlm_response(response, has_tools=True)
+                if not tools:
+                    result.content = self._clean_response(result.content or "")
+                return result
             return self._clean_response(self._extract_content_from_response(response))
 
-        return retry_sync(
-            _call,
-            max_retries=self.max_retries,
-            logger=logger,
-            operation_name="LiteLLM VLM completion",
-        )
+        return _call()
 
-    @tracer("litellm.vlm.call", ignore_result=True, ignore_args=["messages"])
+    @model_error_boundary
     async def get_completion_async(
         self,
         prompt: str = "",
@@ -446,31 +553,41 @@ class LiteLLMVLMProvider(VLMBase):
         tools: Optional[List[Dict[str, Any]]] = None,
         tool_choice: Optional[str] = None,
         messages: Optional[List[Dict[str, Any]]] = None,
+        max_tokens: Optional[int] = None,
+        reasoning_effort: Optional[str] = None,
     ) -> Union[str, VLMResponse]:
         """Get text completion asynchronously."""
-        kwargs = self._build_text_kwargs(prompt, thinking, tools, tool_choice, messages)
-        # 用 tracer.info 打印请求
+        kwargs = self._build_text_kwargs(
+            prompt,
+            thinking,
+            tools,
+            tool_choice,
+            messages,
+            max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
+        )
+        # 用 tracer.info 打印请求（人类可读格式）
         tracer.info(
-            f"request: {json.dumps(redact_image_data_urls(kwargs), ensure_ascii=False, indent=2)}"
+            "llm_input_messages="
+            + format_messages(redact_image_data_urls(kwargs.get("messages", [])))
         )
 
         async def _call() -> Union[str, VLMResponse]:
             t0 = time.perf_counter()
             response = await acompletion(**kwargs)
             elapsed = time.perf_counter() - t0
-            self._update_token_usage_from_response(response, duration_seconds=elapsed)
+            self._handle_chat_completion(response, duration_seconds=elapsed)
             tracer.info(f"response={response}")
-            if tools:
-                return self._build_vlm_response(response, has_tools=True)
+            if tools is not None:
+                result = self._build_vlm_response(response, has_tools=True)
+                if not tools:
+                    result.content = self._clean_response(result.content or "")
+                return result
             return self._clean_response(self._extract_content_from_response(response))
 
-        return await retry_async(
-            _call,
-            max_retries=self.max_retries,
-            logger=logger,
-            operation_name="LiteLLM VLM async completion",
-        )
+        return await _call()
 
+    @model_error_boundary
     def get_vision_completion(
         self,
         prompt: str = "",
@@ -487,18 +604,17 @@ class LiteLLMVLMProvider(VLMBase):
             t0 = time.perf_counter()
             response = completion(**kwargs)
             elapsed = time.perf_counter() - t0
-            self._update_token_usage_from_response(response, duration_seconds=elapsed)
-            if tools:
-                return self._build_vlm_response(response, has_tools=True)
+            self._handle_chat_completion(response, duration_seconds=elapsed)
+            if tools is not None:
+                result = self._build_vlm_response(response, has_tools=True)
+                if not tools:
+                    result.content = self._clean_response(result.content or "")
+                return result
             return self._clean_response(self._extract_content_from_response(response))
 
-        return retry_sync(
-            _call,
-            max_retries=self.max_retries,
-            logger=logger,
-            operation_name="LiteLLM VLM vision completion",
-        )
+        return _call()
 
+    @model_error_boundary
     async def get_vision_completion_async(
         self,
         prompt: str = "",
@@ -515,31 +631,12 @@ class LiteLLMVLMProvider(VLMBase):
             t0 = time.perf_counter()
             response = await acompletion(**kwargs)
             elapsed = time.perf_counter() - t0
-            self._update_token_usage_from_response(response, duration_seconds=elapsed)
-            if tools:
-                return self._build_vlm_response(response, has_tools=True)
+            self._handle_chat_completion(response, duration_seconds=elapsed)
+            if tools is not None:
+                result = self._build_vlm_response(response, has_tools=True)
+                if not tools:
+                    result.content = self._clean_response(result.content or "")
+                return result
             return self._clean_response(self._extract_content_from_response(response))
 
-        return await retry_async(
-            _call,
-            max_retries=self.max_retries,
-            logger=logger,
-            operation_name="LiteLLM VLM async vision completion",
-        )
-
-    def _update_token_usage_from_response(
-        self,
-        response,
-        duration_seconds: float = 0.0,
-    ) -> None:
-        """Update token usage from response."""
-        if hasattr(response, "usage") and response.usage:
-            prompt_tokens = response.usage.prompt_tokens
-            completion_tokens = response.usage.completion_tokens
-            self.update_token_usage(
-                model_name=self.model or "unknown",
-                provider=self.provider,
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
-                duration_seconds=duration_seconds,
-            )
+        return await _call()

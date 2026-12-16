@@ -27,14 +27,15 @@ from typing import List, Tuple
 # false-positive rate low while still catching the secrets that actually
 # leak in practice.
 _DEFAULT_PATTERNS: Tuple[str, ...] = (
-    r"sk-[A-Za-z0-9]{16,}",          # OpenAI-style API keys
-    r"AQ[A-Za-z0-9_-]{20,}",         # Gemini-style keys
-    r"xox[baprs]-[A-Za-z0-9-]+",     # Slack tokens
-    r"Bearer\s+[A-Za-z0-9._-]{16,}", # Bearer headers (incl. the literal)
-    r"gh[pousr]_[A-Za-z0-9]{36,}",   # GitHub fine-grained / PAT tokens
+    r"sk-[A-Za-z0-9]{16,}",  # OpenAI-style API keys
+    r"AQ[A-Za-z0-9_-]{20,}",  # Gemini-style keys
+    r"xox[baprs]-[A-Za-z0-9-]+",  # Slack tokens
+    r"Bearer\s+[A-Za-z0-9._-]{16,}",  # Bearer headers (incl. the literal)
+    r"gh[pousr]_[A-Za-z0-9]{36,}",  # GitHub fine-grained / PAT tokens
 )
 
 _REDACTED = "REDACTED_SECRET"
+
 
 # Compile once at import; the pattern set is fixed unless overridden via env.
 def _compile_patterns() -> List[re.Pattern]:

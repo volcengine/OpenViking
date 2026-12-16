@@ -17,7 +17,7 @@ def mock_service():
     """Create a mock OpenVikingService."""
     service = MagicMock()
     service.vikingdb_manager = AsyncMock()
-    service.vikingdb_manager.query = AsyncMock(return_value=[])
+    service.vikingdb_manager.filter = AsyncMock(return_value=[])
 
     # Mock session access
     mock_session = MagicMock()
@@ -25,8 +25,6 @@ def mock_service():
     mock_stats = MagicMock()
     mock_stats.total_turns = 5
     mock_stats.memories_extracted = 3
-    mock_stats.contexts_used = 2
-    mock_stats.skills_used = 1
     mock_session.stats = mock_stats
     service.sessions.get = AsyncMock(return_value=mock_session)
 
@@ -62,7 +60,7 @@ class TestGetMemoryStats:
     def test_invalid_category(self, client):
         """Unknown category returns an error."""
         response = client.get("/api/v1/stats/memories?category=bogus")
-        assert response.status_code == 200
+        assert response.status_code == 400
         data = response.json()
         assert data["status"] == "error"
         assert "INVALID_ARGUMENT" in data["error"]["code"]
@@ -102,7 +100,7 @@ class TestGetSessionStats:
         """Missing session returns NOT_FOUND error."""
         mock_service.sessions.get.side_effect = KeyError("nonexistent")
         response = client.get("/api/v1/stats/sessions/nonexistent")
-        assert response.status_code == 200
+        assert response.status_code == 404
         data = response.json()
         assert data["status"] == "error"
         assert data["error"]["code"] == "NOT_FOUND"
@@ -111,7 +109,7 @@ class TestGetSessionStats:
         """Unexpected exception returns INTERNAL_ERROR, not NOT_FOUND."""
         mock_service.sessions.get.side_effect = RuntimeError("db timeout")
         response = client.get("/api/v1/stats/sessions/some-session")
-        assert response.status_code == 200
+        assert response.status_code == 500
         data = response.json()
         assert data["status"] == "error"
         assert data["error"]["code"] == "INTERNAL_ERROR"

@@ -1,16 +1,21 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+
 package openviking
 
 import (
 	"archive/zip"
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 )
 
 func zipDirectory(dir string) (string, error) {
@@ -51,7 +56,7 @@ func zipDirectory(dir string) (string, error) {
 		if err != nil {
 			return err
 		}
-		if relToRoot, err := filepath.Rel(root, abs); err != nil || strings.HasPrefix(relToRoot, "..") {
+		if relToRoot, err := filepath.Rel(root, abs); err != nil || !filepath.IsLocal(relToRoot) {
 			return nil
 		}
 		rel, err := filepath.Rel(root, path)
@@ -83,34 +88,41 @@ func (c *Client) uploadTempFile(ctx context.Context, filePath string) (string, e
 	if err != nil {
 		return "", err
 	}
-	defer file.Close()
 
-	var body bytes.Buffer
-	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("file", filepath.Base(filePath))
-	if err != nil {
-		return "", err
-	}
-	if _, err := io.Copy(part, file); err != nil {
-		return "", err
-	}
-	if c.uploadMode != "" {
-		if err := writer.WriteField("upload_mode", c.uploadMode); err != nil {
-			return "", err
+	pr, pw := io.Pipe()
+	writer := multipart.NewWriter(pw)
+	contentType := writer.FormDataContentType()
+
+	go func() {
+		defer file.Close()
+		part, err := writer.CreateFormFile("file", filepath.Base(filePath))
+		if err != nil {
+			_ = pw.CloseWithError(err)
+			return
 		}
-	}
-	if err := writer.Close(); err != nil {
-		return "", err
-	}
+		if _, err := io.Copy(part, file); err != nil {
+			_ = pw.CloseWithError(err)
+			return
+		}
+		if c.uploadMode != "" {
+			if err := writer.WriteField("upload_mode", c.uploadMode); err != nil {
+				_ = pw.CloseWithError(err)
+				return
+			}
+		}
+		_ = pw.CloseWithError(writer.Close())
+	}()
 
-	req, err := c.newRequest(ctx, http.MethodPost, "/api/v1/resources/temp_upload", nil, &body)
+	req, err := c.newRequest(ctx, http.MethodPost, "/api/v1/resources/temp_upload", nil, pr)
 	if err != nil {
+		_ = pr.Close()
 		return "", err
 	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Content-Type", contentType)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
+		_ = pr.Close()
 		return "", err
 	}
 	defer resp.Body.Close()
@@ -140,10 +152,17 @@ func (c *Client) uploadTempFile(ctx context.Context, filePath string) (string, e
 	return result.TempFileID, nil
 }
 
-func (c *Client) addLocalUpload(ctx context.Context, payload map[string]any, path string, includeSourceName bool) error {
+func (c *Client) addLocalUpload(ctx context.Context, payload map[string]any, path string, includeSourceName, allowInlineContent bool) error {
+	for _, prefix := range []string{"http://", "https://", "git@", "ssh://", "git://"} {
+		if strings.HasPrefix(path, prefix) {
+			payload["path"] = path
+			return nil
+		}
+	}
+
 	info, err := os.Stat(path)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if os.IsNotExist(err) || (allowInlineContent && isInlineSkillPathError(err)) {
 			payload["path"] = path
 			return nil
 		}
@@ -178,4 +197,14 @@ func (c *Client) addLocalUpload(ctx context.Context, payload map[string]any, pat
 	}
 	payload["path"] = path
 	return nil
+}
+
+func isInlineSkillPathError(err error) bool {
+	if errors.Is(err, syscall.ENAMETOOLONG) {
+		return true
+	}
+	// Windows uses native error codes for invalid or overlong inline content.
+	const errorInvalidName, errorFilenameExcedRange syscall.Errno = 123, 206
+	return runtime.GOOS == "windows" &&
+		(errors.Is(err, errorInvalidName) || errors.Is(err, errorFilenameExcedRange))
 }

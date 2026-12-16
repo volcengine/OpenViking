@@ -11,7 +11,12 @@ import shutil
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Union
+from typing import TYPE_CHECKING, Any, Dict, Optional, Union
+
+from openviking.observability.log_safety import safe_path_for_log
+
+if TYPE_CHECKING:
+    from openviking.parse.feishu_import import FeishuImportPlan
 
 
 class SourceType:
@@ -58,6 +63,8 @@ class LocalResource:
     is_temporary: bool = True
     """Whether this is a temporary resource that can be cleaned up after parsing."""
 
+    feishu_plan: Optional["FeishuImportPlan"] = None
+
     def cleanup(self) -> None:
         """
         Clean up the local resource if it's temporary.
@@ -82,7 +89,11 @@ class LocalResource:
             from openviking_cli.utils.logger import get_logger
 
             logger = get_logger(__name__)
-            logger.warning(f"[LocalResource] Failed to cleanup resource {cleanup_path}: {e}")
+            logger.info(
+                "Temporary resource cleanup failed path=%s error_type=%s",
+                safe_path_for_log(str(cleanup_path)),
+                type(e).__name__,
+            )
 
     def __enter__(self) -> "LocalResource":
         """Support context manager protocol."""
@@ -96,6 +107,11 @@ class LocalResource:
 class DataAccessor(ABC):
     """
     Abstract base class for data accessors.
+
+    Registry-owned accessor instances may be shared by concurrent requests.
+    Implementations must therefore be reentrant: constructor state must be
+    immutable or concurrency-safe, and request-scoped mutable state must live
+    in local variables or in an operation object created by ``access()``.
 
     Data Accessors are responsible for:
     - Detecting if they can handle a given source
@@ -124,6 +140,11 @@ class DataAccessor(ABC):
     async def access(self, source: Union[str, Path], **kwargs) -> LocalResource:
         """
         Fetch the source and make it available locally.
+
+        The same accessor instance may execute this method concurrently. Do not
+        store request-specific credentials, configuration, clients, temporary
+        paths, or progress on ``self``. If an implementation needs shared state
+        within one access operation, create a request-scoped operation object.
 
         Args:
             source: Source string (URL, path, etc.) or Path object

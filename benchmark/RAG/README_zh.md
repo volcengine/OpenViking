@@ -277,7 +277,6 @@ RAG 使用 YAML 配置文件来控制评估过程。每个数据集在 `config/`
 4. **路径配置**：
    - `dataset_dir`：数据集文件或目录的路径
    - `doc_output_dir`：处理文档的目录
-   - `vector_store`：向量索引存储的目录
    - `output_dir`：评估结果的目录
    - `log_file`：日志文件的路径
 5. **LLM 配置**：
@@ -330,12 +329,8 @@ Output/
         └── benchmark.log                 # 日志文件
 ```
 
-**向量存储数据库位置：**
-向量索引（文档数据库）存储在配置文件中 `vector_store` 指定的路径中。默认情况下，这是：
-
-```
-datasets/{dataset_name}/viking_store_index_dir
-```
+**OpenViking 存储：**
+Benchmark 使用 Python HTTP SDK 所配置的 OpenViking Server。内容和向量索引的存储位置由 Server 管理，而不是由 Benchmark 进程管理。
 
 #### 文件描述和示例
 
@@ -638,8 +633,8 @@ FinanceBench 有 3 种问题类型：
 
 本项目通过以下方式与 OpenViking 集成：
 
-- 使用 `openviking` 客户端进行数据摄取和检索
-- 通过 `ov.conf` 配置 OpenViking 连接
+- 使用 OpenViking Python HTTP SDK 进行数据摄取和检索
+- 通过 `ovcli.conf` 或 SDK 环境变量配置 OpenViking 连接
 - 支持动态加载 OpenViking 的最新功能
 
 ### 常见问题（FAQ）
@@ -672,3 +667,31 @@ FinanceBench 有 3 种问题类型：
 ### 许可证
 
 与 OpenViking 相同的许可证。
+
+### BrowseComp-Plus
+
+按数据集官方说明生成 `data/browsecomp_plus_decrypted.jsonl`，将
+`config/browsecomp_plus_config.yaml` 中的 `paths.dataset_path` 指向数据集根目录。
+在根目录下的 `corpus/` 放入 `Tevatron/browsecomp-plus-corpus` 的所有 train Parquet 分片。
+做相关文档子集实验时，在 `topics-qrels/` 放入官方的 `qrel_evidence.txt` 和
+`qrel_golds.txt`。[官方数据准备说明](https://github.com/texttron/BrowseComp-Plus#-downloading-the-dataset)
+
+安装 benchmark 依赖并配置独立的 OpenViking 评测工作区。示例模型从环境变量
+`ARK_API_KEY` 读取密钥，也可以更换为其他兼容模型。在 `benchmark/RAG` 下执行：
+
+```bash
+python run.py --config config/browsecomp_plus_config.yaml --step gen
+python run.py --config config/browsecomp_plus_config.yaml --step eval
+```
+
+默认的 `adapter.options.corpus_mode: full` 导入全库，包括干扰文档。
+`qrels` 模式仅导入相关性标注为正的文档，两种模式各自保存文档与评测结果。
+检索覆盖工作区的资源，因此每种模式应使用独立工作区。
+`execution.max_queries` 控制题数；语料范围由 `corpus_mode` 控制。
+结果使用本框架的答案 F1、证据文本召回和 LLM 评分，官方排行榜另有评测协议。
+
+BrowseComp-Plus 默认采用 `batched_directory` 入库，每个 ZIP 最多包含 128 个文件，
+原文合计上限为 32 MiB。`execution.ingest_workers` 控制在途任务数，默认是 2。
+评测器轮询每个任务，等待上限由 `execution.ingest_batch.task_timeout`（秒）控制。
+任务失败或超时会终止本次运行。重试前先检查服务端在途任务；相同输入和分批设置
+会复用相同的批次 URI。更换语料或调整批次边界时请使用新的工作区。

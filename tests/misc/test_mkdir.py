@@ -1,91 +1,48 @@
-#!/usr/bin/env python3
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Tests for VikingFS.mkdir() — verifies the target directory is actually created."""
 
-import contextvars
-import os
-import sys
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from openviking.pyagfs import get_binding_client
+from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSResourceExhaustedError
+from openviking.storage.viking_fs import VikingFS
 
 
-def _make_viking_fs():
-    """Create a VikingFS instance with mocked AGFS backend."""
-    from openviking.storage.viking_fs import VikingFS
-
-    fs = VikingFS.__new__(VikingFS)
-    fs.agfs = MagicMock()
-    fs.agfs.mkdir = MagicMock(return_value=None)
-    fs.query_embedder = None
-    fs.vector_store = None
-    fs._uri_prefix = "viking://"
-    fs._bound_ctx = contextvars.ContextVar("vikingfs_bound_ctx", default=None)
-    return fs
+@pytest.fixture
+def vfs(tmp_path):
+    client_type, _ = get_binding_client()
+    client = client_type()
+    try:
+        client.mount("localfs", "/local", {"local_dir": str(tmp_path)})
+        yield VikingFS(agfs=client)
+    finally:
+        client.close()
 
 
-class TestMkdir:
-    """Test that mkdir() actually creates the target directory."""
+async def test_mkdir_ensures_parents_first(vfs):
+    parent = "viking://resources/parent"
+    target = f"{parent}/child"
 
-    @pytest.mark.asyncio
-    async def test_mkdir_calls_agfs_mkdir(self):
-        """mkdir() must call agfs.mkdir with the target path."""
-        fs = _make_viking_fs()
-        fs._ensure_parent_dirs = AsyncMock()
-        fs.stat = AsyncMock(side_effect=Exception("not found"))
+    await vfs.mkdir(target, exist_ok=True)
+    assert (await vfs.stat(parent))["isDir"]
+    assert (await vfs.stat(target))["isDir"]
 
-        await fs.mkdir("viking://resources/new_dir")
+    await vfs.mkdir(target, exist_ok=True)
+    with pytest.raises(AGFSAlreadyExistsError):
+        await vfs.mkdir(target)
 
-        fs.agfs.mkdir.assert_called_once()
-        call_path = fs.agfs.mkdir.call_args[0][0]
-        assert call_path.endswith("resources/new_dir")
 
-    @pytest.mark.asyncio
-    async def test_mkdir_exist_ok_true_existing(self):
-        """mkdir(exist_ok=True) should return early if directory exists."""
-        fs = _make_viking_fs()
-        fs._ensure_parent_dirs = AsyncMock()
-        fs.stat = AsyncMock(return_value={"isDir": True})
+async def test_mkdir_exist_ok_true_propagates_non_exists_error(vfs, monkeypatch):
+    target = "viking://resources/full_dir"
+    monkeypatch.setattr(
+        vfs._async_agfs,
+        "mkdir",
+        AsyncMock(side_effect=AGFSResourceExhaustedError("quota exceeded")),
+    )
 
-        await fs.mkdir("viking://resources/existing_dir", exist_ok=True)
+    with pytest.raises(AGFSResourceExhaustedError, match="quota exceeded"):
+        await vfs.mkdir(target, exist_ok=True)
 
-        # Should NOT call agfs.mkdir because directory already exists
-        fs.agfs.mkdir.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_mkdir_exist_ok_true_not_existing(self):
-        """mkdir(exist_ok=True) should create dir if it does not exist."""
-        fs = _make_viking_fs()
-        fs._ensure_parent_dirs = AsyncMock()
-        fs.stat = AsyncMock(side_effect=Exception("not found"))
-
-        await fs.mkdir("viking://resources/new_dir", exist_ok=True)
-
-        fs.agfs.mkdir.assert_called_once()
-        call_path = fs.agfs.mkdir.call_args[0][0]
-        assert call_path.endswith("resources/new_dir")
-
-    @pytest.mark.asyncio
-    async def test_mkdir_exist_ok_false_default(self):
-        """mkdir(exist_ok=False) should always attempt to create."""
-        fs = _make_viking_fs()
-        fs._ensure_parent_dirs = AsyncMock()
-
-        await fs.mkdir("viking://resources/another_dir")
-
-        fs.agfs.mkdir.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_mkdir_ensures_parents_first(self):
-        """mkdir() must call _ensure_parent_dirs before creating target."""
-        fs = _make_viking_fs()
-        call_order = []
-        fs._ensure_parent_dirs = AsyncMock(side_effect=lambda p: call_order.append("parents"))
-        fs.agfs.mkdir = MagicMock(side_effect=lambda p: call_order.append("mkdir"))
-
-        await fs.mkdir("viking://a/b/c")
-
-        assert call_order == ["parents", "mkdir"]
+    assert not await vfs.exists(target)

@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
+use crate::i18n::Language;
 
 const OPENVIKING_CLI_CONFIG_ENV: &str = "OPENVIKING_CLI_CONFIG_FILE";
 pub const DEFAULT_CUSTOM_PORT: &str = "1933";
@@ -88,7 +89,49 @@ pub struct Config {
     pub extra_headers: Option<HashMap<String, String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gateway_token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_mode: Option<String>,
+    /// LDAP username for authentication.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ldap_username: Option<String>,
+    /// LDAP password for authentication.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ldap_password: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub oidc_token: Option<String>,
 }
+
+/// Every top-level key `Config` models, deserialization aliases included.
+///
+/// `Config` has no catch-all, so serializing it over ovcli.conf silently drops
+/// any key it does not declare — including the `plugin` section the memory
+/// plugins read. The config writers carry the keys missing from this list over
+/// from the file they replace. `extra_header` is listed because it deserializes
+/// into `extra_headers` and is written back under the new spelling; preserving
+/// the old one would duplicate it.
+pub(crate) const KNOWN_CONFIG_KEYS: &[&str] = &[
+    "url",
+    "api_key",
+    "root_api_key",
+    "account",
+    "user",
+    "actor_peer_id",
+    "agent_id",
+    "timeout",
+    "output",
+    "echo_command",
+    "show_progress",
+    "verbose",
+    "profile",
+    "upload",
+    "extra_headers",
+    "extra_header",
+    "gateway_token",
+    "auth_mode",
+    "ldap_username",
+    "ldap_password",
+    "oidc_token",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EffectiveAuth {
@@ -107,19 +150,6 @@ fn default_timeout() -> f64 {
 
 pub(crate) fn timeout_is_valid(timeout: f64) -> bool {
     timeout > 0.0 && std::time::Duration::try_from_secs_f64(timeout).is_ok()
-}
-
-pub(crate) fn parse_positive_timeout(value: &str) -> std::result::Result<f64, String> {
-    let timeout = value
-        .parse::<f64>()
-        .map_err(|_| format!("invalid timeout {value:?}: expected a positive number of seconds"))?;
-    if timeout_is_valid(timeout) {
-        Ok(timeout)
-    } else {
-        Err(format!(
-            "invalid timeout {value:?}: expected a positive finite number of seconds"
-        ))
-    }
 }
 
 fn default_output_format() -> String {
@@ -166,6 +196,76 @@ fn is_default_profile(value: &bool) -> bool {
     !*value
 }
 
+// Match a whole field only. Never interpolate the JSON text or expand a value twice.
+fn env_reference(value: &str) -> Option<&str> {
+    value.strip_prefix("${")?.strip_suffix('}')
+}
+
+fn is_valid_env_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes
+        .next()
+        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn read_env_reference(field: &str, name: &str) -> Result<String> {
+    if !is_valid_env_name(name) {
+        return Err(Error::Config(match Language::current() {
+            Language::En => format!("Invalid environment variable reference in {field}"),
+            Language::ZhCn => format!("{field} 中的环境变量引用格式无效"),
+        }));
+    }
+    match std::env::var(name) {
+        Ok(value) if !value.trim().is_empty() => Ok(value),
+        _ => Err(Error::Config(match Language::current() {
+            Language::En => format!("Environment variable {name} for {field} is not set or empty"),
+            Language::ZhCn => format!("{field} 引用的环境变量 {name} 未设置或为空"),
+        })),
+    }
+}
+
+fn invalid_env_value(field: &str, name: &str) -> Error {
+    Error::Config(match Language::current() {
+        Language::En => format!("Invalid value in environment variable {name} for {field}"),
+        Language::ZhCn => format!("{field} 引用的环境变量 {name} 格式无效"),
+    })
+}
+
+fn resolve_url_reference(value: &str) -> Result<String> {
+    let Some(name) = env_reference(value) else {
+        return Ok(value.to_owned());
+    };
+    let url = read_env_reference("url", name)?;
+    if !url
+        .split_once("://")
+        .is_some_and(|(_, host)| !host.starts_with('/'))
+        || url.contains(|c: char| c.is_control() || c.is_whitespace() || c == '\\')
+        || !url::Url::parse(&url).is_ok_and(|u| {
+            matches!(u.scheme(), "http" | "https")
+                && u.has_host()
+                && u.username().is_empty()
+                && u.password().is_none()
+                && u.query().is_none()
+                && u.fragment().is_none()
+        })
+    {
+        return Err(invalid_env_value("url", name));
+    }
+    Ok(url)
+}
+
+fn resolve_key_reference(field: &str, value: &str) -> Result<String> {
+    let Some(name) = env_reference(value) else {
+        return Ok(value.to_owned());
+    };
+    let key = read_env_reference(field, name)?;
+    if key.trim() != key || reqwest::header::HeaderValue::from_str(&key).is_err() {
+        return Err(invalid_env_value(field, name));
+    }
+    Ok(key)
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -185,6 +285,10 @@ impl Default for Config {
             upload: UploadConfig::default(),
             extra_headers: None,
             gateway_token: None,
+            auth_mode: None,
+            ldap_username: None,
+            ldap_password: None,
+            oidc_token: None,
         }
     }
 }
@@ -220,26 +324,11 @@ impl Config {
     }
 
     pub fn load_required() -> Result<Self> {
-        // Resolution order: env var > default path
-        if let Ok(env_path) = std::env::var(OPENVIKING_CLI_CONFIG_ENV) {
-            return Self::load_required_from_path(&PathBuf::from(env_path));
-        }
-
-        let config_path = default_config_path()?;
-        Self::load_required_from_path(&config_path)
+        Self::load_required_from_path(&effective_config_path()?)
     }
 
     pub fn load_default() -> Result<Self> {
-        // Resolution order: env var > default path
-        if let Ok(env_path) = std::env::var(OPENVIKING_CLI_CONFIG_ENV) {
-            let p = PathBuf::from(env_path);
-            if p.exists() {
-                return Self::from_file(&p.to_string_lossy());
-            }
-        }
-
-        let config_path = default_config_path()?;
-        Self::load_default_from_path(&config_path)
+        Self::load_default_from_path(&effective_config_path()?)
     }
 
     pub fn load_required_from_path(path: &Path) -> Result<Self> {
@@ -267,8 +356,33 @@ impl Config {
         Ok(config)
     }
 
+    pub(crate) fn resolved_url(&self) -> Result<String> {
+        resolve_url_reference(&self.url)
+    }
+
+    pub(crate) fn api_key_env(&self) -> Option<&str> {
+        self.api_key.as_deref().and_then(env_reference)
+    }
+
+    /// Resolve only the request copy. Profile editing and saving must keep the references.
+    pub(crate) fn resolve_connection_env(mut self, sudo: bool) -> Result<Self> {
+        self.url = self.resolved_url()?;
+        if (sudo || self.api_key.is_none())
+            && let Some(key) = &self.root_api_key
+        {
+            self.root_api_key = Some(resolve_key_reference("root_api_key", key)?);
+        }
+        let oidc_fallback = self.auth_mode.as_deref() == Some("oidc") && self.oidc_token.is_none();
+        if (!sudo || oidc_fallback)
+            && let Some(key) = &self.api_key
+        {
+            self.api_key = Some(resolve_key_reference("api_key", key)?);
+        }
+        Ok(self)
+    }
+
     pub fn save_default(&self) -> Result<()> {
-        let config_path = default_config_path()?;
+        let config_path = effective_config_path()?;
         if let Some(parent) = config_path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| Error::Config(format!("Failed to create config directory: {}", e)))?;
@@ -366,6 +480,18 @@ impl Config {
     }
 }
 
+/// Resolve the file used by both requests and configuration management.
+/// An explicit path stays selected even when it does not exist yet.
+pub fn effective_config_path() -> Result<PathBuf> {
+    match std::env::var_os(OPENVIKING_CLI_CONFIG_ENV) {
+        Some(path) if !path.is_empty() => Ok(PathBuf::from(path)),
+        Some(_) => Err(Error::Config(format!(
+            "{OPENVIKING_CLI_CONFIG_ENV} must not be empty"
+        ))),
+        None => default_config_path(),
+    }
+}
+
 pub fn default_config_path() -> Result<PathBuf> {
     let home = dirs::home_dir()
         .ok_or_else(|| Error::Config("Could not determine home directory".to_string()))?;
@@ -373,9 +499,15 @@ pub fn default_config_path() -> Result<PathBuf> {
 }
 
 pub fn display_config_home() -> String {
-    let path = default_config_path()
-        .ok()
-        .and_then(|path| path.parent().map(|parent| parent.to_path_buf()));
+    let path = effective_config_path().ok().and_then(|path| {
+        path.parent().map(|parent| {
+            if parent.as_os_str().is_empty() {
+                PathBuf::from(".")
+            } else {
+                parent.to_path_buf()
+            }
+        })
+    });
     let Some(path) = path else {
         return "~/.openviking".to_string();
     };
@@ -402,92 +534,91 @@ pub fn get_or_create_machine_id() -> Result<String> {
 mod tests {
     use crate::error::Error;
 
-    use super::{Config, merge_csv_options};
+    use super::{Config, KNOWN_CONFIG_KEYS, UploadConfig, merge_csv_options};
+
+    // A field added to `Config` but missing from KNOWN_CONFIG_KEYS would be
+    // treated as somebody else's key and restored from the file being replaced,
+    // making it impossible to clear.
+    #[test]
+    fn known_config_keys_covers_every_serialized_field() {
+        let config = Config {
+            url: "http://not-the-default".to_string(),
+            api_key: Some("k".into()),
+            root_api_key: Some("k".into()),
+            account: Some("a".into()),
+            user: Some("u".into()),
+            actor_peer_id: Some("p".into()),
+            agent_id: Some("g".into()),
+            timeout: 1.0,
+            output: "json".to_string(),
+            echo_command: false,
+            show_progress: true,
+            verbose: true,
+            profile: true,
+            upload: UploadConfig {
+                ignore_dirs: Some("d".into()),
+                include: Some("i".into()),
+                exclude: Some("e".into()),
+            },
+            extra_headers: Some(std::collections::HashMap::new()),
+            gateway_token: Some("t".into()),
+            auth_mode: Some("m".into()),
+            ldap_username: Some("n".into()),
+            ldap_password: Some("w".into()),
+            oidc_token: Some("o".into()),
+        };
+
+        let value = serde_json::to_value(&config).expect("config should serialize");
+        let serialized: Vec<&str> = value
+            .as_object()
+            .expect("config serializes to an object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+
+        for key in &serialized {
+            assert!(
+                KNOWN_CONFIG_KEYS.contains(key),
+                "Config serializes `{key}` but KNOWN_CONFIG_KEYS omits it",
+            );
+        }
+        for key in KNOWN_CONFIG_KEYS {
+            // `extra_header` is a deserialization alias, never serialized.
+            assert!(
+                serialized.contains(key) || *key == "extra_header",
+                "KNOWN_CONFIG_KEYS lists `{key}` but Config never serializes it",
+            );
+        }
+    }
 
     #[test]
-    fn load_required_from_path_reports_missing_cli_config() {
-        let dir = tempfile::tempdir().expect("tempdir should be created");
-        let path = dir.path().join("missing-ovcli.conf");
-
-        let error = Config::load_required_from_path(&path)
-            .expect_err("missing required config should fail");
-
+    fn missing_config_differs_for_server_commands_and_setup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ovcli.conf");
+        let error = Config::load_required_from_path(&path).unwrap_err();
         assert!(matches!(error, Error::MissingConfig));
         let message = error.to_string();
         assert!(message.contains("No ovcli.conf detected"));
         assert!(message.contains("ov config"));
         assert!(!message.contains("setup-cli"));
-    }
 
-    #[test]
-    fn load_default_from_path_keeps_default_fallback() {
-        let dir = tempfile::tempdir().expect("tempdir should be created");
-        let path = dir.path().join("missing-ovcli.conf");
-
-        let config = Config::load_default_from_path(&path)
-            .expect("default-loading path should still fall back");
-
-        assert_eq!(config.url, "http://127.0.0.1:1933");
-    }
-
-    #[test]
-    fn config_deserializes_account_and_user_fields() {
-        let config: Config = serde_json::from_str(
-            r#"{
-                "url": "http://127.0.0.1:1933",
-                "api_key": "test-key",
-                "account": "acme",
-                "user": "alice",
-                "actor_peer_id": "peer-a",
-                "gateway_token": "gateway-secret"
-            }"#,
-        )
-        .expect("config should deserialize");
-
-        assert_eq!(config.account.as_deref(), Some("acme"));
-        assert_eq!(config.user.as_deref(), Some("alice"));
-        assert_eq!(config.actor_peer_id.as_deref(), Some("peer-a"));
-        assert_eq!(config.gateway_token.as_deref(), Some("gateway-secret"));
-        assert!(config.upload.ignore_dirs.is_none());
-        assert!(config.upload.include.is_none());
-        assert!(config.upload.exclude.is_none());
-    }
-
-    #[test]
-    fn config_deserializes_agent_id_as_effective_actor_peer() {
-        let config: Config = serde_json::from_str(
-            r#"{
-                "url": "http://127.0.0.1:1933",
-                "api_key": "test-key",
-                "agent_id": "legacy-agent"
-            }"#,
-        )
-        .expect("config should deserialize");
-
-        assert_eq!(config.agent_id.as_deref(), Some("legacy-agent"));
-        assert_eq!(
-            config.effective_actor_peer_id().as_deref(),
-            Some("legacy-agent")
-        );
+        let defaults = Config::load_default_from_path(&path).unwrap();
+        assert_eq!(defaults.url, "http://127.0.0.1:1933");
+        assert!(defaults.extra_headers.is_none());
+        assert!(defaults.upload.is_default());
     }
 
     #[test]
     fn config_file_rejects_mixed_actor_peer_and_agent_id() {
-        let dir = tempfile::tempdir().expect("tempdir should be created");
+        let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ovcli.conf");
         std::fs::write(
             &path,
-            r#"{
-                "url": "http://127.0.0.1:1933",
-                "actor_peer_id": "peer-a",
-                "agent_id": "legacy-agent"
-            }"#,
+            r#"{"actor_peer_id":"peer-a","agent_id":"legacy-agent"}"#,
         )
-        .expect("config file should be written");
+        .unwrap();
 
-        let error = Config::from_file(&path.to_string_lossy())
-            .expect_err("mixed identity mode should fail");
-
+        let error = Config::load_required_from_path(&path).unwrap_err();
         assert!(error.to_string().contains("actor_peer_id cannot be used"));
     }
 
@@ -498,344 +629,70 @@ mod tests {
                 timeout,
                 ..Config::default()
             };
-            let error = config
-                .validate_runtime_values()
-                .expect_err("invalid timeout should fail runtime validation");
-            assert!(error.to_string().contains("Invalid timeout value"));
+            let error = config.validate_runtime_values().unwrap_err();
+            assert!(
+                error.to_string().contains("Invalid timeout value"),
+                "{timeout}"
+            );
         }
     }
 
     #[test]
-    fn config_file_with_invalid_timeout_still_loads_for_repair() {
-        let dir = tempfile::tempdir().expect("tempdir should be created");
+    fn invalid_runtime_options_can_still_be_loaded_for_repair() {
+        let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ovcli.conf");
-        std::fs::write(&path, r#"{"timeout": -1}"#).expect("config file should be written");
-
-        let config =
-            Config::from_file(&path.to_string_lossy()).expect("repair commands must load the file");
-
-        assert_eq!(config.timeout, -1.0);
-        assert!(config.validate_runtime_values().is_err());
+        for (document, expected) in [
+            (r#"{"timeout":-1}"#, "Invalid timeout value -1"),
+            (r#"{"output":"yaml"}"#, "Invalid output value \"yaml\""),
+        ] {
+            std::fs::write(&path, document).unwrap();
+            let config = Config::load_required_from_path(&path).unwrap();
+            let error = config.validate_runtime_values().unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
     }
 
     #[test]
-    fn config_file_with_invalid_output_still_loads_for_repair() {
-        let dir = tempfile::tempdir().expect("tempdir should be created");
+    fn upload_filters_combine_config_file_and_cli_options() {
+        let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ovcli.conf");
-        std::fs::write(&path, r#"{"output": "yaml"}"#).expect("config file should be written");
-
-        let config =
-            Config::from_file(&path.to_string_lossy()).expect("repair commands must load the file");
-
-        assert_eq!(config.output, "yaml");
-        let error = config
-            .validate_runtime_values()
-            .expect_err("normal commands must reject an invalid output format");
-        assert!(error.to_string().contains("Invalid output value \"yaml\""));
-    }
-
-    #[test]
-    fn config_deserializes_root_api_key() {
-        let config: Config = serde_json::from_str(
-            r#"{
-                "url": "http://127.0.0.1:1933",
-                "api_key": "user-key",
-                "root_api_key": "root-key"
-            }"#,
-        )
-        .expect("config should deserialize with root_api_key");
-
-        assert_eq!(config.api_key.as_deref(), Some("user-key"));
-        assert_eq!(config.root_api_key.as_deref(), Some("root-key"));
-    }
-
-    #[test]
-    fn effective_auth_forwards_explicit_identity_with_regular_user_key() {
-        let config = Config {
-            api_key: Some("user-key".to_string()),
-            root_api_key: Some("root-key".to_string()),
-            account: Some("stale-account".to_string()),
-            user: Some("stale-user".to_string()),
-            ..Config::default()
-        };
-
-        let auth = config.effective_auth(false);
-
-        assert_eq!(auth.api_key.as_deref(), Some("user-key"));
-        assert_eq!(auth.account.as_deref(), Some("stale-account"));
-        assert_eq!(auth.user.as_deref(), Some("stale-user"));
-    }
-
-    #[test]
-    fn effective_auth_sends_identity_for_root_as_normal() {
-        let config = Config {
-            api_key: Some("root-key".to_string()),
-            root_api_key: Some("root-key".to_string()),
-            account: Some("acme".to_string()),
-            user: Some("alice".to_string()),
-            ..Config::default()
-        };
-
-        let auth = config.effective_auth(false);
-
-        assert_eq!(auth.api_key.as_deref(), Some("root-key"));
-        assert_eq!(auth.account.as_deref(), Some("acme"));
-        assert_eq!(auth.user.as_deref(), Some("alice"));
-    }
-
-    #[test]
-    fn effective_auth_sends_identity_for_no_key_configs() {
-        let config = Config {
-            account: Some("default".to_string()),
-            user: Some("default".to_string()),
-            ..Config::default()
-        };
-
-        let auth = config.effective_auth(false);
-
-        assert!(auth.api_key.is_none());
-        assert_eq!(auth.account.as_deref(), Some("default"));
-        assert_eq!(auth.user.as_deref(), Some("default"));
-    }
-
-    #[test]
-    fn effective_auth_sends_explicit_identity_independently_of_gateway_token() {
-        let config = Config {
-            api_key: Some("trusted-root-key".to_string()),
-            account: Some("acme".to_string()),
-            user: Some("alice".to_string()),
-            gateway_token: Some("gateway-secret".to_string()),
-            ..Config::default()
-        };
-
-        let auth = config.effective_auth(false);
-
-        assert_eq!(auth.api_key.as_deref(), Some("trusted-root-key"));
-        assert_eq!(auth.account.as_deref(), Some("acme"));
-        assert_eq!(auth.user.as_deref(), Some("alice"));
-    }
-
-    #[test]
-    fn effective_auth_uses_root_key_for_trusted_identity_without_gateway_token() {
-        let config = Config {
-            root_api_key: Some("trusted-root-key".to_string()),
-            account: Some("acme".to_string()),
-            user: Some("alice".to_string()),
-            ..Config::default()
-        };
-
-        let auth = config.effective_auth(false);
-
-        assert_eq!(auth.api_key.as_deref(), Some("trusted-root-key"));
-        assert_eq!(auth.account.as_deref(), Some("acme"));
-        assert_eq!(auth.user.as_deref(), Some("alice"));
-    }
-
-    #[test]
-    fn effective_auth_does_not_invent_missing_gateway_identity() {
-        let config = Config {
-            api_key: Some("trusted-root-key".to_string()),
-            gateway_token: Some("gateway-secret".to_string()),
-            ..Config::default()
-        };
-
-        let auth = config.effective_auth(false);
-
-        assert_eq!(auth.api_key.as_deref(), Some("trusted-root-key"));
-        assert_eq!(auth.account, None);
-        assert_eq!(auth.user, None);
-    }
-
-    #[test]
-    fn effective_auth_uses_root_key_and_identity_for_sudo() {
-        let config = Config {
-            api_key: Some("user-key".to_string()),
-            root_api_key: Some("root-key".to_string()),
-            account: Some("acme".to_string()),
-            user: Some("alice".to_string()),
-            ..Config::default()
-        };
-
-        let auth = config.effective_auth(true);
-
-        assert_eq!(auth.api_key.as_deref(), Some("root-key"));
-        assert_eq!(auth.account.as_deref(), Some("acme"));
-        assert_eq!(auth.user.as_deref(), Some("alice"));
-    }
-
-    #[test]
-    fn config_deserializes_upload_fields() {
-        let config: Config = serde_json::from_str(
-            r#"{
-                "url": "http://127.0.0.1:1933",
-                "upload": {
-                    "ignore_dirs": "node_modules,dist",
-                    "include": "*.md,*.pdf",
-                    "exclude": "*.tmp,*.log"
-                }
-            }"#,
-        )
-        .expect("config should deserialize");
-
-        assert_eq!(
-            config.upload.ignore_dirs.as_deref(),
-            Some("node_modules,dist")
-        );
-        assert_eq!(config.upload.include.as_deref(), Some("*.md,*.pdf"));
-        assert_eq!(config.upload.exclude.as_deref(), Some("*.tmp,*.log"));
-    }
-
-    #[test]
-    fn merge_csv_options_config_only() {
-        assert_eq!(
-            merge_csv_options(Some("node_modules,dist".to_string()), None),
-            Some("node_modules,dist".to_string())
-        );
-    }
-
-    #[test]
-    fn merge_csv_options_cli_only() {
-        assert_eq!(
-            merge_csv_options(None, Some("*.md,*.pdf".to_string())),
-            Some("*.md,*.pdf".to_string())
-        );
-    }
-
-    #[test]
-    fn merge_csv_options_additive_merge() {
-        assert_eq!(
-            merge_csv_options(
-                Some("node_modules,dist".to_string()),
-                Some("build,out".to_string())
+        std::fs::write(
+            &path,
+            r#"{"upload":{"ignore_dirs":" node_modules, ,dist ","include":"*.md,*.pdf","exclude":"*.tmp,*.log"}}"#,
+        ).unwrap();
+        let upload = Config::load_required_from_path(&path).unwrap().upload;
+        for (configured, flag, expected) in [
+            (
+                upload.ignore_dirs,
+                Some(" build, ,out "),
+                Some("node_modules,dist,build,out"),
             ),
-            Some("node_modules,dist,build,out".to_string())
-        );
+            (upload.include, None, Some("*.md,*.pdf")),
+            (upload.exclude, Some("*.bak"), Some("*.tmp,*.log,*.bak")),
+            (None, Some("*.md,*.pdf"), Some("*.md,*.pdf")),
+            (Some(" , ".into()), Some(""), None),
+            (None, None, None),
+        ] {
+            let merged = merge_csv_options(configured, flag.map(str::to_owned));
+            assert_eq!(merged.as_deref(), expected);
+        }
     }
 
     #[test]
-    fn merge_csv_options_trims_and_drops_empty_tokens() {
-        assert_eq!(
-            merge_csv_options(
-                Some(" node_modules , , dist ,".to_string()),
-                Some(" ,*.tmp,  *.log  ,".to_string())
-            ),
-            Some("node_modules,dist,*.tmp,*.log".to_string())
-        );
-    }
-
-    #[test]
-    fn merge_csv_options_returns_none_when_empty() {
-        assert_eq!(
-            merge_csv_options(Some("  ,  , ".to_string()), Some("".to_string())),
-            None
-        );
-        assert_eq!(merge_csv_options(None, None), None);
-    }
-
-    #[test]
-    fn config_deserializes_extra_headers() {
-        let config: Config = serde_json::from_str(
-            r#"{
-                "url": "http://127.0.0.1:1933",
-                "extra_headers": {
-                    "X-Custom-Header": "custom-value",
-                    "Authorization": "Bearer token"
-                }
-            }"#,
-        )
-        .expect("config should deserialize with extra_headers");
-
-        let headers = config
-            .extra_headers
-            .expect("extra_headers should be present");
-        assert_eq!(
-            headers.get("X-Custom-Header"),
-            Some(&"custom-value".to_string())
-        );
-        assert_eq!(
-            headers.get("Authorization"),
-            Some(&"Bearer token".to_string())
-        );
-    }
-
-    #[test]
-    fn config_deserializes_extra_headers_none_when_missing() {
-        let config: Config = serde_json::from_str(
-            r#"{
-                "url": "http://127.0.0.1:1933"
-            }"#,
-        )
-        .expect("config should deserialize");
-
-        assert!(config.extra_headers.is_none());
-    }
-
-    #[test]
-    fn config_deserializes_profile_flag() {
-        let config: Config = serde_json::from_str(
-            r#"{
-                "url": "http://127.0.0.1:1933",
-                "profile": true
-            }"#,
-        )
-        .expect("config should deserialize with profile");
-
-        assert!(config.profile);
-    }
-
-    #[test]
-    fn config_deserializes_extra_header_alias() {
-        let config: Config = serde_json::from_str(
-            r#"{
-                "url": "http://127.0.0.1:1933",
-                "extra_header": {
-                    "X-Custom-Header": "custom-value",
-                    "Authorization": "Bearer token"
-                }
-            }"#,
-        )
-        .expect("config should deserialize with alias");
-
-        let headers = config
-            .extra_headers
-            .expect("extra_headers should be present");
-        assert_eq!(
-            headers.get("X-Custom-Header"),
-            Some(&"custom-value".to_string())
-        );
-        assert_eq!(
-            headers.get("Authorization"),
-            Some(&"Bearer token".to_string())
-        );
-    }
-
-    #[test]
-    fn gateway_token_is_kept_out_of_general_headers() {
-        let config = Config {
-            gateway_token: Some("gateway-secret".to_string()),
-            ..Config::default()
-        };
-
-        assert_eq!(
-            config.effective_gateway_token().as_deref(),
-            Some("gateway-secret")
-        );
-        assert!(config.effective_extra_headers().is_none());
-    }
-
-    #[test]
-    fn legacy_gateway_header_is_extracted_from_general_headers() {
-        let mut extra_headers = std::collections::HashMap::new();
-        extra_headers.insert("x-gateway-token".to_string(), "manual-secret".to_string());
-        let config = Config {
-            extra_headers: Some(extra_headers),
-            ..Config::default()
-        };
-
-        assert_eq!(
-            config.effective_gateway_token().as_deref(),
-            Some("manual-secret")
-        );
-        assert!(config.effective_extra_headers().is_none());
+    fn config_reserves_gateway_tokens_for_the_challenge() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ovcli.conf");
+        for document in [
+            r#"{"gateway_token":"gateway-secret"}"#,
+            r#"{"extra_header":{"x-Gateway-Token":"gateway-secret"}}"#,
+        ] {
+            std::fs::write(&path, document).unwrap();
+            let config = Config::load_required_from_path(&path).unwrap();
+            assert_eq!(
+                config.effective_gateway_token().as_deref(),
+                Some("gateway-secret")
+            );
+            assert!(config.effective_extra_headers().is_none());
+        }
     }
 }

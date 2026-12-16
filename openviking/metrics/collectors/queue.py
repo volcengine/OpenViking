@@ -3,13 +3,73 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import ClassVar
 
 from openviking.metrics.core.base import MetricCollector
+from openviking.metrics.core.types import normalize_error_code
 from openviking.metrics.datasources.queue import QueuePipelineStateDataSource
 
-from .base import CollectorConfig, StateMetricCollector
+from .base import CollectorConfig, EventMetricCollector, StateMetricCollector
+
+_QUEUE_OUTCOMES = frozenset({"success", "failed", "requeued", "cancelled", "exception"})
+_FAILURE_OUTCOMES = frozenset({"failed", "exception"})
+
+
+@dataclass
+class QueueDurationCollector(EventMetricCollector):
+    """Export processing and end-to-end latency for completed queue deliveries."""
+
+    DOMAIN: ClassVar[str] = "queue"
+    PROCESS_DURATION_SECONDS: ClassVar[str] = MetricCollector.metric_name(
+        DOMAIN, "process_duration", unit="seconds"
+    )
+    END_TO_END_DURATION_SECONDS: ClassVar[str] = MetricCollector.metric_name(
+        DOMAIN, "end_to_end_duration", unit="seconds"
+    )
+    SUPPORTED_EVENTS: ClassVar[frozenset[str]] = frozenset({"queue.processed"})
+
+    def collect(self, registry=None) -> None:
+        return None
+
+    def receive_hook(self, event_name: str, payload: dict, registry) -> None:
+        queue = str(payload.get("queue") or "").strip()
+        outcome = str(payload.get("outcome") or "").strip()
+        if not queue or outcome not in _QUEUE_OUTCOMES:
+            return
+        try:
+            process_duration = float(payload["process_duration_seconds"])
+        except (KeyError, TypeError, ValueError):
+            return
+        if not math.isfinite(process_duration) or process_duration < 0:
+            return
+
+        error_code = (
+            normalize_error_code(payload.get("error_code")) if outcome in _FAILURE_OUTCOMES else ""
+        )
+        registry.observe_histogram(
+            self.PROCESS_DURATION_SECONDS,
+            process_duration,
+            labels={"queue": queue, "outcome": outcome, "error_code": error_code},
+            label_names=("queue", "outcome", "error_code"),
+        )
+
+        raw_end_to_end = payload.get("end_to_end_duration_seconds")
+        if raw_end_to_end is None:
+            return
+        try:
+            end_to_end_duration = float(raw_end_to_end)
+        except (TypeError, ValueError):
+            return
+        if not math.isfinite(end_to_end_duration) or end_to_end_duration < 0:
+            return
+        registry.observe_histogram(
+            self.END_TO_END_DURATION_SECONDS,
+            end_to_end_duration,
+            labels={"queue": queue, "outcome": outcome},
+            label_names=("queue", "outcome"),
+        )
 
 
 @dataclass

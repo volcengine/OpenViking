@@ -60,3 +60,30 @@ class ResourceIngestionEventDataSource(EventMetricDataSource):
             "resource.wait",
             payload,
         )
+
+    @staticmethod
+    def record_import(*, pipeline: str, source_type: str, account_id: str | None = None) -> None:
+        """Emit one accepted resource-import task."""
+        payload = {
+            "pipeline": str(pipeline),
+            "source_type": str(source_type),
+        }
+        if account_id and str(account_id).strip():
+            payload["account_id"] = str(account_id).strip()
+        EventMetricDataSource._emit(
+            "resource.import",
+            payload,
+        )
+
+    @staticmethod
+    def record_summary_degraded(
+        *, summary_type: str, error_code: str, account_id: str | None = None
+    ) -> None:
+        """Emit one summary fallback after the model's final failure."""
+        payload = {
+            "summary_type": str(summary_type),
+            "error_code": str(error_code),
+        }
+        if account_id and str(account_id).strip():
+            payload["account_id"] = str(account_id).strip()
+        EventMetricDataSource._emit("resource.summary_degraded", payload)

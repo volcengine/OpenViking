@@ -1,0 +1,257 @@
+const activity = {
+  sessions: {
+    page: {
+      placeholder: 'Sessions and Bot workspace is under construction.',
+    },
+    threadList: {
+      title: 'Sessions',
+      backToList: 'Back to sessions',
+      newSession: 'New Session',
+      count: '{{count}} session',
+      count_other: '{{count}} sessions',
+      loading: 'Loading sessions...',
+      loadFailed: 'Could not load sessions',
+      retry: 'Retry',
+      emptyTitle: 'No sessions yet',
+      emptyDescription: 'Select the plus button to start a new conversation.',
+      deleteSession: 'Delete “{{title}}”',
+      deleteConfirmTitle: 'Delete session?',
+      deleteConfirmDescription:
+        '“{{title}}” and its conversation history will be permanently deleted. This action cannot be undone.',
+      cancel: 'Cancel',
+      confirmDelete: 'Delete',
+      deleting: 'Deleting...',
+      deleteSuccess: 'Session deleted',
+      deleteFailed: 'Could not delete session: {{error}}',
+      shortcut: '⌘ N to create a new session',
+    },
+    chat: {
+      emptyReadDescription: 'This session has no messages yet.',
+      historyLoadFailed: 'Could not load conversation history: {{error}}',
+      sendFailed: 'Could not send message: {{error}}',
+      persistFailed: 'Could not save conversation history: {{error}}',
+      copy: 'Copy',
+      emptyDescription: 'Explore your knowledge base and start a conversation.',
+      placeholder: 'Type a message...',
+      emptyState: 'Select or create a session to start chatting.',
+      thinking: 'Thinking...',
+      generating: 'Generating',
+      reasoning: 'Reasoning',
+      iteration: 'Round {{count}}',
+      toolCall: 'Tool call',
+      toolInput: 'Input',
+      toolResult: 'Result',
+      loadMoreRefs: 'Load {{count}} more ({{remaining}} remaining)',
+      relativeTime: {
+        justNow: 'Just now',
+        minutesAgo: '{{count}} minute ago',
+        minutesAgo_other: '{{count}} minutes ago',
+        hoursAgo: '{{count}} hour ago',
+        hoursAgo_other: '{{count}} hours ago',
+        daysAgo: '{{count}} day ago',
+        daysAgo_other: '{{count}} days ago',
+      },
+      toolStatus: {
+        completed: 'Completed',
+        failed: 'Failed',
+        running: 'Running...',
+      },
+      send: 'Send',
+      cancel: 'Stop',
+    },
+    impact: {
+      title: 'Memory impact',
+      open: 'View memory changes caused by this session',
+      description: '{{changes}} memory changes across {{commits}} commits',
+      kinds: {
+        add: 'Added',
+        update: 'Updated',
+        delete: 'Deleted',
+      },
+      allTypes: 'All',
+      filterByType: 'Filter by memory type',
+      before: 'Before',
+      after: 'After',
+      addedContent: 'Added content',
+      deletedContent: 'Deleted content',
+      emptyContent: 'No content to display',
+      loading: 'Loading memory changes...',
+      loadFailed: 'Could not load memory changes',
+      retry: 'Retry',
+      empty: 'This session commit did not produce any memory changes.',
+      viewExperienceImpact: 'View impact for this experience',
+    },
+    empty: {
+      description: 'Select a session from the list or create a new one.',
+      title: 'No session selected',
+    },
+  },
+  oauth: {
+    identityPicker: {
+      useCurrent: 'Authorize as the current identity',
+      noCurrent:
+        'No identity set. Open Connection & Identity to sign in first, or use a different API key below.',
+      useSelect: 'Authorize a specific account / user',
+      selectAccountLabel: 'Account',
+      selectUserLabel: 'User',
+      selectNoKey:
+        'This user has no API key. Pick another user or regenerate a key in Connection & Identity.',
+      selectAccountAdminHint:
+        'You can authorize users in your own account only.',
+      useCustom: 'Use a different API key',
+      customKeyLabel: 'API key',
+      customKeyPlaceholder: 'Paste an API key (not persisted)',
+    },
+    consent: {
+      title: 'Authorize {{clientName}}',
+      loading: 'Loading authorization request…',
+      expired:
+        'This authorization has expired or is no longer valid. Restart the flow from your MCP client.',
+      missingPending:
+        'Missing authorization id. Open the link your MCP client gave you.',
+      requestSummary:
+        '{{clientName}} is requesting access to your OpenViking workspace.',
+      redirectLabel: 'Redirect',
+      scopesLabel: 'Scopes',
+      scopesNone: '(none)',
+      signInRequired:
+        'Sign in to OpenViking Studio (Connection & Identity) or paste an API key below to authorize this client.',
+      openConnectionSettings: 'Open Connection & Identity',
+      authorize: 'Authorize',
+      deny: 'Deny',
+      useAnotherDevice: 'Use another device →',
+      waitingRedirect: 'Authorized — redirecting back to the client…',
+      verifying: 'Verifying…',
+      denying: 'Denying…',
+      denied: 'Denied. You can close this tab.',
+      verifyError: 'Authorization failed: {{message}}',
+      noApiKey: 'No API key available. Select an identity or paste a key.',
+    },
+    verify: {
+      title: 'Cross-device verification',
+      description:
+        'Enter the 6-character code shown on the device that started the MCP client login.',
+      codeLabel: 'Verification code',
+      codePlaceholder: '6-character code',
+      submit: 'Authorize',
+      success:
+        'Authorized for {{clientName}}. You can close this tab and return to the original device.',
+      successUnknownClient:
+        'Authorized. You can close this tab and return to the original device.',
+      verifyError: 'Authorization failed: {{message}}',
+      noApiKey: 'No API key available. Select an identity or paste a key.',
+      signInRequired:
+        'Sign in to OpenViking Studio (Connection & Identity) or paste an API key below to verify.',
+    },
+  },
+  filesystem: {
+    ide: {
+      sessions: 'Sessions',
+      connectAgent: 'Connect Agent',
+      more: 'More actions',
+      workspace: 'Workbench',
+      emptyDirectory: 'No files in this directory',
+      loadFailed: 'Unable to load directory',
+      discard: 'Discard unsaved changes?',
+      fileChangedDuringEdit:
+        'The file changed while you were editing. Reopen it before saving.',
+      directoryContents: 'Directory contents',
+      experienceDetails: 'Experience details',
+      structuredPreview: 'Structured preview',
+      sessionFiles: 'View session files',
+      sessionPreview: 'Preview session',
+    },
+    copyUri: 'Copy current URI',
+    resizeAction: 'Resize Terminal and Agent width',
+    readFailed: 'Failed to read {{uri}}',
+    transferResource: {
+      copyButton: 'Copy',
+      moveButton: 'Move / Rename',
+      copyTitle: 'Copy shared resource',
+      moveTitle: 'Rename or move shared resource',
+      copyDescription:
+        'Create a copy inside the shared Resources directory. The source stays unchanged. Vector records are copied and parent semantic indexes refresh in the background.',
+      moveDescription:
+        'Rename or move inside the shared Resources directory. The old URI will stop working. Vector records, scheduled syncs, and Compile configuration migrate according to the existing rules.',
+      sourceLabel: 'Current resource',
+      targetLabel: 'Full target URI',
+      targetPlaceholder: 'viking://resources/',
+      targetHint:
+        'Only children of viking://resources/ are allowed. The target must differ from the current URI.',
+      cancel: 'Cancel',
+      copyConfirm: 'Copy',
+      moveConfirm: 'Move',
+      submitting: 'Processing...',
+      copied: 'Resource copied; index is updating in the background',
+      moved: 'Resource moved; index is updating in the background',
+      copyFailed: 'Could not copy shared resource',
+      moveFailed: 'Could not move shared resource',
+    },
+    deleteResource: {
+      button: 'Delete',
+      title: 'Permanently delete shared resource?',
+      fileDescription:
+        'This resource and its semantic index will be permanently deleted. Associated scheduled syncs will also be removed. This cannot be undone.',
+      directoryDescription:
+        'Everything in this directory and its semantic index will be permanently deleted. Associated scheduled syncs will also be removed. This cannot be undone.',
+      confirmationLabel: 'Type the full URI above to confirm deletion',
+      cancel: 'Cancel',
+      confirm: 'Delete permanently',
+      deleting: 'Deleting and updating index...',
+      deleted: 'Shared resource deleted and index updated',
+      deletedIndexFailed:
+        'Resource deleted, but the index update failed. Rebuild the index.',
+      failed: 'Could not delete shared resource',
+    },
+    actionPanel: {
+      collapse: 'Collapse panel',
+      expand: 'Open panel',
+    },
+    addResource: {
+      title: 'Add resource',
+      description:
+        'After it finishes, the filesystem on the left refreshes and the Terminal on the right can locate the new resource.',
+      submitted: 'Resource add task submitted',
+    },
+    explorer: {
+      addResource: 'Import resources',
+      loading: 'loading',
+    },
+    importMenu: {
+      trigger: 'Import data',
+      resources: 'Resources',
+      localUpload: 'Local upload',
+      webLink: 'Web link',
+      sync: 'Sync data source',
+      manageSync: 'Manage sync tasks',
+      manageCompileSchedules: 'Compile schedules',
+      skill: 'Skill',
+    },
+    agent: {
+      history: 'Session history',
+      newSession: 'New session',
+      detectingBot: 'Detecting bot mode...',
+      createFailed: 'Failed to create session: {{error}}',
+      retry: 'Retry',
+      botDisabledFooter: 'Enable bot mode to chat with the Agent',
+      botPrompt: {
+        title: 'Please enable bot mode',
+        description:
+          'The current service has not enabled Agent chat. Start the service in bot mode and try again.',
+        command: 'openviking-server --with-bot',
+        retry: 'Detect again',
+      },
+      empty: {
+        heading: 'Welcome to VikingBot',
+        body: 'Ask about your resources, memories, and context. Open linked files directly in the workspace.',
+        prompts: [
+          'Summarize the current directory',
+          'Recursively find related docs',
+          'Explain how this resource relates to the project',
+        ],
+      },
+    },
+  },
+} as const
+
+export default activity

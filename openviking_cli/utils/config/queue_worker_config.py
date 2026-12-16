@@ -14,12 +14,16 @@ class QueueWorkerConfig(BaseModel):
         description="Maximum number of jobs processed concurrently",
     )
 
-    model_config = {"extra": "forbid"}
-
 
 class QueueWorkersConfig(BaseModel):
     """Runtime limits for QueueFS consumers."""
 
     external_parse: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)
-
-    model_config = {"extra": "forbid"}
+    add_resource: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)
+    reindex: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)
+    session_commit: QueueWorkerConfig = Field(
+        default_factory=lambda: QueueWorkerConfig(max_concurrent=8)
+    )
+    external_task: QueueWorkerConfig = Field(
+        default_factory=lambda: QueueWorkerConfig(max_concurrent=10)
+    )

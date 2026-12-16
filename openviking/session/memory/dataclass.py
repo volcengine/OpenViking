@@ -13,6 +13,7 @@ from typing import (
     Any,
     Dict,
     List,
+    Literal,
     Optional,
     Protocol,
     TypeVar,
@@ -22,12 +23,21 @@ from typing import (
     get_type_hints,
 )
 
-from pydantic import BaseModel, Field, WithJsonSchema, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    StrictStr,
+    WithJsonSchema,
+    model_validator,
+)
 
 from openviking.session.memory.merge_op.base import (
     FieldType,
     MergeOp,
 )
+from openviking.session.memory.utils.template_utils import TemplateUtils
 
 T = TypeVar("T")
 
@@ -165,8 +175,48 @@ class MemoryOperationSource(BaseModel):
     session_id: Optional[str] = None
     archive_uri: Optional[str] = None
     task_id: Optional[str] = None
+    # Runtime provenance for a write merged from several commits. Such a write
+    # has no single task_id; do not charge it to the first batch submitter.
+    task_ids: List[str] = Field(default_factory=list)
     trace_id: Optional[str] = None
     extracted_at: Optional[str] = None
+
+
+class MemoryOperationSkipCode(str, Enum):
+    """Stable reason codes for intentionally skipped memory operations."""
+
+    PARSE_ERROR = "parse_error"
+    MEMORY_TYPE_FILTERED = "memory_type_filtered"
+    SELF_MEMORY_DISABLED = "self_memory_disabled"
+    PEER_MEMORY_DISABLED = "peer_memory_disabled"
+    INVALID_PEER_ID = "invalid_peer_id"
+    PEER_NOT_ALLOWED = "peer_not_allowed"
+    INVALID_RANGES = "invalid_ranges"
+    AMBIGUOUS_TARGET = "ambiguous_target"
+    NO_WRITABLE_TARGET = "no_writable_target"
+    PAGE_ID_TYPE_MISMATCH = "page_id_type_mismatch"
+    INVALID_URI_TEMPLATE_VARS = "invalid_uri_template_vars"
+    DIRECTORY_REPLACEMENT_UNVERIFIED = "directory_replacement_unverified"
+
+
+class MemoryOperationSkip(BaseModel):
+    """Internal policy/validation decision explaining why no URI was produced."""
+
+    reason_code: MemoryOperationSkipCode
+    reason: str
+
+
+class SkippedMemoryOperation(BaseModel):
+    """Structured, task-visible record for one intentionally skipped operation."""
+
+    memory_type: str
+    page_id: Optional[int] = None
+    uri: Optional[str] = None
+    reason_code: MemoryOperationSkipCode
+    reason: str
+    # Source is used only to scope shared streaming-batch results back to the
+    # submitting commit. It must never be serialized into the public task result.
+    source: Optional[MemoryOperationSource] = Field(default=None, exclude=True)
 
 
 # ============================================================================
@@ -182,10 +232,22 @@ class MemoryField(BaseModel):
     description: str = Field("", description="Field description")
     merge_op: MergeOp = Field(MergeOp.PATCH, description="Merge strategy")
     init_value: Optional[str] = Field(None, description="Initial value for this field")
+    required: bool = Field(True, description="Required in complete Python SDK create/set calls")
+
+
+class DirectoryMaintenance(BaseModel):
+    """Deployment rules for a memory type's first-level directories."""
+
+    field: str = Field(min_length=1)
+    instructions: str
 
 
 class MemoryTypeSchema(BaseModel):
     """Memory type schema definition."""
+
+    # True only for account bodies differing from server-owned deployment defaults.
+    # Recomputed by the loader, never serialized or accepted as a client trust flag.
+    _account_content_template: bool = PrivateAttr(default=False)
 
     memory_type: str = Field(..., description="Memory type name")
     description: str = Field("", description="Type description")
@@ -198,7 +260,7 @@ class MemoryTypeSchema(BaseModel):
     directory: str = Field("", description="Directory path")
     enabled: bool = Field(True, description="Whether this memory type is enabled")
     operation_mode: str = Field(
-        "upsert", description="Operation mode: 'upsert' (default), 'add_only', or 'update_only'"
+        "upsert", description="Operation mode: 'upsert' (default) or 'add_only'"
     )
     stage: str = Field(
         "user",
@@ -211,9 +273,52 @@ class MemoryTypeSchema(BaseModel):
     overview_template: Optional[str] = Field(
         None, description="Overview template for auto-generating .overview.md files"
     )
+    abstract_template: Optional[str] = Field(
+        None, exclude=True, description="Deployment template for the first directory abstract"
+    )
+    directory_maintenance: DirectoryMaintenance | None = Field(default=None, exclude=True)
+
+    def requires_messages(self) -> bool:
+        """Whether rendering this type uses original conversation messages."""
+        return any(
+            TemplateUtils.requires_messages(template)
+            for template in (
+                self.directory,
+                self.filename_template,
+                self.content_template,
+                self.embedding_template,
+                self.overview_template,
+            )
+            if template
+        )
 
     def filename_has_variables(self):
         return "{{" in self.filename_template and "}}" in self.filename_template
+
+    def identity_fields(self, *, include_peer_id: bool = True) -> tuple[str, ...]:
+        """Return fields whose values determine the memory object's URI identity."""
+        identity = ["peer_id"] if include_peer_id and self.peer_enabled else []
+        uri_template = f"{self.directory}/{self.filename_template}"
+        referenced = TemplateUtils.referenced_variables(uri_template)
+        identity.extend(field.name for field in self.fields if field.name in referenced)
+        return tuple(dict.fromkeys(identity))
+
+    @property
+    def mutable_directory_field(self) -> str | None:
+        """Return the configured grouping field if the schema allows changing it."""
+        policy = self.directory_maintenance
+        if policy and any(
+            field.name == policy.field and field.merge_op != MergeOp.IMMUTABLE
+            for field in self.fields
+        ):
+            return policy.field
+        return None
+
+    def directory_identity_updates(self, directory_name: str) -> dict[str, str]:
+        """Return the grouping field to set when moving into a directory."""
+        if field_name := self.mutable_directory_field:
+            return {field_name: directory_name}
+        return {}
 
 
 class MemoryData(BaseModel):
@@ -298,9 +403,51 @@ class ResolvedOperation(BaseModel):
     uris: List[str]
     page_id: Optional[int] = None  # Temporary page_id for link resolution (not persisted)
     source: Optional[MemoryOperationSource] = None
+    # Runtime-only resolution decision. It is deliberately excluded from model
+    # serialization so it cannot enter later LLM merge prompts or memory files.
+    resolution_skip: Optional[MemoryOperationSkip] = Field(default=None, exclude=True)
+    # Custom scalar tags (already normalized as "key=value") to attach to this
+    # operation's memories in the vector index. None means "no tags"; used by
+    # event-memory auto-tagging. Not persisted in the memory file content.
+    search_tags: Optional[List[str]] = None
+    directory_migration: bool = Field(default=False, exclude=True)
 
     def is_edit(self):
         return self.old_memory_file_content is not None
+
+
+class DirectoryOperation(BaseModel):
+    """A directory operation in an extraction result."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_uri: StrictStr = Field(min_length=1)
+    target_uri: StrictStr = Field(min_length=1)
+    operation: Literal["merge", "rename"] = "merge"
+
+    # Runtime state, excluded from the model output schema.
+    _status: str = PrivateAttr(default="pending")
+    _conflicts: list[str] = PrivateAttr(default_factory=list)
+    _moved_sources: set[str] = PrivateAttr(default_factory=set)
+    _replacement_targets: dict[str, MemoryFile] = PrivateAttr(default_factory=dict)
+    _memory_type: str | None = PrivateAttr(default=None)
+
+    @property
+    def memory_type(self) -> str:
+        """Return the registered type, defaulting to the conventional directory name."""
+        parent, _, _ = self.source_uri.rpartition("/")
+        return self._memory_type or parent.rsplit("/", 1)[-1]
+
+    @property
+    def is_case_only_merge(self) -> bool:
+        source_root, _, source = self.source_uri.rpartition("/")
+        target_root, _, target = self.target_uri.rpartition("/")
+        return (
+            self.operation == "merge"
+            and source_root == target_root
+            and source != target
+            and source.casefold() == target.casefold()
+        )
 
 
 class ResolvedOperations(BaseModel):
@@ -309,6 +456,7 @@ class ResolvedOperations(BaseModel):
     errors: List[str]
     resolved_links: List[StoredLink] = Field(default_factory=list)
     delete_replacements: Dict[str, str] = Field(default_factory=dict)
+    directory_merges: list[DirectoryOperation] = Field(default_factory=list)
 
     def has_errors(self) -> bool:
         return len(self.errors) > 0

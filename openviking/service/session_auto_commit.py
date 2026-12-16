@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
+from openviking.observability.log_safety import safe_path_for_log, short_hash
 from openviking.pyagfs import AsyncAGFSClient
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
@@ -27,8 +29,6 @@ AGFS_SESSION_SCAN_ROOT = "/local"
 class SessionAutoCommitScheduler:
     """Scheduler for idle-based automatic session commits."""
 
-    DEFAULT_CHECK_INTERVAL = 60.0
-
     def __init__(
         self,
         session_service: Any,
@@ -39,25 +39,28 @@ class SessionAutoCommitScheduler:
     ):
         self._session_service = session_service
         self._config = config
-        self._check_interval = (
-            self.DEFAULT_CHECK_INTERVAL if check_interval is None else float(check_interval)
-        )
-        self._scan_batch_size = max(1, int(getattr(config, "scan_batch_size", 16) or 16))
-        self._scan_batch_pause_seconds = max(
-            0.0,
-            float(getattr(config, "scan_batch_pause_seconds", 0.0) or 0.0),
-        )
+        if check_interval is not None:
+            self._check_interval = float(check_interval)
+        else:
+            self._check_interval = float(getattr(config, "check_interval_seconds", 600.0))
+        raw_rate = getattr(config, "scan_rate_limit_files_per_second", 2.0)
+        rate = float(raw_rate) if raw_rate is not None else 2.0
+        self._scan_rate_limit = max(0.0, rate)
+        self._min_read_interval = 1.0 / self._scan_rate_limit if self._scan_rate_limit > 0 else 0.0
+        self._last_scan_read_at = 0.0
         self._sleep = sleep
         self._running = False
         self._task: Optional[asyncio.Task] = None
         self._agfs_client: Optional[AsyncAGFSClient] = None
+        self._scan_failures = 0
 
     async def start(self) -> None:
         if self._running:
             return
         self._running = True
         logger.info(
-            "SessionAutoCommitScheduler started with check interval %.3fs", self._check_interval
+            "session auto-commit scheduler started check_interval_seconds=%.3f",
+            self._check_interval,
         )
         self._task = asyncio.create_task(self._run_loop())
 
@@ -73,56 +76,42 @@ class SessionAutoCommitScheduler:
 
     async def _run_loop(self) -> None:
         while self._running:
-            try:
-                await self._sleep(self._check_interval)
-            except asyncio.CancelledError:
-                break
+            if not self._config.enabled:
+                try:
+                    await self._sleep(self._check_interval)
+                except asyncio.CancelledError:
+                    break
+                continue
 
+            round_start = time.monotonic()
             try:
-                if self._config.idle_enabled:
-                    await self._scan_once()
+                await self._scan_once()
             except Exception as exc:
-                logger.error("Session auto-commit scheduler loop failed: %s", exc, exc_info=True)
+                logger.info(
+                    "session auto-commit scan failed; retrying next round error_type=%s",
+                    type(exc).__name__,
+                    extra={"degraded": True, "error_type": type(exc).__name__},
+                )
+
+            elapsed = time.monotonic() - round_start
+            wait = self._check_interval - elapsed
+            if wait > 0:
+                try:
+                    await self._sleep(wait)
+                except asyncio.CancelledError:
+                    break
 
     async def _scan_once(self) -> None:
+        self._scan_failures = 0
         now = datetime.now(timezone.utc)
         scanned = 0
         due = 0
         scheduled = 0
         agfs = self._get_agfs_client()
-        async for batch in self._iter_session_meta_path_batches(agfs):
-            batch_scanned, batch_due, batch_scheduled = await self._process_meta_batch(
-                agfs, batch, now
-            )
-            scanned += batch_scanned
-            due += batch_due
-            scheduled += batch_scheduled
-
-        if due > 0:
-            logger.info(
-                "SessionAutoCommitScheduler scanned=%d due=%d scheduled=%d",
-                scanned,
-                due,
-                scheduled,
-            )
-
-    def _get_agfs_client(self) -> AsyncAGFSClient:
-        if self._agfs_client is None:
-            self._agfs_client = AsyncAGFSClient(self._session_service.viking_fs.agfs)
-        return self._agfs_client
-
-    async def _process_meta_batch(
-        self,
-        agfs: AsyncAGFSClient,
-        batch: list[str],
-        now: datetime,
-    ) -> tuple[int, int, int]:
-        results = await asyncio.gather(
-            *(self._read_idle_candidate(agfs, meta_path, now) for meta_path in batch)
-        )
-        due = 0
-        scheduled = 0
-        for item in results:
+        async for meta_path in self._iter_session_meta_paths(agfs):
+            await self._pace_scan_read()
+            item = await self._read_idle_candidate(agfs, meta_path, now)
+            scanned += 1
             if item is None:
                 continue
             session_id, account_id, user_id = item
@@ -131,14 +120,43 @@ class SessionAutoCommitScheduler:
                 user=UserIdentifier(account_id=account_id, user_id=user_id),
                 role=Role.USER,
             )
-            did_schedule = await self._session_service.maybe_schedule_auto_commit(
+            if await self._session_service.maybe_schedule_auto_commit(
                 session_id,
                 ctx,
                 reason_hint="idle_timeout",
-            )
-            if did_schedule:
+            ):
                 scheduled += 1
-        return len(batch), due, scheduled
+
+        if self._scan_failures:
+            logger.info(
+                "session auto-commit scan degraded scanned=%d failed_operations=%d due=%d scheduled=%d",
+                scanned,
+                self._scan_failures,
+                due,
+                scheduled,
+                extra={"degraded": True, "failed": self._scan_failures},
+            )
+        elif due > 0:
+            logger.info(
+                "session auto-commit scan completed scanned=%d due=%d scheduled=%d",
+                scanned,
+                due,
+                scheduled,
+            )
+
+    async def _pace_scan_read(self) -> None:
+        if self._min_read_interval <= 0:
+            return
+        now = time.monotonic()
+        wait = self._min_read_interval - (now - self._last_scan_read_at)
+        if wait > 0:
+            await self._sleep(wait)
+        self._last_scan_read_at = time.monotonic()
+
+    def _get_agfs_client(self) -> AsyncAGFSClient:
+        if self._agfs_client is None:
+            self._agfs_client = AsyncAGFSClient(self._session_service.viking_fs.agfs)
+        return self._agfs_client
 
     async def _read_idle_candidate(
         self,
@@ -151,30 +169,33 @@ class SessionAutoCommitScheduler:
             raw = content.decode("utf-8") if isinstance(content, bytes) else str(content)
             meta = json.loads(raw)
             if not isinstance(meta, dict):
-                logger.warning(
-                    "Invalid session meta object for idle auto-commit: %s (%s)",
-                    meta_path,
+                self._scan_failures += 1
+                logger.debug(
+                    "idle auto-commit metadata object invalid target_id=%s object_type=%s",
+                    safe_path_for_log(meta_path),
                     type(meta).__name__,
                 )
                 return None
         except json.JSONDecodeError as exc:
-            logger.warning(
-                "Invalid session meta JSON for idle auto-commit: %s (%s)",
-                meta_path,
-                exc,
+            self._scan_failures += 1
+            logger.debug(
+                "idle auto-commit metadata JSON invalid target_id=%s error_type=%s",
+                safe_path_for_log(meta_path),
+                type(exc).__name__,
             )
             return None
         except Exception as exc:
             if is_not_found_error(exc):
                 logger.debug(
-                    "Session meta disappeared during idle auto-commit scan: %s",
-                    meta_path,
+                    "session metadata disappeared during idle auto-commit scan target_id=%s",
+                    safe_path_for_log(meta_path),
                 )
                 return None
-            logger.warning(
-                "Failed to read session meta for idle auto-commit: %s",
-                meta_path,
-                exc_info=True,
+            self._scan_failures += 1
+            logger.debug(
+                "idle auto-commit metadata read failed target_id=%s error_type=%s",
+                safe_path_for_log(meta_path),
+                type(exc).__name__,
             )
             return None
 
@@ -182,10 +203,11 @@ class SessionAutoCommitScheduler:
             if not _is_idle_candidate(meta, now):
                 return None
         except (TypeError, ValueError) as exc:
-            logger.warning(
-                "Invalid session meta fields for idle auto-commit: %s (%s)",
-                meta_path,
-                exc,
+            self._scan_failures += 1
+            logger.debug(
+                "idle auto-commit metadata fields invalid target_id=%s error_type=%s",
+                safe_path_for_log(meta_path),
+                type(exc).__name__,
             )
             return None
 
@@ -196,16 +218,14 @@ class SessionAutoCommitScheduler:
             return None
         return session_id, account_id, user_id
 
-    async def _iter_session_meta_path_batches(
-        self, agfs: AsyncAGFSClient
-    ) -> AsyncIterator[list[str]]:
+    async def _iter_session_meta_paths(self, agfs: AsyncAGFSClient) -> AsyncIterator[str]:
         try:
             account_entries = await agfs.ls(AGFS_SESSION_SCAN_ROOT)
-        except Exception:
-            logger.warning("Failed to scan AGFS tree for idle auto-commit", exc_info=True)
+        except Exception as exc:
+            self._scan_failures += 1
+            logger.debug("idle auto-commit root listing failed error_type=%s", type(exc).__name__)
             return
 
-        batch: list[str] = []
         seen: set[str] = set()
         for account_entry in account_entries:
             account_id = str(account_entry.get("name") or "").strip()
@@ -219,14 +239,15 @@ class SessionAutoCommitScheduler:
             except Exception as exc:
                 if is_not_found_error(exc):
                     logger.debug(
-                        "Account user directory missing during idle auto-commit scan: %s",
-                        account_id,
+                        "account user directory missing during idle auto-commit scan account_hash=%s",
+                        short_hash(account_id),
                     )
                 else:
-                    logger.warning(
-                        "Failed to scan users for idle auto-commit: /local/%s/user",
-                        account_id,
-                        exc_info=True,
+                    self._scan_failures += 1
+                    logger.debug(
+                        "idle auto-commit user listing failed account_hash=%s error_type=%s",
+                        short_hash(account_id),
+                        type(exc).__name__,
                     )
                 continue
 
@@ -240,14 +261,15 @@ class SessionAutoCommitScheduler:
                 except Exception as exc:
                     if is_not_found_error(exc):
                         logger.debug(
-                            "User sessions directory missing during idle auto-commit scan: %s",
-                            sessions_root,
+                            "user sessions directory missing during idle auto-commit scan target_id=%s",
+                            safe_path_for_log(sessions_root),
                         )
                     else:
-                        logger.warning(
-                            "Failed to scan sessions for idle auto-commit: %s",
-                            sessions_root,
-                            exc_info=True,
+                        self._scan_failures += 1
+                        logger.debug(
+                            "idle auto-commit session listing failed target_id=%s error_type=%s",
+                            safe_path_for_log(sessions_root),
+                            type(exc).__name__,
                         )
                     continue
 
@@ -258,14 +280,7 @@ class SessionAutoCommitScheduler:
                     meta_path = f"{sessions_root}/{session_id}{SESSION_META_SUFFIX}"
                     if meta_path not in seen:
                         seen.add(meta_path)
-                        batch.append(meta_path)
-                    if len(batch) >= self._scan_batch_size:
-                        yield batch
-                        batch = []
-                        if self._scan_batch_pause_seconds > 0:
-                            await self._sleep(self._scan_batch_pause_seconds)
-        if batch:
-            yield batch
+                        yield meta_path
 
 
 def resolve_policy(policy: Optional[Dict[str, Any]]) -> AutoCommitPolicy:

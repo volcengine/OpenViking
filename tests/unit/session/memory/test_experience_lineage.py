@@ -1,6 +1,8 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import pytest
+
 from openviking.message import Message, ToolPart
 from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.dataclass import ResolvedOperation, ResolvedOperations
@@ -13,6 +15,7 @@ from openviking.session.memory.experience_lineage import (
 from openviking.session.train.components.trajectory_analyzer import (
     _trajectory_search_tags_by_uri,
 )
+from openviking.utils.tags import build_search_tags_filter, merge_search_tags, normalize_search_tags
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -20,8 +23,9 @@ def _ctx() -> RequestContext:
     return RequestContext(user=UserIdentifier("account", "alice"), role=Role.USER)
 
 
-def test_collect_read_experience_uris_only_keeps_completed_current_user_reads():
+def test_collect_read_experience_uris_supports_generic_openviking_reads():
     uri = "viking://user/alice/memories/experiences/order-exchange.md"
+    opencode_uri = "viking://user/alice/memories/experiences/opencode.md"
     messages = [
         Message(
             id="call",
@@ -29,13 +33,13 @@ def test_collect_read_experience_uris_only_keeps_completed_current_user_reads():
             parts=[
                 ToolPart(
                     tool_id="read-1",
-                    tool_name="read_experience",
-                    tool_input={"uri": uri},
+                    tool_name="mcp__openviking__read",
+                    tool_input={"uris": "viking://~/memories/experiences/order-exchange.md"},
                     tool_status="pending",
                 ),
                 ToolPart(
                     tool_id="search-1",
-                    tool_name="search_experience",
+                    tool_name="mcp__openviking__find",
                     tool_input={"query": "exchange"},
                     tool_status="completed",
                     tool_output='{"results":[{"uri":"%s"}]}' % uri,
@@ -48,36 +52,183 @@ def test_collect_read_experience_uris_only_keeps_completed_current_user_reads():
             parts=[
                 ToolPart(
                     tool_id="read-1",
-                    tool_name="read_experience",
+                    tool_name="mcp__openviking__read",
                     tool_status="completed",
-                    tool_output='{"uri":"%s"}' % uri,
+                    tool_output="Experience body without a URI.",
                 ),
                 ToolPart(
                     tool_id="read-2",
-                    tool_name="read_experience",
+                    tool_name="openviking_read",
                     tool_input={"uri": "viking://user/bob/memories/experiences/other.md"},
                     tool_status="completed",
                 ),
                 ToolPart(
+                    tool_id="read-2-current-user",
+                    tool_name="openviking_read",
+                    tool_input={"uri": opencode_uri},
+                    tool_status="completed",
+                ),
+                ToolPart(
                     tool_id="read-3",
-                    tool_name="read_experience",
-                    tool_input={"uri": uri},
+                    tool_name="read",
+                    tool_input={"uris": "viking://~/memories/experiences/failed.md"},
                     tool_status="error",
+                ),
+                ToolPart(
+                    tool_id="read-4",
+                    tool_name="read",
+                    tool_input={"uris": uri},
+                    tool_status="completed",
+                    tool_output="The same experience read through its canonical URI.",
+                ),
+                ToolPart(
+                    tool_id="read-5",
+                    tool_name="read",
+                    tool_input={"uris": "viking://~/memories/experiences/unfinished.md"},
+                    tool_status="running",
+                ),
+                ToolPart(
+                    tool_id="read-6",
+                    tool_name="read",
+                    tool_input={
+                        "uris": [
+                            "file:///tmp/experience.md",
+                            "viking://~/memories/experiences/.abstract.md",
+                            "viking://~/memories/experiences/../other.md",
+                            "viking://~/memories/experiences/example.md?offset=1",
+                            "viking://~/memories/experiences/example.md#section",
+                        ]
+                    },
+                    tool_status="completed",
                 ),
             ],
         ),
     ]
 
+    assert collect_read_experience_uris(messages, ctx=_ctx()) == [uri, opencode_uri]
+
+
+@pytest.mark.parametrize(
+    "tool_name",
+    [
+        "mcp__plugin_openviking-memory_openviking__read",
+        "mcp__PLUGIN_openviking-memory_OpenViking__READ",
+    ],
+)
+def test_collect_read_experience_uris_supports_plugin_namespaced_reads(tool_name):
+    uri = "viking://user/alice/memories/experiences/plugin-read.md"
+    messages = [
+        Message(
+            id="plugin-read",
+            role="user",
+            parts=[
+                ToolPart(
+                    tool_id="plugin-read-1",
+                    tool_name=tool_name,
+                    tool_input={"uri": uri},
+                    tool_status="completed",
+                )
+            ],
+        )
+    ]
+
     assert collect_read_experience_uris(messages, ctx=_ctx()) == [uri]
 
 
-def test_experience_source_tag_uses_experience_uri_as_key():
-    uri = "viking://user/alice/memories/experiences/无订单号换货处理.md"
+@pytest.mark.parametrize(
+    "tool_name",
+    [
+        "multi_read",
+        "openviking_multi_read",
+        "mcp__plugin_openviking-memory_openviking__multi_read",
+        "mcp__PLUGIN_openviking-memory_OpenViking__MULTI_READ",
+    ],
+)
+def test_collect_read_experience_uris_filters_failed_multi_read_results(tool_name):
+    first_uri = "viking://user/alice/memories/experiences/first.md"
+    failed_uri = "viking://user/alice/memories/experiences/failed.md"
+    messages = [
+        Message(
+            id="multi-read",
+            role="user",
+            parts=[
+                ToolPart(
+                    tool_id="multi-read-1",
+                    tool_name=tool_name,
+                    tool_input={"uris": [first_uri, failed_uri]},
+                    tool_status="completed",
+                    tool_output=(
+                        '{"results":['
+                        f'{{"uri":"{first_uri}","success":true}},'
+                        f'{{"uri":"{failed_uri}","success":false}}]}}'
+                    ),
+                )
+            ],
+        )
+    ]
 
+    assert collect_read_experience_uris(messages, ctx=_ctx()) == [first_uri]
+
+
+def test_collect_read_experience_uris_ignores_other_plugin_read_tools():
+    messages = [
+        Message(
+            id="other-plugin-read",
+            role="user",
+            parts=[
+                ToolPart(
+                    tool_id="other-plugin-read-1",
+                    tool_name="mcp__plugin_other-memory_other__read",
+                    tool_input={"uri": "viking://user/alice/memories/experiences/other.md"},
+                    tool_status="completed",
+                )
+            ],
+        )
+    ]
+
+    assert collect_read_experience_uris(messages, ctx=_ctx()) == []
+
+
+def test_collect_read_experience_uris_ignores_removed_dedicated_tool():
+    messages = [
+        Message(
+            id="legacy-read",
+            role="user",
+            parts=[
+                ToolPart(
+                    tool_id="legacy-read-1",
+                    tool_name="read_experience",
+                    tool_input={"uri": "viking://user/alice/memories/experiences/legacy.md"},
+                    tool_status="completed",
+                )
+            ],
+        )
+    ]
+
+    assert collect_read_experience_uris(messages, ctx=_ctx()) == []
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "viking://user/alice/memories/experiences/cfg_streaming.md",
+        "viking://user/alice/memories/experiences/无订单号换货处理.md",
+        "viking://user/alice/memories/experiences/vikingdb_fe_repo_workflows.md",
+        "viking://user/alice/memories/experiences/" + "nested/" * 40 + "workflow.md",
+    ],
+)
+def test_experience_source_tag_uses_experience_uri_as_key(uri):
     tag = experience_source_tag(uri)
 
     assert tag == f"{uri}=1"
     assert tag.count("=") == 1
+    assert normalize_search_tags([tag], discard_invalid=True) == [tag]
+    assert merge_search_tags([tag], ["env=stg"]) == [tag, "env=stg"]
+    assert build_search_tags_filter([tag]) == {
+        "op": "must",
+        "field": "search_tags",
+        "conds": [tag],
+    }
 
 
 def test_experience_source_tag_preserves_case_and_escapes_equals_without_collisions():
@@ -92,6 +243,7 @@ def test_experience_source_tag_preserves_case_and_escapes_equals_without_collisi
     assert uppercase_tag != lowercase_tag
     assert uppercase_tag.count("=") == 1
     assert lowercase_tag.count("=") == 1
+    assert merge_search_tags([uppercase_tag], [lowercase_tag]) == [uppercase_tag, lowercase_tag]
 
 
 def test_source_experiences_create_transient_tags_for_every_generated_trajectory():

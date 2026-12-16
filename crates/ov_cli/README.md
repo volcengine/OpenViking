@@ -40,13 +40,17 @@ ov config
 
 `ov config` can add, edit, delete, validate, and switch saved configs. It writes the active client config to `~/.openviking/ovcli.conf`. Saved named configs are stored as `~/.openviking/ovcli.conf.<name>`, and `ov config switch <name>` copies the selected saved config to the active config path.
 
-Recent CLI versions require a saved display language before most commands run in non-interactive shells:
+Before most commands run in non-interactive shells, select a display language by saving it:
 
 ```bash
 ov language en
 # or
 ov language zh-CN
 ```
+
+Alternatively, set `OPENVIKING_LANG=en` or `OPENVIKING_LANG=zh-CN` in the command environment.
+A recognized value satisfies first-run language setup without writing a settings file.
+An existing saved language still takes precedence.
 
 For scripts and agents, prefer deterministic config commands and pass secrets through stdin or existing environment variables:
 
@@ -90,6 +94,16 @@ Manual editing is still supported. A minimal custom-server config looks like:
 
 `account` and `user` are usually optional when using a regular user API key because the server can derive identity from the key. They are recommended for `trusted` auth mode and tenant-scoped operations. They are required for root-key-only configs because a root key has no built-in tenant identity.
 
+### Private CA certificates
+
+`ov` trusts both the bundled public CA roots and certificates in the operating system's native trust store. Install your organization's private CA in the system trust store, or point `SSL_CERT_FILE` at a PEM bundle for a single command:
+
+```bash
+SSL_CERT_FILE=/path/to/company-ca.pem ov health
+```
+
+On Unix, `SSL_CERT_DIR` can instead name a colon-separated list of certificate directories. TLS certificate verification remains enabled.
+
 For more setup details, see [docs/en/getting-started/05-cli-setup.md](../../docs/en/getting-started/05-cli-setup.md).
 
 ## Quick Start
@@ -106,6 +120,8 @@ ov add-resource https://raw.githubusercontent.com/volcengine/OpenViking/refs/hea
 ov ls viking://resources
 ov tree viking://resources -L 2
 ov read viking://resources/...
+# Read lines 11 through 15 (zero-based offset; limit -1 reads to the end)
+ov read viking://resources/... --offset 10 --limit 5
 
 # Retrieve context
 ov find "what is openviking"
@@ -130,10 +146,17 @@ Run `ov --help` and `ov <command> --help` for the exact command surface of your 
 - `tree` - Show a hierarchical tree.
 - `mkdir` - Create a directory.
 - `rm` - Remove a resource or directory.
+- `cp` - Copy a file, or copy a directory recursively with `-r`.
 - `mv` - Move or rename a resource.
 - `stat` - Show resource metadata.
-- `attrs` - Get logical extended attributes.
+- `attrs` - Get logical extended attributes or update tags for one or multiple URIs.
 - `get` - Download a file to a local path.
+
+```bash
+# The destination parent must exist. Existing files are overwritten; directories are merged.
+ov cp viking://resources/docs/guide.md viking://resources/archive/guide-copy.md
+ov cp -r viking://resources/docs viking://resources/docs-backup
+```
 
 ### Content Access
 
@@ -149,15 +172,31 @@ Run `ov --help` and `ov <command> --help` for the exact command surface of your 
 - `grep` - Content pattern search.
 - `glob` - File glob pattern search.
 
+`search --mode list` (the default) returns ranked hits. `search --mode context` assembles context using server defaults and prints its text; use `-o json` to retain the complete `entries`, `rendered`, `digest`, and `stats` result. Context mode supports `--events-time-decay-protection`, but rejects `--uri` and `--read-content`; `--level` is ignored by the server. Context-specific options such as `max_tokens` and `detail` are not exposed as CLI flags yet.
+
+On commercial VikingDB, use `--search-as-item` with `find` or `search --mode list` to return [Item roots](../../docs/en/api/06-retrieval.md#item-search-preview).
+
 ### Sessions And Memory
 
-- `session new` - Create a session.
+- `session new` - Create a session with optional event-memory tags and auto-commit policy.
 - `session list` - List sessions.
 - `session get` - Get session details.
 - `session get-session-context` - Get merged session context.
 - `session add-message` / `session add-messages` - Add messages to a session.
-- `session commit` - Archive messages and extract memories.
+- `session config set` - Update mutable session configuration.
+- `session commit` - Archive messages and extract memories, optionally overriding event tags.
 - `add-memory` - Create a session, add messages, and commit in one shot. Experimental.
+
+```bash
+ov session new --session-id s1 --event-tags team=search,channel=web \
+  --auto-commit-policy-json '{"message_count_threshold":25}'
+ov session new --session-id s2 --no-auto-commit
+ov session config set s1 --event-tags team=search,channel=app
+ov session config set s1 --auto-commit-policy-json '{"message_count_threshold":25}'
+ov session config set s1 --no-auto-commit
+ov session commit s1 --event-tags team=search,channel=web
+ov session commit s1 --no-event-tags
+```
 
 ### Interactive
 
@@ -199,11 +238,8 @@ Run `ov --help` and `ov <command> --help` for the exact command surface of your 
 - `snapshot log` - Walk snapshot history.
 - `snapshot ignore-get` / `snapshot ignore-set` / `snapshot ignore-delete` - Manage account `.ovgitignore`.
 
-### Relations And Privacy
+### Privacy
 
-- `relations` - List resource relations. Experimental.
-- `link` - Create relation links. Experimental.
-- `unlink` - Remove a relation link. Experimental.
 - `privacy` - Manage privacy configuration categories, targets, versions, and active config.
 
 ### Admin
@@ -218,7 +254,7 @@ Use `--sudo` for commands that require the configured `root_api_key`.
 - `admin remove-user` - Remove a user.
 - `admin set-role` - Change a user's role. ROOT only.
 - `admin regenerate-key` - Rotate a user's API key.
-- `admin migrate` - Migrate legacy agent/session data. ROOT only.
+- `admin set-account-settings` - Update allowlisted account settings.
 - `system` - Administrative system utility commands.
 - `reindex` - Rebuild semantic and vector artifacts for a URI.
 
@@ -237,11 +273,11 @@ Some command help may also show the long `--output json` form. `-o json` is the 
 
 ```bash
 # Add URL and wait for processing
-ov add-resource https://example.com/docs --wait --timeout 60
+ov add-resource https://example.com/docs --wait
 
 # Add a local directory with filters
 ov add-resource ./dir \
-  --wait --timeout 600 \
+  --wait \
   --ignore-dirs "node_modules,dist" \
   --include "*.md,*.py" \
   --exclude "*.tmp,*.log"
@@ -253,8 +289,23 @@ ov add-resource ./docs -p "viking://resources/docs/{calendar:today}" --wait
 ov find "API authentication" --threshold 0.7 --limit 5
 ov find "authentication" --uri viking://resources/project --level 0,1
 
+# Assemble context with event time decay, or inspect the complete JSON result
+ov search "recent decisions" --mode context --events-time-decay-protection 7d
+ov -o json search "authentication" --mode context
+
 # Recursive list
 ov ls viking://resources --recursive
+
+# Write caller-provided tags, then filter or project them
+ov write viking://resources/docs/api.md --content "# API" \
+  --tags team=search,env=prod
+ov ls viking://resources/docs --tags team=search,env=prod --fields tags
+ov grep "TODO" --uri viking://resources/docs --tags team=search,env=prod
+ov glob "**/*.md" --uri viking://resources/docs --tags team=search,env=prod
+
+# Save now without indexing, then explicitly process it later
+ov write viking://resources/docs/draft.md --content "# Draft" --defer-processing
+ov reindex viking://resources/docs/draft.md --wait
 
 # Temporarily override identity from CLI flags
 ov --account acme --user alice ls viking://
@@ -266,6 +317,7 @@ ov admin regenerate-key acme bob --seed bob-new-seed
 
 # Glob search
 ov glob "**/*.md" --uri viking://resources
+ov glob "**/*.md" --uri viking://resources -f tags
 
 # Session workflow
 SESSION=$(ov -o json session new | jq -r '.result.session_id')

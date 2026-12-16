@@ -46,46 +46,30 @@ async def test_show_without_limit_preserves_existing_binding_call():
     ]
 
 
-@pytest.mark.skip(reason="needs git-enabled VikingFS fixture")
-async def test_show_blob_raw_returns_envelope(viking_fs_with_two_commits):
-    """show_blob_raw must return the full {oid, size, bytes} dict, not strip it."""
-    vfs, _account, commit_oid, sample_path, sample_bytes = viking_fs_with_two_commits
-
-    raw = await vfs.show_blob_raw(commit_oid, path=sample_path)
-
-    assert isinstance(raw, dict)
-    assert raw["bytes"] == sample_bytes
-    assert raw["size"] == len(sample_bytes)
-    assert isinstance(raw["oid"], str) and len(raw["oid"]) == 40
-
-
 async def test_diff_reads_blobs_from_resolved_commit_oids():
     from_oid = "a" * 40
     to_oid = "b" * 40
 
     class MovingRefVikingFS:
         def __init__(self):
-            self._async_agfs = _RecordingDiffAGFS()
-            self.blob_refs = []
+            self._async_agfs = _RecordingDiffAGFS(
+                blobs={
+                    from_oid: b"old content\n",
+                    to_oid: b"new content\n",
+                    "base": b"moved base content\n",
+                    "main": b"moved main content\n",
+                },
+                ref_oids={"base": from_oid, "main": to_oid},
+            )
 
         def _ctx_or_default(self, ctx):
             return ctx
 
-        def _ensure_access(self, uri, ctx):
-            return None
+        async def _ensure_access(self, uri, ctx):
+            pass
 
-        async def show(self, target_ref, *, path=None, ctx=None, max_blob_bytes=None):
-            if path is None:
-                return {"oid": from_oid if target_ref == "base" else to_oid}
-
-            self.blob_refs.append(target_ref)
-            contents = {
-                from_oid: b"old content\n",
-                to_oid: b"new content\n",
-                "base": b"moved base content\n",
-                "main": b"moved main content\n",
-            }
-            return contents[target_ref]
+        def _uri_to_tree_path(self, path, *, ctx):
+            return path.removeprefix("viking://")
 
     vfs = MovingRefVikingFS()
     ctx = RequestContext(
@@ -101,7 +85,7 @@ async def test_diff_reads_blobs_from_resolved_commit_oids():
         ctx=ctx,
     )
 
-    assert vfs.blob_refs == [from_oid, to_oid]
+    assert vfs._async_agfs.blob_refs == [from_oid, to_oid]
     assert result["from_commit"] == from_oid
     assert result["to_commit"] == to_oid
     assert "-old content" in result["diff_text"]
@@ -132,29 +116,42 @@ class _DiffVikingFS:
     def __init__(self, before: bytes, after: bytes):
         self._before = before
         self._after = after
-        self._async_agfs = _RecordingDiffAGFS()
-        self.blob_read_limits = []
+        self._async_agfs = _RecordingDiffAGFS(blobs={"from": before, "to": after})
+        self.blob_read_limits = self._async_agfs.blob_read_limits
         self.access_checks = []
 
     def _ctx_or_default(self, ctx):
         return ctx
 
-    def _ensure_access(self, uri, ctx):
+    async def _ensure_access(self, uri, ctx):
         self.access_checks.append((uri, ctx))
 
-    async def show(self, target_ref, *, path=None, ctx=None, max_blob_bytes=None):
-        if path is None:
-            return {"oid": target_ref}
-        self.blob_read_limits.append(max_blob_bytes)
-        return self._before if target_ref == "from" else self._after
+    def _uri_to_tree_path(self, path, *, ctx):
+        return path.removeprefix("viking://")
 
 
 class _RecordingDiffAGFS:
-    def __init__(self):
+    def __init__(self, *, blobs=None, ref_oids=None):
         self.calls = []
+        self.blobs = blobs or {}
+        self.ref_oids = ref_oids or {}
+        self.blob_errors = {}
+        self.blob_refs = []
+        self.blob_read_limits = []
 
     async def run(self, operation, **kwargs):
         self.calls.append((operation, kwargs))
+        if operation == "git_show":
+            target_ref = kwargs["target_ref"]
+            if kwargs["path"] is None:
+                return {"oid": self.ref_oids.get(target_ref, target_ref)}
+            error = self.blob_errors.get(target_ref)
+            if error is not None:
+                raise error
+            self.blob_refs.append(target_ref)
+            self.blob_read_limits.append(kwargs.get("max_blob_bytes"))
+            value = self.blobs[target_ref]
+            return {"oid": target_ref, "size": len(value), "bytes": value}
         assert operation == "git_diff_text"
         before = kwargs["before"]
         after = kwargs["after"]
@@ -215,6 +212,7 @@ async def test_diff_checks_access_before_reading_snapshot_content():
         role=Role.USER,
     )
     vfs = object.__new__(VikingFS)
+    vfs.acl_manager = None
     show_calls = []
 
     async def show(*args, **kwargs):
@@ -235,34 +233,24 @@ async def test_diff_checks_access_before_reading_snapshot_content():
     assert show_calls == []
 
 
-async def test_diff_rejects_excessive_line_count_before_building_diff(monkeypatch):
-    monkeypatch.setattr(viking_fs_module, "SNAPSHOT_DIFF_MAX_LINES", 2, raising=False)
-    vfs = _DiffVikingFS(b"a\nb\nc\n", b"a\nb\nd\n")
+@pytest.mark.parametrize("separator", ["\n", "\r\n", "\r", "\u2028"])
+async def test_diff_enforces_line_budget_at_boundary(monkeypatch, separator):
+    monkeypatch.setattr(viking_fs_module, "SNAPSHOT_DIFF_MAX_LINES", 2)
+    before = f"a{separator}b{separator}".encode()
+    after = f"a{separator}c".encode()
+    path = "viking://user/user/memories/experiences/example.md"
+    ctx = _request_context()
 
+    accepted = _DiffVikingFS(before, after)
+    result = await VikingFS.diff(accepted, path=path, from_ref="from", to_ref="to", ctx=ctx)
+    assert result["change_type"] == "modified"
+    assert accepted._async_agfs.calls[-1][0] == "git_diff_text"
+
+    over_budget = _DiffVikingFS(before, f"a{separator}b{separator}c".encode())
     with pytest.raises(ResourceExhaustedError, match="line count limit"):
-        await VikingFS.diff(
-            vfs,
-            path="viking://user/user/memories/experiences/example.md",
-            from_ref="from",
-            to_ref="to",
-            ctx=_request_context(),
-        )
+        await VikingFS.diff(over_budget, path=path, from_ref="from", to_ref="to", ctx=ctx)
 
-
-@pytest.mark.parametrize(
-    "text",
-    [
-        "",
-        "one line",
-        "one line\n",
-        "one\r\ntwo\r\n",
-        "one\rtwo",
-        "one\u2028two\u2029",
-        "\n\n",
-    ],
-)
-async def test_snapshot_line_count_matches_splitlines(text):
-    assert viking_fs_module._snapshot_line_count(text) == len(text.splitlines())
+    assert all(operation != "git_diff_text" for operation, _ in over_budget._async_agfs.calls)
 
 
 async def test_diff_rejects_output_over_size_limit(monkeypatch):
@@ -291,7 +279,7 @@ async def test_diff_uses_bounded_native_diff_builder():
         ctx=_request_context(),
     )
 
-    assert vfs._async_agfs.calls == [
+    assert vfs._async_agfs.calls[-1:] == [
         (
             "git_diff_text",
             {
@@ -311,16 +299,11 @@ async def test_diff_uses_bounded_native_diff_builder():
 
 
 async def test_diff_treats_only_missing_tree_path_as_absent():
-    class MissingPathVikingFS(_DiffVikingFS):
-        async def show(self, target_ref, *, path=None, ctx=None, max_blob_bytes=None):
-            if path is None:
-                return {"oid": target_ref}
-            if target_ref == "to":
-                raise AGFSPathNotFoundError("path not found in tree")
-            return self._before
+    vfs = _DiffVikingFS(b"old\n", b"")
+    vfs._async_agfs.blob_errors["to"] = AGFSPathNotFoundError("path not found in tree")
 
     result = await VikingFS.diff(
-        MissingPathVikingFS(b"old\n", b""),
+        vfs,
         path="viking://user/user/memories/experiences/example.md",
         from_ref="from",
         to_ref="to",
@@ -331,17 +314,12 @@ async def test_diff_treats_only_missing_tree_path_as_absent():
 
 
 async def test_diff_does_not_treat_missing_storage_object_as_absent():
-    class MissingObjectVikingFS(_DiffVikingFS):
-        async def show(self, target_ref, *, path=None, ctx=None, max_blob_bytes=None):
-            if path is None:
-                return {"oid": target_ref}
-            if target_ref == "to":
-                raise AGFSNotFoundError("object not found: deadbeef")
-            return self._before
+    vfs = _DiffVikingFS(b"old\n", b"")
+    vfs._async_agfs.blob_errors["to"] = AGFSNotFoundError("object not found: deadbeef")
 
     with pytest.raises(AGFSNotFoundError, match="object not found"):
         await VikingFS.diff(
-            MissingObjectVikingFS(b"old\n", b""),
+            vfs,
             path="viking://user/user/memories/experiences/example.md",
             from_ref="from",
             to_ref="to",

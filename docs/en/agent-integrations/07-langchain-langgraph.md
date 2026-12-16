@@ -1,9 +1,8 @@
-# LangChain and LangGraph
+# LangChain / LangGraph
 
 Wire OpenViking into your LangChain or LangGraph agent as the context backend. The
 standalone integration package provides a retriever, chat history, context wrapper,
-agent tools, LangGraph store, and middleware for HTTP-backed or embedded OpenViking
-deployments.
+agent tools, LangGraph store, and middleware for OpenViking HTTP deployments.
 
 ## Install
 
@@ -12,9 +11,11 @@ pip install langchain-openviking                 # LangChain adapters
 pip install "langchain-openviking[langgraph]"    # LangGraph middleware support
 ```
 
-The integration is released independently from the OpenViking server. The full
-package keeps forwarding the legacy `openviking.integrations.langchain` import
-path to `langchain-openviking` for existing applications.
+The integration is released independently from the OpenViking server. Starting
+with the next server release after v0.5.0, the legacy
+`openviking.integrations.langchain` namespace is removed without a compatibility
+shim. v0.5.0 still provides it. Install the standalone package and import from
+`langchain_openviking` instead; see the [Unreleased migration notes](../about/02-changelog.md#unreleased).
 
 ## Connection
 
@@ -28,7 +29,7 @@ tools = create_openviking_tools(
 )
 ```
 
-When both `url` and `path` are omitted, adapters use the HTTP connection settings from the OpenViking CLI config. Pass `path` to use an embedded workspace through OpenViking's synchronous client; embedded mode also requires the full `openviking` package. Embedding and VLM providers are configured in OpenViking, not in your app.
+When `url` is omitted, adapters use the HTTP connection settings from the OpenViking CLI config. Embedding and VLM providers are configured in OpenViking, not in your app.
 
 ### Async applications
 
@@ -44,13 +45,12 @@ result = await chain.ainvoke(
 )
 ```
 
-Async adapters support three client modes:
+Async adapters support two client modes:
 
 | Configuration | Async interface | Ownership |
 |---------------|-----------------|-----------|
 | `client=` or `async_client=` | The injected client is returned unchanged | Caller |
-| `url=`, or neither `url` nor `path` | One recovery-capable HTTP handle per event loop | Adapter |
-| `path=` | A synchronous embedded client invoked in a worker thread | Adapter |
+| `url=`, or omitted | One recovery-capable HTTP handle per event loop | Adapter |
 
 Long-lived applications can initialize one caller-owned async client and reuse
 it across adapters running on the same event loop:
@@ -72,14 +72,6 @@ Injected async clients are bound to the event loop that initializes them. Do
 not share one injected async client across event loops; create and manage one
 client per loop instead. An injected synchronous client remains safe to use
 from async adapter methods because its calls run in a worker thread.
-
-For embedded `path=` adapters, the synchronous fallback is intentional:
-`SyncOpenViking` keeps the stateful embedded engine on OpenViking's shared
-background loop while the application event loop remains non-blocking. To use
-native embedded async methods, construct and initialize `AsyncOpenViking`
-yourself, inject it with `async_client=`, use it from that same event loop, and
-close it yourself. Only one embedded workspace can be live per process; close
-or reset it before selecting another workspace.
 
 `OpenVikingChatMessageHistory` provides `aget_messages()`, `aadd_messages()`,
 and `aclear()`. `OpenVikingSessionRecorder` provides `arecord()`, `aflush()`,
@@ -200,8 +192,7 @@ remain bound to the API key or OAuth credential, so multi-user applications
 must select a credential-bound client before invoking the middleware. Resolve
 the actor peer only from authenticated, server-owned runtime fields; do not
 trust model state or client-controlled configurable values. Runtime actor-peer
-resolution is available only for HTTP-backed middleware, not embedded `path=`
-clients. An injected custom client must set
+resolution is available only for HTTP-backed middleware. An injected custom client must set
 `supports_request_actor_peer = True` and honor the `openviking_sdk` actor-peer
 scope. Upgrade `openviking-sdk` together with `openviking` before enabling this
 feature in an existing environment.
@@ -232,7 +223,7 @@ docs = retriever.invoke("What did the user decide about deployment?")
 ### Context backend
 
 ```python
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
 from langchain_openviking import with_openviking_context
 
@@ -241,7 +232,10 @@ with with_openviking_context(
     url="http://localhost:1933",
     api_key="...",
 ) as chain:
-    result = chain.invoke(...)
+    result = chain.invoke(
+        [HumanMessage(content="Remember that I prefer short answers")],
+        config={"configurable": {"session_id": "support-thread-1"}},
+    )
 ```
 
 ### Agent tools
@@ -262,7 +256,42 @@ from langchain_openviking import OpenVikingStore
 store = OpenVikingStore(url="http://localhost:1933", api_key="...")
 store.put(("users", "ada"), "preferences", {"color": "azure"})
 items = store.search(("users",), query="azure", limit=3)
+store.put(("users", "ada"), "preferences", None)  # a None value deletes the item
+store.close()
 ```
+
+Use `close()` after synchronous work or `await store.aclose()` after async work. The Store
+also supports `with OpenVikingStore(...) as store` and `async with` for automatic cleanup.
+Cleanup releases only internally created clients; injected clients remain caller-owned.
+Closing an unused Store creates no client, and a closed Store cannot be reused.
+Cleanup waits for active backend requests before releasing the owned client. Use `aclose()`
+in async code so this wait does not block the event loop.
+Calling `close()` or `aclose()` within a Store backend call raises `RuntimeError`.
+This also applies to callbacks or tasks that inherit that active call's context.
+A rejected attempt leaves the Store open; close it after the call finishes.
+
+Following LangGraph's `BaseStore` contract, passing `None` as the value deletes the item and is
+equivalent to `delete()`. Deleting a key that does not exist is a no-op.
+
+`put()` validates the namespace before changing records. Other removal errors propagate to
+the caller. Record and search-projection removal are separate operations: if only one
+succeeds, resolve the reported error and retry the operation to finish cleanup.
+
+Record reads return `None` only for a missing record; permission, backend, and invalid-JSON
+errors propagate, and `put()` does not overwrite a record after a failed read.
+Index creation falls back to replacement only for an explicit already-existing target.
+Other index-write errors propagate. The JSON record is written before its projection,
+so a failed projection can leave the stored value updated; these writes are not transactional.
+
+`list_namespaces(prefix=("users", "*"))` matches one namespace label per `*`, including
+when `root_uri` uses a peer home alias such as `viking://~/peers/support/memories/langgraph_store`.
+
+`search()` accepts nested JSON filters such as `filter={"metadata": {"color": "blue"}}`.
+Filter keys `eq`, `ne`, `gt`, `gte`, `lt`, `lte` and `in` are reserved operator aliases at every nesting level.
+Use `index=["items[*].text"]` to index selected array fields while retaining the complete
+stored value. Existing index projections are updated when the item is written again.
+An empty field list (`index=[]`), including a constructor default, removes the projection
+like `index=False`; the value remains available to `get()` and nonsemantic search.
 
 ### LangGraph middleware
 
@@ -275,6 +304,19 @@ middleware = OpenVikingContextMiddleware(
     capture_on_after_agent=True,
 )
 ```
+
+The middleware prepends recalled context to a copy of the current user message
+for the model request. System instructions and stored conversation messages
+remain unchanged. Recall is reused within tool loops and refreshed for each new
+user message.
+
+With a LangGraph checkpointer, the middleware saves exact recall blocks in
+internal graph state and replays them with their original messages after later
+turns or a restart. This preserves unchanged prompt prefixes for provider caching;
+actual cache hits depend on the provider. The ledger retains up to 500 entries
+per session/peer scope and follows the application's checkpoint retention policy.
+Pending structured context references are also checkpointed until their assistant
+message is captured, so resuming an interrupted tool loop preserves provenance.
 
 ### Session recorder
 
@@ -300,6 +342,13 @@ recorder.flush("support-thread-1")
 recorder.close()
 ```
 
+Pass `commit_policy=` to `record()` or `arecord()` to override the recorder's
+policy for that call without changing its default. `None` uses the default;
+`OpenVikingCommitPolicy(mode="never")` suppresses a new post-write commit, but
+still retries any previously failed commit. `history.clear()` and `aclear()`
+raise if deletion or recreation fails; a failed recreation leaves the old
+session deleted and does not acknowledge pending context references.
+
 `record()` writes only the messages supplied by the caller. It filters framework
 control messages, writes in server-safe batches, and applies the configured
 commit policy. If a later batch or the post-write commit fails,
@@ -319,16 +368,17 @@ finish an async lifecycle with `recorder.close()`.
 The repository includes runnable examples that work without model credentials using an in-memory test client:
 
 ```bash
-uv run --project integrations/langchain --extra langgraph python examples/langchain-langgraph/langchain/rag/quick_app.py
-uv run --project integrations/langchain --extra langgraph python examples/langchain-langgraph/langchain/context-backend/quick_app.py
-uv run --project integrations/langchain --extra langgraph python examples/langchain-langgraph/langchain/message-history/quick_app.py
-uv run --project integrations/langchain --extra langgraph python examples/langchain-langgraph/langgraph/agent/quick_app.py
-uv run --project integrations/langchain --extra langgraph python examples/langchain-langgraph/langgraph/middleware/quick_app.py
+uv run --project integrations/frameworks/langchain --extra langgraph python integrations/frameworks/langchain/examples/langchain/rag/quick_app.py
+uv run --project integrations/frameworks/langchain --extra langgraph python integrations/frameworks/langchain/examples/langchain/context-backend/quick_app.py
+uv run --project integrations/frameworks/langchain --extra langgraph python integrations/frameworks/langchain/examples/langchain/message-history/quick_app.py
+uv run --project integrations/frameworks/langchain --extra langgraph python integrations/frameworks/langchain/examples/langgraph/agent/quick_app.py
+uv run --project integrations/frameworks/langchain --extra langgraph python integrations/frameworks/langchain/examples/langgraph/middleware/quick_app.py
 ```
 
-For a real OpenViking server and OpenAI-compatible model flow, see the [live LangGraph app](https://github.com/volcengine/OpenViking/blob/main/examples/langchain-langgraph/langgraph/agent/live_app.py).
+For a real OpenViking server and OpenAI-compatible model flow, see the [live LangGraph app](https://github.com/volcengine/OpenViking/blob/main/integrations/frameworks/langchain/examples/langgraph/agent/live_app.py).
 
 ## See also
 
-- [examples/langchain-langgraph/](https://github.com/volcengine/OpenViking/tree/main/examples/langchain-langgraph) — full source for all examples above
+- [Capability Reference](./16-capability-reference.md)
+- [integrations/frameworks/langchain/examples/](https://github.com/volcengine/OpenViking/tree/main/integrations/frameworks/langchain/examples) — full source for all examples above
 - [MCP Clients](./06-mcp-clients.md) — for non-SDK MCP integration

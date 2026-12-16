@@ -26,6 +26,7 @@ from openviking.retrieve.context_assembler.params import (
     Tier,
 )
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
+from openviking.storage.abstract_overview import AbstractOverviewFormatError, body_for_preview
 
 OVERVIEW_HEADING_LIMIT = 24
 OVERVIEW_PARAGRAPH_CHARS = 400
@@ -109,7 +110,10 @@ def overview_from_content(candidate: Candidate, content: str) -> str:
         return ""
     if candidate.is_directory:
         # The cached content already is the directory's own overview sidecar.
-        return content.strip()
+        try:
+            return body_for_preview(content).strip()
+        except AbstractOverviewFormatError:
+            return ""
     if _is_code_uri(candidate.base_uri):
         extraction = extract_skeleton_result(filename_from_uri(candidate.base_uri), content)
         if extraction.text:
@@ -134,33 +138,43 @@ async def prefetch_contents(
     candidates: Sequence[Candidate],
 ) -> Dict[str, str]:
     """Read every candidate body once, concurrently, tolerating failures."""
-    semaphore = asyncio.Semaphore(READ_CONCURRENCY)
-    wanted: List[Candidate] = []
+    groups: Dict[int, tuple[Any, List[tuple[Candidate, str]]]] = {}
     seen: set[str] = set()
     for candidate in candidates:
         uri = content_uri_for(candidate)
         if uri in seen:
             continue
         seen.add(uri)
-        wanted.append(candidate)
+        groups.setdefault(id(candidate.read_ctx), (candidate.read_ctx, []))[1].append(
+            (candidate, uri)
+        )
 
-    async def read_one(candidate: Candidate) -> tuple[str, str]:
-        uri = content_uri_for(candidate)
+    async def read_group(read_ctx: Any, items: List[tuple[Candidate, str]]) -> Dict[str, str]:
         try:
-            async with semaphore:
-                raw = await service.fs.read(uri, ctx=candidate.read_ctx)
+            # Candidates already passed retrieval acl_filter; batch via read_visible_many.
+            raw_map = await service.fs.read_visible_many(
+                [uri for _, uri in items],
+                ctx=read_ctx,
+                concurrency=READ_CONCURRENCY,
+                bypass_acl=True,
+            )
         except Exception:
-            return uri, ""
-        content = _decode(raw)
-        if content and _is_memory_uri(uri) and not candidate.is_directory:
-            try:
-                content = MemoryFileUtils.read(content, uri=uri).content
-            except Exception:
-                pass
-        return uri, content
+            raw_map = {}
+        out: Dict[str, str] = {}
+        for candidate, uri in items:
+            content = _decode(raw_map.get(uri, ""))
+            if content and _is_memory_uri(uri) and not candidate.is_directory:
+                try:
+                    content = MemoryFileUtils.read(content, uri=uri).content
+                except Exception:
+                    pass
+            out[uri] = content
+        return out
 
-    pairs = await asyncio.gather(*(read_one(candidate) for candidate in wanted))
-    return dict(pairs)
+    contents: Dict[str, str] = {}
+    for group_map in await asyncio.gather(*(read_group(c, items) for c, items in groups.values())):
+        contents.update(group_map)
+    return contents
 
 
 def tier_text(

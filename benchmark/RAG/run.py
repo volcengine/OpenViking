@@ -83,12 +83,15 @@ def main():
     dataset_name = config.get('dataset_name', 'UnknownDataset')
     retrieval_topk = config.get('execution', {}).get('retrieval_topk', 5)
     
+    adapter_cfg = config.get('adapter', {})
+    adapter_options = adapter_cfg.get('options', {})
     format_vars = {
+        **adapter_options,
         'dataset_name': dataset_name,
         'retrieval_topk': retrieval_topk
     }
     
-    path_keys = ['dataset_path', 'output_dir', 'vector_store', 'log_file', 'doc_output_dir']
+    path_keys = ['dataset_path', 'output_dir', 'log_file', 'doc_output_dir']
     for key in path_keys:
         if key in config.get('paths', {}):
             original = config['paths'][key]
@@ -103,7 +106,6 @@ def main():
         logger.info(">>> Benchmark Session Started")
         
         # 1. Adapter (Dynamic Loading)
-        adapter_cfg = config.get('adapter', {})
         module_path = adapter_cfg.get('module', 'src.adapters.locomo_adapter')
         class_name = adapter_cfg.get('class_name', 'LocomoAdapter')
         
@@ -113,7 +115,10 @@ def main():
         try:
             mod = importlib.import_module(module_path)
             AdapterClass = getattr(mod, class_name)
-            adapter = AdapterClass(raw_file_path=config['paths']['dataset_path'])
+            adapter = AdapterClass(
+                raw_file_path=config['paths']['dataset_path'],
+                **adapter_options,
+            )
         except ImportError as e:
             logger.error(f"Could not import module '{module_path}'. Please check your config 'adapter.module'. Error: {e}")
             raise e
@@ -122,7 +127,7 @@ def main():
             raise e
         
         # 2. Vector Store
-        vector_store = VikingStoreWrapper(store_path=config['paths']['vector_store'])
+        vector_store = VikingStoreWrapper()
         
         # 3. LLM Client
         api_key = os.environ.get(

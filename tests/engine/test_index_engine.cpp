@@ -5,7 +5,6 @@
 #include "store/volatile_store.h"
 #include <iostream>
 #include <vector>
-#include <cassert>
 #include <filesystem>
 #include <cmath>
 #include "spdlog/spdlog.h"
@@ -54,7 +53,7 @@ void test_basic_workflow() {
             "ElementCount": 0,
             "MaxElementCount": 2,
             "Dimension": 4,
-            "Distance": "l2",
+            "Distance": "ip",
             "Quant": "float"
         },
         "ScalarIndex": [
@@ -65,7 +64,7 @@ void test_basic_workflow() {
         ]
     })";
 
-  IndexEngine engine(config);
+  IndexEngine engine(config, true);
   if (!engine.is_valid()) {
     SPDLOG_ERROR("Engine initialization failed");
     exit(1);
@@ -76,14 +75,14 @@ void test_basic_workflow() {
 
   AddDataRequest req1;
   req1.label = 1001;
-  req1.vector = {0.1, 0.1, 0.1, 0.1};
+  req1.vector = {1.0, 0.0, 0.0, 0.0};
   req1.fields_str =
       R"({"title": "apple", "count": 10, "price": 5.5, "uri": "/docs/one"})";
   add_reqs.push_back(req1);
 
   AddDataRequest req2;
   req2.label = 1002;
-  req2.vector = {0.2, 0.2, 0.2, 0.2};
+  req2.vector = {-1.0, 0.0, 0.0, 0.0};
   req2.fields_str =
       R"({"title": "banana", "count": 20, "price": 3.0, "uri": "/other/two"})";
   add_reqs.push_back(req2);
@@ -96,7 +95,7 @@ void test_basic_workflow() {
 
   // 3. Search (Vector only)
   SearchRequest search_req;
-  search_req.query = {0.1, 0.1, 0.1, 0.1};
+  search_req.query = {1.0, 0.0, 0.0, 0.0};
   search_req.topk = 5;
 
   SearchResult res = engine.search(search_req);
@@ -108,6 +107,26 @@ void test_basic_workflow() {
     SPDLOG_ERROR("Search failed: expected label 1001, got {}", res.labels[0]);
     exit(1);
   }
+
+  if (res.result_num != 2 || !is_close(res.scores[0], 1.0f) ||
+      !is_close(res.scores[1], 0.0f)) {
+    SPDLOG_ERROR("Cosine endpoints were not mapped to [0, 1]");
+    exit(1);
+  }
+  search_req.query = {0.0, 1.0, 0.0, 0.0};
+  res = engine.search(search_req);
+  if (!is_close(res.scores[0], 0.5f) || !is_close(res.scores[1], 0.5f)) {
+    SPDLOG_ERROR("Orthogonal cosine scores were not mapped to 0.5");
+    exit(1);
+  }
+  search_req.query = {-0.6, 0.8, 0.0, 0.0};
+  res = engine.search(search_req);
+  if (res.labels != std::vector<uint64_t>{1002, 1001} ||
+      !is_close(res.scores[0], 0.8f) || !is_close(res.scores[1], 0.2f)) {
+    SPDLOG_ERROR("Cosine mapping changed the scores or ranking");
+    exit(1);
+  }
+  search_req.query = {1.0, 0.0, 0.0, 0.0};
 
   // Native scalar filters can be projected into any external row order. This
   // is the bridge used by external dense indexes such as cuVS.
@@ -168,7 +187,8 @@ void test_basic_workflow() {
   auto token_search_res = engine.search_with_filter_token(
       search_req, cached_filter_res.native_filter_token);
   if (!token_search_res || token_search_res->result_num != 1 ||
-      token_search_res->labels[0] != 1001) {
+      token_search_res->labels[0] != 1001 ||
+      !is_close(token_search_res->scores[0], 1.0f)) {
     SPDLOG_ERROR("Search with native filter token failed");
     exit(1);
   }
@@ -191,17 +211,11 @@ void test_basic_workflow() {
     exit(1);
   }
 
-  // 5. Search again to verify deletion
+  // 5. Deletion must take effect before saving the index.
   res = engine.search(search_req);
-  // Depending on soft delete implementation, result might still be there but
-  // filtered, or simply not returned. For brute force, it usually checks
-  // filter. If it returns, ensure it's not the deleted one or handle
-  // accordingly.
-  if (res.result_num > 0 && res.labels[0] == 1001) {
-    SPDLOG_WARN(
-        "Deleted item 1001 still found (might be soft delete delay or consistency model)");
-  } else {
-    SPDLOG_INFO("Deleted item 1001 correctly not found or ranked lower");
+  if (res.result_num != 1 || res.labels != std::vector<uint64_t>{1002}) {
+    SPDLOG_ERROR("Search after deletion did not return exactly the surviving row");
+    exit(1);
   }
 
   // 6. Dump
@@ -209,6 +223,17 @@ void test_basic_workflow() {
   if (ts <= 0) {
     SPDLOG_ERROR("Dump failed");
     exit(1);
+  }
+
+  // The same snapshot is readable as raw IP or cosine without rebuilding.
+  for (bool normalize_vector : {false, true}) {
+    IndexEngine reloaded(db_path, normalize_vector);
+    res = reloaded.search(search_req);
+    if (res.result_num != 1 || res.labels[0] != 1002 ||
+        !is_close(res.scores[0], normalize_vector ? 0.0f : -1.0f)) {
+      SPDLOG_ERROR("Reload did not apply the caller's cosine configuration");
+      exit(1);
+    }
   }
 
   std::filesystem::remove_all(db_path);
@@ -526,6 +551,9 @@ void expect_paged_store_scan(KVStore& store) {
   const std::vector<std::string> keys = {
       "candidate:1", "candidate:10", "candidate:2", "other:1"};
   const std::vector<std::string> values = {"one", "ten", "two", "other"};
+  using Rows = std::vector<std::pair<std::string, std::string>>;
+  const Rows all_rows = {
+      {keys[0], values[0]}, {keys[1], values[1]}, {keys[2], values[2]}};
   if (store.put_data(keys, values) != 0) {
     SPDLOG_ERROR("Paged store test data add failed");
     exit(1);
@@ -533,33 +561,30 @@ void expect_paged_store_scan(KVStore& store) {
 
   const auto first =
       store.seek_range_page("candidate:", "candidate;", 2, 1024, false);
-  if (first.size() != 2 || first[0].first != "candidate:1" ||
-      first[1].first != "candidate:10") {
+  if (first != Rows{all_rows[0], all_rows[1]}) {
     SPDLOG_ERROR("Paged store first page was incorrect");
     exit(1);
   }
   const auto second =
       store.seek_range_page(first.back().first, "candidate;", 2, 1024, true);
-  if (second.size() != 1 || second[0].first != "candidate:2") {
+  if (second != Rows{all_rows[2]}) {
     SPDLOG_ERROR("Paged store exclusive continuation was incorrect");
     exit(1);
   }
   const auto byte_limited =
       store.seek_range_page("candidate:", "candidate;", 10, 14, false);
-  if (byte_limited.size() != 1 ||
-      byte_limited[0].first != "candidate:1") {
+  if (byte_limited != Rows{all_rows[0]}) {
     SPDLOG_ERROR("Paged store byte budget was not enforced");
     exit(1);
   }
   const auto oversized_first =
       store.seek_range_page("candidate:", "candidate;", 10, 1, false);
-  if (oversized_first.size() != 1 ||
-      oversized_first[0].first != "candidate:1") {
+  if (oversized_first != Rows{all_rows[0]}) {
     SPDLOG_ERROR("Paged store did not admit one oversized row for progress");
     exit(1);
   }
   const auto full = store.seek_range("candidate:", "candidate;");
-  if (full.size() != 3) {
+  if (full != all_rows) {
     SPDLOG_ERROR("Existing full store scan behavior changed");
     exit(1);
   }
@@ -583,11 +608,60 @@ void test_paged_store_scan() {
   SPDLOG_INFO("[Passed] test_paged_store_scan");
 }
 
+void test_persist_store_write_error_is_actionable_and_path_safe() {
+  SPDLOG_INFO(
+      "[Running] test_persist_store_write_error_is_actionable_and_path_safe...");
+
+#if defined(_WIN32)
+  SPDLOG_INFO(
+      "[Skipped] open LevelDB files cannot be removed reliably on Windows");
+  return;
+#endif
+
+  const std::string db_path = "test_data_cpp/persist_store_write_failure";
+  std::filesystem::remove_all(db_path);
+  std::filesystem::create_directories(db_path);
+
+  std::string error_message;
+  {
+    PersistStore store(db_path);
+    StorageOp fill_memtable;
+    fill_memtable.key = "large-value";
+    fill_memtable.value = std::string(5 * 1024 * 1024, 'x');
+    if (store.exec_op({fill_memtable}) != 0) {
+      SPDLOG_ERROR("Failed to prepare the persistent store write failure");
+      exit(1);
+    }
+
+    // The next write rotates the oversized memtable's log. Removing the store
+    // directory makes that rotation fail through LevelDB's real write path.
+    std::filesystem::remove_all(db_path);
+    StorageOp trigger_rotation;
+    trigger_rotation.key = "trigger-rotation";
+    trigger_rotation.value = "value";
+    try {
+      store.exec_op({trigger_rotation});
+    } catch (const std::runtime_error& error) {
+      error_message = error.what();
+    }
+  }
+
+  if (error_message.find("PersistStore::exec_op failed: NotFound: ") != 0 ||
+      error_message.find(db_path) != std::string::npos) {
+    SPDLOG_ERROR("Unexpected public persistent store error: {}", error_message);
+    exit(1);
+  }
+  std::filesystem::remove_all(db_path);
+  SPDLOG_INFO(
+      "[Passed] test_persist_store_write_error_is_actionable_and_path_safe");
+}
+
 int main() {
-  init_logging("INFO", "stdout", "[%Y-%m-%d %H:%M:%S.%e] [%l] %v");
+  init_logging("INFO", "stdout", "%(asctime)s %(levelname)s %(name)s pid=%(process)d request_id=%(request_id)s trace_id=%(trace_id)s message=%(message)s");
   test_basic_workflow();
   test_routed_filter_projection_edge_cases();
   test_path_bitmap_lifecycle_and_reload();
   test_paged_store_scan();
+  test_persist_store_write_error_is_actionable_and_path_safe();
   return 0;
 }

@@ -7,17 +7,14 @@ Provides rerank functionality for hierarchical retrieval.
 """
 
 import json
+import math
 
 # For logging, use Python's built-in logging
 import time
 from typing import List, Optional
 
-import requests
-from volcengine.auth.SignerV4 import SignerV4
-from volcengine.base.Request import Request
-from volcengine.Credentials import Credentials
-
 from openviking.models.rerank.base import RerankBase
+from openviking.storage.vectordb.collection.volcengine_clients import ClientForDataApi
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -34,9 +31,10 @@ class RerankClient(RerankBase):
         self,
         ak: str,
         sk: str,
-        host: str = "api-vikingdb.vikingdb.cn-beijing.volces.com",
+        host: Optional[str] = None,
         model_name: str = "doubao-seed-rerank",
         model_version: str = "251028",
+        region: str = "cn-beijing",
     ):
         """
         Initialize rerank client.
@@ -44,46 +42,22 @@ class RerankClient(RerankBase):
         Args:
             ak: VikingDB Access Key
             sk: VikingDB Secret Key
-            host: VikingDB API host
+            host: VikingDB API host; resolved from ``region`` when omitted
             model_name: Rerank model name
             model_version: Rerank model version
+            region: VikingDB region, used for signing and host resolution
         """
         super().__init__()
         self.ak = ak
         self.sk = sk
         self.host = host
+        self.region = region
         self.model_name = model_name
         self.model_version = model_version
         self.provider = "vikingdb"
-
-    def _prepare_request(
-        self,
-        method: str,
-        path: str,
-        params: Optional[dict] = None,
-        data: Optional[dict] = None,
-    ) -> Request:
-        """Prepare signed request for VikingDB API."""
-        r = Request()
-        r.set_shema("https")
-        r.set_method(method)
-        r.set_connection_timeout(10)
-        r.set_socket_timeout(30)
-        headers = {
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "Host": self.host,
-        }
-        r.set_headers(headers)
-        if params:
-            r.set_query(params)
-        r.set_host(self.host)
-        r.set_path(path)
-        if data is not None:
-            r.set_body(json.dumps(data))
-        credentials = Credentials(self.ak, self.sk, "vikingdb", "cn-beijing")
-        SignerV4.sign(r, credentials)
-        return r
+        # Reuse the pooled data-plane client: region→host resolution and
+        # Signature V4 live in one place instead of a private copy here.
+        self._client = ClientForDataApi(ak, sk, region, host)
 
     def rerank_batch(self, query: str, documents: List[str]) -> Optional[List[float]]:
         """
@@ -111,54 +85,44 @@ class RerankClient(RerankBase):
 
         try:
             started = time.monotonic()
-            req = self._prepare_request(
-                method="POST",
-                path="/api/vikingdb/rerank",
-                data=req_body,
-            )
-
-            response = requests.request(
-                method=req.method,
-                url=f"https://{self.host}{req.path}",
-                headers=req.headers,
-                data=req.body,
-                timeout=30,
+            response = self._client.do_req(
+                "POST",
+                "/api/vikingdb/rerank",
+                req_body=req_body,
             )
 
             try:
                 result = response.json()
             except Exception:
-                logger.warning(
-                    "[RerankClient] Non-JSON response: status=%s body=%s",
+                logger.info(
+                    "rerank response invalid; using vector scores http_status_code=%d degraded=true",
                     response.status_code,
-                    response.text[:1000],
+                    extra={"http_status_code": response.status_code, "degraded": True},
                 )
                 return None
 
             if not isinstance(result, dict):
-                logger.warning(
-                    "[RerankClient] Unexpected response type: status=%s type=%s body=%s",
+                logger.info(
+                    "rerank response type invalid; using vector scores http_status_code=%d degraded=true",
                     response.status_code,
-                    type(result).__name__,
-                    str(result)[:1000],
+                    extra={"http_status_code": response.status_code, "degraded": True},
                 )
                 return None
 
             result_payload = result.get("result")
             if not isinstance(result_payload, dict):
-                logger.warning(
-                    "[RerankClient] Unexpected response payload: status=%s result_type=%s body=%s",
+                logger.info(
+                    "rerank result missing; using vector scores http_status_code=%d degraded=true",
                     response.status_code,
-                    type(result_payload).__name__,
-                    str(result)[:1000],
+                    extra={"http_status_code": response.status_code, "degraded": True},
                 )
                 return None
 
             if "data" not in result_payload:
-                logger.warning(
-                    "[RerankClient] Missing rerank data field: status=%s body=%s",
+                logger.info(
+                    "rerank data missing; using vector scores http_status_code=%d degraded=true",
                     response.status_code,
-                    str(result)[:1000],
+                    extra={"http_status_code": response.status_code, "degraded": True},
                 )
                 return None
 
@@ -170,22 +134,47 @@ class RerankClient(RerankBase):
                 duration_seconds=time.monotonic() - started,
             )
 
-            # Each document is a separate group, data array returns scores for each group sequentially
+            # The response is ranked by relevance; ids refer to input document groups.
             data = result_payload["data"]
+            if not isinstance(data, list):
+                raise ValueError("Rerank data must be a list")
             if len(data) != len(documents):
-                logger.warning(
-                    "[RerankClient] Unexpected rerank result length: expected=%s actual=%s",
+                logger.info(
+                    "rerank result count mismatch; using vector scores total=%d returned=%d degraded=true",
                     len(documents),
                     len(data),
+                    extra={"total": len(documents), "degraded": True},
                 )
                 return None
-            scores = [item.get("score", 0.0) for item in data]
+            scores = [0.0] * len(documents)
+            seen = set()
+            for item in data:
+                if not isinstance(item, dict):
+                    raise ValueError("Invalid rerank result item")
+                index = item.get("id")
+                if isinstance(index, str) and index.isdecimal():
+                    index = int(index)
+                if type(index) is not int or not 0 <= index < len(documents):
+                    raise ValueError("Invalid rerank document id")
+                if index in seen:
+                    raise ValueError("Duplicate rerank document id")
+                score = float(item["score"])
+                if not math.isfinite(score):
+                    raise ValueError("Non-finite rerank score")
+                seen.add(index)
+                scores[index] = score
 
-            logger.debug(f"[RerankClient] Reranked {len(documents)} documents")
+            logger.debug(
+                "rerank completed total=%d", len(documents), extra={"total": len(documents)}
+            )
             return scores
 
         except Exception as e:
-            logger.error(f"[RerankClient] Rerank failed: {e}")
+            logger.info(
+                "rerank failed; using vector scores error_type=%s degraded=true",
+                type(e).__name__,
+                extra={"error_type": type(e).__name__, "degraded": True},
+            )
             return None
 
     @classmethod
@@ -219,10 +208,16 @@ class RerankClient(RerankBase):
 
             return OpenAIRerankClient.from_config(config)
 
+        if provider == "jev":
+            from openviking.models.rerank.jev_rerank import JevRerankClient
+
+            return JevRerankClient.from_config(config)
+
         return cls(
             ak=config.ak,
             sk=config.sk,
             host=config.host,
             model_name=config.model_name,
             model_version=config.model_version,
+            region=config.region,
         )

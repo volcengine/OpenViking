@@ -36,6 +36,11 @@ class UsageAuditRuntime:
     api_service: UsageAuditQueryService
     shutdown_flush_timeout_seconds: float
 
+    async def delete_data(self, *, account_id: str, user_id: str | None = None) -> dict[str, int]:
+        """Drain accepted events before purging one account/user scope's projections."""
+        await self.worker.flush()
+        return await self.store.delete_data(account_id=account_id, user_id=user_id)
+
 
 def _resolve_sqlite_path(config: ServerConfig) -> Path:
     configured = config.observability.usage_audit.sqlite_path
@@ -64,12 +69,18 @@ async def init_usage_audit_from_server_config(
             app.state.usage_audit_runtime = None
         return None
 
-    store = SQLiteUsageAuditStore(
-        _resolve_sqlite_path(config),
-        usage_retention_days=usage_config.usage_retention_days,
-        audit_retention_days=usage_config.audit_retention_days,
-        audit_retention_per_account=usage_config.audit_retention_per_account,
-    )
+    retention = {
+        "usage_retention_days": usage_config.usage_retention_days,
+        "audit_retention_days": usage_config.audit_retention_days,
+        "audit_retention_per_account": usage_config.audit_retention_per_account,
+    }
+    store: UsageAuditStore
+    if usage_config.backend == "postgres":
+        from .postgres_store import PostgresUsageAuditStore
+
+        store = PostgresUsageAuditStore(usage_config.postgres, **retention)
+    else:
+        store = SQLiteUsageAuditStore(_resolve_sqlite_path(config), **retention)
     await store.initialize()
 
     worker = UsageAuditWorker(
@@ -98,7 +109,7 @@ async def init_usage_audit_from_server_config(
     )
     if app is not None:
         app.state.usage_audit_runtime = runtime
-    logger.info("Usage/Audit store initialized with sqlite backend")
+    logger.info("Usage/Audit store initialized with %s backend", usage_config.backend)
     return runtime
 
 

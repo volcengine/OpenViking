@@ -13,6 +13,8 @@ import {
 
 export type { SetupIO, SlotActivationResult };
 
+type SetupPeerRole = "none" | "assistant" | "sender" | "person";
+
 export type VersionCompatibility = "compatible" | "server_too_old" | "server_too_new" | "unknown";
 
 export type HealthResult = {
@@ -38,13 +40,12 @@ export type SetupResult = {
     mode: string;
     baseUrl: string;
     apiKey?: string;
-    peer_role?: "none" | "assistant" | "person";
+    peer_role?: SetupPeerRole;
     peer_prefix?: string;
     accountId?: string;
     userId?: string;
     headers?: OpenVikingRequestHeaders;
-    recallTargetTypes?: string[];
-  };
+    };
   health?: HealthResult;
   keyProbe?: ApiKeyProbeResult;
   slot: SlotActivationResult;
@@ -57,7 +58,7 @@ export type StatusResult = {
     mode: string;
     baseUrl: string;
     hasApiKey: boolean;
-    peer_role?: "none" | "assistant" | "person";
+    peer_role?: SetupPeerRole;
     peer_prefix?: string;
     hasAccountId: boolean;
     hasUserId: boolean;
@@ -71,11 +72,10 @@ export type SetupParams = {
   baseUrl: string;
   apiKey?: string;
   headers?: OpenVikingRequestHeaders;
-  peerRole?: "none" | "assistant" | "person";
+  peerRole?: SetupPeerRole;
   peerPrefix?: string;
   accountId?: string;
   userId?: string;
-  recallTargetTypes?: string[];
   allowOffline?: boolean;
   forceSlot?: boolean;
 };
@@ -85,7 +85,7 @@ export type InteractiveRemoteConfigParams = {
   baseUrl: string;
   apiKey?: string;
   headers?: OpenVikingRequestHeaders;
-  peerRole?: "none" | "assistant" | "person";
+  peerRole?: SetupPeerRole;
   peerPrefix?: string;
   accountId?: string;
   userId?: string;
@@ -173,8 +173,7 @@ export function buildInteractiveRemotePluginConfig({
   };
   if (apiKey) pluginCfg.apiKey = apiKey;
   else delete pluginCfg.apiKey;
-  if (peerRole) pluginCfg.peer_role = peerRole;
-  else delete pluginCfg.peer_role;
+  pluginCfg.peer_role = peerRole === "person" ? "sender" : peerRole || "sender";
   if (peerPrefix) pluginCfg.peer_prefix = peerPrefix;
   else delete pluginCfg.peer_prefix;
   if (accountId) pluginCfg.accountId = accountId;
@@ -200,7 +199,7 @@ export function createOpenVikingSetupService({
   return {
     async setupNonInteractive(configPath: string, params: SetupParams): Promise<SetupResult> {
       try {
-        const { baseUrl, apiKey, peerRole, peerPrefix, accountId, userId, recallTargetTypes, allowOffline, forceSlot } = params;
+        const { baseUrl, apiKey, peerRole, peerPrefix, accountId, userId, allowOffline, forceSlot } = params;
         const headers = nonEmptyOpenVikingRequestHeaders(params.headers);
 
         const health = await callHealthProbe(checkServiceHealth, baseUrl, apiKey, headers);
@@ -240,11 +239,10 @@ export function createOpenVikingSetupService({
         const pluginCfg: Record<string, unknown> = { mode: "remote", baseUrl };
         if (apiKey) pluginCfg.apiKey = apiKey;
         if (headers && Object.keys(headers).length > 0) pluginCfg.headers = headers;
-        if (peerRole) pluginCfg.peer_role = peerRole;
+        pluginCfg.peer_role = peerRole === "person" ? "sender" : peerRole || "sender";
         if (peerPrefix) pluginCfg.peer_prefix = peerPrefix;
         if (accountId) pluginCfg.accountId = accountId;
         if (userId) pluginCfg.userId = userId;
-        if (recallTargetTypes && recallTargetTypes.length > 0) pluginCfg.recallTargetTypes = recallTargetTypes;
 
         writeOpenVikingConfig(configPath, pluginCfg, io);
         const slot = activateContextEngineSlot(configPath, !!forceSlot, io);
@@ -254,11 +252,10 @@ export function createOpenVikingSetupService({
           baseUrl,
           ...(apiKey ? { apiKey: maskKey(apiKey) } : {}),
           ...(headers && Object.keys(headers).length > 0 ? { headers } : {}),
-          ...(peerRole ? { peer_role: peerRole } : {}),
+          peer_role: pluginCfg.peer_role as SetupPeerRole,
           ...(peerPrefix ? { peer_prefix: peerPrefix } : {}),
           ...(accountId ? { accountId } : {}),
           ...(userId ? { userId } : {}),
-          ...(recallTargetTypes && recallTargetTypes.length > 0 ? { recallTargetTypes } : {}),
         };
 
         if (!slot.activated && slot.previousOwner) {
@@ -315,7 +312,7 @@ export function createOpenVikingSetupService({
           baseUrl,
           ...(apiKey ? { apiKey: maskKey(apiKey) } : {}),
           ...(headers ? { headers } : {}),
-          ...(existing.peer_role ? { peer_role: String(existing.peer_role) as "none" | "assistant" | "person" } : {}),
+          ...(existing.peer_role ? { peer_role: String(existing.peer_role) as SetupPeerRole } : {}),
           ...(existing.peer_prefix ? { peer_prefix: String(existing.peer_prefix) } : {}),
           ...(existing.accountId ? { accountId: String(existing.accountId) } : {}),
           ...(existing.userId ? { userId: String(existing.userId) } : {}),
@@ -346,7 +343,7 @@ export function createOpenVikingSetupService({
           mode: String(existing.mode ?? "remote"),
           baseUrl,
           hasApiKey: !!existing.apiKey,
-          ...(existing.peer_role ? { peer_role: String(existing.peer_role) as "none" | "assistant" | "person" } : {}),
+          ...(existing.peer_role ? { peer_role: String(existing.peer_role) as SetupPeerRole } : {}),
           ...(existing.peer_prefix ? { peer_prefix: String(existing.peer_prefix) } : {}),
           hasAccountId: !!existing.accountId,
           hasUserId: !!existing.userId,

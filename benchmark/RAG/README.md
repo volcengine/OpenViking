@@ -277,7 +277,6 @@ RAG uses YAML configuration files to control the evaluation process. Each datase
 4. **Path Configuration**:
    - `dataset_dir`: Path to dataset file or directory
    - `doc_output_dir`: Directory for processed documents
-   - `vector_store`: Directory for vector index storage
    - `output_dir`: Directory for evaluation results
    - `log_file`: Path to log file
 5. **LLM Configuration**:
@@ -330,12 +329,8 @@ Output/
         └── benchmark.log                 # Log file
 ```
 
-**Vector Store Database Location:**
-The vector index (document database) is stored in the path specified by `vector_store` in the configuration file. By default, this is:
-
-```
-datasets/{dataset_name}/viking_store_index_dir
-```
+**OpenViking Storage:**
+The benchmark uses the OpenViking Server configured for the Python HTTP SDK. Storage and vector-index locations are owned by that Server rather than by the benchmark process.
 
 #### File descriptions and examples
 
@@ -638,8 +633,8 @@ FinanceBench has 3 question types:
 
 This project integrates with OpenViking through:
 
-- Using `openviking` client for data ingestion and retrieval
-- Configuring OpenViking connection via `ov.conf`
+- Using the OpenViking Python HTTP SDK for data ingestion and retrieval
+- Configuring the OpenViking connection via `ovcli.conf` or SDK environment variables
 - Supporting dynamic loading of OpenViking's latest features
 
 ### Frequently Asked Questions (FAQ)
@@ -672,3 +667,38 @@ A: Results are saved in the directory specified by `output_dir` in the configura
 ### License
 
 Same license as OpenViking.
+
+### BrowseComp-Plus
+
+Use the dataset authors' decryption script to produce `data/browsecomp_plus_decrypted.jsonl`.
+Set `paths.dataset_path` in `config/browsecomp_plus_config.yaml` to the local dataset
+root. Under that root, place the train Parquet shards from
+`Tevatron/browsecomp-plus-corpus` in `corpus/`. The optional `topics-qrels/`
+directory holds the authors' `qrel_evidence.txt` and `qrel_golds.txt`.
+[Official data preparation instructions](https://github.com/texttron/BrowseComp-Plus#-downloading-the-dataset)
+
+With the benchmark dependencies installed, configure a dedicated OpenViking
+benchmark workspace and set `ARK_API_KEY` for the example model, or configure
+another OpenAI-compatible model. Run from `benchmark/RAG`:
+
+```bash
+python run.py --config config/browsecomp_plus_config.yaml --step gen
+python run.py --config config/browsecomp_plus_config.yaml --step eval
+```
+
+The default `adapter.options.corpus_mode: full` indexes every corpus document,
+including distractors. For a reduced diagnostic run, set `corpus_mode: qrels`
+to index the union of positively judged document IDs. Use a fresh OV workspace
+for each mode because retrieval searches the workspace's resources. Prepared
+documents and result files use separate directories per mode.
+`execution.max_queries` limits the number of questions while retaining the
+selected corpus. Evaluation uses this framework's answer F1, evidence-text
+recall and LLM judge. The official leaderboard uses its own evaluation protocol.
+
+BrowseComp-Plus uses `batched_directory` ingestion. The defaults group up to 128
+files and 32 MiB of uncompressed Markdown per ZIP. At most two tasks are in
+flight, controlled by `execution.ingest_workers`. The runner polls each task
+for up to `execution.ingest_batch.task_timeout` seconds before generation.
+A failed or timed-out task stops the run. Check any outstanding server tasks
+before retrying; the same inputs and batch settings reuse the same batch URIs.
+Use a fresh workspace when changing the corpus or batch boundaries.

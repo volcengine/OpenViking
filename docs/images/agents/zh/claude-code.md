@@ -1,106 +1,77 @@
-为 [Claude Code](https://docs.claude.com/zh-CN/docs/claude-code/overview) 添加跨项目、跨会话（session）的长期记忆功能。安装完成后，每轮对话均会自动召回相关记忆并捕获新内容，无需模型主动调用任何工具。
+## 步骤1：安装
 
-源码：[examples/claude-code-memory-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/claude-code-memory-plugin) | [博客：动机与效果展示](https://blog.openviking.ai/post/openviking-coding-agent/)
+由于 Claude Code 安全策略限制，可能无法自动完成配置，推荐在终端中手动执行以下步骤。
 
-## 步骤 1：安装
-
-```bash
-bash <(curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/memory-plugin-shared/install.sh)
-```
-
-Claude Code 和 Codex 共用这一个安装脚本。它会依次询问要安装的工具、安装源（GitHub 或 TOS 镜像）、界面语言（English/中文）和 OpenViking 凭据；所有步骤幂等，支持重复运行。不再需要任何 shell wrapper——插件自带的 stdio MCP 代理会在运行时读取 `~/.openviking/ovcli.conf`。
-
-> 若为 Claude Code 选择 TOS 渠道，安装脚本会注册本地目录 marketplace，无法自动更新——更新请重跑上面的安装命令。
-
-使用一段时间后，即便在全新的对话中提及过往的话题，Claude Code 也能准确回忆起来。
-
-<details>
-<summary><b>手动安装</b></summary>
-
-如果您倾向于手动安装：
-
-1. **配置连接** — 手写 `~/.openviking/ovcli.conf`（`url`、`api_key`，可选 `account`/`user`），或装完后运行插件自带向导 `node <插件目录>/scripts/setup.mjs`。
-
-2. **安装插件** — 从远程 marketplace（需可访问 GitHub）：
+1. 在终端执行如下安装命令：
 
    ```bash
-   claude plugin marketplace add https://raw.githubusercontent.com/volcengine/OpenViking/main/.claude-plugin/marketplace.json
-   claude plugin install openviking-memory@openviking
+   curl -fsSL https://openviking.ai/install | bash
+   # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
    ```
 
-3. **启动 Claude Code** — 运行后输入 `/mcp` 命令，确认 OpenViking 条目已连接。
+2. 安装器会依次询问以下信息：要安装的 harness（勾选 **Claude Code**）、OpenViking 凭据、是否开启 Statusline 状态栏。
+3. 连接配置中，选择 **OpenViking 托管服务**，再选择 **Volcengine** 或 **BytePlus**。
 
-> 尚未创建 `ovcli.conf`？请先按照部署指南 → CLI 的说明进行配置。
->
-> 使用纯本地模式（`http://127.0.0.1:1933`，无鉴权）？您可以跳过第 1 步，插件将直接使用本地默认值。
->
-> 使用 Claude Code < 2.0 版本？安装脚本会自动识别并回退到兼容模式；详见 [插件 README 的兼容模式章节](https://github.com/volcengine/OpenViking/blob/main/examples/claude-code-memory-plugin/README_CN.md#兼容模式claude-code--20)。
+   - **Volcengine**：输入服务 API Key，安装器会提供服务地址。
+   - **BytePlus**：输入 API Key。详见 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup)。
 
-</details>
+   旧版安装器连接 BytePlus 时使用**自定义 URL**。请使用所选实例的 API Key：
 
+   ```text
+   {{OPENVIKING_API_KEY}}
+   ```
 
-## 步骤 2：验证
+4. OpenViking StatusLine 是输入框下方的一行状态提示栏，用于实时展示 OpenViking 上下文插件的运行状态。可根据个人需要选择「开启」或「跳过」。状态提示栏示例如下：
 
-启动 `claude`，随后：
+   ```text
+   OV ✓ │ Fable 5 · ctx 42% │ ↪ 6 mem (0.92) · 50ms │ ✎ 573/20k · 2 arch
+   ```
 
-- 输入 `/plugins` → 在 Installed 列表中应能找到 **openviking-memory**（其子项 **openviking** MCP 应显示为已连接状态）。
-- 输入 `/mcp` → OpenViking 对应的条目应显示您的服务器 URL 及有效的认证信息。
-- 输入 `/openviking-memory:ov` → 查看服务器状态、身份信息、召回/注入的统计数据以及功能开关状态。
+## 步骤2：验证
 
-若插件未正常工作，可设置环境变量 `OPENVIKING_DEBUG=1`，并查看日志文件 `~/.openviking/logs/cc-hooks.log` 以排查问题。
+1. 重启 Claude Code。
+2. 执行 `/plugins` 命令，确认 installed 列表中显示 `openviking-memory` 已安装，且 `openviking` MCP 已连接：
 
+   ```text
+   User
+     ❯ openviking-memory Plugin · openviking · ✔ enabled
+       └ openviking MCP · ✔ connected
+   ```
 
-## 工作原理
+3. 执行 `/mcp`，确认 OpenViking 显示为 connected。工具数量随服务端版本变化：
 
-插件通过挂载到 Claude Code 的不同生命周期节点来发挥作用：
+   ```text
+   Built-in MCPs (always available)
+     ❯ plugin:openviking-memory:openviking · ✔ connected
+   ```
 
-- **每次用户输入前** — 搜索 OpenViking 数据库并注入相关记忆。
-- **每轮回复后** — 自动捕获并存储新的对话内容。
-- **会话（session）启动时** — 注入用户画像与记忆索引。
-- **上下文压缩（compact）前及会话结束时** — 提交所有待处理的消息记录。
-- **启动子代理（subagent）时** — 为其分配相互隔离的记忆会话。
+4. 执行 `/openviking-memory:ov` 命令，确认服务状态正常：
 
-所有数据写入操作均为异步执行，不会阻塞当前的对话进程。
+   ```text
+   OpenViking — https://api.vikingdb.cn-beijing.volces.com/openviking  (✓ /health 85ms)
+   ```
 
-<details>
-<summary><b>配置</b></summary>
+## 步骤3：开始使用
 
-配置项的读取优先级为：环境变量 > `ovcli.conf` > `ov.conf` > 内置默认值（`http://127.0.0.1:1933`，无鉴权）。
+在 Claude Code 中新开一个会话，发送：
 
-| 环境变量 | 默认值 | 说明 |
-|---------|--------|------|
-| `OPENVIKING_AUTO_RECALL` | `true` | 每次用户输入前自动触发记忆召回 |
-| `OPENVIKING_RECALL_LIMIT` | `10` | 遗留宽度覆盖，会转换为各分类 coding 配额 |
-| `OPENVIKING_RECALL_TOKEN_BUDGET` | `2000` | 最终 raw-find fallback 的内联 Token 预算 |
-| `OPENVIKING_AUTO_CAPTURE` | `true` | 每轮对话结束后自动捕获新记忆 |
-| `OPENVIKING_BYPASS_SESSION` | `false` | 禁用当前会话的所有 Hook |
-| `OPENVIKING_BYPASS_SESSION_PATTERNS` | `""` | 通过 CSV 格式的 glob 模式匹配并自动跳过特定会话 |
-| `OPENVIKING_MEMORY_ENABLED` | (auto) | 强制开启或关闭插件 |
-| `OPENVIKING_DEBUG` | `false` | 将调试日志输出至 `~/.openviking/logs/cc-hooks.log` |
+```text
+按 https://docs.openviking.net/agents/zh/onboarding.md 带我完成 OpenViking 首次使用。
+```
 
-如果更看重召回响应速度，请参阅[低延迟召回](https://docs.openviking.net/zh/agent-integrations/01-overview#低延迟召回)。
-
-在多租户场景下，请额外配置 `OPENVIKING_ACCOUNT` 和 `OPENVIKING_USER`。完整的环境变量列表请参阅 [插件 README](https://github.com/volcengine/OpenViking/blob/main/examples/claude-code-memory-plugin/README_CN.md#配置)。
-
-</details>
-
-
-## 状态行
-
-插件会在 Claude Code 的输入框下方显示一行 OpenViking 状态栏，用于指示：连接状态、召回条数、捕获进度以及当前会话状态。关于状态栏各部分的详细含义与自定义配置方法，请参阅 [STATUSLINE.md](https://github.com/volcengine/OpenViking/blob/main/examples/claude-code-memory-plugin/STATUSLINE.md)。
-
+Agent 会检查连接，并带你完成首次使用。
 
 ## 故障排查
 
-| 现象 | 原因 | 修复 |
-|------|------|------|
-| 插件未激活 | 未找到 `ov.conf` 或 `ovcli.conf` 配置文件 | 运行 [步骤 1：安装](#步骤-1安装)，或手动设置 `OPENVIKING_MEMORY_ENABLED=1` 配合 URL/API_KEY 使用。 |
-| Hook 已触发但召回结果为空 | 服务器未启动或 URL 配置错误 | 执行命令测试连通性：`curl "$(jq -r '.url' ~/.openviking/ovcli.conf)/health"` |
-| MCP 工具连接到了 `127.0.0.1` 而非远程服务器 | `~/.openviking/ovcli.conf` 中没有 `url`（代理回退到本地默认值） | 修正 `ovcli.conf`（或运行 `node <插件目录>/scripts/setup.mjs`）后重启 Claude Code |
-| 远程认证失败 (401 / 403) | API Key 错误或缺少租户 Header | 检查 `OPENVIKING_API_KEY` 是否正确；多租户环境下还需核对 `OPENVIKING_ACCOUNT` 和 `OPENVIKING_USER` |
+| 问题 | 处理 |
+|---|---|
+| 插件未激活 | 重跑安装，或检查 `~/.openviking/ovcli.conf` |
+| 召回为空 | `curl "$(jq -r '.url' ~/.openviking/ovcli.conf)/health"` |
+| 401 / 403 | 检查鉴权凭据 |
+| 需要日志 | `OPENVIKING_DEBUG=1`，看 `~/.openviking/logs/cc-hooks.log` |
 
+## 参考
 
-## 参考文档
-
-- [博客：在 Claude Code / Codex 中接入 OpenViking](https://blog.openviking.ai/post/openviking-coding-agent/) — 探讨为 Coding Agent 添加长期记忆的动机与实际效果。
-- [插件 README](https://github.com/volcengine/OpenViking/blob/main/examples/claude-code-memory-plugin/README_CN.md) — 查看完整的环境变量列表、Hook 运行细节及系统架构图。
+- 手动配置文档：[Claude Code](https://docs.openviking.net/zh/agent-integrations/02-claude-code)
+- 原理博客：[OpenViking for coding agents](https://blog.openviking.ai/post/openviking-coding-agent/)
+- 源码：[examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

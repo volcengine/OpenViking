@@ -1,8 +1,8 @@
-# LangChain 和 LangGraph
+# LangChain / LangGraph
 
 把 OpenViking 接入你的 LangChain 或 LangGraph Agent 作为上下文后端。独立集成包提供
 retriever、chat history、context wrapper、agent tools、LangGraph store 和 middleware，
-可连接 HTTP 服务或嵌入式 OpenViking。
+统一连接 OpenViking HTTP 服务。
 
 ## 安装
 
@@ -11,8 +11,10 @@ pip install langchain-openviking                 # LangChain 适配器
 pip install "langchain-openviking[langgraph]"    # LangGraph middleware
 ```
 
-该集成独立于 OpenViking server 发布。为兼容现有应用，完整包仍会把旧的
-`openviking.integrations.langchain` 导入路径转发到 `langchain-openviking`。
+该集成独立于 OpenViking server 发布。从 v0.5.0 之后的下一个服务端版本开始，
+旧的 `openviking.integrations.langchain` 命名空间将移除，不提供兼容转发模块；
+v0.5.0 仍保留该路径。请安装独立包，并改用 `langchain_openviking` 导入，
+详见[未发布版本的迁移说明](../about/02-changelog.md#未发布)。
 
 ## 连接
 
@@ -26,9 +28,8 @@ tools = create_openviking_tools(
 )
 ```
 
-同时省略 `url` 和 `path` 时，适配器会使用 OpenViking CLI 配置中的 HTTP 连接信息。传入
-`path` 时，通过 OpenViking 同步 client 使用嵌入式 workspace，该模式还需要安装完整的
-`openviking` 包。Embedding 和 VLM 在 OpenViking 侧配置，不在你的应用中。
+省略 `url` 时，适配器会使用 OpenViking CLI 配置中的 HTTP 连接信息。Embedding 和 VLM
+在 OpenViking 侧配置，不在你的应用中。
 
 ### 异步应用
 
@@ -44,13 +45,12 @@ result = await chain.ainvoke(
 )
 ```
 
-异步适配器支持三种 client 模式：
+异步适配器支持两种 client 模式：
 
 | 配置 | 异步接口 | 所有权 |
 |------|----------|--------|
 | `client=` 或 `async_client=` | 原样返回注入的 client | 调用方 |
-| `url=`，或同时省略 `url` 和 `path` | 每个 event loop 一个支持恢复的 HTTP handle | Adapter |
-| `path=` | 在 worker thread 中调用同步嵌入式 client | Adapter |
+| `url=`，或省略 | 每个 event loop 一个支持恢复的 HTTP handle | Adapter |
 
 长期运行的应用可以初始化一个由调用方管理的异步 client，并在同一 event loop
 内的多个适配器之间复用：
@@ -71,12 +71,6 @@ finally:
 注入的异步 client 会绑定到初始化它的 event loop。不要跨 event loop 共享同一个
 注入异步 client；应为每个 loop 分别创建并管理 client。注入的同步 client 仍可安全地
 用于异步 adapter 方法，因为调用会在 worker thread 中执行。
-
-`path=` 嵌入式 adapter 使用同步 fallback 是有意设计：`SyncOpenViking` 会让有状态的
-嵌入式引擎保持在 OpenViking 的共享后台 loop 上，同时不阻塞应用 event loop。若要使用
-原生嵌入式异步方法，请自行创建并初始化 `AsyncOpenViking`，通过 `async_client=` 注入，
-在同一个 event loop 中使用，并由调用方自行关闭。每个进程同时只能运行一个嵌入式
-workspace；切换 workspace 前应先关闭或 reset 当前 client。
 
 `OpenVikingChatMessageHistory` 提供 `aget_messages()`、`aadd_messages()` 和
 `aclear()`；`OpenVikingSessionRecorder` 提供 `arecord()`、`aflush()` 和
@@ -187,7 +181,7 @@ middleware = OpenVikingContextMiddleware(
 凭证决定。因此，多用户应用必须先选择绑定对应用户凭证的 client，再调用 middleware。
 Actor peer 只能从已经认证、由服务端控制的 runtime 字段中解析；不要信任 model state
 或客户端可控的 configurable 值。运行时 actor-peer 解析仅支持 HTTP-backed
-middleware，不支持 embedded `path=` client。注入的自定义 client 必须设置
+middleware。注入的自定义 client 必须设置
 `supports_request_actor_peer = True`，并遵循 `openviking_sdk` 的 actor-peer
 作用域。在已有环境中启用该能力前，应同时升级 `openviking-sdk` 和 `openviking`。
 
@@ -217,7 +211,7 @@ docs = retriever.invoke("用户之前对部署方案做了什么决定？")
 ### Context backend
 
 ```python
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
 from langchain_openviking import with_openviking_context
 
@@ -226,7 +220,10 @@ with with_openviking_context(
     url="http://localhost:1933",
     api_key="...",
 ) as chain:
-    result = chain.invoke(...)
+    result = chain.invoke(
+        [HumanMessage(content="Remember that I prefer short answers")],
+        config={"configurable": {"session_id": "support-thread-1"}},
+    )
 ```
 
 ### Agent tools
@@ -247,7 +244,41 @@ from langchain_openviking import OpenVikingStore
 store = OpenVikingStore(url="http://localhost:1933", api_key="...")
 store.put(("users", "ada"), "preferences", {"color": "azure"})
 items = store.search(("users",), query="azure", limit=3)
+store.put(("users", "ada"), "preferences", None)  # 值为 None 表示删除该条目
+store.close()
 ```
+
+同步使用后调用 `close()`，异步使用后调用 `await store.aclose()`；也可使用
+`with OpenVikingStore(...) as store` 或 `async with` 自动清理。
+清理仅释放 Store 内部创建的客户端，注入的客户端仍由调用方管理。
+关闭未使用的 Store 不会创建客户端，关闭后不可复用。
+清理会等待正在执行的后端请求结束，再释放内部创建的客户端。
+异步代码应使用 `aclose()`，避免等待过程阻塞事件循环。
+在 Store 后端调用内部调用 `close()` 或 `aclose()` 会抛出 `RuntimeError`；
+继承该活动调用上下文的回调或任务也受此约束。被拒绝的关闭尝试会保持 Store 未关闭，
+应在原调用完成后再关闭。
+
+按 LangGraph `BaseStore` 约定，传入 `None` 作为值表示删除该条目，等价于 `delete()`。
+删除不存在的键不会产生任何影响。
+
+`put()` 会在修改记录前校验命名空间。其他删除错误会向调用方抛出。
+记录和搜索索引文件分别删除；如果只完成其中一步，请解决报告的错误后重试，以完成清理。
+
+读取记录时，仅记录不存在才返回 `None`；权限、后端和 JSON 解析错误会向调用方抛出，
+`put()` 不会在读取失败后覆盖记录。
+索引创建仅在明确返回目标已存在时改用替换写入；其他索引写入错误向调用方传播。
+JSON 记录先于索引投影写入，因此投影失败时存储值可能已更新；两次写入不是事务操作。
+
+`list_namespaces(prefix=("users", "*"))` 中的每个 `*` 匹配一层命名空间，
+也适用于 `viking://~/peers/support/memories/langgraph_store` 这样的 peer 主目录别名。
+
+`search()` 支持 `filter={"metadata": {"color": "blue"}}` 这样的嵌套 JSON 筛选。
+筛选中的 `eq`、`ne`、`gt`、`gte`、`lt`、`lte` 和 `in` 在所有嵌套层级均为保留的运算符别名。
+使用 `index=["items[*].text"]` 可以只索引数组中的指定字段，同时保留完整的存储值。
+已有条目的索引会在再次写入该条目时更新。
+
+空字段列表（`index=[]`）与 `index=False` 一样移除索引投影，构造时的默认值也遵循此规则；
+完整值仍可通过 `get()` 和非语义搜索读取。
 
 ### LangGraph middleware
 
@@ -260,6 +291,15 @@ middleware = OpenVikingContextMiddleware(
     capture_on_after_agent=True,
 )
 ```
+
+中间件会将召回上下文添加到当前用户消息的副本中，再发送给模型；系统指令和已保存的
+对话消息保持不变。同一轮工具调用复用召回结果，新的用户消息会重新召回。
+
+使用 LangGraph checkpointer 时，中间件会在内部图状态中保存完整召回文本，供后续轮次或
+重启后随原消息重放，从而保留一致的提示词前缀，便于模型服务复用缓存。实际缓存命中取决于
+模型服务。每个 session/peer 范围最多保留 500 条记录，并遵循应用的 checkpoint 保留策略。
+尚未写入 OpenViking 的结构化上下文引用也会保存到 checkpoint，直到对应的助手消息被确认写入，
+因此工具调用中断后恢复时仍能保留召回来源。
 
 ### Session recorder
 
@@ -284,6 +324,11 @@ recorder.flush("support-thread-1")
 recorder.close()
 ```
 
+向 `record()` 或 `arecord()` 传入 `commit_policy=` 可仅覆盖本次调用的策略，
+不改变 recorder 的默认值。`None` 使用默认策略；`OpenVikingCommitPolicy(mode="never")`
+禁止本次写入后的新 commit，但仍会重试之前失败的 commit。`history.clear()` 和 `aclear()`
+会在删除或重建失败时抛出异常；重建失败时旧 session 已被删除，待确认的上下文引用不会被确认。
+
 `record()` 只写入调用方传入的消息；它会过滤框架控制消息、按服务端限制分批写入，并应用已配置的
 commit 策略。如果后续批次或写入后的 commit 失败，`OpenVikingPartialWriteError` 会报告已经
 确认写入的输入前缀，调用方可仅重试尚未写入的后缀；空后缀会安全地重试待完成的 commit。
@@ -300,16 +345,17 @@ commit 策略。如果后续批次或写入后的 commit 失败，`OpenVikingPar
 仓库内提供了可直接运行的最小示例，使用内存测试客户端，无需模型凭证：
 
 ```bash
-uv run --project integrations/langchain --extra langgraph python examples/langchain-langgraph/langchain/rag/quick_app.py
-uv run --project integrations/langchain --extra langgraph python examples/langchain-langgraph/langchain/context-backend/quick_app.py
-uv run --project integrations/langchain --extra langgraph python examples/langchain-langgraph/langchain/message-history/quick_app.py
-uv run --project integrations/langchain --extra langgraph python examples/langchain-langgraph/langgraph/agent/quick_app.py
-uv run --project integrations/langchain --extra langgraph python examples/langchain-langgraph/langgraph/middleware/quick_app.py
+uv run --project integrations/frameworks/langchain --extra langgraph python integrations/frameworks/langchain/examples/langchain/rag/quick_app.py
+uv run --project integrations/frameworks/langchain --extra langgraph python integrations/frameworks/langchain/examples/langchain/context-backend/quick_app.py
+uv run --project integrations/frameworks/langchain --extra langgraph python integrations/frameworks/langchain/examples/langchain/message-history/quick_app.py
+uv run --project integrations/frameworks/langchain --extra langgraph python integrations/frameworks/langchain/examples/langgraph/agent/quick_app.py
+uv run --project integrations/frameworks/langchain --extra langgraph python integrations/frameworks/langchain/examples/langgraph/middleware/quick_app.py
 ```
 
-连接真实 OpenViking 服务和 OpenAI 兼容模型的示例见 [live LangGraph app](https://github.com/volcengine/OpenViking/blob/main/examples/langchain-langgraph/langgraph/agent/live_app.py)。
+连接真实 OpenViking 服务和 OpenAI 兼容模型的示例见 [live LangGraph app](https://github.com/volcengine/OpenViking/blob/main/integrations/frameworks/langchain/examples/langgraph/agent/live_app.py)。
 
 ## 参见
 
-- [examples/langchain-langgraph/](https://github.com/volcengine/OpenViking/tree/main/examples/langchain-langgraph) — 上面所有示例的完整源码
+- [集成能力参考](./16-capability-reference.md)
+- [integrations/frameworks/langchain/examples/](https://github.com/volcengine/OpenViking/tree/main/integrations/frameworks/langchain/examples) — 上面所有示例的完整源码
 - [MCP 客户端](./06-mcp-clients.md) — 非 SDK 方式的 MCP 集成

@@ -8,7 +8,7 @@ This module wires DataSources and Collectors into a CollectorManager that is inv
 before each Prometheus scrape (`/metrics`).
 
 The registered collectors are intentionally split into two categories:
-- Per-scrape refresh (no TTL): cheap, purely in-process reads (e.g., queue/lock counters).
+- Per-scrape refresh (no TTL): cheap, purely in-process reads (e.g., queue counters).
 - TTL/SWR protected: collectors that may touch slower or less reliable subsystems
   (e.g., service/model probes, vikingdb state, aggregated model usage).
 
@@ -33,12 +33,12 @@ from openviking.metrics.collectors import (
     CollectorManager,
     EncryptionProbeCollector,
     FeedbackCollector,
-    LockCollector,
     ModelProviderProbeCollector,
     ModelUsageCollector,
     ObserverHealthCollector,
     ObserverStateCollector,
     QueueCollector,
+    RagfsMetricCollector,
     RetrievalBackendProbeCollector,
     ServiceProbeCollector,
     StorageProbeCollector,
@@ -48,7 +48,6 @@ from openviking.metrics.collectors import (
 from openviking.metrics.datasources.encryption import EncryptionProbeDataSource
 from openviking.metrics.datasources.model_usage import ModelUsageDataSource
 from openviking.metrics.datasources.observer_state import (
-    LockStateDataSource,
     ObserverStateDataSource,
     VikingDBStateDataSource,
 )
@@ -60,6 +59,7 @@ from openviking.metrics.datasources.probes import (
     StorageProbeDataSource,
 )
 from openviking.metrics.datasources.queue import QueuePipelineStateDataSource
+from openviking.metrics.datasources.ragfs import RagfsMetricDataSource
 from openviking.metrics.datasources.task import TaskStateDataSource
 from openviking_cli.utils.config.open_viking_config import get_openviking_config
 
@@ -80,6 +80,8 @@ def create_default_collector_manager(*, app=None, service=None, config=None) -> 
         A `CollectorManager` with the standard OpenViking collector set registered in the order
         expected by the metrics bootstrap path.
     """
+    cluster = getattr(service, "_config", None) or get_openviking_config()
+    cluster_vectors = cluster.storage.vectordb is not None
     manager = CollectorManager()
     manager.register(QueueCollector(data_source=QueuePipelineStateDataSource()))
     manager.register(TaskTrackerCollector(data_source=TaskStateDataSource()))
@@ -88,8 +90,9 @@ def create_default_collector_manager(*, app=None, service=None, config=None) -> 
         manager.register(FeedbackCollector(bot_data_path=feedback_bot_data_path))
     manager.register(ObserverHealthCollector(data_source=ObserverStateDataSource(service=service)))
     manager.register(ObserverStateCollector(data_source=ObserverStateDataSource(service=service)))
-    manager.register(LockCollector(data_source=LockStateDataSource()))
-    manager.register(VikingDBCollector(data_source=VikingDBStateDataSource(service=service)))
+    manager.register(RagfsMetricCollector(data_source=RagfsMetricDataSource(service=service)))
+    if cluster_vectors:
+        manager.register(VikingDBCollector(data_source=VikingDBStateDataSource(service=service)))
     manager.register(
         ModelUsageCollector(
             data_source=ModelUsageDataSource(config_provider=get_openviking_config, service=service)
@@ -99,14 +102,18 @@ def create_default_collector_manager(*, app=None, service=None, config=None) -> 
         ServiceProbeCollector(data_source=ServiceProbeDataSource(app=app, service=service))
     )
     manager.register(StorageProbeCollector(data_source=StorageProbeDataSource()))
-    manager.register(
-        RetrievalBackendProbeCollector(data_source=RetrievalBackendProbeDataSource(service=service))
-    )
-    manager.register(
-        ModelProviderProbeCollector(
-            data_source=ModelProviderProbeDataSource(config_provider=get_openviking_config)
+    if cluster_vectors:
+        manager.register(
+            RetrievalBackendProbeCollector(
+                data_source=RetrievalBackendProbeDataSource(service=service)
+            )
         )
-    )
+    if cluster.vlm.model:
+        manager.register(
+            ModelProviderProbeCollector(
+                data_source=ModelProviderProbeDataSource(config_provider=get_openviking_config)
+            )
+        )
     manager.register(AsyncSystemProbeCollector(data_source=AsyncSystemProbeDataSource()))
     manager.register(
         EncryptionProbeCollector(

@@ -6,6 +6,7 @@ use crate::theme;
 use colored::Colorize;
 
 const MAX_COL_WIDTH: usize = 256;
+const MAX_SINGLE_LINE_VALUE_WIDTH: usize = 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum OutputFormat {
@@ -37,27 +38,97 @@ pub fn output_success<T: Serialize>(result: T, format: OutputFormat, compact: bo
     }
 }
 
+pub fn output_tool_result(response: &Value, format: OutputFormat, compact: bool) -> Option<bool> {
+    let result = tool_result_payload(response)?;
+    let is_error = result
+        .get("isError")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    if matches!(format, OutputFormat::Json) {
+        output_success(response, format, compact);
+        return Some(is_error);
+    }
+
+    if is_error {
+        let message = tool_result_text(result)
+            .filter(|text| !text.is_empty())
+            .unwrap_or_else(|| "MCP tool returned an error.".to_string());
+        eprintln!("{}", theme::error(message));
+        return Some(true);
+    }
+
+    if let Some(structured) = result
+        .get("structuredContent")
+        .filter(|value| !value.is_null())
+    {
+        output_success(structured, format, compact);
+    } else if let Some(text) = tool_result_text(result) {
+        println!("{text}");
+    } else {
+        output_success(result, format, compact);
+    }
+    Some(false)
+}
+
+fn tool_result_payload(response: &Value) -> Option<&Value> {
+    let result = response.get("result").unwrap_or(response);
+    let object = result.as_object()?;
+    if object.get("content").and_then(Value::as_array).is_some()
+        && (object.contains_key("isError") || object.contains_key("structuredContent"))
+    {
+        Some(result)
+    } else {
+        None
+    }
+}
+
+fn tool_result_text(result: &Value) -> Option<String> {
+    let content = result.get("content")?.as_array()?;
+    let mut texts = Vec::with_capacity(content.len());
+    for item in content {
+        let item = item.as_object()?;
+        if item.get("type").and_then(Value::as_str) != Some("text") {
+            return None;
+        }
+        texts.push(item.get("text")?.as_str()?);
+    }
+    Some(texts.join("\n"))
+}
+
 fn compact_success_value<T: Serialize>(result: T) -> Value {
     let mut obj = match serde_json::to_value(result).unwrap_or(Value::Null) {
         Value::Object(obj) => obj,
         value => return json!({ "ok": true, "result": value }),
     };
 
-    let Some(profile) = obj.remove("profile") else {
-        return json!({ "ok": true, "result": Value::Object(obj) });
+    let had_profile = obj.contains_key("profile");
+    let profile = obj.remove("profile").filter(|value| !value.is_null());
+    let has_more = if obj.contains_key("result") {
+        obj.remove("has_more").filter(|value| !value.is_null())
+    } else {
+        None
     };
-
-    let result = if obj.len() == 1 && obj.contains_key("result") {
+    let result = if (had_profile || has_more.is_some())
+        && obj.len() == 1
+        && obj.contains_key("result")
+    {
         obj.remove("result").unwrap_or(Value::Null)
     } else {
         Value::Object(obj)
     };
 
-    if profile.is_null() {
-        return json!({ "ok": true, "result": result });
+    let mut response = match profile {
+        Some(profile) => json!({ "status": "ok", "result": result, "profile": profile }),
+        None => json!({ "ok": true, "result": result }),
+    };
+    if let Some(has_more) = has_more {
+        response
+            .as_object_mut()
+            .expect("success response must be an object")
+            .insert("has_more".to_string(), has_more);
     }
-
-    json!({ "status": "ok", "result": result, "profile": profile })
+    response
 }
 
 fn print_table<T: Serialize>(result: T, compact: bool) {
@@ -277,7 +348,7 @@ fn print_table<T: Serialize>(result: T, compact: bool) {
                     }
                     let is_uri = k == "uri";
                     let formatted_value = format_value(v);
-                    let (content, _) = truncate_string(&formatted_value, is_uri, MAX_COL_WIDTH);
+                    let (content, _) = truncate_string(&formatted_value, is_uri, MAX_SINGLE_LINE_VALUE_WIDTH);
                     let padded_key = pad_cell(k, max_key_width, false);
                     output.push_str(&format!(
                         "{}  {}\n",
@@ -322,7 +393,13 @@ fn value_to_table_with_profile(value: &serde_json::Value, compact: bool) -> Opti
             }
             let is_uri = k == "uri";
             let formatted_value = format_value(v);
-            let (content, _) = truncate_string(&formatted_value, is_uri, MAX_COL_WIDTH);
+            // For single-line key-value pairs, use wider limit for complex values
+            let max_width = if matches!(v, serde_json::Value::Object(_) | serde_json::Value::Array(_)) {
+                MAX_SINGLE_LINE_VALUE_WIDTH
+            } else {
+                MAX_COL_WIDTH
+            };
+            let (content, _) = truncate_string(&formatted_value, is_uri, max_width);
             let padded_key = pad_cell(k, max_key_width, false);
             output.push_str(&format!("{}  {}\n", padded_key, content));
         }
@@ -974,12 +1051,12 @@ fn truncate_string(s: &str, is_unbounded: bool, max_width: usize) -> (String, bo
     }
 
     // Normal truncation - truncate by display width
-    if display_width > MAX_COL_WIDTH {
+    if display_width > max_width {
         let mut current_width = 0;
         let mut truncated = String::new();
         for ch in s.chars() {
             let ch_width = ch.width().unwrap_or(0);
-            if current_width + ch_width > MAX_COL_WIDTH - 3 {
+            if current_width + ch_width > max_width.saturating_sub(3) {
                 break;
             }
             current_width += ch_width;
@@ -1221,6 +1298,50 @@ mod tests {
                 "result": [
                     {"id": "1", "name": "alpha"}
                 ]
+            })
+        );
+    }
+
+    #[test]
+    fn test_compact_json_lifts_has_more_next_to_list_result() {
+        let value = json!({
+            "result": [
+                {"uri": "viking://resources/a.md"}
+            ],
+            "has_more": false
+        });
+
+        let rendered = compact_success_value(value);
+
+        assert_eq!(
+            rendered,
+            json!({
+                "ok": true,
+                "result": [
+                    {"uri": "viking://resources/a.md"}
+                ],
+                "has_more": false
+            })
+        );
+    }
+
+    #[test]
+    fn test_compact_json_keeps_business_has_more_inside_result() {
+        let value = json!({
+            "items": [{"id": "1"}],
+            "has_more": true
+        });
+
+        let rendered = compact_success_value(value);
+
+        assert_eq!(
+            rendered,
+            json!({
+                "ok": true,
+                "result": {
+                    "items": [{"id": "1"}],
+                    "has_more": true
+                }
             })
         );
     }

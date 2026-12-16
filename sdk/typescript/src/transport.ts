@@ -1,6 +1,10 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: Apache-2.0
+
 import { OpenVikingError } from "./errors.js";
 import type {
   ClientConfig,
+  ClientOptions,
   JsonObject,
   ResponseEnvelope,
   UploadMode,
@@ -28,8 +32,22 @@ export class OpenVikingTransport {
   private readonly headers: Headers;
   private readonly timeout: number;
   private readonly profile: boolean;
+  private readonly requestId: string | undefined;
 
-  constructor(config: ClientConfig) {
+  constructor(
+    config: ClientConfig,
+    scoped?: { source: OpenVikingTransport; options: ClientOptions },
+  ) {
+    if (scoped) {
+      this.baseUrl = scoped.source.baseUrl;
+      this.uploadMode = scoped.source.uploadMode;
+      this.fetcher = scoped.source.fetcher;
+      this.headers = scoped.source.headers;
+      this.timeout = scoped.source.timeout;
+      this.profile = scoped.source.profile;
+      this.requestId = scoped.options.requestId?.trim() || undefined;
+      return;
+    }
     if (!config.baseUrl?.trim())
       throw new TypeError("OpenViking: baseUrl is required");
     const url = new URL(config.baseUrl);
@@ -49,6 +67,15 @@ export class OpenVikingTransport {
     if (config.user) this.headers.set("X-OpenViking-User", config.user);
     if (config.actorPeerId)
       this.headers.set("X-OpenViking-Actor-Peer", config.actorPeerId);
+    this.requestId = undefined;
+  }
+
+  /** Return an immutable request-scoped view sharing the same fetch transport. */
+  withOptions(options: ClientOptions): OpenVikingTransport {
+    return new OpenVikingTransport(
+      { baseUrl: this.baseUrl },
+      { source: this, options },
+    );
   }
 
   request<T>(
@@ -58,6 +85,16 @@ export class OpenVikingTransport {
   ): Promise<T> {
     return this.consume(method, path, options, (response) =>
       this.parseResponse<T>(response),
+    );
+  }
+
+  requestEnvelope<T>(
+    method: string,
+    path: string,
+    options: TransportOptions = {},
+  ): Promise<ResponseEnvelope<T>> {
+    return this.consume(method, path, options, (response) =>
+      this.parseResponseEnvelope<T>(response),
     );
   }
 
@@ -82,6 +119,7 @@ export class OpenVikingTransport {
     }
     if (this.profile) url.searchParams.set("profile", "1");
     const headers = new Headers(this.headers);
+    if (this.requestId) headers.set("X-Request-ID", this.requestId);
     let body: string | FormData | undefined;
     if (options.form) body = options.form;
     else if (options.body !== undefined) {
@@ -129,6 +167,13 @@ export class OpenVikingTransport {
   }
 
   async parseResponse<T>(response: Response): Promise<T> {
+    const envelope = await this.parseResponseEnvelope<T>(response);
+    return envelope.result as T;
+  }
+
+  async parseResponseEnvelope<T>(
+    response: Response,
+  ): Promise<ResponseEnvelope<T>> {
     const text = await response.text();
     let envelope: ResponseEnvelope<T> = {};
     if (text) {
@@ -152,6 +197,6 @@ export class OpenVikingTransport {
         }) as { code?: string; details?: JsonObject; statusCode?: number },
       );
     }
-    return envelope.result as T;
+    return envelope;
   }
 }

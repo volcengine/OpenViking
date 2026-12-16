@@ -1,38 +1,37 @@
-# Memory Plugin Shared Library
+# Memory Plugin Shared Tooling
 
-This directory contains shared JavaScript modules that are vendored into the
-Claude Code, Codex, OpenCode, and pi memory plugins by `sync.mjs`.
+This directory holds the memory-plugin installer, the sync script, release tooling tests and the shared test suites. The shared library itself is [`examples/agent-hook-plugin/lib`](../agent-hook-plugin/lib). For contributor guidance, see the [Agent plugin development and maintenance standard](../../docs/en/agent-integrations/18-plugin-development.md) ([中文](../../docs/zh/agent-integrations/18-plugin-development.md)).
 
-## Workspace Peers
+## Contents
 
-`lib/workspace-peer.mjs` derives the default actor peer from the current
-workspace path. The rule matches Claude's project-directory naming: every
-character outside `A-Z`, `a-z`, and `0-9` becomes `-`; paths are not normalized,
-folded, or trimmed. For example, `/Users/x/Dev/OpenViking` becomes
-`-Users-x-Dev-OpenViking`.
+- `install.sh`: the installer for every harness on macOS and Linux, a launcher for `installer/`: it finds Node.js and runs the engine beside it, or downloads `installer.zip` when there is none (piped from curl). Its header comment lists the hosts it contacts and the files it writes; `--help` lists every option and environment variable.
+- `bootstrap.sh`: served at `https://openviking.ai/install` and `https://openviking.net/install`; downloads `install.sh` and runs it with the arguments it was given.
+- `install.ps1`: the Windows entry (Beta), served at `https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1` and the same path on `docs.openviking.net`. It makes sure Node.js 22 or later is available (offering to install it), downloads `installer.zip` and runs `installer/install.mjs` with the arguments it was given. Its header lists what it does and the environment variables it reads.
+- `bootstrap.ps1`: the PowerShell twin of `bootstrap.sh`, served at `https://openviking.ai/install.ps1` and `https://openviking.net/install.ps1`; downloads `install.ps1` and runs it in the same session with the arguments it was given.
+- `installer/`: the Node.js installer engine both launchers run, published as `installer.zip`. `lib/install/` holds more of its JavaScript (the JSONC editor, the hooks/MCP config merge, the Kimi Code plugin assembly, skill ownership), which never run from a hook. Run it from a checkout on Windows with `node examples\memory-plugin-shared\installer\install.mjs`.
+- `sync.mjs`: copies the modules of `examples/agent-hook-plugin/lib` each in-process plugin imports into that plugin's generated `shared/` copy. Run `node examples/memory-plugin-shared/sync.mjs` once in a fresh checkout before running those plugins' tests.
+- `import-history.mjs`: replays recent Claude Code or Codex sessions from this machine into OpenViking; `--help` lists the options.
+- `host-table.mjs`: prints the host table of the capability reference from the host modules (`node host-table.mjs --lang en|zh`).
+- Tests: `flow.test.mjs` (the flow), `hosts.test.mjs` (every host module), `hook-entry.test.mjs`, the library's unit tests, the installer tests (`install-*.test.mjs`), and `release-marketplace.test.mjs` for the release scripts under `.github/scripts/`. `testing/support.mjs` holds their helpers.
 
-Resolution order is:
+```bash
+curl -fsSL https://openviking.ai/install | bash
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
 
-1. Explicit peer: `OPENVIKING_PEER_ID`, `actor_peer_id` / `peer_id` in
-   `ovcli.conf`, or the harness-specific legacy peer config.
-2. Workspace-derived peer when `workspacePeer` is not `false`.
-3. No peer.
+# Without prompts:
+curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness claude,codex --url <server-url> --api-key <api-key>
+```
 
-Set `OPENVIKING_WORKSPACE_PEER=0` or the harness config `workspacePeer=false`
-to disable workspace-derived peers.
+On Windows, in PowerShell:
 
-## Recall Peer Scope
+```powershell
+irm https://openviking.ai/install.ps1 | iex
 
-`lib/recall-core.mjs` defaults to the broad recall mode and does not send a
-`peer_scope` field. In that mode, the server can recall global memory, the
-current workspace, and other workspace memories; other workspaces are penalized
-and rendered later.
+# Without prompts:
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --harness claude,codex --url <server-url> --api-key <api-key>
 
-When `recallPeerScope` is `actor`, the helper sends `peer_scope:"actor"`. This
-is the isolation mode: recall only sees global memory plus the current
-workspace. If an older server rejects that field with 400 or 422, `postRecall`
-removes `peer_scope` and retries once.
-
-For deployments where one bot serves multiple real people, such as zouk,
-vikingbot, or AstrBot, configure an explicit actor peer and use the isolation
-mode so one person's memories are not recalled into another person's session.
+# From cmd, keeping the installer's exit code:
+powershell -NoProfile -Command "irm https://openviking.ai/install.ps1 | iex; exit $LASTEXITCODE"
+# The same from PowerShell, a CI step or bash (single quotes keep $LASTEXITCODE for the inner PowerShell):
+powershell -NoProfile -Command 'irm https://openviking.ai/install.ps1 | iex; exit $LASTEXITCODE'
+```

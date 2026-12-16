@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="580" viewBox="0 0 1480 580" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="578.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Owner Binding Methods and Attachment/Format Adaptation</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Left: owner identity is bound at channel setup rather than by display name; Right: inbound media loads on demand and outbound adapts per platform</text>
+<rect x="40" y="108" width="676" height="434" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="378" y="140" font-size="16" font-weight="700" fill="#7F3BF5" text-anchor="middle">Owner Identity Binding (Never by Display Name)</text>
+<rect x="66" y="162" width="624" height="68" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.4"/>
+<text x="378.0" y="188.65" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Feishu / Lark</text>
+<text x="378.0" y="209.65" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Two QR scans (app + user auth); dedicated long connection</text>
+<rect x="66" y="244" width="624" height="68" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.4"/>
+<text x="378.0" y="270.65" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Slack / OneBot / QQ Bot</text>
+<text x="378.0" y="291.65" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Send one-time passphrase / bind code in DM (3–5 min window)</text>
+<rect x="66" y="326" width="624" height="68" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.4"/>
+<text x="378.0" y="352.65" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">WeChat / Telegram</text>
+<text x="378.0" y="373.65" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">WeChat QR scan (1 account : 1 bot); Telegram click Start</text>
+<rect x="66" y="408" width="624" height="68" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.4"/>
+<text x="378.0" y="434.65" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">DingTalk Groups</text>
+<text x="378.0" y="455.65" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">No standalone owner bind; secondary only alongside a DM channel</text>
+<rect x="116" y="496" width="524" height="30" rx="15.0" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.2"/>
+<text x="378.0" y="515.2" font-size="12" font-weight="600" fill="#7F3BF5" text-anchor="middle">Expired credentials or password change: run ovsa login &lt;channel&gt; [instance]</text>
+<rect x="764" y="108" width="676" height="434" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="1102" y="140" font-size="16" font-weight="700" fill="#0A7C93" text-anchor="middle">Lazy Media Fetch &amp; Per-Channel Formats</text>
+<rect x="790" y="162" width="624" height="96" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="1102.0" y="193.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Inbound: Images, Files, Audio &amp; Video on Demand</text>
+<text x="1102.0" y="214.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Arrive as lightweight references instead of bloating context</text>
+<text x="1102.0" y="232.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Downloaded and inspected only when the model requests them</text>
+<polyline points="1102,258 1102,290" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1102.0,290.0 1097.3,281.0 1106.7,281.0" fill="#0A7C93"/>
+<rect x="790" y="292" width="624" height="96" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1102.0" y="323.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Outbound: Workspace Files (Up to 20 MiB Each)</text>
+<text x="1102.0" y="344.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Sent from workspace; images are uploaded as native images</text>
+<text x="1102.0" y="362.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Feishu also sends audio as voice messages and .mp4/.mov as video</text>
+<polyline points="1102,388 1102,418" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1102.0,418.0 1097.3,409.0 1106.7,409.0" fill="#1D9358"/>
+<rect x="790" y="420" width="200" height="98" rx="9" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.4"/>
+<text x="890.0" y="461.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Feishu / Lark</text>
+<text x="890.0" y="482.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Text · Rich text · Cards · Buttons</text>
+<rect x="1002" y="420" width="200" height="98" rx="9" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.4"/>
+<text x="1102.0" y="461.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">WeChat/Slack/QQ/TG</text>
+<text x="1102.0" y="482.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Text + files</text>
+<rect x="1214" y="420" width="200" height="98" rx="9" fill="#FFFFFF" stroke="#D97706" stroke-width="1.4"/>
+<text x="1314.0" y="461.975" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">DingTalk</text>
+<text x="1314.0" y="482.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Markdown text only</text>
+</svg>

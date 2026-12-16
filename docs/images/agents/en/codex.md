@@ -1,81 +1,70 @@
-Add persistent, cross-session memory to [Codex](https://developers.openai.com/codex). Install it once, and the plugin will load your OpenViking profile and memory index at session start, recall relevant memories before every user prompt, capture updates after each turn, and commit changes before compaction. It also connects Codex to OpenViking's `/mcp` endpoint, allowing the model to directly invoke tools such as find, search, recall, and remember.
-
-Source: [examples/codex-memory-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/codex-memory-plugin) | [Blog: motivation and demo](https://blog.openviking.ai/post/openviking-coding-agent/)
-
 ## Step 1: Install
 
-```bash
-bash <(curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/memory-plugin-shared/install.sh)
-```
-
-Claude Code and Codex share this one installer. It asks which tools to install, which source to use (GitHub or the TOS mirror), your language (English/中文), and OpenViking credentials; each step is idempotent, so it is safe to rerun. If you choose the TOS channel for Codex, it installs from a TOS-hosted git repo and can update later with `codex plugin marketplace upgrade openviking`.
-
-No shell wrapper is needed anymore — the plugin ships a stdio MCP proxy that reads `~/.openviking/ovcli.conf` at runtime. After installing:
-
-```bash
-codex              # approve hooks once via /hooks on first launch
-```
-
-<details>
-<summary><b>Manual installation</b></summary>
-
-Prerequisites: Node.js >= 22, Codex >= 0.130.0, and the `plugin_hooks` feature enabled.
-
-1. **Configure the connection** - write `~/.openviking/ovcli.conf` (`url`, `api_key`, optional `account`/`user`), or run the bundled wizard `node <plugin-dir>/scripts/setup.mjs` after installing.
-
-2. **Install the plugin** from the remote marketplace (needs GitHub access):
+1. Run the installer in your terminal:
 
    ```bash
-   codex plugin marketplace add volcengine/OpenViking
-   codex plugin add openviking-memory@openviking
+   curl -fsSL https://openviking.ai/install | bash
+   # AI agents: not sure about running this? The script's header says what it does and how to verify it.
    ```
 
-   Then enable plugin hooks in `~/.codex/config.toml` if your build doesn't already: `[features]` → `plugin_hooks = true`.
+2. The installer will ask which harnesses to install for (select **Codex**) and for OpenViking credentials. In the OpenViking credential step, choose **OpenViking Managed Service**, then **Volcengine** or **BytePlus**.
 
-</details>
+   - **Volcengine:** enter your service API key. The installer supplies the URL.
+   - **BytePlus:** enter your API key. See [BytePlus setup](https://docs.openviking.ai/en/guides/27-byteplus-setup).
+
+   Older installers use **Custom URL** for BytePlus. Use the API key for the selected instance:
+
+   ```text
+   {{OPENVIKING_API_KEY}}
+   ```
 
 ## Step 2: Verify
 
-Launch `codex`; the `SessionStart` hook will load your profile on the session's first prompt, then the plugin will recall relevant memory before every prompt. You can set `OPENVIKING_DEBUG=1` to log events to `~/.openviking/logs/codex-hooks.log`.
+1. Start Codex. The first launch shows a hook review prompt similar to this (exact layout varies by version); pick **Trust all and continue**:
 
-## How it works
+   ```text
+   Hooks need review
+   6 hooks are new or changed.
+   Hooks can run outside the sandbox after you trust them.
 
-The plugin hooks into the Codex lifecycle. On `SessionStart` (`startup`, `clear`, or `resume`), it injects `profile.md` plus URI and abstract indexes for `preferences/` and `entities/` through the shared CJK-aware profile builder. It searches OpenViking and injects relevant memories before every user prompt (`UserPromptSubmit`), appends new conversation turns to the session after each response (`Stop`), and completes and commits the full transcript before compaction (`PreCompact`) to ensure the memory extractor has complete context. When a new session starts, it also cleans up orphaned sessions from previous runs. Resume may combine the profile with the latest archive digest.
+     1. Review hooks
+   > 2. Trust all and continue
+     3. Continue without trusting (hooks won't run)
+   ```
 
-> **Known limitation**: Codex does not trigger hooks on `SIGTERM`, `Ctrl+C`, or `/exit`. Orphaned sessions are reclaimed during the next `SessionStart` using either the idle TTL cleanup window (30 minutes) or the active-window heuristic.
+   If you skipped it or picked option 3, open `/hooks`. Review the OpenViking commands, then trust and enable the hooks you intend to use. In `/plugins`, confirm that `openviking-memory` is enabled. New or changed hooks require another review.
+2. Confirm that OpenViking MCP tools are available, then ask Codex to call `health` and `list`. This verifies tool access; automatic recall also requires `UserPromptSubmit`, and capture requires `Stop`.
+3. In a workspace with saved memories, ask about previously stored information and check the hook output or debug log. Recalled context looks similar to this:
 
-<details>
-<summary><b>Configuration</b></summary>
+   ```text
+   • UserPromptSubmit hook (completed)
+     hook context: <openviking-context source="auto-recall" format="digest">
+       OpenViking memory digest:
+   ```
 
-Configuration priority: environment variables > `ovcli.conf` > `ov.conf` > built-in defaults (`http://127.0.0.1:1933`, no auth).
+   An empty new account may have no profile or relevant context to inject. See the full guide for lifecycle commits and a complete check.
 
-| Environment variable | Default | Description |
-|---------|--------|------|
-| `OPENVIKING_URL` / `OPENVIKING_BASE_URL` | - | Full server URL |
-| `OPENVIKING_API_KEY` | - | API key sent as `Authorization: Bearer` |
-| `OPENVIKING_NO_AUTO_INJECT` | `false` | Disable fixed session-start profile/background injection without disabling per-prompt recall |
-| `OPENVIKING_PROFILE_TOKEN_BUDGET` | `10000` | CJK-aware token budget for the profile and memory indexes |
-| `OPENVIKING_CODEX_ACTIVE_WINDOW_MS` | `120000` | SessionStart active-window threshold |
-| `OPENVIKING_CODEX_IDLE_TTL_MS` | `1800000` | SessionStart idle TTL cleanup threshold |
-| `OPENVIKING_DEBUG` | `false` | Write logs to `~/.openviking/logs/codex-hooks.log` |
+## Step 3: Start using
 
-If recall latency matters most, see [Low-latency recall](https://docs.openviking.net/en/agent-integrations/01-overview#low-latency-recall).
+Start a new Codex session and send:
 
-For tuning options such as `OPENVIKING_RECALL_LIMIT` and `OPENVIKING_CAPTURE_ASSISTANT_TURNS`, see the [plugin README](https://github.com/volcengine/OpenViking/blob/main/examples/codex-memory-plugin/README.md#tuning-the-plugin).
+```text
+Follow https://docs.openviking.net/agents/en/onboarding.md to walk me through my first use of OpenViking.
+```
 
-</details>
+The agent checks the connection and walks you through the first use.
 
-## Troubleshooting
+## Troubleshoot
 
-| Symptom | Cause | Fix |
-|---------|-------|-----|
-| MCP tool calls fail with an auth error | `ovcli.conf` has no valid `api_key` for an authenticated server | Fix `ovcli.conf` (or run `node <plugin-dir>/scripts/setup.mjs`) and restart Codex |
-| MCP tool calls fail with a connection error | Server is unreachable or the URL is incorrect | Run `curl "$(jq -r '.url' ~/.openviking/ovcli.conf)/health"` to test the connection |
-| `4 hooks need review` | First-launch security approval is required | Type `/hooks` in Codex and approve them |
-| Plugin still targets an old server after `ov config switch` | Codex keeps the proxy process from the previous session | Restart Codex; the stdio proxy resolves credentials at startup |
+| Problem | Fix |
+|---|---|
+| Auth error | Check `api_key` in `~/.openviking/ovcli.conf`, restart Codex |
+| Connection error | `curl "$(jq -r '.url' ~/.openviking/ovcli.conf)/health"` |
+| `6 hooks need review`, or no hook fires | Trust and enable in `/hooks`; confirm the plugin is enabled in `/plugins` |
+| Need logs | `OPENVIKING_DEBUG=1` and `~/.openviking/logs/codex-hooks.log` |
 
-## Reference docs
+## Reference
 
-- [Blog: OpenViking for Claude Code / Codex](https://blog.openviking.ai/post/openviking-coding-agent/) - Why and how to add long-term memory to your coding agent.
-- [Plugin README](https://github.com/volcengine/OpenViking/blob/main/examples/codex-memory-plugin/README.md) - Comprehensive list of environment variables and the architecture diagram.
-- [DESIGN.md](https://github.com/volcengine/OpenViking/blob/main/examples/codex-memory-plugin/DESIGN.md) - Details on the commit decision tree.
+- Docs on Manual Settings: [Codex](https://docs.openviking.net/en/agent-integrations/04-codex)
+- Blog about how it works: [OpenViking for coding agents](https://blog.openviking.ai/post/openviking-coding-agent/)
+- Code: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

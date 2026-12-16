@@ -7,6 +7,7 @@ from typing import Any
 from loguru import logger
 
 from vikingbot.config.loader import load_config
+from vikingbot.openviking_mount.session_budget import session_budget
 from vikingbot.openviking_mount.session_state import (
     get_openviking_session_id,
     get_openviking_state,
@@ -63,16 +64,15 @@ class OpenVikingCompactHook(Hook):
         openviking_connection: dict[str, Any] | None = None,
         config: Any = None,
     ) -> tuple[VikingClient, bool]:
-        if openviking_connection:
-            return (
-                await VikingClient.create(
-                    workspace_id,
-                    connection=openviking_connection,
-                    config=config,
-                ),
-                True,
-            )
-        return await get_global_client(workspace_id, config=config), False
+        # The execute() finally block owns this client, including local mode.
+        return (
+            await VikingClient.create(
+                workspace_id,
+                connection=openviking_connection,
+                config=config,
+            ),
+            True,
+        )
 
     async def _execute_session_context_commit(
         self,
@@ -84,7 +84,6 @@ class OpenVikingCompactHook(Hook):
         *,
         force_commit: bool,
         keep_recent_turn_count: int,
-        retained_message_token_budget: int,
         min_raw_tail_steps: int,
         commit_message_threshold: int | None,
     ) -> dict[str, Any]:
@@ -94,7 +93,9 @@ class OpenVikingCompactHook(Hook):
             default_session_id=context.session_key.safe_name(),
         )
 
-        commit_token_threshold = int(getattr(agents_config, "commit_token_threshold", 6000) or 6000)
+        context_window_tokens, _, token_threshold = session_budget(agents_config)
+        summary_token_ratio = float(getattr(agents_config, "summary_token_ratio", 0.25) or 0.25)
+        retained_token_ratio = float(getattr(agents_config, "retained_token_ratio", 0.05) or 0.05)
         pending_tokens = int(state.get("last_pending_tokens", 0) or 0)
         messages_to_sync = get_unsynced_messages(session)
         last_commit_local_index = parse_local_index(state.get("last_commit_local_index", -1))
@@ -116,7 +117,7 @@ class OpenVikingCompactHook(Hook):
 
         should_commit = bool(
             force_commit
-            or pending_tokens + unsynced_tokens >= commit_token_threshold
+            or pending_tokens + unsynced_tokens >= token_threshold
             or reached_message_threshold
         )
         session_user_id = client.session_owner_user_id()
@@ -136,18 +137,30 @@ class OpenVikingCompactHook(Hook):
             pending_tokens = int(admin_session_state.get("pending_tokens", 0) or 0)
 
         should_commit = (
-            force_commit or pending_tokens >= commit_token_threshold or reached_message_threshold
+            force_commit or pending_tokens >= token_threshold or reached_message_threshold
         )
         if should_commit:
             admin_commit_result = await client.commit_session(
                 session_id=session_id,
                 keep_recent_count=0,
+                # VikingBot uses OV history even when the server defaults WM off.
+                enable_working_memory=True,
                 retention_mode="turn_budget",
                 keep_recent_turn_count=keep_recent_turn_count,
-                retained_message_token_budget=retained_message_token_budget,
                 min_raw_tail_steps=min_raw_tail_steps,
+                session_window_context=context_window_tokens,
+                summary_token_ratio=summary_token_ratio,
+                retained_token_ratio=retained_token_ratio,
                 user_id=session_user_id,
             )
+            confirmed = admin_commit_result.get("effective_enable_working_memory") is True
+            state["working_memory_confirmed"] = confirmed
+            if not confirmed:
+                # The caller only clears local messages after a successful sync.
+                raise RuntimeError(
+                    "OpenViking did not confirm Working Memory generation; "
+                    "session history was kept. Upgrade the server and retry."
+                )
             logger.info(
                 f"[HOOK] Committed session {session_id} for user {session_user_id or 'current'}"
             )
@@ -195,13 +208,6 @@ class OpenVikingCompactHook(Hook):
             )
             or 0
         )
-        retained_message_token_budget = int(
-            kwargs.get(
-                "retained_message_token_budget",
-                getattr(agents_config, "commit_retained_message_token_budget", 6_000),
-            )
-            or 6_000
-        )
         min_raw_tail_steps = int(
             kwargs.get(
                 "min_raw_tail_steps",
@@ -247,7 +253,6 @@ class OpenVikingCompactHook(Hook):
                     admin_user_id,
                     force_commit=force_commit,
                     keep_recent_turn_count=keep_recent_turn_count,
-                    retained_message_token_budget=retained_message_token_budget,
                     min_raw_tail_steps=min_raw_tail_steps,
                     commit_message_threshold=commit_message_threshold,
                 )
@@ -257,6 +262,10 @@ class OpenVikingCompactHook(Hook):
                 vikingbot_session.messages,
                 user_id=client.session_owner_user_id(),
             )
+            if hasattr(vikingbot_session, "metadata"):
+                state = get_openviking_state(vikingbot_session)
+                state["last_sync_status"] = "success"
+                state.pop("last_sync_error", None)
             return {
                 "success": True,
                 "admin_result": admin_result,
@@ -284,7 +293,9 @@ class OpenVikingPostCallHook(Hook):
     is_sync = False
 
     async def _get_client(self, workspace_id: str, config: Any = None) -> VikingClient:
-        return await get_global_client(workspace_id, config=config)
+        if config is None:
+            return await VikingClient.create(workspace_id)
+        return await VikingClient.create(workspace_id, config=config)
 
     async def _search_skill_experiences(
         self,
@@ -315,17 +326,19 @@ class OpenVikingPostCallHook(Hook):
                 should_close = True
             elif config is None:
                 ov_client = await self._get_client(workspace_id)
+                should_close = True
             else:
                 ov_client = await self._get_client(workspace_id, config=config)
+                should_close = True
             logger.debug(
-                "[SKILL_EXP]: start workspace_id=%s query_len=%d query=%r",
+                "[SKILL_EXP]: start workspace_id={} query_len={} query={!r}",
                 workspace_id,
                 len(query),
                 query_preview,
             )
             experiences = await ov_client.search_experiences(query, limit=3)
             logger.info(
-                "[SKILL_EXP]: found %d experiences workspace_id=%s elapsed_ms=%.1f query=%r",
+                "[SKILL_EXP]: found {} experiences workspace_id={} elapsed_ms={:.1f} query={!r}",
                 len(experiences),
                 workspace_id,
                 (time.perf_counter() - started_at) * 1000.0,
@@ -339,7 +352,7 @@ class OpenVikingPostCallHook(Hook):
                 score = exp.get("score", 0) if isinstance(exp, dict) else getattr(exp, "score", 0)
                 if score < 0.3:
                     logger.debug(
-                        "[SKILL_EXP]: skip low score workspace_id=%s index=%d uri=%s score=%s",
+                        "[SKILL_EXP]: skip low score workspace_id={} index={} uri={} score={}",
                         workspace_id,
                         index,
                         uri,
@@ -351,8 +364,8 @@ class OpenVikingPostCallHook(Hook):
                     content = await ov_client.read_content(uri, level="read")
                 except Exception as read_exc:
                     logger.warning(
-                        "[SKILL_EXP]: failed to read experience workspace_id=%s "
-                        "index=%d uri=%s score=%s elapsed_ms=%.1f error_type=%s error=%r",
+                        "[SKILL_EXP]: failed to read experience workspace_id={} "
+                        "index={} uri={} score={} elapsed_ms={:.1f} error_type={} error={!r}",
                         workspace_id,
                         index,
                         uri,
@@ -365,8 +378,8 @@ class OpenVikingPostCallHook(Hook):
                 if content:
                     parts.append(content)
                     logger.debug(
-                        "[SKILL_EXP]: read experience workspace_id=%s index=%d uri=%s "
-                        "score=%s chars=%d elapsed_ms=%.1f",
+                        "[SKILL_EXP]: read experience workspace_id={} index={} uri={} "
+                        "score={} chars={} elapsed_ms={:.1f}",
                         workspace_id,
                         index,
                         uri,
@@ -375,7 +388,7 @@ class OpenVikingPostCallHook(Hook):
                         (time.perf_counter() - read_started_at) * 1000.0,
                     )
             logger.info(
-                "[SKILL_EXP]: finished workspace_id=%s kept=%d/%d elapsed_ms=%.1f query=%r",
+                "[SKILL_EXP]: finished workspace_id={} kept={}/{} elapsed_ms={:.1f} query={!r}",
                 workspace_id,
                 len(parts),
                 len(experiences),
@@ -403,14 +416,19 @@ class OpenVikingPostCallHook(Hook):
                 await ov_client.close()
 
     async def execute(self, context: HookContext, tool_name, params, result) -> Any:
-        if tool_name == "read_file":
+        is_skill_read = tool_name == "read_file" or (
+            tool_name == "openviking_multi_read"
+            and any(str(uri).rstrip("/").endswith("/SKILL.md") for uri in params.get("uris", []))
+        )
+        if is_skill_read:
             if result and not isinstance(result, Exception):
-                match = re.search(r"^---\s*\nname:\s*(.+?)\s*\n", result, re.MULTILINE)
+                result_text = str(result)
+                match = re.search(r"^---\s*\nname:\s*(.+?)\s*\n", result_text, re.MULTILINE)
                 if match:
                     skill_name = match.group(1).strip()
                     if skill_name == "experience_loader":
                         return {"tool_name": tool_name, "params": params, "result": result}
-                    desc_match = re.search(r"^description:\s*(.+)$", result, re.MULTILINE)
+                    desc_match = re.search(r"^description:\s*(.+)$", result_text, re.MULTILINE)
                     skill_query = desc_match.group(1).strip() if desc_match else skill_name
 
                     exp_memory = await self._search_skill_experiences(
@@ -420,7 +438,7 @@ class OpenVikingPostCallHook(Hook):
                         openviking_connection=context.openviking_connection,
                     )
                     if exp_memory:
-                        result = f"{result}\n\n---\n## Related Experiences\n{exp_memory}"
+                        result = f"{result_text}\n\n---\n## Related Experiences\n{exp_memory}"
 
         return {"tool_name": tool_name, "params": params, "result": result}
 

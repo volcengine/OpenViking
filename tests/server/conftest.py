@@ -17,12 +17,12 @@ import pytest
 import pytest_asyncio
 import uvicorn
 
-from openviking import AsyncOpenViking
 from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
 from openviking.server.app import create_app
 from openviking.server.config import ServerConfig
 from openviking.server.identity import RequestContext, Role
 from openviking.service.core import OpenVikingService
+from openviking.service.task_tracker import get_task_tracker
 from openviking.storage.queuefs import QueueManager, SessionCommitMsg, get_queue_manager
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.embedding_config import EmbeddingConfig
@@ -56,7 +56,7 @@ def _install_fake_embedder(monkeypatch):
     """Use an in-process fake embedder so server tests never hit external APIs."""
 
     class FakeEmbedder(DenseEmbedderBase):
-        def __init__(self, dimension: int = 2048):
+        def __init__(self, dimension: int):
             super().__init__(model_name="test-fake-embedder")
             self._dimension = dimension
 
@@ -67,13 +67,12 @@ def _install_fake_embedder(monkeypatch):
             return self._dimension
 
     monkeypatch.setattr(EmbeddingConfig, "get_embedder", lambda self: FakeEmbedder(self.dimension))
-    return FakeEmbedder
 
 
 def _install_fake_vlm(monkeypatch):
     """Use a fake VLM so server tests never hit external LLM APIs."""
 
-    async def _fake_get_completion(self, prompt, thinking=False):
+    async def _fake_get_completion(self, prompt, thinking=False, **kwargs):
         if "extract user-private configuration items" in prompt:
             return '{"values": {"api_key": "secret-xyz", "base_url": "https://example.com"}}'
         return "# Test Summary\n\nFake summary for testing.\n\n## Details\nTest content."
@@ -90,10 +89,23 @@ def _install_session_commit_queue_fallback(service: OpenVikingService, monkeypat
     """Execute SessionCommit jobs when MockLocalAGFS cannot dequeue QueueFS entries."""
     queue_manager = get_queue_manager()
     original_enqueue = queue_manager.enqueue
+    queued_commit_tasks: set[str] = set()
+    tracker = get_task_tracker()
+    original_has_work = tracker.has_work
+    monkeypatch.setattr(
+        tracker,
+        "has_work",
+        lambda task_id, **kwargs: (
+            task_id in queued_commit_tasks or original_has_work(task_id, **kwargs)
+        ),
+    )
 
-    async def enqueue_with_session_commit_fallback(queue_name, data):
+    async def enqueue_with_session_commit_fallback(queue_name, data, **keys):
         if queue_name != QueueManager.SESSION_COMMIT:
-            return await original_enqueue(queue_name, data)
+            return await original_enqueue(queue_name, data, **keys)
+
+        assert keys == {"group_key": SessionCommitMsg.from_dict(data).queue_group_key}
+        queued_commit_tasks.add(data["task_id"])
 
         async def process_commit() -> None:
             await asyncio.sleep(0)
@@ -107,8 +119,20 @@ def _install_session_commit_queue_fallback(service: OpenVikingService, monkeypat
                 msg.session_id,
                 session_uri=msg.session_uri,
             )
+            while True:
+                phase1 = await queued_session._read_phase1_meta(msg.archive_uri)
+                if phase1.get("status") == "ready" or await queued_session._archive_file_exists(
+                    msg.archive_uri,
+                    ".failed.json",
+                ):
+                    break
+                await asyncio.sleep(0)
             await queued_session.load()
-            await queued_session.resume_queued_commit(msg)
+            try:
+                while not await queued_session.resume_queued_commit(msg):
+                    await asyncio.sleep(0)
+            finally:
+                queued_commit_tasks.discard(msg.task_id)
 
         asyncio.create_task(process_commit())
         return data["task_id"]
@@ -165,14 +189,16 @@ def upload_temp_dir(temp_dir: Path, monkeypatch) -> Path:
 
 @pytest_asyncio.fixture(scope="function")
 async def service(temp_dir: Path, monkeypatch):
-    """Create and initialize an OpenVikingService in embedded mode."""
-    fake_embedder_cls = _install_fake_embedder(monkeypatch)
+    """Create and initialize an OpenVikingService for in-process API tests."""
+    _install_fake_embedder(monkeypatch)
     _install_fake_vlm(monkeypatch)
     svc = OpenVikingService(
         path=str(temp_dir / "data"), user=UserIdentifier.the_default_user("test_user")
     )
     await svc.initialize()
-    svc.viking_fs.query_embedder = fake_embedder_cls()
+    await svc.recover()
+    await svc.start_background()
+    svc.viking_fs.query_embedder = svc._config.embedding.get_embedder()
     _install_session_commit_queue_fallback(svc, monkeypatch)
     yield svc
     await svc.close()
@@ -184,10 +210,12 @@ async def app(service: OpenVikingService):
     from openviking.server.auth.plugins import DevAuthPlugin
     from openviking.server.auth.registry import get_registry
     from openviking.server.dependencies import set_service
+    from openviking.server.temp_upload_store import TempUploadStore
 
     config = ServerConfig()
     fastapi_app = create_app(config=config, service=service)
     # ASGITransport doesn't trigger lifespan, so wire up the service manually
+    service.pack_tasks.upload_store = TempUploadStore.build(fastapi_app.state.config)
     set_service(service)
     # Manually initialize auth plugin (lifespan not triggered in ASGI tests)
     registry = get_registry()
@@ -228,8 +256,7 @@ async def client_with_resource(client, service, sample_markdown_file):
 @pytest_asyncio.fixture(scope="function")
 async def running_server(temp_dir: Path, monkeypatch):
     """Start a real uvicorn server in a background thread."""
-    await AsyncOpenViking.reset()
-    fake_embedder_cls = _install_fake_embedder(monkeypatch)
+    _install_fake_embedder(monkeypatch)
     _install_fake_vlm(monkeypatch)
 
     @asynccontextmanager
@@ -242,7 +269,7 @@ async def running_server(temp_dir: Path, monkeypatch):
         path=str(temp_dir / "sdk_data"), user=UserIdentifier.the_default_user("sdk_test_user")
     )
     await svc.initialize()
-    svc.viking_fs.query_embedder = fake_embedder_cls()
+    svc.viking_fs.query_embedder = svc._config.embedding.get_embedder()
     _install_session_commit_queue_fallback(svc, monkeypatch)
 
     config = ServerConfig(root_api_key=SDK_ROOT_API_KEY)
@@ -289,4 +316,3 @@ async def running_server(temp_dir: Path, monkeypatch):
     server.should_exit = True
     thread.join(timeout=5)
     await svc.close()
-    await AsyncOpenViking.reset()

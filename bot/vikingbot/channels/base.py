@@ -10,8 +10,8 @@ from loguru import logger
 
 from vikingbot.bus.events import InboundMessage, OutboundMessage
 from vikingbot.bus.queue import MessageBus
+from vikingbot.channels.utils import read_image_file
 from vikingbot.config.schema import BaseChannelConfig, SessionKey
-from vikingbot.utils import get_data_path
 
 # Optional HTML processing libraries
 try:
@@ -231,18 +231,9 @@ class BaseChannel(ABC):
 
                 return False, content
         elif data_uri.startswith("send://"):
-            path_obj = get_data_path() / "images" / data_uri.split("send://", 1)[1]
-            return False, path_obj.read_bytes()
-        else:
-            # Try to resolve as local file path
-            candidate_paths = []
+            return False, read_image_file(data_uri.removeprefix("send://"))
 
-            # 1. Check if it's already an absolute path that exists
-            path_obj = Path(data_uri)
-            if path_obj.is_absolute():
-                candidate_paths.append(path_obj)
-
-            return False, path_obj.read_bytes()
+        raise ValueError("Unsupported outbound image URI")
 
     def _is_image_data(self, data: bytes) -> bool:
         """Check if bytes represent a valid image by magic numbers."""

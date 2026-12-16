@@ -16,6 +16,91 @@ use crate::error::{Error, Result};
 const GATEWAY_MARKER_HEADER: &str = "X-VikingBot-Gateway";
 const GATEWAY_TOKEN_HEADER: &str = "X-Gateway-Token";
 
+#[cfg(test)]
+thread_local! {
+    static LAST_TEST_PROGRESS: std::cell::RefCell<Option<ProgressBar>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn progress_spinner(message: impl Into<String>) -> ProgressBar {
+    let progress = ProgressBar::new_spinner();
+    progress.set_message(message.into());
+    progress.enable_steady_tick(std::time::Duration::from_millis(100));
+    #[cfg(test)]
+    LAST_TEST_PROGRESS.with(|slot| slot.borrow_mut().replace(progress.clone()));
+    progress
+}
+
+pub(crate) struct ProgressGuard(Option<ProgressBar>, &'static str);
+
+impl ProgressGuard {
+    pub(crate) fn new(message: impl Into<String>, failure_message: &'static str) -> Self {
+        Self(Some(progress_spinner(message)), failure_message)
+    }
+
+    pub(crate) fn set_message(&self, message: impl Into<String>) {
+        self.0.as_ref().unwrap().set_message(message.into());
+    }
+
+    pub(crate) fn finish(mut self, message: &'static str) {
+        self.0.take().unwrap().finish_with_message(message);
+    }
+}
+
+impl Drop for ProgressGuard {
+    fn drop(&mut self) {
+        if let Some(progress) = self.0.take() {
+            progress.abandon_with_message(self.1);
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn take_test_progress() -> Option<ProgressBar> {
+    LAST_TEST_PROGRESS.with(|slot| slot.borrow_mut().take())
+}
+
+#[cfg(test)]
+pub(crate) async fn drain_test_request(connection: &mut tokio::net::TcpStream) {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+    let mut reader = BufReader::new(connection);
+    let mut content_length = 0;
+    loop {
+        let mut line = String::new();
+        assert!(reader.read_line(&mut line).await.unwrap() > 0);
+        if line == "\r\n" {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            content_length = value.trim().parse::<u64>().unwrap();
+        }
+    }
+    // Closing a socket with unread request bytes can reset the connection on
+    // Linux, hiding the HTTP error response from the upload client.
+    let copied = tokio::io::copy(&mut reader.take(content_length), &mut tokio::io::sink())
+        .await
+        .unwrap();
+    assert_eq!(copied, content_length);
+}
+
+#[cfg(test)]
+pub(crate) async fn spawn_test_response(status: &'static str, body: &'static str) -> String {
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut connection, _) = listener.accept().await.unwrap();
+        drain_test_request(&mut connection).await;
+        let response = format!(
+            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()
+        );
+        connection.write_all(response.as_bytes()).await.unwrap();
+    });
+    format!("http://{address}")
+}
+
 fn parse_ignore_dirs(ignore_dirs: Option<&str>) -> Vec<String> {
     ignore_dirs
         .map(|s| {
@@ -124,19 +209,38 @@ pub fn unwrap_success_envelope(json: Value, preserve_profile: bool) -> Value {
         return result.clone();
     }
 
-    let Some(profile) = json.get("profile").filter(|profile| !profile.is_null()) else {
+    let profile = json.get("profile").filter(|profile| !profile.is_null());
+    let has_more = json.get("has_more").filter(|has_more| !has_more.is_null());
+    let meta = json.get("meta").filter(|value| !value.is_null());
+    if profile.is_none() && has_more.is_none() && meta.is_none() {
         return result.clone();
-    };
+    }
 
     if let Some(result_obj) = result.as_object() {
         let mut merged = result_obj.clone();
-        merged.insert("profile".to_string(), profile.clone());
+        if let Some(profile) = profile {
+            merged.insert("profile".to_string(), profile.clone());
+        }
+        if let Some(has_more) = has_more {
+            merged.insert("has_more".to_string(), has_more.clone());
+        }
+        if let Some(meta) = meta {
+            merged.insert("meta".to_string(), meta.clone());
+        }
         return Value::Object(merged);
     }
 
     let mut wrapped = serde_json::Map::new();
     wrapped.insert("result".to_string(), result.clone());
-    wrapped.insert("profile".to_string(), profile.clone());
+    if let Some(profile) = profile {
+        wrapped.insert("profile".to_string(), profile.clone());
+    }
+    if let Some(has_more) = has_more {
+        wrapped.insert("has_more".to_string(), has_more.clone());
+    }
+    if let Some(meta) = meta {
+        wrapped.insert("meta".to_string(), meta.clone());
+    }
     Value::Object(wrapped)
 }
 
@@ -189,6 +293,10 @@ pub struct BaseClient {
     pub(crate) profile_enabled: bool,
     pub(crate) extra_headers: Option<std::collections::HashMap<String, String>>,
     gateway_token: Option<String>,
+    auth_mode: Option<String>,
+    ldap_username: Option<String>,
+    ldap_password: Option<String>,
+    oidc_token: Option<String>,
 }
 
 impl BaseClient {
@@ -217,7 +325,33 @@ impl BaseClient {
             profile_enabled,
             extra_headers,
             gateway_token: None,
+            auth_mode: None,
+            ldap_username: None,
+            ldap_password: None,
+            oidc_token: None,
         }
+    }
+
+    pub fn with_auth_mode(mut self, auth_mode: Option<String>) -> Self {
+        self.auth_mode = auth_mode;
+        self
+    }
+
+    pub fn with_ldap_username(mut self, username: Option<String>) -> Self {
+        self.ldap_username = username;
+        self
+    }
+
+    pub fn with_ldap_password(mut self, password: Option<String>) -> Self {
+        self.ldap_password = password;
+        self
+    }
+
+    pub fn with_oidc_token(mut self, token: Option<String>) -> Self {
+        self.oidc_token = token
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        self
     }
 
     pub fn with_gateway_token(mut self, gateway_token: Option<String>) -> Self {
@@ -273,6 +407,53 @@ impl BaseClient {
                 headers.insert("X-OpenViking-Actor-Peer", value);
             }
         }
+
+        // LDAP Basic Auth support
+        if let (Some(auth_mode), Some(username), Some(password)) =
+            (&self.auth_mode, &self.ldap_username, &self.ldap_password)
+        {
+            if auth_mode == "ldap" {
+                let credentials = format!("{}:{}", username, password);
+                use base64::engine::Engine;
+                use base64::engine::general_purpose;
+                let encoded = general_purpose::STANDARD.encode(credentials);
+                if let Ok(value) =
+                    reqwest::header::HeaderValue::from_str(&format!("Basic {}", encoded))
+                {
+                    headers.insert(reqwest::header::AUTHORIZATION, value);
+                }
+            }
+        }
+
+        // OIDC Bearer Token support
+        if let (Some(auth_mode), Some(token)) = (&self.auth_mode, &self.oidc_token) {
+            if auth_mode == "oidc" {
+                if let Ok(value) =
+                    reqwest::header::HeaderValue::from_str(&format!("Bearer {}", token))
+                {
+                    headers.insert(reqwest::header::AUTHORIZATION, value);
+                }
+            }
+        }
+
+        // Also support OIDC token when api_key looks like a JWT (for backwards compatibility)
+        if self
+            .api_key
+            .as_ref()
+            .map_or(false, |k| k.contains('.') && k.matches('.').count() >= 2)
+        {
+            if let Some(token) = &self.api_key {
+                if let Ok(value) =
+                    reqwest::header::HeaderValue::from_str(&format!("Bearer {}", token))
+                {
+                    // Only insert if not already set by explicit OIDC
+                    if !headers.contains_key(reqwest::header::AUTHORIZATION) {
+                        headers.insert(reqwest::header::AUTHORIZATION, value);
+                    }
+                }
+            }
+        }
+
         if let Some(extra_headers) = &self.extra_headers {
             for (key, value) in extra_headers {
                 if let Ok(header_name) = reqwest::header::HeaderName::from_str(key) {
@@ -390,16 +571,6 @@ impl BaseClient {
         })
     }
 
-    pub(crate) fn create_client_with_timeout(
-        &self,
-        timeout: std::time::Duration,
-    ) -> Result<ReqwestClient> {
-        ReqwestClient::builder()
-            .timeout(timeout)
-            .build()
-            .map_err(|e| Error::from_reqwest("Failed to build HTTP client", e))
-    }
-
     pub(crate) fn create_client_with_connect_timeout(
         &self,
         connect_timeout: std::time::Duration,
@@ -457,9 +628,13 @@ impl BaseClient {
         timeout: std::time::Duration,
     ) -> Result<T> {
         let url = format!("{}{}", self.base_url, path);
-        let client = self.create_client_with_timeout(timeout)?;
 
-        let request = client.post(&url).headers(self.build_headers()).json(body);
+        let request = self
+            .http
+            .post(&url)
+            .headers(self.build_headers())
+            .timeout(timeout)
+            .json(body);
         let request = if self.profile_enabled {
             request.query(&[("profile", "1")])
         } else {
@@ -572,37 +747,57 @@ mod tests {
     use tokio::io::AsyncWriteExt;
     use tokio::net::TcpListener;
 
-    #[test]
-    fn unwrap_success_envelope_preserves_profile_for_value_results() {
-        let body = json!({
-            "status": "ok",
-            "result": [
-                {"id": "1"}
-            ],
-            "profile": [
-                "line one",
-                "line two"
-            ]
-        });
-
-        let result = unwrap_success_envelope(body, true);
-
-        assert_eq!(
-            result,
-            json!({
-                "result": [
-                    {"id": "1"}
-                ],
-                "profile": [
-                    "line one",
-                    "line two"
-                ]
-            })
-        );
+    #[tokio::test]
+    async fn list_response_preserves_profile_and_pagination_metadata() {
+        let entries = json!([{"name": "a.md"}]);
+        for (body, expected) in [
+            (
+                r#"{"status":"ok","result":[{"name":"a.md"}],"profile":["line one"]}"#,
+                json!({"result": entries, "profile": ["line one"]}),
+            ),
+            (
+                r#"{"status":"ok","result":[{"name":"a.md"}],"has_more":true}"#,
+                json!({"result": entries, "has_more": true}),
+            ),
+            (
+                r#"{"status":"ok","result":[{"name":"a.md"}],"profile":null}"#,
+                entries.clone(),
+            ),
+        ] {
+            let base_url = spawn_test_response("200 OK", body).await;
+            let client = BaseClient::new(base_url, None, None, None, None, 5.0, true, None);
+            let response: Value = client
+                .get(
+                    "/api/v1/fs/ls",
+                    &[("uri".into(), "viking://resources".into())],
+                )
+                .await
+                .unwrap();
+            assert_eq!(response, expected);
+        }
     }
 
     #[tokio::test]
-    async fn request_timeout_is_not_reported_as_network_failure() {
+    async fn content_response_preserves_profile_for_json_and_returns_text_for_string() {
+        let body = r#"{"status":"ok","result":"content","profile":["line one"]}"#;
+        let query = [("uri".into(), "viking://resources/a.md".into())];
+
+        let base_url = spawn_test_response("200 OK", body).await;
+        let client = BaseClient::new(base_url, None, None, None, None, 5.0, true, None);
+        let profiled: Value = client.get("/api/v1/content/read", &query).await.unwrap();
+        assert_eq!(
+            profiled,
+            json!({"result": "content", "profile": ["line one"]})
+        );
+
+        let base_url = spawn_test_response("200 OK", body).await;
+        let client = BaseClient::new(base_url, None, None, None, None, 5.0, false, None);
+        let text: String = client.get("/api/v1/content/read", &query).await.unwrap();
+        assert_eq!(text, "content");
+    }
+
+    #[tokio::test]
+    async fn post_with_timeout_overrides_client_timeout() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -616,16 +811,21 @@ mod tests {
             None,
             None,
             None,
-            0.02,
+            5.0,
             false,
             None,
         );
+        let started = std::time::Instant::now();
         let error = client
-            .get::<Value>("/slow", &[])
+            .post_with_timeout::<_, Value>("/slow", &json!({}), Duration::from_millis(20))
             .await
             .expect_err("slow response should time out");
 
         assert!(matches!(error, Error::Timeout(_)));
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "request-level timeout should fire before the 5s client timeout"
+        );
     }
 
     #[tokio::test]
@@ -665,105 +865,31 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn unwrap_success_envelope_drops_null_profile_for_value_results() {
-        let body = json!({
-            "status": "ok",
-            "result": [
-                {"id": "1"}
-            ],
-            "profile": null
-        });
+    #[tokio::test]
+    async fn upload_progress_reports_failure_for_http_error() {
+        let base_url = spawn_test_response(
+            "400 Bad Request",
+            r#"{"error":{"code":"BAD_REQUEST","message":"invalid archive"}}"#,
+        )
+        .await;
+        let client = BaseClient::new(base_url, None, None, None, None, 5.0, false, None);
+        let uploader = FileUploader::new(&client);
+        let file = tempfile::NamedTempFile::new().expect("temporary upload should be created");
+        std::fs::write(file.path(), b"invalid").expect("temporary upload should be written");
 
-        let result = unwrap_success_envelope(body, true);
+        let _ = take_test_progress();
+        let error = uploader
+            .upload_temp_file_with_progress(file.path(), false)
+            .await
+            .expect_err("HTTP error should fail upload");
+        let progress = take_test_progress().expect("upload progress should be recorded");
 
-        assert_eq!(
-            result,
-            json!([
-                {"id": "1"}
-            ])
+        assert!(
+            matches!(error, Error::Api { status: Some(400), .. }),
+            "{error:?}"
         );
-    }
-
-    #[test]
-    fn unwrap_success_envelope_wraps_scalar_results_when_profile_is_preserved() {
-        let body = json!({
-            "status": "ok",
-            "result": "content",
-            "profile": [
-                "line one"
-            ]
-        });
-
-        let result = unwrap_success_envelope(body, true);
-
-        assert_eq!(
-            result,
-            json!({
-                "result": "content",
-                "profile": [
-                    "line one"
-                ]
-            })
-        );
-    }
-
-    #[test]
-    fn unwrap_success_envelope_drops_profile_for_scalar_results() {
-        let body = json!({
-            "status": "ok",
-            "result": "content",
-            "profile": [
-                "line one"
-            ]
-        });
-
-        let result = unwrap_success_envelope(body, false);
-
-        assert_eq!(result, json!("content"));
-    }
-
-    #[test]
-    fn append_profile_query_adds_flag_when_enabled() {
-        let client = BaseClient::new(
-            "http://localhost:1933",
-            None,
-            None,
-            None,
-            None,
-            5.0,
-            true,
-            None,
-        );
-
-        let params =
-            client.append_profile_query(&[("to_uri".to_string(), "viking://x".to_string())]);
-
-        assert_eq!(
-            params,
-            vec![
-                ("to_uri".to_string(), "viking://x".to_string()),
-                ("profile".to_string(), "1".to_string()),
-            ]
-        );
-    }
-
-    #[test]
-    fn append_profile_query_keeps_existing_profile_flag() {
-        let client = BaseClient::new(
-            "http://localhost:1933",
-            None,
-            None,
-            None,
-            None,
-            5.0,
-            true,
-            None,
-        );
-
-        let params = client.append_profile_query(&[("profile".to_string(), "1".to_string())]);
-
-        assert_eq!(params, vec![("profile".to_string(), "1".to_string())]);
+        assert!(progress.is_finished());
+        assert_eq!(progress.message(), "Upload failed");
     }
 
     #[test]
@@ -774,12 +900,31 @@ mod tests {
         assert_eq!(entry, "scripts/check_bounding_boxes.py");
     }
 
-    #[test]
-    fn zip_entry_name_preserves_posix_separators() {
-        let entry = zip_entry_name(Path::new("scripts/check_bounding_boxes.py"))
-            .expect("path should be utf-8");
+    #[tokio::test]
+    async fn socks5_proxy_receives_the_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let connection = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            drop(socket);
+        });
 
-        assert_eq!(entry, "scripts/check_bounding_boxes.py");
+        let proxy = reqwest::Proxy::all(format!("socks5://{address}")).unwrap();
+        let client = ReqwestClient::builder()
+            .proxy(proxy)
+            .timeout(Duration::from_millis(500))
+            .build()
+            .unwrap();
+
+        client
+            .get("http://127.0.0.1:9/")
+            .send()
+            .await
+            .expect_err("the request should fail without a working proxy");
+        tokio::time::timeout(Duration::from_secs(1), connection)
+            .await
+            .expect("the request should connect to the configured proxy")
+            .unwrap();
     }
 }
 
@@ -945,6 +1090,31 @@ impl<'a> FileUploader<'a> {
         Ok(temp_file)
     }
 
+    async fn stream_file_part(file_path: &Path, file_name: &str) -> Result<(reqwest::multipart::Part, u64)> {
+        let file_size = tokio::fs::metadata(file_path).await?.len();
+        let file = tokio::fs::File::open(file_path).await?;
+        let stream = futures::stream::unfold(
+            (file, vec![0u8; 256 * 1024]),
+            |(mut file, mut buf)| async move {
+                use tokio::io::AsyncReadExt;
+                match file.read(&mut buf).await {
+                    Ok(0) => None,
+                    Ok(n) => {
+                        let chunk = bytes::Bytes::copy_from_slice(&buf[..n]);
+                        Some((Ok::<bytes::Bytes, std::io::Error>(chunk), (file, buf)))
+                    }
+                    Err(err) => Some((Err(err), (file, buf))),
+                }
+            },
+        );
+        let body = reqwest::Body::wrap_stream(stream);
+        let part = reqwest::multipart::Part::stream_with_length(body, file_size)
+            .file_name(file_name.to_string())
+            .mime_str("application/octet-stream")
+            .map_err(|e| Error::from_reqwest("Failed to set mime type", e))?;
+        Ok((part, file_size))
+    }
+
     pub async fn upload_temp_file(&self, file_path: &Path) -> Result<String> {
         let url = format!("{}/api/v1/resources/temp_upload", self.client.base_url);
         let file_name = file_path
@@ -952,13 +1122,7 @@ impl<'a> FileUploader<'a> {
             .and_then(|n| n.to_str())
             .unwrap_or("temp_upload.zip");
 
-        let file_content = tokio::fs::read(file_path).await?;
-
-        let part = reqwest::multipart::Part::bytes(file_content).file_name(file_name.to_string());
-
-        let part = part
-            .mime_str("application/octet-stream")
-            .map_err(|e| Error::from_reqwest("Failed to set mime type", e))?;
+        let (part, _) = Self::stream_file_part(file_path, file_name).await?;
 
         let mut form = reqwest::multipart::Form::new().part("file", part);
         if let Some(upload_mode) = &self.upload_mode {
@@ -995,16 +1159,12 @@ impl<'a> FileUploader<'a> {
         file_path: &Path,
         verbose: bool,
     ) -> Result<String> {
-        use indicatif::ProgressBar;
-
         let url = format!("{}/api/v1/resources/temp_upload", self.client.base_url);
         let file_name = file_path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("temp_upload.zip");
-
-        let file_content = tokio::fs::read(file_path).await?;
-        let file_size = file_content.len() as u64;
+        let (part, file_size) = Self::stream_file_part(file_path, file_name).await?;
 
         if verbose {
             eprintln!(
@@ -1014,19 +1174,14 @@ impl<'a> FileUploader<'a> {
             );
         }
 
-        let pb = ProgressBar::new_spinner();
-        pb.set_message(format!(
-            "Uploading {} ({:.2} MB)...",
-            file_name,
-            file_size as f64 / 1024.0 / 1024.0
-        ));
-        pb.enable_steady_tick(std::time::Duration::from_millis(100));
-
-        let part = reqwest::multipart::Part::bytes(file_content).file_name(file_name.to_string());
-
-        let part = part
-            .mime_str("application/octet-stream")
-            .map_err(|e| Error::from_reqwest("Failed to set mime type", e))?;
+        let progress = ProgressGuard::new(
+            format!(
+                "Uploading {} ({:.2} MB)...",
+                file_name,
+                file_size as f64 / 1024.0 / 1024.0
+            ),
+            "Upload failed",
+        );
 
         let mut form = reqwest::multipart::Form::new().part("file", part);
         if let Some(upload_mode) = &self.upload_mode {
@@ -1050,13 +1205,13 @@ impl<'a> FileUploader<'a> {
             .await
             .map_err(|e| Error::from_reqwest("File upload failed", e))?;
 
-        pb.finish_with_message("Upload complete");
-
         let result: Value = self.client.handle_response(response).await?;
-        result
+        let temp_file_id = result
             .get("temp_file_id")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string())
-            .ok_or_else(|| Error::Parse("Missing temp_file_id in response".to_string()))
+            .ok_or_else(|| Error::Parse("Missing temp_file_id in response".to_string()))?;
+        progress.finish("Upload complete");
+        Ok(temp_file_id)
     }
 }

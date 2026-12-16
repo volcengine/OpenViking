@@ -1,6 +1,9 @@
 import re
 from pathlib import Path
 
+import pytest
+import yaml
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -18,6 +21,26 @@ def test_root_dockerfile_copies_bot_sources_into_build_context():
     dockerfile = _read_text("Dockerfile")
 
     assert "COPY bot/ bot/" in dockerfile
+
+
+def test_web_studio_builder_installs_git_for_cad_worker_patch():
+    dockerfile = _read_text("Dockerfile")
+    stage_match = re.search(
+        r"^FROM [^\n]+ AS web-studio-builder\n(?P<body>.*?)(?=^FROM |\Z)",
+        dockerfile,
+        re.MULTILINE | re.DOTALL,
+    )
+    assert stage_match, "web-studio-builder stage not found in Dockerfile"
+    stage_body = stage_match.group("body")
+
+    install_match = re.search(
+        r"apt-get install[^\n]*(?:\\\n[^\n]*)*\bgit\b",
+        stage_body,
+    )
+    build_match = re.search(r"^RUN npm run build\b", stage_body, re.MULTILINE)
+    assert install_match, "web-studio-builder must install git for CAD worker patching"
+    assert build_match, "web-studio-builder must run npm run build"
+    assert install_match.start() < build_match.start()
 
 
 def test_dockerfile_and_makefile_share_the_same_minimum_rust_version():
@@ -97,6 +120,17 @@ def test_root_build_system_honors_ci_compiler_overrides_and_requires_ragfs_for_w
     assert 'echo "OV_REQUIRE_RAGFS_BUILD=1" >> "$GITHUB_ENV"' in build_workflow
 
 
+def test_root_build_system_can_skip_cli_and_cpp_without_skipping_ragfs():
+    setup_py = _read_text("setup.py")
+
+    assert 'os.environ.get("OV_SKIP_OV_BUILD") == "1"' in setup_py
+    assert 'os.environ.get("OV_SKIP_CPP_BUILD") == "1"' in setup_py
+    assert "if SKIP_CPP_BUILD" in setup_py
+    assert "class OpenVikingDistribution(Distribution)" in setup_py
+    assert "self.build_ov_cli_artifact()" in setup_py
+    assert "self.build_ragfs_python_artifact()" in setup_py
+
+
 def test_rust_crates_declare_the_repo_minimum_rust_version():
     makefile = _read_text("Makefile")
     min_rust_version = _extract_rust_version(
@@ -111,3 +145,22 @@ def test_rust_crates_declare_the_repo_minimum_rust_version():
     ):
         cargo_toml = _read_text(relative_path)
         assert f'rust-version = "{min_rust_version}"' in cargo_toml
+
+
+@pytest.mark.parametrize("storage", [{}, {"workspace": "./data"}, {"workspace": "./custom"}])
+def test_docker_relative_workspace_is_inside_persistent_mount(tmp_path, monkeypatch, storage):
+    from openviking_cli.utils.config.storage_config import StorageConfig
+
+    runtime = _read_text("Dockerfile").rsplit("\nFROM ", maxsplit=1)[1]
+    workdir = re.findall(r"^WORKDIR (.+)$", runtime, re.MULTILINE)[-1]
+    compose = yaml.safe_load(_read_text("docker-compose.yml"))
+    mount_target = compose["services"]["openviking"]["volumes"][0].split(":")[1]
+    container_cwd = tmp_path / workdir.lstrip("/")
+    container_cwd.mkdir(parents=True)
+    monkeypatch.chdir(container_cwd)
+
+    config = StorageConfig(**storage)
+
+    assert Path(config.workspace).is_relative_to(tmp_path / mount_target.lstrip("/"))
+    assert config.agfs.path == config.workspace
+    assert config.vectordb.path == config.workspace

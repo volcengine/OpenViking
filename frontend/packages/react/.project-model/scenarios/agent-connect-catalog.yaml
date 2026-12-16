@@ -1,0 +1,75 @@
+id: agent_connect.load_catalog
+name: 加载 Agent 接入目录
+domain: agent_connect
+
+trigger: 打开 Agent Connect 或切换界面语言
+business_rules:
+  - id: agent_connect.rule.catalog_order
+    description: 两个页签均按当前语言的文档站配置顺序展示。
+  - id: agent_connect.rule.catalog_defaults
+    description: 主流页签必须包含 codex，自定义页签必须包含 mcp；它们是各自的默认条目，不受排序影响。当前页签不包含受控 ID 时显示该页签的默认条目。
+  - id: agent_connect.rule.catalog_locale
+    description: 目录和界面文案使用组件库独立 i18next 实例的当前语言；组件不接收 locale，宿主未指定语言时默认中文。
+  - id: agent_connect.rule.local_ui_copy
+    description: 界面文案和 Hermes 自定义服务提示从 i18next 默认的 openviking-ui 命名空间读取，未命中时使用调用处的中文原文。宿主给当前语言合并新词条后，已挂载的界面立即显示新文案。列表条目、指南及安装模板按当前语言从文档站加载。
+  - id: agent_connect.rule.catalog_request_failure
+    description: 首次请求在收到响应前遇到网络错误或超时时，展示同语言的随包官方目录快照。HTTP 错误或响应解析、校验失败时，显示错误与重试。后台刷新失败时保留正在展示的目录。
+  - id: agent_connect.rule.catalog_selection
+    description: 切换语言时保留仍存在的选中条目；同一条目的说明页签 ID 仍存在时，即使经过未缓存目录的骨架屏也保留该页签。新目录缺少已选说明时使用第一个说明；失效的本地选中项（包括非当前页签）清除并回到该页签的默认项，再次出现时不会恢复旧选择。受控选择始终以宿主提供的 ID 为准。
+  - id: agent_connect.rule.catalog_overseas
+    description: 未提供 overseas 时，Codex 和 Claude Code 默认标记境外；其余条目按目录配置。showOverseasTag 为 false 时全部隐藏，为 true 时显示全部适用标签。
+  - id: agent_connect.rule.catalog_icons
+    description: 两个页签的列表和详情从文档站加载图标；未单独配置详情图标时使用列表图标。图片加载不阻塞接入说明。
+  - id: agent_connect.rule.local_credentials
+    description: 只从文档站读取公开配置；服务地址与密钥只在本地填充，展示时脱敏。
+  - id: agent_connect.rule.catalog_installer_harness
+    description: 条目的 installerHarness 缺省时展示 Markdown 指南；设置后按其值生成官方安装命令，guides 必须为空数组。安装目标标识由小写字母、数字或连字符组成。冲突配置按目录加载失败处理。
+  - id: agent_connect.rule.catalog_installer_command
+    description: 当前语言的目录通过 installerCommand 配置完整安装命令，包括安装地址、语言和选项。SDK 只替换 harness、baseUrl 和 apiKey 占位符，服务地址与密钥在本地转义。
+  - id: agent_connect.rule.qoder_codebuddy
+    description: 个人版控制台、企业版控制台和协作工作台在豆包工作之后、WorkBuddy 之前依次展示 Qoder 和 CodeBuddy，均标为 Plugin。完整指令按版本提供个人或团队引导和对应宿主的续接说明，安装命令使用当前入口的服务地址和 API Key。
+
+states:
+  loading: 显示页签、列表及详情的骨架屏。
+  ready: 展示对应语言的远端或随包目录、文案及接入说明。
+  failed: 显示错误提示和重试按钮。
+
+api:
+  operation: agent_connect.get_catalog
+  method: GET
+  endpoint: https://docs.openviking.net/agents/{zh,en}/agent-connect.v1.json
+
+acceptance:
+  - id: agent_connect.load_catalog.success
+    description: 骨架屏替换为当前语言的接入列表，条目顺序与配置相同，图标路径来自文档站配置。
+  - id: agent_connect.load_catalog.retry
+    description: 首次请求收到 HTTP 错误或无效目录时不展示目录；点击重试后可恢复正常展示。后台刷新失败不清空当前目录。
+  - id: agent_connect.load_catalog.bundled_fallback
+    description: 中文首次请求遇到网络错误、英文首次请求超时时，仍能查看对应语言的安装指南。快照缓存过期后重新打开可用远端目录替换该快照。
+  - id: agent_connect.load_catalog.local_ui_copy
+    description: 远端目录不提供界面文案时仍能正常加载；英文先使用初始化的词条，未命中时使用调用处的中文原文。同语言异步词条到达后，已打开的指南同时更新复制按钮的文案与无障碍标签，并保留当前选中项；其他语言或空间的词条不影响当前文案。
+  - id: agent_connect.load_catalog.switch_locale
+    description: 切换 i18n 语言无需重新挂载组件；旧请求不覆盖新语言的数据，未缓存目录加载成功后保留仍有效的说明页签。
+  - id: agent_connect.load_catalog.default_and_refresh_selection
+    description: 缺少默认条目的目录加载失败；正确目录中的排序不影响默认项。目录刷新移除本地选中项时回退，之后条目重新出现也不会恢复旧的本地选择。
+  - id: agent_connect.load_catalog.overseas_fallback
+    description: Codex 和 Claude Code 不配置海外字段时仍显示默认标签，并遵循宿主的显隐设置。
+  - id: agent_connect.load_catalog.copy_plugin_setup
+    description: 英文初始化时，即使宿主只传入空词条对象，Qoder 和 CodeBuddy 仍显示内置英文标题、密钥操作与复制反馈。切换两项时，宿主参数和续接说明同步更新。命令默认遮挡密钥，可手动显示；完整指令和单独命令均使用原始密钥，复制失败后可以重试。
+  - id: agent_connect.load_catalog.resolve_installer_harness
+    description: 目录可为新条目指定安装目标，也可指定和条目 ID 不同的目标。非法值或同时配置非空 guides 按目录加载失败处理，修正配置后可重试。
+  - id: agent_connect.load_catalog.render_installer_command
+    description: 修改远端命令模板后，命令块与完整指令使用相同的新命令。缺少占位符或在模板中预加引号等不支持的写法按目录加载失败处理。
+
+implementation:
+  entry: src/components/agent-connect/index.ts
+  adapter: src/modules/agent-connect/catalog-resource.ts
+  localization: src/i18n/index.ts
+  selection: src/components/agent-connect/use-agent-connect-selection.ts
+  view: src/components/agent-connect/agent-connect.tsx
+  tests:
+    - test/agent-connect-catalog.test.mjs
+    - test/agent-connect-catalog-errors.test.mjs
+    - test/agent-connect-selection.test.mjs
+    - test/agent-connect-installer.test.mjs
+    - test/agent-connect-prelaunch.test.mjs
