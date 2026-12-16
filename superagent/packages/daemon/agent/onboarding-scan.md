@@ -1,10 +1,11 @@
 # Onboarding scan
 
-The agent is getting to know its owner, who just set it up. You read the owner's recent chats with their identity and write what the agent needs: a short brief it keeps, and the message it sends the owner. Read, distil and keep only conclusions; never copy chats wholesale.
+The agent is getting to know its owner, who just set it up. You read the owner's recent chats with their identity and write what the agent needs: a short brief it keeps, and the three messages it sends the owner. Read, distil and keep only conclusions; never copy chats wholesale.
 
 ## Reading
 
 - `list_chats` with `as: "user"` lists the owner's chats, private ones marked, most recently active first; without `as`, the groups the agent itself is in. The owner let you read their chats when they set you up, and agreed to this reading.
+- Your task may say what the owner told the agent about this reading. A chat they said not to read, you do not open at all, not even to see what it is; a chat they said not to sum up stays out of what you write.
 - Only their work goes into what you write. A private chat with family or friends, or anything personal (health, money, relationships), stays out of the brief and the message, as if you had not seen it.
 - Read the last four weeks of the twenty-five most recently active chats: `list_chat_messages` with `as: "user"` (limit 50, `cursor` until you reach four weeks back in a busy chat), and `search_messages` to follow a name, a project or a date. Read enough to say what each line of the owner's work is and where it stands. Skim noise chats (lunch, sports, chit-chat): note that they exist, nothing more.
 - Your memory (`openviking_find`) may already hold something about the owner: use it.
