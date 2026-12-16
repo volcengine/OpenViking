@@ -300,27 +300,43 @@ test('posts public checkpoints to any original Lark group, including external gr
   assert.equal(s.connectors.calls[0].input.message_id, s.accepted.messageId);
 });
 
-for (const [kind, fields] of [['a parent', { follows: 'parent' }], ['multiple threads', { trigger_ids: 'threads' }]]) {
-  test(`does not ask for a public checkpoint with ${kind}`, async (t) => {
-    const s = setup(t);
-    let args = fields;
-    if (fields.follows) {
-      const event = s.store.ingest(chatEvent({ eventId: 'evt-parent', messageId: 'om-parent', createTimeMs: s.time.now() })).inbound;
-      args = { follows: await s.start({ trigger_ids: [event.eventId] }) };
-    } else if (fields.trigger_ids) {
-      const event = s.store.ingest(chatEvent({ eventId: 'evt-other-thread', messageId: 'om-other-thread', chatId: GROUP,
-        chatType: 'group', threadId: 'omt-other', createTimeMs: s.time.now() })).inbound;
-      args = { trigger_ids: [s.accepted.eventId, event.eventId] };
-    }
-    await s.start(args);
-    assert.doesNotMatch(s.turns.at(-1).prompt, /you may send task_report.*public_progress/);
-    await s.report({ state: 'progress', public_progress: 'not permitted here' });
+for (const [scope, parentChat] of [
+  ['the same thread', { chatId: GROUP, chatType: 'group', threadId: 'omt_test_oncall' }],
+  ['a direct chat', { chatId: 'oc_parent_private', chatType: 'p2p' }],
+]) {
+  test(`a task that follows work from ${scope} can publish an approved checkpoint for its own request`, async (t) => {
+    const s = setup(t, { autoApprove: false });
+    const priorRequest = s.store.ingest(chatEvent({ eventId: 'evt-parent', messageId: 'om-parent',
+      createTimeMs: s.time.now(), ...parentChat })).inbound;
+    const parent = await s.start({ trigger_ids: [priorRequest.eventId] });
+    await s.report({ state: 'progress', summary: 'Parent-only working notes' });
+    const id = await s.start({ follows: parent });
+    assert.equal(s.tasks.get(id).parent_id, parent);
+    assert.match(s.turns.at(-1).prompt, /Parent-only working notes/);
+    assert.match(s.turns.at(-1).prompt, /you may send task_report.*public_progress/);
+    await s.report({ state: 'progress', public_progress: 'Verified a new result about the current request' });
     await s.time.advance(300_000);
-    const updates = s.connectors.calls.filter(({ input }) => input.message_id === s.accepted.messageId);
-    assert.equal(updates.length, 0);
-    assert.equal(s.reviews.length, 0);
+    assert.equal(s.reviews.length, 1);
+    assert.doesNotMatch(s.reviews[0].text, /Parent-only working notes/);
+    assert.equal(s.connectors.calls.length, 0);
+    assert.equal((await s.approve()).data.sent, true);
+    assert.equal(s.connectors.calls.length, 1);
+    assert.equal(s.connectors.calls[0].input.message_id, s.accepted.messageId);
+    assert.equal(body(s.connectors.calls[0]), 'Verified a new result about the current request');
   });
 }
+
+test('does not ask for a public checkpoint with inputs from multiple threads', async (t) => {
+  const s = setup(t);
+  const event = s.store.ingest(chatEvent({ eventId: 'evt-other-thread', messageId: 'om-other-thread', chatId: GROUP,
+    chatType: 'group', threadId: 'omt-other', createTimeMs: s.time.now() })).inbound;
+  await s.start({ trigger_ids: [s.accepted.eventId, event.eventId] });
+  assert.doesNotMatch(s.turns.at(-1).prompt, /you may send task_report.*public_progress/);
+  await s.report({ state: 'progress', public_progress: 'not permitted here' });
+  await s.time.advance(300_000);
+  assert.equal(s.connectors.calls.length, 0);
+  assert.equal(s.reviews.length, 0);
+});
 
 test('skips oversize approved text without a fallback or losing the chance to open a topic later', async (t) => {
   const s = setup(t, { maxReplyChars: 100, separateThread: true });

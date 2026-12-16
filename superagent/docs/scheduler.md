@@ -686,9 +686,10 @@ thread on later ticks of the same worker turn. If the first send might have land
 updates for that turn are skipped. Direct chats always use the original reply route. The final report's route does not change.
 
 The worker can submit `public_progress` with `task_report(state="progress")` when prompted. It must be safe to share even
-outside the organization. Only that text can be approved, never the internal `summary` or `draft`. A routing note or memory
-lead is worker context and does not by itself suppress progress. It is not sent to the review turn or used as progress
-text. Workers with cross-scope or unverifiable inputs or a parent task do not produce eligible candidates.
+outside the organization. Only that text can be approved, never the internal `summary` or `draft`. Routing notes, memory
+leads and earlier task context are background for the worker. Following another task does not suppress progress; use
+only shareable findings about the current request. The review does not include the earlier task or its artifacts.
+Workers with cross-scope or unverifiable inputs do not produce eligible candidates.
 
 The scope check includes earlier rounds because a reopened task can carry their context forward. Reopening the same task
 in another chat or topic, including another topic in the same group, suppresses progress updates even when every new

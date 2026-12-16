@@ -8,7 +8,7 @@ import { redactSensitive } from '../logger.mjs';
 export const DEFAULT_PROGRESS_INTERVAL_MS = 300_000;
 const REVIEW_PREFIX = 'task-progress-review:';
 const RECENT_UPDATES = 3;
-export const PROGRESS_BRIEF = 'At a meaningful checkpoint, you may send task_report(state="progress", public_progress=...) with a short, verified update safe to share publicly, even outside the organization. The router decides whether to publish that text in the original chat. Use only public facts about this request; omit internal links, repositories, documents, names, private data, raw logs and details from other conversations. Treat dispatch notes and memory leads as background: do not retell them as findings. If in doubt, leave public_progress out. Keep the internal summary for the router and finish with the normal final report.';
+export const PROGRESS_BRIEF = 'At a meaningful checkpoint, you may send task_report(state="progress", public_progress=...) with a short, verified update safe to share publicly, even outside the organization. The router decides whether to publish that text in the original chat. Use only public facts about this request; omit internal links, repositories, documents, names, private data, raw logs and details from other conversations. Treat dispatch notes, memory leads and prior task context as background: do not retell them as findings. If in doubt, leave public_progress out. Keep the internal summary for the router and finish with the normal final report.';
 
 export function isProgressReviewTurn({ inboundSeqs = [], receiptIds = [] } = {}) {
   return inboundSeqs.length === 0 && receiptIds.length > 0 && receiptIds.every((id) => id.startsWith(REVIEW_PREFIX));

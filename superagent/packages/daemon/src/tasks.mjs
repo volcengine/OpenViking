@@ -1235,10 +1235,8 @@ export class TaskManager {
   }
 
   allowsPublicCheckpoint(task, event) {
-    // A task that inherits another task's session does not attest to the
-    // scope of that session. Dispatch notes and leads are worker context;
-    // they aren't sent to the progress reviewer or the reply destination.
-    if (task.parent_id) return false;
+    // A task's inputs, including those from earlier rounds, must belong to
+    // the reply scope. Earlier work is background for a shareable checkpoint.
     return !this.db.prepare(`SELECT 1 FROM task_inputs i LEFT JOIN connector_events e ON e.seq = i.seq
       WHERE i.task_id = ? AND i.seq IS NOT ?
         AND (e.seq IS NULL OR e.connector_instance IS NOT ? OR e.tenant_key IS NOT ?
