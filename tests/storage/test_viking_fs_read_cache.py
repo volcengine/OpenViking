@@ -14,6 +14,10 @@ from openviking.server.identity import RequestContext, Role
 from openviking.service.compile_targets import CompileStateStore
 from openviking.storage.read_result import ReadResult
 from openviking.storage.viking_fs import VikingFS
+from openviking.storage.viking_fs._ops import (
+    _invalidate_read_cache,
+    _invalidate_read_cache_prefix,
+)
 from openviking.storage.viking_fs._read_cache import ReadContentCache
 from openviking_cli.exceptions import NotFoundError, PermissionDeniedError, ResourceExhaustedError
 from openviking_cli.session.user_id import UserIdentifier
@@ -178,6 +182,19 @@ def test_content_cache_config_is_opt_in():
     assert fractional.content_cache.ttl_seconds == 0.5
 
 
+def test_disabled_cache_invalidation_helpers_skip_path_conversion(monkeypatch):
+    fs, _ = _make_fs(enabled=False)
+    ctx = _ctx()
+
+    def unexpected_path_conversion(*args, **kwargs):
+        raise AssertionError("disabled cache must not convert URI paths")
+
+    monkeypatch.setattr(fs, "_uri_to_path", unexpected_path_conversion)
+
+    assert _invalidate_read_cache(fs, "viking://resources/a.txt", ctx) == 0
+    assert _invalidate_read_cache_prefix(fs, "viking://resources", ctx) == 0
+
+
 def test_disabled_cache_does_not_retain_mutation_versions():
     cache = ReadContentCache(enabled=False)
 
@@ -218,6 +235,76 @@ async def test_explicit_cache_hits_after_authorization(monkeypatch):
     assert fake.read_calls == 1
     assert fs._read_cache.hits == 1
     assert ensure_access.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_cache_hit_does_not_track_inflight_read(monkeypatch):
+    fs, fake = _make_fs()
+    uri = "viking://resources/notes.txt"
+    ctx = _ctx()
+    key = _cache_key(fs, ctx, uri)
+    fs._read_cache.put(key, "cached-body")
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    calls: list[str] = []
+    original_begin_read = fs._read_cache.begin_read
+    original_finish_read = fs._read_cache.finish_read
+
+    def begin_read(path: str):
+        calls.append("begin")
+        return original_begin_read(path)
+
+    def finish_read(path: str):
+        calls.append("finish")
+        original_finish_read(path)
+
+    monkeypatch.setattr(fs._read_cache, "begin_read", begin_read)
+    monkeypatch.setattr(fs._read_cache, "finish_read", finish_read)
+
+    assert await fs.read_file(uri, ctx=ctx) == "cached-body"
+    assert calls == []
+    assert fs._read_cache._active_reads == {}
+    assert fake.read_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_cache_miss_tracks_read_before_backend_fetch(monkeypatch):
+    fs, fake = _make_fs()
+    uri = "viking://resources/notes.txt"
+    ctx = _ctx()
+    key = _cache_key(fs, ctx, uri)
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    calls: list[str] = []
+    original_begin_read = fs._read_cache.begin_read
+    original_put = fs._read_cache.put
+    original_finish_read = fs._read_cache.finish_read
+
+    def begin_read(path: str):
+        calls.append("begin")
+        return original_begin_read(path)
+
+    def put(path: str, text: str, version=None, *, size_bytes=None):
+        calls.append("put")
+        return original_put(path, text, version, size_bytes=size_bytes)
+
+    def finish_read(path: str):
+        calls.append("finish")
+        original_finish_read(path)
+
+    async def read(path: str, *args, **kwargs) -> bytes:
+        calls.append("read")
+        assert fs._read_cache._active_reads[key] == 1
+        return b"fresh-body"
+
+    monkeypatch.setattr(fs._read_cache, "begin_read", begin_read)
+    monkeypatch.setattr(fs._read_cache, "put", put)
+    monkeypatch.setattr(fs._read_cache, "finish_read", finish_read)
+    monkeypatch.setattr(fake, "read", read)
+
+    assert await fs.read_file(uri, ctx=ctx) == "fresh-body"
+    assert calls == ["begin", "read", "put", "finish"]
+    assert fs._read_cache._active_reads == {}
 
 
 @pytest.mark.asyncio
@@ -500,10 +587,17 @@ async def test_rm_invalidates_file_cache(monkeypatch):
     monkeypatch.setattr(fs, "_ensure_file_changes_allowed", AsyncMock())
 
     assert await fs.read_file(uri, ctx=_ctx()) == "gone"
+    prefix_calls: list[str] = []
+    monkeypatch.setattr(
+        fs._read_cache,
+        "invalidate_prefix",
+        lambda path: prefix_calls.append(path) or 0,
+    )
     await fs.rm(uri, ctx=_ctx(), no_vector=True)
 
     with pytest.raises(NotFoundError):
         await fs.read_file(uri, ctx=_ctx())
+    assert prefix_calls == []
 
 
 @pytest.mark.asyncio
@@ -529,9 +623,16 @@ async def test_cp_invalidates_target_cache(monkeypatch):
     monkeypatch.setattr(fs, "_copy_agfs_entry", _copy_entry)
 
     assert await fs.read_file(dst, ctx=_ctx()) == "old"
+    prefix_calls: list[str] = []
+    monkeypatch.setattr(
+        fs._read_cache,
+        "invalidate_prefix",
+        lambda path: prefix_calls.append(path) or 0,
+    )
     await fs.cp(src, dst, ctx=_ctx(), maintain_vectors=False)
 
     assert await fs.read_file(dst, ctx=_ctx()) == "new"
+    assert prefix_calls == []
 
 
 @pytest.mark.asyncio
@@ -551,11 +652,41 @@ async def test_move_file_invalidates_source_and_target(monkeypatch):
 
     assert await fs.read_file(src, ctx=_ctx()) == "moved"
     assert await fs.read_file(dst, ctx=_ctx()) == "old"
+    prefix_calls: list[str] = []
+    monkeypatch.setattr(
+        fs._read_cache,
+        "invalidate_prefix",
+        lambda path: prefix_calls.append(path) or 0,
+    )
     await fs.move_file(src, dst, ctx=_ctx())
 
     with pytest.raises(NotFoundError):
         await fs.read_file(src, ctx=_ctx())
     assert await fs.read_file(dst, ctx=_ctx()) == "moved"
+    assert prefix_calls == []
+
+
+@pytest.mark.asyncio
+async def test_remove_files_nonrecursive_uses_exact_invalidation(monkeypatch):
+    fs, fake = _make_fs()
+    ctx = _ctx()
+    uri = "viking://resources/gone.txt"
+    key = _cache_key(fs, ctx, uri)
+    fake.files[key] = b"gone"
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    assert await fs.read_file(uri, ctx=ctx) == "gone"
+    prefix_calls: list[str] = []
+    monkeypatch.setattr(
+        fs._read_cache,
+        "invalidate_prefix",
+        lambda path: prefix_calls.append(path) or 0,
+    )
+
+    await fs.remove_files(uri, recursive=False, ctx=ctx)
+
+    assert prefix_calls == []
+    assert fs._read_cache.get(key) is None
 
 
 def _snapshot_fs(run_result: dict[str, Any] | None = None, run_error: Exception | None = None):

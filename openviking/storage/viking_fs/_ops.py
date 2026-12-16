@@ -82,14 +82,14 @@ def _read_cache_path(self: Any, uri: str, ctx: Optional[RequestContext]) -> str:
 
 def _invalidate_read_cache(self: Any, uri: str, ctx: Optional[RequestContext]) -> int:
     cache = getattr(self, "_read_cache", None)
-    if cache is None:
+    if cache is None or not cache.enabled:
         return 0
     return cache.invalidate(_read_cache_path(self, uri, ctx))
 
 
 def _invalidate_read_cache_prefix(self: Any, uri: str, ctx: Optional[RequestContext]) -> int:
     cache = getattr(self, "_read_cache", None)
-    if cache is None:
+    if cache is None or not cache.enabled:
         return 0
     return cache.invalidate_prefix(_read_cache_path(self, uri, ctx))
 
@@ -482,7 +482,10 @@ class _OpsMixin:
             return result
         finally:
             # A failed recursive delete can still have removed part of the tree.
-            _invalidate_read_cache_prefix(self, uri, ctx)
+            if is_dir:
+                _invalidate_read_cache_prefix(self, uri, ctx)
+            else:
+                _invalidate_read_cache(self, uri, ctx)
             if lease_ref is None and lease is not None:
                 await self._async_agfs.pathlock_release(lease)
 
@@ -518,7 +521,10 @@ class _OpsMixin:
                 auto_pathlock=auto_pathlock,
             )
         finally:
-            _invalidate_read_cache_prefix(self, uri, ctx)
+            if recursive:
+                _invalidate_read_cache_prefix(self, uri, ctx)
+            else:
+                _invalidate_read_cache(self, uri, ctx)
 
     async def cp(
         self,
@@ -660,7 +666,10 @@ class _OpsMixin:
             return result
         finally:
             # Copy may fail after creating/overwriting part of the target.
-            _invalidate_read_cache_prefix(self, new_uri, ctx)
+            if is_dir:
+                _invalidate_read_cache_prefix(self, new_uri, ctx)
+            else:
+                _invalidate_read_cache(self, new_uri, ctx)
             await self._async_agfs.pathlock_release(lease)
 
     async def _ensure_transfer_target_type(self, path: str, uri: str, *, is_dir: bool) -> bool:
@@ -1118,8 +1127,12 @@ class _OpsMixin:
             return result
         finally:
             # Move may fail after changing either side; invalidate both scopes.
-            _invalidate_read_cache_prefix(self, old_uri, ctx)
-            _invalidate_read_cache_prefix(self, new_uri, ctx)
+            if is_dir:
+                _invalidate_read_cache_prefix(self, old_uri, ctx)
+                _invalidate_read_cache_prefix(self, new_uri, ctx)
+            else:
+                _invalidate_read_cache(self, old_uri, ctx)
+                _invalidate_read_cache(self, new_uri, ctx)
             await self._async_agfs.pathlock_release(lease)
 
     async def _copy_for_mv(
@@ -2722,17 +2735,20 @@ class _OpsMixin:
         )
         if cache_allowed:
             cache_key = _read_cache_path(self, uri, ctx)
-            cache_version = read_cache.begin_read(cache_key)
-            try:
-                cached_text = read_cache.get(cache_key)
-                if cached_text is not None:
-                    text = cached_text
-                else:
+            cached_text = read_cache.get(cache_key)
+            if cached_text is not None:
+                text = cached_text
+            else:
+                # Only a backend read can publish into the cache. Registering the
+                # in-flight read before that read preserves stale-write protection
+                # while keeping the hot cache-hit path to a single lock acquisition.
+                cache_version = read_cache.begin_read(cache_key)
+                try:
                     raw = await self._read_bytes(uri, ctx, max_bytes=None, file_stat=stat)
                     text = self._decode_bytes(raw)
                     read_cache.put(cache_key, text, cache_version, size_bytes=len(raw))
-            finally:
-                read_cache.finish_read(cache_key)
+                finally:
+                    read_cache.finish_read(cache_key)
         else:
             # with_meta and max_bytes must stay on the native path: with_meta
             # needs a body and timestamp_version from the same read, while a
@@ -3163,8 +3179,8 @@ class _OpsMixin:
             await self._copy_file_through_vikingfs(from_uri, to_uri, ctx=ctx)
             await self._async_agfs.rm(from_path)
         finally:
-            _invalidate_read_cache_prefix(self, from_uri, ctx)
-            _invalidate_read_cache_prefix(self, to_uri, ctx)
+            _invalidate_read_cache(self, from_uri, ctx)
+            _invalidate_read_cache(self, to_uri, ctx)
 
     # ========== Temp File Operations (backward compatible) ==========
 
