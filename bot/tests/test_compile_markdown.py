@@ -373,7 +373,7 @@ async def test_markdown_routing_uses_content_and_checks_foreign_decisions(pipeli
 
     async def chat(**kwargs):
         data = json.loads(kwargs["messages"][1]["content"])
-        assert all("Retry limit: 7" in d["markdown"] for d in data["documents"])
+        assert all("Retry limit: 7" in d["excerpt"] for d in data["documents"])
         assert [t["function"]["name"] for t in kwargs["tools"]] == ["read_file"]
         if kwargs["messages"][-1]["role"] != "tool":
             page = {"path": docs[0].workspace_path, "offset": 3, "limit": 1}
