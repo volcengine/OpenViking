@@ -185,7 +185,7 @@ ov chat -m "请只使用 viking://resources/lighthouse-demo 中的资料，先�
 
 ### 3. 核对引用依据
 
-用 `ov read` 或在 [Studio](cli-and-studio.md) 中打开被引用的文件，核对以下核心结论：
+用 `ov read` 或在 [Web Studio](studio.md) 中打开被引用的文件，核对以下核心结论：
 
 | 应包含的结论 | 原文依据 |
 | --- | --- |
@@ -208,6 +208,6 @@ ov chat -m "请只使用 viking://resources/lighthouse-demo 中的资料，先�
 
 ## 下一步
 
-- 管理多套连接并在界面中浏览与调试：[CLI 与 Studio](cli-and-studio.md)。
+- 管理多套连接见 [CLI 入门](cli.md)，在浏览器界面中浏览与调试见 [Web Studio](studio.md)。
 - 一键接入 Claude Code、Codex、Cursor 等编程工具：[Agent 接入引导](agent-onboarding.md)。
 - 体验多文档管理与效果评估：[资料管理](../guides/resources.md)。

@@ -35,7 +35,7 @@ Every item is addressed by a `viking://` URI. Read directly when you know the pa
 
 | Entry Point | Best For |
 | --- | --- |
-| **CLI & Studio** | Terminal operations (`ov`) and visual browsing, retrieval inspection, and task monitoring in Studio. See [CLI & Studio](cli-and-studio.md). |
+| **CLI & Web Studio** | Terminal operations in [CLI Setup](cli.md) (`ov`), and visual browsing, retrieval inspection, and task monitoring in [Web Studio](studio.md). |
 | **Existing Agent** | Adding shared context and memory to coding agents and frameworks. Capture, commit, and recall behavior varies by plugin. See [Agent Onboarding](agent-onboarding.md) and [Agent Integrations](../agents/overview.md). |
 | **VikingBot** | Built-in agent for Q&A and tool tasks; used directly in the [Quickstart](quickstart.md). |
 | **Gateway** | Proxying model requests from API-key clients to add memory and OpenViking tools without writing a plugin. See [Gateway Overview](../agents/gateway/overview.md). |
@@ -70,6 +70,6 @@ For private delivery with deployment packages and official support, submit the [
 ## Next Steps
 
 - Run your first local workflow in the [Quickstart](quickstart.md).
-- Already have an OpenViking endpoint? Configure `ov` and open Studio in [CLI & Studio](cli-and-studio.md).
+- Already have an OpenViking endpoint? Configure `ov` in [CLI Setup](cli.md) or open [Web Studio](studio.md).
 - Connect your daily coding agent in [Agent Onboarding](agent-onboarding.md).
 - Evaluate retrieval quality on your own corpus in [Retrieval Guide](../guides/retrieval.md).

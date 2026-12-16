@@ -8,7 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ALLOWED_TOP_DIRS = new Set(['getting-started', 'concepts', 'agents', 'superagent', 'guides', 'operate', 'reference'])
 const ALLOWED_ROOT_FILES = new Set(['index.md', 'about-us.md'])
 const KEBAB_MD = /^[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
-const MAX_GETTING_STARTED = 4
+const MAX_GETTING_STARTED = 5
 
 function pages(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {

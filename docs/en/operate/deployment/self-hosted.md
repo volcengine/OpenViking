@@ -4,14 +4,14 @@ description: Choose a deployment path, complete pre-deployment checks, and run s
 
 # Self-Hosted Deployment
 
-If you already have a service URL and API key, skip directly to [CLI & Studio](../../getting-started/cli-and-studio.md) or [Agent Integrations](../../agents/overview.md). This guide is for teams choosing a service option or deploying and operating self-hosted OpenViking.
+If you already have a service URL and API key, skip directly to [CLI Setup](../../getting-started/cli.md), [Web Studio](../../getting-started/studio.md), or [Agent Integrations](../../agents/overview.md). This guide is for teams choosing a service option or deploying and operating self-hosted OpenViking.
 
 ## Choose a Deployment Path
 
 | Goal | Deployment option | Next step |
 | --- | --- | --- |
 | Try locally | Local Python or CLI | [Quickstart](../../getting-started/quickstart.md) |
-| Managed cloud service | [BytePlus](cloud-providers.md) or [Volcengine hosted OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) | [Quickstart](../../getting-started/quickstart.md#set-up-the-service) → [CLI & Studio](../../getting-started/cli-and-studio.md) (verify with `ov health`) |
+| Managed cloud service | [BytePlus](cloud-providers.md) or [Volcengine hosted OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) | [Quickstart](../../getting-started/quickstart.md#set-up-the-service) → [CLI Setup](../../getting-started/cli.md) (verify with `ov health`) |
 | Self-hosted shared server | Python, systemd, Docker, or open-source Helm chart | Continue below, then configure [Authentication](../security/authentication.md) and [Encryption & Public Access](../security/encryption-and-proxy.md) |
 | Enterprise private delivery | Kubernetes, Operators, and `ovadmin` | [Enterprise Private Deployment](private-deployment.md) |
 

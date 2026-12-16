@@ -81,7 +81,7 @@ API key 是我在 OpenViking 控制台或工作台拿到的我自己的 key，�
 
 ## 让 Agent 部署 OpenViking 服务端
 
-如果需要编程 Agent 协助安装、配置、自检并启动自建 `openviking-server`，可让 Agent 按以下标准流程执行（仅配置客户端 `ov` 请看 [CLI 与 Studio](cli-and-studio.md)）：
+如果需要编程 Agent 协助安装、配置、自检并启动自建 `openviking-server`，可让 Agent 按以下标准流程执行（仅配置客户端 `ov` 请看 [CLI 入门](cli.md)）：
 
 ### 执行原则
 
@@ -143,4 +143,4 @@ Docker 与 Windows 关键细节：
 
 - 查看各编程工具与框架的详细接入指南：[Agent 集成概览](../agents/overview.md)。
 - 了解生产部署与完整服务端配置：[自建部署指南](../operate/deployment/self-hosted.md)与[服务端配置](../reference/config/server.md)。
-- 管理多套 CLI 连接并在浏览器查看上下文：[CLI 与 Studio](cli-and-studio.md)。
+- 管理多套 CLI 连接请看 [CLI 入门](cli.md)，在浏览器查看上下文请看 [Web Studio](studio.md)。

@@ -166,4 +166,4 @@ In non-interactive environments (CI, containers, agent shells), if `~/.openvikin
 - [`ov` CLI Reference](./ov.md)
 - [Client Configuration (`ovcli.conf`)](../config/client.md)
 - [`openviking-server` CLI Reference](./openviking-server.md)
-- [CLI and Studio Quickstart](../../getting-started/cli-and-studio.md)
+- [CLI Setup](../../getting-started/cli.md)

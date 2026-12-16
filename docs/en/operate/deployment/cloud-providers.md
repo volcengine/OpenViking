@@ -16,7 +16,7 @@ OpenViking integrates with cloud platforms in two ways: connecting clients direc
 
 **Connect the `ov` CLI:**
 
-1. Install `ov` following [CLI & Studio](../../getting-started/cli-and-studio.md).
+1. Install `ov` following [CLI Setup](../../getting-started/cli.md).
 2. Run `ov config`, add a connection, choose **OpenViking Managed Service** → **BytePlus**, enter your API key, and set it as active.
 3. Verify connectivity with `ov health`, then follow [Quickstart](../../getting-started/quickstart.md) to import and search sample data.
 

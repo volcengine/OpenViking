@@ -273,4 +273,4 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 - [CLI 配置与多环境管理](./cli-config.md)
 - [`openviking-server` CLI 参考](./openviking-server.md)
 - [客户端配置（`ovcli.conf`）](../config/client.md)
-- [CLI 与 Studio 入门](../../getting-started/cli-and-studio.md)
+- [CLI 入门](../../getting-started/cli.md)

@@ -185,7 +185,7 @@ ov chat -m "Use only the sources under viking://resources/lighthouse-demo. Run a
 
 ### 3. Verify Citations
 
-Open each cited URI with `ov read` (or in [Studio](cli-and-studio.md)) and confirm that the answer matches the source text:
+Open each cited URI with `ov read` (or in [Web Studio](studio.md)) and confirm that the answer matches the source text:
 
 | Expected Conclusion | Supporting Section |
 | --- | --- |
@@ -208,6 +208,6 @@ As a boundary check, ask when the pilot ends and confirm that the agent states t
 
 ## Next Steps
 
-- Manage connections and inspect data visually in [CLI & Studio](cli-and-studio.md).
+- Manage CLI connections in [CLI Setup](cli.md) and inspect data visually in [Web Studio](studio.md).
 - Connect Claude Code, Codex, Cursor, and other tools in [Agent Onboarding](agent-onboarding.md).
 - Explore multi-document ingestion and retrieval evaluation in [Resources](../guides/resources.md).

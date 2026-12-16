@@ -273,4 +273,4 @@ Requires ROOT (`ov --sudo admin ...`) or Account ADMIN credentials depending on 
 - [CLI Configuration and Profiles](./cli-config.md)
 - [`openviking-server` CLI Reference](./openviking-server.md)
 - [Client Configuration (`ovcli.conf`)](../config/client.md)
-- [CLI and Studio Quickstart](../../getting-started/cli-and-studio.md)
+- [CLI Setup](../../getting-started/cli.md)

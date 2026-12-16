@@ -22,7 +22,8 @@ export const sections: DocSection[] = [
       g('Start', '快速上手', [
         p('getting-started/overview'),
         p('getting-started/quickstart'),
-        p('getting-started/cli-and-studio'),
+        p('getting-started/cli'),
+        p('getting-started/studio'),
         p('getting-started/agent-onboarding')
       ])
     ]

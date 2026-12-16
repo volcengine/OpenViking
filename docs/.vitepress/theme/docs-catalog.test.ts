@@ -48,7 +48,7 @@ for (const locale of ['en', 'zh'] as Locale[]) {
     const start = sections.find(section => section.id === 'getting-started')!
     const startPages = data[locale].find(section => section.id === 'getting-started')!.pages
     assert.equal(start.entry, 'getting-started/quickstart')
-    assert.ok(startPages.length <= 4, `getting-started has ${startPages.length} pages (max 4)`)
+    assert.ok(startPages.length <= 5, `getting-started has ${startPages.length} pages (max 5)`)
     for (const page of startPages) {
       assert.ok(page.title.length <= (locale === 'zh' ? 12 : 24), page.title)
     }

@@ -207,4 +207,4 @@ OpenViking Studio 的 **Arranger** 页面复用同一套 API 与挂载库：
 - [实时上下文与 MCP API](../reference/api/live-context-and-mcp.md) — 完整 REST 接口、SDK 方法与凭据机制
 - [MCP 客户端](../agents/mcp.md) — 将外部 Agent 连接到 OpenViking MCP 端点
 - [Agent 接入](../getting-started/agent-onboarding.md) — 让 Agent 自动检索并读取实时节点
-- [CLI 与 Studio](../getting-started/cli-and-studio.md) — 安装 `ov` CLI 与使用 Studio
+- [CLI 入门](../getting-started/cli.md)与 [Web Studio](../getting-started/studio.md) — 安装 `ov` CLI 与使用 Studio

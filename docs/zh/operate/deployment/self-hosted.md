@@ -4,14 +4,14 @@ description: 选择部署路径、核对部署前检查单，并通过 Python、
 
 # 自建服务部署
 
-如果你已拿到服务地址和 API Key，直接前往 [CLI 与 Web Studio](../../getting-started/cli-and-studio.md) 或 [Agent 集成概览](../../agents/overview.md)。本页面向需要选择服务方式或负责部署运维 OpenViking 服务端的人员。
+如果你已拿到服务地址和 API Key，直接前往 [CLI 入门](../../getting-started/cli.md)、[Web Studio](../../getting-started/studio.md) 或 [Agent 集成概览](../../agents/overview.md)。本页面向需要选择服务方式或负责部署运维 OpenViking 服务端的人员。
 
 ## 选择部署路径
 
 | 部署目标 | 部署方式 | 下一步 |
 | --- | --- | --- |
 | 本地体验 | 本机 Python 或 CLI | [快速开始](../../getting-started/quickstart.md) |
-| 云托管服务 | [BytePlus](cloud-providers.md) 或[火山引擎托管 OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) | [开通云服务](../../getting-started/quickstart.md#开通或启动服务) → [连接 CLI](../../getting-started/cli-and-studio.md)（通过 `ov health` 验证连接） |
+| 云托管服务 | [BytePlus](cloud-providers.md) 或[火山引擎托管 OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) | [开通云服务](../../getting-started/quickstart.md#开通或启动服务) → [CLI 入门](../../getting-started/cli.md)（通过 `ov health` 验证连接） |
 | 自建共享服务 | Python、systemd、Docker 或开源 Helm Chart | 继续阅读本页，随后完成[身份认证](../security/authentication.md)与[加密与公网访问](../security/encryption-and-proxy.md) |
 | 企业私有化交付 | Kubernetes、Operator 与 `ovadmin` | [企业私有化部署](private-deployment.md) |
 

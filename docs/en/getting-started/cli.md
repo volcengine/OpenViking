@@ -1,29 +1,24 @@
 ---
-description: Install and configure the ov CLI, manage connections, and explore OpenViking Studio in your browser.
+description: Install and configure the ov CLI, manage multiple service connections, browse viking:// URIs, and run semantic retrieval from your terminal or agent.
 ---
 
-# CLI & Studio
+# CLI Setup
 
-OpenViking provides two built-in interfaces to the same context service:
+`ov` is OpenViking's command-line client. It communicates with OpenViking over HTTP and requires no local Python runtime or local model credentials — source processing uses the server's models.
 
-- **`ov` CLI**: Manage connections, ingest sources, browse URIs, and run retrieval from a terminal or an agent shell.
-- **OpenViking Studio**: Web UI served by OpenViking at `/studio/` to inspect files, run queries, monitor background tasks, and verify what agents actually read.
+## Install and Set Language
 
-## CLI Setup (`ov`)
-
-### Install and Set Language
-
-The CLI talks to OpenViking over HTTP and does not require a local Python runtime or local model credentials. Install an LTS release of [Node.js](https://nodejs.org/en/download) (includes `npm`), then install `@openviking/cli`:
+Install an LTS release of [Node.js](https://nodejs.org/en/download) (includes `npm`), then install `@openviking/cli` globally (`ov lang` is a short alias for `ov language`):
 
 ```bash
 npm install -g @openviking/cli
-ov language en
+ov language en   # or: ov lang en
 ov --version
 ```
 
 For scripts or CI agents, you can set `OPENVIKING_LANG=en` or `OPENVIKING_LANG=zh-CN` instead of saving a language file; an existing saved language still takes precedence.
 
-### Connect to a Service
+## Connect to a Service
 
 Run the interactive connection wizard to add and activate a named connection (for example `local` or `cloud`):
 
@@ -48,7 +43,7 @@ ov config validate
 ov health
 ```
 
-### Browse, Read, and Retrieve
+## Browse, Read, and Retrieve
 
 List resources, inspect a directory tree, and read a source file:
 
@@ -66,7 +61,7 @@ ov find "How should the first version of the Lighthouse project collect user fee
 
 To chat with server-side **VikingBot**, use `ov chat` (requires a server started with `--with-bot`; see [VikingBot](../agents/vikingbot.md)). For managed services without VikingBot, have your local coding agent run `ov find` and `ov read` directly.
 
-### Switch Connections and Config Files
+## Switch Connections and Config Files
 
 When working with multiple environments, list and switch saved connections:
 
@@ -86,7 +81,7 @@ Two separate files store client vs. server settings (see [Client Configuration](
 | `~/.openviking/ovcli.conf` | Active CLI connection, credentials, and command defaults |
 | `~/.openviking/ov.conf` | Models, storage, and server settings for self-hosted deployments |
 
-### Common CLI Commands
+## Common CLI Commands
 
 | Task | Command |
 | --- | --- |
@@ -97,7 +92,9 @@ Two separate files store client vs. server settings (see [Client Configuration](
 | Check background task | `ov task status <task_id>` |
 | Inspect flags | `ov --help`, `ov <command> --help` |
 
-### Let an Agent Configure `ov`
+For the complete command list and scripted profile management, see [`ov` CLI Reference](../reference/cli/ov.md) and [CLI Configuration and Profiles](../reference/cli/cli-config.md).
+
+## Let an Agent Configure `ov`
 
 Copy this prompt to have an agent install and configure `ov` for you. Supply the service type, connection name, and self-hosted URL; pass API keys via the interactive wizard or an existing environment variable.
 
@@ -126,62 +123,6 @@ This task covers installation and connection; source imports will be specified i
 
 </AgentPrompt>
 
-## Web Studio
-
-OpenViking Studio is served directly by `openviking-server` at `/studio/` (default local URL: `http://127.0.0.1:1933/studio/`).
-
-### Open and Connect
-
-1. Ensure your OpenViking server is running (`openviking-server` locally, or your remote service URL).
-2. Open `<server-url>/studio/` in a browser.
-3. Select **Open source**, enter the server address (for example `http://127.0.0.1:1933`), and choose your language.
-4. On the identity step, enter a User or Admin API key (leave empty if local authentication is disabled) and click **Verify connection**. Confirm the displayed Account and User, then enter Studio.
-
-Root/Admin keys are optional management credentials; everyday browsing and retrieval run under your user identity scope. Switch or edit connections anytime from the top-left connection menu or **Connection Settings**.
-
-### Dashboard and Filesystem
-
-**Home** displays context volume, daily token usage, retrieval calls, and submission trends:
-
-![Home: context data volume, token usage, and retrieval calls](/quickstart/studio/home-en.jpg)
-
-Open **Filesystem** to expand `resources` (shared/project documents), `user` (user memories), and `agent` (shared skills and tools). Select any file to preview or inspect raw source, copy its `viking://` URI, upload new files via **Add resource**, or access [Snapshots](../guides/snapshots.md) and [OVPack](../guides/ovpack.md) from the toolbar:
-
-![Filesystem: reading the Lighthouse project resource](/quickstart/studio/files-en.jpg)
-
-### Retrieval and Task Center
-
-Open **Retrieval** to test queries against a chosen scope (such as `viking://resources/lighthouse-demo`):
-
-![Retrieval: results scoped to the Lighthouse directory](/quickstart/studio/retrieval-en.jpg)
-
-| Method | When to Use |
-| --- | --- |
-| `find` | Semantic search for a standalone query |
-| `search` | Session-aware retrieval incorporating conversation intent |
-| `grep` | Exact text or regular-expression matching inside files |
-| `glob` | Path-pattern matching across URIs |
-
-Each result shows its URI, description, context layer, and score; click through to verify claims against source text.
-
-Open **Task Center** to monitor asynchronous resource imports, session commits, and index rebuilds—including pipeline stage progress, duration, and execution logs:
-
-![Task details: completed resource processing and its pipeline steps](/quickstart/studio/task-en.jpg)
-
-### Other Studio Pages
-
-| Page | Purpose | Learn More |
-| --- | --- | --- |
-| **Sessions** | Browse conversation records and memory changes from commits | [Memory and Sessions](../guides/memory-and-sessions.md) |
-| **VikingBot** | Chat with the built-in agent (requires `--with-bot`) | [VikingBot](../agents/vikingbot.md) |
-| **Skills** | Browse and manage reusable Agent Skills | [Skills](../guides/skills.md) |
-| **Compile** | Compile sources into Wikis or other outputs (requires Compile Runtime) | [Context Compilation](../guides/context-compilation.md) |
-| **Scheduled Sync** | Manage periodic resource watch jobs | [Resources & Content API](../reference/api/resources.md) |
-| **Request Logs / Monitoring** | Inspect requests, queue health, models, and storage status | [Monitoring](../operate/observability/monitoring.md) |
-| **Gateway** | Manage model upstreams, context profiles, and gateway keys | [Gateway Overview](../agents/gateway/overview.md) |
-
-Visible pages and data scopes depend on server configuration and permissions (see [Access Control](../operate/security/access-control.md)).
-
 ## Troubleshooting
 
 | Symptom | Resolution |
@@ -191,10 +132,9 @@ Visible pages and data scopes depend on server configuration and permissions (se
 | Command prompts for a language | Run `ov language en` or `ov language zh-CN` (or set `OPENVIKING_LANG`). |
 | Connection or auth error | Check `ov config show`, run `ov config validate`, and verify key type in [Authentication](../operate/security/authentication.md). |
 | `ov chat` returns `404` | Target service does not expose VikingBot; start local server with `--with-bot` or use an external agent with `ov`. |
-| Directory overview missing | Check task status in Task Center; overview generation depends on processing mode (see [Context Model](../concepts/context-model.md)). |
 
 ## Next Steps
 
+- Browse context, run queries, and monitor tasks visually in [Web Studio](studio.md).
 - Connect your coding agent in one prompt: [Agent Onboarding](agent-onboarding.md).
 - Import and organize your own project corpus: [Resources](../guides/resources.md).
-- Tune and evaluate retrieval quality: [Retrieval Guide](../guides/retrieval.md).

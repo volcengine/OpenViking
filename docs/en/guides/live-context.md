@@ -207,4 +207,4 @@ The **Arranger** page in OpenViking Studio shares the same APIs and mount databa
 - [Live Context and MCP API](../reference/api/live-context-and-mcp.md) — full REST endpoints, SDK methods, and credential handling
 - [MCP Clients](../agents/mcp.md) — connecting external agents to OpenViking's MCP endpoint
 - [Agent Onboarding](../getting-started/agent-onboarding.md) — letting an agent discover and read live nodes
-- [CLI and Studio](../getting-started/cli-and-studio.md) — installing `ov` CLI and opening Studio
+- [CLI Setup](../getting-started/cli.md) & [Web Studio](../getting-started/studio.md) — installing `ov` CLI and opening Studio

@@ -12,7 +12,7 @@ For full HTTP, SDK, and CLI parameter schemas, see [Snapshots, OVPack, and Asset
 
 ## Quick Walkthrough: Commit, Diff, Preview, and Restore
 
-Use an isolated directory to verify the full **commit → modify → diff → dry-run → restore → reindex** loop (connect first via [CLI and Studio](../getting-started/cli-and-studio.md)):
+Use an isolated directory to verify the full **commit → modify → diff → dry-run → restore → reindex** loop (connect first via [CLI Setup](../getting-started/cli.md)):
 
 ```bash
 # 1. Write v1 and commit

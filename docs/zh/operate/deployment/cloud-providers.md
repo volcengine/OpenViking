@@ -16,7 +16,7 @@ OpenViking 与云平台的配合方式分为两种：直接将客户端连接到
 
 **连接 `ov` CLI：**
 
-1. 按 [CLI 与 Web Studio](../../getting-started/cli-and-studio.md) 安装 `ov`。
+1. 按 [CLI 入门](../../getting-started/cli.md) 安装 `ov`。
 2. 运行 `ov config`，新增连接并依次选择 **OpenViking 托管服务** → **BytePlus**，填写 API Key 并设为当前生效配置。
 3. 运行 `ov health` 确认连通，随后按[快速开始](../../getting-started/quickstart.md)验证导入与检索。
 

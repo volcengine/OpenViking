@@ -81,7 +81,7 @@ In the **Team edition**, the flow is condensed into three turns and two decision
 
 ## Let an Agent Deploy OpenViking Server
 
-If you want a coding agent to install, configure, validate, and start a self-hosted `openviking-server` for you, give the agent this SOP (for client-only `ov` setup, use [CLI & Studio](cli-and-studio.md)):
+If you want a coding agent to install, configure, validate, and start a self-hosted `openviking-server` for you, give the agent this SOP (for client-only `ov` setup, use [CLI Setup](cli.md)):
 
 ### Operating Principles
 
@@ -143,4 +143,4 @@ Only add optional fields (`dimension`, `api_version`, `max_concurrent`, `tempera
 
 - Browse per-agent integration guides in [Agent Integrations Overview](../agents/overview.md).
 - Configure production servers in [Self-Hosted Deployment](../operate/deployment/self-hosted.md) and [Server Configuration](../reference/config/server.md).
-- Manage connections and browse context visually in [CLI & Studio](cli-and-studio.md).
+- Manage CLI connections in [CLI Setup](cli.md) or browse context visually in [Web Studio](studio.md).

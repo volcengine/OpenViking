@@ -109,7 +109,7 @@ const agents = [
         </a>
       </section>
       <div class="install-strip">
-        <div><span class="status-dot" /><span>{{ t('Have a server? Start with the CLI.', '已有服务？从 CLI 开始。') }}</span><a :href="link('getting-started/cli-and-studio')">{{ t('Connection guide', '连接指南') }} ↗</a></div>
+        <div><span class="status-dot" /><span>{{ t('Have a server? Start with the CLI.', '已有服务？从 CLI 开始。') }}</span><a :href="link('getting-started/cli')">{{ t('Connection guide', '连接指南') }} ↗</a></div>
         <button @click="copyInstall" :aria-label="t('Copy CLI install command', '复制 CLI 安装命令')"><code><span aria-hidden="true">$ </span>{{ install }}</code><span aria-live="polite">{{ copyError ? t('Select to copy', '请选中复制') : copied ? t('Copied', '已复制') : t('Copy', '复制') }}</span></button>
       </div>
 
