@@ -7,10 +7,10 @@ import tempfile
 from typing import Literal, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.responses import Response as FastAPIResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
 from openviking.core.path_variables import resolve_path_variables
@@ -42,6 +42,19 @@ class FullDumpBackupRequest(BaseModel):
     max_part_size: Optional[int] = None
 
 
+class FullDumpUpload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1, max_length=1024)
+    temp_file_id: str = Field(min_length=1, max_length=128)
+
+
+class FullDumpRestoreRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    files: list[FullDumpUpload] = Field(min_length=1, max_length=100_000)
+
+
 @router.post("/backup-full", status_code=202)
 @require_auth_role(Role.ROOT)
 async def backup_full_dump(
@@ -52,6 +65,30 @@ async def backup_full_dump(
     result = await get_service().pack_tasks.submit(
         "backup_full", {"max_part_size": body.max_part_size if body else None}, ctx
     )
+    return Response(status="ok", result=result)
+
+
+@router.post("/upload-full")
+@require_auth_role(Role.ROOT)
+async def upload_full_dump_file(
+    request: Request,
+    file: UploadFile = File(...),
+    ctx: RequestContext = Depends(get_request_context),
+):
+    # The transport path comes from the restore request, never the multipart filename.
+    file.filename = "full-dump-part"
+    upload_id = await get_service().pack_tasks.upload_full_file(file, ctx)
+    return Response(status="ok", result={"temp_file_id": upload_id})
+
+
+@router.post("/restore-full", status_code=202)
+@require_auth_role(Role.ROOT)
+async def restore_full_dump(
+    request: Request,
+    body: FullDumpRestoreRequest,
+    ctx: RequestContext = Depends(get_request_context),
+):
+    result = await get_service().pack_tasks.submit("restore_full", body.model_dump(), ctx)
     return Response(status="ok", result=result)
 
 
@@ -125,6 +162,7 @@ class RestoreRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    full: bool = False
     temp_file_id: Optional[str] = None
     manifest_temp_file_id: Optional[str] = None
     part_temp_file_ids: Optional[list[str]] = None
@@ -376,11 +414,31 @@ async def restore_ovpack(
     ctx: RequestContext = Depends(get_request_context),
 ):
     """Restore single backup .ovpack file or multi-part backup OVPack bundle."""
-    await _require_single_admin_account(request, ctx)
     service = get_service()
+    if body.full:
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Full dump requires ROOT")
+        if (
+            body.temp_file_id is not None
+            or body.manifest_temp_file_id is None
+            or body.part_temp_file_ids is None
+        ):
+            raise InvalidArgumentError(
+                "Full restore requires manifest_temp_file_id and part_temp_file_ids"
+            )
+        result = await service.pack_tasks.submit_full_restore(
+            body.manifest_temp_file_id, body.part_temp_file_ids, ctx
+        )
+        return FastAPIResponse(
+            Response(status="ok", result=result).model_dump_json(),
+            status_code=202,
+            media_type="application/json",
+        )
+    await _require_single_admin_account(request, ctx)
     is_bundle = _validate_pack_upload_input(body)
     if not body.wait:
         args = body.model_dump(exclude={"wait"}, exclude_none=True)
+        args.pop("full", None)
         args["backup_type"] = "data"
         result = await service.pack_tasks.submit("restore", args, ctx)
         return Response(status="ok", result=result)

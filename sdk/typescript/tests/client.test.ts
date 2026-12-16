@@ -8,10 +8,14 @@ import {
   readFile,
   readdir,
   rm,
+  truncate,
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import fsSync from "node:fs";
+import fsPromises from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { strFromU8, unzipSync } from "fflate";
 import {
   OpenVikingClient,
@@ -26,7 +30,94 @@ const ok = (result: unknown) =>
     headers: { "Content-Type": "application/json" },
   });
 
+const supportsFileBackedBlob = typeof fsSync.openAsBlob === "function";
+
 describe("OpenVikingClient", () => {
+  it("rejects full dump upload before requests when file-backed Blob is unavailable", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "openviking-no-stream-"));
+    const descriptor = Object.getOwnPropertyDescriptor(fsSync, "openAsBlob");
+    try {
+      const path = join(directory, "dump.zip");
+      await writeFile(path, "dump");
+      Object.defineProperty(fsSync, "openAsBlob", {
+        ...descriptor,
+        value: undefined,
+      });
+      syncBuiltinESMExports();
+      const fetcher = vi.fn<typeof fetch>();
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: fetcher,
+      });
+      await expect(client.uploadFullOVPackFile(path)).rejects.toThrow(
+        "fs.openAsBlob",
+      );
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally {
+      if (descriptor) Object.defineProperty(fsSync, "openAsBlob", descriptor);
+      else Reflect.deleteProperty(fsSync, "openAsBlob");
+      syncBuiltinESMExports();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(!supportsFileBackedBlob)(
+    "submits full dump tasks and uploads large entries without buffering them",
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), "openviking-full-dump-"));
+      const size = 2 ** 31 + 1;
+      const readFileSpy = vi
+        .spyOn(fsPromises, "readFile")
+        .mockRejectedValue(new Error("Full dump upload must not call readFile"));
+      syncBuiltinESMExports();
+      try {
+        const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+          const path = new URL(String(input)).pathname;
+          if (path === "/api/v1/pack/backup") {
+            expect(JSON.parse(String(init?.body))).toEqual({
+              full: true, wait: false,
+              max_part_size: 2048,
+            });
+            return ok({ task_id: "backup", status: "accepted" });
+          }
+          if (path === "/api/v1/resources/temp_upload") {
+            expect((init?.body as FormData).get("purpose")).toBe("full_dump");
+            expect((init?.body as FormData).get("upload_mode")).toBe("shared");
+            const file = (init?.body as FormData).get("file") as Blob;
+            expect(file.size).toBe(size);
+            expect(await file.slice(0, 14).text()).toBe("full-dump-data");
+            return ok({ temp_file_id: "shared" });
+          }
+          expect(path).toBe("/api/v1/pack/restore");
+          expect(JSON.parse(String(init?.body))).toEqual({
+            full: true, wait: false, manifest_temp_file_id: "shared", part_temp_file_ids: ["a-id", "z-id"],
+          });
+          return ok({ task_id: "restore", status: "accepted" });
+        });
+        const client = new OpenVikingClient({
+          baseUrl: "https://example.com",
+          fetch: fetcher,
+        });
+        expect(await client.backupFullOVPack({ maxPartSize: 2048 }))
+          .toEqual({ task_id: "backup", status: "accepted" });
+        const path = join(directory, "full-dump.json");
+        await writeFile(path, "full-dump-data");
+        await truncate(path, size);
+        const id = await client.uploadFullOVPackFile(path);
+        expect(await client.restoreFullOVPack({
+          "z/part.ovpack": "z-id", "full-dump.json": id, "a/part.ovpack": "a-id",
+        }))
+          .toEqual({ task_id: "restore", status: "accepted" });
+        expect(readFileSpy).not.toHaveBeenCalled();
+        expect(fetcher).toHaveBeenCalledTimes(3);
+      } finally {
+        readFileSpy.mockRestore();
+        syncBuiltinESMExports();
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

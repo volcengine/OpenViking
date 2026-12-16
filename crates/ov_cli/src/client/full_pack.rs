@@ -1,11 +1,11 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
-use std::io;
+use std::io::{self, BufReader};
 use std::path::Path;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use super::{DownloadLimiter, Error, HttpClient, Result, TimeoutConfig};
 
@@ -21,6 +21,18 @@ struct Artifact {
     path: String,
     size: u64,
     sha256: String,
+}
+
+#[derive(Deserialize)]
+struct Manifest {
+    kind: String,
+    version: u64,
+    files: BTreeMap<String, Part>,
+}
+
+#[derive(Deserialize)]
+struct Part {
+    size: u64,
 }
 
 fn valid_names<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
@@ -48,6 +60,53 @@ fn valid_transfer_names<'a>(names: impl IntoIterator<Item = &'a str>, manifest: 
             name.match_indices('/')
                 .any(|(end, _)| seen.contains(&name[..end]))
         })
+}
+
+fn archive_inventory(archive: &mut ZipArchive<File>) -> Result<Vec<(String, u64)>> {
+    let manifest: Manifest = {
+        let entry = stored_entry(archive, MANIFEST)?;
+        serde_json::from_reader(BufReader::new(entry))?
+    };
+    if manifest.kind != "openviking.full-dump"
+        || manifest.version != 1
+        || manifest.files.contains_key(MANIFEST)
+        || archive.len() != manifest.files.len() + 1
+        || !valid_names(archive.file_names())
+    {
+        return Err(Error::Parse("Invalid full OVPack inventory".into()));
+    }
+    let mut entries = Vec::with_capacity(archive.len());
+    for name in std::iter::once(MANIFEST).chain(manifest.files.keys().map(String::as_str)) {
+        let entry = stored_entry(archive, name)?;
+        if manifest
+            .files
+            .get(name)
+            .is_some_and(|part| part.size != entry.size())
+        {
+            return Err(Error::Parse(format!(
+                "Full OVPack entry size mismatch: {name}"
+            )));
+        }
+        entries.push((name.to_owned(), entry.size()));
+    }
+    Ok(entries)
+}
+
+fn stored_entry<'a>(
+    archive: &'a mut ZipArchive<File>,
+    name: &str,
+) -> Result<zip::read::ZipFile<'a>> {
+    let entry = archive.by_name(name)?;
+    if !entry.is_file()
+        || entry
+            .unix_mode()
+            .is_some_and(|mode| !matches!(mode & 0o170_000, 0 | 0o100_000))
+        || entry.compression() != CompressionMethod::Stored
+        || entry.size() != entry.compressed_size()
+    {
+        return Err(Error::Parse(format!("Invalid full OVPack entry: {name}")));
+    }
+    Ok(entry)
 }
 
 impl HttpClient {
@@ -185,5 +244,104 @@ impl HttpClient {
         archive.finish()?;
         output.persist_noclobber(target).map_err(|err| err.error)?;
         Ok(json!({"task_id": task_id.to_string(), "path": to}))
+    }
+
+    pub async fn restore_full_dump(&self, source: &str) -> Result<Value> {
+        let source_path = Path::new(source);
+        if source_path.is_dir()
+            || source_path.file_name().and_then(|name| name.to_str()) == Some(MANIFEST)
+        {
+            return self.restore_full_dump_directory(source_path).await;
+        }
+        let mut archive = ZipArchive::new(File::open(source)?)?;
+        let entries = archive_inventory(&mut archive)?;
+        let staging = tempfile::tempdir()?;
+        let part = staging.path().join("part");
+        let mut files = Vec::with_capacity(entries.len());
+        for (name, size) in entries {
+            {
+                // The archive path goes only to the server, never to the local filesystem.
+                let mut entry = archive.by_name(&name)?;
+                if io::copy(&mut entry, &mut File::create(&part)?)? != size {
+                    return Err(Error::Parse(format!(
+                        "Full OVPack entry size mismatch: {name}"
+                    )));
+                }
+            }
+            files.push((name, self.upload_full_dump_part(&part).await?));
+        }
+        self.submit_full_dump_uploads(files).await
+    }
+
+    async fn upload_full_dump_part(&self, path: &Path) -> Result<String> {
+        let uploaded = self
+            .create_uploader()
+            .upload_file(
+                path,
+                "/api/v1/resources/temp_upload",
+                &[("upload_mode", "shared"), ("purpose", "full_dump")],
+                self.timeout
+                    .max(TimeoutConfig::for_upload().calculate(path)?),
+            )
+            .await?;
+        uploaded["temp_file_id"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| Error::Parse("Missing full dump upload ID".into()))
+    }
+
+    async fn restore_full_dump_directory(&self, source: &Path) -> Result<Value> {
+        let manifest_path = if source.is_dir() {
+            source.join(MANIFEST)
+        } else {
+            source.to_path_buf()
+        };
+        let manifest: Manifest =
+            serde_json::from_reader(BufReader::new(File::open(&manifest_path)?))?;
+        if manifest.kind != "openviking.full-dump"
+            || manifest.version != 1
+            || manifest.files.contains_key(MANIFEST)
+            || !valid_names(
+                std::iter::once(MANIFEST).chain(manifest.files.keys().map(String::as_str)),
+            )
+        {
+            return Err(Error::Parse("Invalid full OVPack inventory".into()));
+        }
+        let directory = manifest_path
+            .parent()
+            .unwrap_or(Path::new("."))
+            .to_path_buf();
+        let canonical = std::fs::canonicalize(&directory)?;
+        let mut paths = vec![(MANIFEST.to_owned(), manifest_path)];
+        for (name, metadata) in manifest.files {
+            let path = directory.join(&name);
+            if !path.is_file()
+                || !std::fs::canonicalize(&path)?.starts_with(&canonical)
+                || std::fs::metadata(&path)?.len() != metadata.size
+            {
+                return Err(Error::Parse(format!(
+                    "Missing or invalid full OVPack file: {name}"
+                )));
+            }
+            paths.push((name, path));
+        }
+        let mut files = Vec::with_capacity(paths.len());
+        for (name, path) in paths {
+            files.push((name, self.upload_full_dump_part(&path).await?));
+        }
+        self.submit_full_dump_uploads(files).await
+    }
+
+    async fn submit_full_dump_uploads(&self, files: Vec<(String, String)>) -> Result<Value> {
+        let manifest_id = &files[0].1;
+        let part_ids: Vec<_> = files.iter().skip(1).map(|(_, id)| id).collect();
+        self.post(
+            "/api/v1/pack/restore",
+            &json!({
+                "full": true, "wait": false,
+                "manifest_temp_file_id": manifest_id, "part_temp_file_ids": part_ids,
+            }),
+        )
+        .await
     }
 }

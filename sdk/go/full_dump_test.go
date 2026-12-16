@@ -27,6 +27,25 @@ func TestFullDumpTransport(t *testing.T) {
 			_, _ = w.Write([]byte(`{"status":"ok","result":{"task_id":"backup","status":"accepted"}}`))
 		case "/api/v1/pack/download/backup/manifest":
 			_, _ = w.Write([]byte("full-dump-data"))
+		case "/api/v1/resources/temp_upload":
+			file, _, err := r.FormFile("file")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_ = file.Close()
+			if r.FormValue("upload_mode") != "shared" || r.FormValue("purpose") != "full_dump" {
+				t.Errorf("invalid upload purpose")
+			}
+			_, _ = w.Write([]byte(`{"status":"ok","result":{"temp_file_id":"shared"}}`))
+		case "/api/v1/pack/restore":
+			body := readJSONBody(t, r)
+			parts := body["part_temp_file_ids"].([]any)
+			if body["full"] != true || body["manifest_temp_file_id"] != "shared" || len(parts) != 2 || parts[0] != "a-id" || parts[1] != "z-id" {
+				t.Errorf("body = %v", body)
+			}
+			w.WriteHeader(202)
+			_, _ = w.Write([]byte(`{"status":"ok","result":{"task_id":"restore","status":"accepted"}}`))
 		default:
 			t.Errorf("path = %s", r.URL.Path)
 			w.WriteHeader(404)
@@ -47,7 +66,17 @@ func TestFullDumpTransport(t *testing.T) {
 	if string(data) != "full-dump-data" {
 		t.Fatalf("data = %q", data)
 	}
-	if calls != 2 {
+	id, err := client.UploadFullOVPackFile(ctx, path)
+	if err != nil || id != "shared" {
+		t.Fatalf("upload = %q, err = %v", id, err)
+	}
+	result, err = client.RestoreFullOVPack(ctx, map[string]string{
+		"z/part.ovpack": "z-id", "full-dump.json": id, "a/part.ovpack": "a-id",
+	})
+	if err != nil || result["task_id"] != "restore" {
+		t.Fatalf("result = %v, err = %v", result, err)
+	}
+	if calls != 4 {
 		t.Fatalf("calls = %d", calls)
 	}
 }

@@ -7,21 +7,37 @@ The OVPack API imports, exports, backs up, and restores OpenViking data.
 Full dump transfers all registered accounts, including identities and groups,
 account settings, content, ACLs, frozen-file policy, MCP documents and live-context
 bindings. It excludes deployment configuration, API keys, watch control files and
-derived relations. Protect dumps that contain secrets from settings or MCP connections.
+derived relations. Existing target API keys and target-only identities survive;
+saved accounts' content scopes, settings and MCP documents are replaced. Dumps may
+contain secrets from settings and MCP connections; protect them like source storage.
 
-Full backup uses the same backup and download endpoints as account bundles, requires
-ROOT, and returns HTTP 202 with a task ID. Query the task for completion.
+Full mode uses the same upload, download, backup and restore endpoints as account
+bundles, and requires ROOT. Both full submissions return HTTP 202 with
+`{"status":"ok","result":{"task_id":"…","status":"accepted"}}`. Query the task
+explicitly; full submission never waits for execution, regardless of `wait`.
 
 | Method | Path | Input or result |
 |---|---|---|
 | POST | `/api/v1/pack/backup` | JSON `{"full":true,"wait":false,"max_part_size":268435456}`; always includes vectors |
-| GET | `/api/v1/tasks/{task_id}` | Status; a successful backup returns `result.download_path` |
+| GET | `/api/v1/tasks/{task_id}` | Status; a successful backup returns `result.download_path`, and a successful restore returns `result.restored=true` |
 | GET | `/api/v1/pack/download/{task_id}` | For account bundles and full dumps, `result.files`: ordered entries with `path`, `size`, `sha256`, `download_path`; single-file account backups retain their byte response |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | The account `manifest.json` or full `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | One file after the manifest, numbered from 1 |
+| POST | `/api/v1/resources/temp_upload` | Multipart `file`, `upload_mode=shared`, `purpose=full_dump`; keep `result.temp_file_id` |
+| POST | `/api/v1/pack/restore` | JSON `{"full":true,"wait":false,"manifest_temp_file_id":"shared_…","part_temp_file_ids":["shared_…",…]}` |
 
-Download each indexed file, verify its SHA-256, and preserve the relative paths.
-Artifacts are available to the submitter after completion and expire with the task.
+For full restore, upload `full-dump.json` as the manifest and order all other
+upload IDs by their relative paths in ascending ASCII order. The server derives
+the paths from the manifest and checks the part count. All uploads must finish
+before submitting either account or full restore. The previous `backup-full`,
+`download-full`, `upload-full` and `restore-full` routes remain compatibility
+entry points; they share the same task and transfer implementation.
+
+When using HTTP directly, download each indexed file and check its SHA-256. Keep
+the relative paths when storing or restoring `full-dump.json` and its referenced account bundles. Backup
+files are available to the submitter after completion and expire with the task.
+Restore uploads must belong to the submitting ROOT identity. The server validates
+the complete inventory, file checksums and account bundles before changing data.
 
 The default limits are 512 MiB per file (`temp_upload.shared_max_size_bytes`),
 32 GiB per dump (`pack.full_dump_max_bytes`), 10,000 files
@@ -29,27 +45,48 @@ The default limits are 512 MiB per file (`temp_upload.shared_max_size_bytes`),
 (`pack.full_dump_manifest_max_bytes`). `max_part_size` is a target for inner
 OVPack parts. A file that exceeds the upload limit causes the backup task to
 fail before it publishes any files. Allow server disk space to stage the dump.
-Stop business, background, and external storage writers before submitting a full
-backup, and keep them stopped through queueing and execution.
+Full restore currently requires local VikingFS and an exclusive workspace
+process lock; shared or clustered filesystems are not supported for full restore.
+
+Before submitting a backup or starting a restore, stop business writes,
+background writers and external storage writes. Keep them stopped through
+queueing and execution; the server does not stop them. If a restore fails after
+writing begins, the result can contain `target_may_be_partial: true`. There is
+no cross-provider rollback or automatic replay after that point. Keep writers
+stopped until the original task terminates and retry with the same unchanged dump.
 
 ```bash
 ov backup --full --sudo --max-part-size 256MB
 ov task status <backup-task-id> --sudo
 # After the backup task completes:
 ov download <backup-task-id> ./full-dump.ovpack --sudo
+ov restore ./full-dump.ovpack --full --sudo
+ov task status <restore-task-id> --sudo
 ```
 
 `--sudo` selects the configured `root_api_key`. `download` verifies each
 part and writes a single `.ovpack` at a new path. The archive uses ZIP/ZIP64 with
-stored entries for `full-dump.json` and the account bundles. `download` supports
+stored entries for `full-dump.json` and the account bundles. Use `restore --full`
+to restore it; the CLI uploads the entries individually. `download` supports
 `--max-download-mbps` (default 20 MB/s, 0 unlimited).
 
 `ov download <task-id> ./backup-directory` also saves either kind of bundle as a
-directory.
+directory. Restore an account directory with `ov restore ./backup-directory`;
+restore a full directory with `ov restore ./backup-directory --full --sudo`.
 `download-full` remains available for the single-file full dump output.
 
-SDKs expose backup task submission and indexed downloads. See the Python, Go,
-and TypeScript SDK READMEs for method names.
+SDK backup methods return the task; restore methods take a map of relative paths
+to IDs from the dedicated upload method and return the restore task. Query either
+task with the existing task status method.
+
+| SDK | Backup / restore | File transfer |
+|---|---|---|
+| Python | `backup_full_ovpack(max_part_size=…)`, `restore_full_ovpack(uploads)` | `get_full_ovpack_index`, `download_full_ovpack_file`, `upload_full_ovpack_file` |
+| Go | `BackupFullOVPack(ctx, maxPartSize)`, `RestoreFullOVPack(ctx, uploads)` | `GetFullOVPackIndex`, `DownloadFullOVPackFile`, `UploadFullOVPackFile` |
+| TypeScript | `backupFullOVPack({maxPartSize})`, `restoreFullOVPack(uploads)` | `getFullOVPackIndex`, `downloadFullOVPackFile`, `uploadFullOVPackFile` |
+
+Go uses the server default part size when `maxPartSize` is zero.
+TypeScript file upload uses `fs.openAsBlob` (Node.js 20+).
 
 ## Asynchronous operations
 

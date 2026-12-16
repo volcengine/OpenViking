@@ -22,6 +22,8 @@ _API_KEY_ROOT_ALLOWED_PATHS = {
     "/api/v1/system/wait",
     "/api/v1/debug/health",
     "/api/v1/pack/backup-full",
+    "/api/v1/pack/restore-full",
+    "/api/v1/pack/upload-full",
 }
 _API_KEY_ROOT_ALLOWED_PREFIXES = (
     "/api/v1/admin",
@@ -55,13 +57,17 @@ async def root_pack_check_path(request: Request) -> str:
     path = request.url.path
     if request.method != "POST":
         return path
-    if path == "/api/v1/pack/backup":
+    if path in {"/api/v1/pack/backup", "/api/v1/pack/restore"}:
         try:
             body = await request.json()
         except ValueError:
             return path
         if isinstance(body, dict) and body.get("full") is True:
             return f"{path}-full"
+    elif path == "/api/v1/resources/temp_upload":
+        form = await request.form()
+        if form.get("purpose") == "full_dump":
+            return "/api/v1/pack/upload-full"
     return path
 
 

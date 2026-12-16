@@ -238,7 +238,9 @@ class FullDump:
             if staging.exists():
                 await _disk(shutil.rmtree, staging)
 
-    async def restore(self, source: str, ctx: RequestContext, *, maintenance: bool = False):
+    async def restore(
+        self, source: str, ctx: RequestContext, *, maintenance: bool = False, before_write=None
+    ):
         """Caller asserts all writers are stopped and will stay stopped through retry."""
         self._require(ctx)
         if maintenance is not True:
@@ -246,9 +248,9 @@ class FullDump:
                 "Full dump restore requires quiesced writers and maintenance=True"
             )
         async with self.pack.full_dump_maintenance():
-            return await self._restore(source, ctx)
+            return await self._restore(source, ctx, before_write=before_write)
 
-    async def _restore(self, source: str, ctx: RequestContext):
+    async def _restore(self, source: str, ctx: RequestContext, *, before_write=None):
         """Validate every archive before creating identities or replacing any data."""
         self._require(ctx)
         self.pack.account_manager.require_writable()
@@ -401,6 +403,8 @@ class FullDump:
                 if required_files != set(manifest["files"]):
                     raise InvalidArgumentError("Full dump inventory does not match its bundles")
                 # All archive and configuration validation has completed before the first write.
+                if prepared and before_write is not None:
+                    await before_write()
                 for (
                     record,
                     account_ctx,

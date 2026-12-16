@@ -2619,6 +2619,29 @@ class AsyncHTTPClient:
             body["max_part_size"] = max_part_size
         return self._handle_response(await self._request("POST", "/api/v1/pack/backup", json=body))
 
+    async def upload_full_ovpack_file(self, file_path: str) -> str:
+        """ROOT only. Upload one full dump file for a subsequent restore."""
+        with open(file_path, "rb") as file:
+            response = await self._request(
+                "POST",
+                "/api/v1/resources/temp_upload",
+                data={"upload_mode": "shared", "purpose": "full_dump"},
+                files={"file": (Path(file_path).name, file, "application/octet-stream")},
+            )
+        return str(self._handle_response(response)["temp_file_id"])
+
+    async def restore_full_ovpack(self, uploads: Dict[str, str]) -> Dict[str, Any]:
+        """Submit a ROOT restore from relative path to upload ID mappings."""
+        body = {
+            "full": True,
+            "wait": False,
+            "manifest_temp_file_id": uploads["full-dump.json"],
+            "part_temp_file_ids": [
+                uploads[path] for path in sorted(uploads) if path != "full-dump.json"
+            ],
+        }
+        return self._handle_response(await self._request("POST", "/api/v1/pack/restore", json=body))
+
     async def get_full_ovpack_index(self, task_id: str) -> Dict[str, Any]:
         """Get the file index of a completed full backup."""
         return self._handle_response(
@@ -4151,6 +4174,12 @@ class SyncHTTPClient:
 
     def backup_full_ovpack(self, *, max_part_size: Optional[int] = None) -> Dict[str, Any]:
         return run_async(self._async_client.backup_full_ovpack(max_part_size=max_part_size))
+
+    def restore_full_ovpack(self, uploads: Dict[str, str]) -> Dict[str, Any]:
+        return run_async(self._async_client.restore_full_ovpack(uploads))
+
+    def upload_full_ovpack_file(self, file_path: str) -> str:
+        return run_async(self._async_client.upload_full_ovpack_file(file_path))
 
     def get_full_ovpack_index(self, task_id: str) -> Dict[str, Any]:
         return run_async(self._async_client.get_full_ovpack_index(task_id))

@@ -14,7 +14,7 @@ from openviking.storage.ovpack.format import sha256_file
 from openviking.storage.ovpack.full_dump import _disk, _read_json
 from openviking_cli.exceptions import InvalidArgumentError
 
-FULL_DUMP_TASK_TYPES = frozenset({"pack_backup_full"})
+FULL_DUMP_TASK_TYPES = frozenset({"pack_backup_full", "pack_restore_full"})
 FULL_DUMP_ARTIFACT_DIR = "viking://upload/.full-dump-artifacts"
 MANIFEST = "full-dump.json"
 
@@ -54,6 +54,38 @@ class FullDumpTransfer:
             or sum(sizes.values()) > self.config.full_dump_max_bytes
         ):
             raise InvalidArgumentError("Full dump exceeds its manifest, file or total size limit")
+
+    async def uploaded_sizes(self, files, ctx, *, check_expiry=False):
+        validate_paths([item["path"] for item in files], self.config.full_dump_max_files)
+        if len({item["temp_file_id"] for item in files}) != len(files):
+            raise InvalidArgumentError("Full dump upload IDs must be unique")
+        sizes = {}
+        for item in files:
+            sizes[item["path"]] = await self.store.full_dump_upload_size(
+                item["temp_file_id"], ctx, check_expiry=check_expiry
+            )
+        self.check_sizes(sizes)
+        return sizes
+
+    async def bundle_uploads(self, manifest_id, part_ids, ctx):
+        size = await self.store.full_dump_upload_size(manifest_id, ctx, check_expiry=True)
+        self.check_sizes({MANIFEST: size})
+        resolved = await self.store.resolve_for_consume(manifest_id, ctx, purpose="full_dump")
+        try:
+            inventory = await _disk(_manifest_inventory, resolved.local_path)
+        finally:
+            await resolved.cleanup()
+        names = sorted(inventory)
+        validate_paths([MANIFEST, *names], self.config.full_dump_max_files)
+        if len(names) != len(part_ids):
+            raise InvalidArgumentError("Full dump part_temp_file_ids count does not match manifest")
+        return [
+            {"path": MANIFEST, "temp_file_id": manifest_id},
+            *[
+                {"path": name, "temp_file_id": upload_id}
+                for name, upload_id in zip(names, part_ids, strict=True)
+            ],
+        ]
 
     async def archive(self, task_id, args, ctx, vfs, write_chunks):
         root = f"{FULL_DUMP_ARTIFACT_DIR}/{task_id}"
@@ -106,5 +138,41 @@ class FullDumpTransfer:
             with suppress(AGFSNotFoundError):
                 await vfs.remove_files(root, recursive=True, ctx=ctx)
             raise
+        finally:
+            await _disk(shutil.rmtree, directory)
+
+    async def restore(self, files, ctx, before_write):
+        from openviking.service.pack_tasks import build_store_part_resolver
+
+        sizes = await self.uploaded_sizes(files, ctx)
+        uploads = {item["path"]: item["temp_file_id"] for item in files}
+        positions = {name: pos for pos, name in enumerate(uploads, 1)}
+        resolve_part = build_store_part_resolver(
+            self.store, list(uploads.values()), ctx, purpose="full_dump"
+        )
+        directory = Path(tempfile.mkdtemp(prefix="ov-full-restore-"))
+
+        async def materialize(name):
+            async with resolve_part(positions[name]) as local_path:
+                target = directory / name
+                if Path(local_path).stat().st_size != sizes[name]:
+                    raise InvalidArgumentError("Full dump upload length changed")
+                await _disk(target.parent.mkdir, parents=True, exist_ok=True)
+                # The upload store and this staging directory share the temp filesystem.
+                await _disk(Path(local_path).replace, target)
+
+        try:
+            await materialize(MANIFEST)
+            inventory = await _disk(_manifest_inventory, directory / MANIFEST)
+            if set(inventory) != sizes.keys() - {MANIFEST}:
+                raise InvalidArgumentError("Full dump uploads do not match manifest inventory")
+            for name, entry in inventory.items():
+                if not isinstance(entry, dict) or entry.get("size") != sizes[name]:
+                    raise InvalidArgumentError("Full dump upload length does not match manifest")
+                await materialize(name)
+            # FullDump verifies the inventory SHA-256 and all account bundles before before_write.
+            await self.dump.restore(
+                str(directory), ctx, maintenance=True, before_write=before_write
+            )
         finally:
             await _disk(shutil.rmtree, directory)

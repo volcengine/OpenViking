@@ -222,7 +222,7 @@ pub(crate) async fn run() {
         let (title, message, actions) = match language {
             i18n::Language::En => (
                 "Command Error",
-                "--sudo is only supported for admin, system, reindex, backup --full, download, download-full, task status, and task list commands.",
+                "--sudo is only supported for admin, system, reindex, backup/restore --full, download-full, task status, and task list commands.",
                 vec![
                     error_ui::ErrorAction::new("ov admin --help", "Show admin commands"),
                     error_ui::ErrorAction::new("ov system --help", "Show system commands"),

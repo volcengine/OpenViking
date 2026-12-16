@@ -1402,6 +1402,34 @@ export class OpenVikingClient {
     });
   }
 
+  /** Upload one local file for a subsequent ROOT restore. */
+  async uploadFullOVPackFile(source: string): Promise<string> {
+    const file = await nodePathToBlob(source, {
+      allowDirectory: false,
+      requireFileBackedBlob: true,
+    });
+    if (!file)
+      throw new Error("Full dump entry must be an existing Node.js local file");
+    const form = new FormData();
+    form.set("file", file.blob, file.filename);
+    form.set("upload_mode", "shared");
+    form.set("purpose", "full_dump");
+    const result = await this.request<{ temp_file_id: string }>(
+      "POST", "/api/v1/resources/temp_upload", { form },
+    );
+    return result.temp_file_id;
+  }
+
+  /** Submit a ROOT restore from relative path to upload ID mappings. */
+  restoreFullOVPack(uploads: Record<string, string>): Promise<JsonObject> {
+    if (!uploads["full-dump.json"])
+      throw new TypeError("full-dump.json upload is required");
+    return this.request("POST", "/api/v1/pack/restore", { body: {
+      full: true, wait: false, manifest_temp_file_id: uploads["full-dump.json"],
+      part_temp_file_ids: Object.keys(uploads).filter(path => path !== "full-dump.json").sort().map(path => uploads[path]),
+    } });
+  }
+
   getFullOVPackIndex(taskId: string): Promise<JsonObject> {
     return this.request("GET", `/api/v1/pack/download/${pathPart(taskId)}`);
   }

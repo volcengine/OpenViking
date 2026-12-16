@@ -54,13 +54,15 @@ logger = get_logger(__name__)
 _CHUNK_SIZE = 8 * 1024 * 1024
 _ARCHIVE_TASK_TYPES = {"pack_export", "pack_backup"}
 _UPLOAD_OPERATIONS = {"import", "restore"}
-_FULL_OPERATIONS = {"backup_full"}
+_FULL_OPERATIONS = {"backup_full", "restore_full"}
 
 
 def build_store_part_resolver(
     store: Any,
     part_temp_file_ids: list[str],
     ctx: RequestContext,
+    *,
+    purpose: str | None = None,
 ):
     """Build a lazy per-part temp-upload resolver that materializes at most one part at a time."""
 
@@ -71,7 +73,10 @@ def build_store_part_resolver(
                 "ovpack bundle part_temp_file_ids is missing requested part",
                 details={"part_index": part_index, "provided": len(part_temp_file_ids)},
             )
-        resolved = await store.resolve_for_consume(part_temp_file_ids[part_index - 1], ctx)
+        options = {"purpose": purpose} if purpose else {}
+        resolved = await store.resolve_for_consume(
+            part_temp_file_ids[part_index - 1], ctx, **options
+        )
         try:
             yield resolved.local_path
         finally:
@@ -109,21 +114,41 @@ class PackTasks(DequeueHandlerBase):
         self.resolve_groups: Callable[[str, str], Awaitable[Iterable[str]]] | None = None
         self.full_dump_factory: Callable[[], Any] | None = None
         self.full_dump_config: Any = None
+        self.full_restore_exclusive: Callable[[], bool] = lambda: False
         self._full_staging = asyncio.Lock()
+        self._full_upload = asyncio.Lock()
 
-    def _full_transfer(self, ctx: RequestContext) -> FullDumpTransfer:
+    async def upload_full_file(self, file, ctx: RequestContext) -> str:
+        store = self._full_transfer("restore_full", ctx).store
+        limit = store.temp_cfg.shared_max_size_bytes
+        if file.size is not None and file.size > limit:
+            raise InvalidArgumentError(f"Upload exceeds size limit ({limit} bytes).")
+        async with self._full_upload:
+            return await run_to_completion(
+                lambda: store.save_upload(file, "shared", ctx, purpose="full_dump")
+            )
+
+    def _full_transfer(self, operation: str, ctx: RequestContext) -> FullDumpTransfer:
         if ctx.role != Role.ROOT:
             raise PermissionDeniedError("Full dump requires ROOT")
         if self.full_dump_factory is None or self.upload_store is None:
             raise NotInitializedError("Full dump task storage")
+        if operation == "restore_full" and not self.full_restore_exclusive():
+            raise FailedPreconditionError(
+                "Full restore requires local VikingFS and an exclusive workspace process lock."
+            )
         return FullDumpTransfer(self.full_dump_factory(), self.upload_store, self.full_dump_config)
 
     async def submit(
         self, operation: str, args: dict[str, Any], ctx: RequestContext
     ) -> dict[str, str]:
+        transfer = None
         if operation in _FULL_OPERATIONS:
-            self._full_transfer(ctx)
-            normalize_max_part_size(args.get("max_part_size"))
+            transfer = self._full_transfer(operation, ctx)
+            if operation == "backup_full":
+                normalize_max_part_size(args.get("max_part_size"))
+            else:
+                await transfer.uploaded_sizes(args["files"], ctx, check_expiry=True)
         elif operation in _UPLOAD_OPERATIONS:
             if operation == "import":
                 validate_public_scope(args["parent"], operation="import", allow_root=True)
@@ -175,6 +200,10 @@ class PackTasks(DequeueHandlerBase):
                 raise
             return {"task_id": task.task_id, "status": "accepted"}
 
+        if operation == "restore_full":
+            upload_ids = [item["temp_file_id"] for item in args["files"]]
+            async with store.hold_pack_uploads(upload_ids, ctx, purpose="full_dump") as leases:
+                return await run_to_completion(lambda: dispatch(leases))
         if operation in _UPLOAD_OPERATIONS:
             if store is None:
                 raise NotInitializedError("OVPack upload storage")
@@ -182,6 +211,11 @@ class PackTasks(DequeueHandlerBase):
             async with store.hold_pack_uploads(upload_ids, ctx) as upload_leases:
                 return await run_to_completion(lambda: dispatch(upload_leases))
         return await run_to_completion(dispatch)
+
+    async def submit_full_restore(self, manifest_id, part_ids, ctx):
+        transfer = self._full_transfer("restore_full", ctx)
+        files = await transfer.bundle_uploads(manifest_id, part_ids, ctx)
+        return await self.submit("restore_full", {"files": files}, ctx)
 
     async def run_archive_sync(
         self, operation: str, args: dict[str, Any], ctx: RequestContext
@@ -237,7 +271,9 @@ class PackTasks(DequeueHandlerBase):
         if not task.is_active():
             return ProcessResult.success()
         result = dict(task.result or {})
-        if task.task_type == "pack_backup_full" and result.get("download_path"):
+        if (task.task_type == "pack_restore_full" and result.get("restored") is True) or (
+            task.task_type == "pack_backup_full" and result.get("download_path")
+        ):
             # The outcome was committed before the previous delivery was acknowledged.
             return ProcessResult.success()
 
@@ -263,6 +299,10 @@ class PackTasks(DequeueHandlerBase):
 
         try:
             if task.stage in {"writing", "files_written"}:
+                if task.task_type == "pack_restore_full":
+                    raise FailedPreconditionError(
+                        "Full restore was interrupted during writes; submit the unchanged dump again."
+                    )
                 raise FailedPreconditionError(
                     "OVPack write was interrupted; submit a fresh task with restore options to retry."
                 )
@@ -283,19 +323,30 @@ class PackTasks(DequeueHandlerBase):
             args = dict(payload["args"])
             write_callbacks = {"on_write": record_write}
             if operation in _FULL_OPERATIONS:
-                transfer = self._full_transfer(ctx)
+                transfer = self._full_transfer(operation, ctx)
                 async with self._full_staging:
                     # The task may have changed while a previous delivery held the staging slot.
                     current = await tracker.get(task_id, **owner)
                     if current is None or not current.is_active():
                         return ProcessResult.success()
-                    result = await transfer.archive(
-                        task_id,
-                        args,
-                        ctx,
-                        self._pack._ensure_initialized(),
-                        _write_file_chunks_to_vfs,
-                    )
+                    if current.stage == "writing":
+                        result = dict(current.result or {})
+                        raise FailedPreconditionError("Full restore was interrupted during writes.")
+                    if operation == "restore_full":
+
+                        async def before_write():
+                            await record_write("viking://", False)
+
+                        await transfer.restore(args["files"], ctx, before_write)
+                        result = {"restored": True}
+                    else:
+                        result = await transfer.archive(
+                            task_id,
+                            args,
+                            ctx,
+                            self._pack._ensure_initialized(),
+                            _write_file_chunks_to_vfs,
+                        )
                     await tracker.complete(task_id, result, **owner)
                     return ProcessResult.success()
             elif operation in _UPLOAD_OPERATIONS:
@@ -611,6 +662,8 @@ class PackTasks(DequeueHandlerBase):
 
     async def cleanup_expired(self, task: DeletedTask) -> None:
         if task.task_type in _ARCHIVE_TASK_TYPES or task.task_type in FULL_DUMP_TASK_TYPES:
+            if task.task_type == "pack_restore_full":
+                return
             ctx = RequestContext(user=UserIdentifier(task.account_id, task.user_id), role=Role.ROOT)
             root = (
                 f"{FULL_DUMP_ARTIFACT_DIR}/{task.task_id}"

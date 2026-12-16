@@ -6,6 +6,7 @@ use clap::{CommandFactory, Parser};
 fn full_dump_commands_support_sudo() {
     for args in [
         vec!["ov", "--sudo", "backup", "--full"],
+        vec!["ov", "--sudo", "restore", "dump.ovpack", "--full"],
         vec!["ov", "--sudo", "download-full", "task", "dump.ovpack"],
     ] {
         let cli = Cli::try_parse_from(args).unwrap();
@@ -20,8 +21,10 @@ fn full_dump_commands_support_sudo() {
         );
     }
     for args in [
+        vec!["ov", "restore", "dump", "--full", "--on-conflict=fail"],
         vec!["ov", "backup", "--full", "--include-vectors=false"],
         vec!["ov", "backup", "--full", "--wait=true"],
+        vec!["ov", "restore", "dump", "--full", "--wait=false"],
         vec!["ov", "backup", "dump", "--full"],
     ] {
         assert!(Cli::try_parse_from(args).is_err());

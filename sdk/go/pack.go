@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -61,6 +62,44 @@ func (c *Client) BackupFullOVPack(ctx context.Context, maxPartSize int64) (map[s
 	}
 	var result map[string]any
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/pack/backup", nil, body, &result)
+	return result, err
+}
+
+// UploadFullOVPackFile uploads one full dump file for a subsequent ROOT restore.
+func (c *Client) UploadFullOVPackFile(ctx context.Context, source string) (string, error) {
+	data, err := c.uploadFile(ctx, source, "/api/v1/resources/temp_upload", map[string]string{
+		"upload_mode": "shared", "purpose": "full_dump",
+	})
+	if err != nil {
+		return "", err
+	}
+	var result struct {
+		ID string `json:"temp_file_id"`
+	}
+	err = json.Unmarshal(data, &result)
+	return result.ID, err
+}
+
+// RestoreFullOVPack submits a ROOT restore from relative path to upload ID mappings.
+func (c *Client) RestoreFullOVPack(ctx context.Context, uploads map[string]string) (map[string]any, error) {
+	manifestID, ok := uploads["full-dump.json"]
+	if !ok {
+		return nil, errors.New("openviking: full-dump.json upload is required")
+	}
+	names := make([]string, 0, len(uploads)-1)
+	for path := range uploads {
+		if path != "full-dump.json" {
+			names = append(names, path)
+		}
+	}
+	sort.Strings(names)
+	partIDs := make([]string, 0, len(names))
+	for _, path := range names {
+		partIDs = append(partIDs, uploads[path])
+	}
+	body := map[string]any{"full": true, "wait": false, "manifest_temp_file_id": manifestID, "part_temp_file_ids": partIDs}
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/pack/restore", nil, body, &result)
 	return result, err
 }
 

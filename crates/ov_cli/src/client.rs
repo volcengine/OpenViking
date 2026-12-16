@@ -3556,13 +3556,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn full_dump_client_submits_and_downloads_without_polling() {
-        for mode in ["legacy-zip", "zip", "directory"] {
-            full_dump_download(mode).await;
+    async fn full_dump_client_submits_downloads_and_restores_without_polling() {
+        for mode in ["legacy-zip", "zip", "directory", "manifest"] {
+            full_dump_roundtrip(mode).await;
         }
     }
 
-    async fn full_dump_download(mode: &str) {
+    async fn full_dump_roundtrip(mode: &str) {
         use sha2::{Digest, Sha256};
         use std::io::Read;
         use std::time::Duration;
@@ -3589,6 +3589,18 @@ mod tests {
             (index.to_string().into_bytes(), Duration::ZERO),
             (manifest.clone(), Duration::ZERO),
             (part.to_vec(), Duration::ZERO),
+            (
+                br#"{"status":"ok","result":{"temp_file_id":"shared_manifest"}}"#.to_vec(),
+                Duration::ZERO,
+            ),
+            (
+                br#"{"status":"ok","result":{"temp_file_id":"shared_part"}}"#.to_vec(),
+                Duration::ZERO,
+            ),
+            (
+                br#"{"status":"ok","result":{"task_id":"restore","status":"accepted"}}"#.to_vec(),
+                Duration::ZERO,
+            ),
         ])
         .await;
         let client = HttpClient::new(url, None, None, None, None, 5.0, false, None);
@@ -3633,6 +3645,16 @@ mod tests {
                 assert_eq!(bytes, expected);
             }
         }
+        let source = if mode == "manifest" {
+            dump.join("full-dump.json")
+        } else {
+            dump
+        };
+        let result = client
+            .restore_full_dump(source.to_str().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(result["task_id"], "restore");
         server.await.unwrap();
     }
 

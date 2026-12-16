@@ -84,12 +84,33 @@ func zipDirectory(dir string) (string, error) {
 }
 
 func (c *Client) uploadTempFile(ctx context.Context, filePath string) (string, error) {
-	file, err := os.Open(filePath)
+	fields := map[string]string{}
+	if c.uploadMode != "" {
+		fields["upload_mode"] = c.uploadMode
+	}
+	data, err := c.uploadFile(ctx, filePath, "/api/v1/resources/temp_upload", fields)
 	if err != nil {
 		return "", err
 	}
+	var result struct {
+		TempFileID string `json:"temp_file_id"`
+	}
+	if len(data) > 0 && string(data) != "null" {
+		if err := json.Unmarshal(data, &result); err != nil {
+			return "", err
+		}
+	}
+	return result.TempFileID, nil
+}
+
+func (c *Client) uploadFile(ctx context.Context, filePath, endpoint string, fields map[string]string) (json.RawMessage, error) {
+	file, err := os.Open(filePath)
+	if err != nil {
+		return nil, err
+	}
 
 	pr, pw := io.Pipe()
+	defer pr.Close()
 	writer := multipart.NewWriter(pw)
 	contentType := writer.FormDataContentType()
 
@@ -104,8 +125,8 @@ func (c *Client) uploadTempFile(ctx context.Context, filePath string) (string, e
 			_ = pw.CloseWithError(err)
 			return
 		}
-		if c.uploadMode != "" {
-			if err := writer.WriteField("upload_mode", c.uploadMode); err != nil {
+		for key, value := range fields {
+			if err := writer.WriteField(key, value); err != nil {
 				_ = pw.CloseWithError(err)
 				return
 			}
@@ -113,43 +134,35 @@ func (c *Client) uploadTempFile(ctx context.Context, filePath string) (string, e
 		_ = pw.CloseWithError(writer.Close())
 	}()
 
-	req, err := c.newRequest(ctx, http.MethodPost, "/api/v1/resources/temp_upload", nil, pr)
+	req, err := c.newRequest(ctx, http.MethodPost, endpoint, nil, pr)
 	if err != nil {
 		_ = pr.Close()
-		return "", err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", contentType)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		_ = pr.Close()
-		return "", err
+		return nil, err
 	}
 	defer resp.Body.Close()
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	env, err := decodeEnvelope(resp.StatusCode, data)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if env.Error != nil {
-		return "", apiError(resp.StatusCode, env.Error)
+		return nil, apiError(resp.StatusCode, env.Error)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", &Error{Code: "UNKNOWN", Message: envelopeDetail(env, resp.StatusCode, data), StatusCode: resp.StatusCode}
+		return nil, &Error{Code: "UNKNOWN", Message: envelopeDetail(env, resp.StatusCode, data), StatusCode: resp.StatusCode}
 	}
-	var result struct {
-		TempFileID string `json:"temp_file_id"`
-	}
-	if len(env.Result) > 0 && string(env.Result) != "null" {
-		if err := json.Unmarshal(env.Result, &result); err != nil {
-			return "", err
-		}
-	}
-	return result.TempFileID, nil
+	return env.Result, nil
 }
 
 func (c *Client) addLocalUpload(ctx context.Context, payload map[string]any, path string, includeSourceName, allowInlineContent bool) error {
