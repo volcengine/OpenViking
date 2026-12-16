@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import fsSync from "node:fs";
 import fsPromises from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
@@ -34,22 +35,16 @@ const supportsFileBackedBlob = typeof fsSync.openAsBlob === "function";
 
 describe("OpenVikingClient", () => {
   it("rejects full dump upload before requests when file-backed Blob is unavailable", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "openviking-no-stream-"));
     const descriptor = Object.getOwnPropertyDescriptor(fsSync, "openAsBlob");
     try {
-      const path = join(directory, "dump.zip");
-      await writeFile(path, "dump");
       Object.defineProperty(fsSync, "openAsBlob", {
         ...descriptor,
         value: undefined,
       });
       syncBuiltinESMExports();
       const fetcher = vi.fn<typeof fetch>();
-      const client = new OpenVikingClient({
-        baseUrl: "https://example.com",
-        fetch: fetcher,
-      });
-      await expect(client.uploadFullOVPackFile(path)).rejects.toThrow(
+      const client = new OpenVikingClient({ baseUrl: "http://localhost", fetch: fetcher });
+      await expect(client.uploadFullOVPackFile(fileURLToPath(import.meta.url))).rejects.toThrow(
         "fs.openAsBlob",
       );
       expect(fetcher).not.toHaveBeenCalled();
@@ -57,7 +52,6 @@ describe("OpenVikingClient", () => {
       if (descriptor) Object.defineProperty(fsSync, "openAsBlob", descriptor);
       else Reflect.deleteProperty(fsSync, "openAsBlob");
       syncBuiltinESMExports();
-      await rm(directory, { recursive: true, force: true });
     }
   });
 
@@ -68,11 +62,11 @@ describe("OpenVikingClient", () => {
       const size = 2 ** 31 + 1;
       const readFileSpy = vi
         .spyOn(fsPromises, "readFile")
-        .mockRejectedValue(
-          new Error("Full dump upload must not call readFile"),
-        );
+        .mockRejectedValue(new Error("Full dump upload must not call readFile"));
       syncBuiltinESMExports();
       try {
+        const backup = { task_id: "backup", status: "accepted" };
+        const restore = { task_id: "restore", status: "accepted" };
         const fetcher = vi.fn<typeof fetch>(async (input, init) => {
           const path = new URL(String(input)).pathname;
           if (path === "/api/v1/pack/backup") {
@@ -81,12 +75,13 @@ describe("OpenVikingClient", () => {
               wait: false,
               max_part_size: 2048,
             });
-            return ok({ task_id: "backup", status: "accepted" });
+            return ok(backup);
           }
           if (path === "/api/v1/resources/temp_upload") {
-            expect((init?.body as FormData).get("purpose")).toBe("full_dump");
-            expect((init?.body as FormData).get("upload_mode")).toBe("shared");
-            const file = (init?.body as FormData).get("file") as Blob;
+            const form = init?.body as FormData;
+            expect(form.get("purpose")).toBe("full_dump");
+            expect(form.get("upload_mode")).toBe("shared");
+            const file = form.get("file") as Blob;
             expect(file.size).toBe(size);
             expect(await file.slice(0, 14).text()).toBe("full-dump-data");
             return ok({ temp_file_id: "shared" });
@@ -98,16 +93,10 @@ describe("OpenVikingClient", () => {
             manifest_temp_file_id: "shared",
             part_temp_file_ids: ["a-id", "z-id"],
           });
-          return ok({ task_id: "restore", status: "accepted" });
+          return ok(restore);
         });
-        const client = new OpenVikingClient({
-          baseUrl: "https://example.com",
-          fetch: fetcher,
-        });
-        expect(await client.backupFullOVPack({ maxPartSize: 2048 })).toEqual({
-          task_id: "backup",
-          status: "accepted",
-        });
+        const client = new OpenVikingClient({ baseUrl: "http://localhost", fetch: fetcher });
+        expect(await client.backupFullOVPack({ maxPartSize: 2048 })).toEqual(backup);
         const path = join(directory, "full-dump.json");
         await writeFile(path, "full-dump-data");
         await truncate(path, size);
@@ -118,7 +107,7 @@ describe("OpenVikingClient", () => {
             "full-dump.json": id,
             "a/part.ovpack": "a-id",
           }),
-        ).toEqual({ task_id: "restore", status: "accepted" });
+        ).toEqual(restore);
         expect(readFileSpy).not.toHaveBeenCalled();
         expect(fetcher).toHaveBeenCalledTimes(3);
       } finally {
@@ -1030,10 +1019,7 @@ describe("OpenVikingClient", () => {
         const pathname = new URL(String(input)).pathname;
         if (pathname === "/api/v1/pack/export")
           return new Response(
-            JSON.stringify({
-              status: "ok",
-              result: { task_id: "t1", status: "accepted" },
-            }),
+            JSON.stringify({ status: "ok", result: { task_id: "t1", status: "accepted" } }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
         if (pathname === "/api/v1/tasks/t1")
@@ -1105,11 +1091,7 @@ describe("OpenVikingClient", () => {
       ).toBe("viking://resources/imported/docs");
 
       // Path traversal in manifest.json must be rejected before uploading.
-      for (const badName of [
-        "../docs.ovpack",
-        "/etc/passwd",
-        "sub/part-0001.ovpack",
-      ]) {
+      for (const badName of ["../docs.ovpack", "/etc/passwd", "sub/part-0001.ovpack"]) {
         await writeFile(
           join(bundleDir, "manifest.json"),
           JSON.stringify({
