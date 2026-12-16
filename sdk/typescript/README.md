@@ -2,6 +2,8 @@
 
 Lightweight JavaScript and TypeScript HTTP client for an existing OpenViking server. It targets Node.js 18+ and has no runtime dependencies.
 
+ROOT clients submit a full backup with `backupFullOVPack()` and query its task.
+
 ```bash
 npm install @openviking/sdk
 ```

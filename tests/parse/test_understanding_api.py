@@ -22,7 +22,7 @@ from openviking.parse.understanding_api import (
     UnderstandingAPI,
     UnderstandingAPIError,
 )
-from openviking.server.config import EventReportingConfig, ServerConfig, TTLAdapterConfig
+from openviking.server.config import EventReportingConfig
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task_work_index import bind_task_context
 from openviking.utils.media_processor import UnifiedResourceProcessor
@@ -154,7 +154,6 @@ async def test_upload_file_validates_input_and_returns_file_id(monkeypatch, tmp_
     assert exc_info.value.code == "INVALID_ARGUMENT"
 
     monkeypatch.delenv("OV_RESOURCE_ID", raising=False)
-    monkeypatch.setattr("openviking.parse.understanding_api.get_server_config", lambda: None)
     source = tmp_path / "download.pdf"
     source.write_bytes(b"%PDF-1.7")
 
@@ -174,11 +173,7 @@ async def test_upload_file_validates_input_and_returns_file_id(monkeypatch, tmp_
 @pytest.mark.asyncio
 async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tmp_path):
     """Prepared work survives source cleanup and key rotation without resubmission."""
-    monkeypatch.delenv("OV_RESOURCE_ID", raising=False)
-    server_config = ServerConfig(ttl_adapter=TTLAdapterConfig(config={"resource_id": "kb-shared"}))
-    monkeypatch.setattr(
-        "openviking.parse.understanding_api.get_server_config", lambda: server_config
-    )
+    monkeypatch.setenv("OV_RESOURCE_ID", "kb-shared")
     cluster = OpenVikingConfig.from_dict(
         {
             "parser_api": {

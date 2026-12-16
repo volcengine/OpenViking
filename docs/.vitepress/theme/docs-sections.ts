@@ -102,7 +102,7 @@ export const sections: DocSection[] = [
       g('Choose an integration', '选择接入方式', [
         p('agent-integrations/01-overview'),
         p('agent-integrations/16-capability-reference'),
-        p('agent-integrations/14-openviking-helper')
+        p('agent-integrations/14-openviking-desktop')
       ]),
       g('Coding tools', '编程工具', [
         p('agent-integrations/02-claude-code'),
@@ -369,9 +369,10 @@ export const sections: DocSection[] = [
   }
 ]
 
-// This retired page is kept for inbound links, but is not a second tutorial.
+// These retired pages are kept for inbound links, not listed in navigation.
 export const legacyPages: Record<string, string> = {
-  'getting-started/03-quickstart-server': 'getting-started'
+  'getting-started/03-quickstart-server': 'getting-started',
+  'agent-integrations/14-openviking-helper': 'agent-integrations'
 }
 
 export function sectionForPage(relativePath: string): DocSection | undefined {

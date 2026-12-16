@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -48,6 +49,7 @@ from openviking.service.task_tracker import TaskRecord
 from openviking.storage.acl import AclAction
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking_cli.exceptions import (
+    ConflictError,
     FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
@@ -243,6 +245,11 @@ class CompileRequest(BaseModel):
 class CompileConfigUpdate(CompileCreateRequest):
     """Replace a named configuration while keeping its execution timestamps."""
 
+    expected_revision: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Reject a stale configuration revision with HTTP 409.",
+    )
     to: str | None = Field(
         default=None,
         min_length=1,
@@ -457,6 +464,7 @@ class CompileAPIClient:
             code,
             message,
             transient=response.status_code in {408, 425, 429} or response.status_code >= 500,
+            http_status=status,
         )
 
     @staticmethod
@@ -469,6 +477,12 @@ class CompileAPIClient:
                 f"Compile API returned an invalid response: {exc}",
                 transient=False,
             ) from exc
+
+
+def _config_revision(record: Mapping[str, Any]) -> str:
+    """Cover execution inputs and scheduling settings, excluding run progress and timestamps."""
+    settings = (execution_signature(record), record["auto_update"], record["update_schedule"])
+    return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
 
 
 def _require_global_owner(args: Mapping[str, Any] | None, ctx: RequestContext) -> None:
@@ -1001,14 +1015,17 @@ class CompileService:
             and isinstance(failure, ExternalTaskError)
             and not isinstance(failure, ExternalTaskRetryExhaustedError)
             and not failure.transient
-            and failure.code
-            in {
-                "INVALID_ARGUMENT",
-                "NOT_FOUND",
-                "PERMISSION_DENIED",
-                "UNAUTHENTICATED",
-                "OperationConflict",
-            }
+            and (
+                failure.http_status in {401, 403}
+                or failure.code
+                in {
+                    "INVALID_ARGUMENT",
+                    "NOT_FOUND",
+                    "PERMISSION_DENIED",
+                    "UNAUTHENTICATED",
+                    "OperationConflict",
+                }
+            )
         )
         if external_task_id is None and (task.stage in {None, "queued"} or rejected):
             return ExternalTaskCancellation(None, outcome)
@@ -1075,7 +1092,11 @@ class CompileService:
             "last_triggered_slot",
             "next_triggered_slot",
         )
-        return {"compile_name": compile_name, **{key: record[key] for key in fields}}
+        return {
+            "compile_name": compile_name,
+            "revision": _config_revision(record),
+            **{key: record[key] for key in fields},
+        }
 
     async def get_config(self, compile_name: str, ctx: RequestContext) -> dict[str, Any]:
         return self._config_view(
@@ -1111,6 +1132,10 @@ class CompileService:
                 raise PermissionDeniedError(
                     "Only the configuration owner or its saved executor can update it"
                 )
+            if body.expected_revision is not None and body.expected_revision != _config_revision(
+                record
+            ):
+                raise ConflictError("Compile configuration changed. Read it again before updating.")
 
             if body.to is None:
                 body = body.model_copy(update={"to": record["to"]})

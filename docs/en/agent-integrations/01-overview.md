@@ -42,7 +42,7 @@ These hosts run the same OpenViking plugin flow. Once installed, each one recall
 | **Chat clients / SDK and API apps / any client that takes a base URL** | [OpenViking Gateway](../guides/15-gateway.md) — nothing to install in the client; the gateway recalls context, saves conversations, and compacts long ones |
 | **Manus / Claude Desktop / ChatGPT / other MCP clients** | [MCP Clients](./06-mcp-clients.md) — connect straight to the built-in `/mcp` endpoint; the model calls the tools itself |
 | **Any Agent Plugins 1.0 client** | [Agent Plugins 1.0 Package](./15-agent-plugins.md) — one portable package: the OpenViking MCP tools and skills |
-| **Multiple local coding agents / a desktop UI** | [OpenViking Helper](./14-openviking-helper.md) — visual agent setup, session inspection, and memory management |
+| **Multiple local coding agents / a desktop UI** | [OpenViking Desktop](./14-openviking-desktop.md) — unified context workspace, visual agent setup, live recall tracing, and local asset sync |
 
 Agents that can install a plugin can also use the gateway. To decide between them, see [Gateway or plugin?](../guides/15-gateway.md#gateway-or-plugin).
 

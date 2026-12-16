@@ -999,6 +999,7 @@ Set the number of concurrent workers per Resource Compile task and stage, for bo
 {
   "bot": {
     "compile": {
+      "worker_concurrency": 3,
       "map_concurrency": 8,
       "shuffle_concurrency": 4,
       "shuffle_batch_size": 4,
@@ -1010,12 +1011,13 @@ Set the number of concurrent workers per Resource Compile task and stage, for bo
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| `map_concurrency` | Inherits `vlm.max_concurrent` | Concurrent Map extraction jobs |
-| `shuffle_concurrency` | Inherits `vlm.max_concurrent` | Concurrent Shuffle routing jobs and embedding batches |
+| `worker_concurrency` | `3` | Concurrent workers per Compile task, independent of `vlm.max_concurrent` |
+| `map_concurrency` | Inherits `worker_concurrency` | Concurrent Map extraction jobs |
+| `shuffle_concurrency` | Inherits `worker_concurrency` | Concurrent Shuffle routing jobs and embedding batches |
 | `shuffle_batch_size` | `4` | Maximum primary records per routing request, independent of concurrency and the soft character budget |
-| `reduce_concurrency` | Inherits `vlm.max_concurrent` | Concurrent Reduce jobs; final same-path candidate merges reuse this value |
+| `reduce_concurrency` | Inherits `worker_concurrency` | Concurrent Reduce jobs; final same-path candidate merges reuse this value |
 
-Concurrency values must be positive integers; omitted or `null` values inherit the default. `shuffle_batch_size` must be a positive integer, defaults to `4`, and does not accept `null`. Routing saves valid decisions individually and re-batches only failed records; the final retry uses single-record requests, with at most three rounds per record. Restart VikingBot after changing these settings. All Compile tasks within one VikingBot service still share the model-request capacity set by `vlm.max_concurrent`, so raising stage concurrency cannot exceed that total limit. Embedding requests also obey the embedding service's own concurrency limit. Recovery uses the same reduce setting by default; an explicit `--concurrency` overrides recovery concurrency.
+Concurrency values must be positive integers; omitted or `null` stage values inherit `worker_concurrency`. `shuffle_batch_size` must be a positive integer, defaults to `4`, and does not accept `null`. Routing saves valid decisions individually and re-batches only failed records; the final retry uses single-record requests, with at most three rounds per record. Restart VikingBot after changing these settings. All Compile tasks within one VikingBot service still share the model-request capacity set by `vlm.max_concurrent`, so per-task concurrency and multiple tasks together cannot exceed that total limit. Embedding requests also obey the embedding service's own concurrency limit. Recovery uses the same reduce setting by default; an explicit `--concurrency` overrides recovery concurrency.
 
 Compile inherits the model's thinking and reasoning settings. Model requests use the effective model timeout (`bot.agents.timeout`, or inherited `vlm.timeout`).
 
@@ -1182,8 +1184,7 @@ without resubmission or another credential attempt.
 
 Uploads, submissions and polls authenticate with `Authorization: Bearer <parser service key>`.
 When the deployment sets `OV_RESOURCE_ID`, these requests also send the knowledge base ID in
-`X-OpenViking-Resource-Id`. An empty environment value falls back to
-`server.ttl_adapter.config.resource_id`. If both are empty, the client omits the header.
+`X-OpenViking-Resource-Id`. If the environment value is empty, the client omits the header.
 Redirected requests also carry the resource ID. Result ZIP downloads use neither header.
 
 The built-in file configuration source persists Account settings through AGFS.
@@ -2482,7 +2483,7 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 | `port` | int | Bind port | `1933` |
 | `auth_mode` | str / null | Built-in modes: `"dev"`, `"api_key"`, `"trusted"`, `"oidc"`, `"ldap"`. When omitted/null, infer `api_key` from a non-empty `root_api_key`; otherwise infer `dev`. | `null` |
 | `root_api_key` | str | Root API key for multi-tenant auth in `api_key` mode. In `trusted` mode it is required on every deployment, including localhost; it does not become the source of user identity | `null` |
-| `account_store.provider` | str | Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
+| `account_store.provider` | str | Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, `"sqlite"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"sqlite"` uses a local durable database. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
 | `account_store.params` | object | Provider-specific startup parameters. Framework-owned filesystem and File-provider API-key hashing dependencies cannot be overridden here. | `{}` |
 | `account_store.params.read_only` | bool | File provider only. Load an existing writer-created registry without locks, bootstrap, or credential migrations, and reject identity mutations. Keep the replica's data mount read-only and set `reconcile_system_assets_on_startup=false`; enable `api_key_watch_enabled` to observe writer changes. A missing registry prevents startup. Configure [task history cleanup](#task-history-cleanup) separately. | `false` |
 | `enable_task_history_cleanup` | bool | Periodically delete expired Task and Compile history on this node. | `true` |
@@ -2565,6 +2566,34 @@ HTTP storage does not configure account, user, peer or request IDs as shared
 client headers. Each call sends `X-Request-ID` from the current logging context,
 or generates a new ID when no context is available, alongside service credentials.
 
+SQLite can also configure all four metadata stores together. Install `pip install 'openviking[sqlite]'`:
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "sqlite",
+      "params": {
+        "encryption_key": "<Base64-encoded 32-byte key>",
+        "busy_timeout_ms": 5000
+      }
+    }
+  }
+}
+```
+
+Required `encryption_key` must decode to 32 bytes in Base64 and protects Watch
+private state. Account credentials keep their default hash storage.
+Optional `busy_timeout_ms` must be a positive integer and defaults to 5000.
+All four databases are under `storage.workspace`, at `_system/accounts.db`,
+`task_store/tasks.db`, `_system/watch/watch.db`, and `compile_store/compile.db`.
+Use the separate Store configurations for custom database paths or encrypted
+account credentials. Keep existing paths, the Watch key and `service_name`
+when switching to the unified entrypoint. Do not configure separate Store
+backends. The only account policy is `server.account_store.bootstrap_default_account`;
+`read_only: true` is unsupported. Use this mode for one service instance on one
+host, with databases on local disk.
+
 Install the MySQL extra and configure the top-level `service_name`. Its value is
 stored in the `service_name` column on every account-store table and is the
 deployment boundary when multiple OpenViking clusters share a database. Changing
@@ -2644,6 +2673,33 @@ committed PG state across instances; user pages and their counts share one MVCC
 snapshot. Existing File/MySQL accounts are not migrated automatically. This
 setting replaces only Account Store; Task, Work, and Watch stores have independent
 configuration.
+
+SQLite Account Store is intended for a single OpenViking server instance on one host:
+
+```json
+{
+  "service_name": "production",
+  "server": {
+    "account_store": {
+      "provider": "sqlite"
+    }
+  }
+}
+```
+
+The top-level `service_name` is required. Configure optional parameters in
+`server.account_store.params`:
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `path` | Persistent local database path; relative paths resolve against the server's working directory | `<storage.workspace>/_system/accounts.db` |
+| `busy_timeout_ms` | Database lock wait timeout in milliseconds; a positive integer | `5000` |
+| `maxsize` | Database connection pool limit; a positive integer | `10` |
+| `credential_storage` | Credential storage mode: `hash` or `encrypted` | `hash` |
+| `credential_encryption_key` | Required for `encrypted` mode; a Base64-encoded 32-byte key | None |
+
+Keep the database file on a local disk. Use MySQL or PostgreSQL for multiple instances.
+Existing accounts are not migrated automatically; this setting only affects account storage.
 
 `redis_mysql` requires the `mysql` extra. Its `mysql` block uses the
 same parameters as the MySQL provider. Its `cache` block contains only

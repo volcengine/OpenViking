@@ -28,7 +28,10 @@ from openviking.server.models import Response
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.pack_tasks import build_store_part_resolver
 from openviking.storage.ovpack.format import normalize_max_part_size
-from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
+from openviking_cli.exceptions import (
+    InvalidArgumentError,
+    PermissionDeniedError,
+)
 
 router = APIRouter(prefix="/api/v1/pack", tags=["pack"])
 
@@ -49,6 +52,7 @@ class BackupRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    full: bool = False
     include_vectors: bool = False
     wait: bool = True
     max_part_size: Optional[int] = None
@@ -201,8 +205,25 @@ async def backup_ovpack(
     ctx: RequestContext = Depends(get_request_context),
 ):
     """Back up the current account as a single .ovpack stream or multi-part OVPack bundle."""
-    await _require_single_admin_account(request, ctx)
     service = get_service()
+    if body is not None and body.full:
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Full dump requires ROOT")
+        if "wait" in body.model_fields_set and body.wait:
+            raise InvalidArgumentError("Full backup is asynchronous; wait must be false.")
+        if "include_vectors" in body.model_fields_set and not body.include_vectors:
+            raise InvalidArgumentError(
+                "Full backup always includes vectors; include_vectors must be true."
+            )
+        result = await service.pack_tasks.submit(
+            "backup_full", {"max_part_size": body.max_part_size}, ctx
+        )
+        return FastAPIResponse(
+            Response(status="ok", result=result).model_dump_json(),
+            status_code=202,
+            media_type="application/json",
+        )
+    await _require_single_admin_account(request, ctx)
     include_vectors = bool(body.include_vectors) if body is not None else False
     wait = body.wait if body is not None else True
     max_part_size = normalize_max_part_size(body.max_part_size) if body is not None else None
@@ -367,7 +388,11 @@ async def restore_ovpack(
 async def download_ovpack(
     request: Request, task_id: str, ctx: RequestContext = Depends(get_request_context)
 ):
-    filename, size, stream = await get_service().pack_tasks.download(task_id, ctx)
+    handler = get_service().pack_tasks
+    artifact = await handler.download_artifact(task_id, ctx)
+    if isinstance(artifact, dict):
+        return Response(status="ok", result=artifact)
+    filename, size, stream = artifact
     return StreamingResponse(
         stream,
         media_type="application/zip",

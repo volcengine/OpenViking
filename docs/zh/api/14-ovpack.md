@@ -2,9 +2,48 @@
 
 OVPack API 用于导入、导出、备份和恢复 OpenViking 数据。
 
+## 全量备份（仅 ROOT）
+
+全量备份包含所有已注册账号的身份、用户组、账号设置、内容、ACL、冻结文件策略、
+MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件和派生关系不在包内。
+设置和 MCP 连接信息可能包含秘密，应按源存储的要求保护备份。
+
+全量备份复用普通分片的备份与下载接口，需要 ROOT。提交后返回 HTTP 202 和任务 ID。
+
+当 `full=true` 时，省略 `wait` 和 `include_vectors` 表示异步执行且包含向量。
+显式传入 `wait=true` 或 `include_vectors=false` 会返回 HTTP 400；
+允许传入 `wait=false` 和 `include_vectors=true`。
+
+| 方法 | 路径 | 输入或返回 |
+|---|---|---|
+| POST | `/api/v1/pack/backup` | JSON `{"full":true,"wait":false,"max_part_size":268435456}`；固定包含向量 |
+| GET | `/api/v1/tasks/{task_id}` | 任务状态；备份成功返回 `result.download_path` |
+| GET | `/api/v1/pack/download/{task_id}` | 普通分片和全量备份均返回 `result.files`，包含 `path`、`size`、`sha256` 和 `download_path`；普通单文件备份仍返回文件内容 |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | 普通 `manifest.json` 或全量 `full-dump.json` |
+| GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载清单之外的一个文件，编号从 1 开始 |
+
+逐文件下载并校验 SHA-256，保留归档的相对路径。备份产物仅在任务完成后向提交者开放，并随任务过期。
+
+默认单个文件上限为 512 MiB（`temp_upload.shared_max_size_bytes`），整份归档上限
+32 GiB（`pack.full_dump_max_bytes`），最多 10,000 个文件（`pack.full_dump_max_files`），
+`full-dump.json` 上限 32 MiB（`pack.full_dump_manifest_max_bytes`）。
+`max_part_size` 是内部 OVPack 分片的目标大小。如果实际产物有单件超过上传上限，
+备份任务会失败且不发布产物。服务端需要预留整份归档的暂存空间。
+
+提交备份前停止业务、后台及外部存储写入，直到备份任务完成。
+
+```bash
+ov backup --full --sudo --max-part-size 256MB
+ov task status <备份任务ID> --sudo
+```
+
+`--sudo` 使用配置中的 `root_api_key`。CLI 异步提交备份，通过任务查询检查结果。
+Python、Go 和 TypeScript SDK 均支持异步提交备份任务。
+
 ## 异步执行
 
-四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回
+本节仅适用于普通导出、导入、备份和恢复，不适用于全量备份接口。
+这四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回
 `result.task_id`，使用 `GET /api/v1/tasks/{task_id}` 查询处理结果。
 异步导入和恢复通过 `POST /api/v1/resources/temp_upload` 上传文件时传
 `upload_mode=shared`。文件写入和所需的索引完成后，任务结果返回 URI。

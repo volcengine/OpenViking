@@ -18,7 +18,10 @@ pub(crate) use config::{
 };
 pub(crate) use mcps::McpCommands;
 pub(crate) use privacy::PrivacyCommands;
-pub(crate) use resources::{AclCommands, AttrsCommands, CompileCommands};
+pub(crate) use resources::{
+    AclCommands, AttrsCommands, CompileCommands, CompileConfigCommands, CompilePage,
+    CompileRunCommands,
+};
 pub(crate) use session::{SessionCommands, SessionConfigCommands};
 pub(crate) use skills::{SkillAddArgs, SkillCommands};
 pub(crate) use system::{
@@ -118,6 +121,17 @@ fn parse_compile_name(value: &str) -> Result<String, &'static str> {
     )
 }
 
+fn parse_idempotency_key(value: &str) -> Result<String, &'static str> {
+    if (16..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'.' | b'_' | b'-'))
+    {
+        return Ok(value.to_string());
+    }
+    Err("use 16–128 ASCII letters, digits, colons, dots, underscores or hyphens")
+}
+
 fn parse_event_time_decay_protection(value: &str) -> std::result::Result<String, String> {
     if value == "0" {
         return Ok(value.to_string());
@@ -189,7 +203,7 @@ pub(crate) struct Cli {
     #[arg(long = "actor-peer-id", global = true, hide = true)]
     pub(crate) actor_peer_id: Option<String>,
 
-    /// Use root API key for admin, system, reindex, and task status/list commands
+    /// Use root API key for admin, system, reindex, full-dump and task status/list commands
     #[arg(long, global = true, hide = true)]
     pub(crate) sudo: bool,
 
@@ -1164,14 +1178,17 @@ pub(crate) enum Commands {
         )]
         wait: bool,
     },
-    /// [Data] Back up public OpenViking scopes as a restore-only .ovpack
+    /// [Data] Back up public scopes, or all accounts with --full (ROOT only)
     Backup {
-        /// Output .ovpack file path (or bundle directory when --max-part-size is set)
-        #[arg(value_name = "output", required_if_eq("wait", "true"))]
+        /// Output .ovpack path or bundle directory for ordinary backup
+        #[arg(value_name = "output", required_if_eq("wait", "true"), required_unless_present_any(["full", "wait"]), conflicts_with = "full")]
         to: Option<String>,
-        /// Include dense vector snapshot when compatible metadata is available
-        #[arg(long, default_value_t = false, help_heading = "Common options")]
-        include_vectors: bool,
+        /// Submit a full backup of every account and its vectors (ROOT only; stop writers first)
+        #[arg(long, conflicts_with_all = ["include_vectors", "wait", "max_download_mbps"], help_heading = "Common options")]
+        full: bool,
+        /// Include compatible vectors in ordinary backup (default false)
+        #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help_heading = "Common options")]
+        include_vectors: Option<bool>,
         /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
         #[arg(
             long,
@@ -1185,15 +1202,14 @@ pub(crate) enum Commands {
         /// Maximum download MB/s (default: 20; 1 MB = 1,000,000 bytes; 0 = unlimited)
         #[arg(long, default_value_t = 20.0, value_parser = crate::client::parse_download_mbps, value_name = "MB/s", help_heading = "Common options")]
         max_download_mbps: f64,
-        /// Wait for OVPack processing to complete
+        /// Wait for ordinary backup to complete (default true)
         #[arg(
             long,
-            default_value_t = true,
             action = ArgAction::Set,
             value_name = "bool",
             help_heading = "Common options"
         )]
-        wait: bool,
+        wait: Option<bool>,
     },
     /// [Data] Import .ovpack file or multi-part bundle into target URI
     Import {
@@ -1306,6 +1322,16 @@ pub(crate) enum Commands {
         /// Execute this persistent configuration without overriding its inputs
         #[arg(long, value_name = "name", allow_hyphen_values = true, value_parser = parse_compile_name, conflicts_with_all = ["from_uris", "to", "skill", "instruction"])]
         compile_name: Option<String>,
+        /// Reuse the same key when retrying a named run (16–128 characters)
+        #[arg(
+            long,
+            requires = "compile_name",
+            conflicts_with_all = ["from_uris", "to", "skill", "instruction"],
+            value_name = "key",
+            allow_hyphen_values = true,
+            value_parser = parse_idempotency_key
+        )]
+        idempotency_key: Option<String>,
         /// Source file or directory; repeat the flag or separate entries with commas.
         /// Omitted with `--skill memory`, which consolidates `--to` in place.
         #[arg(long = "from", value_delimiter = ',', value_name = "uri")]
@@ -1314,7 +1340,7 @@ pub(crate) enum Commands {
         #[arg(long, value_name = "uri")]
         to: Option<String>,
         /// Skill directory or SKILL.md Viking URI; the literal `memory` runs memory consolidation
-        #[arg(long, value_name = "uri", required_unless_present = "compile_name")]
+        #[arg(long, value_name = "uri", required_unless_present_any = ["compile_name", "idempotency_key"])]
         skill: Option<String>,
         /// Additional instructions for this Compile task
         #[arg(long, value_name = "text")]
@@ -1435,6 +1461,7 @@ impl Commands {
     pub(crate) fn supports_sudo(&self) -> bool {
         match self {
             Self::Admin { .. } | Self::System { .. } | Self::Reindex { .. } => true,
+            Self::Backup { full, .. } => *full,
             Self::Task { action } => matches!(
                 action,
                 TaskCommands::Status { .. } | TaskCommands::List { .. }

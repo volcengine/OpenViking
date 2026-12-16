@@ -451,12 +451,21 @@ impl HttpClient {
         &self,
         compile_name: &str,
         args: Option<&serde_json::Map<String, Value>>,
+        idempotency_key: Option<&str>,
     ) -> Result<CompileAccepted> {
         let mut body = serde_json::json!({"compile_name": compile_name});
         if let Some(args) = args {
             body["args"] = serde_json::json!(args);
         }
-        self.post("/api/v1/compile", &body).await
+        let Some(key) = idempotency_key else {
+            return self.post("/api/v1/compile", &body).await;
+        };
+        // Override a configured header only for this submission, including gateway retries.
+        let mut client = self.base.clone();
+        let headers = client.extra_headers.get_or_insert_with(Default::default);
+        headers.retain(|name, _| !name.eq_ignore_ascii_case("Idempotency-Key"));
+        headers.insert("Idempotency-Key".into(), key.into());
+        client.post("/api/v1/compile", &body).await
     }
 
     pub async fn create_compile(
@@ -2115,6 +2124,14 @@ impl HttpClient {
         .await
     }
 
+    pub async fn backup_full_dump(&self, max_part_size: Option<u64>) -> Result<Value> {
+        let mut body = json!({"full": true, "wait": false});
+        if let Some(size) = max_part_size {
+            body["max_part_size"] = json!(size);
+        }
+        self.post("/api/v1/pack/backup", &body).await
+    }
+
     fn detect_pack_bundle(path: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
         if !path.exists() {
             return Err(Error::Client(format!(
@@ -2949,6 +2966,26 @@ mod tests {
     use tokio::sync::oneshot;
 
     #[tokio::test]
+    async fn full_backup_submits_without_polling() {
+        for max_part_size in [None, Some(2048)] {
+            let (base_url, request_rx) = spawn_request_capture_server().await;
+            let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+            client.backup_full_dump(max_part_size).await.unwrap();
+            let request = request_rx.await.unwrap();
+            assert!(request.starts_with("POST /api/v1/pack/backup HTTP/1.1\r\n"));
+            let (_, body) = request.split_once("\r\n\r\n").unwrap();
+            let mut expected = json!({"full": true, "wait": false});
+            if let Some(size) = max_part_size {
+                expected["max_part_size"] = json!(size);
+            }
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(body).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn admin_group_members_send_singleton_json_to_collection_route() {
         for method in ["PUT", "DELETE"] {
             let (base_url, request_rx) = spawn_request_capture_server().await;
@@ -3288,7 +3325,11 @@ mod tests {
             .unwrap();
         assert_eq!(config.compile_name, compile_name);
         assert_eq!(
-            client.run_compile(compile_name, None).await.unwrap().task_id,
+            client
+                .run_compile(compile_name, None, None)
+                .await
+                .unwrap()
+                .task_id,
             "cmp_2"
         );
         server.await.unwrap();

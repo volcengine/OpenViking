@@ -50,7 +50,6 @@ from openviking.parse.parsers.media.constants import (
     VIDEO_EXTENSIONS,
 )
 from openviking.parse.temp import get_parser_download_temp_dir
-from openviking.server.dependencies import get_server_config
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.internal_names import WEBDAV_RESERVED_FILENAMES, is_storage_internal_name
 from openviking.storage.viking_fs import get_viking_fs
@@ -554,13 +553,6 @@ class UnderstandingAPI(BaseParser):
             "x-kb-env": "snake",
         }
         resource_id = os.environ.get("OV_RESOURCE_ID", "").strip()
-        if not resource_id:
-            # Managed deployments also set the knowledge base ID in the TTL adapter.
-            ttl = getattr(get_server_config(), "ttl_adapter", None)
-            if ttl is not None:
-                value = ttl.config.get("resource_id")
-                if isinstance(value, str):
-                    resource_id = value.strip()
         if resource_id:
             headers["X-OpenViking-Resource-Id"] = resource_id
         if extra:

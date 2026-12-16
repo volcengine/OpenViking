@@ -39,7 +39,7 @@ PROVIDER_BINDING = frozenset(
 # binding. Cluster-maintained runtime switches (encoding_format, cache_dir,
 # enable_fusion, res_level, max_video_frames) are intentionally not listed: they
 # are behavior/infra defaults, not tenant routing or credentials.
-PROVIDER_SPECIFIC_ISOLATED = frozenset({"extra_body", "model_path"})
+PROVIDER_SPECIFIC_ISOLATED = frozenset({"extra_body", "model_path", "request_format"})
 BACKEND_CONNECTIONS = frozenset(
     {"path", "url", "volcengine", "vikingdb", "cuvs", "opengauss", "pgvector", "custom_params"}
 )
