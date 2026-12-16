@@ -48,6 +48,7 @@ from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import get_logger
 
 if TYPE_CHECKING:
+    from openviking.server.config import PackConfig
     from openviking.service.pack_service import PackService
 
 logger = get_logger(__name__)
@@ -108,13 +109,17 @@ class PackTasks(DequeueHandlerBase):
         self.resolve_role: Callable[[str, str], Awaitable[Role | None]] | None = None
         self.resolve_groups: Callable[[str, str], Awaitable[Iterable[str]]] | None = None
         self.full_dump_factory: Callable[[], Any] | None = None
-        self.full_dump_config: Any = None
+        self.full_dump_config: PackConfig | None = None
         self._full_staging = asyncio.Lock()
 
     def _full_transfer(self, ctx: RequestContext) -> FullDumpTransfer:
         if ctx.role != Role.ROOT:
             raise PermissionDeniedError("Full dump requires ROOT")
-        if self.full_dump_factory is None or self.upload_store is None:
+        if (
+            self.full_dump_factory is None
+            or self.upload_store is None
+            or self.full_dump_config is None
+        ):
             raise NotInitializedError("Full dump task storage")
         return FullDumpTransfer(self.full_dump_factory(), self.upload_store, self.full_dump_config)
 
@@ -511,26 +516,10 @@ class PackTasks(DequeueHandlerBase):
 
         return stream()
 
-    async def _load_completed_full_backup(self, task_id: str, ctx: RequestContext):
-        if ctx.role != Role.ROOT:
-            raise PermissionDeniedError("Full dump requires ROOT")
-        task = await self._load_completed_archive_task(task_id, ctx)
-        if task.task_type != "pack_backup_full":
-            raise NotFoundError(task_id, "Full dump task")
-        return task
-
-    async def full_index(self, task_id: str, ctx: RequestContext):
-        task = await self._load_completed_full_backup(task_id, ctx)
-        return await self._read_full_index(task, ctx)
-
     async def _read_full_index(self, task, ctx: RequestContext):
         root = f"{FULL_DUMP_ARTIFACT_DIR}/{task.task_id}"
         vfs = self._pack._ensure_initialized()
         return json.loads(await vfs.read_file_bytes(f"{root}/index.json", ctx=ctx))
-
-    async def artifact_index(self, task_id, ctx):
-        task = await self._load_completed_archive_task(task_id, ctx)
-        return await self._artifact_index(task, ctx)
 
     async def _artifact_index(self, task, ctx):
         if task.task_type == "pack_backup_full":
@@ -547,11 +536,6 @@ class PackTasks(DequeueHandlerBase):
                 for item in [result["manifest"], *result["parts"]]
             ]
         }
-
-    async def download_full_file(self, task_id: str, position: int, ctx: RequestContext):
-        task = await self._load_completed_full_backup(task_id, ctx)
-        index = await self._read_full_index(task, ctx)
-        return await self._download_full_file(task, index, position, ctx)
 
     async def _download_full_file(self, task, index, position: int, ctx: RequestContext):
         if not 0 <= position < min(task.result["file_count"], len(index["files"])):

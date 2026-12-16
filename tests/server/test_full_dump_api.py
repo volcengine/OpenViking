@@ -22,6 +22,7 @@ from openviking.service.task_store import PersistentTaskStore
 from openviking.service.task_tracker import TaskTracker
 from openviking.service.task_work_index import prepare_task_payload
 from openviking.storage.viking_fs import VikingFS
+from openviking_cli.exceptions import NotInitializedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_auth import ROOT_KEY, _build_auth_http_test_app
 from tests.test_task_tracker import _FakeAgfs
@@ -101,6 +102,15 @@ async def test_full_backup_rejects_conflicting_options(monkeypatch, options):
     assert response.status_code == 400, response.text
     assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
     handler.submit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_full_backup_requires_config():
+    handler = pack_tasks.PackTasks(SimpleNamespace())
+    handler.full_dump_factory = SimpleNamespace
+    handler.upload_store = TempUploadStore(ServerConfig())
+    with pytest.raises(NotInitializedError, match="Full dump task storage"):
+        await handler.submit("backup_full", {}, ROOT)
 
 
 @pytest.mark.asyncio
