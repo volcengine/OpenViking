@@ -239,8 +239,8 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         singleton_rule = (
             f"  - {type_alias} is a SINGLETON per identity: sdk.create_{type_alias}() "
             f"does not exist, and sdk.set_{type_alias}() must appear AT MOST ONCE for each "
-            "identity in the whole program. Never call it twice for the same identity (e.g. the same "
-            "peer_id). If several people or sections belong to one identity, put them all as separate "
+            "identity in the whole program. Do not create an entry without qualifying facts. "
+            "If several people or sections belong to one identity, put them all as separate "
             "H1 sections inside a SINGLE content argument of one call — different headings or person "
             "names do NOT create separate identities."
         )
@@ -260,17 +260,13 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         if scope is None or "peer_id" not in identity_fields:
             return []
         self_rules = (
-            [
-                f"  - Current self identity: exactly one sdk.set_{type_alias}() call "
-                "without peer_id; combine all content sections into its single content argument."
-            ]
+            [f"  - Current self identity: use sdk.set_{type_alias}() without peer_id."]
             if scope.user_ids
             else []
         )
         peer_rules = [
-            f"  - Current identity peer_id={peer_id!r}: exactly one "
-            f"sdk.set_{type_alias}(peer_id={peer_id!r}, ...) call; combine every "
-            "person and section for this peer_id into that one content argument."
+            f"  - Current identity peer_id={peer_id!r}: use "
+            f"sdk.set_{type_alias}(peer_id={peer_id!r}, ...)."
             for peer_id in scope.peer_ids
         ]
         return [*self_rules, *peer_rules]

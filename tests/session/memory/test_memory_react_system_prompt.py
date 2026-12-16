@@ -84,9 +84,14 @@ class TestProviderInstruction:
         instruction = provider.instruction()
 
         assert "Peer Memory" in instruction
-        assert "Message role is authoritative for newly extracted facts" in instruction
-        assert "attribute each fact to the speaker whose" in instruction
-        assert "follow each enabled memory type's own schema rules" in instruction
+        assert "who said it from who it describes" in instruction
+        assert "attribute each fact to the speaker" not in instruction
+        assert "statements about the assistant or a third party" in instruction
+        assert "unconfirmed suggestions" in instruction
+        assert "tentative self-descriptions" in instruction
+        assert "one-off requests or temporary states" in instruction
+        assert "explicit standing instructions" in instruction
+        assert "Follow each enabled memory type's own schema rules" in instruction
         assert "Do not infer ownership from neighboring messages" in instruction
         assert "Facts already stored in pre-fetched or explicitly read memories" in instruction
         assert "remain valid sources for" in instruction
