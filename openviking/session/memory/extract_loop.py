@@ -44,6 +44,7 @@ from openviking.session.memory.merge_op import (
 )
 from openviking.session.memory.page_id_map import ResponsePageIdAllocator
 from openviking.session.memory.schema_model_generator import SchemaModelGenerator
+from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
 from openviking.session.memory.tools import (
     MEMORY_TOOLS_REGISTRY,
     discardable_memory_directory_file,
@@ -430,26 +431,20 @@ class ExtractLoop:
                         f"Extended max_iterations to {max_iterations} for retry patch repair"
                     )
                     continue
-                # Check the scope of a whole-card delete once, before caching any
-                # fallback for an unrelated Event repair. Never review consolidation.
+                # Never regenerate unrelated writes, links or directory operations
+                # just to confirm the scope of a single deletion.
                 if (
                     not reviewed_deletions
+                    and not directory_candidates
+                    and not raw_links
                     and not patch_errors
-                    and not self._output_context.consolidation
                 ):
-                    cards = self._multi_rule_preference_deletes(final_operations)
-                    if cards:
+                    review = self._preference_deletion_review(final_operations)
+                    if review:
                         reviewed_deletions = True
                         max_iterations += 1
                         self._disable_tools_for_iteration = True
-                        messages.append(
-                            {
-                                "role": "user",
-                                "content": self._output_protocol.render_preference_deletion_review(
-                                    cards
-                                ),
-                            }
-                        )
+                        messages.append({"role": "user", "content": review})
                         continue
                 # Only cache a fallback after reads and patch validation have completed.
                 resolution_issues = self._retryable_resolution_issues(final_operations)
@@ -1956,17 +1951,24 @@ class ExtractLoop:
             tracer.info(f"String patch validation failed before apply: {errors}")
         return errors
 
-    @staticmethod
-    def _multi_rule_preference_deletes(operations: ResolvedOperations) -> dict[str, list[str]]:
-        """Bullet count triggers a review, not a decision about which facts to keep."""
-        cards = {}
-        for card in operations.delete_file_contents:
-            if card.memory_type != "preferences" or card.uri in operations.delete_replacements:
-                continue
-            lines = card.plain_content().splitlines()
-            if sum(line.lstrip().startswith(("- ", "* ", "+ ")) for line in lines) > 1:
-                cards[card.uri] = lines
-        return cards
+    def _preference_deletion_review(self, operations: ResolvedOperations) -> str | None:
+        """Only ordinary sessions can review a deletion against the original request."""
+        if (
+            len(operations.delete_file_contents) != 1
+            or operations.upsert_operations
+            or operations.delete_replacements
+            or operations.errors
+            or type(self.context_provider) is not SessionExtractContextProvider
+            or not self.context_provider.messages
+        ):
+            return None
+        card = operations.delete_file_contents[0]
+        if not card.uri or card.memory_type != "preferences":
+            return None
+        lines = card.plain_content().splitlines()
+        if sum(line.lstrip().startswith(("- ", "* ", "+ ")) for line in lines) < 2:
+            return None
+        return self._output_protocol.render_preference_deletion_review({card.uri: lines})
 
     def _build_patch_repair_instruction(self, patch_errors: List[Dict[str, Any]]) -> str:
         return self._output_protocol.render_patch_repair(patch_errors)
