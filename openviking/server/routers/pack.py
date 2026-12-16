@@ -389,10 +389,10 @@ async def download_ovpack(
     request: Request, task_id: str, ctx: RequestContext = Depends(get_request_context)
 ):
     handler = get_service().pack_tasks
-    index = await handler.artifact_index(task_id, ctx)
-    if index is not None:
-        return Response(status="ok", result=index)
-    filename, size, stream = await handler.download(task_id, ctx)
+    artifact = await handler.download_artifact(task_id, ctx)
+    if isinstance(artifact, dict):
+        return Response(status="ok", result=artifact)
+    filename, size, stream = artifact
     return StreamingResponse(
         stream,
         media_type="application/zip",

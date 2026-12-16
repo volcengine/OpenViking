@@ -9,6 +9,8 @@ import tempfile
 from contextlib import suppress
 from pathlib import Path
 
+import anyio
+
 from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.storage.ovpack.format import sha256_file
 from openviking.storage.ovpack.full_dump import _disk, _read_json
@@ -103,8 +105,9 @@ class FullDumpTransfer:
             )
             return {"file_count": len(index), "download_path": download}
         except BaseException:
-            with suppress(AGFSNotFoundError):
+            with anyio.CancelScope(shield=True), suppress(AGFSNotFoundError):
                 await vfs.remove_files(root, recursive=True, ctx=ctx)
             raise
         finally:
-            await _disk(shutil.rmtree, directory)
+            with anyio.CancelScope(shield=True):
+                await _disk(shutil.rmtree, directory)

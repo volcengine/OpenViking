@@ -5,9 +5,10 @@ import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+import anyio
 import httpx
 import pytest
 
@@ -15,8 +16,8 @@ from openviking.server.config import PackConfig, ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, ResolvedIdentity, Role
 from openviking.server.routers import pack, tasks
 from openviking.server.temp_upload_store import TempUploadStore
-from openviking.service import pack_tasks
-from openviking.service.task_domain import TaskRecord
+from openviking.service import full_dump_tasks, pack_tasks
+from openviking.service.task_domain import TaskRecord, TaskStatus
 from openviking.service.task_store import PersistentTaskStore
 from openviking.service.task_tracker import TaskTracker
 from openviking.service.task_work_index import prepare_task_payload
@@ -178,7 +179,13 @@ async def test_full_backup_task_download_and_expiry(tmp_path, monkeypatch):
     await handler.on_dequeue(queued.pop())
     index = await handler.full_index(backup_id, ROOT)
     assert await handler.artifact_index(backup_id, ROOT) == index
-    response = await client.get(f"/api/v1/pack/download/{backup_id}")
+    with (
+        patch.object(tracker, "get", wraps=tracker.get) as get_task,
+        patch.object(vfs, "read_file_bytes", wraps=vfs.read_file_bytes) as read_file,
+    ):
+        response = await client.get(f"/api/v1/pack/download/{backup_id}")
+        assert get_task.await_count == 1
+        assert read_file.await_count == 1
     assert response.status_code == 200, response.text
     assert response.json()["result"] == index
     for position, item in enumerate(index["files"]):
@@ -199,7 +206,15 @@ async def test_full_backup_task_download_and_expiry(tmp_path, monkeypatch):
             assert name == item["path"] and shared_size == size
             assert b"".join([chunk async for chunk in shared_stream]) == blob
         assert item["download_path"].startswith(f"/api/v1/pack/download/{backup_id}/")
-        response = await client.get(item["download_path"])
+        with (
+            patch.object(tracker, "get", wraps=tracker.get) as get_task,
+            patch.object(vfs, "read_file_bytes", wraps=vfs.read_file_bytes) as read_file,
+        ):
+            response = await client.get(item["download_path"])
+            assert get_task.await_count == 1
+            assert (
+                sum(call.args[0].endswith("/index.json") for call in read_file.await_args_list) == 1
+            )
         assert response.status_code == 200 and response.content == blob
 
     assert not (await tracker.delete_expired()).deleted
@@ -210,3 +225,93 @@ async def test_full_backup_task_download_and_expiry(tmp_path, monkeypatch):
     await tracker.delete_expired()
     assert not await vfs.exists(f"viking://upload/.full-dump-artifacts/{backup_id}", ctx=ROOT)
     await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_single_archive_http_download_loads_task_once(monkeypatch):
+    record = task_record(
+        task_type="pack_export",
+        status=TaskStatus.COMPLETED,
+        result={"filename": "backup.ovpack", "size": 4},
+    )
+    tracker = SimpleNamespace(get=AsyncMock(return_value=record), TTL_COMPLETED=3600)
+    monkeypatch.setattr(pack_tasks, "get_task_tracker", lambda: tracker)
+    vfs = SimpleNamespace(read_file_bytes=AsyncMock(return_value=b"pack"))
+    handler = pack_tasks.PackTasks(SimpleNamespace(_ensure_initialized=lambda: vfs))
+    monkeypatch.setattr(pack, "get_service", lambda: SimpleNamespace(pack_tasks=handler))
+    app = _build_auth_http_test_app(
+        ResolvedIdentity(Role.ADMIN, account_id="acct", user_id="admin", group_ids=()),
+        root_api_key=ROOT_KEY,
+    )
+    app.include_router(pack.router)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app),
+        base_url="http://test",
+        headers={"X-API-Key": ROOT_KEY},
+    ) as client:
+        response = await client.get(f"/api/v1/pack/download/{TASK_ID}")
+    assert response.status_code == 200 and response.content == b"pack"
+    assert response.headers["content-type"] == "application/zip"
+    assert "backup.ovpack" in response.headers["content-disposition"]
+    tracker.get.assert_awaited_once_with(TASK_ID, account_id="acct", user_id="admin")
+    vfs.read_file_bytes.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["cancel-backup", "cancel-publish", "error-publish"])
+async def test_full_backup_cancellation_cleans_artifacts(tmp_path, monkeypatch, failure):
+    directory = tmp_path / "ov-full-backup-test"
+    directory.mkdir()
+    monkeypatch.setattr(full_dump_tasks.tempfile, "mkdtemp", lambda **kwargs: str(directory))
+    objects = {}
+    removals = []
+
+    async def remove_files(root, **kwargs):
+        await anyio.lowlevel.checkpoint()
+        removals.append(root)
+        objects.clear()
+
+    vfs = SimpleNamespace(remove_files=remove_files, write_file_bytes=AsyncMock())
+
+    async def abort():
+        if failure == "error-publish":
+            raise RuntimeError("publication failed")
+        scope.cancel()
+        await anyio.lowlevel.checkpoint()
+
+    async def backup(target, ctx, **kwargs):
+        target = Path(target)
+        target.mkdir()
+        for name, data in archive_files().items():
+            path = target / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        if failure == "cancel-backup":
+            await abort()
+
+    async def write_chunks(vfs, path, prefix, ctx):
+        objects[prefix] = path.read_bytes()
+        await abort()
+
+    transfer = full_dump_tasks.FullDumpTransfer(
+        SimpleNamespace(backup=backup),
+        SimpleNamespace(temp_cfg=TempUploadConfig()),
+        PackConfig(),
+    )
+
+    async def run():
+        nonlocal scope
+        with anyio.CancelScope() as scope:
+            await transfer.archive(TASK_ID, {}, ROOT, vfs, write_chunks)
+
+    scope = None
+    if failure == "error-publish":
+        with pytest.raises(RuntimeError, match="publication failed"):
+            await run()
+    else:
+        await run()
+        assert scope.cancelled_caught
+    assert not directory.exists()
+    assert not objects
+    assert removals == [f"{full_dump_tasks.FULL_DUMP_ARTIFACT_DIR}/{TASK_ID}"] * 2
+    vfs.write_file_bytes.assert_not_awaited()
