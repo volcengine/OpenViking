@@ -758,7 +758,7 @@ The [plugin development guide](./18-plugin-development.md) covers module ownersh
 | [Agent Plugins](./15-agent-plugins.md) | Portable package with a stdio-to-HTTP MCP proxy | Server MCP tools; no hooks, skills tell the model when to call them | Only `remember` | The proxy retries once after 401 or 403 with fresh credentials, and once after 400 or 404 with a new MCP session | The client loads it |
 | [MCP clients](./06-mcp-clients.md) | Direct connection to `/mcp` | Server MCP tools | Only `remember` | Up to the client | Always available on the server |
 | [Log ingestion](./09-log-ingestion.md) | `openviking-server ingest`, run on the machine with the logs | None; import only | Session ID `{prefix}__{harness}__{id}`; commits at 6,000 pending tokens or 5 seconds idle, `keep_recent_count` 0 | Cursor store, single-instance lock, and a check of the server's message count after a crash | Off by default |
-| [OpenViking Helper](./14-openviking-helper.md) | Closed-source desktop app | Not covered here | Not covered here | Not covered here | Not covered here |
+| [OpenViking Desktop](./14-openviking-desktop.md) | Desktop app | Not covered here | Not covered here | Not covered here | Not covered here |
 
 Log ingestion needs both `ingest.enabled` and each adapter's `enabled`. The adapters are Claude Code, Codex, Hermes, OpenCode, OpenClaw, and Cursor.
 

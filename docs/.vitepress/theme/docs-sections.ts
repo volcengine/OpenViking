@@ -102,7 +102,7 @@ export const sections: DocSection[] = [
       g('Choose an integration', '选择接入方式', [
         p('agent-integrations/01-overview'),
         p('agent-integrations/16-capability-reference'),
-        p('agent-integrations/14-openviking-helper')
+        p('agent-integrations/14-openviking-desktop')
       ]),
       g('Coding tools', '编程工具', [
         p('agent-integrations/02-claude-code'),

@@ -758,7 +758,7 @@ CLI 提供而插件没有的能力：多个 `ovcli.conf` profile、账户与用�
 | [Agent Plugins](./15-agent-plugins.md) | 带 stdio 到 HTTP MCP 代理的可移植插件包 | 服务端 MCP 工具；没有 hook，由 skill 告诉模型何时调用 | 只有 `remember` | 代理在 401 或 403 后用新凭据重试一次，在 400 或 404 后用新 MCP 会话重试一次 | 客户端加载后 |
 | [MCP 客户端](./06-mcp-clients.md) | 直连 `/mcp` | 服务端 MCP 工具 | 只有 `remember` | 由客户端决定 | 服务端始终提供 |
 | [日志导入](./09-log-ingestion.md) | `openviking-server ingest`，在日志所在的机器上运行 | 无，只导入 | 会话 ID `{prefix}__{harness}__{id}`；待提交 token 达到 6,000 或空闲 5 秒时提交，`keep_recent_count` 0 | 游标库、单实例锁，崩溃后核对服务端消息数 | 默认关闭 |
-| [OpenViking Helper](./14-openviking-helper.md) | 闭源桌面应用 | 本页不涉及 | 本页不涉及 | 本页不涉及 | 本页不涉及 |
+| [OpenViking Desktop](./14-openviking-desktop.md) | 桌面应用 | 本页不涉及 | 本页不涉及 | 本页不涉及 | 本页不涉及 |
 
 日志导入需要同时开启 `ingest.enabled` 和各适配器的 `enabled`。适配器有 Claude Code、Codex、Hermes、OpenCode、OpenClaw 和 Cursor。
 
