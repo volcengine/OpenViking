@@ -60,7 +60,11 @@ export async function promptSubmit(ctx) {
       return blocks;
     };
     const recall = async () => {
-      if (state.promptHash === promptHash && state.recallBlock) return state.recallBlock;
+      // Distinct prompt events need fresh recall even when their text matches.
+      const canReuseRecall = !read.eventId || duplicate;
+      if (canReuseRecall && state.promptHash === promptHash && state.recallBlock) {
+        return state.recallBlock;
+      }
       const details = await recallDetailsForPrompt(ctx.fetchJSON, ctx.cfg, prompt, ctx.cwd, ctx.log, {
         sessionId: ctx.sessionId,
         peer: ctx.peer,

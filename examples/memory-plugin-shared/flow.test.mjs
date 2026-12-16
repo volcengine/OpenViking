@@ -626,6 +626,27 @@ const counterpartHost = {
   ),
 };
 
+test("a new prompt event recalls again even when the text is unchanged", async (t) => {
+  const as = {
+    ...host,
+    read: (event, payload) => ({ ...host.read(event, payload), eventId: payload.event_id }),
+  };
+  let rendered = "Alice owns the release";
+  await withFlow(t, { "/search/search": () => ({ rendered }) }, async ({ run, calls }) => {
+    const prompt = "Who owns the release?";
+    const first = await run("prompt", { prompt, event_id: "m1" });
+    assert.match(first.context, /Alice owns the release/);
+
+    await run("stop");
+    rendered = "The assignment has been released";
+    assert.deepEqual(await run("prompt", { prompt, event_id: "m1" }), {});
+
+    const second = await run("prompt", { prompt, event_id: "m2" });
+    assert.match(second.context, /The assignment has been released/);
+    assert.equal(calls("/search/search").length, 2);
+  }, { as });
+});
+
 test("counterpart reads never derive a peer, and each turn names its own sender", async (t) => {
   await withFlow(t, { "/search/search": { rendered: "root memory" } }, async ({ run, seen, calls, dir, transcript }) => {
     mkdirSync(join(dir, ".git"));
