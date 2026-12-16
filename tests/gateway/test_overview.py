@@ -86,6 +86,11 @@ def test_cache_alert_suggests_cache_control_only_without_any_write():
         {"compaction_tokens": 9000},
         {"degradation": "upstream_changed"},
         {"degradation": "ark_cache_parameters_changed"},
+        # Another degradation can hold the primary slot; the list still names the reset.
+        {
+            "degradation": "compaction_failed",
+            "degradations": ["compaction_failed", "hidden_tool_history_unavailable"],
+        },
         {"model": "other"},
         {"upstream_id": "other"},
         {"tools_tokens": 500},

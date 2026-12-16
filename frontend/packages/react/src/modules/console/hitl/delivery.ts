@@ -61,7 +61,7 @@ export function createHitlDelivery(
   return async (answers: HitlDraft['answers']) => {
     const input = formatAnswers(
       draft.group,
-      draft.group.cards.map(({ id }) => answers[id]!),
+      draft.group.cards.map(({ id }) => answers[id]),
     );
     update({ ...draft, pendingInput: input });
     await deliverHitlAnswer(

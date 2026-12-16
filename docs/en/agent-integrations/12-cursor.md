@@ -6,7 +6,7 @@ Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tr
 
 ## Install
 
-Prerequisites: macOS or Linux, Node.js 18+, and preferably the latest stable Cursor release.
+Prerequisites: Node.js 18+ (22+ on Windows), and preferably the latest stable Cursor release.
 
 For a managed connection, select **OpenViking Managed Service**, then:
 
@@ -17,10 +17,19 @@ Older installers use **Custom URL** for BytePlus.
 
 Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
 
 Quit Cursor completely and restart it after installation. The installer adds the hooks, the `openviking` MCP server, an always-on Rule, and the skills `openviking-memory`, `openviking-skills`, `ov-experience-memory`, `openviking-rule-search` and `ov-memory-doctor`.
 
@@ -37,7 +46,7 @@ Once installed, start a new Cursor session and ask it to follow https://docs.ope
 
 - **No usable session end.** Cursor registers `sessionEnd`, but it fires only on window close after Cursor has stopped running hook commands, so it does not commit in practice. The plugin does not commit the last stretch of a session. Enable `memory.session_auto_commit.enabled` on the server so the idle commit covers it. The OpenViking managed service on Volcengine has it on by default. See [What happens at exit](./16-capability-reference.md#what-happens-at-exit).
 - **Tool results are captured with the turn.** Cursor's own tools report through `postToolUse` / `postToolUseFailure`, and MCP calls through `afterMCPExecution`; each result is captured as a tool part with its call ID, input, output and success or failure. A result without a call ID or tool name is skipped.
-- **`viking://` guard:** `beforeReadFile` denies reading a `viking://` path as a local file and points the Agent to the OpenViking MCP tools.
+- **`viking://` guard:** `beforeReadFile` denies reading a `viking://` path as a local file and points the Agent to the OpenViking MCP tools. Shell commands are not checked.
 - **`session_history`:** `preToolUse` matches only `MCP:session_history` and fills in the current conversation as its `session` when the Agent leaves it out.
 - **No subagent capture.**
 
@@ -47,9 +56,17 @@ Everything else is in the [Capability Reference](./16-capability-reference.md).
 
 Re-run the install command to upgrade. To uninstall, run:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness cursor
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness cursor
+```
+
+:::
 
 Uninstall removes only OpenViking-managed Cursor hooks, MCP, Rule, skills, and runtime files. Other configuration is preserved.
 
@@ -61,6 +78,7 @@ Uninstall removes only OpenViking-managed Cursor hooks, MCP, Rule, skills, and r
 | Recall appears in hook output but not in the answer | Upgrade to the latest stable Cursor; older releases may not support `beforeSubmitPrompt.additional_context`. |
 | The same event runs multiple OpenViking hooks | Cursor may be importing an older Claude Code plugin. Remove the legacy OpenViking plugin ids reported by the installer, then restart Cursor. |
 | MCP does not connect | Check the URL/API key in `~/.openviking/ovcli.conf`, then restart Cursor. |
+| Every hook is denied on Windows | Cursor ran the hooks through Git Bash, where they fail. In the editor, set the default terminal profile to PowerShell; start `cursor-agent` from PowerShell, not from Git Bash. |
 
 ## See also
 

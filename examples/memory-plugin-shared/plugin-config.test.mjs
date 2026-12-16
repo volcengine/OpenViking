@@ -1,3 +1,5 @@
+// First: the modules below read the home as they load.
+import "./testing/temp-home.mjs";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,7 +22,7 @@ const LOADERS = {
   dsh: (cwd) => loadDsh({}, process.env, cwd),
   pi: loadPi,
   ...Object.fromEntries(
-    ["cursor", "trae", "trae-cn", "zcode", "kimicode", "codebuddy", "qoder", "antigravity"]
+    ["cursor", "trae", "trae-cn", "zcode", "kimicode", "codebuddy", "qoder", "antigravity", "copilot"]
       .map((host) => [host.replace("-", "_"), (cwd) => loadAgentHookConfig(host, cwd)]),
   ),
 };

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 
-import { clampResizableSize } from '../../shared/primitives/resizable/index.js';
+import { clampResizableSize } from './clamp-resizable-size.js';
 import type { Locale } from '../../shared/locale.js';
 import {
   SIDE_BY_SIDE_MIN_WIDTH,

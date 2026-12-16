@@ -65,7 +65,7 @@ description: 读懂 Studio 中 OpenViking 网关的“概览”和“请求日�
 | **全部** | 所有记录 |
 | **新消息** | 以一条新用户消息开启一轮的请求 |
 | **工具步骤** | 延续同一轮的请求，例如带着工具结果继续 |
-| **异常** | 降级请求、**保存失败**的请求，以及状态码为 HTTP 400 及以上的请求，无论来自服务商（见[上游返回错误](12-troubleshooting.md#the-upstream-returned-an-error)）还是网关（见[客户端收到网关返回的错误](12-troubleshooting.md#clients-get-an-error-from-the-gateway)） |
+| **异常** | 降级请求、**保存失败**的请求，以及状态码为 HTTP 400 及以上的请求，无论来自服务商（见[上游返回错误](12-troubleshooting.md#the-upstream-returned-an-error)）还是网关（见[客户端收到网关返回的错误](12-troubleshooting.md#clients-get-an-error-from-the-gateway)）；还包括密钥无法封存或启封的请求，其中也有以 `secret_unseal_failed` 等封存错误结束、状态码仍是上游返回的流式回复 |
 | **请求类型** | 某一种[请求类型](#request-types) |
 
 搜索范围包括模型、对话 ID、请求 ID、密钥名称或前缀，以及上游名称。日志只保存对话 ID 的哈希，所以 Studio 会先在浏览器里对粘贴的对话 ID 求哈希再匹配。这要求 Studio 通过 HTTPS 或 localhost 打开；用普通 HTTP 打开时，按对话 ID 搜索什么也找不到。
@@ -81,7 +81,7 @@ description: 读懂 Studio 中 OpenViking 网关的“概览”和“请求日�
 | **Token** | 输入 token、其中命中缓存的比例，以及输出 token；配置价格后还显示估算费用 |
 | **记忆** | 这次请求中[召回](../guides/15-gateway.md#key-terms)做了什么（见下表） |
 | **保存** | 这次请求的[保存状态](#saving-status)；鼠标悬停可以看到原因 |
-| **异常** | 降级请求的异常；因故障切换了上游时另有**已转移**标记 |
+| **异常** | 降级请求的异常；因故障切换了上游时另有**已转移**标记；打开[**封存密钥**](14-seal-secrets.md)后，还显示封存了多少（鼠标悬停可以看到各项计数），或者封存失败的原因 |
 
 **记忆**列的写法：
 
@@ -103,6 +103,7 @@ description: 读懂 Studio 中 OpenViking 网关的“概览”和“请求日�
 - 上下文窗口用量，以及历史是否经过压缩、模型是否开启了新窗口
 - 保存状态；这次请求保存了一轮时，还有写入的消息数和 OpenViking 会话 ID
 - OpenViking 工具详情，包括没有提供工具的原因
+- 打开**封存密钥**后，封存的文本数、新登记的值和启封的引用数，以及封存接口调用次数、缓存命中数和封存耗时（见[请求日志](14-seal-secrets.md#request-log)），还有封存失败的原因
 - 客户端在 `X-OpenViking-Context` 中传入的配置项，只记名称；它们只在对话的第一个请求中生效
 
 有异常的请求，展开后还会说明发生了什么、该怎么处理。**已转移**的请求仍可能成功，状态列显示客户端最终收到的响应。管理 API 在 `failover` 中记录每次转移，在 `upstream_calls` 中分别记录每次模型或摘要调用，见[请求日志字段](../api/25-gateway.md#log-records)。后续轮次仍固定在原来的对话上游，见[故障转移](07-upstreams.md#failover)。

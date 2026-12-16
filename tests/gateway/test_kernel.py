@@ -1,5 +1,6 @@
 import asyncio
 import copy
+import hashlib
 import json
 import re
 import time
@@ -548,6 +549,32 @@ async def test_cut_records_are_inherited_and_immutable(setup_kernel, credential,
     assert (await prepare(kernel, body, credential, policy, session="fork")).body == two.body
 
 
+async def test_managed_agent_runtime_session_header_identifies_the_conversation(
+    setup_kernel, credential, policy
+):
+    kernel, store, _, _ = setup_kernel
+    body = {
+        "messages": [
+            {"role": "user", "content": "Hello"},
+            {"role": "assistant", "content": "Hi, how can I help?"},
+            {"role": "user", "content": "Show my notes"},
+        ]
+    }
+
+    async def prepare_with(headers):
+        return await kernel.prepare(body, "chat", headers, credential, {"id": "u"}, policy)
+
+    first = await prepare_with({})
+    await store.replay.put(first.scope, "other-conversation", "reply", first.body_chain[1], {})
+    # Without a session header, the common opening reply joins the other conversation.
+    assert (await prepare_with({})).session == "other-conversation"
+    own = await prepare_with({"ark-agent-session-id": "agent-session-b"})
+    assert own.session == hashlib.sha256(b"agent-session-b").hexdigest()
+    assert not own.anonymous and own.metrics["session_source"] == "header"
+    chosen = {"x-openviking-session": "chosen", "ark-agent-session-id": "agent-session-b"}
+    assert (await prepare_with(chosen)).session == hashlib.sha256(b"chosen").hexdigest()
+
+
 async def test_encryption_and_whole_session_expiry(setup_kernel):
     _, store, _, _ = setup_kernel
     await store.replay.put(
@@ -582,6 +609,24 @@ def test_normalization_client_equivalence():
     assert normalize(
         {"role": "user", "content": "<context>RAG</context><user_query>hello</user_query>"}
     ) == normalize(b[1])
+
+
+def test_provider_bookkeeping_on_output_items_is_not_anchored():
+    """Codex resends output items without the fields it does not know."""
+    extra = {
+        "metadata": {"turn_id": "t"},
+        "internal_chat_message_metadata_passthrough": {"create_time": 1.5, "turn_id": "t"},
+    }
+    text = [{"type": "output_text", "text": "ok", "annotations": []}]
+    message = {"type": "message", "id": "msg_1", "role": "assistant", "content": text}
+    call = {"type": "custom_tool_call", "id": "ctc_1", "call_id": "c", "name": "exec", "input": "x"}
+    reasoning = {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "opaque"}
+    resent = [message, reasoning, call]
+    provided = [{**message, **extra}, {**reasoning, "content": [], **extra}, {**call, **extra}]
+    assert prefix_chain(provided) == prefix_chain(resent)
+    # Reasoning text a client can resend still tells two items apart.
+    spoken = {**reasoning, "content": [{"type": "reasoning_text", "text": "because"}]}
+    assert prefix_chain([spoken]) != prefix_chain([reasoning])
 
 
 @pytest.mark.parametrize(

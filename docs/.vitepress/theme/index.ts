@@ -4,6 +4,7 @@ import { h, defineAsyncComponent, nextTick } from 'vue'
 import DefaultTheme, { VPButton } from 'vitepress/theme-without-fonts'
 import DocBreadcrumb from './components/DocBreadcrumb.vue'
 import AgentPrompt from './components/AgentPrompt.vue'
+import DesktopDownloads from './components/DesktopDownloads.vue'
 import ArchitectureDiagram from './components/ArchitectureDiagram.vue'
 import IngestionPipelineDiagram from './components/IngestionPipelineDiagram.vue'
 import MemoryExtractionDiagram from './components/MemoryExtractionDiagram.vue'
@@ -19,6 +20,7 @@ import type { EnhanceAppContext } from 'vitepress'
 import CopyMarkdownButton from './CopyMarkdownButton.vue'
 import OpenVikingSearch from './OpenVikingSearch.vue'
 import ApiExampleTabsEnhancer from './ApiExampleTabsEnhancer.vue'
+import DocImageLightbox from './DocImageLightbox.vue'
 import { initVikingBotWidget, syncVikingBotLocale } from './vikingbot-widget'
 import { trackEvent, trackPageView } from './track'
 import { startDocsAttribution } from './attribution'
@@ -264,7 +266,7 @@ export default {
         h(CopyMarkdownButton)
       ])],
       'sidebar-nav-after': () => h(SidebarFooter),
-      'doc-after': () => h(ApiExampleTabsEnhancer),
+      'doc-after': () => [h(ApiExampleTabsEnhancer), h(DocImageLightbox)],
       'nav-bar-content-after': () => [h(OpenVikingSearch), h(LocaleSwitch), h(ThemeToggle)],
       'nav-screen-content-after': () => h(NavScreenFooter)
     })
@@ -272,6 +274,7 @@ export default {
   enhanceApp({ app, router }: EnhanceAppContext) {
     app.component('VPButton', VPButton)
     app.component('AgentPrompt', AgentPrompt)
+    app.component('DesktopDownloads', DesktopDownloads)
     app.component('ArchitectureDiagram', ArchitectureDiagram)
     app.component('IngestionPipelineDiagram', IngestionPipelineDiagram)
     app.component('MemoryExtractionDiagram', MemoryExtractionDiagram)

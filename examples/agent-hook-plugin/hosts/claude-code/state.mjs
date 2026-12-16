@@ -4,13 +4,13 @@
  * snapshot older than `maxAgeMs` reads as null.
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const OV_HOME = process.env.OPENVIKING_HOME && process.env.OPENVIKING_HOME.trim()
-  ? process.env.OPENVIKING_HOME.replace(/^~(?=$|\/)/, homedir())
-  : join(homedir(), ".openviking");
+import { writeFileAtomicSync } from "../../lib/atomic-write.mjs";
+import { ovHome } from "../../lib/home.mjs";
+
+export const OV_HOME = ovHome();
 export const STATE_DIR = join(OV_HOME, "state");
 
 export function statePath(name) {
@@ -22,10 +22,8 @@ export function writeJsonState(name, payload) {
     mkdirSync(STATE_DIR, { recursive: true });
   } catch { /* the write below fails instead */ }
   const target = statePath(name);
-  const tmp = `${target}.${process.pid}.tmp`;
   try {
-    writeFileSync(tmp, JSON.stringify({ ...payload, ts: payload?.ts ?? Date.now() }));
-    renameSync(tmp, target);
+    writeFileAtomicSync(target, JSON.stringify({ ...payload, ts: payload?.ts ?? Date.now() }));
   } catch { /* best effort */ }
 }
 

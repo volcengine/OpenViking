@@ -161,7 +161,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 | `commitIdleSeconds` | `OPENVIKING_COMMIT_IDLE_SECONDS` | `1800` | 会话空闲这么久后由服务端提交；`0` 表示不按空闲提交，小于 `300` 的值按 `300` 计。需要服务端开启 `memory.session_auto_commit.enabled` |
 | `autoCommitOnCompact` | `OPENVIKING_AUTO_COMMIT_ON_COMPACT` | `true` | 宿主压缩上下文前提交 |
 
-按阈值和按空闲提交需要 OpenViking 服务端 0.4.13 或更高版本；服务端更旧时，会话只在压缩前和会话结束时提交。这些插件不再读取 `commitTurnThreshold` 和 `commitKeepRecentCount`（OpenClaw 保留自己的 `commitKeepRecentCount`）。所有插件的 `recallCompress` 默认都是 `off`，包括 Claude Code 和 Codex；需要召回摘要时设为 `auto`。
+按阈值和按空闲提交需要 OpenViking 服务端 0.4.14 或更高版本；服务端更旧时，会话只在压缩前和会话结束时提交。这些插件不再读取 `commitTurnThreshold` 和 `commitKeepRecentCount`（OpenClaw 保留自己的 `commitKeepRecentCount`）。所有插件的 `recallCompress` 默认都是 `off`，包括 Claude Code 和 Codex；需要召回摘要时设为 `auto`。
 
 ## 工作区配置
 
@@ -215,7 +215,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 | `recall.enabled` | boolean | 是否启用 Recall |
 | `recall.peer_scope` | `"all"` / `"actor"` | `all` 会额外扫描该用户的其他 peer 并对命中降分；`actor` 只读用户级记忆和本工作区的 peer |
 | `recall.dedup_turns` | integer，`0`–`20` | 与最近多少轮对话去重 |
-| `recall.max_items` | integer，`1`–`100` | Recall 结果条数上限 |
+| `recall.max_items` | integer，`1`–`50` | Recall 结果条数上限 |
 | `recall.score_threshold` | number，`0`–`1` | Recall 结果的最低分数 |
 | `capture.enabled` | boolean | 是否启用 Capture |
 | `capture.commit_token_threshold` | integer，`1000`–`1000000` | 服务端提交会话时的待提交 token 数 |
@@ -265,7 +265,7 @@ peer 是用户空间下的一段路径前缀——`viking://user/<you>/peers/<pe
 | `{git_root}` | 仓库根路径，所有非字母数字字符替换成 `-` | 不在 git 仓库中。仓库内某个子目录放了 `.openviking/config.json` 时，它仍然是仓库自己的根，因此标记子目录不会拆散默认 peer |
 | `{cwd}` | 工作目录，所有非字母数字字符替换成 `-` | 从不为空——它也不在任何默认链里，裸路径只有在你明确要求时才会成为 peer |
 | `{dir}` | 工作区根目录的目录名：仓库根，或放着 `.openviking/config.json` 的那个目录 | 该目录不是工作区 |
-| `{harness}` | 当前 agent 的名字（`claude-code`、`codebuddy`、`codex`、`dsh`、`opencode`、`pi`、`cursor`、`trae`、`trae-cn`、`zcode`、`qoder`、`antigravity`） | 从不为空——但 MCP proxy 不参与推导，所以只走 proxy 的读路径解析不出它 |
+| `{harness}` | 当前 agent 的名字（`claude-code`、`codebuddy`、`codex`、`dsh`、`opencode`、`pi`、`cursor`、`trae`、`trae-cn`、`zcode`、`qoder`、`copilot`、`antigravity`） | 从不为空——但 MCP proxy 不参与推导，所以只走 proxy 的读路径解析不出它 |
 
 在 `/Users/x/Dev/OpenViking/examples/agent-hook-plugin` 目录下、`origin` 为 `git@github.com:volcengine/OpenViking.git` 时，peer 是 `github.com-volcengine-openviking`——无论从哪个子目录、哪个 worktree、哪台机器、哪份 clone 得到的都是同一个值。因此同一仓库的所有 clone 共享一个 peer，而 fork 的 `origin` 不同，默认就是独立的 peer。推导过程直接读取仓库文件而不调用 `git`，因此 `PATH` 中没有 `git` 时同样可用；URL 会先归一化，使同一仓库的 ssh 与 https 写法收敛到同一个值，URL 中内嵌的 token 也不会进入 peer id。
 
@@ -323,6 +323,21 @@ hook 是非交互进程，因此这些文件不经确认即被信任；被拒绝
 |---|---|
 | `OPENVIKING_CLI_CONFIG_FILE` | 指定要读取的 `ovcli.conf` 路径 |
 | `OPENVIKING_UPLOAD_MODE` | 指定临时上传模式：`local` 或 `shared` |
+
+在容器或云端运行时，可以在 `ovcli.conf` 中用 `${变量名}` 引用运行环境提供的地址和密钥。两个字段可以单独使用引用。
+
+```json
+{
+  "url": "${OPENVIKING_URL}",
+  "api_key": "${OPENVIKING_API_KEY}"
+}
+```
+
+引用必须占据整个字段值。`url` 变量应提供完整的 HTTP(S) 服务地址，可带路径前缀，不能含凭据、查询参数或片段。密钥变量的值首尾不能有空白字符。CLI 只解析命令实际使用的字段，变量缺失或为空时会提示变量名。运行 `ov config validate` 可检查配置，文件中仍保留引用。
+
+CLI 的 `root_api_key` 也支持引用。例如，`ov --sudo system status` 使用管理员密钥时，无需设置普通 `api_key` 引用的变量。请在提供密钥的系统中轮换密钥。
+
+如果其他客户端也读取默认配置，可以把含引用的配置单独存放，仅为本次 CLI 调用指定路径，例如 `OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf ov system status`。
 
 `ov config add` 和 `ov config edit` 的 `--api-key-env <变量名>`、`--root-api-key-env <变量名>` 可以从指定环境变量读取密钥，并写入配置文件。
 

@@ -6,7 +6,7 @@ Model clients do not call these endpoints. They use a gateway key on `/gateway/v
 
 ## Credentials and account scope {#credentials-and-account-scope}
 
-Every management request carries an OpenViking API key in `X-API-Key` or `Authorization: Bearer`. The gateway asks OpenViking which account, user and role the key belongs to, and caches the answer for up to 30 seconds. Local dev mode needs no key; the caller is always the root identity `default/default`. The gateway does not support trusted authentication.
+Every management request carries an OpenViking API key in `X-API-Key` or `Authorization: Bearer`; an `Authorization` header with another scheme carries no key, and two different keys get 401 `credential_conflict`. The gateway asks OpenViking which account, user and role the key belongs to, and caches the answer for up to 30 seconds. Local dev mode needs no key; the caller is always the root identity `default/default`. The gateway does not support trusted authentication.
 
 Upstreams and context profiles (called `policies` in the API) belong to an account and are shared by its users. A request acts on the caller's account by default. Root can name another account with the `account_id` query parameter; admins and users can only reach their own account.
 
@@ -90,7 +90,7 @@ The log holds metadata only, never message content, keys or error messages. Ever
 | `capture_messages`, `openviking_session` | On a request that saved its turn: how many messages it wrote, and the OpenViking session it wrote them to |
 | `tool_skip_reason` | Why the request got no OpenViking tools; see [When tools are not offered](../gateway/04-openviking-tools.md#when-tools-are-not-offered) |
 | `tool_stop_reason` | `token_budget` when the tool token budget refused further calls; see [Limits](../gateway/04-openviking-tools.md#limits) |
-| `compaction_failed` | Why compaction failed (with `still_over_threshold` the summary was kept); see [Long conversations hit the context limit](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
+| `compaction_failed` | Why compaction failed (with `still_over_threshold` the summary was kept; `backoff` means it was skipped after a failure less than 60 seconds ago); see [Long conversations hit the context limit](../gateway/12-troubleshooting.md#long-conversations-hit-the-context-limit) |
 | `context_tokens`, `context_window` | Estimated context size, and the window it was compared with |
 | `input_tokens`, `output_tokens`, `cached_tokens`, `cache_write_tokens` | Token usage summed over every provider call of the request, OpenViking tool rounds included. `input_tokens` includes cached and cache-write tokens. |
 | `upstream_calls` | Per-call metadata, including `kind` (`model`, `tool_continuation`, `summary`), `upstream_id`, `model`, `auth_mode`, original provider `usage`, status and error identifiers. Usage retains provider details, including cache counters; it never contains message text or credentials. |
@@ -233,8 +233,9 @@ The two tests read the provider's response differently:
 | Connection | The upstream is an exact endpoint (`append_endpoint_path` is `false`), which has no model list. No request is sent; run a model test instead. | `exact_endpoint_untestable` | `false` |
 | Model | The Coding Plan upstream has not been approved for gateway use. No request is sent. | `coding_plan_blocked` | `false` |
 | Both | No API key to use: none is stored, or the upstream expects each client to send its own. No request is sent. | `upstream_key_missing` | `false` |
-| Connection | 2xx with a JSON object that holds a `data` list | `passed` | `true` |
-| Connection | Any other 2xx: invalid JSON, a body over 16 KiB, no `data` list, or an `error` field | `upstream_key_rejected` | `false` |
+| Connection | 2xx with a JSON object that holds a `data` list, or a 2xx body over 1 MiB, which is too large to check | `passed` | `true` |
+| Connection | 2xx with an `error` field | `upstream_key_rejected` | `false` |
+| Connection | Any other 2xx: invalid JSON or no `data` list | `invalid_response` | `false` |
 | Connection | 404 or 405: the provider has no model list, so the key is not verified | `models_unavailable` | `true` |
 | Connection | 429: the address answered, but the key is not verified | `rate_limited` | `true` |
 | Model | 2xx with a response matching the configured model protocol | `passed` | `true` |
@@ -362,6 +363,7 @@ Check `reason`, not the text of `detail`. When the server does not have the gate
 | HTTP | `reason` | Meaning and fix |
 | --- | --- | --- |
 | 401 | `management_key_invalid` | The management key is wrong. Ask the deployer for the current one, or see [Lost the management key](../guides/22-gateway-operations.md#lost-the-management-key). |
+| 401 | `credential_conflict` | `X-API-Key` and `Authorization: Bearer` carry different keys. Send one key, or the same key in both. |
 | 403 | `management_key_required` | A management key is set, and changing upstreams or context profiles requires it. |
 | 401 | `openviking_http_401` | OpenViking rejected the API key. Use a currently valid key. |
 | 401 | `openviking_identity_missing` | OpenViking returned no user for this key. |
@@ -389,6 +391,7 @@ An error the gateway produces on a model route (`/gateway/v1/*`, `/gateway/api/v
 | Status | Reason | Origin | Meaning |
 | --- | --- | --- | --- |
 | 401 | `gateway_key_invalid` | gateway | The gateway key is missing, wrong or revoked. |
+| 401 | `credential_conflict` | gateway | `X-API-Key` and `Authorization: Bearer` carry different keys. |
 | 401 | `openviking_key_invalid` | openviking | OpenViking rejected the OpenViking API key the client sent, or the one behind the gateway key. |
 | 401 | `openviking_identity_missing` | openviking | OpenViking returned no identity for the key. |
 | 402 | `openviking_not_ordered` | openviking | OpenViking service is not ordered for the key. |
@@ -406,6 +409,7 @@ An error the gateway produces on a model route (`/gateway/v1/*`, `/gateway/api/v
 | 403 | `model_not_allowed` | gateway | The model is not among the key's allowed models. |
 | 400, 403 | `context_override_invalid`, `context_override_not_allowed` | gateway | `X-OpenViking-Context` is invalid, or the key's profile does not accept it. |
 | 400 | `peer_invalid` | gateway | `X-OpenViking-Actor-Peer` is not a valid peer ID. |
+| 400 | `session_prefix_invalid` | gateway | `X-OpenViking-Session-Prefix` is not 1 to 32 letters, digits, `_` and `-` starting with a letter or digit. |
 | 403 | `policy_unavailable` | gateway | The key's context profile no longer exists. |
 | 403 | `upstream_url_not_allowed` | gateway | `X-OpenViking-Upstream-URL` names no upstream bound to the key. |
 | 404 | `no_matching_upstream` | gateway | No enabled upstream bound to the key serves this protocol and model. |

@@ -1,7 +1,8 @@
-import { Button } from '../../shared/primitives/button/button.js';
+import { Button, Tooltip } from '@arco-design/web-react';
+
 import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
 import type { ResolvedLabels } from './file-tree-row-context.js';
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
+
 import type { FileTreeProps } from './types.js';
 
 type ToolbarProps = Pick<
@@ -44,7 +45,7 @@ export function FileTreeToolbar({
           size="default"
           type="default"
           htmlType="button"
-          className="ov-file-tree__search"
+          className="ov-file-tree__search ov-inline-button"
           disabled={Boolean(searchDisabled)}
           onClick={onSearch}
           title={text.search}
@@ -55,34 +56,37 @@ export function FileTreeToolbar({
       ) : null}
       {refresh ? (
         <Tooltip
-          content={text.refresh}
-          disabled={Boolean(refreshDisabled || busy)}
+          trigger={['hover', 'focus']}
+          escToClose
+          content={refreshDisabled || busy ? null : text.refresh}
         >
-          <Button
-            className="ov-file-tree__refresh"
-            aria-label={text.refresh}
-            aria-busy={Boolean(busy)}
-            loading={Boolean(busy)}
-            disabled={Boolean(refreshDisabled)}
-            onClick={onRefresh}
-            icon={
-              <svg
-                aria-hidden="true"
-                width={14}
-                height={14}
-                viewBox="0 0 16 16"
-                fill="none"
-              >
-                <path
-                  d="M13 6a5.2 5.2 0 1 0 .15 3.5M13 2.5V6H9.5"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            }
-          />
+          <span className="ov-file-tree__refresh-anchor">
+            <Button
+              className="ov-file-tree__refresh"
+              aria-label={text.refresh}
+              aria-busy={Boolean(busy)}
+              loading={Boolean(busy)}
+              disabled={Boolean(refreshDisabled || busy)}
+              onClick={onRefresh}
+              icon={
+                <svg
+                  aria-hidden="true"
+                  width={14}
+                  height={14}
+                  viewBox="0 0 16 16"
+                  fill="none"
+                >
+                  <path
+                    d="M13 6a5.2 5.2 0 1 0 .15 3.5M13 2.5V6H9.5"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              }
+            />
+          </span>
         </Tooltip>
       ) : null}
     </div>

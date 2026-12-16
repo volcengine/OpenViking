@@ -89,10 +89,10 @@ async def test_circuit_opens_after_consecutive_unanswered_calls_and_closes_on_a_
 
 async def test_circuits_are_per_account(viking):
     viking, override = viking
-    status = [429]
+    status = [503]
     calls = answer(override, status)
     for _ in range(2):
-        with pytest.raises(VikingError, match="openviking_http_429"):
+        with pytest.raises(VikingError, match="openviking_http_503"):
             await call(viking, "tenant")
     with pytest.raises(VikingError, match="openviking_circuit_open"):
         await call(viking, "tenant")
@@ -103,8 +103,9 @@ async def test_circuits_are_per_account(viking):
     assert len(calls) == 4
 
 
-@pytest.mark.parametrize("status", [401, 402, 403, 404, 409])
-async def test_refusals_and_not_found_do_not_open_the_circuit(viking, status):
+# A 429 is one backend's or key's rate limit, not an outage.
+@pytest.mark.parametrize("status", [401, 402, 403, 404, 409, 429])
+async def test_refusals_rate_limits_and_not_found_do_not_open_the_circuit(viking, status):
     viking, override = viking
     calls = answer(override, [status])
     for _ in range(4):

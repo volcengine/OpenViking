@@ -2,9 +2,55 @@
 
 The OVPack API imports, exports, backs up, and restores OpenViking data.
 
+## Full dump (ROOT only)
+
+Full dump transfers all registered accounts, including identities and groups,
+account settings, content, ACLs, frozen-file policy, MCP documents and live-context
+bindings. It excludes deployment configuration, API keys, watch control files and
+derived relations. Protect dumps that contain secrets from settings or MCP connections.
+
+Full backup uses the same backup and download endpoints as account bundles, requires
+ROOT, and returns HTTP 202 with a task ID. Query the task for completion.
+
+With `full=true`, omitted `wait` and `include_vectors` select asynchronous
+execution with vectors. Explicit `wait=true` or `include_vectors=false` is
+rejected with HTTP 400; `wait=false` and `include_vectors=true` are accepted.
+
+| Method | Path | Input or result |
+|---|---|---|
+| POST | `/api/v1/pack/backup` | JSON `{"full":true,"wait":false,"max_part_size":268435456}`; always includes vectors |
+| GET | `/api/v1/tasks/{task_id}` | Status; a successful backup returns `result.download_path` |
+| GET | `/api/v1/pack/download/{task_id}` | For account bundles and full dumps, `result.files`: ordered entries with `path`, `size`, `sha256`, `download_path`; single-file account backups retain their byte response |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | The account `manifest.json` or full `full-dump.json` |
+| GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | One file after the manifest, numbered from 1 |
+
+Download each indexed file, verify its SHA-256, and preserve the relative paths.
+Artifacts are available to the submitter after completion and expire with the task.
+
+The default limits are 512 MiB per file (`temp_upload.shared_max_size_bytes`),
+32 GiB per dump (`pack.full_dump_max_bytes`), 10,000 files
+(`pack.full_dump_max_files`) and 32 MiB for `full-dump.json`
+(`pack.full_dump_manifest_max_bytes`). `max_part_size` is a target for inner
+OVPack parts. A file that exceeds the upload limit causes the backup task to
+fail before it publishes any files. Allow server disk space to stage the dump.
+Stop business, background, and external storage writers before submitting a full
+backup, and keep them stopped through queueing and execution.
+
+```bash
+ov backup --full --sudo --max-part-size 256MB
+ov task status <backup-task-id> --sudo
+```
+
+`--sudo` selects the configured `root_api_key`. This CLI command submits the
+backup asynchronously; query the task to check its outcome.
+
+SDKs expose asynchronous backup task submission. See the Python, Go,
+and TypeScript SDK READMEs for method names.
+
 ## Asynchronous operations
 
-By default, the four endpoints return the file or URI in the original response. Set
+This section applies to ordinary export, import, backup, and restore, not full dumps.
+By default, these four endpoints return the file or URI in the original response. Set
 `"wait": false` in the request JSON to receive `result.task_id` and query the outcome
 with `GET /api/v1/tasks/{task_id}`. For asynchronous import and restore, upload with
 `upload_mode=shared` on `POST /api/v1/resources/temp_upload`. The completed task
@@ -62,6 +108,8 @@ Packages all resources under the specified URI into a `.ovpack` file for backup 
 |-----------|------|----------|---------|-------------|
 | uri | string | Yes | - | Viking URI to export |
 | include_vectors | boolean | No | false | Include a pure-dense vector snapshot; hybrid index types are rejected |
+| max_part_size | integer | No | - | Maximum bytes per part for multi-part mode (e.g. `268435456`); omitted uses single-file mode and rejects payloads above `pack.max_single_file_bytes` (default 256MB) |
+| wait | boolean | No | true | Whether to wait for completion; set `false` to return `task_id` immediately |
 
 **Permission Requirements**: ROOT, ADMIN, or USER
 
@@ -326,11 +374,20 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 ### backup_ovpack
 
+Live Context mount handling is reserved for future `dump all data` / full
+orchestration. This API exposes no mount options: ordinary data backup does not
+read the mount index, and ordinary data restore preserves the target index.
+The internal capability is default-off; full orchestration remains unimplemented.
+
+Public backup does not capture path ACL or expose ACL options.
+
 Back up the current account as a restore-only `.ovpack` file. The backup includes
 `viking://resources`, all `viking://user/{user_id}` content, and `viking://agent`. Sessions
 are included through the user namespace under `user/{user_id}/sessions`. It
 excludes internal runtime data such as `temp` and `queue`, as well as user
-accounts and the keys used to authenticate to OpenViking. Files under user privacy-config directories are included and can contain external-service secrets. Only ROOT or ADMIN can call this endpoint. Set
+accounts and the keys used to authenticate to OpenViking. Files under user privacy-config directories are included and can contain external-service secrets.
+Only ROOT or ADMIN can call this endpoint for an account with a single ADMIN user;
+multi-user accounts are rejected. Set
 `include_vectors=true` to include compatible
 pure-dense vector snapshots; hybrid index types reject vector snapshot export.
 
@@ -392,21 +449,26 @@ The Go SDK and CLI write the stream to the requested path and return or print th
 
 ### restore_ovpack
 
+Public data restore preserves target ACL and does not expose an ACL restoration option.
+
 Restore a backup package created by `backup_ovpack` to the corresponding URI
 roots in the target account. Regular import rejects backup packages. Vector handling follows
 `vector_mode`; session files under the user namespace are restored without
-vectorization. Only ROOT or ADMIN can call this endpoint, and it restores all
-packaged user paths in the current account.
+vectorization. Only ROOT or ADMIN can call this endpoint for an account with a
+single ADMIN user; multi-user accounts are rejected. It restores all packaged
+user paths in the current account.
 
-`on_conflict=overwrite` performs a merge-upsert: package paths missing from the
-target are created, matching paths are overwritten, and target-only paths are
-preserved. It does not delete the full `viking://resources`, `viking://user`, or
-`viking://agent` tree. Only added or overwritten package content has its vectors updated. `skip`
+`on_conflict=overwrite` replaces content in the backup's declared scopes: missing paths
+are created, matching paths are overwritten, and target-only paths in those scopes are
+deleted. Excluded runtime/control files and other scopes remain. It does not automatically
+back up or roll back old content; back up the target first if needed. After interruption,
+submit a fresh overwrite restore with the same package. Tasks may report
+`target_may_be_partial: true` until successful completion, including indexing. `skip`
 remains a scope-root-level skip, but the complete manifest, content checksums,
 and vector metadata are validated before it can return. Corrupt backups fail
 even with `skip`.
 
-OVPack does not create user accounts or restore API keys. After restoring into
+Data restore does not create user accounts or restore API keys. After restoring into
 a new environment, create users with the same packaged `user_id` values and use
 the API keys generated by the target environment.
 
@@ -480,6 +542,8 @@ After an asynchronous export or backup succeeds, use `download_path` from the ta
 
 ```http
 GET /api/v1/pack/download/{task_id}
+GET /api/v1/pack/download/{task_id}/manifest
+GET /api/v1/pack/download/{task_id}/parts/{part_index}
 ```
 
 ```bash
@@ -488,7 +552,7 @@ curl -f http://localhost:1933/api/v1/pack/download/ceee086a-542a-4e03-90d7-3381d
   --output backup.ovpack
 ```
 
-A successful response returns HTTP `200` and streams `application/zip` bytes. `Content-Disposition` provides the file name, and `Content-Length` provides the file size. An unfinished task returns `412`. A missing task, a task owned by another identity, or an expired archive returns `404`.
+Single-file tasks stream `application/zip` from `GET /api/v1/pack/download/{task_id}`. Multi-part tasks (requested with `max_part_size`) return `manifest.download_path` (`/manifest`) and `parts[].download_path` (`/parts/{part_index}`) with `sha256` checksums for streamed part-by-part download. An unfinished task returns `412`. A missing task, a task owned by another identity, or an expired archive returns `404`.
 
 ---
 

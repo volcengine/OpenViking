@@ -60,7 +60,7 @@ An embedded and a standalone gateway share most fields; they differ in which fil
 | `openviking_breaker_failures` | Both | `0` | 0 or more | Consecutive unanswered OpenViking calls for one account after which its requests skip OpenViking for `openviking_breaker_seconds`; then one trial call decides. `0` turns this off |
 | `openviking_breaker_seconds` | Both | `30` | More than 0 | How long an account's OpenViking calls are skipped before a trial call |
 | `health_interval_seconds` | Both | `60` | 1 or more | Seconds between OpenViking status checks |
-| `openviking_auto_commit` | Both | `false` | `true`, `false` | Leave committing saved conversations to OpenViking's session auto-commit instead of the gateway; its idle commit needs `memory.session_auto_commit.enabled: true` on the OpenViking server. See [Save conversations](08-context-profiles.md#save-conversations) |
+| `openviking_auto_commit` | Both | `false` | `true`, `false` | Leave committing saved conversations to OpenViking's session auto-commit instead of the gateway; its idle commit needs `memory.session_auto_commit.enabled: true` on the OpenViking server. With it on, the records of OpenViking keys used directly store no key. See [Save conversations](08-context-profiles.md#save-conversations) |
 | `max_inflight_requests` | Both | `0` | 0 or more | Model requests one process serves at once; a request above it gets HTTP 503 `gateway_overloaded`. `0` sets no limit; see [Scaling](../guides/22-gateway-operations.md#scaling) |
 | `client_rules` | Both | `{}` (packaged rules only) | See [Client rules](#client-rules) | Text added to or removed from what the gateway recognizes as housekeeping requests and client-inserted messages |
 

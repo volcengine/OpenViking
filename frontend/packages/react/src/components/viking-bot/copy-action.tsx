@@ -1,8 +1,11 @@
+import { Button } from '@arco-design/web-react';
 import type { ReactNode } from 'react';
-import { Button } from '../../shared/primitives/button/button.js';
+
 import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
 import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
-import { useLocale } from '../../shared/locale-context.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
+import { getBuiltInLabels } from './built-in-labels.js';
+import { getBuiltInLabels as getFeedbackLabels } from '../../shared/feedback/built-in-labels.js';
 import { CheckIcon, CopyIcon } from '../../icons/index.js';
 import type { VikingBotLabels } from './model.js';
 
@@ -49,13 +52,11 @@ export function CopyAction({
   failureLabel?: string;
   source?: string;
 }) {
-  const locale = useLocale();
+  useI18nRevision();
   const { status, copy } = useCopyFeedback(source ?? text);
   const copied = status === 'copied';
-  const failure =
-    failureLabel ??
-    (locale === 'zh-CN' ? '复制失败，请重试' : 'Could not copy. Try again.');
-  const label = labels.copy ?? (locale === 'zh-CN' ? '复制' : 'Copy');
+  const failure = failureLabel ?? getFeedbackLabels().copyFailed;
+  const label = labels.copy ?? getBuiltInLabels().copy;
   const Icon = copied ? CheckIcon : CopyIcon;
   return (
     <CopyFeedbackPopover

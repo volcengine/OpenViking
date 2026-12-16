@@ -37,6 +37,51 @@ and `sslrootcert` can be supplied here:
 export OV_POSTGRES_DSN='host=127.0.0.1 port=5432 dbname=openviking user=ov password=CHANGE_ME'
 ```
 
+### Split-field mode (recommended)
+
+pgvector also accepts split-field connection parameters. The password is
+passed via a config field and reaches PostgreSQL verbatim, requiring no
+escaping or encoding. String values in the config file (such as `password`)
+may use `${ENV_VAR}` references that are expanded at load time, suiting
+K8s/container deployments where each field maps to a separate Secret
+environment variable.
+
+```json
+{
+  "storage": {
+    "vectordb": {
+      "backend": "pgvector",
+      "name": "context",
+      "dimension": 4096,
+      "distance_metric": "cosine",
+      "pgvector": {
+        "host": "${OV_PG_HOST}",
+        "port": 5432,
+        "user": "${OV_PG_USER}",
+        "password": "${OV_PG_PASSWORD}",
+        "db_name": "openviking",
+        "sslmode": "require",
+        "index_type": "flat"
+      }
+    }
+  }
+}
+```
+
+Split fields and `dsn_env` are mutually exclusive: both cannot be explicitly
+configured at the same time. Explicitly configuring `dsn_env` (even with its
+default value `OV_POSTGRES_DSN`) still conflicts with split fields. When no
+split fields are provided, DSN mode is used by default, preserving full
+backward compatibility.
+
+| Aspect | DSN mode | Split-field mode |
+| --- | --- | --- |
+| Password carrier | Inside the DSN string | `password` field |
+| Special-character passwords | Manual escaping/encoding required | Passed verbatim, no encoding |
+| Env var expansion | Not supported (DSN lives in env) | `${VAR}` expanded at config load |
+| `sslmode` | Configured inside the DSN string | `sslmode` field |
+| DSN environment variable | Read at startup | Not consulted (no fallback) |
+
 Merge this fragment into the existing OpenViking configuration, keeping the
 embedding dimension equal to the vector dimension:
 
@@ -66,14 +111,46 @@ accept only `http`, `volcengine` and `vikingdb`.
 
 | Setting in `pgvector` | Default | Meaning |
 | --- | --- | --- |
-| `dsn_env` | `OV_POSTGRES_DSN` | Environment variable containing the connection DSN |
+| `dsn_env` | `OV_POSTGRES_DSN` | Environment variable containing the connection DSN (DSN mode) |
+| `host` | `127.0.0.1` | PostgreSQL host address (split-field mode) |
+| `port` | `5432` | PostgreSQL port |
+| `user` | `postgres` | Database user |
+| `password` | `""` | Database password, passed verbatim, supports `${ENV_VAR}` expansion |
+| `db_name` | `openviking` | Database name |
+| `sslmode` | `prefer` | libpq SSL mode (`disable`/`allow`/`prefer`/`require`/`verify-ca`/`verify-full`) |
 | `index_type` | `flat` | Exact dense search or native `hnsw` ANN |
 | `connection_pool_min_size` | `1` | Minimum connections per adapter |
 | `connection_pool_max_size` | `10` | Maximum connections per adapter; must be at least the minimum |
+| `connection_pool_write_size` | `0` | Write connections reserved from the total maximum; `0` keeps a shared pool |
 | `m` | `16` | HNSW connections per layer, from 2 to 100 |
 | `ef_construction` | `64` | HNSW build candidate list, from 4 to 1000, at least twice `m` |
 | `ef_search` | `100` | HNSW search candidate list, from 1 to 1000 |
 | `candidate_limit` | `1000` | Candidate budget per modality for sparse/hybrid or time-decay ranking, from 1 to 10000 |
+
+To reserve write capacity when concurrent searches exhaust the pool, set:
+
+```json
+{
+  "connection_pool_min_size": 2,
+  "connection_pool_max_size": 10,
+  "connection_pool_write_size": 2
+}
+```
+
+This creates an eight-connection read pool and a two-connection write pool per
+adapter, using the same DSN. Search, fetch and aggregation use the read pool;
+CRUD writes, schema and catalog initialization use the write pool. Nested calls
+keep the current transaction's connection, including commit and rollback.
+Both pools retain the existing ten-second capacity wait timeout.
+
+The write reservation must be smaller than the total maximum. The minimum is
+an aggregate budget, divided proportionally with at least one connection in each
+pool; a configured minimum of one therefore becomes two when splitting. Idle
+capacity cannot be borrowed across pools. Multiple adapters/processes each have
+their own budget. Splitting isolates connection waits; PostgreSQL CPU, I/O, locks
+and collection locks remain shared, so it does not eliminate all read/write
+contention or directly accelerate filter SQL. Existing configurations keep one
+shared pool without migration. Restart adapters to apply pool settings.
 
 Dense values use full-precision `vector`, with 1–16000 dimensions. Native
 HNSW supports at most **2000 dimensions** for this type. For a 4096-dimensional
@@ -161,6 +238,30 @@ Recreate the adapter and its Collections after upgrading the database extension 
 changing the implementation, typically by restarting or rolling restarting the service.
 Creating or replacing physical pooled connections and reloading a Collection do not
 refresh the selected implementation or rediscover capabilities.
+
+The enhanced cosine HNSW stored-marker optimization uses a generated
+`_ov_vector_nonzero` column and a bd-pgvector binary that validates its expression
+(MR !8). Loading, checking, querying or dropping an existing collection never
+creates this column. Upgrade
+the extension first, then migrate during a maintenance window by explicitly
+recreating the configured index metadata:
+
+```python
+collection = adapter.get_collection()
+collection.create_index("default", collection.get_index_meta_data("default"))
+```
+
+Use the configured index name if it differs from `"default"`. This reuses a
+compatible physical HNSW index. Creating a new collection also creates the marker.
+Before business-table or index DDL, a temporary empty cosine HNSW index verifies
+that the extension rejects an invalid stored expression; envelope version 1 alone
+cannot distinguish older binaries. The probe requires database `TEMP` permission
+and is rolled back completely. The migration requires table ownership, schema
+`USAGE` and extension-function `EXECUTE` privileges. Adding the stored column
+rewrites existing rows and blocks writes; concurrent marker migrations serialize
+under the collection lock. Repeating the operation validates the marker without
+rewriting it. Without the marker, the ordinary extension retains its existing
+per-query norm computation; migration enables reuse of the stored value.
 
 The current capability supports PostgreSQL 17 and full-precision HNSW vectors
 up to 2000 dimensions. Dense, hybrid and time-decay share its candidate hook;

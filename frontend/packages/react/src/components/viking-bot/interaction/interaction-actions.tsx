@@ -1,4 +1,5 @@
-import { Button } from '../../../shared/primitives/button/button.js';
+import { Button } from '@arco-design/web-react';
+
 import type { InteractionLabels } from './labels.js';
 
 /** The card footer: an optional previous button and the equal-width next or submit button. */

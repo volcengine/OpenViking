@@ -109,10 +109,11 @@ for (const directory of directories) {
         assert.ok(ids.includes(id) || /^__\w+__$/.test(id), `${file} runs hook.mjs for ${id}`);
         assert.ok(host.events[event], `${file} passes ${event}, which host.mjs does not map`);
         // A detached event's requests are not bound by the hook's timeout.
-        if (typeof entry.timeout !== "number" || host.events[event] === "toolCall" || host.detachEvents?.includes(event)) continue;
+        const timeout = entry.timeout ?? entry.timeoutSec;
+        if (typeof timeout !== "number" || host.events[event] === "toolCall" || host.detachEvents?.includes(event)) continue;
         const budget = host.budgets?.[event];
-        assert.ok(budget > 0 && budget <= entry.timeout * 1000 - 3000,
-          `${file} ${event}: request budget ${budget}ms, hook timeout ${entry.timeout}s`);
+        assert.ok(budget > 0 && budget <= timeout * 1000 - 3000,
+          `${file} ${event}: request budget ${budget}ms, hook timeout ${timeout}s`);
       }
     }
   });

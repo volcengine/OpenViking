@@ -21,6 +21,9 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   get: vi.fn(),
 }))
+vi.mock('#/features/connection/components/admin-scope-filters', () => ({
+  AdminScopeFilters: () => null,
+}))
 vi.mock('#/features/resource-acl/hooks/use-acl-management', () => ({
   useAclManagement: () => ({
     allowed: mocks.allowed,

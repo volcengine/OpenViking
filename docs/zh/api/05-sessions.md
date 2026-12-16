@@ -406,7 +406,9 @@ ov session get a1b2c3d4
 #### 1. API 实现介绍
 
 部分更新已有 session 的可变配置。修改会在后续消息写入、idle 扫描和 commit
-中生效。只有 `/api/v1/sessions/{session_id}/config` 子路径接受 `PATCH`；基础
+中生效。保存 `auto_commit_policy` 时，服务端还会立即按阈值检查已有的未提交消息，
+已超过阈值的积压会在后台 commit，无需等待下一次消息写入。只有
+`/api/v1/sessions/{session_id}/config` 子路径接受 `PATCH`；基础
 `/api/v1/sessions/{session_id}` 端点不支持该方法。
 
 **代码入口**：
@@ -422,7 +424,7 @@ ov session get a1b2c3d4
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | session_id | string | 是 | - | URL 路径中的 session ID |
-| memory_extraction_config | object | 否 | 未传 | 可变的抽取配置。目前支持 `events.tags`，其值为严格 `key=value` 字符串数组。省略时保留现有 tags；传 `events.tags=[]` 时清空。系统会 trim、转为小写并去重。 |
+| memory_extraction_config | object | 否 | 未传 | 可变的抽取配置。目前支持 `events.tags`，其值为 `key=value` 字符串数组。省略时保留现有 tags；传 `events.tags=[]` 时清空。系统会去除首尾空格，并按大小写敏感的完整 key 去重。 |
 | auto_commit_policy | object 或 null | 否 | 未传 | object 只把已提供的策略字段合并到现有策略中，并沿用 `create_session()` 记录的校验、clamp、默认值和上限。传 `null` 禁用自动 commit；省略该字段则保持策略不变。策略内部的单个字段不能为 `null`。 |
 | telemetry | boolean 或 object | 否 | `false` | 传 `true` 或 `{"summary": true}` 时在响应中包含本次操作的 telemetry summary；`false` 时省略。 |
 

@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::core::context::FsContextView;
 use crate::core::filesystem::{relative_depth, relative_match_file, sort_directory_entries};
 use crate::core::glob::PreparedGlob;
-use crate::core::grep::GrepLineCollector;
+use crate::core::grep::{default_grep_concurrency, GrepLineCollector};
 use crate::core::types::GrepContextLine;
 use crate::core::{
     ConfigParameter, Error, FileInfo, FileSystem, GlobEntry, GlobPage, GrepMatch, GrepOptions,
@@ -125,6 +125,7 @@ async fn grep_stream(
     };
     let mut collector = GrepLineCollector::new(
         rel_file.to_string(),
+        file_size,
         before_context,
         after_context,
         remaining_limit,
@@ -365,13 +366,6 @@ impl S3FileSystem {
     /// when processing files with extremely long lines (16 MiB).
     const GREP_MAX_PARTIAL_SIZE: usize = 16_777_216;
 
-    /// Default concurrency window for parallel grep.
-    fn default_grep_concurrency() -> usize {
-        std::thread::available_parallelism()
-            .map(|n| (n.get() * 2).clamp(16, 100))
-            .unwrap_or(16)
-    }
-
     /// Stream a single file in fixed-size chunks, match lines against `re`,
     /// and return matches up to `remaining_limit`.
     async fn grep_one_file(
@@ -417,7 +411,7 @@ impl S3FileSystem {
         let limit = options.node_limit.unwrap_or(usize::MAX);
         let result = Arc::new(Mutex::new(GrepResult::new()));
         let matched_count = Arc::new(AtomicUsize::new(0));
-        let buf_size = Self::default_grep_concurrency().min(files.len());
+        let buf_size = default_grep_concurrency().min(files.len());
 
         let mut stream = stream::iter(files)
             .map(|(path, file_size)| {
@@ -1911,7 +1905,7 @@ mod tests {
 
     #[test]
     fn test_default_grep_concurrency() {
-        let n = S3FileSystem::default_grep_concurrency();
+        let n = default_grep_concurrency();
         assert!(n >= 16, "concurrency should be at least 16, got {n}");
         assert!(n <= 100, "concurrency should be at most 100, got {n}");
     }
@@ -2106,6 +2100,7 @@ mod tests {
             vec!["one", "two"]
         );
         assert_eq!(reader.reads, 3);
+        assert_eq!(matches[0].size, data.len() as u64);
     }
 
     #[tokio::test]

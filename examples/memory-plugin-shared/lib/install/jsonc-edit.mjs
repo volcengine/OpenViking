@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * Comment-preserving edits to OpenCode's config file.
  *
@@ -12,10 +11,6 @@
  * Installer-only, and deliberately outside the runtime closure `sync.mjs`
  * vendors into the plugins: no hook imports it, so no plugin ships it.
  */
-
-import fs from "node:fs";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 function stripJsonc(s) {
   let out = "";
@@ -239,7 +234,7 @@ function hasTopLevelProperty(s, objectRange) {
 
 function objectEndsWithComma(s, objectRange) {
   const body = s.slice(objectRange.start + 1, objectRange.end);
-  return body.trimEnd().endsWith(",");
+  return stripJsonc(body).trimEnd().endsWith(",");
 }
 
 function rangeHasValue(s, range) {
@@ -356,22 +351,3 @@ export function updateOpencodeConfig(raw, { pluginSpec = "", mcpProxy = "" } = {
 }
 
 export { stripJsonc };
-
-function isDirectRun() {
-  if (!process.argv[1]) return false;
-  try {
-    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-  }
-}
-
-if (isDirectRun()) {
-  const file = process.argv[2];
-  let raw = "";
-  try { raw = fs.readFileSync(file, "utf8"); } catch {}
-  fs.writeFileSync(file, updateOpencodeConfig(raw, {
-    pluginSpec: process.argv[3] || "",
-    mcpProxy: process.argv[4] || "",
-  }));
-}

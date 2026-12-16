@@ -20,5 +20,5 @@ export interface FsTreeState extends ReturnType<typeof useTreeMetadata> {
   resolveHome: (signal: AbortSignal) => Promise<string | undefined>;
   loadMore: (parentId: string) => Promise<void>;
   retry: (parentId: string) => Promise<void>;
-  refresh: () => Promise<void>;
+  refresh: (directoryUri?: string) => Promise<void>;
 }

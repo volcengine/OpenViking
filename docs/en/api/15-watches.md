@@ -6,11 +6,25 @@ The Watch API manages periodic resource checks, pausing, resuming, and manual tr
 
 ### Watch Management
 
-List, inspect, update, and trigger watch tasks created via [`add_resource`](02-resources.md#add-resource) with `watch_interval > 0`. Use REST (`/api/v1/watches`) or `ov task watch` for the full set of operations. MCP provides `list_watches` and `cancel_watch` for listing and removal.
+List, inspect, update, and trigger watch tasks created via [`add_resource`](02-resources.md#add-resource) with `watch_interval > 0`. Use REST (`/api/v1/watches`) or `ov task watch` for the full set of operations.
 
 #### 1. API Implementation Overview
 
-Locate a task by `task_id`, or use `to_uri` when exactly one accessible task matches. Multiple Connector Watches can share a target; URI lookup then returns `409 Conflict` and requires a `task_id`. If both keys are supplied, they must identify the same task or the request returns `400`.
+Locate a task by `task_id`, or use `to_uri` when exactly one accessible task matches. Connector Watches can share a target with any Watch; URI lookup then returns `409 Conflict` when multiple accessible Watches match and requires a `task_id`. If both keys are supplied, they must identify the same task or the request returns `400`.
+
+For Connector Watches, `to` is the import destination and may be a shared parent directory.
+Connector Watches do not participate in target exclusivity; only two native Watches
+with the same target in one account conflict.
+Registration, manual triggers, and periodic runs do not acquire a data-directory lock
+on `to`, and running Connector Watches do not block `mkdir`, `rm`, `mv`, or `cp`.
+Each Watch still permits only one run at a time. File operations retain their own
+PathLocks. Public `mkdir` still checks native Watch running occupancy: when the
+creation path equals, contains, or lies under a running native Watch's target, it
+waits and reports busy on timeout. The Watch coordination paths for `rm`, `mv`,
+and `cp` also retain native Watch running protection. This protection continues
+while a native Watch is paused or deleted until its current run settles. Removing or moving
+an import directory does not cancel a running Connector; it may continue writing
+to the destination submitted for that run.
 
 **Operations**:
 - **List** (`GET /api/v1/watches`) — returns `{tasks, total}`; pass `?active_only=true` to filter, `?limit=100` for pagination, or `?to_uri=...` for a single-task lookup
@@ -22,7 +36,7 @@ Locate a task by `task_id`, or use `to_uri` when exactly one accessible task mat
 **Code Entry Points**:
 - `openviking/server/routers/watches.py` — REST router for `/api/v1/watches`
 - `crates/ov_cli/src/commands/watch.rs` — `ov task watch` CLI subcommand group
-- `openviking/server/mcp_endpoint.py` — MCP `list_watches` / `cancel_watch` tools and the `watch_interval` / `to` parameters on `add_resource`
+- `openviking/server/mcp_endpoint.py` — the `watch_interval` and `to` parameters on the `add_resource` MCP tool
 - `openviking/resource/watch_manager.py:WatchManager` — task persistence and scheduling primitives
 
 #### 2. Interface and Parameter Description
@@ -61,7 +75,8 @@ the snapshot. Exact totals still require counting matching rows.
 | instruction | string | Update semantic processing instruction. |
 
 Automatic scheduling reads current parameters and reserves each selected Watch
-under its target lock before returning from due selection. Edits after reservation
+before returning from due selection; native Watches also hold their target lock
+during reservation. Edits after reservation
 apply to the next run. Pausing prevents future automatic selection; a selected or running job
 continues, and manual triggering remains available while paused.
 
@@ -243,14 +258,10 @@ Getting one task and a successful update return the same task object directly in
 re-ingestion has completed; read the task again until `last_execution_time` changes, then inspect
 `last_status` and `last_error`.
 
-**MCP**
+**Migrating from MCP**
 
-```text
-list_watches()                                            # one line per task; URIs only, no task_ids surfaced
-cancel_watch(to_uri="viking://resources/guide.md")        # idempotent removal by URI
-```
-
-Removing a Watch removes its schedule, not the imported resource. MCP exposes listing and removal. To create a Watch, use [`add_resource`](02-resources.md#add-resource) with `watch_interval`. Use the CLI or REST API to pause, resume, trigger, or change the cadence of an existing Watch. Re-importing does not update an existing Watch.
+The open-source `add_resource` MCP tool still creates a watch when you set `watch_interval > 0`. Re-importing does not update an existing watch.
+Replace `list_watches` with `ov task watch ls` and `cancel_watch` with `ov task watch rm <task-or-uri>`. Removing the schedule keeps the imported resource intact.
 
 ---
 

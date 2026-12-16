@@ -1,8 +1,9 @@
 import { formatVikingUriLabel } from '../../shared/path-label.js';
 import { PreviewQueryState } from './preview-query-state.js';
-import { Empty } from '../../shared/primitives/empty/empty.js';
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+
 import { useState } from 'react';
-import { useToast } from '../../shared/primitives/toast/use-toast.js';
+import { useMessage } from '../../shared/feedback/use-message.js';
 import {
   PreviewHistoryControls,
   PreviewHistoryPath,
@@ -16,7 +17,7 @@ import type { PreviewHistoryProps } from './preview-history.js';
 
 export function PreviewHistoryFile(props: PreviewHistoryProps) {
   const history = usePreviewHistory(props);
-  const [toast, toastHolder] = useToast({ locale: props.locale });
+  const [showMessage, toastHolder] = useMessage();
   const [view, setView] = useState<'preview' | 'source'>('preview');
   const text = {
     ...props.text,
@@ -69,7 +70,7 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
                     showLoading={false}
                   />
                   {history.query.data?.length === 0 ? (
-                    <Empty
+                    <IllustratedEmpty
                       size="compact"
                       illustration="tray"
                       title={text.historyEmpty}
@@ -129,7 +130,7 @@ export function PreviewHistoryFile(props: PreviewHistoryProps) {
                     Boolean(history.content.error)
                   }
                   onRestored={(unchanged) => {
-                    toast.success({
+                    showMessage('success', {
                       content: unchanged
                         ? text.rollbackUnchanged
                         : text.rollbackSaved,

@@ -8,6 +8,7 @@ interface StatResult {
   modTime?: string | number;
   mtime?: string | number;
   updateTime?: string | number;
+  expires_at?: string | null;
 }
 
 export function isoTimestamp(value: string | number | undefined) {
@@ -47,6 +48,7 @@ export async function readPreviewStat(
         isoTimestamp(result?.modTime) ??
         isoTimestamp(result?.mtime) ??
         isoTimestamp(result?.updateTime),
+      expiresAt: result?.expires_at,
     };
   } catch {
     return undefined;

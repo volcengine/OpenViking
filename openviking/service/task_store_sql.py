@@ -104,8 +104,8 @@ def _applied_finalization(
     finalized: tuple[TaskRecord, bool] | None,
 ) -> StoreOperationResult:
     return StoreOperationResult.applied(
-        task_terminal_status=(
-            finalized[0].status
+        terminal_task=(
+            finalized[0]
             if finalized is not None
             and finalized[1]
             and finalized[0].status in TERMINAL_TASK_STATUSES

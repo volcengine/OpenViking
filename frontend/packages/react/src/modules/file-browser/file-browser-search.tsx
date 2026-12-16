@@ -6,8 +6,7 @@ import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import SearchCloseIcon from '../../../../icons/svg/file-browser/search-close.svg?react';
 import { useOvClient } from '../../client/provider.js';
-import { Modal } from '../../shared/primitives/modal/modal.js';
-import type { FileBrowserSearchProps } from './file-browser-search-props.js';
+import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
 import { FileBrowserSearchAdvanced } from './file-browser-search-advanced.js';
 import { FileBrowserSearchHeader } from './file-browser-search-header.js';
 import { FileBrowserSearchModeRow } from './file-browser-search-mode-row.js';
@@ -22,6 +21,7 @@ import { flattenResult } from './search-hit-order.js';
 import type { SearchFilters, SearchMode } from './search-types.js';
 import { DEFAULT_SEARCH_MODE, EMPTY_FILTERS } from './search-types.js';
 import { useFsSearch } from './use-fs-search.js';
+import { type FileBrowserSearchProps } from './file-browser-search-types.js';
 
 /** 输入停顿多久后才发请求。How long typing must pause before a request. */
 const DEBOUNCE_MS = 400;
@@ -141,7 +141,7 @@ export function FileBrowserSearch({
     useSearchHighlight(hits, composing, openResult, retryOnEnter);
 
   return (
-    <Modal
+    <ScopedModal
       open={open}
       title={text.searchTitle}
       locale={locale}
@@ -151,6 +151,7 @@ export function FileBrowserSearch({
       className={`ov-file-browser-search${advancedOpen ? ' ov-file-browser-search--advanced' : ''}`}
       onClose={onClose}
       afterClose={reset}
+      initialFocusRef={inputRef}
     >
       <FileBrowserSearchHeader
         mode={mode}
@@ -189,7 +190,7 @@ export function FileBrowserSearch({
           >
             <ErrorBoundary
               monitoringRegion="search"
-              message={useRenderErrors(locale).search}
+              message={useRenderErrors().search}
               resetKeys={[rootUri, query, mode]}
             >
               {draft.trim() ? (
@@ -232,6 +233,6 @@ export function FileBrowserSearch({
           />
         ) : null}
       </div>
-    </Modal>
+    </ScopedModal>
   );
 }

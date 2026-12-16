@@ -10,7 +10,7 @@ import (
 )
 
 // CreateCompileTask saves a persistent configuration without starting a run.
-// compileName is required and returned unchanged as compile_name for subsequent runs.
+// compileName is required; spaces become underscores and the normalized name is returned as compile_name for subsequent runs.
 func (c *Client) CreateCompileTask(ctx context.Context, compileName string, input CompileInput) (map[string]any, error) {
 	if compileName == "" {
 		return nil, fmt.Errorf("compile_name is required")

@@ -2,6 +2,9 @@
 
 Lightweight Python HTTP SDK for OpenViking.
 
+ROOT clients submit a full backup with `backup_full_ovpack()` and check it with
+`get_task`.
+
 `openviking-sdk` is the small package for users who only need to call an existing OpenViking server over HTTP. It avoids the heavier local-runtime, server, and CLI dependencies from the main `openviking` package.
 
 ## Installation
@@ -312,6 +315,8 @@ client.initialize()
 result = client.find(query="hello", limit=5)
 print(result)
 ```
+
+`client.grep(uri, pattern)` returns `matches` with a `size` field containing the complete file size in bytes after decryption. Unknown sizes are `None`; older servers may omit the field. Use `match.get("size")` to decide whether to read the whole file or selected lines.
 
 ### MCP Servers and Live Context
 

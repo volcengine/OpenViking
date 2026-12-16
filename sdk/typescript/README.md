@@ -2,6 +2,8 @@
 
 Lightweight JavaScript and TypeScript HTTP client for an existing OpenViking server. It targets Node.js 18+ and has no runtime dependencies.
 
+ROOT clients submit a full backup with `backupFullOVPack()` and query its task.
+
 ```bash
 npm install @openviking/sdk
 ```
@@ -40,6 +42,8 @@ override and retains any `X-Request-ID` configured on the base client.
 The client follows the same HTTP API, identity headers, response envelope and error codes as `openviking-sdk` for Python and the Go SDK. It supports resources and skills, MCP servers and live context, filesystem/content operations, retrieval, sessions, OVPack files, snapshots, tasks, watches, observer status and tenant administration.
 
 Existing local file paths are uploaded automatically, and local directories are zipped before upload. Other strings are sent to the server as URLs or server-side paths.
+
+`client.grep(uri, pattern)` preserves each match's `size`: the complete file size in bytes after decryption. Unknown sizes are `null`; older servers may omit the field. Use it to choose full or partial reads.
 
 To ingest content without VLM semantic understanding, pass `processingMode: "vectors_only"` to `addResource`. This writes or syncs the resource tree and vectorizes current files, but does not generate or refresh `.abstract.md` / `.overview.md`.
 

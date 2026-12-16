@@ -2,9 +2,48 @@
 
 OVPack API 用于导入、导出、备份和恢复 OpenViking 数据。
 
+## 全量备份（仅 ROOT）
+
+全量备份包含所有已注册账号的身份、用户组、账号设置、内容、ACL、冻结文件策略、
+MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件和派生关系不在包内。
+设置和 MCP 连接信息可能包含秘密，应按源存储的要求保护备份。
+
+全量备份复用普通分片的备份与下载接口，需要 ROOT。提交后返回 HTTP 202 和任务 ID。
+
+当 `full=true` 时，省略 `wait` 和 `include_vectors` 表示异步执行且包含向量。
+显式传入 `wait=true` 或 `include_vectors=false` 会返回 HTTP 400；
+允许传入 `wait=false` 和 `include_vectors=true`。
+
+| 方法 | 路径 | 输入或返回 |
+|---|---|---|
+| POST | `/api/v1/pack/backup` | JSON `{"full":true,"wait":false,"max_part_size":268435456}`；固定包含向量 |
+| GET | `/api/v1/tasks/{task_id}` | 任务状态；备份成功返回 `result.download_path` |
+| GET | `/api/v1/pack/download/{task_id}` | 普通分片和全量备份均返回 `result.files`，包含 `path`、`size`、`sha256` 和 `download_path`；普通单文件备份仍返回文件内容 |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | 普通 `manifest.json` 或全量 `full-dump.json` |
+| GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载清单之外的一个文件，编号从 1 开始 |
+
+逐文件下载并校验 SHA-256，保留归档的相对路径。备份产物仅在任务完成后向提交者开放，并随任务过期。
+
+默认单个文件上限为 512 MiB（`temp_upload.shared_max_size_bytes`），整份归档上限
+32 GiB（`pack.full_dump_max_bytes`），最多 10,000 个文件（`pack.full_dump_max_files`），
+`full-dump.json` 上限 32 MiB（`pack.full_dump_manifest_max_bytes`）。
+`max_part_size` 是内部 OVPack 分片的目标大小。如果实际产物有单件超过上传上限，
+备份任务会失败且不发布产物。服务端需要预留整份归档的暂存空间。
+
+提交备份前停止业务、后台及外部存储写入，直到备份任务完成。
+
+```bash
+ov backup --full --sudo --max-part-size 256MB
+ov task status <备份任务ID> --sudo
+```
+
+`--sudo` 使用配置中的 `root_api_key`。CLI 异步提交备份，通过任务查询检查结果。
+Python、Go 和 TypeScript SDK 均支持异步提交备份任务。
+
 ## 异步执行
 
-四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回
+本节仅适用于普通导出、导入、备份和恢复，不适用于全量备份接口。
+这四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回
 `result.task_id`，使用 `GET /api/v1/tasks/{task_id}` 查询处理结果。
 异步导入和恢复通过 `POST /api/v1/resources/temp_upload` 上传文件时传
 `upload_mode=shared`。文件写入和所需的索引完成后，任务结果返回 URI。
@@ -57,6 +96,8 @@ CLI 的 `export`、`backup`、`import`、`restore` 默认等待。
 |------|------|------|--------|------|
 | uri | string | 是 | - | 要导出的 Viking URI |
 | include_vectors | boolean | 否 | false | 导出纯 dense 向量快照；底层 index type 为 hybrid 时会拒绝 |
+| max_part_size | integer | 否 | - | 启用多文件分片模式时的单片最大字节数（例如 `268435456`）；未传时按单文件导出，超 `pack.max_single_file_bytes`（默认 256MB）会报错提示分片 |
+| wait | boolean | 否 | true | 是否等待处理完成；传 `false` 立即返回 `task_id` |
 
 **权限要求**：ROOT、ADMIN 或 USER
 
@@ -169,10 +210,13 @@ ov export viking://resources/my-project/ ./exports/my-project.ovpack --include-v
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| temp_file_id | string | 是 | - | 临时上传文件 ID（通过 [temp_upload](02-resources.md#temp-upload) 获取） |
+| temp_file_id | string | 否 | - | 单文件 `.ovpack` 临时上传文件 ID（与多文件参数互斥） |
+| manifest_temp_file_id | string | 否 | - | 多文件分片 `manifest.json` 的临时上传文件 ID（需与 `part_temp_file_ids` 同时传入） |
+| part_temp_file_ids | string[] | 否 | - | 按 `part_index` 顺序排列的各分片 `.ovpack` 临时上传文件 ID 列表 |
 | parent | string | 是 | - | 目标父级 URI（导入到此处） |
 | on_conflict | string | 否 | fail | 冲突策略：`fail`、`overwrite` 或 `skip` |
 | vector_mode | string | 否 | auto | 向量处理方式：`auto`、`recompute` 或 `require` |
+| wait | boolean | 否 | true | 是否等待处理完成；传 `false` 时需使用 `upload_mode=shared` 上传 |
 
 **权限要求**：ROOT、ADMIN 或 USER；开启 ACL 时，新路径导入要求目标父目录 `write`，覆盖已有目录要求该目录 `manage`；授权后不逐个检查子节点。
 
@@ -321,10 +365,16 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 ### backup_ovpack
 
+Live Context 挂载处理留待未来 `dump all data` / full 编排采用，不提供对外选项：普通 data
+备份不读取挂载索引，普通恢复保留目标索引。内部能力默认关闭，全量编排仍未实现。
+
+公开备份不采集路径 ACL，也不开放 ACL 参数。
+
 将当前账号的内容备份为只能通过 restore 恢复的 `.ovpack` 文件。备份包含
 `viking://resources`、所有 `viking://user/{user_id}` 和 `viking://agent`。Session 会通过 user 命名空间下的
 `user/{user_id}/sessions` 一起包含，不包含 `temp`、`queue` 等内部运行态数据，也不包含
-用户账号或用于登录 OpenViking 的 API Key。用户 privacy 配置目录会包含在备份中，其中可能有外部服务密钥。该接口仅允许 ROOT 或 ADMIN 调用。
+用户账号或用于登录 OpenViking 的 API Key。用户 privacy 配置目录会包含在备份中，其中可能有外部服务密钥。
+该接口仅允许 ROOT 或 ADMIN 对只有一个管理员用户的账号调用，多用户账号会被拒绝。
 设置 `include_vectors=true` 时，会额外导出兼容的纯 dense 向量快照；底层 index type 为 hybrid 时会拒绝导出向量快照。
 
 ZIP 包含导出文件的内容，本身不提供备份加密。含 `agent` 的备份需要支持该范围的服务端来恢复。新版服务端仍可恢复仅含 `resources` 和 `user` 的 OVPack v3 备份。
@@ -382,13 +432,18 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 
 ### restore_ovpack
 
+公开的数据恢复沿用目标 ACL，不开放 ACL 恢复参数。
+
 将 `backup_ovpack` 生成的备份包恢复到目标账号内对应的 URI 根目录。普通 import 不接受备份包。
 向量处理遵循 `vector_mode`；user 命名空间下的 session 文件只恢复文件状态，不触发向量化。
-该接口仅允许 ROOT 或 ADMIN 调用，并恢复当前账号下包内所有用户路径。
+该接口仅允许 ROOT 或 ADMIN 对只有一个管理员用户的账号调用，多用户账号会被拒绝。
+恢复范围为当前账号下包内所有用户路径。
 
-`on_conflict=overwrite` 使用合并覆盖：包内缺失于目标的路径会创建，同路径会覆盖，目标独有路径
-会保留；不会删除整个 `viking://resources`、`viking://user` 或 `viking://agent`。向量只更新包内新增或覆盖的
-内容。`skip` 仍是 scope root 级跳过，但返回前也会完整校验 manifest、内容 checksum 和向量元数据。
+`on_conflict=overwrite` 替换备份声明的 scope：缺失路径会创建，同路径会覆盖，这些 scope 内
+包中没有的旧路径会删除；其他 scope 和被排除的运行态、控制文件保留。不自动备份或回滚旧内容，
+需要保底时先备份目标。中断后使用相同包重新发起 overwrite 恢复。任务可能保留
+`target_may_be_partial: true`，直到包括索引在内的终态成功。
+`skip` 仍是 scope root 级跳过，但返回前也会完整校验 manifest、内容 checksum 和向量元数据。
 损坏的备份不会因为 `skip` 而返回成功。
 
 OVPack 不创建用户账号或恢复 API Key。新环境恢复后，需要使用包内相同的 `user_id` 创建用户，
@@ -396,9 +451,12 @@ OVPack 不创建用户账号或恢复 API Key。新环境恢复后，需要使�
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| temp_file_id | string | 是 | - | 临时上传文件 ID |
+| temp_file_id | string | 否 | - | 单文件备份 `.ovpack` 临时上传文件 ID（与多文件参数互斥） |
+| manifest_temp_file_id | string | 否 | - | 多文件备份 `manifest.json` 的临时上传文件 ID（需与 `part_temp_file_ids` 同时传入） |
+| part_temp_file_ids | string[] | 否 | - | 按 `part_index` 顺序排列的各分片 `.ovpack` 临时上传文件 ID 列表 |
 | on_conflict | string | 否 | fail | 冲突策略：`fail`、`overwrite` 或 `skip` |
 | vector_mode | string | 否 | auto | 向量处理方式：`auto`、`recompute` 或 `require` |
+| wait | boolean | 否 | true | 是否等待处理完成；传 `false` 时需使用 `upload_mode=shared` 上传 |
 
 ```
 POST /api/v1/pack/restore
@@ -464,6 +522,8 @@ ov restore ./backups/openviking.ovpack --on-conflict overwrite --vector-mode req
 
 ```http
 GET /api/v1/pack/download/{task_id}
+GET /api/v1/pack/download/{task_id}/manifest
+GET /api/v1/pack/download/{task_id}/parts/{part_index}
 ```
 
 ```bash
@@ -472,7 +532,7 @@ curl -f http://localhost:1933/api/v1/pack/download/ceee086a-542a-4e03-90d7-3381d
   --output backup.ovpack
 ```
 
-成功时返回 HTTP `200` 和 `application/zip` 字节流。`Content-Disposition` 提供文件名，`Content-Length` 提供文件大小。任务尚未完成时返回 `412`。任务不存在、属于其他身份或产物已过期时返回 `404`。
+单文件任务使用 `GET /api/v1/pack/download/{task_id}` 流式下载 `application/zip`。多文件分片任务（传了 `max_part_size`）在结果中返回 `manifest.download_path`（`/manifest`）和 `parts[].download_path`（`/parts/{part_index}`）及各自的 `sha256`，供客户端逐片流式下载并校验。任务尚未完成时返回 `412`。任务不存在、属于其他身份或产物已过期时返回 `404`。
 
 ---
 

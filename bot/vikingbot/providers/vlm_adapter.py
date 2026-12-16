@@ -519,7 +519,9 @@ class VLMProviderAdapter(LLMProvider):
                     finish_reason = choice.finish_reason
                     finish_error = chat_finish_error(finish_reason, vlm.provider)
                     if finish_error is not None:
-                        break
+                        # The usage chunk follows the last choice; read on, so a turn
+                        # that ends with this reason is still counted.
+                        continue
                 delta = getattr(choice, "delta", None)
                 if delta is None:
                     continue

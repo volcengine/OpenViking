@@ -14,7 +14,7 @@ ACCOUNT_CASES = {
     ),
     (
         "tests.server.test_mysql_account_store",
-        "test_mysql_preprovisioned_low_privilege_startup_and_reload",
+        "test_mysql_preprovisioned_low_privilege_startup_and_reload[mysql]",
     ),
 }
 GROUPS = (

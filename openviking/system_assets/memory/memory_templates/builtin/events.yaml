@@ -101,8 +101,10 @@ content_template: |
   {% else %}
   # Summary
   {{ summary }}
+  {% if no_conversation_source is undefined or no_conversation_source != true %}
   # {{extract_context.get_first_message_time_with_weekday_from_ranges(ranges|default(''))|default('N/A')}} ChatLog:
   {{ extract_context.get_event_content(ranges, summary, 0) }}
+  {% endif %}
   {% endif %}
 embedding_template: |-
   EventName: {{ event_name }}
@@ -151,4 +153,13 @@ fields:
       For events, ranges MUST include at least one user-role message that states or supports the event.
       If an assistant message confirms, normalizes, or completes the event, include both the originating user message and the assistant message.
       Never output assistant-only ranges for events.
+      For a historical fact found only in the existing self profile, use an empty string and set no_conversation_source to true.
     merge_op: immutable
+
+  - name: no_conversation_source
+    type: bool
+    required: false
+    description: |
+      Set to true only when moving a historical fact out of the existing self profile and no current conversation message supports it.
+      This stores the summary without a conversation source. Use ranges=""; any supplied indices will be discarded.
+    merge_op: replace
