@@ -3,11 +3,12 @@
 /**
  * Client-side diagnostics for the OpenCode plugin.
  *
- * OpenCode loads this plugin one of two ways: as a file plugin, the wrapper the
- * installer drops in ~/.config/opencode/plugins/ next to the plugin directory,
- * or as the npm package named in opencode.json's `plugin` list. The plugin then
- * registers its MCP server and bundled skills from inside OpenCode's config
- * hook, so the host's config only matters when it switches that server off.
+ * OpenCode loads this plugin from the package directory under
+ * ~/.config/opencode/plugins/ (or as the npm package named in opencode.json's
+ * `plugin` list). A legacy wrapper next to the directory is reported as a
+ * duplicate; the plugin registers its MCP server and bundled skills from inside
+ * OpenCode's config hook, so the host's config only matters when it switches
+ * that server off.
  *
  * Usage:
  *   node ov-memory-doctor.mjs [--json] [--offline] [--timeout <ms>] [--no-color]
@@ -101,14 +102,33 @@ function checkInstall(report) {
     .filter((spec) => typeof spec === "string")
   const viaNpm = specs.some((spec) => spec === NPM_PACKAGE || spec.startsWith(`${NPM_PACKAGE}@`))
   const wrapper = join(opencodeDir(), "plugins", "openviking.js")
-  const viaFile = existsPath(wrapper)
-  if (viaFile && !existsPath(join(filePluginDir(), "index.mjs"))) {
-    report.fail(`${homeShort(wrapper)} loads a plugin that is not on disk`, `${homeShort(filePluginDir())}/index.mjs is missing`, INSTALL_FIX)
-  } else if (viaFile && viaNpm) {
-    report.warn("OpenCode loads this plugin twice", `${homeShort(wrapper)} and ${NPM_PACKAGE} in ${homeShort(configPath)}; every hook runs twice`, `remove ${NPM_PACKAGE} from the plugin list, or re-run the installer`)
-  } else if (viaFile) report.ok(`file plugin ${homeShort(wrapper)} → ${homeShort(filePluginDir())}`)
-  else if (viaNpm) report.ok(`npm plugin ${NPM_PACKAGE} listed in ${homeShort(configPath)}`)
-  else report.fail("OpenCode does not load this plugin", `no ${homeShort(wrapper)} and no ${NPM_PACKAGE} in ${homeShort(configPath)}`, INSTALL_FIX)
+  const index = join(filePluginDir(), "index.mjs")
+  const viaWrapper = existsPath(wrapper)
+  const viaDir = existsPath(index)
+  const conflicts = []
+  if (viaWrapper) conflicts.push(`legacy wrapper ${homeShort(wrapper)}`)
+  if (viaNpm) conflicts.push(`${NPM_PACKAGE} in ${homeShort(configPath)}`)
+  let duplicate = false
+  let loadable = false
+  if (viaDir && conflicts.length) {
+    duplicate = true
+    const fixes = []
+    if (viaWrapper) fixes.push(`remove ${homeShort(wrapper)}`)
+    if (viaNpm) fixes.push(`remove ${NPM_PACKAGE} from the plugin list`)
+    const entries = [homeShort(filePluginDir()), ...conflicts]
+    const joined = entries.length > 2 ? `${entries.slice(0, -1).join(", ")} and ${entries.at(-1)}` : entries.join(" and ")
+    report.fail("OpenCode loads this plugin twice", `${joined} are plugin entries; the duplicate plugin id fails to load and its MCP server cannot start`, `${fixes.join(" and ")}, or re-run the installer`)
+  } else if (viaWrapper) {
+    const alsoNpm = viaNpm ? `, and ${NPM_PACKAGE} is listed in ${homeShort(configPath)}` : ""
+    report.fail(`${homeShort(wrapper)} loads a plugin that is not on disk`, `${homeShort(index)} is missing${alsoNpm}`, INSTALL_FIX)
+    loadable = viaNpm
+  } else if (viaDir) {
+    loadable = true
+    report.ok(`directory plugin ${homeShort(filePluginDir())}`)
+  } else if (viaNpm) {
+    loadable = true
+    report.ok(`npm plugin ${NPM_PACKAGE} listed in ${homeShort(configPath)}`)
+  } else report.fail("OpenCode does not load this plugin", `no ${homeShort(index)} and no ${NPM_PACKAGE} in ${homeShort(configPath)}`, INSTALL_FIX)
 
   // The plugin registers the server itself, but leaves one switched off alone.
   const server = data.mcp?.openviking
@@ -116,7 +136,9 @@ function checkInstall(report) {
   if (!cfg.mcpEnabled) report.info("hook-only mode (mcpEnabled false): no MCP server and no bundled skills are registered")
   else if (server?.enabled === false || server?.disabled === true) {
     report.warn(`the 'openviking' MCP server is switched off in ${homeShort(configPath)}`, "the plugin does not re-enable it, so the OpenViking MCP tools and bundled skills are missing", "remove the enabled: false / disabled: true from that entry")
-  } else report.ok("MCP server 'openviking' is registered by the plugin at startup")
+  } else if (duplicate) report.info("MCP server 'openviking' will be available after the duplicate plugin entry is removed")
+  else if (!loadable) report.info("MCP server 'openviking' is unavailable until the plugin loads")
+  else report.ok("MCP server 'openviking' is registered by the plugin at startup")
 
   const absent = SKILLS.filter((skill) => !existsPath(join(PLUGIN_ROOT, "skills", skill, "SKILL.md")))
   if (absent.length) report.warn(`skills missing from ${homeShort(join(PLUGIN_ROOT, "skills"))}`, absent.join(", "), INSTALL_FIX)

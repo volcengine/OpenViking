@@ -57,13 +57,12 @@ git clone https://github.com/volcengine/OpenViking.git
 cd OpenViking
 node examples/memory-plugin-shared/sync.mjs
 mkdir -p ~/.config/opencode/plugins/openviking
-cp examples/opencode-plugin/wrappers/openviking.js ~/.config/opencode/plugins/openviking.js
 cp examples/opencode-plugin/index.mjs examples/opencode-plugin/package.json ~/.config/opencode/plugins/openviking/
 cp -r examples/opencode-plugin/lib ~/.config/opencode/plugins/openviking/
 cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
 ```
 
-`sync.mjs` 生成不在 git 中的 `lib/shared/`；复制前先运行，每次 `git pull` 后再运行一次。
+`sync.mjs` 生成不在 git 中的 `lib/shared/`；复制前先运行，每次 `git pull` 后再运行一次。OpenCode 2 会通过 `package.json` 直接加载 `openviking/` 目录；不要在旁边保留单独的 `plugins/openviking.js` wrapper，否则插件会被加载两次。
 
 凭据从 `OPENVIKING_*` 环境变量或 `~/.openviking/ovcli.conf` 读取；向导 `node examples/opencode-plugin/scripts/setup.mjs` 会写入该文件。`ovcli.conf` 中 `plugin.opencode` 下的设置覆盖共享的 `plugin` 键。
 

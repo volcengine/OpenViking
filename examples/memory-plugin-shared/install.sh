@@ -78,7 +78,7 @@
 #   antigravity ~/.gemini/config/plugins/openviking-memory (the Antigravity app and agy)
 #   copilot    $COPILOT_HOME (default ~/.copilot): hooks/openviking-copilot.json,
 #              mcp-config.json, skills
-#   opencode   ~/.config/opencode/plugins/openviking, openviking.js, opencode.json(c)
+#   opencode   ~/.config/opencode/plugins/openviking, opencode.json(c)
 #   pi         ~/.pi/agent/extensions/openviking
 #   dsh        dsh plugin add into the chosen profile
 #   dsh-desktop (macOS) dsh plugin add into Desktop's profile, with the dsh
