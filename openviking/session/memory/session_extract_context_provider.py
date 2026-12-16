@@ -774,6 +774,16 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         # 触发 registry 加载，过滤掉 agent stage 的 schema（trajectory/experience 由执行提取处理）
         schemas = self.get_memory_schemas(self._ctx)
 
+        if any(s.memory_type == "events" and s.operation_mode == "add_only" for s in schemas):
+            pre_fetch_messages[0]["content"] += (
+                "\n\nBefore submitting, check each new fact against the enabled schemas. "
+                "Keep task status in events only: preparing, starting, reaching a milestone "
+                "or awaiting a result does not establish a profile fact or a preference. "
+                "Remove any copy of that progress from proposed entity cards, including "
+                "notes about the user's interaction with the object. Keep independent "
+                "attributes and lasting choices. Explicit schema requirements take precedence."
+            )
+
         # Step 1: Separate schemas into multi-file (ls) and single-file (direct read)
         ls_dirs = set()  # directories to ls (for multi-file schemas)
         read_files = set()  # files to read directly (for single-file schemas)
