@@ -6,7 +6,6 @@ import asyncio
 import json
 import uuid
 from collections import Counter
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -67,10 +66,8 @@ class Pipeline:
         request,
         skill,
         usage,
-        exec_enabled=False,
     ):
         self.client, self.limits, self.request = client, limits, request
-        self.exec_enabled = exec_enabled
         self.target, self.skill = request.to, skill
         self.changes = request.changes
         self.skill_target = classify_uri(self.target).context_type == "skill"
@@ -93,9 +90,8 @@ class Pipeline:
         """Activate the Skill once and put its files on disk for every worker of this task.
 
         Workers read the Skill's attachments from that copy instead of reading them through
-        OpenViking, and run its scripts from there when the compile may execute commands.
-        Preparing it per worker would read the same manifest concurrently under an exclusive
-        lock and download the package once per worker.
+        OpenViking. Preparing it per worker would read the same manifest concurrently under
+        an exclusive lock and download the package once per worker.
         """
         if self.skill_runtime is not None:
             return
@@ -112,9 +108,9 @@ class Pipeline:
             active = await runtime.activate_from_read(f"{self.request.skill}/SKILL.md", self.skill)
             if active is None:
                 raise ValueError("Expected a remote Skill definition")
-            # A compile that cannot run commands does not need the Skill's binaries or
-            # environment variables, so it does not probe the sandbox for them.
-            self.skill_dir = await runtime.materialize(active, check_requirements=self.exec_enabled)
+            # Complex workers do not get a shell, so they never need the Skill's binaries
+            # or environment variables probed in the sandbox.
+            self.skill_dir = await runtime.materialize(active, check_requirements=False)
         except BaseException:
             await runtime.close()
             raise
@@ -277,9 +273,8 @@ class Pipeline:
             restored = await self.resume.drafts(self, stage, instructions, fields)
             if restored is not None:
                 return self.without_root_index(restored)
-        scripts = "run its scripts from there and " if self.exec_enabled else ""
         guidance = (
-            f"Skill files are on disk under {self.skill_dir}: {scripts}read a Skill-relative "
+            f"Skill files are on disk under {self.skill_dir}: read a Skill-relative "
             "path such as references/checklist.md as "
             f"{self.skill_dir}/references/checklist.md with read_file. Do not look for them "
             "elsewhere, and never copy one into the output directory. Read existing target "
@@ -360,14 +355,6 @@ class Pipeline:
             if not entry.path.startswith(prefix):
                 raise ValueError("Worker output is outside its private output directory")
             path = validate_relative_file_path(entry.path[len(prefix) :])
-            if (
-                self.exec_enabled
-                and not path.lower().endswith(".md")
-                and "scripts" in Path(path).parts[:-1]
-            ):
-                # A worker that keeps a copy of a Skill script next to its drafts wrote no
-                # output there. The copy is neither a deliverable nor a reason to fail.
-                continue
             content = (await self.files.sandbox.read_file_bytes(entry.path)).decode("utf-8")
             if not path.lower().endswith(".md") or not content.strip():
                 raise ValueError(f"Output must be nonempty Markdown: {path}")

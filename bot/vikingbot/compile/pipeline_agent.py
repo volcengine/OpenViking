@@ -65,12 +65,6 @@ async def worker_tools(runtime, output_root, readonly_paths, data):
         scoped = copy(search)
         scoped.execute = search_target
         registry.register(scoped)
-    # A compile that may run scripts gets the shell; the Skill it would bind to is already
-    # on disk for the whole task, so the worker runs its scripts from there.
-    if runtime.exec_enabled:
-        exec_tool = runtime.loop.tools.get("exec")
-        if exec_tool is not None:
-            registry.register(copy(exec_tool))
     return registry, target_reader
 
 

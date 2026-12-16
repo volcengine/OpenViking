@@ -855,7 +855,6 @@ class BotCompileService:
                 request=request,
                 skill=skill_text,
                 usage=agent_usage,
-                exec_enabled=self._compile_capabilities().exec_enabled,
             )
             preserve_workspace = True
             preserve_workspace, drafts_preserved = await self._run_pipeline(task_id, pipeline)

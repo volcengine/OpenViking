@@ -1418,7 +1418,6 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
     pipeline.loop.config.sandbox.backends.direct.allow_compile_exec = True
     if pipeline.loop.tools.get("exec") is None:
         pipeline.loop.tools.register(ExecTool())
-    pipeline.exec_enabled = True
     script = b"print('page')\n"
     pipeline.client.get_skill.return_value["files"].append(
         skill_file("scripts/write_wiki.py", script)
@@ -1434,7 +1433,7 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
     # One activation, one confirmation and one download for the whole task, not per worker.
     assert pipeline.client.get_skill.await_count == 2
     assert pipeline.client.download_bytes.await_count == 1
-    assert first.has("exec") and reader is not None
+    assert not first.has("exec") and reader is not None
     assert (
         await pipeline.files.sandbox.read_file_bytes(f"{pipeline.skill_dir}/scripts/write_wiki.py")
         == script
