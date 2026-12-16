@@ -54,6 +54,13 @@ Write one complete sentence in the body of the page that carries the claim. The 
 - `state` stays `unfixed`, and `fix_plan`, `fix_time`, `resolution_basis` and `resolved_by` stay empty. Compile presents disagreements and leaves the decision to reviewers.
 - `begin_time` is the current time in Unix seconds, taken from `runtime.time_unix` of the assignment or from `time_unix` of the task.
 
-End every new or updated page with exactly one `CONFLICTS_CONTENT` comment. Its content is the page's records as comma-separated JSON objects, and it is empty when the page has none. A record whose `fix_plan` is exactly `用户手动解决内容冲突，修正后的内容如正文所示` is a human resolution: keep that sentence and that record as they are, and record a contradicting source as a separate `human_conclusion` record.
+End every new or updated page with exactly one `CONFLICTS_CONTENT` comment. Its content is the page's records as comma-separated JSON objects, with no array around them. A page without records carries the empty comment:
+
+```markdown
+<!-- CONFLICTS_CONTENT
+-->
+```
+
+A record whose `fix_plan` is exactly `用户手动解决内容冲突，修正后的内容如正文所示` is a human resolution: keep that sentence and that record as they are, and record a contradicting source as a separate `human_conclusion` record.
 
 Severity sets the order of review. It never decides whether a conflict is recorded.

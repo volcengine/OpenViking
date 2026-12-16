@@ -17,6 +17,11 @@ from openviking_cli.exceptions import InvalidArgumentError
 from vikingbot.compile.models import COMPILE_STAGING_ROOT
 
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
+_CONFLICT_BLOCK = re.compile(r"<!--\s*CONFLICTS_CONTENT\b(.*?)-->", re.DOTALL)
+_EMPTY_CONFLICTS = re.compile(
+    r"<!--[ \t]*CONFLICTS_CONTENT\b[ \t]*\r?\n[ \t]*(?:\[\s*\]|\{\s*\})[ \t]*\r?\n[ \t]*-->",
+    re.DOTALL,
+)
 _FRONTMATTER_START_RE = re.compile(rb"\A---[ \t]*\r?\n")
 _FRONTMATTER_END_RE = re.compile(rb"\r?\n---[ \t]*(?:\r?\n|\Z)")
 _OKF_TYPE_DECLARATION_RE = re.compile(rb"""(?m)^[ \t]*(?:type|["']type["'])[ \t]*:""")
@@ -103,6 +108,15 @@ def validate_declared_okf_markdown(path: str, content: bytes) -> str | None:
     return frontmatter["type"].strip()
 
 
+def normalize_conflict_blocks(content: str) -> str:
+    """Return the page with every empty conflict list written as an empty CONFLICTS_CONTENT comment.
+
+    Storage accepts only comma-separated JSON objects inside the comment, so a page that
+    states "no records" as ``[]`` or ``{}`` is rewritten to the empty form.
+    """
+    return _EMPTY_CONFLICTS.sub("<!-- CONFLICTS_CONTENT\n-->", content)
+
+
 def validate_resource_markdown(path: str, content: bytes) -> str | None:
     """Return why storage refuses a resource page, or None when it stores the page as written."""
     try:
@@ -110,7 +124,11 @@ def validate_resource_markdown(path: str, content: bytes) -> str | None:
     except ValueError as exc:
         return str(exc)
     try:
-        conflict_tags_from_content(content.decode("utf-8"))
+        text = normalize_conflict_blocks(content.decode("utf-8"))
+        for match in _CONFLICT_BLOCK.finditer(text):
+            if match.group(1).strip().startswith("["):
+                return "CONFLICTS_CONTENT holds comma-separated JSON objects with no outer array"
+        conflict_tags_from_content(text)
     except (UnicodeDecodeError, InvalidArgumentError) as exc:
         return str(exc) or type(exc).__name__
     return None

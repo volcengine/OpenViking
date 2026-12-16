@@ -286,6 +286,38 @@ class Shuffle:
         self.search_cache[key] = list(seen.values())
         return self.search_cache[key]
 
+    @staticmethod
+    def same_page_groups(documents, bodies):
+        """Group drafts that claim one output path or carry one title; no routing request is made."""
+        parent = list(range(len(documents)))
+
+        def root(index):
+            while parent[index] != index:
+                parent[index] = parent[parent[index]]
+                index = parent[index]
+            return index
+
+        seen = {}
+        for index, (document, body) in enumerate(zip(documents, bodies, strict=True)):
+            frontmatter = declared_frontmatter(document.path, body.encode("utf-8")) or {}
+            title = " ".join(
+                character
+                for character in str(frontmatter.get("title") or "").casefold()
+                if character.isalnum()
+            )
+            for key in (output_path_key(document.path), title or None):
+                if key and key in seen:
+                    parent[root(index)] = root(seen[key])
+                elif key:
+                    seen[key] = index
+        members = {}
+        for index, document in enumerate(documents):
+            members.setdefault(root(index), []).append(document)
+        return [
+            Group(digest(sorted(document.path for document in group))[:24], group, [])
+            for _, group in sorted(members.items())
+        ]
+
     async def run(self, node, documents):
         """Assign every draft once, validating all links before scheduling joint processing."""
         if not documents:
@@ -314,6 +346,9 @@ class Shuffle:
                 ),
             ]
         )
+        if r.profile and r.profile.map:
+            self.inputs_hash = None
+            return self.same_page_groups(documents, bodies)
         row = r.resume.groups.get(node.name) if r.resume else None
         if row:
             saved = json.loads(row["content"])

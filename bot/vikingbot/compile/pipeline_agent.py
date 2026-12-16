@@ -12,7 +12,7 @@ from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.compile.loop import CompileReadTool
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT, RESULT_JSON
-from vikingbot.compile.renderer import validate_resource_markdown
+from vikingbot.compile.renderer import normalize_conflict_blocks, validate_resource_markdown
 from vikingbot.compile.skill_resources import EvidenceReader
 
 
@@ -49,6 +49,11 @@ class StoredPageTool(Tool):
             and (path.lower().endswith(".md") or path.rsplit("/", 1)[-1] == RESULT_JSON)
         ):
             content = await self.sandbox.read_file_bytes(path)
+            if self.checks and path.lower().endswith(".md"):
+                normalized = normalize_conflict_blocks(content.decode("utf-8")).encode("utf-8")
+                if normalized != content:
+                    await self.sandbox.write_file(path, normalized.decode("utf-8"))
+                    content = normalized
             if path.rsplit("/", 1)[-1] == RESULT_JSON:
                 try:
                     rejection = (

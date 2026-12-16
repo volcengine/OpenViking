@@ -26,7 +26,11 @@ from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.pipeline_agent import worker_tools
 from vikingbot.compile.plan import Contract, PlanProposal, Routing, Transform, parse_plan
-from vikingbot.compile.renderer import RenderedBundle
+from vikingbot.compile.renderer import (
+    RenderedBundle,
+    normalize_conflict_blocks,
+    validate_resource_markdown,
+)
 from vikingbot.compile.results import Document, Group, RouteResponse
 from vikingbot.compile.service import BotCompileService
 from vikingbot.compile.skill_resources import EvidenceReader
@@ -884,6 +888,21 @@ async def test_declared_skill_fixes_the_stages_without_a_planner(pipeline, monke
     assert "compile:" not in system and "Merge same-subject drafts." not in system
     assert pipeline.artifacts[0].manifest == {"covered": 1}
     assert [document.path for document in pipeline.artifacts[1:]] == ["index.md"]
+    drafts = [
+        Document("entity/a.md", "a"),
+        Document("entity/b.md", "b"),
+        Document("concept/a.md", "c"),
+    ]
+    bodies = [
+        '---\ntitle: "Wix Bookings"\n---\n',
+        '---\ntitle: "Other"\n---\n',
+        '---\ntitle: "wix bookings"\n---\n',
+    ]
+    groups = Shuffle.same_page_groups(drafts, bodies)
+    assert [[document.path for document in group.documents] for group in groups] == [
+        ["entity/a.md", "concept/a.md"],
+        ["entity/b.md"],
+    ]
 
     for shards, expected in (
         (1, ["map", "finalize"]),
@@ -895,6 +914,12 @@ async def test_declared_skill_fixes_the_stages_without_a_planner(pipeline, monke
         "Merge same-subject drafts."
         in (await pipeline.declared_plan(2)).contract.reduce.instructions
     )
+
+
+def test_empty_conflict_list_is_stored_as_an_empty_comment():
+    stored = normalize_conflict_blocks("# Topic\n\n<!-- CONFLICTS_CONTENT\n[]\n-->\n")
+    assert "<!-- CONFLICTS_CONTENT\n-->" in stored and "[]" not in stored
+    assert validate_resource_markdown("viking://resources/wiki/topic.md", stored.encode()) is None
 
 
 @pytest.fixture

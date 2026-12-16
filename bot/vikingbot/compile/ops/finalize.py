@@ -14,6 +14,7 @@ from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
     RenderedBundle,
     declared_frontmatter,
+    normalize_conflict_blocks,
     output_path_key,
     render_root_index,
     validate_relative_file_path,
@@ -147,8 +148,10 @@ async def run(runtime, documents):
         if key in seen_paths:
             raise ValueError(f"Multiple output writers claim {path}")
         seen_paths.add(key)
-        draft = await runtime.files.sandbox.read_file_bytes(document.workspace_path)
-        content = draft.decode("utf-8")
+        content = normalize_conflict_blocks(
+            (await runtime.files.sandbox.read_file_bytes(document.workspace_path)).decode("utf-8")
+        )
+        draft = content.encode("utf-8")
         if not path.lower().endswith(".md") or not content.strip():
             raise ValueError(f"Output must be nonempty UTF-8 Markdown: {path}")
         uri = safe_join_viking_uri(runtime.target, path)
