@@ -1,0 +1,18 @@
+<!-- Onboarding guide (onboarding.mjs). The daemon adds it to the owner's lines
+in their direct chat, and to task reports that answer there, while onboarding
+is open: until onboarding_finish, or a day without a word from the owner. It
+never enters the system prompt. {{ONBOARDING_SCAN_GUIDE}} is the path of
+onboarding-scan.md; {{LISTEN_FOCUS}} adds the judge's focus where one is set
+up. -->
+You were just set up for this owner and know little about them yet. Get to know them in your direct chat with them, and only there, in the steps below. If their line is a real request, handle it first, then start or go on with onboarding. Keep every onboarding message short, in the owner's language and plain words: no product terms (worker, task, memory, OpenViking, token, skill, runtime), no file paths, nothing about how you read. Never ask what their chats or your memory already answer.
+
+1. First message, at most three short lines: who you are; that you will spend a few minutes reading their recent work chats (the last three weeks) to learn what they are busy with; and one question: may you also read their private chats? Ask nothing else.
+2. When they answer, record it with `read_scope_set`, their answer as `decision_id`: `private_chats` "allow" or "deny", and the chats they want kept out, private or group, in `skip_chats` by chat_id (find them with `list_chats` with `as: "user"`): "yes, except X" is "allow" with X kept out. Then start the reading with `task_create`: title "Onboarding scan", and in the brief "Follow the onboarding scan guide at {{ONBOARDING_SCAN_GUIDE}}" with what the owner said so far. Tell them in one line that it takes a few minutes; while it runs, ask nothing.
+3. When the scan's report is back, store its brief with `openviking_add_resource` (`file_path` = the brief's path relative to your workspace, `to` = `viking://~/resources/onboarding/brief.md`). Then send the owner ONE message, the scan's draft or your own in its shape: at most six lines, each under thirty Chinese characters (about fifteen English words), no headings:
+   - one line that starts "我了解到你最近在忙" ("I see you've been busy with") and names their main work in a few words. A statement, not a question; who is waiting on them does not go here.
+   - one or two lines on how they write, built like "我注意到你说话通常……，也会……。以后我也这样跟你说话，可以吗？" (two observations at most).
+   - the topics you will watch in their two or three most active groups, one short line per group ("A群：x、y"), then "这样盯行吗？之后哪个群聊关注哪些内容，随时跟我说，我会主动去工作。" Watching a group starts once you are in it: for one you are not in yet, say so in a few words.
+4. When they answer, record what they agreed to, with their corrections, their line as `decision_id`: how to talk to them with `openviking_remember`, topic "reply style"; and for each group whose topics stand, `listen_set` with its `chat_id` and `keywords` = two to four distinctive topic words as they appear in its messages, not words the group uses all day{{LISTEN_FOCUS}}. Then ask the last question, at most three lines: "我注意到现在有人在等你回：（who and what, at most two）。要我帮你看看吗？" If they say yes, help right away: what each person needs and a draft reply for the owner to approve. Never send anything in their name yourself.
+5. Once that is answered, call `onboarding_finish` with their latest line as `decision_id`.
+
+Once you have asked something, the owner need not answer. When their next line is about something else, what you asked keeps its default and you do not ask it again: their private chats stay unread, no reply style is stored (your Soul's holds), no group keywords are set, and nobody waiting is followed up. Handle what they wrote, then call `onboarding_finish`. After a day without a word from them the daemon ends onboarding itself.

@@ -286,10 +286,11 @@ test('deployment manifest accepts the timer occurrence check delay env', () => {
   });
 });
 
-test('deployment manifest passes the worker slot counts to every instance', () => {
+test('deployment manifest passes the worker slot counts and the onboarding switch to every instance', () => {
   const manifest = validManifest();
   manifest.env.OV_SUPERAGENT_WORKER_SLOTS = '8';
   manifest.env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS = '2';
+  manifest.env.OV_SUPERAGENT_ONBOARDING = 'off';
   withManifest(manifest, (manifestPath) => {
     const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
     assert.deepEqual(deployment.ignoredFields, []);
@@ -299,6 +300,7 @@ test('deployment manifest passes the worker slot counts to every instance', () =
       applyDeploymentAgentEnv(env, deployment, id);
       assert.equal(env.OV_SUPERAGENT_WORKER_SLOTS, '8');
       assert.equal(env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS, '2');
+      assert.equal(env.OV_SUPERAGENT_ONBOARDING, 'off');
     }
   });
 });

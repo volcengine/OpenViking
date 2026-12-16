@@ -653,8 +653,39 @@ describe('Lark IM operations', () => {
     ];
     const { lark, calls } = client(() => pages.shift());
     const result = await lark.listChats({ query: 'alpha' });
-    assert.deepEqual(result, { chats: [{ chat_id: 'oc_first1234567', name: 'Alpha team', chat_status: 'normal' }], has_more: false });
+    assert.deepEqual(result, { chats: [{ chat_id: 'oc_first1234567', name: 'Alpha team', chat_status: 'normal', chat_type: 'group' }], has_more: false });
     assert.ok(calls[1].args.includes('p2'));
+    const at = (args, flag) => args[args.indexOf(flag) + 1];
+    assert.deepEqual([at(calls[0].args, '--as'), at(calls[0].args, '--types')], ['bot', 'group']);
+  });
+
+  it('lists the user\'s own chats, private ones marked, most recent first and only the pages it needs', async () => {
+    const pages = [
+      { chats: [{ chat_id: 'oc_team12345678', name: 'Team', chat_status: 'normal', chat_mode: 'group' },
+        { chat_id: 'oc_p2p123456789', name: 'Li Si', chat_status: 'normal', chat_mode: 'p2p', p2p_target_id: 'ou_lisi' }],
+      has_more: true, page_token: 'p2' },
+      { chats: [{ chat_id: 'oc_later1234567', name: 'Later', chat_status: 'normal', chat_mode: 'topic' }], has_more: false },
+    ];
+    const { lark, calls } = client(() => pages.shift());
+    const result = await lark.listChats({ as: 'user', limit: 2 });
+    assert.deepEqual(result.chats.map((chat) => [chat.chat_id, chat.chat_type]), [['oc_team12345678', 'group'], ['oc_p2p123456789', 'p2p']]);
+    assert.equal(result.has_more, true);
+    assert.equal(calls.length, 1, 'no page past the limit');
+    const at = (args, flag) => args[args.indexOf(flag) + 1];
+    assert.deepEqual([at(calls[0].args, '--as'), at(calls[0].args, '--types'), at(calls[0].args, '--sort')], ['user', 'p2p,group', 'active_time']);
+    // Without the owner's private chats, groups only.
+    const groups = client(() => ({ chats: [], has_more: false }));
+    await groups.lark.listChats({ as: 'user', types: 'group' });
+    assert.equal(at(groups.calls[0].args, '--types'), 'group');
+  });
+
+  it('keeps a search out of private chats on request and says which kind of chat each result is from', async () => {
+    const { lark, calls } = client(() => ({ messages: [
+      { message_id: 'om_found12345678', chat_id: 'oc_team12345678', chat_type: 'group', msg_type: 'text', content: 'hi', sender: { id: 'ou_a', name: 'A' } },
+    ], has_more: false }));
+    const result = await lark.searchMessages({ query: 'hi', chat_type: 'group' });
+    assert.equal(result.messages[0].chat_type, 'group');
+    assert.equal(calls[0].args[calls[0].args.indexOf('--chat-type') + 1], 'group');
   });
 
   it('downloads a message resource into the private media directory', async () => {

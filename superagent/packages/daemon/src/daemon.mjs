@@ -50,6 +50,7 @@ import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
 import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
+import { Onboarding } from './onboarding.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
 import { updateRuntimePreference } from './runtime-preference.mjs';
 import {
@@ -184,6 +185,16 @@ export class PersonalAgentDaemon {
     }
     try {
       this.store = new Store(this.config.databasePath, this.logger.child({ component: 'store' }));
+      // Whether this instance still gets to know its owner: decided on the
+      // first start, before anything is taken in or set up.
+      this.onboarding = new Onboarding({
+        store: this.store,
+        config: this.config,
+        isOwner: (event) => this.connectors?.isOwner(event) === true,
+        logger: this.logger.child({ component: 'onboarding' }),
+        recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
+      });
+      this.onboarding.init();
       const ovClient = this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath);
       this.ovContext = new OVSessionContext(this.store, ovClient, this.logger, { dataDir: this.config.dataDir });
       this.recordSystemActivity('system.starting', {
@@ -298,6 +309,7 @@ export class PersonalAgentDaemon {
         ovClient,
         timers: this.timers,
         listen: this.listenFile,
+        onboarding: this.onboarding,
         hasTurnInput: (seq) => this.agentRuntime?.hasTurnInput(seq) === true,
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
@@ -426,6 +438,7 @@ export class PersonalAgentDaemon {
           },
           logger: this.logger.child({ component: 'tasks' }),
           recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
+          reportNote: (origin) => this.onboarding.reportHint(origin),
         });
         this.actions.attachTasks(this.tasks, {
           runtime: () => this.workerSettings.forNewWork(),
@@ -457,7 +470,10 @@ export class PersonalAgentDaemon {
         canListMessages: (event) => this.actions.supporting(event.threadId ? 'thread.messages' : 'chat.messages', 'queries')
           .includes(event.connectorInstance),
         inbox: this.inbox,
-        taskHint: this.tasks ? (event, options) => this.tasks.hintFor(event, options) : null,
+        // Lines that may belong to a task, and the onboarding guide on the
+        // owner's direct lines while it is open.
+        taskHint: (event, options) => [this.tasks?.hintFor(event, options), this.onboarding.hint(event, options)]
+          .filter(Boolean).join('\n'),
         config: this.config,
         store: this.store,
         logger: this.logger,

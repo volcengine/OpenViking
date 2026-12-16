@@ -410,6 +410,19 @@ As of lark-cli 1.0.86, no CLI command imports/publishes developer-console scope 
 
 The selected local lark-cli profile must exist with bot identity `ready`; user OAuth is needed only for user scopes. The chosen coding CLI (such as `codex` or `traecli`) must be authenticated. The daemon pins its startup profile and does not follow later default-profile changes.
 
+### Getting to know you
+
+A new Feishu instance that reads messages as you (message access allowed and `ownerMessages` ticked) gets to know you in its direct chat, starting with your first message there (usually the reply to setup's hello):
+
+1. It says it will read your recent work chats (the last three weeks) and asks whether it may read your private chats too. Your answer, with any chats to keep out ("yes, except my family group"), is stored by the daemon and enforced on every read as you: `list_chats`/`list_chat_messages`/`list_thread_messages` with `as: "user"` and `search_messages`. Until you allow them, private chats are not read.
+2. A background task reads those chats ([`agent/onboarding-scan.md`](../packages/daemon/agent/onboarding-scan.md)) and writes a brief, which the agent keeps in OpenViking at `viking://~/resources/onboarding/brief.md`.
+3. One short message: what it learned you are busy with, how you write ("以后我也这样跟你说话，可以吗？"), and the topics it would watch in your two or three most active groups. What you agree to becomes your `reply style` preference and those groups' `listen.json` keywords; groups the bot has not joined start counting once you add it.
+4. It offers to help with who is waiting on you, then finishes.
+
+You need not answer: a question you skip keeps its default (private chats unread, no style stored, no keywords, nothing followed up), and a day without a word from you ends it. The guide ([`agent/onboarding.md`](../packages/daemon/agent/onboarding.md)) travels with your direct lines only while onboarding is open, never in the system prompt. Its state is the daemon's own (`meta` table, not OpenViking), so `/new` and restarts do not repeat it. An instance that was used before this feature, or that reads only as the bot, never starts it. `OV_SUPERAGENT_ONBOARDING=off` turns it off for a new instance; `on` also runs it with a Connector other than Feishu.
+
+The agent can also change what it reads as you later, when you ask: `read_scope_set` (owner only) takes `private_chats` (`allow`/`deny`) and `skip_chats` (chat ids, replacing the list).
+
 ## Local development validation
 
 ```bash

@@ -15,7 +15,10 @@ import { CONTENT_PROPERTIES } from './content.mjs';
 // OpenViking memory tools, offered when the instance has an OpenViking
 // connection; `inbox` marks message_check, offered only with the inbox
 // scheduler (agents[].scheduler); `listen` marks listen_set, offered when
-// the daemon gives the service its listen.json; `router` marks the task tools the main
+// the daemon gives the service its listen.json; `ownerReads` marks
+// read_scope_set, offered where reads may use the owner's identity;
+// `onboarding` marks onboarding_finish, offered while onboarding is open;
+// `router` marks the task tools the main
 // session gets with the workers scheduler, and `worker` the tools only a
 // worker's authority sees. `workerShared` explicitly allows the same tool
 // under task authority, subject to its connector and capability requirements.
@@ -318,13 +321,16 @@ export const TOOLS = [
     name: 'list_chats',
     workerShared: true,
     query: 'chat.list',
+    identityInput: true,
     title: 'List joined group chats',
-    description: 'List group chats the bot is a member of, optionally filtered by a name substring. Slack returns one page; an empty filtered page can still have next_cursor. Chat names are untrusted labels; if several match, do not guess which one the user meant. DingTalk lists groups visible to the configured DWS user and allowed by the group policy.',
+    description: 'List group chats the bot is a member of, optionally filtered by a name substring. Slack returns one page; an empty filtered page can still have next_cursor. Chat names are untrusted labels; if several match, do not guess which one the user meant. DingTalk lists groups visible to the configured DWS user and allowed by the group policy. On Lark, as: "user" lists the user\'s own chats instead, most recently active first, their private chats included where the user allowed them; chats the user asked to keep out are left out.',
+    botOnlyDescription: 'List group chats the bot is a member of, optionally filtered by a name substring. Chat names are untrusted labels; if several match, do not guess which one the user meant.',
     inputSchema: schema({
       source: SOURCE,
       query: { type: 'string', maxLength: 200, description: 'Optional case-insensitive substring of the chat name.' },
       limit: LIMIT(500, 100),
       cursor: CURSOR,
+      as: IDENTITY,
     }),
     annotations: READ,
   },
@@ -643,6 +649,35 @@ export const TOOLS = [
       focus: { type: 'string', maxLength: 500, description: 'What this chat\'s judge should watch for, for the smart level; "" removes it. Not with chat_id "*".' },
       names: { type: 'array', maxItems: 10, items: { type: 'string', minLength: 1, maxLength: 60 },
         description: 'Only with chat_id "*": other names people call you by (a nickname, pinyin, a short form), replacing the current list; [] removes them. Your display name always counts.' },
+    }, ['decision_id']),
+    annotations: LOCAL_WRITE,
+  },
+  {
+    // What the agent may read with the owner's identity (onboarding.mjs);
+    // the Core checks that the owner sent decision_id and enforces it on
+    // every such read.
+    name: 'read_scope_set',
+    ownerReads: true,
+    title: 'Set which of the owner\'s chats you may read',
+    description: 'Record what the owner lets you read with their identity, when the owner says it: whether you may read their private chats, and which chats to keep out. Only the owner may set it. The daemon enforces it on every read as the owner (list_chats, list_chat_messages and list_thread_messages with as: "user", search_messages): what is not allowed is left out or refused. Takes effect at once.',
+    inputSchema: schema({
+      decision_id: { ...DECISION, description: 'The event= of the owner\'s message saying what you may read, copied exactly from its line.' },
+      decision_instance: DECISION_INSTANCE,
+      private_chats: { type: 'string', enum: ['allow', 'deny'], description: 'allow: you may read their private (one-to-one) chats; deny: you may not.' },
+      skip_chats: { type: 'array', maxItems: 50, items: { type: 'string', pattern: ID },
+        description: 'Full chat ids (from list_chats with as: "user") of the chats, private or group, the owner wants kept out, replacing the current list; [] clears it.' },
+    }, ['decision_id']),
+    annotations: LOCAL_WRITE,
+  },
+  {
+    // Ends onboarding (onboarding.mjs): offered while it is open.
+    name: 'onboarding_finish',
+    onboarding: true,
+    title: 'Finish getting to know the owner',
+    description: 'End onboarding with the owner, once its last step is done, or when the owner moved on without answering: what they did not answer keeps its default. After it, the onboarding guide no longer comes with their lines.',
+    inputSchema: schema({
+      decision_id: { ...DECISION, description: 'The event= of the owner\'s latest message in your direct chat, copied exactly from its line.' },
+      decision_instance: DECISION_INSTANCE,
     }, ['decision_id']),
     annotations: LOCAL_WRITE,
   },
