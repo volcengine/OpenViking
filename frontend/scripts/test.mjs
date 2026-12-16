@@ -111,6 +111,8 @@ try {
                 './src/modules/console/chat/native-input.ts',
               'console-draft-parts':
                 './src/modules/console/chat/draft-parts.ts',
+              'query-resources':
+                './test/fixtures/viking-bot-query-resources.ts',
               'console-bot-message':
                 './src/modules/console/chat/viking-bot-message.ts',
               'console-native-messages':

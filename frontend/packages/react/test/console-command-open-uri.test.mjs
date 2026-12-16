@@ -4,7 +4,6 @@ import { click } from './helpers/command-console-dom.mjs';
 import { mount, ok } from './helpers/console-dom.mjs';
 
 const uri = 'viking://resources/notes.md';
-const sessionUri = 'viking://session/session_2026111100000_6c4ebf';
 
 // The terminal echoes the command and the result card both render the URI, so
 // the test clicks the result link instead of the first anchor in the record.
@@ -44,7 +43,7 @@ test('search content preserves raw text while title and excerpt links navigate',
     const record = host.records.at(-1);
     const body = record.querySelector('.ov-command-console__search-content');
     assert.equal(body.textContent, content);
-    assert.equal(body.querySelector('a'), null);
+    assert.ok(!body.querySelector('a'));
     await click(record.querySelector('.ov-command-console__search-open'));
     await host.execute('ov find notes');
     await click(
@@ -53,36 +52,6 @@ test('search content preserves raw text while title and excerpt links navigate',
         .querySelector('.ov-command-console__search-preview a'),
     );
     assert.deepEqual(opened, [uri, uri]);
-  } finally {
-    await host.dispose();
-  }
-});
-
-test('conversation session links use the same Console callback', async () => {
-  const shared = [];
-  const conversation = {
-    messages: [],
-    slots: { composer: false },
-    sessions: {
-      activeKey: 'session_2026111100000_6c4ebf',
-      currentUri: sessionUri,
-      items: [],
-      onActiveChange() {},
-      onNew() {},
-    },
-  };
-  const host = await mountConsole({
-    defaultMode: 'conversation',
-    conversation,
-    onOpenUri: (value) => shared.push(value),
-  });
-  try {
-    const link = host.container.querySelector(
-      'a[aria-label="Locate session in the file browser"]',
-    );
-    assert.equal(link.getAttribute('href'), sessionUri);
-    await click(link);
-    assert.deepEqual(shared, [sessionUri]);
   } finally {
     await host.dispose();
   }

@@ -2,8 +2,7 @@ import { useMemo } from 'react';
 import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import SessionFile from '../../../../icons/svg/viking-bot/session-file.svg?react';
 import { CopyAction } from './copy-action.js';
-import { Tooltip } from '@arco-design/web-react';
-import { useViewActive } from '../../shared/view-activity.js';
+import { Tooltip } from '../../shared/primitives/tooltip/index.js';
 import type { VikingBotLabels } from './model.js';
 
 export function SessionMeta({
@@ -21,7 +20,6 @@ export function SessionMeta({
   onCopy?: (_text: string) => void | Promise<void>;
   onOpenUri?: (_uri: string) => void;
 }) {
-  const active = useViewActive();
   const owner = scopeKey ?? onCopy;
   const source = useMemo(() => ({ owner, id }), [owner, id]);
   const compact = id.length > 22 ? id.slice(0, 10) + '...' + id.slice(-6) : id;
@@ -31,7 +29,7 @@ export function SessionMeta({
       {compact === id ? (
         <code>{compact}</code>
       ) : (
-        <Tooltip trigger={['hover', 'focus']} content={active ? id : null}>
+        <Tooltip delay={0} content={id}>
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Focus reveals the full truncated ID to keyboard users. */}
           <code aria-label={id} tabIndex={0}>
             {compact}
@@ -51,11 +49,7 @@ export function SessionMeta({
           onCopy={onCopy}
         />
         {uri && onOpenUri ? (
-          <Tooltip
-            trigger={['hover', 'focus']}
-            escToClose
-            content={!active ? null : labels.locateSession}
-          >
+          <Tooltip delay={0} content={labels.locateSession}>
             <ResourceLink
               className="ov-viking-bot__session-meta-action"
               aria-label={labels.locateSession}

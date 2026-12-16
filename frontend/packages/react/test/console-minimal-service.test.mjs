@@ -7,8 +7,9 @@ import { createElement as h, act } from 'react';
 
 import { Console } from '@openviking/react';
 import { mount, settle } from './helpers/module-dom.mjs';
+import { mountConversation } from './helpers/console-conversation.mjs';
 
-test('Console sends and renders a reply over HTTP without randomUUID, history or a provider', async (t) => {
+test('Console sends and renders a reply through a custom service without randomUUID, history or a provider', async (t) => {
   let created = 0;
   const requests = [];
   const service = {
@@ -21,65 +22,77 @@ test('Console sends and renders a reply over HTTP without randomUUID, history or
       yield { type: 'complete', text: 'answer' };
     },
   };
-  const view = await mount(
-    h(Console, {
-      modes: ['conversation'],
-      chatOptions: { service },
-      conversation: {
-        labels: { send: 'test-send', sessionHistory: 'test-history' },
-      },
-    }),
+  const { find, submit, container } = await mountConversation(
+    t,
+    service,
+    'test-send',
   );
-  // jsdom lacks the Range geometry used when the editor scrolls to a selection.
-  window.Range.prototype.getClientRects = () => [];
-  window.Range.prototype.getBoundingClientRect = () => new window.DOMRect();
-  // The virtualized list needs a visible viewport in jsdom.
-  t.mock.getter(HTMLElement.prototype, 'offsetHeight', function () {
-    return this.getAttribute('role') === 'log' ? 480 : 0;
-  });
   const original = Object.getOwnPropertyDescriptor(crypto, 'randomUUID');
   try {
     Object.defineProperty(crypto, 'randomUUID', {
       configurable: true,
       value: undefined,
     });
-    const find = async (selector, text = '') => {
-      const deadline = Date.now() + 5000;
-      while (Date.now() < deadline) {
-        const element = view.container.querySelector(selector);
-        if (element?.textContent.includes(text)) return element;
-        await settle();
-      }
-      assert.fail(`Missing ${selector} ${text}`);
-    };
-    const editor = await find('[role="textbox"][contenteditable]');
-    // Let the lazy editor apply its initial value before the first input.
-    await settle();
-    await act(async () => {
-      editor.focus();
-      editor.querySelector('p').textContent = 'hello';
-      editor.dispatchEvent(new window.InputEvent('input', { bubbles: true }));
-    });
-    const label = 'test-send',
-      sessionHistory = 'test-history';
-    const send = await find(`button[aria-label="${label}"]:enabled`);
-    await act(async () => send.click());
+    await submit('hello');
     const log = await find('[role="log"]', 'answer');
     assert.equal(created, 1);
     assert.deepEqual(requests, [['demo', 'hello']]);
     assert.match(log.textContent, /hello/);
-    assert.equal(
-      view.container.querySelector(`button[aria-label="${sessionHistory}"]`),
-      null,
-    );
+    assert.ok(!container.querySelector('button[aria-label="test-history"]'));
   } finally {
-    delete window.Range.prototype.getClientRects;
-    delete window.Range.prototype.getBoundingClientRect;
     if (original) Object.defineProperty(crypto, 'randomUUID', original);
     else delete crypto.randomUUID;
-    await view.unmount();
   }
 });
+
+for (const [outcome, label] of [
+  ['unknown', '发送测试消息'],
+  ['accepted', 'Submit fixture'],
+]) {
+  test(`Console recovers once and avoids replay after a disconnect before the first event (${outcome})`, async (t) => {
+    const requests = [];
+    let sessions = 0;
+    const { find, submit } = await mountConversation(
+      t,
+      {
+        async createSession() {
+          if (++sessions === 1) throw new Error('create-offline');
+          return { id: 'restored', title: 'restored' };
+        },
+        async *stream({ text, sessionId }, _signal, onAccepted) {
+          requests.push({ text, sessionId });
+          if (requests.length === 1) {
+            if (outcome === 'accepted') {
+              onAccepted();
+              throw new Error('check-history');
+            }
+            throw Object.assign(new Error('check-history'), {
+              code: 'BOT_DELIVERY_UNKNOWN',
+            });
+          }
+          yield { type: 'complete', text: 'reply-3' };
+        },
+      },
+      label,
+    );
+    await submit('turn-1');
+    await find('[role="log"]', 'create-offline');
+    assert.equal(requests.length, 0);
+    await submit('turn-2');
+    await find('[role="log"]', 'check-history');
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].text, /turn-1[\s\S]*turn-2/);
+    assert.doesNotMatch(requests[0].text, /create-offline/);
+    await submit('turn-3');
+    const log = await find('[role="log"]', 'reply-3');
+    assert.equal(sessions, 2);
+    assert.equal(requests.length, 2);
+    assert.deepEqual(requests[1], { text: 'turn-3', sessionId: 'restored' });
+    for (const text of ['turn-1', 'turn-2', 'turn-3'])
+      assert.ok(log.textContent.includes(text));
+  });
+}
+
 test('list-only adapters do not offer unreadable history; read-only history has no deletion', async () => {
   let lists = 0;
   const loaded = [];
@@ -120,7 +133,7 @@ test('list-only adapters do not offer unreadable history; read-only history has 
       (el) => el.textContent.includes('fixture history'),
     );
     assert.ok(item);
-    assert.equal(item.querySelector('button'), null);
+    assert.ok(!item.querySelector('button'));
     await act(async () => item.click());
     await settle();
     assert.deepEqual(loaded, ['saved']);
