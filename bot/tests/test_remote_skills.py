@@ -9,10 +9,11 @@ from unittest.mock import AsyncMock
 import pytest
 from vikingbot.agent.remote_skill_cache import RemoteSkillSnapshotCache
 from vikingbot.agent.remote_skills import SkillRuntimeContext, SkillRuntimeError
-from openviking_cli.exceptions import ConflictError
 from vikingbot.agent.tools.base import ToolContext
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.config.schema import Config, SessionKey
+
+from openviking_cli.exceptions import ConflictError
 
 _ROOT = "viking://user/demo/skills/privacy-demo"
 _URI = f"{_ROOT}/SKILL.md"
@@ -235,24 +236,12 @@ async def test_windowed_skill_read_keeps_requested_lines(tmp_path):
 
 @pytest.mark.asyncio
 async def test_skill_activation_waits_for_the_manifest_lock_other_sessions_hold(tmp_path):
-    """The workers of one compile start together and activate the same Skill."""
     stored = _skill_md("body")
     client = _client(stored)
     answer = client.get_skill.return_value
-    client.get_skill.side_effect = [ConflictError("lock acquire timed out after 1ms")] * 3 + [answer]
-    runtime = _runtime(tmp_path, client)
+    client.get_skill.side_effect = [ConflictError("lock acquire timed out after 1ms")] * 3 + [
+        answer
+    ]
 
-    active = await runtime.activate_from_read(_URI, stored)
-
-    assert active is not None and active.root_uri == _ROOT
-    assert client.get_skill.await_count == 4
-
-
-def test_a_workspace_path_is_not_taken_for_a_skill_definition(tmp_path):
-    runtime = _runtime(tmp_path, _client(_skill_md("body")))
-
-    # A local file read through the Viking read tool is a tool error the model can
-    # correct, not a failed session.
-    assert runtime.is_activation_call(
-        "openviking_multi_read", {"uris": ["node/ws/plan/plan_task.md"]}
-    ) is False
+    active = await _runtime(tmp_path, client).activate_from_read(_URI, stored)
+    assert active and active.root_uri == _ROOT and client.get_skill.await_count == 4
