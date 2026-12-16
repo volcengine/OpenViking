@@ -222,6 +222,7 @@ class ExtractLoop:
         # Reset format retry counter for each run
         self._format_retry_count = 0
         patch_repair_count = 0
+        reviewed_deletions = False
         resolution_repair_count = 0
         directory_candidates: list[DirectoryOperation] | None = None
         directory_inspection_base: Optional[Tuple[ResolvedOperations, List]] = None
@@ -429,6 +430,27 @@ class ExtractLoop:
                         f"Extended max_iterations to {max_iterations} for retry patch repair"
                     )
                     continue
+                # Check the scope of a whole-card delete once, before caching any
+                # fallback for an unrelated Event repair. Never review consolidation.
+                if (
+                    not reviewed_deletions
+                    and not patch_errors
+                    and not self._output_context.consolidation
+                ):
+                    cards = self._multi_rule_preference_deletes(final_operations)
+                    if cards:
+                        reviewed_deletions = True
+                        max_iterations += 1
+                        self._disable_tools_for_iteration = True
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": self._output_protocol.render_preference_deletion_review(
+                                    cards
+                                ),
+                            }
+                        )
+                        continue
                 # Only cache a fallback after reads and patch validation have completed.
                 resolution_issues = self._retryable_resolution_issues(final_operations)
                 if not patch_errors and resolution_issues and resolution_repair_count == 0:
@@ -1933,6 +1955,18 @@ class ExtractLoop:
         if errors:
             tracer.info(f"String patch validation failed before apply: {errors}")
         return errors
+
+    @staticmethod
+    def _multi_rule_preference_deletes(operations: ResolvedOperations) -> dict[str, list[str]]:
+        """Bullet count triggers a review, not a decision about which facts to keep."""
+        cards = {}
+        for card in operations.delete_file_contents:
+            if card.memory_type != "preferences" or card.uri in operations.delete_replacements:
+                continue
+            lines = card.plain_content().splitlines()
+            if sum(line.lstrip().startswith(("- ", "* ", "+ ")) for line in lines) > 1:
+                cards[card.uri] = lines
+        return cards
 
     def _build_patch_repair_instruction(self, patch_errors: List[Dict[str, Any]]) -> str:
         return self._output_protocol.render_patch_repair(patch_errors)

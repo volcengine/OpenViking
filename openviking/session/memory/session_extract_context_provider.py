@@ -793,7 +793,8 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             "Do not turn the assistant's own plans into user events. "
             "If the user is unsure about a trait, omit it rather than weakening the adjective. "
             "Exclude one-time requests; keep stated habits and standing rules. "
-            "Keep a requested form of address only in that preference, not as a name elsewhere. "
+            "A form of address is a preference, not a name. Refer to the speaker by a "
+            "neutral role in unrelated memories, including summaries and entity descriptions. "
             "If no enabled type qualifies and no maintenance is needed, return no changes."
         )
         pre_fetch_messages = [history]
@@ -905,19 +906,6 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                     file_uri=file_uri,
                 )
 
-        if any(card.memory_type == "preferences" for card in self.read_file_contents.values()):
-            pre_fetch_messages.append(
-                {
-                    "role": "user",
-                    "content": (
-                        "For a removal, check each preference against the request, not the "
-                        "file title. A single card may contain several independent rules. "
-                        "For example, changing how to present an answer does not change how "
-                        "to interpret input. If any rule must remain, edit the card to retain "
-                        "it instead of deleting the card."
-                    ),
-                }
-            )
         return pre_fetch_messages
 
     async def execute_tool(

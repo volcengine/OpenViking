@@ -369,6 +369,14 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
     def describe_empty_response(self) -> str | None:
         return "The model returned an empty Python program"
 
+    def render_preference_deletion_review(self, cards: dict[str, list[str]]) -> str:
+        bound = {self.binding_name(uri) or uri: lines for uri, lines in cards.items()}
+        return super().render_preference_deletion_review(bound) + (
+            "\nUse a short Python comment with KEEP or REMOVE labels for each line. "
+            "If any line must survive, use the bound object's content.update(complete_new_value) "
+            "with the surviving facts. Return only the complete Python program."
+        )
+
     def render_patch_repair(self, patch_errors: list[dict[str, Any]]) -> str:
         details = json.dumps(patch_errors, ensure_ascii=False, indent=2)
         return (

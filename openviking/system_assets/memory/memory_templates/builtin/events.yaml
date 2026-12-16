@@ -145,7 +145,9 @@ fields:
   - name: summary
     type: string
     description: |
-      Based on the content of the above fields, compile a description to outline the complete Fact content.
+      Describe the event using its supporting messages. Refer to the speaker by a neutral
+      role such as "the user" unless a name is essential to distinguish participants.
+      Do not import a name or form of address from another message or the profile.
       Use specific year-month-day dates instead of vague terms such as yesterday, last week, and tomorrow.
 
   - name: ranges
