@@ -1626,6 +1626,199 @@ def test_watch_store_defaults_to_file_and_rejects_unknown_providers(tmp_path):
         OpenVikingConfig.from_dict(data)
 
 
+def _sqlite_meta_params():
+    return {"watch": {"credential_encryption_key": "a" * 43 + "="}}
+
+
+def test_sqlite_meta_store_paths_policy_and_secret_serialization(tmp_path):
+    from openviking.server.config import load_server_config
+
+    params = {
+        **_sqlite_meta_params(),
+        "directory": str(tmp_path / "metadata"),
+        "busy_timeout_ms": 7200,
+        "account": {"credential_storage": "encrypted", "credential_encryption_key": "b" * 43 + "="},
+        "task": {"path": str(tmp_path / "custom.db"), "busy_timeout_ms": 1200},
+    }
+    data = {
+        "storage": {
+            "workspace": str(tmp_path),
+            "meta_store": {"provider": " SQLite ", "params": params},
+        },
+        "server": {
+            "account_store": {"bootstrap_default_account": False, "params": {"read_only": False}}
+        },
+    }
+    config = OpenVikingConfig.from_dict(data)
+    assert config.storage.agfs.coordination.provider == "memory"
+    serialized = config.to_dict()
+    assert not {"task_store", "watch_store", "compile_store"} & serialized["storage"].keys()
+    storage = OpenVikingConfig.from_dict(serialized).storage
+    assert "a" * 43 not in config.model_dump_json()
+    assert "b" * 43 not in repr(config)
+    tracker = storage.build_task_tracker(None, service_name="test")
+    assert tracker._store._url.database == str(tmp_path / "custom.db")
+    assert tracker._store._engine_options["connect_args"]["timeout"] == 1.2
+    watch = storage.build_watch_store(service_name="test", viking_fs=None)
+    assert watch._url.database == str(tmp_path / "metadata/_system/watch/watch.db")
+    assert watch._engine_options["connect_args"]["timeout"] == 7.2
+    assert storage.build_compile_store("test")._url.database == str(
+        tmp_path / "metadata/compile_store/compile.db"
+    )
+    path = tmp_path / "ov.conf"
+    path.write_text(json.dumps(data))
+    account = load_server_config(str(path)).account_store
+    assert account.provider == "sqlite" and not account.bootstrap_default_account
+    assert account.params["path"] == str(tmp_path / "metadata/_system/accounts.db")
+    assert (
+        account.params["credential_encryption_key"]
+        == params["account"]["credential_encryption_key"]
+    )
+    assert "read_only" not in account.params
+    data["server"]["account_store"]["params"]["read_only"] = True
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="does not support account read_only"):
+        load_server_config(str(path))
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"directory": "relative"},
+        {"directory": ""},
+        {"busy_timeout_ms": 0},
+        {"busy_timeout_ms": True},
+        {"busy_timeout_ms": "5000"},
+        {"token": "http-only"},
+        {"account": {"path": ":memory:"}},
+        {"task": {"path": None}},
+        {"compile": {"maxsize": 0}},
+        {"watch": {}},
+        {"watch": {"credential_encryption_key": "invalid-private-key"}},
+        {"account": {"credential_storage": "encrypted"}},
+        {"account": {"credential_storage": []}},
+        {"account": {"credential_storage": None}},
+        {"account": {"credential_lookup_key": "invalid-private-key"}},
+        {"account": {"provider": "mysql"}},
+        {"task": {"service_name": "other"}},
+        {"watch": {"maxsize": 2}},
+        {"compile": {"busy_timeout_ms": -1}},
+    ],
+)
+def test_sqlite_meta_store_rejects_invalid_parameters(overrides, tmp_path):
+    from openviking.server.config import load_server_config
+
+    data = {
+        "storage": {
+            "meta_store": {"provider": "sqlite", "params": {**_sqlite_meta_params(), **overrides}}
+        }
+    }
+    path = tmp_path / "ov.conf"
+    path.write_text(json.dumps(data))
+    for parse in (lambda: OpenVikingConfig.from_dict(data), lambda: load_server_config(str(path))):
+        with pytest.raises(ValueError) as error:
+            parse()
+        assert "invalid-private-key" not in str(error.value)
+
+
+@pytest.mark.parametrize("field", ["task_store", "watch_store", "compile_store"])
+def test_sqlite_meta_store_rejects_separate_backends(field, tmp_path):
+    with pytest.raises(ValueError, match="cannot be combined"):
+        StorageConfig(
+            workspace=str(tmp_path),
+            meta_store={"provider": "sqlite", "params": _sqlite_meta_params()},
+            **{field: {"provider": "sqlite"}},
+        )
+
+
+@pytest.mark.parametrize("initial_unified", [False, True])
+async def test_sqlite_meta_store_reuses_independent_data_after_reopen(tmp_path, initial_unified):
+    from openviking.server.config import load_server_config
+    from openviking.server.store_assembly import build_api_key_manager
+    from openviking.service.compile_targets import CompileLifecycle, new_record
+    from tests.resource.test_watch_store import create
+
+    async def build(unified):
+        storage_data = {"workspace": str(tmp_path)}
+        if unified:
+            storage_data["meta_store"] = {"provider": "sqlite", "params": _sqlite_meta_params()}
+            account_data = {"bootstrap_default_account": False}
+        else:
+            storage_data.update(
+                {
+                    "task_store": {"provider": "sqlite"},
+                    "watch_store": {"provider": "sqlite", "params": _sqlite_meta_params()["watch"]},
+                    "compile_store": {"provider": "sqlite"},
+                }
+            )
+            account_data = {"provider": "sqlite", "bootstrap_default_account": False}
+        path = tmp_path / "ov.conf"
+        path.write_text(
+            json.dumps(
+                {
+                    "storage": storage_data,
+                    "server": {"account_store": account_data},
+                }
+            )
+        )
+        storage = OpenVikingConfig.from_dict({"storage": storage_data}).storage
+        account = load_server_config(str(path)).account_store
+        manager = build_api_key_manager(
+            "root",
+            None,
+            service_name="meta-test",
+            workspace=tmp_path,
+            account_store_provider=account.provider,
+            account_store_params=account.params,
+            bootstrap_default_account=account.bootstrap_default_account,
+        )
+        tracker = storage.build_task_tracker(None, service_name="meta-test")
+        watch = storage.build_watch_store(service_name="meta-test", viking_fs=None)
+        compile_store = storage.build_compile_store("meta-test")
+        stores = [manager, tracker, watch, compile_store]
+        try:
+            await manager.load()
+            await tracker.load()
+            await watch.initialize()
+            await compile_store.load()
+        except BaseException:
+            for store in reversed(stores):
+                await store.close()
+            raise
+        return stores
+
+    stores = await build(initial_unified)
+    manager, tracker, watch, compile_store = stores
+    try:
+        assert await manager.list_accounts() == []
+        key = await manager.create_account("acme", "alice")
+        task = await tracker.create("compile", account_id="acme", user_id="alice")
+        watched = await create(watch, auth_state={"token": "watch-secret"})
+        record = new_record(
+            {
+                "from": ["viking://resources/source"],
+                "to": "viking://resources/output",
+                "skill": "viking://system/compile/example-skills/llm-wiki",
+            }
+        )
+        await compile_store.create_config("acme", "alice", "wiki", record)
+    finally:
+        for store in reversed(stores):
+            await store.close()
+    stores = await build(not initial_unified)
+    manager, tracker, watch, compile_store = stores
+    try:
+        assert (await manager.resolve_identity(key)).user_id == "alice"
+        assert (await tracker.get(task.task_id, "acme", "alice")).task_id == task.task_id
+        assert (await watch.get_task(watched.task_id)).auth_state == {"token": "watch-secret"}
+        persisted = await CompileLifecycle(compile_store, None).get_config("acme", "alice", "wiki")
+        assert persisted["from"] == record["from"]
+        assert len(list(tmp_path.rglob("*.db"))) == 4
+    finally:
+        for store in reversed(stores):
+            await store.close()
+
+
 def test_mysql_watch_store_requires_credential_encryption_key():
     data = _mysql_watch_store_config({})
     data["storage"]["agfs"] = {"coordination": {"provider": "memory"}}

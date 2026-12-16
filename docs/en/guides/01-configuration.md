@@ -2560,6 +2560,35 @@ HTTP storage does not configure account, user, peer or request IDs as shared
 client headers. Each call sends `X-Request-ID` from the current logging context,
 or generates a new ID when no context is available, alongside service credentials.
 
+SQLite can also configure all four metadata stores together. Install `pip install 'openviking[sqlite]'`:
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "sqlite",
+      "params": {
+        "watch": {"credential_encryption_key": "<Base64-encoded 32-byte key>"}
+      }
+    }
+  }
+}
+```
+
+Optional `directory` defaults to `storage.workspace`; an explicit value must be an
+absolute local path. Default database paths are `_system/accounts.db`,
+`task_store/tasks.db`, `_system/watch/watch.db`, and `compile_store/compile.db`.
+The common `busy_timeout_ms` defaults to 5000. `account`, `task`, `watch`, and
+`compile` accept overrides for `path`, `busy_timeout_ms`, and their existing
+SQLite Store parameters; `path` must be an absolute local path.
+The Watch key is required. Account credentials default to hashes; setting
+`account.credential_storage` to `"encrypted"` requires a separate
+`account.credential_encryption_key`. Keep existing paths, keys and `service_name`
+when switching to the unified entrypoint. Do not configure separate Store
+backends. The only account policy is `server.account_store.bootstrap_default_account`;
+`read_only: true` is unsupported. Use this mode for one service instance on one
+host, with databases on local disk.
+
 Install the MySQL extra and configure the top-level `service_name`. Its value is
 stored in the `service_name` column on every account-store table and is the
 deployment boundary when multiple OpenViking clusters share a database. Changing
