@@ -170,19 +170,12 @@ ov cp -r viking://resources/docs viking://resources/docs-backup
 - `find` - Semantic retrieval.
 - `search` - Context-aware retrieval. Experimental.
 - `grep` - Content pattern search.
-- `rg` - Filesystem regex search with URI and line numbers, or matching-file disclosure.
+- `rg` - Content pattern search with layered output.
 - `glob` - File glob pattern search.
 
 `search --mode list` (the default) returns ranked hits. `search --mode context` assembles context using server defaults and prints its text; use `-o json` to retain the complete `entries`, `rendered`, `digest`, and `stats` result. Context mode supports `--events-time-decay-protection`, but rejects `--uri` and `--read-content`; `--level` is ignored by the server. Context-specific options such as `max_tokens` and `detail` are not exposed as CLI flags yet.
 
 On commercial VikingDB, use `--search-as-item` with `find` or `search --mode list` to return [Item roots](../../docs/en/api/06-retrieval.md#item-search-preview).
-
-`rg` exposes `-i`, `-l`, `-C`, `-u`, `-n`, and `-L`. `-n` is the OV result limit (default 256); URI and line-number output is enabled by default. `-l` counts unique matching files and ignores context. See the [rg reference](../../docs/en/api/06-retrieval.md#ov-rg--filesystem-search).
-
-```bash
-ov rg "timeout|retry" -u viking://resources -i -C 2 -n 20
-ov rg "timeout" -u viking://resources -l -n 10 -L 4
-```
 
 ### Sessions And Memory
 

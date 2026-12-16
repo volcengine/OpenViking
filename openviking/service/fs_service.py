@@ -1617,7 +1617,6 @@ class FSService:
             before_context=0 if files_with_matches else context,
             after_context=0 if files_with_matches else context,
             strict=True,
-            include_file_depth=True,
             **({"files_with_matches": True} if files_with_matches else {}),
         )
         if not files_with_matches:
@@ -1648,7 +1647,6 @@ class FSService:
         after_context: int = 0,
         strict: bool = False,
         files_with_matches: bool = False,
-        include_file_depth: bool = False,
     ) -> Dict:
         """Content search; strict bypasses full-text candidate retrieval."""
         viking_fs = self._ensure_initialized()
@@ -1670,8 +1668,6 @@ class FSService:
         }
         if files_with_matches:
             kwargs["files_with_matches"] = True
-        if include_file_depth:
-            kwargs["include_file_depth"] = True
 
         async def grep_batch(scopes: list[str], scope_ctx: RequestContext) -> Dict | None:
             memory_flags = {_may_include_memory_content(s) for s in scopes}

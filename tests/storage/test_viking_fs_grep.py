@@ -35,8 +35,23 @@ class _DummyAgfs:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("files_with_matches", [False, True])
+@pytest.mark.parametrize(
+    "uri,native_depth",
+    [
+        ("viking://resources", 2),
+        (["viking://resources", "viking://resources/sub"], 2),
+        ("viking://user/user/sessions/session-1", 3),
+        (
+            [
+                "viking://user/user/sessions/session-1",
+                "viking://user/user/sessions/session-1/history",
+            ],
+            3,
+        ),
+    ],
+)
 async def test_rg_uses_native_filesystem_with_bounded_disclosure(
-    monkeypatch, fs, files_with_matches
+    monkeypatch, fs, files_with_matches, uri, native_depth
 ):
     native = AsyncMock(
         return_value={
@@ -48,7 +63,7 @@ async def test_rg_uses_native_filesystem_with_bounded_disclosure(
     monkeypatch.setattr(fs, "_resolve_grep_engine", AsyncMock(side_effect=AssertionError))
     ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
     result = await FSService(viking_fs=fs).rg(
-        "viking://resources",
+        uri,
         "hit",
         ctx,
         case_insensitive=True,
@@ -60,17 +75,19 @@ async def test_rg_uses_native_filesystem_with_bounded_disclosure(
     kwargs = native.await_args.kwargs
     assert kwargs["case_insensitive"] is True
     assert kwargs["node_limit"] == 3
-    assert kwargs["level_limit"] == 2
+    assert all(call.kwargs["level_limit"] == native_depth for call in native.await_args_list)
     assert kwargs["before_context"] == kwargs["after_context"] == (0 if files_with_matches else 2)
     assert kwargs.get("files_with_matches", False) is files_with_matches
+    scopes = [uri] if isinstance(uri, str) else uri
+    expected_files = {f"{scope}/a.txt" for scope in scopes}
     if files_with_matches:
-        assert result["files"] == ["viking://resources/a.txt"]
+        assert set(result["files"]) == expected_files
         assert "matches" not in result
         assert "match_count" not in result
     else:
-        assert result["matches"][0]["uri"] == "viking://resources/a.txt"
-        assert result["matches"][0]["line"] == 2
-    assert result["count"] == 1
+        assert {match["uri"] for match in result["matches"]} == expected_files
+        assert all(match["line"] == 2 for match in result["matches"])
+    assert result["count"] == len(expected_files)
 
 
 @pytest.mark.asyncio
@@ -104,7 +121,7 @@ async def test_rg_matching_files_fallback_limits_files_and_ignores_context(tmp_p
     limited = await service.rg("viking://resources", "hit", ctx, node_limit=1, **kwargs)
     assert limited["count"] == 1
     assert limited["limit_reached"] is True
-    shallow = await service.rg("viking://resources", "hit", ctx, **kwargs)
+    shallow = await service.rg("viking://resources", "hit", ctx, **{**kwargs, "level_limit": 1})
     assert set(shallow["files"]) == {"viking://resources/a.txt", "viking://resources/sub/b.txt"}
     single = await service.rg("viking://resources/a.txt", "hit", ctx, **kwargs)
     assert single["files"] == ["viking://resources/a.txt"]
@@ -115,7 +132,17 @@ async def test_rg_matching_files_fallback_limits_files_and_ignores_context(tmp_p
     directory_zero_depth = await service.rg(
         "viking://resources", "hit", ctx, **{**kwargs, "level_limit": 0}
     )
-    assert directory_zero_depth["files"] == []
+    assert directory_zero_depth["files"] == ["viking://resources/a.txt"]
+    native = AsyncMock(side_effect=NotImplementedError)
+    monkeypatch.setattr(fs._async_agfs, "grep", native)
+    for depth in (0, 1, 2):
+        rg_result = await service.rg(
+            "viking://resources", "hit", ctx, **{**kwargs, "level_limit": depth}
+        )
+        grep_result = await service.grep(
+            "viking://resources", "hit", ctx, case_insensitive=True, level_limit=depth, strict=True
+        )
+        assert set(rg_result["files"]) == {match["uri"] for match in grep_result["matches"]}
     calls_before_zero = native.await_count
     zero = await service.rg("viking://resources", "hit", ctx, node_limit=0, **kwargs)
     assert zero["files"] == []

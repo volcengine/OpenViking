@@ -885,12 +885,6 @@ pub async fn rg(
             if !rendered.is_empty() {
                 println!("{rendered}");
             }
-            if result.get("limit_reached").and_then(Value::as_bool) == Some(true) {
-                eprintln!(
-                    "{}",
-                    theme::warning("Result limit reached; matching files may be omitted.")
-                );
-            }
         } else {
             output_success(&result, output_format, compact);
         }

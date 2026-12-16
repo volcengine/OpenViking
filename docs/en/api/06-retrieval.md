@@ -1085,7 +1085,7 @@ For HTTP `POST /api/v1/search/grep`, set `include_tags: true` to include tags wi
 | `-C`, `--context` | Lines before and after each match; ignored with `-l` | 0 |
 | `-u`, `--uri` | Search root; repeat for multiple roots | `viking://` |
 | `-n`, `--node-limit` (alias `--limit`) | Global matching-line limit, or matching-file limit with `-l` | 256 |
-| `-L`, `--level-limit` | Maximum depth relative to each root; direct child files have depth 1 | 10 |
+| `-L`, `--level-limit` | Maximum traversal depth; uses the same depth rules as `ov grep` | 10 |
 
 `-i`, `-l`, and `-C` follow ripgrep semantics. `-u`, `-n`, and `-L` are OV extensions: `-n` limits results; line numbers are already displayed. `context`, `node_limit`, and `level_limit` must be nonnegative. A zero result limit returns no matches. URI scopes are merged with duplicates removed and the limit applied globally. Match selection within a parallel search may vary. A returned `limit_reached: true` means the search may have omitted results, including when ACL filtering leaves fewer visible results than the limit.
 
