@@ -553,7 +553,7 @@ class Pipeline:
             for source, metadata in await bounded_jobs(
                 pending,
                 write_source,
-                concurrency=self.limits.source_concurrency,
+                concurrency=self.limits.io_concurrency,
                 failures=errors,
             ):
                 self.evidence[source.source_id] = metadata
@@ -583,7 +583,7 @@ class Pipeline:
                     continue
                 seen.add(source_id)
                 pending.append((source_id, metadata, part.content, part.context, part.image))
-                if len(pending) >= self.limits.source_concurrency:
+                if len(pending) >= self.limits.io_concurrency:
                     await flush()
         if pending:
             await flush()
@@ -613,7 +613,7 @@ class Pipeline:
                     continue
                 seen.add(source_id)
                 pending.append((source_id, metadata, text, "", None))
-                if len(pending) >= self.limits.source_concurrency:
+                if len(pending) >= self.limits.io_concurrency:
                     await flush()
             if pending:
                 await flush()

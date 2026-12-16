@@ -93,7 +93,7 @@ async def _untouched_pages(runtime, replaced):
         entry = _page_entry(runtime.target, path, draft)
         return (path, entry) if entry is not None else None
 
-    gate = asyncio.Semaphore(runtime.limits.source_concurrency)
+    gate = asyncio.Semaphore(runtime.limits.io_concurrency)
 
     async def limited(uri):
         async with gate:

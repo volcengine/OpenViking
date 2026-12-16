@@ -35,7 +35,7 @@ def runtime():
         target=TARGET,
         client=client,
         files=SimpleNamespace(sandbox=sandbox),
-        limits=SimpleNamespace(source_concurrency=1),
+        limits=SimpleNamespace(io_concurrency=1),
         drafts=drafts,
     )
 
