@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import re
@@ -45,6 +46,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.service.task_tracker_concurrency import OwnerLoopDispatcher
 from openviking.storage.abstract_overview import ABSTRACT_OVERVIEW_FILENAMES
 from openviking.ttl.adapter import TTLBackfillRequest, TTLRecycleRequest, TTLRecycleResult
+from openviking.ttl.index_storage import TTLIndexStorage
 from openviking_cli.exceptions import (
     ConflictError,
     FailedPreconditionError,
@@ -173,7 +175,8 @@ class DirectoryTTL:
         self,
         *,
         resource_id: str,
-        cache_runtime: CacheRuntimeHandleProtocol,
+        cache_runtime: CacheRuntimeHandleProtocol | None = None,
+        storage: TTLIndexStorage | None = None,
         writer: bool = True,
         timezone_name: str | None = None,
         batch_size: int = 256,
@@ -185,10 +188,16 @@ class DirectoryTTL:
     ) -> None:
         if not resource_id or not 1 <= batch_size <= 512 or stat_rate <= 0 or batch_interval < 0:
             raise ValueError("invalid TTL resource or rate limits")
+        if cache_runtime is not None and storage is not None:
+            raise ValueError("TTL cache_runtime and storage are mutually exclusive")
+        backend = storage if storage is not None else cache_runtime
+        if backend is None:
+            raise ValueError("TTL requires a cache_runtime or storage backend")
         self.resource_id = resource_id
-        self.cache_runtime = cache_runtime
+        self.cache_runtime = backend
+        self.storage = backend
         for script_id, redis_lua in TTL_SCRIPTS.items():
-            cache_runtime.register_script(script_id, redis_lua)
+            backend.register_script(script_id, redis_lua)
         self.writer = writer
         # With no override, naive date timestamps use the writer's existing
         # local timezone, just like its date-directory generation fallback.
@@ -601,6 +610,11 @@ class DirectoryTTL:
                     type(exc).__name__,
                     extra={"queue_depth": len(self._retry), "error_type": type(exc).__name__},
                 )
+        close = getattr(self.cache_runtime, "close", None)
+        if callable(close):
+            result = close()
+            if inspect.isawaitable(result):
+                await result
 
     async def on_post_write(self, uri: str, ctx: RequestContext | None, written_at_ms: int) -> None:
         if not self.writer or ctx is None:

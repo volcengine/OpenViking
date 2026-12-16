@@ -6,6 +6,7 @@ import json
 import re
 import sys
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from pydantic import (
@@ -374,17 +375,42 @@ class UsageReporterConfig(BaseModel):
     sinks: List[UsageReporterSinkConfig] = Field(default_factory=list)
 
 
+class TTLSQLiteConfig(BaseModel):
+    """Configure local SQLite directory TTL index storage."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    path: str | None = None
+    busy_timeout_ms: int = Field(default=5000, gt=0)
+
+    @field_validator("path")
+    @classmethod
+    def validate_path(cls, value: str | None) -> str | None:
+        if value is not None and (not value or not Path(value).is_absolute()):
+            raise ValueError("ttl_adapter.sqlite.path must be an absolute local database path")
+        return value
+
+
 class TTLAdapterConfig(BaseModel):
-    """Opt-in CacheRuntime-backed directory TTL configuration.
+    """Opt-in directory TTL configuration.
 
     Uses the built-in implementation, supplied with its ResourceID and
-    writer/reader role through ``config``. ``cache`` selects the RAGFS-owned
-    named Runtime. Unset or disabled leaves all TTL hooks inactive.
+    writer/reader role through ``config``. ``cache`` selects a RAGFS-owned
+    named Runtime for Redis-backed storage; ``sqlite`` selects local SQLite
+    storage. The two backend selectors are mutually exclusive. Unset or
+    disabled leaves all TTL hooks inactive.
     """
 
     enabled: bool = False
-    cache: ExpiryCacheConfig = Field(default_factory=lambda: ExpiryCacheConfig(instance="default"))
+    cache: ExpiryCacheConfig | None = None
+    sqlite: TTLSQLiteConfig | None = None
     config: Dict[str, object] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_backend_selection(self) -> "TTLAdapterConfig":
+        if self.cache is not None and self.sqlite is not None:
+            raise ValueError("ttl_adapter.cache and ttl_adapter.sqlite are mutually exclusive")
+        return self
 
     @model_validator(mode="after")
     def reject_legacy_redis_config(self) -> "TTLAdapterConfig":

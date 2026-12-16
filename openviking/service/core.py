@@ -12,7 +12,6 @@ import asyncio
 import inspect
 import os
 from contextlib import asynccontextmanager
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
 
 from openviking.core.directories import DirectoryInitializer
@@ -287,26 +286,12 @@ class OpenVikingService:
             elif not isinstance(raw_ttl_adapter, dict):
                 raise ValueError("server.ttl_adapter must be an object")
             else:
-                from pydantic import TypeAdapter
-
-                from openviking.scheduling.expiry.config import ExpiryCacheConfig
+                from openviking.server.config import TTLAdapterConfig
 
                 ttl_config = raw_ttl_adapter.get("config", {})
                 if not isinstance(ttl_config, dict):
                     raise ValueError("server.ttl_adapter.config must be an object")
-                if "redis" in ttl_config:
-                    raise ValueError(
-                        "ttl_adapter.config.redis is not supported; configure "
-                        "cache.instances.<name>.params and ttl_adapter.cache.instance"
-                    )
-                ttl_adapter = SimpleNamespace(
-                    enabled=TypeAdapter(bool).validate_python(
-                        raw_ttl_adapter.get("enabled", False)
-                    ),
-                    cache=ExpiryCacheConfig.model_validate(
-                        raw_ttl_adapter.get("cache", {"instance": "default"})
-                    ),
-                )
+                ttl_adapter = TTLAdapterConfig.model_validate(raw_ttl_adapter)
         else:
             account_store = None
             ttl_adapter = None
@@ -327,7 +312,10 @@ class OpenVikingService:
                 RedisMySQLAccountStore.cache_instance_from_params(params)
             )
         if ttl_adapter is not None and ttl_adapter.enabled:
-            required_cache_instances["Directory TTL"] = ttl_adapter.cache.instance
+            if getattr(ttl_adapter, "sqlite", None) is None:
+                cache = getattr(ttl_adapter, "cache", None)
+                instance = cache.instance if cache is not None else "default"
+                required_cache_instances["Directory TTL"] = instance
 
         binding_config, self._encryptor = build_runtime_ragfs_binding_config(
             self._config,
@@ -642,12 +630,17 @@ class OpenVikingService:
                 self._pack_tasks.resolve_role = manager.get_registered_user_role
                 self._pack_tasks.resolve_groups = manager.get_user_group_ids
             ttl_config = self._server_config.ttl_adapter
-            cache_runtime = (
-                self.cache_runtime(ttl_config.cache.instance)
-                if ttl_config is not None and ttl_config.enabled
-                else None
+            cache_runtime = None
+            if ttl_config is not None and ttl_config.enabled:
+                if getattr(ttl_config, "sqlite", None) is None:
+                    cache = getattr(ttl_config, "cache", None)
+                    instance = cache.instance if cache is not None else "default"
+                    cache_runtime = self.cache_runtime(instance)
+            workspace = getattr(getattr(self, "_config", None), "storage", None)
+            workspace = getattr(workspace, "workspace", None)
+            self._ttl_adapter = build_ttl_adapter(
+                ttl_config, cache_runtime=cache_runtime, workspace=workspace
             )
-            self._ttl_adapter = build_ttl_adapter(ttl_config, cache_runtime=cache_runtime)
             set_ttl_adapter(self._ttl_adapter)
             if self._ttl_adapter is not None:
                 self._ttl_adapter.bind_runtime(self, manager)

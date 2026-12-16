@@ -1,8 +1,9 @@
-# Redis directory TTL
+# Directory TTL
 
-TTL is optional and disabled by default. The first implementation requires Redis;
-there is no Redis-free backend. The implementation and tests ship with OpenViking.
-Directory indexes and scheduled TTL work use named RAGFS CacheRuntime instances.
+TTL is optional and disabled by default. Directory indexes use either a named
+RAGFS CacheRuntime instance (Redis) or a local SQLite database. The implementation
+and tests ship with OpenViking. Scheduled TTL work uses the expiry scheduler, which
+can also use Redis or SQLite.
 
 Install OpenViking with the `expiry` extra, then merge into your server config:
 
@@ -38,6 +39,22 @@ Install OpenViking with the `expiry` extra, then merge into your server config:
     "cache": {"instance": "ttl"}
   },
   "ttl": {"sessions": 30, "user_events": 60, "peer_events": 60}
+}
+```
+
+For local SQLite index storage, select `sqlite` instead of `cache` (their
+configuration is mutually exclusive; `path` defaults to
+`{storage.workspace}/_system/ttl/ttl.db`):
+
+```json
+{
+  "server": {
+    "ttl_adapter": {
+      "enabled": true,
+      "sqlite": {"path": "/var/lib/openviking/_system/ttl/ttl.db"}
+    }
+  },
+  "ttl": {"sessions": 30}
 }
 ```
 
