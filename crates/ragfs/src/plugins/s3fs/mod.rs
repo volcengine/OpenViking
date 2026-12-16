@@ -1013,10 +1013,6 @@ impl FileSystem for S3FileSystem {
         if max_depth == Some(0) {
             return Ok(GrepResult::new());
         }
-        let has_excluded_subtree = normalized_options
-            .exclude_path
-            .is_some_and(|exclude| s3_is_excluded_path(exclude, &normalized));
-        let delimiter = (max_depth.is_some() || has_excluded_subtree).then_some("/");
         let prefix = if normalized == "/" {
             self.client.build_key("")
         } else {
@@ -1024,11 +1020,11 @@ impl FileSystem for S3FileSystem {
         };
 
         let mut result = GrepResult::new();
-        let mut pending = vec![(prefix, 0, None::<String>)];
-        while let Some((prefix, depth, token)) = pending.pop() {
-            let (page, directories) = self
+        let mut token = None;
+        loop {
+            let page = self
                 .client
-                .list_objects_page(&prefix, delimiter, token.as_deref(), 1000)
+                .list_tree_objects_page(&prefix, token.as_deref(), 1000)
                 .await?;
             let files = page
                 .objects
@@ -1057,18 +1053,10 @@ impl FileSystem for S3FileSystem {
                 }
             }
 
-            // Resume this prefix after its in-scope children, if any.
-            if let Some(next) = page.next_continuation_token {
-                pending.push((prefix, depth, Some(next)));
-            }
-            if max_depth.is_none_or(|max| depth + 1 < max) {
-                for directory in directories.into_iter().rev() {
-                    let path = self.client.strip_prefix(directory.trim_end_matches('/'));
-                    if !is_excluded(&format!("/{path}")) {
-                        pending.push((directory, depth + 1, None));
-                    }
-                }
-            }
+            let Some(next) = page.next_continuation_token else {
+                break;
+            };
+            token = Some(next);
         }
         Ok(result)
     }
@@ -1491,7 +1479,21 @@ mod tests {
     use super::*;
 
     /// Return the scripted S3 response for a grep prefix, delimiter, and page token.
-    fn grep_list_fixture(prefix: &str, delimiter: Option<&str>, token: Option<&str>) -> Option<&'static str> {
+    fn grep_list_fixture(prefix: &str, delimiter: Option<&str>, token: Option<&str>) -> Option<String> {
+        if let Some(dir) = prefix.strip_prefix("wide/") {
+            return match (dir, delimiter, token) {
+                ("", None, None) => Some((0..100).map(|i| {
+                    format!("<Contents><Key>wide/d{i:03}/file.txt</Key><Size>5</Size></Contents>")
+                }).collect()),
+                ("", Some("/"), None) => Some((0..100).map(|i| {
+                    format!("<CommonPrefixes><Prefix>wide/d{i:03}/</Prefix></CommonPrefixes>")
+                }).collect()),
+                (_, Some("/"), None) if dir.ends_with('/') => Some(format!(
+                    "<Contents><Key>{prefix}file.txt</Key><Size>5</Size></Contents>"
+                )),
+                _ => None,
+            };
+        }
         match (prefix, delimiter, token) {
             ("paged/", None, None) => Some(concat!(
                 "<IsTruncated>true</IsTruncated><NextContinuationToken>next</NextContinuationToken>",
@@ -1500,16 +1502,13 @@ mod tests {
             ("paged/", None, Some("next")) => Some(
                 "<IsTruncated>false</IsTruncated><Contents><Key>paged/second.txt</Key><Size>7</Size></Contents>",
             ),
-            ("scoped/", Some("/"), None) => Some(concat!(
-                "<CommonPrefixes><Prefix>scoped/allowed/</Prefix></CommonPrefixes>",
-                "<CommonPrefixes><Prefix>scoped/excluded/</Prefix></CommonPrefixes>",
-            )),
-            ("scoped/allowed/", Some("/"), None) => Some(concat!(
+            ("scoped/", None, None) => Some(concat!(
                 "<Contents><Key>scoped/allowed/visible.txt</Key><Size>4</Size></Contents>",
-                "<CommonPrefixes><Prefix>scoped/allowed/deep/</Prefix></CommonPrefixes>",
+                "<Contents><Key>scoped/allowed/deep/beyond.txt</Key><Size>4</Size></Contents>",
+                "<Contents><Key>scoped/excluded/hidden.txt</Key><Size>4</Size></Contents>",
             )),
             _ => None,
-        }
+        }.map(str::to_owned)
     }
 
     async fn read_fixture(prefix: &str) -> (S3FileSystem, Arc<AtomicUsize>) {
@@ -1564,7 +1563,7 @@ mod tests {
                         token.as_ref().map(|(_, value)| value.as_ref()),
                     ) {
                         ("200 OK", format!("<ListBucketResult>{listing}</ListBucketResult>"))
-                    } else if prefix.starts_with("scoped/") || prefix.starts_with("paged/") {
+                    } else if ["scoped/", "paged/", "wide/"].into_iter().any(|p| prefix.starts_with(p)) {
                         ("403 Forbidden", "<Error><Code>AccessDenied</Code></Error>".into())
                     } else {
                         let entry = objects
@@ -1578,6 +1577,8 @@ mod tests {
                             format!("<ListBucketResult>{contents}</ListBucketResult>"),
                         )
                     }
+                } else if key.starts_with("wide/") && key.ends_with("/file.txt") {
+                    ("200 OK", "miss\n".to_string())
                 } else if key == "prefix/denied" {
                     (
                         "403 Forbidden",
@@ -1646,9 +1647,23 @@ mod tests {
         }
     }
 
-    /// Verify S3 lists only directory prefixes allowed by the grep scope.
+    /// Verify the HTTP default depth needs one flat LIST for 100 shallow directories.
     #[tokio::test]
-    async fn test_s3_grep_does_not_list_excluded_or_deep_directories() {
+    async fn test_s3_grep_default_depth_lists_one_flat_page() {
+        let (fs, requests) = read_fixture("wide").await;
+        let options = GrepOptions {
+            recursive: true,
+            level_limit: Some(10),
+            ..Default::default()
+        };
+        let result = fs.grep("/", "hit", options).await.unwrap();
+        assert_eq!(result.count, 0);
+        assert_eq!(requests.load(Ordering::SeqCst), 101, "one LIST and 100 GETs");
+    }
+
+    /// Verify depth and exclusion still filter flat object metadata before any file reads.
+    #[tokio::test]
+    async fn test_s3_grep_filters_flat_page_before_reads() {
         let (fs, requests) = read_fixture("scoped").await;
         let options = GrepOptions {
             recursive: true,
@@ -1659,7 +1674,7 @@ mod tests {
         let result = fs.grep("/", "hit", options).await.unwrap();
         assert_eq!(result.count, 1);
         assert_eq!(result.matches[0].file, "allowed/visible.txt");
-        assert_eq!(requests.load(Ordering::SeqCst), 3);
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]

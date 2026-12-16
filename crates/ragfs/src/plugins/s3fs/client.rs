@@ -1098,20 +1098,6 @@ impl S3Client {
         continuation_token: Option<&str>,
         max_keys: usize,
     ) -> Result<ListTreePage> {
-        let (page, _) = self
-            .list_objects_page(prefix, None, continuation_token, max_keys)
-            .await?;
-        Ok(page)
-    }
-
-    /// List one page of objects and child prefixes, with an optional delimiter.
-    pub(super) async fn list_objects_page(
-        &self,
-        prefix: &str,
-        delimiter: Option<&str>,
-        continuation_token: Option<&str>,
-        max_keys: usize,
-    ) -> Result<(ListTreePage, Vec<String>)> {
         let mut req = self
             .client
             .list_objects_v2()
@@ -1119,9 +1105,6 @@ impl S3Client {
             .prefix(prefix)
             .max_keys(max_keys.min(1000) as i32);
 
-        if let Some(delimiter) = delimiter {
-            req = req.delimiter(delimiter);
-        }
         if let Some(token) = continuation_token {
             req = req.continuation_token(token);
         }
@@ -1155,16 +1138,10 @@ impl S3Client {
             });
         }
 
-        let page = ListTreePage {
+        Ok(ListTreePage {
             objects,
             next_continuation_token: resp.next_continuation_token().map(|s| s.to_string()),
-        };
-        let directories = resp
-            .common_prefixes()
-            .iter()
-            .filter_map(|entry| entry.prefix().map(str::to_owned))
-            .collect();
-        Ok((page, directories))
+        })
     }
 
     /// Copy an object
