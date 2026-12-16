@@ -732,11 +732,6 @@ class EmbeddingConfig(BaseModel):
     @model_validator(mode="after")
     def validate_config(self):
         """Validate configuration completeness and consistency"""
-        if any(
-            cfg is not None and cfg.request_format == "messages"
-            for cfg in (self.sparse, self.hybrid)
-        ):
-            raise ValueError("messages request format only supports dense embeddings")
         if self.text_source == "summary_only":
             logger.info(
                 "embedding.text_source=summary_only is deprecated; use summary_first instead. Files without a summary still fall back to content for vectorization."
@@ -783,7 +778,6 @@ class EmbeddingConfig(BaseModel):
             VolcengineSparseEmbedder,
             VoyageDenseEmbedder,
         )
-        from openviking.models.embedder.openai_messages_embedders import OpenAIMessagesDenseEmbedder
 
         if provider == "litellm" and LiteLLMDenseEmbedder is None:
             raise ValueError("LiteLLM is not installed. Install it with: pip install litellm")
@@ -797,9 +791,7 @@ class EmbeddingConfig(BaseModel):
 
         factory_registry = {
             ("openai", "dense"): (
-                OpenAIMessagesDenseEmbedder
-                if config.request_format == "messages"
-                else OpenAIDenseEmbedder,
+                OpenAIDenseEmbedder,
                 lambda cfg: {
                     "model_name": cfg.model,
                     "api_key": cfg.api_key
@@ -824,6 +816,11 @@ class EmbeddingConfig(BaseModel):
                         else {}
                     ),
                     **({"extra_body": cfg.extra_body} if cfg.extra_body else {}),
+                    **(
+                        {"request_format": cfg.request_format}
+                        if cfg.request_format != "input"
+                        else {}
+                    ),
                 },
             ),
             ("azure", "dense"): (
