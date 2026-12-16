@@ -1642,4 +1642,5 @@ export default {
   "共 {0} 轮": "{0} rounds",
   "创建于 {0}": "Created {0}",
   "更新于 {0}": "Updated {0}",
+  "Agent 备注": "Agent note",
 };

@@ -27,6 +27,36 @@ test('parseTaskInput strips daemon metadata, restores inline line breaks, and ex
     text: '第一行\n第二行',
   });
 
+  // Edited Lark message prefix followed by [chat=...] prefix must both be stripped
+  const editedLark = parseTaskInput(
+    '[Lark edit of message_id=om_999. Use this full text in place of earlier versions.] [chat=oc_1 source=lark chat_type=p2p message_id=om_999 event=ev_2 time=2026-12-16T14:41Z from=吴律 owner=1] [image image_key=img_edit_1] ⏎ 编辑后的说明',
+  );
+  assert.deepEqual(editedLark, {
+    media: [{ kind: 'image', count: 1 }],
+    text: '编辑后的说明',
+  });
+
+  // Agent note prefix ([note from the agent]) and event-line prefix ([source=... kind=...]) are stripped
+  const agentNote = parseTaskInput('[note from the agent] 补充背景 ⏎ 第二行');
+  assert.deepEqual(agentNote, {
+    media: [],
+    text: '补充背景\n第二行',
+  });
+  const eventLine = parseTaskInput(
+    '[source=email kind=email.received message_id=m1 event=e1 subject=mail:1 time=2026-12-16T14:40Z] 收到邮件通知',
+  );
+  assert.deepEqual(eventLine, {
+    media: [],
+    text: '收到邮件通知',
+  });
+
+  // Literal ⏎ inside inline code or adjacent characters is preserved; consecutive ` ⏎ ⏎ ` restores blank line
+  const literalArrow = parseTaskInput('[chat=oc_1 from=吴律] 行内代码 `⏎` 和按下⏎键不应拆行 ⏎ ⏎ 第二段');
+  assert.deepEqual(literalArrow, {
+    media: [],
+    text: '行内代码 `⏎` 和按下⏎键不应拆行\n\n第二段',
+  });
+
   // Attachment without leading daemon metadata prefix must still be extracted cleanly
   const noPrefix = parseTaskInput('[image image_key=img_v3_only] ⏎ 请帮忙看下');
   assert.deepEqual(noPrefix, {
@@ -110,9 +140,19 @@ test('task detail drawer enforces hidden guard, responsive full-width, reduced-m
 
   assert.match(css, /\.drawer\.task-drawer\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
   assert.match(css, /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.drawer\.task-drawer\s*\{\s*width:\s*100vw;\s*\}/);
+  assert.match(css, /@media\s*\(max-height:\s*620px\)\s*\{[\s\S]*?\.drawer\.task-drawer\s*\{\s*overflow-y:\s*auto;\s*\}/);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.task-timeline-item\.is-active::before\s*\{\s*animation:\s*none;\s*\}/);
+  assert.match(css, /\.task-card-head\s*\{[\s\S]*?flex-wrap:\s*wrap;/);
+  assert.match(css, /\.task-card-meta\s*\{[\s\S]*?min-width:\s*0;[\s\S]*?text-overflow:\s*ellipsis;/);
+  assert.match(css, /\.task-stop-confirm\s*\{[^}]*background:\s*var\(--conv-canvas\)/);
+  assert.match(css, /\.task-drawer-hero\s*\{[\s\S]*?max-height:\s*45dvh;/);
+  assert.doesNotMatch(css, /^\.(?:drawer-title-row|session-head|request-line)\b/m);
+  assert.doesNotMatch(css, /\.exec\.all-requests\b/);
 
   assert.match(js, /openDrawer\(t\("任务详情"\),\s*shell,\s*card,\s*'wide task-drawer',\s*\{\s*customHeader:\s*true\s*\}\)/);
+  assert.match(js, /restoreDrawerFocus\(hadFocus\)/);
+  assert.match(js, /const showEvidenceLink = !sourceState\.activityOnly;/);
+  assert.match(js, /delete pane\.dataset\.loaded;/);
   assert.match(js, /class:\s*'btn small task-evidence-link'/);
   assert.doesNotMatch(js, /requestSection\(task\),\s*\n\s*h\('a',\s*\{\s*class:\s*'link'/);
 });

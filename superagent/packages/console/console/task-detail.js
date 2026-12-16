@@ -8,16 +8,37 @@
 
 import { parseInboundContent } from './activity-card.js';
 
-const DAEMON_META_PREFIX_RE = /^\[(?:chat|source|event|time|from|message_id|msg|thread|reply_to|quote|sender|owner|external|chat_type)=[^\]]*\]\s*/i;
-const INLINE_NEWLINE_RE = /[ \t]*⏎[ \t]*/g;
+const DAEMON_PREFIX_RES = [
+  /^\[Lark edit of message_id=[^\]]*\]\s*/i,
+  /^\[note from the agent\]\s*/i,
+  /^\[(?:chat|source|event|time|from|message_id|msg|thread|reply_to|quote|sender|owner|external|chat_type|kind|instance|subject|actor)=[^\]]*\]\s*/i,
+];
+const INLINE_NEWLINE_RE = /(?:^|[ \t]+)⏎(?:(?=[ \t]+⏎)|[ \t]+|$)/g;
 
 const KNOWN_REPORT_STATES = new Set(['done', 'needs_user', 'blocked', 'failed', 'dropped', 'progress']);
 
+function stripDaemonPrefixes(line) {
+  let out = line;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const pattern of DAEMON_PREFIX_RES) {
+      const next = out.replace(pattern, '');
+      if (next !== out) {
+        out = next;
+        changed = true;
+      }
+    }
+  }
+  return out;
+}
+
 /**
- * Strip daemon-authenticated `[chat=... from=...]` line prefixes, restore
- * serialized `⏎` inline line breaks, and extract raw connector attachment keys
- * (`[image image_key=...]`, `[file ...]`, `[attachment ...]`) into clean media
- * pills while preserving ordinary bracket tags like `[WIP]`.
+ * Strip daemon-authenticated prefixes (such as `[Lark edit of message_id=...]`,
+ * `[chat=... from=...]`, `[source=... kind=...]`, and `[note from the agent]`),
+ * restore serialized ` ⏎ ` inline line breaks without splitting literal `⏎`
+ * inside prose or inline code, and extract raw connector attachment keys into
+ * clean media pills while preserving ordinary bracket tags like `[WIP]`.
  */
 export function parseTaskInput(rawText) {
   const source = String(rawText ?? '');
@@ -25,7 +46,7 @@ export function parseTaskInput(rawText) {
   const stripped = source
     .replace(/\r\n?/g, '\n')
     .split('\n')
-    .map((line) => line.replace(DAEMON_META_PREFIX_RE, ''))
+    .map(stripDaemonPrefixes)
     .join('\n')
     .replace(INLINE_NEWLINE_RE, '\n');
   return parseInboundContent(stripped);

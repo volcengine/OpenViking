@@ -1728,43 +1728,55 @@ function closeDrawer() {
 }
 
 async function openTask(taskId, card, { confirmStop = false } = {}) {
-  const makeCloseBtn = () => h('button', {
+  const closeBtn = h('button', {
     class: 'icon-btn task-drawer-close',
     type: 'button',
     'aria-label': t("关闭"),
     onclick: closeDrawer,
   }, svgIcon(ICON_X, 'act-ico'));
-  const shell = h('div', { class: 'task-drawer-shell' },
-    h('div', { class: 'task-drawer-head' },
-      h('div', { class: 'task-drawer-head-left' },
-        h('h2', { id: 'drawer-title' }, t("任务详情")),
-        h('span', { class: 'task-drawer-id num' }, taskId)),
-      h('div', { class: 'task-drawer-head-right' }, makeCloseBtn())),
+  const headId = h('span', { class: 'task-drawer-id num' }, taskId);
+  const headStatusSlot = h('span', { class: 'task-drawer-head-slot' });
+  const headActionSlot = h('span', { class: 'task-drawer-head-slot' });
+  const head = h('div', { class: 'task-drawer-head' },
+    h('div', { class: 'task-drawer-head-left' },
+      h('h2', { id: 'drawer-title' }, t("任务详情")),
+      headId,
+      headStatusSlot),
+    h('div', { class: 'task-drawer-head-right' },
+      headActionSlot,
+      closeBtn));
+  const contentSlot = h('div', { class: 'task-drawer-content' },
     h('div', { class: 'task-drawer-body' },
       h('div', { class: 'task-card' }, h('div', { class: 'skeleton' }))));
+  const shell = h('div', { class: 'task-drawer-shell' }, head, contentSlot);
   openDrawer(t("任务详情"), shell, card, 'wide task-drawer', { customHeader: true });
   const instance = state.instance;
   const source = sourceState.id;
   const sameInstance = () => instance === state.instance && source === sourceState.id;
+  const restoreDrawerFocus = (hadFocus) => {
+    if (hadFocus && !shell.contains(document.activeElement)) {
+      closeBtn.focus({ preventScroll: true });
+    }
+  };
   async function drawTask(initialConfirm = false, notice = null) {
     let task;
     try {
       task = await api().task(taskId);
     } catch (error) {
       if (sameInstance() && shell.isConnected) {
-        shell.replaceChildren(
-          h('div', { class: 'task-drawer-head' },
-            h('div', { class: 'task-drawer-head-left' },
-              h('h2', { id: 'drawer-title' }, t("任务详情")),
-              h('span', { class: 'task-drawer-id num' }, taskId)),
-            h('div', { class: 'task-drawer-head-right' }, makeCloseBtn())),
+        const hadFocus = shell.contains(document.activeElement) || document.activeElement === document.body;
+        headStatusSlot.replaceChildren();
+        headActionSlot.replaceChildren();
+        contentSlot.replaceChildren(
           h('div', { class: 'task-drawer-body' },
             notice ? h('div', { class: 'task-stop-note ok', role: 'status' }, notice) : null,
             h('div', { class: 'banner bad' }, errorText(error))));
+        restoreDrawerFocus(hadFocus);
       }
       return;
     }
     if (!sameInstance() || !shell.isConnected) return;
+    const hadFocus = shell.contains(document.activeElement) || document.activeElement === document.body;
     const [statusText, tone] = TASK_STATUS[task.status] ?? [task.status, ''];
     const live = isLiveTask(task);
     const local = !sourceState.id;
@@ -1878,31 +1890,36 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
       metaItems.push(h('span', { class: 'task-model-pill num', title: modelTitle }, modelMeta.label));
     }
 
-    shell.replaceChildren(
-      h('div', { class: 'task-drawer-head' },
-        h('div', { class: 'task-drawer-head-left' },
-          h('h2', { id: 'drawer-title' }, t("任务详情")),
-          h('span', { class: 'task-drawer-id num' }, task.id),
-          h('span', { class: `chip task-status-chip ${tone}`.trim() },
-            h('span', { class: 'task-status-dot', 'aria-hidden': 'true' }),
-            statusText)),
-        h('div', { class: 'task-drawer-head-right' },
-          triggerStopBtn,
-          makeCloseBtn())),
+    const showEvidenceLink = !sourceState.activityOnly;
+    const showFooter = footMetaParts.length > 0 || showEvidenceLink;
+
+    headId.textContent = task.id;
+    headStatusSlot.replaceChildren(
+      h('span', { class: `chip task-status-chip ${tone}`.trim() },
+        h('span', { class: 'task-status-dot', 'aria-hidden': 'true' }),
+        statusText));
+    headActionSlot.replaceChildren(...(triggerStopBtn ? [triggerStopBtn] : []));
+
+    contentSlot.replaceChildren(
       h('div', { class: 'task-drawer-hero' },
         h('h3', { class: 'task-drawer-title' }, task.title),
         metaItems.length ? h('div', { class: 'task-drawer-meta' }, ...metaItems) : null,
         stopArea),
       tabs,
       scrollBody,
-      h('div', { class: 'task-drawer-foot' },
-        h('div', { class: 'task-drawer-foot-meta num' }, footMetaParts.join(' · ')),
-        h('div', { class: 'task-drawer-foot-actions' },
-          h('a', { class: 'btn small task-evidence-link', href: reviewHref('task', task.id) },
-            svgIcon(ICON_ROUTER, 'task-foot-ico'),
-            h('span', {}, t("查看 Router 决策证据")),
-            h('span', { class: 'task-link-arrow', 'aria-hidden': 'true' }, '›')))));
+      showFooter
+        ? h('div', { class: 'task-drawer-foot' },
+          h('div', { class: 'task-drawer-foot-meta num' }, footMetaParts.join(' · ')),
+          showEvidenceLink
+            ? h('div', { class: 'task-drawer-foot-actions' },
+              h('a', { class: 'btn small task-evidence-link', href: reviewHref('task', task.id) },
+                svgIcon(ICON_ROUTER, 'task-foot-ico'),
+                h('span', {}, t("查看 Router 决策证据")),
+                h('span', { class: 'task-link-arrow', 'aria-hidden': 'true' }, '›')))
+            : null)
+        : null);
     if (confirming) stopArea.querySelector('[data-confirm-stop]')?.focus();
+    else restoreDrawerFocus(hadFocus);
   }
   await drawTask(confirmStop);
 }
@@ -1930,9 +1947,11 @@ function requestSection(task) {
   if (singleShown && shown[0].at) headMetaParts.push(time(shown[0].at));
 
   const renderInputRow = (input, { showRound = false, showTime = true } = {}) => {
-    const showMeta = (showRound && input.round != null) || (showTime && input.at);
+    const isNote = input.role === 'note';
+    const showMeta = isNote || (showRound && input.round != null) || (showTime && input.at);
     return h('div', { class: 'task-request-item' },
       showMeta ? h('div', { class: 'task-request-item-meta' },
+        isNote ? h('span', { class: 'task-round-badge is-note' }, t("Agent 备注")) : null,
         showRound && input.round != null ? h('span', { class: 'task-round-badge num' }, t("第 {0} 轮", input.round)) : null,
         showTime && input.at ? h('span', { class: 'task-request-when num' }, time(input.at)) : null) : null,
       renderTaskInputContent(input.text, task.title));
@@ -2052,7 +2071,13 @@ async function loadSession(task, pane) {
   try {
     data = await api().taskSession(task.id);
   } catch (error) {
-    pane.replaceChildren(h('div', { class: 'banner bad' }, errorText(error)));
+    delete pane.dataset.loaded;
+    pane.replaceChildren(
+      h('div', { class: 'banner bad' }, errorText(error)),
+      h('div', { class: 'task-session-retry' },
+        h('button', { class: 'btn small', type: 'button', onclick: () => loadSession(task, pane) },
+          svgIcon(ICON_REFRESH, 'task-foot-ico'),
+          h('span', {}, t("重试")))));
     return;
   }
   const head = h('div', { class: 'task-session-head' },
