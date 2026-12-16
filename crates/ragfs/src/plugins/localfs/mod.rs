@@ -605,6 +605,38 @@ impl LocalFileSystem {
             return Ok(out);
         }
         let needs_pruning = max_depth.is_some() || exclude_rel.is_some();
+        let excluded = exclude_rel.as_deref().map(|path| local_root.join(path));
+        let in_scope = move |path: &Path, depth, is_dir| {
+            !max_depth.is_some_and(|max| depth > max || (depth == max && is_dir))
+                && !excluded.as_ref().is_some_and(|root| path.starts_with(root))
+                && (!callback_mode || !path.file_name().is_some_and(|name| {
+                    is_internal_grep_name(&name.to_string_lossy())
+                }))
+        };
+        let walk_error = |error: &ignore::Error| {
+            if !callback_mode {
+                return None;
+            }
+            let kind = error.io_error()?.kind();
+            let tagged = match error {
+                ignore::Error::WithDepth { err, .. } => err.as_ref(),
+                other => other,
+            };
+            let relative = if let ignore::Error::WithPath { path, .. } = tagged {
+                let relative = Self::local_to_query_relative_path(&local_root, path);
+                // Link resolution can fail before the walker applies its filter.
+                if relative.as_deref().is_some_and(|rel| {
+                    rel != "." && !in_scope(path, Self::virtual_depth(rel), false)
+                }) || (kind == ErrorKind::NotFound && path.is_symlink()) {
+                    return None;
+                }
+                relative
+            } else {
+                None
+            };
+            let path = Self::grep_callback_path(virtual_path, relative.as_deref().unwrap_or("."));
+            Some(Error::Io(io::Error::new(kind, format!("failed to traverse {path}: {kind}"))))
+        };
 
         // Directory traversal uses ignore::WalkBuilder with explicit search defaults.
         //
@@ -625,14 +657,10 @@ impl LocalFileSystem {
             .git_exclude(!callback_mode)
             .follow_links(callback_mode);
         if needs_pruning || callback_mode {
-            let excluded = exclude_rel.as_deref().map(|path| local_root.join(path));
-            builder.filter_entry(move |entry| {
-                let depth = entry.depth();
-                !max_depth.is_some_and(|max| {
-                    depth > max || (depth == max && entry.file_type().is_some_and(|t| t.is_dir()))
-                }) && !excluded.as_ref().is_some_and(|path| entry.path().starts_with(path))
-                    && (!callback_mode || !is_internal_grep_name(&entry.file_name().to_string_lossy()))
-            });
+            let in_scope = in_scope.clone();
+            builder.filter_entry(move |entry| in_scope(
+                entry.path(), entry.depth(), entry.file_type().is_some_and(|t| t.is_dir()),
+            ));
         }
         // Apply git-related ignore rules even if the target directory isn't inside a git repo.
         builder.require_git(false);
@@ -649,6 +677,7 @@ impl LocalFileSystem {
                 options,
                 limit,
                 reservation.threads(),
+                &walk_error,
             );
         }
 
@@ -661,7 +690,10 @@ impl LocalFileSystem {
 
             let dent = match dent {
                 Ok(d) => d,
-                Err(_) => continue,
+                Err(error) => match walk_error(&error) {
+                    Some(error) => return Err(error),
+                    None => continue,
+                },
             };
 
             let ft_is_file = dent.file_type().map(|t| t.is_file()).unwrap_or(false);
@@ -721,6 +753,7 @@ impl LocalFileSystem {
         options: GrepOptions<'_>,
         limit: usize,
         threads: usize,
+        walk_error: &(impl Fn(&ignore::Error) -> Option<Error> + Sync),
     ) -> Result<GrepResult> {
         builder.threads(threads);
         let shared = Arc::new(Mutex::new(GrepResult::new()));
@@ -746,7 +779,13 @@ impl LocalFileSystem {
 
                 let dent = match dent {
                     Ok(d) => d,
-                    Err(_) => return WalkState::Continue,
+                    Err(error) => {
+                        let Some(error) = walk_error(&error) else {
+                            return WalkState::Continue;
+                        };
+                        shared_error.lock().unwrap().get_or_insert(error);
+                        return WalkState::Quit;
+                    }
                 };
                 if !dent.file_type().map(|t| t.is_file()).unwrap_or(false) {
                     return WalkState::Continue;
@@ -775,8 +814,7 @@ impl LocalFileSystem {
                     remaining,
                     &mut local,
                 ) {
-                    let mut slot = shared_error.lock().unwrap();
-                    if slot.is_none() { *slot = Some(err); }
+                    shared_error.lock().unwrap().get_or_insert(err);
                     return WalkState::Quit;
                 }
 
