@@ -393,7 +393,7 @@ class _GrepMixin:
     ):
         """Filesystem grep path: prefer native agfs grep and fall back if unavailable."""
         data_access = self._ctx_or_default(ctx).data_access
-        native_safe = content_transform is None and allowed_uris is None and data_access is None
+        native_safe = allowed_uris is None and data_access is None
         if not native_safe:
             # Record which correctness gate sent this grep to the Python
             # fallback, so a missing "grep max_threads estimate" log is
@@ -427,6 +427,17 @@ class _GrepMixin:
                     before_context=before_context,
                     after_context=after_context,
                 )
+                if content_transform is not None:
+                    result = await self._project_native_grep_matches(
+                        result,
+                        pattern=pattern,
+                        case_insensitive=case_insensitive,
+                        node_limit=node_limit,
+                        ctx=ctx,
+                        content_transform=content_transform,
+                        before_context=before_context,
+                        after_context=after_context,
+                    )
                 return dict(result, search_mode="filesystem")
             except (AttributeError, AGFSNotSupportedError, NotImplementedError) as e:
                 logger.info(
@@ -709,6 +720,68 @@ class _GrepMixin:
             "count": len(results),
             "match_count": len(results),
             "files_scanned": files_scanned,
+        }
+
+    async def _project_native_grep_matches(
+        self,
+        result: Dict[str, Any],
+        *,
+        pattern: str,
+        case_insensitive: bool,
+        node_limit: Optional[int],
+        ctx: Optional[RequestContext],
+        content_transform: Callable[[str, str], str],
+        before_context: int,
+        after_context: int,
+    ) -> Dict[str, Any]:
+        """Re-match only native grep candidate files after content projection."""
+        matches = result.get("matches", [])
+        if not matches:
+            return result
+
+        compiled_pattern = await _compile_grep_pattern(pattern, case_insensitive)
+        real_ctx = self._ctx_or_default(ctx)
+        candidate_uris: List[str] = []
+        seen_uris: Set[str] = set()
+        for match in matches:
+            match_uri = match.get("uri")
+            if match_uri and match_uri not in seen_uris:
+                seen_uris.add(match_uri)
+                candidate_uris.append(match_uri)
+
+        projected_matches: List[Dict[str, Any]] = []
+        for entry_uri in candidate_uris:
+            if node_limit and len(projected_matches) >= node_limit:
+                break
+            try:
+                content_bytes = await self._read_bytes(entry_uri, real_ctx)
+                content = content_bytes.decode("utf-8", errors="replace")
+                content = content_transform(content, entry_uri)
+            except Exception as exc:
+                logger.debug(
+                    "Failed to project grep match %s: %s",
+                    safe_uri_for_log(str(entry_uri)),
+                    type(exc).__name__,
+                )
+                continue
+            remaining_limit = node_limit - len(projected_matches) if node_limit else None
+            file_matches = await self._grep_matching_lines(
+                entry_uri,
+                content.splitlines(),
+                compiled_pattern,
+                remaining_limit,
+                before_context,
+                after_context,
+            )
+            for match in file_matches:
+                match["size"] = len(content_bytes)
+            projected_matches.extend(file_matches)
+
+        return {
+            **result,
+            "matches": projected_matches,
+            "count": len(projected_matches),
+            "match_count": len(projected_matches),
         }
 
     async def _grep_with_agfs(
