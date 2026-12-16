@@ -112,30 +112,25 @@ Long-term memories are extracted from a session only after a **commit**. Capture
 
 ### Server MCP tools
 
-Every MCP-based integration exposes server-defined tools and keeps no catalog of its own. Most coding hosts use a local proxy that reads `~/.openviking/ovcli.conf`; OpenClaw resolves an HTTP connection per requester, Hermes uses its profile's HTTP MCP configuration, and magpie bridges the server catalog into Magpie tools at load time. A server upgrade can add tools without a plugin release; reconnect or reload the client to see them. The current server has 28 tools. Parameters are in [MCP tools and protocol](../guides/06-mcp-integration.md#available-mcp-tools).
+Every MCP-based integration exposes server-defined tools and keeps no catalog of its own. Most coding hosts use a local proxy that reads `~/.openviking/ovcli.conf`; OpenClaw resolves an HTTP connection per requester, Hermes uses its profile's HTTP MCP configuration, and magpie bridges the server catalog into Magpie tools at load time. A server upgrade can add tools without a plugin release; reconnect or reload the client to see them. The open-source server provides 18 tools. Parameters are in [MCP tools and protocol](../guides/06-mcp-integration.md#available-mcp-tools).
 
 | Group | Tools |
 |---|---|
-| Search and browse | `find`, `search`, `rule_search`, `read`, `download`, `list`, `tree`, `grep`, `glob` |
+| Search and browse | `find`, `search`, `read`, `download`, `list`, `tree`, `grep`, `glob` |
 | Session history | `session_history` |
 | Write | `remember`, `write`, `edit`, `add_resource`, `add_skill` |
-| Delete | `forget` |
-| Privacy settings | `privacy_tree`, `privacy_resolve`, `privacy_upsert` |
+| Delete and move | `rm`, `mv` |
 | External MCP tools | `find_mcp_tools`, `invoke_mcp_tool` |
-| Watched resources | `list_watches`, `cancel_watch` (not yet available on the commercial edition) |
-| Accounts and access control | `list_users`, `list_groups`, `get_acl`, `set_acl` |
-| Status | `health` |
 
 Behavior to know before relying on a tool:
 
 - **`remember`** creates a one-shot session named `mcp-store-<id>`, adds the messages, and commits it at once. It is the only MCP tool that commits. It returns as soon as the commit is accepted, with the `task_id` of the background extraction; extraction then decides which memories to create or update. No MCP tool commits the agent's current conversation; that is the job of the automatic hooks.
 - **`find` and `search`**: `find` is a fast search without session context. `search` can take a `session_id` and run intent analysis (`retrieval.enable_intent`, on by default). `find` with `context_type="skill"` returns one hit per skill package, pointing at its `SKILL.md`, from both the user's and the account's skills.
 - **`session_history`** finds and reads raw conversation in saved sessions. The session-history note sent after a compaction points to it.
-- **`privacy_*`** view and save private fields such as API keys and tokens. `privacy_tree` returns only <code v-pre>{{ov_privacy:…}}</code> references, never plaintext; use `privacy_resolve` when the real value is needed.
 - **`find_mcp_tools` and `invoke_mcp_tool`** search and call external MCP tools registered in OpenViking. An upstream tool can have side effects outside OpenViking, so calls are not retried.
 - **`write` and `edit`** can write only under `viking://resources`, `viking://user`, and `viking://agent`. A new file must end in `.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.py`, `.js`, or `.ts`. The user's `skills/`, `peers/`, `privacy/`, and `sessions/` directories are read-only. A write under `viking://agent/skills` is accepted but skips skill installation, so use `add_skill` for skills.
 - **`add_resource` with a local path** returns a signed upload URL (valid for 600 seconds by default). The model must upload the file to it, for example with a shell command; ingestion then starts on its own. Remote URLs are ingested directly.
-- **`forget`** deletes whatever URI it is given, non-recursively by default. It does not check whether the URI is a memory, resource, or skill. See [Write and delete limits](#write-and-delete-limits).
+- **`rm`** uses the same filesystem permission checks as `forget`. See [Write and delete limits](#write-and-delete-limits) for deletion approvals. **`mv`** accepts only paths below resource and memory roots. Pass the source as `from_uri` and its full destination, including the final name, as `to_uri`. Like `ov mv`, it merges directories and overwrites files at matching paths.
 - **Schemas** are flattened at server start so that clients accepting only the OpenAPI 3.0 subset, such as Gemini, can load them. Validation still follows the original signatures; `read`, for example, also accepts a single string. Every client receives the same schema.
 - **Identity** is resolved the same way as for REST requests. See [Authentication](../guides/04-authentication.md).
 
@@ -166,22 +161,15 @@ A few details worth knowing:
 
 ### Rule search across agents
 
-Rule search is a read-only check the model calls before an action or response that may be subject to constraints. Pass `task_context` with the user goal, the planned action, and the relevant facts; `rule_probability_threshold` defaults to `0.65`. Results keep each Rule whole. The caller still evaluates each Rule's `applies_when`, `exception`, and `content` and complies with every Rule that applies. A failed or unavailable check does not mean no Rules apply.
+Rule search is a read-only check the model calls before an action or response that may be subject to constraints. Pass `task_context` with the user goal, the planned action, and the relevant facts; `rule_probability_threshold` defaults to `0.65`. Results keep each Rule whole. The caller still evaluates each Rule's `applies_when`, `exception`, and `content` and complies with every Rule that applies.
 
-| Integration | Registered tool |
+The open-source `/mcp` endpoint no longer offers `rule_search`. Coding-host plugins, OpenClaw, and Agent Plugins bundle the standalone `openviking-rule-search` skill. Use a connection already authorized for the same server and user to call `client.rule_search(task_context=...)` in the Python HTTP SDK or [`POST /api/v1/rules/search`](../api/26-rules.md). If authorization is missing or the request fails, report that you could not check the rules. Do not assume no Rules apply. Neither `find` nor `search` can perform this check.
+
+| Integration | Tool available independently of MCP |
 |---|---|
-| Shared-flow hosts (except those listed below), Agent Plugins, other MCP clients | Server `rule_search`, in the host's MCP namespace |
-| DSH / Desktop | `mcp__openviking__rule_search` |
-| OpenCode, pi, VikingBot | `openviking_rule_search` |
-| VikingBot through MCP | `mcp_<server_name>_rule_search` |
-| Microsoft Agent Framework through MCP | Dynamically discovered `rule_search`, with an optional configured prefix |
-| OpenClaw | `openviking__rule_search` |
-| Hermes catalog plugin | `mcp__openviking__rule_search` |
+| VikingBot (native SDK) | `openviking_rule_search` |
 | Open WebUI | `ov_rule_search` |
 | LangChain / LangGraph | `viking_rule_search` |
-| Magpie | Server `rule_search` with Magpie's installation-dependent prefix |
-
-Upgrade the server to a build that advertises `rule_search`, then reconnect MCP clients. The shared `openviking-rule-search` skill ships with coding-host plugins, OpenClaw, and Agent Plugins; hosts without a bundled skill still discover the tool. Host tool permissions still apply. Rule search is an on-demand tool, not an automatic per-turn check.
 
 Hermes catalog installs are pinned to a commit and need the catalog pin updated to receive the new plugin; the older bundled provider keeps its original tools.
 
@@ -205,20 +193,20 @@ The server applies the same checks to every delete, whichever tool or command se
 - `viking://` and `viking://user` cannot be deleted. Deleting `viking://resources`, `viking://agent`, or a whole user root such as `viking://user/<id>` requires the ROOT role. Non-root callers cannot write to the `viking://temp` root.
 - URIs hidden by the caller's actor-peer view are refused.
 
-These checks protect namespaces, not content types. Restrictions by type come from the client:
+Deletion scope and approval requirements vary by entry point.
 
-| Entry point | Can delete | Client-side limits |
+| Entry point | Deletion scope | Requirements |
 |---|---|---|
-| MCP `forget` (every MCP integration, shared-flow hosts included) | Any URI it is given | Non-recursive unless `recursive=true`; no type or score check |
+| MCP `rm` | URIs the filesystem allows the caller to delete | Deletes immediately. Confirm the exact URI and scope with the user before calling. Set `recursive=true` only with explicit approval for recursive deletion |
 | `ov rm` | Any URI | No confirmation; `-r` deletes recursively |
 | `ov tui`, `d` key | Any URI except roots and scope directories | Asks for confirmation |
 | LangChain `viking_forget` | Any URI | Not offered by default |
 | Open WebUI | Nothing | No delete tool |
 
-- **OpenClaw and Hermes** now use server MCP `forget`. Their old client restrictions to particular context files or high-scoring search results no longer apply; host tool permissions and server access checks apply.
+- **OpenClaw and Hermes** use the MCP tools the server provides. Check `tools/list` first. Some older or commercial deployments still offer only `forget` for deletion. Confirm the exact URI and scope with the user before calling it.
 - **LangChain `viking_forget`**: offered only with `profile="admin"` or `allow_forget=True`; the model controls `recursive`.
 
-Create, install, or replace skills with MCP `add_skill`, `ov add-skill`, or `POST /api/v1/skills`; `add_resource` refuses skill URIs. Remove a skill with `ov skills remove` or `DELETE /api/v1/skills/{name}`. MCP `forget` and `ov rm` can delete a skill directory, but leave its privacy configuration behind. See [Skills](../api/04-skills.md).
+Create, install, or replace skills with MCP `add_skill`, `ov add-skill`, or `POST /api/v1/skills`; `add_resource` refuses skill URIs. Remove a skill with `ov skills remove` or `DELETE /api/v1/skills/{name}`. Deleting the directory directly leaves the skill’s privacy configuration behind. See [Skills](../api/04-skills.md).
 
 <a id="_3-dimensions-in-detail"></a><a id="_3-2-automatic-recall-and-injection"></a>
 
@@ -678,7 +666,7 @@ Older Hermes releases with a bundled provider load that copy first. When Hermes 
 
 The [magpie plugin](https://github.com/volcengine/OpenViking/tree/main/examples/magpie-memory-plugin) runs shared-flow recall and capture in Magpie's model request path. It preserves its position ledger so earlier context is replayed unchanged. Workspace peers come from the client directory when available; tools have no client directory and use only an explicitly configured peer.
 
-- Tools are **on by default**, discovered through server MCP at plugin load. `status` and `ls` become `health` and `list`; schemas and additional write tools come from the server. Discovery failure leaves hooks working but no tools until plugin reload.
+- Tools are **on by default**, discovered through server MCP at plugin load. `ls` becomes `list`; schemas and additional write tools come from the server. Discovery failure leaves hooks working but no tools until plugin reload.
 - The plugin no longer commits every turn. It sets the server token/idle policy; short conversations require `memory.session_auto_commit.enabled=true`, which defaults to false on self-hosted servers.
 - Delivery is at least once, so lost acknowledgements may produce duplicates. Existing capture cursors are adopted; old pending snapshots are removed on takeover. A conversation that never receives another request can lose its last pending turn. The recall ledger format is retained.
 - Native-plugin context blocks or `nativeAgents` cause the plugin to stop recall and capture for the session. OpenViking MCP tools alone do not. Magpie does not expose request headers, so `X-OpenViking-Plugin` is unavailable as a signal.

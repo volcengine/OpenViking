@@ -18,7 +18,10 @@ pub(crate) use config::{
 };
 pub(crate) use mcps::McpCommands;
 pub(crate) use privacy::PrivacyCommands;
-pub(crate) use resources::{AclCommands, AttrsCommands, CompileCommands};
+pub(crate) use resources::{
+    AclCommands, AttrsCommands, CompileCommands, CompileConfigCommands, CompilePage,
+    CompileRunCommands,
+};
 pub(crate) use session::{SessionCommands, SessionConfigCommands};
 pub(crate) use skills::{SkillAddArgs, SkillCommands};
 pub(crate) use system::{
@@ -116,6 +119,17 @@ fn parse_compile_name(value: &str) -> Result<String, &'static str> {
     Err(
         "Use Han characters, ASCII letters, digits, underscores or hyphens, with no leading hyphen. Spaces and full-width spaces are converted to underscores. Maximum length: 64 characters for ASCII-only names, 32 for names containing Han characters.",
     )
+}
+
+fn parse_idempotency_key(value: &str) -> Result<String, &'static str> {
+    if (16..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'.' | b'_' | b'-'))
+    {
+        return Ok(value.to_string());
+    }
+    Err("use 16–128 ASCII letters, digits, colons, dots, underscores or hyphens")
 }
 
 fn parse_event_time_decay_protection(value: &str) -> std::result::Result<String, String> {
@@ -1306,6 +1320,16 @@ pub(crate) enum Commands {
         /// Execute this persistent configuration without overriding its inputs
         #[arg(long, value_name = "name", allow_hyphen_values = true, value_parser = parse_compile_name, conflicts_with_all = ["from_uris", "to", "skill", "instruction"])]
         compile_name: Option<String>,
+        /// Reuse the same key when retrying a named run (16–128 characters)
+        #[arg(
+            long,
+            requires = "compile_name",
+            conflicts_with_all = ["from_uris", "to", "skill", "instruction"],
+            value_name = "key",
+            allow_hyphen_values = true,
+            value_parser = parse_idempotency_key
+        )]
+        idempotency_key: Option<String>,
         /// Source file or directory; repeat the flag or separate entries with commas.
         /// Omitted with `--skill memory`, which consolidates `--to` in place.
         #[arg(long = "from", value_delimiter = ',', value_name = "uri")]
@@ -1314,7 +1338,7 @@ pub(crate) enum Commands {
         #[arg(long, value_name = "uri")]
         to: Option<String>,
         /// Skill directory or SKILL.md Viking URI; the literal `memory` runs memory consolidation
-        #[arg(long, value_name = "uri", required_unless_present = "compile_name")]
+        #[arg(long, value_name = "uri", required_unless_present_any = ["compile_name", "idempotency_key"])]
         skill: Option<String>,
         /// Additional instructions for this Compile task
         #[arg(long, value_name = "text")]

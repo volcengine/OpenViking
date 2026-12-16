@@ -957,15 +957,23 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["compile"],
-        purpose: "Use a VikingBot Skill to transform materials into reports, JSON, Wiki pages or other Skill-defined files, or `ov compile memory` to consolidate existing memories in place.",
+        purpose: "Compile materials with a VikingBot Skill, manage configurations and schedules, inspect runs, or use `ov compile memory` to consolidate existing memories in place.",
         examples: &[
             HelpItem {
                 label: "ov compile create --compile-name weekly-wiki --from viking://resources/weekly --to viking://resources/wiki --skill viking://agent/skills/monthly_wiki",
                 description: "Save the inputs for the weekly Wiki.",
             },
             HelpItem {
-                label: "ov compile --compile-name weekly-wiki",
-                description: "Run the saved Wiki configuration.",
+                label: "ov compile --compile-name weekly-wiki --idempotency-key weekly-wiki:2026-12-15",
+                description: "Reuse this key only when retrying the same run.",
+            },
+            HelpItem {
+                label: "ov compile update weekly-wiki --auto-update false",
+                description: "Pause scheduled runs and keep the schedule.",
+            },
+            HelpItem {
+                label: "ov compile runs list weekly-wiki --limit 5",
+                description: "Show the five most recent runs.",
             },
             HelpItem {
                 label: "ov compile memory",
@@ -1999,6 +2007,9 @@ fn localized_command_purpose(spec: &CommandHelpSpec, language: Language) -> &str
         return spec.purpose;
     }
     match spec.path {
+        ["compile"] => {
+            "用 VikingBot 技能编译资料，管理编译配置与调度，查看运行历史，或原地整理记忆。"
+        }
         ["config"] => "添加、编辑、删除、显示、验证或切换 OpenViking CLI 配置。",
         ["config", "show"] => "显示当前 CLI 配置，并隐藏敏感信息。",
         ["config", "validate"] => "解析当前配置，并探测 OpenViking 服务器。",
@@ -2034,6 +2045,11 @@ fn localized_help_item_description<'a>(
         return description;
     }
     match label {
+        "ov compile update weekly-wiki --auto-update false" => "暂停自动更新并保留调度计划。",
+        "ov compile runs list weekly-wiki --limit 5" => "查看最近五次运行。",
+        "ov compile --compile-name weekly-wiki --idempotency-key weekly-wiki:2026-12-15" => {
+            "仅在重试同一次编译时复用相同的幂等键。"
+        }
         "ov config" => "打开交互式配置管理。",
         "ov config validate" => "验证当前配置。",
         "show" => "显示当前配置，并隐藏敏感信息。",
