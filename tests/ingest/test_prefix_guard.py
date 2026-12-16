@@ -63,6 +63,7 @@ async def test_prefix_change_is_reported_instead_of_skipping_history(tmp_path):
     assert "new__hermes__one" in error
     assert "state_dir" in error
     assert "--reset" in error
+    assert "--harness hermes" in error
     assert [sid for sid, _ in sdk.batches] == ["old__hermes__one"]
     assert [sid for sid, _ in sdk.created] == ["old__hermes__one"]
     assert after == before

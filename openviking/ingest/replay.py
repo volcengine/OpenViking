@@ -170,8 +170,8 @@ class SessionReplayer:
             f"ingest cursor for {harness}/{native_session_id} targets session "
             f"{rec.ov_session_id!r}, but session_id_prefix {self.prefix!r} now maps it to "
             f"{expected!r}. Use a different ingest.state_dir, or run "
-            f"`openviking-server ingest backfill --reset` to replay this session into "
-            f"the new target."
+            f"`openviking-server ingest backfill --reset --harness {harness}` to replay "
+            f"this session into the new target."
         )
 
     async def append_batch(
