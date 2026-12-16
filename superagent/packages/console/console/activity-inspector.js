@@ -999,10 +999,14 @@ export function createActivityInspector({
     function renderHeader() {
       const [decIcon, decLabel, decTone] = decisionMeta(currentRound);
       const said = (currentRound.replies || []).filter((r) => !r.reaction && r.state !== 'silent');
+      const deliveryTone = said.some((r) => r.state === 'failed' || r.state === 'blocked') ? 'bad'
+        : said.some((r) => r.state === 'uncertain') ? 'warn'
+          : said.some((r) => r.state === 'queued') ? 'running'
+            : said.every((r) => r.state === 'sent') ? 'ok' : 'warn';
       const deliveryChip = said.length
-        ? h('span', { class: `chip ${said.every((r) => r.state === 'sent') ? 'ok' : 'warn'}` }, deliverySummary(said))
+        ? h('span', { class: `chip ${deliveryTone}` }, deliverySummary(said))
         : currentRound.decision === 'silent'
-          ? h('span', { class: 'chip' }, t("已静默"))
+          ? h('span', { class: 'chip silent' }, t("已静默"))
           : null;
       const workerId = currentRound.tasks?.[0]?.id ?? caseBefore?.targets?.[0]?.id;
       const review = readReviewForSeq({ sourceId, instanceId, seq: currentRound.seq, reviewCase: caseBefore, round: currentRound });

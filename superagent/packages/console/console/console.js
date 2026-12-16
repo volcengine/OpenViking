@@ -5,7 +5,7 @@ import { routerFeedback } from './router-feedback.js';
 import { routerReviewView } from './router-review.js';
 import { createReviewCasePage, filteredReactionHint, reviewLookup } from './review-cases.js';
 import { createActivityInspector, expectedActionLabel, renderHighlightedJson, renderReviewButton } from './activity-inspector.js';
-import { clipPreviewText, parseInboundContent, splitReplySegments } from './activity-card.js';
+import { clipPreviewText, parseInboundContent, resolveDecisionPresentation, splitReplySegments } from './activity-card.js';
 import { avatarInitial } from './session-feed.js';
 import { historyBannerTarget } from './conversation-history.js';
 import { CONVERSATION_POLL_MS, createConversationAutoRefresh } from './conversation-refresh.js';
@@ -985,23 +985,68 @@ function chatTitle(round) {
 
 const DECISION = localized(() => ({
   reply: ['✓', t("直接回复"), 'ok'],
-  task: ['↗', t("交给 Worker"), 'info'],
-  silent: ['○', t("不回复"), ''],
-  reaction: ['☺', t("用表情回应"), ''],
-  processing: ['◌', t("等待处理结果"), 'info'],
-  queued: ['◌', t("排队中"), 'info'],
+  task: ['↗', t("交给 Worker"), 'task'],
+  silent: ['○', t("不回复"), 'silent'],
+  reaction: ['☺', t("用表情回应"), 'reaction'],
+  processing: ['◌', t("等待处理结果"), 'running'],
+  queued: ['◌', t("排队中"), 'queued'],
   recorded: ['✉︎', t("已决定发送"), 'info'],
-  covered: ['↳', t("合并处理"), ''],
+  covered: ['↳', t("合并处理"), 'covered'],
   missing: ['!', t("缺少决策记录"), 'warn'],
   unrecorded: ['?', t("缺少记录"), 'warn'],
 }));
 
+const DECISION_TAG_LABELS = localized(() => ({
+  task: t("已派发"),
+  processing: t("处理中"),
+  pending: t("待处理"),
+  queued: t("排队等待"),
+  silent: t("已静默"),
+  reaction: t("已回应"),
+  covered: t("已合并"),
+  recorded: t("已记录"),
+  warn: t("待核查"),
+}));
+
 function roundDecisionMeta(round) {
-  const [icon, decisionLabel, tone] = DECISION[round.decision] ?? DECISION.unrecorded;
-  const said = round.replies.filter((reply) => !reply.reaction && reply.state !== 'silent');
+  const [icon, decisionLabel, baseTone] = DECISION[round.decision] ?? DECISION.unrecorded;
+  const said = (round.replies || []).filter((reply) => !reply.reaction && reply.state !== 'silent');
   const label = round.decision === 'reply' && said.some((reply) => reply.action !== 'message.reply')
     ? t("外发操作") : decisionLabel;
-  return [icon, label, tone];
+  const presentation = resolveDecisionPresentation(round);
+  return [icon, label, presentation.iconTone || baseTone];
+}
+
+function decisionIconSvg(kind) {
+  if (kind === 'check') return ICON_CHECK;
+  if (kind === 'dispatch') return ICON_DISPATCH;
+  if (kind === 'silent') return ICON_SILENT;
+  if (kind === 'smile') return ICON_SMILE;
+  if (kind === 'clock') return ICON_CLOCK;
+  if (kind === 'merge') return ICON_MERGE;
+  if (kind === 'send') return ICON_SEND;
+  if (kind === 'error') return ICON_X;
+  return ICON_ALERT;
+}
+
+function renderDecisionIcon(presentation) {
+  const cls = `decision-icon ${presentation.iconTone}`.trim();
+  if (presentation.iconKind === 'spinner') {
+    return h('span', { class: cls, 'aria-hidden': 'true' },
+      h('span', { class: 'decision-spinner', 'aria-hidden': 'true' }));
+  }
+  return h('span', { class: cls, 'aria-hidden': 'true' },
+    svgIcon(decisionIconSvg(presentation.iconKind), 'decision-ico'));
+}
+
+function renderDecisionChip(text, tone) {
+  if (!text) return null;
+  const isLive = tone === 'running';
+  const hasDot = !isLive && tone && tone !== 'silent' && tone !== 'covered';
+  return h('span', { class: `chip ${tone || ''}`.trim() },
+    isLive ? h('span', { class: 'decision-live-dot', 'aria-hidden': 'true' }) : null,
+    hasDot ? h('span', { class: 'decision-chip-dot', 'aria-hidden': 'true' }) : null,
+    h('span', {}, text));
 }
 
 const MEDIA_BADGE_LABELS = localized(() => ({
@@ -1122,24 +1167,22 @@ function roundView(round, {
   joinsPrev = false, joinsNext = false, focused = false,
   activeDrawer = null, review = null, expandedTexts = null, onOpenDrawer = null, onOpenReview = null,
 } = {}) {
-  const [icon, label, tone] = roundDecisionMeta(round);
+  const [, label] = roundDecisionMeta(round);
+  const presentation = resolveDecisionPresentation(round);
   const said = round.replies.filter((reply) => !reply.reaction && reply.state !== 'silent');
   const reactions = round.replies.filter((reply) => reply.reaction);
   const silent = round.replies.find((reply) => reply.state === 'silent');
-  const stateChip = said.length
-    ? h('span', { class: `chip ${said.every((reply) => reply.state === 'sent') ? 'ok' : 'warn'}` }, deliverySummary(said))
-    : round.decision === 'silent'
-      ? h('span', { class: 'chip' }, t("已静默"))
-      : null;
+  const primaryTagLabel = presentation.tagKind ? DECISION_TAG_LABELS[presentation.tagKind] : null;
+  const primaryTag = primaryTagLabel ? renderDecisionChip(primaryTagLabel, presentation.tagTone) : null;
+  const deliveryChip = said.length
+    ? renderDecisionChip(deliverySummary(said), presentation.deliveryTone || 'ok')
+    : null;
   const actionAt = round.decidedAt ?? said[0]?.at ?? silent?.at ?? reactions[0]?.at;
   const roundKey = round.seq ?? round.id;
 
-  const isSilentCard = !said.length && !round.tasks.length && (
-    round.decision === 'silent' || round.decision === 'covered' || round.decision === 'reaction'
-  );
-  const answerTone = (round.tasks.length || round.decision === 'task') ? 'tone-task'
-    : (round.decision === 'missing' || round.decision === 'unrecorded') ? 'tone-warn'
-      : isSilentCard ? 'tone-silent' : '';
+  const isSilentCard = presentation.isQuiet;
+  const isCompactInlineCard = isSilentCard || presentation.kind === 'reaction';
+  const answerTone = presentation.answerTone;
 
   const responseItems = said.map((reply, replyIndex) => {
     const action = DELIVERY_MODE[reply.action];
@@ -1166,7 +1209,7 @@ function roundView(round, {
       ? reactions.map((reply) => [t("表情 {0}", reply.reaction), DELIVERY_TEXT[reply.state] ?? reply.state].join(' · ')).join(' · ')
       : null);
 
-  const inlineSilentNote = isSilentCard && statusText && !statusText.includes('\n') && statusText.length <= 64
+  const inlineSilentNote = isCompactInlineCard && statusText && !statusText.includes('\n') && statusText.length <= 64
     ? statusText : null;
 
   const responseStack = responseItems.length
@@ -1238,12 +1281,13 @@ function roundView(round, {
   ].filter(Boolean).join(' · ');
 
   const right = h('div', { class: 'decision' },
-    h('div', { class: `conv-answer-box ${answerTone}`.trim() },
+    h('div', { class: `conv-answer-box ${answerTone}`.trim(), 'data-decision-state': presentation.kind },
       h('div', { class: 'decision-head' },
         h('div', { class: 'decision-head-left' },
-          h('span', { class: `decision-icon ${tone}` }, icon),
+          renderDecisionIcon(presentation),
           h('b', { class: isSilentCard ? 'muted' : '' }, label),
-          stateChip,
+          primaryTag,
+          deliveryChip,
           inlineSilentNote ? h('span', { class: 'conv-silent-inline' }, `· ${inlineSilentNote}`) : null),
         headTimeText ? h('span', { class: 'when num' }, headTimeText) : null),
       round.tasks.map((task) => h('button', { class: 'task-link', type: 'button', onclick: (event) => openTask(task.id, event.currentTarget) },
@@ -1265,13 +1309,13 @@ function roundView(round, {
       round.at ? h('span', { class: 'when num' }, time(round.at)) : null),
     h('div', { class: 'incoming-body' }, renderInboundBody(round, { expandedTexts, roundKey })));
 
-  const bridgeTone = answerTone === 'tone-warn' ? ' tone-warn' : '';
+  const bridgeTone = presentation.bridgeTone ? ` ${presentation.bridgeTone}` : '';
   const bridge = h('div', { class: `conv-bridge${bridgeTone}`, 'aria-hidden': 'true' },
     h('span', { class: 'conv-bridge-icon' }, svgIcon(ICON_ARROW_RIGHT, 'conv-bridge-ico')));
 
   const grouped = joinsPrev || joinsNext;
   return h('article', {
-    class: `conv-row ${isSilentCard ? 'is-silent' : ''} ${grouped ? 'grouped' : ''} ${joinsPrev ? 'join-prev' : ''} ${joinsNext ? 'join-next' : ''} ${focused ? 'focused' : ''} ${activeDrawer ? 'is-active' : ''}`.trim(),
+    class: `conv-row ${isSilentCard ? 'is-silent' : ''} ${presentation.isRunning ? 'is-running' : ''} ${grouped ? 'grouped' : ''} ${joinsPrev ? 'join-prev' : ''} ${joinsNext ? 'join-next' : ''} ${focused ? 'focused' : ''} ${activeDrawer ? 'is-active' : ''}`.trim(),
     'data-seq': round.seq != null ? String(round.seq) : null,
     'aria-current': focused ? 'location' : null,
     tabindex: focused ? '-1' : null,
@@ -3952,6 +3996,11 @@ const ICON_FILE = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 
 const ICON_VIDEO = '<rect x="2.5" y="5" width="14" height="14" rx="2"/><path d="m16.5 10 5-3v10l-5-3z"/>';
 const ICON_AUDIO = '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M19 11a7 7 0 0 1-14 0"/><path d="M12 18v3"/>';
 const ICON_SMILE = '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5s1.3 2 3.5 2 3.5-2 3.5-2"/><path d="M9 9.5h.01M15 9.5h.01"/>';
+const ICON_DISPATCH = '<path d="M7 17 17 7"/><path d="M8 7h9v9"/>';
+const ICON_SILENT = '<circle cx="12" cy="12" r="8.5"/><path d="m6.5 6.5 11 11"/>';
+const ICON_MERGE = '<path d="M6 5v6a4 4 0 0 0 4 4h8"/><path d="m14 11 4 4-4 4"/>';
+const ICON_SEND = '<path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4 18-7Z"/>';
+const ICON_X = '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>';
 
 function chevronIcon() {
   const el = document.createElementNS(SVG, 'svg');
