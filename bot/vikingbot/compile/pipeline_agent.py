@@ -5,12 +5,53 @@ from __future__ import annotations
 import json
 from copy import copy
 
+from openviking.core.namespace import classify_uri
+from vikingbot.agent.tools.base import Tool
 from vikingbot.agent.tools.compile import CompileChildTool, CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT
+from vikingbot.compile.renderer import validate_resource_markdown
 from vikingbot.compile.simple import CompileReadTool
 from vikingbot.compile.skill_resources import EvidenceReader
+
+
+class StoredPageTool(Tool):
+    """A file tool that refuses a page storage would refuse, so its worker corrects the page at once.
+
+    It wraps the file tools inside CompileChildTool, so the path is already the worker's
+    workspace path.
+    """
+
+    def __init__(self, tool, sandbox, target):
+        self.tool, self.sandbox = tool, sandbox
+        self.checks = classify_uri(target).context_type == "resource"
+
+    @property
+    def name(self):
+        return self.tool.name
+
+    @property
+    def description(self):
+        return self.tool.description
+
+    @property
+    def parameters(self):
+        return self.tool.parameters
+
+    async def execute(self, tool_context, **kwargs):
+        result = await self.tool.execute(tool_context, **kwargs)
+        path = str(kwargs.get("path", ""))
+        if (
+            self.checks
+            and self.tool.name in {"write_file", "edit_file"}
+            and path.lower().endswith(".md")
+            and result.startswith("Successfully ")
+        ):
+            rejection = validate_resource_markdown(path, await self.sandbox.read_file_bytes(path))
+            if rejection:
+                raise ValueError(rejection)
+        return result
 
 
 async def worker_tools(runtime, output_root, readonly_paths, data):
@@ -30,7 +71,7 @@ async def worker_tools(runtime, output_root, readonly_paths, data):
             raise ValueError(f"Compile requires {name}")
         registry.register(
             CompileChildTool(
-                tool,
+                StoredPageTool(tool, runtime.files.sandbox, runtime.target),
                 output_root,
                 merge_only=True,
                 readonly_paths=readonly_paths,

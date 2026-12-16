@@ -16,19 +16,15 @@ from vikingbot.compile.renderer import (
     declared_frontmatter,
     output_path_key,
     render_root_index,
-    validate_declared_okf_markdown,
     validate_relative_file_path,
+    validate_resource_markdown,
 )
 from vikingbot.compile.results import Document, MergeDecision
 
 
 def _rejection(uri, draft):
-    """Return why OKF validation refuses a page, or None when it accepts it."""
-    try:
-        validate_declared_okf_markdown(uri, draft)
-    except ValueError as exc:
-        return str(exc)
-    return None
+    """Return why validation refuses a page, or None when it accepts it."""
+    return validate_resource_markdown(uri, draft)
 
 
 def _page_entry(target, path, draft):
@@ -200,6 +196,8 @@ async def run(runtime, documents):
             bundle.wiki_uris.append(uri)
     if runtime.skill_target and contents:
         file_ops.validate_skill_output(contents)
+    elif not runtime.skill_target:
+        runtime.check_citations(contents.values())
     return bundle
 
 
@@ -248,8 +246,9 @@ async def publish(runtime, bundle):
                 content = decision.content
                 if not content or not content.strip():
                     raise ValueError("No merged Markdown was produced")
-                if classify_uri(uri).context_type == "resource":
-                    validate_declared_okf_markdown(uri, content.encode("utf-8"))
+                rejection = validate_resource_markdown(uri, content.encode("utf-8"))
+                if rejection:
+                    raise ValueError(rejection)
             receipt = await write(
                 [
                     {

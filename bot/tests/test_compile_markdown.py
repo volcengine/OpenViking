@@ -174,16 +174,20 @@ def test_plan_rejects_unsafe_or_invalid_flows(program):
         parse_plan(program, contract(True))
 
 
-async def configure_pipeline(pipeline, monkeypatch, fail_second=False, invalid_sibling=False):
+async def configure_pipeline(
+    pipeline, monkeypatch, fail_second=False, invalid_sibling=False, cited=True
+):
     """Write real worker drafts while keeping planner and worker responses deterministic."""
     proposal = PlanProposal(contract=contract(), plan=MAP_ONLY)
     pipeline.loop.provider.chat = AsyncMock(return_value=LLMResponse(proposal.model_dump_json()))
 
     async def worker(runtime, system, data, *, worker, **labels):
         root = f"__compile_staging__/drafts/{worker}/output"
-        name = "topic.md" if worker == "drafts-0" else "independent.md"
+        first = worker == "drafts-0"
+        name = "topic.md" if first else "independent.md"
+        source = ("one.md" if first else "two.md") if cited else "unread.md"
         await runtime.files.sandbox.write_file(
-            f"{root}/{name}", "# Topic\n\n[Source](viking://resources/source/one.md)\n"
+            f"{root}/{name}", f"# Topic\n\n[Source](viking://resources/source/{source})\n"
         )
         if invalid_sibling:
             await runtime.files.sandbox.write_file(f"{root}/bad.md", INVALID_FRONTMATTER)
@@ -278,6 +282,29 @@ async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
         names = {t["function"]["name"] for t in call.kwargs["tools"]}
         assert {"read_file", "write_file", "edit_file"} <= names
         assert "emit" not in names
+
+
+async def test_file_worker_is_told_at_once_which_page_cannot_be_stored(pipeline):
+    invalid = "---\ntype: concept\ntitle: Wix Editor: Changing Page Design\n---\n# Draft\n"
+    writes = [
+        ToolCallRequest(name, "write_file", {"path": "topic.md", "content": content}, 0)
+        for name, content in (("invalid", invalid), ("fixed", "# Topic\n\nFacts."))
+    ]
+    pipeline.loop.provider.chat = AsyncMock(
+        side_effect=[
+            LLMResponse("", tool_calls=[writes[0]]),
+            LLMResponse("", tool_calls=[writes[1]]),
+            LLMResponse("Done", finish_reason="stop"),
+        ]
+    )
+    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 3})
+    [document] = await pipeline.generate(
+        "map-0", "Generate Markdown", {"inputs": []}, [], stage="map"
+    )
+    messages = pipeline.loop.provider.chat.await_args_list[-1].kwargs["messages"]
+    [result] = [m["content"] for m in messages if m.get("tool_call_id") == "invalid"]
+    assert "invalid YAML frontmatter" in result
+    assert await pipeline.files.sandbox.read_file(document.workspace_path) == "# Topic\n\nFacts."
 
 
 async def test_file_worker_reads_a_shard_from_one_line_numbered_file(pipeline):
@@ -408,7 +435,9 @@ async def test_failed_routes_keep_completed_drafts_through_finalization(
         for i, source in enumerate(seeded)
     ]
     for i, doc in enumerate(docs):
-        await pipeline.files.sandbox.write_file(doc.workspace_path, f"# Fact {i}\n")
+        await pipeline.files.sandbox.write_file(
+            doc.workspace_path, f"# Fact {i}\n\n[Source]({pipeline.request.from_[0]}/{i}.md)\n"
+        )
         pipeline.status[doc.source_refs[0]] = "prepared"
     monkeypatch.setattr(Shuffle, "vectors", AsyncMock(return_value=[[1.0, 0.0]] * 3))
 
@@ -598,6 +627,17 @@ async def test_service_copy_failure_keeps_result_and_marks_partial(
     assert any("regenerate missing drafts" in warning for warning in task.result.warnings)
 
 
+async def test_service_reports_each_source_no_page_cites(pipeline, monkeypatch):
+    await configure_pipeline(pipeline, monkeypatch, cited=False)
+    task = SimpleNamespace(status="running", meta={}, result=None)
+    service = compile_service_for_test(pipeline, task)
+    await service._run_pipeline("test", pipeline, [pipeline.request.from_[0] + "/one.md"])
+    assert task.status == "completed" and task.result.completion_status == "partial"
+    assert task.result.warnings == [
+        "Sources not cited by any page: viking://resources/source/one.md"
+    ]
+
+
 async def test_service_exposes_completed_only_after_drafts_are_preserved(pipeline, monkeypatch):
     await configure_pipeline(pipeline, monkeypatch)
     started = asyncio.Event()
@@ -713,8 +753,13 @@ async def test_complex_recovery_requires_read_evidence_for_unchanged_drafts(
     expected = source_set_digest(source_files)
     pipeline.request = incremental_request(pipeline.request, recovery_sources=expected)
     pipeline.changes = pipeline.request.changes
-    page = "# Topic\n\n[Source](viking://resources/source/one.md)\n"
-    pipeline.client.download_bytes = AsyncMock(return_value=page.encode())
+    pages = {
+        name: f"# Topic\n\n[Source](viking://resources/source/{source})\n"
+        for name, source in (("topic.md", "one.md"), ("independent.md", "two.md"))
+    }
+    pipeline.client.download_bytes = AsyncMock(
+        side_effect=lambda uri: pages[uri.rsplit("/", 1)[1]].encode()
+    )
     pipeline.client.git_show_bytes = AsyncMock(return_value=b"source fact")
 
     async def worker(runtime, system, data, *, worker, **labels):
@@ -1340,7 +1385,12 @@ async def test_complex_resume_across_map_and_reduce_failures(
             name = data["documents"][0]["path"]
         calls.append((stage, name))
         root = f"__compile_staging__/drafts/{attempt_id}/output"
-        await runtime.files.sandbox.write_file(f"{root}/{name}", f"# {name}\n\n{text}")
+        citations = "\n".join(
+            f"[Source]({runtime.evidence[ref]['uri']})" for ref in payload["source_ranges"]
+        )
+        await runtime.files.sandbox.write_file(
+            f"{root}/{name}", f"# {name}\n\n{text}\n\n{citations}\n"
+        )
         if (stage, name) == failed_job:
             raise ValueError("interrupted after a partial write")
         return root, name, {}
@@ -1417,7 +1467,7 @@ async def test_complex_resume_across_map_and_reduce_failures(
     result = (await run()).result
     assert result.created == [b] and result.unchanged == [a]
     assert calls == [("map", "b.md"), "route", ("reduce", "b.md")]
-    assert targets[b].endswith(b"Updated source fact")
+    assert b"Updated source fact" in targets[b]
 
 
 @pytest.mark.asyncio

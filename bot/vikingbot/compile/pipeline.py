@@ -493,6 +493,23 @@ class Pipeline:
         finally:
             await self.close()
 
+    def check_citations(self, pages):
+        """Mark every source no finished page cites, and name those sources in the warnings."""
+        if classify_uri(self.target).context_type != "resource":
+            return
+        text = "\n".join(pages)
+        uncited = []
+        for ref, metadata in self.evidence.items():
+            if (
+                self.status.get(ref) == "prepared"
+                and not metadata.get("change_type")
+                and metadata["uri"] not in text
+            ):
+                self.status[ref] = "unreferenced"
+                uncited.append(metadata["uri"])
+        if uncited:
+            self.warnings.append(f"Sources not cited by any page: {', '.join(sorted(uncited))}")
+
     def fully_published(self, source_uris, published, deleted_on_resume=()):
         """Check source coverage, accepting acknowledged outputs deleted before this resume."""
         if any(state != "prepared" for state in self.status.values()):

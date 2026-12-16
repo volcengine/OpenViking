@@ -11,7 +11,9 @@ from typing import Any
 
 import yaml
 
+from openviking.storage.manual_conflicts import conflict_tags_from_content
 from openviking.utils.path_safety import sanitize_relative_viking_path
+from openviking_cli.exceptions import InvalidArgumentError
 from vikingbot.compile.models import COMPILE_STAGING_ROOT
 
 _FRONTMATTER_RE = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
@@ -99,6 +101,19 @@ def validate_declared_okf_markdown(path: str, content: bytes) -> str | None:
             f'OKF Markdown file "{path}" frontmatter field "type" must be a non-empty string'
         )
     return frontmatter["type"].strip()
+
+
+def validate_resource_markdown(path: str, content: bytes) -> str | None:
+    """Return why storage refuses a resource page, or None when it stores the page as written."""
+    try:
+        validate_declared_okf_markdown(path, content)
+    except ValueError as exc:
+        return str(exc)
+    try:
+        conflict_tags_from_content(content.decode("utf-8"))
+    except (UnicodeDecodeError, InvalidArgumentError) as exc:
+        return str(exc) or type(exc).__name__
+    return None
 
 
 def validate_relative_file_path(path: str) -> str:
