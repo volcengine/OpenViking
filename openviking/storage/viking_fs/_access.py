@@ -678,11 +678,6 @@ class _AccessMixin:
                 "explicit viking://user/{user_id}/... path instead.",
                 resource=normalized_uri,
             )
-        if parts == ["agent"]:
-            raise PermissionDeniedError(
-                "Deleting viking://agent root is not supported; use a concrete agent sub-path.",
-                resource=normalized_uri,
-            )
 
     def _ensure_supported_write_namespace(self, normalized_uri: str) -> None:
         parts = [p for p in normalized_uri[len("viking://") :].strip("/").split("/") if p]
