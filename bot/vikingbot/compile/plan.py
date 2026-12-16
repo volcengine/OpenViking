@@ -10,8 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 PLANNING_RULES = """## Available stages and plan syntax
 The runtime binds p, sources, and target (request.to).
-Map reads assigned source ranges and writes Markdown drafts following the Skill.
-Use input_unit=file when a document's ranges must stay together; otherwise use range.
+Map gives each source shard to one worker, which writes Markdown drafts following the Skill.
 Shuffle groups Markdown drafts by their contents for joint processing by Reduce.
 Reduce merges each group into one or more Markdown files, preserving unique facts,
 source citations, conditions, conflicting claims and applicability differences.
@@ -49,10 +48,9 @@ class PlanModel(BaseModel):
 
 
 class Transform(PlanModel):
-    """Markdown work instructions; input_unit controls source assignment granularity."""
+    """Markdown work instructions for one stage."""
 
     instructions: str = Field(min_length=1)
-    input_unit: Literal["range", "file"] = "range"
 
 
 class Routing(PlanModel):

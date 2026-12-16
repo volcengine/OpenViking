@@ -460,6 +460,15 @@ class CompileConfig(BaseModel):
         strict=True,
         description="Maximum concurrent Map jobs per task; None inherits worker_concurrency.",
     )
+    shard_chars: int = Field(
+        default=40_000,
+        ge=1,
+        strict=True,
+        description=(
+            "Maximum source text plus repeated context in one Map assignment. Small files "
+            "share one shard; a longer file is split at headings."
+        ),
+    )
     shuffle_batch_size: int = Field(
         default=4,
         ge=1,

@@ -26,11 +26,8 @@ class CompileLimits(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    # Soft request budget for prompt, input JSON, control schema and estimated output space.
-    # Larger indivisible inputs may exceed it; this is not the model's token limit.
-    merge_input_chars: int = Field(default=60_000, ge=1)
-    # Source text plus repeated context per range/read batch, independent of request packing.
-    source_batch_chars: int = Field(default=40_000, ge=1)
+    # Source text plus repeated context in one shard. A shard is one Map worker's assignment.
+    shard_chars: int = Field(default=40_000, ge=1)
     simple_agent_iterations: int = Field(
         default=DEFAULT_SIMPLE_AGENT_ITERATIONS, ge=1, description="Simple compile rounds."
     )

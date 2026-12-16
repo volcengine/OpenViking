@@ -68,6 +68,42 @@ async def worker_tools(runtime, output_root, readonly_paths, data):
     return registry, target_reader
 
 
+async def _write_bundle(runtime, root, data) -> str | None:
+    """Write a shard's text sources into one line-numbered file, so a worker reads its shard once.
+
+    Image sources cannot be bundled; the file names the read_evidence ID that shows each one.
+    """
+    inputs = data.get("inputs", [])
+    if not inputs or not all("id" in item for item in inputs):
+        return None
+    sections = []
+    for number, item in enumerate(inputs, 1):
+        source = await runtime.files.get(f"sources/{item['id']}")
+        if source is None:
+            raise ValueError("Assigned source is missing")
+        header = f"## Source {number} of {len(inputs)}: {source['uri']}"
+        if source.get("image"):
+            sections.append(
+                f'{header}\nImage source: view it with read_evidence(source_range="{item["id"]}").'
+            )
+            continue
+        position = f"Lines {source['start_line']}-{source['end_line']} of the original file."
+        if source.get("continues_before"):
+            position = "This source continues an earlier one. " + position
+        if source.get("continues_after"):
+            position += " The file continues in another source."
+        body = "\n".join(
+            f"L{source['start_line'] + index}: {line}"
+            for index, line in enumerate(source["text"].splitlines())
+        )
+        sections.append(
+            "\n".join(part for part in (header, position, source.get("context"), body) if part)
+        )
+    path = "inputs/shard.md"
+    await runtime.files.sandbox.write_file(f"{root}/{path}", "\n\n".join(sections) + "\n")
+    return path
+
+
 async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     """Run the worker and return its output root, summary and observed target revisions."""
     root = f"{COMPILE_DRAFT_ROOT}/{attempt_id}"
@@ -89,8 +125,21 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             }
         )
         readonly_paths[path] = f"{root}/{path}"
+    bundle = await _write_bundle(runtime, root, data) if stage == "map" else None
+    if bundle:
+        assignment["bundle"] = bundle
+        readonly_paths[bundle] = f"{root}/{bundle}"
     await sandbox.write_file(f"{root}/assignment.json", json.dumps(assignment, ensure_ascii=False))
     registry, target_reader = await worker_tools(runtime, output_root, readonly_paths, data)
+    reading = (
+        "Read assignment.json with read_file, then read the whole shard bundle it names. "
+        "For a large bundle, read it in pages with read_file using offset and limit, and "
+        "continue from the next offset until the end. View image sources with read_evidence. "
+        if bundle
+        else "Read assignment.json with read_file. "
+        "Read all assigned materials. For large files, read in pages with read_file "
+        "or openviking_multi_read using offset and limit; continue from the next offset. "
+    )
     final = await runtime.run_agent(
         stage,
         registry,
@@ -99,10 +148,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         messages=[
             {
                 "role": "system",
-                "content": system + "\nRead assignment.json with read_file. "
-                "Read all assigned materials. For large files, read in pages with read_file "
-                "or openviking_multi_read using offset and limit; continue from the next offset. "
-                "assignment.json and assigned inputs/ paths "
+                "content": system + "\n" + reading + "assignment.json and assigned inputs/ paths "
                 "are read-only. Use write_file and edit_file for deliverable Markdown, "
                 "with paths relative to the publication destination. Read and edit your "
                 "outputs using the same paths. Write only deliverables, without scratch files. "

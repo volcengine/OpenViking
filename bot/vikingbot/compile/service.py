@@ -50,7 +50,7 @@ from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.sandbox import CompileSandboxManager
 from vikingbot.compile.sources import (
-    pack_source_batches,
+    SourceShards,
     read_source,
     verify_recovery_sources,
 )
@@ -199,6 +199,7 @@ class BotCompileService:
         # of every task together, so one task no longer starts as many as the model allows.
         compile_concurrency = self.config.compile.worker_concurrency
         self.limits = limits or CompileLimits(
+            shard_chars=self.config.compile.shard_chars,
             source_concurrency=self.config.compile.map_concurrency or compile_concurrency,
             shuffle_concurrency=self.config.compile.shuffle_concurrency or compile_concurrency,
             shuffle_batch_size=self.config.compile.shuffle_batch_size,
@@ -907,14 +908,13 @@ class BotCompileService:
                 source_files = await self._list_pipeline_source_files(client, request)
             return source_files
 
-        source_limits = self.limits.model_copy(
-            update={"source_batch_chars": min(self.limits.source_batch_chars, 10_000)}
-        )
+        source_limits = self.limits
         recovery = (request.changes or {}).get("recovery_sources")
         source_hashes: dict[str, str] = {}
+        packer = SourceShards(source_limits)
 
-        async def source_batches():
-            """Retain at most one read batch of source bodies while seeding task shards."""
+        async def source_shards():
+            """Yield shards of at most shard_chars; one read group never ends a shard."""
             ordered = await source_inventory()
             for start in range(0, len(ordered), 8):
                 uris = ordered[start : start + 8]
@@ -922,7 +922,6 @@ class BotCompileService:
                     *(read_source(client, uri) for uri in uris),
                     return_exceptions=True,
                 )
-                readable = []
                 for uri, content in zip(uris, contents, strict=True):
                     if isinstance(content, Exception):
                         pipeline.failures.append(f"Source read failed: {uri}: {str(content)[:400]}")
@@ -931,12 +930,13 @@ class BotCompileService:
                     else:
                         if recovery and isinstance(content, str):
                             source_hashes[uri] = content_hash(content)
-                        readable.append((uri, content))
-                for batch in pack_source_batches(readable, source_limits):
-                    yield batch
+                        for shard in packer.add(uri, content):
+                            yield shard
+            for shard in packer.flush():
+                yield shard
 
         try:
-            rendered = await pipeline.run(source_batches())
+            rendered = await pipeline.run(source_shards())
             expected = await source_inventory()
             # Cancellation must stop recovery before any write, including a queued cancel.
             current = await self.store.get(task_id)

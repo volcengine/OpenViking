@@ -203,45 +203,67 @@ def split_source(
     return ranges
 
 
-def pack_source_batches(
-    sources: Iterable[tuple[str, str | CompileSourceRange]], limits: CompileLimits
-) -> list[list[CompileSourceRange]]:
-    """Pack exact source ranges and image references within existing text/media budgets.
+class SourceShards:
+    """Pack exact source ranges and image references into shards.
 
-    Adjacent ranges may share a batch when they fit. Small files share remaining
-    capacity; original URIs remain the citation targets for all ranges. Source text
-    and repeated context both count toward ``source_batch_chars``.
+    A shard is one Map worker's assignment. It holds at most ``shard_chars`` of source text
+    and repeated context, within the inline image limits. Sources join the open shard in
+    reading order, so small files share a worker and files of one directory stay together.
+    Original URIs remain the citation targets for all ranges.
     """
-    batches: list[list[CompileSourceRange]] = []
-    batch: list[CompileSourceRange] = []
-    size = 0
-    image_count = media_bytes = 0
-    for uri, content in sources:
-        for part in split_source(uri, content, limits.source_batch_chars):
+
+    def __init__(self, limits: CompileLimits):
+        self.limits = limits
+        self.shard: list[CompileSourceRange] = []
+        self.size = 0
+        self.image_count = 0
+        self.media_bytes = 0
+
+    def _fits(self, chars: int, part_bytes: int, is_image: bool) -> bool:
+        """Report whether a range fits the open shard."""
+        return not self.shard or (
+            self.size + chars <= self.limits.shard_chars
+            and self.image_count + is_image <= VikingMultiReadTool._MAX_INLINE_IMAGES
+            and self.media_bytes + part_bytes <= VikingMultiReadTool._MAX_INLINE_MEDIA_BYTES
+        )
+
+    def add(self, uri, content) -> list[list[CompileSourceRange]]:
+        """Add one source and return every shard that filled up to make room for it."""
+        closed = []
+        for part in split_source(uri, content, self.limits.shard_chars):
             chars, part_bytes = part.input_chars, 0
             if part.image:
                 from vikingbot.agent.loop import _inline_media_bytes
 
                 part_bytes = _inline_media_bytes([{"content": [part.image]}])
                 if (
-                    chars > limits.source_batch_chars
+                    chars > self.limits.shard_chars
                     or part_bytes > VikingMultiReadTool._MAX_INLINE_MEDIA_BYTES
                 ):
                     raise CompileFailure(
-                        "MEDIA_LIMIT", "Image exceeds the source batch budget", stage="pipeline"
+                        "MEDIA_LIMIT", "Image exceeds the shard budget", stage="pipeline"
                     )
-            if batch and (
-                size + chars > limits.source_batch_chars
-                or image_count + bool(part.image) > VikingMultiReadTool._MAX_INLINE_IMAGES
-                or media_bytes + part_bytes > VikingMultiReadTool._MAX_INLINE_MEDIA_BYTES
-            ):
-                batches.append(batch)
-                batch, size = [], 0
-                image_count = media_bytes = 0
-            batch.append(part)
-            size += chars
-            image_count += bool(part.image)
-            media_bytes += part_bytes
-    if batch:
-        batches.append(batch)
-    return batches
+            if not self._fits(chars, part_bytes, bool(part.image)):
+                closed.append(self.shard)
+                self.shard, self.size, self.image_count, self.media_bytes = [], 0, 0, 0
+            self.shard.append(part)
+            self.size += chars
+            self.image_count += bool(part.image)
+            self.media_bytes += part_bytes
+        return closed
+
+    def flush(self) -> list[list[CompileSourceRange]]:
+        """Return the open shard, if any."""
+        shard, self.shard = self.shard, []
+        return [shard] if shard else []
+
+
+def pack_source_shards(
+    sources: Iterable[tuple[str, str | CompileSourceRange]], limits: CompileLimits
+) -> list[list[CompileSourceRange]]:
+    """Pack all sources into shards; see ``SourceShards`` for the limits of one shard."""
+    packer = SourceShards(limits)
+    shards = []
+    for uri, content in sources:
+        shards.extend(packer.add(uri, content))
+    return shards + packer.flush()

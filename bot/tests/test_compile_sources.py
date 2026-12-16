@@ -29,7 +29,7 @@ from vikingbot.compile.models import CompileFailure, CompileLimits, SanitizedCom
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.service import BotCompileService, _CompileProvider
 from vikingbot.compile.skill_resources import EvidenceReader
-from vikingbot.compile.sources import pack_source_batches, read_source, split_source
+from vikingbot.compile.sources import pack_source_shards, read_source, split_source
 from vikingbot.config import loader
 from vikingbot.config.schema import Config, SessionKey
 from vikingbot.integrations.langfuse import LangfuseClient
@@ -120,11 +120,11 @@ async def seed(runtime):
 
     async def inputs():
         materials = [(uri, await read_source(pipeline.client, uri)) for uri in (TEXT, URI)]
-        for batch in pack_source_batches(materials, pipeline.limits):
+        for batch in pack_source_shards(materials, pipeline.limits):
             yield batch
 
-    sources = await pipeline.seed(inputs())
-    return sources[-1]
+    shards = await pipeline.seed(inputs())
+    return shards[-1][-1]
 
 
 class ImageAnswer(BaseModel):
@@ -410,12 +410,12 @@ async def test_memory_image_assignments_are_bounded_references(
     runtime, monkeypatch, budget, expected
 ):
     pipeline, png = runtime
-    limits = CompileLimits(source_batch_chars=200 if budget == "chars" else 40_000)
+    limits = CompileLimits(shard_chars=200 if budget == "chars" else 40_000)
     if budget == "bytes":
         monkeypatch.setattr(VikingMultiReadTool, "_MAX_INLINE_MEDIA_BYTES", len(png) * 2)
     uris = [URI.replace("diagram", str(i)) for i in range(5)]
     materials = [(uri, await read_source(pipeline.client, uri)) for uri in uris]
-    batches = pack_source_batches(materials, limits)
+    batches = pack_source_shards(materials, limits)
     assert [len(batch) for batch in batches] == expected
     read = VikingMultiReadTool()
     read._get_client, read._release_client = AsyncMock(return_value=pipeline.client), AsyncMock()
@@ -425,11 +425,24 @@ async def test_memory_image_assignments_are_bounded_references(
         assert references == [
             {"uri": p.uri, "sha256": content_hash(png), "media_kind": "image"} for p in batch
         ]
-        assert 0 < sum(p.input_chars for p in batch) <= limits.source_batch_chars
+        assert 0 < sum(p.input_chars for p in batch) <= limits.shard_chars
         native = await reader.execute(ToolContext(), uris=[p.uri for p in batch])
         assert isinstance(native, MultimodalToolResult)
         assert _inline_media_bytes([{"content": native.content}]) == len(batch) * len(png)
         assert len(batch) * len(png) <= VikingMultiReadTool._MAX_INLINE_MEDIA_BYTES
+
+
+def test_small_sources_share_a_shard_within_the_character_budget():
+    """One shard is one worker's input, so small files share it and keep reading order."""
+    limits = CompileLimits(shard_chars=100)
+    materials = [(TEXT.replace("notes", f"note{index}"), "x" * 40) for index in range(5)]
+    shards = pack_source_shards(materials, limits)
+    assert [[part.uri.rsplit("/", 1)[1] for part in shard] for shard in shards] == [
+        ["note0.md", "note1.md"],
+        ["note2.md", "note3.md"],
+        ["note4.md"],
+    ]
+    assert all(sum(part.input_chars for part in shard) <= 100 for shard in shards)
 
 
 @pytest.mark.asyncio

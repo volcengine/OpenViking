@@ -199,6 +199,11 @@ async def sources(count=2):
         yield split_source(f"viking://resources/source/{index}.md", f"Fact {index}", 1000)
 
 
+# A shard that holds the longest test source but no second source, so each source gets
+# its own worker.
+ONE_SOURCE_SHARD = len("Updated source fact")
+
+
 async def test_plan_retries_after_an_invalid_reply(pipeline):
     pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 2})
     invalid = PlanProposal(
@@ -273,6 +278,33 @@ async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
         names = {t["function"]["name"] for t in call.kwargs["tools"]}
         assert {"read_file", "write_file", "edit_file"} <= names
         assert "emit" not in names
+
+
+async def test_file_worker_reads_a_shard_from_one_line_numbered_file(pipeline):
+    [source] = [source for shard in await pipeline.seed(sources(1)) for source in shard]
+    read = [
+        ToolCallRequest(name, "read_file", {"path": path}, 0)
+        for name, path in (("assignment", "assignment.json"), ("bundle", "inputs/shard.md"))
+    ]
+    write = ToolCallRequest("write", "write_file", {"path": "topic.md", "content": "# Topic"}, 0)
+    pipeline.loop.provider.chat = AsyncMock(
+        side_effect=[
+            LLMResponse("", tool_calls=[read[0]]),
+            LLMResponse("", tool_calls=[read[1]]),
+            LLMResponse("", tool_calls=[write]),
+            LLMResponse("Done", finish_reason="stop"),
+        ]
+    )
+    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 4})
+    inputs = [{"id": source.source_id, "payload": source.metadata}]
+    await pipeline.generate(
+        "map-0", "Generate Markdown", {"inputs": inputs}, [source.source_id], stage="map"
+    )
+    messages = pipeline.loop.provider.chat.await_args_list[3].kwargs["messages"]
+    results = {m["tool_call_id"]: m["content"] for m in messages if m["role"] == "tool"}
+    assert json.loads(results["assignment"])["bundle"] == "inputs/shard.md"
+    assert "## Source 1 of 1: viking://resources/source/0.md" in results["bundle"]
+    assert "L1: Fact 0" in results["bundle"]
 
 
 @pytest.mark.parametrize("input_path", ["assignment.json", "inputs/0.md"])
@@ -368,7 +400,7 @@ async def test_failed_routes_keep_completed_drafts_through_finalization(
 
     pipeline.contract = contract(True)
     pipeline.limits = pipeline.limits.model_copy(update={"shuffle_batch_size": 1})
-    seeded = await pipeline.seed(sources(3))
+    seeded = [source for shard in await pipeline.seed(sources(3)) for source in shard]
     docs = [
         Document(
             f"{i}.md", f"drafts/{i}.md", [source.source_id], worker_summary=f"Notes for {i}.md"
@@ -481,6 +513,7 @@ def compile_service_for_test(pipeline, task):
 async def test_service_publishes_final_markdown_with_batch_write_and_honors_cancel(
     pipeline, monkeypatch, case
 ):
+    pipeline.limits = pipeline.limits.model_copy(update={"shard_chars": ONE_SOURCE_SHARD})
     source_files = [pipeline.request.from_[0] + "/one.md"]
     output_files = [pipeline.target + "/topic.md"]
     if case in {"source", "worker"}:
@@ -673,6 +706,7 @@ async def test_complex_recovery_requires_read_evidence_for_unchanged_drafts(
     pipeline, monkeypatch, read_all
 ):
     await configure_pipeline(pipeline, monkeypatch)
+    pipeline.limits = pipeline.limits.model_copy(update={"shard_chars": ONE_SOURCE_SHARD})
     original_worker = compile_pipeline.write_drafts
 
     source_files = [pipeline.request.from_[0] + "/" + name for name in ("one.md", "two.md")]
@@ -1274,6 +1308,7 @@ async def test_complex_resume_across_map_and_reduce_failures(
     """Retry failed stages from disk and preserve target edits while rechecking live sources."""
     service, request = conversation_service
     service.config.compile.mode = "complex"
+    service.limits = service.limits.model_copy(update={"shard_chars": ONE_SOURCE_SHARD})
     proposal = PlanProposal(contract=contract(True), plan=MERGE)
     calls = []
     failed_job = None
