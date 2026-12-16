@@ -1992,7 +1992,7 @@ class ExtractLoop:
                             }
                         )
         if errors:
-            tracer.info(f"String patch validation failed before apply: {errors}")
+            tracer.info(f"String patch validation failed before apply: {len(errors)} issue(s)")
         return errors
 
     def _build_patch_repair_instruction(self, patch_errors: List[Dict[str, Any]]) -> str:
@@ -2011,9 +2011,8 @@ class ExtractLoop:
             "For example, removing presentation preferences does not revoke rules about "
             "interpreting input or permissions. Edit the existing card to keep independent "
             "rules. Delete it only if every fact is covered. Never submit a blank body. "
-            f"{self._output_protocol.removal_guidance} "
-            "Return the complete revised plan including unrelated operations in the original "
-            "output format, without commentary. Proposed removals:\n" + JsonUtils.dumps(review)
+            "Return the complete revised plan including unrelated operations. "
+            + self._output_protocol.render_removal_review(review)
         )
         failed = [issue for issue in patch_errors if issue not in review]
         if failed:

@@ -127,6 +127,10 @@ def test_review_multi_fact_removal_but_not_replacement():
     review = loop._removals_to_review(ops)
     assert review == [{"reason": "review_whole_card_deletion", "uri": URI, "before": old.content}]
     assert "Check each fact" in loop._build_patch_repair_instruction(review)
+    protocol, _, _ = bound()
+    prompt = protocol.render_removal_review(review)
+    assert "notes_1" in prompt and URI not in prompt
+    assert "KEEP or REMOVE" in prompt and "obj.delete()" not in prompt
     ops.delete_replacements[URI] = URI + ".new"
     assert not loop._removals_to_review(ops)
     ops.delete_replacements.clear()

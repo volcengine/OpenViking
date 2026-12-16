@@ -104,11 +104,27 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
     """Restricted Python-shaped memory SDK compiler."""
 
     name = "python"
-    removal_guidance = (
-        "If no facts should remain, call obj.delete() on the bound object, not "
-        'obj.content.drop() on its last line or obj.content.update(""). '
-        "Otherwise keep the surviving facts in obj.content.update(complete_new_value)."
-    )
+
+    def render_removal_review(self, issues: list[dict[str, Any]]) -> str:
+        cards = []
+        for issue in issues:
+            name = self.binding_name(issue["uri"]) or issue["uri"]
+            card = {"object_name": name, "current_lines": issue["before"].splitlines()}
+            if "after" in issue:
+                card["proposed_rewrite"] = issue["after"]
+            cards.append(card)
+        guidance = (
+            "For each object first output a short Python comment labeling each line by "
+            "its scope and KEEP or REMOVE. If ANY line is independent of the request, "
+            "use obj.content.update(complete_new_value) with the surviving facts. "
+            "Use the bound object_name. Output only the complete Python program. "
+        )
+        if any(issue["reason"] == "empty_memory_body" for issue in issues):
+            guidance += (
+                "The previous edit would leave an empty body. If all facts really must go, "
+                'call obj.delete() instead of dropping the last line or calling content.update(""). '
+            )
+        return guidance + "\n" + json.dumps(cards, ensure_ascii=False, indent=2)
 
     def __init__(self) -> None:
         self._uri_to_name: dict[str, str] = {}
