@@ -48,8 +48,8 @@ from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import get_logger
 
 if TYPE_CHECKING:
-    from openviking.server.config import PackConfig
     from openviking.service.pack_service import PackService
+    from openviking_cli.utils.config.pack_config import PackConfig
 
 logger = get_logger(__name__)
 _CHUNK_SIZE = 8 * 1024 * 1024

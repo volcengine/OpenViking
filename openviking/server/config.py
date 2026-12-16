@@ -43,6 +43,7 @@ from openviking_cli.utils.config.consts import (
     OPENVIKING_CONFIG_ENV,
     SYSTEM_CONFIG_DIR,
 )
+from openviking_cli.utils.config.pack_config import PackConfig as PackConfig
 from openviking_cli.utils.config.ttl_config import TTLConfig
 
 logger = get_logger(__name__)
@@ -382,9 +383,7 @@ class TTLAdapterConfig(BaseModel):
     """
 
     enabled: bool = False
-    cache: ExpiryCacheConfig = Field(
-        default_factory=lambda: ExpiryCacheConfig(instance="default")
-    )
+    cache: ExpiryCacheConfig = Field(default_factory=lambda: ExpiryCacheConfig(instance="default"))
     config: Dict[str, object] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -444,16 +443,6 @@ class TempUploadConfig(BaseModel):
     # default so a malformed entry never triggers an unexpected delete; enable
     # to reclaim junk directories that would otherwise be skipped forever.
     cleanup_invalid_dirs: bool = False
-
-
-class PackConfig(BaseModel):
-    """OVPack export/backup sizing configuration."""
-
-    max_single_file_bytes: int = Field(256 * 1024 * 1024, gt=0)
-    default_part_size_bytes: int = Field(256 * 1024 * 1024, gt=0)
-    full_dump_max_bytes: int = Field(32 * 1024**3, gt=0)
-    full_dump_max_files: int = Field(10_000, gt=0, le=100_000)
-    full_dump_manifest_max_bytes: int = Field(32 * 1024**2, gt=0)
 
 
 class ToolOutputExternalizationConfig(BaseModel):
