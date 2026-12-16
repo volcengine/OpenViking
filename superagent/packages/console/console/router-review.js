@@ -1901,7 +1901,7 @@ export function routerReviewView({
     }
   }
 
-  // ==================== 10s Silent Auto-Refresh ====================
+  // ==================== 60s Silent Auto-Refresh ====================
   function canAutoRefresh() {
     if (disposed || !alive() || !workspace.isConnected) return false;
     if (typeof document !== 'undefined' && document.hidden) return false;

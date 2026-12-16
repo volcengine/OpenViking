@@ -4,7 +4,14 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { clipPreviewText, parseInboundContent, splitInlineCode, splitReplySegments } from '../console/activity-card.js';
+import {
+  clipPreviewText,
+  parseInboundContent,
+  resolveDecisionPresentation,
+  resolveDeliveryTone,
+  splitInlineCode,
+  splitReplySegments,
+} from '../console/activity-card.js';
 
 test('parseInboundContent strips raw connector media keys across channels while keeping plain indentation', () => {
   const withImage = parseInboundContent('[image image_key=img_v3_0218e_84a204a2-932e-4e83-95ca-75b9aef140dg] 切换tab，这边有个动画，哪里来的');
@@ -178,20 +185,50 @@ test('Activity Plan 2 paired split cards preserve dual-theme tokens, cascade ord
 
   assert.match(css, /--conv-card:\s*light-dark\(/);
   assert.match(css, /--conv-card-hover:\s*light-dark\(/);
+  assert.match(css, /--violet:\s*light-dark\(/);
+  assert.match(css, /--teal:\s*light-dark\(/);
+  assert.match(css, /--answer-reply-bg:\s*light-dark\(/);
+  assert.match(css, /--answer-running-bg:\s*light-dark\(/);
+  assert.match(css, /--answer-task-bg:\s*light-dark\(/);
+  assert.match(css, /--answer-reaction-bg:\s*light-dark\(/);
   assert.match(css, /\.conv-pair-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*35%\)\s+36px\s+minmax\(0,\s*1fr\)/);
   assert.match(css, /\.conv-bridge\s*\{/);
+  assert.match(css, /\.conv-bridge\.tone-running\s+\.conv-bridge-icon\s*\{/);
   assert.match(css, /\.conv-answer-box\s*\{/);
+  assert.match(css, /\.conv-answer-box\.tone-reply\s*\{/);
+  assert.match(css, /\.conv-answer-box\.tone-running::before\s*\{/);
+  assert.match(css, /\.conv-answer-box\.tone-queued\s*\{/);
+  assert.match(css, /\.conv-answer-box\.tone-reaction\s*\{/);
+  assert.match(css, /\.conv-answer-box\.tone-bad\s*\{/);
+  assert.match(css, /\.decision-spinner\s*\{/);
+  assert.match(css, /\.decision-live-dot::after\s*\{/);
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.decision-spinner[\s\S]*?\.conv-answer-box\.tone-running::before/);
   assert.match(css, /\.conv-media-pill\s*\{/);
   assert.match(css, /@media\s*\(max-width:\s*900px\)\s*\{[\s\S]*?\.conv-pair-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   assert.match(css, /@media\s*\(max-width:\s*900px\)\s*\{[\s\S]*?\.conv-bridge-icon\s*\{[^}]*transform:\s*rotate\(90deg\)/);
 
-  // `.conv-row.grouped` must precede hover/focused/is-active so focus rings and drawer states are not shadowed
+  // `.conv-row.grouped` and `.conv-row.is-running` must precede hover/focused/is-active
   const idxGrouped = css.indexOf('.conv-row.grouped {');
+  const idxRunning = css.indexOf('.conv-row.is-running {');
   const idxFocused = css.indexOf('.conv-row.focused {');
   const idxActive = css.indexOf('.conv-row.is-active {');
-  assert.ok(idxGrouped !== -1 && idxFocused !== -1 && idxActive !== -1);
+  assert.ok(idxGrouped !== -1 && idxRunning !== -1 && idxFocused !== -1 && idxActive !== -1);
   assert.ok(idxGrouped < idxFocused && idxGrouped < idxActive, '.conv-row.grouped must precede .focused and .is-active');
+  assert.ok(idxRunning < idxFocused && idxRunning < idxActive, '.conv-row.is-running must precede .focused and .is-active');
+  assert.match(css, /\.conv-row\.is-running:not\(\.focused\):not\(\.is-active\):hover\s*\{/);
+  assert.match(css, /@keyframes\s+decision-beam\s*\{[\s\S]*?transform:\s*translateX\(/);
+  assert.match(css, /@keyframes\s+decision-bridge-pulse\s*\{[\s\S]*?transform:\s*scale\(/);
   assert.match(css, /\.conv-row\.grouped\.focused\s*\{/);
+
+  // roundDecisionMeta maps icon glyph from presentation.iconKind and null-guards reply.action
+  const metaSection = js.slice(js.indexOf('const DECISION_GLYPH ='), js.indexOf('function decisionIconSvg('));
+  assert.match(metaSection, /reply\.action\s*&&\s*reply\.action\s*!==\s*'message\.reply'/);
+  assert.match(metaSection, /DECISION_GLYPH\[presentation\.iconKind\]/);
+
+  // activity-inspector reuses resolveDeliveryTone from activity-card instead of duplicating logic
+  const inspectorJs = await readFile(new URL('../console/activity-inspector.js', import.meta.url), 'utf8');
+  assert.match(inspectorJs, /import\s*\{\s*resolveDeliveryTone\s*\}\s*from\s*'\.\/activity-card\.js'/);
+  assert.match(inspectorJs, /resolveDeliveryTone\(deliveryReplies\)/);
 
   // Default card view hides internal #seq link while keeping data-seq & aria-current and single duration placement
   const roundViewSection = js.slice(js.indexOf('function roundView('), js.indexOf('function taskChip('));
@@ -199,7 +236,164 @@ test('Activity Plan 2 paired split cards preserve dual-theme tokens, cascade ord
   assert.match(roundViewSection, /'aria-current':\s*focused \? 'location' : null/);
   assert.match(roundViewSection, /class:\s*'conv-pair-grid'/);
   assert.match(roundViewSection, /class:\s*'conv-card-actions'/);
+  assert.match(roundViewSection, /resolveDecisionPresentation\(round\)/);
+  assert.match(roundViewSection, /renderDecisionIcon\(presentation\)/);
   assert.doesNotMatch(roundViewSection, /`#\$\{round\.seq\}`/, 'default card view should tuck internal #seq into the inspection drawer');
   const execPartsSection = roundViewSection.slice(roundViewSection.indexOf('const execParts ='), roundViewSection.indexOf('const isBasisActive ='));
   assert.doesNotMatch(execPartsSection, /duration\(round\.durationMs\)/, 'durationMs is already shown in .decision-head and should not duplicate in footer');
+});
+
+test('resolveDecisionPresentation differentiates reply, running, queued, task, silent, reaction, covered, and error states', () => {
+  assert.equal(resolveDeliveryTone([]), null);
+  assert.equal(resolveDeliveryTone([{ state: 'sent' }]), 'ok');
+  assert.equal(resolveDeliveryTone([{ state: 'sent' }, { state: 'queued' }]), 'running');
+  assert.equal(resolveDeliveryTone([{ state: 'sent' }, { state: 'uncertain' }]), 'warn');
+  assert.equal(resolveDeliveryTone([{ state: 'sent' }, { state: 'failed' }]), 'bad');
+  assert.equal(resolveDeliveryTone([{ state: 'blocked' }]), 'bad');
+
+  const replied = resolveDecisionPresentation({
+    decision: 'reply',
+    replies: [{ state: 'sent', action: 'message.reply', text: 'OK' }],
+    tasks: [],
+  });
+  assert.deepEqual(replied, {
+    kind: 'reply',
+    iconKind: 'check',
+    iconTone: 'ok',
+    answerTone: 'tone-reply',
+    bridgeTone: 'tone-reply',
+    isRunning: false,
+    isQuiet: false,
+    tagKind: null,
+    tagTone: null,
+    deliveryTone: 'ok',
+  });
+
+  const externalReply = resolveDecisionPresentation({
+    decision: 'reply',
+    replies: [{ state: 'sent', action: 'message.send', text: 'Forwarded' }],
+    tasks: [],
+  });
+  assert.equal(externalReply.iconKind, 'send');
+  assert.equal(externalReply.answerTone, 'tone-reply');
+
+  const failedReply = resolveDecisionPresentation({
+    decision: 'reply',
+    replies: [{ state: 'failed', action: 'message.reply', text: 'Oops' }],
+    tasks: [],
+  });
+  assert.equal(failedReply.iconKind, 'error');
+  assert.equal(failedReply.iconTone, 'bad');
+  assert.equal(failedReply.answerTone, 'tone-bad');
+  assert.equal(failedReply.deliveryTone, 'bad');
+
+  const queuedReply = resolveDecisionPresentation({
+    decision: 'reply',
+    replies: [{ state: 'queued', action: 'message.reply', text: 'Sending' }],
+    tasks: [],
+  });
+  assert.equal(queuedReply.iconKind, 'spinner');
+  assert.equal(queuedReply.isRunning, true);
+  assert.equal(queuedReply.answerTone, 'tone-running');
+
+  const processingStarted = resolveDecisionPresentation({ decision: 'processing', started: true, replies: [], tasks: [] });
+  assert.equal(processingStarted.iconKind, 'spinner');
+  assert.equal(processingStarted.iconTone, 'running');
+  assert.equal(processingStarted.answerTone, 'tone-running');
+  assert.equal(processingStarted.bridgeTone, 'tone-running');
+  assert.equal(processingStarted.isRunning, true);
+  assert.equal(processingStarted.tagKind, 'processing');
+  assert.equal(processingStarted.tagTone, 'running');
+
+  const processingPending = resolveDecisionPresentation({ decision: 'processing', started: false, replies: [], tasks: [] });
+  assert.equal(processingPending.isRunning, true);
+  assert.equal(processingPending.tagKind, 'pending');
+  assert.equal(processingPending.iconKind, 'spinner');
+
+  const queued = resolveDecisionPresentation({ decision: 'queued', replies: [], tasks: [] });
+  assert.equal(queued.iconKind, 'clock');
+  assert.equal(queued.answerTone, 'tone-queued');
+  assert.equal(queued.isRunning, false);
+  assert.equal(queued.tagKind, 'queued');
+
+  const task = resolveDecisionPresentation({ decision: 'task', replies: [], tasks: [{ id: 't1', status: 'running' }] });
+  assert.equal(task.iconKind, 'dispatch');
+  assert.equal(task.iconTone, 'task');
+  assert.equal(task.answerTone, 'tone-task');
+  assert.equal(task.tagKind, 'task');
+  assert.equal(task.tagTone, 'task');
+
+  const taskFailedReply = resolveDecisionPresentation({
+    decision: 'task',
+    replies: [{ state: 'failed', action: 'message.reply', text: 'Ack failed' }],
+    tasks: [{ id: 't2', status: 'running' }],
+  });
+  assert.equal(taskFailedReply.iconKind, 'dispatch');
+  assert.equal(taskFailedReply.answerTone, 'tone-bad');
+  assert.equal(taskFailedReply.bridgeTone, 'tone-bad');
+  assert.equal(taskFailedReply.deliveryTone, 'bad');
+
+  const nullActionReply = resolveDecisionPresentation({
+    decision: 'reply',
+    replies: [{ state: 'sent', action: null, text: 'Legacy reply' }],
+    tasks: [],
+  });
+  assert.equal(nullActionReply.iconKind, 'check');
+  assert.equal(nullActionReply.answerTone, 'tone-reply');
+
+  const silent = resolveDecisionPresentation({ decision: 'silent', replies: [{ state: 'silent' }], tasks: [] });
+  assert.equal(silent.iconKind, 'silent');
+  assert.equal(silent.answerTone, 'tone-silent');
+  assert.equal(silent.isQuiet, true);
+  assert.equal(silent.tagKind, 'silent');
+
+  const reaction = resolveDecisionPresentation({ decision: 'reaction', replies: [{ state: 'sent', reaction: 'THUMBSUP' }], tasks: [] });
+  assert.equal(reaction.iconKind, 'smile');
+  assert.equal(reaction.answerTone, 'tone-reaction');
+  assert.equal(reaction.isQuiet, false);
+  assert.equal(reaction.tagKind, 'reaction');
+  assert.equal(reaction.deliveryTone, 'ok');
+
+  const reactionFailed = resolveDecisionPresentation({ decision: 'reaction', replies: [{ state: 'failed', reaction: 'THUMBSUP' }], tasks: [] });
+  assert.equal(reactionFailed.iconKind, 'error');
+  assert.equal(reactionFailed.iconTone, 'bad');
+  assert.equal(reactionFailed.answerTone, 'tone-bad');
+  assert.equal(reactionFailed.bridgeTone, 'tone-bad');
+  assert.equal(reactionFailed.tagKind, null);
+  assert.equal(reactionFailed.deliveryTone, 'bad');
+
+  const reactionQueued = resolveDecisionPresentation({ decision: 'reaction', replies: [{ state: 'queued', reaction: 'THUMBSUP' }], tasks: [] });
+  assert.equal(reactionQueued.iconKind, 'spinner');
+  assert.equal(reactionQueued.iconTone, 'running');
+  assert.equal(reactionQueued.answerTone, 'tone-running');
+  assert.equal(reactionQueued.isRunning, true);
+  assert.equal(reactionQueued.deliveryTone, 'running');
+
+  const reactionUncertain = resolveDecisionPresentation({ decision: 'reaction', replies: [{ state: 'uncertain', reaction: 'THUMBSUP' }], tasks: [] });
+  assert.equal(reactionUncertain.iconKind, 'warn');
+  assert.equal(reactionUncertain.answerTone, 'tone-warn');
+  assert.equal(reactionUncertain.deliveryTone, 'warn');
+
+  const covered = resolveDecisionPresentation({ decision: 'covered', replies: [], tasks: [] });
+  assert.equal(covered.iconKind, 'merge');
+  assert.equal(covered.answerTone, 'tone-covered');
+  assert.equal(covered.isQuiet, true);
+  assert.equal(covered.tagKind, 'covered');
+
+  const recorded = resolveDecisionPresentation({ decision: 'recorded', replies: [], tasks: [] });
+  assert.equal(recorded.iconKind, 'send');
+  assert.equal(recorded.iconTone, 'info');
+  assert.equal(recorded.answerTone, 'tone-info');
+  assert.equal(recorded.tagKind, 'recorded');
+
+  const missing = resolveDecisionPresentation({ decision: 'missing', replies: [], tasks: [] });
+  assert.equal(missing.iconKind, 'warn');
+  assert.equal(missing.answerTone, 'tone-warn');
+  assert.equal(missing.tagKind, 'warn');
+
+  const unrecorded = resolveDecisionPresentation({ decision: 'unrecorded', replies: [], tasks: [] });
+  assert.equal(unrecorded.kind, 'unrecorded');
+  assert.equal(unrecorded.iconKind, 'warn');
+  assert.equal(unrecorded.answerTone, 'tone-warn');
+  assert.equal(unrecorded.tagKind, 'warn');
 });
