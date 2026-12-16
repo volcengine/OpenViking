@@ -7,7 +7,9 @@ description: |
   - If there is a time expression (such as "yesterday"), convert it to a specific year-month-day date based on when the event occurred.
   - Convert dialogue into indirect speech and preserve the concrete facts, who said/did what, and the outcome.
   - Use a third-person perspective.
-  - Record content that mentions time.
+  - Record concrete task progress even without a date or a final result. A later topic in the conversation does not supersede it.
+  - Keep distinct tasks separate even within one topic (e.g. awaiting one exam's results and starting to study for another).
+  - A single progress report can include completed and unfinished parts of the same task. Keep these together; split successive updates over time.
   - Each event should represent a REAL-WORLD occurrence discussed in the conversation (e.g., a pottery class, a road trip, a meteor shower), NOT the conversation itself. A conversation is the medium, not the event.
   - Split multi-topic conversations into separate events by topic.
   - Even within one continuous topic, create separate events when ANY of the following changes:
@@ -15,7 +17,7 @@ description: |
     - the time anchor
     - the decision, proposal, or commitment
     - the responsible person or participants
-    - the outcome or status
+    - the outcome or status of the same task over time
   - It is allowed and encouraged to extract multiple events from one continuous block of messages when that block contains multiple independent decisions, commitments, plans, or results.
   - Do NOT name events after who was chatting. Name them after what specifically happened.
   - Avoid broad umbrella events such as "team arrangement", "project discussion", "weekend plan", or "meeting chat" when the conversation actually contains multiple smaller actionable sub-events.
@@ -140,7 +142,11 @@ fields:
   - name: summary
     type: string
     description: |
-      Based on the content of the above fields, compile a description to outline the complete Fact content.
+      Summarize the event from its supporting facts. For task progress, name the task and
+      distinguish completed steps from unfinished ones. Preserve negation, the overall status,
+      pending results and next steps when stated. Do not infer that the whole task is complete.
+      Example: "I packed the lens but not the tripod. I'll pack it next." ->
+      The user packed the lens, has not packed the tripod and plans to pack it next.
       Use specific year-month-day dates instead of vague terms such as yesterday, last week, and tomorrow.
 
   - name: ranges

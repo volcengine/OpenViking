@@ -3,6 +3,8 @@ description: |
   Third-party entity memory: stable cards for real people, organizations, places,
   works, media, products, animals/pets, programs, activities, and concepts the
   user mentions. Store what the entity is and its durable relations.
+  Distinguish facts about the object from the user's progress with it: a book's author
+  belongs on its card; the reader's stopping point belongs in EVENTS when enabled.
   Entity identity is the referenced real-world object, not its category or semantic
   similarity. Merge only explicit aliases of the same object. Distinct people, pets,
   works, artworks, products, possessions, places, events, and activities remain separate
