@@ -4,7 +4,10 @@ description: |
   Extract specific preferences the user has expressed across conversations.
   Each preference should be about a specific topic (not generic).
   Topics can be: code style, communication style, tools, workflow, food, commute, etc.
-  Store different topics as separate memory files, do NOT mix unrelated preferences.
+  Store different topics as separate memory files; do not mix unrelated preferences.
+  "Call me X" is a communication preference, not proof of a name. Keep X only in the
+  body, under a stable topic such as "form of address". Update that same preference
+  when it changes. Do not duplicate it in a profile or event.
   Keep independently changeable instructions separate, even when given together
   (e.g. presentation style vs. how to interpret statements).
   When a rule refers to a changing preference, record the dependency on the current
@@ -48,7 +51,9 @@ fields:
   - name: user
     type: string
     description: |
-      Username for the preference owner
+      Stable username for the preference owner. Do not use a requested form of address
+      as an identifier. Reuse the existing owner key, or use the speaker's stable ID
+      when no independent username is known.
     merge_op: immutable
 
   - name: topic

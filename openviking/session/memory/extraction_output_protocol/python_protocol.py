@@ -281,16 +281,21 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         if scope is None or "peer_id" not in identity_fields:
             return []
         self_rules = (
-            [f"  - Current self identity: use sdk.set_{type_alias}() without peer_id."]
+            [f"  - Current self identity: exactly one sdk.set_{type_alias}() call without peer_id."]
             if scope.user_ids
             else []
         )
         peer_rules = [
-            f"  - Current identity peer_id={peer_id!r}: use "
-            f"sdk.set_{type_alias}(peer_id={peer_id!r}, ...)."
+            f"  - Current identity peer_id={peer_id!r}: exactly one "
+            f"sdk.set_{type_alias}(peer_id={peer_id!r}, ...) call; combine every "
+            "person and section for this peer_id into that one content argument."
             for peer_id in scope.peer_ids
         ]
-        return [*self_rules, *peer_rules]
+        return [
+            "Only for identities that need a NEW record (skip all others):",
+            *self_rules,
+            *peer_rules,
+        ]
 
     def render_reference_rules(self, context: ExtractionOutputContext) -> str:
         if context.add_only:

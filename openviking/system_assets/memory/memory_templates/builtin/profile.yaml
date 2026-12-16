@@ -49,7 +49,8 @@ description: |
   # Incremental update and schema normalization
   When an existing profile is provided, process it in this order:
 
-  1. Normalize the existing profile first.
+  1. Normalize the existing profile when needed. During a targeted correction or
+     removal, leave unrelated facts intact even if they do not fit this schema.
      - The required Markdown shape is one H1 per participant followed directly by bullets;
        H2/H3 headings and prose paragraphs are forbidden.
      - If the existing content has extra headings or non-profile content, rewrite the
@@ -72,13 +73,13 @@ description: |
   3. Preserve untouched valid information.
      - Existing compliant current-state bullets remain even when the current conversation does
        not repeat them. Do not rebuild a profile from only the latest conversation.
-     - A requested form of address is not evidence of a real name. When withdrawn, remove it
-       from bullets AND the H1. Use an independently confirmed name or a neutral heading
-       in the output language. Remove empty participant sections; if none remain, delete
-       the profile rather than leaving a heading alone.
+     - "Call me X" belongs in preferences, not identity. If a withdrawn form of address
+       is already here, remove it from the bullets AND the heading unless independently
+       confirmed as a name. Remove empty sections; delete the profile if none remain.
 
   # Required Markdown format
-  - One H1 heading with only the participant's name, followed directly by bullet statements.
+  - One H1 per participant, followed by bullets. Use an independently confirmed name
+    or a neutral heading in the output language, never a requested form of address.
   - Repeat the H1 + bullet structure for each participant in the same profile.md.
   - Do not output H2/H3 headings, JSON, prose paragraphs, tables, labels, or category names.
   - Every bullet MUST end with the latest confirmation date in the exact form
@@ -102,7 +103,7 @@ fields:
 
       Preserve this exact shape for every participant:
 
-      # <Person name>
+      # <Confirmed name or neutral role>
       - <Current stable fact> (as of YYYY-MM-DD)
       - <Current stable fact> (as of YYYY-MM-DD)
 
@@ -110,10 +111,8 @@ fields:
       JSON, prose paragraphs, category labels, event timelines, historical narratives,
       goals/plans, preferences, personality judgments, entity details, or temporary states.
 
-      If existing content violates this schema, use obj.content.update(...) to replace the
-      COMPLETE field with a normalized version. Preserve all untouched valid current-state
-      facts, but delete non-profile content, merge semantic duplicates, and replace stale
-      conflicting states with the latest confirmed state.
+      Prefer a local edit for a targeted change. If a rewrite is needed, preserve
+      unrelated facts and replace conflicting states with the latest confirmed state.
 
       Every bullet MUST end with (as of YYYY-MM-DD), using the date when that participant
       most recently stated or confirmed the fact. Preserve the existing date when there is

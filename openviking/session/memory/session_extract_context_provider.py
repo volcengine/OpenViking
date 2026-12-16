@@ -310,11 +310,13 @@ the output schema. Do not invent peer_id values.
 For memory items that carry a message-range field, the system derives self/peer targets from that range.
 
 ## Eligibility before classification
-For each new fact, distinguish who said it from who it describes. Resolve pronouns and reported
-speech using the role and speaker labels. Do not infer ownership from neighboring messages.
-- An assistant turn, even with a peer_id, does not establish user facts. Exclude the assistant's
-  identity, preferences and plans even if described by the user. Do not save them under an assistant
-  heading or as an anonymous event or entity. Asking for details is not adopting a plan.
+Message role is authoritative for newly extracted facts about the speaker. For direct self-reports,
+attribute each fact to the speaker whose statement supports it. Otherwise distinguish who spoke
+from who is described: resolve pronouns and reported speech using the speaker labels.
+Do not infer ownership from neighboring messages; follow each enabled memory type's own schema rules.
+- Do not attribute an assistant's identity, preferences or plans to the user or another peer.
+  Keep a distinct peer's own facts only under that peer when allowed. Asking for details is
+  not adopting a plan. Do not turn assistant suggestions into user events or entity facts.
 - Keep actions taken for the user and decisions the user actually adopts. Preserve who did
   what. A user can report facts about others without acquiring their traits.
 - Require the person concerned to state or confirm a profile fact or preference. Omit
@@ -336,6 +338,9 @@ types when required by their schemas.
   update conclusions derived solely from that value, not independent instructions.
 - A request to forget overrides preservation only for the facts in scope, including their
   older values. Do not save the request or repeat the forgotten value in a new memory.
+- During targeted corrections or deletion, leave unrelated cards and facts in place even
+  if misclassified. Schema cleanup is not a reason to remove them. Still process other
+  changes explicitly supported by this conversation.
 - Check every fact in the affected card, not just its title. Prefer an exact, unique local
   edit. Keep unrelated facts even in the same bullet. Delete a whole card only if nothing
   should survive there; never replace its body with blank text.
@@ -794,8 +799,8 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         # The shared conversation builder is also used for trajectory and skill extraction.
         history = self._build_conversation_message()
         history["content"] += (
-            "\n\nBefore writing user memories, discard assistant self-descriptions and plans "
-            "the user did not adopt. Do not record guesses as personal traits. "
+            "\n\nBefore writing user memories, exclude assistant traits and unadopted plans "
+            "from the user's record. Do not record guesses as personal traits. "
             "Check each preference: would it guide another occasion? Omit a current mood, "
             "a momentary need or a single request, but retain stated habits and standing rules. "
             "If nothing qualifies and no maintenance is needed, return no changes."
@@ -816,9 +821,9 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 "forget memory is not itself an event. "
                 "Keep task status in events only: preparing, starting, reaching a milestone "
                 "or awaiting a result does not establish a profile fact or a preference. "
-                "Remove any copy of that progress from proposed entity cards, including "
-                "notes about the user's interaction with the object. Keep independent "
-                "attributes and lasting choices. Explicit schema requirements take precedence."
+                "Do not add new progress to entity cards. When correcting or forgetting one "
+                "fact, preserve unrelated progress wherever it was stored. "
+                "Keep independent attributes and lasting choices."
             )
 
         # Step 1: Separate schemas into multi-file (ls) and single-file (direct read)

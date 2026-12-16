@@ -12,6 +12,8 @@ description: |
   - Store task progress only here, never also as a personal trait, preference or object attribute. Keep independent facts in their own types.
   - A single progress report can include completed and unfinished parts of the same task. Keep these together; split successive updates over time.
   - Do not turn a profile fact, preference or memory maintenance request alone into an event.
+    Setting, changing or withdrawing a form of address and the assistant acknowledging
+    it are not real-world events. Do not include those turns in unrelated ChatLogs.
     Leave unrelated personal details out of event names and summaries as well as the supporting messages.
   - Each event should represent a REAL-WORLD occurrence discussed in the conversation (e.g., a pottery class, a road trip, a meteor shower), NOT the conversation itself. A conversation is the medium, not the event.
   - Split multi-topic conversations into separate events by topic.
