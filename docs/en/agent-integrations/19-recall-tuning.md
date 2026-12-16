@@ -35,6 +35,8 @@ These settings control automatic recall. Explicit MCP `search` calls use the arg
 
 Shared plugins read the `plugin` section in `ovcli.conf`; `plugin.<harness>` overrides a setting for one client. Environment variables take precedence; the older `OPENVIKING_RECALL_REWRITE` still works as an alias for `OPENVIKING_RECALL_COMPRESS`. See [Plugin settings](../configuration/02-client.md#plugin-settings). Restart the agent after changing settings so its hooks load the new configuration. These are plugin-client settings; the server's `ov.conf` does not need to change.
 
+To skip compression only for short prompts, set `recallCompressMinPromptChars` (environment variable `OPENVIKING_RECALL_COMPRESS_MIN_PROMPT_CHARS`). Below this character count, the hook injects the assembled context directly and skips both the local compressor and the server rewrite. Host-injected `<system-reminder>` blocks are excluded from the count. The default is `0`, so this threshold is disabled.
+
 ### Request timeout
 
 Query expansion, retrieval, and digest compression run in sequence. Query expansion defaults to a 5-second timeout (`retrieval.recall_intent_timeout_s`); digest rewriting defaults to 30 seconds (`retrieval.recall_rewrite_timeout_s`).
