@@ -12,7 +12,11 @@ from unittest.mock import AsyncMock, create_autospec
 
 import pytest
 
-from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
+from openviking.pyagfs.exceptions import (
+    AGFSAlreadyExistsError,
+    AGFSNotADirectoryError,
+    AGFSNotFoundError,
+)
 from openviking.server.identity import RequestContext, Role
 from openviking.service.session_service import SessionService
 from openviking.service.task_domain import TaskPatch
@@ -797,6 +801,34 @@ async def test_evict_expired_completed(already_missing, monkeypatch):
 
     assert (await tracker.delete_expired()).deleted_count == 1
     assert await tracker.get(task.task_id, **_owner_kwargs()) is None
+    assert path not in agfs.files
+
+
+async def test_delete_expired_skips_stray_files_in_storage_root():
+    """A stray file next to account dirs must not abort the cleanup pass."""
+
+    class StrayFileAgfs(_FakeAgfs):
+        def ls(self, path: str = "/"):
+            # Listing below a regular file raises, as real AGFS does.
+            if "backend_meta.json" in path or path.endswith("stray.json"):
+                raise AGFSNotADirectoryError(path)
+            return super().ls(path)
+
+    agfs = StrayFileAgfs()
+    writer = TaskTracker(store=PersistentTaskStore(agfs))
+    task = await writer.create("session_commit", **_owner_kwargs())
+    await writer.start(task.task_id)
+    await writer.complete(task.task_id, {})
+    path = f"/local/acme/_system/tasks/alice/{task.task_id}.json"
+    payload = json.loads(agfs.files[path])
+    payload["updated_at"] = time.time() - writer.TTL_COMPLETED - 1
+    agfs.files[path] = json.dumps(payload).encode()
+    # Stray files in the storage root and in the account's task root.
+    agfs.files["/local/backend_meta.json"] = b""
+    agfs.files["/local/acme/_system/tasks/stray.json"] = b"{}"
+
+    tracker = TaskTracker(store=PersistentTaskStore(agfs))
+    assert (await tracker.delete_expired()).deleted_count == 1
     assert path not in agfs.files
 
 

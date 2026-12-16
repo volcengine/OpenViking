@@ -19,7 +19,11 @@ from typing import Any, Dict, List, Optional, Protocol
 
 from openviking.pyagfs import AsyncAGFSClient
 from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
-from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
+from openviking.pyagfs.exceptions import (
+    AGFSAlreadyExistsError,
+    AGFSNotADirectoryError,
+    AGFSNotFoundError,
+)
 from openviking.service.task_domain import (
     ACTIVE_TASK_STATUSES,
     TERMINAL_TASK_STATUSES,
@@ -47,6 +51,21 @@ from openviking.service.task_tracker_concurrency import (
 )
 
 SYSTEM_TASK_ACCOUNT_ID = "_system"
+
+
+def _is_explicit_non_directory(entry: Dict[str, Any]) -> bool:
+    """True only when a listing entry is known not to be a directory.
+
+    AGFS listings spell the flag ``isDir`` while some fakes/backends use
+    ``is_dir``; a missing flag means "unknown" and must not skip the entry.
+    """
+
+    for key in ("isDir", "is_dir"):
+        if key in entry:
+            return entry[key] is False
+    return False
+
+
 SYSTEM_TASK_USER_ID = "root"
 TaskStatsSnapshot = Dict[str, Dict[str, int]]
 QueueWorkCounts = Dict[str, Dict[str, int]]
@@ -1759,9 +1778,12 @@ class PersistentTaskStore(TaskWorkStore):
             return [
                 str(item["name"])
                 for item in await self._ls(self._task_root_dir(account_id))
-                if item.get("name")
+                if item.get("name") and not _is_explicit_non_directory(item)
             ]
-        except (AGFSNotFoundError, FileNotFoundError):
+        except (AGFSNotFoundError, AGFSNotADirectoryError, FileNotFoundError):
+            # A stray regular file where the account/task directory should be
+            # (e.g. backend_meta.json in the storage root) has no task owners;
+            # it must not abort cleanup for every other account.
             return []
 
     async def _list_owner_payloads(self, account_id: str, user_id: str) -> List[Dict[str, Any]]:
@@ -1797,13 +1819,13 @@ class PersistentTaskStore(TaskWorkStore):
             return
         for account in accounts:
             raw_account_id = account.get("name")
-            if not raw_account_id:
+            if not raw_account_id or _is_explicit_non_directory(account):
                 continue
             account_id = str(raw_account_id)
             for user_id in await self._owner_users(account_id):
                 try:
                     entries = await self._ls(self._task_dir(account_id, user_id))
-                except (AGFSNotFoundError, FileNotFoundError):
+                except (AGFSNotFoundError, AGFSNotADirectoryError, FileNotFoundError):
                     continue
                 for item in entries:
                     path = item.get("path") or (
