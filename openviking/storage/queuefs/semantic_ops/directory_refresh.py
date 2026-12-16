@@ -28,6 +28,7 @@ async def enqueue_directory_refresh(
     propagate_to_parent: bool = True,
     dashboard_source_type: str = "",
     required: bool = False,
+    interactive: bool = False,
 ) -> tuple[FreshnessAction, str | None]:
     """Record directory changes and schedule a refresh when they reach the threshold."""
     from openviking.storage.queuefs import get_queue_manager
@@ -57,11 +58,17 @@ async def enqueue_directory_refresh(
         skip_vectorization=skip_vectorization,
         propagate_to_parent=propagate_to_parent,
         dashboard_source_type=dashboard_source_type,
+        interactive=interactive,
     )
 
     async def enqueue() -> dict[str, str]:
         queue_manager = get_queue_manager()
-        queue = queue_manager.get_queue(queue_manager.SEMANTIC, allow_create=True)
+        queue_name = (
+            getattr(queue_manager, "SEMANTIC_INTERACTIVE", queue_manager.SEMANTIC)
+            if interactive
+            else queue_manager.SEMANTIC
+        )
+        queue = queue_manager.get_queue(queue_name, allow_create=True)
         await queue.enqueue(message)
         return {"uri": directory_uri}
 

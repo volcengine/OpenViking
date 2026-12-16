@@ -931,12 +931,15 @@ class MemoryUpdater:
         registry: Optional[MemoryTypeRegistry] = None,
         vikingdb=None,
         transaction_handle: Any = None,
+        *,
+        interactive: bool = False,
     ):
         """Create a memory updater with an optional pathlock transaction handle."""
         self._viking_fs = None
         self._registry = registry
         self._vikingdb = vikingdb
         self._transaction_handle = transaction_handle
+        self._interactive = interactive
 
     def _get_viking_fs(self):
         """Get or create VikingFS instance."""
@@ -1417,7 +1420,12 @@ class MemoryUpdater:
             directory = uri.rsplit("/", 1)[0]
             directories[directory] = directories.get(directory, 0) + 1
         for directory, count in directories.items():
-            await enqueue_directory_refresh(directory, count, ctx=ctx)
+            await enqueue_directory_refresh(
+                directory,
+                count,
+                ctx=ctx,
+                **({"interactive": True} if self._interactive else {}),
+            )
 
     async def _invalid_replacement_sources(
         self,

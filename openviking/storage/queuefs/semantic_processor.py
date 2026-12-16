@@ -186,6 +186,9 @@ class SemanticProcessor(DequeueHandlerBase):
     def set_vlm_resolver(self, resolver: VLMResolver) -> None:
         self._vlm_resolver = resolver
 
+    def set_runtime_config_manager(self, manager: Any) -> None:
+        self._runtime_config_manager = manager
+
     @property
     def inline_embedding_writer(self) -> EmbeddingWriter:
         if self._write_embedding is None:
@@ -380,7 +383,12 @@ class SemanticProcessor(DequeueHandlerBase):
 
         queue_manager = get_queue_manager()
         if queue_manager is not None:
-            semantic_queue = queue_manager.get_queue(queue_manager.SEMANTIC)
+            queue_name = (
+                getattr(queue_manager, "SEMANTIC_INTERACTIVE", queue_manager.SEMANTIC)
+                if msg.interactive
+                else queue_manager.SEMANTIC
+            )
+            semantic_queue = queue_manager.get_queue(queue_name)
             if enqueue is None:
                 await semantic_queue.enqueue(msg)
             else:
@@ -430,7 +438,11 @@ class SemanticProcessor(DequeueHandlerBase):
         work: SemanticMessageWork,
     ) -> ProcessResult:
         if isinstance(error, HandoffRecoveryBlocked):
-            payload = await prepare_handoff_retry(msg, error, queue="Semantic")
+            payload = await prepare_handoff_retry(
+                msg,
+                error,
+                queue="Semantic-Interactive" if msg.interactive else "Semantic",
+            )
             if payload is None:
                 self._merge_request_stats(msg.telemetry_id, error_count=1)
                 await self._cleanup_local_artifact(msg)
@@ -486,6 +498,7 @@ class SemanticProcessor(DequeueHandlerBase):
             or get_dashboard_token_source_type(generation_trigger=msg.generation_trigger)
             or "",
             required=msg.generation_trigger in _REQUIRED_DIRECTORY_REFRESH_TRIGGERS,
+            interactive=msg.interactive,
         )
 
     def _message_work(
@@ -863,6 +876,7 @@ class SemanticProcessor(DequeueHandlerBase):
                                     or "",
                                     required=msg.generation_trigger
                                     in _REQUIRED_DIRECTORY_REFRESH_TRIGGERS,
+                                    interactive=msg.interactive,
                                 )
                             elif not executor.stale and msg.aggregate_directory:
                                 write_result = getattr(

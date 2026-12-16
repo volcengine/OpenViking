@@ -439,7 +439,7 @@ def collect_queue_work_errors(result: Optional[Dict[str, Any]]) -> list[Dict[str
     if not isinstance(queue_status, dict):
         return []
     collected: list[Dict[str, Any]] = []
-    for stage_name in ("Semantic", "Embedding"):
+    for stage_name in ("Semantic", "Semantic-Interactive", "Embedding"):
         stage = queue_status.get(stage_name)
         if isinstance(stage, dict) and isinstance(stage.get("errors"), (list, tuple)):
             collected.extend(project_work_error(item) for item in stage["errors"])
@@ -561,17 +561,19 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
         summary = summarize_works(works)
         projected = {
             queue_name: queue_result(summary.queues.get(queue_name))
-            for queue_name in ("Semantic", "Embedding")
+            for queue_name in ("Semantic", "Semantic-Interactive", "Embedding")
         }
         if any(work.queue_name in projected for work in works):
             task.result["queue_status"] = projected
-        for queue_name, field_name in (
-            ("Semantic", "semantic_status"),
-            ("Embedding", "vector_status"),
+        for field_name, queue_names in (
+            ("semantic_status", ("Semantic", "Semantic-Interactive")),
+            ("vector_status", ("Embedding",)),
         ):
             if task.result.get(field_name) == "queued":
                 task.result[field_name] = (
-                    "failed" if projected[queue_name]["error_count"] else "complete"
+                    "failed"
+                    if any(projected[queue_name]["error_count"] for queue_name in queue_names)
+                    else "complete"
                 )
         if task.status == TaskStatus.FAILED and not (
             isinstance(task.result.get("code"), str) and task.result["code"]
