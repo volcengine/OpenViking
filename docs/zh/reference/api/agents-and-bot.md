@@ -182,6 +182,7 @@ curl "http://localhost:1933/api/v1/compile/config?compile_name=research-summary"
 | `instruction` | Body | string \| null | 否 | `null` | 替换已保存指令 |
 | `args` | Body | object \| null | 否 | `null` | Runtime 参数（勿放 `auto_update`/`update_schedule`；子树未变时保留已加密私有字段） |
 | `update_schedule` | Body | object \| null | 否 | 原计划 | 顶层定时计划（`frequency`，可选 `weekday`、`hour`、`minute`） |
+| `expected_revision` | Body | string \| null | 否 | `null` | 传入配置的 `revision` 用于并发冲突校验；若执行输入或调度配置已变更则返回 `409` 且不修改原配置（省略则跳过校验） |
 | `updated_by` | Body | string \| null | 否 | 调用方 `user_id` | 变更操作人 ID（≤ 255 Unicode 字符） |
 
 **请求示例**

@@ -35,7 +35,7 @@ description: 将 Claude Code、Codex、聊天应用与 SDK 接入 OpenViking 网
 
 ### 覆盖上下文配置 {#override-profile-settings}
 
-配置开启**允许客户端覆盖设置**（默认开启）时，客户端可在新对话首个请求中通过 `X-OpenViking-Context` 发送 JSON 对象修改配置项，如 `{"recall":false}` 或 `{"disabled_tools":["forget","set_acl"]}`。工具权限只能收窄不能放宽，且无法修改 `name`、`client_overrides`、`seal_secrets`、`enroll_tool_secrets`。详见[客户端覆盖设置](studio-management.md#client-overrides)。
+配置开启**允许客户端覆盖设置**（默认开启）时，客户端可在新对话首个请求中通过 `X-OpenViking-Context` 发送 JSON 对象修改配置项，如 `{"recall":false}` 或 `{"disabled_tools":["rm","mv"]}`。工具权限只能收窄不能放宽，且无法修改 `name`、`client_overrides`、`seal_secrets`、`enroll_tool_secrets`。详见[客户端覆盖设置](studio-management.md#client-overrides)。
 
 ### 按 Peer 区分记忆 {#peer}
 
@@ -250,9 +250,9 @@ client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway
 - **检索与历史**：`find`、`search`、`grep`、`glob`、`session_history`
 - **浏览与读取**：`list`、`tree`、`read`
 - **写入与导入**：`remember`、`write`、`edit`、`add_resource`、`add_skill`
-- **删除与权限**：`forget`、`set_acl`（另有 `download`，返回一次性 `curl` 命令，需客户端具备 shell 工具）
+- **文件操作**：`rm`、`mv`（另有 `download`，返回一次性 `curl` 命令，需客户端具备 shell 工具）
 
-> **警告**：勾选的工具**不经过客户端权限确认**即直接执行，含写入与删除工具（`forget`、`set_acl`）。新建配置默认全选（约占 3,500 输入 Token），请在**上下文配置 → OpenViking 工具**中取消不需要或高风险的工具（聊天应用建议至少取消 `forget` 与 `set_acl`）。需要逐次审批时请改用 [Agent 插件](../overview.md)或 [MCP](../mcp.md)。
+> **警告**：勾选的工具**不经过客户端权限确认**即直接执行，含写入与删除工具（`rm`、`mv`）。新建配置默认全选（约占 3,500 输入 Token），请在**上下文配置 → OpenViking 工具**中取消不需要或高风险的工具（聊天应用建议至少取消 `rm` 与 `mv`；旧版配置若 `disabled_tools` 含 `forget`，升级后会自动同时禁用 `rm` 与 `mv`，可在 Studio 中分别开启）。需要逐次审批时请改用 [Agent 插件](../overview.md)或 [MCP](../mcp.md)。
 
 root 用户在 Studio 查看工具说明：OpenViking 不允许 root 密钥拉取工具列表，请先在该账号签发一把网关密钥（或以用户/账号管理员登录）以加载工具清单。
 

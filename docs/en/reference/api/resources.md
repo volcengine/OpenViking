@@ -346,7 +346,7 @@ curl -X POST http://localhost:1933/api/v1/content/reindex \
 Manage recurring sync schedules created via `POST /api/v1/resources` (`watch_interval > 0`):
 - **Ownership**: Only one native Watch may own a resolved target per account, even while paused (duplicates return `409 CONFLICT`). Connector Watches may share targets and do not block `mkdir`/`rm`/`mv`/`cp`; running native Watches retain occupancy protection until the active run settles.
 - **Dual-key addressing**: Every single-watch endpoint accepts `{task_id}` (optional `?to_uri=` cross-check; mismatch returns `400`) or `?to_uri={to_uri}` (`409 CONFLICT` if multiple accessible Watches share that target). Missing or unauthorized tasks return `404`.
-- **Lifecycle**: Re-importing never updates or resumes an existing Watch. Pausing (`is_active: false`) keeps `watch_interval` intact and still allows manual `trigger`. Deleting a Watch removes only its schedule, not imported content. MCP exposes `list_watches()` and `cancel_watch(to_uri=...)` only.
+- **Lifecycle**: Re-importing never updates or resumes an existing Watch. Pausing (`is_active: false`) keeps `watch_interval` intact and still allows manual `trigger`. Deleting a Watch removes only its schedule, not imported content. Manage watches via REST `/api/v1/watches` or `ov task watch` (`add_resource` via MCP still creates a Watch when `watch_interval > 0`).
 
 ### List or Lookup Watches
 

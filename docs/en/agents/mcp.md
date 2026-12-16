@@ -120,7 +120,7 @@ Save — you are the only thing that saves
 
 ## Available MCP Tools {#available-mcp-tools}
 
-The connected server's `tools/list` response is authoritative. On commercial VikingDB, pass `search_as_item=true` in list mode to `find` or `search` for item roots (see [Retrieval API](../reference/api/retrieval.md)); `add_resource` accepts `as_item` and `item_attrs`.
+The open-source OpenViking server provides **18 built-in MCP tools**; check the connected server's `tools/list` response to confirm what your deployment offers. On commercial VikingDB, pass `search_as_item=true` in list mode to `find` or `search` for item roots (see [Retrieval API](../reference/api/retrieval.md)); `add_resource` accepts `as_item` and `item_attrs`.
 
 <div v-pre>
 
@@ -130,7 +130,6 @@ The connected server's `tools/list` response is authoritative. On commercial Vik
 | `invoke_mcp_tool` | Execute an upstream tool chosen via `find_mcp_tools`; preserves `content`, `structuredContent`, and `isError` without retries | `tool_uri`, `arguments`, `timeout_seconds` (default 60) |
 | `find` | Fast semantic search without session context. `context_type="skill"` alone returns one package-level hit pointing to `SKILL.md` across user and account (`viking://agent/skills`) skills | `query`, `target_uri`, `limit`, `min_score`, `level`, `context_type`, `tags` (`k=v`), `read_content`, `events_time_decay_protection` |
 | `search` | Deep semantic search. `mode="context"` assembles injection-ready context (replaces `recall`); `list` mode also merges skill packages after `limit` | `query`, `mode` (`list`/`context`), `target_uri` (list), `session_id`, `limit`, `min_score`, `level` (list), `context_type`, `tags`, `events_time_decay_protection`, plus context-mode `quotas`, `purpose`, `max_tokens`, `detail` / `detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, `other_peer_penalty` / `other_peer_penalties`, `rewrite` (`off`/`auto`) |
-| `rule_search` | Retrieve active Rules for a concrete task context (caller still evaluates `applies_when` and `exception`) | `task_context`, `rule_probability_threshold` (default `0.65`) |
 | `read` | Read one or more `viking://` URIs. Returns native MCP image blocks (PNG/JPEG/GIF/WebP) and audio blocks (WAV/MP3/FLAC/OGG/M4A); videos and other known binary file types (such as PDFs, Office documents, or archives) are rejected with a hint to use `download` or `ov get` | `uri` or `uris`, `offset`, `limit` (lines), `raw` |
 | `download` | Return a short-lived single-use `curl` URL for the original bytes of a single file (any type; directories unsupported) | `uri` |
 | `list` | List directory entries with available summaries (up to 256 chars) | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`, `tags`, `include_tags` |
@@ -140,67 +139,43 @@ The connected server's `tools/list` response is authoritative. On commercial Vik
 | `edit` | Replace an exact string in an existing `viking://` file (fails without modifying if missing or ambiguous) | `uri`, `old_string`, `new_string`, `replace_all`, `wait` |
 | `add_resource` | Ingest a remote URL directly or return a one-shot upload URL for a local file | `path`, `temp_file_id`, `description`, `watch_interval` (minutes), `processing_mode` (`semantic_and_vectors` or `vectors_only`), `to`, `parent`, `tags` / `tag_mode`, `args` (e.g. `parse_mode`, Feishu tokens), `acl` |
 | `add_skill` | Create, install, or replace a skill from `SKILL.md` text, Git/GitHub tree URL, or local file/directory/zip | `data` or `path`, `skills`, `target_uri` (`viking://agent/skills` shares with account), `list_only` |
-| `list_watches` | List auto-refresh watch tasks visible to the caller | none |
-| `cancel_watch` | Delete a watch task by target URI (use REST `/api/v1/watches/*` or `ov task watch` for pause/resume/update) | `to_uri` |
 | `grep` | Regex search across `viking://` files | `uri`, `pattern` (string or array), `case_insensitive`, `node_limit`, `tags`, `include_tags` |
 | `glob` | Match files by glob pattern | `pattern`, `uri`, `node_limit` |
 | `session_history` | Read-only lookup into saved session archives, live tail, and full tool outputs | `action` (`search`/`read`/`overview`), `session`, `query`, `role`, `from_id`/`to_id`, `id`, `before`/`after`, `offset`, `limit` |
-| `forget` | Delete any `viking://` URI (non-recursive unless `recursive=true`; remove skills with `ov skills remove` or `DELETE /api/v1/skills/{name}` to also clean privacy config) | `uri`, `recursive` |
-| `health` | Check OpenViking server health | none |
-| `privacy_tree` | List saved credential metadata and references without plaintext values | `category` |
-| `privacy_resolve` | Resolve one complete <code v-pre>{{ov_privacy:...}}</code> placeholder (or field-level Privacy URI) to its active plaintext value | `reference` |
-| `privacy_upsert` | Atomically create or merge user-supplied credential fields; returns metadata and references only | `category`, `target_key`, `values` |
-| `list_users` | List user IDs in the caller's account (credentials excluded unless `include_credentials=true`, subject to role rules) | `query`, `limit` (100), `page` (1), `include_credentials` (`false`) |
-| `list_groups` | List group IDs in the caller's account without membership | none |
-| `get_acl` | Read direct, inherited, and effective ACL (requires resource `manage` or account `ADMIN`) | `uri` |
-| `set_acl` | Update shared resource ACL (`inherit` or `restricted`) | `uri`, `acl` |
+| `rm` | Delete immediately with the same scope and permission checks as legacy `forget`. To uninstall a skill and clean its privacy config, use `ov skills remove` or `DELETE /api/v1/skills/{name}` | `uri`, `recursive` (default `false`) |
+| `mv` | Move or rename an ordinary resource or memory. Pass the full destination URI including the final name; merges directories and overwrites matching files like `ov mv` | `from_uri`, `to_uri` |
 
 </div>
 
 **URI & ingestion notes:**
 - Use the home alias `viking://~` (expands to `viking://user/<current-user>`). Legacy uid-less paths like `viking://user/memories/...` are rejected; see [Viking URI](../concepts/viking-uri.md).
 - `processing_mode="vectors_only"` skips VLM semantic generation (`.abstract.md` / `.overview.md`) and only vectorizes current files.
-- Feishu/Lark imports without `args.feishu_access_token` keep the app/tenant-token behavior and support watches. One-time user-token imports pass only `args.feishu_access_token`; user-token watches must also pass `args.feishu_refresh_token` and use server-side application credentials (the configured app must match the issuer of the user token).
+- `add_resource` still creates a Watch when `watch_interval > 0`; manage existing watches via `ov task watch` or [Resources & Watches API](../reference/api/resources.md).
+- Feishu/Lark imports without `args.feishu_access_token` keep the app/tenant-token behavior and support watches. One-time user-token imports pass only `args.feishu_access_token`; user-token watches must also pass `args.feishu_refresh_token` and use server-side application credentials (or request-level `feishu_app_id`/`feishu_app_secret` matching the issuing app).
 
 ## Key Tool Workflows
 
-### Saved Credentials (`privacy_*`)
+### Before Deleting and Moving (`rm`, `mv`)
 
-When a skill or document contains a placeholder such as <code v-pre>{{ov_privacy:alice:viking://~/privacy/credential/github#/values/pat}}</code>, call `privacy_resolve` with the complete placeholder (excluding surrounding text like `Bearer`):
+- `rm` deletes immediately. Show the user the exact URI and scope and wait for approval before calling it; set `recursive=true` only with explicit approval to delete the entire directory and its contents. If the result is unclear, inspect with `list` instead of retrying blindly.
+- `mv` accepts only paths below resource and memory roots; moving a resource into memories does not transfer its Watch subscriptions.
 
-```json
-{
-  "name": "privacy_resolve",
-  "arguments": {
-    "reference": "{{ov_privacy:alice:viking://~/privacy/credential/github#/values/pat}}"
-  }
-}
-```
+### Migrating MCP Calls After an Upgrade
 
-Resolution uses the active version and rejects another owner's reference (even for administrators). Save user-supplied tokens with `privacy_upsert(category="credential", target_key="github", values={"pat": "..."})`. Never echo resolved plaintext back into chat or stored memories—keep references instead.
+After upgrading the open-source server, refresh your client's tool list (OpenViking Gateway caches the server catalog for 5 minutes and keeps per-session tool lists; start a new session after refresh):
 
-### Permissions and Sharing (`list_users`, `get_acl`, `set_acl`)
+- **`forget` → `rm` / `mv`**: Open-source `/mcp` replaces `forget` with `rm` (same `uri`/`recursive` params) and adds `mv` (older or commercial deployments may still offer `forget`). In gateway profiles, legacy `disabled_tools: ["forget"]` automatically disables both `rm` and `mv` after upgrade; disabling `rm` also blocks `forget` on older servers.
+- **11 tools dropped from open-source `/mcp`**:
+  - `list_watches` / `cancel_watch` → `ov task watch ls` / `ov task watch rm <task-or-uri>`
+  - `health` → `ov health` or `GET /health`
+  - `list_users` / `list_groups` → [Admin API](../reference/api/admin.md) (`include_credentials=false` to omit keys; listing groups requires `ROOT`/`ADMIN`)
+  - `rule_search` → Python SDK `client.rule_search(task_context=...)` or [`POST /api/v1/rules/search`](../reference/api/rules.md) (neither `find` nor `search` performs rule checks)
+  - `get_acl` / `set_acl` → `ov acl get <uri>` / `ov acl set`, or [ACL API](../reference/api/acl.md)
+  - `privacy_tree` / `privacy_resolve` / `privacy_upsert` → `ov privacy tree --references`, `ov privacy resolve` (prefer `ov privacy run --env` to keep plaintext out of chat), `ov privacy upsert --field`, or [Privacy API](../reference/api/privacy.md) (`GET /api/v1/privacy-configs/tree?category=auto` & `PATCH /api/v1/privacy-configs/credential/<target>`)
 
-`list_users` and `list_groups` are scoped to the caller's account. With `include_credentials=true`, `ROOT` sees available plaintext keys, `ADMIN` sees its own key plus masked `key_prefix` values, `USER` (personal API key) sees only its own key/prefix, and OAuth or trusted-mode callers receive no credentials.
+### Resource Permissions on Write
 
-`get_acl` and `set_acl` require resource `manage` permission (or account `ADMIN`). `write` and `add_resource` also accept an optional `acl` object:
-
-```json
-{
-  "uri": "viking://resources/project-a",
-  "acl": {
-    "acl_mode": "restricted",
-    "entries": [
-      {
-        "principal": "user:bob",
-        "level": "read"
-      }
-    ]
-  }
-}
-```
-
-Reset inheritance with `{"acl_mode": "inherit", "entries": []}`. Failed calls return MCP `isError=true` with business codes such as `PERMISSION_DENIED`.
+`write` and `add_resource` still accept an optional `acl` object (requires `manage` on an existing target or inherited from the parent for a new target; omitting `acl` preserves existing permissions or inherits on creation). Failed calls return MCP `isError=true` with business codes such as `PERMISSION_DENIED`.
 
 ### Local File Upload, Download, and `OPENVIKING_PUBLIC_BASE_URL`
 

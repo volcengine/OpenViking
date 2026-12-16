@@ -21,7 +21,11 @@ from openviking.core.namespace import (
     uri_leaf_name,
     uri_parts,
 )
-from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
+from openviking.core.namespace_policy import (
+    NamespaceProcessingMode,
+    is_system_context_quotas_uri,
+    namespace_policy_for_uri,
+)
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
 from openviking.observability.reporting.facts import (
     emit_file_change,
@@ -259,6 +263,15 @@ class _OpsMixin:
         await self._notify_post_write(uri, ctx)
         return result
 
+    def _invalidate_strategy_caches(self, uri: str, ctx: Optional[RequestContext]) -> None:
+        if is_system_context_quotas_uri(uri):
+            from openviking.retrieve.context_assembler.quota_config import (
+                invalidate_retrieval_quota_config,
+            )
+
+            real_ctx = self._ctx_or_default(ctx)
+            invalidate_retrieval_quota_config(self, real_ctx.account_id)
+
     async def _notify_post_write(
         self,
         uri: str,
@@ -271,6 +284,7 @@ class _OpsMixin:
         failures are logged and must not turn a successful write into an API
         failure. A disabled hook returns before reading the clock or doing I/O.
         """
+        self._invalidate_strategy_caches(uri, ctx)
         hook = getattr(self, "_post_write_hook", None)
         if hook is None:
             return
@@ -440,6 +454,7 @@ class _OpsMixin:
                     )
                 raise
             # Add estimated_deleted_count to the result
+            self._invalidate_strategy_caches(target_uri, ctx)
             emit_file_change(target_uri, ctx, "deleted", is_dir=is_dir)
             if isinstance(result, dict):
                 result["estimated_deleted_count"] = estimated_count
@@ -609,6 +624,7 @@ class _OpsMixin:
                     "restored": vector_result.restored,
                     "batches": vector_result.batches,
                 }
+            self._invalidate_strategy_caches(new_uri, ctx)
             report_copied_files(
                 manifest, observed_targets, ctx, copy_semantic_sidecars=copy_semantic_sidecars
             )
@@ -898,7 +914,7 @@ class _OpsMixin:
         """Move file/directory while extending an optional outer pathlock lease.
 
         Implemented as cp + rm to avoid lock files being carried by FS mv.
-        On VectorDB update failure the copy is cleaned up so the source stays intact.
+        On VectorDB update failure, keep the source and remove only newly created targets.
         """
 
         old_uri = self._normalize_transfer_uri(old_uri)
@@ -1028,16 +1044,27 @@ class _OpsMixin:
                 elif vector_mode != "none":
                     raise ValueError(f"unsupported move vector mode: {vector_mode}")
             except Exception:
-                try:
-                    await self._cleanup_transfer_target(
-                        new_path, is_dir=is_dir, ctx=ctx, lease_ref=lease
-                    )
-                except Exception as _log_error:
-                    logger.info(
-                        "Failed to clean move target %s error_type=%s",
-                        safe_uri_for_log(str(new_uri)),
-                        type(_log_error).__name__,
-                    )
+                # A merge may have copied into an existing tree. Delete only the
+                # roots of new subtrees, never a pre-existing destination.
+                existing_dirs = {e.target_path for e in manifest if e.is_dir and e.target_exists}
+                for entry in manifest:
+                    if entry.target_exists:
+                        continue
+                    if (
+                        entry.target_path != new_path
+                        and self._transfer_parent_path(entry.target_path) not in existing_dirs
+                    ):
+                        continue
+                    try:
+                        await self._cleanup_transfer_target(
+                            entry.target_path, is_dir=entry.is_dir, ctx=ctx, lease_ref=lease
+                        )
+                    except Exception as cleanup_error:
+                        logger.info(
+                            "Failed to clean move target %s error_type=%s",
+                            safe_uri_for_log(entry.target_uri),
+                            type(cleanup_error).__name__,
+                        )
                 raise
 
             # Old mv semantics: source deletion is the last step, with no copy-back on failure.
@@ -1069,6 +1096,8 @@ class _OpsMixin:
                 type("directory" if is_dir else "file").__name__,
                 safe_path_for_log(str(is_dir)),
             )
+            self._invalidate_strategy_caches(old_uri, ctx)
+            self._invalidate_strategy_caches(new_uri, ctx)
             emit_file_change(
                 new_uri, ctx, "modified", old_uri=old_uri, is_dir=is_dir, operation="move"
             )

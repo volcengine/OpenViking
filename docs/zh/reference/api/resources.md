@@ -346,7 +346,7 @@ curl -X POST http://localhost:1933/api/v1/content/reindex \
 管理通过 `POST /api/v1/resources`（`watch_interval > 0`）创建的定时同步任务：
 - **目标占用**：同账号内同一解析目标只允许一个原生 Watch，即使已暂停也占用（冲突返回 `409 CONFLICT`）。Connector Watch 可与任意 Watch 共享目标且不阻塞 `mkdir`/`rm`/`mv`/`cp`；运行中的原生 Watch 保持占用保护直至当前轮次结束。
 - **双键定位**：所有单任务端点支持路径 `{task_id}`（可选 `?to_uri=` 交叉校验，不一致返回 `400`）或 `?to_uri={to_uri}`（多个可访问 Watch 共享目标时返回 `409 CONFLICT`）。任务不存在或无权访问均返回 `404`。
-- **生命周期**：重新导入不会更新或恢复已有 Watch；暂停（`is_active: false`）保留 `watch_interval` 且仍允许手动 `trigger`；删除 Watch 仅移除定时计划，保留已导入资源。MCP 仅暴露 `list_watches()` 与 `cancel_watch(to_uri=...)`。
+- **生命周期**：重新导入不会更新或恢复已有 Watch；暂停（`is_active: false`）保留 `watch_interval` 且仍允许手动 `trigger`；删除 Watch 仅移除定时计划，保留已导入资源。请通过 REST `/api/v1/watches` 或 `ov task watch` 管理 Watch（MCP 的 `add_resource` 传 `watch_interval > 0` 仍可创建 Watch）。
 
 ### 列出或按 URI 查询 Watch
 

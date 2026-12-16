@@ -35,7 +35,7 @@ When an upstream is configured with **Each client sends its own key** (`auth_mod
 
 ### Override context profile settings {#override-profile-settings}
 
-When **Let clients override settings** is on in the profile (default), a client can override profile fields for a **new conversation** using a JSON object in `X-OpenViking-Context`, e.g. `{"recall":false}` or `{"disabled_tools":["forget","set_acl"]}`. Overrides can only narrow tools (never enable tools withheld by the profile) and cannot change `name`, `client_overrides`, `seal_secrets`, or `enroll_tool_secrets`. See [Client overrides](studio-management.md#client-overrides).
+When **Let clients override settings** is on in the profile (default), a client can override profile fields for a **new conversation** using a JSON object in `X-OpenViking-Context`, e.g. `{"recall":false}` or `{"disabled_tools":["rm","mv"]}`. Overrides can only narrow tools (never enable tools withheld by the profile) and cannot change `name`, `client_overrides`, `seal_secrets`, or `enroll_tool_secrets`. See [Client overrides](studio-management.md#client-overrides).
 
 ### Tell memory apart by peer {#peer}
 
@@ -250,9 +250,9 @@ The tool list comes directly from your OpenViking server's MCP tools (prefixed `
 - **Search & history**: `find`, `search`, `grep`, `glob`, `session_history`
 - **Browse & read**: `list`, `tree`, `read`
 - **Write & import**: `remember`, `write`, `edit`, `add_resource`, `add_skill`
-- **Delete & ACL**: `forget`, `set_acl` (plus `download`, which returns a one-time `curl` command requiring a client shell tool)
+- **Files**: `rm`, `mv` (plus `download`, which returns a one-time `curl` command requiring a client shell tool)
 
-> **Warning**: Selected tools execute **without client permission prompts**, including write/delete tools (`forget`, `set_acl`). New profiles select every tool by default (~3,500 input tokens for the full set). Uncheck unnecessary or destructive tools in **Profiles → OpenViking tools** (especially `forget` and `set_acl` for chat apps). If you need per-call user approval, use an [agent plugin](../overview.md) or [MCP](../mcp.md).
+> **Warning**: Selected tools execute **without client permission prompts**, including write/delete tools (`rm`, `mv`). New profiles select every tool by default (~3,500 input tokens for the full set). Uncheck unnecessary or destructive tools in **Profiles → OpenViking tools** (especially `rm` and `mv` for chat apps; legacy profiles with `forget` in `disabled_tools` automatically disable both `rm` and `mv` after upgrade, and Studio lets you enable them independently). If you need per-call user approval, use an [agent plugin](../overview.md) or [MCP](../mcp.md).
 
 Note for `root` in Studio: OpenViking does not accept root keys for tool discovery; issue at least one gateway key in the account (or sign in as a user/account admin) so Studio can load the tool list.
 

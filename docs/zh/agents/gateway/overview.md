@@ -254,7 +254,7 @@ OpenViking 密钥记录在使用期间剩余时间不足 `session_ttl_seconds` �
 
 ### 新 Token、工具调用与流式输出 {#new-tokens-and-tools}
 
-- **自动登记**：探测到的新 Token 会以自动名称（如 `github-k3j2m8`）存入 Privacy 的 `auto` 分类（单次封存调用上限 1,024 个新值），网关会提醒模型用 `privacy_upsert` 将非一次性密钥改存到 `credential`（同时删除 `auto` 条目）。撤销误报可执行 `ov privacy delete auto <target> --yes` 并将值加入 `never_mask`（见[安全与隐私](../../concepts/security-and-privacy.md)）。
+- **自动登记**：探测到的新 Token 会以自动名称（如 `github-k3j2m8`）存入 Privacy 的 `auto` 分类（单次封存调用上限 1,024 个新值），网关会向模型提供引用并提示通过 `ov privacy upsert credential <target> --field <field>='<reference>'` 将可复用密钥改存到 `credential`（同时删除 `auto` 条目）；无 CLI 时宿主可直接调用 `GET /api/v1/privacy-configs/tree?category=auto` 与 `PATCH /api/v1/privacy-configs/credential/<target>`（仅靠 MCP 无法管理凭据）。撤销误报可执行 `ov privacy delete auto <target> --yes` 并将值加入 `never_mask`（见[安全与隐私](../../concepts/security-and-privacy.md)）。
 - **工具调用还原真值（启封）**：客户端工具参数中的引用在返回客户端前替换为真值；助手正文、网关自身记录、名称包含 `openviking` 的工具以及 `ov privacy` 命令保留引用不还原真值。已失效的引用保持原样，不报错。
 - **流式输出**：工具参数不再逐段流式输出，收齐完整参数后再下发；普通正文照常流式返回。
 - **请求日志计数**：仅记录 `secrets_sealed`、`secrets_enrolled`、`secrets_unsealed`、`seal_calls`、`seal_cache_hits`、`seal_ms`，不记录真值或引用。封存结果仅缓存在网关进程内存（每进程上限 64 MiB），单次调用超时 10 秒。

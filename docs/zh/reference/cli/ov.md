@@ -178,8 +178,10 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 | 命令 | 语法与主要选项 | 用途 |
 |---|---|---|
 | `ov compile`（一次性运行） | `ov compile --from <uri,...> --to <uri> --skill <uri\|memory> [--instruction <text>] [--args <json>]` | 提交一次性编译任务（使用 `--skill memory` 时省略 `--from` 对 `--to` 原地整理） |
-| `ov compile --compile-name` | `ov compile --compile-name <name> [--args <json>]` | 运行已保存的持久化编译配置（不可与 `--from`、`--to`、`--skill`、`--instruction` 同时使用） |
+| `ov compile --compile-name` | `ov compile --compile-name <name> [--idempotency-key <key>] [--args <json>]` | 运行已保存的持久化编译配置（超时重试请复用同一 `--idempotency-key`；不可与 `--from`、`--to`、`--skill`、`--instruction` 同时使用） |
 | `ov compile create` | `ov compile create --compile-name <name> --from <uri,...> --to <uri> --skill <uri> [--instruction <text>] [--args <json>]` | 保存命名编译配置但不立即执行 |
+| `ov compile list` / `get` / `update` | `ov compile list [--compile-name <name>] [--scope account] [--limit 20] [--cursor <c>]`；`ov compile get <name>`；`ov compile update <name> [--auto-update true\|false] [--update-schedule <json>] [--args <json>] [--unset-arg <key>]` | 列出、查看与增量更新已保存配置（自动携带 `revision` 检测并发修改，`--unset-arg` 移除顶层参数键） |
+| `ov compile runs` | `ov compile runs list <name> [--limit 5] [--cursor <c>]`；`ov compile runs get <name> <task_id>`；`ov compile runs outputs <name> <task_id> [--limit 20] [--cursor <c>]` | 查看运行历史、任务状态与生成产物列表 |
 | `ov compile memory` | `ov compile memory [--to viking://~/memories] [--instruction <text>] [--args <json>]` | 原地整理已有记忆 |
 
 ## 快照与 OVPack 迁移

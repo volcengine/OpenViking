@@ -182,6 +182,7 @@ Replaces mutable settings for an existing configuration without starting a run o
 | `instruction` | Body | string \| null | No | `null` | Replaces saved instructions |
 | `args` | Body | object \| null | No | `null` | Runtime args (must not include `auto_update`/`update_schedule`; redacted private subtrees persist unless that subtree changes) |
 | `update_schedule` | Body | object \| null | No | Saved schedule | Top-level schedule (`frequency`, optional `weekday`, `hour`, `minute`) |
+| `expected_revision` | Body | string \| null | No | `null` | Pass saved `revision` for optimistic concurrency control; returns `409` without modifying if execution inputs or scheduling settings changed (omitting skips the check) |
 | `updated_by` | Body | string \| null | No | Caller `user_id` | Audit user ID (≤ 255 Unicode chars) |
 
 **Request**
