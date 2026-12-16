@@ -10,9 +10,9 @@ from vikingbot.agent.tools.base import Tool
 from vikingbot.agent.tools.compile import CompileChildTool, CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.agent.tools.registry import ToolRegistry
+from vikingbot.compile.loop import CompileReadTool
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT
 from vikingbot.compile.renderer import validate_resource_markdown
-from vikingbot.compile.simple import CompileReadTool
 from vikingbot.compile.skill_resources import EvidenceReader
 
 

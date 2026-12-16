@@ -23,8 +23,8 @@ from vikingbot.agent.tools.base import MultimodalToolResult, ToolContext
 from vikingbot.agent.tools.compile import CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.bus.queue import MessageBus
-from vikingbot.compile import simple
 from vikingbot.compile.hashing import content_hash
+from vikingbot.compile.loop import CompileLoop, record_system_prompts
 from vikingbot.compile.models import CompileFailure, CompileLimits, SanitizedCompileRequest
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.service import BotCompileService, _CompileProvider
@@ -43,7 +43,6 @@ from openviking.utils.image_input import (
     MAX_IMAGE_INPUT_DOWNLOAD_BYTES,
 )
 from openviking.utils.media_limits import DEFAULT_IMAGE_PREVIEW_MAX_DIMENSION
-from openviking_cli.exceptions import NotFoundError
 
 URI = "viking://resources/cedar/diagram.png"
 TEXT = "viking://resources/cedar/notes.md"
@@ -72,7 +71,7 @@ async def runtime(request, tmp_path):
     manager = SimpleNamespace(
         get_sandbox=AsyncMock(return_value=sandbox), to_workspace_id=lambda key: "compile-image"
     )
-    loop = simple.CompileLoop(
+    loop = CompileLoop(
         conversation_key=key,
         bus=MessageBus(),
         provider=_CompileProvider(provider, asyncio.Semaphore(1)),
@@ -269,7 +268,7 @@ async def test_compile_records_distinct_system_prompts_across_workers(runtime, t
 
     async def capture(worker, content):
         with pipeline.loop.capture_system_prompts(pipeline.session_key, worker=worker):
-            await simple.record_system_prompts([{"role": "system", "content": content}])
+            await record_system_prompts([{"role": "system", "content": content}])
 
     await asyncio.gather(capture("a", "compile"), capture("b", "compile"))
     await capture("b", "summarize")
@@ -554,42 +553,6 @@ async def test_compile_resizes_when_full_resolution_encoding_exceeds_budget(
     assert len(data) <= budget
     with Image.open(BytesIO(data)) as preview:
         assert preview.size == (900, 500)
-
-
-async def test_simple_compile_multi_read_preserves_images_and_per_uri_errors(runtime):
-    pipeline, png = runtime
-    client = pipeline.client
-    target = pipeline.target + "/findings.md"
-    client.read_raw.side_effect = NotFoundError("missing")
-    client.write = AsyncMock(return_value={"uri": target, "content_updated": True})
-
-    async def run_agent(*, tool_registry, **kwargs):
-        reader = tool_registry.get("openviking_multi_read")
-        context = ToolContext()
-        missing = "viking://resources/cedar/missing.md"
-        client.read_content.side_effect = FileNotFoundError(missing)
-        result = await reader.execute(context, uris=[URI, missing])
-        assert isinstance(result, MultimodalToolResult)
-        assert URI in result.text and missing in result.text.errors
-        assert _inline_media_bytes([{"content": result.content}]) == len(png)
-        assert (await reader.execute(context, uris=[missing])).startswith("Error:")
-        writer = tool_registry.get("openviking_write")
-        await writer.execute(context, path="findings.md", content=f"[Source]({URI})")
-        return "Done.", None, [], {}, 1
-
-    pipeline.loop._run_agent_loop = run_agent
-    result = await simple.run(
-        pipeline.loop,
-        client,
-        pipeline.request,
-        pipeline.request.from_,
-        pipeline.skill,
-        pipeline.session_key,
-        {},
-        AsyncMock(),
-        {},
-    )
-    assert result.created == [target]
 
 
 @pytest.mark.asyncio

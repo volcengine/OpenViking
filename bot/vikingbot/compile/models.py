@@ -14,7 +14,8 @@ DEFAULT_COMPILE_INSTRUCTION = (
     "Follow the loaded Skill's instructions to transform the provided source materials "
     "into the outputs required by the Skill."
 )
-DEFAULT_SIMPLE_AGENT_ITERATIONS = 150
+# A requested worker turn budget never falls below this floor.
+LOOP_TURN_FLOOR = 150
 COMPILE_STAGING_ROOT = "__compile_staging__"
 COMPILE_DRAFT_ROOT = f"{COMPILE_STAGING_ROOT}/drafts"
 OKF_VERSION = "0.1"
@@ -28,10 +29,7 @@ class CompileLimits(BaseModel):
 
     # Source text plus repeated context in one shard. A shard is one Map worker's assignment.
     shard_chars: int = Field(default=40_000, ge=1)
-    simple_agent_iterations: int = Field(
-        default=DEFAULT_SIMPLE_AGENT_ITERATIONS, ge=1, description="Simple compile rounds."
-    )
-    # Maximum model turns, including tool calls and corrections, per complex assignment.
+    # Maximum model turns, including tool calls and corrections, per worker.
     subagent_iterations: int = Field(default=70, ge=1)
     # Per-task Map workers, also used for Resource source subagents.
     source_concurrency: int = Field(default=6, ge=1)
@@ -74,8 +72,8 @@ class SanitizedCompileRequest(BaseModel):
     skill: str
     # The OV service freezes the directory plan before submitting this execution.
     changes: dict[str, Any] | None = None
-    # Effective per-task Simple round limit; None uses the service's configured limit.
-    loop_turn: int | None = Field(default=None, ge=DEFAULT_SIMPLE_AGENT_ITERATIONS)
+    # Requested minimum turn budget of each worker; None uses the service's default.
+    loop_turn: int | None = Field(default=None, ge=LOOP_TURN_FLOOR)
     # First task ID of an existing compile conversation, or None to start one.
     conversation_id: str | None = None
 
@@ -195,6 +193,7 @@ __all__ = [
     "CompileSessionRequest",
     "CompileTask",
     "DEFAULT_COMPILE_INSTRUCTION",
+    "LOOP_TURN_FLOOR",
     "OKF_VERSION",
     "SanitizedCompileRequest",
     "TERMINAL_STATUSES",

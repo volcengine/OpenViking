@@ -11,7 +11,6 @@ import uuid
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
-from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Mapping
@@ -27,12 +26,13 @@ from openviking.utils.path_safety import (
 from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.utils.config.vlm_config import VLMConfig
 from vikingbot.agent.loop import AgentLoop
-from vikingbot.compile import file_ops, simple
+from vikingbot.compile import file_ops
 from vikingbot.compile.hashing import content_hash
+from vikingbot.compile.loop import CompileLoop, record_system_prompts
 from vikingbot.compile.models import (
     COMPILE_STAGING_ROOT,
     DEFAULT_COMPILE_INSTRUCTION,
-    DEFAULT_SIMPLE_AGENT_ITERATIONS,
+    LOOP_TURN_FLOOR,
     TERMINAL_STATUSES,
     CompileAccepted,
     CompileErrorInfo,
@@ -61,14 +61,6 @@ from vikingbot.providers.base import LLMProvider, LLMResponse, LLMStreamEvent
 from vikingbot.sandbox import SandboxManager
 from vikingbot.sandbox.base import SandboxBackend as WorkspaceSandbox
 
-_COMPILE_ISOLATED_EXEC_BACKENDS = frozenset(
-    {
-        SandboxBackend.SRT,
-        SandboxBackend.DOCKER,
-        SandboxBackend.OPENSANDBOX,
-        SandboxBackend.AIOSANDBOX,
-    }
-)
 _SKILL_EXCLUDED_FILES = frozenset(
     {".abstract.md", ".overview.md", ".relations.json", ".source.json"}
 )
@@ -146,11 +138,6 @@ async def _await_with_hard_timeout(
         raise asyncio.TimeoutError
 
 
-@dataclass(frozen=True)
-class CompileCapabilities:
-    exec_enabled: bool
-
-
 class _CompileProvider(LLMProvider):
     """Record outgoing compile prompts and share model-call capacity across tasks."""
 
@@ -162,13 +149,13 @@ class _CompileProvider(LLMProvider):
     async def chat(self, *args: Any, **kwargs: Any) -> LLMResponse:
         """Forward a request under the shared capacity limit."""
         async with self._slots:
-            await simple.record_system_prompts(args[0] if args else kwargs["messages"])
+            await record_system_prompts(args[0] if args else kwargs["messages"])
             return await self._provider.chat(*args, **kwargs)
 
     async def chat_stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[LLMStreamEvent]:
         """Hold capacity until the stream closes."""
         async with self._slots:
-            await simple.record_system_prompts(args[0] if args else kwargs["messages"])
+            await record_system_prompts(args[0] if args else kwargs["messages"])
             async with aclosing(self._provider.chat_stream(*args, **kwargs)) as stream:
                 async for event in stream:
                     yield event
@@ -287,7 +274,7 @@ class BotCompileService:
                 task_id=task_id,
                 principal_scope=principal_scope,
                 sanitized_request=normalized_request,
-                meta={"mode": self.config.compile.mode},
+                meta={},
                 status="accepted",
                 stage="queued",
                 created_at=now,
@@ -400,9 +387,6 @@ class BotCompileService:
             outcome["result"] = task.public_dict()["result"]
         if task.error:
             outcome["error"] = task.error.model_dump()
-        for field in ("outputs", "unconfirmed"):
-            if task.meta.get(field):
-                outcome[field] = task.meta[field]
         if published_drafts:
             outcome["published_drafts"] = published_drafts
         if task.meta.get("drafts_preserved") is not None:
@@ -472,17 +456,6 @@ class BotCompileService:
         ov_server = getattr(self.config, "ov_server", None)
         return str(getattr(ov_server, "effective_auth_mode", "") or "").strip().lower()
 
-    def _compile_capabilities(self) -> CompileCapabilities:
-        sandbox = getattr(self.config, "sandbox", None)
-        try:
-            backend = SandboxBackend(getattr(sandbox, "backend", None))
-        except (TypeError, ValueError):
-            return CompileCapabilities(exec_enabled=False)
-        if backend == SandboxBackend.DIRECT:
-            direct = sandbox.backends.direct
-            return CompileCapabilities(exec_enabled=direct.allow_exec and direct.allow_compile_exec)
-        return CompileCapabilities(exec_enabled=backend in _COMPILE_ISOLATED_EXEC_BACKENDS)
-
     async def _prune_terminal_tasks(self) -> None:
         await self.store.prune_terminal(
             retention_seconds=self.limits.terminal_task_retention_seconds,
@@ -539,12 +512,8 @@ class BotCompileService:
                 )
         loop_turn = None
         requested_turns = args.get("loop_turn")
-        if (
-            self.config.compile.mode == "simple"
-            and type(requested_turns) is int
-            and requested_turns > 0
-        ):
-            loop_turn = max(DEFAULT_SIMPLE_AGENT_ITERATIONS, requested_turns)
+        if type(requested_turns) is int and requested_turns > 0:
+            loop_turn = max(LOOP_TURN_FLOOR, requested_turns)
         changes = args.get("changes")
         if changes is not None:
             valid = (
@@ -753,10 +722,6 @@ class BotCompileService:
             }
         )
         task_config.sandbox.mode = SandboxMode.PER_SESSION
-        if target_type in {"resource", "skill"}:
-            task_config.agents = task_config.agents.model_copy(
-                update={"subagent_max_concurrency": self.limits.source_concurrency}
-            )
         workspace_parent = self.config.bot_data_path / "compile_workspaces" / task_id
         if task_config.uses_managed_opensandbox:
             workspace_parent = task_config.opensandbox_workspaces_path / "compile" / task_id
@@ -775,7 +740,6 @@ class BotCompileService:
             await self._set_state(task_id, status="running", stage="collecting_context")
             client = await VikingClient.create(connection=connection, config=self.config)
             task = await self.store.get(task_id)
-            simple_mode = task.meta["mode"] == "simple"
             skill_text = await client.read_raw(f"{request.skill}/SKILL.md")
             if not skill_text.strip():
                 raise ValueError("Compile Skill is empty")
@@ -803,47 +767,10 @@ class BotCompileService:
                 "sandbox_manager": sandbox_manager,
                 "config": task_config,
             }
-            if simple_mode:
-                await self._set_state(task_id, status="running", stage="agent")
-                loop = simple.CompileLoop(
-                    max_iterations=request.loop_turn or self.limits.simple_agent_iterations,
-                    memory_window=self.agent_loop.memory_window,
-                    **loop_args,
-                )
-
-                async def save_progress(writer):
-                    """Persist acknowledged and in-flight target URIs across cancellation or restart."""
-
-                    def record(task):
-                        task.meta["outputs"] = dict(writer.outcomes)
-                        task.meta["unconfirmed"] = sorted(writer.unconfirmed)
-
-                    await self.store.update(task_id, record)
-
-                result = await simple.run(
-                    loop,
-                    client,
-                    request,
-                    request.from_,
-                    skill_text,
-                    session_key,
-                    connection,
-                    save_progress,
-                    agent_usage,
-                    exec_enabled=self._compile_capabilities().exec_enabled,
-                )
-
-                def finish(task):
-                    if task.status == "running":
-                        task.status = task.stage = "completed"
-                        task.result = result
-
-                await self._finish_task(task_id, finish)
-                return
             pipeline = Pipeline(
                 client=client,
                 sandbox=sandbox,
-                loop=simple.CompileLoop(**loop_args),
+                loop=CompileLoop(**loop_args),
                 session_key=session_key,
                 connection=connection,
                 limits=self.limits,

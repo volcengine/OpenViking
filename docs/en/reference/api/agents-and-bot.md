@@ -88,7 +88,7 @@ For [rule compilation](rules.md), set `to` to `viking://~/memories/rules` and su
 | `X-Request-Id` | Header | string | No | `null` | Request correlation ID forwarded to Runtime as `X-Tt-Logid` |
 | `compile_name` | Body | string | Conditional | `null` | Saved configuration name (send only `compile_name` and optional `args`) |
 | `from` / `to` / `skill` / `instruction` | Body | array / string | Conditional | `null` | [Rule inputs](rules.md) or deprecated one-off full inputs (cannot be combined with `compile_name`) |
-| `args` | Body | object | No | `null` | Optional `session-id` (resume local conversation), `loop_turn` (Simple mode max rounds `max(150, loop_turn)`), and GLOBAL-only `owner_user_id`; rejects schedule controls and server-owned keys (`mode`, `last_compile_time`, `changes`) |
+| `args` | Body | object | No | `null` | Optional `session-id` (resume local conversation), `loop_turn` (turn budget of every compile worker `max(150, loop_turn)`), and GLOBAL-only `owner_user_id`; rejects schedule controls and server-owned keys (`mode`, `last_compile_time`, `changes`) |
 
 **Request**
 

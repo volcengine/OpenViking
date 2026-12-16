@@ -180,7 +180,8 @@ class Pipeline:
                 publish_events=False,
                 inject_write_experience=False,
                 require_natural_completion=True,
-                max_iterations=max_iterations or self.limits.subagent_iterations,
+                max_iterations=max_iterations
+                or max(self.limits.subagent_iterations, self.request.loop_turn or 0),
                 agent_id=worker.get("worker", stage),
                 channel_metadata=metadata,
                 on_plain_text=on_plain_text,

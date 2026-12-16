@@ -325,13 +325,9 @@ export OPENVIKING_CONFIG_FILE=/path/to/ov.conf
 | `bot.heartbeat.interval_seconds` | `600` | 心跳间隔 |
 | `bot.mode` | `normal` | 可选 `normal`、`readonly`、`debug` |
 
-### 编译执行模式
+### 编译执行
 
-Python VikingBot 的 `/runtime/v1/tasks` 默认使用 `bot.compile.mode = "simple"`。每个任务启动一个 AgentLoop，按 Skill 和 instruction 分页读取源，边读边向目标目录写入单个文本文件。增量任务还可以读取源快照之间的差异。simple 支持资源和 memory 目标。发布 Skill 包或使用原有编译流程，请在 `ov.conf` 中显式配置 complex：
-
-```json
-{ "bot": { "compile": { "mode": "complex" } } }
-```
+Python VikingBot 的 `/runtime/v1/tasks` 一律以管线执行编译：读取来源，按 `bot.compile.shard_chars` 把来源打包成分片，每个分片交给一个 worker，worker 按 Skill 写出 Markdown 草稿。分片多于一个时，管线在发布前对草稿分组、合并。管线校验页面后统一发布，Skill 要求根索引时由管线写出 `index.md`。worker 没有 shell。增量任务读取源快照之间的差异。支持 resource、memory 和 Skill 包三类目标。
 
 ### OpenViking 召回配置
 
