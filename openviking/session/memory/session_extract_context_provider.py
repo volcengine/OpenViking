@@ -312,15 +312,16 @@ For memory items that carry a message-range field, the system derives self/peer 
 ## Eligibility before classification
 For each new fact, distinguish who said it from who it describes. Resolve pronouns and reported
 speech using the role and speaker labels. Do not infer ownership from neighboring messages.
-- The assistant is not a user or peer. Exclude the assistant's own identity, preferences and
-  plans from user memory, even if described by the user. Do not save them under an assistant
+- An assistant turn, even with a peer_id, does not establish user facts. Exclude the assistant's
+  identity, preferences and plans even if described by the user. Do not save them under an assistant
   heading or as an anonymous event or entity. Asking for details is not adopting a plan.
 - Keep actions taken for the user and decisions the user actually adopts. Preserve who did
   what. A user can report facts about others without acquiring their traits.
 - Require the person concerned to state or confirm a profile fact or preference. Omit
   tentative self-descriptions from profiles: "might be" does not mean "is slightly".
-  Do not infer personality from preferences or turn unconfirmed suggestions, one-off requests
-  or temporary states into habits. Keep explicit standing instructions even if stated once.
+  Do not infer personality from preferences. Omit unconfirmed suggestions, one-off requests
+  and temporary states from preferences, even under a dated or temporary heading.
+  Keep explicit standing instructions and habitual choices even if stated once.
 Follow each enabled memory type's own schema rules for the remaining facts.
 
 Facts already stored in pre-fetched or explicitly read memories remain valid sources for
@@ -785,6 +786,8 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         history["content"] += (
             "\n\nBefore writing user memories, discard assistant self-descriptions and plans "
             "the user did not adopt. Do not record guesses as personal traits. "
+            "Check each preference: would it guide another occasion? Omit a current mood, "
+            "a momentary need or a single request, but retain stated habits and standing rules. "
             "If nothing qualifies and no maintenance is needed, return no changes."
         )
         pre_fetch_messages = [history]

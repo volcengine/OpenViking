@@ -86,7 +86,7 @@ class TestProviderInstruction:
         assert "Peer Memory" in instruction
         assert "who said it from who it describes" in instruction
         assert "attribute each fact to the speaker" not in instruction
-        assert "The assistant is not a user or peer" in instruction
+        assert "even with a peer_id, does not establish user facts" in instruction
         assert "decisions the user actually adopts" in instruction
         assert "unconfirmed suggestions" in instruction
         assert "tentative self-descriptions" in instruction
@@ -121,6 +121,7 @@ class TestProviderInstruction:
         assert "[user][alex]: What about you?" in shared
         assert "[assistant][assistant]: I enjoy jazz." in shared
         assert "discard assistant self-descriptions" in history[len(shared) :]
+        assert "would it guide another occasion?" in history[len(shared) :]
         assert "return no changes" in history[len(shared) :]
         assert provider._build_conversation_message()["content"] == shared
 
