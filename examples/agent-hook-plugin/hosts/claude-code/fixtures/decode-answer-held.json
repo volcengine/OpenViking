@@ -11,7 +11,8 @@
     }
   },
   "cursor": {
-    "capturedTurnCount": 6
+    "capturedTurnCount": 6,
+    "turnScheme": 2
   },
   "messages": [
     {
