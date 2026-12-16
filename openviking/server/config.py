@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Server configuration for OpenViking HTTP Server."""
 
-import json
 import re
 import sys
 from collections.abc import Mapping
@@ -21,7 +20,6 @@ from pydantic import (
     model_validator,
 )
 
-from openviking.scheduling.expiry.config import ExpiryCacheConfig
 from openviking.server.auth.ldap_config import LDAPConfig
 from openviking.server.auth.oidc_config import OIDCConfig
 from openviking.server.identity import AuthMode
@@ -45,7 +43,6 @@ from openviking_cli.utils.config.consts import (
 )
 from openviking_cli.utils.config.meta_store_config import HTTPMetaStoreParams, MetaStoreConfig
 from openviking_cli.utils.config.pack_config import PackConfig as PackConfig
-from openviking_cli.utils.config.ttl_config import TTLConfig
 
 logger = get_logger(__name__)
 
@@ -175,7 +172,6 @@ class UserConfig(BaseModel):
 
     add_targets: AddTargetsConfig = Field(default_factory=AddTargetsConfig)
     memory_policy: Optional[UserMemoryPolicy] = None
-    ttl: Optional[TTLConfig] = None
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
     team_compile_status: Literal["open", "closed", "suspend"] = "closed"
     agent_evolution: DeprecatedUserAgentEvolutionConfig = Field(
@@ -188,8 +184,6 @@ class UserConfig(BaseModel):
         """Restore persisted values without applying configuration input validators."""
         config = cls.model_construct(**payload)
         config.add_targets = AddTargetsConfig.model_construct(**payload.get("add_targets", {}))
-        if config.ttl is not None:
-            config.ttl = TTLConfig.model_construct(**payload["ttl"])
         config.privacy = PrivacyConfig.model_construct(**payload.get("privacy", {}))
         if config.privacy.custom_rules is not None:
             config.privacy.custom_rules = [
@@ -205,19 +199,14 @@ class UserSettingsPatch(BaseModel):
 
     add_targets: Optional[AddTargetsConfig] = None
     memory_policy: Optional[UserMemoryPolicy] = None
-    ttl: Optional[TTLConfig] = None
     privacy: Optional[PrivacyConfig] = None
     team_compile_status: Literal["open", "closed", "suspend"] = "closed"
 
 
 def validate_config_input(
     settings: Mapping[str, Any] | UserConfig | UserSettingsPatch | None = None,
-    content: Optional[str] = None,
 ) -> None:
     """Check submitted configuration against the running server's capabilities."""
-    from openviking.ttl.wiring import ttl_config_supported
-    from openviking_cli.exceptions import UnimplementedError
-
     if isinstance(settings, (UserConfig, UserSettingsPatch)):
         settings = settings.model_dump(by_alias=True, exclude_unset=True)
         memory_types = (settings.get("memory_policy") or {}).get("memory_types")
@@ -228,17 +217,6 @@ def validate_config_input(
             MemoryPolicy(memory_types=set(memory_types)).validate_memory_types(
                 set(get_default_registry().list_names(include_disabled=False))
             )
-    file_settings = None
-    if content is not None:
-        try:
-            file_settings = json.loads(content.lstrip("\ufeff"))
-        except (TypeError, ValueError):
-            pass  # The startup-file parser reports malformed JSON.
-    has_ttl = (settings is not None and "ttl" in settings) or (
-        isinstance(file_settings, dict) and "ttl" in file_settings
-    )
-    if has_ttl and not ttl_config_supported():
-        raise UnimplementedError("Redis-backed TTL is not enabled in this deployment.")
 
 
 class UserConfigDefaults(UserConfig):
@@ -373,33 +351,6 @@ class UsageReporterConfig(BaseModel):
     enabled: bool = False
     extractors: List[Literal["memory_usage"]] = Field(default_factory=lambda: ["memory_usage"])
     sinks: List[UsageReporterSinkConfig] = Field(default_factory=list)
-
-
-class TTLAdapterConfig(BaseModel):
-    """Opt-in CacheRuntime-backed directory TTL configuration.
-
-    Uses the built-in implementation, supplied with its ResourceID and
-    writer/reader role through ``config``. ``cache`` selects the RAGFS-owned
-    named Runtime. Unset or disabled leaves all TTL hooks inactive.
-    """
-
-    enabled: bool = False
-    cache: ExpiryCacheConfig = Field(default_factory=lambda: ExpiryCacheConfig(instance="default"))
-    config: Dict[str, object] = Field(default_factory=dict)
-
-    @model_validator(mode="after")
-    def reject_legacy_redis_config(self) -> "TTLAdapterConfig":
-        """Require directory TTL Redis settings to live in the selected Runtime."""
-        if "redis" in self.config:
-            raise ValueError(
-                "ttl_adapter.config.redis is not supported; configure "
-                "cache.instances.<name>.params and ttl_adapter.cache.instance"
-            )
-        return self
-
-    @property
-    def writer_enabled(self) -> bool:
-        return self.enabled and bool(self.config.get("writer", True))
 
 
 class TraceDumpBodyConfig(BaseModel):
@@ -549,8 +500,6 @@ class ServerConfig(BaseModel):
     trusted_identity_pending_max_size: int = Field(10_000, gt=0)
     observability: ObservabilityConfig = Field(default_factory=ObservabilityConfig)
     usage_reporter: UsageReporterConfig = Field(default_factory=UsageReporterConfig)
-    # Built-in Redis TTL; disabled unless explicitly configured.
-    ttl_adapter: Optional[TTLAdapterConfig] = None
     # Public-facing base URL emitted in MCP-issued upload instructions. See
     # ``openviking.server.mcp_endpoint._resolve_public_base_url`` for the full
     # resolution chain: env var > this field > X-Forwarded-Host/Proto > Host header

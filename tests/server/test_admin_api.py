@@ -2142,11 +2142,7 @@ async def test_create_user_paths_accept_initial_user_config(
 async def test_user_settings_preserve_policy_inheritance_backup_and_sparse_updates(
     lightweight_admin_client, lightweight_admin_app, monkeypatch
 ):
-    from openviking.ttl import wiring
-    from openviking.ttl.runtime import DirectoryTTL
-    from openviking.ttl.tests.test_support import FakeredisCacheRuntime
     from openviking_cli.exceptions import PermissionDeniedError
-    from openviking_cli.utils.config.open_viking_config import set_openviking_config
 
     client = lightweight_admin_client
     acct = _uid()
@@ -2216,216 +2212,148 @@ async def test_user_settings_preserve_policy_inheritance_backup_and_sparse_updat
             denied = await client.request(method, target, headers=headers, **body)
             assert denied.status_code == 403, denied.text
             assert fs.files == before
-    monkeypatch.setattr(wiring, "_adapter", None)
-    before = dict(fs.files)
-    rejected = await client.patch(url, json={"ttl": {"sessions": 7}}, headers=user_headers)
-    assert rejected.status_code == 501 and fs.files == before
-
-    engine = DirectoryTTL(
-        resource_id="settings-contract",
-        cache_runtime=FakeredisCacheRuntime(),
-        timezone_name="UTC",
+    patched = await client.patch(
+        url,
+        json={
+            "add_targets": {"resource_uri": "viking://~/peers/first/resources/project-a"},
+            "memory_policy": {"memory_types": ["experiences"]},
+            "privacy": {
+                "mode": "auto",
+                "custom_rules": [{"id": "corp", "prefix": "corp_", "min_length": 12}],
+            },
+        },
+        headers=user_headers,
     )
-    engine.bind_runtime(service, lightweight_admin_app.state.api_key_manager)
-    monkeypatch.setattr(wiring, "_adapter", engine)
-    previous_config = get_openviking_config()
-    try:
-        await service.runtime_config_manager.patch_cluster({"ttl": {"global": 60, "sessions": 30}})
-        configured = await client.patch(
-            f"/api/v1/admin/accounts/{acct}/configuration",
-            json={"settings": {"ttl": {"global": 45, "peer_events": 14}}},
-            headers=root_headers(),
-        )
-        assert configured.status_code == 200, configured.text
-        patched = await client.patch(
-            url,
-            json={
-                "add_targets": {"resource_uri": "viking://~/peers/first/resources/project-a"},
-                "memory_policy": {"memory_types": ["experiences"]},
-                "privacy": {
-                    "mode": "auto",
-                    "custom_rules": [{"id": "corp", "prefix": "corp_", "min_length": 12}],
-                },
-                "ttl": {"sessions": 7, "peer_events": 3, "user_events": "disabled"},
-            },
-            headers=user_headers,
-        )
-        assert patched.status_code == 200, patched.text
-        loaded = await client.get(url, headers=user_headers)
-        assert loaded.status_code == 200, loaded.text
-        settings = loaded.json()["result"]
-        admin_view = await client.get(url, headers=admin_headers)
-        assert admin_view.status_code == 200 and admin_view.json()["result"] == settings
-        assert settings["add_targets"] == {
-            "resource_uri": "viking://user/bob/peers/first/resources/project-a",
-            "skill_uri": "viking://user/bob/skills",
-        }
-        assert settings["ttl"] == {"sessions": 7, "peer_events": 3, "user_events": "disabled"}
-        assert settings["memory_policy"]["memory_types"] == ["cases", "experiences", "trajectories"]
-        persisted = await read_user_config(fs, user_ctx)
-        assert persisted.ttl.sessions == 7
-        assert persisted.memory_policy["memory_types"] == settings["memory_policy"]["memory_types"]
-        assert settings["privacy"]["mode"] == "auto" and settings["privacy"]["restore"] is False
-        assert persisted.privacy.model_dump(exclude_none=True) == {
-            "mode": "auto",
-            "custom_rules": [{"id": "corp", "prefix": "corp_", "min_length": 12}],
-        }
-        before_rules = dict(fs.files)
-        rejected_rules = await client.patch(
-            url,
-            headers=user_headers,
-            json={
-                "privacy": {
-                    "custom_rules": [
-                        {"id": f"costly{i}", "regex": "[a-z0-9]{100000}"} for i in range(20)
-                    ]
-                }
-            },
-        )
-        assert rejected_rules.status_code == 422, rejected_rules.text
-        assert "compiled size budget" in rejected_rules.text
-        assert fs.files == before_rules
-        backup = json.loads(fs.files[user_config_backup_uri(user_ctx)])
-        assert backup["memory_policy"]["memory_types"] == ["profile"]
-        assert persisted.add_targets.resource_uri == settings["add_targets"]["resource_uri"]
-        assert persisted.add_targets.skill_uri is None
+    assert patched.status_code == 200, patched.text
+    loaded = await client.get(url, headers=user_headers)
+    assert loaded.status_code == 200, loaded.text
+    settings = loaded.json()["result"]
+    admin_view = await client.get(url, headers=admin_headers)
+    assert admin_view.status_code == 200 and admin_view.json()["result"] == settings
+    assert settings["add_targets"] == {
+        "resource_uri": "viking://user/bob/peers/first/resources/project-a",
+        "skill_uri": "viking://user/bob/skills",
+    }
+    assert settings["memory_policy"]["memory_types"] == ["cases", "experiences", "trajectories"]
+    persisted = await read_user_config(fs, user_ctx)
+    assert persisted.memory_policy["memory_types"] == settings["memory_policy"]["memory_types"]
+    assert settings["privacy"]["mode"] == "auto" and settings["privacy"]["restore"] is False
+    assert persisted.privacy.model_dump(exclude_none=True) == {
+        "mode": "auto",
+        "custom_rules": [{"id": "corp", "prefix": "corp_", "min_length": 12}],
+    }
+    before_rules = dict(fs.files)
+    rejected_rules = await client.patch(
+        url,
+        headers=user_headers,
+        json={
+            "privacy": {
+                "custom_rules": [
+                    {"id": f"costly{i}", "regex": "[a-z0-9]{100000}"} for i in range(20)
+                ]
+            }
+        },
+    )
+    assert rejected_rules.status_code == 422, rejected_rules.text
+    assert "compiled size budget" in rejected_rules.text
+    assert fs.files == before_rules
+    backup = json.loads(fs.files[user_config_backup_uri(user_ctx)])
+    assert backup["memory_policy"]["memory_types"] == ["profile"]
+    assert persisted.add_targets.resource_uri == settings["add_targets"]["resource_uri"]
+    assert persisted.add_targets.skill_uri is None
 
-        first_peer = "viking://user/bob/peers/first/memories/events/2026/01/01"
-        second_peer = "viking://user/bob/peers/second/memories/events/2026/01/01"
-        user_event = "viking://user/bob/memories/events/2026/01/01"
-        assert await engine.resolve_expires_at([first_peer, second_peer, user_event], user_ctx) == {
-            first_peer: "2026-01-04T00:00:00Z",
-            second_peer: "2026-01-04T00:00:00Z",
-            user_event: None,
-        }
-        queried = await client.get(
-            f"/api/v1/admin/accounts/{acct}/configuration",
-            params={"path": "viking://user/bob/peers"},
-            headers=root_headers(),
-        )
-        assert queried.status_code == 200 and queried.json()["result"]["effective_policy"] == 3
+    writes_before_noop = len(fs.writes)
+    noop = await client.patch(
+        url, json={"memory_policy": persisted.memory_policy}, headers=admin_headers
+    )
+    assert noop.status_code == 200 and len(fs.writes) == writes_before_noop
+    patched = await client.patch(
+        url,
+        json={"privacy": {"restore": True}},
+        headers=root_headers(),
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["result"]["privacy"]["mode"] == "auto"
+    assert patched.json()["result"]["privacy"]["restore"] is True
+    assert (
+        json.loads(fs.files[user_config_backup_uri(user_ctx)])["privacy"]
+        == persisted.privacy.model_dump()
+    )
+    assert patched.json()["result"]["memory_policy"] == settings["memory_policy"]
 
-        writes_before_noop = len(fs.writes)
-        noop = await client.patch(
-            url, json={"memory_policy": persisted.memory_policy}, headers=admin_headers
-        )
-        assert noop.status_code == 200 and len(fs.writes) == writes_before_noop
-        patched = await client.patch(
-            url,
-            json={
-                "ttl": {"sessions": None, "peer_events": "disabled"},
-                "privacy": {"restore": True},
-            },
-            headers=root_headers(),
-        )
-        assert patched.status_code == 200, patched.text
-        assert patched.json()["result"]["ttl"] == {
-            "peer_events": "disabled",
-            "user_events": "disabled",
-        }
-        assert patched.json()["result"]["privacy"]["mode"] == "auto"
-        assert patched.json()["result"]["privacy"]["restore"] is True
-        assert (
-            json.loads(fs.files[user_config_backup_uri(user_ctx)])["privacy"]
-            == persisted.privacy.model_dump()
-        )
-        assert (await engine.policy(acct, "viking://user/bob/sessions")).days == 30
-        assert not (await engine.policy(acct, first_peer)).enabled
-        assert patched.json()["result"]["memory_policy"] == settings["memory_policy"]
-        assert json.loads(fs.files[user_config_backup_uri(user_ctx)])["ttl"]["sessions"] == 7
+    cleared = await client.patch(url, json={"add_targets": None}, headers=root_headers())
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["result"]["add_targets"] == {
+        "resource_uri": "viking://resources/default",
+        "skill_uri": "viking://user/bob/skills",
+    }
+    assert (await read_user_config(fs, user_ctx)).add_targets.model_dump(
+        exclude_none=True
+    ) == {}
+    assert cleared.json()["result"]["memory_policy"] == settings["memory_policy"]
 
-        # Enabling retention must persist recovery intent before changing UserConfig.
-        before = dict(fs.files)
-        with monkeypatch.context() as failure:
-            failure.setattr(
-                engine.cache_runtime,
-                "hsetnx",
-                AsyncMock(side_effect=OSError("Redis unavailable")),
-            )
-            rejected = await client.patch(
-                url, json={"ttl": {"user_events": 7}}, headers=root_headers()
-            )
-        assert rejected.status_code == 503 and fs.files == before
-        cleared = await client.patch(
-            url, json={"ttl": None, "add_targets": None}, headers=root_headers()
-        )
-        assert cleared.status_code == 200, cleared.text
-        assert cleared.json()["result"]["ttl"] is None
-        assert cleared.json()["result"]["add_targets"] == {
-            "resource_uri": "viking://resources/default",
-            "skill_uri": "viking://user/bob/skills",
-        }
-        assert (await read_user_config(fs, user_ctx)).add_targets.model_dump(
-            exclude_none=True
-        ) == {}
-        assert cleared.json()["result"]["memory_policy"] == settings["memory_policy"]
-        assert (await engine.policy(acct, first_peer)).days == 14
+    lightweight_admin_app.state.config.user_config_defaults = UserConfig(
+        add_targets={"resource_uri": "viking://resources/default"},
+        memory_policy={"memory_types": ["events"]},
+        privacy={"mode": "registered", "restore": False},
+    )
+    reset = await client.patch(
+        url, json={"memory_policy": None, "privacy": None}, headers=root_headers()
+    )
+    assert reset.status_code == 200, reset.text
+    assert reset.json()["result"]["memory_policy"]["memory_types"] == ["events"]
+    assert (await read_user_config(fs, user_ctx)).memory_policy is None
+    assert (await read_user_config(fs, user_ctx)).privacy.model_dump(exclude_none=True) == {}
+    assert reset.json()["result"]["privacy"] == {
+        "mode": "registered",
+        "restore": False,
+        "custom_rules": [],
+        "never_mask": [],
+    }
+    assert json.loads(fs.files[user_config_backup_uri(user_ctx)])["memory_policy"][
+        "memory_types"
+    ] == ["cases", "experiences", "trajectories"]
 
-        lightweight_admin_app.state.config.user_config_defaults = UserConfig(
-            add_targets={"resource_uri": "viking://resources/default"},
-            memory_policy={"memory_types": ["events"]},
-            privacy={"mode": "registered", "restore": False},
-        )
-        reset = await client.patch(
-            url, json={"memory_policy": None, "privacy": None}, headers=root_headers()
-        )
-        assert reset.status_code == 200, reset.text
-        assert reset.json()["result"]["memory_policy"]["memory_types"] == ["events"]
-        assert (await read_user_config(fs, user_ctx)).memory_policy is None
-        assert (await read_user_config(fs, user_ctx)).privacy.model_dump(exclude_none=True) == {}
-        assert reset.json()["result"]["privacy"] == {
-            "mode": "registered",
-            "restore": False,
-            "custom_rules": [],
-            "never_mask": [],
-        }
-        assert json.loads(fs.files[user_config_backup_uri(user_ctx)])["memory_policy"][
-            "memory_types"
-        ] == ["cases", "experiences", "trajectories"]
-
-        # Old settings remain readable and do not block unrelated sparse updates.
-        stored_uri = user_config_uri(user_ctx)
-        stored = json.loads(fs.files[stored_uri])
-        stored["add_targets"] = {"resource_uri": "viking://user/resources/legacy"}
-        stored["memory_policy"] = {"memory_types": ["retired_type"]}
-        fs.files[stored_uri] = json.dumps(stored)
-        loaded = await client.get(url, headers=user_headers)
-        assert loaded.status_code == 200, loaded.text
-        patched = await client.patch(
-            url, json={"add_targets": {"skill_uri": "viking://~/skills"}}, headers=user_headers
-        )
-        assert patched.status_code == 200, patched.text
-        assert (
-            patched.json()["result"]["add_targets"]["resource_uri"]
-            == stored["add_targets"]["resource_uri"]
-        )
-        assert patched.json()["result"]["memory_policy"]["memory_types"] == ["retired_type"]
-        before_rejected = dict(fs.files)
-        rejected = await client.patch(
-            url, json={"memory_policy": stored["memory_policy"]}, headers=user_headers
-        )
-        assert rejected.status_code == 400 and fs.files == before_rejected
-        rejected = await client.patch(
-            url,
-            json={
-                "add_targets": {"resource_uri": "viking://user/bob/resources"},
-                "memory_policy": {"memory_types": ["profile"]},
-            },
-            headers=user_headers,
-        )
-        assert rejected.status_code == 422 and fs.files == before_rejected
-        patched = await client.patch(
-            url, json={"memory_policy": {"memory_types": ["events"]}}, headers=user_headers
-        )
-        assert patched.status_code == 200, patched.text
-        assert (
-            patched.json()["result"]["add_targets"]["resource_uri"]
-            == stored["add_targets"]["resource_uri"]
-        )
-        assert json.loads(fs.files[stored_uri])["memory_policy"]["memory_types"] == ["events"]
-    finally:
-        set_openviking_config(previous_config)
-        await engine.aclose()
+    # Old settings remain readable and do not block unrelated sparse updates.
+    stored_uri = user_config_uri(user_ctx)
+    stored = json.loads(fs.files[stored_uri])
+    stored["add_targets"] = {"resource_uri": "viking://user/resources/legacy"}
+    stored["memory_policy"] = {"memory_types": ["retired_type"]}
+    fs.files[stored_uri] = json.dumps(stored)
+    loaded = await client.get(url, headers=user_headers)
+    assert loaded.status_code == 200, loaded.text
+    patched = await client.patch(
+        url, json={"add_targets": {"skill_uri": "viking://~/skills"}}, headers=user_headers
+    )
+    assert patched.status_code == 200, patched.text
+    assert (
+        patched.json()["result"]["add_targets"]["resource_uri"]
+        == stored["add_targets"]["resource_uri"]
+    )
+    assert patched.json()["result"]["memory_policy"]["memory_types"] == ["retired_type"]
+    before_rejected = dict(fs.files)
+    rejected = await client.patch(
+        url, json={"memory_policy": stored["memory_policy"]}, headers=user_headers
+    )
+    assert rejected.status_code == 400 and fs.files == before_rejected
+    rejected = await client.patch(
+        url,
+        json={
+            "add_targets": {"resource_uri": "viking://user/bob/resources"},
+            "memory_policy": {"memory_types": ["profile"]},
+        },
+        headers=user_headers,
+    )
+    assert rejected.status_code == 422 and fs.files == before_rejected
+    patched = await client.patch(
+        url, json={"memory_policy": {"memory_types": ["events"]}}, headers=user_headers
+    )
+    assert patched.status_code == 200, patched.text
+    assert (
+        patched.json()["result"]["add_targets"]["resource_uri"]
+        == stored["add_targets"]["resource_uri"]
+    )
+    assert json.loads(fs.files[stored_uri])["memory_policy"]["memory_types"] == ["events"]
 
 
 async def test_create_user_paths_ignore_deprecated_agent_evolution_config(
@@ -2753,14 +2681,9 @@ async def test_delete_account(
             assert (await manager.resolve_identity(replacement_key)).user_id == "bob"
 
 
-async def test_delete_account_retries_cleanup_and_retires_ttl_callbacks(
+async def test_delete_account_retries_cleanup_after_provider_failure(
     admin_client, admin_service, admin_app, monkeypatch
 ):
-    from openviking.scheduling.expiry.api import CallbackRequest, ItemIdentity
-    from openviking.ttl import wiring
-    from openviking.ttl.runtime import DirectoryTTL
-    from openviking.ttl.tests.test_support import FakeredisCacheRuntime
-
     acct = _uid()
     resp = await admin_client.post(
         "/api/v1/admin/accounts",
@@ -2768,63 +2691,31 @@ async def test_delete_account_retries_cleanup_and_retires_ttl_callbacks(
         headers=root_headers(),
     )
     user_key = resp.json()["result"]["user_key"]
-    cache_runtime = FakeredisCacheRuntime()
-    engine = DirectoryTTL(resource_id="account-cleanup", cache_runtime=cache_runtime)
-    engine.bind_runtime(admin_service, admin_app.state.api_key_manager)
-    scheduler = Mock(report=AsyncMock(), unregister=AsyncMock())
-    engine.install_expiry(scheduler)
-    monkeypatch.setattr(wiring, "_adapter", engine)
-    prefix = engine.prefix(acct)
-    other = engine.prefix("other") + "sessions"
-    await cache_runtime.redis.zadd(prefix + "sessions", {"viking://user/alice/sessions/s": 1})
-    await cache_runtime.redis.hset(prefix + "backfill:initial", "roots", "[]")
-    await cache_runtime.redis.set(prefix + "backfill:initial:done", "1")
-    await cache_runtime.redis.zadd(other, {"viking://user/alice/sessions/kept": 1})
-    unlink = cache_runtime.unlink
-    monkeypatch.setattr(
-        cache_runtime, "unlink", AsyncMock(side_effect=OSError("Redis unavailable"))
-    )
     delete_config = AsyncMock(side_effect=OSError("provider unavailable"))
     monkeypatch.setattr(admin_service.runtime_config_manager, "delete_account", delete_config)
-    try:
-        resp = await admin_client.delete(f"/api/v1/admin/accounts/{acct}", headers=root_headers())
-        assert resp.status_code == 202
-        failed = await _wait_for_task(admin_client, resp.json()["result"]["task_id"])
-        assert failed["status"] == "failed" and "Redis unavailable" in failed["error"]
-        assert await cache_runtime.redis.zcard(prefix + "sessions") == 1
-        denied = await admin_client.get(
-            "/api/v1/fs/ls?uri=viking://", headers={"X-API-Key": user_key}
-        )
-        assert denied.status_code == 401
-        assert await admin_app.state.api_key_manager.get_deletion(acct) is not None
-        conflict = await admin_client.post(
-            "/api/v1/admin/accounts",
-            json={"account_id": acct, "admin_user_id": "replacement"},
-            headers=root_headers(),
-        )
-        assert conflict.status_code == 409
 
-        monkeypatch.setattr(cache_runtime, "unlink", unlink)
-        retry = await admin_client.delete(f"/api/v1/admin/accounts/{acct}", headers=root_headers())
-        failed = await _wait_for_task(admin_client, retry.json()["result"]["task_id"])
-        assert failed["status"] == "failed" and "provider unavailable" in failed["error"]
-        assert await admin_app.state.api_key_manager.get_deletion(acct) is not None
-        delete_config.side_effect = None
-        retry = await admin_client.delete(f"/api/v1/admin/accounts/{acct}", headers=root_headers())
-        completed = await _wait_for_task(admin_client, retry.json()["result"]["task_id"])
-        assert completed["status"] == "completed"
-        assert await admin_app.state.api_key_manager.get_deletion(acct) is None
-        assert delete_config.await_count == 2
-        assert not [key async for key in cache_runtime.redis.scan_iter(match=prefix + "*")]
-        assert await cache_runtime.redis.zcard(other) == 1
+    resp = await admin_client.delete(f"/api/v1/admin/accounts/{acct}", headers=root_headers())
+    assert resp.status_code == 202
+    failed = await _wait_for_task(admin_client, resp.json()["result"]["task_id"])
+    assert failed["status"] == "failed" and "provider unavailable" in failed["error"]
+    denied = await admin_client.get(
+        "/api/v1/fs/ls?uri=viking://", headers={"X-API-Key": user_key}
+    )
+    assert denied.status_code == 401
+    assert await admin_app.state.api_key_manager.get_deletion(acct) is not None
+    conflict = await admin_client.post(
+        "/api/v1/admin/accounts",
+        json={"account_id": acct, "admin_user_id": "replacement"},
+        headers=root_headers(),
+    )
+    assert conflict.status_code == 409
 
-        # A delivery already in flight cannot revive maintenance for the deleted account.
-        callback = CallbackRequest(ItemIdentity("ttl", acct, "_system", "maintenance"))
-        assert (await engine.handle(callback)).reason == "account_deleted"
-        scheduler.report.assert_not_awaited()
-        assert not [key async for key in cache_runtime.redis.scan_iter(match=prefix + "*")]
-    finally:
-        await engine.aclose()
+    delete_config.side_effect = None
+    retry = await admin_client.delete(f"/api/v1/admin/accounts/{acct}", headers=root_headers())
+    completed = await _wait_for_task(admin_client, retry.json()["result"]["task_id"])
+    assert completed["status"] == "completed"
+    assert await admin_app.state.api_key_manager.get_deletion(acct) is None
+    assert delete_config.await_count == 2
 
 
 async def test_create_duplicate_account_fails(admin_client: httpx.AsyncClient):

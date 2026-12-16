@@ -12,7 +12,6 @@ import asyncio
 import inspect
 import os
 from contextlib import asynccontextmanager
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
 
 from openviking.core.directories import DirectoryInitializer
@@ -93,7 +92,6 @@ if TYPE_CHECKING:
     from openviking.scheduling.expiry.runtime import ExpiryRuntime
     from openviking.server.config import ServerConfig, UserConfigDefaults
     from openviking.session.compressor_v3 import SessionCompressorV3
-    from openviking.ttl.adapter import TTLAdapter
 
 
 class OpenVikingService:
@@ -142,7 +140,6 @@ class OpenVikingService:
         self._session_auto_commit_scheduler: Optional[SessionAutoCommitScheduler] = None
         self._rule_cleanup_scheduler: Optional[RuleCleanupScheduler] = None
         self._expiry_runtime: Optional["ExpiryRuntime"] = None
-        self._ttl_adapter: Optional["TTLAdapter"] = None
         self._usage_reporter: Optional[Any] = None
         self._server_config: Optional[ServerConfig] = None
         self._compile_scheduler: Optional[CompileScheduler] = None
@@ -278,39 +275,11 @@ class OpenVikingService:
         server_config = get_server_config()
         if server_config is not None:
             account_store = server_config.account_store
-            ttl_adapter = getattr(server_config, "ttl_adapter", None)
         elif config_file is not None:
             server = load_json_config(config_file).get("server")
             account_store = server.get("account_store") if isinstance(server, dict) else None
-            raw_ttl_adapter = server.get("ttl_adapter") if isinstance(server, dict) else None
-            if raw_ttl_adapter is None:
-                ttl_adapter = None
-            elif not isinstance(raw_ttl_adapter, dict):
-                raise ValueError("server.ttl_adapter must be an object")
-            else:
-                from pydantic import TypeAdapter
-
-                from openviking.scheduling.expiry.config import ExpiryCacheConfig
-
-                ttl_config = raw_ttl_adapter.get("config", {})
-                if not isinstance(ttl_config, dict):
-                    raise ValueError("server.ttl_adapter.config must be an object")
-                if "redis" in ttl_config:
-                    raise ValueError(
-                        "ttl_adapter.config.redis is not supported; configure "
-                        "cache.instances.<name>.params and ttl_adapter.cache.instance"
-                    )
-                ttl_adapter = SimpleNamespace(
-                    enabled=TypeAdapter(bool).validate_python(
-                        raw_ttl_adapter.get("enabled", False)
-                    ),
-                    cache=ExpiryCacheConfig.model_validate(
-                        raw_ttl_adapter.get("cache", {"instance": "default"})
-                    ),
-                )
         else:
             account_store = None
-            ttl_adapter = None
         provider = (
             account_store.get("provider")
             if isinstance(account_store, dict)
@@ -327,9 +296,6 @@ class OpenVikingService:
             required_cache_instances["Redis MySQL Account Store"] = (
                 RedisMySQLAccountStore.cache_instance_from_params(params)
             )
-        if ttl_adapter is not None and ttl_adapter.enabled:
-            required_cache_instances["Directory TTL"] = ttl_adapter.cache.instance
-
         binding_config, self._encryptor = build_runtime_ragfs_binding_config(
             self._config,
             required_cache_instances=required_cache_instances,
@@ -629,8 +595,6 @@ class OpenVikingService:
 
     def wire_runtime(self, manager: Any) -> None:
         """Bind account capabilities without taking ownership of the auth plugin."""
-        from openviking.ttl.wiring import build_ttl_adapter, install_ttl_hook, set_ttl_adapter
-
         self._pack_service.set_account_manager(manager)
         if manager is not None:
             assert self._privacy_config_service is not None
@@ -647,17 +611,6 @@ class OpenVikingService:
             if manager is not None and self._server_config.get_effective_auth_mode() == "api_key":
                 self._pack_tasks.resolve_role = manager.get_registered_user_role
                 self._pack_tasks.resolve_groups = manager.get_user_group_ids
-            ttl_config = self._server_config.ttl_adapter
-            cache_runtime = (
-                self.cache_runtime(ttl_config.cache.instance)
-                if ttl_config is not None and ttl_config.enabled
-                else None
-            )
-            self._ttl_adapter = build_ttl_adapter(ttl_config, cache_runtime=cache_runtime)
-            set_ttl_adapter(self._ttl_adapter)
-            if self._ttl_adapter is not None:
-                self._ttl_adapter.bind_runtime(self, manager)
-                install_ttl_hook(self._viking_fs, self._ttl_adapter)
 
     def detach_runtime(self) -> None:
         """Remove host callbacks after draining, before their owners close."""
@@ -680,10 +633,6 @@ class OpenVikingService:
         if self._shared_initialized and self._queue_manager is not None:
             queue = self._queue_manager.get_queue(self._queue_manager.DATA_CLEANUP)
             queue.set_dequeue_handler(None)
-
-    @property
-    def ttl_adapter(self) -> Optional["TTLAdapter"]:
-        return self._ttl_adapter
 
     async def initialize(self) -> None:
         """Prepare storage and sub-services without starting background execution.
@@ -1009,13 +958,7 @@ class OpenVikingService:
         session_expiry_enabled = idle.enabled and idle.idle_backend != "local"
         snapshot_expiry_enabled = config.uses_snapshot_gc_expiry()
         compile_expiry_enabled = self._compile_scheduler is not None
-        ttl_expiry_enabled = self._ttl_adapter is not None and self._ttl_adapter.supports_config()
-        if (
-            session_expiry_enabled
-            or compile_expiry_enabled
-            or ttl_expiry_enabled
-            or snapshot_expiry_enabled
-        ):
+        if session_expiry_enabled or compile_expiry_enabled or snapshot_expiry_enabled:
             from openviking.scheduling.expiry.runtime import ExpiryRuntime, ExpiryRuntimeRoles
 
             expiry_config.validate_for_runtime()
@@ -1041,8 +984,6 @@ class OpenVikingService:
                     )
                 if compile_expiry_enabled:
                     self._compile_scheduler.install_expiry(self._expiry_runtime.scheduler)
-                if ttl_expiry_enabled:
-                    self._ttl_adapter.install_expiry(self._expiry_runtime.scheduler)
                 if snapshot_expiry_enabled:
                     if self._viking_fs is None:
                         raise RuntimeError("Snapshot GC requires an initialized VikingFS")
@@ -1104,7 +1045,7 @@ class OpenVikingService:
             await self._compile_scheduler.start()
 
     async def start_queue_worker(self) -> None:
-        """Start queue workers and TTL maintenance after guards are installed."""
+        """Start queue workers after guards are installed."""
         if self._queue_manager is not None:
             self._queue_manager.start()
 
@@ -1115,11 +1056,6 @@ class OpenVikingService:
         if not self._recovered:
             raise RuntimeError("Recover work before starting background execution")
         await self.prepare_background(queue_worker=queue_worker, scheduler=scheduler)
-        if self._ttl_adapter is not None:
-            if queue_worker:
-                await self._ttl_adapter.start()
-            else:
-                await self._ttl_adapter.start_reporting()
         if self._expiry_runtime is not None:
             await self._expiry_runtime.start_roles()
         if self._runtime_config_manager is not None:
@@ -1136,15 +1072,8 @@ class OpenVikingService:
         await self.reconcile_default_system_assets()
         self._initialized = True
 
-    def configure_ttl(self, adapter: "TTLAdapter") -> None:
-        """Install optional TTL before background producers and expiry roles start."""
-        self._ttl_adapter = adapter
-
     async def _stop_expiry(self) -> None:
         """Stop expiry work before releasing dependencies used by callbacks."""
-        ttl_adapter = getattr(self, "_ttl_adapter", None)
-        if ttl_adapter is not None:
-            await ttl_adapter.aclose()
         runtime = getattr(self, "_expiry_runtime", None)
         if runtime is None:
             session_service = getattr(self, "_session_service", None)
@@ -1201,18 +1130,7 @@ class OpenVikingService:
             await self._runtime_config_manager.stop_refresh_loop()
             logger.info("Runtime config manager stopped")
 
-        # Draining writers still need post-write registration.
-        # Stop TTL consumers only after those writers settle, while their storage
-        # and vector clients remain available for in-flight recycling.
-        from openviking.ttl.wiring import get_ttl_adapter, set_ttl_adapter
-
-        ttl_adapter = getattr(self, "_ttl_adapter", None)
         await self._stop_expiry()
-        if get_ttl_adapter() is ttl_adapter:
-            set_ttl_adapter(None)
-        if ttl_adapter is not None and self._viking_fs is not None:
-            self._viking_fs.set_post_write_hook(None)
-        self._ttl_adapter = None
 
         # Queue workers and scheduled producers persist their final Task/Work
         # transitions while stopping, so keep their store open until they drain.

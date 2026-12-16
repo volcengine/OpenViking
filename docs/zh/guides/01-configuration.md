@@ -1193,8 +1193,8 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 远端 ID；权限错误直接失败，不重新提交或尝试其他凭证。
 
 上传、提交和轮询使用 `Authorization: Bearer <解析服务 key>` 鉴权。部署设置了
-`OV_RESOURCE_ID` 时，这些请求还会通过 `X-OpenViking-Resource-Id` 发送知识库 ID。
-环境变量为空时取 `server.ttl_adapter.config.resource_id`，两者都为空时省略该头。
+`OV_RESOURCE_ID` 时，这些请求还会通过 `X-OpenViking-Resource-Id` 发送知识库 ID；
+环境变量为空时省略该头。
 重定向后的请求也会携带资源 ID。结果 ZIP 下载不携带这两个头。
 
 内置文件配置源通过 AGFS 持久化 Account 配置，开启 `encryption.enabled=true`

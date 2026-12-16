@@ -1184,8 +1184,7 @@ without resubmission or another credential attempt.
 
 Uploads, submissions and polls authenticate with `Authorization: Bearer <parser service key>`.
 When the deployment sets `OV_RESOURCE_ID`, these requests also send the knowledge base ID in
-`X-OpenViking-Resource-Id`. An empty environment value falls back to
-`server.ttl_adapter.config.resource_id`. If both are empty, the client omits the header.
+`X-OpenViking-Resource-Id`. If the environment value is empty, the client omits the header.
 Redirected requests also carry the resource ID. Result ZIP downloads use neither header.
 
 The built-in file configuration source persists Account settings through AGFS.

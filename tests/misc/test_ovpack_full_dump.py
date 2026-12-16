@@ -198,7 +198,6 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
     settings = {
         "memory": {"extraction_enabled": False},
         "acl": {"enabled": True},
-        "ttl": {"sessions": 30},
     }
     for account in ("acct", "second"):
         await source_manager.create_account(account, "admin")
@@ -233,7 +232,6 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
     await target_manager.create_account("acct", "admin")
     await target_manager.register_user("acct", "extra")
     before = await target_manager.export_account_state("acct")
-    await target.config.patch_account("acct", {"ttl": {"sessions": 1, "global": 10}})
 
     # Check provider ordering while retaining the real multipart application.
     apply = target.pack.restore_full_dump_bundle
