@@ -11,14 +11,16 @@ import asyncio
 import base64
 import json
 import os
+import sqlite3
 import threading
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from openviking.server.account_stores.models import GroupCreate, UserCreate, UserRoleChange
 from openviking.server.account_stores.sql_schema import Account
+from openviking.server.account_stores.sqlite import SQLiteAccountStore
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
 from openviking.storage.ovpack.accounts import AccountRestore, capture_account_snapshot
@@ -257,6 +259,19 @@ async def test_mysql_deletion_fences_cas_and_foreign_key_cascades(mysql_accounts
     key = await manager.register_user("acme", "alice")
     await manager.create_group("acme", "team")
     await manager.add_group_members("acme", "team", ["alice"])
+    primary_keys = (
+        ("ov_accounts", "account_pk"),
+        ("ov_accounts_users", "user_pk"),
+        ("ov_accounts_groups", "group_pk"),
+    )
+    previous_maxima = [
+        (
+            await account_rows(
+                manager, f"SELECT MAX({pk}) FROM {table} WHERE service_name=:service_name"
+            )
+        )[0][0]
+        for table, pk in primary_keys
+    ]
     owner = {"owner_account_id": "acme", "owner_user_id": "admin"}
     with pytest.raises(FailedPreconditionError):
         await manager.begin_deletion("acme", "admin", task_id="last-admin", **owner)
@@ -289,6 +304,13 @@ async def test_mysql_deletion_fences_cas_and_foreign_key_cascades(mysql_accounts
             manager, f"SELECT count(*) FROM {name} WHERE service_name=:service_name"
         )
         assert rows[0][0] == 0
+    await manager.create_account("acme", "admin")
+    await manager.create_group("acme", "team")
+    for (table, pk), previous in zip(primary_keys, previous_maxima, strict=True):
+        current = await account_rows(
+            manager, f"SELECT MAX({pk}) FROM {table} WHERE service_name=:service_name"
+        )
+        assert current[0][0] > previous
 
 
 async def test_mysql_duplicate_writes_and_group_batches_roll_back(mysql_accounts):
@@ -384,6 +406,56 @@ async def test_mysql_case_sensitive_identifier_lookup_and_pagination(mysql_accou
     assert (await manager.get_account("Acme"))["user_count"] == 3
     assert (await manager.get_account("acme"))["user_count"] == 1
     assert (await manager.get_account("Acme"))["created_at"].endswith("+00:00")
+    await manager._create_user_identities("Acme", [UserCreate("no-key", "user")])
+    key = await manager.register_user("Acme", "tail")
+    page = await manager.list_users_page("Acme", limit=1, page=4)
+    assert page["users"] == [{"user_id": "no-key", "role": "user"}]
+    page = await manager.list_users_page("Acme", limit=1, page=5)
+    assert page["users"] == [{"user_id": "tail", "role": "user", "key_prefix": key[:8]}]
+    assert (page["total"], page["account_total"], page["key_count"]) == (5, 5, 4)
+
+
+@pytest.mark.parametrize("account_store_provider", ["sqlite"], indirect=True)
+async def test_sqlite_user_listing_stays_within_bind_limit(mysql_accounts, monkeypatch):
+    bind_limit = 64
+
+    class LimitedConnection(sqlite3.Connection):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            if hasattr(self, "setlimit"):
+                self.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, bind_limit)
+
+    connection_options = SQLiteAccountStore._connection_options
+
+    def limited_options(values):
+        url, options = connection_options(values)
+        options["connect_args"]["factory"] = LimitedConnection
+        return url, options
+
+    monkeypatch.setattr(SQLiteAccountStore, "_connection_options", staticmethod(limited_options))
+    manager = await mysql_accounts()
+    await manager.create_account("acme", "admin")
+    await manager._create_user_identities("acme", [UserCreate("no-key", "user")])
+    for index in range(bind_limit - 1):
+        await manager.register_user("acme", f"user{index:02}")
+    parameter_counts = []
+
+    def count_parameters(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("SELECT ov_accounts_credentials."):
+            parameter_counts.append(len(parameters))
+
+    engine = manager._store._engine.sync_engine
+    event.listen(engine, "before_cursor_execute", count_parameters)
+    try:
+        page = await manager.list_users_page("acme", limit=None)
+        assert (len(page["users"]), page["total"], page["key_count"]) == (65, 65, 64)
+        assert page["users"][1] == {"user_id": "no-key", "role": "user"}
+        page = await manager.list_users_page("acme", limit=1, page=3)
+        assert page["users"][0]["user_id"] == "user00"
+        assert "key_prefix" in page["users"][0]
+        assert parameter_counts and max(parameter_counts) <= bind_limit
+    finally:
+        event.remove(engine, "before_cursor_execute", count_parameters)
 
 
 def test_mysql_account_runtime_across_caller_event_loops(

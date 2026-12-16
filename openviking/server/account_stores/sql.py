@@ -1042,13 +1042,15 @@ class SQLAccountStore(AccountStore):
             users = list((await session.scalars(statement)).all())
             credentials = {}
             if users:
+                page_user_ids = statement.with_only_columns(User.user_pk).subquery()
                 credentials = {
                     credential.user_pk: credential
                     for credential in (
                         await session.scalars(
-                            select(Credential).where(
+                            select(Credential)
+                            .join(page_user_ids, Credential.user_pk == page_user_ids.c.user_pk)
+                            .where(
                                 Credential.service_name == self._service_name,
-                                Credential.user_pk.in_([user.user_pk for user in users]),
                                 Credential.revoked.is_(False),
                             )
                         )

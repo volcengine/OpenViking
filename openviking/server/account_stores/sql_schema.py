@@ -92,7 +92,7 @@ class Account(Base):
             "created_at",
             "account_id",
         ),
-        {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"},
+        {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4", "sqlite_autoincrement": True},
     )
 
     account_pk: Mapped[int] = mapped_column(_primary_key, primary_key=True, autoincrement=True)
@@ -160,7 +160,7 @@ class User(Base):
             "created_at",
             "user_pk",
         ),
-        {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"},
+        {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4", "sqlite_autoincrement": True},
     )
 
     user_pk: Mapped[int] = mapped_column(_primary_key, primary_key=True, autoincrement=True)
@@ -203,7 +203,7 @@ class Group(Base):
             "group_pk",
             name="uq_ov_accounts_group_account_pk",
         ),
-        {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4"},
+        {"mysql_engine": "InnoDB", "mysql_charset": "utf8mb4", "sqlite_autoincrement": True},
     )
 
     group_pk: Mapped[int] = mapped_column(_primary_key, primary_key=True, autoincrement=True)
