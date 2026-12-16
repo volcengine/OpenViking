@@ -47,7 +47,7 @@ const host = {
 
 export default async function (pi: ExtensionAPI) {
   // --- Load config ---
-  const cwd = process.cwd();
+  let cwd = process.cwd();
   const config = loadConfig(cwd);
   if (!config.enabled) return;
   // Shared key (`shared/config-schema.mjs`), already honoured by opencode: the
@@ -57,13 +57,14 @@ export default async function (pi: ExtensionAPI) {
   // What the flow is run with. Takeover owns the commits and the context after
   // a compaction when it is on (a 0 threshold turns the server's auto-commit off); without tools the session-history note would
   // name a tool the model does not have.
-  const flowCfg = {
-    ...config,
-    ...(config.takeoverEnabled
+  const buildFlowCfg = (cfg: OVConfig) => ({
+    ...cfg,
+    ...(cfg.takeoverEnabled
       ? { resumeArchiveInject: false, commitTokenThreshold: 0, commitIdleSeconds: 0 }
       : {}),
     ...(mcpEnabled ? {} : { sessionHistoryPointer: false }),
-  };
+  });
+  let flowCfg = buildFlowCfg(config);
 
   // Installed as an extension rather than a package, so pi does not scan
   // skills/ on its own. The skills teach the MCP tools, so they follow them.
@@ -103,10 +104,23 @@ export default async function (pi: ExtensionAPI) {
   const branchOf = (ctx: any): any[] =>
     typeof ctx?.sessionManager?.getBranch === "function" ? ctx.sessionManager.getBranch() : [];
 
+  const resolveCwd = (ctx: any): string =>
+    (typeof ctx?.cwd === "string" && ctx.cwd.trim() ? ctx.cwd.trim() : cwd);
+
+  const syncCwd = (ctx: any): string => {
+    const nextCwd = resolveCwd(ctx);
+    if (nextCwd !== cwd) {
+      cwd = nextCwd;
+      Object.assign(config, loadConfig(cwd));
+      flowCfg = buildFlowCfg(config);
+    }
+    return cwd;
+  };
+
   const run = (ctx: any, event: string, extra: Record<string, unknown> = {}, outcome: Outcome = {}) => runStage(
     host,
     event,
-    { sessionId: piSessionId || ctx?.sessionManager?.getSessionId?.(), cwd, ...extra },
+    { sessionId: piSessionId || ctx?.sessionManager?.getSessionId?.(), cwd: resolveCwd(ctx), ...extra },
     { cfg: flowCfg, outcome },
   );
 
@@ -155,7 +169,7 @@ export default async function (pi: ExtensionAPI) {
   // cannot seal. When sealing
   // cannot be done the traffic is stopped. A bypassed directory does not touch
   // OpenViking at all, sealing included.
-  const seal = (config as any).sealSecrets === true && !isBypassed(config, { cwd })
+  const seal = (config as any).sealSecrets === true
     ? createSealHandlers({
       post: createSealPost((path, init, options) => client.fetchJSON(path, init, options)),
       enrollToolSecrets: (config as any).enrollToolSecrets === true,
@@ -167,6 +181,13 @@ export default async function (pi: ExtensionAPI) {
       tell: tellUser,
     })
     : null;
+
+  const isSealBypassed = (ctx: any): boolean => {
+    if (closed || bypassed) return true;
+    const effectiveCwd = syncCwd(ctx);
+    const sessionId = piSessionId || ctx?.sessionManager?.getSessionId?.() || "";
+    return config.enabled === false || isBypassed(config, { cwd: effectiveCwd, sessionId });
+  };
 
   /**
    * Take a finished handshake: register what the server listed, or report the
@@ -219,7 +240,9 @@ export default async function (pi: ExtensionAPI) {
     if (startPromise) return startPromise;
 
     startPromise = (async () => {
-      if (isBypassed(config, { cwd: process.cwd() })) {
+      syncCwd(ctx);
+      const sid = ctx?.sessionManager?.getSessionId?.() || "";
+      if (isBypassed(config, { cwd, sessionId: sid })) {
         bypassed = true;
         started = true;
         return;
@@ -227,7 +250,7 @@ export default async function (pi: ExtensionAPI) {
 
       // What the experimental fork probes to stand down: this extension owns
       // the OpenViking session, with or without tools.
-      (globalThis as any).__OPENVIKING_PI_EXTENSION__ = marker;
+      retainGlobalMarker(marker);
 
       // Discover tools alongside the session opening; failure leaves the rest working.
       const handshake = bridge ? bridge.connect(DEFAULT_HANDSHAKE_BUDGET_MS) : null;
@@ -336,8 +359,8 @@ export default async function (pi: ExtensionAPI) {
   // --- sealing: input, and the session text and note of each run ---
   // After the handler above, so the session text follows the profile block.
   if (seal) {
-    pi.on("input", async (event, ctx) => seal.onInput(event, ctx));
-    pi.on("before_agent_start", async (event, _ctx) => seal.onBeforeAgentStart(event));
+    pi.on("input", async (event, ctx) => (isSealBypassed(ctx) ? undefined : seal.onInput(event, ctx)));
+    pi.on("before_agent_start", async (event, ctx) => (isSealBypassed(ctx) ? undefined : seal.onBeforeAgentStart(event)));
   }
 
   // --- context ---
@@ -400,12 +423,12 @@ export default async function (pi: ExtensionAPI) {
     if (!decision) return;
     return decision;
   });
-  if (seal) pi.on("tool_call", async (event, _ctx) => seal.onToolCall(event));
+  if (seal) pi.on("tool_call", async (event, ctx) => (isSealBypassed(ctx) ? undefined : seal.onToolCall(event)));
 
   // --- tool_result ---
   // Sealing first, so the notice below is added to the sealed result and is
   // kept even when the result had to be withheld.
-  if (seal) pi.on("tool_result", async (event, _ctx) => seal.onToolResult(event));
+  if (seal) pi.on("tool_result", async (event, ctx) => (isSealBypassed(ctx) ? undefined : seal.onToolResult(event)));
   pi.on("tool_result", async (event, _ctx) => {
     const notice = noticeVikingUriToolResult(event);
     if (!notice) return;
@@ -457,9 +480,7 @@ export default async function (pi: ExtensionAPI) {
   // --- session_shutdown ---
   pi.on("session_shutdown", async (_event, ctx) => {
     closed = true;
-    if ((globalThis as any).__OPENVIKING_PI_EXTENSION__ === marker) {
-      delete (globalThis as any).__OPENVIKING_PI_EXTENSION__;
-    }
+    releaseGlobalMarker(marker);
     // Release MCP requests without holding up the final commit.
     if (bridge) {
       try {
@@ -552,6 +573,29 @@ export default async function (pi: ExtensionAPI) {
 // ================================================================
 // Helper Functions
 // ================================================================
+
+const GLOBAL_MARKERS = Symbol.for("openviking.pi.extension.markers");
+
+function retainGlobalMarker(marker: { dir: string }): void {
+  const g = globalThis as any;
+  const markers: Set<{ dir: string }> = (g[GLOBAL_MARKERS] ??= new Set());
+  markers.add(marker);
+  g.__OPENVIKING_PI_EXTENSION__ = marker;
+}
+
+function releaseGlobalMarker(marker: { dir: string }): void {
+  const g = globalThis as any;
+  const markers: Set<{ dir: string }> | undefined = g[GLOBAL_MARKERS];
+  if (markers) markers.delete(marker);
+  if (g.__OPENVIKING_PI_EXTENSION__ === marker) {
+    const remaining = markers && markers.size > 0 ? markers.values().next().value : undefined;
+    if (remaining) {
+      g.__OPENVIKING_PI_EXTENSION__ = remaining;
+    } else {
+      delete g.__OPENVIKING_PI_EXTENSION__;
+    }
+  }
+}
 
 /** The session-history note at the end of an opening, without the profile block before it. */
 function historyNote(opening: string): string {
