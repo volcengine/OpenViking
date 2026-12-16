@@ -117,7 +117,20 @@ class VikingDBManager(VikingVectorIndexBackend):
             raise RuntimeError("Queue manager not initialized, cannot enqueue embedding")
 
         try:
-            embedding_queue = self.embedding_queue
+            if getattr(embedding_msg, "interactive", False):
+                queue_name = getattr(
+                    self._queue_manager,
+                    "EMBEDDING_INTERACTIVE",
+                    self._queue_manager.EMBEDDING,
+                )
+                try:
+                    embedding_queue = self._queue_manager.get_queue(queue_name)
+                except RuntimeError:
+                    # A queue manager created without the interactive lane must
+                    # still accept memory writes through the existing queue.
+                    embedding_queue = self.embedding_queue
+            else:
+                embedding_queue = self.embedding_queue
             if not embedding_queue:
                 raise RuntimeError("Embedding queue not initialized")
             await embedding_queue.enqueue(embedding_msg)

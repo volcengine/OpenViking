@@ -7,7 +7,10 @@ from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
 from openviking.service.task_tracker import run_tracked_operation
 from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import detach_task_context
+from openviking.service.task_work_index import (
+    detach_task_context,
+    is_session_commit_task_context,
+)
 from openviking.storage.abstract_overview import plan_abstract_overview_refresh
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.queuefs.semantic_msg import SemanticMsg, build_semantic_coalesce_key
@@ -35,7 +38,20 @@ async def enqueue_directory_refresh(
     from openviking.storage.viking_fs import get_viking_fs
 
     directory_uri = directory_uri.rstrip("/")
+    interactive = bool(interactive or is_session_commit_task_context())
     context_type = context_type_for_uri(directory_uri)
+    coalesce_key = build_semantic_coalesce_key(
+        context_type=context_type,
+        uri=directory_uri,
+        account_id=ctx.account_id,
+        user_id=ctx.user.user_id,
+        peer_id=ctx.user.user_id,
+        directory_only=True,
+    )
+    if interactive:
+        # Lane-local revisions: a later bulk refresh of the same directory must
+        # not mark this interactive refresh stale and skip it.
+        coalesce_key = f"{coalesce_key}|interactive"
     message = SemanticMsg(
         uri=directory_uri,
         context_type=context_type,
@@ -46,14 +62,7 @@ async def enqueue_directory_refresh(
         peer_id=ctx.user.user_id,
         role=str(ctx.role),
         telemetry_id=get_current_telemetry().telemetry_id,
-        coalesce_key=build_semantic_coalesce_key(
-            context_type=context_type,
-            uri=directory_uri,
-            account_id=ctx.account_id,
-            user_id=ctx.user.user_id,
-            peer_id=ctx.user.user_id,
-            directory_only=True,
-        ),
+        coalesce_key=coalesce_key,
         generation_trigger="directory_refresh",
         skip_vectorization=skip_vectorization,
         propagate_to_parent=propagate_to_parent,

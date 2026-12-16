@@ -92,6 +92,9 @@ class QueueManager:
 
     # Standard queue names
     EMBEDDING = "Embedding"
+    # Session-commit memory vectorization gets its own worker for the same
+    # reason as Semantic-Interactive.
+    EMBEDDING_INTERACTIVE = "Embedding-Interactive"
     SEMANTIC = "Semantic"
     # Session-commit memory semantics get a dedicated worker so bulk ingestion
     # cannot hold interactive commits behind a large resource backlog.
@@ -238,6 +241,13 @@ class QueueManager:
         )
         logger.info("Embedding queue initialized with TextEmbeddingHandler")
 
+        self.get_queue(
+            self.EMBEDDING_INTERACTIVE,
+            dequeue_handler=embedding_handler,
+            allow_create=True,
+        )
+        logger.info("Interactive embedding queue initialized with TextEmbeddingHandler")
+
         # Semantic Queue
         semantic_processor = SemanticProcessor(
             write_embedding=embedding_handler.write_embedding,
@@ -318,7 +328,7 @@ class QueueManager:
             return 1
         if queue_name == self.COMPILE_TARGET_TAG:
             return 2
-        if queue_name == self.EMBEDDING:
+        if queue_name in {self.EMBEDDING, self.EMBEDDING_INTERACTIVE}:
             return self._max_concurrent_embedding
         if queue_name == self.EXTERNAL_PARSE:
             return self._max_concurrent_external_parse
@@ -514,7 +524,7 @@ class QueueManager:
         if name not in self._queues:
             if not allow_create:
                 raise RuntimeError(f"Queue {name} does not exist and allow_create is False")
-            if name == self.EMBEDDING:
+            if name in {self.EMBEDDING, self.EMBEDDING_INTERACTIVE}:
                 self._queues[name] = EmbeddingQueue(
                     self._agfs,
                     self.mount_point,

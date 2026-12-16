@@ -439,7 +439,12 @@ def collect_queue_work_errors(result: Optional[Dict[str, Any]]) -> list[Dict[str
     if not isinstance(queue_status, dict):
         return []
     collected: list[Dict[str, Any]] = []
-    for stage_name in ("Semantic", "Semantic-Interactive", "Embedding"):
+    for stage_name in (
+        "Semantic",
+        "Semantic-Interactive",
+        "Embedding",
+        "Embedding-Interactive",
+    ):
         stage = queue_status.get(stage_name)
         if isinstance(stage, dict) and isinstance(stage.get("errors"), (list, tuple)):
             collected.extend(project_work_error(item) for item in stage["errors"])
@@ -561,18 +566,24 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
         summary = summarize_works(works)
         projected = {
             queue_name: queue_result(summary.queues.get(queue_name))
-            for queue_name in ("Semantic", "Semantic-Interactive", "Embedding")
+            for queue_name in ("Semantic", "Embedding")
         }
+        for queue_name in ("Semantic-Interactive", "Embedding-Interactive"):
+            if queue_name in summary.queues:
+                projected[queue_name] = queue_result(summary.queues[queue_name])
         if any(work.queue_name in projected for work in works):
             task.result["queue_status"] = projected
         for field_name, queue_names in (
             ("semantic_status", ("Semantic", "Semantic-Interactive")),
-            ("vector_status", ("Embedding",)),
+            ("vector_status", ("Embedding", "Embedding-Interactive")),
         ):
             if task.result.get(field_name) == "queued":
                 task.result[field_name] = (
                     "failed"
-                    if any(projected[queue_name]["error_count"] for queue_name in queue_names)
+                    if any(
+                        (projected.get(queue_name) or {}).get("error_count")
+                        for queue_name in queue_names
+                    )
                     else "complete"
                 )
         if task.status == TaskStatus.FAILED and not (

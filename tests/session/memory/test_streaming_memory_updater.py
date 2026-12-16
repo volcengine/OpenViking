@@ -711,6 +711,9 @@ async def test_cached_updater_restores_vectorization_for_tool_and_skill_memories
         operation.uris[0] for operation in operations
     )
     assert vikingdb.enqueue_embedding_msg.await_count == 2
+    assert all(
+        call.args[0].interactive is True for call in vikingdb.enqueue_embedding_msg.await_args_list
+    )
 
 
 @pytest.mark.asyncio

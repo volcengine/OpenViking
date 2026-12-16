@@ -98,6 +98,12 @@ def get_task_context() -> Optional[TaskExecutionContext]:
     return _current_task_context.get()
 
 
+def is_session_commit_task_context() -> bool:
+    """Return whether the caller is running inside an interactive commit task."""
+    context = get_task_context()
+    return context is not None and context.task_type == "session_commit"
+
+
 def record_enqueued_work(queue_name: str, work_id: str) -> None:
     """Record a committed child enqueue for the currently executing handler."""
     current = _current_task_context.get()

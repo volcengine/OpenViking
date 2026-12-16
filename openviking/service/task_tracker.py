@@ -100,7 +100,8 @@ _IDENTITY_CLEANUP_TASK_TYPES = {"account_delete", "user_delete"}
 _CANCEL_POLL_INTERVAL = 30
 _WAIT_INITIAL_POLL_INTERVAL = 0.05
 _WAIT_MAX_POLL_INTERVAL = 1.0
-_PUBLIC_QUEUE_NAMES = ("Semantic", "Semantic-Interactive", "Embedding")
+_PUBLIC_QUEUE_NAMES = ("Semantic", "Semantic-Interactive", "Embedding", "Embedding-Interactive")
+_INTERACTIVE_QUEUE_NAMES = frozenset({"Semantic-Interactive", "Embedding-Interactive"})
 
 _sanitize_task_result = sanitize_task_result
 
@@ -1458,7 +1459,12 @@ class TaskTracker:
     ) -> Dict[str, Dict[str, object]]:
         result: Dict[str, Dict[str, object]] = {}
         for queue_name in _PUBLIC_QUEUE_NAMES:
-            queue = summary.queues.get(queue_name, QueueWorkSummary())
+            queue = summary.queues.get(queue_name)
+            if queue is None and queue_name in _INTERACTIVE_QUEUE_NAMES:
+                # Keep the existing task result shape for tasks that do not use
+                # an interactive lane; add those keys only when work exists.
+                continue
+            queue = queue or QueueWorkSummary()
             result[queue_name] = {
                 "processed": queue.processed,
                 "requeue_count": queue.requeue_count,

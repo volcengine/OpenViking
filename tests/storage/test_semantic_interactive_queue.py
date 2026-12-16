@@ -8,12 +8,17 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
+from openviking.service.task_domain import QueueWorkSummary, WorkSummary
+from openviking.service.task_tracker import TaskTracker
+from openviking.service.task_work_index import bind_task_context
 from openviking.session.memory.dataclass import ResolvedOperations
 from openviking.session.memory.memory_updater import MemoryUpdater
 from openviking.session.memory.streaming_memory_updater import (
     MemoryUpdateRequest,
     StreamingMemoryUpdater,
 )
+from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
+from openviking.storage.queuefs.embedding_queue import EmbeddingQueue
 from openviking.storage.queuefs.queue_manager import QueueManager
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
 from openviking.storage.queuefs.semantic_ops.directory_refresh import enqueue_directory_refresh
@@ -23,6 +28,7 @@ from openviking.storage.queuefs.semantic_ops.freshness_policy import (
 )
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 from openviking.storage.queuefs.semantic_queue import SemanticQueue
+from openviking.storage.vikingdb_manager import VikingDBManager
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -97,12 +103,16 @@ async def test_directory_refresh_routes_interactive_work_to_dedicated_lane(monke
         "viking://user/acme/memories/events", 1, ctx=_ctx(), interactive=True
     )
     await enqueue_directory_refresh("viking://user/acme/memories/events", 1, ctx=_ctx())
+    with bind_task_context("task-1", "acme", "alice", task_type="session_commit"):
+        await enqueue_directory_refresh("viking://user/acme/memories/events", 1, ctx=_ctx())
 
     interactive = queues[QueueManager.SEMANTIC_INTERACTIVE].messages
     bulk = queues[QueueManager.SEMANTIC].messages
-    assert len(interactive) == len(bulk) == 1
-    assert interactive[0].interactive is True
+    assert len(interactive) == 2
+    assert len(bulk) == 1
+    assert all(message.interactive is True for message in interactive)
     assert bulk[0].interactive is False
+    assert interactive[0].coalesce_key != bulk[0].coalesce_key
 
 
 @pytest.mark.asyncio
@@ -158,10 +168,33 @@ async def test_memory_updater_passes_interactive_lane_to_directory_refresh(monke
     submit.assert_awaited_once_with(directory, 1, ctx=ctx, interactive=True)
 
 
-def test_queue_manager_installs_dedicated_interactive_semantic_worker(monkeypatch):
+@pytest.mark.asyncio
+async def test_memory_updater_infers_session_commit_lane_from_task_context(monkeypatch):
+    submit = AsyncMock()
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.semantic_ops.directory_refresh.enqueue_directory_refresh",
+        submit,
+    )
+    directory = "viking://user/alice/memories/events"
+    ctx = _ctx()
+
+    with bind_task_context("task-commit", "acme", "alice", task_type="session_commit"):
+        await MemoryUpdater()._submit_directory_changes({f"{directory}/a.md"}, ctx)
+
+    submit.assert_awaited_once_with(directory, 1, ctx=ctx, interactive=True)
+
+    submit.reset_mock()
+    with bind_task_context("task-reindex", "acme", "alice", task_type="reindex"):
+        await MemoryUpdater()._submit_directory_changes({f"{directory}/a.md"}, ctx)
+
+    submit.assert_awaited_once_with(directory, 1, ctx=ctx)
+
+
+def test_queue_manager_installs_dedicated_interactive_workers(monkeypatch):
+    handler = SimpleNamespace(write_embedding=AsyncMock())
     monkeypatch.setattr(
         "openviking.storage.collection_schemas.TextEmbeddingHandler",
-        lambda *_: SimpleNamespace(write_embedding=AsyncMock()),
+        lambda *_: handler,
     )
 
     class Processor:
@@ -178,11 +211,32 @@ def test_queue_manager_installs_dedicated_interactive_semantic_worker(monkeypatc
 
     assert isinstance(manager._queues[QueueManager.SEMANTIC], SemanticQueue)
     assert isinstance(manager._queues[QueueManager.SEMANTIC_INTERACTIVE], SemanticQueue)
+    assert isinstance(manager._queues[QueueManager.EMBEDDING], EmbeddingQueue)
+    assert isinstance(manager._queues[QueueManager.EMBEDDING_INTERACTIVE], EmbeddingQueue)
+    assert manager._queues[QueueManager.EMBEDDING_INTERACTIVE]._dequeue_handler is handler
     assert manager.semantic_processor is not manager.semantic_interactive_processor
     assert (
         manager._queues[QueueManager.SEMANTIC_INTERACTIVE]._dequeue_handler
         is manager.semantic_interactive_processor
     )
+
+
+def test_task_queue_status_only_adds_interactive_lanes_when_present():
+    legacy = TaskTracker.format_queue_status(
+        WorkSummary(queues={"Semantic": QueueWorkSummary(processed=3)})
+    )
+    assert set(legacy) == {"Semantic", "Embedding"}
+
+    with_interactive = TaskTracker.format_queue_status(
+        WorkSummary(
+            queues={
+                "Semantic-Interactive": QueueWorkSummary(processed=2),
+                "Embedding-Interactive": QueueWorkSummary(error_count=1),
+            }
+        )
+    )
+    assert with_interactive["Semantic-Interactive"]["processed"] == 2
+    assert with_interactive["Embedding-Interactive"]["error_count"] == 1
 
 
 @pytest.mark.asyncio
@@ -218,3 +272,55 @@ async def test_streaming_session_memory_update_marks_semantic_work_interactive(m
     )
 
     assert captured["interactive"] is True
+
+
+def test_embedding_msg_round_trip_preserves_interactive_lane():
+    message = EmbeddingMsg(
+        message="memory body",
+        context_data={
+            "uri": "viking://user/alice/memories/events/2026-12-16.md",
+            "account_id": "acme",
+        },
+        interactive=True,
+    )
+
+    restored = EmbeddingMsg.from_dict(message.to_dict())
+
+    assert restored.interactive is True
+
+
+@pytest.mark.asyncio
+async def test_vikingdb_routes_interactive_embedding_to_dedicated_lane():
+    class Queue(EmbeddingQueue):
+        def __init__(self):
+            self.enqueue = AsyncMock()
+
+    queues = {
+        QueueManager.EMBEDDING: Queue(),
+        QueueManager.EMBEDDING_INTERACTIVE: Queue(),
+    }
+    queue_manager = SimpleNamespace(
+        EMBEDDING=QueueManager.EMBEDDING,
+        EMBEDDING_INTERACTIVE=QueueManager.EMBEDDING_INTERACTIVE,
+        get_queue=lambda name: queues[name],
+    )
+    manager = object.__new__(VikingDBManager)
+    manager._queue_manager = queue_manager
+    bulk = EmbeddingMsg(
+        message="bulk",
+        context_data={"uri": "viking://resources/a.md", "account_id": "acme"},
+    )
+    interactive = EmbeddingMsg(
+        message="interactive",
+        context_data={
+            "uri": "viking://user/alice/memories/events/a.md",
+            "account_id": "acme",
+        },
+        interactive=True,
+    )
+
+    assert await manager.enqueue_embedding_msg(bulk) is True
+    assert await manager.enqueue_embedding_msg(interactive) is True
+
+    queues[QueueManager.EMBEDDING].enqueue.assert_awaited_once_with(bulk)
+    queues[QueueManager.EMBEDDING_INTERACTIVE].enqueue.assert_awaited_once_with(interactive)
