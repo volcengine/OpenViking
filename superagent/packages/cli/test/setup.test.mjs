@@ -175,6 +175,25 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
   return { home, options, calls, souls, written: () => written, manifest: () => JSON.parse(fs.readFileSync(path.join(home, '.ov-superagent', 'config.json'), 'utf8')) };
 }
 
+test('a new AI colleague on Feishu that may read chats as the owner opens with the onboarding question', async (t) => {
+  const h = harness(t, ['OpenViking SuperAgent', '', '', '1', '1', '', '', 'y']);
+  const asked = [];
+  h.options.consent = async (prompter, options) => {
+    asked.push(options.role);
+    return { ...CONSENT, capabilities: ['ownerMessages', 'ownerDocs', 'ownerCalendar'] };
+  };
+  assert.equal(await setupCommand(h.options), 0);
+  assert.deepEqual(asked, ['colleague'], 'the consent starts from the role\'s defaults');
+  assert.equal(h.manifest().agents[0].scheduler, 'workers');
+  const [, , hello] = h.calls.find(([kind]) => kind === 'greet');
+  assert.equal(hello, '你好，我是 OpenViking SuperAgent，你的 AI 搭档 👋 要不要我花上几分钟看看你最近在做什么？');
+  assert.match(h.written(), /飞书：它在私聊里问你要不要先看看你最近在做什么，回它就行/);
+  // Without reads as the owner, the usual hello.
+  const plain = harness(t, ['OpenViking SuperAgent', '', '', '1', '1', '', '', 'y']);
+  assert.equal(await setupCommand(plain.options), 0);
+  assert.match(plain.calls.find(([kind]) => kind === 'greet')[2], /已经在你的电脑上跑起来了/);
+});
+
 test('a startup failure points to the instance logs before retrying start', async (t) => {
   const h = harness(t, ['OpenViking SuperAgent', '', '', '1', '1', '', '', 'y'], { failStart: true });
   assert.equal(await setupCommand(h.options), 1);

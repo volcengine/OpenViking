@@ -34,6 +34,7 @@ import {
 import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
 import { ListenFile, parseListenConfig, updateListenFile } from '../../daemon/src/listen-config.mjs';
+import { onboardingApplies } from '../../daemon/src/onboarding.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
@@ -967,7 +968,7 @@ async function askSwitches(ctx, state) {
 // capabilities to allow, and a typed agreement. Nothing for other IMs.
 async function askConsent({ prompter, current, consent = askPrivacyConsent }, state) {
   if (!state.connectors.includes('lark')) return;
-  state.privacyConsent = await consent(prompter, { current: state.privacyConsent, botOnly: larkBotOnly(state, current) });
+  state.privacyConsent = await consent(prompter, { current: state.privacyConsent, botOnly: larkBotOnly(state, current), role: state.role });
 }
 
 const privacyShown = (state, { current } = {}) => consentShown(state.privacyConsent, { botOnly: larkBotOnly(state, current) });
@@ -1676,9 +1677,12 @@ const receivingChecklist = (id, cli) => [
 
 // The owner replies on Feishu/Lark and setup waits to see it arrive, a few
 // minutes at most; s skips. Resolves true when it arrived.
-async function confirmReceiving({ prompter, listener, greeted, name, id, cli, timeoutMs = 180_000 }) {
+async function confirmReceiving({ prompter, listener, greeted, asked = false, name, id, cli, timeoutMs = 180_000 }) {
   prompter.info(greeted
-    ? t('在飞书里回它一句（说什么都行），确认它收得到你的消息', 'Reply to it on Feishu/Lark (anything will do) to check it gets your messages')
+    ? asked
+      ? t('它在飞书里问你要不要先看看你最近在做什么：回它一句（比如“好”），也确认它收得到你的消息',
+        'On Feishu/Lark it asks whether to look at what you have been working on: answer it ("sure" will do), which also checks it gets your messages')
+      : t('在飞书里回它一句（说什么都行），确认它收得到你的消息', 'Reply to it on Feishu/Lark (anything will do) to check it gets your messages')
     : t(`在飞书里搜「${name}」给它发一句，确认它收得到你的消息`, `Search for "${name}" on Feishu/Lark and message it, to check it gets your messages`));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -1706,8 +1710,14 @@ async function confirmReceiving({ prompter, listener, greeted, name, id, cli, ti
 }
 
 // What the bot says on Feishu when it is newly connected; on the primary IM,
-// also that it reaches the owner there.
-function greeting({ name, newInstance, primary }) {
+// also that it reaches the owner there. A new instance that will get to know
+// its owner (daemon onboarding.mjs) opens with onboarding's first question
+// instead (daemon agent/onboarding.md): the owner's reply answers it.
+export function greeting({ name, newInstance, primary, onboarding = false }) {
+  if (onboarding) {
+    return t(`你好，我是 ${name}，你的 AI 搭档 👋 要不要我花上几分钟看看你最近在做什么？`,
+      `Hi, I'm ${name}, your AI partner 👋 Shall I take a few minutes to look at what you've been working on lately?`);
+  }
   const hello = newInstance
     ? t(`你好，我是 ${name}，已经在你的电脑上跑起来了。直接给我发消息就行；把我拉进群，我也能参与群聊。`,
       `Hi, I'm ${name}, now running on your computer. Just message me here; add me to a group and I can join in there too.`)
@@ -2595,8 +2605,15 @@ async function setupFlow({
   // Only someone at a terminal can write to the bot while setup waits; where
   // the feed stood before the hello, so a quick reply still counts.
   const listener = lark && prompter.tty ? await listen({ port, fetchImpl }) : null;
+  // A new instance that gets to know its owner, as its daemon decides it at
+  // the first start (onboarding.mjs).
+  const onboarding = !current && state.channel === 'lark' && onboardingApplies({
+    channel: agent.channel, scheduler: agent.scheduler, openVikingConfigPath: agent.ovConfig,
+    larkMessageAccess: agent.larkMessageAccess, privacyConsent: agent.privacyConsent?.capabilities ?? null,
+    onboarding: manifest?.env?.OV_SUPERAGENT_ONBOARDING,
+  });
   if (lark) {
-    const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark' });
+    const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark', onboarding });
     const spinning = prompter.spin(t('在飞书里跟你打个招呼', 'Saying hello on Feishu/Lark'));
     await connect.greet({ larkCliBin, profile: lark.profile, userId: lark.ownerOpenId, text }).then(
       () => { greeted = true; spinning.succeed(t('已在飞书私聊里跟你打了招呼', 'Said hello in your Feishu/Lark chat')); },
@@ -2604,13 +2621,14 @@ async function setupFlow({
     );
   }
   const received = listener
-    ? await confirmReceiving({ prompter, listener, greeted, name: state.displayName, id, cli })
+    ? await confirmReceiving({ prompter, listener, greeted, asked: onboarding, name: state.displayName, id, cli })
     : false;
 
   // What to do next, one line per thing; on Weixin the owner has to write first.
   const next = [];
   if (lark) {
     next.push([IM_LABELS.lark, received ? t('已经收到你的消息，接着聊就行', 'Your message got through; carry on there')
+      : greeted && onboarding ? t('它在私聊里问你要不要先看看你最近在做什么，回它就行', 'In your chat it asks whether to look at what you have been working on; just answer')
       : greeted ? t('私聊里它已经跟你打了招呼，直接回它', 'It said hello in your chat; just reply')
         : t(`在飞书里搜「${state.displayName}」，给它发消息`, `Search for "${state.displayName}" and message it`)]);
   }

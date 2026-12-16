@@ -27,7 +27,7 @@ import { personDirectory, personId } from '../src/ov-person.mjs';
 import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
 import { ListenFile } from '../src/listen-config.mjs';
-import { Onboarding } from '../src/onboarding.mjs';
+import { Onboarding, scanStartLines } from '../src/onboarding.mjs';
 import { LarkClient } from '../src/lark.mjs';
 import { ChatRoster } from '../src/roster.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
@@ -2551,6 +2551,44 @@ describe('workers scheduler', () => {
     assert.match((await call('task_list', {})).text, /t2 /, 'the router still sees every task');
   });
 
+  it('onboarding_scan starts the reading once, as a task on the owner\'s line, and the daemon tells the owner', async (t) => {
+    const { service, store, workspace, call, connectors } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', created_at: Date.now() });
+    assert.ok(service.tools().some((tool) => tool.name === 'onboarding_scan'));
+    const yes = store.ingest(chatEvent({ messageId: 'om_ownerYes123456', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: '好，看吧' })).inbound;
+    store.ingest(chatEvent({ messageId: 'om_lisiYes1234567', chatId: 'oc_lidm123456789', senderId: 'ou_lisi' }));
+    await assert.rejects(call('onboarding_scan', { decision_id: 'message:om_lisiYes1234567' }), { code: 'not_owner' });
+    const started = await call('onboarding_scan', { decision_id: 'message:om_ownerYes123456', note: '别看家里群' });
+    assert.match(started.text, /^Started t1\. The daemon told the owner, in two lines/);
+    assert.equal(tasks.get('t1').title, 'Onboarding scan');
+    assert.match(turns[0].prompt, /Follow the onboarding scan guide at .*onboarding-scan\.md\. What the owner said about it: 别看家里群/);
+    assert.equal(service.onboarding.state().scan_task, 't1');
+    assert.equal(store.decisionOutcome(yes.seq), 'silent');
+    assert.deepEqual(connectors.calls.map(({ input }) => [input.user_id, input.content.text]),
+      [[OWNER.id, '好，我开始看了，大概要几分钟，看完来找你 👌'], [OWNER.id, scanStartLines('好')[1]]]);
+    // Once only, and not again after half an hour.
+    assert.match((await call('onboarding_scan', { decision_id: 'message:om_ownerYes123456' })).text, /^The reading already started as t1/);
+    assert.equal(await service.startOnboardingScanAfterWait(yes.seq), null);
+    assert.equal(connectors.calls.length, 2);
+  });
+
+  it('starts the reading on the owner\'s last line when half an hour went by without an answer, unless a task holds it', async (t) => {
+    const { service, store, workspace, connectors } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json' });
+    const { tasks } = attachTasks(service, store, workspace);
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', created_at: Date.now() });
+    const held = store.ingest(chatEvent({ messageId: 'om_ownerAsk123456', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: 'look into X' })).inbound;
+    tasks.create({ rows: [store.acceptedRow(held.seq)], title: 'X', runtime: 'pi' });
+    assert.equal(await service.startOnboardingScanAfterWait(held.seq), null, 'that line is a live task\'s');
+    const quiet = store.ingest(chatEvent({ messageId: 'om_ownerHi1234567', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: 'hi there' })).inbound;
+    const task = await service.startOnboardingScanAfterWait(quiet.seq);
+    assert.equal(task.title, 'Onboarding scan');
+    assert.equal(service.onboarding.state().scan_task, task.id);
+    assert.match(connectors.calls[0].input.content.text, /^OK, I'm reading now/);
+  });
+
   it('task_create hands the named inputs to a worker and counts as the decision on them', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     const { turns } = attachTasks(service, store, workspace);
@@ -2999,69 +3037,24 @@ describe('listen_set', () => {
 describe('reads as the owner and onboarding', () => {
   const CHATS = [
     { chat_id: 'oc_team12345678', name: 'Team', chat_status: 'normal', chat_type: 'group' },
-    { chat_id: 'oc_family123456', name: '家里', chat_status: 'normal', chat_type: 'group' },
     { chat_id: 'oc_lisi12345678', name: 'Li Si', chat_status: 'normal', chat_type: 'p2p' },
   ];
-  const message = (id, chatId, chatType) => ({ message_id: id, chat_id: chatId, chat_type: chatType, msg_type: 'text',
-    create_time: '', sender: { id: 'ou_a', name: 'A' }, content: 'x' });
-  const run = (connector, action, input) => {
-    if (action === 'chat.list') return { chats: input.types === 'group' ? CHATS.filter((chat) => chat.chat_type === 'group') : CHATS, has_more: false };
-    if (action === 'chat.messages') return { messages: [message('om_m1234567890', input.chat_id)], has_more: false };
-    if (action === 'message.search') {
-      const all = [message('om_s1234567890', 'oc_team12345678', 'group'), message('om_s2234567890', 'oc_family123456', 'group'),
-        message('om_s3234567890', 'oc_lisi12345678', 'p2p')];
-      return { messages: input.chat_type === 'group' ? all.filter((item) => item.chat_type === 'group') : all, has_more: false };
-    }
-    return {};
-  };
+  const run = (connector, action) => (action === 'chat.list' ? { chats: CHATS, has_more: false } : {});
   const owner = (state) => {
     state.store.ingest(chatEvent({ messageId: 'om_ownerdm123456', chatId: 'oc_dm1234567890', senderId: OWNER.id }));
     state.store.ingest(chatEvent({ messageId: 'om_lisidm1234567', chatId: 'oc_lidm123456789', senderId: 'ou_lisi' }));
     return { decision_id: 'message:om_ownerdm123456' };
   };
 
-  it('lets only the owner say what is read as them, and keeps every read as them inside it', async (t) => {
-    const state = setup(t, { run });
-    const { call, service, connectors, store } = state;
-    assert.ok(service.tools().some((tool) => tool.name === 'read_scope_set'));
-    assert.ok(!setup(t, { larkMessageAccess: 'bot' }).service.tools().some((tool) => tool.name === 'read_scope_set'), 'nothing is read as the owner there');
-    assert.ok(!setup(t, { ids: ['slack'] }).service.tools().some((tool) => tool.name === 'read_scope_set'), 'Slack reads as the bot');
-    const asOwner = owner(state);
+  it('lists the owner\'s own chats as them, never taking their private chats as targets', async (t) => {
+    const { call, service, connectors } = setup(t, { run });
     const listed = await call('list_chats', { as: 'user' });
-    assert.match(listed.text, /^The user's chats, most recently active first \(3\):\n.*\n.*\n- Li Si \| chat_id=oc_lisi12345678 \| normal \| private chat$/);
+    assert.equal(connectors.calls[0].input.as, 'user');
+    assert.match(listed.text, /^The user's chats, most recently active first \(2\):\n.*\n- Li Si \| chat_id=oc_lisi12345678 \| normal \| private chat$/);
     assert.equal(service.queryOwner('chat', 'oc_lisi12345678'), null, 'a private chat of the owner is never a target');
     assert.equal(service.queryOwner('chat', 'oc_team12345678'), 'lark');
-
-    await assert.rejects(call('read_scope_set', { decision_id: 'message:om_lisidm1234567', private_chats: 'allow' }), { code: 'not_owner' });
-    await assert.rejects(call('read_scope_set', asOwner), { code: 'invalid_input' });
-    const set = await call('read_scope_set', { ...asOwner, private_chats: 'deny', skip_chats: ['oc_family123456'] });
-    assert.equal(set.text, 'Reading as the owner: private chats not allowed; kept out: 家里 (oc_family123456).');
-
-    connectors.calls.length = 0;
-    const narrowed = await call('list_chats', { as: 'user' });
-    assert.equal(connectors.calls[0].input.types, 'group');
-    assert.deepEqual(narrowed.data.chats.map((chat) => chat.chat_id), ['oc_team12345678']);
-    assert.match(narrowed.text, /1 more was left out: the owner has not allowed you to read it\.$/);
-    await call('list_chat_messages', { chat_id: 'oc_team12345678', as: 'user' });
-    await assert.rejects(call('list_chat_messages', { chat_id: 'oc_family123456', as: 'user' }), { code: 'not_allowed', message: /asked you to keep chat_id=oc_family123456 out/ });
-    await assert.rejects(call('list_chat_messages', { chat_id: 'oc_lisi12345678', as: 'user' }), { code: 'not_allowed', message: /is a private chat/ });
-    await assert.rejects(call('list_chat_messages', { chat_id: 'oc_unknown123456', as: 'user' }), { code: 'not_allowed', message: /not known here as a group/ });
-    // As the bot, its own chats as ever.
-    await call('list_chat_messages', { chat_id: 'oc_lidm123456789' });
-    connectors.calls.length = 0;
-    const found = await call('search_messages', { query: 'x' });
-    assert.equal(connectors.calls[0].input.chat_type, 'group');
-    assert.deepEqual(found.data.messages.map((item) => item.chat_id), ['oc_team12345678']);
-    await assert.rejects(call('search_messages', { query: 'x', chat_id: 'oc_family123456' }), { code: 'not_allowed' });
-
-    // Allowed, everything the owner sees but what they keep out.
-    await call('read_scope_set', { ...asOwner, private_chats: 'allow', skip_chats: [] });
-    connectors.calls.length = 0;
-    const all = await call('search_messages', { query: 'x' });
-    assert.equal(connectors.calls[0].input.chat_type, undefined);
-    assert.equal(all.data.messages.length, 3);
-    await call('list_chat_messages', { chat_id: 'oc_lisi12345678', as: 'user' });
-    assert.equal(store.getMetaJson('owner_reads').answered, true);
+    // Where the owner did not allow reads as them, there is no such list.
+    await assert.rejects(setup(t, { run, larkMessageAccess: 'bot' }).call('list_chats', { as: 'user' }), { code: 'invalid_input', message: /as must be one of bot/ });
   });
 
   it('offers onboarding_finish while onboarding is open, to the owner only', async (t) => {

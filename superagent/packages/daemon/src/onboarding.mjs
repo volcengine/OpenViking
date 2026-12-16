@@ -13,27 +13,43 @@
 // day in which the owner wrote nothing there, or when a week passed without
 // their first line there.
 //
-// What the agent may read as the owner (meta `owner_reads`): their private
-// chats or not, and chats they asked it to skip. ActionService enforces it on
-// every read with the owner's identity. Unset, everything their identity sees,
-// as before; an instance in onboarding starts with private chats off until
-// the owner allows them.
+// What it may read is the owner's setup choice alone (privacyConsent
+// ownerMessages, which a new AI colleague has ticked): onboarding asks only
+// whether to spend a few minutes reading, and reads what that choice allows.
+// The reading is one task (agent/onboarding-scan.md) that the daemon starts,
+// with the same two lines to the owner either way: when the router says the
+// owner agreed (onboarding_scan), or by itself half an hour after the
+// owner's last direct line when nobody started it (watch()).
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { DEFAULT_PROMPT_DIR, larkMessageReads, normalizePolicyText, substitutePromptPlaceholders } from './conversation-policy.mjs';
 
 const STATE_KEY = 'onboarding';
-const READS_KEY = 'owner_reads';
 export const ONBOARDING_QUIET_MS = 24 * 60 * 60 * 1000;
 // An owner who has not written in the direct chat within a week of setup uses
 // the agent elsewhere: it does not start onboarding later.
 export const ONBOARDING_START_MS = 7 * 24 * 60 * 60 * 1000;
+// The owner's last direct line this long ago, and the reading not started:
+// it starts by itself (their tick at setup allowed it).
+export const ONBOARDING_SCAN_WAIT_MS = 30 * 60 * 1000;
 export const GUIDE_FILE = 'onboarding.md';
 export const SCAN_GUIDE_FILE = 'onboarding-scan.md';
+export const SCAN_TITLE = 'Onboarding scan';
+
+// What the owner is told when the reading starts, in the language of their
+// line (Chinese unless it has none).
+export function scanStartLines(text = '') {
+  const english = Boolean(text) && !/[\u3400-\u9fff]/.test(text);
+  return english
+    ? ['OK, I\'m reading now. It takes a few minutes; I\'ll come back when I\'m done 👌',
+      'Meanwhile you can still ask me anything: I talk with you while the reading runs in the background. /tasks shows what I\'m working on, and you can ask me what I can do.']
+    : ['好，我开始看了，大概要几分钟，看完来找你 👌',
+      '这段时间你还是可以随时找我问其他问题，我的前后台是分离的，你可以通过 /tasks 命令查看我当前正在运行的任务，你也可以问问我我都可以做什么'];
+}
 
 // Whether a new instance gets to know its owner: it reads the owner's chats
-// as them (Lark, unless the owner kept reads to the bot at setup) and has
+// as them (Lark, with chat history allowed at setup) and has
 // workers for the reading and OpenViking for what it learns.
 // OV_SUPERAGENT_ONBOARDING `off` turns it off; `on` drops the Lark condition
 // (a test Connector that reads as the owner) and opens it on an instance used
@@ -45,34 +61,12 @@ export function onboardingApplies(config) {
   return config.channel === 'lark' && larkMessageReads(config) === 'owner';
 }
 
-// What the agent may read as the owner. `answered` once the owner said it;
-// skip_chats are { chat_id, name? }.
-export function ownerReads(store) {
-  const value = store.getMetaJson(READS_KEY);
-  return {
-    private_chats: value?.private_chats === 'deny' ? 'deny' : 'allow',
-    skip_chats: Array.isArray(value?.skip_chats) ? value.skip_chats.filter((chat) => chat?.chat_id) : [],
-    answered: value?.answered === true,
-    updated_at: value?.updated_at ?? null,
-  };
-}
-
-export function setOwnerReads(store, { private_chats, skip_chats, answered = true }, now = Date.now()) {
-  const current = ownerReads(store);
-  const next = {
-    private_chats: private_chats ?? current.private_chats,
-    skip_chats: skip_chats ?? current.skip_chats,
-    answered: answered || current.answered,
-    updated_at: now,
-  };
-  store.setMetaJson(READS_KEY, next);
-  return next;
-}
-
 export class Onboarding {
   constructor({ store, config, clock = Date.now, isOwner = () => false, logger = null, recordActivity = () => {} }) {
     Object.assign(this, { store, config, clock, isOwner, logger, recordActivity });
     this.guideText = null;
+    this.watcher = null;
+    this.starting = false;
   }
 
   state() {
@@ -90,7 +84,6 @@ export class Onboarding {
       ? { status: 'open', created_at: now }
       : { status: 'done', reason: fresh ? 'not_applicable' : 'existing', created_at: now, finished_at: now };
     this.store.setMetaJson(STATE_KEY, state);
-    if (state.status === 'open') setOwnerReads(this.store, { private_chats: 'deny', skip_chats: [], answered: false }, now);
     this.logger?.info('onboarding', { event: 'init', status: state.status, reason: state.reason ?? null });
     return state;
   }
@@ -116,6 +109,7 @@ export class Onboarding {
     if (state?.status !== 'open') return false;
     const now = this.clock();
     this.store.setMetaJson(STATE_KEY, { ...state, status: 'done', reason, finished_at: now });
+    this.stop();
     this.logger?.info('onboarding', { event: 'finished', reason });
     this.recordActivity('onboarding.finished', {
       summary: { quiet: '入职引导一天没有回音，按默认结束', not_started: '一周内没有私聊，入职引导不再开始' }[reason] ?? '入职引导结束',
@@ -131,13 +125,68 @@ export class Onboarding {
   }
 
   // The guide on the owner's line, while onboarding is open. The first such
-  // line starts it; each one keeps it from going quiet.
-  hint(event, { owner } = {}) {
+  // line starts it; each one keeps it from going quiet, and is the one the
+  // reading starts on if nobody starts it (`seq`, its inbound row).
+  hint(event, { owner, seq = null } = {}) {
     if (!this.ownerDirect(event, owner) || !this.isOpen()) return '';
     const now = this.clock();
     const state = this.state();
-    this.store.setMetaJson(STATE_KEY, { ...state, started_at: state.started_at ?? now, owner_at: now });
+    this.store.setMetaJson(STATE_KEY, { ...state, started_at: state.started_at ?? now, owner_at: now, owner_seq: seq ?? state.owner_seq ?? null });
     return this.notice();
+  }
+
+  // The reading has started, as this task.
+  scanStarted(taskId) {
+    const state = this.state();
+    this.store.setMetaJson(STATE_KEY, { ...state, scan_task: taskId, scan_at: this.clock() });
+    this.logger?.info('onboarding', { event: 'scan_started', task: taskId });
+  }
+
+  // The owner's line the reading starts on by itself, once their last direct
+  // line is half an hour old and nobody started it; null until then.
+  dueScan() {
+    if (!this.isOpen()) return null;
+    const state = this.state();
+    if (state.scan_task || !state.owner_seq || !state.owner_at) return null;
+    return this.clock() - state.owner_at >= ONBOARDING_SCAN_WAIT_MS ? state.owner_seq : null;
+  }
+
+  // Checks every minute while the daemon runs; `start(seq)` starts the
+  // reading on that line (ActionService.startOnboardingScanAfterWait).
+  watch(start, intervalMs = 60_000) {
+    this.stop();
+    if (this.state()?.status !== 'open') return;
+    this.watcher = setInterval(() => void this.checkScan(start), intervalMs);
+    this.watcher.unref?.();
+  }
+
+  async checkScan(start) {
+    if (this.starting) return;
+    const seq = this.dueScan();
+    if (!seq) {
+      if (this.state()?.status !== 'open') this.stop();
+      return;
+    }
+    this.starting = true;
+    try {
+      await start(seq);
+    } catch (error) {
+      this.logger?.warn('onboarding', { event: 'scan_start_failed', error: error?.message ?? String(error) });
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  stop() {
+    if (this.watcher) clearInterval(this.watcher);
+    this.watcher = null;
+  }
+
+  // The scan task's brief: where its guide is, and what the owner said.
+  scanNote(said = '') {
+    const dir = this.config.promptDir || DEFAULT_PROMPT_DIR;
+    const owner = String(said ?? '').trim();
+    return `Follow the onboarding scan guide at ${path.join(dir, SCAN_GUIDE_FILE)}.${owner ? ` What the owner said about it: ${owner}` : ''}`;
   }
 
   // The guide on a task report that answers in the owner's direct chat.
@@ -149,12 +198,10 @@ export class Onboarding {
   }
 
   notice() {
-    const reads = ownerReads(this.store);
-    const privateChats = !reads.answered ? 'not answered yet: not read'
-      : reads.private_chats === 'allow' ? 'allowed' : 'not allowed';
-    const skipped = reads.skip_chats.length ? `; chats to skip: ${reads.skip_chats.map((chat) => chat.name || chat.chat_id).join(', ')}` : '';
+    const task = this.state()?.scan_task;
+    const reading = task ? `the reading started as ${task}` : 'the reading has not started';
     return [
-      `[daemon onboarding] Getting to know the owner is still open on this instance (their private chats: ${privateChats}${skipped}). Follow this guide in their direct chat:`,
+      `[daemon onboarding] Getting to know the owner is still open on this instance (${reading}). Follow this guide in their direct chat:`,
       this.guide(),
       '[/daemon onboarding]',
     ].join('\n');
@@ -165,7 +212,6 @@ export class Onboarding {
     const dir = this.config.promptDir || DEFAULT_PROMPT_DIR;
     const text = normalizePolicyText(fs.readFileSync(path.join(dir, GUIDE_FILE), 'utf8')).replace(/<!--[\s\S]*?-->\n?/g, '');
     this.guideText = substitutePromptPlaceholders(text, this.config)
-      .replaceAll('{{ONBOARDING_SCAN_GUIDE}}', path.join(dir, SCAN_GUIDE_FILE))
       .replaceAll('{{LISTEN_FOCUS}}', this.config.listenJudge
         ? ', `level` "smart" and `focus` = one line on what the owner wants watched there'
         : '')

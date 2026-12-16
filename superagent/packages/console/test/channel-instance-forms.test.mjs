@@ -381,6 +381,9 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   assert.equal(pre.ovCandidates.length, 1);
   assert.equal(JSON.stringify(pre.ovCandidates).includes('secret-never-sent'), false);
   assert.equal(pre.channels.some((c) => c.id === 'email' || c.id === 'dingtalk'), false);
+  // Reading chats as the owner starts ticked for an AI colleague (channel-form.js), off otherwise.
+  assert.deepEqual(pre.privacyConsent.capabilities.find((c) => c.value === 'ownerMessages'),
+    { value: 'ownerMessages', owner: true, initial: false, initialRoles: ['colleague'] });
 
   // Check OV detects legacy 0.5.4 version warning and existing soul
   const ov = await client.newInstance.checkOv({ mode: 'candidate', candidateId: pre.ovCandidates[0].id, instanceId: 'work' });

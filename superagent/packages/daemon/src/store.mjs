@@ -1496,6 +1496,11 @@ export class Store {
   }
 
   // Accepted inbound events with this event id: at most one per instance.
+  // One accepted inbound row by its seq, as acceptedEvents returns them.
+  acceptedRow(seq) {
+    return this.db.prepare("SELECT * FROM connector_events WHERE seq = ? AND status = 'DONE'").get(seq) ?? null;
+  }
+
   acceptedEvents(eventId, instance = null) {
     return this.db.prepare("SELECT * FROM connector_events WHERE event_id = ? AND status = 'DONE' ORDER BY seq")
       .all(eventId).filter((row) => instance === null || row.connector_instance === instance);

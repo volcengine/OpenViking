@@ -27,7 +27,7 @@ import { unsendableVideoError } from '../lark-video.mjs';
 import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
-import { ownerReads, setOwnerReads } from '../onboarding.mjs';
+import { SCAN_TITLE, scanStartLines } from '../onboarding.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntime } from '../runtime-catalog.mjs';
 import { updateListenFile } from '../listen-config.mjs';
@@ -82,7 +82,7 @@ const HANDLERS = {
   openviking_remember: 'openvikingRemember',
   openviking_write: 'openvikingWrite',
   listen_set: 'listenSet',
-  read_scope_set: 'readScopeSet',
+  onboarding_scan: 'onboardingScan',
   onboarding_finish: 'onboardingFinish',
 };
 
@@ -145,7 +145,7 @@ function blocked(code, message, detail = null) {
 // counts only when the server took it (a task_id came back, or a preference
 // was stored or removed): the rest are reads, and a write that failed lands
 // nothing.
-const STATE_TOOLS = new Set(['stay_silent', 'create_timer', 'cancel_timer', 'listen_set', 'read_scope_set', 'onboarding_finish']);
+const STATE_TOOLS = new Set(['stay_silent', 'create_timer', 'cancel_timer', 'listen_set', 'onboarding_scan', 'onboarding_finish']);
 function changesState(tool, result) {
   if (tool?.name === 'message_check') return result?.data?.delivered > 0;
   if (tool?.name === 'task_create') return Boolean(result?.data?.task_id);
@@ -186,26 +186,6 @@ function messageLines(messages, { withChat = false } = {}) {
     const thread = message.thread_id ? ` | thread_id=${message.thread_id}` : '';
     return `- ${message.message_id}${chat}${thread} | ${sender} | ${message.msg_type} | ${message.content}`;
   }).join('\n');
-}
-
-// What a read as the owner left out, for the model.
-function leftOut(data) {
-  return data.left_out ? `\n${data.left_out} more ${data.left_out === 1 ? 'was' : 'were'} left out: the owner has not allowed you to read ${data.left_out === 1 ? 'it' : 'them'}.` : '';
-}
-
-// Whether a read uses the owner's identity: as: "user", and a search
-// unless it asks for the bot's.
-function readsAsOwner(operation, input) {
-  if (operation === 'message.search') return input.as !== 'bot';
-  return ['chat.list', 'chat.messages', 'thread.messages'].includes(operation) && input.as === 'user';
-}
-
-// What the owner allows reads as them, for one check.
-function readScope(store) {
-  const reads = ownerReads(store);
-  const skip = new Set(reads.skip_chats.map((chat) => chat.chat_id));
-  const deny = reads.private_chats === 'deny';
-  return { deny, skip, limited: deny || skip.size > 0 };
 }
 
 function morePages(data) {
@@ -260,9 +240,6 @@ export class ActionService {
     this.ownerCards = new Set();
     // Query context may identify a reply target, but never an input/decision.
     this.queryTargets = new Map();
-    // Whether a chat is private (p2p) or a group, and its name, as reads
-    // found it: what keeps reads as the owner inside what they allowed.
-    this.chatKinds = new Map();
     // The inbox scheduler's waiting inputs (inbox.mjs), attached once the
     // runtime exists; null under the legacy scheduler.
     this.inbox = null;
@@ -579,11 +556,6 @@ export class ActionService {
     if (tool.openviking) return Boolean(this.ovTools || this.ovClient || this.config.openVikingConfigPath);
     if (tool.timer) return Boolean(this.timers);
     if (tool.listen) return Boolean(this.listen);
-    // Reads as the owner: Lark's, or a test Connector's (onboarding `on`).
-    if (tool.ownerReads) {
-      return larkMessageReads(this.config) === 'owner' && this.supporting('chat.messages', 'queries')
-        .some((id) => this.manifest(id)?.name === 'lark' || this.config.onboarding === 'on');
-    }
     if (tool.onboarding) return this.onboarding?.isOpen() === true;
     if (tool.inbox) return ['inbox', 'workers'].includes(this.config.scheduler);
     if (tool.router) return this.config.scheduler === 'workers';
@@ -1905,16 +1877,9 @@ export class ActionService {
       }
       if (operation === 'message.search') input = { ...input, as: 'bot' };
     }
-    // A read with the owner's identity stays inside what the owner allowed
-    // (read_scope_set): a chat kept out is refused, and what a list or a
-    // search returns from one is left out.
-    const asOwner = readsAsOwner(operation, input);
-    if (asOwner) input = this.ownerReadInput(connector, operation, input);
     caller.trace.invoked = true;
-    let data = await this.connectors.invoke(connector, operation, input);
+    const data = await this.connectors.invoke(connector, operation, input);
     this.assertAuthority(caller.authority);
-    this.learnChats(connector, operation, data);
-    if (asOwner) data = this.ownerReadResult(connector, operation, data);
     if (operation === 'chat.list') {
       // The owner's private chats are theirs to read, never targets.
       for (const chat of data.chats) if (chat.chat_type !== 'p2p') this.rememberQueryTarget(connector, 'chat', chat.chat_id);
@@ -1940,7 +1905,7 @@ export class ActionService {
     const data = await this.query(caller, 'chat.list', input);
     const lines = data.chats.map((chat) => `- ${chat.name || '(unnamed)'} | chat_id=${chat.chat_id} | ${chat.chat_status}${chat.chat_type === 'p2p' ? ' | private chat' : ''}`);
     const title = input.as === 'user' ? `The user's chats, most recently active first (${data.chats.length})` : `Joined group chats (${data.chats.length})`;
-    return { text: `${title}:\n${lines.join('\n')}${morePages(data)}${leftOut(data)}`, data };
+    return { text: `${title}:\n${lines.join('\n')}${morePages(data)}`, data };
   }
 
   async listChatMembers(input, caller) {
@@ -1957,7 +1922,7 @@ export class ActionService {
 
   async listChatMessages(input, caller) {
     const data = await this.query(caller, 'chat.messages', input, { chatId: input.chat_id });
-    return { text: `Recent messages (${data.messages.length}) in chat_id=${input.chat_id}:\n${messageLines(data.messages)}${morePages(data)}${leftOut(data)}`, data };
+    return { text: `Recent messages (${data.messages.length}) in chat_id=${input.chat_id}:\n${messageLines(data.messages)}${morePages(data)}`, data };
   }
 
   async searchMessages(input, caller) {
@@ -1969,102 +1934,58 @@ export class ActionService {
       return { text, data };
     }
     const more = data.has_more ? '\nMore results exist; narrow the query or time range.' : '';
-    return { text: `Search results (${data.messages.length}):\n${messageLines(data.messages, { withChat: true })}${more}${leftOut(data)}`, data };
+    return { text: `Search results (${data.messages.length}):\n${messageLines(data.messages, { withChat: true })}${more}`, data };
   }
 
   async listThreadMessages(input, caller) {
     const data = await this.query(caller, 'thread.messages', input, { messageId: input.thread_id });
-    return { text: `Thread messages (${data.messages.length}) in ${input.thread_id}:\n${messageLines(data.messages)}${morePages(data)}${leftOut(data)}`, data };
+    return { text: `Thread messages (${data.messages.length}) in ${input.thread_id}:\n${messageLines(data.messages)}${morePages(data)}`, data };
   }
 
-  // ---- reads as the owner (read_scope_set, onboarding.mjs) ----------------
-
-  // A read about to use the owner's identity: one that names a chat kept
-  // out is refused; a list or a search is narrowed to groups where the
-  // owner did not allow their private chats.
-  ownerReadInput(connector, operation, input) {
-    const scope = readScope(this.store);
-    if (!scope.limited) return input;
-    const chatId = ['chat.messages', 'message.search'].includes(operation) ? input.chat_id : null;
-    if (chatId) this.assertOwnerMayRead(connector, chatId, scope);
-    if (scope.deny && operation === 'chat.list') return { ...input, types: 'group' };
-    if (scope.deny && operation === 'message.search' && !chatId) return { ...input, chat_type: 'group' };
-    return input;
-  }
-
-  assertOwnerMayRead(connector, chatId, scope) {
-    if (scope.skip.has(chatId)) {
-      throw blocked('not_allowed', `Not read: the owner asked you to keep chat_id=${chatId} out. Do not read it any other way. ${NO_ACTION}`);
+  // The onboarding scan (onboarding.mjs): one task reading the owner's chats
+  // as agent/onboarding-scan.md says, and the daemon's own two lines telling
+  // the owner, the same whether they agreed (onboarding_scan) or half an hour
+  // went by without an answer (startOnboardingScanAfterWait). `row` is the
+  // owner's direct line it starts on: the report answers there.
+  async startOnboardingScan(row, said = '') {
+    const tasks = this.requireTasks();
+    const runtime = this.taskRuntime();
+    if (!this.taskRuntimeSupported(runtime)) {
+      throw blocked('unsupported', `Workers run on ${WORKER_RUNTIMES.join(', ')}; this runtime is ${runtime}. Call onboarding_finish. ${NO_ACTION}`);
     }
-    if (!scope.deny) return;
-    const kind = this.chatKind(connector, chatId);
-    if (kind === 'group') return;
-    throw blocked('not_allowed', kind === 'p2p'
-      ? `Not read: chat_id=${chatId} is a private chat, and the owner has not allowed you to read their private chats. Do not read it any other way. ${NO_ACTION}`
-      : `Not read: chat_id=${chatId} is not known here as a group, and the owner has not allowed you to read their private chats. Groups to read come from list_chats with as: "user". ${NO_ACTION}`);
-  }
-
-  // What a read as the owner found, without what the owner did not allow.
-  ownerReadResult(connector, operation, data) {
-    const scope = readScope(this.store);
-    if (!scope.limited || operation === 'chat.messages') return data;
-    const allowed = (chatId) => Boolean(chatId) && !scope.skip.has(chatId)
-      && (!scope.deny || this.chatKind(connector, chatId) === 'group');
-    if (operation === 'chat.list') {
-      const chats = data.chats.filter((chat) => allowed(chat.chat_id));
-      return { ...data, chats, left_out: data.chats.length - chats.length };
+    const event = this.store.inboundBySeq(row.seq);
+    const task = tasks.create({ rows: [row], title: SCAN_TITLE, note: this.onboarding.scanNote(said), requester: senderLabel(event), runtime });
+    this.onboarding.scanStarted(task.id);
+    const text = typeof event?.content === 'string' ? event.content : '';
+    for (const [index, line] of scanStartLines(text).entries()) {
+      await this.notifyOwnerForEvent(event, line, `onboarding-scan-${index + 1}`);
     }
-    if (!Array.isArray(data.messages)) return data;
-    const messages = data.messages.filter((message) => allowed(message.chat_id ?? message.conversation?.id));
-    return { ...data, messages, left_out: data.messages.length - messages.length };
+    return task;
   }
 
-  // Whether a chat is private or a group, by what this daemon took in from
-  // it or a read found; null when nothing says.
-  chatKind(connector, chatId) {
-    const found = this.chatKinds.get(JSON.stringify([connector, chatId]));
-    if (found) return found.kind;
-    const type = this.store.chatContext(connector, chatId)?.chat_type;
-    return type === 'p2p' ? 'p2p' : type ? 'group' : null;
-  }
-
-  learnChats(connector, operation, data) {
-    const learn = (chatId, type, name = null) => {
-      if (!chatId || !type) return;
-      const key = JSON.stringify([connector, chatId]);
-      this.chatKinds.delete(key);
-      this.chatKinds.set(key, { kind: type === 'p2p' ? 'p2p' : 'group', name: name || this.chatKinds.get(key)?.name || null });
-      while (this.chatKinds.size > 5000) this.chatKinds.delete(this.chatKinds.keys().next().value);
-    };
-    if (operation === 'chat.list') {
-      for (const chat of data?.chats ?? []) learn(chat.chat_id, chat.chat_type, chat.name);
-      return;
-    }
-    for (const message of data?.messages ?? []) {
-      learn(message.chat_id ?? message.conversation?.id, message.chat_type ?? message.conversation?.type);
-    }
-  }
-
-  // What the agent may read with the owner's identity. Only the owner may
-  // set it, by the connector's authenticated identity, as with listen_set.
-  readScopeSet(input, caller) {
-    const row = this.resolveDecision(input, caller, 'Not changed');
+  async onboardingScan(input, caller) {
+    const row = this.resolveDecision(input, caller, 'Not started');
     const event = normalizeEvent(JSON.parse(row.event_json));
     if (!this.isOwnerEvent(event)) {
-      throw blocked('not_owner', `Not changed: only the owner may say what you read as them, and that input is not the owner's. ${NO_ACTION}`);
+      throw blocked('not_owner', `Not started: only the owner agrees to the reading, and that input is not the owner's. ${NO_ACTION}`);
     }
-    if (input.private_chats === undefined && input.skip_chats === undefined) {
-      throw blocked('invalid_input', 'Pass private_chats or skip_chats to change');
-    }
-    const named = (chatId) => [...this.chatKinds.entries()].find(([key]) => JSON.parse(key)[1] === chatId)?.[1]?.name ?? null;
-    const skip = input.skip_chats === undefined ? undefined
-      : [...new Set(input.skip_chats)].map((chatId) => ({ chat_id: chatId, ...(named(chatId) ? { name: named(chatId) } : {}) }));
-    const reads = setOwnerReads(this.store, { private_chats: input.private_chats, skip_chats: skip }, this.clock());
-    const kept = reads.skip_chats.map((chat) => (chat.name ? `${chat.name} (${chat.chat_id})` : chat.chat_id));
-    return {
-      text: `Reading as the owner: private chats ${reads.private_chats === 'allow' ? 'allowed' : 'not allowed'}; kept out: ${kept.length ? kept.join(', ') : 'none'}.`,
-      data: { private_chats: reads.private_chats, skip_chats: reads.skip_chats },
-    };
+    const started = this.onboarding.state()?.scan_task;
+    const task = started ? null : await this.startOnboardingScan(row, input.note);
+    this.routedDecisions([row]);
+    return task
+      ? { text: `Started ${task.id}. The daemon told the owner, in two lines, that you are reading and that they can ask you anything meanwhile: send nothing more about it. The result comes back as a [task report] input.`,
+        data: { task_id: task.id } }
+      : { text: `The reading already started as ${started}: its result comes back as a [task report] input. Send nothing more about it.`,
+        data: { task_id: started } };
+  }
+
+  // Half an hour after the owner's last direct line with nobody starting
+  // the reading (Onboarding.watch): it starts on that line, unless a task is
+  // still at work on it (then the next check tries again).
+  async startOnboardingScanAfterWait(seq) {
+    const row = this.store.acceptedRow(seq);
+    if (!row || this.onboarding?.state()?.scan_task || this.tasks?.liveHolder(seq)) return null;
+    return this.startOnboardingScan(row);
   }
 
   // The end of onboarding: the owner's guide stops coming with their lines.

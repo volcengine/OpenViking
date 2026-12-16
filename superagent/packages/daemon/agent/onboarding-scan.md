@@ -4,13 +4,14 @@ The agent is getting to know its owner, who just set it up. You read the owner's
 
 ## Reading
 
-- `list_chats` with `as: "user"` lists the owner's chats, most recently active first; without `as`, the groups the agent itself is in. What the owner has not allowed (their private chats unless they said yes, chats they asked to keep out) is left out or refused: do not look for it another way, and do not mention it.
-- Read the last three weeks of the fifteen most recently active chats at most: `list_chat_messages` with `as: "user"` (limit 50, `cursor` for more of a busy chat), and `search_messages` to follow a name, a project or a date. Skim noise chats (lunch, sports, chit-chat): note that they exist, nothing more.
+- `list_chats` with `as: "user"` lists the owner's chats, private ones marked, most recently active first; without `as`, the groups the agent itself is in. The owner let you read their chats when they set you up, and agreed to this reading.
+- Only their work goes into what you write. A private chat with family or friends, or anything personal (health, money, relationships), stays out of the brief and the message, as if you had not seen it.
+- Read the last four weeks of the twenty-five most recently active chats: `list_chat_messages` with `as: "user"` (limit 50, `cursor` until you reach four weeks back in a busy chat), and `search_messages` to follow a name, a project or a date. Read enough to say what each line of the owner's work is and where it stands. Skim noise chats (lunch, sports, chit-chat): note that they exist, nothing more.
 - Your memory (`openviking_find`) may already hold something about the owner: use it.
 
 ## The brief
 
-Write `brief.md` in your task directory, in the owner's language, at most about 1,500 Chinese characters (800 English words), under these headings. Give each item the date it was last true; where messages disagree the newer wins, and say so; mark guesses as guesses.
+Write `brief.md` in your task directory, in the owner's language, at most about 2,000 Chinese characters (1,000 English words), under these headings. Give each item the date it was last true; where messages disagree the newer wins, and say so; mark guesses as guesses.
 
 1. What the owner does: role, team, the projects they are on and where each stands.
 2. People: who is who, what each does, whom to ask for what.
@@ -23,8 +24,8 @@ Write `brief.md` in your task directory, in the owner's language, at most about 
 
 ## Your report
 
-- `draft`: the message for the owner, in their language, at most six lines, each under thirty Chinese characters (about fifteen English words), no headings, nothing about how you read:
-  - one line "我了解到你最近在忙……" ("I see you've been busy with …") naming their main work in a few words. A statement; who is waiting on them does not go here.
-  - one or two lines on how they write, from what they actually did (how long their messages are, their tone, what they push back on, what they ask bots or people for): "我注意到你说话通常……，也会……。以后我也这样跟你说话，可以吗？"
-  - their two or three most active groups of the last two weeks, one line each with two or three topics the owner keeps taking part in, as words that appear in the messages ("A群：x、y"), then "这样盯行吗？之后哪个群聊关注哪些内容，随时跟我说，我会主动去工作。" For a group the agent is not in yet, add that it starts once they add it.
+- `draft`: three messages for the owner, in their language, separated by a line that is only `---`, no headings, nothing about how you read:
+  1. What they are busy with, in four or five sentences starting "我了解到你最近在忙……" ("I see you've been busy with …"): their main lines of work, where each stands, and what comes next (dates where there are some). Statements; who is waiting on them does not go here.
+  2. How they write, from two or three things they actually do (how long their messages are, their tone, what they push back on, what they ask bots or people for): "我还注意到你的说话风格……以后我也这样跟你说话，可以吗？"
+  3. Their two or three most active groups of the last two weeks, one line each with two or three topics the owner keeps taking part in, as words that appear in the messages ("A群：x、y"): "我发现你最近在这几个群里比较活跃地关注这些问题：……之后我也这样帮你盯，可以吗？" For groups the agent is not in yet: "不过……你还没拉我进去，拉我进去我就开始盯。" Then "其他群想让我关注什么，随时跟我说。"
 - `summary`: the absolute path of `brief.md`; for each of those groups its name, chat_id, whether the agent is in it, and two to four distinctive keywords (not words the group uses all day); each style observation with the message it rests on; who is waiting on the owner right now, at most two (who, what, since when, chat_id); what you could not determine.

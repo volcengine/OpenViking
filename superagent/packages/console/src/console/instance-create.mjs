@@ -251,7 +251,10 @@ export function createInstanceCreator({
       })),
       privacyConsent: {
         version: PRIVACY_CONSENT_VERSION,
-        capabilities: consentChoices({ botOnly: false }).map(({ value, owner, initial }) => ({ value, owner, initial })),
+        // initialRoles: the roles a capability starts ticked for (an AI colleague reads the owner's chats).
+        capabilities: consentChoices({ botOnly: false }).map(({ value, owner, initial, initialRoles }) => ({
+          value, owner, initial, ...(initialRoles ? { initialRoles } : {}),
+        })),
       },
       slack: {
         createUrl: createAppUrl('OpenViking SuperAgent'),

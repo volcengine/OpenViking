@@ -12,15 +12,17 @@ export { PRIVACY_CAPABILITIES, PRIVACY_CONSENT_VERSION };
 
 // What setup asks the owner of a Feishu/Lark instance to agree to
 // (agents[].privacyConsent). Each capability says what it exposes; the
-// defaults are the conservative ones. `owner` marks the ones that use the
-// owner's own login, which a bot-only instance does not have.
+// defaults are the conservative ones, but for `initialRoles`: the roles it
+// starts ticked for (an AI colleague reads the owner's chats, which is how it
+// gets to know them; a Q&A bot serves other people). `owner` marks the ones
+// that use the owner's own login, which a bot-only instance does not have.
 const CAPABILITIES = () => [
   { value: 'ownerDocs', owner: true, initial: true, label: t('以你的身份读文档', 'Read documents as you'),
     hint: t('能搜索和读取你能看到的所有云文档、知识库、多维表格；读到的内容可能被引用到回复里',
       'can search and read every document, wiki page and Base you can see; what it reads may be quoted in replies') },
   { value: 'ownerCalendar', owner: true, initial: true, label: t('以你的身份看日历和通讯录', 'Calendar and contacts as you'),
     hint: t('能读你的日程、忙闲和通讯录信息', 'can read your events, free/busy and contact details') },
-  { value: 'ownerMessages', owner: true, initial: false, label: t('以你的身份读聊天记录', 'Read chat history as you'),
+  { value: 'ownerMessages', owner: true, initial: false, initialRoles: ['colleague'], label: t('以你的身份读聊天记录', 'Read chat history as you'),
     hint: t('能搜索和读取你所在的所有单聊、群聊（包括机器人不在的群）；关掉时只读机器人所在的会话',
       'can search and read all your direct and group chats, including ones the bot is not in; off, it reads only chats the bot is in') },
   { value: 'linkAutoGrant', owner: false, initial: false, label: t('发文档链接时给群开权限', 'Share documents with a group on posting a link'),
@@ -40,15 +42,17 @@ const DISCLOSURES = () => [
 
 const AGREE = /^(同意|agree|i agree)$/i;
 
-export function consentChoices({ botOnly = false } = {}) {
+// `role`: the instance's role (setup's ROLE_CHOICES), or null when the soul is kept.
+export function consentChoices({ botOnly = false, role = null } = {}) {
   return CAPABILITIES().map((choice) => ({
     ...choice,
+    initial: choice.initial || Boolean(role && choice.initialRoles?.includes(role)),
     ...(botOnly && choice.owner ? { disabled: true, hint: t('仅机器人权限下没有你的身份', 'a bot-only instance has no access as you') } : {}),
   }));
 }
 
-export function defaultCapabilities({ botOnly = false } = {}) {
-  return consentChoices({ botOnly }).filter((choice) => choice.initial && !choice.disabled).map(({ value }) => value);
+export function defaultCapabilities({ botOnly = false, role = null } = {}) {
+  return consentChoices({ botOnly, role }).filter((choice) => choice.initial && !choice.disabled).map(({ value }) => value);
 }
 
 // Whether the recorded consent is missing or for an older disclaimer.
@@ -67,12 +71,12 @@ export function consentShown(consent, { botOnly = false } = {}) {
 // The disclaimer, the multi-select, and a typed agreement. Resolves with the
 // consent to save. ← on the agreement goes back to the choices as they were
 // ticked; ← on the choices (GoBack) leaves it to the caller, as every question does.
-export async function askPrivacyConsent(prompter, { current = null, botOnly = false, now = () => new Date() } = {}) {
-  const choices = consentChoices({ botOnly });
+export async function askPrivacyConsent(prompter, { current = null, botOnly = false, role = null, now = () => new Date() } = {}) {
+  const choices = consentChoices({ botOnly, role });
   prompter.warn(t('使用前请了解：机器人会以下面勾选的方式使用你的飞书数据。',
     'Before you go on: the bot uses your Feishu/Lark data in the ways ticked below.'));
   for (const line of DISCLOSURES()) prompter.info(line);
-  let chosen = current?.capabilities ?? defaultCapabilities({ botOnly });
+  let chosen = current?.capabilities ?? defaultCapabilities({ botOnly, role });
   const mark = prompter.mark();
   for (;;) {
     const initial = choices.map((choice, index) => (chosen.includes(choice.value) && !choice.disabled ? index : -1)).filter((index) => index >= 0);

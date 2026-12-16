@@ -102,8 +102,6 @@ function cleanMessage(message) {
       name: oneLineLabel(message?.sender?.name),
     },
     content: oneLineLabel(content, 4_000),
-    // Search results say whether the chat is a group or a private chat.
-    ...(['group', 'p2p'].includes(message?.chat_type) ? { chat_type: message.chat_type } : {}),
   };
 }
 
@@ -649,8 +647,8 @@ export class LarkClient {
   }
 
   // The groups the bot has joined; as the user, the user's own chats, their
-  // private chats too unless `types` is group, most recently active first.
-  async listChats({ query = '', limit = 100, as = 'bot', types = null } = {}) {
+  // private chats too, most recently active first.
+  async listChats({ query = '', limit = 100, as = 'bot' } = {}) {
     const user = as === 'user';
     const needle = String(query).trim().toLocaleLowerCase();
     const chats = new Map();
@@ -658,7 +656,7 @@ export class LarkClient {
     let hasMore = false;
     for (let page = 0; page < MAX_CHAT_PAGES; page += 1) {
       const data = await this.im([
-        '+chat-list', '--as', user ? 'user' : 'bot', '--types', user && types !== 'group' ? 'p2p,group' : 'group',
+        '+chat-list', '--as', user ? 'user' : 'bot', '--types', user ? 'p2p,group' : 'group',
         '--sort', 'active_time', '--page-size', '100', '--format', 'json',
         ...(pageToken ? ['--page-token', pageToken] : []),
       ], 'list chats');
@@ -727,12 +725,10 @@ export class LarkClient {
 
   // As the owner by default; as the bot, the search covers only the chats it
   // has joined (needs the app's own search:message).
-  // `chat_type` group keeps the search out of private chats.
-  async searchMessages({ query, chat_id: chatId, start, end, limit = 20, as = 'user', chat_type: chatType = null }) {
+  async searchMessages({ query, chat_id: chatId, start, end, limit = 20, as = 'user' }) {
     const data = await this.im([
       '+messages-search', '--as', as, '--query', query, '--page-size', String(limit), '--format', 'json',
       ...(chatId ? ['--chat-id', chatId] : []), ...(start ? ['--start', start] : []), ...(end ? ['--end', end] : []),
-      ...(chatType ? ['--chat-type', chatType] : []),
     ], 'search messages');
     return { messages: messageList(data).slice(0, limit), has_more: Boolean(data.has_more) };
   }

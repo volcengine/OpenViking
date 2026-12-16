@@ -397,7 +397,7 @@ For a Feishu instance, setup shows what the bot may do with your data and asks y
 | --- | --- | --- |
 | `ownerDocs` read docs/wiki/Base as you | on | the prompt tells the agent to run `lark-cli` for these only `--as bot` |
 | `ownerCalendar` calendar and contacts as you | on | same, for calendar and contacts |
-| `ownerMessages` read chat history as you | off | `search_messages` and history run as the bot (enforced by the daemon, like `larkMessageAccess: bot`) |
+| `ownerMessages` read chat history as you | on for an AI colleague, off for a Q&A assistant | `search_messages` and history run as the bot (enforced by the daemon, like `larkMessageAccess: bot`); no [onboarding](#getting-to-know-you) |
 | `linkAutoGrant` give a group read access when posting a doc link | off | stored for runtime enforcement |
 
 Saved as `agents[].privacyConsent = { version, acceptedAt, capabilities }`. An instance without it behaves as before; `status` shows each instance's consent, `start` warns when it is missing or for an older notice, and the next `setup` change of that instance asks first. Change it later under **Other settings → Privacy consent**.
@@ -412,16 +412,14 @@ The selected local lark-cli profile must exist with bot identity `ready`; user O
 
 ### Getting to know you
 
-A new Feishu instance that reads messages as you (message access allowed and `ownerMessages` ticked) gets to know you in its direct chat, starting with your first message there (usually the reply to setup's hello):
+A new Feishu instance that may read your chats as you (not bot-only, and "Read chat history as you" ticked in the privacy consent, which setup ticks by default for an AI colleague and leaves off for a Q&A assistant) gets to know you in its direct chat. That tick is the only switch for what it reads: onboarding reads what it allows, private chats included.
 
-1. It says it will read your recent work chats (the last three weeks) and asks whether it may read your private chats too. Your answer, with any chats to keep out ("yes, except my family group"), is stored by the daemon and enforced on every read as you: `list_chats`/`list_chat_messages`/`list_thread_messages` with `as: "user"` and `search_messages`. Until you allow them, private chats are not read.
-2. A background task reads those chats ([`agent/onboarding-scan.md`](../packages/daemon/agent/onboarding-scan.md)) and writes a brief, which the agent keeps in OpenViking at `viking://~/resources/onboarding/brief.md`.
-3. One short message: what it learned you are busy with, how you write ("以后我也这样跟你说话，可以吗？"), and the topics it would watch in your two or three most active groups. What you agree to becomes your `reply style` preference and those groups' `listen.json` keywords; groups the bot has not joined start counting once you add it.
+1. It asks once: "你好，我是 X，你的 AI 搭档 👋 要不要我花上几分钟看看你最近在做什么？" `ovsa setup` sends this as its hello; an instance created in the console asks it at your first message.
+2. When you agree, or half an hour after your last message there without an answer, the daemon starts the reading as a background task (`onboarding_scan`, [`agent/onboarding-scan.md`](../packages/daemon/agent/onboarding-scan.md)) and tells you so itself in two lines: that it is reading, and that you can ask it anything meanwhile (`/tasks` shows the work). Saying no ends onboarding. The task reads the last four weeks of your 25 most active chats and writes a brief, which the agent keeps in OpenViking at `viking://~/resources/onboarding/brief.md`; personal chats stay out of it.
+3. Three messages follow: what you have been busy with, in four or five sentences; how you write ("以后我也这样跟你说话，可以吗？"); and the topics it would watch in your two or three most active groups, naming the ones it has not been added to. What you agree to becomes your `reply style` preference and those groups' `listen.json` keywords; groups the bot has not joined start counting once you add it.
 4. It offers to help with who is waiting on you, then finishes.
 
-You need not answer: a question you skip keeps its default (private chats unread, no style stored, no keywords, nothing followed up), and a day without a word from you ends it; if you do not write to it in its direct chat within a week of setup, it never starts. The guide ([`agent/onboarding.md`](../packages/daemon/agent/onboarding.md)) travels with your direct lines only while onboarding is open, never in the system prompt. Its state is the daemon's own (`meta` table, not OpenViking), so `/new` and restarts do not repeat it. An instance that was used before this feature, or that reads only as the bot, never starts it. Set in the deployment `env`, `OV_SUPERAGENT_ONBOARDING=off` turns it off for a new instance; `on` also runs it with a Connector other than Feishu, or on an instance used before when it first starts with this version (to try it out).
-
-The agent can also change what it reads as you later, when you ask: `read_scope_set` (owner only) takes `private_chats` (`allow`/`deny`) and `skip_chats` (chat ids, replacing the list).
+You need not answer the later questions: one you skip keeps its default (no style stored, no keywords, nothing followed up), and a day without a word from you ends it; if you do not write to it in its direct chat within a week of setup, it never starts. The guide ([`agent/onboarding.md`](../packages/daemon/agent/onboarding.md)) travels with your direct lines only while onboarding is open, never in the system prompt. Its state is the daemon's own (`meta` table, not OpenViking), so `/new` and restarts do not repeat it. An instance that was used before this feature, or that reads only as the bot, never starts it. Set in the deployment `env`, `OV_SUPERAGENT_ONBOARDING=off` turns it off for a new instance; `on` also runs it with a Connector other than Feishu, or on an instance used before when it first starts with this version (to try it out).
 
 ## Local development validation
 

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { DEFAULT_PROMPT_DIR } from '../src/conversation-policy.mjs';
-import { ONBOARDING_QUIET_MS, ONBOARDING_START_MS, Onboarding, onboardingApplies, ownerReads, setOwnerReads } from '../src/onboarding.mjs';
+import { ONBOARDING_QUIET_MS, ONBOARDING_SCAN_WAIT_MS, ONBOARDING_START_MS, Onboarding, onboardingApplies, scanStartLines } from '../src/onboarding.mjs';
 import { Store } from '../src/store.mjs';
 import { chatEvent } from './event-fixture.mjs';
 
@@ -44,16 +44,12 @@ describe('onboarding', () => {
     assert.equal(onboardingApplies({ ...CONFIG, openVikingConfigPath: '' }), false);
   });
 
-  it('opens once on a new instance, with private chats off until the owner allows them', (t) => {
+  it('opens once on a new instance', (t) => {
     const { store, onboarding } = setup(t);
-    assert.deepEqual(ownerReads(store), { private_chats: 'allow', skip_chats: [], answered: false, updated_at: null }, 'unset: as before');
     assert.equal(onboarding.init().status, 'open');
-    assert.equal(ownerReads(store).private_chats, 'deny');
-    assert.equal(ownerReads(store).answered, false);
-    // A later start keeps what the first decided.
-    setOwnerReads(store, { private_chats: 'allow' });
-    onboarding.init();
-    assert.equal(ownerReads(store).private_chats, 'allow');
+    // A later start, now that the database is used, keeps what the first decided.
+    store.ingest(ownerLine());
+    assert.equal(onboarding.init().status, 'open');
     assert.equal(onboarding.isOpen(), true);
   });
 
@@ -61,7 +57,6 @@ describe('onboarding', () => {
     const used = setup(t, { history: true });
     assert.deepEqual([used.onboarding.init().status, used.onboarding.state().reason], ['done', 'existing']);
     assert.equal(used.onboarding.hint(ownerLine(), { owner: true }), '');
-    assert.deepEqual(ownerReads(used.store).private_chats, 'allow', 'an existing instance reads as it did');
     const tryingOut = setup(t, { history: true, config: { ...CONFIG, onboarding: 'on' } });
     assert.equal(tryingOut.onboarding.init().status, 'open', 'on: opened on a used instance, to try it out');
     const botOnly = setup(t, { config: { ...CONFIG, larkMessageAccess: 'bot' } });
@@ -69,20 +64,51 @@ describe('onboarding', () => {
   });
 
   it('carries the guide on the owner\'s direct lines only, while it is open', (t) => {
-    const { onboarding, store } = setup(t);
+    const { onboarding } = setup(t);
     onboarding.init();
     assert.equal(onboarding.hint(ownerLine({ senderId: 'ou_lisi' }), { owner: false }), '');
     assert.equal(onboarding.hint(ownerLine({ chatType: 'group' }), { owner: true }), '');
     assert.equal(onboarding.hint(ownerLine({ source: 'slack', connectorInstance: 'slack' }), { owner: true }), '', 'not on the main IM');
     const hint = onboarding.hint(ownerLine(), { owner: true });
-    assert.match(hint, /^\[daemon onboarding\] Getting to know the owner is still open on this instance \(their private chats: not answered yet: not read\)/);
-    assert.ok(hint.includes(path.join(DEFAULT_PROMPT_DIR, 'onboarding-scan.md')), 'the scan guide by its path');
+    assert.match(hint, /^\[daemon onboarding\] Getting to know the owner is still open on this instance \(the reading has not started\)\. Follow this guide/);
+    assert.ok(hint.includes('要不要我花上几分钟看看你最近在做什么？'), 'the opening question');
     assert.ok(!hint.includes('{{'), 'every placeholder filled');
     assert.ok(!hint.includes('<!--'), 'no comment');
     assert.match(hint, /\[\/daemon onboarding\]$/);
     assert.ok(onboarding.state().started_at, 'the first such line starts it');
-    setOwnerReads(store, { private_chats: 'allow', skip_chats: [{ chat_id: 'oc_family123456', name: '家里' }] });
-    assert.match(onboarding.hint(ownerLine(), { owner: true }), /their private chats: allowed; chats to skip: 家里\)/);
+  });
+
+  it('starts the reading by itself half an hour after the owner\'s last direct line, once, on that line', async (t) => {
+    const { onboarding, advance } = setup(t);
+    onboarding.init();
+    assert.equal(onboarding.dueScan(), null, 'the owner has not written yet');
+    onboarding.hint(ownerLine(), { owner: true, seq: 7 });
+    advance(ONBOARDING_SCAN_WAIT_MS - 1);
+    assert.equal(onboarding.dueScan(), null);
+    onboarding.hint(ownerLine(), { owner: true, seq: 9 });
+    advance(ONBOARDING_SCAN_WAIT_MS);
+    assert.equal(onboarding.dueScan(), 9, 'on their last line');
+    const started = [];
+    await onboarding.checkScan(async (seq) => { started.push(seq); onboarding.scanStarted('t3'); });
+    await onboarding.checkScan(async (seq) => { started.push(seq); });
+    assert.deepEqual(started, [9], 'once');
+    assert.equal(onboarding.state().scan_task, 't3');
+    assert.match(onboarding.hint(ownerLine(), { owner: true, seq: 10 }), /\(the reading started as t3\)/);
+    assert.equal(onboarding.scanNote('别看家里群'), `Follow the onboarding scan guide at ${path.join(DEFAULT_PROMPT_DIR, 'onboarding-scan.md')}. What the owner said about it: 别看家里群`);
+    // Finished, nothing starts.
+    const declined = setup(t);
+    declined.onboarding.init();
+    declined.onboarding.hint(ownerLine(), { owner: true, seq: 4 });
+    declined.onboarding.finish('finished');
+    declined.advance(ONBOARDING_SCAN_WAIT_MS);
+    assert.equal(declined.onboarding.dueScan(), null);
+  });
+
+  it('tells the owner the reading started in the language of their line', () => {
+    assert.equal(scanStartLines('好')[0], '好，我开始看了，大概要几分钟，看完来找你 👌');
+    assert.match(scanStartLines('好')[1], /\/tasks/);
+    assert.match(scanStartLines('sure, go ahead')[0], /^OK, I'm reading now/);
+    assert.equal(scanStartLines('')[0], scanStartLines('好')[0]);
   });
 
   it('names the judge\'s focus only where a judge is set up', (t) => {
