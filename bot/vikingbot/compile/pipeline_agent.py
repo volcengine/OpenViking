@@ -13,21 +13,6 @@ from vikingbot.compile.simple import CompileReadTool
 from vikingbot.compile.skill_resources import EvidenceReader
 
 
-async def bind_shell(runtime, registry) -> None:
-    """Give the worker the shell when the Runtime lets a compile run scripts.
-
-    The Skill the shell would be bound to is already on disk for the whole task, so the
-    worker runs its scripts from that directory and no Skill is activated here.
-    """
-    if not runtime.exec_enabled:
-        return
-    if not runtime.skill_dir:
-        raise ValueError("The compile pipeline must prepare the Skill before it starts workers")
-    exec_tool = runtime.loop.tools.get("exec")
-    if exec_tool is not None:
-        registry.register(copy(exec_tool))
-
-
 async def worker_tools(runtime, output_root, readonly_paths, data):
     """Return the tools of one worker and its target reader.
 
@@ -80,7 +65,12 @@ async def worker_tools(runtime, output_root, readonly_paths, data):
         scoped = copy(search)
         scoped.execute = search_target
         registry.register(scoped)
-    await bind_shell(runtime, registry)
+    # A compile that may run scripts gets the shell; the Skill it would bind to is already
+    # on disk for the whole task, so the worker runs its scripts from there.
+    if runtime.exec_enabled:
+        exec_tool = runtime.loop.tools.get("exec")
+        if exec_tool is not None:
+            registry.register(copy(exec_tool))
     return registry, target_reader
 
 
@@ -123,11 +113,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
                 "with paths relative to the publication destination. Read and edit your "
                 "outputs using the same paths. Write only deliverables, without scratch files. "
                 f"The current time is {runtime.timestamp}; do not run a command to read it. "
-                + (
-                    f"The Skill's files are under {runtime.skill_dir}. "
-                    if runtime.skill_dir
-                    else ""
-                )
+                f"The Skill's files are under {runtime.skill_dir}. "
                 + "Finish with a brief completion message after all writes succeed. "
                 "A completion message alone does not produce files.",
             },
