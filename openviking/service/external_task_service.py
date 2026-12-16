@@ -683,7 +683,10 @@ class ExternalTaskService:
                             )
             elif saved_failure:
                 failure = ExternalTaskError(
-                    saved_failure["code"], saved_failure["message"], transient=False
+                    saved_failure["code"],
+                    saved_failure["message"],
+                    transient=False,
+                    http_status=saved_failure.get("http_status"),
                 )
             elif failure is not None:
                 await run_to_completion(
@@ -696,6 +699,7 @@ class ExternalTaskService:
                                     "message": sanitize_error(
                                         str(failure) or type(failure).__name__
                                     ),
+                                    "http_status": getattr(failure, "http_status", None),
                                 }
                             }
                         ),
@@ -982,6 +986,7 @@ class ExternalTaskService:
                 cleanup_failure = {
                     "code": snapshot.error_code or "UNKNOWN",
                     "message": sanitize_error(snapshot.error_message or "External task failed"),
+                    "http_status": (auth.get("external_cleanup_failure") or {}).get("http_status"),
                 }
                 if auth.get("external_cleanup_failure") != cleanup_failure:
                     result = await run_to_completion(
