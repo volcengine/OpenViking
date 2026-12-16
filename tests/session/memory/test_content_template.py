@@ -87,6 +87,27 @@ def test_events_default_and_custom_render_real_context(resource_event):
     assert ("viking://resources/guide" in result) == resource_event
 
 
+def test_event_chatlog_preserves_separate_evidence_without_intervening_facts():
+    context = ExtractContext(
+        [
+            Message(id="m0", role="user", parts=[TextPart("I finished part one.")]),
+            Message(id="m1", role="user", parts=[TextPart("I am 35.")]),
+            Message(id="m2", role="assistant", parts=[TextPart("Thanks for sharing.")]),
+            Message(id="m3", role="user", parts=[TextPart("Part two is still pending.")]),
+        ]
+    )
+    rendered = MemoryFileUtils.write(
+        MemoryFile(memory_type="events", extra_fields={"summary": "Progress", "ranges": "0,3"}),
+        content_template=MemoryTypeRegistry().get("events").content_template,
+        extract_context=context,
+    )
+    body = MemoryFileUtils.read(rendered).content
+    assert "I finished part one." in body
+    assert "Part two is still pending." in body
+    assert "I am 35." not in body
+    assert "Thanks for sharing." not in body
+
+
 @pytest.mark.parametrize("memory_type", ["events"])
 @pytest.mark.parametrize("edit", ["exact", "rstrip", "newline", "crlf", "heading"])
 @pytest.mark.parametrize("message_kind", ["ordinary", "resource", "empty", "historical"])

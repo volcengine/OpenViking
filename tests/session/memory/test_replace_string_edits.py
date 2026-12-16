@@ -87,6 +87,62 @@ def validator(memory):
     return loop
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "notes_1.content.drop(text=OLD)",
+        "notes_1.content.edit(search=OLD, replace='')",
+        "notes_1.content.update('   ')",
+    ],
+)
+async def test_blank_body_requests_scoped_repair_only_for_patch_body(statement):
+    _, _, memory = bound()
+    editable = schema()
+    editable.fields[1].merge_op = MergeOp.PATCH
+    context = _context([editable], files=[memory])
+    protocol = create_extraction_output_protocol("python")
+    _bind(protocol, context)
+    loop = validator(memory)
+    loop._output_context = context
+    parsed, error = protocol.parse(statement.replace("OLD", repr(OLD)), context)
+    assert error is None
+    operations = resolved(parsed, memory)
+    issues = await loop._validate_patch_operations(operations)
+    assert [issue["reason"] for issue in issues] == ["empty_memory_body"]
+    assert "Never submit a blank body" in loop._build_patch_repair_instruction(issues)
+    editable.content_template = "{{ title }}"
+    assert await loop._validate_patch_operations(operations) == []
+
+
+def test_review_multi_fact_removal_but_not_replacement():
+    old = MemoryFile(uri=URI, memory_type="preferences", content="- Style\n- Accessibility")
+    ops = ResolvedOperations(upsert_operations=[], delete_file_contents=[old], errors=[])
+    loop = validator(old)
+    review = loop._removals_to_review(ops)
+    assert review == [{"reason": "review_whole_card_deletion", "uri": URI}]
+    assert "Check each fact" in loop._build_patch_repair_instruction(review)
+    ops.delete_replacements[URI] = URI + ".new"
+    assert not loop._removals_to_review(ops)
+    ops.delete_replacements.clear()
+    old.content = "- Single preference"
+    assert not loop._removals_to_review(ops)
+
+
+def test_multi_fact_loss_review_does_not_reject_scoped_rewrites():
+    old = MemoryFile(uri=URI, memory_type="preferences", content="- One\n- Two\n- Three")
+    op = ResolvedOperation(
+        memory_type="preferences",
+        uris=[URI],
+        old_memory_file_content=old,
+        memory_fields={"content": "- One\n- Two"},
+    )
+    operations = ResolvedOperations(upsert_operations=[op], delete_file_contents=[], errors=[])
+    assert not ExtractLoop._removals_to_review(operations)
+    op.memory_fields["content"] = "- One"
+    assert ExtractLoop._removals_to_review(operations) == [{"uri": URI, "reason": "review_rewrite"}]
+
+
 def test_replace_schema_and_prompt_still_request_full_strings():
     flat = SchemaModelGenerator([schema()]).create_flat_data_model(schema())
     advertised = flat.model_json_schema()
@@ -121,6 +177,27 @@ async def test_replace_supports_chained_edits_and_deletes():
     assert await validator(memory)._validate_patch_operations(operations) == []
     result = await ReplaceOp().apply(OLD, operations.upsert_operations[0].memory_fields["content"])
     assert result == "new line\nafter"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "statement",
+    [
+        'notes_1.content.drop(text="old linx")',
+        'notes_1.content.edit(search="old linx", replace="")',
+    ],
+)
+async def test_inexact_delete_reaches_patch_repair(statement):
+    protocol, context, memory = bound()
+    parsed, error = protocol.parse(statement, context)
+    assert error is None
+    errors = await validator(memory)._validate_patch_operations(resolved(parsed, memory))
+    assert len(errors) == 1
+    assert errors[0]["reason"] == "not_found"
+
+    repaired, error = protocol.parse(statement.replace("old linx", "old line"), context)
+    assert error is None
+    assert await validator(memory)._validate_patch_operations(resolved(repaired, memory)) == []
 
 
 @pytest.mark.asyncio

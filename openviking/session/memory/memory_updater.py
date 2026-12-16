@@ -1045,7 +1045,6 @@ class MemoryUpdater:
             operations, ctx, extract_context
         )
         self._skip_unverified_directory_replacements(operations, directory_replacements, result)
-        directory_targets = {target for _, target in directory_replacements}
         migration_errors = await self._validate_uri_migrations(
             operations, ctx, directory_replacements
         )
@@ -1098,6 +1097,9 @@ class MemoryUpdater:
 
         uri_remap = dict(getattr(operations, "delete_replacements", {}) or {})
         split_replacements = detect_split_replacements(operations)
+        replacement_targets = set(uri_remap.values())
+        for targets in split_replacements.values():
+            replacement_targets.update(targets)
         upsert_uri_keys = {
             _same_batch_delete_conflict_key(uri) for op in applicable_upserts for uri in op.uris
         }
@@ -1183,7 +1185,7 @@ class MemoryUpdater:
                             extract_context=extract_context,
                             lease_ref=self._transaction_handle,
                             uri_remap=uri_remap,
-                            directory_replacement=uri in directory_targets,
+                            strict_content_merge=uri in replacement_targets,
                         )
                     add_result(uri)
                     uri_memory_type_map[uri] = resolved_op.memory_type
@@ -1219,17 +1221,13 @@ class MemoryUpdater:
             if source_uri not in invalid_replacement_sources
         }
         operations.delete_replacements = active_uri_remap
-        active_split_replacements = {
-            source_uri: [target for target in targets if target not in failed_upsert_uris]
-            for source_uri, targets in split_replacements.items()
-        }
+        # Each split target may contain a different fact. Keep the source if
+        # any target failed, even when the other writes succeeded.
         active_split_replacements = {
             source_uri: targets
-            for source_uri, targets in active_split_replacements.items()
-            if targets
+            for source_uri, targets in split_replacements.items()
+            if failed_upsert_uris.isdisjoint(targets)
         }
-        # A detected split whose derived files all failed to write must not lose
-        # its source: without any live replacement, deleting it would dangle.
         failed_split_sources = set(split_replacements) - set(active_split_replacements)
         upserted_uris = set(result.written_uris + result.edited_uris)
         upserts_by_case_key: dict[str, set[str]] = {}
@@ -1897,7 +1895,7 @@ class MemoryUpdater:
         extract_context: Any = None,
         lease_ref: Any = None,
         uri_remap: Optional[Dict[str, str]] = None,
-        directory_replacement: bool = False,
+        strict_content_merge: bool = False,
     ):
         """Apply upsert operation from a flat model."""
         viking_fs = self._get_viking_fs()
@@ -2004,7 +2002,8 @@ class MemoryUpdater:
                     try:
                         new_value = await merge_op.apply(current_value, patch_value)
                     except Exception as e:
-                        if directory_replacement and field.name == "content":
+                        # A failed replacement must not authorize deleting its source.
+                        if strict_content_merge and field.name == "content":
                             raise
                         tracer.info(
                             f"[memory_updater] Skipping field update after merge_op failure: uri={uri}, field={field.name}, error={e}"
@@ -2080,6 +2079,15 @@ class MemoryUpdater:
                     metadata["backlinks"] = existing_backlinks
 
             mf = MemoryFile.from_parsed(uri=uri, parsed=metadata)
+            # Check the merged body against the fresh read. Replayed or concurrent
+            # patches may remove the last line even after extraction validation.
+            if (
+                old_content is not None
+                and not mf.content.strip()
+                and schema.has_patch_body()
+                and old_content.plain_content().strip()
+            ):
+                raise ValueError("Refusing to overwrite existing memory with an empty body")
             new_full_content = MemoryFileUtils.write(
                 mf,
                 content_template=(

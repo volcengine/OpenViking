@@ -72,6 +72,10 @@ description: |
   3. Preserve untouched valid information.
      - Existing compliant current-state bullets remain even when the current conversation does
        not repeat them. Do not rebuild a profile from only the latest conversation.
+     - A requested form of address is not evidence of a real name. When withdrawn, remove it
+       from bullets AND the H1. Use an independently confirmed name or a neutral heading
+       in the output language. Remove empty participant sections; if none remain, delete
+       the profile rather than leaving a heading alone.
 
   # Required Markdown format
   - One H1 heading with only the participant's name, followed directly by bullet statements.

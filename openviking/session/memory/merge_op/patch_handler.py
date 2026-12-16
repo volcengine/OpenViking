@@ -32,6 +32,8 @@ from openviking.session.memory.utils.line_numbers import (
     strip_line_numbers,
 )
 
+_DELETE_MATCH_ERROR = "Deletion requires an exact, unique match in the current text"
+
 
 class PatchParseError(Exception):
     """Error parsing patch content."""
@@ -267,7 +269,7 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
 
     # First try simple substring replacement - this handles the common case
     result_content = original_content
-    all_applied = True
+    has_deletion = any(not block.replace.strip() for block in patch.blocks)
 
     for block in patch.blocks:
         search_content = unescape_markers(block.search)
@@ -276,13 +278,25 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
         if search_content == replace_content:
             continue
 
-        if not search_content:
-            all_applied = False
-            break
+        is_deletion = not replace_content.strip()
+        if is_deletion and "\n" in search_content and "\r\n" in result_content:
+            # Read tools show LF. Restore CRLF only for uniform files; mixed
+            # endings can make two visually identical ranges look unique.
+            if result_content.count("\r\n") != result_content.count("\n"):
+                raise PatchParseError(_DELETE_MATCH_ERROR)
+            if "\r\n" not in search_content:
+                search_content = search_content.replace("\n", "\r\n")
 
-        if search_content not in result_content:
-            all_applied = False
-            break
+        start = result_content.find(search_content)
+        if not search_content or start < 0:
+            if is_deletion:
+                raise PatchParseError(_DELETE_MATCH_ERROR)
+            if not has_deletion:
+                return _apply_fuzzy_patch(original_content, patch)
+            # Never replay a deletion through the line matcher just because a
+            # different block needed fuzzy matching. Keep validation order.
+            result_content = _apply_fuzzy_patch(result_content, StrPatch(blocks=[block]))
+            continue
 
         match_count = result_content.count(search_content)
         if match_count > 1:
@@ -292,15 +306,20 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
                 "to make sure it is unique."
             )
 
+        # str.count ignores overlapping matches (e.g. "aaa" in "aaaa").
+        if is_deletion and result_content.rfind(search_content) != start:
+            raise PatchParseError(_DELETE_MATCH_ERROR)
+
         if isinstance(block, DeleteBlock):
             result_content = _delete_complete_lines(result_content, search_content)
         else:
             result_content = result_content.replace(search_content, replace_content, 1)
 
-    if all_applied:
-        return result_content
+    return result_content
 
-    # Fall back to line-based approach for complex cases
+
+def _apply_fuzzy_patch(original_content: str, patch: StrPatch) -> str:
+    """Fall back to line-based matching for non-deleting edits only."""
     fuzzy_threshold = 0.8
     buffer_lines = 40
 
@@ -505,6 +524,10 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
                     }
                 )
                 continue
+
+        # Stripping line numbers can turn an apparent edit into a deletion.
+        if not replace_content.strip():
+            raise PatchParseError(_DELETE_MATCH_ERROR)
 
         # Get matched lines from original content
         matched_lines = result_lines[match_index : match_index + len(search_lines)]

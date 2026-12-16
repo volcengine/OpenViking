@@ -408,6 +408,24 @@ class TestApplyStrPatch:
 
         assert apply_str_patch(original, patch) == expected
 
+    @pytest.mark.parametrize(
+        "block,expected",
+        [
+            (DeleteBlock(delete="old\nnote"), "before\r\nafter"),
+            (DeleteBlock(delete="old\r\nnote"), "before\r\nafter"),
+            (SearchReplaceBlock(search="old\nnote", replace=""), "before\r\n\r\nafter"),
+        ],
+    )
+    def test_delete_matches_lf_read_output_in_crlf_content(self, block, expected):
+        patch = StrPatch(blocks=[block])
+        assert apply_str_patch("before\r\nold\r\nnote\r\nafter", patch) == expected
+
+    @pytest.mark.parametrize("content", ["old\r\nnote\r\nold\r\nnote", "old\nnote\r\nold\r\nnote"])
+    def test_delete_rejects_repeated_text_across_line_endings(self, content):
+        patch = StrPatch(blocks=[DeleteBlock(delete="old\nnote")])
+        with pytest.raises(PatchParseError, match="unique"):
+            apply_str_patch(content, patch)
+
     def test_delete_rejects_partial_line(self):
         patch = StrPatch(blocks=[DeleteBlock(delete="world")])
 
@@ -419,6 +437,38 @@ class TestApplyStrPatch:
 
         with pytest.raises(PatchParseError, match="matched 2 locations"):
             apply_str_patch("duplicate\nduplicate", patch)
+
+    @pytest.mark.parametrize(
+        "block",
+        [
+            DeleteBlock(delete="Project A"),
+            SearchReplaceBlock(search="Project A", replace=""),
+            SearchReplaceBlock(search="Project A", replace=" "),
+            SearchReplaceBlock(search="1\tProject A", replace="1\t"),
+        ],
+    )
+    def test_deletion_never_uses_a_similar_line(self, block):
+        with pytest.raises(PatchParseError, match="exact"):
+            apply_str_patch("Project B\nkeep", StrPatch(blocks=[block]))
+
+    def test_empty_replacement_requires_a_unique_substring(self):
+        patch = StrPatch(blocks=[SearchReplaceBlock(search="aaa", replace="")])
+        assert apply_str_patch("keep aaa!", patch) == "keep !"
+        with pytest.raises(PatchParseError, match="unique"):
+            apply_str_patch("aaaa", patch)
+
+    def test_fuzzy_edit_does_not_bypass_later_delete_checks(self):
+        patch = StrPatch(
+            blocks=[
+                SearchReplaceBlock(search="hello worle", replace="updated"),
+                DeleteBlock(delete="old"),
+            ]
+        )
+        assert apply_str_patch("hello world\nold\nkeep", patch) == "updated\nkeep"
+        with pytest.raises(PatchParseError, match="matched 2 locations"):
+            apply_str_patch("hello world\nold\nold", patch)
+        with pytest.raises(PatchParseError, match="complete lines"):
+            apply_str_patch("hello world\nold facts", patch)
 
     def test_duplicate_search_is_rejected(self):
         """Ambiguous SEARCH content must fail instead of replacing globally."""

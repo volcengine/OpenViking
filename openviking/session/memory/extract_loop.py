@@ -414,6 +414,8 @@ class ExtractLoop:
 
                     continue
                 patch_errors = await self._validate_patch_operations(final_operations)
+                if patch_repair_count == 0:
+                    patch_errors.extend(self._removals_to_review(final_operations))
                 if patch_errors and patch_repair_count == 0:
                     resolution_repair_ranges_only = False
                     patch_repair_count += 1
@@ -1844,6 +1846,35 @@ class ExtractLoop:
         """Build schema-aware final-iteration instructions for the LLM."""
         return self._output_protocol.render_final_instruction(self._output_context)
 
+    @staticmethod
+    def _removals_to_review(operations: ResolvedOperations) -> List[Dict[str, Any]]:
+        """Use bullet loss to request review, never to infer what the user meant."""
+
+        def bullet_count(text: str) -> int:
+            return sum(line.lstrip().startswith(("- ", "* ", "+ ")) for line in text.splitlines())
+
+        review = []
+        for card in operations.delete_file_contents:
+            if (
+                card.memory_type not in {"preferences", "profile"}
+                or card.uri in operations.delete_replacements
+            ):
+                continue
+            if bullet_count(card.plain_content()) > 1:
+                review.append({"uri": card.uri, "reason": "review_whole_card_deletion"})
+        for op in operations.upsert_operations:
+            old = op.old_memory_file_content
+            body = op.memory_fields.get("content")
+            if (
+                not old
+                or op.memory_type not in {"preferences", "profile"}
+                or not isinstance(body, str)
+            ):
+                continue
+            if body.strip() and bullet_count(old.plain_content()) - bullet_count(body) > 1:
+                review.append({"uri": old.uri, "reason": "review_rewrite"})
+        return review
+
     async def _validate_patch_operations(
         self,
         operations: ResolvedOperations,
@@ -1867,6 +1898,12 @@ class ExtractLoop:
         errors = []
         patch_op = PatchOp(FieldType.STRING)
         read_files = self.context_provider.read_file_contents or {}
+        context = getattr(self, "_output_context", None)
+        patch_bodies = {
+            schema.memory_type
+            for schema in (context.schemas if context else ())
+            if schema.has_patch_body()
+        }
         for operation in operations.upsert_operations:
             if operation.old_memory_file_content is None:
                 continue
@@ -1883,9 +1920,11 @@ class ExtractLoop:
                             blocks.append(raw_block)
                         elif isinstance(raw_block, dict):
                             blocks.extend(StrPatch.model_validate({"blocks": [raw_block]}).blocks)
-                if not blocks:
+                check_body = field_name == "content" and operation.memory_type in patch_bodies
+                if not blocks and not (check_body and isinstance(patch_value, str) and patch_value):
                     continue
-                working_content = field_value(operation.old_memory_file_content, field_name)
+                original = field_value(operation.old_memory_file_content, field_name)
+                working_content = original if blocks else patch_value
                 for block_index, block in enumerate(blocks, start=1):
                     search = block.search or ""
                     if not search or search == block.replace:
@@ -1930,12 +1969,41 @@ class ExtractLoop:
                         }
                     )
                     break
+                else:
+                    if check_body and original.strip() and not working_content.strip():
+                        errors.append(
+                            {
+                                "uri": target_uri,
+                                "page_id": operation.page_id,
+                                "field": field_name,
+                                "reason": "empty_memory_body",
+                            }
+                        )
         if errors:
             tracer.info(f"String patch validation failed before apply: {errors}")
         return errors
 
     def _build_patch_repair_instruction(self, patch_errors: List[Dict[str, Any]]) -> str:
-        return self._output_protocol.render_patch_repair(patch_errors)
+        review = [
+            issue
+            for issue in patch_errors
+            if issue.get("reason")
+            in {"empty_memory_body", "review_whole_card_deletion", "review_rewrite"}
+        ]
+        if not review:
+            return self._output_protocol.render_patch_repair(patch_errors)
+        instruction = (
+            "Review the proposed removals against the user's exact request. Check each fact "
+            "separately, including facts stored together under one title. If any fact is out "
+            "of scope, edit the card to retain it. Only confirm a whole-card deletion when "
+            "all facts should be removed. Never submit a blank body. Return the complete "
+            "revised plan, including unrelated operations, in the original output format.\n"
+            + JsonUtils.dumps(review)
+        )
+        failed = [issue for issue in patch_errors if issue not in review]
+        if failed:
+            instruction += "\n" + self._output_protocol.render_patch_repair(failed)
+        return instruction
 
     async def _add_refetch_results_to_messages(
         self,

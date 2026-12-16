@@ -329,6 +329,16 @@ maintenance and may be preserved, normalized, merged, split, or moved between en
 types when required by their schemas.
 
 {MEMORY_MERGE_POLICY}
+
+## Corrections and forgetting
+- Apply an explicit correction to the same person's same fact in existing mutable memories.
+  Replace the superseded value rather than appending a contradiction. Check related rules:
+  update conclusions derived solely from that value, not independent instructions.
+- A request to forget overrides preservation only for the facts in scope, including their
+  older values. Do not save the request or repeat the forgotten value in a new memory.
+- Check every fact in the affected card, not just its title. Prefer an exact, unique local
+  edit. Keep unrelated facts even in the same bullet. Delete a whole card only if nothing
+  should survive there; never replace its body with blank text.
 """
 
         return goal

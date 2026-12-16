@@ -278,6 +278,20 @@ class MemoryTypeSchema(BaseModel):
     )
     directory_maintenance: DirectoryMaintenance | None = Field(default=None, exclude=True)
 
+    def has_patch_body(self) -> bool:
+        """Whether the editable content field is the user memory's actual body."""
+        return (
+            self.stage == "user"
+            and self.operation_mode == "upsert"
+            and not self.content_template
+            and any(
+                field.name == "content"
+                and field.field_type == FieldType.STRING
+                and field.merge_op == MergeOp.PATCH
+                for field in self.fields
+            )
+        )
+
     def requires_messages(self) -> bool:
         """Whether rendering this type uses original conversation messages."""
         return any(
