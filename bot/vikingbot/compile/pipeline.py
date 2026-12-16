@@ -55,6 +55,10 @@ from vikingbot.compile.renderer import (
 from vikingbot.compile.results import Document, Source
 
 _SOURCE_LINK = re.compile(r"viking://[^\s)>\]\"']+")
+_SOURCE_BULLET = re.compile(r"^- \[([^\]\n]*)\]\((viking://[^\s)>\]]+)\)[ \t]*$", re.M)
+_SOURCES_HEADING = re.compile(r"^## (?:Sources|来源)[ \t]*$", re.M)
+_SECTION_END = re.compile(r"^(?:## |<!--)", re.M)
+_CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
 _EXACT_URI_PREFIX = 24
 
 
@@ -435,6 +439,8 @@ class Pipeline:
                 **labels,
             )
             documents, output_hash = await self.collect_drafts(root, source_refs, summary)
+            if stage == "reduce" and len(data.get("documents", [])) > 1:
+                output_hash = await self.conserve_sources(data["documents"], documents)
             for doc in documents:
                 doc.target_sha256 = revisions.get(safe_join_viking_uri(self.target, doc.path))
         except (Exception, asyncio.CancelledError) as exc:
@@ -454,6 +460,51 @@ class Pipeline:
             **labels,
         )
         return self.without_root_index(documents)
+
+    async def conserve_sources(self, drafts, documents):
+        """Give a merged page every source its drafts cited, and return the outputs' digest.
+
+        The Sources list of a merged page is the union of the Sources lists of its drafts.
+        A source the worker left out is appended with the link text its draft used.
+        """
+        known = {
+            metadata["uri"]
+            for metadata in self.evidence.values()
+            if not metadata.get("change_type")
+        }
+        cited = {}
+        for draft in drafts:
+            text = await self.files.sandbox.read_file_bytes(draft["workspace_path"])
+            for label, link in _SOURCE_BULLET.findall(text.decode("utf-8", "replace")):
+                if link.rstrip(".,;:") in known:
+                    cited[link.rstrip(".,;:")] = label
+        if not cited or not documents:
+            return await self.output_digest(documents)
+        page = documents[0]
+        text = (await self.files.sandbox.read_file_bytes(page.workspace_path)).decode("utf-8")
+        heading = _SOURCES_HEADING.search(text)
+        present = set(_SOURCE_LINK.findall(text))
+        missing = [f"- [{label}]({uri})" for uri, label in cited.items() if uri not in present]
+        if missing:
+            if heading:
+                end = _SECTION_END.search(text, heading.end())
+                cut = end.start() if end else len(text)
+                text = text[:cut].rstrip("\n") + "\n" + "\n".join(missing) + "\n\n" + text[cut:]
+            else:
+                block = "## Sources\n\n" + "\n".join(missing) + "\n\n"
+                tail = _CONFLICT_COMMENT.search(text)
+                cut = tail.start() if tail else len(text)
+                text = text[:cut].rstrip("\n") + "\n\n" + block + text[cut:]
+            await self.files.sandbox.write_file(page.workspace_path, text)
+        return await self.output_digest(documents)
+
+    async def output_digest(self, documents):
+        """Return the digest of the current content of the given documents."""
+        hashes = {}
+        for document in documents:
+            content = await self.files.sandbox.read_file_bytes(document.workspace_path)
+            hashes[document.path] = content_hash(content)
+        return digest(hashes)
 
     def without_root_index(self, documents):
         """Return the documents without the root index while the pipeline writes it.

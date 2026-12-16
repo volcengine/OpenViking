@@ -679,42 +679,33 @@ async def test_source_link_that_misses_its_uri_is_repaired_before_publication(pi
     assert pipeline.warnings == []
 
 
-async def test_merge_worker_keeps_every_source_its_drafts_cite(pipeline):
+async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
     uri = "viking://resources/source/one.md"
     pipeline.evidence["source"] = {"uri": uri}
-    draft = Document("topic.md", "drafts/topic.md", ["source"])
-    await pipeline.files.sandbox.write_file(draft.workspace_path, f"# Topic\n\n[Source]({uri})\n")
-    page = f"# Topic\n\nMerged.\n\n## Sources\n\n- [Source]({uri})\n"
-    rewrite = ToolCallRequest("rewrite", "write_file", {"path": "topic.md", "content": page}, 0)
-    pipeline.loop.provider.chat = AsyncMock(
-        side_effect=[
-            LLMResponse(
-                "",
-                tool_calls=[
-                    ToolCallRequest(
-                        "drop",
-                        "write_file",
-                        {"path": "topic.md", "content": "# Topic\n\nMerged.\n"},
-                        0,
-                    )
-                ],
-            ),
-            LLMResponse("Done", finish_reason="stop"),
-            LLMResponse("", tool_calls=[rewrite]),
-            LLMResponse("Done", finish_reason="stop"),
-        ]
-    )
-    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 3})
-    [document] = await pipeline.generate(
-        "files-0", "Merge", {"documents": [vars(draft)]}, ["source"], stage="reduce"
-    )
-    assert await pipeline.files.sandbox.read_file(document.workspace_path) == page
-    feedback = [
-        message["content"]
-        for message in pipeline.loop.provider.chat.await_args_list[2].kwargs["messages"]
-        if message["role"] == "user"
+    drafts = [
+        Document("topic.md", "drafts/one.md", ["source"]),
+        Document("topic.md", "drafts/two.md"),
     ]
-    assert any("your pages do not" in text for text in feedback)
+    await pipeline.files.sandbox.write_file(
+        drafts[0].workspace_path, f"# Topic\n\nText.\n\n## Sources\n\n- [One]({uri})\n"
+    )
+    await pipeline.files.sandbox.write_file(drafts[1].workspace_path, "# Topic\n\nMore.\n")
+    merged = "# Topic\n\nMerged.\n\n## Sources\n\n- [Two](viking://resources/source/two.md)\n"
+    write = ToolCallRequest("merge", "write_file", {"path": "topic.md", "content": merged}, 0)
+    pipeline.loop.provider.chat = AsyncMock(
+        side_effect=[LLMResponse("", tool_calls=[write]), LLMResponse("Done", finish_reason="stop")]
+    )
+    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 2})
+    [document] = await pipeline.generate(
+        "files-0",
+        "Merge",
+        {"documents": [vars(draft) for draft in drafts]},
+        ["source"],
+        stage="reduce",
+    )
+    page = await pipeline.files.sandbox.read_file(document.workspace_path)
+    assert f"- [Two](viking://resources/source/two.md)\n- [One]({uri})\n" in page
+    assert pipeline.loop.provider.chat.await_count == 2
 
 
 async def test_service_exposes_completed_only_after_drafts_are_preserved(pipeline, monkeypatch):
