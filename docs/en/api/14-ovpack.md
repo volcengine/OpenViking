@@ -43,6 +43,22 @@ backup asynchronously; query the task to check its outcome.
 SDKs expose asynchronous backup task submission. See the Python, Go,
 and TypeScript SDK READMEs for method names.
 
+### Compatibility HTTP endpoints
+
+The following ROOT-only endpoints remain available for existing HTTP clients.
+New clients should use the shared backup and download endpoints above.
+
+| Method | Path | Input or result |
+|---|---|---|
+| POST | `/api/v1/pack/backup-full` | Optional JSON body with `max_part_size`, for example `{"max_part_size":268435456}`; returns HTTP 202 with the accepted task ID and always includes vectors |
+| GET | `/api/v1/pack/download-full/{task_id}` | Returns the completed full backup's ordered `result.files` index with paths, sizes, SHA-256 checksums and download paths |
+| GET | `/api/v1/pack/download-full/{task_id}/{position}` | Streams one indexed file as `application/octet-stream`; `position` is zero-based, with 0 selecting `full-dump.json` |
+
+`task_id` identifies the full backup task. These download endpoints apply the
+same submitter checks and artifact expiry as the shared endpoints. The
+compatibility backup endpoint accepts neither `full` nor `wait`; it always
+submits asynchronously. No separate CLI download command is provided.
+
 ## Asynchronous operations
 
 This section applies to ordinary export, import, backup, and restore, not full dumps.
