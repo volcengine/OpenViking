@@ -175,6 +175,14 @@ test('console.css defines valid dual-theme light-dark tokens, non-clipping topic
   assert.match(css, /\.conv-workspace\.has-review\s*\{/);
 });
 
+test('decision drawer scrolls long traces without collapsing steps or overlapping tool labels', async () => {
+  const css = await readFile(new URL('../console/console.css', import.meta.url), 'utf8');
+  assert.match(css, /\.conv-drawer-body\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(css, /\.conv-debug-details\s*\{[^}]*flex:\s*none/);
+  assert.match(css, /\.conv-debug-summary:has\(\.chip\.tool\)\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /\.conv-trace-step-head \.chip\.tool\s*\{[^}]*overflow-wrap:\s*anywhere/);
+});
+
 test('console.js route() clears previous page refresh before calling render()', async () => {
   const source = await readFile(new URL('../console/console.js', import.meta.url), 'utf8');
   const routeMatch = /function route\(\)\s*\{([\s\S]*?)\n\}/.exec(source);

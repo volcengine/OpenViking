@@ -2903,6 +2903,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 
 /* Collapsible Debug Metadata & Trace Blocks */
 .conv-debug-details {
+  /* The drawer scrolls. Clipped details would otherwise shrink below their summaries. */
+  flex: none;
   border-radius: 9px;
   background: var(--conv-surface-soft);
   border: 1px solid var(--conv-border-hairline);
@@ -2975,7 +2977,10 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 }
 .conv-trace-kpi-k { font-size: 10.5px; color: var(--faint); }
 .conv-trace-kpi-v { font-size: 11.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-debug-summary:has(.chip.tool) { flex-wrap: wrap; }
 .conv-trace-step-head { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.conv-trace-step-head .chip.tool { height: auto; min-height: 22px; white-space: normal; overflow-wrap: anywhere; }
+.conv-trace-step-head + .num { margin-left: auto; }
 
 .conv-ctx-list { display: flex; flex-direction: column; gap: 8px; }
 .conv-ctx-card {
