@@ -67,7 +67,9 @@ compile:
 - With `map` set, no planner call is made. A compile with one shard goes from Map straight to publication.
 - `root_index: true` makes the pipeline write the root `index.md` from the pages, so no worker writes it.
 
-A worker may leave a `result.json` next to its pages. The pipeline passes it to the merge stage and never publishes it. Workers have no shell: the LLM Wiki Skill uses `scripts/write_wiki.py` only when one agent runs the whole compile in a runtime that provides a shell.
+A worker may leave a `result.json` next to its pages. The pipeline passes it to the merge stage and never publishes it. In `skipped` it can list sources it could not use, each with a reason.
+
+For a Wiki target, every source must be cited by a finished page. A worker whose pages do not cite an assigned source is asked once more to cite it or to skip it with a reason, and the same check asks a merge worker to keep every source its drafts cited. Skipped sources appear in the result warnings. Before publication, a source link that misses its URI by a few characters is repaired when it names exactly one source. Workers have no shell: the LLM Wiki Skill uses `scripts/write_wiki.py` only when one agent runs the whole compile in a runtime that provides a shell.
 
 ## Troubleshooting
 

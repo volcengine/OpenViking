@@ -67,7 +67,9 @@ compile:
 - 声明了 `map` 就不再调用规划模型。只有一个分片的编译从 Map 直接进入发布。
 - `root_index: true` 时，管线根据页面写出根索引 `index.md`，worker 不写它。
 
-worker 可以在页面旁写一个 `result.json`，管线把它交给合并阶段，不会发布它。worker 没有 shell：只有在提供 shell 的运行时里由单个 agent 执行整个编译时，LLM Wiki Skill 才会用到 `scripts/write_wiki.py`。
+worker 可以在页面旁写一个 `result.json`，管线把它交给合并阶段，不会发布它。worker 用其中的 `skipped` 列出无法使用的来源及原因。
+
+对 Wiki 目标，每个来源都必须被最终页面引用。worker 的页面没有引用某个分到的来源时，管线会要求它再引用该来源，或在 `skipped` 里给出原因；合并 worker 也受同样的检查，必须保留草稿引用的每一个来源。被跳过的来源会列在结果的告警里。发布前，如果某个来源链接只差几个字符，并且能唯一对应一个来源，管线会把它改成准确的 URI。worker 没有 shell：只有在提供 shell 的运行时里由单个 agent 执行整个编译时，LLM Wiki Skill 才会用到 `scripts/write_wiki.py`。
 
 ## 常见问题
 

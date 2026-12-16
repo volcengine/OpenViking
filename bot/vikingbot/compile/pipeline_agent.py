@@ -128,6 +128,7 @@ async def worker_tools(runtime, output_root, readonly_paths, data):
 
 _PAGE_LINK = re.compile(r"\]\(<?([a-z0-9_\-./ ]+\.md)(?:#[^)>]*)?>?\)", re.IGNORECASE)
 _CONFLICT_BLOCK = re.compile(r"<!--\s*CONFLICTS_CONTENT\b(.*?)-->", re.DOTALL)
+_SOURCE_LINK = re.compile(r"viking://[^\s)>\]\"']+")
 
 
 async def _write_bundle(runtime, root, data) -> str | None:
@@ -175,9 +176,9 @@ def skipped_sources(manifest) -> dict:
     return skipped
 
 
-async def output_problems(runtime, output_root, data) -> list[str]:
-    """Return what a worker must still correct in its output: sources no page cites, and links
-    to pages that do not exist when the target has no pages to link to."""
+async def output_problems(runtime, output_root, data, stage) -> list[str]:
+    """Return what a worker must still correct in its output: sources no page cites, links to
+    pages that do not exist when the target has no pages, and sources a merge dropped."""
     sandbox = runtime.files.sandbox
     pages, manifest, texts = "", None, {}
     for entry in await sandbox.list_files(output_root, max_entries=None):
@@ -194,11 +195,34 @@ async def output_problems(runtime, output_root, data) -> list[str]:
     skipped = skipped_sources(manifest)
     uncited = []
     for item in data.get("inputs", []):
-        source = await runtime.files.get(f"sources/{item['id']}")
+        source = await runtime.files.get(f"sources/{item['id']}") if "id" in item else None
         if source and source["uri"] not in pages and source["uri"] not in skipped:
             uncited.append(source["uri"])
     if uncited:
         problems.append("No page you wrote cites these assigned sources: " + ", ".join(uncited))
+    if stage == "reduce":
+        # A merged page keeps every source its drafts cited.
+        known = {
+            metadata["uri"]
+            for metadata in runtime.evidence.values()
+            if not metadata.get("change_type")
+        }
+        cited = set()
+        for document in data.get("documents", []):
+            draft = await sandbox.read_file_bytes(document["workspace_path"])
+            cited.update(
+                link.rstrip(".,;:")
+                for link in _SOURCE_LINK.findall(draft.decode("utf-8", "replace"))
+                if link.rstrip(".,;:") in known
+            )
+        kept = set(_SOURCE_LINK.findall(pages))
+        dropped = sorted(cited - kept)
+        if dropped:
+            problems.append(
+                "The drafts cite these sources but your pages do not: "
+                + ", ".join(dropped)
+                + ". Add each one to the page that uses its content and to its Sources list."
+            )
     if not runtime.target_has_content:
         missing = set()
         for path, text in texts.items():
@@ -279,8 +303,8 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         if final is None:
             raise ValueError(f"{stage}: worker exhausted its turn budget before completion")
         problems = (
-            await output_problems(runtime, output_root, data)
-            if bundle and classify_uri(runtime.target).context_type == "resource"
+            await output_problems(runtime, output_root, data, stage)
+            if classify_uri(runtime.target).context_type == "resource"
             else []
         )
         if not problems:
