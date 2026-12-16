@@ -464,6 +464,7 @@ class CompileAPIClient:
             code,
             message,
             transient=response.status_code in {408, 425, 429} or response.status_code >= 500,
+            http_status=status,
         )
 
     @staticmethod
@@ -1014,14 +1015,17 @@ class CompileService:
             and isinstance(failure, ExternalTaskError)
             and not isinstance(failure, ExternalTaskRetryExhaustedError)
             and not failure.transient
-            and failure.code
-            in {
-                "INVALID_ARGUMENT",
-                "NOT_FOUND",
-                "PERMISSION_DENIED",
-                "UNAUTHENTICATED",
-                "OperationConflict",
-            }
+            and (
+                failure.http_status in {401, 403}
+                or failure.code
+                in {
+                    "INVALID_ARGUMENT",
+                    "NOT_FOUND",
+                    "PERMISSION_DENIED",
+                    "UNAUTHENTICATED",
+                    "OperationConflict",
+                }
+            )
         )
         if external_task_id is None and (task.stage in {None, "queued"} or rejected):
             return ExternalTaskCancellation(None, outcome)
