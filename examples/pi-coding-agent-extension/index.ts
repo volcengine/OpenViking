@@ -57,8 +57,7 @@ export default async function (pi: ExtensionAPI) {
   // What the flow is run with. Takeover owns the commits and the context after
   // a compaction when it is on (a 0 threshold turns the server's auto-commit off); without tools the session-history note would
   // name a tool the model does not have.
-  const flowCfg = {
-    ...config,
+  const flowOverrides = {
     ...(config.takeoverEnabled
       ? { resumeArchiveInject: false, commitTokenThreshold: 0, commitIdleSeconds: 0 }
       : {}),
@@ -72,7 +71,9 @@ export default async function (pi: ExtensionAPI) {
   }
 
   // --- Initialize modules ---
-  const client = new OVClient(config);
+  const client = new OVClient(config, () => {
+    if (config.connectionScope) currentConfig();
+  });
   // The ledger keeps request prefixes byte-stable for provider prompt caches
   // (#4137); it is per pi session and opened once the id is known.
   const recall = new RecallManager(config.recallLedger ? new RecallLedger() : null);
@@ -84,6 +85,7 @@ export default async function (pi: ExtensionAPI) {
   // Session state
   let bypassed = false;
   let piSessionId = "";
+  let sessionCwd = cwd;
   let ovSessionId: string | null = null;
   let opening = "";
   let pendingPrompt: string | null = null;
@@ -100,15 +102,26 @@ export default async function (pi: ExtensionAPI) {
   let watermark = 0;
   let dropped = 0;
 
+  function currentConfig() {
+    const current = loadConfig(sessionCwd, piSessionId);
+    if (config.connectionScope && (current.connectionScope !== config.connectionScope || !current.enabled)) {
+      throw new Error("The session's OpenViking credentials changed; restart the extension to reconnect");
+    }
+    return current;
+  }
+
   const branchOf = (ctx: any): any[] =>
     typeof ctx?.sessionManager?.getBranch === "function" ? ctx.sessionManager.getBranch() : [];
 
-  const run = (ctx: any, event: string, extra: Record<string, unknown> = {}, outcome: Outcome = {}) => runStage(
-    host,
-    event,
-    { sessionId: piSessionId || ctx?.sessionManager?.getSessionId?.(), cwd, ...extra },
-    { cfg: flowCfg, outcome },
-  );
+  const run = async (ctx: any, event: string, extra: Record<string, unknown> = {}, outcome: Outcome = {}) => {
+    if (config.connectionScope) currentConfig();
+    return runStage(
+      host,
+      event,
+      { sessionId: piSessionId || ctx?.sessionManager?.getSessionId?.(), cwd: sessionCwd, ...extra },
+      { cfg: { ...config, ...flowOverrides }, outcome },
+    );
+  };
 
   /** Capture the branch through the flow, as takeover reads the result. */
   const capture = async (branch: any[], ctx: any = null): Promise<SyncBranchResult> => {
@@ -143,7 +156,7 @@ export default async function (pi: ExtensionAPI) {
   // Re-read credentials before connecting or invoking a tool.
   const bridge = mcpEnabled
     ? createMcpBridge({
-      readConfig: () => buildBridgeProxyConfig(loadConfig(cwd)),
+      readConfig: () => buildBridgeProxyConfig(currentConfig()),
       // No "memory" in the name: every plugin identity is moving to plain
       // `openviking`, and a new identifier starts out on the new spelling.
       clientInfo: { name: "openviking-pi", version: EXTENSION_VERSION },
@@ -229,12 +242,16 @@ export default async function (pi: ExtensionAPI) {
       // the OpenViking session, with or without tools.
       (globalThis as any).__OPENVIKING_PI_EXTENSION__ = marker;
 
-      // Discover tools alongside the session opening; failure leaves the rest working.
-      const handshake = bridge ? bridge.connect(DEFAULT_HANDSHAKE_BUDGET_MS) : null;
-
+      sessionCwd = ctx.cwd || cwd;
       piSessionId = ctx.sessionManager.getSessionId();
+      const selected = loadConfig(sessionCwd, piSessionId);
+      Object.assign(config, selected);
+      client.updateConnection(selected);
       ovSessionId = ovSessionIdFor(piSessionId);
       recall.openLedger(piSessionId);
+
+      // Discover tools alongside the session opening on the bound connection.
+      const handshake = bridge ? bridge.connect(DEFAULT_HANDSHAKE_BUDGET_MS) : null;
 
       const branch = branchOf(ctx);
       if (config.takeoverEnabled) takeover.restore(branch);
@@ -396,7 +413,7 @@ export default async function (pi: ExtensionAPI) {
   // The URI guard first, so it judges what the model wrote; then sealing puts
   // the real values in for the references, in place.
   pi.on("tool_call", async (event, ctx) => {
-    const decision = guardVikingUriToolCall(event, piSessionId || ctx?.sessionManager?.getSessionId?.() || "");
+    const decision = guardVikingUriToolCall(event, piSessionId || ctx?.sessionManager?.getSessionId?.() || "", config);
     if (!decision) return;
     return decision;
   });

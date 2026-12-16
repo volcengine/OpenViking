@@ -14,12 +14,11 @@ const CAPTURED_EVENTS = new Set(["user/message", "assistant/message", "tool/call
 export function apply(ctx, input = {}) {
   const config = resolveConfig(input);
   const log = message => ctx.logger?.debug?.(`[openviking:dsh] ${message}`);
-  // Rebuilt from the host input for the session's directory, not the config
-  // merged for boot's cwd.
-  const configs = new Map();
-  const configFor = cwd => {
-    if (!configs.has(cwd)) configs.set(cwd, resolveConfig(input, process.env, cwd));
-    return configs.get(cwd);
+  const configFor = (cwd, sessionId) => {
+    const scoped = resolveConfig(input, process.env, cwd, { sessionId });
+    return scoped.connectionScope === config.connectionScope
+      ? scoped
+      : { ...scoped, sessionHistoryPointer: false };
   };
   // Called synchronously from the listeners: the flow's session lock keeps
   // calls for one session in the order they were made.
@@ -27,7 +26,7 @@ export function apply(ctx, input = {}) {
   const run = (event, session, extra = {}) => {
     const cwd = session?.header?.cwd || process.cwd();
     const payload = { session_id: session?.id, cwd, subagent: session?.header?.origin === "subagent", ...extra };
-    const pending = runStage(host, event, payload, { cfg: configFor(cwd) }).catch(error => {
+    const pending = runStage(host, event, payload, { loadConfig: configFor }).catch(error => {
       log(`${event} ${error instanceof Error ? error.message : String(error)}`);
       return {};
     });
@@ -92,9 +91,20 @@ export function apply(ctx, input = {}) {
   const skipMemory = session => config.skipSubagentSessions && session?.header?.origin === "subagent";
   ctx.on("tools/pre-execute", guardVikingUri);
   ctx.on("tools/post-execute", noticeVikingUri);
-  ctx.on("tools/execute", (exec, next) => (
-    unsupported || skipMemory(exec.agent?.session) ? next() : fillHistorySession(ctx.tools, exec, next, ctx.sessions)
-  ));
+  ctx.on("tools/execute", (exec, next) => {
+    const session = exec.agent?.session;
+    if (unsupported || skipMemory(session)) return next();
+    return fillHistorySession(ctx.tools, exec, next, ctx.sessions, (id, header) => {
+      try {
+        const scoped = resolveConfig(input, process.env, header?.cwd || process.cwd(), {
+          sessionId: String(id), bindSession: false,
+        });
+        return scoped.connectionScope === config.connectionScope && (!scoped.connectionScope || scoped.sessionBound);
+      } catch {
+        return false;
+      }
+    });
+  });
 
   // Mounted last, and deliberately not awaited: the bridge's apply blocks on
   // its first tools/list, so a server that accepts the connection but never

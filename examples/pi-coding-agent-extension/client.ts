@@ -48,12 +48,22 @@ export interface OVResponse<T> {
 
 export class OVClient {
   private http: ReturnType<typeof createOvHttp>;
+  private readonly validateConnection?: () => void;
   /** Read-only access to config (for value access across modules). */
   readonly cfg: OVConfig;
 
-  constructor(config: OVConfig) {
+  constructor(config: OVConfig, validateConnection?: () => void) {
     this.cfg = config;
-    this.http = createOvHttp(
+    this.validateConnection = validateConnection;
+    this.http = this.transport(config);
+  }
+
+  updateConnection(config: OVConfig) {
+    this.http = this.transport(config);
+  }
+
+  private transport(config: OVConfig) {
+    return createOvHttp(
       { ...config, baseUrl: config.endpoint.replace(/\/+$/, "") },
       { defaultTimeoutMs: 10000, resolveActorPeerId: () => config.peerId },
     );
@@ -61,6 +71,11 @@ export class OVClient {
 
   /** Core fetch wrapper. Returns { ok, result } after parsing OV's { status, result } envelope. */
   async fetchJSON<T>(path: string, init?: RequestInit, options?: OvHttpRequestOptions): Promise<OVResponse<T>> {
+    try {
+      this.validateConnection?.();
+    } catch (error) {
+      return { ok: false, status: 0, result: null, error: { message: String(error) } };
+    }
     return this.http(path, init, options);
   }
 

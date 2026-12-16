@@ -28,6 +28,8 @@ export function buildPluginConfig(
   harness: string,
   options?: {
     cwd?: string | null;
+    sessionId?: string;
+    bindSession?: boolean;
     env?: Record<string, string | undefined>;
     legacy?: Record<string, any> | null;
     manifestUrl?: string | URL;

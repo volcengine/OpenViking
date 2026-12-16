@@ -2,8 +2,8 @@ import { toolCall } from "../shared/flow/index.mjs";
 import pi from "../host.mjs";
 
 /** pi's `tool_call` answer for the flow's decision: block the call, or fill session_history's session in place. */
-export function guardVikingUriToolCall(event, sessionId = "") {
-  const output = toolCall(pi, { ...event, sessionId }, "tool_call");
+export function guardVikingUriToolCall(event, sessionId = "", proxyConfig) {
+  const output = toolCall(pi, { ...event, sessionId }, "tool_call", proxyConfig);
   if (output.deny) return { block: true, reason: output.deny };
   // pi runs the tool with this very object.
   if (output.input && sessionId && event?.input && typeof event.input === "object") Object.assign(event.input, output.input);

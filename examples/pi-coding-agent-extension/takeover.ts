@@ -32,11 +32,16 @@ type FetchJSON = (path: string, init?: any, options?: any) => Promise<any>;
  * to what takeover's handler budget leaves, and optionally by
  * `OPENVIKING_PENDING_DRAIN_MAX_BATCHES`; the remainder drains on later turns.
  */
-export function createSessionDrain(opts: { fetchJSON: FetchJSON; sessionId: () => string | null; log?: (stage: string, data: unknown) => void }) {
+export function createSessionDrain(opts: {
+  fetchJSON: FetchJSON;
+  sessionId: () => string | null;
+  pendingDir?: () => string | undefined;
+  log?: (stage: string, data: unknown) => void;
+}) {
   let dropped = 0;
   const log = opts.log ?? (() => {});
 
-  async function drain(sid: string, budgetMs?: number): Promise<void> {
+  async function drain(sid: string, queue: { pendingDir?: string }, budgetMs?: number): Promise<void> {
     const budgetRaw = Number(process.env.OPENVIKING_PENDING_DRAIN_BUDGET_MS);
     const configured = Number.isFinite(budgetRaw) && budgetRaw >= 0 ? budgetRaw : 10_000;
     const timeBudgetMs = Number.isFinite(budgetMs) ? Math.max(0, Math.min(configured, Number(budgetMs))) : configured;
@@ -45,7 +50,7 @@ export function createSessionDrain(opts: { fetchJSON: FetchJSON; sessionId: () =
     const started = Date.now();
     let batches = 0;
 
-    const backlog = (await listPending()).filter(
+    const backlog = (await listPending(queue)).filter(
       ({ entry }: any) => entry?.type === "addMessage" && entry.sessionId === sid,
     );
     for (let start = 0; start < backlog.length; start += BATCH_LIMIT) {
@@ -60,7 +65,7 @@ export function createSessionDrain(opts: { fetchJSON: FetchJSON; sessionId: () =
       }
       const claimed: Array<{ filename: string; entry: any }> = [];
       for (const { filename, entry } of backlog.slice(start, start + BATCH_LIMIT)) {
-        const name = await claimForReplay(filename);
+        const name = await claimForReplay(filename, queue);
         if (name) claimed.push({ filename: name, entry });
       }
       if (claimed.length === 0) continue;
@@ -69,7 +74,7 @@ export function createSessionDrain(opts: { fetchJSON: FetchJSON; sessionId: () =
       let delivered = 0;
       const result = await sendSessionMessages(opts.fetchJSON, sid, claimed.map(({ entry }) => entry.payload), {
         onSent: async (count: number) => {
-          for (let i = 0; i < count; i++) await dequeue(claimed[delivered++].filename);
+          for (let i = 0; i < count; i++) await dequeue(claimed[delivered++].filename, queue);
         },
       });
       if (delivered === claimed.length) continue;
@@ -79,9 +84,9 @@ export function createSessionDrain(opts: { fetchJSON: FetchJSON; sessionId: () =
       // or the queue write failed) is a permanent gap too.
       for (const { filename, entry } of claimed.slice(delivered)) {
         if (!result.retryable) {
-          await dequeue(filename);
+          await dequeue(filename, queue);
           dropped += 1;
-        } else if ((await incrementRetry(filename, entry)) === false) {
+        } else if ((await incrementRetry(filename, entry, queue)) === false) {
           dropped += 1;
         }
       }
@@ -95,18 +100,19 @@ export function createSessionDrain(opts: { fetchJSON: FetchJSON; sessionId: () =
     async flush(budgetMs?: number): Promise<boolean> {
       const sid = opts.sessionId();
       if (!sid) return false;
-      await drain(sid, budgetMs);
-      if (countUndeliveredForSession(await listPending(), sid) !== 0) return false;
+      const queue = { pendingDir: opts.pendingDir?.() };
+      await drain(sid, queue, budgetMs);
+      if (countUndeliveredForSession(await listPending(queue), sid) !== 0) return false;
       // A fresh `.processing` file may belong to another pi process, so its
       // absence from listPending is no proof of delivery.
-      return !(await hasProcessingMessage(sid));
+      return !(await hasProcessingMessage(sid, queue.pendingDir));
     },
     dropped: () => dropped,
   };
 }
 
-async function hasProcessingMessage(sessionId: string): Promise<boolean> {
-  const dir = process.env.OPENVIKING_PENDING_DIR || join(homedir(), ".openviking", "pending");
+async function hasProcessingMessage(sessionId: string, pendingDir?: string): Promise<boolean> {
+  const dir = pendingDir || process.env.OPENVIKING_PENDING_DIR || join(homedir(), ".openviking", "pending");
   let names: string[];
   try {
     names = await readdir(dir);
@@ -138,6 +144,7 @@ export function createTakeoverManager(opts: {
   const backlog = createSessionDrain({
     fetchJSON: (path, init, options) => client.fetchJSON(path, init, options),
     sessionId,
+    pendingDir: () => config.pendingDir,
     log: (stage, data) => opts.log?.(`${stage} ${JSON.stringify(data)}`),
   });
   return new TakeoverCore({

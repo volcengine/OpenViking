@@ -165,14 +165,16 @@ export default {
   // the model, right after an auto-compaction, looks it up.
   syncEvents: ["PreCompact"],
   read(event, payload) {
+    const sessionId = String(payload.session_id || "").trim();
     if (event === "SubagentStop") {
       const agent = String(payload.agent_id || "").trim();
       return agent
-        ? { child: `subagent:${agent}`, transcript: String(payload.agent_transcript_path || "").trim() }
+        ? { sessionId, child: `subagent:${agent}`, transcript: String(payload.agent_transcript_path || "").trim() }
         : { skip: "no_agent_id" };
     }
     const { source } = payload;
     return {
+      sessionId,
       prompt: typeof payload.prompt === "string" ? payload.prompt.trim() : "",
       transcript: String(payload.transcript_path || "").trim(),
       resumed: event === "SessionStart" && (source === "compact" || source === "resume") ? source : "",

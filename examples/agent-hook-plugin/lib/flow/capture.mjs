@@ -88,7 +88,9 @@ async function captureTurns(ctx, state, stateFile) {
   // Until this flow stores a cursor, the one an earlier version of the plugin
   // left: in a file of the host's own, or in the session state. What that
   // version sent may still be uncommitted, so the next boundary commits.
-  const legacy = state.cursor === undefined ? host.legacyCursor?.(ctx.nativeSessionId, ctx.read) : undefined;
+  const legacy = state.cursor === undefined && !cfg.connectionScope
+    ? host.legacyCursor?.(ctx.nativeSessionId, ctx.read)
+    : undefined;
   if (legacy !== undefined) state = { ...state, capturedSinceCommit: Math.max(1, Number(state.capturedSinceCommit) || 0) };
   const decoded = host.decode({
     text: source.text,
