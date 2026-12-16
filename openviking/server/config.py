@@ -728,17 +728,12 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
                 )
             ) from None
         if not isinstance(account_store, dict) or account_store.keys() - {
-            "bootstrap_default_account",
-            "params",
+            "bootstrap_default_account", "params"
         }:
-            raise ValueError(
-                "storage.meta_store allows only account policy in server.account_store"
-            )
+            raise ValueError("storage.meta_store allows only account policy in server.account_store")
         account_params = account_store.get("params", {})
         if not isinstance(account_params, dict) or account_params.keys() - {"read_only"}:
-            raise ValueError(
-                "storage.meta_store allows only read_only in server.account_store.params"
-            )
+            raise ValueError("storage.meta_store allows only read_only in server.account_store.params")
         if meta_store.provider == "http":
             meta = HTTPMetaStoreParams.model_validate(meta_store.params)
             params = {
