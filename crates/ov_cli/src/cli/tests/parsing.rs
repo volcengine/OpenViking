@@ -549,19 +549,6 @@ fn sudo_supports_task_status_and_list_only() {
 }
 
 #[test]
-fn sudo_supports_observer_ttl_only() {
-    let ttl = Cli::try_parse_from(["ov", "--sudo", "observer", "ttl"])
-        .expect("sudo observer ttl should parse");
-    assert!(ttl.sudo);
-    assert!(ttl.command.supports_sudo());
-
-    let queue = Cli::try_parse_from(["ov", "--sudo", "observer", "queue"])
-        .expect("sudo observer queue should still parse before runtime validation");
-    assert!(queue.sudo);
-    assert!(!queue.command.supports_sudo());
-}
-
-#[test]
 fn all_node_limit_options_accept_zero_and_reject_negative_values() {
     let command_prefixes = [
         vec!["ov", "ls", "--node-limit"],

@@ -203,7 +203,7 @@ pub(crate) struct Cli {
     #[arg(long = "actor-peer-id", global = true, hide = true)]
     pub(crate) actor_peer_id: Option<String>,
 
-    /// Use root API key for admin, system, reindex, observer ttl, and task status/list commands
+    /// Use root API key for admin, system, reindex, and task status/list commands
     #[arg(long, global = true, hide = true)]
     pub(crate) sudo: bool,
 
@@ -1459,9 +1459,6 @@ impl Commands {
     pub(crate) fn supports_sudo(&self) -> bool {
         match self {
             Self::Admin { .. } | Self::System { .. } | Self::Reindex { .. } => true,
-            // Directory TTL state is account-wide operator data, so only its
-            // read-only observer view may run with the root API key.
-            Self::Observer { action } => matches!(action, ObserverCommands::Ttl),
             Self::Task { action } => matches!(
                 action,
                 TaskCommands::Status { .. } | TaskCommands::List { .. }
