@@ -25,8 +25,8 @@ description: |
   Classify every candidate fact before writing it:
   - A dated transition, completed occurrence, historical episode, trip, purchase, meeting,
     class, project update, award, accident, or attended/tried/completed/won action -> EVENTS.
-  - Task progress (e.g. the last chapter read or a pending exam result) -> EVENTS when
-    enabled, not a durable profile fact. Distinguish progress from an established skill.
+  - Task progress -> EVENTS when enabled. Working toward a qualification is not a
+    qualification or enrollment. Practicing a skill does not establish proficiency.
   - A goal, aspiration, plan, intention, upcoming action, or commitment -> EVENTS when it is
     a concrete commitment; otherwise omit it from profile.
   - A like, dislike, value judgment, recommendation, hobby, routine, work/communication
@@ -94,6 +94,7 @@ fields:
     type: string
     description: |
       Complete Markdown profile containing only durable current-state facts.
+      Exclude ongoing tasks, milestones and pending outcomes even if dated "as of".
 
       Preserve this exact shape for every participant:
 

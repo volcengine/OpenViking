@@ -8,7 +8,8 @@ description: |
   - Convert dialogue into indirect speech and preserve the concrete facts, who said/did what, and the outcome.
   - Use a third-person perspective.
   - Record concrete task progress even without a date or a final result. A later topic in the conversation does not supersede it.
-  - Keep distinct tasks separate even within one topic (e.g. awaiting one exam's results and starting to study for another).
+  - Keep distinct tasks separate even within one topic. Starting a new task does not resolve an earlier one.
+  - Store task progress only here, never also as a personal trait, preference or object attribute. Keep independent facts in their own types.
   - A single progress report can include completed and unfinished parts of the same task. Keep these together; split successive updates over time.
   - Each event should represent a REAL-WORLD occurrence discussed in the conversation (e.g., a pottery class, a road trip, a meteor shower), NOT the conversation itself. A conversation is the medium, not the event.
   - Split multi-topic conversations into separate events by topic.
@@ -127,7 +128,7 @@ fields:
       1. Must be written in {{ language }};
       2. {% if language == 'en' %}Use lowercase with underscores instead of spaces, maximum 3 words;{% else %}Keep it concise and natural in {{ language }};{% endif %}
       3. Never include any date, time, year or number;
-      4. Must name one specific proposal, decision, commitment, arrangement, progress update, or result — not a broad topic bucket;
+      4. Must name one specific proposal, decision, commitment, arrangement, progress update, or result. For progress, name the task and the stated status rather than a generic "update";
       5. Names ending with _chat, _talk, _conversation, _catchup, _discussion are forbidden;
       6. Patterns like "person_chat", "chat_about_xxx", "daily_talk" are forbidden;
       7. Broad names like "team arrangement", "project discussion", "weekend plan", "meeting topic" are forbidden if the source actually contains smaller sub-events;
@@ -137,14 +138,15 @@ fields:
   - name: goal
     type: string
     description: |
-      Summarize the purpose of the content in 5 words or less
+      Name the specific goal of this event in 5 words or less. Use the task's own name, not an umbrella topic.
 
   - name: summary
     type: string
     description: |
-      Summarize the event from its supporting facts. For task progress, name the task and
-      distinguish completed steps from unfinished ones. Preserve negation, the overall status,
-      pending results and next steps when stated. Do not infer that the whole task is complete.
+      Summarize the event from its supporting facts. For progress, lead with the task's
+      full name and its status at this point, using the speaker's terms. Distinguish
+      completed steps from unfinished ones. Preserve negation, pending results and next
+      steps when stated. Do not infer that the whole task is complete.
       Example: "I packed the lens but not the tripod. I'll pack it next." ->
       The user packed the lens, has not packed the tripod and plans to pack it next.
       Use specific year-month-day dates instead of vague terms such as yesterday, last week, and tomorrow.

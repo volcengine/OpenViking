@@ -84,7 +84,8 @@ def test_profile_memory_template_separates_durable_states_from_progress_and_pref
     assert "current profession" in text
     assert "established skills" in text
     assert "habitual choice -> PREFERENCES" in text
-    assert "Task progress" in text and "pending exam result) -> EVENTS" in text
+    assert "Task progress -> EVENTS" in text
+    assert "Exclude ongoing tasks" in schema["fields"][0]["description"]
     assert "temporary mood/state" in text
     assert "one concise bullet" in text
 
@@ -107,6 +108,7 @@ def test_preferences_memory_template_keeps_topic_specific_preferences():
     assert "Store different topics as separate memory files" in text
     assert "do not mix unrelated preferences" in text.lower()
     assert "not one-time requests or task progress" in text
+    assert "do not establish a habit" in text
 
 
 def test_reading_progress_is_an_event_not_a_book_attribute():
@@ -116,12 +118,17 @@ def test_reading_progress_is_an_event_not_a_book_attribute():
     entities = registry.get("entities")
     events = registry.get("events")
     assert entities is not None and events is not None
-    assert "reader's stopping point belongs in EVENTS" in entities.description
+    card = next(field for field in entities.fields if field.name == "content")
+    assert "skip the card" in entities.description
+    card_rules = " ".join(card.description.split())
+    assert "reader's stopping point belongs only in EVENTS" in card_rules
+    assert "Never add a user progress section" in card_rules
     assert "Record concrete task progress even without a date" in events.description
     assert "Keep distinct tasks separate" in events.description
     summary = next(field for field in events.fields if field.name == "summary")
-    assert "completed steps from unfinished ones" in summary.description
-    assert "pending results and next steps when stated" in summary.description
+    summary_rules = " ".join(summary.description.split())
+    assert "completed steps from unfinished ones" in summary_rules
+    assert "pending results and next steps when stated" in summary_rules
 
 
 def test_prompt_manager_prefers_env_templates_dir_over_config(tmp_path, monkeypatch):
