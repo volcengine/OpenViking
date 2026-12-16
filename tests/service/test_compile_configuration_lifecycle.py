@@ -8,9 +8,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 from uuid import uuid4
 
+import httpx
 import pytest
 
-from openviking.service.compile_service import CompileService
+from openviking.service.compile_service import CompileAPIClient, CompileService, _CompileEndpoint
 from openviking.service.compile_store_sqlite import SQLiteCompileStore
 from openviking.service.compile_targets import (
     CompileLifecycle,
@@ -1221,6 +1222,126 @@ async def test_unsuccessful_runs_preserve_baseline_and_redact_persisted_errors(
     assert await restarted._read_run(task) == run
     setup.fs.restore.assert_awaited_once()
     assert compile_metric_events == []
+
+
+@pytest.mark.parametrize(
+    ("http_status", "code"),
+    [
+        (401, "AuthenticationError"),
+        (401, "GatewayApiKeyExpired"),
+        (403, "AccessDenied"),
+        (None, "UNAUTHENTICATED"),
+    ],
+)
+@pytest.mark.parametrize("reentry", ["none", "before_cancel", "during_finish"])
+async def test_runtime_auth_rejection_finishes_run_without_resubmission(
+    setup, registered, monkeypatch, tmp_path, http_status, code, reentry
+):
+    _, name, template = registered
+    message = "The API key in the request is missing or invalid"
+    response_status = http_status or 401
+    request = AsyncMock(
+        return_value=httpx.Response(
+            response_status, json={"error": {"code": code, "message": message}}
+        )
+    )
+    monkeypatch.setattr(httpx.AsyncClient, "request", request)
+    client = CompileAPIClient(_CompileEndpoint("http://runtime.invalid", "", 1, 100))
+    with pytest.raises(ExternalTaskError) as exc:
+        await client.create({}, connection={}, idempotency_key=template.task_id)
+    assert exc.value.code == code and exc.value.http_status == response_status
+
+    owner = {"account_id": template.account_id, "user_id": template.user_id}
+    params: dict[str, object] = {"path": str(tmp_path / "tasks.db")}
+    tracker = TaskTracker(SQLiteTaskWorkStore(params=params))
+    await tracker.load()
+    for module in ("task_tracker", "external_task_service"):
+        monkeypatch.setattr(f"openviking.service.{module}.get_task_tracker", lambda: tracker)
+    external = ExternalTaskService()
+    provider = CompileService(CompileApiConfig(), external, setup.fs)
+    provider.configure_lifecycle(setup.lifecycle)
+    submit, cancel = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(provider, "submit", submit)
+    monkeypatch.setattr(provider, "cancel", cancel)
+    external.register(provider)
+    try:
+        task = await tracker.create(
+            "compile", task_id=template.task_id, meta=template.meta, **owner
+        )
+        await tracker.start(task.task_id, **owner)
+        assert await setup.lifecycle.on_start(task) == "proceed"
+        await tracker.patch_task(task.task_id, TaskPatch(stage="submitting"), **owner)
+        failure: Exception | None = exc.value
+        if http_status is None:
+            await tracker.patch_task(
+                task.task_id,
+                TaskPatch(auth={"external_cleanup_failure": {"code": code, "message": message}}),
+                **owner,
+            )
+            failure = None
+        if reentry != "none":
+            method = "on_cancel" if reentry == "before_cancel" else "on_finish"
+            with monkeypatch.context() as interruption:
+                interruption.setattr(
+                    provider, method, AsyncMock(side_effect=OSError("cleanup interrupted"))
+                )
+                with pytest.raises(OSError, match="cleanup interrupted"):
+                    await external.cancel_recovered(task.task_id, failure=failure, **owner)
+            auth = await tracker.get_task_auth(task.task_id, **owner)
+            assert auth["external_cleanup_failure"].get("http_status") == http_status
+            if http_status is None:
+                saved = auth["external_cleanup_failure"]
+                saved.pop("http_status", None)
+                await tracker.patch_task(
+                    task.task_id, TaskPatch(auth={"external_cleanup_failure": saved}), **owner
+                )
+            await tracker.close()
+            tracker = TaskTracker(SQLiteTaskWorkStore(params=params))
+            await tracker.load()
+            external = ExternalTaskService()
+            restarted = CompileService(CompileApiConfig(), external, setup.fs)
+            restarted.configure_lifecycle(CompileLifecycle(setup.store, setup.fs))
+            monkeypatch.setattr(restarted, "submit", submit)
+            monkeypatch.setattr(restarted, "cancel", cancel)
+            provider = restarted
+            external.register(provider)
+            failure = None
+        await external.cancel_recovered(task.task_id, failure=failure, **owner)
+        submit.assert_not_awaited()
+        cancel.assert_not_awaited()
+        assert request.await_count == 1
+        durable = await tracker.get(task.task_id, **owner)
+        run = await setup.store.get_run("acme", "alice", name, task.task_id)
+        assert durable is not None and run is not None
+        assert durable.status is TaskStatus.FAILED and run["status"] == "failed"
+        assert run["error"] == message and run["finished_at"] is not None
+    finally:
+        await tracker.close()
+
+
+async def test_transient_runtime_failure_still_recovers_uncertain_submission(setup):
+    task = make_task(setup)
+    task.stage = "submitting"
+    provider = SimpleNamespace(
+        submit=AsyncMock(return_value="session"),
+        cancel=AsyncMock(return_value=ExternalTaskSnapshot(status="cancelled")),
+    )
+    failure = ExternalTaskError(
+        "AuthenticationError", "upstream unavailable", transient=True, http_status=503
+    )
+    result = await CompileService.on_cancel(
+        provider,
+        task,
+        external_task_id=None,
+        payload={},
+        private_payload={},
+        connection={},
+        failure=failure,
+    )
+    provider.submit.assert_awaited_once()
+    provider.cancel.assert_awaited_once()
+    assert result.external_task_id == "session"
+    assert result.terminal_snapshot.status == "failed"
 
 
 async def test_duplicate_start_reuses_exact_snapshots_and_plan(setup, registered):

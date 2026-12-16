@@ -715,7 +715,6 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
     if isinstance(storage_data, dict) and storage_data.get("meta_store") is not None:
         try:
             meta_store = MetaStoreConfig.model_validate(storage_data["meta_store"])
-            meta = HTTPMetaStoreParams.model_validate(meta_store.params)
         except ValidationError as exc:
             raise ValueError(
                 format_validation_error(
@@ -729,14 +728,23 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
         account_params = account_store.get("params", {})
         if not isinstance(account_params, dict) or account_params.keys() - {"read_only"}:
             raise ValueError("storage.meta_store allows only read_only in server.account_store.params")
-        server_data["account_store"] = {
-            **account_store,
-            "provider": "http",
-            "params": {
+        if meta_store.provider == "http":
+            meta = HTTPMetaStoreParams.model_validate(meta_store.params)
+            params = {
                 **account_params,
                 **meta.model_dump(include={"base_url", "token", "http_timeout_seconds"}),
                 "credential_encryption_key": meta.encryption_key,
-            },
+            }
+        else:
+            if account_params.get("read_only", False) is not False:
+                raise ValueError("SQLite meta storage does not support account read_only")
+            params = meta_store.sqlite_store_params(
+                "account", storage_data.get("workspace", "./data")
+            )
+        server_data["account_store"] = {
+            **account_store,
+            "provider": meta_store.provider,
+            "params": params,
         }
     elif (
         isinstance(account_store, dict)
