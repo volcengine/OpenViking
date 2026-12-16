@@ -85,7 +85,7 @@ test(".mcp.json starts the shared proxy from the plugin root as the codex host a
   assert.equal(server.command, "node");
   assert.deepEqual(server.args, ["servers/mcp-proxy.mjs"]);
   assert.equal(server.cwd, ".");
-  assert.deepEqual(server.env, { OPENVIKING_HOOK_SOURCE: "codex" });
+  assert.deepEqual(server.env, { OPENVIKING_HOOK_SOURCE: "codex", NODE_USE_ENV_PROXY: "1" });
   const forwarded = new Set(server.env_vars);
   for (const name of MCP_PROXY_ENV_VARS) assert.ok(forwarded.has(name), name);
   execFileSync(process.execPath, ["--check", join(pluginDir, server.args[0])], { stdio: "pipe" });
