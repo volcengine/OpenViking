@@ -2,9 +2,59 @@
 
 The OVPack API imports, exports, backs up, and restores OpenViking data.
 
+## Full dump (ROOT only)
+
+Full dump transfers all registered accounts, including identities and groups,
+account settings, content, ACLs, frozen-file policy, MCP documents and live-context
+bindings. It excludes deployment configuration, API keys, watch control files and
+derived relations. Protect dumps that contain secrets from settings or MCP connections.
+
+Full backup uses the same backup and download endpoints as account bundles, requires
+ROOT, and returns HTTP 202 with a task ID. Query the task for completion.
+
+| Method | Path | Input or result |
+|---|---|---|
+| POST | `/api/v1/pack/backup` | JSON `{"full":true,"wait":false,"max_part_size":268435456}`; always includes vectors |
+| GET | `/api/v1/tasks/{task_id}` | Status; a successful backup returns `result.download_path` |
+| GET | `/api/v1/pack/download/{task_id}` | For account bundles and full dumps, `result.files`: ordered entries with `path`, `size`, `sha256`, `download_path`; single-file account backups retain their byte response |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | The account `manifest.json` or full `full-dump.json` |
+| GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | One file after the manifest, numbered from 1 |
+
+Download each indexed file, verify its SHA-256, and preserve the relative paths.
+Artifacts are available to the submitter after completion and expire with the task.
+
+The default limits are 512 MiB per file (`temp_upload.shared_max_size_bytes`),
+32 GiB per dump (`pack.full_dump_max_bytes`), 10,000 files
+(`pack.full_dump_max_files`) and 32 MiB for `full-dump.json`
+(`pack.full_dump_manifest_max_bytes`). `max_part_size` is a target for inner
+OVPack parts. A file that exceeds the upload limit causes the backup task to
+fail before it publishes any files. Allow server disk space to stage the dump.
+Stop business, background, and external storage writers before submitting a full
+backup, and keep them stopped through queueing and execution.
+
+```bash
+ov backup --full --sudo --max-part-size 256MB
+ov task status <backup-task-id> --sudo
+# After the backup task completes:
+ov download <backup-task-id> ./full-dump.ovpack --sudo
+```
+
+`--sudo` selects the configured `root_api_key`. `download` verifies each
+part and writes a single `.ovpack` at a new path. The archive uses ZIP/ZIP64 with
+stored entries for `full-dump.json` and the account bundles. `download` supports
+`--max-download-mbps` (default 20 MB/s, 0 unlimited).
+
+`ov download <task-id> ./backup-directory` also saves either kind of bundle as a
+directory.
+`download-full` remains available for the single-file full dump output.
+
+SDKs expose backup task submission and indexed downloads. See the Python, Go,
+and TypeScript SDK READMEs for method names.
+
 ## Asynchronous operations
 
-By default, the four endpoints return the file or URI in the original response. Set
+This section applies to ordinary export, import, backup, and restore, not full dumps.
+By default, these four endpoints return the file or URI in the original response. Set
 `"wait": false` in the request JSON to receive `result.task_id` and query the outcome
 with `GET /api/v1/tasks/{task_id}`. For asynchronous import and restore, upload with
 `upload_mode=shared` on `POST /api/v1/resources/temp_upload`. The completed task

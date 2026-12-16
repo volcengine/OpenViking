@@ -511,10 +511,13 @@ JSON 输出 - 错误：
 | DELETE | `/api/v1/snapshot/ignore` | 清空快照忽略规则 |
 | POST | `/api/v1/pack/export` | 导出 `.ovpack` |
 | POST | `/api/v1/pack/import` | 导入 `.ovpack` |
-| POST | `/api/v1/pack/backup` | 备份公开作用域 |
+| POST | `/api/v1/pack/backup` | 备份公开作用域；`full=true` 提交 ROOT 全账号备份 |
 | POST | `/api/v1/pack/restore` | 恢复备份包 |
-| GET | `/api/v1/pack/download/{task_id}` | 下载异步导出或备份生成的 `.ovpack` |
-| GET | `/api/v1/pack/download/{task_id}/manifest` | 下载多文件分片导出或备份的 `manifest.json` |
+| POST | `/api/v1/pack/backup-full` | 兼容入口：提交所有账号的全量备份任务（仅 ROOT） |
+| GET | `/api/v1/pack/download-full/{task_id}` | 兼容入口：查询已完成的全量备份文件索引（仅 ROOT） |
+| GET | `/api/v1/pack/download-full/{task_id}/{position}` | 兼容入口：下载一个全量备份文件（仅 ROOT） |
+| GET | `/api/v1/pack/download/{task_id}` | 下载单文件 `.ovpack`，或查询普通分片及全量备份的文件清单 |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | 下载 `manifest.json` 或 `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载多文件分片导出或备份的单个分片 `.ovpack` |
 
 ### [后台任务](17-tasks.md)、[运行观测](18-observer.md)与 [Metrics](09-metrics.md)

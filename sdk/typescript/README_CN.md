@@ -2,6 +2,9 @@
 
 OpenViking 的轻量级 JavaScript/TypeScript HTTP SDK，面向 Node.js 18+，没有运行时依赖。
 
+ROOT 使用 `backupFullOVPack()` 提交全量备份，任务完成后使用
+`getFullOVPackIndex` 和 `downloadFullOVPackFile`。
+
 ```bash
 npm install @openviking/sdk
 ```

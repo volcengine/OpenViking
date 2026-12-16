@@ -386,20 +386,52 @@ pub(super) async fn dispatch(
         }
         Commands::Backup {
             to,
+            full,
             include_vectors,
             max_part_size,
             max_download_mbps,
             wait,
         } => {
+            if full {
+                let result = ctx.get_client().backup_full_dump(max_part_size).await?;
+                crate::output::output_success(&result, ctx.output_format, ctx.compact);
+                return Ok(());
+            }
             handlers::handle_backup(
                 to,
-                include_vectors,
+                include_vectors.unwrap_or(false),
                 max_part_size,
                 max_download_mbps,
-                wait,
+                wait.unwrap_or(true),
                 ctx,
             )
             .await
+        }
+        Commands::Download {
+            task_id,
+            output_path,
+            max_download_mbps,
+        } => {
+            let result = ctx
+                .get_client()
+                .with_pack_download_mbps(max_download_mbps)?
+                .download_ovpack_task(&task_id, &output_path)
+                .await?;
+            crate::output::output_success(&result, ctx.output_format, ctx.compact);
+            Ok(())
+        }
+        Commands::DownloadFull {
+            task_id,
+            output_path,
+            max_download_mbps,
+        } => {
+            let result = ctx
+                .get_client()
+                .with_pack_download_mbps(max_download_mbps)?
+                .download_full_dump(&task_id, &output_path)
+                .await?;
+            crate::output::output_success(&result, ctx.output_format, ctx.compact);
+            Ok(())
         }
         Commands::Import {
             file_path,

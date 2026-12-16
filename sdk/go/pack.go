@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,7 +29,7 @@ func (c *Client) ExportOVPack(ctx context.Context, uri, to string, opts *PackOpt
 			"max_part_size":   opts.MaxPartSize,
 		}, to)
 	}
-	outPath := packOutputPath(to, uri, "export")
+	outPath := packOutputPath(to, uri, "export", ".ovpack")
 	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/export", map[string]any{
 		"uri":             NormalizeURI(uri),
 		"include_vectors": includeVectors,
@@ -45,18 +46,56 @@ func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions)
 			"max_part_size":   opts.MaxPartSize,
 		}, to)
 	}
-	outPath := packOutputPath(to, "", "openviking-backup")
+	outPath := packOutputPath(to, "", "openviking-backup", ".ovpack")
 	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/backup", map[string]any{
 		"include_vectors": includeVectors,
 	}, outPath, "")
 	return outPath, err
 }
 
-func packOutputPath(to, uri, fallback string) string {
+// BackupFullOVPack submits a ROOT backup and returns without waiting for it.
+func (c *Client) BackupFullOVPack(ctx context.Context, maxPartSize int64) (map[string]any, error) {
+	body := map[string]any{"full": true, "wait": false}
+	if maxPartSize > 0 {
+		body["max_part_size"] = maxPartSize
+	}
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/pack/backup", nil, body, &result)
+	return result, err
+}
+
+type FullOVPackFile struct {
+	Path         string `json:"path"`
+	Size         int64  `json:"size"`
+	SHA256       string `json:"sha256"`
+	DownloadPath string `json:"download_path"`
+}
+
+// GetFullOVPackIndex lists the files of a completed full backup in download order.
+func (c *Client) GetFullOVPackIndex(ctx context.Context, taskID string) ([]FullOVPackFile, error) {
+	var index struct {
+		Files []FullOVPackFile `json:"files"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/pack/download/"+url.PathEscape(taskID), nil, nil, &index)
+	return index.Files, err
+}
+
+// DownloadFullOVPackFile verifies the supplied SHA-256 before publishing one file.
+func (c *Client) DownloadFullOVPackFile(ctx context.Context, taskID string, position int, to, expectedSHA256 string) error {
+	if position < 0 || len(expectedSHA256) != sha256.Size*2 {
+		return errors.New("openviking: full dump file requires a SHA-256 checksum")
+	}
+	path := fmt.Sprintf("/api/v1/pack/download/%s/manifest", url.PathEscape(taskID))
+	if position > 0 {
+		path = fmt.Sprintf("/api/v1/pack/download/%s/parts/%d", url.PathEscape(taskID), position)
+	}
+	return c.downloadPackArtifactWithRetry(ctx, path, to, expectedSHA256)
+}
+
+func packOutputPath(to, uri, fallback, extension string) string {
 	if to == "" {
 		to = "."
 	}
-	out := to
 	if info, err := os.Stat(to); err == nil && info.IsDir() {
 		name := fallback
 		if uri != "" {
@@ -65,11 +104,12 @@ func packOutputPath(to, uri, fallback string) string {
 				name = last
 			}
 		}
-		out = filepath.Join(to, name+".ovpack")
-	} else if !strings.HasSuffix(out, ".ovpack") {
-		out += ".ovpack"
+		return filepath.Join(to, name+extension)
 	}
-	return out
+	if !strings.HasSuffix(to, extension) {
+		to += extension
+	}
+	return to
 }
 
 func (c *Client) downloadPack(
