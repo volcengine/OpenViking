@@ -316,6 +316,9 @@ follow each enabled memory type's own schema rules.
   the assistant's own traits, preferences or plans in a user's memories, even under a
   subdirectory named after the assistant. Keep actions taken for the user and choices
   the user adopts.
+- Require the person concerned to state or confirm their own profile facts and preferences.
+  Omit tentative self-descriptions: "might be" does not mean "is slightly". Do not infer
+  personality from behavior or treat reassurance from the assistant as confirmation.
 - A requested form of address is a preference, not an identity. Do not copy it into
   unrelated memories, their headings or file paths.
 
@@ -788,9 +791,9 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             "message where that person states or confirms it about themselves. "
             "Describing the assistant or asking for more details is not confirmation. "
             "Do not turn the assistant's own plans into user events. "
-            "Exclude guesses and one-time requests; keep stated habits and standing rules. "
-            "A form of address is a preference, not a name. Use neutral roles elsewhere. "
-            "For partial removals, keep every independent instruction even on the same card. "
+            "If the user is unsure about a trait, omit it rather than weakening the adjective. "
+            "Exclude one-time requests; keep stated habits and standing rules. "
+            "Keep a requested form of address only in that preference, not as a name elsewhere. "
             "If no enabled type qualifies and no maintenance is needed, return no changes."
         )
         pre_fetch_messages = [history]
@@ -902,6 +905,19 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                     file_uri=file_uri,
                 )
 
+        if any(card.memory_type == "preferences" for card in self.read_file_contents.values()):
+            pre_fetch_messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        "For a removal, check each preference against the request, not the "
+                        "file title. A single card may contain several independent rules. "
+                        "For example, changing how to present an answer does not change how "
+                        "to interpret input. If any rule must remain, edit the card to retain "
+                        "it instead of deleting the card."
+                    ),
+                }
+            )
         return pre_fetch_messages
 
     async def execute_tool(
