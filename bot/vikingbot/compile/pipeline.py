@@ -59,7 +59,7 @@ _SOURCE_BULLET = re.compile(r"^- \[([^\]\n]*)\]\((viking://[^\s)>\]]+)\)[ \t]*$"
 _SOURCES_HEADING = re.compile(r"^## (?:Sources|来源)[ \t]*$", re.M)
 _SECTION_END = re.compile(r"^(?:## |<!--)", re.M)
 _CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
-_MAX_URI_SLIP = 24
+_LONG_URI = 60
 
 
 def _edit_distance(left, right, limit):
@@ -82,13 +82,14 @@ def _edit_distance(left, right, limit):
 def _exact_source_link(link, uris):
     """Return the link with a near-miss URI replaced by the one source URI it must mean.
 
-    A link names one source when its URI is within a few edits of exactly one source URI
-    and farther from every other. Parts of one document differ by a few characters too,
-    so the nearest candidate must be unique.
+    A link names one source when its URI is within a quarter of its length of exactly one
+    source URI and nearer to it than to any other. Parts of one document differ by a few
+    characters too, so the nearest candidate must be unique. Short URIs are never changed.
     """
     uri = link.rstrip(".,;:")
-    if uri in uris:
+    if uri in uris or len(uri) < _LONG_URI:
         return link
+    limit = len(uri) // 4
     directory = uri.rpartition("/")[0].rpartition("/")[2]
     near = [
         candidate
@@ -96,19 +97,9 @@ def _exact_source_link(link, uris):
         if candidate.rpartition("/")[0].rpartition("/")[2][:12] == directory[:12]
     ]
     if not near:
-        near = [
-            candidate
-            for candidate in uris
-            if _edit_distance(candidate, uri, _MAX_URI_SLIP) <= _MAX_URI_SLIP
-        ]
-    distances = sorted(
-        (_edit_distance(candidate, uri, _MAX_URI_SLIP), candidate) for candidate in near
-    )
-    if (
-        distances
-        and distances[0][0] <= _MAX_URI_SLIP
-        and (len(distances) == 1 or distances[0][0] < distances[1][0])
-    ):
+        near = [c for c in uris if _edit_distance(c, uri, limit) <= limit]
+    distances = sorted((_edit_distance(candidate, uri, limit), candidate) for candidate in near)
+    if distances and (len(distances) == 1 or distances[0][0] < distances[1][0]):
         return distances[0][1]
     return link
 
