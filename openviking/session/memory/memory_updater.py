@@ -36,7 +36,8 @@ from openviking.session.memory.dataclass import (
     StoredLink,
 )
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry, get_default_registry
-from openviking.session.memory.merge_op import MergeOpFactory
+from openviking.session.memory.merge_op import MergeOpFactory, StrPatch
+from openviking.session.memory.merge_op.patch_handler import UnsafeDeletionError
 from openviking.session.memory.page_id_map import PageIdMap
 from openviking.session.memory.tools import memory_directory_entries
 from openviking.session.memory.utils.memory_file_utils import (
@@ -1999,11 +2000,23 @@ class MemoryUpdater:
                             current_value = old_content.extra_fields.get(field.name)
                     # Use merge_op to process field value
                     merge_op = MergeOpFactory.from_field(field)
+                    strict_body = strict_content_merge and field.name == "content"
+                    if strict_body and current_value is not None and schema.has_patch_body():
+                        if isinstance(patch_value, dict):
+                            patch_value = StrPatch.model_validate(patch_value)
+                        if isinstance(patch_value, StrPatch) and (
+                            not patch_value.blocks or any(not b.search for b in patch_value.blocks)
+                        ):
+                            raise ValueError(
+                                "Replacement of an existing body requires a search target"
+                            )
+                        if patch_value == "":
+                            raise ValueError("Replacement body must not be empty")
                     try:
                         new_value = await merge_op.apply(current_value, patch_value)
                     except Exception as e:
                         # A failed replacement must not authorize deleting its source.
-                        if strict_content_merge and field.name == "content":
+                        if strict_body or isinstance(e, UnsafeDeletionError):
                             raise
                         tracer.info(
                             f"[memory_updater] Skipping field update after merge_op failure: uri={uri}, field={field.name}, error={e}"

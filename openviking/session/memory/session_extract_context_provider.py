@@ -805,9 +805,13 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         # 触发 registry 加载，过滤掉 agent stage 的 schema（trajectory/experience 由执行提取处理）
         schemas = self.get_memory_schemas(self._ctx)
 
-        if any(s.memory_type == "events" and s.operation_mode == "add_only" for s in schemas):
+        if any(s.operation_mode == "add_only" and s.memory_type == "events" for s in schemas):
             pre_fetch_messages[0]["content"] += (
                 "\n\nBefore submitting, check each new fact against the enabled schemas. "
+                "Check every topic, including earlier progress before a topic switch. "
+                "Record what happened outside the conversation, not that the user told you "
+                "a name, attribute, preference or instruction. Such facts by themselves "
+                "belong only in mutable memories; never copy them into another task's event. "
                 "Keep task status in events only: preparing, starting, reaching a milestone "
                 "or awaiting a result does not establish a profile fact or a preference. "
                 "Remove any copy of that progress from proposed entity cards, including "

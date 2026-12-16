@@ -120,7 +120,7 @@ def test_review_multi_fact_removal_but_not_replacement():
     ops = ResolvedOperations(upsert_operations=[], delete_file_contents=[old], errors=[])
     loop = validator(old)
     review = loop._removals_to_review(ops)
-    assert review == [{"reason": "review_whole_card_deletion", "uri": URI}]
+    assert review == [{"reason": "review_whole_card_deletion", "uri": URI, "before": old.content}]
     assert "Check each fact" in loop._build_patch_repair_instruction(review)
     ops.delete_replacements[URI] = URI + ".new"
     assert not loop._removals_to_review(ops)
@@ -140,7 +140,9 @@ def test_multi_fact_loss_review_does_not_reject_scoped_rewrites():
     operations = ResolvedOperations(upsert_operations=[op], delete_file_contents=[], errors=[])
     assert not ExtractLoop._removals_to_review(operations)
     op.memory_fields["content"] = "- One"
-    assert ExtractLoop._removals_to_review(operations) == [{"uri": URI, "reason": "review_rewrite"}]
+    assert ExtractLoop._removals_to_review(operations) == [
+        {"uri": URI, "reason": "review_rewrite", "before": old.content, "after": "- One"}
+    ]
 
 
 def test_replace_schema_and_prompt_still_request_full_strings():

@@ -41,6 +41,10 @@ class PatchParseError(Exception):
     pass
 
 
+class UnsafeDeletionError(PatchParseError):
+    """A failed deletion must not be reported as a successful field update."""
+
+
 # ============================================================================
 # Core Algorithm Functions (from RooCode)
 # ============================================================================
@@ -267,9 +271,16 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
     if not patch.blocks:
         return original_content
 
-    # First try simple substring replacement - this handles the common case
+    try:
+        return _apply_blocks(original_content, patch)
+    except PatchParseError as exc:
+        if any(not block.replace.strip() for block in patch.blocks):
+            raise UnsafeDeletionError(str(exc)) from exc
+        raise
+
+
+def _apply_blocks(original_content: str, patch: StrPatch) -> str:
     result_content = original_content
-    has_deletion = any(not block.replace.strip() for block in patch.blocks)
 
     for block in patch.blocks:
         search_content = unescape_markers(block.search)
@@ -291,10 +302,8 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
         if not search_content or start < 0:
             if is_deletion:
                 raise PatchParseError(_DELETE_MATCH_ERROR)
-            if not has_deletion:
-                return _apply_fuzzy_patch(original_content, patch)
-            # Never replay a deletion through the line matcher just because a
-            # different block needed fuzzy matching. Keep validation order.
+            # Match one edit at a time, as in validation. A later failed block
+            # must not make a partially applied patch a successful replacement.
             result_content = _apply_fuzzy_patch(result_content, StrPatch(blocks=[block]))
             continue
 
@@ -592,8 +601,6 @@ def _apply_fuzzy_patch(original_content: str, patch: StrPatch) -> str:
     has_failures = any(not result.get("success", False) for result in diff_results)
 
     if applied_count == 0 and has_failures:
-        raise PatchParseError(
-            f"Patch application failed: search content not found in original, original_content={original_content}, patch={patch}"
-        )
+        raise PatchParseError("Patch application failed: search content not found in original")
 
     return final_content

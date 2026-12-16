@@ -2432,8 +2432,26 @@ class TestApplyEditWithSearchReplacePatch:
             {"content": " \t\n"},
             {},
             {"content": StrPatch(blocks=[SearchReplaceBlock(search="missing", replace="")])},
+            {"content": {"blocks": [{"search": "", "replace": "Moved"}]}},
+            {"content": ""},
+            {
+                "content": StrPatch(
+                    blocks=[
+                        SearchReplaceBlock(search="Only line", replace="Updated line"),
+                        SearchReplaceBlock(search="missing", replace="Moved"),
+                    ]
+                )
+            },
         ],
-        ids=["remove-last-line", "whitespace", "omitted", "failed-merge"],
+        ids=[
+            "remove-last-line",
+            "whitespace",
+            "omitted",
+            "failed-merge",
+            "empty-search",
+            "empty",
+            "partial",
+        ],
     )
     @pytest.mark.asyncio
     async def test_invalid_body_blocks_write_and_replacement_delete(self, fields):
@@ -2465,6 +2483,28 @@ class TestApplyEditWithSearchReplacePatch:
         assert result.deleted_uris == [unrelated.uri]
         fs.rm.assert_awaited_once()
         assert fs.rm.await_args.args[0] == unrelated.uri
+
+    @pytest.mark.asyncio
+    async def test_invalid_deletion_is_not_reported_as_success(self):
+        updater = self._make_updater_with_registry()
+        target = "viking://user/u/memories/test/card.md"
+        fs = MagicMock()
+        fs.read_file = AsyncMock(return_value="Stable note\nProject B")
+        fs.write_file = AsyncMock()
+        updater._viking_fs = fs
+        updater._submit_directory_changes = AsyncMock()
+        op = ResolvedOperation(
+            memory_type="test",
+            uris=[target],
+            memory_fields={"content": {"blocks": [{"delete": "Project A"}]}},
+        )
+        result = await updater.apply_operations(
+            ResolvedOperations(upsert_operations=[op], delete_file_contents=[], errors=[]),
+            MagicMock(),
+        )
+        assert target in dict(result.errors)
+        assert not result.written_uris and not result.edited_uris
+        fs.write_file.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_partial_split_keeps_source_when_one_content_merge_fails(self):
