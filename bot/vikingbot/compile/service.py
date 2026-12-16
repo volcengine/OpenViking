@@ -195,11 +195,14 @@ class BotCompileService:
         model_concurrency = (root_vlm or VLMConfig()).max_concurrent
         if model_concurrency < 1:
             raise ValueError("Compile requires vlm.max_concurrent >= 1")
+        # A task's workers have their own limit; vlm.max_concurrent still caps the requests
+        # of every task together, so one task no longer starts as many as the model allows.
+        compile_concurrency = self.config.compile.worker_concurrency
         self.limits = limits or CompileLimits(
-            source_concurrency=self.config.compile.map_concurrency or model_concurrency,
-            shuffle_concurrency=self.config.compile.shuffle_concurrency or model_concurrency,
+            source_concurrency=self.config.compile.map_concurrency or compile_concurrency,
+            shuffle_concurrency=self.config.compile.shuffle_concurrency or compile_concurrency,
             shuffle_batch_size=self.config.compile.shuffle_batch_size,
-            merge_concurrency=self.config.compile.reduce_concurrency or model_concurrency,
+            merge_concurrency=self.config.compile.reduce_concurrency or compile_concurrency,
         )
         self._model_slots = asyncio.Semaphore(model_concurrency)
         # Includes submissions writing their first message and active runners.

@@ -444,11 +444,21 @@ class CompileConfig(BaseModel):
         default="simple",
         description="Simple runs one AgentLoop per task. Complex runs one per pipeline assignment.",
     )
+    worker_concurrency: int = Field(
+        default=3,
+        ge=1,
+        strict=True,
+        description=(
+            "Maximum concurrent assignments per compile task. Map, Shuffle and Reduce "
+            "inherit it unless they set their own; vlm.max_concurrent still bounds the "
+            "requests of all tasks together."
+        ),
+    )
     map_concurrency: int | None = Field(
         default=None,
         ge=1,
         strict=True,
-        description="Maximum concurrent Map jobs per task; None inherits vlm.max_concurrent.",
+        description="Maximum concurrent Map jobs per task; None inherits worker_concurrency.",
     )
     shuffle_batch_size: int = Field(
         default=4,
@@ -462,7 +472,7 @@ class CompileConfig(BaseModel):
         strict=True,
         description=(
             "Maximum concurrent Shuffle routing jobs and embedding batches per task; "
-            "None inherits vlm.max_concurrent."
+            "None inherits worker_concurrency."
         ),
     )
     reduce_concurrency: int | None = Field(
@@ -471,7 +481,7 @@ class CompileConfig(BaseModel):
         strict=True,
         description=(
             "Maximum concurrent Reduce jobs per task, also used for same-path merges; "
-            "None inherits vlm.max_concurrent."
+            "None inherits worker_concurrency."
         ),
     )
 
