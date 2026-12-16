@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { resolveDeliveryTone } from './activity-card.js';
 import { language, localized, t } from './i18n.js';
 import { inputSections, readableText, routerInputView } from './router-input.js';
 
@@ -998,16 +999,18 @@ export function createActivityInspector({
 
     function renderHeader() {
       const [decIcon, decLabel, decTone] = decisionMeta(currentRound);
-      const said = (currentRound.replies || []).filter((r) => !r.reaction && r.state !== 'silent');
-      const deliveryTone = said.some((r) => r.state === 'failed' || r.state === 'blocked') ? 'bad'
-        : said.some((r) => r.state === 'uncertain') ? 'warn'
-          : said.some((r) => r.state === 'queued') ? 'running'
-            : said.every((r) => r.state === 'sent') ? 'ok' : 'warn';
+      const replies = currentRound.replies || [];
+      const said = replies.filter((r) => !r.reaction && r.state !== 'silent');
+      const reactions = replies.filter((r) => r.reaction);
+      const deliveryReplies = said.length ? said : (currentRound.decision === 'reaction' ? reactions : []);
+      const deliveryTone = resolveDeliveryTone(deliveryReplies);
       const deliveryChip = said.length
-        ? h('span', { class: `chip ${deliveryTone}` }, deliverySummary(said))
-        : currentRound.decision === 'silent'
-          ? h('span', { class: 'chip silent' }, t("已静默"))
-          : null;
+        ? h('span', { class: `chip ${deliveryTone || 'warn'}` }, deliverySummary(said))
+        : currentRound.decision === 'reaction' && reactions.length && deliveryTone && deliveryTone !== 'ok'
+          ? h('span', { class: `chip ${deliveryTone}` }, deliverySummary(reactions))
+          : currentRound.decision === 'silent'
+            ? h('span', { class: 'chip silent' }, t("已静默"))
+            : null;
       const workerId = currentRound.tasks?.[0]?.id ?? caseBefore?.targets?.[0]?.id;
       const review = readReviewForSeq({ sourceId, instanceId, seq: currentRound.seq, reviewCase: caseBefore, round: currentRound });
       const idx = rounds.findIndex((r) => r.seq === currentRound.seq);

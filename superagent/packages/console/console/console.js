@@ -1009,12 +1009,26 @@ const DECISION_TAG_LABELS = localized(() => ({
   warn: t("待核查"),
 }));
 
+const DECISION_GLYPH = {
+  check: '✓',
+  dispatch: '↗',
+  silent: '○',
+  smile: '☺',
+  spinner: '◌',
+  clock: '◷',
+  merge: '↳',
+  send: '✉︎',
+  error: '✕',
+  warn: '!',
+};
+
 function roundDecisionMeta(round) {
-  const [icon, decisionLabel, baseTone] = DECISION[round.decision] ?? DECISION.unrecorded;
+  const [fallbackIcon, decisionLabel, baseTone] = DECISION[round.decision] ?? DECISION.unrecorded;
   const said = (round.replies || []).filter((reply) => !reply.reaction && reply.state !== 'silent');
-  const label = round.decision === 'reply' && said.some((reply) => reply.action !== 'message.reply')
+  const label = round.decision === 'reply' && said.some((reply) => reply.action && reply.action !== 'message.reply')
     ? t("外发操作") : decisionLabel;
   const presentation = resolveDecisionPresentation(round);
+  const icon = DECISION_GLYPH[presentation.iconKind] ?? fallbackIcon;
   return [icon, label, presentation.iconTone || baseTone];
 }
 
@@ -1177,7 +1191,9 @@ function roundView(round, {
   const primaryTag = primaryTagLabel ? renderDecisionChip(primaryTagLabel, presentation.tagTone) : null;
   const deliveryChip = said.length
     ? renderDecisionChip(deliverySummary(said), presentation.deliveryTone || 'ok')
-    : null;
+    : presentation.kind === 'reaction' && reactions.length && presentation.deliveryTone && presentation.deliveryTone !== 'ok'
+      ? renderDecisionChip(deliverySummary(reactions), presentation.deliveryTone)
+      : null;
   const actionAt = round.decidedAt ?? said[0]?.at ?? silent?.at ?? reactions[0]?.at;
   const roundKey = round.seq ?? round.id;
 
@@ -1401,10 +1417,11 @@ const TASK_STOP_ERRORS = localized(() => ({
 }));
 
 async function renderTasks(seq) {
+  clearPageRefresh();
   const apiInstance = api();
   const data = await apiInstance.tasks();
   if (seq !== state.seq) return;
-  let currentData = data;
+  let currentData = { ...data, tasks: Array.isArray(data?.tasks) ? data.tasks : [] };
   const waitingTotal = currentData.tasks.filter((task) => task.status === 'waiting').length;
   updateWaitingBadge(waitingTotal);
   if (!currentData.enabled && !currentData.tasks.length) {
@@ -1425,7 +1442,48 @@ async function renderTasks(seq) {
 
   const bucketTasks = (source, key, statuses) => source.filter((task) => statuses.includes(task.status) || (key === 'running' && !TASK_STATUS[task.status]));
 
+  function captureBoardFocus() {
+    const active = document.activeElement;
+    if (!(active instanceof Element)) return null;
+    if (tabs.contains(active)) {
+      const tabKey = active.closest('[data-tab-key]')?.dataset.tabKey;
+      return tabKey ? { kind: 'tab', key: tabKey } : null;
+    }
+    if (!boardWrap.contains(active)) return null;
+    const actionBtn = active.closest('.card-action-btn');
+    if (actionBtn) {
+      const taskId = actionBtn.closest('.card[data-task]')?.dataset.task;
+      return taskId ? { kind: 'task-action', id: taskId } : null;
+    }
+    const card = active.closest('.card[data-task]');
+    if (card) return { kind: 'task', id: card.dataset.task };
+    const moreBtn = active.closest('.column-more-btn');
+    if (moreBtn) {
+      const colKey = moreBtn.closest('section.column[data-col-key]')?.dataset.colKey;
+      return colKey ? { kind: 'col-more', key: colKey } : null;
+    }
+    return null;
+  }
+
+  function restoreBoardFocus(target) {
+    if (!target) return;
+    let el = null;
+    if (target.kind === 'tab') {
+      el = [...tabs.querySelectorAll('[data-tab-key]')].find((node) => node.dataset.tabKey === target.key);
+    } else if (target.kind === 'task-action') {
+      el = [...boardWrap.querySelectorAll('.card[data-task]')].find((node) => node.dataset.task === target.id)?.querySelector('.card-action-btn');
+    } else if (target.kind === 'task') {
+      el = [...boardWrap.querySelectorAll('.card[data-task]')].find((node) => node.dataset.task === target.id);
+    } else if (target.kind === 'col-more') {
+      el = [...boardWrap.querySelectorAll('section.column[data-col-key]')].find((node) => node.dataset.colKey === target.key)?.querySelector('.column-more-btn');
+    }
+    el?.focus?.({ preventScroll: true });
+  }
+
   function drawBoard() {
+    const focusTarget = captureBoardFocus();
+    const prevBoard = boardWrap.querySelector('.board');
+    const savedScrollLeft = prevBoard ? prevBoard.scrollLeft : 0;
     const savedScroll = new Map();
     for (const listEl of boardWrap.querySelectorAll('.column-list[data-col-key]')) {
       savedScroll.set(listEl.dataset.colKey, listEl.scrollTop);
@@ -1443,7 +1501,7 @@ async function renderTasks(seq) {
       ...(allCounts.other ? [['other', 'bad', t("其他已结束 ({0})", allCounts.other)]] : []),
     ];
     tabs.replaceChildren(...filterButtons.map(([key, dotTone, label]) => h('button', {
-      class: `pill-tab ${filter === key ? 'active' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(filter === key),
+      class: `pill-tab ${filter === key ? 'active' : ''}`, type: 'button', role: 'tab', 'data-tab-key': key, 'aria-selected': String(filter === key),
       onclick: () => { filter = key; drawBoard(); },
     }, dotTone ? h('span', { class: `dot ${dotTone}` }) : null, label)));
 
@@ -1453,7 +1511,7 @@ async function renderTasks(seq) {
       if (filter === 'all' && key === 'other' && !allCounts.other) return null;
       const subLabel = key === 'running' && currentData.slots ? t("{0}/{1} 槽位", currentData.slots.used, currentData.slots.of) : null;
       const limit = filter === 'all' && (key === 'done' || key === 'other') && !expandedColumns.has(key) ? 4 : Infinity;
-      return h('section', { class: `column ${tone}`, 'aria-label': label },
+      return h('section', { class: `column ${tone}`, 'data-col-key': key, 'aria-label': label },
         h('div', { class: 'column-head' },
           h('span', { class: 'column-pill' }, label),
           h('span', { class: `column-count num ${tasks.length ? '' : 'zero'}`.trim() }, tasks.length),
@@ -1465,11 +1523,14 @@ async function renderTasks(seq) {
         }));
     }).filter(Boolean);
     const singleCol = filter !== 'all' && columns.length === 1;
-    boardWrap.replaceChildren(h('div', { class: `board ${singleCol ? 'single-col' : ''}`.trim(), style: `--cols:${columns.length}` }, columns));
+    const nextBoard = h('div', { class: `board ${singleCol ? 'single-col' : ''}`.trim(), style: `--cols:${columns.length}` }, columns);
+    boardWrap.replaceChildren(nextBoard);
+    if (savedScrollLeft) nextBoard.scrollLeft = savedScrollLeft;
     for (const listEl of boardWrap.querySelectorAll('.column-list[data-col-key]')) {
       const top = savedScroll.get(listEl.dataset.colKey);
       if (top) listEl.scrollTop = top;
     }
+    restoreBoardFocus(focusTarget);
   }
 
   drawBoard();
@@ -1478,7 +1539,6 @@ async function renderTasks(seq) {
     h('div', { class: 'filter-bar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search)),
     boardWrap);
 
-  clearPageRefresh();
   const reviewModalEl = document.getElementById('review-modal');
   const autoRefresh = createTasksAutoRefresh({
     intervalMs: TASKS_POLL_MS,
@@ -1491,17 +1551,18 @@ async function renderTasks(seq) {
     fetchSnapshot: () => apiInstance.tasks(),
     onUpdate: (nextData) => {
       if (seq !== state.seq) return;
-      const nextWaiting = (nextData.tasks ?? []).filter((task) => task.status === 'waiting').length;
+      const nextTasks = Array.isArray(nextData?.tasks) ? nextData.tasks : [];
+      const nextWaiting = nextTasks.filter((task) => task.status === 'waiting').length;
       updateWaitingBadge(nextWaiting);
-      if (!nextData.enabled && !(nextData.tasks ?? []).length) {
+      if (!nextData?.enabled && !nextTasks.length) {
         render();
         return;
       }
-      currentData = nextData;
+      currentData = { ...nextData, tasks: nextTasks };
       countNode.textContent = t("{0} 项近期任务", currentData.tasks.length);
       drawBoard();
     },
-    onUnauthorized: () => showLogin(),
+    onUnauthorized: () => { if (seq === state.seq) showLogin(); },
   });
   autoRefresh.start();
   state.cleanup = () => autoRefresh.stop();

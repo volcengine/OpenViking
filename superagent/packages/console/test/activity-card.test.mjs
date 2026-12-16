@@ -215,7 +215,20 @@ test('Activity Plan 2 paired split cards preserve dual-theme tokens, cascade ord
   assert.ok(idxGrouped !== -1 && idxRunning !== -1 && idxFocused !== -1 && idxActive !== -1);
   assert.ok(idxGrouped < idxFocused && idxGrouped < idxActive, '.conv-row.grouped must precede .focused and .is-active');
   assert.ok(idxRunning < idxFocused && idxRunning < idxActive, '.conv-row.is-running must precede .focused and .is-active');
+  assert.match(css, /\.conv-row\.is-running:not\(\.focused\):not\(\.is-active\):hover\s*\{/);
+  assert.match(css, /@keyframes\s+decision-beam\s*\{[\s\S]*?transform:\s*translateX\(/);
+  assert.match(css, /@keyframes\s+decision-bridge-pulse\s*\{[\s\S]*?transform:\s*scale\(/);
   assert.match(css, /\.conv-row\.grouped\.focused\s*\{/);
+
+  // roundDecisionMeta maps icon glyph from presentation.iconKind and null-guards reply.action
+  const metaSection = js.slice(js.indexOf('const DECISION_GLYPH ='), js.indexOf('function decisionIconSvg('));
+  assert.match(metaSection, /reply\.action\s*&&\s*reply\.action\s*!==\s*'message\.reply'/);
+  assert.match(metaSection, /DECISION_GLYPH\[presentation\.iconKind\]/);
+
+  // activity-inspector reuses resolveDeliveryTone from activity-card instead of duplicating logic
+  const inspectorJs = await readFile(new URL('../console/activity-inspector.js', import.meta.url), 'utf8');
+  assert.match(inspectorJs, /import\s*\{\s*resolveDeliveryTone\s*\}\s*from\s*'\.\/activity-card\.js'/);
+  assert.match(inspectorJs, /resolveDeliveryTone\(deliveryReplies\)/);
 
   // Default card view hides internal #seq link while keeping data-seq & aria-current and single duration placement
   const roundViewSection = js.slice(js.indexOf('function roundView('), js.indexOf('function taskChip('));
@@ -310,6 +323,24 @@ test('resolveDecisionPresentation differentiates reply, running, queued, task, s
   assert.equal(task.tagKind, 'task');
   assert.equal(task.tagTone, 'task');
 
+  const taskFailedReply = resolveDecisionPresentation({
+    decision: 'task',
+    replies: [{ state: 'failed', action: 'message.reply', text: 'Ack failed' }],
+    tasks: [{ id: 't2', status: 'running' }],
+  });
+  assert.equal(taskFailedReply.iconKind, 'dispatch');
+  assert.equal(taskFailedReply.answerTone, 'tone-bad');
+  assert.equal(taskFailedReply.bridgeTone, 'tone-bad');
+  assert.equal(taskFailedReply.deliveryTone, 'bad');
+
+  const nullActionReply = resolveDecisionPresentation({
+    decision: 'reply',
+    replies: [{ state: 'sent', action: null, text: 'Legacy reply' }],
+    tasks: [],
+  });
+  assert.equal(nullActionReply.iconKind, 'check');
+  assert.equal(nullActionReply.answerTone, 'tone-reply');
+
   const silent = resolveDecisionPresentation({ decision: 'silent', replies: [{ state: 'silent' }], tasks: [] });
   assert.equal(silent.iconKind, 'silent');
   assert.equal(silent.answerTone, 'tone-silent');
@@ -321,6 +352,27 @@ test('resolveDecisionPresentation differentiates reply, running, queued, task, s
   assert.equal(reaction.answerTone, 'tone-reaction');
   assert.equal(reaction.isQuiet, false);
   assert.equal(reaction.tagKind, 'reaction');
+  assert.equal(reaction.deliveryTone, 'ok');
+
+  const reactionFailed = resolveDecisionPresentation({ decision: 'reaction', replies: [{ state: 'failed', reaction: 'THUMBSUP' }], tasks: [] });
+  assert.equal(reactionFailed.iconKind, 'error');
+  assert.equal(reactionFailed.iconTone, 'bad');
+  assert.equal(reactionFailed.answerTone, 'tone-bad');
+  assert.equal(reactionFailed.bridgeTone, 'tone-bad');
+  assert.equal(reactionFailed.tagKind, null);
+  assert.equal(reactionFailed.deliveryTone, 'bad');
+
+  const reactionQueued = resolveDecisionPresentation({ decision: 'reaction', replies: [{ state: 'queued', reaction: 'THUMBSUP' }], tasks: [] });
+  assert.equal(reactionQueued.iconKind, 'spinner');
+  assert.equal(reactionQueued.iconTone, 'running');
+  assert.equal(reactionQueued.answerTone, 'tone-running');
+  assert.equal(reactionQueued.isRunning, true);
+  assert.equal(reactionQueued.deliveryTone, 'running');
+
+  const reactionUncertain = resolveDecisionPresentation({ decision: 'reaction', replies: [{ state: 'uncertain', reaction: 'THUMBSUP' }], tasks: [] });
+  assert.equal(reactionUncertain.iconKind, 'warn');
+  assert.equal(reactionUncertain.answerTone, 'tone-warn');
+  assert.equal(reactionUncertain.deliveryTone, 'warn');
 
   const covered = resolveDecisionPresentation({ decision: 'covered', replies: [], tasks: [] });
   assert.equal(covered.iconKind, 'merge');
@@ -328,8 +380,20 @@ test('resolveDecisionPresentation differentiates reply, running, queued, task, s
   assert.equal(covered.isQuiet, true);
   assert.equal(covered.tagKind, 'covered');
 
+  const recorded = resolveDecisionPresentation({ decision: 'recorded', replies: [], tasks: [] });
+  assert.equal(recorded.iconKind, 'send');
+  assert.equal(recorded.iconTone, 'info');
+  assert.equal(recorded.answerTone, 'tone-info');
+  assert.equal(recorded.tagKind, 'recorded');
+
   const missing = resolveDecisionPresentation({ decision: 'missing', replies: [], tasks: [] });
   assert.equal(missing.iconKind, 'warn');
   assert.equal(missing.answerTone, 'tone-warn');
   assert.equal(missing.tagKind, 'warn');
+
+  const unrecorded = resolveDecisionPresentation({ decision: 'unrecorded', replies: [], tasks: [] });
+  assert.equal(unrecorded.kind, 'unrecorded');
+  assert.equal(unrecorded.iconKind, 'warn');
+  assert.equal(unrecorded.answerTone, 'tone-warn');
+  assert.equal(unrecorded.tagKind, 'warn');
 });

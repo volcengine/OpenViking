@@ -1617,7 +1617,6 @@ export default {
   "每 15 秒静默刷新": "Auto-refreshes every 15s",
   "每 60 秒静默刷新": "Auto-refreshes every 60s",
   "点击任意任务卡片展开右侧执行详情与产物": "Click any task card to inspect execution details and artifacts",
-  "按状态分栏 · 独立滚动": "Grouped by status · Independent scroll",
   "点击渠道卡片查看会话目录": "Click a channel card to browse its chats",
   "点击任意记录“查看详情”展开完整召回片段与输入证据": "Click “Details” on any row to inspect recalled excerpts and input evidence",
   "OpenViking 实时同步": "Synced live with OpenViking",

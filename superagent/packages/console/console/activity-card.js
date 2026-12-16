@@ -410,6 +410,50 @@ export function resolveDecisionPresentation(round = {}) {
   }
 
   if (decision === 'reaction') {
+    const reactions = replies.filter((reply) => reply?.reaction);
+    const reactionTone = resolveDeliveryTone(reactions);
+    if (reactionTone === 'bad') {
+      return {
+        kind: 'reaction',
+        iconKind: 'error',
+        iconTone: 'bad',
+        answerTone: 'tone-bad',
+        bridgeTone: 'tone-bad',
+        isRunning: false,
+        isQuiet: false,
+        tagKind: null,
+        tagTone: null,
+        deliveryTone: 'bad',
+      };
+    }
+    if (reactionTone === 'warn') {
+      return {
+        kind: 'reaction',
+        iconKind: 'warn',
+        iconTone: 'warn',
+        answerTone: 'tone-warn',
+        bridgeTone: 'tone-warn',
+        isRunning: false,
+        isQuiet: false,
+        tagKind: null,
+        tagTone: null,
+        deliveryTone: 'warn',
+      };
+    }
+    if (reactionTone === 'running') {
+      return {
+        kind: 'reaction',
+        iconKind: 'spinner',
+        iconTone: 'running',
+        answerTone: 'tone-running',
+        bridgeTone: 'tone-running',
+        isRunning: true,
+        isQuiet: false,
+        tagKind: null,
+        tagTone: null,
+        deliveryTone: 'running',
+      };
+    }
     return {
       kind: 'reaction',
       iconKind: 'smile',
@@ -420,7 +464,7 @@ export function resolveDecisionPresentation(round = {}) {
       isQuiet: false,
       tagKind: 'reaction',
       tagTone: 'reaction',
-      deliveryTone: null,
+      deliveryTone: reactionTone ?? 'ok',
     };
   }
 

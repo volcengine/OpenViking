@@ -744,7 +744,7 @@ tr.clickable:hover .row-link { color: var(--text); }
 .conv-row.is-running {
   border-color: light-dark(#c3d8fd, rgb(94 139 255 / 24%));
 }
-.conv-row.is-running:hover {
+.conv-row.is-running:not(.focused):not(.is-active):hover {
   border-color: light-dark(#9fc0fc, rgb(94 139 255 / 38%));
 }
 .conv-row.focused {
@@ -891,7 +891,16 @@ tr.clickable:hover .row-link { color: var(--text); }
   background: var(--blue-bg);
   border-color: var(--conv-accent);
   color: var(--conv-accent-text);
-  animation: decision-bridge-pulse 2s ease-in-out infinite;
+}
+.conv-bridge.tone-running .conv-bridge-icon::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 1.5px solid var(--conv-accent);
+  opacity: 0;
+  pointer-events: none;
+  animation: decision-bridge-pulse 2s ease-out infinite;
 }
 .conv-bridge.tone-task .conv-bridge-icon {
   background: var(--violet-bg);
@@ -954,17 +963,17 @@ tr.clickable:hover .row-link { color: var(--text); }
   position: absolute;
   top: 0;
   left: 0;
-  right: 0;
+  width: 46%;
   height: 2px;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    color-mix(in srgb, var(--conv-accent) 32%, transparent) 24%,
+    color-mix(in srgb, var(--conv-accent) 32%, transparent) 22%,
     var(--conv-accent) 50%,
-    color-mix(in srgb, var(--conv-accent) 32%, transparent) 76%,
+    color-mix(in srgb, var(--conv-accent) 32%, transparent) 78%,
     transparent 100%
   );
-  background-size: 220% 100%;
+  will-change: transform;
   animation: decision-beam 2s ease-in-out infinite;
   pointer-events: none;
 }
@@ -1072,23 +1081,25 @@ tr.clickable:hover .row-link { color: var(--text); }
   100% { transform: scale(1.7); opacity: 0; }
 }
 @keyframes decision-beam {
-  0% { background-position: 160% 0; }
-  100% { background-position: -60% 0; }
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(330%); }
 }
 @keyframes decision-bridge-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--conv-accent) 28%, transparent); }
-  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--conv-accent) 0%, transparent); }
+  0% { transform: scale(0.92); opacity: 0.48; }
+  70% { transform: scale(1.38); opacity: 0; }
+  100% { transform: scale(1.38); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .decision-spinner,
   .decision-live-dot::after,
   .conv-answer-box.tone-running::before,
-  .conv-bridge.tone-running .conv-bridge-icon {
+  .conv-bridge.tone-running .conv-bridge-icon::after {
     animation: none;
   }
   .conv-answer-box.tone-running::before {
+    width: 100%;
+    transform: none;
     background: color-mix(in srgb, var(--conv-accent) 60%, transparent);
-    background-size: 100% 100%;
   }
 }
 .conv-silent-inline { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }

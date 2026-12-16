@@ -4,7 +4,8 @@
 // Lightweight 60s silent auto-refresh controller for Background Tasks ("后台任务"):
 // polls every 60s while visible and unobstructed, refreshes on tab return,
 // deduplicates in-flight requests, and skips DOM redraws when the snapshot
-// fingerprint is unchanged (while ticking every minute for live task durations).
+// fingerprint is unchanged (while tracking per-task relative elapsed buckets
+// so live task durations stay accurate across refreshes and tab returns).
 
 export const TASKS_POLL_MS = 60_000;
 const VISIBILITY_MIN_GAP_MS = 800;
@@ -13,14 +14,25 @@ function isLiveStatus(status) {
   return status === 'running' || status === 'waiting' || status === 'queued';
 }
 
+function liveElapsedBucket(task, now) {
+  if (!isLiveStatus(task?.status)) return null;
+  const start = task?.roundOpenedAt ?? task?.createdAt;
+  if (start == null) return null;
+  const elapsedMs = Math.max(0, now - start);
+  if (elapsedMs < 60_000) return `s:${Math.max(1, Math.round(elapsedMs / 1000))}`;
+  const minutes = Math.floor(elapsedMs / 60_000);
+  if (minutes < 60) return `m:${minutes}`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `h:${hours}:${minutes % 60}`;
+  return `d:${Math.floor(hours / 24)}`;
+}
+
 export function tasksFingerprint(data, { now = Date.now() } = {}) {
   if (!data || typeof data !== 'object') return '';
   const tasks = Array.isArray(data.tasks) ? data.tasks : [];
-  const hasLive = tasks.some((task) => isLiveStatus(task?.status));
   const summary = {
     enabled: Boolean(data.enabled),
     writable: Boolean(data.writable),
-    liveMinute: hasLive ? Math.floor(now / 60_000) : null,
     slots: data.slots
       ? [
         data.slots.used ?? null,
@@ -38,9 +50,11 @@ export function tasksFingerprint(data, { now = Date.now() } = {}) {
       task?.requester ?? null,
       task?.question ?? null,
       task?.summary ?? null,
+      task?.createdAt ?? null,
       task?.updatedAt ?? null,
       task?.endedAt ?? null,
       task?.roundOpenedAt ?? null,
+      liveElapsedBucket(task, now),
     ])),
   };
   return JSON.stringify(summary);
@@ -116,17 +130,10 @@ export function createTasksAutoRefresh({
     documentObj?.removeEventListener?.('visibilitychange', onVisibilityChange);
   }
 
-  function syncBaseline(data) {
-    const now = nowFn();
-    if (data) fingerprint = tasksFingerprint(data, { now });
-    lastCompletedAt = now;
-  }
-
   return {
     start,
     stop,
     poll,
-    syncBaseline,
     get fingerprint() { return fingerprint; },
     get inFlight() { return inFlight; },
     get stopped() { return stopped; },

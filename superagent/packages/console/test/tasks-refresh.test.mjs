@@ -43,27 +43,63 @@ function sampleTasksData(overrides = {}) {
   };
 }
 
-test('tasksFingerprint detects task/slot changes and ticks every minute only when live tasks exist', () => {
-  const base = sampleTasksData();
-  const t0 = 600_000; // minute 10
-  assert.equal(tasksFingerprint(base, { now: t0 }), tasksFingerprint(sampleTasksData(), { now: t0 + 15_000 }));
+test('tasksFingerprint detects task/slot changes and tracks per-task relative elapsed buckets including createdAt fallback', () => {
+  const startAt = 30_000; // 00:00:30
+  const base = sampleTasksData({
+    tasks: [
+      { ...sampleTasksData().tasks[0], roundOpenedAt: startAt, createdAt: startAt },
+      { ...sampleTasksData().tasks[1], createdAt: 10_000 },
+    ],
+  });
 
-  // Live task present: crossing a minute boundary changes fingerprint so elapsed duration stays current
-  assert.notEqual(tasksFingerprint(base, { now: t0 }), tasksFingerprint(base, { now: t0 + 60_000 }));
+  // Within the same wall-clock minute (00:01:05 = 35s vs 00:01:55 = 85s), crossing 60s relative elapsed changes fingerprint
+  assert.notEqual(
+    tasksFingerprint(base, { now: 65_000 }),
+    tasksFingerprint(base, { now: 115_000 }),
+  );
 
-  // No live tasks: crossing a minute boundary keeps fingerprint identical
+  // Within the same relative minute bucket (>= 60s), fingerprint stays stable
+  assert.equal(
+    tasksFingerprint(base, { now: 95_000 }),
+    tasksFingerprint(base, { now: 115_000 }),
+  );
+
+  // Crossing the task's own relative minute boundary (1m -> 2m) changes fingerprint
+  assert.notEqual(
+    tasksFingerprint(base, { now: 115_000 }),
+    tasksFingerprint(base, { now: 155_000 }),
+  );
+
+  // Falls back to createdAt when roundOpenedAt is null
+  const createdOnly = sampleTasksData({
+    tasks: [
+      { ...sampleTasksData().tasks[0], roundOpenedAt: null, createdAt: 30_000 },
+    ],
+  });
+  assert.notEqual(
+    tasksFingerprint(createdOnly, { now: 65_000 }),
+    tasksFingerprint(createdOnly, { now: 115_000 }),
+  );
+  assert.notEqual(
+    tasksFingerprint(createdOnly, { now: 115_000 }),
+    tasksFingerprint(sampleTasksData({
+      tasks: [{ ...sampleTasksData().tasks[0], roundOpenedAt: null, createdAt: 20_000 }],
+    }), { now: 115_000 }),
+  );
+
+  // No live tasks: crossing any time boundary keeps fingerprint identical
   const onlyDone = sampleTasksData({
     slots: { used: 0, of: 3, reserved: 0, reservedOf: 1 },
     tasks: [base.tasks[1]],
   });
-  assert.equal(tasksFingerprint(onlyDone, { now: t0 }), tasksFingerprint(onlyDone, { now: t0 + 120_000 }));
+  assert.equal(tasksFingerprint(onlyDone, { now: 65_000 }), tasksFingerprint(onlyDone, { now: 300_000 }));
 
   // Status transition or slot count change alters fingerprint
   const finished = sampleTasksData({
     slots: { used: 0, of: 3, reserved: 0, reservedOf: 1 },
     tasks: [{ ...base.tasks[0], status: 'done', summary: 'All done' }, base.tasks[1]],
   });
-  assert.notEqual(tasksFingerprint(base, { now: t0 }), tasksFingerprint(finished, { now: t0 }));
+  assert.notEqual(tasksFingerprint(base, { now: 95_000 }), tasksFingerprint(finished, { now: 95_000 }));
 });
 
 test('createTasksAutoRefresh enforces 60s interval, fingerprint dedup, pause guards, concurrency lock, and visibility return', async () => {
@@ -82,7 +118,12 @@ test('createTasksAutoRefresh enforces 60s interval, fingerprint dedup, pause gua
     removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
   };
 
-  const initial = sampleTasksData();
+  const initial = sampleTasksData({
+    tasks: [
+      { ...sampleTasksData().tasks[0], roundOpenedAt: 500_000, createdAt: 500_000 },
+      sampleTasksData().tasks[1],
+    ],
+  });
   const updated = sampleTasksData({
     tasks: [
       { ...initial.tasks[0], status: 'waiting', question: '请确认是否发布？' },
@@ -104,7 +145,7 @@ test('createTasksAutoRefresh enforces 60s interval, fingerprint dedup, pause gua
     clearIntervalFn: (token) => { clearedToken = token; },
     fetchSnapshot: async () => {
       fetchCalls += 1;
-      if (fetchMode === 'same') return sampleTasksData();
+      if (fetchMode === 'same') return structuredClone(initial);
       if (fetchMode === 'updated') return updated;
       if (fetchMode === 'pending') {
         return new Promise((resolve) => { releasePending = () => resolve(updated); });
@@ -186,14 +227,22 @@ test('createTasksAutoRefresh enforces 60s interval, fingerprint dedup, pause gua
   assert.equal((await controller.poll()).status, 'skipped');
 });
 
-test('renderTasks wires 60s silent auto-refresh and preserves filter/scroll/expanded state', async () => {
+test('renderTasks clears prior refresh before awaiting, guards 401 by seq, and preserves filter/scrollLeft/focus/expanded state', async () => {
   const js = await readFile(new URL('../console/console.js', import.meta.url), 'utf8');
   const renderTasksSection = js.slice(js.indexOf('async function renderTasks('), js.indexOf('function columnCards('));
+  const idxClear = renderTasksSection.indexOf('clearPageRefresh();');
+  const idxAwait = renderTasksSection.indexOf('await apiInstance.tasks()');
+  assert.ok(idxClear !== -1 && idxAwait !== -1 && idxClear < idxAwait, 'renderTasks must clear prior refresh before awaiting or early returning');
   assert.match(renderTasksSection, /createTasksAutoRefresh\(/);
   assert.match(renderTasksSection, /intervalMs:\s*TASKS_POLL_MS/);
+  assert.match(renderTasksSection, /onUnauthorized:\s*\(\)\s*=>\s*\{\s*if\s*\(seq === state\.seq\)\s*showLogin\(\);/);
   assert.match(renderTasksSection, /state\.cleanup\s*=\s*\(\)\s*=>\s*autoRefresh\.stop\(\)/);
   assert.match(renderTasksSection, /expandedColumns/);
   assert.match(renderTasksSection, /savedScroll/);
+  assert.match(renderTasksSection, /savedScrollLeft/);
+  assert.match(renderTasksSection, /captureBoardFocus/);
+  assert.match(renderTasksSection, /restoreBoardFocus/);
+  assert.match(renderTasksSection, /preventScroll:\s*true/);
   assert.match(js, /每 60 秒静默刷新/);
   assert.match(js, /每 60 秒静默同步最新消息/);
 });
