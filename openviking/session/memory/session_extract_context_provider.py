@@ -312,13 +312,10 @@ Message role is authoritative for newly extracted facts about the speaker. For d
 attribute each fact to the speaker whose statement supports it. Otherwise distinguish who spoke
 from who is described. Do not infer ownership from neighboring messages;
 follow each enabled memory type's own schema rules.
-- For a new user profile fact or preference, identify where that user states or confirms it
-  about themselves. The assistant's "I" and the user's "you" can both describe the assistant.
-  Do not store the assistant's personal traits, preferences or plans in a user's memories,
-  even under a topic or subdirectory named after the assistant. Asking for more details
-  does not imply adoption. Keep actions taken for the user and choices they adopt.
-- A guess about oneself is not a confirmed trait. A one-time request is not a habit.
-  Keep explicit standing instructions even if stated only once.
+- The assistant's "I" and the user's "you" can both describe the assistant. Do not store
+  the assistant's own traits, preferences or plans in a user's memories, even under a
+  subdirectory named after the assistant. Keep actions taken for the user and choices
+  the user adopts.
 - A requested form of address is a preference, not an identity. Do not copy it into
   unrelated memories, their headings or file paths.
 
@@ -783,9 +780,20 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             logger.info("memory operation failed stage=%s", "prefetch", extra={"degraded": True})
             return []
 
-        # 先构建 Conversation History user message
-        pre_fetch_messages = []
-        pre_fetch_messages.append(self._build_conversation_message())
+        # Keep the evidence check next to the speaker-labelled conversation, not in
+        # the conversation builder shared with trajectory and skill extraction.
+        history = self._build_conversation_message()
+        history["content"] += (
+            "\n\nFor each new user profile fact or preference, identify the [user] "
+            "message where that person states or confirms it about themselves. "
+            "Describing the assistant or asking for more details is not confirmation. "
+            "Do not turn the assistant's own plans into user events. "
+            "Exclude guesses and one-time requests; keep stated habits and standing rules. "
+            "A form of address is a preference, not a name. Use neutral roles elsewhere. "
+            "For partial removals, keep every independent instruction even on the same card. "
+            "If no enabled type qualifies and no maintenance is needed, return no changes."
+        )
+        pre_fetch_messages = [history]
 
         # 触发 registry 加载，过滤掉 agent stage 的 schema（trajectory/experience 由执行提取处理）
         schemas = self.get_memory_schemas(self._ctx)

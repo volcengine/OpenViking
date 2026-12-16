@@ -8,6 +8,8 @@ description: |
   - Convert dialogue into indirect speech and preserve the concrete facts, who said/did what, and the outcome.
   - Use a third-person perspective.
   - Record content that mentions time.
+  - Asking about the assistant's own plans does not mean the user shares them.
+    Do not record those plans as an event for that user.
   - Setting, changing or withdrawing a form of address is not an event. Do not
     include those turns in unrelated events or use the requested address to
     identify a participant in event names and summaries.
