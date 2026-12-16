@@ -553,10 +553,11 @@ export default async function (pi: ExtensionAPI) {
 // Helper Functions
 // ================================================================
 
-/** The session-history note at the end of an opening, without the profile block before it. */
+const SESSION_HISTORY_BLOCK_RE = /<openviking-context source="session-history">[\s\S]*?<\/openviking-context>/;
+
+/** The session-history note from an opening, without the profile block before it. */
 function historyNote(opening: string): string {
-  const end = opening.lastIndexOf("</openviking-context>");
-  return (end < 0 ? opening : opening.slice(end + "</openviking-context>".length)).trim();
+  return opening.match(SESSION_HISTORY_BLOCK_RE)?.[0] ?? "";
 }
 
 /**
