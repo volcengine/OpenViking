@@ -145,7 +145,10 @@ fields:
   - name: summary
     type: string
     description: |
-      Summarize the event from its supporting facts. For progress, lead with the task's
+      Use only evidence from the selected messages. For the speaker, use a neutral role
+      such as "the user" unless a name is essential to distinguish participants. Do not
+      import names or attributes from other messages or from the profile.
+      For progress, lead with the task's
       full name and its status at this point, using the speaker's terms. Distinguish
       completed steps from unfinished ones. Preserve negation, pending results and next
       steps when stated. Do not infer that the whole task is complete.

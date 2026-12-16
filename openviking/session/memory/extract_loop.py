@@ -1932,7 +1932,7 @@ class ExtractLoop:
                         elif isinstance(raw_block, dict):
                             blocks.extend(StrPatch.model_validate({"blocks": [raw_block]}).blocks)
                 check_body = field_name == "content" and operation.memory_type in patch_bodies
-                if not blocks and not (check_body and isinstance(patch_value, str) and patch_value):
+                if not blocks and not (check_body and isinstance(patch_value, str)):
                     continue
                 original = field_value(operation.old_memory_file_content, field_name)
                 working_content = original if blocks else patch_value
@@ -1988,6 +1988,7 @@ class ExtractLoop:
                                 "page_id": operation.page_id,
                                 "field": field_name,
                                 "reason": "empty_memory_body",
+                                "before": original,
                             }
                         )
         if errors:
@@ -2010,6 +2011,7 @@ class ExtractLoop:
             "For example, removing presentation preferences does not revoke rules about "
             "interpreting input or permissions. Edit the existing card to keep independent "
             "rules. Delete it only if every fact is covered. Never submit a blank body. "
+            f"{self._output_protocol.removal_guidance} "
             "Return the complete revised plan including unrelated operations in the original "
             "output format, without commentary. Proposed removals:\n" + JsonUtils.dumps(review)
         )

@@ -84,6 +84,7 @@ def resolved(parsed, memory):
 def validator(memory):
     loop = object.__new__(ExtractLoop)
     loop.context_provider = SimpleNamespace(read_file_contents={URI: memory})
+    loop._output_protocol = create_extraction_output_protocol("python")
     return loop
 
 
@@ -94,6 +95,7 @@ def validator(memory):
         "notes_1.content.drop(text=OLD)",
         "notes_1.content.edit(search=OLD, replace='')",
         "notes_1.content.update('   ')",
+        "notes_1.content.update('')",
     ],
 )
 async def test_blank_body_requests_scoped_repair_only_for_patch_body(statement):
@@ -111,6 +113,9 @@ async def test_blank_body_requests_scoped_repair_only_for_patch_body(statement):
     issues = await loop._validate_patch_operations(operations)
     assert [issue["reason"] for issue in issues] == ["empty_memory_body"]
     assert "Never submit a blank body" in loop._build_patch_repair_instruction(issues)
+    assert "obj.delete()" in loop._build_patch_repair_instruction(issues)
+    loop._output_protocol = create_extraction_output_protocol("json")
+    assert "delete_ids" in loop._build_patch_repair_instruction(issues)
     editable.content_template = "{{ title }}"
     assert await loop._validate_patch_operations(operations) == []
 

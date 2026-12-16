@@ -20,6 +20,10 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
     """Preserve the existing JSON prompt and tolerant parsing behavior."""
 
     name = "json"
+    removal_guidance = (
+        "If no facts should remain, use delete_ids with the existing page_id instead of "
+        "a patch removing the last line. Otherwise edit only the affected facts."
+    )
 
     def render_tool_result_messages(
         self,

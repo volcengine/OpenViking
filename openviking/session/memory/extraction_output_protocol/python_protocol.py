@@ -104,6 +104,11 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
     """Restricted Python-shaped memory SDK compiler."""
 
     name = "python"
+    removal_guidance = (
+        "If no facts should remain, call obj.delete() on the bound object, not "
+        'obj.content.drop() on its last line or obj.content.update(""). '
+        "Otherwise keep the surviving facts in obj.content.update(complete_new_value)."
+    )
 
     def __init__(self) -> None:
         self._uri_to_name: dict[str, str] = {}

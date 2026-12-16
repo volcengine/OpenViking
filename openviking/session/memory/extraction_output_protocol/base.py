@@ -97,6 +97,7 @@ class ExtractionOutputProtocol(ABC):
     """Render and parse one model-facing extraction output protocol."""
 
     name: str
+    removal_guidance: str
 
     def render_context_rules(self, context: ExtractionOutputContext) -> str:
         """Render shared read/patch guidance without exposing unavailable tools."""
