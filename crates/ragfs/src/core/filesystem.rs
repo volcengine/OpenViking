@@ -12,10 +12,12 @@ use std::path::{Component, Path};
 
 use super::errors::{Error, Result};
 use super::glob::{compare_rel_paths, decode_offset_token, encode_offset_token, PreparedGlob};
+use super::internal_names::is_hidden_internal_name;
 use super::types::{
     FileInfo, GlobEntry, GlobPage, GrepMatch, GrepOptions, GrepResult, ListSortBy, SortOrder,
     TreeEntry, WriteFlag,
 };
+use crate::shape::SHAPE_MANIFEST_PATH;
 
 /// Reject virtual paths that can escape a mounted backend lexically.
 pub(crate) fn validate_virtual_path(path: &str) -> Result<()> {
@@ -130,6 +132,11 @@ pub(crate) fn is_excluded_path(path: &str, exclude_path: &str) -> bool {
         || path
             .strip_prefix(exclude_path)
             .is_some_and(|suffix| suffix.starts_with('/'))
+}
+
+/// Return true for internal files whose content is not user search data.
+pub(crate) fn is_internal_grep_name(name: &str) -> bool {
+    name == SHAPE_MANIFEST_PATH.trim_start_matches('/') || is_hidden_internal_name(name)
 }
 
 /// Convert an absolute/plugin path to a query-root-relative grep match path.
@@ -552,7 +559,31 @@ pub trait FileSystem: Send + Sync + Any {
             return Ok(());
         }
 
+        if !options.content_callbacks.is_empty() {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            if is_internal_grep_name(name) {
+                return Ok(());
+            }
+        }
         let content = self.read(path, 0, 0).await?;
+        let content = if options.content_callbacks.is_empty() {
+            content
+        } else {
+            let callbacks = options.content_callbacks.to_vec();
+            let callback_path = path.to_string();
+            let transformed = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+                let mut content = content;
+                for callback in &callbacks {
+                    content = callback(&callback_path, content)?;
+                }
+                Ok(content)
+            })
+            .await
+            .map_err(|err| {
+                Error::internal(format!("grep content callback worker failed: {err}"))
+            })?;
+            transformed?
+        };
 
         let content_str = String::from_utf8_lossy(&content);
         let rel_file = relative_match_file(base_path, path);

@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::core::context::FsContextView;
 use crate::core::filesystem::{relative_depth, relative_match_file, sort_directory_entries};
 use crate::core::glob::PreparedGlob;
-use crate::core::grep::{default_grep_concurrency, GrepLineCollector};
+use crate::core::grep::{default_grep_concurrency, GrepLineCollector, GrepThreadReservation};
 use crate::core::types::GrepContextLine;
 use crate::core::{
     ConfigParameter, Error, FileInfo, FileSystem, GlobEntry, GlobPage, GrepMatch, GrepOptions,
@@ -411,7 +411,14 @@ impl S3FileSystem {
         let limit = options.node_limit.unwrap_or(usize::MAX);
         let result = Arc::new(Mutex::new(GrepResult::new()));
         let matched_count = Arc::new(AtomicUsize::new(0));
-        let buf_size = default_grep_concurrency().min(files.len());
+        let reservation = (!options.content_callbacks.is_empty()).then(|| {
+            let requested = options.max_threads.unwrap_or_else(default_grep_concurrency);
+            GrepThreadReservation::acquire(requested.clamp(1, default_grep_concurrency()))
+        });
+        let buf_size = reservation
+            .as_ref()
+            .map_or_else(default_grep_concurrency, |guard| guard.threads())
+            .min(files.len());
 
         let mut stream = stream::iter(files)
             .map(|(path, file_size)| {
@@ -424,8 +431,8 @@ impl S3FileSystem {
                     }
 
                     let remaining = limit.saturating_sub(done);
-                    let matches = self
-                        .grep_one_file(
+                    let matches = if options.content_callbacks.is_empty() {
+                        self.grep_one_file(
                             base_path,
                             &path,
                             file_size,
@@ -434,7 +441,17 @@ impl S3FileSystem {
                             options.before_context,
                             options.after_context,
                         )
-                        .await?;
+                        .await?
+                    } else {
+                        let mut local = GrepResult::new();
+                        let file_options = GrepOptions {
+                            node_limit: Some(remaining),
+                            ..options
+                        };
+                        self.grep_file(base_path, &path, re, file_options, &mut local)
+                            .await?;
+                        local.matches
+                    };
 
                     let mut r = result.lock().unwrap();
                     for m in matches {
