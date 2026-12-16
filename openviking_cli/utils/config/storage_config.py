@@ -222,10 +222,10 @@ class StorageConfig(BaseModel):
         from openviking.service.task_store import PersistentTaskStore, TaskWorkStore
         from openviking.service.task_tracker import TaskTracker
 
-        if self.meta_store is not None:
+        if self.meta_store is not None and self.meta_store.provider == "http":
             return TaskTracker(store=self._build_task_service(self.meta_store).tasks)
-        provider = self.task_store.provider
-        if "provider" not in self.task_store.model_fields_set:
+        provider = self.meta_store.provider if self.meta_store else self.task_store.provider
+        if self.meta_store is None and "provider" not in self.task_store.model_fields_set:
             provider = "file" if PersistentTaskStore.has_task_store(agfs) else "sqlite"
 
         store: TaskWorkStore
@@ -240,7 +240,11 @@ class StorageConfig(BaseModel):
         elif provider == "sqlite":
             from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
 
-            params = dict(self.task_store.params)
+            params = (
+                self.meta_store.sqlite_store_params("task", self.workspace)
+                if self.meta_store
+                else dict(self.task_store.params)
+            )
             params.setdefault("path", str(Path(self.workspace) / "task_store" / "tasks.db"))
             store = SQLiteTaskWorkStore(params=params, service_name=service_name)
         else:
@@ -249,20 +253,25 @@ class StorageConfig(BaseModel):
 
     def build_watch_store(self, *, service_name: str, viking_fs: Any):
         """Build the configured Watch store."""
-        if self.meta_store is not None:
+        if self.meta_store is not None and self.meta_store.provider == "http":
             return self._build_task_service(self.meta_store).watches
-        if self.watch_store.provider == "postgres":
+        provider = self.meta_store.provider if self.meta_store else self.watch_store.provider
+        if provider == "postgres":
             from openviking.resource.watch_store_postgres import PostgresWatchStore
 
             return PostgresWatchStore(service_name=service_name, params=self.watch_store.params)
-        if self.watch_store.provider == "mysql":
+        if provider == "mysql":
             from openviking.resource.watch_store_mysql import MySQLWatchStore
 
             return MySQLWatchStore(service_name=service_name, params=self.watch_store.params)
-        if self.watch_store.provider == "sqlite":
+        if provider == "sqlite":
             from openviking.resource.watch_store_sqlite import SQLiteWatchStore
 
-            params = dict(self.watch_store.params)
+            params = (
+                self.meta_store.sqlite_store_params("watch", self.workspace)
+                if self.meta_store
+                else dict(self.watch_store.params)
+            )
             if params.get("path") is None:
                 params["path"] = str(Path(self.workspace) / "_system" / "watch" / "watch.db")
             return SQLiteWatchStore(service_name=service_name, params=params)
@@ -272,14 +281,18 @@ class StorageConfig(BaseModel):
 
     def build_compile_store(self, service_name: str):
         """Build the selected Compile store; file is wired with AGFS."""
-        if self.meta_store is not None:
+        if self.meta_store is not None and self.meta_store.provider == "http":
             from openviking.storage.task_service.compile import HTTPCompileStore
 
             return HTTPCompileStore(self._build_task_service(self.meta_store))
-        provider = self.compile_store.provider
+        provider = self.meta_store.provider if self.meta_store else self.compile_store.provider
         if provider == "file":
             return None
-        params = dict(self.compile_store.params)
+        params = (
+            self.meta_store.sqlite_store_params("compile", self.workspace)
+            if self.meta_store
+            else dict(self.compile_store.params)
+        )
         try:
             if provider == "mysql":
                 from openviking.service.compile_store_mysql import MySQLCompileStore
