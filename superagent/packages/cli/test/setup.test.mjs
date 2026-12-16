@@ -438,6 +438,53 @@ test('cancelling setup after an administrator key created the instance its user 
   assert.doesNotMatch(h.written(), /admin-key|user-key/);
 });
 
+test('a user OV refuses to create sends a new instance back to the connections instead of ending setup', async (t) => {
+  const admin = { configPath: null, url: 'https://ov.example', usable: true, authMode: 'api_key', role: 'admin', account: 'team', user: 'boss',
+    identity: { mode: 'register' }, config: { url: 'https://ov.example', api_key: 'admin-key' } };
+  const own = { configPath: null, url: 'https://ov.example', usable: true, authMode: 'api_key', user: 'helper',
+    identity: { mode: 'key' }, config: { url: 'https://ov.example', api_key: 'helper-key', user: 'helper' } };
+  // Stops at the IM question, after the instance's OV config was prepared.
+  const h = harness(t, ['', '', '', '1'], { ov: admin });
+  const asked = [];
+  h.options.configureOV = async ({ instanceId }) => {
+    asked.push(instanceId ?? null);
+    return asked.length === 1 ? admin : own;
+  };
+  const calls = [];
+  h.options.fetchImpl = async (url, init) => {
+    calls.push([init.method ?? 'GET', url.replace('https://ov.example', '')]);
+    return Response.json({ status: 'error', message: 'forbidden' }, { status: 403 });
+  };
+  await assert.rejects(setupCommand(h.options), { name: 'PromptAborted' });
+  assert.deepEqual(calls, [['POST', '/api/v1/admin/accounts/team/users']], 'nothing was created, so nothing is deleted');
+  assert.deepEqual(asked, [null, 'primary'], 'the connections are offered again, now under the instance name');
+  assert.match(h.written(), /无法在 OpenViking 里创建用户 boss\.primary（HTTP 403）。请换一个连接或 Key。/);
+  assert.match(h.written(), /这个实例在 OpenViking 里是用户 helper/);
+  assert.match(h.written(), /接入哪些 IM/);
+  assert.doesNotMatch(h.written(), /admin-key|helper-key/);
+});
+
+test('a user OV refuses to create while editing an instance goes back to the connections, then to the settings', async (t) => {
+  const admin = { configPath: null, url: 'https://ov.example', usable: true, authMode: 'api_key', role: 'admin', account: 'team', user: 'boss',
+    identity: { mode: 'register' }, config: { url: 'https://ov.example', api_key: 'admin-key' } };
+  //                   change  OpenViking  discard
+  const h = harness(t, ['2',   '9',        '12']);
+  const before = existing(h, {});
+  let asked = 0;
+  h.options.configureOV = async () => {
+    asked += 1;
+    if (asked === 1) return admin;
+    throw new GoBack();
+  };
+  h.options.fetchImpl = async () => Response.json({ status: 'error' }, { status: 403 });
+  assert.equal(await setupCommand(h.options), 0);
+  assert.equal(asked, 2);
+  assert.match(h.written(), /无法在 OpenViking 里创建用户 boss\.asd（HTTP 403）。请换一个连接或 Key。/);
+  assert.match(h.written(), /已放弃，没有保存任何改动/);
+  assert.deepEqual(h.manifest().agents, [before]);
+  assert.deepEqual(h.calls, []);
+});
+
 test('an unusable generated OV identity fails before IM selection and removes the new config', async (t) => {
   const h = harness(t, ['', '', '', '1']);
   h.options.detect.openViking = async ({ configPath }) => ({
