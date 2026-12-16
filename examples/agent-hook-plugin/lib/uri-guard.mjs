@@ -204,6 +204,11 @@ const SHELL_TOOL_NAMES = new Set(["bash", "shell", "runcommand", "pwsh", "powers
 // glob's pattern.
 const TEXT_ARGS_BY_TOOL = { grep: ["pattern"] };
 
+// A shell tool's `description` (Claude Code's Bash, dsh's bash and pwsh) says
+// what the command is for in prose, so a viking:// URI there is not part of the
+// command and is not looked at.
+const SHELL_TEXT_ARGS = ["description"];
+
 // `ov` is OpenViking's own CLI, so a viking:// URI one of its commands carries is
 // an argument the command means to pass, not a path the model hoped to open, and
 // the notice would only repeat what the command already says. `ov status && cat
@@ -226,6 +231,16 @@ const OV_COMMAND_RE = new RegExp(String.raw`^(?:[^/\\]*[/\\])*${OV_NAME}$`, "i")
 const OV_WORD_RE = new RegExp(String.raw`(?<![\w.-])${OV_NAME}["']?\s+\S`, "gi");
 const OV_LOOKBACK = 80;
 const TOKEN_BREAK_RE = /[\s;|&\n'"`]/;
+// A backslash (POSIX shells) or a backtick (PowerShell) right before a line
+// break continues the command on the next line, so the break is a space there,
+// not a command separator.
+const LINE_CONTINUATION_RE = /[\\`]\r?\n/y;
+const LINE_CONTINUATIONS_RE = /[\\`]\r?\n/g;
+
+function continuationLength(line, at) {
+  LINE_CONTINUATION_RE.lastIndex = at;
+  return LINE_CONTINUATION_RE.exec(line)?.[0].length ?? 0;
+}
 
 function closingQuote(line, open) {
   if (line[open] === "'") {
@@ -265,6 +280,11 @@ function commandPrefixAt(line, index) {
   let at = 0;
   while (at < index) {
     const char = line[at];
+    const continuation = continuationLength(line, at);
+    if (continuation) {
+      at += continuation;
+      continue;
+    }
     if (char === "'" || char === '"') {
       const close = closingQuote(line, at);
       if (lastToken !== null && SCRIPT_FLAG_RE.test(lastToken)) {
@@ -316,7 +336,7 @@ function commandWords(prefix) {
   const words = [];
   let word = "";
   let quote = null;
-  for (const char of prefix) {
+  for (const char of prefix.replace(LINE_CONTINUATIONS_RE, " ")) {
     if (quote) {
       word += char;
       if (char === quote) quote = null;
@@ -339,7 +359,7 @@ function runsOv(prefix) {
   let wrapping = false;
   for (const word of commandWords(prefix)) {
     if (ASSIGNMENT_RE.test(word)) continue;
-    const token = word.replace(/^(['"]).*\1$/, "$2");
+    const token = word.replace(/^(['"])(.*)\1$/, "$2");
     if (COMMAND_WRAPPERS.has(token)) {
       wrapping = true;
       continue;
@@ -359,8 +379,14 @@ function mentionsOv(prefix) {
 
 /** Whether the viking:// URI at `index` of `text` is an argument of an ov command. */
 export function isOvCommandArgument(text, index) {
-  const prefix = commandPrefixAt(text, index);
-  return runsOv(prefix) || mentionsOv(prefix);
+  try {
+    const prefix = commandPrefixAt(text, index);
+    return runsOv(prefix) || mentionsOv(prefix);
+  } catch {
+    // A command nested past what the parse can follow keeps the notice: it is
+    // advice that the command still runs with, so erring toward it is cheap.
+    return false;
+  }
 }
 
 function resolveGuardedUri(toolName, input, { hints = DEFAULT_TOOL_HINTS } = {}) {
@@ -368,8 +394,8 @@ function resolveGuardedUri(toolName, input, { hints = DEFAULT_TOOL_HINTS } = {})
   const hint = hints[name];
   if (!hint) return null;
   const textArgs = TEXT_ARGS_BY_TOOL[name];
-  const contentKeys = textArgs ? [...DEFAULT_CONTENT_KEYS, ...textArgs] : DEFAULT_CONTENT_KEYS;
   const shell = SHELL_TOOL_NAMES.has(name);
+  const contentKeys = [...DEFAULT_CONTENT_KEYS, ...(textArgs ?? []), ...(shell ? SHELL_TEXT_ARGS : [])];
   let uri = null;
   for (const hit of vikingUriHits(input, DEFAULT_URI_KEYS, contentKeys)) {
     if (shell && isOvCommandArgument(hit.text, hit.index)) continue;

@@ -150,6 +150,20 @@ test("a viking URI the ov CLI carries runs without a notice", async () => {
   assert.equal(await noticeVikingUri(exec, okResult(), async () => accepted), accepted);
 });
 
+test("the notice summary names the URI the command does not pass to ov", async () => {
+  const exec = {
+    name: "bash",
+    arguments: {
+      description: "Check viking://resources/described",
+      command: "ov read viking://resources/a.md && cat viking://resources/b.md",
+    },
+  };
+  const decision = await noticeVikingUri(exec, okResult(), async () => ({ kind: "accept" }));
+  const [context] = decision.additionalContexts;
+  assert.match(context.source.summary, /viking:\/\/resources\/b\.md/);
+  assert.match(context.content[0].text, /viking:\/\/resources\/b\.md/);
+});
+
 test("a Windows pwsh command carrying a viking URI runs and gets the same notice", async () => {
   // tool-pwsh takes `{ description, command, workdir? }`, like tool-bash.
   const exec = {

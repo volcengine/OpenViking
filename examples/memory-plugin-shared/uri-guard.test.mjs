@@ -115,6 +115,48 @@ test("a viking:// URI the ov CLI carries is an argument, not a path to report", 
   }
 })
 
+test("a line continuation keeps a multi-line ov command one command", () => {
+  for (const command of [
+    "ov write \\\n  viking://resources/a.md \\\n  --from-file ./a.md",
+    "ov write \\\r\n  viking://resources/a.md",
+    "sudo \\\n  ov read viking://resources/a.md",
+    "\"ov\" \\\n  read viking://resources/a.md",
+    // PowerShell continues a line with a backtick.
+    "ov.cmd write `\n  viking://resources/a.md `\n  --from-file .\\a.md",
+  ]) {
+    assert.equal(evaluateUriNotice("Bash", { command }), null, command)
+  }
+  // A bare line break still ends the command.
+  assert.equal(evaluateUriNotice("Bash", { command: "ov status\ncat viking://resources/a.md" })?.uri, "viking://resources/a.md")
+  assert.equal(evaluateUriNotice("Bash", { command: "ov status \\\ncat viking://resources/a.md" }), null)
+})
+
+test("a quoted ov command word counts once its quotes are taken off", () => {
+  // Past the 80-character lookback only the command head can name ov.
+  const command = `"ov" add-resource https://example.com/${"x".repeat(120)} --to viking://resources/a`
+  assert.equal(isOvCommandArgument(command, command.indexOf("viking://")), true)
+  assert.equal(evaluateUriNotice("Bash", { command }), null)
+  const other = `"cat" https://example.com/${"x".repeat(120)} viking://resources/a`
+  assert.equal(isOvCommandArgument(other, other.indexOf("viking://")), false)
+})
+
+test("a shell tool's description is prose, not part of the command", () => {
+  const input = { description: "List viking://resources", command: "ov ls viking://resources" }
+  assert.equal(evaluateUriNotice("Bash", input), null)
+  assert.equal(evaluateUriNotice("Bash", { description: "List viking://resources", command: "ls /tmp" }), null)
+  assert.equal(
+    evaluateUriNotice("Bash", { description: "Read it", command: "cat viking://resources/a.md" })?.uri,
+    "viking://resources/a.md",
+  )
+  // A file tool's description is still swept: there a URI may be a location.
+  assert.equal(evaluateUriGuard("Read", { description: "viking://resources/a.md" })?.uri, "viking://resources/a.md")
+})
+
+test("a command the parse cannot follow keeps its notice", () => {
+  const command = `${"$(".repeat(20000)}cat viking://resources/a.md`
+  assert.equal(evaluateUriNotice("Bash", { command })?.uri, "viking://resources/a.md")
+})
+
 test("a viking:// URI inside an {{ov_privacy:...}} reference is not a path", () => {
   const ref = "{{ov_privacy:alice:viking://~/privacy/credential/github#/values/token}}"
   const command = `ov privacy run --env TOKEN='${ref}' -- sh -c 'gh api user'`
