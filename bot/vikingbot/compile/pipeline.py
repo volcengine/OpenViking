@@ -59,23 +59,58 @@ _SOURCE_BULLET = re.compile(r"^- \[([^\]\n]*)\]\((viking://[^\s)>\]]+)\)[ \t]*$"
 _SOURCES_HEADING = re.compile(r"^## (?:Sources|来源)[ \t]*$", re.M)
 _SECTION_END = re.compile(r"^(?:## |<!--)", re.M)
 _CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
-_EXACT_URI_PREFIX = 24
+_MAX_URI_SLIP = 24
+
+
+def _edit_distance(left, right, limit):
+    """Return the edit distance between two strings, or limit + 1 once it exceeds the limit."""
+    if abs(len(left) - len(right)) > limit:
+        return limit + 1
+    previous = list(range(len(right) + 1))
+    for i, char in enumerate(left, 1):
+        current = [i]
+        for j, other in enumerate(right, 1):
+            current.append(
+                min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (char != other))
+            )
+        if min(current) > limit:
+            return limit + 1
+        previous = current
+    return previous[-1]
 
 
 def _exact_source_link(link, uris):
-    """Return the link with a near-miss URI replaced by the one source URI it must mean."""
+    """Return the link with a near-miss URI replaced by the one source URI it must mean.
+
+    A link names one source when its URI is within a few edits of exactly one source URI
+    and farther from every other. Parts of one document differ by a few characters too,
+    so the nearest candidate must be unique.
+    """
     uri = link.rstrip(".,;:")
     if uri in uris:
         return link
-    parent, _, name = uri.rpartition("/")
-    candidates = [
+    directory = uri.rpartition("/")[0].rpartition("/")[2]
+    near = [
         candidate
         for candidate in uris
-        if candidate.rpartition("/")[0] == parent
-        and len(name) >= _EXACT_URI_PREFIX
-        and candidate.rpartition("/")[2].startswith(name[:_EXACT_URI_PREFIX])
+        if candidate.rpartition("/")[0].rpartition("/")[2][:12] == directory[:12]
     ]
-    return candidates[0] if len(candidates) == 1 else link
+    if not near:
+        near = [
+            candidate
+            for candidate in uris
+            if _edit_distance(candidate, uri, _MAX_URI_SLIP) <= _MAX_URI_SLIP
+        ]
+    distances = sorted(
+        (_edit_distance(candidate, uri, _MAX_URI_SLIP), candidate) for candidate in near
+    )
+    if (
+        distances
+        and distances[0][0] <= _MAX_URI_SLIP
+        and (len(distances) == 1 or distances[0][0] < distances[1][0])
+    ):
+        return distances[0][1]
+    return link
 
 
 _PLANNER = (
