@@ -192,6 +192,77 @@ pub fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Result<Regex
         .map_err(|e| Error::invalid_operation(format!("Invalid regex pattern: {}", e)))
 }
 
+/// Read a file, apply content callbacks, and append matches using the given line predicate.
+pub(crate) async fn grep_file_with_matcher(
+    fs: &(impl FileSystem + ?Sized),
+    base_path: &str,
+    path: &str,
+    is_match: impl Fn(&str) -> bool + Send,
+    options: GrepOptions<'_>,
+    result: &mut GrepResult,
+) -> Result<()> {
+    if options
+        .node_limit
+        .is_some_and(|limit| result.count >= limit)
+    {
+        return Ok(());
+    }
+
+    if !options.content_callbacks.is_empty() {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        if is_internal_grep_name(name) {
+            return Ok(());
+        }
+    }
+    let content = fs.read(path, 0, 0).await?;
+    let content = if options.content_callbacks.is_empty() {
+        content
+    } else {
+        let callbacks = options.content_callbacks.to_vec();
+        let callback_path = path.to_string();
+        let transformed = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+            let mut content = content;
+            for callback in &callbacks {
+                content = callback(&callback_path, content)?;
+            }
+            Ok(content)
+        })
+        .await
+        .map_err(|err| {
+            Error::internal(format!("grep content callback worker failed: {err}"))
+        })?;
+        transformed?
+    };
+
+    let content_str = String::from_utf8_lossy(&content);
+    let rel_file = relative_match_file(base_path, path);
+    let lines: Vec<_> = content_str.lines().collect();
+
+    for (line_index, line) in lines.iter().enumerate() {
+        if options
+            .node_limit
+            .is_some_and(|limit| result.count >= limit)
+        {
+            break;
+        }
+
+        if is_match(line) {
+            result.matches.push(GrepMatch::from_lines(
+                rel_file.clone(),
+                content.len() as u64,
+                &lines,
+                line_index,
+                options.before_context,
+                options.after_context,
+            ));
+            result.count += 1;
+        }
+    }
+
+    Ok(())
+}
+
+
 /// Core filesystem abstraction trait
 ///
 /// All filesystem plugins must implement this trait to provide file operations.
@@ -552,65 +623,8 @@ pub trait FileSystem: Send + Sync + Any {
         options: GrepOptions<'_>,
         result: &mut GrepResult,
     ) -> Result<()> {
-        if options
-            .node_limit
-            .is_some_and(|limit| result.count >= limit)
-        {
-            return Ok(());
-        }
-
-        if !options.content_callbacks.is_empty() {
-            let name = path.rsplit('/').next().unwrap_or(path);
-            if is_internal_grep_name(name) {
-                return Ok(());
-            }
-        }
-        let content = self.read(path, 0, 0).await?;
-        let content = if options.content_callbacks.is_empty() {
-            content
-        } else {
-            let callbacks = options.content_callbacks.to_vec();
-            let callback_path = path.to_string();
-            let transformed = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
-                let mut content = content;
-                for callback in &callbacks {
-                    content = callback(&callback_path, content)?;
-                }
-                Ok(content)
-            })
+        grep_file_with_matcher(self, base_path, path, |line| re.is_match(line), options, result)
             .await
-            .map_err(|err| {
-                Error::internal(format!("grep content callback worker failed: {err}"))
-            })?;
-            transformed?
-        };
-
-        let content_str = String::from_utf8_lossy(&content);
-        let rel_file = relative_match_file(base_path, path);
-        let lines: Vec<_> = content_str.lines().collect();
-
-        for (line_index, line) in lines.iter().enumerate() {
-            if options
-                .node_limit
-                .is_some_and(|limit| result.count >= limit)
-            {
-                break;
-            }
-
-            if re.is_match(line) {
-                result.matches.push(GrepMatch::from_lines(
-                    rel_file.clone(),
-                    content.len() as u64,
-                    &lines,
-                    line_index,
-                    options.before_context,
-                    options.after_context,
-                ));
-                result.count += 1;
-            }
-        }
-
-        Ok(())
     }
 
     /// Recursively traverse a directory tree, returning a flat list of TreeEntry nodes.

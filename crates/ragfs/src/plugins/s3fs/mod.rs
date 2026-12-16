@@ -25,11 +25,14 @@ use std::time::SystemTime;
 use cache::{S3ListDirCache, S3StatCache};
 use client::{ListTreePage, S3Client};
 use futures::stream::{self, StreamExt};
-use regex::Regex;
+use grep_matcher::Matcher;
+use grep_regex::RegexMatcher;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::core::context::FsContextView;
-use crate::core::filesystem::{relative_depth, relative_match_file, sort_directory_entries};
+use crate::core::filesystem::{
+    grep_file_with_matcher, relative_depth, relative_match_file, sort_directory_entries,
+};
 use crate::core::glob::PreparedGlob;
 use crate::core::grep::{default_grep_concurrency, GrepLineCollector, GrepThreadReservation};
 use crate::core::types::GrepContextLine;
@@ -104,7 +107,7 @@ impl ChunkReader for S3ChunkReader<'_> {
 async fn grep_stream(
     rel_file: &str,
     file_size: u64,
-    re: &Regex,
+    re: &RegexMatcher,
     remaining_limit: usize,
     before_context: usize,
     after_context: usize,
@@ -156,7 +159,7 @@ async fn grep_stream(
                 let content = String::from_utf8_lossy(line_bytes)
                     .trim_end_matches('\r')
                     .to_string();
-                let is_match = re.is_match(&content);
+                let is_match = re.is_match(content.as_bytes()).unwrap_or(false);
                 if !collector.consume_line(
                     rel_file,
                     GrepContextLine {
@@ -373,7 +376,7 @@ impl S3FileSystem {
         base_path: &str,
         path: &str,
         file_size: u64,
-        re: &Regex,
+        re: &RegexMatcher,
         remaining_limit: usize,
         before_context: usize,
         after_context: usize,
@@ -405,7 +408,7 @@ impl S3FileSystem {
         &self,
         base_path: &str,
         files: Vec<(String, u64)>,
-        re: &Regex,
+        re: &RegexMatcher,
         options: GrepOptions<'_>,
     ) -> Result<GrepResult> {
         let limit = options.node_limit.unwrap_or(usize::MAX);
@@ -448,8 +451,15 @@ impl S3FileSystem {
                             node_limit: Some(remaining),
                             ..options
                         };
-                        self.grep_file(base_path, &path, re, file_options, &mut local)
-                            .await?;
+                        grep_file_with_matcher(
+                            self,
+                            base_path,
+                            &path,
+                            |line| re.is_match(line.as_bytes()).unwrap_or(false),
+                            file_options,
+                            &mut local,
+                        )
+                        .await?;
                         local.matches
                     };
 
@@ -969,80 +979,98 @@ impl FileSystem for S3FileSystem {
             exclude_path: normalized_exclude.as_deref(),
             ..options
         };
+        let limit = options.node_limit.unwrap_or(usize::MAX);
+        let is_excluded = |path: &str| {
+            normalized_options
+                .exclude_path
+                .is_some_and(|exclude| s3_is_excluded_path(path, exclude))
+        };
+        if limit == 0 || is_excluded(&normalized) {
+            return Ok(GrepResult::new());
+        }
 
         let info = self.stat(&normalized).await?;
 
         let re = if options.case_insensitive {
-            Regex::new(&format!("(?i){}", pattern))
+            RegexMatcher::new_line_matcher(&format!("(?i){}", pattern))
         } else {
-            Regex::new(pattern)
+            RegexMatcher::new_line_matcher(pattern)
         }
         .map_err(|e| Error::invalid_operation(format!("Invalid regex: {}", e)))?;
 
         if !info.is_dir {
-            if let Some(ref excl) = normalized_exclude {
-                if s3_is_excluded_path(&normalized, excl) {
-                    return Ok(GrepResult::new());
-                }
-            }
-            if let Some(limit) = options.level_limit {
-                let rel = relative_match_file(&normalized, &normalized);
-                if relative_depth(&rel) > limit {
-                    return Ok(GrepResult::new());
-                }
-            }
             let files = vec![(normalized.clone(), info.size)];
             return self
                 .grep_files_concurrent(&normalized, files, &re, normalized_options)
                 .await;
         }
 
+        let max_depth = if options.recursive {
+            options.level_limit
+        } else {
+            Some(options.level_limit.unwrap_or(1).min(1))
+        };
+        if max_depth == Some(0) {
+            return Ok(GrepResult::new());
+        }
+        let has_excluded_subtree = normalized_options
+            .exclude_path
+            .is_some_and(|exclude| s3_is_excluded_path(exclude, &normalized));
+        let delimiter = (max_depth.is_some() || has_excluded_subtree).then_some("/");
         let prefix = if normalized == "/" {
             self.client.build_key("")
         } else {
             format!("{}/", self.client.build_key(&normalized))
         };
 
-        let listing = self.client.list_objects(&prefix, None).await?;
-
-        let mut files: Vec<(String, u64)> = Vec::new();
-
-        for obj in &listing.files {
-            if obj.is_dir_marker || obj.key.ends_with('/') {
-                continue;
-            }
-
-            let fs_path = format!("/{}", self.client.strip_prefix(&obj.key));
-
-            if let Some(ref excl) = normalized_exclude {
-                if s3_is_excluded_path(&fs_path, excl) {
-                    continue;
+        let mut result = GrepResult::new();
+        let mut pending = vec![(prefix, 0, None::<String>)];
+        while let Some((prefix, depth, token)) = pending.pop() {
+            let (page, directories) = self
+                .client
+                .list_objects_page(&prefix, delimiter, token.as_deref(), 1000)
+                .await?;
+            let files = page
+                .objects
+                .into_iter()
+                .filter(|object| !object.is_dir_marker)
+                .filter_map(|object| {
+                    let path = format!("/{}", self.client.strip_prefix(&object.key));
+                    let too_deep = max_depth.is_some_and(|max| {
+                        relative_depth(&relative_match_file(&normalized, &path)) > max
+                    });
+                    (!is_excluded(&path) && !too_deep).then_some((path, object.size as u64))
+                })
+                .collect::<Vec<_>>();
+            if !files.is_empty() {
+                let page_options = GrepOptions {
+                    node_limit: Some(limit - result.count),
+                    ..normalized_options
+                };
+                let mut matches = self
+                    .grep_files_concurrent(&normalized, files, &re, page_options)
+                    .await?;
+                result.count += matches.count;
+                result.matches.append(&mut matches.matches);
+                if result.count >= limit {
+                    break;
                 }
             }
 
-            if !options.recursive || options.level_limit.is_some() {
-                let rel = relative_match_file(&normalized, &fs_path);
-                let depth = relative_depth(&rel);
-
-                if !options.recursive && depth > 1 {
-                    continue;
-                }
-                if let Some(limit) = options.level_limit {
-                    if depth > limit {
-                        continue;
+            // Resume this prefix after its in-scope children, if any.
+            if let Some(next) = page.next_continuation_token {
+                pending.push((prefix, depth, Some(next)));
+            }
+            if max_depth.is_none_or(|max| depth + 1 < max) {
+                for directory in directories.into_iter().rev() {
+                    let path = self.client.strip_prefix(directory.trim_end_matches('/'));
+                    if !is_excluded(&format!("/{path}")) {
+                        pending.push((directory, depth + 1, None));
                     }
                 }
             }
-
-            files.push((fs_path, obj.size as u64));
         }
-
-        if files.is_empty() {
-            return Ok(GrepResult::new());
-        }
-
-        self.grep_files_concurrent(&normalized, files, &re, normalized_options)
-            .await
+        Ok(result)
     }
 
     async fn tree_directory(
@@ -1462,6 +1490,28 @@ plugins:
 mod tests {
     use super::*;
 
+    /// Return the scripted S3 response for a grep prefix, delimiter, and page token.
+    fn grep_list_fixture(prefix: &str, delimiter: Option<&str>, token: Option<&str>) -> Option<&'static str> {
+        match (prefix, delimiter, token) {
+            ("paged/", None, None) => Some(concat!(
+                "<IsTruncated>true</IsTruncated><NextContinuationToken>next</NextContinuationToken>",
+                "<Contents><Key>paged/first.txt</Key><Size>6</Size></Contents>",
+            )),
+            ("paged/", None, Some("next")) => Some(
+                "<IsTruncated>false</IsTruncated><Contents><Key>paged/second.txt</Key><Size>7</Size></Contents>",
+            ),
+            ("scoped/", Some("/"), None) => Some(concat!(
+                "<CommonPrefixes><Prefix>scoped/allowed/</Prefix></CommonPrefixes>",
+                "<CommonPrefixes><Prefix>scoped/excluded/</Prefix></CommonPrefixes>",
+            )),
+            ("scoped/allowed/", Some("/"), None) => Some(concat!(
+                "<Contents><Key>scoped/allowed/visible.txt</Key><Size>4</Size></Contents>",
+                "<CommonPrefixes><Prefix>scoped/allowed/deep/</Prefix></CommonPrefixes>",
+            )),
+            _ => None,
+        }
+    }
+
     async fn read_fixture(prefix: &str) -> (S3FileSystem, Arc<AtomicUsize>) {
         use crate::core::ConfigValue;
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1481,6 +1531,9 @@ mod tests {
                 ("prefix/implicit/child", "child"),
                 ("prefix/both", "file"),
                 ("prefix/both/child", "child"),
+                ("paged/first.txt", "first\n"),
+                ("paged/second.txt", "second\n"),
+                ("scoped/allowed/visible.txt", "hit\n"),
             ];
             loop {
                 let (mut stream, _) = listener.accept().await.unwrap();
@@ -1503,16 +1556,28 @@ mod tests {
                 let (mut status, mut body) = if let Some((_, prefix)) =
                     url.query_pairs().find(|(name, _)| name == "prefix")
                 {
-                    let entry = objects
-                        .iter()
-                        .find(|(key, _)| key.starts_with(prefix.as_ref()));
-                    let contents = entry.map_or(String::new(), |(key, _)| {
-                        format!("<Contents><Key>{key}</Key></Contents>")
-                    });
-                    (
-                        "200 OK",
-                        format!("<ListBucketResult>{contents}</ListBucketResult>"),
-                    )
+                    let delimiter = url.query_pairs().find(|(name, _)| name == "delimiter");
+                    let token = url.query_pairs().find(|(name, _)| name == "continuation-token");
+                    if let Some(listing) = grep_list_fixture(
+                        &prefix,
+                        delimiter.as_ref().map(|(_, value)| value.as_ref()),
+                        token.as_ref().map(|(_, value)| value.as_ref()),
+                    ) {
+                        ("200 OK", format!("<ListBucketResult>{listing}</ListBucketResult>"))
+                    } else if prefix.starts_with("scoped/") || prefix.starts_with("paged/") {
+                        ("403 Forbidden", "<Error><Code>AccessDenied</Code></Error>".into())
+                    } else {
+                        let entry = objects
+                            .iter()
+                            .find(|(key, _)| key.starts_with(prefix.as_ref()));
+                        let contents = entry.map_or(String::new(), |(key, _)| {
+                            format!("<Contents><Key>{key}</Key></Contents>")
+                        });
+                        (
+                            "200 OK",
+                            format!("<ListBucketResult>{contents}</ListBucketResult>"),
+                        )
+                    }
                 } else if key == "prefix/denied" {
                     (
                         "403 Forbidden",
@@ -1565,6 +1630,36 @@ mod tests {
             ..PluginConfig::default()
         };
         (S3FileSystem::new(&config).await.unwrap(), requests)
+    }
+
+    /// Verify S3 matches the current page before requesting another one.
+    #[tokio::test]
+    async fn test_s3_grep_lists_next_page_only_when_needed() {
+        let (fs, requests) = read_fixture("paged").await;
+        let options = GrepOptions { recursive: true, node_limit: Some(1), ..Default::default() };
+        for (pattern, file, expected_requests) in [("first", "first.txt", 2), ("second", "second.txt", 4)] {
+            requests.store(0, Ordering::SeqCst);
+            let result = fs.grep("/", pattern, options).await.unwrap();
+            assert_eq!(result.count, 1);
+            assert_eq!(result.matches[0].file, file);
+            assert_eq!(requests.load(Ordering::SeqCst), expected_requests, "{pattern}");
+        }
+    }
+
+    /// Verify S3 lists only directory prefixes allowed by the grep scope.
+    #[tokio::test]
+    async fn test_s3_grep_does_not_list_excluded_or_deep_directories() {
+        let (fs, requests) = read_fixture("scoped").await;
+        let options = GrepOptions {
+            recursive: true,
+            level_limit: Some(2),
+            exclude_path: Some("/excluded"),
+            ..Default::default()
+        };
+        let result = fs.grep("/", "hit", options).await.unwrap();
+        assert_eq!(result.count, 1);
+        assert_eq!(result.matches[0].file, "allowed/visible.txt");
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
     }
 
     #[tokio::test]
@@ -1949,8 +2044,9 @@ mod tests {
         }
     }
 
-    fn build_re(pattern: &str) -> Regex {
-        Regex::new(pattern).unwrap()
+    /// Compile the line pattern used by the S3 streaming tests.
+    fn build_re(pattern: &str) -> RegexMatcher {
+        RegexMatcher::new_line_matcher(pattern).unwrap()
     }
 
     /// Run grep_stream against in-memory chunk data.
@@ -1980,14 +2076,46 @@ mod tests {
 
     // ── Case  3: invalid regex ──
 
+    /// Apply the line matcher's newline rule in both S3 grep modes.
+    #[tokio::test]
+    async fn test_s3_grep_uses_line_matcher_with_and_without_callbacks() {
+        use crate::core::types::GrepContentCallback;
+
+        let (fs, _) = read_fixture("prefix").await;
+        let transform: GrepContentCallback = Arc::new(|_, mut data| {
+            data.extend_from_slice(b" transformed");
+            Ok(data)
+        });
+        let callbacks = [transform];
+        for (content_callbacks, expected) in [
+            (&[][..], "abcdef"),
+            (callbacks.as_slice(), "abcdef transformed"),
+        ] {
+            let options = GrepOptions {
+                case_insensitive: true,
+                content_callbacks,
+                ..Default::default()
+            };
+            let result = fs.grep("/file", "ABCDEF", options).await.unwrap();
+            assert_eq!(result.count, 1);
+            assert_eq!(result.matches[0].content, expected);
+
+            let error = fs
+                .grep("/file", r"ABCDEF|first\nsecond", options)
+                .await
+                .unwrap_err();
+            assert!(matches!(error, Error::InvalidOperation(_)));
+        }
+    }
+
     #[test]
     fn test_grep_invalid_regex() {
         assert!(
-            Regex::new("(unclosed").is_err(),
+            RegexMatcher::new_line_matcher("(unclosed").is_err(),
             "unclosed group should fail"
         );
         assert!(
-            Regex::new("[invalid").is_err(),
+            RegexMatcher::new_line_matcher("[invalid").is_err(),
             "unclosed character class should fail"
         );
     }
@@ -1996,14 +2124,14 @@ mod tests {
 
     #[test]
     fn test_case_insensitive_regex() {
-        let re = Regex::new(&format!("(?i){}", "hello")).unwrap();
-        assert!(re.is_match("HELLO"), "uppercase match");
-        assert!(re.is_match("hello"), "lowercase match");
-        assert!(re.is_match("Hello"), "mixed case match");
-        assert!(!re.is_match("world"), "non-match");
+        let re = build_re("(?i)hello");
+        assert!(re.is_match(b"HELLO").unwrap(), "uppercase match");
+        assert!(re.is_match(b"hello").unwrap(), "lowercase match");
+        assert!(re.is_match(b"Hello").unwrap(), "mixed case match");
+        assert!(!re.is_match(b"world").unwrap(), "non-match");
 
-        let re2 = Regex::new(&format!("(?i){}", "WORLD")).unwrap();
-        assert!(re2.is_match("world"), "uppercase pattern matches lowercase");
+        let re2 = build_re("(?i)WORLD");
+        assert!(re2.is_match(b"world").unwrap(), "uppercase pattern matches lowercase");
     }
 
     // ── Case  9: file size exactly equals CHUNK_SIZE (single chunk, with

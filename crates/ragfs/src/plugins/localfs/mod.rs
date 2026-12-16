@@ -562,16 +562,7 @@ impl LocalFileSystem {
             .map_err(|e| Error::InvalidOperation(format!("Invalid regex pattern: {}", e)))?;
 
         let callback_mode = !options.content_callbacks.is_empty();
-        let mut searcher = SearcherBuilder::new()
-            .line_number(true)
-            .binary_detection(if callback_mode {
-                BinaryDetection::none()
-            } else {
-                BinaryDetection::quit(b'\x00')
-            })
-            .before_context(options.before_context)
-            .after_context(options.after_context)
-            .build();
+        let mut searcher = None;
 
         let mut out = GrepResult::new();
         let limit = options.node_limit.unwrap_or(usize::MAX);
@@ -605,6 +596,16 @@ impl LocalFileSystem {
             return Ok(out);
         }
 
+        let max_depth = if options.recursive {
+            options.level_limit
+        } else {
+            Some(options.level_limit.unwrap_or(1).min(1))
+        };
+        if max_depth == Some(0) || exclude_rel.as_deref() == Some(".") {
+            return Ok(out);
+        }
+        let needs_pruning = max_depth.is_some() || exclude_rel.is_some();
+
         // Directory traversal uses ignore::WalkBuilder with explicit search defaults.
         //
         // NOTE: We intentionally do NOT inherit ignore rules from parent directories.
@@ -623,42 +624,40 @@ impl LocalFileSystem {
             .git_global(!callback_mode)
             .git_exclude(!callback_mode)
             .follow_links(callback_mode);
-        if callback_mode {
-            builder.filter_entry(|entry| {
-                !is_internal_grep_name(&entry.file_name().to_string_lossy())
+        if needs_pruning || callback_mode {
+            let excluded = exclude_rel.as_deref().map(|path| local_root.join(path));
+            builder.filter_entry(move |entry| {
+                let depth = entry.depth();
+                !max_depth.is_some_and(|max| {
+                    depth > max || (depth == max && entry.file_type().is_some_and(|t| t.is_dir()))
+                }) && !excluded.as_ref().is_some_and(|path| entry.path().starts_with(path))
+                    && (!callback_mode || !is_internal_grep_name(&entry.file_name().to_string_lossy()))
             });
         }
         // Apply git-related ignore rules even if the target directory isn't inside a git repo.
         builder.require_git(false);
-        if !options.recursive && local_root.is_dir() {
-            builder.max_depth(Some(1));
-        }
 
-        // NAS-backed mounts walk the directory in parallel: per-file I/O
-        // latency dominates there, so the shared grep concurrency window
-        // replaces the sequential iterator.
+        // Only NAS uses the queued walker, which filters directories before opening them.
         if parallel {
-            // Reserve against the process-wide thread budget so concurrent
-            // greps share the walk window instead of each fanning out fully.
             let reservation =
                 GrepThreadReservation::acquire(Self::grep_walk_threads(options.max_threads));
-            let threads = reservation.threads();
-            return Self::grep_dir_parallel(
+            return Self::grep_dir_queued(
                 &mut builder,
                 &matcher,
                 &local_root,
                 virtual_path,
-                &exclude_rel,
                 options,
                 limit,
-                threads,
+                reservation.threads(),
             );
         }
 
-        for dent in builder.build() {
-            if out.count >= limit {
+        // The serial walker may open a pruned directory, but it skips its descendants.
+        let mut walk = builder.build();
+        while out.count < limit {
+            let Some(dent) = walk.next() else {
                 break;
-            }
+            };
 
             let dent = match dent {
                 Ok(d) => d,
@@ -675,18 +674,6 @@ impl LocalFileSystem {
                 Some(p) => p,
                 None => continue,
             };
-
-            if let Some(excl_rel) = exclude_rel.as_deref() {
-                if Self::is_excluded_virtual(&file_virtual, excl_rel) {
-                    continue;
-                }
-            }
-
-            if let Some(max_depth) = options.level_limit {
-                if Self::virtual_depth(&file_virtual) > max_depth {
-                    continue;
-                }
-            }
 
             Self::grep_file_via_searcher(
                 &mut searcher,
@@ -721,18 +708,16 @@ impl LocalFileSystem {
         })
     }
 
-    /// Parallel directory grep over the same WalkBuilder configuration as
-    /// the sequential path, using `threads` (the budgeted walk window).
+    /// Search a prefiltered directory queue with the requested number of workers.
     ///
     /// Mirrors s3fs's `grep_files_concurrent`: per-worker searchers and
     /// matcher clones, an atomic matched counter for lock-free early
     /// termination, and a mutex-guarded shared result.
-    fn grep_dir_parallel(
+    fn grep_dir_queued(
         builder: &mut WalkBuilder,
         matcher: &RegexMatcher,
         local_root: &Path,
         virtual_root: &str,
-        exclude_rel: &Option<String>,
         options: GrepOptions<'_>,
         limit: usize,
         threads: usize,
@@ -745,16 +730,7 @@ impl LocalFileSystem {
         let virtual_root_owned = virtual_root.to_string();
 
         builder.build_parallel().run(|| {
-            let mut searcher = SearcherBuilder::new()
-                .line_number(true)
-                .binary_detection(if callback_mode {
-                    BinaryDetection::none()
-                } else {
-                    BinaryDetection::quit(b'\x00')
-                })
-                .before_context(options.before_context)
-                .after_context(options.after_context)
-                .build();
+            let mut searcher = None;
             let matcher = matcher.clone();
             let shared = Arc::clone(&shared);
             let matched_count = Arc::clone(&matched_count);
@@ -783,30 +759,10 @@ impl LocalFileSystem {
                     None => return WalkState::Continue,
                 };
 
-                if let Some(excl_rel) = exclude_rel.as_deref() {
-                    if Self::is_excluded_virtual(&file_virtual, excl_rel) {
-                        return WalkState::Continue;
-                    }
-                }
-
-                if let Some(max_depth) = options.level_limit {
-                    if Self::virtual_depth(&file_virtual) > max_depth {
-                        return WalkState::Continue;
-                    }
-                }
-
                 let remaining = limit.saturating_sub(matched_count.load(Ordering::Acquire));
                 if remaining == 0 {
                     return WalkState::Quit;
                 }
-
-                // Per-file options: exclude and level filtering already ran
-                // above, so only the context window is forwarded.
-                let file_options = GrepOptions {
-                    exclude_path: None,
-                    level_limit: None,
-                    ..options
-                };
 
                 let mut local = GrepResult::new();
                 if let Err(err) = Self::grep_file_via_searcher(
@@ -815,7 +771,7 @@ impl LocalFileSystem {
                     &file_path,
                     &virtual_root,
                     file_virtual,
-                    file_options,
+                    options,
                     remaining,
                     &mut local,
                 ) {
@@ -852,7 +808,7 @@ impl LocalFileSystem {
 
     /// Search one file, transforming its full content via callbacks before regex matching.
     fn grep_file_via_searcher(
-        searcher: &mut Searcher,
+        searcher: &mut Option<Searcher>,
         matcher: &RegexMatcher,
         file_path: &Path,
         virtual_root: &str,
@@ -893,6 +849,14 @@ impl LocalFileSystem {
         let Ok(metadata) = file.metadata() else {
             return Ok(());
         };
+        let searcher = searcher.get_or_insert_with(|| {
+            SearcherBuilder::new()
+                .line_number(true)
+                .binary_detection(BinaryDetection::quit(b'\x00'))
+                .before_context(options.before_context)
+                .after_context(options.after_context)
+                .build()
+        });
         let sink = LocalGrepSink::new(
             file_virtual,
             metadata.len(),
@@ -2295,6 +2259,85 @@ mod tests {
         assert_eq!(out.count, 1);
         assert_eq!(out.matches.len(), 1);
         assert_eq!(out.matches[0].file, "ok/y.txt");
+    }
+
+    /// Verify scoped local grep executes callbacks on the calling thread.
+    #[test]
+    fn test_localfs_scoped_grep_runs_on_calling_thread() {
+        use crate::core::types::GrepContentCallback;
+
+        let (dir, _) = localfs();
+        write_file(dir.path(), "visible.txt", "hit\n");
+        let caller = std::thread::current().id();
+        let callback: GrepContentCallback = Arc::new(move |_, bytes| {
+            if std::thread::current().id() != caller {
+                return Err(Error::invalid_operation("local grep spawned a worker"));
+            }
+            Ok(bytes)
+        });
+        let options = GrepOptions {
+            level_limit: Some(1),
+            content_callbacks: &[callback],
+            ..Default::default()
+        };
+        let result = LocalFileSystem::grep_via_libs(dir.path(), "/", "hit", options, false)
+            .unwrap();
+        assert_eq!(result.count, 1);
+    }
+
+    /// Verify both walkers skip pruned subtrees, and NAS also avoids opening their roots.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_localfs_grep_prunes_directory_subtrees() {
+        use crate::core::types::GrepContentCallback;
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let (dir, fs) = localfs();
+        write_file(dir.path(), "ok/visible.txt", "hit\n");
+        write_file(dir.path(), "ok/deep/nested/beyond.txt", "hit\n");
+        write_file(dir.path(), "excluded/nested/hidden.txt", "hit\n");
+        let parallel = LocalFileSystem::new(dir.path().to_str().unwrap())
+            .unwrap()
+            .with_parallel_grep(true);
+        let callback: GrepContentCallback = Arc::new(|_, bytes| Ok(bytes));
+        let callbacks = [callback];
+        let old = UNIX_EPOCH + Duration::from_secs(946_684_800);
+        let times = fs::FileTimes::new().set_accessed(old);
+        let mut opened = Vec::new();
+        let boundaries = ["ok/deep", "excluded"];
+        let descendants = ["ok/deep/nested", "excluded/nested"];
+        for (mode, fs, prune_before_open) in [
+            ("local", fs, false),
+            ("local_to_nas", parallel, true),
+        ] {
+            for content_callbacks in [&[][..], callbacks.as_slice()] {
+                for path in ["ok"].into_iter().chain(boundaries).chain(descendants) {
+                    fs::File::open(dir.path().join(path)).unwrap().set_times(times).unwrap();
+                }
+                let options = GrepOptions {
+                    recursive: true,
+                    level_limit: Some(2),
+                    exclude_path: Some("/excluded"),
+                    content_callbacks,
+                    ..Default::default()
+                };
+                let result = fs.grep("/", "hit", options).await.unwrap();
+                assert_eq!(result.count, 1, "{mode}");
+                assert_eq!(result.matches[0].file, "ok/visible.txt", "{mode}");
+                // The allowed directory confirms whether this filesystem tracks access times.
+                if fs::metadata(dir.path().join("ok")).unwrap().accessed().unwrap() > old {
+                    for path in descendants
+                        .into_iter()
+                        .chain(boundaries.into_iter().filter(|_| prune_before_open))
+                    {
+                        if fs::metadata(dir.path().join(path)).unwrap().accessed().unwrap() != old {
+                            opened.push((mode, !content_callbacks.is_empty(), path));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(opened.is_empty(), "opened out-of-scope directories: {opened:?}");
     }
 
     #[tokio::test]
