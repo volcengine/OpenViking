@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { DEFAULT_PROMPT_DIR } from '../src/conversation-policy.mjs';
-import { ONBOARDING_QUIET_MS, Onboarding, onboardingApplies, ownerReads, setOwnerReads } from '../src/onboarding.mjs';
+import { ONBOARDING_QUIET_MS, ONBOARDING_START_MS, Onboarding, onboardingApplies, ownerReads, setOwnerReads } from '../src/onboarding.mjs';
 import { Store } from '../src/store.mjs';
 import { chatEvent } from './event-fixture.mjs';
 
@@ -96,7 +96,7 @@ describe('onboarding', () => {
     const { onboarding, advance, activities } = setup(t);
     onboarding.init();
     advance(3 * ONBOARDING_QUIET_MS);
-    assert.equal(onboarding.isOpen(), true, 'not started: nothing to wait for');
+    assert.equal(onboarding.isOpen(), true, 'not started yet: nothing to wait for');
     assert.ok(onboarding.hint(ownerLine(), { owner: true }));
     advance(ONBOARDING_QUIET_MS - 1);
     assert.ok(onboarding.hint(ownerLine(), { owner: true }), 'each owner line keeps it going');
@@ -111,6 +111,14 @@ describe('onboarding', () => {
     assert.equal(other.onboarding.finish('finished'), false, 'once');
     assert.equal(other.onboarding.hint(ownerLine(), { owner: true }), '');
     assert.equal(other.onboarding.init().status, 'done', 'a restart does not open it again');
+  });
+
+  it('does not start a week after setup when the owner never wrote in the direct chat', (t) => {
+    const { onboarding, advance } = setup(t);
+    onboarding.init();
+    advance(ONBOARDING_START_MS + 1);
+    assert.equal(onboarding.hint(ownerLine(), { owner: true }), '');
+    assert.deepEqual([onboarding.state().status, onboarding.state().reason], ['done', 'not_started']);
   });
 
   it('carries the guide on a task report that answers the owner\'s direct chat', (t) => {

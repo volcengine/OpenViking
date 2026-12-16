@@ -9,8 +9,9 @@
 // that already had lines when this arrived, starts `done`. While it is open,
 // the owner's lines in their direct chat with the agent, and the task reports
 // that answer there, carry the guide; once it is done nothing of it reaches
-// the model. It is done when the router says so (onboarding_finish), or after
-// a day in which the owner wrote nothing there.
+// the model. It is done when the router says so (onboarding_finish), after a
+// day in which the owner wrote nothing there, or when a week passed without
+// their first line there.
 //
 // What the agent may read as the owner (meta `owner_reads`): their private
 // chats or not, and chats they asked it to skip. ActionService enforces it on
@@ -25,6 +26,9 @@ import { DEFAULT_PROMPT_DIR, larkMessageReads, normalizePolicyText, substitutePr
 const STATE_KEY = 'onboarding';
 const READS_KEY = 'owner_reads';
 export const ONBOARDING_QUIET_MS = 24 * 60 * 60 * 1000;
+// An owner who has not written in the direct chat within a week of setup uses
+// the agent elsewhere: it does not start onboarding later.
+export const ONBOARDING_START_MS = 7 * 24 * 60 * 60 * 1000;
 export const GUIDE_FILE = 'onboarding.md';
 export const SCAN_GUIDE_FILE = 'onboarding-scan.md';
 
@@ -90,12 +94,16 @@ export class Onboarding {
     return state;
   }
 
-  // Open, and not left quiet for a day since it started.
+  // Open, and neither left quiet for a day since it started nor never started.
   isOpen() {
     const state = this.state();
     if (state?.status !== 'open') return false;
-    const last = Math.max(state.started_at ?? 0, state.owner_at ?? 0);
-    if (state.started_at && this.clock() - last > ONBOARDING_QUIET_MS) {
+    const now = this.clock();
+    if (!state.started_at && now - (state.created_at ?? now) > ONBOARDING_START_MS) {
+      this.finish('not_started');
+      return false;
+    }
+    if (state.started_at && now - Math.max(state.started_at, state.owner_at ?? 0) > ONBOARDING_QUIET_MS) {
       this.finish('quiet');
       return false;
     }
@@ -109,7 +117,7 @@ export class Onboarding {
     this.store.setMetaJson(STATE_KEY, { ...state, status: 'done', reason, finished_at: now });
     this.logger?.info('onboarding', { event: 'finished', reason });
     this.recordActivity('onboarding.finished', {
-      summary: reason === 'quiet' ? '入职引导一天没有回音，按默认结束' : '入职引导结束',
+      summary: { quiet: '入职引导一天没有回音，按默认结束', not_started: '一周内没有私聊，入职引导不再开始' }[reason] ?? '入职引导结束',
       status: 'OK', metadata: { reason },
     });
     return true;
