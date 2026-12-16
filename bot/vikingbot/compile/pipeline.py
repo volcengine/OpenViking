@@ -357,7 +357,12 @@ class Pipeline:
             f"Skill files are on disk under {self.skill_dir}: read a Skill-relative "
             "path such as references/checklist.md as "
             f"{self.skill_dir}/references/checklist.md with read_file. Do not look for them "
-            "elsewhere, and never copy one into the output directory.\n"
+            "elsewhere, and never copy one into the output directory. "
+            + (
+                "The stage task below already holds the text of your stage's Skill files.\n"
+                if self.profile and self.profile.map
+                else "\n"
+            )
         )
         if self.target_has_content:
             guidance += (
@@ -392,6 +397,7 @@ class Pipeline:
                     "runtime": {"time": self.timestamp, "time_unix": self.time_unix},
                     "changes": self.changes,
                     "to": self.target,
+                    "target_has_content": self.target_has_content,
                 },
                 **labels,
             )

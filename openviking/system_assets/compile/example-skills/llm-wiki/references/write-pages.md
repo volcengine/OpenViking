@@ -5,7 +5,7 @@ You own the sources of one shard. Read all of them, then write the pages a reade
 ## Plan the pages
 
 - One page per subject. A subject is a product, feature, concept, procedure or question that the sources discuss. A short note or update belongs on the page of the subject it concerns.
-- When the target already has pages, `index.md` lists them. A subject that already has a page is updated on that page, at its existing path.
+- When the assignment says `target_has_content` is true, `index.md` of the target lists the existing pages. A subject that already has a page is updated on that page, at its existing path.
 - Choose the page type:
 
 | Type | Use for | A reader finds |
@@ -42,9 +42,9 @@ One or two opening sentences: what the page covers and why a reader opens it.
 
 - Keep exactly the four frontmatter keys. Quote `title` and `description`.
 - Open with the subject's definition, scope and aliases. Organize the body by topic. Under each topic give the sources' concrete claims: rules, defaults, limits, decisions, and where each applies. Prefer a compact bullet: a bold label, then one or two sentences.
-- The Wiki is a reference. Leave out walkthroughs, exhaustive option lists and background, unless a rule depends on them.
-- Cite a material claim with a Markdown link to the exact source URI. List every cited source once under a final `## Sources` (`## 来源` in Chinese), one bullet per source.
-- Link the first mention of another page as `[Page title](<path relative to the current page>)`, for example `../concept/data-retention.md`. Link the pages you wrote in this shard and the pages that already exist in the target.
+- The Wiki is a reference. Keep the pages of the shard together within about a third of the shard's source text. Leave out walkthroughs, exhaustive option lists and background, unless a rule depends on them.
+- The bundle gives each source with its URI. Cite a material claim with a Markdown link to that exact URI. List every cited source once under a final `## Sources` (`## 来源` in Chinese), one bullet per source.
+- Link the first mention of another page as `[Page title](<path relative to the current page>)`, for example `../concept/data-retention.md`. Link the pages you wrote in this shard and the existing pages named in `index.md`.
 - Record conflicting claims as `references/conflict-spec.md` describes.
 
 ## Report

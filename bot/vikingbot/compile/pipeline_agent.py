@@ -183,9 +183,8 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     await sandbox.write_file(f"{root}/assignment.json", json.dumps(assignment, ensure_ascii=False))
     registry, target_reader = await worker_tools(runtime, output_root, readonly_paths, data)
     reading = (
-        "Read assignment.json with read_file, then read the whole shard bundle it names. "
-        "For a large bundle, read it in pages with read_file using offset and limit, and "
-        "continue from the next offset until the end. View image sources with read_evidence. "
+        "Read assignment.json with read_file, then read the whole shard bundle it names with "
+        "one read_file call. View image sources with read_evidence. "
         if bundle
         else "Read assignment.json with read_file. "
         "Read all assigned materials. For large files, read in pages with read_file "
