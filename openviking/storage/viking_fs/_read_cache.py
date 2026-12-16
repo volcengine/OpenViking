@@ -27,6 +27,10 @@ def normalize_path(path: str) -> str:
     return normalized or "/"
 
 
+def _matches_prefix(path: str, root: str) -> bool:
+    return root == "/" or path == root or path.startswith(root + "/")
+
+
 class ReadContentCache:
     """TTL-bounded LRU text cache owned by one VikingFS instance."""
 
@@ -45,9 +49,14 @@ class ReadContentCache:
         self._max_entry_bytes = max_entry_bytes
         self._max_version_entries = max_version_entries
         self._data: "OrderedDict[CacheKey, Tuple[str, float]]" = OrderedDict()
+        # Versions only need to live while a read for that path is in flight.
+        # A mutation clears cached entries directly, so an idle mutation no
+        # longer leaves per-path bookkeeping behind.
         self._ver: Dict[CacheKey, int] = {}
-        # The epoch is used only to reject an in-flight read that overlaps a
-        # mutation or clear. It must never invalidate otherwise-unrelated hits.
+        self._active_reads: Dict[CacheKey, int] = {}
+        # The epoch is reserved for a full clear or the extreme version-table
+        # overflow fallback. Exact/prefix invalidation must not disturb
+        # unrelated in-flight reads.
         self._epoch = 0
         self._lock = threading.RLock()
         self.hits = 0
@@ -67,23 +76,40 @@ class ReadContentCache:
 
     # ---------- versions ----------
 
-    def version(self, path: str) -> CacheVersion:
-        """Capture the version before a backend read; mutations bump it."""
-        key = normalize_path(path)
-        with self._lock:
-            return (self._ver.get(key, 0), self._epoch)
+    def _version_locked(self, key: CacheKey) -> CacheVersion:
+        return (self._ver.get(key, 0), self._epoch)
 
-    def bump(self, path: str) -> None:
-        """Invalidate cached and in-flight entries for one path."""
+    def begin_read(self, path: str) -> Optional[CacheVersion]:
+        """Register an in-flight read and return its pre-read version."""
+        if not self._enabled:
+            return None
         key = normalize_path(path)
         with self._lock:
-            self._ver[key] = self._ver.get(key, 0) + 1
-            self.bumps += 1
-            if len(self._ver) > self._max_version_entries:
-                # The epoch change rejects reads already in flight. Cached
-                # entries are governed only by exact/prefix deletion and TTL.
-                self._ver.clear()
-                self._epoch += 1
+            self._active_reads[key] = self._active_reads.get(key, 0) + 1
+            return self._version_locked(key)
+
+    def finish_read(self, path: str) -> None:
+        """Unregister an in-flight read and discard its version when idle."""
+        if not self._enabled:
+            return
+        key = normalize_path(path)
+        with self._lock:
+            count = self._active_reads.get(key, 0)
+            if count <= 1:
+                self._active_reads.pop(key, None)
+                self._ver.pop(key, None)
+            else:
+                self._active_reads[key] = count - 1
+
+    def _bump_locked(self, key: CacheKey) -> None:
+        self._ver[key] = self._ver.get(key, 0) + 1
+        self.bumps += 1
+        if len(self._ver) > self._max_version_entries:
+            # This fallback invalidates all reads already in flight. It is
+            # intentionally exceptional; normal mutations only touch the
+            # exact paths that actually have active readers.
+            self._ver.clear()
+            self._epoch += 1
 
     # ---------- read / write ----------
 
@@ -113,15 +139,17 @@ class ReadContentCache:
         *,
         size_bytes: Optional[int] = None,
     ) -> None:
-        cache_key = normalize_path(key)
+        if not self._enabled or not text:
+            return
         if size_bytes is None:
             size_bytes = len(text.encode("utf-8"))
-        if not self._enabled or not text or size_bytes > self._max_entry_bytes:
+        if size_bytes > self._max_entry_bytes:
             return
+        cache_key = normalize_path(key)
         with self._lock:
             # A writer may have invalidated the path while the backend read was
             # in flight. Refuse to publish content captured before that write.
-            if version is not None and version != self.version(cache_key):
+            if version is not None and version != self._version_locked(cache_key):
                 self.version_misses += 1
                 return
             self._data[cache_key] = (text, time.monotonic() + self._ttl_seconds)
@@ -134,33 +162,44 @@ class ReadContentCache:
 
     def invalidate(self, path: str) -> int:
         """Invalidate one canonical path."""
+        if not self._enabled:
+            return 0
         key = normalize_path(path)
         with self._lock:
-            self.bump(key)
-            existed = self._data.pop(key, None) is not None
+            existed = key in self._data
+            has_reader = key in self._active_reads
+            if not existed and not has_reader:
+                return 0
+            if has_reader:
+                self._bump_locked(key)
+            self._data.pop(key, None)
             if existed:
                 self.invalidations += 1
             return int(existed)
 
     def invalidate_prefix(self, prefix: str) -> int:
         """Invalidate a path and its subtree without matching sibling prefixes."""
-        root = normalize_path(prefix).rstrip("/")
-        if not root:
+        if not self._enabled:
             return 0
+        root = normalize_path(prefix).rstrip("/") or "/"
         with self._lock:
-            # Reject in-flight reads that overlap the mutation. Existing entries
-            # outside this subtree remain valid and continue to hit.
-            self._epoch += 1
-            keys = [
-                key for key in self._data if key.rstrip("/") == root or key.startswith(root + "/")
-            ]
+            keys = [key for key in self._data if _matches_prefix(key, root)]
+            active_keys = [key for key in self._active_reads if _matches_prefix(key, root)]
+            if not keys and not active_keys:
+                return 0
             for key in keys:
                 self._data.pop(key, None)
-                self.bump(key)
+            # Only paths with an actual in-flight read need a version bump.
+            # In particular, a mutation must not age unrelated cache entries
+            # or force them to miss through a global epoch.
+            for key in active_keys:
+                self._bump_locked(key)
             self.invalidations += len(keys)
             return len(keys)
 
     def clear(self) -> None:
+        if not self._enabled:
+            return
         with self._lock:
             self._data.clear()
             self._ver.clear()
@@ -169,8 +208,11 @@ class ReadContentCache:
 
     def observe_mutation(self, operation: str, paths: Tuple[str, ...]) -> None:
         """Invalidate cached bodies after a mutation through AsyncAGFSClient."""
+        if not self._enabled:
+            return
+        exact = operation in {"write", "rm_file", "cp_file", "_copy_file"}
         for path in paths:
-            if operation == "write":
+            if exact:
                 self.invalidate(path)
             else:
                 self.invalidate_prefix(path)

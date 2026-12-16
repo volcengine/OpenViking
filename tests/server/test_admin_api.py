@@ -428,7 +428,7 @@ async def test_delete_account_files_disables_automatic_pathlock(monkeypatch):
     await deletion._delete_account_files("account-to-delete")
 
     agfs.rm.assert_awaited_once_with(path, recursive=True, auto_pathlock=False)
-    service.viking_fs._read_cache.clear.assert_called_once_with()
+    service.viking_fs._read_cache.invalidate_prefix.assert_called_once_with(path)
 
 
 async def test_delete_account_files_clears_cache_after_partial_failure():
@@ -445,7 +445,9 @@ async def test_delete_account_files_clears_cache_after_partial_failure():
     with pytest.raises(RuntimeError, match="partial mutation"):
         await deletion._delete_account_files("account-to-delete")
 
-    service.viking_fs._read_cache.clear.assert_called_once_with()
+    service.viking_fs._read_cache.invalidate_prefix.assert_called_once_with(
+        "/local/account-to-delete"
+    )
 
 
 async def test_creation_guard_reads_account_store_on_service_loop():

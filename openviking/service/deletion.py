@@ -449,8 +449,11 @@ class DeletionService:
             raise RuntimeError("Account directory still exists after deletion")
         finally:
             # Account cleanup bypasses VikingFS mutation paths and may be
-            # partially applied before an error, so clear every cached body.
-            self._service.viking_fs._read_cache.clear()
+            # partially applied before an error, so invalidate this account's
+            # subtree without evicting unrelated accounts from the instance.
+            read_cache = getattr(self._service.viking_fs, "_read_cache", None)
+            if read_cache is not None:
+                read_cache.invalidate_prefix(path)
 
     async def _cancel_tasks(self, account_id: str, user_id: str | None) -> None:
         tracker = get_task_tracker()

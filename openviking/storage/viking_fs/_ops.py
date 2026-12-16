@@ -81,11 +81,17 @@ def _read_cache_path(self: Any, uri: str, ctx: Optional[RequestContext]) -> str:
 
 
 def _invalidate_read_cache(self: Any, uri: str, ctx: Optional[RequestContext]) -> int:
-    return self._read_cache.invalidate(_read_cache_path(self, uri, ctx))
+    cache = getattr(self, "_read_cache", None)
+    if cache is None:
+        return 0
+    return cache.invalidate(_read_cache_path(self, uri, ctx))
 
 
 def _invalidate_read_cache_prefix(self: Any, uri: str, ctx: Optional[RequestContext]) -> int:
-    return self._read_cache.invalidate_prefix(_read_cache_path(self, uri, ctx))
+    cache = getattr(self, "_read_cache", None)
+    if cache is None:
+        return 0
+    return cache.invalidate_prefix(_read_cache_path(self, uri, ctx))
 
 
 def _glob_match_uri(entry_uri: str, is_dir: Optional[bool]) -> str:
@@ -2707,17 +2713,26 @@ class _OpsMixin:
                     raise NotFoundError(uri, "file") from exc
                 raise
             meta = ReadMeta(timestamp_version=stat.get("timestamp_version"))
-        cache_allowed = self._read_cache.enabled and max_bytes is None and not with_meta
+        read_cache = getattr(self, "_read_cache", None)
+        cache_allowed = (
+            read_cache is not None
+            and read_cache.enabled
+            and max_bytes is None
+            and not with_meta
+        )
         if cache_allowed:
             cache_key = _read_cache_path(self, uri, ctx)
-            cache_version = self._read_cache.version(cache_key)
-            cached_text = self._read_cache.get(cache_key)
-            if cached_text is not None:
-                text = cached_text
-            else:
-                raw = await self._read_bytes(uri, ctx, max_bytes=None, file_stat=stat)
-                text = self._decode_bytes(raw)
-                self._read_cache.put(cache_key, text, cache_version, size_bytes=len(raw))
+            cache_version = read_cache.begin_read(cache_key)
+            try:
+                cached_text = read_cache.get(cache_key)
+                if cached_text is not None:
+                    text = cached_text
+                else:
+                    raw = await self._read_bytes(uri, ctx, max_bytes=None, file_stat=stat)
+                    text = self._decode_bytes(raw)
+                    read_cache.put(cache_key, text, cache_version, size_bytes=len(raw))
+            finally:
+                read_cache.finish_read(cache_key)
         else:
             # with_meta and max_bytes must stay on the native path: with_meta
             # needs a body and timestamp_version from the same read, while a

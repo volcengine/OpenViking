@@ -145,25 +145,31 @@ class AsyncAGFSClient:
         client_id = id(client)
         with cls._mutation_observers_lock:
             entries = list(cls._mutation_observers.get(client_id, ()))
-        if not entries:
-            return
-        live: list[_MutationObserverEntry] = []
-        callbacks: list[_MutationObserver] = []
-        for entry in entries:
-            wrapper = entry[0]()
-            owner = entry[1]() if entry[1] is not None else None
-            if wrapper is None or wrapper._client is not client:
-                continue
-            if entry[1] is not None and owner is None:
-                continue
-            live.append(entry)
-            callback = entry[2].__get__(owner) if owner is not None else entry[2]
-            callbacks.append(callback)
-        with cls._mutation_observers_lock:
-            if live:
-                cls._mutation_observers[client_id] = live
-            else:
-                cls._mutation_observers.pop(client_id, None)
+            if not entries:
+                return
+            live: list[_MutationObserverEntry] = []
+            callbacks: list[_MutationObserver] = []
+            changed = False
+            for entry in entries:
+                wrapper = entry[0]()
+                owner = entry[1]() if entry[1] is not None else None
+                if wrapper is None or wrapper._client is not client:
+                    changed = True
+                    continue
+                if entry[1] is not None and owner is None:
+                    changed = True
+                    continue
+                live.append(entry)
+                callback = entry[2].__get__(owner) if owner is not None else entry[2]
+                callbacks.append(callback)
+            # Keep the registry mutation and callback snapshot under one lock;
+            # otherwise a concurrent registration can be overwritten by this
+            # notification's stale list.
+            if changed:
+                if live:
+                    cls._mutation_observers[client_id] = live
+                else:
+                    cls._mutation_observers.pop(client_id, None)
         for callback in callbacks:
             try:
                 callback(operation, tuple(paths))
@@ -349,7 +355,8 @@ class AsyncAGFSClient:
                 ctx=_fs_ctx_with_auto_pathlock(path, fs_ctx, auto_pathlock),
             )
         finally:
-            self._notify_mutation(self._client, "rm", path)
+            operation = "rm_tree" if recursive else "rm_file"
+            self._notify_mutation(self._client, operation, path)
 
     async def stat(
         self,
@@ -430,7 +437,8 @@ class AsyncAGFSClient:
                 )
             )
         finally:
-            self._notify_mutation(self._client, "cp", dst_path)
+            operation = "cp_tree" if recursive else "cp_file"
+            self._notify_mutation(self._client, operation, dst_path)
 
     async def _copy_file(self, src_path: str, dst_path: str, *, fs_ctx: Dict[str, str]) -> None:
         """Copy a prevalidated file under a lease after its parent is prepared."""

@@ -174,6 +174,21 @@ def test_content_cache_config_is_opt_in():
     assert enabled.content_cache.enabled is True
     assert enabled.content_cache.ttl_seconds == 30
 
+    fractional = AGFSConfig(content_cache={"enabled": True, "ttl_seconds": 0.5})
+    assert fractional.content_cache.ttl_seconds == 0.5
+
+
+def test_disabled_cache_does_not_retain_mutation_versions():
+    cache = ReadContentCache(enabled=False)
+
+    for index in range(100):
+        path = f"/local/default/resources/{index}.txt"
+        cache.observe_mutation("write", (path,))
+        cache.observe_mutation("rm_tree", (path,))
+
+    assert cache._ver == {}
+    assert cache._active_reads == {}
+
 
 @pytest.mark.asyncio
 async def test_default_cache_is_disabled(monkeypatch):
@@ -351,14 +366,30 @@ def test_late_refill_after_write_is_rejected_without_evicting_siblings():
     key = "/local/default/resources/race.txt"
     sibling = "/local/default/resources/sibling.txt"
     cache.put(sibling, "fresh-sibling")
-    observed = cache.version(key)
+    observed = cache.begin_read(key)
 
     cache.invalidate(key)
     cache.put(key, "stale-body", observed)
+    cache.finish_read(key)
 
     assert cache.get(key) is None
     assert cache.get(sibling) == "fresh-sibling"
     assert cache.version_misses == 1
+
+
+def test_unrelated_prefix_invalidation_keeps_inflight_read_publishable():
+    cache = ReadContentCache(enabled=True)
+    key = "/local/default/resources/keep.txt"
+    epoch = cache._epoch
+    observed = cache.begin_read(key)
+
+    cache.invalidate_prefix("/local/default/resources/other")
+    cache.put(key, "fresh-body", observed)
+    cache.finish_read(key)
+
+    assert cache.get(key) == "fresh-body"
+    assert cache._epoch == epoch
+    assert cache.version_misses == 0
 
 
 @pytest.mark.asyncio
@@ -553,15 +584,19 @@ async def test_project_restore_invalidates_canonical_prefix():
 
 
 @pytest.mark.asyncio
-async def test_full_restore_clears_all_cached_bodies():
+async def test_full_restore_clears_only_current_account_cached_bodies():
     fs, _ = _snapshot_fs(run_result={"result": "applied", "written_paths": [], "deleted_paths": []})
     ctx = _ctx()
-    fs._read_cache.put(_cache_key(fs, ctx, "viking://resources/a.txt"), "a")
-    fs._read_cache.put(_cache_key(fs, ctx, "viking://user/b.txt"), "b")
+    other_ctx = _ctx(account_id="other")
+    own_key = _cache_key(fs, ctx, "viking://resources/a.txt")
+    other_key = _cache_key(fs, other_ctx, "viking://resources/b.txt")
+    fs._read_cache.put(own_key, "a")
+    fs._read_cache.put(other_key, "b")
 
     await fs.restore(project_dir=None, source_commit="main", ctx=ctx)
 
-    assert len(fs._read_cache) == 0
+    assert fs._read_cache.get(own_key) is None
+    assert fs._read_cache.get(other_key) == "b"
 
 
 @pytest.mark.asyncio
@@ -613,13 +648,17 @@ async def test_async_agfs_observer_covers_write_rm_cp_and_mv(monkeypatch):
 
     await client.write("/local/default/a.txt", b"a")
     await client.rm("/local/default/b.txt")
+    await client.rm("/local/default/tree", recursive=True)
     await client.cp("/local/default/c.txt", "/local/default/d.txt")
+    await client.cp("/local/default/srcdir", "/local/default/dstdir", recursive=True)
     await client.mv("/local/default/e.txt", "/local/default/f.txt")
 
     assert calls == [
         ("write", ("/local/default/a.txt",)),
-        ("rm", ("/local/default/b.txt",)),
-        ("cp", ("/local/default/d.txt",)),
+        ("rm_file", ("/local/default/b.txt",)),
+        ("rm_tree", ("/local/default/tree",)),
+        ("cp_file", ("/local/default/d.txt",)),
+        ("cp_tree", ("/local/default/dstdir",)),
         ("mv", ("/local/default/e.txt", "/local/default/f.txt")),
     ]
 

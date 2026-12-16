@@ -227,7 +227,9 @@ class _SnapshotMixin:
         finally:
             # The backend may fail after a partial write. Never let a cached
             # ignore file survive any attempted mutation.
-            self._read_cache.invalidate(path)
+            read_cache = getattr(self, "_read_cache", None)
+            if read_cache is not None:
+                read_cache.invalidate(path)
 
     async def delete_gitignore(self, ctx: Optional[RequestContext] = None) -> None:
         """Delete the account-level .ovgitignore control file. Missing is success."""
@@ -246,7 +248,9 @@ class _SnapshotMixin:
         finally:
             # Missing means the file may have been removed outside this
             # process; a stale cached copy must not survive that path either.
-            self._read_cache.invalidate(path)
+            read_cache = getattr(self, "_read_cache", None)
+            if read_cache is not None:
+                read_cache.invalidate(path)
 
     async def commit(
         self,
@@ -621,13 +625,17 @@ class _SnapshotMixin:
                     # git_restore writes directly through AGFS and may leave a
                     # partial writeback before raising. Invalidate after every
                     # non-dry-run attempt, including failures.
-                    if project_dir is None:
-                        self._read_cache.clear()
-                    else:
-                        tree_uri = self._tree_path_to_uri(tree_dir or "")
-                        self._read_cache.invalidate_prefix(
-                            self._uri_to_path(tree_uri, ctx=real_ctx)
-                        )
+                    read_cache = getattr(self, "_read_cache", None)
+                    if read_cache is not None:
+                        if project_dir is None:
+                            # A whole-account restore cannot affect another
+                            # account's cached bodies on this instance.
+                            read_cache.invalidate_prefix(f"/local/{real_ctx.account_id}")
+                        else:
+                            tree_uri = self._tree_path_to_uri(tree_dir or "")
+                            read_cache.invalidate_prefix(
+                                self._uri_to_path(tree_uri, ctx=real_ctx)
+                            )
             except GitRestoreWritebackPartialError as exc:
                 # The ref already advanced — capture the exception and
                 # finish the lock scope cleanly. Reindex scheduling and

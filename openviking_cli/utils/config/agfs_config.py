@@ -426,9 +426,10 @@ class AGFSContentCacheConfig(BaseModel):
             "the cache is process-local and must not span independently writable replicas."
         ),
     )
-    ttl_seconds: int = Field(
-        default=600,
+    ttl_seconds: float = Field(
+        default=600.0,
         gt=0,
+        allow_inf_nan=False,
         description="Lifetime of a cached text body in seconds.",
     )
     max_entries: int = Field(
