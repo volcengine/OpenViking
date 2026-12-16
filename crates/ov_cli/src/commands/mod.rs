@@ -18,4 +18,5 @@ pub mod skills;
 pub mod snapshot;
 pub mod system;
 pub mod task;
+pub mod view;
 pub mod watch;

@@ -20,7 +20,7 @@ pub(crate) use mcps::McpCommands;
 pub(crate) use privacy::PrivacyCommands;
 pub(crate) use resources::{
     AclCommands, AttrsCommands, CompileCommands, CompileConfigCommands, CompilePage,
-    CompileRunCommands,
+    CompileRunCommands, ViewCommands,
 };
 pub(crate) use session::{SessionCommands, SessionConfigCommands};
 pub(crate) use skills::{SkillAddArgs, SkillCommands};
@@ -208,6 +208,10 @@ pub(crate) struct Cli {
     /// Override X-OpenViking-User for this command
     #[arg(long, global = true, hide = true)]
     pub(crate) user: Option<String>,
+
+    /// Override X-OpenViking-View for this command
+    #[arg(long, global = true, hide = true)]
+    pub(crate) view: Option<String>,
 
     /// Peer actor scope to send as X-OpenViking-Actor-Peer
     #[arg(long = "actor-peer-id", global = true, hide = true)]
@@ -707,6 +711,11 @@ pub(crate) enum Commands {
     Acl {
         #[command(subcommand)]
         action: AclCommands,
+    },
+    /// [Data] Manage personal views
+    View {
+        #[command(subcommand)]
+        action: ViewCommands,
     },
     /// [Data] Read file content (Level 2)
     Read {

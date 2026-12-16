@@ -73,7 +73,7 @@ const CORE_WORKFLOW: &[HelpCommand] = help_commands![
 ];
 
 const FILESYSTEM: &[HelpCommand] = help_commands![
-    "ls", "tree", "mkdir", "rm", "cp", "mv", "stat", "attrs", "acl", "get"
+    "ls", "tree", "mkdir", "rm", "cp", "mv", "stat", "attrs", "acl", "view", "get"
 ];
 
 const SEARCH_CONTEXT: &[HelpCommand] = help_commands![
@@ -421,6 +421,28 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
         next_steps: &[HelpItem {
             label: "ov find \"query\" -u <uri>",
             description: "Search within the permitted resource tree.",
+        }],
+    },
+    CommandHelpSpec {
+        path: &["view"],
+        purpose: "Create, list, inspect, or delete personal views.",
+        examples: &[
+            HelpItem {
+                label: "ov view create -f desk.yaml",
+                description: "Create or replace a view from a definition.",
+            },
+            HelpItem {
+                label: "ov view get desk",
+                description: "Show one view definition.",
+            },
+            HelpItem {
+                label: "ov --view desk ls",
+                description: "List the root of the desk view.",
+            },
+        ],
+        next_steps: &[HelpItem {
+            label: "ov view list",
+            description: "Show your view names.",
         }],
     },
     CommandHelpSpec {
@@ -1786,7 +1808,7 @@ fn global_options_for(spec: &CommandHelpSpec) -> Vec<RenderedHelpItem> {
 
     let mut ids = vec!["output", "compact"];
     if include_identity {
-        ids.extend(["account", "user"]);
+        ids.extend(["account", "user", "view"]);
     }
     if include_sudo {
         ids.push("sudo");
@@ -2121,6 +2143,7 @@ fn localized_help_item_description<'a>(
         "-c, --compact <bool>" => "使用紧凑的表格或 JSON 输出。",
         "--account <account>" => "覆盖本次命令的 X-OpenViking-Account。",
         "--user <user>" => "覆盖本次命令的 X-OpenViking-User。",
+        "--view <view>" => "覆盖本次命令的 X-OpenViking-View。",
         "--sudo" => "使用 root API Key 执行支持的管理和任务查询命令。",
         _ => description,
     }
@@ -2151,7 +2174,7 @@ fn top_level_start_here_line(
 fn top_level_global_options(root: &Command, language: Language) -> Vec<RenderedHelpItem> {
     let mut items = rendered_global_options(
         root,
-        &["output", "compact", "account", "user", "sudo"],
+        &["output", "compact", "account", "user", "view", "sudo"],
         Some(language),
     );
 
@@ -2347,6 +2370,7 @@ fn localized_global_option_description<'a>(
         "compact" => "紧凑输出",
         "account" => "覆盖账户",
         "user" => "覆盖用户",
+        "view" => "覆盖视图",
         "sudo" => "管理、全量备份恢复和任务查询命令使用 root API Key",
         _ => description,
     }
@@ -2499,6 +2523,7 @@ fn localized_command_description<'a>(
         "mv" => "移动或重命名资源",
         "stat" => "查看资源元数据",
         "acl" => "管理资源访问权限",
+        "view" => "管理个人视图",
         "get" => "下载文件",
         "search" => "上下文感知检索",
         "grep" => "模式搜索",
@@ -2747,6 +2772,7 @@ fn is_bare_group_help_command(command: &str) -> bool {
             | "snapshot"
             | "privacy"
             | "acl"
+            | "view"
             | "admin"
             | "system"
             | "observer"
@@ -2865,6 +2891,7 @@ mod tests {
         assert!(rendered.contains("ov <command> [options]"));
         assert!(rendered.contains("Start here:"));
         assert!(rendered.contains("ov config"));
+        assert!(rendered.contains("--view <view>"));
         assert!(rendered.contains("ov health"));
         assert!(rendered.contains("ov status"));
         assert!(rendered.contains("ov tui"));

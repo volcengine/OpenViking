@@ -49,6 +49,8 @@ pub struct Config {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub actor_peer_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,
@@ -115,6 +117,7 @@ pub(crate) const KNOWN_CONFIG_KEYS: &[&str] = &[
     "root_api_key",
     "account",
     "user",
+    "view",
     "actor_peer_id",
     "agent_id",
     "timeout",
@@ -274,6 +277,7 @@ impl Default for Config {
             root_api_key: None,
             account: None,
             user: None,
+            view: None,
             actor_peer_id: None,
             agent_id: None,
             timeout: 60.0,
@@ -422,7 +426,13 @@ impl Config {
 
     pub(crate) fn effective_extra_headers(&self) -> Option<HashMap<String, String>> {
         let mut headers = self.extra_headers.clone().unwrap_or_default();
-        headers.retain(|key, _| !key.eq_ignore_ascii_case(GATEWAY_TOKEN_HEADER));
+        headers.retain(|key, _| {
+            !key.eq_ignore_ascii_case(GATEWAY_TOKEN_HEADER)
+                && !key.eq_ignore_ascii_case("X-OpenViking-View")
+        });
+        if let Some(name) = &self.view {
+            headers.insert("X-OpenViking-View".into(), name.clone());
+        }
         if headers.is_empty() {
             None
         } else {
@@ -431,6 +441,9 @@ impl Config {
     }
 
     fn validate_identity_mode(&self) -> Result<()> {
+        if let Some(name) = &self.view {
+            crate::commands::view::validate_name(name)?;
+        }
         if self.actor_peer_id.is_some() && self.agent_id.is_some() {
             return Err(Error::Config(
                 "actor_peer_id cannot be used with agent_id".to_string(),
@@ -548,6 +561,7 @@ mod tests {
             account: Some("a".into()),
             user: Some("u".into()),
             actor_peer_id: Some("p".into()),
+            view: Some("sample".into()),
             agent_id: Some("g".into()),
             timeout: 1.0,
             output: "json".to_string(),

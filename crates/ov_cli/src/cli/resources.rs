@@ -1,6 +1,7 @@
-//! Resource attributes, ACL, and compile shortcut arguments.
+//! Resource attributes, ACL, view, and compile shortcut arguments.
 
 use clap::Subcommand;
+use std::path::PathBuf;
 
 #[derive(Subcommand)]
 pub(crate) enum AttrsCommands {
@@ -71,6 +72,31 @@ pub(crate) enum AclCommands {
     },
     Rm {
         uri: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ViewCommands {
+    /// Create or replace a personal view from a YAML or JSON definition
+    Create {
+        /// Path to the YAML or JSON view definition file
+        #[arg(short, long, value_name = "path")]
+        file: PathBuf,
+        /// Read a source key from env:NAME or one stdin line (-). Repeat per source user.
+        #[arg(long = "source-key", value_name = "REFERENCE")]
+        source_keys: Vec<String>,
+    },
+    /// List personal views
+    List,
+    /// Show a personal view definition
+    Get {
+        /// View name
+        name: String,
+    },
+    /// Delete a personal view definition without touching source data
+    Delete {
+        /// View name
+        name: String,
     },
 }
 

@@ -2248,6 +2248,25 @@ pub async fn handle_acl(action: crate::cli::AclCommands, ctx: CliContext) -> Res
     }
 }
 
+pub async fn handle_view(action: crate::cli::ViewCommands, mut ctx: CliContext) -> Result<()> {
+    ctx.config.view = None;
+    let client = ctx.get_client();
+    match action {
+        crate::cli::ViewCommands::Create { file, source_keys } => {
+            commands::view::create(&client, file, source_keys, ctx.output_format, ctx.compact).await
+        }
+        crate::cli::ViewCommands::List => {
+            commands::view::list(&client, ctx.output_format, ctx.compact).await
+        }
+        crate::cli::ViewCommands::Get { name } => {
+            commands::view::get(&client, &name, ctx.output_format, ctx.compact).await
+        }
+        crate::cli::ViewCommands::Delete { name } => {
+            commands::view::delete(&client, &name, ctx.output_format, ctx.compact).await
+        }
+    }
+}
+
 pub async fn handle_grep(
     uri: Vec<String>,
     exclude_uri: Option<String>,
@@ -2263,10 +2282,11 @@ pub async fn handle_grep(
     strict: bool,
     ctx: CliContext,
 ) -> Result<()> {
-    // Prevent grep from root directory to avoid excessive server load and timeouts
-    if uri
-        .iter()
-        .any(|scope| scope == "viking://" || scope == "viking:///")
+    // A selected view scopes the root to its mounts.
+    if ctx.config.view.is_none()
+        && uri
+            .iter()
+            .any(|scope| scope == "viking://" || scope == "viking:///")
     {
         return Err(Error::Client(format!(
             "Cannot grep from root directory 'viking://'. Use a more specific scope, for example `ov grep --uri=viking://resources {pattern}`."

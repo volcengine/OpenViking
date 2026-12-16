@@ -656,6 +656,21 @@ impl CliInvocation {
             && args
                 .iter()
                 .any(|arg| arg == "--args" || arg.to_string_lossy().starts_with("--args="));
+        // Clap resolves global values at each subcommand level. Reject ambiguous selection
+        // even when one --view precedes the command and another follows it.
+        let options = args.iter().take_while(|arg| *arg != "--");
+        if cli.as_ref().is_ok_and(|cli| cli.view.is_some())
+            && options
+                .clone()
+                .filter(|arg| *arg == "--view" || arg.to_string_lossy().starts_with("--view="))
+                .count()
+                > 1
+        {
+            cli = Err(command.clone().error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "Select exactly one --view",
+            ));
+        }
         let display_args = if trailing_arg(command).is_some() || private_compile_args {
             if let Err(error) = &mut cli
                 && error.use_stderr()
