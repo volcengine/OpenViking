@@ -5,8 +5,7 @@
 // arguments or delivery payload from the Console's public quality API.
 import { parseJson } from './instance.mjs';
 
-// One schema per read transaction. Reuse the same capabilities for the
-// rule scan, current response, counterevidence and earlier feedback.
+// Share schema checks within each rule scan or task history read.
 const schemas = new WeakMap();
 export function fields(reader,table) {
   if (!schemas.has(reader)) schemas.set(reader,new Map());
@@ -22,8 +21,7 @@ export function taskFacts(reader) {
   const reports = rounds && has('task_reports','id','round','task_id','state','created_at_ms') &&
     has('task_report_deliveries','report_id','outbox_id');
   return {assigned,rounds,handback:assigned && has('task_inputs','handed_back_at_ms'),
-    reports:reports && has('task_rounds','outcome'),reportText:reports && has('task_reports','summary'),
-    origin:rounds && has('task_rounds','origin_seq')};
+    reports:reports && has('task_rounds','outcome'),reportText:reports && has('task_reports','summary')};
 }
 
 export function sourceFacts(reader,start,end) {
@@ -129,7 +127,7 @@ export function addressedTo(input, event) {
   return null;
 }
 
-export function recordedAddress(detail) {
+function recordedAddress(detail) {
   const a = detail?.address;
   if (typeof a?.replyToBot !== 'boolean' || ![null,'me','mixed','other'].includes(a.mention)) return null;
   return {target:a.mention ?? (a.replyToBot ? 'reply':'unspecified'),reply:a.replyToBot};

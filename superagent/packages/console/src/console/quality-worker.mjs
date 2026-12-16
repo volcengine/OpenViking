@@ -4,16 +4,14 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { createHash } from 'node:crypto';
 import { InstanceUnavailable, parseJson, withDatabase, clip } from './instance.mjs';
-import { readStudy } from './quality-study.mjs';
-import { collectEpisodes, countChecks, messagesInRange } from './quality-batch.mjs';
 import { lifecycleSignals } from './quality-lifecycle.mjs';
-import { auditLimit, isFeedback, isPriority, ruleCounts } from '../../console/quality-rules.js';
+import { auditLimit, isPriority, ruleCounts } from '../../console/quality-rules.js';
 import { addressFact, isSearch, sourceFacts, routerInputUsage, toolName } from './quality-facts.mjs';
 import { activitySignals, taskSignals, deliverySignals } from './quality-signals.mjs';
 import { messageText } from './text.mjs';
 import { redactSensitive } from '../../../daemon/src/logger.mjs';
 
-const { start, end, availableEnd = end, archive } = workerData;
+const { start, end, archive } = workerData;
 
 function summarize(turns) {
   return [...turns.values()].map(({ durations, ...stats }) => {
@@ -138,27 +136,16 @@ function scan(reader) {
     .map((m) => ({seq:m.seq,rank:createHash('sha256').update(Math.floor(end/86400000)+'/'+m.connector+'/'+(m.event ?? m.seq)).digest('hex')}))
     .sort((a,b) => a.rank.localeCompare(b.rank)).slice(0,auditLimit)
     .map(({seq}) => ({...sample(seq),audit:true}));
-  // The date range selects input messages. An existing frozen evaluation can
-  // legitimately include a reply the next day, up to the source cutoff.
-  const lifecycleStudy = readStudy(reader,workerData.file,{messages,end:availableEnd,sample});
-  const feedbackSeqs = [...flags].filter(([,hits])=>isFeedback(hits)).map(([seq])=>seq);
   const counts = ruleCounts(flags.values());
-  return { start,end,archive,audit,lifecycleStudy,feedbackSeqs,coverage:lifecycle.counters,
+  return { start,end,archive,audit,coverage:lifecycle.counters,
     messages:messages.size,assigned:tasks.size,reminded:nudges.size,
     counts,candidates:flags.size,controls:controls.size,handback,reports,search,turns:summarize(turns),rows,
     // A persisted event is stronger evidence than a schema-version heuristic.
     unavailable:unavailable.filter(key => !counts[key]) };
 }
 
-function preview(reader) {
-  const plan = workerData.plan;
-  const targets = plan.targets ?? messagesInRange(reader,start,end);
-  if (workerData.countsOnly) return countChecks(reader,{...plan,targets,start,end});
-  return collectEpisodes(reader,{...plan,targets,start,end,availableEnd,extra:true});
-}
-
 try {
-  let read=workerData.plan ? preview : scan;
+  let read = scan;
   if (workerData.history) {
     const {prepareHistory}=await import('./history-source.mjs');
     read=reader=>prepareHistory(reader,workerData.history);

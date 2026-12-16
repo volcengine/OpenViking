@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { t } from './i18n.js';
-import { eventName, eventState } from './quality-life.js';
 
 export function actorName(actor) {
   return actor==='assistant' ? t("助手") : actor==='bot' ? t("其他机器人") :
@@ -58,6 +57,19 @@ export function toolLabel({tool,role}) {
 function deliveryLabel(r) {
   return r.type==='reaction' ? t("表情回应") : r.file ? t("文件") : r.card ? t("卡片") : t("助手回复");
 }
+function eventState(e) {
+  if (!e.state) return null;
+  const states = {model:t("模型"),effort:t("推理档位"),SENT:t("已发送"),FAILED:t("失败"),UNCERTAIN:t("结果不确定"),QUEUED:t("排队中"),
+    delivered:t("已决定发送"),silent:t("未直接回复"),missing:t("未记录决策"),NUDGED:t("已提醒"),
+    MISSING:t("未记录决策"),done:t("完成"),progress:t("进度"),dropped:t("无需处理"),waiting:t("等待回复"),
+    COMPLETED:t("已完成"),failed:t("失败"),needs_user:t("需要用户补充"),blocked:t("受阻"),stopped:t("已停止"),
+    stale_decision:t("收到新消息，需要重新判断"),covers_rejected:t("选择一起处理的消息不符合要求"),
+    thread_target_mismatch:t("回复目标不在原话题内"),attribution_rejected:t("回复没有关联到有效的原消息"),
+    invalid_input:t("工具参数有误"),invalid_content:t("消息内容不符合发送要求"),invalid_mentions:t("提及的成员信息有误"),
+    bot_loop:t("机器人之间连续互相回复"),connector_unavailable:t("消息渠道不可用")};
+  return Object.hasOwn(states,e.state) ? states[e.state] : t("状态未知");
+}
+
 function deliveryStatus(state) {
   if (state==='FAILED') return t("发送失败");
   if (state==='PENDING') return t("待处理");
@@ -73,11 +85,14 @@ export function factLabel(r) {
   if (r.type==='tool' || r.type==='workerTool') return [r.type==='tool' ? t("Router 调用工具") : t("Worker 调用工具"),toolLabel(r)].join(' · ');
   if (r.type==='result' || r.type==='workerResult') return [toolLabel(r),r.state==='FAILED'?t("调用失败"):t("工具返回")].join(' · ');
   if (r.type==='input' && !r.retained.length) return t("这批输入只保留了消息编号");
-  if (r.type==='report') return r.state==='done' ? t("Worker 报告完成") : eventName(r);
+  if (r.type==='report' && r.state==='done') return t("Worker 报告完成");
+  const label={report:r.text ? t("Worker 报告摘录") : t("Worker 报告"),blocked:t("操作被拦截"),
+    decision:t("Router 记录"),handback:t("Worker 退回")}[r.type];
+  if (label) return [label,eventState(r)].filter(Boolean).join(' · ');
   return {input:t("Router 看到消息"),assign:t("Router 派发任务"),context:t("交给 Worker 作参考"),
     seen:t("Worker 读到消息"),work:t("Worker 开始执行"),workEnd:r.state==='failed'?t("Worker 执行报错"):t("Worker 结束执行"),
     finish:r.state==='handed_back'?t("本轮已退回"):r.state==='failed'?t("本轮执行失败"):r.state==='done'?t("本轮执行完成"):t("本轮结束"),
-    notice:t("决策提醒"),runtime:t("切换运行时"),refused:t("Worker 拒绝指定设置")}[r.type] ?? eventName(r);
+    notice:t("决策提醒"),runtime:t("切换运行时"),refused:t("Worker 拒绝指定设置")}[r.type] ?? r.type;
 }
 
 function gapText(code) {
@@ -476,7 +491,7 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
         mark(event.id,seq);
         inspectDecision(seq,click.currentTarget);
       };
-      return h('span',{class:'life-flex th-origin','data-origin':seq},
+      return h('span',{class:'qa-flex th-origin','data-origin':seq},
         event!==message && refs([message.id]),
         message.source && h('a',{href:sourceHref(message,event.id),onclick:()=>mark(event.id,seq)},t("原会话")),
         h('a',{href:evidenceHref(message,event.id),onclick:follow},t("决策依据")),
@@ -489,7 +504,7 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
     const group=links.length>1;
     return h('details',{class:group?'th-record th-origins':'th-record'},
       h('summary',{title:group?t("涉及 {0} 条消息",links.length):t("查看关联记录")},t("记录")),
-      h('div',{class:'life-flex th-from'},links,
+      h('div',{class:'qa-flex th-from'},links,
         e.outbox && h('span',{},t("发送记录 #{0}",e.outbox)),
         e.inputs ? e.inputs.map(i=>h('span',{title:stamp(i.at)},t("任务输入 #{0}",i.id)+' ← #'+i.seq))
           : e.input && h('span',{},t("任务输入 #{0}",e.input)),
@@ -539,7 +554,7 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
       h('summary',{},verdicts[check.verdict]),h('p',{},check.reason),
       h('div',{},t("当时应如何做"),' · ',check.expected),
       sources(check,factLabel(e)),
-      h('div',{class:'life-flex th-check-nav'},h('span',{},(index+1)+' / '+actions.length),
+      h('div',{class:'qa-flex th-check-nav'},h('span',{},(index+1)+' / '+actions.length),
         previous && button(t("上一项"),()=>jump(previous.id)),
         next && button(t("下一项"),()=>jump(next.id)),
         button(t("回到审查结论"),()=>{
@@ -567,8 +582,8 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
           !isMessage && h('span',{class:'th-actor'},workerEvents.has(e.type) && e.task ? 'Worker' : 'SuperAgent'),
           signal && h('span',{class:'th-signal '+signal.tone},feedbackLabel(signal.tone)),
           !isMessage && eventRecords(e)),
-        h('div',{class:'life-flex th-meta'},
-          h('div',{class:'life-flex th-facts'},
+        h('div',{class:'qa-flex th-meta'},
+          h('div',{class:'qa-flex th-facts'},
             h('b',{},info.title),
             info.status && h('span',{class:'th-tag '+(info.tone||'')},info.status),
             taskLabel(e),
@@ -580,7 +595,7 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
             isMessage && !e.background && assigned.size>0 && !assigned.has(e.seq) && h('span',{class:'th-tag warn'},t("未找到单独派发记录")))),
         e.change && h('strong',{class:'th-change'},e.change.change),text,
         excerpt && h('details',{class:'th-visible'},h('summary',{},t("Router 在上下文中读到的片段")),excerpt),
-        isMessage && h('div',{class:'life-flex th-row-tools'},sourceLinks(e)),
+        isMessage && h('div',{class:'qa-flex th-row-tools'},sourceLinks(e)),
         check && checkView(e,check)));
     card.style.order=sequence.get(e.id);
     elements.set(e.id,card);

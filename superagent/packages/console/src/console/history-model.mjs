@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { clip } from './instance.mjs';
-import { digest } from './quality-episode.mjs';
-import { checkText, inferStep, invalidAssessment as fail } from './quality-judge.mjs';
+import { checkText, inferStep, invalidAssessment as fail } from './history-ark.mjs';
 import { decisionEvidence, evidenceIndex, historyTimeline, observation, relatedMessages } from './history-timeline.mjs';
-import { omit, ordered } from './history-text.mjs';
+import { digest, omit, ordered } from './history-text.mjs';
 
 // Each request is independent. Explain the product and the evidence boundary
 // in every phase, without importing later facts into an earlier decision.

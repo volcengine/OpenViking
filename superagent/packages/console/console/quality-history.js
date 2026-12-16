@@ -4,7 +4,6 @@
 import { t } from './i18n.js';
 import { historyHref, rangeFields, localDay, workerSelection } from './quality-range.js';
 import { isFeedback, isPriority } from './quality-rules.js';
-import { analysisError } from './quality-analysis.js';
 import { arkSession, modelSettings } from './quality-settings.js';
 import { contextGroups, contextSource, journeyTrack } from './quality-context.js';
 import { actorName, assessmentStatus, conversationLabel, factLabel, latestResponse, recordedProgress, stamp } from './quality-history-timeline.js';
@@ -20,7 +19,7 @@ function errorText(code,problem) {
     enum:t("模型返回了不支持的选项"),seeds:t("模型没有识别所选消息对应的任务"),
     citations:t("模型未按要求列出引用编号"),evidence:t("模型引用了本次材料中没有的记录"),
     action:t("模型没有引用当前动作"),input:t("模型没有引用当前动作对应的消息"),
-  })[problem] ?? analysisError(code);
+  })[problem] ?? t("模型回答的格式或引用有误");
   return ({history_scope:t("这段时间里没有找到可分析的消息，请检查日期和消息序号。"),
     invalid_analysis:t("任务历程请求无效，请刷新页面后重新打开一条消息。"),
     history_unavailable:t("当前实例缺少区分会话和话题所需的记录。"),
@@ -28,7 +27,14 @@ function errorText(code,problem) {
     history_too_large:t("相关记录过多，请缩短日期范围再试。"),
     history_storage:t("本地分析目录不可用。"),history_failed:t("未能完成审查，请检查网络、模型和本地保存目录。"),
     study_changed:t("分析方式已变化，以下为之前保存的结果。"),
-    timeout:t("方舟请求超时，请稍后重试。"),analysis_not_found:t("找不到这份任务历程。")})[code] ?? analysisError(code);
+    invalid_study:t("已有分析文件无法读取或版本不匹配，请先备份并检查文件。"),
+    analysis_not_found:t("找不到这份任务历程。"),analysis_busy:t("当前数据正在预览或分析，请稍后刷新。"),
+    analysis_key_required:t("请填写方舟 API Key。"),invalid_configuration:t("请填写 ep- 开头的火山方舟接入点 ID。"),
+    preview_expired:t("分析材料已过期，请重新打开这条消息。"),
+    http_400:t("模型请求参数无效"),http_401:t("模型密钥无效"),http_403:t("没有模型访问权限"),
+    http_404:t("模型不可用"),http_429:t("模型请求受限，请稍后再试"),
+    timeout:t("方舟请求超时，请稍后重试。"),forbidden:t("仅本机直连的控制台可发起分析。"),
+  })[code] ?? t("操作未完成，请检查连接并重试。");
 }
 
 export function historySamples(data) {
@@ -140,7 +146,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
               !e.seqs.includes(m.seq) && t("之前的回复")+' · ',factLabel(e),' ',e.task,e.text ? ' · '+e.text:'')));
           } catch(e) { node.replaceChildren(onError(e)); }
         };
-        return h('div',{class:'th-candidate'},details,h('div',{class:'life-intent'},m.text));
+        return h('div',{class:'th-candidate'},details,h('div',{class:'th-excerpt'},m.text));
       }));
       if (shown.length>limit) list.append(button(t("再看 30 条"),()=>{limit+=30;draw();}));
       if (!shown.length) list.append(h('div',{class:'empty'},t("没有符合筛选条件的消息")));
@@ -182,7 +188,6 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
         issue.textContent=mismatch ? t("请使用原接入点 {0}。",data.resume.model) : '';
         launch.disabled=posting || busy(job) || !config.valid() || !config.hasKey() || !!mismatch;
       }
-      config.onKeyChange(check);
       check();
       modal(t("分析任务"),h('div',{class:'qa-run-body th-run'},
         h('strong',{},ids(data.seqs),' · ',data.groups.map(g=>conversationLabel(g,g.room)).join(' · ')),
@@ -275,7 +280,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
 
   let page=0;
   const search=h('input',{type:'search',placeholder:t("查找消息或序号"),'aria-label':t("查找消息或序号")});
-  const list=h('div',{class:'life-list'}),pager=h('div',{class:'qa-pager'}),filters=h('div',{class:'seg-pill'});
+  const list=h('div',{class:'th-entries'}),pager=h('div',{class:'qa-pager'}),filters=h('div',{class:'seg-pill'});
   const tabs=[['matches',t("规则命中")],['audit',t("未命中抽查")],['saved',t("已分析")]];
   const direct=h('button',{type:'submit',class:'btn small'},t("打开消息"));
   const find=h('form',{class:'th-search',onsubmit:e=>{
@@ -324,9 +329,9 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
       else void select(r.seq);
     };
     return h('div',{class:'th-entry'},
-      h('button',{type:'button',class:'life-row','aria-pressed':String(selected),onclick:open},
-        h('div',{class:'life-flex'},h('b',{},saved?ids(r.seqs):'#'+r.seq),h('time',{},time(saved?r.createdAt:r.received,{date:true}))),
-        h('div',{class:'life-intent'},content),h('div',{class:'life-flex'},h('span',{class:'muted'},label)),
+      h('button',{type:'button',class:'th-entry-button','aria-pressed':String(selected),onclick:open},
+        h('div',{class:'qa-flex'},h('b',{},saved?ids(r.seqs):'#'+r.seq),h('time',{},time(saved?r.createdAt:r.received,{date:true}))),
+        h('div',{class:'th-excerpt'},content),h('div',{class:'qa-flex'},h('span',{class:'muted'},label)),
         goal?.issue && h('div',{class:'th-list-issue'},goal.issue)));
   }
   function drawList() {
@@ -385,7 +390,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
     const link=seq=>button('#'+seq,()=>currentTimeline.jump('M'+seq),'th-ref');
     return h('details',{class:'th-analysis-meta'},
       h('summary',{},t("分析依据与用量")),
-      goal && h('div',{class:'life-flex'},t("关联消息"),goal.main.map(link)),
+      goal && h('div',{class:'qa-flex'},t("关联消息"),goal.main.map(link)),
       h('div',{},localDay(item.start),' – ',localDay(item.end-1),' · ',stamp(item.createdAt)),
       h('div',{},[typeof item.source==='string' && item.source || item.model,
         t("已调用 {0} 次",item.calls),n(item.tokens)+' Token'].join(' · ')));
@@ -441,7 +446,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
       if (!live() || revision!==selection) return;
       const holder=h('div',{class:'th-fallback'});
       detail.replaceChildren(h('div',{class:'panel th-blank'},onError(e),
-        e.code==='history_scope' && range!==30 && h('a',{class:'life-link',href:historyHref(30,params)},t("在最近 30 天内查看")),
+        e.code==='history_scope' && range!==30 && h('a',{class:'qa-link',href:historyHref(30,params)},t("在最近 30 天内查看")),
         button(t("重试"),()=>select(seq,{fresh:true}))),holder);
       holder.append(reader(params,seq,{alive:()=>live() && holder.isConnected}));
     } finally {
@@ -490,7 +495,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
             h('div',{class:'th-byline'},'#'+active,' · ',t("记录截至 {0}",stamp(item.end-1)),
               ' · ',t("分析于 {0}",stamp(item.createdAt)),
               typeof item.source==='string' && item.source && ' · '+item.source)),
-          h('div',{class:'life-flex th-review-actions'},repeat,button(t("删除"),remove,'btn small ghost th-remove'))),
+          h('div',{class:'qa-flex th-review-actions'},repeat,button(t("删除"),remove,'btn small ghost th-remove'))),
           item.goals.length>1 && h('label',{class:'th-goal'},t("切换用户目标"),picker),
           !goal && h('p',{},t("根据当前对话无法确定用户要完成的事。请核对原话。")),
           !items.some(r=>r.id===item.id) && h('div',{class:'th-alert'},t("此任务不在当前筛选日期内，仍显示原审查结果。")),

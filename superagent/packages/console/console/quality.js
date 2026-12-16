@@ -3,10 +3,8 @@
 
 import { t } from './i18n.js';
 import { datePicker, periodText } from './quality-dates.js';
-import { historyHref, localDay, qualityHref, screeningHref } from './quality-range.js';
-import { screeningResults, screeningSummary } from './quality-life.js';
-import { analysisControls } from './quality-analysis.js';
-import { auditLimit, intersection, isFeedback, matchesRule, ruleGroup, ruleTree, semanticRules } from './quality-rules.js';
+import { historyHref, localDay, qualityHref } from './quality-range.js';
+import { auditLimit, matchesRule, ruleGroup, ruleTree, semanticRules } from './quality-rules.js';
 
 const size = 12;
 const number = n => n.toLocaleString();
@@ -65,7 +63,7 @@ export function explain(key, value) {
 
 function ruleHint(key) {
   switch (key) {
-    case 'feedbackAll': return t("汇总可能的不满、纠正、催问和要求停止或接管的消息，每条只算一次。模型分别检查用户反馈前后的处理。");
+    case 'feedbackAll': return t("汇总可能的不满、纠正、催问和要求停止或接管的消息，每条只算一次。");
     case 'complaint': return t("真人私聊、单独提及助手或回复助手时，检查消息前 500 个字符中的“听不懂”“答非所问”等表达。转述或请求解释也可能命中。");
     case 'feedback': case 'correction': case 'repeatCorrection': case 'takeover':
       return t("先看用户在跟谁说话、说了什么。再结合之前的请求、回复和操作，判断用户是否在反馈助手的问题。");
@@ -190,35 +188,11 @@ export function ruleLabels() {
   };
 }
 
-export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, time, duration, data, query, range,
-  client, access, refresh, isCurrent }) {
+export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, time, duration, data, query, range }) {
   const names = ruleLabels();
-  const study = data.lifecycleStudy;
-  const studyKey = data.study || '';
-  const linkResult = (n,filters) => screeningHref(n,{study:studyKey,...filters});
-  const analyzed = new Map((study?.rows ?? []).map(row => [row.seq,row]));
-  let expanded = query.has('match');
-  const journeyHref = row => access && client?.history && ['group','p2p'].includes(row.chatType)
+  const journeyHref = row => ['group','p2p'].includes(row.chatType)
     ? historyHref(range,{seq:row.seq}) : '#/task-history/seq/'+row.seq;
-  const historyLink = row => h('a',{class:'qa-journey',href:journeyHref(row)},t("任务历程"));
-  const analysis = analysisControls({h,client,access,range,instanceName,time,data,refresh,isCurrent});
-  const choices = data.studies ?? [];
-  const models = (choices.length > 1 || (studyKey && !choices.some(c=>c.id===studyKey))) ? h('select',{class:'qa-studies','aria-label':t("查看模型结果"),
-    onchange:event => {
-      const params = new URLSearchParams(location.hash.split('?')[1]);
-      if (event.target.value) params.set('study',event.target.value);
-      else params.delete('study');
-      params.delete('seq');
-      location.hash = '#/quality'+(params.size ? '?'+params : '');
-    }},
-    studyKey && !choices.some(c=>c.id===studyKey) && h('option',{value:studyKey,selected:true},t("未找到模型结果")),
-    choices.map(c=>h('option',{value:c.id,selected:c.id===studyKey},c.model))) : null;
   const head = pageHead(t("质量分析"),[instanceName,periodText(data,time)],datePicker(h,range,data));
-  const summary = () => screeningSummary({h,study,range,studyKey});
-  const strip = h('div',{class:'qa-switch qa-model-bar'},
-    expanded ? h('strong',{},t("规则与模型对照")) : summary(),
-    h('div',{class:'life-flex'},models,analysis.cleanup,analysis.settings,analysis.trigger));
-  const comparison = h('div',{class:'qa-comparison'});
   const samples = [...data.rows,...(data.audit ?? [])];
   const counts = {...data.counts,all:data.candidates,controls:data.controls,audit:data.audit?.length ?? 0};
   const tree = ruleTree(counts,available);
@@ -233,7 +207,7 @@ export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, ti
   let showEmpty = query.get('empty') === '1';
   if (selected !== 'all' && !counts[selected]) showEmpty = true;
   let page = Math.max(1, Number.parseInt(query.get('page'),10) || 1);
-  const search = h('input', { type:'search', value:expanded ? '' : query.get('q') ?? '', placeholder:t("搜索序号、会话或消息"), 'aria-label':t("搜索序号、会话或消息") });
+  const search = h('input', { type:'search', value:query.get('q') ?? '', placeholder:t("搜索序号、会话或消息"), 'aria-label':t("搜索序号、会话或消息") });
   const panel = h('section', { class:'panel qa-panel' });
   const queue = h('section', { class:'panel qa-queue' });
   const results = h('div', {});
@@ -241,13 +215,7 @@ export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, ti
   const heading = h('div', { class:'qa-heading', 'aria-live':'polite' });
 
   function updateUrl() {
-    if (expanded) {
-      expanded = false;
-      comparison.replaceChildren();
-      strip.firstElementChild.replaceWith(summary());
-    }
     const params = new URLSearchParams();
-    if (studyKey) params.set('study',studyKey);
     if (selected !== 'all') params.set('rule',selected);
     if (showEmpty) params.set('empty','1');
     if (page > 1) params.set('page',page);
@@ -291,8 +259,7 @@ export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, ti
     panel.replaceChildren(
       h('div',{ class:'panel-head' },h('div',{ class:'qa-heading' },h('h2',{},t("规则筛选")),
         h('span',{ class:'muted' },t("命中 {0} / {1} 条规则",rules.filter((r) => r.count).length,rules.length)),
-        h('span',{class:'qa-key'},t("实线有明确记录，虚线需结合对话判断")),
-        analysis.openFiltered && h('span',{class:'muted'},t("选择规则后，可批量分析筛选结果。"))),
+        h('span',{class:'qa-key'},t("实线有明确记录，虚线需结合对话判断"))),
       h('label',{},show,t("显示未命中规则"))),
       h('div',{ class:'qa-tree' },
         h('div',{ class:'qa-root' },
@@ -317,44 +284,31 @@ export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, ti
     const context = reviewSelectionHref({connector:row.connector,chat:row.chat,view:'all'},null,row);
     const color = key => 'qa-' + ruleGroup(key);
     const flags = rules.filter(({key}) => Object.hasOwn(row.flags,key));
-    const result = analyzed.get(row.seq);
+    const journey = journeyHref(row);
     const task = Object.values(row.flags).find((v) => v?.task && v.round);
     return h('article',{ class:'qa-case' },
       h('div',{class:'qa-case-body'},
         h('div',{ class:'qa-meta' },h('b',{},'#'+row.seq),h('span',{},time(row.received,{date:true})), h('span',{},row.name || row.chat),
           row.threaded ? h('span',{class:'chip'},t("话题")) : null),
-        h('a',{ class:'qa-preview',href:journeyHref(row) },row.text || t("任务历程")),
+        h('a',{ class:'qa-preview',href:journey },row.text || t("任务历程")),
         flags.map(({key}) => h('div',{ class:'qa-reason '+color(key) },
           h('button',{class:'qa-badge',onclick:() => choose(key)},names[key]),explain(key,row.flags[key]))),
         row.audit && h('span',{class:'muted'},names.audit),
         row.controlFor && h('div',{class:'muted'},t("与 #{0} 匹配的未命中样本",row.controlFor))),
       h('div',{class:'qa-actions'},
-        historyLink(row),
-        result?.feedback && h('a',{class:'life-link',href:linkResult(range,{seq:row.seq})},
-          result.feedback.verdict === 'risk' ? t("查看之前哪里可能出错 ›") : t("查看之前的回复 ›")),
-        result && h('a',{class:'life-result '+intersection(result),href:linkResult(range,{seq:row.seq})},
-          ({both:t("这次可能有问题 ›"),disputed:t("复查未确认 ›"),unknown:t("模型证据不足 ›")})[intersection(result)] ?? t("查看这次分析 ›")),
+        h('a',{class:'qa-journey',href:journey},t("任务历程")),
         row.chat && h('a',{href:context},t("原会话")),
         task && h('a',{href:'#/task-history/task/'+encodeURIComponent(task.task)+'/'+encodeURIComponent(task.round)},task.task+' · '+t("第 {0} 轮",task.round)),
         row.trace && h('a',{href:'#/activity/'+row.seq},t("看轨迹"))));
   }
   function drawRows(initial = false) {
     const rows = filtered();
-    analysis.setSelection?.(rows,names[selected],selected !== 'all' || !!search.value);
     const pages = Math.max(1,Math.ceil(rows.length/size));
     page = Math.min(pages,page);
     const go = (n) => { page=n; drawRows(); queue.scrollIntoView({block:'start'}); };
-    const linked = rules.some(r => r.key === selected) ? rows.filter(r => analyzed.has(r.seq)) : [];
-    const clues = rows.filter(r=>isFeedback(r.flags));
-    const traced = clues.filter(r=>analyzed.get(r.seq)?.feedback).length;
     heading.replaceChildren(h('h2',{},names[selected]),h('span',{class:'chip'},t("{0} 条消息",rows.length)),
       ...(rules.some(r=>r.key === selected) ? [h('span',{class:'muted'},
         semanticRules.has(selected) ? t("可能命中，请结合对话确认") : t("有记录，需核实是否影响用户"))] : []),
-      ...(analysis.openFiltered && rows.length ? [h('button',{type:'button',class:'btn small primary',
-        onclick:() => analysis.openFiltered(rows,names[selected])},t("分析筛选结果"))] : []),
-      ...(clues.length ? [h('span',{class:'muted'},t("可能的反馈 {0} 条 · 已检查 {1} 条",clues.length,traced))] : []),
-      ...(linked.length ? [h('a',{class:'life-link',href:linkResult(range,{rule:selected,q:search.value})},
-        t("查看 {0} 条模型分析 ›",linked.length))] : []),
       ...(selected !== 'all' || search.value ? [button('all','qa-reset',t("清除筛选"))] : []));
     const hint = ruleHint(selected);
     results.replaceChildren(...(hint ? [h('div',{class:'panel-foot'},hint)] : []),
@@ -364,17 +318,11 @@ export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, ti
     if (pages > 1) results.append(h('div',{class:'panel-foot qa-pages'},
       h('button',{class:'btn small',disabled:page === 1,onclick:() => go(page-1)},t("上一页")),
       page+' / '+pages,h('button',{class:'btn small',disabled:page === pages,onclick:() => go(page+1)},t("下一页"))));
-    if (!initial || !expanded) updateUrl();
+    if (!initial || query.has('page')) updateUrl();
   }
   search.addEventListener('input',() => { page=1; drawRows(); });
   queue.append(h('div',{class:'panel-head'},heading,search),results);
   drawTree();
   drawRows(true);
-  if (expanded) comparison.append(h('div',{class:'qa-results'},
-    screeningResults({h,study,query,range,time,reviewSelectionHref,names,explain,analysis,studyKey,linkResult,historyLink})));
-  return [head,
-    h('div',{class:'qa num'},strip,analysis.panel,comparison,
-      panel,
-      performancePanel(h,data,duration),switches,
-      queue)];
+  return [head,h('div',{class:'qa num'},panel,performancePanel(h,data,duration),switches,queue)];
 }

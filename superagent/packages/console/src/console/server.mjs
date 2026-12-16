@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gzip as gzipCallback } from 'node:zlib';
 import { createConsoleApi } from './api.mjs';
-import { analysisRoute } from './quality-jobs.mjs';
+import { historyRoute } from './history-service.mjs';
 import { createRemoteSources } from './remote-sources.mjs';
 
 const gzip = promisify(gzipCallback);
@@ -173,7 +173,7 @@ export async function createConsoleServer({
   async function respond(request) {
     if (!apiKey && !isLocalRequest(request, server.address().port)) return { status: 403, body: { error: 'forbidden' } };
     const url = new URL(request.url, 'http://localhost');
-    const analysis = analysisRoute.exec(url.pathname);
+    const analysis = historyRoute.test(url.pathname);
     const localAnalysis = analysis && qualityAnalysis && LOOPBACK.includes(host === '::1' ? '[::1]' : host);
     if (request.method !== 'GET' && request.method !== 'HEAD' && ((readOnly && !localAnalysis) || request.method !== 'POST')) {
       return { status: 405, body: { error: 'method_not_allowed' } };
@@ -201,7 +201,7 @@ export async function createConsoleServer({
         if (!localAnalysis || !isLocalRequest(request,server.address().port) ||
             (request.method === 'POST' && !request.headers.origin)) return {status:403,body:{error:'forbidden'}};
         if (url.search) return {status:400,body:{error:'invalid_query'}};
-        if (request.method !== (analysis[2] ? 'POST' : 'GET')) return {status:405,body:{error:'method_not_allowed'}};
+        if (request.method !== 'POST') return {status:405,body:{error:'method_not_allowed'}};
       }
       if (sourceRoute) {
         if (request.method === 'GET') return remoteSources.handle(url);
@@ -215,15 +215,12 @@ export async function createConsoleServer({
       }
       if (request.method === 'POST') {
         if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] || '')) return { status: 415, body: { error: 'json_required' } };
-        // Local analysis can carry an entire date range of integer message IDs.
-        // Keep the ordinary request budget for all other Console routes.
-        const limit = analysis && ['counts','preview','start'].includes(analysis[2]) ? 8 * 1024 * 1024 : BODY_LIMIT;
         const chunks = [];
         let size = 0;
         for await (const chunk of request) {
           chunks.push(chunk);
           size += chunk.length;
-          if (size > limit) return { status: 413, body: { error: 'body_too_large' } };
+          if (size > BODY_LIMIT) return { status: 413, body: { error: 'body_too_large' } };
         }
         let body;
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return { status: 400, body: { error: 'invalid_json' } }; }

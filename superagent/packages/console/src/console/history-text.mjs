@@ -1,11 +1,32 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { addressedTo, maskText } from './quality-episode.mjs';
+import { createHash } from 'node:crypto';
+import { redactSensitive } from '../../../daemon/src/logger.mjs';
+import { clip } from './instance.mjs';
+import { addressedTo } from './quality-facts.mjs';
 import { outboxText } from './text.mjs';
 
+export const digest = (data) => createHash('sha256').update(JSON.stringify(data)).digest('hex');
 export const ordered = (a,b) => a.at-b.at || (a.activity ?? 0)-(b.activity ?? 0) || a.id.localeCompare(b.id,'en',{numeric:true});
 export const omit = '[敏感片段已省略]';
+
+export function maskText(value, limit = 300) {
+  const s = String(value ?? '');
+  if (/-----BEGIN [\w ]*PRIVATE KEY|(?:\b(?:AKLT|AKIA|ASIA)[A-Z0-9]{12,})|(?:密钥|口令|密码|令牌|secret|token|password|api[_ -]?key|access[_ -]?key)\s*[:=：]\s*["']?[^\s]{5,}/i.test(s)) return omit;
+  return clip(redactSensitive(s)
+    .replace(/(?:https?|viking|ssh|file):\/\/[^\s）)\]】>]+/gi, '[链接]')
+    .replace(/\/(?:Users|home|root|private|tmp|var|mnt|data)\/[^\s，。；]+/g, '[路径]')
+    .replace(/[a-z]:\\[^\s]+/gi, '[路径]')
+    .replace(/\b(?:om|oc|ou|on|omt|cli|img|file|u|ark|sk|ghp)[_-][A-Za-z0-9._-]{5,}/gi, '[标识]')
+    .replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, '[邮箱]')
+    .replace(/\b(?:[a-z0-9-]+\.)+(?:cn|com|net|org|io|internal|ai|dev)\b(?:\/\S*)?/gi,'[域名]')
+    .replace(/@(?:_user_\d+|[\p{L}\p{N}_.-]+)/gu, '@成员')
+    .replace(/(?:Bearer|Basic)\s+[a-z0-9_+.=/-]+/gi,'[凭据]')
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b|\d{7,}|[a-z0-9+_=-]{28,}/gi, '[标识]')
+    .replace(/[\u0000-\u001f\s]+/g, ' ').trim(), limit);
+}
+
 export function cleanText(value, names, max = 700) {
   let text = maskText(value,max);
   for (const name of names) {
@@ -19,7 +40,7 @@ export function cleanText(value, names, max = 700) {
 }
 
 // Only visible text, never card URLs, hidden action values, file paths, drafts
-// or arbitrary JSON. The single-message study intentionally keeps its old label.
+// or arbitrary JSON.
 export function visibleReply(payload) {
   const c = payload?.content;
   if (c?.type !== 'card') return {text:outboxText(payload),file:c?.type === 'file'};

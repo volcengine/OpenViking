@@ -3637,15 +3637,14 @@ async function renderTaskHistory(seq) {
   const alive=()=>state.seq===seq;
   const query=new URLSearchParams(location.hash.split('?')[1]);
   const [kind,value,round]=state.path;
-  const access=await instance.analysis?.status().catch(()=>null);
-  if (!alive()) return;
-  const back=h('a',{class:'life-link th-original',href:'#/router-review'},t("原会话"));
+  const client=instance.analysis?.history;
+  const back=h('a',{class:'qa-link th-original',href:'#/router-review'},t("原会话"));
   const empty=message=>show(pageHead(t("任务历程"),[instanceName()],back),
     h('div',{class:'panel qa-run-body',role:'alert'},message));
   const identity=kind ? {kind,value,round:round?Number(round):undefined} :
     query.has('seq') ? {kind:'seq',value:query.get('seq')} : null;
   let result;
-  if (access && kind && value) {
+  if (client && kind && value) {
     const lookup=kind==='task' ? {task:value,round:identity.round} : {seq:value};
     try { result=await instance.reviewCase({...lookup,phase:'before'}); }
     catch { /* The evidence reader reports missing or invalid identities. */ }
@@ -3662,7 +3661,7 @@ async function renderTaskHistory(seq) {
       }
     }
   }
-  if (!access || kind && !result?.anchor) {
+  function showRecords() {
     if (!identity) return empty(t("此来源仅支持查看决策记录。请从本机实例或只读归档分析任务。"));
     const record=renderReviewPage({instance,identity,alive,initialResult:result,onLoad:({scope,anchor})=>{
       if (scope.connector && scope.chatId && anchor.at) back.href=reviewSelectionHref({
@@ -3670,11 +3669,10 @@ async function renderTaskHistory(seq) {
       },'',anchor);
     }});
     show(pageHead(t("任务历程"),[instanceName(),t("已有记录")],back),record);
-    return;
   }
+  if (!client || kind && !result?.anchor) return showRecords();
   let range = pageRange(query);
   if (!range) return empty(t("日期范围无效，请检查开始日期和结束日期。"));
-  const client = instance.analysis.history;
   let initial;
   try {
     initial = await client({action:'list', ...rangeFields(range)});
@@ -3684,8 +3682,10 @@ async function renderTaskHistory(seq) {
       if (range !== defaultDays) initial = await client({action:'list', ...rangeFields(range)});
     }
   } catch (err) {
-    if (alive()) empty(errorText(err));
-    return;
+    if (!alive()) return;
+    // Shared listeners and older Consoles still allow reading decision records.
+    if ([403,404,405].includes(err.status)) return showRecords();
+    return empty(errorText(err));
   }
   if (!alive()) return;
   const actions=h('div',{class:'th-page-actions'},back);
@@ -3695,7 +3695,7 @@ async function renderTaskHistory(seq) {
       instance,identity:{kind:'seq',value:input},...options,
       initialResult:result?.anchor?.seq===input && (!options.identity || options.identity.value===value) ? result : null,
     }),
-    loadSamples:()=>instance.quality(range,null,'rules'),
+    loadSamples:()=>instance.quality(range),
     onAnchor:href=>{ back.href=href; },
   });
   actions.append(datePicker(h,range,initial.window,true));
@@ -3844,17 +3844,15 @@ const PAGES = localized(() => ({
     const range = pageRange(query);
     const invalid = message => show(pageHead(t("质量分析"),[instanceName()]),
       h('div',{class:'panel qa-run-body',role:'alert'},message,
-        h('a',{class:'life-link',href:switchRange(defaultDays,query)},t("查看最近 {0} 天",defaultDays))));
+        h('a',{class:'qa-link',href:switchRange(defaultDays,query)},t("查看最近 {0} 天",defaultDays))));
     if (!range) return invalid(t("日期范围无效，请检查开始日期和结束日期。"));
-    const current = api();
-    const [data,access] = await Promise.all([current.quality(range,query.get('study'),query.has('match') ? '' : 'overview'),
-      current.analysis?.status().catch(() => null)]);
+    const data = await api().quality(range);
     if (seq !== state.seq) return;
     if (typeof range === 'object' && !Number.isFinite(data.availableEnd)) {
       return invalid(t("当前实例的控制台版本不支持自定义日期。"));
     }
     show(qualityView({ h, pageHead, instanceName: instanceName(), reviewSelectionHref, time, duration,
-      data, query, range, client:current.analysis, access, refresh:render, isCurrent:() => seq === state.seq }));
+      data, query, range }));
   }],
   'router-review': [t("会话"), renderRouterReview],
   'task-history': [t("任务历程"), renderTaskHistory],

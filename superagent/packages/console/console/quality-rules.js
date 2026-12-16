@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// Shared by local sampling and both dashboard views. A factual observation
-// may still be harmless. Only the meaning of a clue needs interpretation.
+// Shared by the rule tree and the task history message picker.
 const feedbackRules = ['complaint','correction','repeatCorrection','takeover','chase'];
 export const isFeedback = flags => feedbackRules.some(key => Object.hasOwn(flags ?? {},key));
 export const semanticRules = new Set([...feedbackRules,'temporary','tablePreference']);
@@ -64,16 +63,4 @@ export function ruleTree(counts,available = () => true) {
     rules:keys.map(key => ({key,count:counts[key] ?? 0}))
       .sort((a,b) => Number(available(b.key))-Number(available(a.key)) || b.count-a.count),
   }));
-}
-
-// A rule is an observation, a model result is a hypothesis. Coincidence
-// means they flagged the same input, not that their reasons agree.
-export function intersection(row) {
-  if (row.review.verdict === 'insufficient') return 'unknown';
-  if (row.review.verdict === 'risk' && row.counter?.verdict !== 'supported') {
-    return row.counter ? 'disputed' : 'unknown';
-  }
-  const hit = Object.keys(row.flags).length > 0;
-  if (row.review.verdict === 'risk') return hit ? 'both' : 'model';
-  return hit ? 'rule' : 'neither';
 }

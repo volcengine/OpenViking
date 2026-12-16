@@ -8,6 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { createConsoleClient } from '../console/client.js';
 import { createRemoteSources } from '../src/console/remote-sources.mjs';
 import { createConsoleServer } from '../src/console/server.mjs';
 
@@ -95,6 +96,15 @@ test('configured remote sources share one tunnel and allow scoped GETs only', { 
     assert.ok(requests.every(({ method, host, auth }) => method === 'GET' && host === '127.0.0.1:3737' && auth === 'Bearer remote-test-key'));
     assert.equal((await get(prefix + '/alpha/quality?days=7')).status, 200);
     assert.equal(requests.at(-1).path, '/api/instances/alpha/quality?days=7');
+    // Older remote Consoles include stored model results unless asked for rules only.
+    const client = createConsoleClient({ baseUrl: new URL(console.url).origin, source: 'staging' }).instance('alpha');
+    assert.equal(client.analysis, null);
+    await client.quality(7);
+    assert.equal(requests.at(-1).path, '/api/instances/alpha/quality?days=7&mode=rules');
+    await client.quality({ start: 100, end: 200 });
+    assert.equal(requests.at(-1).path, '/api/instances/alpha/quality?start=100&end=200&mode=rules');
+    assert.equal((await get(prefix + '/alpha/quality/analysis')).status, 404);
+    assert.equal((await get(prefix + '/alpha/quality/analysis/history')).status, 404);
     for (const route of ['/alpha/tasks', '/alpha/tasks/t1']) {
       assert.equal((await (await get(prefix + route)).json()).writable, false);
     }

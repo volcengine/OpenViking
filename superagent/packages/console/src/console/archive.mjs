@@ -41,7 +41,7 @@ try {
   const consoleServer = await createConsoleServer({
     host: '127.0.0.1', port, apiKey: null, readOnly: true,
     qualityAnalysis: {},
-    archiveWindow: { start, end: cutoff, analysisDir:path.join(archive,'analysis','lifecycle') },
+    archiveWindow: { start, end: cutoff },
     // Runtime transcript lookups stay within the snapshot's private state directory.
     env: { HOME: stateDir, OV_SUPERAGENT_CONFIG: config, OV_SUPERAGENT_TIMER_STORAGE: 'sqlite' },
     fetchImpl: async () => { throw new Error('No live services in an archive'); },

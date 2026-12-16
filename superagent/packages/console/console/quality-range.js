@@ -27,8 +27,7 @@ export function calendarRange(from,to) {
   return {start,end:next.getTime()};
 }
 
-// Both the dashboard and the CLI accept the same calendar options.
-export function dateOptions({days,from,to}) {
+function dateOptions({days,from,to}) {
   if (from !== undefined || to !== undefined) {
     return days === undefined ? calendarRange(from,to) : null;
   }
@@ -43,7 +42,6 @@ export function pageRange(query) {
 function rangeHref(page,range,filters) {
   const params = new URLSearchParams();
   const others = filters instanceof URLSearchParams ? Object.fromEntries(filters) : filters;
-  if (others.view) params.set('view',others.view);
   if (typeof range === 'number') {
     if (range !== defaultDays) params.set('days',range);
   } else {
@@ -51,19 +49,13 @@ function rangeHref(page,range,filters) {
     params.set('to',localDay(range.end-1));
   }
   for (const [key,value] of Object.entries(others)) {
-    if (!['view','days','from','to'].includes(key) && value != null && value !== '') params.set(key,value);
+    if (!['days','from','to'].includes(key) && value != null && value !== '') params.set(key,value);
   }
   return page+(params.size ? '?'+params : '');
 }
 
 export function qualityHref(range,filters = {}) {
   return rangeHref('#/quality',range,filters);
-}
-
-// The comparison expands inline on the same dashboard. Keep an explicit
-// match=all so opening a message survives refresh and clearing its filters.
-export function screeningHref(range,filters = {}) {
-  return qualityHref(range,{...filters,match:filters.match || 'all'});
 }
 
 export function historyHref(range = defaultDays,filters = {}) {
@@ -117,17 +109,18 @@ export function returnTaskHref(query) {
   return query.has('task') ? canonicalTask(new URLSearchParams(query.get('task'))) : null;
 }
 
-// Preserve bookmarks, but don't carry any screening judgments to a task.
+// Keep older bookmarks useful without forwarding retired model filters.
 export function legacyQualityHref(query) {
   const view = query.get('view');
   if (view === 'history') {
     return historyHref(pageRange(query) || defaultDays,taskSelection(query) ?? {});
   }
-  if (view !== 'lifecycle') return null;
-  const params = new URLSearchParams(query);
-  params.delete('view');
-  if (!params.get('match')) params.set('match','all');
-  return '#/quality?'+params;
+  if (view !== 'lifecycle' && !query.has('match') && !query.has('study')) return null;
+  const range = pageRange(query);
+  if (!range) return null;
+  const seq = query.get('seq');
+  if (/^[1-9]\d{0,15}$/.test(seq) && Number.isSafeInteger(Number(seq))) return historyHref(range,{seq});
+  return switchRange(range,query);
 }
 
 // A link from the message feed may point outside the rolling window. Use
@@ -150,12 +143,10 @@ export function switchRange(range,query,historyPage=false) {
     // view explains missing inputs, or shows the saved review's own dates.
     return historyHref(range,taskSelection(params) ?? {});
   }
-  params.delete('page');
-  params.delete('seq');
-  return qualityHref(range,params);
+  return qualityHref(range,{rule:params.get('rule'),empty:params.get('empty'),q:params.get('q')});
 }
 
-// GET, preview and completed jobs use either a rolling preset or an
+// A rule scan or task history uses either a rolling preset or an
 // inclusive start and exclusive end in milliseconds, never both.
 export function readRange({days,start,end}) {
   if (days !== undefined) {
@@ -179,4 +170,3 @@ export function requestRange(query) {
 }
 
 export const rangeFields = range => typeof range === 'number' ? {days:range} : {start:range.start,end:range.end};
-export const sameRange = (a,b) => a === b || (typeof a === 'object' && !!a && a.start === b?.start && a.end === b.end);

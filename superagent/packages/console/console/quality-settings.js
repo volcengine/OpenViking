@@ -5,7 +5,7 @@ import { t } from './i18n.js';
 import { validEp, validKey } from './quality-ark.js';
 import { browserStorage } from './storage.js';
 
-// One tab, across the local console's instances and analysis views. Keep
+// One tab, across the local console's instances. Keep
 // the model credential separate from the persistent console sign-in key.
 export function arkSession(store = browserStorage(() => globalThis.sessionStorage)) {
   const field = (name,valid) => ({
@@ -26,7 +26,7 @@ export function arkSession(store = browserStorage(() => globalThis.sessionStorag
 const session = arkSession();
 export const clearArkSession = () => session.clear();
 
-export function modelSettings({h,onchange,description}) {
+export function modelSettings({h,onchange}) {
   const input = (name,attrs) => h('input',{'aria-label':name,autocomplete:'off',spellcheck:'false',...attrs});
   const ep = input('EP ID',{type:'text',maxlength:96,placeholder:t("输入 ep- 开头的接入点 ID")});
   ep.value = session.ep.read();
@@ -39,15 +39,14 @@ export function modelSettings({h,onchange,description}) {
   const saved = h('span',{class:'qa-ark-saved'},t("API Key 已设置"));
   const edit = h('button',{type:'button',class:'qa-reset',onclick:()=>expand(fields.hidden)});
   const clear = h('button',{type:'button',class:'qa-reset',onclick:reset},t("清除设置"));
-  const hint = h('div',{class:'muted'},t("批量分析和任务历程共用。当前标签页刷新后保留，退出登录时清除。"));
+  const hint = h('div',{class:'muted'},t("用于任务历程分析。当前标签页刷新后保留，退出登录时清除。"));
   const panel = h('section',{class:'qa-model'},
-    h('div',{class:'life-flex qa-ark-head'},h('b',{},t("火山方舟")),endpoint,saved,
-      h('div',{class:'life-flex'},edit,clear)),
-    fields,note,hint,description && h('div',{class:'muted'},description));
+    h('div',{class:'qa-flex qa-ark-head'},h('b',{},t("火山方舟")),endpoint,saved,
+      h('div',{class:'qa-flex'},edit,clear)),
+    fields,note,hint);
   const read = () => ep.value.trim();
   const valid = () => validEp(read());
   const hasKey = () => secret.value ? validKey(secret.value.trim()) : !!session.key.read();
-  let credentialsChanged;
   function update() {
     const configured = hasKey();
     const ready = valid() && configured;
@@ -74,7 +73,6 @@ export function modelSettings({h,onchange,description}) {
     secret.removeAttribute('aria-invalid');
     expand(true);
     onchange?.();
-    credentialsChanged?.();
   }
   ep.oninput = () => {
     ep.removeAttribute('aria-invalid');
@@ -91,7 +89,7 @@ export function modelSettings({h,onchange,description}) {
     secret.removeAttribute('aria-invalid');
     session.key.write(secret.value);
     update();
-    credentialsChanged?.();
+    onchange?.();
   };
   secret.onblur = () => {
     if (secret.value && !validKey(secret.value.trim())) secret.setAttribute('aria-invalid','true');
@@ -100,13 +98,6 @@ export function modelSettings({h,onchange,description}) {
   };
   expand(!valid() || !hasKey(),false);
   return {panel,read,valid,hasKey,
-    warn() {
-      ep.setAttribute('aria-invalid','true');
-      expand(true);
-    },
-    focusEp:() => expand(true),
-    onKeyChange(fn) { credentialsChanged = fn; },
-    focus:() => { expand(true,false); secret.focus(); },
     confirmedKey() {
       // Autofill can change an input without an input event.
       if (secret.value) session.key.write(secret.value);

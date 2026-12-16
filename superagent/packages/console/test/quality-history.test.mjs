@@ -11,7 +11,7 @@ import test from 'node:test';
 import { createConsoleClient } from '../console/client.js';
 import { contextGroups } from '../console/quality-context.js';
 import { historySamples, matchingGoal, messageNumber, savedForMessage } from '../console/quality-history.js';
-import { callReceipts, eventMessages, eventSummary, featuredFeedback, messageHref, processLanes, feedbackSummary, latestResponse, recordedProgress } from '../console/quality-history-timeline.js';
+import { callReceipts, factLabel, eventMessages, eventSummary, featuredFeedback, messageHref, processLanes, feedbackSummary, latestResponse, recordedProgress } from '../console/quality-history-timeline.js';
 import { t as translate } from '../console/i18n.js';
 import { historyHref, returnTaskHref, switchRange, withTask } from '../console/quality-range.js';
 import { withDatabase } from '../src/console/instance.mjs';
@@ -19,8 +19,10 @@ import { prepareHistory } from '../src/console/history-source.mjs';
 import { localTimeline } from '../src/console/history-timeline.mjs';
 import { historyEstimate, historyFormat, studyHistory } from '../src/console/history-model.mjs';
 import { createConsoleServer } from '../src/console/server.mjs';
-import { arkEndpoint } from '../src/console/quality-config.mjs';
-import { arkJudge, inferStep } from '../src/console/quality-judge.mjs';
+import { arkEndpoint, arkJudge, inferStep } from '../src/console/history-ark.mjs';
+import { maskText } from '../src/console/history-text.mjs';
+import { arkSession } from '../console/quality-settings.js';
+import { browserStorage } from '../console/storage.js';
 
 // Cross-topic follow-ups, a quoted card, a neighbouring input which is NOT
 // the actual reply target, and multiple assignments of the same message.
@@ -1200,8 +1202,8 @@ test('one proven call can have multiple input receipts, but similar calls and un
 });
 
 async function serverFixture(t,respond) {
-  const f=fixture(t),historyDir=join(f.root,'separate'),old=join(f.root,'older'),config=join(f.root,'agents.json');
-  mkdirSync(old);
+  const f=fixture(t),historyDir=join(f.root,'separate'),old=join(f.root,'analysis','lifecycle'),config=join(f.root,'agents.json');
+  mkdirSync(old,{recursive:true});
   writeFileSync(join(old,'original.txt'),'prior analysis');
   writeFileSync(config,JSON.stringify({version:1,defaultInstance:'demo',env:{},agents:[{
     id:'demo',displayName:'Local',channel:'lark',profile:'demo',port:1,model:'mock',
@@ -1222,7 +1224,7 @@ async function serverFixture(t,respond) {
       output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(result)}]}]});
   };
   const server=await createConsoleServer({port:0,apiKey:null,host:'127.0.0.1',readOnly:true,
-    env:{HOME:f.root,OV_SUPERAGENT_CONFIG:config},archiveWindow:{start,end,analysisDir:old},
+    env:{HOME:f.root,OV_SUPERAGENT_CONFIG:config},archiveWindow:{start,end},
     qualityAnalysis:{fetchImpl,historyDir}});
   t.after(()=>server.close());
   const origin=new URL(server.url).origin;
@@ -1240,10 +1242,103 @@ async function serverFixture(t,respond) {
   return {...f,origin,client,old,historyDir,packets,call,done};
 }
 
+test('Ark settings are shared within a page session, isolated from console sign-in and clearable',()=>{
+  const values=new Map([['superagent-console-key','login']]);
+  const store={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+  const first=arkSession(store);
+  first.ep.write(' '+ep+' ');
+  first.key.write(' sample-key ');
+  const second=arkSession(store);
+  assert.deepEqual([second.ep.read(),second.key.read()],[ep,'sample-key']);
+  assert.equal(arkSession(browserStorage(()=>null)).key.read(),'');
+  second.key.write('replacement');
+  assert.equal(first.key.read(),'replacement');
+  second.clear();
+  assert.deepEqual([first.ep.read(),first.key.read()],['','']);
+  assert.deepEqual([...values],[['superagent-console-key','login']]);
+  first.ep.write('https://untrusted.invalid');
+  first.key.write('invalid key');
+  assert.deepEqual([first.ep.read(),first.key.read()],['','']);
+  const blocked=arkSession(browserStorage(()=>{throw new Error('storage blocked');}));
+  blocked.key.write('temporary');
+  assert.equal(blocked.key.read(),'temporary');
+  blocked.clear();
+  assert.equal(blocked.key.read(),'');
+});
+
+test('transport is non-streaming, fixed destination and opt-out of storage, with no tools or secret in body',async () => {
+  const prior = {state:'ok'};
+  const fetchImpl = async (url,opts) => {
+    assert.equal(url,'https://ark.cn-beijing.volces.com/api/v3/responses');
+    assert.equal(opts.headers.Authorization,'Bearer test-key');
+    assert.equal(opts.redirect,'error');
+    assert.doesNotMatch(opts.body,/test-key/);
+    const body = JSON.parse(opts.body);
+    assert.equal(body.model,ep);
+    assert.equal(body.store,false);
+    assert.equal(body.tools,undefined);
+    assert.deepEqual(body.input.map(i=>i.role),['system','user']);
+    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(prior)}]}],usage:{total_tokens:99}});
+  };
+  assert.deepEqual(await arkJudge({ep,key:'test-key',fetchImpl})('research',{context:'hello'}),{raw:prior,tokens:99});
+  assert.throws(()=>arkJudge({ep,key:''}),/invalid_configuration/);
+  assert.throws(()=>arkJudge({key:'test-key',ep:'https://invalid.test'}),/invalid_configuration/);
+  const denied = arkJudge({ep,key:'test-key',fetchImpl:async()=>new Response('private provider diagnostic',{status:403})});
+  await assert.rejects(denied('research',{}),{message:'http_403'});
+});
+
+test('task history strips private fragments before sending input or saving model text', () => {
+  assert.equal(maskText('API_key=secret-example'),'[敏感片段已省略]');
+  assert.doesNotMatch(maskText('my@example.org ou_12345789 /Users/me/notes 11.22.33.44 @someone Bearer xxxxxx'),/example|12345|Users|\.44|someone|xxxx/);
+});
+
+test('task history labels explain blocked actions and keep report and delivery states separate', () => {
+  assert.equal(factLabel({type:'blocked',state:'stale_decision'}),translate('操作被拦截')+' · '+translate('收到新消息，需要重新判断'));
+  assert.equal(factLabel({type:'decision',state:'delivered'}),translate('Router 记录')+' · '+translate('已决定发送'));
+  assert.equal(factLabel({type:'send',state:'SENT'}),translate('助手回复')+' · '+translate('已发送'));
+  assert.equal(factLabel({type:'report',state:'needs_user'}),translate('Worker 报告')+' · '+translate('需要用户补充'));
+  assert.equal(factLabel({type:'report',state:'new_code'}),translate('Worker 报告')+' · '+translate('状态未知'));
+});
+
+test('quality serves only rules and cannot run or delete a message study',async t=>{
+  const {origin,client,old,packets,call}=await serverFixture(t,()=>assert.fail('unexpected model call'));
+  const instance=client.instance('demo');
+  assert.deepEqual(Object.keys(instance.analysis),['history']);
+  const base=origin+'/api/instances/demo/quality';
+  const legacy=join(old,'lifecycle.json');
+  writeFileSync(legacy,'unreadable legacy data');
+  const data=await instance.quality(7);
+  assert.ok(data.messages>0 && data.audit.length>0);
+  for (const key of ['studies','study','lifecycleStudy','feedbackSeqs']) assert.ok(!(key in data));
+  assert.deepEqual(await (await fetch(base+'?days=7&mode=overview&study=old')).json(),data);
+  assert.equal((await fetch(base+'/analysis')).status,404);
+  for (const endpoint of ['counts','preview','start','cancel','cleanup']) {
+    const response=await fetch(base+'/analysis/'+endpoint,{method:'POST',headers:{origin,'content-type':'application/json'},
+      body:JSON.stringify({confirm:true,study:'all'})});
+    assert.equal(response.status,405,endpoint);
+  }
+  assert.equal(readFileSync(legacy,'utf8'),'unreadable legacy data');
+  assert.deepEqual((await call('list',{days:7})).items,[]);
+  assert.deepEqual(packets,[]);
+});
+
+test('a normal Console has no batch routes even when local analysis is enabled',async t=>{
+  const server=await createConsoleServer({port:0,host:'127.0.0.1',apiKey:null});
+  t.after(()=>server.close());
+  const {origin}=new URL(server.url);
+  const base=origin+'/api/instances/demo/quality/analysis';
+  for (const endpoint of ['counts','preview','start','cancel','cleanup']) {
+    const response=await fetch(base+'/'+endpoint,{method:'POST',headers:{origin,'content-type':'application/json'},body:'{}'});
+    assert.equal(response.status,404,endpoint);
+    assert.equal((await response.json()).error,'not_found');
+  }
+});
+
 test('Ark receives a strict schema limited to the IDs of each independent request',async t=>{
   const phases=new Set();
   const {call,done}=await serverFixture(t,(input,init)=>{
     const body=JSON.parse(init.body);
+    assert.equal(body.max_output_tokens,4096);
     assert.equal(body.temperature,0);
     const format=body.text.format;
     assert.equal(format.type,'json_schema');

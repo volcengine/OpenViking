@@ -7,11 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { validEp, validKey } from '../../console/quality-ark.js';
 import { readRange } from '../../console/quality-range.js';
-import { digest } from './quality-episode.mjs';
-import { arkJudge } from './quality-judge.mjs';
+import { digest } from './history-text.mjs';
+import { arkJudge } from './history-ark.mjs';
 import { qualityWindow, qualityWorker } from './quality.mjs';
 import { historyVersion, compatibleHistory, studyHistory, historyEstimate, historyFormat, historyTemperature } from './history-model.mjs';
 import { localTimeline } from './history-timeline.mjs';
+
+export const historyRoute = /^\/api\/instances\/([a-z][a-z0-9-]{0,31})\/quality\/analysis\/history$/;
 
 const reject=(code='invalid_analysis',status=400)=>{throw Object.assign(new Error(code),{code,status});};
 const token=id=>typeof id==='string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
@@ -19,8 +21,7 @@ const positive=n=>Number.isSafeInteger(n) && n>0;
 const busy=job=>job && ['running','stopping'].includes(job.state);
 const life=10*60_000;
 
-// Keep new studies separate from the source, read-only archive, prior
-// single-message results and their "clean up all" operation.
+// Task reports are stored outside the instance or read-only archive.
 function results(dir,scope) {
   const folder=path.join(dir,scope);
   const file=id=>path.join(folder,id+'.json');
@@ -155,7 +156,7 @@ export function historyService({archive,fetchImpl,historyDir=path.join(os.homedi
     if (p.resume) job.reused=checkpoint.length;
     const controller=new AbortController();
     const {signal}=controller;
-    const ask=arkJudge({ep:body.ep,key:body.key,signal,fetchImpl,maxOutputTokens:4096,
+    const ask=arkJudge({ep:body.ep,key:body.key,signal,fetchImpl,
       responseFormat:historyFormat,temperature:historyTemperature});
     const infer=async (prompt,input)=>{
       signal.throwIfAborted();

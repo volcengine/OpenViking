@@ -303,18 +303,13 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
     instance(id) {
       const base = `/api/instances/${encodeURIComponent(id)}`;
       return {
-        quality: (range,study,mode) => get(`${base}/quality`, {
+        quality: range => get(`${base}/quality`, {
           ...(range && typeof range === 'object' ? {start:range.start,end:range.end} : {days:range}),
-          study:study || undefined, mode:mode || undefined,
+          // Older remote Consoles may otherwise attach stored model reports.
+          mode:source ? 'rules' : undefined,
         }),
         analysis: source ? null : {
-          status: () => get(`${base}/quality/analysis`),
           history: options => get(`${base}/quality/analysis/history`,null,options),
-          counts: options => get(`${base}/quality/analysis/counts`,null,options),
-          preview: options => get(`${base}/quality/analysis/preview`,null,options),
-          cleanup: request => get(`${base}/quality/analysis/cleanup`,null,request),
-          start: selection => get(`${base}/quality/analysis/start`,null,selection),
-          cancel: jobId => get(`${base}/quality/analysis/cancel`,null,{jobId}),
         },
         /** @returns {Promise<Status>} */
         status: () => get(`${base}/status`),

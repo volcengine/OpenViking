@@ -7,10 +7,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { t } from '../console/i18n.js';
 import { qualityView } from '../console/quality.js';
 import { matchesRule, ruleCounts, ruleTree } from '../console/quality-rules.js';
-import { calendarRange, historyHref, historyRange, legacyQualityHref, pageRange, qualityHref, screeningHref, switchRange } from '../console/quality-range.js';
+import { calendarRange, historyHref, historyRange, legacyQualityHref, pageRange, qualityHref, switchRange } from '../console/quality-range.js';
+import { addressedTo } from '../src/console/quality-facts.mjs';
 import { qualityReader } from '../src/console/quality.mjs';
 
 function fixture(t) {
@@ -52,20 +52,21 @@ test('custom dates include both local days, keep filters and reject ambiguous li
   });
 });
 
-test('old bookmarks open the inline screening results or the task perspective, without passing judgments',()=>{
+test('old bookmarks keep message or rule context and drop model filters',()=>{
   const legacy=q=>legacyQualityHref(new URLSearchParams(q));
   assert.equal(legacy('rule=quota'),null);
-  assert.equal(legacy('view=lifecycle&days=7&seq=90&study=my-model'),'#/quality?days=7&seq=90&study=my-model&match=all');
-  assert.equal(legacy('view=lifecycle&match=model&rule=multi'),'#/quality?match=model&rule=multi');
+  assert.equal(legacy('view=lifecycle&days=7&seq=90&study=my-model'),'#/task-history?seq=90');
+  assert.equal(legacy('view=lifecycle&match=model&rule=multi'),'#/quality?rule=multi');
   assert.equal(legacy('view=history&seq=3,4&wide=1&study=old&issue=missed&rule=complaint'),
     historyHref(7,{seq:3}));
   assert.equal(legacy('view=history&days=30&run=abc&goal=2'),'#/task-history?days=30');
-  assert.equal(screeningHref(7),'#/quality?match=all');
+  assert.equal(legacy('days=30&match=model&seq=42&feedback=risk'),'#/task-history?days=30&seq=42');
+  assert.equal(legacy('days=30&match=all&study=old&q=hello&rule=complaint'),'#/quality?days=30&rule=complaint&q=hello');
   assert.equal(historyHref(7,{seq:9}),'#/task-history?seq=9');
   assert.equal(switchRange(1,'view=history&run=x&goal=2&wide=1&seq=9&at=99'),'#/task-history?days=1');
 });
 
-test('screening has one journey per message and keeps model actions at selection level', () => {
+test('the rule dashboard links each message to task history and has no model actions', () => {
   const rows = ['group', 'p2p'].map((chatType, i) => ({
     seq:i+1, chatType, chat:'chat', received:10, flags:{complaint:true},
   }));
@@ -77,11 +78,11 @@ test('screening has one journey per message and keeps model actions at selection
   }
   qualityView({
     h, pageHead:() => null, reviewSelectionHref:() => '#/router-review', time:String,
-    query:new URLSearchParams('match=all'), range:30, client:{history() {}}, access:{job:null},
+    query:new URLSearchParams(), range:30,
     data:{start:1,end:20,rows,counts:ruleCounts(rows.map(row => row.flags)),messages:2,candidates:2,
       controls:0,assigned:0,reminded:0,turns:[],search:{completed:0,failed:0}},
   });
-  assert.ok(buttons.includes(t("分析筛选结果")));
+  assert.ok(!buttons.some(text=>typeof text==='string' && /分析|模型筛查|复测|analy[sz]e|screening|retest/i.test(text)));
   assert.equal(actions.length, 2);
   assert.ok(actions.flat().every(action => action.tag === 'a'));
   const journeyLinks = actions.map(links => links.filter(link => link.class === 'qa-journey').map(link => link.href));
@@ -119,7 +120,7 @@ test('quality caches by absolute bounds and intersects them with the archive', a
   }
 });
 
-test('the rule tree and analysis selection retain every match beyond the first 4,000', async t => {
+test('the rule tree and message list retain every match beyond the first 4,000', async t => {
   const {db,agent} = fixture(t);
   db.exec(`
     WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<=4000)
@@ -222,6 +223,29 @@ test('rules sort by unique hits within each branch, retaining ties and putting u
   assert.deepEqual(branch('decision').rules.map(r => r.key),['stale','missing','nudged','sentMissing']);
   assert.equal(branch('routing').rules.at(-1).key,'returned');
   assert.deepEqual(ruleTree({}).find(g => g.id === 'routing').rules.slice(0,2).map(r => r.key),['redispatch','returned']);
+});
+
+test('address markers must belong to the exact input and cannot come from a quote', () => {
+  assert.equal(addressedTo('[chat=a event=one quote=hello mention=me]','one'),'unspecified');
+  assert.equal(addressedTo('[chat=a event=one mention=me]','two'),null);
+});
+
+test('a refused Worker setting reaches the original round without exposing the setting',async t=>{
+  const {db,agent}=fixture(t);
+  db.exec(`
+    CREATE TABLE task_rounds(task_id,round,origin_seq,opened_at_ms,ended_at_ms,outcome);
+    INSERT INTO task_rounds VALUES ('t1',1,2,20,60,'done');
+    CREATE TABLE tasks(id,round,status,asked_refused);
+    INSERT INTO activities VALUES
+      (2000,'task.asked_refused',NULL,NULL,35,'{"task":"t1","round":1,"what":"effort","value":"private-effort"}'),
+      (2001,'task.asked_refused',NULL,NULL,36,'{"task":"t1","round":2,"what":"model"}');
+  `);
+  db.close();
+  const data=await qualityReader({start:10,end:80})(agent,1);
+  assert.equal(data.counts.settingRefused,1);
+  assert.ok(!data.unavailable.includes('settingRefused'));
+  assert.deepEqual(data.rows.find(row=>row.seq===2).flags.settingRefused,{task:'t1',round:1,what:'effort',id:2000});
+  assert.doesNotMatch(JSON.stringify(data),/private-effort/);
 });
 
 test('feedback selection includes follow-ups across categories and counts overlapping clues once',()=>{

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { Worker } from 'node:worker_threads';
-import { listStudies, resultFile, studyVersion } from './quality-study.mjs';
 import { InstanceUnavailable } from './instance.mjs';
 
 export function qualityWorker(workerData) {
@@ -24,37 +23,20 @@ export function qualityWindow(archive,range,now=Date.now()) {
   return {availableEnd,availableStart,start,end};
 }
 
-// The overview and expanded results share the same validated scan. Send
-// only what's needed to count and label rows until a result is opened.
-export function qualityOverview(data) {
-  const study = data.lifecycleStudy;
-  if (!study) return data;
-  const verdict = value => value && {verdict:value.verdict};
-  const rows = study.rows.map(({seq,flags,review,counter,feedback}) => ({
-    seq, flags, review:verdict(review), counter:verdict(counter), feedback:verdict(feedback),
-  }));
-  return {...data,lifecycleStudy:{...study,rows}};
-}
-
 // A scan may visit a month of logs. Keep SQLite off the request thread and
 // coalesce concurrent reads. An immutable archive doesn't need a live TTL.
 export function qualityReader(archive) {
   const cache = new Map();
-  const read = (agent, range, study = '', rulesOnly = false) => {
-    const original = resultFile(agent.dataDir,archive);
-    const studies = rulesOnly ? [] : listStudies(original);
-    // Browsing a saved endpoint never configures a new inference.
-    if (!study && studies.length) study = studies[0].id;
-    const file = !rulesOnly && study ? resultFile(agent.dataDir,archive,study) : null;
-    const key = JSON.stringify([original,studies,range,study,file && studyVersion(file)]);
+  return (agent, range) => {
+    const key = JSON.stringify([agent.dataDir,range]);
     const now = Date.now();
     const old = cache.get(key);
     if (old && now < old.expires) return old.result;
     const {availableEnd,availableStart,start,end} = qualityWindow(archive,range,now);
     const entry = { expires: Infinity };
-    entry.result = qualityWorker({ dataDir: agent.dataDir, file, start, end, availableEnd, archive: Boolean(archive) }).then((data) => {
+    entry.result = qualityWorker({ dataDir: agent.dataDir, start, end, archive: Boolean(archive) }).then((data) => {
       if (!archive) entry.expires = Date.now() + 60000;
-      return {...data,availableStart,availableEnd,study,studies};
+      return {...data,availableStart,availableEnd};
     }).catch((error) => {
       if (cache.get(key) === entry) cache.delete(key);
       throw error;
@@ -63,6 +45,4 @@ export function qualityReader(archive) {
     cache.set(key, entry);
     return entry.result;
   };
-  read.clear = () => cache.clear();
-  return read;
 }
