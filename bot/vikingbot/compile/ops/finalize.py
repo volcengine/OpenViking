@@ -28,6 +28,7 @@ def _rejection(uri, draft):
         validate_declared_okf_markdown(uri, draft)
     except ValueError as exc:
         return str(exc)
+    return None
 
 
 def _page_entry(target, path, draft):
