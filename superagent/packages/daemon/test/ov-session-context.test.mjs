@@ -18,7 +18,7 @@ const logger = { debug() {}, info() {}, warn() {}, error() {} };
 const syncNow = (service, epoch) => service.run(async () => {
   await service.sync(await service.session(epoch), epoch, service.store.cognitionJournalHead(epoch));
 });
-function setup(t) {
+function setup(t, options = {}) {
   const store = new Store(':memory:', logger);
   const { epoch } = store.initializeCognition('codex', 'owner');
   // Latest OV with Working Memory off: a completed archive leaves no overview
@@ -49,11 +49,21 @@ function setup(t) {
   const warnings = [];
   const infos = [];
   const service = new OVSessionContext(store, client, { ...logger,
-    info: (event, fields) => infos.push({ event, ...fields }), warn: (event, fields) => warnings.push({ event, ...fields }) });
+    info: (event, fields) => infos.push({ event, ...fields }), warn: (event, fields) => warnings.push({ event, ...fields }) }, options);
   t.after(() => { service.stop(); store.close(); });
   const append = (text) => store.appendCognitionJournal({ kind: 'inbound', actor: 'user', chatId: 'chat', messageId: 'message', text });
   return { store, epoch, client, service, append, warnings, infos };
 }
+
+test('names a new session with the prefix the instance configured', async (t) => {
+  const { store, epoch, service } = setup(t, { sessionPrefix: 'dingtalk-sales' });
+  await service.session(epoch);
+  const { session_id: sessionId } = store.db.prepare('SELECT session_id FROM ov_session_sync WHERE epoch=?').get(epoch);
+  assert.match(sessionId, /^dingtalk-sales-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  await service.session(epoch);
+  assert.equal(store.db.prepare('SELECT session_id FROM ov_session_sync WHERE epoch=?').get(epoch).session_id, sessionId,
+    'the epoch keeps the session it created, whatever the prefix was');
+});
 
 test('the session survives service recreation, and history is read from the journal, never from OV', async (t) => {
   const { store, epoch, client, service, append } = setup(t);

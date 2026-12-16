@@ -92,7 +92,17 @@ clients are unaffected. How to add a runtime, and how to verify its switch
 against the real CLI, is in [OpenViking belongs to OpenViking SuperAgent](openviking-ownership.md).
 
 Each cognition epoch owns a stable, private-to-this-daemon OV session. Switching
-providers keeps that session; `/new` starts a new epoch. Rows reach it from the
+providers keeps that session; `/new` starts a new epoch. The session id is
+`<prefix>-<uuid>`, and the prefix names the IM the instance speaks rather than
+Feishu alone: it is `{connectors}` by default (every connector the instance
+runs, so a Feishu-only instance still gets `lark-<uuid>`), and
+`agents[].ovSessionPrefix` changes it with the tokens `{channel}` (the IM
+unsolicited notices go to), `{connectors}` and `{instance}` (the manifest id),
+e.g. `{channel}-{instance}` to tell two installs in one OpenViking account
+apart. OpenViking takes the id as an opaque string, the daemon keeps it in
+`ov_session_sync` and reads nothing back out of it, so a different prefix
+renames only sessions created afterwards and every epoch keeps the session it
+already has. Rows reach it from the
 idle checkpoint, in sequence, one append at a time, each waiting for its Task: in
 the background, so a long backlog (rows kept while OV was out of reach, or a
 whole journal sent to a new OpenViking) holds up nothing the agent does. Such a

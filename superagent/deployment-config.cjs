@@ -142,6 +142,7 @@ const AGENT_FIELDS = Object.freeze([
   'workspace',
   'ovConfig',
   'ovAutoRecall',
+  'ovSessionPrefix',
   'soulUri',
   'groupAddressedOnly',
   'scheduler',
@@ -184,6 +185,12 @@ const PRIVACY_CAPABILITIES = Object.freeze([
   'linkAutoGrant',
 ]);
 
+// agents[].ovSessionPrefix: the readable part of each OpenViking session id
+// (`<prefix>-<uuid>`), which names the session in OV's console and nowhere
+// else. Tokens: {channel} the IM unsolicited notices go to, {connectors} every
+// IM the instance runs, joined by `-`, {instance} the manifest id. Omitted, a
+// session is named after the instance's connectors.
+//
 // agents[].soulUri: where the instance's soul is kept (a viking:// address or an
 // absolute local file path). Setup pins it for each instance; manifests made
 // from before the uppercase default may omit it and use the former
@@ -481,6 +488,16 @@ function parseAgent(value, index, ignored) {
   if (value.ovAutoRecall !== undefined && typeof value.ovAutoRecall !== 'boolean') {
     throw new Error(`${label}.ovAutoRecall must be a boolean`);
   }
+  // Names the OpenViking session (`<prefix>-<uuid>`, config.mjs expands the
+  // tokens): `{channel}`, `{connectors}`, `{instance}` plus lowercase letters,
+  // digits and dashes.
+  if (value.ovSessionPrefix != null) {
+    const literal = typeof value.ovSessionPrefix === 'string'
+      ? value.ovSessionPrefix.replace(/\{(channel|connectors|instance)\}/g, '') : null;
+    if (literal === null || !literal || !/^[a-z0-9-]*$/.test(literal)) {
+      throw new Error(`${label}.ovSessionPrefix must use lowercase letters, digits and dashes, with optional {channel}, {connectors} and {instance}`);
+    }
+  }
   if (value.soulUri != null && (typeof value.soulUri !== 'string'
     || !(SOUL_URI.test(value.soulUri) || path.isAbsolute(value.soulUri)))) {
     throw new Error(`${label}.soulUri must be a viking:// address or an absolute file path`);
@@ -547,6 +564,8 @@ function parseAgent(value, index, ignored) {
     workspace: manifestAbsolutePath(value.workspace, `${label}.workspace`),
     ovConfig: manifestAbsolutePath(value.ovConfig, `${label}.ovConfig`),
     ovAutoRecall: value.ovAutoRecall ?? false,
+    // null: the daemon names the session after the instance's connectors.
+    ovSessionPrefix: value.ovSessionPrefix ?? null,
     soulUri: value.soulUri ?? null,
     scheduler: value.scheduler ?? 'workers',
     // Whether the router may ask a task's own worker runtime, model and
@@ -854,6 +873,9 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   Object.assign(env, openVikingAgentEnv(agent));
   // Always set, so neither the shell nor another instance's value leaks in.
   env.OV_SUPERAGENT_OV_AUTO_RECALL = agent.ovAutoRecall ? 'true' : 'false';
+  // Set or removed, so a prefix from another instance never leaks in.
+  if (agent.ovSessionPrefix) env.OV_SUPERAGENT_OV_SESSION_PREFIX = agent.ovSessionPrefix;
+  else delete env.OV_SUPERAGENT_OV_SESSION_PREFIX;
   // TODO(2027-03-01): Remove no later than this date, with the field: it only seeds listen.json's "*".
   env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;

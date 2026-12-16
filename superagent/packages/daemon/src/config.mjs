@@ -194,6 +194,36 @@ function listenJudgeEnv() {
   return Object.freeze({ api, model, baseUrl, threshold, apiKey, ...(body ? { body } : {}) });
 }
 
+// The readable part of the OpenViking session id, `<prefix>-<uuid>`: it names
+// the session in OpenViking's console and nothing reads it back. `{connectors}`
+// is every IM this instance runs, `{channel}` its main IM (the one unsolicited
+// notices go to), `{instance}` its id, so one setting names any IM, built-in or
+// external, and two installs sharing an OpenViking user stay apart.
+const OV_SESSION_PREFIX = /^[a-z][a-z0-9-]*$/;
+const OV_SESSION_PREFIX_MAX = 64;
+const OV_SESSION_PREFIX_TOKENS = new Set(['channel', 'connectors', 'instance']);
+
+function ovSessionPrefixEnv({ channel, connectors, instanceId }) {
+  const values = { channel, connectors: connectors.join('-'), instance: instanceId };
+  const template = (process.env.OV_SUPERAGENT_OV_SESSION_PREFIX ?? '').trim();
+  let prefix;
+  if (template) {
+    prefix = template.replace(/\{([^{}]*)\}/g, (token, name) => {
+      if (!OV_SESSION_PREFIX_TOKENS.has(name)) {
+        throw new Error(`OV_SUPERAGENT_OV_SESSION_PREFIX has no token ${token}; use {channel}, {connectors} or {instance}`);
+      }
+      return values[name];
+    });
+  } else {
+    // Every IM by name, unless that many do not fit: then the main one.
+    prefix = values.connectors.length <= OV_SESSION_PREFIX_MAX ? values.connectors : channel;
+  }
+  if (!OV_SESSION_PREFIX.test(prefix) || prefix.length > OV_SESSION_PREFIX_MAX) {
+    throw new Error('OV_SUPERAGENT_OV_SESSION_PREFIX must expand to 1-64 characters of lowercase letters, digits and dashes, starting with a letter');
+  }
+  return prefix;
+}
+
 function assertLoopbackHost(host) {
   if (!['127.0.0.1', '::1', 'localhost'].includes(host)) {
     throw new Error('OV_SUPERAGENT_HOST must be a loopback address');
@@ -282,6 +312,8 @@ export function getConfig() {
   if (externalConnectors.some((item) => !connectors.includes(item.id))) {
     throw new Error('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON has a connector that is not listed in OV_SUPERAGENT_CONNECTORS_JSON');
   }
+  const instanceId = process.env.OV_SUPERAGENT_INSTANCE_ID || 'default';
+  const ovSessionPrefix = ovSessionPrefixEnv({ channel, connectors, instanceId });
   // Each mailbox's account and client password, in a file only the daemon user can read.
   const emailAccounts = connectors.includes('email') ? emailAccountsEnv() : [];
   const promptDir = path.join(moduleDir, 'agent');
@@ -335,8 +367,11 @@ export function getConfig() {
     // One OpenViking tool request, bounded for the model-facing tools (the
     // faster read/list paths get half of it).
     openVikingToolTimeoutMs: intEnv('OV_SUPERAGENT_OV_TOOL_TIMEOUT_MS', 20_000, { min: 1_000, max: 120_000 }),
+    // Prefix of every OpenViking session this instance creates, so a session is
+    // named for the IM it speaks rather than for Feishu alone.
+    ovSessionPrefix,
     agentName: process.env.OV_SUPERAGENT_AGENT_NAME || process.env.OV_SUPERAGENT_INSTANCE_ID || 'Agent',
-    instanceId: process.env.OV_SUPERAGENT_INSTANCE_ID || 'default',
+    instanceId,
     timerStorage: enumEnv('OV_SUPERAGENT_TIMER_STORAGE', 'ov', ['ov', 'sqlite']),
     upgradeTarget: process.env.OV_SUPERAGENT_UPGRADE_TARGET || process.env.OV_SUPERAGENT_INSTANCE_ID || '',
     channel,

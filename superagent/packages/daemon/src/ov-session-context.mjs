@@ -232,11 +232,14 @@ export class OVSessionClient extends OVConnection {
 export class OVSessionContext {
   // `dataDir`: where `ovsa setup` leaves the owner's answer for a switch of
   // OpenViking (OV_SWITCH_FILE), and where notices for the owner go.
-  constructor(store, client, logger, { dataDir = null } = {}) {
+  // `sessionPrefix`: the readable part of a new session's id, which names it in
+  // OpenViking's console (config.mjs builds it from the instance's IM).
+  constructor(store, client, logger, { dataDir = null, sessionPrefix = 'lark' } = {}) {
     this.store = store;
     this.client = client;
     this.logger = logger;
     this.dataDir = dataDir;
+    this.sessionPrefix = sessionPrefix;
     this.barrier = Promise.resolve();
     // Retired epochs are finalized in a queue of their own (checkpoint).
     this.retiredBarrier = Promise.resolve();
@@ -306,7 +309,7 @@ export class OVSessionContext {
     if (!state) {
       const from = switched?.history === 'from-now' ? this.switchedAt ?? this.store.cognitionJournalHead(epoch) : 0;
       this.store.db.prepare('INSERT INTO ov_session_sync(epoch,session_id,identity,synced_seq,skipped_seq) VALUES (?,?,?,?,?)')
-        .run(epoch, `lark-${randomUUID()}`, this.identity, from, from);
+        .run(epoch, `${this.sessionPrefix}-${randomUUID()}`, this.identity, from, from);
       state = this.store.db.prepare('SELECT * FROM ov_session_sync WHERE epoch=?').get(epoch);
       if (switched) this.switchedTo(epoch, switched, from);
     }

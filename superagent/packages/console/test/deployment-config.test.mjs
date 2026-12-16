@@ -616,6 +616,22 @@ test('OV memory is the daemon\'s; per-line search is opt-in; any OV plugin that 
   });
 });
 
+test('an instance names its OpenViking sessions, and that prefix reaches only that instance', () => {
+  const manifest = validManifest();
+  manifest.agents[1].ovSessionPrefix = '{channel}-{instance}';
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_OV_SESSION_PREFIX: 'stale' };
+    const deployment = loadDeploymentManifest(env);
+    assert.equal(selectDeploymentAgent(deployment, 'beta').ovSessionPrefix, '{channel}-{instance}');
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_OV_SESSION_PREFIX, '{channel}-{instance}');
+    // Omitted: the daemon follows the instance's connectors.
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').ovSessionPrefix, null);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_OV_SESSION_PREFIX, undefined);
+  });
+});
+
 test('explicit silence, staged replies and natural writing are always on: their old switches load as ignored and pin nothing', () => {
   const manifest = validManifest();
   Object.assign(manifest.agents[0], { explicitSilence: true, stagedReplies: true, naturalWriting: true });
@@ -955,6 +971,11 @@ test('rejects missing and invalid manifest fields instead of guessing', () => {
       name: 'recall must be a JSON boolean',
       mutate: (manifest) => { manifest.agents[0].ovAutoRecall = 'true'; },
       error: /agents\[0\]\.ovAutoRecall must be a boolean/,
+    },
+    {
+      name: 'the session prefix is not an OV address or a name',
+      mutate: (manifest) => { manifest.agents[0].ovSessionPrefix = '{connectors}/{instance}'; },
+      error: /agents\[0\]\.ovSessionPrefix must use lowercase letters, digits and dashes/,
     },
     {
       name: 'missing daemon env',
