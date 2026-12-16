@@ -10,6 +10,10 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 
 全量备份复用普通分片的备份与下载接口，需要 ROOT。提交后返回 HTTP 202 和任务 ID。
 
+当 `full=true` 时，省略 `wait` 和 `include_vectors` 表示异步执行且包含向量。
+显式传入 `wait=true` 或 `include_vectors=false` 会返回 HTTP 400；
+允许传入 `wait=false` 和 `include_vectors=true`。
+
 | 方法 | 路径 | 输入或返回 |
 |---|---|---|
 | POST | `/api/v1/pack/backup` | JSON `{"full":true,"wait":false,"max_part_size":268435456}`；固定包含向量 |
@@ -35,19 +39,6 @@ ov task status <备份任务ID> --sudo
 
 `--sudo` 使用配置中的 `root_api_key`。CLI 异步提交备份，通过任务查询检查结果。
 Python、Go 和 TypeScript SDK 均支持异步提交备份任务。
-
-### 兼容 HTTP 接口
-
-以下仅限 ROOT 的接口保留供已有 HTTP 客户端使用。新客户端应使用上文的通用备份与下载接口。
-
-| 方法 | 路径 | 输入或返回 |
-|---|---|---|
-| POST | `/api/v1/pack/backup-full` | 可选 JSON 请求体仅包含 `max_part_size`，例如 `{"max_part_size":268435456}`；返回 HTTP 202 和已接收的任务 ID，固定包含向量 |
-| GET | `/api/v1/pack/download-full/{task_id}` | 返回已完成全量备份的有序 `result.files` 索引，包含路径、大小、SHA-256 校验值和下载路径 |
-| GET | `/api/v1/pack/download-full/{task_id}/{position}` | 以 `application/octet-stream` 流式返回一个索引文件；`position` 从 0 开始，0 对应 `full-dump.json` |
-
-`task_id` 为全量备份任务 ID。兼容下载接口与通用接口采用相同的提交者校验和产物过期规则。
-兼容备份接口不接受 `full` 或 `wait` 参数，始终异步提交。CLI 不提供单独的下载命令。
 
 ## 异步执行
 

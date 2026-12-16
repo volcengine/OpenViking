@@ -21,7 +21,6 @@ _API_KEY_ROOT_ALLOWED_PATHS = {
     "/api/v1/system/status",
     "/api/v1/system/wait",
     "/api/v1/debug/health",
-    "/api/v1/pack/backup-full",
 }
 _API_KEY_ROOT_ALLOWED_PREFIXES = (
     "/api/v1/admin",
@@ -35,11 +34,6 @@ def _api_key_root_can_access_path(path: str) -> bool:
     if path in _API_KEY_ROOT_ALLOWED_PATHS:
         return True
     if re.fullmatch(
-        r"/api/v1/pack/download-full/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:/[0-9]+)?",
-        path,
-    ):
-        return True
-    if re.fullmatch(
         r"/api/v1/pack/download/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
         r"(?:/manifest|/parts/[0-9]+)?",
         path,
@@ -50,19 +44,15 @@ def _api_key_root_can_access_path(path: str) -> bool:
     return False
 
 
-async def root_pack_check_path(request: Request) -> str:
-    """Authorize shared full-mode requests with the existing full-route policy."""
-    path = request.url.path
-    if request.method != "POST":
-        return path
-    if path == "/api/v1/pack/backup":
-        try:
-            body = await request.json()
-        except ValueError:
-            return path
-        if isinstance(body, dict) and body.get("full") is True:
-            return f"{path}-full"
-    return path
+async def root_can_access_full_backup(request: Request) -> bool:
+    """Allow ROOT to submit full backups through the shared backup endpoint."""
+    if request.method != "POST" or request.url.path != "/api/v1/pack/backup":
+        return False
+    try:
+        body = await request.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("full") is True
 
 
 def _remove_header(request: Request, name: bytes) -> None:

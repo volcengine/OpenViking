@@ -36,50 +36,6 @@ from openviking_cli.exceptions import (
 router = APIRouter(prefix="/api/v1/pack", tags=["pack"])
 
 
-class FullDumpBackupRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    max_part_size: Optional[int] = None
-
-
-@router.post("/backup-full", status_code=202)
-@require_auth_role(Role.ROOT)
-async def backup_full_dump(
-    request: Request,
-    body: Optional[FullDumpBackupRequest] = None,
-    ctx: RequestContext = Depends(get_request_context),
-):
-    result = await get_service().pack_tasks.submit(
-        "backup_full", {"max_part_size": body.max_part_size if body else None}, ctx
-    )
-    return Response(status="ok", result=result)
-
-
-@router.get("/download-full/{task_id}")
-@require_auth_role(Role.ROOT)
-async def download_full_dump_index(
-    request: Request,
-    task_id: str,
-    ctx: RequestContext = Depends(get_request_context),
-):
-    result = await get_service().pack_tasks.full_index(task_id, ctx)
-    return Response(status="ok", result=result)
-
-
-@router.get("/download-full/{task_id}/{position}")
-@require_auth_role(Role.ROOT)
-async def download_full_dump_file(
-    request: Request,
-    task_id: str,
-    position: int,
-    ctx: RequestContext = Depends(get_request_context),
-):
-    size, stream = await get_service().pack_tasks.download_full_file(task_id, position, ctx)
-    return StreamingResponse(
-        stream, media_type="application/octet-stream", headers={"Content-Length": str(size)}
-    )
-
-
 class ExportRequest(BaseModel):
     """Request model for export."""
 
@@ -253,6 +209,12 @@ async def backup_ovpack(
     if body is not None and body.full:
         if ctx.role != Role.ROOT:
             raise PermissionDeniedError("Full dump requires ROOT")
+        if "wait" in body.model_fields_set and body.wait:
+            raise InvalidArgumentError("Full backup is asynchronous; wait must be false.")
+        if "include_vectors" in body.model_fields_set and not body.include_vectors:
+            raise InvalidArgumentError(
+                "Full backup always includes vectors; include_vectors must be true."
+            )
         result = await service.pack_tasks.submit(
             "backup_full", {"max_part_size": body.max_part_size}, ctx
         )

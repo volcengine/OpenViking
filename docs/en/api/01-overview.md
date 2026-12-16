@@ -520,9 +520,6 @@ This catalog follows the routes actually mounted by the server. Each group headi
 | POST | `/api/v1/pack/import` | Import an `.ovpack` |
 | POST | `/api/v1/pack/backup` | Back up public scopes; `full=true` submits a ROOT backup of all accounts |
 | POST | `/api/v1/pack/restore` | Restore a backup package |
-| POST | `/api/v1/pack/backup-full` | Compatibility: submit a backup task for all accounts (ROOT only) |
-| GET | `/api/v1/pack/download-full/{task_id}` | Compatibility: list files of a completed full backup (ROOT only) |
-| GET | `/api/v1/pack/download-full/{task_id}/{position}` | Compatibility: download one full backup file (ROOT only) |
 | GET | `/api/v1/pack/download/{task_id}` | Download a single `.ovpack`, or list files of a multipart or full backup |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | Download `manifest.json` or `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | Download one part archive from a multi-part export or backup |

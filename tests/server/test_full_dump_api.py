@@ -89,6 +89,46 @@ async def test_full_backup_http_boundary(monkeypatch, role):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "options,expected_status",
+    [
+        ({}, 202),
+        ({"wait": False}, 202),
+        ({"include_vectors": True}, 202),
+        ({"wait": False, "include_vectors": True}, 202),
+        ({"wait": True}, 400),
+        ({"include_vectors": False}, 400),
+        ({"wait": True, "include_vectors": True}, 400),
+        ({"wait": False, "include_vectors": False}, 400),
+        ({"wait": True, "include_vectors": False}, 400),
+    ],
+)
+async def test_full_backup_http_options(monkeypatch, options, expected_status):
+    submitted = {"task_id": TASK_ID, "status": "accepted"}
+    handler = SimpleNamespace(submit=AsyncMock(return_value=submitted))
+    monkeypatch.setattr(pack, "get_service", lambda: SimpleNamespace(pack_tasks=handler))
+    app = _build_auth_http_test_app(
+        ResolvedIdentity(Role.ROOT, account_id="acct", user_id="admin", group_ids=()),
+        root_api_key=ROOT_KEY,
+    )
+    app.include_router(pack.router)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app),
+        base_url="http://test",
+        headers={"X-API-Key": ROOT_KEY},
+    ) as client:
+        response = await client.post("/api/v1/pack/backup", json={"full": True, **options})
+    assert response.status_code == expected_status, response.text
+    if expected_status == 202:
+        assert response.json()["result"] == submitted
+        handler.submit.assert_awaited_once()
+        assert handler.submit.await_args.args[:2] == ("backup_full", {"max_part_size": None})
+    else:
+        assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
+        handler.submit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_full_backup_task_download_and_expiry(tmp_path, monkeypatch):
     vfs = VikingFS(agfs=MockLocalAGFS(root_path=tmp_path / "store"))
     monkeypatch.setattr("openviking.server.temp_upload_store.get_viking_fs", lambda: vfs)
