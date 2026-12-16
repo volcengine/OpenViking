@@ -1,3 +1,4 @@
+import { Tooltip } from '../tooltip/index.js';
 import { InputFrame } from '../input/input-frame.js';
 import type { RefCallback } from 'react';
 import { optionText } from './collection.js';
@@ -13,13 +14,20 @@ export function SelectTrigger<V extends SelectValue>({
   multiple,
   disabled,
   renderValue,
+  valueTooltip,
   maxTagCount = 2,
   locale,
   onRemove,
   frameRef,
 }: Pick<
   SelectProps<V>,
-  'size' | 'variant' | 'multiple' | 'disabled' | 'renderValue' | 'maxTagCount'
+  | 'size'
+  | 'variant'
+  | 'multiple'
+  | 'disabled'
+  | 'renderValue'
+  | 'valueTooltip'
+  | 'maxTagCount'
 > & {
   state: SelectTriggerState<V>;
   locale: 'en-US' | 'zh-CN';
@@ -36,9 +44,14 @@ export function SelectTrigger<V extends SelectValue>({
     multiple &&
     !renderValue &&
     selectedOptions.length > 0;
-  const button = (
+  const valueId = valueTooltip ? triggerProps.id + '-value' : undefined;
+  const control = (
     <button
       {...attributes}
+      aria-describedby={
+        [attributes['aria-describedby'], valueId].filter(Boolean).join(' ') ||
+        undefined
+      }
       ref={triggerRef}
       type="button"
       className={[
@@ -52,6 +65,11 @@ export function SelectTrigger<V extends SelectValue>({
         .join(' ')}
       style={variant === 'simple' ? style : undefined}
     >
+      {valueId ? (
+        <span hidden id={valueId}>
+          {valueTooltip}
+        </span>
+      ) : null}
       <span
         className={tags ? 'ov-select__accessible-value' : 'ov-select__value'}
       >
@@ -74,6 +92,20 @@ export function SelectTrigger<V extends SelectValue>({
         />
       </svg>
     </button>
+  );
+  const button = valueTooltip ? (
+    <Tooltip
+      content={valueTooltip}
+      disabled={state.open}
+      delay={0}
+      shouldOpen={(node) =>
+        Boolean(node.querySelector('[data-truncated="true"]'))
+      }
+    >
+      {control}
+    </Tooltip>
+  ) : (
+    control
   );
   if (variant === 'simple') return button;
   const text = locale === 'zh-CN' ? zh : en;

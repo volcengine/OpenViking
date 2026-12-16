@@ -66,15 +66,25 @@ test('choosing a subdirectory limits the search and clearing restores the root',
       '.ov-file-browser-search__scope-trigger',
     );
     await click(scopeTrigger);
+    assert.ok(
+      searchModal.contains(menu()),
+      'Scope options belong to the active search dialog',
+    );
+    assert.ok(
+      scopeTrigger.parentElement.contains(menu()),
+      'The open tree stays next to the trigger inside the focus lock',
+    );
     const scopeButton = menu().querySelector('button');
     await act(async () => {
       scopeButton.focus();
-      assert.equal(document.activeElement, scopeButton);
+      assert.ok(document.activeElement === scopeButton);
       scopeButton.dispatchEvent(
         new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
       );
     });
-    assert.equal(menu(), null, 'Escape closes the scope picker');
+    assert.ok(!menu(), 'Escape closes the scope picker');
+    assert.ok(document.activeElement === scopeTrigger);
+    assert.ok(searchModal.isConnected);
     assert.equal(searchModal.querySelector('.ov-modal--exit'), null);
     await click(scopeTrigger);
 

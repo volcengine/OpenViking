@@ -1,4 +1,4 @@
-import { Select } from '@arco-design/web-react';
+import { Select, SelectOption } from '../../shared/primitives/select/index.js';
 
 import type { ExperienceViewLabels } from './types.js';
 
@@ -34,32 +34,26 @@ export function ExperienceTimeRange({
 }) {
   const current = OPTIONS.find((option) => option.days === days) ?? OPTIONS[1];
   return (
-    <Select
+    <Select<number>
+      value={[current.days]}
+      variant="simple"
       size="small"
-      bordered={false}
-      value={current.days}
-      onChange={(selected) => {
-        if (typeof selected === 'number') {
-          onChange(selected);
-        }
+      onChange={([next]) => {
+        if (next !== undefined) onChange(next);
       }}
-      triggerProps={{
-        className: 'ov-experience-dashboard__range-popover',
-        position: 'bottom',
-        autoAlignPopupWidth: false,
-      }}
-      dropdownMenuClassName="ov-experience-dashboard__range-menu"
+      popupClassName="ov-experience-dashboard__range-popover"
+      listboxClassName="ov-experience-dashboard__range-menu"
       className="ov-experience-dashboard__range-trigger"
       aria-label={t.range}
     >
       {OPTIONS.map((option) => (
-        <Select.Option
+        <SelectOption
           key={option.days}
           value={option.days}
           className="ov-experience-dashboard__range-option"
         >
           {t[option.key]}
-        </Select.Option>
+        </SelectOption>
       ))}
     </Select>
   );

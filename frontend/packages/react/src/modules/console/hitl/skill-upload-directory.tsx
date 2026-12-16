@@ -1,4 +1,9 @@
-import { Select } from '@arco-design/web-react';
+import { Tooltip } from '../../../shared/primitives/tooltip/index.js';
+import {
+  Select,
+  SelectOption,
+} from '../../../shared/primitives/select/index.js';
+import { MiddleEllipsisPath } from '../../../components/middle-ellipsis-path/index.js';
 import { useId } from 'react';
 import { FolderIcon } from '../../../icons/index.js';
 
@@ -19,24 +24,35 @@ export function SkillUploadDirectory({
   return (
     <div className="ov-viking-bot__compile-skill-upload-field">
       <span id={labelId}>{label}</span>
-      <Select
+      <Select<string>
+        valueTooltip={destination}
         aria-labelledby={labelId}
         disabled={disabled}
-        value={destination}
-        onChange={(value: unknown) =>
-          onChange(typeof value === 'string' ? value : destination)
-        }
-        renderFormat={() => (
+        value={[destination]}
+        onChange={([uri]) => {
+          if (uri !== undefined) onChange(uri);
+        }}
+        renderValue={() => (
           <span className="ov-viking-bot__compile-skill-directory">
             <FolderIcon aria-hidden="true" />
-            <span title={destination}>{destination}</span>
+            <MiddleEllipsisPath text={destination} tooltipDisabled />
           </span>
         )}
       >
         {directories.map((uri) => (
-          <Select.Option key={uri} value={uri}>
-            {uri}
-          </Select.Option>
+          <Tooltip
+            key={uri}
+            content={uri}
+            placement="right"
+            delay={0}
+            shouldOpen={(node) =>
+              Boolean(node.querySelector('[data-truncated="true"]'))
+            }
+          >
+            <SelectOption label={uri} value={uri} aria-label={uri}>
+              <MiddleEllipsisPath text={uri} tooltipDisabled />
+            </SelectOption>
+          </Tooltip>
         ))}
       </Select>
     </div>

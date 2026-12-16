@@ -90,15 +90,29 @@ test('blank targets cannot submit programmatically or advance a sequence', async
         view.container.querySelector('button[type=submit]').disabled,
         true,
       );
-      await act(async () =>
-        view.container
-          .querySelector('form')
-          .dispatchEvent(
-            new window.Event('submit', { bubbles: true, cancelable: true }),
-          ),
-      );
+      const rejectBlank = () =>
+        act(async () => {
+          view.container
+            .querySelector('form')
+            .dispatchEvent(
+              new window.Event('submit', { bubbles: true, cancelable: true }),
+            );
+        });
+      await rejectBlank();
+      const first = toastContent();
+      assert.ok(first);
+      await rejectBlank();
+      // Cross both the old notice's delayed removal and its exit animation.
+      for (const ms of [150, 350])
+        await act(
+          async () => new Promise((resolve) => setTimeout(resolve, ms)),
+        );
       assert.equal(answers.length, 0);
-      assert.ok(toastContent());
+      assert.ok(!first.isConnected);
+      assert.equal(
+        document.querySelectorAll('.arco-message-content').length,
+        1,
+      );
       if (sequence)
         assert.match(
           view.container.querySelector('[data-active-step]').textContent,

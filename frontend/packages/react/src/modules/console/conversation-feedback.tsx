@@ -1,5 +1,5 @@
 import { getFeedbackCopy } from './feedback-copy.js';
-import { useId, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { OvClientError } from '../../client/errors.js';
 import { ErrorNotification } from '../../shared/feedback/error-notification.js';
@@ -44,6 +44,7 @@ export function ConversationFeedback({
   const id = useId();
   const identity = error.cause ?? error;
   const [dismissed, setDismissed] = useState<{ identity: unknown }>();
+  const dismiss = useCallback(() => setDismissed({ identity }), [identity]);
   const notices = useMemo(
     () =>
       Object.is(dismissed?.identity, identity)
@@ -56,12 +57,7 @@ export function ConversationFeedback({
     error instanceof OvClientError &&
     error.code === 'BOT_INVALID_ATTACHMENT'
   ) {
-    return (
-      <MessageFeedback
-        notices={notices}
-        onRemove={() => setDismissed({ identity })}
-      />
-    );
+    return <MessageFeedback notices={notices} onRemove={dismiss} />;
   }
   return (
     <ErrorNotification title={title} identity={identity} error={error}>

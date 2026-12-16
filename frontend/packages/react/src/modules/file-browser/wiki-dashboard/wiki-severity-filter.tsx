@@ -1,6 +1,8 @@
-import { Select } from '@arco-design/web-react';
+import {
+  Select,
+  SelectOption,
+} from '../../../shared/primitives/select/index.js';
 
-import ChevronIcon from '../../../../../icons/svg/dashboards/filter-chevron.svg?react';
 import type { WikiConflict, WikiDashboardLabels } from './types.js';
 
 type Severity = WikiConflict['severity'] | 'all';
@@ -16,24 +18,18 @@ export function WikiSeverityFilter({
   labels: WikiDashboardLabels;
 }) {
   return (
-    <Select
-      value={value}
-      bordered={false}
+    <Select<Severity>
+      value={[value]}
+      variant="simple"
       size="small"
-      arrowIcon={<ChevronIcon aria-hidden="true" />}
-      onChange={(severity: unknown) => {
-        const match = values.find((option) => option === severity);
-        if (match) onChange(match);
+      onChange={([next]) => {
+        if (next !== undefined) onChange(next);
       }}
-      triggerProps={{
-        className: 'ov-wiki-dashboard__severity-popover',
-        position: 'bottom',
-        autoAlignPopupWidth: false,
-      }}
-      dropdownMenuClassName="ov-wiki-dashboard__severity-menu"
+      popupClassName="ov-wiki-dashboard__severity-popover"
+      listboxClassName="ov-wiki-dashboard__severity-menu"
       aria-label={`${t.severity}: ${t[value]}`}
       className="ov-wiki-dashboard__severity-filter"
-      renderFormat={() => (
+      renderValue={() => (
         <>
           <span>{t.severity}</span>
           <span className="ov-wiki-dashboard__filter-value">{t[value]}</span>
@@ -41,9 +37,9 @@ export function WikiSeverityFilter({
       )}
     >
       {values.map((severity) => (
-        <Select.Option key={severity} value={severity}>
+        <SelectOption key={severity} value={severity}>
           {t[severity]}
-        </Select.Option>
+        </SelectOption>
       ))}
     </Select>
   );

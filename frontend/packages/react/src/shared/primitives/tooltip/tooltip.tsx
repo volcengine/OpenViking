@@ -168,6 +168,21 @@ export function Tooltip({
         ? id
         : undefined),
     'aria-expanded': trigger === 'click' ? open : childProps['aria-expanded'],
+    onKeyDown: (event: React.KeyboardEvent) => {
+      // Let the trigger handle its own interactions first. A visible hint
+      // must dismiss before Escape reaches the owning dialog.
+      (childProps.onKeyDown as React.KeyboardEventHandler | undefined)?.(event);
+      if (
+        event.key === 'Escape' &&
+        trigger === 'hover' &&
+        open &&
+        !event.defaultPrevented
+      ) {
+        event.stopPropagation();
+        clearTimer();
+        change(false);
+      }
+    },
     onMouseEnter: (event: React.MouseEvent) => {
       (
         childProps.onMouseEnter as ((e: React.MouseEvent) => void) | undefined

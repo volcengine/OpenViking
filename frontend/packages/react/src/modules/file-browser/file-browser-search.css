@@ -543,11 +543,8 @@
   white-space: nowrap;
 }
 
-.ov-file-browser-search__scope-popover {
+.ov-file-browser-search__scope-popover.ov-popover {
   width: min(380px, calc(100vw - 32px));
-}
-
-.ov-file-browser-search__scope-popover .arco-popover-content {
   padding: 12px;
   border-radius: 6px;
   background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));

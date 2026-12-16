@@ -1,5 +1,7 @@
-import { Select } from '@arco-design/web-react';
-import ChevronIcon from '../../../../../icons/svg/dashboards/filter-chevron.svg?react';
+import {
+  Select,
+  SelectOption,
+} from '../../../shared/primitives/select/index.js';
 import type { WikiConflict, WikiDashboardLabels } from './types.js';
 
 type Status = WikiConflict['state'] | 'all';
@@ -17,21 +19,18 @@ export function WikiStatusFilter({
   const label = (status: Status) =>
     status === 'unfixed' ? t.pendingLabel : t[status];
   return (
-    <Select
-      value={value}
-      bordered={false}
+    <Select<Status>
+      value={[value]}
+      variant="simple"
       size="small"
-      onChange={onChange}
-      arrowIcon={<ChevronIcon aria-hidden="true" />}
-      triggerProps={{
-        className: 'ov-wiki-dashboard__severity-popover',
-        position: 'bottom',
-        autoAlignPopupWidth: false,
+      onChange={([next]) => {
+        if (next !== undefined) onChange(next);
       }}
-      dropdownMenuClassName="ov-wiki-dashboard__severity-menu"
+      popupClassName="ov-wiki-dashboard__severity-popover"
+      listboxClassName="ov-wiki-dashboard__severity-menu"
       aria-label={`${t.conflictStatusFilter}: ${label(value)}`}
       className="ov-wiki-dashboard__severity-filter ov-wiki-dashboard__status-filter"
-      renderFormat={() => (
+      renderValue={() => (
         <>
           <span>{t.conflictStatusFilter}</span>
           <span className="ov-wiki-dashboard__filter-value">
@@ -41,9 +40,9 @@ export function WikiStatusFilter({
       )}
     >
       {values.map((status) => (
-        <Select.Option key={status} value={status}>
+        <SelectOption key={status} value={status}>
           {label(status)}
-        </Select.Option>
+        </SelectOption>
       ))}
     </Select>
   );

@@ -1,4 +1,5 @@
-import { Switch, Tooltip, Select } from '@arco-design/web-react';
+import { Switch, Tooltip } from '@arco-design/web-react';
+import { Select, SelectOption } from '../../shared/primitives/select/index.js';
 
 import { PathCopyButton } from '../../shared/path-copy-button/path-copy-button.js';
 
@@ -47,6 +48,7 @@ export function PreviewHistoryControls({
   comparison?: boolean;
 }) {
   const entries = history.query.data ?? [];
+  const version = comparison ? history.base?.id : history.selected?.id;
   return (
     <div
       className={
@@ -56,21 +58,13 @@ export function PreviewHistoryControls({
       }
     >
       {comparison ? <span>{text.comparisonVersion}</span> : null}
-      <Select
+      <Select<string>
         aria-label={comparison ? text.comparisonVersion : text.selectVersion}
-        value={
-          comparison
-            ? history.base?.id
-            : history.selected?.id
-              ? (comparison ? history.base?.id : history.selected?.id)!
-              : undefined
-        }
+        value={version === undefined ? [] : [version]}
         disabled={history.query.loading || !entries.length}
-        onChange={(value: unknown) => {
-          if (typeof value === 'string') {
-            if (comparison) history.setBaseId(value);
-            else history.select(value);
-          } else if (comparison) history.setBaseId(undefined);
+        onChange={([value]) => {
+          if (comparison) history.setBaseId(value);
+          else if (value !== undefined) history.select(value);
         }}
       >
         {entries
@@ -82,14 +76,14 @@ export function PreviewHistoryControls({
               text,
             );
             return (
-              <Select.Option key={entry.id} value={entry.id}>
+              <SelectOption key={entry.id} value={entry.id}>
                 {historyVersionLabel(entry, locale)}
                 {badge ? (
                   <span className="ov-file-history__version-badge">
                     {badge}
                   </span>
                 ) : null}
-              </Select.Option>
+              </SelectOption>
             );
           })}
       </Select>

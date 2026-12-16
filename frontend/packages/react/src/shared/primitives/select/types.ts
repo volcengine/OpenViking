@@ -57,6 +57,8 @@ export interface SelectProps<V extends SelectValue = SelectValue> extends Omit<
   onChange?: (values: V[]) => void;
   onOpenChange?: (open: boolean) => void;
   onSearch?: (keyword: string) => void;
+  /** Full value for keyboard and hover feedback on clipped content. */
+  valueTooltip?: string;
   renderValue?: (selectedOptions: SelectSelectedOption<V>[]) => ReactNode;
   renderTrigger?: (state: SelectTriggerState<V>) => ReactElement;
 }

@@ -1,4 +1,4 @@
-import { Popover } from '@arco-design/web-react';
+import { Popover } from '../../shared/primitives/popover/popover.js';
 import { useId, useRef, useState } from 'react';
 import FolderIcon from '../../../../icons/svg/file-browser/search-folder-open.svg?react';
 import ChevronIcon from '../../../../icons/svg/file-browser/search-chevron-down.svg?react';
@@ -55,6 +55,7 @@ function ScopePicker({
   return (
     <div
       role="group"
+      data-ov-popover-layer=""
       className="ov-file-browser-search__scope-picker"
       onKeyDownCapture={(event) => {
         if (!open || event.key !== 'Escape') return;
@@ -65,12 +66,14 @@ function ScopePicker({
     >
       <Popover
         trigger="click"
-        position="bl"
-        popupVisible={open}
-        onVisibleChange={setOpen}
+        portalWithinModal
+        placement="bottom"
+        alignment="start"
+        role="presentation"
+        open={open}
+        onOpenChange={setOpen}
         className="ov-file-browser-search__scope-popover"
         style={{ maxWidth: 'none' }}
-        triggerProps={{ showArrow: false }}
         content={
           open ? (
             <FileBrowserSearchScopeDraft

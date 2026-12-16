@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { act, createElement as h } from 'react';
+import { waitForPopup } from './helpers/popup-dom.mjs';
 import { mount, ok, settle } from './helpers/module-dom.mjs';
 
 const { Console, OpenVikingProvider, createOvClient, presentCard } =
@@ -100,6 +101,10 @@ test('removing all suggested sources survives mode switches without reapplying s
     );
     const readsAfterRemoval = statReads;
     await host.render(frame('command'));
+    await waitForPopup(
+      () => host.container.querySelector('textarea[name="command"]'),
+      'The command editor mounts before returning to the conversation',
+    );
     assert.ok(host.container.querySelector('[id$="-conversation"]')?.hidden);
     await host.render(frame('conversation'));
     await settle();

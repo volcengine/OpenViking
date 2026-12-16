@@ -38,6 +38,7 @@ export function Select<V extends SelectValue = SelectValue>(
     onOpenChange: _onOpenChange,
     onChange: _onChange,
     renderValue,
+    valueTooltip,
     renderTrigger,
     popupFooter,
     popupClassName,
@@ -123,6 +124,7 @@ export function Select<V extends SelectValue = SelectValue>(
           multiple={multiple}
           disabled={disabled}
           renderValue={renderValue}
+          valueTooltip={valueTooltip}
           maxTagCount={maxTagCount}
           locale={locale}
           onRemove={(value) => {

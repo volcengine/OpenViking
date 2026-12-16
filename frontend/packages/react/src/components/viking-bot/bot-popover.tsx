@@ -6,6 +6,11 @@ import { useOverlayPosition } from '../../shared/primitives/overlay/use-overlay-
 import { navigatePopoverTab } from './popover-tab-navigation.js';
 import { usePortalTheme } from '../../shared/primitives/tooltip/use-portal-theme.js';
 
+// Some consuming projects still declare only the zero-argument DOM overload.
+type PopoverSurface = HTMLDivElement & {
+  showPopover(options?: { source?: HTMLElement }): void;
+};
+
 /** Private non-modal popover shared by history and the reference toolbar. */
 export function BotPopover({
   label,
@@ -29,7 +34,7 @@ export function BotPopover({
   const active = useViewActive();
   const visible = active && !disabled;
   const [open, setOpen] = useState(false);
-  const [surface, setSurface] = useState<HTMLDivElement | null>(null);
+  const [surface, setSurface] = useState<PopoverSurface | null>(null);
   const [anchorNode, setAnchorNode] = useState<HTMLSpanElement | null>(null);
   const anchor = useRef<HTMLSpanElement>(null);
   const setAnchor = useCallback((node: HTMLSpanElement | null) => {

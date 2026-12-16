@@ -175,3 +175,5 @@ Use `customOption.directoryPicker` on VikingBotInteraction or use FileTree for a
 Use `<Console />` under your Provider. For a terminal only, pass `modes={['command']}`. Choose either `chatOptions.service` for managed chat or `conversation.messages` for a host transcript. Observe shortcuts with `chatOptions.onQuickInputUsed`. Use TaskNoticeHandleContext under TaskNoticeCenter for host-managed progress.
 
 With `chatOptions.service`, call `onAccepted` when the service confirms receipt before the first event. If the stream cannot determine whether the message reached the service, throw an `Error` with `code: "BOT_DELIVERY_UNKNOWN"`. Console keeps the history and skips automatic replay of the entire batch, including earlier inputs, attachments and references.
+
+When selecting a Skill upload directory, use the arrow keys to move between options and Enter to confirm. Escape closes the list and returns focus to the field without closing the upload dialog.

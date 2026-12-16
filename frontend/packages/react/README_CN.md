@@ -166,3 +166,5 @@ import '@openviking/react/modules/console/activation-card/style.css';
 已有 Provider 时直接挂载 `<Console />`。仅终端传 `modes={['command']}`。自定义对话服务使用 `chatOptions.service`，自管消息使用 `conversation.messages`，两者互斥。快捷输入使用后通知为 `chatOptions.onQuickInputUsed`。上传进度在 TaskNoticeCenter 下读取 TaskNoticeHandleContext。
 
 使用 `chatOptions.service` 时，如果服务在首个事件前确认收到消息，请调用 `onAccepted`。若消息流无法确认是否送达，请抛出带有 `code: "BOT_DELIVERY_UNKNOWN"` 的 `Error`。Console 会保留历史记录，后续发送不会自动重发这一批消息，包括合并的旧输入、附件和引用。
+
+选择 Skill 上传目录时，用方向键移动、Enter 确认。按 Escape 会收起选项并将焦点返回目录选择框，上传弹窗保持打开。

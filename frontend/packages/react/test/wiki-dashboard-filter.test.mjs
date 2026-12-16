@@ -15,21 +15,20 @@ test('Wiki severity picker supports selection, arrows, Escape, trigger toggle an
   const trigger = view.container.querySelector('[aria-haspopup="listbox"]');
   assert.equal(Boolean(view.container.querySelector('select')), false);
   const expanded = () => trigger.getAttribute('aria-expanded') === 'true';
-  const activeOption = () =>
-    document.querySelector('[role="option"].arco-select-option-hover');
+  const activeOption = () => document.querySelector('[role="option"]:focus');
 
   await act(() => trigger.focus());
   await key(trigger, 'Enter');
   assert.equal(expanded(), true);
   assert.ok(document.querySelector('[role="listbox"]'));
-  await key(trigger, 'ArrowDown');
+  await key(document.activeElement, 'ArrowDown');
   assert.equal(activeOption()?.textContent, 'High');
-  await key(trigger, 'ArrowDown');
+  await key(document.activeElement, 'ArrowDown');
   assert.equal(activeOption()?.textContent, 'Medium');
-  await key(trigger, 'ArrowUp');
+  await key(document.activeElement, 'ArrowUp');
   assert.equal(activeOption()?.textContent, 'High');
 
-  await key(trigger, 'Enter');
+  await key(document.activeElement, 'Enter');
   await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   assert.equal(expanded(), false);
   assert.match(view.container.textContent, /High/);
@@ -40,7 +39,7 @@ test('Wiki severity picker supports selection, arrows, Escape, trigger toggle an
     document.querySelector('[aria-selected="true"]')?.textContent,
     'High',
   );
-  await key(trigger, 'Escape');
+  await key(document.activeElement, 'Escape');
   assert.equal(expanded(), false);
   await act(() => trigger.click());
   assert.equal(expanded(), true);
