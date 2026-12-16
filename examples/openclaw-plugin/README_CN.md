@@ -35,9 +35,10 @@ setup 会选择 `openviking` context-engine 槽位，并为自动召回授予对
 | `openviking__find`、`openviking__search` | 检索记忆、资源、技能。 |
 | `openviking__read`、`openviking__list` | 读取精确 `viking://` URI、浏览目录。 |
 | `openviking__remember` | 将明确的事实、偏好提交给记忆抽取。 |
-| `openviking__rule_search` | 检索当前任务适用的规则。 |
 | `openviking__session_history` | 查找、读取原始会话消息；需要显式提供 session。 |
 | `openviking__add_resource`、`openviking__add_skill` | 按服务端支持的来源导入资源、技能。 |
+
+要检查当前任务适用的规则，请按 [`openviking-rule-search` 技能](./skills/openviking-rule-search/SKILL.md) 的指引，使用已获授权的 Python SDK 或可信 HTTP 客户端，以当前请求者的身份访问同一服务端。仅靠内置 MCP 无法检查规则。
 
 调用时以宿主展示的 schema 为准。插件不再打包上传本地文件，远端服务不能直接读取 OpenClaw 所在机器的路径。
 

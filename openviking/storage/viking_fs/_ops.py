@@ -914,7 +914,7 @@ class _OpsMixin:
         """Move file/directory while extending an optional outer pathlock lease.
 
         Implemented as cp + rm to avoid lock files being carried by FS mv.
-        On VectorDB update failure the copy is cleaned up so the source stays intact.
+        On VectorDB update failure, keep the source and remove only newly created targets.
         """
 
         old_uri = self._normalize_transfer_uri(old_uri)
@@ -1044,16 +1044,27 @@ class _OpsMixin:
                 elif vector_mode != "none":
                     raise ValueError(f"unsupported move vector mode: {vector_mode}")
             except Exception:
-                try:
-                    await self._cleanup_transfer_target(
-                        new_path, is_dir=is_dir, ctx=ctx, lease_ref=lease
-                    )
-                except Exception as _log_error:
-                    logger.info(
-                        "Failed to clean move target %s error_type=%s",
-                        safe_uri_for_log(str(new_uri)),
-                        type(_log_error).__name__,
-                    )
+                # A merge may have copied into an existing tree. Delete only the
+                # roots of new subtrees, never a pre-existing destination.
+                existing_dirs = {e.target_path for e in manifest if e.is_dir and e.target_exists}
+                for entry in manifest:
+                    if entry.target_exists:
+                        continue
+                    if (
+                        entry.target_path != new_path
+                        and self._transfer_parent_path(entry.target_path) not in existing_dirs
+                    ):
+                        continue
+                    try:
+                        await self._cleanup_transfer_target(
+                            entry.target_path, is_dir=entry.is_dir, ctx=ctx, lease_ref=lease
+                        )
+                    except Exception as cleanup_error:
+                        logger.info(
+                            "Failed to clean move target %s error_type=%s",
+                            safe_uri_for_log(entry.target_uri),
+                            type(cleanup_error).__name__,
+                        )
                 raise
 
             # Old mv semantics: source deletion is the last step, with no copy-back on failure.

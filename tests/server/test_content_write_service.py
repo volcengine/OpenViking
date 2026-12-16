@@ -310,18 +310,19 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
         await service.fs.get_acl(uri, ctx=writer)
     with pytest.raises(PermissionDeniedError):
         await service.fs.set_acl(uri, [], ctx=writer)
+    with pytest.raises(PermissionDeniedError):
+        await service.fs.set_acl(uri, None, acl_mode=AclMode.INHERIT, ctx=reader)
 
-    # MCP keeps full ACL access manage-only and preserves permission errors.
+    with pytest.raises(PermissionDeniedError):
+        await service.fs.get_acl(uri, ctx=reader)
+
+    # MCP writes still enforce permissions and accept an explicit ACL.
     import openviking.server.mcp_endpoint as mcp_endpoint
     from openviking.storage.acl import AclSpec
 
     monkeypatch.setattr(mcp_endpoint, "get_service", lambda: service)
     token = mcp_endpoint._mcp_ctx.set(reader)
     try:
-        with pytest.raises(PermissionDeniedError):
-            await mcp_endpoint.get_acl(uri)
-        with pytest.raises(PermissionDeniedError):
-            await mcp_endpoint.set_acl(uri, AclSpec(acl_mode="inherit"))
         with pytest.raises(PermissionDeniedError, match="write permission required"):
             await mcp_endpoint.write(uri, "denied")
     finally:
@@ -331,10 +332,10 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
         await mcp_endpoint.write(
             uri, "line1\n", wait=True, acl=AclSpec(acl_mode="restricted", entries=inherited_entries)
         )
-        assert (await mcp_endpoint.get_acl(uri))["direct_entries"] == inherited_entries
-        await mcp_endpoint.set_acl(uri, AclSpec(acl_mode="inherit", entries=[]))
     finally:
         mcp_endpoint._mcp_ctx.reset(token)
+    assert (await service.fs.get_acl(uri, ctx=admin))["direct_entries"] == inherited_entries
+    await service.fs.set_acl(uri, [], acl_mode=AclMode.INHERIT, ctx=admin)
 
     imported = await service.resources.add_resource(
         path=str(sample_markdown_file),

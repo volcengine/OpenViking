@@ -90,7 +90,7 @@
 <text x="534" y="652" font-size="16" font-weight="700" fill="#1F2329" text-anchor="start">The model saves it</text>
 <circle cx="518" cy="622" r="13" fill="#7F3BF5" stroke="none" stroke-width="0"/>
 <text x="518" y="627.5" font-size="15" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
-<text x="534" y="678" font-size="14.5" font-weight="400" fill="#1F2329" text-anchor="start">privacy_upsert, value =</text>
+<text x="534" y="678" font-size="14.5" font-weight="400" fill="#1F2329" text-anchor="start">ov privacy upsert, field value =</text>
 <rect x="534" y="690.5" width="134" height="24" rx="12" fill="#E3F6F5" stroke="#14A8A0" stroke-width="1.5"/>
 <text x="601" y="708" font-size="14" font-weight="700" fill="#0B7E78" text-anchor="middle">{{ov_privacy:…}}</text>
 <text x="534" y="734" font-size="14.5" font-weight="400" fill="#1F2329" text-anchor="start">→ credential/github</text>
@@ -125,7 +125,7 @@
 <polygon points="700,536 705.5,546 694.5,546" fill="#14A8A0"/>
 <path d="M 700 620 L 700 546" fill="none" stroke="#14A8A0" stroke-width="2" stroke-linejoin="round"/>
 <rect x="706" y="555" width="198.52" height="42" rx="4" fill="#FFFFFF" stroke="none" stroke-width="0"/>
-<text x="710" y="571.5" font-size="14" font-weight="400" fill="#0B7E78" text-anchor="start">privacy_upsert tool call,</text>
+<text x="710" y="571.5" font-size="14" font-weight="400" fill="#0B7E78" text-anchor="start">ov privacy upsert command,</text>
 <text x="710" y="590.5" font-size="14" font-weight="400" fill="#0B7E78" text-anchor="start">passed through unchanged</text>
 <polygon points="650,482 640,487.5 640,476.5" fill="#F54A45"/>
 <path d="M 496 482 L 640 482" fill="none" stroke="#F54A45" stroke-width="2" stroke-linejoin="round"/>

@@ -668,6 +668,7 @@ pub(super) async fn dispatch(
         Commands::Compile {
             command,
             compile_name,
+            idempotency_key,
             from_uris,
             to,
             skill,
@@ -679,6 +680,7 @@ pub(super) async fn dispatch(
                 return commands::compile::run_saved(
                     &client,
                     &compile_name,
+                    idempotency_key.as_deref(),
                     args,
                     ctx.output_format,
                     ctx.compact,
@@ -686,6 +688,24 @@ pub(super) async fn dispatch(
                 .await;
             }
             let (from_uris, to, skill, instruction, args, compile_name) = match command {
+                Some(CompileCommands::Config(action)) => {
+                    return commands::compile::config(
+                        &client,
+                        *action,
+                        ctx.output_format,
+                        ctx.compact,
+                    )
+                    .await;
+                }
+                Some(CompileCommands::Runs(action)) => {
+                    return commands::compile::runs(
+                        &client,
+                        action,
+                        ctx.output_format,
+                        ctx.compact,
+                    )
+                    .await;
+                }
                 Some(CompileCommands::Create {
                     compile_name,
                     from_uris,

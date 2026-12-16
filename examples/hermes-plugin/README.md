@@ -25,7 +25,7 @@ mcp_servers:
 
 **Run `hermes memory setup` once after upgrading**, including Quick Local installations. This installs the Node bridge that automatic capture and recall now need and connects the server's tools; without it neither works. The plugin adds a visible setup reminder to its system prompt and logs it once. Runtime never rewrites your MCP configuration.
 
-- Tool names change from `viking_*` to `mcp__openviking__*`. The server supplies the complete catalog, including `search`, `read`, `remember`, `forget`, `write`, `set_acl` and `privacy_upsert`. They are available in cron and delegated agents too; the automatic-capture restriction on those contexts does not restrict tools. Hermes's MCP include/exclude settings remain available to users.
+- Tool names change from `viking_*` to `mcp__openviking__*`. The server supplies the complete catalog, including `search`, `read`, `remember`, `rm`, `mv` and `write`. Check `tools/list` for the available names. Older servers may expose `forget` instead of `rm`. They are available in cron and delegated agents too; the automatic-capture restriction on those contexts does not restrict tools. Hermes's MCP include/exclude settings remain available to users.
 - Local file/directory packing from the old `viking_add_resource` tool is removed. Remote servers cannot receive local uploads through that removed plugin tool.
 - Automatic capture now uses the shared OpenViking flow and includes results from OpenViking tools, like other supported hosts.
 - Commits use the server's session policy: 20,000 pending tokens by default, plus the shared idle timeout. Session end and pre-compression request a commit. Idle extraction requires `memory.session_auto_commit.enabled` on the server.
