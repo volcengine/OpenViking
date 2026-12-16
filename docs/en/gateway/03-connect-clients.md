@@ -37,7 +37,7 @@ Without the header, every request fails with 401 `Upstream API key is missing`. 
 
 ## Override profile settings {#override-profile-settings}
 
-A client can change the settings of its key's context profile for a new conversation with an `X-OpenViking-Context` header. Its value is a JSON object of the fields to change, for example `{"recall":false}` to skip recall, or `{"disabled_tools":["forget","set_acl"]}` to withhold those two tools; the header can only withhold more tools than the profile does, never offer ones it withholds. The profile must have **Let clients override settings** on, which is the default; what the header may contain and the errors it can get are in [Let clients override settings](08-context-profiles.md#client-overrides). How each client sends it is in [Add a header to a client](#add-a-header).
+A client can change the settings of its key's context profile for a new conversation with an `X-OpenViking-Context` header. Its value is a JSON object of the fields to change, for example `{"recall":false}` to skip recall, or `{"disabled_tools":["rm","mv"]}` to withhold those two tools; the header can only withhold more tools than the profile does, never offer ones it withholds. The profile must have **Let clients override settings** on, which is the default; what the header may contain and the errors it can get are in [Let clients override settings](08-context-profiles.md#client-overrides). How each client sends it is in [Add a header to a client](#add-a-header).
 
 A conversation keeps the settings it started with, so a changed header takes effect in the next new conversation, for example with a new `X-OpenViking-Session` value. Like every `X-OpenViking-*` header, it is not forwarded to the provider.
 
@@ -379,9 +379,10 @@ A conversation is the series of requests the gateway treats as one chat: it keep
 3. `x-claude-code-session-id` (Claude Code)
 4. `x-opencode-session-id` (OpenCode)
 5. `x-deepseek-harness-session-id` (DSH with its built-in DeepSeek provider)
-6. `x-session-id`
-7. `session-id` (Codex CLI, pi over Responses)
-8. `session_id` (DSH over Responses; a reverse proxy in front of the gateway must pass header names with underscores, for nginx `underscores_in_headers on`)
+6. `Ark-Agent-Session-Id` (managed agent runtimes that send it on each model call of an agent session)
+7. `x-session-id`
+8. `session-id` (Codex CLI, pi over Responses)
+9. `session_id` (DSH over Responses; a reverse proxy in front of the gateway must pass header names with underscores, for nginx `underscores_in_headers on`)
 
 If none is present, the gateway looks at the latest assistant reply in the history. If exactly one earlier conversation produced that reply, the request joins it; otherwise it starts a new conversation. Two conversations that only share an opening message are never merged. This handles ordinary back-and-forth chat, but retries, regenerated answers and identical conversations are ambiguous and may start a new conversation. So send `X-OpenViking-Session` whenever your client lets you set headers.
 

@@ -237,11 +237,9 @@ async def test_pg_low_privilege_startup_reload_and_concurrent_default(pg_manager
 @pytest.mark.parametrize("mode", ["hash", "encrypted"])
 async def test_pg_credentials_groups_rotation_and_service_isolation(pg_database, mode):
     params, admin, _, _ = pg_database
-    params = {
-        **params,
-        "credential_storage": mode,
-        "credential_encryption_key": base64.b64encode(b"x" * 32).decode(),
-    }
+    params = {**params, "credential_storage": mode}
+    if mode == "encrypted":
+        params["credential_encryption_key"] = base64.b64encode(b"x" * 32).decode()
     service = "test-" + uuid4().hex
 
     def manager(name):
@@ -321,6 +319,8 @@ async def test_pg_credentials_groups_rotation_and_service_isolation(pg_database,
             "SELECT material FROM ov_accounts_credentials WHERE service_name=%s", (service,)
         ).fetchall()
         assert len(materials) == 2
+        prefix = "sha256:v1:" if mode == "hash" else "aesgcm:v1:"
+        assert all(material.startswith(prefix) for (material,) in materials)
         assert all(
             user_key not in material and admin_key not in material for (material,) in materials
         )

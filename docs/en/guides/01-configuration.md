@@ -999,6 +999,7 @@ Set the number of concurrent workers per Resource Compile task and stage, for bo
 {
   "bot": {
     "compile": {
+      "worker_concurrency": 3,
       "map_concurrency": 8,
       "shuffle_concurrency": 4,
       "shuffle_batch_size": 4,
@@ -1010,12 +1011,13 @@ Set the number of concurrent workers per Resource Compile task and stage, for bo
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| `map_concurrency` | Inherits `vlm.max_concurrent` | Concurrent Map extraction jobs |
-| `shuffle_concurrency` | Inherits `vlm.max_concurrent` | Concurrent Shuffle routing jobs and embedding batches |
+| `worker_concurrency` | `3` | Concurrent workers per Compile task, independent of `vlm.max_concurrent` |
+| `map_concurrency` | Inherits `worker_concurrency` | Concurrent Map extraction jobs |
+| `shuffle_concurrency` | Inherits `worker_concurrency` | Concurrent Shuffle routing jobs and embedding batches |
 | `shuffle_batch_size` | `4` | Maximum primary records per routing request, independent of concurrency and the soft character budget |
-| `reduce_concurrency` | Inherits `vlm.max_concurrent` | Concurrent Reduce jobs; final same-path candidate merges reuse this value |
+| `reduce_concurrency` | Inherits `worker_concurrency` | Concurrent Reduce jobs; final same-path candidate merges reuse this value |
 
-Concurrency values must be positive integers; omitted or `null` values inherit the default. `shuffle_batch_size` must be a positive integer, defaults to `4`, and does not accept `null`. Routing saves valid decisions individually and re-batches only failed records; the final retry uses single-record requests, with at most three rounds per record. Restart VikingBot after changing these settings. All Compile tasks within one VikingBot service still share the model-request capacity set by `vlm.max_concurrent`, so raising stage concurrency cannot exceed that total limit. Embedding requests also obey the embedding service's own concurrency limit. Recovery uses the same reduce setting by default; an explicit `--concurrency` overrides recovery concurrency.
+Concurrency values must be positive integers; omitted or `null` stage values inherit `worker_concurrency`. `shuffle_batch_size` must be a positive integer, defaults to `4`, and does not accept `null`. Routing saves valid decisions individually and re-batches only failed records; the final retry uses single-record requests, with at most three rounds per record. Restart VikingBot after changing these settings. All Compile tasks within one VikingBot service still share the model-request capacity set by `vlm.max_concurrent`, so per-task concurrency and multiple tasks together cannot exceed that total limit. Embedding requests also obey the embedding service's own concurrency limit. Recovery uses the same reduce setting by default; an explicit `--concurrency` overrides recovery concurrency.
 
 Compile inherits the model's thinking and reasoning settings. Model requests use the effective model timeout (`bot.agents.timeout`, or inherited `vlm.timeout`).
 
@@ -1724,10 +1726,11 @@ superseded semantic work. Participating nodes must share the backend and top-lev
 | `sqlite_path` | str / null | Required for `sqlite`: absolute path to a shared database on local disk, outside EFS/NFS | `null` |
 | `operation_timeout_ms` | int | Deadline per cache coordination operation in milliseconds; cache only, must be positive | `5000` |
 
-`watch_leader_provider` is deprecated and will be removed in the next version.
-Without an explicit coordination provider, `auto` (default) selects `memory` for File
-WatchStore and `cache` for MySQL; `local` maps to `memory`, and `cache` maps to `cache`.
-Migrate by setting `storage.agfs.coordination.provider` and removing the legacy field.
+`watch_leader_provider: auto` has been removed. When running the scheduler
+with MySQL, PostgreSQL, or HTTP Watch storage, set
+`storage.agfs.coordination.provider` explicitly. Use `cache` for multiple
+nodes and `memory` for a single process. The deprecated explicit
+`watch_leader_provider` values `local` and `cache` still map to `memory` and `cache`.
 
 ##### Multi-Write Storage Configuration
 
@@ -2476,7 +2479,7 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 | `port` | int | Bind port | `1933` |
 | `auth_mode` | str / null | Built-in modes: `"dev"`, `"api_key"`, `"trusted"`, `"oidc"`, `"ldap"`. When omitted/null, infer `api_key` from a non-empty `root_api_key`; otherwise infer `dev`. | `null` |
 | `root_api_key` | str | Root API key for multi-tenant auth in `api_key` mode. In `trusted` mode it is required on every deployment, including localhost; it does not become the source of user identity | `null` |
-| `account_store.provider` | str | Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
+| `account_store.provider` | str | Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, `"sqlite"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"sqlite"` uses a local durable database. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
 | `account_store.params` | object | Provider-specific startup parameters. Framework-owned filesystem and File-provider API-key hashing dependencies cannot be overridden here. | `{}` |
 | `account_store.params.read_only` | bool | File provider only. Load an existing writer-created registry without locks, bootstrap, or credential migrations, and reject identity mutations. Keep the replica's data mount read-only and set `reconcile_system_assets_on_startup=false`; enable `api_key_watch_enabled` to observe writer changes. A missing registry prevents startup. Configure [task history cleanup](#task-history-cleanup) separately. | `false` |
 | `enable_task_history_cleanup` | bool | Periodically delete expired Task and Compile history on this node. | `true` |
@@ -2494,8 +2497,15 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 | `user_config_defaults.privacy` | object | Deployment default privacy settings used when the User has not explicitly configured `privacy`. | `mode=off`, `restore=true` |
 | `agent_evolution.enabled` | bool | Startup cluster default for Agent Evolution. Account and Cluster Admin settings may override it at runtime. When enabled, session commits may generate or update cases, trajectories, and experiences according to the session `memory_policy`. Existing memories remain readable and searchable when disabled. | `false` |
 
-The MySQL provider stores a versioned SHA-256 digest of each high-entropy API
-key by default and uses a separate digest index for constant-cost lookup. Set
+The MySQL and PostgreSQL providers default to `credential_storage="hash"` without
+requiring a key. With neither credential key configured, new credentials retain
+the `sha256:v1` material and SHA256 lookup index; startup, account creation, user
+registration and key rotation continue to work with existing configuration.
+Explicitly configure `credential_lookup_key` (base64-encoded 32 bytes), or
+`credential_encryption_key`, to derive an HMAC-SHA256 lookup key with HKDF. Keyed
+hash mode stores versioned HMAC material; old SHA256 records remain readable
+through dual-candidate lookup and conditional key rotation. All nodes must share
+the configured keys. No schema change is required. Set
 `credential_storage` to `"encrypted"` to retain keys in AES-GCM encrypted form
 instead; this requires `credential_encryption_key`, a base64-encoded 32-byte
 key. MySQL never persists API-key plaintext. Hash mode exposes only key prefixes
@@ -2505,6 +2515,52 @@ existing rows are decoded from their `material` prefix. When migrating from
 encrypted storage to hash storage, retain `credential_encryption_key` until all
 encrypted credentials have been rotated. Replacing that encryption key directly
 is not supported because `aesgcm:v1` records do not carry a key identifier.
+The lookup key must also remain stable until all credentials have been migrated
+or rotated. Converting legacy hash material changes its fingerprint and
+invalidates OAuth tokens authorized by that fingerprint.
+
+Configure HTTP Task, Watch, Compile and Account storage together:
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "http",
+      "params": {
+        "base_url": "https://kernel.example.internal",
+        "token": "<deployment token>",
+        "encryption_key": "<existing account credential key>",
+        "http_timeout_seconds": 30
+      }
+    },
+    "agfs": {"coordination": {"provider": "cache", "instance": "default"}}
+  }
+}
+```
+
+The coordination example assumes an existing shared cache instance named
+`default`. The timeout is optional and defaults to 30 seconds. The key must
+decode to 32 bytes in Base64. Keep the original account key and the same
+`service_name` and database when switching from SQL Account storage. Configure
+only `storage.meta_store` for backend selection. Optional account policies stay
+at `server.account_store.bootstrap_default_account` and
+`server.account_store.params.read_only`.
+
+The HTTP AccountStore uses the supplied key for AES-GCM credentials. Task and
+Watch derive a dedicated field key from it. New protected fields are encrypted;
+legacy fields without an encryption marker remain readable. A marked field
+that fails decryption is rejected. Older MySQL clients may not read newly
+encrypted fields after switching back.
+
+The Account lookup
+index uses HMAC derived from that encryption key. It keeps the deployed
+single-digest AccountService protocol: an HMAC lookup miss falls back to the
+legacy SHA256 index, and conditional rotation sends the observed digest in one
+atomic CAS write. Existing encrypted credentials and legacy SHA256 hash records
+remain readable. The HTTP wire protocol and database schema are unchanged.
+HTTP storage does not configure account, user, peer or request IDs as shared
+client headers. Each call sends `X-Request-ID` from the current logging context,
+or generates a new ID when no context is available, alongside service credentials.
 
 Install the MySQL extra and configure the top-level `service_name`. Its value is
 stored in the `service_name` column on every account-store table and is the
@@ -2585,6 +2641,33 @@ committed PG state across instances; user pages and their counts share one MVCC
 snapshot. Existing File/MySQL accounts are not migrated automatically. This
 setting replaces only Account Store; Task, Work, and Watch stores have independent
 configuration.
+
+SQLite Account Store is intended for a single OpenViking server instance on one host:
+
+```json
+{
+  "service_name": "production",
+  "server": {
+    "account_store": {
+      "provider": "sqlite"
+    }
+  }
+}
+```
+
+The top-level `service_name` is required. Configure optional parameters in
+`server.account_store.params`:
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `path` | Persistent local database path; relative paths resolve against the server's working directory | `<storage.workspace>/_system/accounts.db` |
+| `busy_timeout_ms` | Database lock wait timeout in milliseconds; a positive integer | `5000` |
+| `maxsize` | Database connection pool limit; a positive integer | `10` |
+| `credential_storage` | Credential storage mode: `hash` or `encrypted` | `hash` |
+| `credential_encryption_key` | Required for `encrypted` mode; a Base64-encoded 32-byte key | None |
+
+Keep the database file on a local disk. Use MySQL or PostgreSQL for multiple instances.
+Existing accounts are not migrated automatically; this setting only affects account storage.
 
 `redis_mysql` requires the `mysql` extra. Its `mysql` block uses the
 same parameters as the MySQL provider. Its `cache` block contains only

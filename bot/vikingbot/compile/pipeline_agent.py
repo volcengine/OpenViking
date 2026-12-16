@@ -13,35 +13,29 @@ from vikingbot.compile.simple import CompileReadTool
 from vikingbot.compile.skill_resources import EvidenceReader
 
 
-async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
-    """Run the worker and return its output root, summary and observed target revisions."""
-    root = f"{COMPILE_DRAFT_ROOT}/{attempt_id}"
-    output_root = f"{root}/output"
-    sandbox = runtime.files.sandbox
-    assignment = dict(data)
-    assignment["documents"] = []
-    readonly_paths = {"assignment.json": f"{root}/assignment.json"}
-    for index, document in enumerate(data.get("documents", [])):
-        path = f"inputs/{index}.md"
-        await sandbox.write_file(
-            f"{root}/{path}", await sandbox.read_file(document["workspace_path"])
-        )
-        assignment["documents"].append(
-            {
-                "path": document["path"],
-                "content_file": path,
-                "worker_summary": document["worker_summary"],
-            }
-        )
-        readonly_paths[path] = f"{root}/{path}"
-    await sandbox.write_file(f"{root}/assignment.json", json.dumps(assignment, ensure_ascii=False))
+async def worker_tools(runtime, output_root, readonly_paths, data):
+    """Return the tools of one worker and its target reader.
+
+    The target reader is returned as well because it records the revisions of the target
+    files the worker saw, which the pipeline compares before it publishes.
+    """
+    if not runtime.skill_dir:
+        raise ValueError("The compile pipeline must prepare the Skill before it starts workers")
     registry = ToolRegistry(config=runtime.loop.config)
+    # The task prepared the Skill once, so every worker reads its attachments from that copy.
+    read_roots = (runtime.skill_dir,)
     for name in ("read_file", "write_file", "edit_file"):
         tool = runtime.loop.tools.get(name)
         if tool is None:
             raise ValueError(f"Compile requires {name}")
         registry.register(
-            CompileChildTool(tool, output_root, merge_only=True, readonly_paths=readonly_paths)
+            CompileChildTool(
+                tool,
+                output_root,
+                merge_only=True,
+                readonly_paths=readonly_paths,
+                read_roots=read_roots,
+            )
         )
     reader = EvidenceReader(
         runtime.files,
@@ -71,6 +65,32 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         scoped = copy(search)
         scoped.execute = search_target
         registry.register(scoped)
+    return registry, target_reader
+
+
+async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
+    """Run the worker and return its output root, summary and observed target revisions."""
+    root = f"{COMPILE_DRAFT_ROOT}/{attempt_id}"
+    output_root = f"{root}/output"
+    sandbox = runtime.files.sandbox
+    assignment = dict(data)
+    assignment["documents"] = []
+    readonly_paths = {"assignment.json": f"{root}/assignment.json"}
+    for index, document in enumerate(data.get("documents", [])):
+        path = f"inputs/{index}.md"
+        await sandbox.write_file(
+            f"{root}/{path}", await sandbox.read_file(document["workspace_path"])
+        )
+        assignment["documents"].append(
+            {
+                "path": document["path"],
+                "content_file": path,
+                "worker_summary": document["worker_summary"],
+            }
+        )
+        readonly_paths[path] = f"{root}/{path}"
+    await sandbox.write_file(f"{root}/assignment.json", json.dumps(assignment, ensure_ascii=False))
+    registry, target_reader = await worker_tools(runtime, output_root, readonly_paths, data)
     final = await runtime.run_agent(
         stage,
         registry,
@@ -86,7 +106,9 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
                 "are read-only. Use write_file and edit_file for deliverable Markdown, "
                 "with paths relative to the publication destination. Read and edit your "
                 "outputs using the same paths. Write only deliverables, without scratch files. "
-                "Finish with a brief completion message after all writes succeed. "
+                f"The current time is {runtime.timestamp}; do not run a command to read it. "
+                f"The Skill's files are under {runtime.skill_dir}. "
+                + "Finish with a brief completion message after all writes succeed. "
                 "A completion message alone does not produce files.",
             },
             {

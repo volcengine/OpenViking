@@ -37,7 +37,7 @@ description: 把 Claude Code、Codex、聊天应用、SDK 等客户端接入 Ope
 
 ## 覆盖上下文配置 {#override-profile-settings}
 
-客户端可以用 `X-OpenViking-Context` 请求头，为新对话修改密钥所用上下文配置的设置。它的值是一个 JSON 对象，列出要修改的字段，例如 `{"recall":false}` 表示不召回，`{"disabled_tools":["forget","set_acl"]}` 表示不提供这两个工具；请求头只能比配置多排除工具，不能提供配置不提供的工具。配置需要开启**允许客户端覆盖设置**（默认开启）；请求头能包含什么、可能返回哪些错误，见[允许客户端覆盖设置](08-context-profiles.md#client-overrides)。各客户端的添加方式见[在客户端里添加请求头](#add-a-header)。
+客户端可以用 `X-OpenViking-Context` 请求头，为新对话修改密钥所用上下文配置的设置。它的值是一个 JSON 对象，列出要修改的字段，例如 `{"recall":false}` 表示不召回，`{"disabled_tools":["rm","mv"]}` 表示不提供这两个工具；请求头只能比配置多排除工具，不能提供配置不提供的工具。配置需要开启**允许客户端覆盖设置**（默认开启）；请求头能包含什么、可能返回哪些错误，见[允许客户端覆盖设置](08-context-profiles.md#client-overrides)。各客户端的添加方式见[在客户端里添加请求头](#add-a-header)。
 
 对话会沿用开始时的设置，所以修改后的请求头从下一段新对话起生效，例如换一个新的 `X-OpenViking-Session` 值。与所有 `X-OpenViking-*` 请求头一样，它不会转发给服务商。
 
@@ -379,9 +379,10 @@ client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway
 3. `x-claude-code-session-id`（Claude Code）
 4. `x-opencode-session-id`（OpenCode）
 5. `x-deepseek-harness-session-id`（使用内置 DeepSeek 服务商的 DSH）
-6. `x-session-id`
-7. `session-id`（Codex CLI，以及使用 Responses 的 pi）
-8. `session_id`（使用 Responses 的 DSH；网关前面的反向代理要放行带下划线的请求头，nginx 需设置 `underscores_in_headers on`）
+6. `Ark-Agent-Session-Id`（在一次 agent 会话的每次模型调用中都发送它的托管 agent 运行时）
+7. `x-session-id`
+8. `session-id`（Codex CLI，以及使用 Responses 的 pi）
+9. `session_id`（使用 Responses 的 DSH；网关前面的反向代理要放行带下划线的请求头，nginx 需设置 `underscores_in_headers on`）
 
 这些请求头都没有时，网关查看历史中最近一条助手回复：如果恰好有一段之前的对话产生过这条回复，请求就并入那段对话，否则开始一段新对话。开场消息相同的两段对话不会因此被合并。普通的一问一答这样就能识别，但重试、重新生成和内容完全相同的对话存在歧义，可能被当成新对话。所以只要客户端允许设置请求头，就发送 `X-OpenViking-Session`。
 

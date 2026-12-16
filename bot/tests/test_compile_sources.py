@@ -107,6 +107,7 @@ async def runtime(request, tmp_path):
             }
         ),
     )
+    pipeline.skill_dir = ".remote-skill/test/llm-wiki"
     await sandbox.start()
     try:
         yield pipeline, png
