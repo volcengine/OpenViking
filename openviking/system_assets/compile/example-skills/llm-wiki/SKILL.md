@@ -50,10 +50,12 @@ as `06_`. Keep identifiers that belong to the subject, such as `API` or `v2`.
 For each source, update the existing pages it informs. Create a linked page for
 an important subject the Wiki does not yet cover. Keep passing mentions in context.
 
-Always include the root `index.md`, with `type: index`, in the update. Briefly state the
-Wiki's scope, group all active knowledge pages by useful topics or types, and give each
-its canonical link followed by its exact frontmatter `description`. Preserve valid unchanged entries;
-remove or revise entries only after checking their targets. Use known final paths/URIs.
+This Wiki has one root `index.md`, with `type: index`: state the Wiki's scope, group all
+active pages by topic or type, and give each its canonical link and exact frontmatter
+`description`. Write it yourself when the compile is one session; when the compile is split
+across workers, OpenViking Compile writes it once after the last worker, and no worker
+writes it. Preserve valid unchanged entries; remove or revise entries only after checking
+their targets. Use known final paths/URIs.
 Use the index for navigation. Any knowledge page may draw on multiple sources.
 Use `analysis` when the page develops a conclusion from the evidence.
 
@@ -332,8 +334,8 @@ contains the completed and failed job totals for that period.
 - Wiki quality: Check that each new or updated page covers a clear subject,
   uses the appropriate page type, and has valid frontmatter with an H1 matching
   its title.
-- Index coverage: Verify that `index.md` lists every active knowledge page with
-  its canonical link and its exact frontmatter `description`.
+- Index coverage: When you wrote `index.md`, verify that it lists every active knowledge
+  page with its canonical link and its exact frontmatter `description`.
 - Conflict records: Check all eleven fields in newly generated records against the
   schema and verify the cited evidence. Confirm that each `state` is exactly `fixed`
   or `unfixed`.
