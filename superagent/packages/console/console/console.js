@@ -1202,7 +1202,6 @@ function roundView(round, {
 
   const execParts = [
     round.tools ? t("{0} 次工具调用", round.tools) : '',
-    round.durationMs ? duration(round.durationMs) : '',
     reactions.length && responseItems.length ? t("表情回应") : '',
   ].filter(Boolean);
 

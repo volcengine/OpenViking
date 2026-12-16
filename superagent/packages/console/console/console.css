@@ -695,10 +695,17 @@ tr.clickable:hover .row-link { color: var(--text); }
   box-shadow: 0 1px 2px light-dark(rgb(15 23 42 / 4%), rgb(0 0 0 / 18%));
   transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
 }
+/* Messages settled together by one decision: paired cards connect cleanly. */
+.conv-row.grouped { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--blue) 68%, transparent), 0 1px 2px light-dark(rgb(15 23 42 / 4%), rgb(0 0 0 / 18%)); }
+.conv-row.join-next { border-bottom-left-radius: 5px; border-bottom-right-radius: 5px; margin-bottom: -6px; }
+.conv-row.join-prev { border-top-left-radius: 5px; border-top-right-radius: 5px; }
 .conv-row:hover {
   background: var(--conv-card-hover);
   border-color: light-dark(#cfd8e6, rgb(255 255 255 / 13%));
   box-shadow: 0 4px 18px light-dark(rgb(15 23 42 / 6%), rgb(0 0 0 / 22%));
+}
+.conv-row.grouped:hover {
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--blue) 75%, transparent), 0 4px 18px light-dark(rgb(15 23 42 / 6%), rgb(0 0 0 / 22%));
 }
 .conv-row.is-silent {
   background: light-dark(#fafbfd, #0f131d);
@@ -713,6 +720,9 @@ tr.clickable:hover .row-link { color: var(--text); }
   scroll-margin-top: 12px;
   border-color: var(--blue);
   box-shadow: 0 0 0 2px var(--ring);
+}
+.conv-row.grouped.focused {
+  box-shadow: inset 3px 0 0 var(--blue), 0 0 0 2px var(--ring);
 }
 .conv-row.is-active {
   border-color: var(--blue-border);
@@ -920,9 +930,6 @@ tr.clickable:hover .row-link { color: var(--text); }
 }
 .conv-reply-code code { font: inherit; color: inherit; }
 
-.reply-box { padding: 11px 13px; border-radius: var(--radius-medium); border: 1px solid var(--line); background: var(--surface-inset); font-size: var(--type-label); line-height: 1.6; }
-.reply-box-inline { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.reply-box.silent-box { border-style: dashed; color: var(--muted); padding: 9px 13px; }
 .task-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 9px 12px; border-radius: var(--control-radius); border: 1px solid var(--conv-border-subtle); background: light-dark(#ffffff, rgb(13 16 23 / 52%)); text-align: left; cursor: pointer; transition: border-color 120ms ease, background 120ms ease; }
 .task-link > .chip { margin-inline-start: auto; flex: none; }
 .task-link:hover { background: var(--conv-elevated); border-color: var(--blue-border); }
@@ -930,13 +937,8 @@ tr.clickable:hover .row-link { color: var(--text); }
 .task-link-meta { margin-top: 3px; color: var(--muted); font-size: var(--type-meta); }
 .reason { margin-top: 8px; font-size: var(--type-label); line-height: 1.55; }
 
-/* Messages settled together by one decision: paired cards connect cleanly. */
-.conv-row.grouped { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--blue) 68%, transparent), 0 1px 2px light-dark(rgb(15 23 42 / 4%), rgb(0 0 0 / 18%)); }
-.conv-row.join-next { border-bottom-left-radius: 5px; border-bottom-right-radius: 5px; margin-bottom: -6px; }
-.conv-row.join-prev { border-top-left-radius: 5px; border-top-right-radius: 5px; }
-
 .session-divider { display: flex; justify-content: space-between; gap: 12px; padding: 7px 14px; border: 1px solid var(--conv-border-agent); border-radius: var(--radius-medium); background: var(--conv-accent-soft); color: var(--conv-accent-text); font-size: var(--type-meta); font-weight: 500; }
-.history-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 18px 0; padding: 9px 14px; border-radius: var(--radius-medium); border: 1px solid var(--blue-border); background: var(--blue-bg); font-size: var(--type-label); }
+.history-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 18px; padding: 9px 14px; border-radius: var(--radius-medium); border: 1px solid var(--blue-border); background: var(--blue-bg); font-size: var(--type-label); }
 .banner.warn { border-color: var(--amber-border); background: var(--amber-bg); color: var(--amber); }
 
 @media (max-width: 900px) {
@@ -3325,10 +3327,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .tone-warn { color: var(--amber); }
 .tone-bad { color: var(--red); }
 
-/* AI Reply + Side Human Review Trigger */
-.ai-response-row { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+/* AI Reply Stack & Human Review Trigger */
 .ai-response-stack { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.ai-response-spacer { flex: 1; min-width: 0; }
 
 .review-action-btn {
   flex: none;
@@ -4280,7 +4280,6 @@ html.kbd-nav .sess-tool-row:focus-visible {
   .act-drawer-head, .act-drawer-context, .act-drawer-tabs, .act-drawer-body, .act-drawer-foot { padding-inline: 14px; }
   .act-tab-hint { display: none; }
   .act-trace-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ai-response-row { flex-direction: column; }
   .conv-card-actions .review-action-btn { align-self: center; }
   .review-verdict-grid { grid-template-columns: 1fr; }
   .sess-tool-counts { width: 100%; margin-left: 20px; }
