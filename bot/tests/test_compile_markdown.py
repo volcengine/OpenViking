@@ -313,7 +313,8 @@ async def test_file_worker_reads_a_shard_from_one_line_numbered_file(pipeline):
         ToolCallRequest(name, "read_file", {"path": path}, 0)
         for name, path in (("assignment", "assignment.json"), ("bundle", "inputs/shard.md"))
     ]
-    write = ToolCallRequest("write", "write_file", {"path": "topic.md", "content": "# Topic"}, 0)
+    page = "# Topic\n\n[Source](viking://resources/source/0.md)\n"
+    write = ToolCallRequest("write", "write_file", {"path": "topic.md", "content": page}, 0)
     pipeline.loop.provider.chat = AsyncMock(
         side_effect=[
             LLMResponse("", tool_calls=[read[0]]),
@@ -914,6 +915,39 @@ async def test_declared_skill_fixes_the_stages_without_a_planner(pipeline, monke
         "Merge same-subject drafts."
         in (await pipeline.declared_plan(2)).contract.reduce.instructions
     )
+
+
+@pytest.mark.parametrize("skipped", [False, True])
+async def test_file_worker_cites_or_declares_every_assigned_source(pipeline, skipped):
+    [source] = [source for shard in await pipeline.seed(sources(1)) for source in shard]
+    uri = "viking://resources/source/0.md"
+    cite = ToolCallRequest("cite", "write_file", {"path": "topic.md", "content": "# T\n"}, 0)
+    done = LLMResponse("Done", finish_reason="stop")
+    skip = ToolCallRequest(
+        "skip",
+        "write_file",
+        {
+            "path": "result.json",
+            "content": json.dumps({"skipped": [{"source": uri, "reason": "empty"}]}),
+        },
+        0,
+    )
+    replies = [LLMResponse("", tool_calls=[cite, skip] if skipped else [cite]), done]
+    if not skipped:
+        fixed = ToolCallRequest(
+            "fixed", "write_file", {"path": "topic.md", "content": f"# T\n\n[Source]({uri})\n"}, 0
+        )
+        replies += [LLMResponse("", tool_calls=[fixed]), done]
+    pipeline.loop.provider.chat = AsyncMock(side_effect=replies)
+    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 4})
+    inputs = [{"id": source.source_id, "payload": source.metadata}]
+    [document] = await pipeline.generate(
+        "map-0", "Write", {"inputs": inputs}, [source.source_id], stage="map"
+    )
+    assert await pipeline.files.sandbox.read_file(document.workspace_path) == (
+        f"# T\n\n[Source]({uri})\n" if not skipped else "# T\n"
+    )
+    assert pipeline.loop.provider.chat.await_count == len(replies)
 
 
 def test_empty_conflict_list_is_stored_as_an_empty_comment():

@@ -31,7 +31,7 @@ from vikingbot.compile.ops import finalize as finalize_op
 from vikingbot.compile.ops import map as map_op
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
-from vikingbot.compile.pipeline_agent import write_drafts
+from vikingbot.compile.pipeline_agent import skipped_sources, write_drafts
 from vikingbot.compile.pipeline_io import PipelineResume, TaskFiles, bounded_jobs
 from vikingbot.compile.plan import (
     DECLARED_ROUTING,
@@ -586,15 +586,19 @@ class Pipeline:
         if classify_uri(self.target).context_type != "resource":
             return
         text = "\n".join(pages)
+        skipped = {}
+        for document in self.artifacts:
+            skipped.update(skipped_sources(document.manifest))
         uncited = []
         for ref, metadata in self.evidence.items():
-            if (
-                self.status.get(ref) == "prepared"
-                and not metadata.get("change_type")
-                and metadata["uri"] not in text
-            ):
+            uri = metadata["uri"]
+            if self.status.get(ref) != "prepared" or metadata.get("change_type"):
+                continue
+            if uri not in skipped and uri not in text:
                 self.status[ref] = "unreferenced"
-                uncited.append(metadata["uri"])
+                uncited.append(uri)
+        for uri, reason in sorted(skipped.items()):
+            self.warnings.append(f"Source skipped by a worker: {uri}: {reason}"[:400])
         if uncited:
             self.warnings.append(f"Sources not cited by any page: {', '.join(sorted(uncited))}")
 

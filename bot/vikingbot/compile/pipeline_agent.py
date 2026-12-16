@@ -160,6 +160,37 @@ async def _write_bundle(runtime, root, data) -> str | None:
     return path
 
 
+def skipped_sources(manifest) -> dict:
+    """Return the URIs a worker's result.json declares as skipped, with the reason."""
+    skipped = {}
+    for item in (manifest or {}).get("skipped") or []:
+        if isinstance(item, dict) and isinstance(item.get("source"), str):
+            skipped[item["source"]] = str(item.get("reason") or "")
+    return skipped
+
+
+async def uncited_sources(runtime, output_root, data) -> list[str]:
+    """Return the assigned sources that neither a page of the output cites nor result.json skips."""
+    sandbox = runtime.files.sandbox
+    pages, manifest = "", None
+    for entry in await sandbox.list_files(output_root, max_entries=None):
+        content = (await sandbox.read_file_bytes(entry.path)).decode("utf-8", "replace")
+        if entry.path == f"{output_root}/{RESULT_JSON}":
+            try:
+                manifest = json.loads(content)
+            except ValueError:
+                manifest = None
+        elif entry.path.lower().endswith(".md"):
+            pages += content
+    skipped = skipped_sources(manifest)
+    uncited = []
+    for item in data.get("inputs", []):
+        source = await runtime.files.get(f"sources/{item['id']}")
+        if source and source["uri"] not in pages and source["uri"] not in skipped:
+            uncited.append(source["uri"])
+    return uncited
+
+
 async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     """Run the worker and return its output root, summary and observed target revisions."""
     root = f"{COMPILE_DRAFT_ROOT}/{attempt_id}"
@@ -195,29 +226,52 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         "Read all assigned materials. For large files, read in pages with read_file "
         "or openviking_multi_read using offset and limit; continue from the next offset. "
     )
+    messages = [
+        {
+            "role": "system",
+            "content": system + "\n" + reading + "assignment.json and assigned inputs/ paths "
+            "are read-only. Use write_file and edit_file for deliverable Markdown, "
+            "with paths relative to the publication destination. Read and edit your "
+            "outputs using the same paths. Write only deliverables, without scratch files. "
+            f"The current time is {runtime.timestamp}; do not run a command to read it. "
+            f"The Skill's files are under {runtime.skill_dir}. "
+            + "Finish with a brief completion message after all writes succeed. "
+            "A completion message alone does not produce files.",
+        },
+        {
+            "role": "user",
+            "content": "Process assignment.json and write the requested Markdown files.",
+        },
+    ]
     final = await runtime.run_agent(
-        stage,
-        registry,
-        worker=worker,
-        attempt_id=attempt_id,
-        messages=[
-            {
-                "role": "system",
-                "content": system + "\n" + reading + "assignment.json and assigned inputs/ paths "
-                "are read-only. Use write_file and edit_file for deliverable Markdown, "
-                "with paths relative to the publication destination. Read and edit your "
-                "outputs using the same paths. Write only deliverables, without scratch files. "
-                f"The current time is {runtime.timestamp}; do not run a command to read it. "
-                f"The Skill's files are under {runtime.skill_dir}. "
-                + "Finish with a brief completion message after all writes succeed. "
-                "A completion message alone does not produce files.",
-            },
+        stage, registry, worker=worker, attempt_id=attempt_id, messages=messages
+    )
+    # A page the pipeline would drop for a missing citation is corrected while the worker
+    # still holds the sources in its context.
+    for _ in range(2):
+        if final is None:
+            raise ValueError(f"{stage}: worker exhausted its turn budget before completion")
+        uncited = (
+            await uncited_sources(runtime, output_root, data)
+            if bundle and classify_uri(runtime.target).context_type == "resource"
+            else []
+        )
+        if not uncited:
+            break
+        messages = runtime.loop.context.add_assistant_message(messages, final, [])
+        messages.append(
             {
                 "role": "user",
-                "content": "Process assignment.json and write the requested Markdown files.",
-            },
-        ],
-    )
+                "content": "No page you wrote cites these assigned sources: "
+                + ", ".join(uncited)
+                + ". Read each one and add what it states to the page about its subject, "
+                "citing its URI, or list it under skipped in result.json with the reason. "
+                "Then finish with a brief completion message.",
+            }
+        )
+        final = await runtime.run_agent(
+            stage, registry, worker=worker, attempt_id=attempt_id, messages=messages
+        )
     if final is None:
         raise ValueError(f"{stage}: worker exhausted its turn budget before completion")
     return output_root, final, target_reader.target_revisions

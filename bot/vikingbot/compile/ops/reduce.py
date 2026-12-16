@@ -13,6 +13,9 @@ async def run(runtime, node, groups):
 
     async def merge(group):
         """Combine compatible facts without erasing version, applicability or source differences."""
+        if len(group.documents) == 1 and runtime.profile and runtime.profile.map:
+            # A declared Skill has its Map workers write finished pages.
+            return group.documents
         refs = sorted({ref for doc in group.documents for ref in doc.source_refs})
         try:
             outputs = await runtime.generate(
