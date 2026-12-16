@@ -291,6 +291,7 @@ jobs:
             tests/server/test_mysql_account_store.py \
             tests/server/test_postgres_account_store.py \
             tests/server/test_redis_mysql_account_store.py \
+            tests/server/test_creation_identity_check.py \
             tests/storage/test_sql_runtime.py \
             tests/service/test_task_work_contract.py \
             tests/service/test_task_store_postgres.py \
