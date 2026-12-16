@@ -36,7 +36,8 @@ export const SCAN_GUIDE_FILE = 'onboarding-scan.md';
 // as them (Lark, unless the owner kept reads to the bot at setup) and has
 // workers for the reading and OpenViking for what it learns.
 // OV_SUPERAGENT_ONBOARDING `off` turns it off; `on` drops the Lark condition
-// (a test Connector that reads as the owner).
+// (a test Connector that reads as the owner) and opens it on an instance used
+// before too, at its first start with this version (trying it out).
 export function onboardingApplies(config) {
   if (config.onboarding === 'off') return false;
   if (config.scheduler !== 'workers' || !config.openVikingConfigPath) return false;
@@ -85,7 +86,7 @@ export class Onboarding {
     if (existing) return existing;
     const now = this.clock();
     const fresh = !this.store.hasHistory();
-    const state = fresh && onboardingApplies(this.config)
+    const state = (fresh || this.config.onboarding === 'on') && onboardingApplies(this.config)
       ? { status: 'open', created_at: now }
       : { status: 'done', reason: fresh ? 'not_applicable' : 'existing', created_at: now, finished_at: now };
     this.store.setMetaJson(STATE_KEY, state);

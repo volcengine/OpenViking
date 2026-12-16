@@ -62,6 +62,8 @@ describe('onboarding', () => {
     assert.deepEqual([used.onboarding.init().status, used.onboarding.state().reason], ['done', 'existing']);
     assert.equal(used.onboarding.hint(ownerLine(), { owner: true }), '');
     assert.deepEqual(ownerReads(used.store).private_chats, 'allow', 'an existing instance reads as it did');
+    const tryingOut = setup(t, { history: true, config: { ...CONFIG, onboarding: 'on' } });
+    assert.equal(tryingOut.onboarding.init().status, 'open', 'on: opened on a used instance, to try it out');
     const botOnly = setup(t, { config: { ...CONFIG, larkMessageAccess: 'bot' } });
     assert.deepEqual([botOnly.onboarding.init().status, botOnly.onboarding.state().reason], ['done', 'not_applicable']);
   });

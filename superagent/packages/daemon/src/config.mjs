@@ -472,7 +472,8 @@ export function getConfig() {
     taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', false),
     // Whether a new instance gets to know its owner (onboarding.mjs): auto
     // on a Lark instance that reads as the owner; off never; on also with
-    // another Connector (tests). Decided once, at the first start.
+    // another Connector (tests) or on an instance used before (trying it
+    // out). Decided once, at the first start with this version.
     onboarding: enumEnv('OV_SUPERAGENT_ONBOARDING', 'auto', ['auto', 'on', 'off']),
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
