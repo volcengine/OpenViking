@@ -3,7 +3,7 @@
 """
 Gemini Decisions API Rerank Client.
 
-Asks gemini-decision-1 one Noul (yes/no) question per candidate and uses the
+Asks gemini-decision-2 one Noul (yes/no) question per candidate and uses the
 calibrated yes-probability as the relevance score. The query is the shared
 `input`, evaluated once for all questions; each candidate stays inside its own
 question, so candidates cannot influence one another's scores.
@@ -24,7 +24,7 @@ from openviking_cli.utils import get_logger
 logger = get_logger(__name__)
 
 DEFAULT_GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
-DEFAULT_GEMINI_DECISION_MODEL = "gemini-decision-1"
+DEFAULT_GEMINI_DECISION_MODEL = "gemini-decision-2"
 
 
 class GeminiRerankClient(RerankBase):

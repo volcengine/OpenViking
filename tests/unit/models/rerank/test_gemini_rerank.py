@@ -44,7 +44,7 @@ def test_scores_each_candidate_with_one_noul_question(mock_client_class):
     assert mock_client_class.call_args.kwargs["headers"]["x-goog-api-key"] == "test-key"
     url, body = post.call_args.args[0], post.call_args.kwargs["json"]
     assert url == DECISIONS_URL
-    assert body["model"] == "gemini-decision-1"
+    assert body["model"] == "gemini-decision-2"
     assert "What is UCW?" in body["input"]
     assert list(body["questions"]) == ["relevance_0", "relevance_1", "relevance_2"]
     for document, question in zip(
@@ -107,7 +107,7 @@ def test_records_reported_token_usage(mock_client_class):
         client.rerank_batch("q", ["a"])
 
     assert update.call_args.kwargs["provider"] == "gemini"
-    assert update.call_args.kwargs["model_name"] == "gemini-decision-1"
+    assert update.call_args.kwargs["model_name"] == "gemini-decision-2"
     assert update.call_args.kwargs["prompt_tokens"] == 120
     assert update.call_args.kwargs["completion_tokens"] == 0
 
@@ -118,7 +118,7 @@ def test_factory_builds_gemini_client_from_config(mock_client_class):
         provider="gemini",
         api_key="k",
         api_base="https://proxy.example.com/v1beta/",
-        model="gemini-decision-2",
+        model="gemini-decision-1",
         timeout=5,
     )
 
@@ -126,7 +126,7 @@ def test_factory_builds_gemini_client_from_config(mock_client_class):
 
     assert isinstance(client, GeminiRerankClient)
     assert client.api_url == "https://proxy.example.com/v1beta/decisions"
-    assert client.model_name == "gemini-decision-2"
+    assert client.model_name == "gemini-decision-1"
     assert mock_client_class.call_args.kwargs["timeout"] == 5
 
 

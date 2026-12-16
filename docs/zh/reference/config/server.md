@@ -245,7 +245,7 @@ openviking-server --config /path/to/ov.conf
 | VLM | `openai` / `openai-codex` | `https://api.openai.com/v1` 或 Codex OAuth | `gpt-5.4` / `gpt-5.6-terra` | `reasoning_effort`；Codex OAuth 免 `api_key` |
 | VLM | `kimi` / `glm` / `litellm`（Ollama） | 对应订阅端点或 `http://127.0.0.1:11434` | `kimi-code` / `glm-5v-turbo` / `ollama/llama3.1` | Ollama 设 `extra_request_body: {"think": false}` |
 | Rerank | `openai` / `cohere` / `litellm` / `jev` | 对应 `api_key`（`openai` 另必填 `api_base`） | 按服务商填写 | `jev` 支持 `api_url`、`mode: "noul"\|"choice"` |
-| Rerank | `gemini` | `api_key`（以 `x-goog-api-key` 发送）；`https://generativelanguage.googleapis.com/v1beta` | `gemini-decision-1` | Gemini Decisions API，每个候选一个校准过的是/否问题；`api_base` 指向 `generativelanguage.googleapis.com` 时自动识别 |
+| Rerank | `gemini` | `api_key`（以 `x-goog-api-key` 发送）；`https://generativelanguage.googleapis.com/v1beta` | `gemini-decision-2`（或 `gemini-decision-1`） | Gemini Decisions API，每个候选一个校准过的是/否问题；两代模型概率校准不同，升级时需复核 `threshold`；`api_base` 指向 `generativelanguage.googleapis.com` 时自动识别 |
 
 其余兼容提供商（`dashscope`、`minimax`、`cohere`、`litellm`）按对应 `provider` 与凭据填入即可；BytePlus ModelArk / VikingDB 端点见[云服务接入](../../operate/deployment/cloud-providers.md)。
 
