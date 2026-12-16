@@ -47,7 +47,9 @@ function ConsoleTracking({
 }
 
 /**
- * 默认使用原生服务。对接自己的服务时实现 createSession、stream。同一作用域保持 service 引用稳定，避免重置会话。
+ * 配置 Provider 后直接使用 <Console />。仅用终端时传 modes={['command']}。
+ * 自定义对话服务只需实现 createSession 和 stream。在同一作用域保持 service 引用稳定。
+ * 应用已有消息时传 conversation.messages，空数组也会切换为宿主管理。
  * Use a service for managed chat. Passing conversation.messages or onSend switches to host-owned chat.
  *
  * @example

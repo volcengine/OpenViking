@@ -105,3 +105,7 @@ That hook is not exported: a host never needs to know which requests a block sen
 Each block has a kebab-case directory whose entry file has the same name. Its `index.ts` exports the composite component and the types hosts need, and keeps Hooks internal. Add the public JS and CSS entries to `exports` in `package.json` and to `rslib.config.ts`, and import the block's `style.css` from `modules/style.css`. The block's CSS includes the CSS of the components it composes. There is no JavaScript entry that aggregates `modules/`.
 
 The steps, commands and CI are in the [workspace README](../../../../README.md), the package entries are in the [package README](../../README.md), and the implementation rules are in this directory's [AGENTS.md](../../../../AGENTS.md).
+
+## Console integration
+
+Use `<Console />` under your Provider. For a terminal only, pass `modes={['command']}`. Choose either `chatOptions.service` for managed chat or `conversation.messages` for a host transcript. Observe shortcuts with `chatOptions.onQuickInputUsed`. Use TaskNoticeHandleContext under TaskNoticeCenter for host-managed progress.

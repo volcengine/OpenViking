@@ -1,5 +1,6 @@
 import {
   hostConversation,
+  conversationOptions,
   conversationAppearance,
 } from './host-conversation.js';
 import { useLocalDraftValidation } from './use-local-draft-validation.js';
@@ -31,13 +32,13 @@ export function useConversation(
 } {
   const {
     conversation: provided,
-    chatOptions,
     scopeKey,
     requestOptions,
     modes,
     onOpenUri,
   } = props;
   const conversation = provided;
+  const chatOptions = conversationOptions(props);
   const referenceSelection = chatOptions?.referenceSelection;
   const locale = useLocale();
   const validation = useLocalDraftValidation(!chatOptions?.service);
@@ -111,7 +112,7 @@ export function useConversation(
     managedDraft,
     busy,
     setDraft,
-    onSelect: chatOptions?.onQuickInputSelect,
+    onUsed: chatOptions?.onQuickInputUsed,
   });
   if (!enabled) {
     return {
@@ -150,7 +151,7 @@ export function useConversation(
     },
     interaction: hitl.interaction,
     streaming: chat.streaming,
-    listKey: `${scopeKey ?? ''}:${chat.sessionId ?? 'new'}`,
+    listKey: `${options.scopeKey ?? ''}:${chat.sessionId ?? 'new'}`,
     sending: isSending,
     canSendWhileStreaming:
       chat.canSteer && chat.status === 'streaming' && Boolean(chat.sessionId),
@@ -190,7 +191,7 @@ export function useConversation(
     feedback: (
       <>
         {renderConversationFeedback(chat, validation.feedback, {
-          scopeKey,
+          scopeKey: options.scopeKey,
         })}
         {memoryCommit.feedback}
       </>

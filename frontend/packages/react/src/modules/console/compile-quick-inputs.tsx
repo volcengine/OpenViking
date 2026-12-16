@@ -38,14 +38,14 @@ export function useCompileQuickInputProps({
   managedDraft,
   busy,
   setDraft,
-  onSelect,
+  onUsed,
 }: {
   conversation?: Partial<ConversationViewProps>;
   enabled: boolean;
   managedDraft: string;
   busy: boolean;
   setDraft: (value: string) => void;
-  onSelect?: ConversationViewProps['onQuickInputSelect'];
+  onUsed?: ConversationViewProps['onQuickInputSelect'];
 }): Pick<
   ConversationViewProps,
   'quickInputs' | 'onQuickInputSelect' | 'onQuickInputUsed'
@@ -58,7 +58,7 @@ export function useCompileQuickInputProps({
       quickInputs: conversation.quickInputs,
       // Leave insertion to the editor unless the host explicitly replaces it.
       onQuickInputSelect: conversation.onQuickInputSelect,
-      onQuickInputUsed: onSelect,
+      onQuickInputUsed: onUsed,
     };
   if (busy) return { quickInputs: [] };
   const copy = getCompileQuickInputsCopy().compileQuickInputs;
@@ -101,7 +101,7 @@ export function useCompileQuickInputProps({
           conversation?.onDraftChange?.(input.prompt);
         }
       }
-      onSelect?.(input);
+      onUsed?.(input);
     },
   };
 }

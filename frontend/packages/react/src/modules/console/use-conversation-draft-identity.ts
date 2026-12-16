@@ -1,10 +1,11 @@
+import { conversationOptions } from './host-conversation.js';
 import { useMemo } from 'react';
 import { useBotService } from './chat/use-service.js';
 import type { ConsoleProps } from './types.js';
 
 /** Follow the chat service's request identity while terminal state stays local. */
 export function useConversationDraftIdentity({
-  chatOptions,
+  chatOptions: suppliedOptions,
   conversation,
   requestOptions,
   scopeKey,
@@ -12,6 +13,10 @@ export function useConversationDraftIdentity({
   ConsoleProps,
   'conversation' | 'chatOptions' | 'requestOptions' | 'scopeKey'
 >) {
+  const chatOptions = conversationOptions({
+    conversation,
+    chatOptions: suppliedOptions,
+  });
   const { service: native } = useBotService({
     requestOptions: chatOptions?.requestOptions ?? requestOptions,
     scopeKey: chatOptions?.scopeKey ?? scopeKey,

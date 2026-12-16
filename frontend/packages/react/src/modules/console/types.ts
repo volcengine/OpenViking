@@ -3,7 +3,6 @@ import type { ManagedView, HostView } from './managed-view.js';
 import type { RootAttributes } from '../../shared/root-attributes.js';
 import type {
   ConsoleTaskService,
-  ConsoleTaskTrackingHandle,
   ConsoleTrackedTaskReference,
 } from './task-tracking-types.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
@@ -18,12 +17,10 @@ import type {
   CommandConsoleCommandDefinition,
   CommandConsoleCommandGroup,
   CommandConsoleRecordContent,
-  CommandConsoleLabels,
   CommandConsoleQuickCommand,
   CommandConsoleRecord,
 } from '../../components/command-console/index.js';
 import type {
-  VikingBotLabels,
   VikingBotReference,
   VikingBotReferences,
 } from '../../components/viking-bot/index.js';
@@ -92,23 +89,6 @@ export interface ConsoleSlots {
 
 export type { ConsoleExternalTaskNotice } from './task-tracking-types.js';
 
-export interface ConsoleLabels {
-  /** Conversation welcome description. */
-  description?: string;
-  /** Bot 启用页的默认标题，空字符串隐藏。Default activation heading; an empty string hides it. */
-  activationTitle?: string;
-  /** Bot 启用页的默认说明，空字符串隐藏。Default activation description; an empty string hides it. */
-  activationDescription?: string;
-  conversation?: string;
-  command?: string;
-  clear?: string;
-  history?: string;
-  emptyHistory?: string;
-  mode?: string;
-  commandConsole?: CommandConsoleLabels;
-  vikingBot?: VikingBotLabels;
-}
-
 /** 自定义对话服务，最少实现 createSession 和 stream。Add session history methods only when needed. */
 export interface ConsoleChatService
   extends VikingBotChatService, VikingBotSessionService {}
@@ -120,8 +100,8 @@ export type ConsoleChatOptions = Omit<
 > & {
   /** 自定义服务至少实现 createSession 和 stream，省略则使用原生服务。History also requires listSessions and loadMessages or watchMessages. */
   service?: ConsoleChatService;
-  /** Notify the host of a shortcut click while preserving the built-in draft filling. */
-  onQuickInputSelect?: ConversationViewProps['onQuickInputSelect'];
+  /** 使用快捷输入后通知宿主。自定义填入用 conversation.onQuickInputSelect。Observe a shortcut without taking over insertion. */
+  onQuickInputUsed?: ConversationViewProps['onQuickInputUsed'];
   /** Gate chat on a host-managed Bot lifecycle. Keep the adapter stable for the current scope. */
   activation?: ConsoleBotActivation;
   /** Disable the Enable action while a host prerequisite is incomplete. */
@@ -218,10 +198,19 @@ interface ManagedConversation {
 }
 
 /** 宿主提供消息或发送行为，不再配置托管服务。 */
+type HostChatKey =
+  | 'activation'
+  | 'activationStartDisabled'
+  | 'onBeforeActivationStart'
+  | 'scopeKey'
+  | 'requestOptions';
 interface HostConversation {
-  /** 宿主管理消息时不要传 service。Omit service for host-owned messages. */
-  chatOptions?: Omit<ConsoleChatOptions, 'service'> & { service?: never };
-  /** 即使 messages 为空数组也会退出托管。Providing messages or onSend disables managed chat. */
+  /** 自有消息只保留启用流程及其作用域。Host transcripts cannot install managed chat services. */
+  chatOptions?: Pick<ConsoleChatOptions, HostChatKey> & {
+    [K in Exclude<keyof ConsoleChatOptions, HostChatKey>]?: never;
+  };
+  /** 空消息数组也会退出托管。An empty message list is host-owned. */
+  // A dynamic route can switch between managed and read-only history.
   conversation: HostView | ManagedView;
 }
 
@@ -251,27 +240,12 @@ interface ConsoleBaseProps extends ConsoleOptions, RootAttributes {
    * polls them by status, sharing de-duplication and lifecycle with command and tool tasks.
    */
   trackedTasks?: readonly ConsoleTrackedTaskReference[];
-  /** Suppress notifications for tasks first registered by a CLI command. */
-  commandTaskNotificationsDisabled?: boolean;
   /** 任务通知定制；省略时按任务状态使用默认标题、说明和按钮。 Per-task notice overrides; omit for defaults. */
   taskNotices?: ConsoleTaskNoticeOptions;
   /** 覆盖工具栏和区块界面，聊天内部使用 conversation.slots。Block-level layout overrides. */
   slots?: ConsoleSlots;
-  /** 按需覆盖内置文案。Override individual labels. */
-  labels?: ConsoleLabels;
   /** 对话、命令、会话和任务通知共用的资源导航。Handles resource links across both modes and task notices. */
   onOpenUri?: (uri: string) => void;
-  /**
-   * 拿到通知调度的操作句柄，用于宿主自己维护进度的任务（例如批量上传）：
-   * 登记后用 `update` 推送快照，用 `untrack` 移除。
-   *
-   * Receives the notice scheduler's handle for tasks whose progress the host owns, such as
-   * batch uploads: register with `track`, push snapshots with `update`, remove with
-   * `untrack`.
-   */
-  onTaskTrackingChange?: (
-    handle: ConsoleTaskTrackingHandle | undefined,
-  ) => void;
 }
 
 /** Terminal state with recall history separate from execution records. */

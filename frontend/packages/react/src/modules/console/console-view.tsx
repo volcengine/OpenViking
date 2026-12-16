@@ -1,3 +1,4 @@
+import { pickRootAttributes } from '../../shared/root-attributes.js';
 import { clearCommand } from './clear-command.js';
 import { useConsoleActivation } from './use-console-activation.js';
 import { useConversationMode } from './use-conversation-mode.js';
@@ -22,27 +23,16 @@ const defaultModes: readonly ConsoleMode[] = ['conversation', 'command'];
 
 export function ConsoleView(props: ConsoleProps) {
   const {
-    mode: _mode,
     modes = defaultModes,
-    defaultMode: _defaultMode,
-    commandTaskNotificationsDisabled,
     quickCommands,
     scopeKey,
-    commandHistoryKey: _commandHistoryKey,
-    requestOptions: _requestOptions,
-    onModeChange: _onModeChange,
     onOpenUri,
-    conversation: _conversation,
     chatOptions,
-    taskService: _taskService,
     commandOptions,
     taskNotices,
     trackedTasks,
-    onTaskTrackingChange,
     slots,
-    labels: overrides,
     className,
-    ...rest
   } = props;
   const locale = useLocale();
   const renderErrors = useRenderErrors();
@@ -52,7 +42,7 @@ export function ConsoleView(props: ConsoleProps) {
   const showConversation = visibleModes.includes('conversation');
   const draftIdentity = useConversationDraftIdentity(props);
   const state = useConsole({ ...props, modes: visibleModes }, draftIdentity);
-  const labels = consoleLabels(locale, overrides);
+  const labels = consoleLabels();
   const managedConversation = useConversation(
     { ...props, modes: chatReady ? modes : [] },
     state.setConversationDraft,
@@ -62,7 +52,7 @@ export function ConsoleView(props: ConsoleProps) {
     managedConversation;
   useConversationMode(state.mode, leaveConversation);
   const botLabels = {
-    ...consoleLabels(locale, overrides).vikingBot,
+    welcomeDescription: labels.description,
     ...conversationProps.labels,
   };
 
@@ -77,7 +67,7 @@ export function ConsoleView(props: ConsoleProps) {
   };
   return (
     <div
-      {...rest}
+      {...pickRootAttributes(props)}
       className={['ov-console', className].filter(Boolean).join(' ')}
     >
       {trackedTasks?.length ? (
@@ -91,10 +81,8 @@ export function ConsoleView(props: ConsoleProps) {
       {feedback}
       {!hasNoticeCenter && (
         <ConsoleTaskNotifications
-          commandTaskNotificationsDisabled={commandTaskNotificationsDisabled}
           onOpenMemoryUri={onOpenUri}
           notices={taskNotices}
-          onTaskTrackingChange={onTaskTrackingChange}
         />
       )}
       {state.mode ? (
@@ -140,12 +128,11 @@ export function ConsoleView(props: ConsoleProps) {
           activationActions={slots?.activationActions}
           activationStartDisabled={chatOptions?.activationStartDisabled}
           onBeforeActivationStart={chatOptions?.onBeforeActivationStart}
-          activationTitle={overrides?.activationTitle}
-          activationDescription={overrides?.activationDescription}
           conversation={conversationProps}
           draftOwner={draftIdentity}
           footer={slots?.conversationContext}
-          {...{ onOpenUri, locale, labels: botLabels }}
+          onOpenUri={onOpenUri}
+          labels={botLabels}
         />
       ) : null}
       <ConsoleCommandPanel

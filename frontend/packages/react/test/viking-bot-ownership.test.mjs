@@ -103,7 +103,7 @@ test('custom prompts fill locally unless overridden and notifications do not tak
   const chat = (notify, override) =>
     render(
       { quickInputs: [prompt], onQuickInputSelect: override },
-      { chatOptions: { service, onQuickInputSelect: notify } },
+      { chatOptions: { service, onQuickInputUsed: notify } },
     );
   const view = await mount(chat());
   const choose = async () => {

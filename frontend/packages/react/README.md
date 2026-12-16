@@ -169,3 +169,7 @@ Use `defaultUri` for a starting resource or pair `uri` with `onNavigate` for rou
 ## Directory selection and console mode
 
 Use `customOption.directoryPicker` on VikingBotInteraction or use FileTree for a standalone tree. Pair `Console.mode` with `onModeChange`. For an initial mode use `defaultMode`.
+
+## Console integration
+
+Use `<Console />` under your Provider. For a terminal only, pass `modes={['command']}`. Choose either `chatOptions.service` for managed chat or `conversation.messages` for a host transcript. Observe shortcuts with `chatOptions.onQuickInputUsed`. Use TaskNoticeHandleContext under TaskNoticeCenter for host-managed progress.

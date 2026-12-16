@@ -1,4 +1,4 @@
-import type { ConsoleProps } from './types.js';
+import type { ConsoleProps, ConsoleChatOptions } from './types.js';
 import type { ConversationViewProps } from '../../components/viking-bot/types.js';
 
 /** A custom input may observe prompt edits without owning text. An ordinary
@@ -70,5 +70,33 @@ export function conversationAppearance(view: ConsoleProps['conversation']) {
     onQuickInputSelect,
     draft,
     onDraftChange,
+  };
+}
+
+/** An empty transcript is an explicit host choice. Keep request identity and
+ * activation, but never bind a managed sender or reference to host messages. */
+export function conversationOptions({
+  conversation,
+  chatOptions,
+}: Pick<ConsoleProps, 'conversation' | 'chatOptions'>):
+  ConsoleChatOptions | undefined {
+  if (
+    !chatOptions ||
+    (conversation?.messages === undefined && conversation?.onSend === undefined)
+  )
+    return chatOptions;
+  const {
+    scopeKey,
+    requestOptions,
+    activation,
+    activationStartDisabled,
+    onBeforeActivationStart,
+  } = chatOptions;
+  return {
+    scopeKey,
+    requestOptions,
+    activation,
+    activationStartDisabled,
+    onBeforeActivationStart,
   };
 }

@@ -20,7 +20,6 @@ export type {
   ConsoleBotActivationStatus,
   ConsoleCommandOptions,
   ConsoleCommandFiles,
-  ConsoleLabels,
   ConsoleMode,
   ConsoleProps,
   ConsoleSlots,

@@ -10,13 +10,25 @@
 
 ```
 
+### 用类型选择接入方式
+
+| 目标           | 写法                                             | 由谁管理                                     |
+| -------------- | ------------------------------------------------ | -------------------------------------------- |
+| 原生对话和命令 | `<Console />`                                    | 继承已有 Provider，由 Console 维护草稿和会话 |
+| 只使用终端     | `<Console modes={['command']} />`                | 不启动对话请求                               |
+| 接入对话服务   | `<Console chatOptions={{ service }} />`          | 服务只需创建会话和流式回复                   |
+| 展示已有会话   | `<Console conversation={{ messages }} />`        | 消息归应用管理，传空数组也会退出托管         |
+| 与路由同步     | `<Console mode={mode} onModeChange={setMode} />` | 由应用回写，单纯设置初值请使用 `defaultMode` |
+
+传入 `conversation.messages` 或 `conversation.onSend` 时，`chatOptions` 只允许配置激活与请求作用域。不要在同一实例再提供托管服务、自动记忆、引用选择或交互卡片。应用控制的对话从 `conversation` 获取对应内容。
+
 :::details 选型与使用条件
 
 ### 何时使用
 
 - 需要一块让用户既能和 VikingBot 对话，又能用 `ov` 命令浏览、检索和写入知识库的面板。
 - 需要在浏览器里执行 OpenViking 原生 API 命令，并在切换模式时保留命令记录和输入草稿。
-- 只需要对话视图或命令输入区时，使用 [VikingBot](../components/viking-bot) 或 [CommandConsole](../components/command-console)；需要自己提供命令目录时也使用后者，Console 的命令是内置的。
+- 只需要对话视图或命令输入区时，使用 [VikingBot](../components/viking-bot) 或 [CommandConsole](../components/command-console)；需要完全自定义命令目录时也使用后者。可通过 `commandOptions.hostCommands` 补充内置命令。
 
 :::
 
@@ -95,7 +107,7 @@ export function Panel({ loading }: { loading: boolean }) {
 
 点击「Wiki」或「日报 / 周报」可填入空白草稿或切换预设。发送后由配置的对话服务处理请求，内置入口在生成期间隐藏，结束后恢复。编译相关的确认问题通过下方介绍的流程展示。用 `conversation.quickInputs` 提供自定义列表，传入 `[]` 可隐藏快捷入口。
 
-通过 `chatOptions.onQuickInputSelect` 接收快捷入口点击通知，例如展示目录选择引导；内置草稿填入行为仍由 Console 管理。`conversation.onQuickInputSelect` 则用于替换草稿填入行为。
+通过 `chatOptions.onQuickInputUsed` 接收快捷入口点击通知，例如展示目录选择引导；内置草稿填入行为仍由 Console 管理。`conversation.onQuickInputSelect` 则用于替换草稿填入行为。
 
 ```tsx file="../../_demos/console-chat.tsx" preview
 
@@ -113,7 +125,7 @@ export function Panel({ loading }: { loading: boolean }) {
 
 ### 启用 VikingBot
 
-库决定 VikingBot 是否可用且由宿主启动运行时，可以传入 `chatOptions.activation`。示例模拟了允许启用、库未开启 Bot 和首次启用失败三种情况，也可切换覆盖文案、ReactNode 整块替换和隐藏介绍。
+库决定 VikingBot 是否可用且由宿主启动运行时，可以传入 `chatOptions.activation`。示例模拟了允许启用、库未开启 Bot 和首次启用失败三种情况，也可替换或隐藏介绍区域。
 
 ```tsx file="../../_demos/console-activation.tsx" preview
 
@@ -131,7 +143,7 @@ export function Panel({ loading }: { loading: boolean }) {
 
 当前库和身份不变时保持适配器引用稳定。三个回调都接收 `AbortSignal`，失败时应抛出错误。可通过 `media` 用介绍视频或封面替换默认插图。
 
-`labels.activationTitle` 和 `labels.activationDescription` 覆盖默认介绍文案，空字符串隐藏相应文案。`slots.activationIntro` 替换媒体、标题和描述整块介绍；`undefined` 保留默认介绍，`null` 隐藏介绍。启用、重试和生命周期状态仍由 Console 管理。切换这些展示配置不会重新查询启用状态或清空草稿。
+`slots.activationIntro` 替换媒体、标题和描述整块介绍；`undefined` 保留默认介绍，`null` 隐藏介绍。启用、重试和生命周期状态仍由 Console 管理。切换这些展示配置不会重新查询启用状态或清空草稿。
 
 通过 `slots.activationActions` 添加计费确认等操作，并通过 `chatOptions.activationStartDisabled` 控制启用按钮。`chatOptions.onSessionStateChange` 上报当前会话 ID、就绪状态和忙碌状态。
 
@@ -213,7 +225,7 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 
 ### 独立激活与任务通知
 
-仅使用 `ConsoleActivationPanel` 时引入 `@openviking/react/modules/console/activation-card/style.css`。`activationDisabled` 跳过激活检查，`startDisabled` 仅禁用启动操作。`onBeforeStart` 返回 false 可取消启动。`onReady` 通知可用，`onError` 提供失败阶段。`taskNotices` 配置任务通知，`onTaskTrackingChange` 提供任务句柄。`TaskNoticeCenter` 的 `notificationStyle` 默认是 `native`。使用全局宿主时只挂载一个通知中心。
+仅使用 `ConsoleActivationPanel` 时引入 `@openviking/react/modules/console/activation-card/style.css`。`activationDisabled` 跳过激活检查，`startDisabled` 仅禁用启动操作。`onBeforeStart` 返回 false 可取消启动。`onReady` 通知可用，`onError` 提供失败阶段。`taskNotices` 配置区块通知，页面级任务句柄通过 `TaskNoticeCenter` 下的 `TaskNoticeHandleContext` 获取。`TaskNoticeCenter` 的 `notificationStyle` 默认是 `native`。使用全局宿主时只挂载一个通知中心。
 
 :::
 
@@ -227,28 +239,33 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 
 ### Console
 
-| 参数                             | 说明                                                                                                                                                                     | 类型                                                       | 默认值                                                              |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------- |
-| modes                            | 启用的模式及工具栏顺序；只传一项即可单独接入对话或 TUI，空数组不显示面板                                                                                                 | `readonly ConsoleMode[]`                                   | `['conversation', 'command']`                                       |
-| mode                             | 当前模式，传入后由宿主控制；`'conversation'` 为对话，`'command'` 为命令                                                                                                  | `ConsoleMode`                                              | -                                                                   |
-| defaultMode                      | 非受控初始模式。不能与 mode 同传                                                                                                                                         | `ConsoleMode`                                              | `conversation`                                                      |
-| onModeChange                     | 传 mode 时必填，收到选择后更新 mode。只有一个面板时直接传 modes                                                                                                          | `(mode: ConsoleMode) => void`                              | -                                                                   |
-| conversation                     | 传 messages 或 onSend 时由宿主收发。托管时可覆盖展示和插槽，消息、发送、流式状态、会话标识和取消由服务管理。                                                             | `ConsoleProps['conversation']`                             | -                                                                   |
-| commandTaskNotificationsDisabled | 不发送来自命令执行的任务通知。                                                                                                                                           | `boolean`                                                  | -                                                                   |
-| taskService                      | 后台任务查询适配器，两个模式默认共享                                                                                                                                     | `ConsoleTaskService`                                       | 原生任务查询接口                                                    |
-| chatOptions                      | 对话配置；自定义 service 同时实现对话和会话契约                                                                                                                          | `ConsoleChatOptions`                                       | 原生服务                                                            |
-| quickCommands                    | 终端空态和有执行记录时输入框上方的快捷入口。点击后填入 `value`，等待用户提交。传入空数组会隐藏快捷入口和内置空态。类型见 [CommandConsole](../components/command-console) | `readonly CommandConsoleQuickCommand[]`                    | `add-resource`、`add-skill`、`add-memory`、`find`、`compile create` |
-| scopeKey                         | 身份由函数动态取值时的隔离标识，值变化时清空记录和草稿并中止进行中的请求                                                                                                 | `string`                                                   | -                                                                   |
-| commandHistoryKey                | 在浏览器中保存命令历史，按宿主提供的环境、库和用户标识隔离                                                                                                               | `string`                                                   | -                                                                   |
-| commandOptions                   | [文件选择、下载与管理员命令配置](#consolecommandoptions)                                                                                                                 | `ConsoleCommandOptions`                                    | 使用浏览器处理文件，管理员命令关闭                                  |
-| onOpenUri                        | 对话、命令、会话和任务通知共用的资源导航                                                                                                                                 | `(uri: string) => void`                                    | -                                                                   |
-| slots                            | 在面板中插入宿主内容，类型见下方 `ConsoleSlots`                                                                                                                          | `ConsoleSlots`                                             | -                                                                   |
-| labels                           | 覆盖界面文案，类型见下方 `ConsoleLabels`                                                                                                                                 | `ConsoleLabels`                                            | -                                                                   |
-| requestOptions                   | 覆盖请求配置，规则见[区块概览](./)                                                                                                                                       | `OvRequestOptions`                                         | -                                                                   |
-| className、style                 | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                                                                                             | HTML 属性                                                  | -                                                                   |
-| trackedTasks                     | 追踪宿主发现的任务，移除条目后停止对应追踪                                                                                                                               | `readonly ConsoleTrackedTaskReference[]`                   | -                                                                   |
-| taskNotices                      | 按任务定制通知标题、说明和操作                                                                                                                                           | `ConsoleTaskNoticeOptions`                                 | -                                                                   |
-| onTaskTrackingChange             | 任务追踪句柄可用时返回句柄，解除绑定时传入 undefined                                                                                                                     | `(handle: ConsoleTaskTrackingHandle \| undefined) => void` | -                                                                   |
+| 参数              | 说明                                                                                                                                                                     | 类型                                     | 默认值                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- | ------------------------------------------------------------------- |
+| modes             | 启用的模式及工具栏顺序；只传一项即可单独接入对话或 TUI，空数组不显示面板                                                                                                 | `readonly ConsoleMode[]`                 | `['conversation', 'command']`                                       |
+| mode              | 当前模式，传入后由宿主控制；`'conversation'` 为对话，`'command'` 为命令                                                                                                  | `ConsoleMode`                            | -                                                                   |
+| defaultMode       | 非受控初始模式。不能与 mode 同传                                                                                                                                         | `ConsoleMode`                            | `conversation`                                                      |
+| onModeChange      | 传 mode 时必填，收到选择后更新 mode。只有一个面板时直接传 modes                                                                                                          | `(mode: ConsoleMode) => void`            | -                                                                   |
+| conversation      | 传 messages 或 onSend 时由宿主收发。托管时可覆盖展示和插槽，消息、发送、流式状态、会话标识和取消由服务管理。                                                             | `ConsoleProps['conversation']`           | -                                                                   |
+| taskService       | 后台任务查询适配器，两个模式默认共享                                                                                                                                     | `ConsoleTaskService`                     | 原生任务查询接口                                                    |
+| chatOptions       | 对话配置；自定义 service 同时实现对话和会话契约                                                                                                                          | `ConsoleChatOptions`                     | 原生服务                                                            |
+| quickCommands     | 终端空态和有执行记录时输入框上方的快捷入口。点击后填入 `value`，等待用户提交。传入空数组会隐藏快捷入口和内置空态。类型见 [CommandConsole](../components/command-console) | `readonly CommandConsoleQuickCommand[]`  | `add-resource`、`add-skill`、`add-memory`、`find`、`compile create` |
+| scopeKey          | 终端与默认对话的身份键。单独的对话键优先。                                                                                                                               | `string`                                 | -                                                                   |
+| commandHistoryKey | 在浏览器中保存命令历史，按宿主提供的环境、库和用户标识隔离                                                                                                               | `string`                                 | -                                                                   |
+| commandOptions    | [文件选择、下载与管理员命令配置](#consolecommandoptions)                                                                                                                 | `ConsoleCommandOptions`                  | 使用浏览器处理文件，管理员命令关闭                                  |
+| onOpenUri         | 对话、命令、会话和任务通知共用的资源导航                                                                                                                                 | `(uri: string) => void`                  | -                                                                   |
+| slots             | 在面板中插入宿主内容，类型见下方 `ConsoleSlots`                                                                                                                          | `ConsoleSlots`                           | -                                                                   |
+| requestOptions    | 覆盖请求配置，规则见[区块概览](./)                                                                                                                                       | `OvRequestOptions`                       | -                                                                   |
+| className、style  | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                                                                                             | HTML 属性                                | -                                                                   |
+| trackedTasks      | 追踪宿主发现的任务，移除条目后停止对应追踪                                                                                                                               | `readonly ConsoleTrackedTaskReference[]` | -                                                                   |
+| taskNotices       | 按任务定制通知标题、说明和操作                                                                                                                                           | `ConsoleTaskNoticeOptions`               | -                                                                   |
+
+### 作用域与任务归属
+
+- `scopeKey` 隔离实例身份。`commandHistoryKey` 单独启用本地命令历史，只用稳定且不含凭据的值。`chatOptions.scopeKey` 可单独重建对话，保留终端记录。
+- 命令默认使用 Provider 配置。`chatOptions.requestOptions` 整体替换 Console 的局部请求选项，未指定字段继承 Provider。切换对话作用域时重新建立对话列表。
+- 局部轮询使用 `trackedTasks`。只由命令触发的任务不重复弹通知。同一任务也有工具来源时按正常规则展示。用 `taskNotices.delegate` 把指定任务交给应用展示。
+- 在包含多个区块的页面统一挂载 `TaskNoticeCenter`。自管上传进度时，在它的子组件中通过 `useContext(TaskNoticeHandleContext)` 登记、更新和移除。不要混用主动推送和服务轮询。
+- 全局语言用 `initI18n`。激活介绍用 `slots.activationIntro`，对话专用措辞使用 `conversation.labels`。
 
 ### ConsoleChatOptions
 
@@ -262,7 +279,7 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 | service                 | 对话与会话适配器，保持引用稳定                                          | `ConsoleChatService`                                            | 原生服务         |
 | activation              | 检查库是否允许使用 Bot，并在 Console 内启动                             | `ConsoleBotActivation`                                          | 可选             |
 | onBeforeActivationStart | 启动前校验，返回 `false` 时保留当前页面并停止启动                       | `() => boolean`                                                 | 可选             |
-| onQuickInputSelect      | 快捷入口点击通知，保留内置草稿填入行为                                  | `(input: VikingBotQuickInput) => void`                          | 可选             |
+| onQuickInputUsed        | 快捷入口点击通知，保留内置草稿填入行为                                  | `(input: VikingBotQuickInput) => void`                          | 可选             |
 | requestOptions          | 对话请求配置                                                            | `OvRequestOptions`                                              | 继承 Console     |
 | hitl                    | 自动问题组、字段校验与自定义卡片配置                                    | `ConsoleHitlOptions \| false`                                   | 自动启用内置卡片 |
 | referenceSelection      | 内置 `@` 选择器的受控引用状态，可用 `replaceRef` 在空闲时由宿主替换引用 | `ConsoleChatOptions['referenceSelection']`                      | 可选             |
@@ -429,7 +446,7 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 
 :::
 
-:::details 命令、插槽与文案
+:::details 命令与插槽
 
 ### ConsoleCommandOptions
 
@@ -462,29 +479,13 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 | commandHelp         | 命令模式下命令控制台上方的内容                                | `ReactNode`                                     | -        |
 | activationIntro     | 替换启用页的媒体、标题和描述，保留操作和状态；`null` 隐藏介绍 | `ReactNode`                                     | 内置介绍 |
 
-### ConsoleLabels
-
-| 参数                  | 说明                                                                    | 类型                   | 默认值           |
-| --------------------- | ----------------------------------------------------------------------- | ---------------------- | ---------------- |
-| conversation          | 对话模式按钮的文案                                                      | `string`               | `'VikingBot'`    |
-| command               | 命令模式按钮的文案                                                      | `string`               | `'终端'`         |
-| mode                  | 模式切换区域的无障碍名称                                                | `string`               | `'面板模式'`     |
-| description           | 对话模式欢迎区的说明，也是 `vikingBot.welcomeDescription` 的默认值      | `string`               | 内置说明         |
-| activationTitle       | 启用页介绍标题，空字符串隐藏                                            | `string`               | 内置本地化标题   |
-| activationDescription | 启用页介绍描述，空字符串隐藏                                            | `string`               | 内置本地化描述   |
-| clear                 | 命令模式下「新建会话」按钮的文案                                        | `string`               | `'新建会话'`     |
-| history               | 命令模式下「命令历史」按钮的文案                                        | `string`               | `'命令历史'`     |
-| emptyHistory          | 命令历史为空时的提示                                                    | `string`               | `'暂无命令历史'` |
-| commandConsole        | 终端空态标题、说明及快捷入口文案                                        | `CommandConsoleLabels` | -                |
-| vikingBot             | VikingBot 的文案，优先于 `description`，会被 `conversation.labels` 覆盖 | `VikingBotLabels`      | -                |
-
 :::
 
 :::details 命令
 
 ## 命令
 
-命令模式只执行内置的原生 API 命令。输入 `/` 或运行 `ov help`，可以按「核心流程」「文件系统」「搜索与上下文」「文件传输」「会话」「配置与状态」查看简短的命令名称和摘要。在 `/` 候选列表中高亮命令后，参数指南会展示完整语法和选项。
+命令模式执行内置命令和通过 `commandOptions.hostCommands` 注册的命令。输入 `/` 或运行 `ov help`，可以按「核心流程」「文件系统」「搜索与上下文」「文件传输」「会话」「配置与状态」查看简短的命令名称和摘要。在 `/` 候选列表中高亮命令后，参数指南会展示完整语法和选项。
 
 ### 写法
 
@@ -534,7 +535,7 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 - 命令失败时，错误显示在对应的记录里，修正后重新提交即可；写入类命令失败时服务端可能已经接收，重新提交前先核对结果。
 - 命令模式的「新建会话」会中止进行中的请求并忽略迟到的响应，同时清空命令记录、错误和输入框；服务端已接收的操作不会撤销，服务端数据也不会删除。`clear` 命令只清空本地记录。
 - 命令历史列出当前面板的记录，最新的在前，时间为提交时的本地时间（`YYYY-MM-DD HH:mm`）；点击一条会把命令填回输入框，不会执行。
-- 命令记录和草稿只保存在内存中。`scopeKey`、`requestOptions` 或 Provider 的配置变化时，Console 清空记录和草稿并中止进行中的请求，卸载时同样中止。
+- `scopeKey` 控制终端身份，默认也用于对话。显式传入 `chatOptions.scopeKey` 后，对话只跟随该键和实际请求身份重置。切换账号时两个键都要更新。例如将对话键设为 `JSON.stringify([scopeKey, revision])`，单独改变 revision 不重置终端。
 - 设置 `commandHistoryKey` 后，Console 将已提交的命令文本及时间保存在浏览器本地存储中。刷新后，历史菜单和方向键可回查同一份记录。浏览器存储空间不足时，新记录会按需替换当前作用域最早的记录。若新记录仍无法写入，则保留已有历史并跳过保存。「新建会话」默认清除当前作用域的历史。设置 `commandOptions.preserveHistoryOnNewSession` 可保留历史。
 - 身份字段使用函数时，保持函数引用稳定，并在身份变化时更新 `scopeKey`，或用身份作为组件的 `key`。
 - Console 撑满父容器的宽高，父容器需要有明确的高度，或是可伸展的 flex 布局。

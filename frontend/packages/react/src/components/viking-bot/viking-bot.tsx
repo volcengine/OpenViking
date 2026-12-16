@@ -1,3 +1,4 @@
+import { pickRootAttributes } from '../../shared/root-attributes.js';
 import { useLocalDraft } from './use-local-draft.js';
 import { ErrorNotification } from '../../shared/feedback/error-notification.js';
 import { getBuiltInLabels } from '../../shared/feedback/built-in-labels.js';
@@ -67,28 +68,7 @@ export function VikingBot({
   interaction,
   ...attributes
 }: VikingBotProps) {
-  const root = Object.fromEntries(
-    Object.entries(attributes).filter(
-      ([key]) =>
-        key.startsWith('aria-') ||
-        key.startsWith('data-') ||
-        [
-          'className',
-          'style',
-          'id',
-          'role',
-          'lang',
-          'tabIndex',
-          'dir',
-          'hidden',
-          'onFocus',
-          'onBlur',
-          'onKeyDown',
-          'onKeyDownCapture',
-        ].includes(key),
-    ),
-  );
-
+  const root = pickRootAttributes(attributes);
   return (
     <ConversationBot
       {...root}

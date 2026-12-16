@@ -18,3 +18,28 @@ export type RootAttributes = Pick<
   | 'onKeyDown'
   | 'onKeyDownCapture'
 >;
+
+/** Only declared root attributes may reach the DOM, even for untyped spread props. */
+export function pickRootAttributes(attributes: RootAttributes): RootAttributes {
+  return Object.fromEntries(
+    Object.entries(attributes).filter(
+      ([key]) =>
+        key.startsWith('aria-') ||
+        key.startsWith('data-') ||
+        [
+          'className',
+          'style',
+          'id',
+          'role',
+          'lang',
+          'tabIndex',
+          'dir',
+          'hidden',
+          'onFocus',
+          'onBlur',
+          'onKeyDown',
+          'onKeyDownCapture',
+        ].includes(key),
+    ),
+  );
+}

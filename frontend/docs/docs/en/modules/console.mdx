@@ -10,6 +10,18 @@ Send a message to see a local reply. A custom service needs only `createSession`
 
 ```
 
+### Choose a signature
+
+| Goal                | Usage                                            | Ownership                                                             |
+| ------------------- | ------------------------------------------------ | --------------------------------------------------------------------- |
+| Native service      | `<Console />`                                    | Inherits the configured Provider. Console manages drafts and sessions |
+| Terminal only       | `<Console modes={['command']} />`                | No conversation requests                                              |
+| Custom service      | `<Console chatOptions={{ service }} />`          | Implement session creation and streaming                              |
+| Existing transcript | `<Console conversation={{ messages }} />`        | The app owns messages, even for an empty array                        |
+| Route integration   | `<Console mode={mode} onModeChange={setMode} />` | Write back the selection. Use `defaultMode` for an initial choice     |
+
+With `conversation.messages` or `conversation.onSend` the host owns the transcript. Only activation and request scope options are available in `chatOptions`. Omit managed services, automatic memory commits, reference selection and managed interaction cards.
+
 :::details When to choose this block
 
 ### When to use
@@ -111,7 +123,7 @@ Console removes submitted references immediately for a new message. For an in-fl
 
 ### Bot activation
 
-Use `chatOptions.activation` when the current library controls access to VikingBot and the host starts its runtime. The example simulates an eligible library, a library with Bot disabled, and a start error. Switch the introduction to try custom text, a full ReactNode replacement or hidden content.
+Use `chatOptions.activation` when the current library controls access to VikingBot and the host starts its runtime. The example simulates an eligible library, a library with Bot disabled, and a start error. Try replacing or hiding the introduction.
 
 ```tsx file="../../_demos/console-activation.tsx" preview
 
@@ -129,7 +141,7 @@ After `isEligible` returns `true`, Console calls `getStatus`. When the runtime h
 
 Keep the adapter stable for the current library and identity. All three callbacks receive an `AbortSignal` and should throw on failure. Pass `media` to replace the illustration with your introduction media.
 
-Use `labels.activationTitle` and `labels.activationDescription` to replace the default introduction text; an empty string hides that text. `slots.activationIntro` replaces the entire media, title and description area; `undefined` preserves the default introduction and `null` hides it. Enable, Retry and lifecycle status remain managed by Console. Changing these display options does not restart activation checks or clear the draft.
+`slots.activationIntro` replaces the entire media, title and description area; `undefined` preserves the default introduction and `null` hides it. Enable, Retry and lifecycle status remain managed by Console. Changing these display options does not restart activation checks or clear the draft.
 
 Use `slots.activationActions` to add controls such as a billing agreement, and `chatOptions.activationStartDisabled` to gate the Enable button. `chatOptions.onSessionStateChange` reports the current session ID and whether the conversation is ready or busy.
 
@@ -211,7 +223,7 @@ Pass `notices` and `onRemove` to StackedNotification. Locale and stack labels ha
 
 ### Standalone activation and tasks
 
-For `ConsoleActivationPanel` alone, import `@openviking/react/modules/console/activation-card/style.css`. `activationDisabled` skips the check. `startDisabled` disables the start action. Return false from `onBeforeStart` to cancel. `onReady` signals readiness and `onError` reports the failing phase. Set `taskNotices` for task feedback. `onTaskTrackingChange` provides the handle. `TaskNoticeCenter` defaults to `native` for `notificationStyle`. Mount a global notice center only once.
+For `ConsoleActivationPanel` alone, import `@openviking/react/modules/console/activation-card/style.css`. `activationDisabled` skips the check. `startDisabled` disables the start action. Return false from `onBeforeStart` to cancel. `onReady` signals readiness and `onError` reports the failing phase. Set `taskNotices` for task feedback. Read `TaskNoticeHandleContext` under a `TaskNoticeCenter` for host-managed progress. `TaskNoticeCenter` defaults to `native` for `notificationStyle`. Mount a global notice center only once.
 
 :::
 
@@ -225,28 +237,34 @@ Notifications are tracked by ID. Content updates preserve the timer. Changing `d
 
 ### Console
 
-| Property                         | Description                                                                                                                                                                                                                                                           | Type                                                       | Default                                                             |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------- |
-| modes                            | Enabled modes in toolbar order; pass one mode for conversation-only or TUI-only use, or an empty array for no panels                                                                                                                                                  | `readonly ConsoleMode[]`                                   | `['conversation', 'command']`                                       |
-| mode                             | Current mode, controlled by your app when set; `'conversation'` shows the conversation and `'command'` shows the commands                                                                                                                                             | `ConsoleMode`                                              | -                                                                   |
-| defaultMode                      | Initial uncontrolled mode. Omit when supplying mode                                                                                                                                                                                                                   | `ConsoleMode`                                              | `conversation`                                                      |
-| onModeChange                     | Required with mode. Write back the selected mode. For a single panel pass modes alone                                                                                                                                                                                 | `(mode: ConsoleMode) => void`                              | -                                                                   |
-| conversation                     | Pass messages or onSend for host ownership. With a service, customize slots and presentation while the service owns messages, request state, list identity and cancellation.                                                                                          | `ConsoleProps['conversation']`                             | -                                                                   |
-| commandTaskNotificationsDisabled | Suppress task notifications originating from commands.                                                                                                                                                                                                                | `boolean`                                                  | -                                                                   |
-| taskService                      | Task query adapter shared by both modes                                                                                                                                                                                                                               | `ConsoleTaskService`                                       | Native task endpoint                                                |
-| chatOptions                      | Conversation options; a custom service implements both chat and session contracts                                                                                                                                                                                     | `ConsoleChatOptions`                                       | Native service                                                      |
-| quickCommands                    | Shortcuts in the terminal empty state and above the input after commands have run. Clicking one fills `value` without executing it. An empty array hides the shortcuts and the built-in empty state. See [CommandConsole](../components/command-console) for the type | `readonly CommandConsoleQuickCommand[]`                    | `add-resource`, `add-skill`, `add-memory`, `find`, `compile create` |
-| scopeKey                         | Isolation key for identities resolved by functions; when it changes, the records and drafts are cleared and in-flight requests are aborted                                                                                                                            | `string`                                                   | -                                                                   |
-| commandHistoryKey                | Store command history in the browser, scoped by the host’s environment, library, and user key                                                                                                                                                                         | `string`                                                   | -                                                                   |
-| commandOptions                   | [File selection, downloads and administrator command options](#consolecommandoptions)                                                                                                                                                                                 | `ConsoleCommandOptions`                                    | Browser file handling, with administrator commands disabled         |
-| onOpenUri                        | Open resource links from both modes, sessions and task notices                                                                                                                                                                                                        | `(uri: string) => void`                                    | -                                                                   |
-| slots                            | Inserts your own content into the panel, see `ConsoleSlots` below                                                                                                                                                                                                     | `ConsoleSlots`                                             | -                                                                   |
-| labels                           | Overrides interface text, see `ConsoleLabels` below                                                                                                                                                                                                                   | `ConsoleLabels`                                            | -                                                                   |
-| requestOptions                   | Overrides the request configuration, see the [blocks overview](./)                                                                                                                                                                                                    | `OvRequestOptions`                                         | -                                                                   |
-| className, style                 | Root style and layout with accessibility, focus and keyboard attributes                                                                                                                                                                                               | HTML attributes                                            | -                                                                   |
-| trackedTasks                     | Track tasks supplied by the host. Remove an entry to stop tracking it.                                                                                                                                                                                                | `readonly ConsoleTrackedTaskReference[]`                   | -                                                                   |
-| taskNotices                      | Customize the title, description and actions for task notices                                                                                                                                                                                                         | `ConsoleTaskNoticeOptions`                                 | -                                                                   |
-| onTaskTrackingChange             | Receive the tracking handle when attached and undefined on detach                                                                                                                                                                                                     | `(handle: ConsoleTaskTrackingHandle \| undefined) => void` | -                                                                   |
+| Property          | Description                                                                                                                                                                                                                                                           | Type                                     | Default                                                             |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------- |
+| modes             | Enabled modes in toolbar order; pass one mode for conversation-only or TUI-only use, or an empty array for no panels                                                                                                                                                  | `readonly ConsoleMode[]`                 | `['conversation', 'command']`                                       |
+| mode              | Current mode, controlled by your app when set; `'conversation'` shows the conversation and `'command'` shows the commands                                                                                                                                             | `ConsoleMode`                            | -                                                                   |
+| defaultMode       | Initial uncontrolled mode. Omit when supplying mode                                                                                                                                                                                                                   | `ConsoleMode`                            | `conversation`                                                      |
+| onModeChange      | Required with mode. Write back the selected mode. For a single panel pass modes alone                                                                                                                                                                                 | `(mode: ConsoleMode) => void`            | -                                                                   |
+| conversation      | Pass messages or onSend for host ownership. With a service, customize slots and presentation while the service owns messages, request state, list identity and cancellation.                                                                                          | `ConsoleProps['conversation']`           | -                                                                   |
+| taskService       | Task query adapter shared by both modes                                                                                                                                                                                                                               | `ConsoleTaskService`                     | Native task endpoint                                                |
+| chatOptions       | Conversation options; a custom service implements both chat and session contracts                                                                                                                                                                                     | `ConsoleChatOptions`                     | Native service                                                      |
+| quickCommands     | Shortcuts in the terminal empty state and above the input after commands have run. Clicking one fills `value` without executing it. An empty array hides the shortcuts and the built-in empty state. See [CommandConsole](../components/command-console) for the type | `readonly CommandConsoleQuickCommand[]`  | `add-resource`, `add-skill`, `add-memory`, `find`, `compile create` |
+| scopeKey          | Terminal and default chat identity. A chat-specific key takes precedence.                                                                                                                                                                                             | `string`                                 | -                                                                   |
+| commandHistoryKey | Store command history in the browser, scoped by the host’s environment, library, and user key                                                                                                                                                                         | `string`                                 | -                                                                   |
+| commandOptions    | [File selection, downloads and administrator command options](#consolecommandoptions)                                                                                                                                                                                 | `ConsoleCommandOptions`                  | Browser file handling, with administrator commands disabled         |
+| onOpenUri         | Open resource links from both modes, sessions and task notices                                                                                                                                                                                                        | `(uri: string) => void`                  | -                                                                   |
+| slots             | Inserts your own content into the panel, see `ConsoleSlots` below                                                                                                                                                                                                     | `ConsoleSlots`                           | -                                                                   |
+| requestOptions    | Overrides the request configuration, see the [blocks overview](./)                                                                                                                                                                                                    | `OvRequestOptions`                       | -                                                                   |
+| className, style  | Root style and layout with accessibility, focus and keyboard attributes                                                                                                                                                                                               | HTML attributes                          | -                                                                   |
+| trackedTasks      | Track tasks supplied by the host. Remove an entry to stop tracking it.                                                                                                                                                                                                | `readonly ConsoleTrackedTaskReference[]` | -                                                                   |
+| taskNotices       | Customize the title, description and actions for task notices                                                                                                                                                                                                         | `ConsoleTaskNoticeOptions`               | -                                                                   |
+
+### Scope and tasks
+
+- `scopeKey` isolates the instance. Only use a stable credential-free `commandHistoryKey` to opt into persisted history. `chatOptions.scopeKey` can reset chat independently of terminal records.
+- Commands inherit the Provider. `chatOptions.requestOptions` replaces the entire local request override. Omitted fields use Provider defaults.
+- Pass `trackedTasks` for local polling. Command-only tasks do not duplicate notifications. Tasks also reported by tools follow the usual notification policy. Use `taskNotices.delegate` to hand individual tasks to the app.
+- Use one `TaskNoticeCenter` on a shared page. Its descendants can register, update and remove host-managed progress through `useContext(TaskNoticeHandleContext)`. Keep pushed progress separate from polling.
+- Use `initI18n` for the application language, `slots.activationIntro` for the introduction and `conversation.labels` for chat wording.
+- `chatOptions.onQuickInputUsed` observes shortcuts. `conversation.onQuickInputSelect` replaces the default draft insertion.
 
 ### ConsoleChatOptions
 
@@ -260,7 +278,7 @@ Notifications are tracked by ID. Content updates preserve the timer. Changing `d
 | service                 | Chat and session adapter; keep its reference stable                                                      | `ConsoleChatService`                                            | Native service         |
 | activation              | Check library access and start the Bot from Console                                                      | `ConsoleBotActivation`                                          | Optional               |
 | onBeforeActivationStart | Validate an Enable click; return `false` to keep the current view and stop activation                    | `() => boolean`                                                 | Optional               |
-| onQuickInputSelect      | Shortcut click notification; preserves built-in draft filling                                            | `(input: VikingBotQuickInput) => void`                          | Optional               |
+| onQuickInputUsed        | Shortcut click notification; preserves built-in draft filling                                            | `(input: VikingBotQuickInput) => void`                          | Optional               |
 | requestOptions          | Conversation request settings                                                                            | `OvRequestOptions`                                              | Inherited from Console |
 | hitl                    | Automatic questions, field validation and custom cards                                                   | `ConsoleHitlOptions \| false`                                   | Built-in cards enabled |
 | referenceSelection      | Controlled selection for the built-in `@` picker, with optional `replaceRef` for host actions while idle | `ConsoleChatOptions['referenceSelection']`                      | Optional               |
@@ -427,7 +445,7 @@ Adapt other backends through a stable `taskService`; `chatOptions.taskService` c
 
 :::
 
-:::details Commands, slots and labels
+:::details Commands and slots
 
 ### ConsoleCommandOptions
 
@@ -460,29 +478,13 @@ Provide both methods when supplying a custom `files` adapter.
 | commandHelp         | Content above the command console in command mode                                                                | `ReactNode`                                     | -                     |
 | activationIntro     | Replaces the activation introduction (media, title and description), keeping actions and status; `null` hides it | `ReactNode`                                     | Built-in introduction |
 
-### ConsoleLabels
-
-| Property              | Description                                                                                        | Type                   | Default                        |
-| --------------------- | -------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------ |
-| conversation          | Label of the conversation mode button                                                              | `string`               | `'VikingBot'`                  |
-| command               | Label of the command mode button                                                                   | `string`               | `'Terminal'`                   |
-| mode                  | Accessible name of the mode switch                                                                 | `string`               | `'Panel mode'`                 |
-| description           | Description in the conversation welcome area; also the default of `vikingBot.welcomeDescription`   | `string`               | Built-in description           |
-| activationTitle       | Activation introduction title; an empty string hides it                                            | `string`               | Built-in localized title       |
-| activationDescription | Activation introduction description; an empty string hides it                                      | `string`               | Built-in localized description |
-| clear                 | Label of the New session button in command mode                                                    | `string`               | `'New session'`                |
-| history               | Label of the Command history button in command mode                                                | `string`               | `'Command history'`            |
-| emptyHistory          | Text shown when the command history is empty                                                       | `string`               | `'No command history yet'`     |
-| commandConsole        | Terminal empty state and quick command labels                                                      | `CommandConsoleLabels` | -                              |
-| vikingBot             | Text for VikingBot; takes precedence over `description` and is overridden by `conversation.labels` | `VikingBotLabels`      | -                              |
-
 :::
 
 :::details Commands
 
 ## Commands
 
-Command mode runs only the built-in native API commands. Type `/` or run `ov help` to see compact command names and summaries, grouped as Core workflow, Filesystem, Search & context, File transfer, Sessions and Config & status. Highlight a command in the `/` suggestion list to see its full syntax and options in the parameter guide.
+Command mode runs built-in commands and any commands registered via `commandOptions.hostCommands`. Type `/` or run `ov help` to see compact command names and summaries, grouped as Core workflow, Filesystem, Search & context, File transfer, Sessions and Config & status. Highlight a command in the `/` suggestion list to see its full syntax and options in the parameter guide.
 
 ### Syntax
 
@@ -532,7 +534,7 @@ Failed questions and client-only errors stay in the message list. If no session 
 - A failed command shows its error in its own record; fix the command and submit it again. A failed write may already have been accepted by the server, so check the result before you resubmit.
 - The New session button in command mode aborts the in-flight request, ignores a late response, and clears the command records, error and input; operations the server already accepted are not undone, and no server data is deleted. The `clear` command only clears the local records.
 - The command history lists the records of this panel, newest first, with the local time of submission (`YYYY-MM-DD HH:mm`); clicking one fills the command back into the input without running it.
-- Command records and drafts live in memory only. When `scopeKey`, `requestOptions` or the Provider configuration changes, Console clears the records and drafts and aborts in-flight requests; unmounting aborts them too.
+- `scopeKey` identifies the terminal and is the default chat scope. An explicit `chatOptions.scopeKey` takes precedence for chat. Update both keys on account changes. For example, use `JSON.stringify([scopeKey, revision])` for chat to reset the conversation without resetting terminal history.
 - With `commandHistoryKey`, Console stores submitted command text and timestamps in browser local storage. The history menu and arrow keys recall the same entries after a reload. When browser storage reaches its quota, new entries replace the oldest entries in the current scope as needed. If the new entry still cannot fit, Console skips saving it and keeps the existing history. New session clears that scope’s history by default. Set `commandOptions.preserveHistoryOnNewSession` to keep the history.
 - When an identity field is a function, keep the function reference stable and update `scopeKey` when the identity changes, or key the component by identity.
 - Console fills the width and height of its parent, so give the parent an explicit height or a flex layout that can stretch it.

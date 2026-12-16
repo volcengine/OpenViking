@@ -14,7 +14,6 @@ import {
   ErrorNotification,
   errorMessage,
 } from '../../shared/feedback/error-notification.js';
-import type { Locale } from '../../shared/locale.js';
 import {
   ConsoleActivationCard,
   ConsoleActivationStatus,
@@ -34,13 +33,10 @@ export function ConsoleConversationPanel({
   activationActions,
   activationStartDisabled,
   onBeforeActivationStart,
-  activationTitle,
-  activationDescription,
   conversation,
   draftOwner,
   onOpenUri,
   footer,
-  locale,
   labels,
 }: {
   id: string;
@@ -53,13 +49,10 @@ export function ConsoleConversationPanel({
   activationActions?: ReactNode;
   activationStartDisabled?: boolean;
   onBeforeActivationStart?: () => boolean;
-  activationTitle?: string;
-  activationDescription?: string;
   conversation: Partial<ConversationViewProps>;
   draftOwner: object;
   onOpenUri?: (uri: string) => void;
   footer?: ReactNode;
-  locale: Locale;
   labels: VikingBotLabels;
 }) {
   const { state } = activation;
@@ -154,14 +147,12 @@ export function ConsoleConversationPanel({
           actions={activationActions}
           media={media}
           intro={activationIntro}
-          title={activationTitle}
-          description={activationDescription}
         />
       ) : null}
       {failed && !hasExternalErrorHandler ? (
         <NotificationScope active={active}>
           <ErrorNotification
-            title={consoleLabels(locale).conversation}
+            title={consoleLabels().conversation}
             error={state.error}
             identity={state}
           >

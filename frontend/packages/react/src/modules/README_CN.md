@@ -105,3 +105,7 @@ const rows = await client.request<FsEntry[]>({
 每个区块使用独立的 kebab-case 目录，入口文件与目录同名。`index.ts` 导出组合组件及宿主需要的类型，Hook 保持内部实现。公开的 JS 与 CSS 入口要同时加入 `package.json` 的 `exports` 和 `rslib.config.ts`，并在 `modules/style.css` 中引入该区块的 `style.css`。区块样式包含所组合组件的样式。不提供聚合 `modules/` 的 JavaScript 入口。
 
 步骤、命令与 CI 见[前端工作区 README](../../../../README.md)，包的入口见[包说明](../../README_CN.md)，实施约束见本目录 [AGENTS.md](../../../../AGENTS.md)。
+
+## Console 接入
+
+已有 Provider 时直接挂载 `<Console />`。仅终端传 `modes={['command']}`。自定义对话服务使用 `chatOptions.service`，自管消息使用 `conversation.messages`，两者互斥。快捷输入使用后通知为 `chatOptions.onQuickInputUsed`。上传进度在 TaskNoticeCenter 下读取 TaskNoticeHandleContext。

@@ -160,3 +160,7 @@ import '@openviking/react/modules/console/activation-card/style.css';
 ## 目录选择与终端模式
 
 目录选择使用 VikingBotInteraction 的 `customOption.directoryPicker`，独立目录树使用 FileTree。受控 Console 传 `mode` 和 `onModeChange`，只需初值时使用 `defaultMode`。
+
+## Console 接入
+
+已有 Provider 时直接挂载 `<Console />`。仅终端传 `modes={['command']}`。自定义对话服务使用 `chatOptions.service`，自管消息使用 `conversation.messages`，两者互斥。快捷输入使用后通知为 `chatOptions.onQuickInputUsed`。上传进度在 TaskNoticeCenter 下读取 TaskNoticeHandleContext。

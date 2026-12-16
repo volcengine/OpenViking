@@ -10,7 +10,7 @@ import { useLang } from '@rspress/core/runtime';
 import { useMemo, useState } from 'react';
 
 type Scenario = 'enabled' | 'disabled' | 'start-failure';
-type Intro = 'default' | 'text' | 'custom' | 'hidden';
+type Intro = 'default' | 'custom' | 'hidden';
 
 const service = botDemoService('commercial');
 const transport = consoleTransport();
@@ -103,9 +103,6 @@ export default function ConsoleActivation() {
           <Select.Option value="default">
             {zh ? '默认' : 'Default'}
           </Select.Option>
-          <Select.Option value="text">
-            {zh ? '覆盖文案' : 'Custom text'}
-          </Select.Option>
           <Select.Option value="custom">
             {zh ? '替换整块' : 'Custom content'}
           </Select.Option>
@@ -119,18 +116,6 @@ export default function ConsoleActivation() {
           <Console
             scopeKey={scenario}
             chatOptions={{ activation, service }}
-            labels={
-              intro === 'text'
-                ? {
-                    activationTitle: zh
-                      ? '为你的团队启用知识助手'
-                      : 'Enable a knowledge assistant for your team',
-                    activationDescription: zh
-                      ? '由宿主提供介绍文案，保留内置的媒体和启用操作。'
-                      : 'Host-provided copy with the built-in media and activation action.',
-                  }
-                : undefined
-            }
             slots={{
               activationIntro:
                 intro === 'hidden' ? null : intro === 'custom' ? (

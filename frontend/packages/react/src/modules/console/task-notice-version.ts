@@ -10,7 +10,6 @@ import type {
 export type OpenUri = (_uri: string) => void;
 
 export interface ConsoleTaskNotificationsProps {
-  commandTaskNotificationsDisabled?: boolean;
   notificationStyle?: 'native' | 'workbench';
   extraNotices?: readonly NotificationItem[];
   onRemoveExtraNotice?: (_id: string) => void;

@@ -22,15 +22,12 @@ const reference = {
 };
 
 test('Console compile shortcuts fill the draft and leave explicit sending to chat', async () => {
-  let view, draft, setDraft, start, finish;
+  let view, draft, setDraft;
   const requests = [];
   const selections = [];
-  const entered = new Promise((resolve) => {
-    start = resolve;
-  });
-  const pending = new Promise((resolve) => {
-    finish = resolve;
-  });
+  const { promise: entered, resolve: startRequest } = Promise.withResolvers();
+  const { promise: pending, resolve: completeRequest } =
+    Promise.withResolvers();
   const service = {
     createSession: async () => ({ id: 'session', title: 'Session' }),
     loadMessages: async () => [],
@@ -38,7 +35,7 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
     removeSession: async () => {},
     async *stream(input) {
       requests.push(input);
-      start();
+      startRequest();
       await pending;
       yield { type: 'complete', text: 'Ready' };
     },
@@ -51,7 +48,7 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
         chatOptions: {
           service,
           referenceSelection: { value: [reference], onChange() {} },
-          onQuickInputSelect: (input) => selections.push(input.id),
+          onQuickInputUsed: (input) => selections.push(input.id),
         },
         conversation,
       },
@@ -108,7 +105,7 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
     assert.deepEqual(view.quickInputs, []);
     assert.equal(draft, '');
     await act(async () => {
-      finish();
+      completeRequest();
       await new Promise(setImmediate);
     });
     assert.deepEqual(
@@ -131,7 +128,7 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
     await render({ quickInputs: [] });
     assert.deepEqual(view.quickInputs, []);
   } finally {
-    finish();
+    completeRequest();
     await act(() => root.unmount());
   }
 });

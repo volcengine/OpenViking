@@ -93,7 +93,6 @@ export function ConsoleCommandPanel({
               onChange: state.setCommand,
               onSubmit: (next) => void state.execute(next),
               onOpenUri,
-              labels: labels.commandConsole,
             }}
           />
         </ErrorBoundary>

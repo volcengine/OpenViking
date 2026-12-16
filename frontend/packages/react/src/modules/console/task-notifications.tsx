@@ -23,7 +23,6 @@ export function ConsoleTaskNotifications({
   onOpenMemoryUri,
   notices,
   onTaskTrackingChange,
-  commandTaskNotificationsDisabled,
   notificationStyle = 'native',
   extraNotices,
   onRemoveExtraNotice,
@@ -103,7 +102,6 @@ export function ConsoleTaskNotifications({
       // progress or finish, so a single tool call does not raise a notice.
       const tasksByNotice = selectNotifiableTasks(
         tracker.getSnapshot(),
-        commandTaskNotificationsDisabled,
         options.current,
         noticeKey,
       );
@@ -191,7 +189,6 @@ export function ConsoleTaskNotifications({
     translationRevision,
     api,
     onOpenMemoryUri,
-    commandTaskNotificationsDisabled,
   ]);
   return (
     <TaskNotificationStackView

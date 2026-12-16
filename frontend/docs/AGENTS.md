@@ -22,3 +22,5 @@
 消息列表和归并逻辑只供内部使用。公开入口保留 VikingBot、VikingBotComposer 和 interaction 子路径，托管对话使用 Console。公开参数按入口和嵌套实际成本复核。内部组件仅豁免 Props 数量要求，必要性、类型、命名、可访问性及回归要求不变。
 
 ContextPicker 仅供目录和编译交互内部组合。文档示例从 VikingBotInteraction 的 `customOption.directoryPicker` 接入。Console 的受控 mode 需配对 onModeChange。
+
+Console 区块使用应用语言。会话消息与发送归宿主时不配置托管能力。快捷输入通知用 `chatOptions.onQuickInputUsed`，替换填入用 `conversation.onQuickInputSelect`。自管进度使用 TaskNoticeCenter 的句柄上下文。
