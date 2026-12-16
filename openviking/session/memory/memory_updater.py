@@ -2010,13 +2010,17 @@ class MemoryUpdater:
                             raise ValueError(
                                 "Replacement of an existing body requires a search target"
                             )
-                        if patch_value == "":
+                        if patch_value is None or patch_value == "":
                             raise ValueError("Replacement body must not be empty")
                     try:
                         new_value = await merge_op.apply(current_value, patch_value)
                     except Exception as e:
                         # A failed replacement must not authorize deleting its source.
-                        if strict_body or isinstance(e, UnsafeDeletionError):
+                        if strict_body or (
+                            isinstance(e, UnsafeDeletionError)
+                            and field.name == "content"
+                            and schema.has_patch_body()
+                        ):
                             raise
                         tracer.info(
                             f"[memory_updater] Skipping field update after merge_op failure: uri={uri}, field={field.name}, error={e}"
@@ -2092,15 +2096,14 @@ class MemoryUpdater:
                     metadata["backlinks"] = existing_backlinks
 
             mf = MemoryFile.from_parsed(uri=uri, parsed=metadata)
-            # Check the merged body against the fresh read. Replayed or concurrent
-            # patches may remove the last line even after extraction validation.
+            # A replacement must carry content even when the target is brand new.
+            # For ordinary edits, check against the fresh read after merging.
             if (
-                old_content is not None
-                and not mf.content.strip()
+                not mf.content.strip()
                 and schema.has_patch_body()
-                and old_content.plain_content().strip()
+                and (strict_content_merge or (old_content and old_content.plain_content().strip()))
             ):
-                raise ValueError("Refusing to overwrite existing memory with an empty body")
+                raise ValueError("Refusing to replace existing memory with an empty body")
             new_full_content = MemoryFileUtils.write(
                 mf,
                 content_template=(

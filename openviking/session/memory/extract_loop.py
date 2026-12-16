@@ -222,7 +222,6 @@ class ExtractLoop:
         # Reset format retry counter for each run
         self._format_retry_count = 0
         repaired_patch = False
-        reviewed_removals = False
         resolution_repair_count = 0
         directory_candidates: list[DirectoryOperation] | None = None
         directory_inspection_base: Optional[Tuple[ResolvedOperations, List]] = None
@@ -287,6 +286,8 @@ class ExtractLoop:
             directory_operations=directory_operations,
         )
         tracer.set("memory.extraction.output_format", output_format)
+        # Background consolidation has no user request to review removals against.
+        review_removals = not self._output_context.consolidation
 
         # Build initial messages from provider
         messages = []
@@ -417,10 +418,11 @@ class ExtractLoop:
                 patch_errors = await self._validate_patch_operations(final_operations)
                 # A repair can itself introduce a whole-card deletion. Bound each
                 # check independently, combining them when both fire together.
-                removals = [] if reviewed_removals else self._removals_to_review(final_operations)
+                removals = self._removals_to_review(final_operations) if review_removals else []
                 if removals or (patch_errors and not repaired_patch):
                     resolution_repair_ranges_only = False
-                    reviewed_removals = reviewed_removals or bool(removals)
+                    if removals:
+                        review_removals = False
                     repaired_patch = repaired_patch or bool(patch_errors)
                     max_iterations += 1
                     self._disable_tools_for_iteration = True

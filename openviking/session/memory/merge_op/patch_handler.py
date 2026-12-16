@@ -536,10 +536,14 @@ def _apply_fuzzy_patch(original_content: str, patch: StrPatch) -> str:
 
         # Stripping line numbers can turn an apparent edit into a deletion.
         if not replace_content.strip():
-            raise PatchParseError(_DELETE_MATCH_ERROR)
+            raise UnsafeDeletionError(_DELETE_MATCH_ERROR)
 
         # Get matched lines from original content
         matched_lines = result_lines[match_index : match_index + len(search_lines)]
+        # Fuzzy matching can score only a substring, but the write below replaces
+        # whole lines. Ask for a better anchor instead of losing adjacent facts.
+        if len(matched_lines) == 1 and best_match_content.strip() != matched_lines[0].strip():
+            raise PatchParseError("A partial fuzzy match cannot replace an entire line")
 
         # Get exact indentation of each line
         original_indents = []

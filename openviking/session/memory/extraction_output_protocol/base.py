@@ -98,10 +98,9 @@ class ExtractionOutputProtocol(ABC):
 
     name: str
 
-    @abstractmethod
     def render_removal_review(self, issues: list[dict[str, Any]]) -> str:
         """Render the proposed removals as data in the current output protocol."""
-        raise NotImplementedError
+        return self.render_patch_repair(issues)
 
     def render_context_rules(self, context: ExtractionOutputContext) -> str:
         """Render shared read/patch guidance without exposing unavailable tools."""
