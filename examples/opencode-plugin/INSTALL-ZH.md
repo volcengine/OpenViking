@@ -71,7 +71,6 @@ OpenCode v2 会在加载时规范化为原生的 `plugins`，无需手工迁移�
 ```bash
 node examples/memory-plugin-shared/sync.mjs
 mkdir -p ~/.config/opencode/plugins/openviking
-cp examples/opencode-plugin/wrappers/openviking.js ~/.config/opencode/plugins/openviking.js
 cp examples/opencode-plugin/index.mjs examples/opencode-plugin/package.json ~/.config/opencode/plugins/openviking/
 cp -r examples/opencode-plugin/lib ~/.config/opencode/plugins/openviking/
 cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
@@ -83,7 +82,6 @@ cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
 
 ```text
 ~/.config/opencode/plugins/
-├── openviking.js
 └── openviking/
     ├── index.mjs
     ├── host.mjs
@@ -92,13 +90,7 @@ cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
     └── servers/
 ```
 
-顶层 `openviking.js` 只负责把 OpenCode 能发现的一级 `.js` 入口转发到插件目录：
-
-```js
-export { OpenVikingPlugin, default } from "./openviking/index.mjs"
-```
-
-这个 wrapper 只用于上面这种源码安装目录结构。npm 包安装会通过 `package.json` 直接加载 `index.mjs`。源码安装请使用 `.js` wrapper；OpenCode 的本地插件扫描器会发现 JavaScript/TypeScript 插件文件。
+OpenCode 2 会通过 `package.json` 直接加载 `openviking/` 目录。不要在旁边再放一个 `openviking.js` wrapper：OpenCode 2 会同时发现两者并重复加载插件。旧安装若残留 wrapper，请删除它或重新运行安装脚本。
 
 如果你使用 npm 包方式安装，也可以将 `examples/opencode-plugin` 作为一个普通 OpenCode 插件包使用。
 
@@ -224,7 +216,7 @@ openviking_add_resource(path="file:///home/alice/project/notes.md", description=
 
 | 问题 | 排查方向 |
 |------|----------|
-| 插件没有加载 | package 安装检查 `~/.config/opencode/opencode.json` 是否包含 `@openviking/opencode-plugin`；源码安装检查 `~/.config/opencode/plugins/openviking.js` 是否存在 |
+| 插件没有加载 | package 安装检查 `~/.config/opencode/opencode.json` 是否包含 `@openviking/opencode-plugin`；源码安装检查 `~/.config/opencode/plugins/openviking/index.mjs` 是否存在，并确认没有遗留的 `plugins/openviking.js` wrapper |
 | 加载时报找不到 `lib/shared/*.mjs` | 源码复制前没有运行 `sync.mjs`。在仓库根目录运行 `node examples/memory-plugin-shared/sync.mjs` 后重新复制 `lib/` |
 | MCP tools 连到了错误的 server | 检查 `~/.openviking/ovcli.conf`，或用 `OPENVIKING_*` 环境变量 / `OPENVIKING_CLI_CONFIG_FILE` 指向正确配置 |
 | OpenViking 返回 401 / 403 | 检查 `OPENVIKING_API_KEY`；trusted-mode 部署还要检查 `OPENVIKING_ACCOUNT` 和 `OPENVIKING_USER` |
