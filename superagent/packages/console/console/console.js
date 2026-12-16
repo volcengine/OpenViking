@@ -5,6 +5,8 @@ import { routerFeedback } from './router-feedback.js';
 import { routerReviewView } from './router-review.js';
 import { createReviewCasePage, filteredReactionHint, reviewLookup } from './review-cases.js';
 import { createActivityInspector, expectedActionLabel, renderHighlightedJson, renderReviewButton } from './activity-inspector.js';
+import { clipPreviewText, parseInboundContent, splitReplySegments } from './activity-card.js';
+import { avatarInitial } from './session-feed.js';
 import { historyBannerTarget } from './conversation-history.js';
 import { CONVERSATION_POLL_MS, createConversationAutoRefresh } from './conversation-refresh.js';
 import { renderSessionEntries } from './session-transcript.js';
@@ -73,7 +75,7 @@ const PAGE_FOOT_HINTS = localized(() => ({
   channels: [t("会话和消息数来自实例本地记录，只含机器人收到和发出的消息。"), t("点击渠道卡片查看会话目录")],
   openviking: [t("点击任意记录“查看详情”展开完整召回片段与输入证据"), t("OpenViking 实时同步")],
   settings: [t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。"), t("行内修改即时生效")],
-  activity: [t("点击消息右侧“决策依据”或“执行轨迹”展开右侧审查抽屉"), t("实时同步")],
+  activity: [t("点击卡片底栏“决策依据”或“执行轨迹”展开右侧审查抽屉"), t("实时同步")],
   'activity-events': [t("点击回合展开详细推理与工具调用步骤"), t("实时同步")],
 }));
 
@@ -921,7 +923,7 @@ async function renderConversation(seq) {
       h('div', { class: 'conv-toolbar' },
         tabs,
         h('a', { class: 'link', href: '#/router-review' }, t("按群和话题查看 ›")),
-        h('div', { class: 'conv-toolbar-right' }, olderButton, sortBtn, h('span', {}, t("左：入站消息 · 右：AI 决策与回复")))),
+        h('div', { class: 'conv-toolbar-right' }, olderButton, sortBtn, h('span', { class: 'conv-dir-hint' }, t("左：入站消息 → 右：AI 决策与回复")))),
       notice, listWrap));
   if (focusSeq != null) {
     requestAnimationFrame(() => {
@@ -994,21 +996,126 @@ const DECISION = localized(() => ({
   unrecorded: ['?', t("缺少记录"), 'warn'],
 }));
 
-function timeLines(ms) {
-  if (!ms) return '—';
-  const d = new Date(ms);
-  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  const today = new Date();
-  if (d.toDateString() === today.toDateString()) return hm;
-  return [h('div', {}, `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`), h('div', {}, hm)];
-}
-
 function roundDecisionMeta(round) {
   const [icon, decisionLabel, tone] = DECISION[round.decision] ?? DECISION.unrecorded;
   const said = round.replies.filter((reply) => !reply.reaction && reply.state !== 'silent');
   const label = round.decision === 'reply' && said.some((reply) => reply.action !== 'message.reply')
     ? t("外发操作") : decisionLabel;
   return [icon, label, tone];
+}
+
+const MEDIA_BADGE_LABELS = localized(() => ({
+  image: t("图片附件"),
+  file: t("文件附件"),
+  video: t("视频附件"),
+  audio: t("语音附件"),
+  sticker: t("表情附件"),
+}));
+
+function mediaBadgeIcon(kind) {
+  if (kind === 'image') return ICON_IMAGE;
+  if (kind === 'video') return ICON_VIDEO;
+  if (kind === 'audio') return ICON_AUDIO;
+  if (kind === 'sticker') return ICON_SMILE;
+  return ICON_FILE;
+}
+
+function renderInboundBody(round, { expandedTexts = null, roundKey = null } = {}) {
+  const { media, text } = parseInboundContent(round.text, round.messageType);
+  const buildPills = () => media.map(({ kind, count }) => {
+    const baseLabel = MEDIA_BADGE_LABELS[kind] ?? MEDIA_BADGE_LABELS.file;
+    const label = count > 1 ? `${baseLabel} ×${count}` : baseLabel;
+    return h('span', { class: 'conv-media-pill' }, svgIcon(mediaBadgeIcon(kind), 'conv-media-ico'), h('span', {}, label));
+  });
+  const displayText = text || (!media.length ? `[${round.messageType || t("消息")}]` : '');
+  if (!displayText) {
+    return h('div', { class: 'bubble-body' }, ...buildPills());
+  }
+  const preview = clipPreviewText(displayText, 280, 5);
+  if (!preview.clipped) {
+    return h('div', { class: 'bubble-body' }, ...buildPills(), displayText);
+  }
+  const expandKey = roundKey != null ? `in:${roundKey}` : null;
+  const initialOpen = Boolean(expandedTexts && expandKey && expandedTexts.has(expandKey));
+  const body = h('div', { class: 'bubble-body' });
+  const paint = (open) => {
+    body.replaceChildren(...buildPills(), open ? displayText : `${preview.text}…`);
+  };
+  paint(initialOpen);
+  const toggle = h('button', {
+    class: 'link-btn',
+    type: 'button',
+    'data-open': initialOpen ? '1' : '',
+    onclick: () => {
+      const open = toggle.dataset.open !== '1';
+      paint(open);
+      toggle.dataset.open = open ? '1' : '';
+      toggle.textContent = open ? t("收起") : t("展开全文");
+      if (expandedTexts && expandKey) {
+        if (open) expandedTexts.add(expandKey);
+        else expandedTexts.delete(expandKey);
+      }
+    },
+  }, initialOpen ? t("收起") : t("展开全文"));
+  return h('div', {}, body, toggle);
+}
+
+function paintFormattedReply(container, value, clipped = false) {
+  const blocks = splitReplySegments(value);
+  const nodes = blocks.map((block, index) => {
+    const isLast = index === blocks.length - 1;
+    if (block.type === 'fence') {
+      return h('pre', { class: 'conv-reply-code' }, h('code', {}, block.value));
+    }
+    const inlineNodes = block.segments.map((seg) => (
+      seg.type === 'code' ? h('code', { class: 'conv-inline-code' }, seg.value) : seg.value
+    ));
+    if (clipped && isLast) inlineNodes.push('…');
+    return h('div', { class: 'conv-reply-prose' }, ...inlineNodes);
+  });
+  if (clipped && blocks.at(-1)?.type === 'fence') {
+    nodes.push(h('div', { class: 'conv-reply-ellipsis' }, '…'));
+  }
+  container.replaceChildren(...nodes);
+}
+
+function renderReplyText(text, { expandedTexts = null, expandKey = null } = {}) {
+  const preview = clipPreviewText(text, 480, 8);
+  const body = h('div', { class: 'conv-reply-body' });
+  if (!preview.clipped) {
+    paintFormattedReply(body, text, false);
+    return body;
+  }
+  const initialOpen = Boolean(expandedTexts && expandKey && expandedTexts.has(expandKey));
+  paintFormattedReply(body, initialOpen ? text : preview.text, !initialOpen);
+  const toggle = h('button', {
+    class: 'link-btn',
+    type: 'button',
+    'data-open': initialOpen ? '1' : '',
+    onclick: () => {
+      const open = toggle.dataset.open !== '1';
+      paintFormattedReply(body, open ? text : preview.text, !open);
+      toggle.dataset.open = open ? '1' : '';
+      toggle.textContent = open ? t("收起") : t("展开全文");
+      if (expandedTexts && expandKey) {
+        if (open) expandedTexts.add(expandKey);
+        else expandedTexts.delete(expandKey);
+      }
+    },
+  }, initialOpen ? t("收起") : t("展开全文"));
+  return h('div', { class: 'conv-reply-wrap' }, body, toggle);
+}
+
+function renderScopeChip(round) {
+  const label = round.sourceType === 'p2p' ? t("私聊")
+    : round.sourceType === 'group' ? t("群聊")
+      : round.sourceType === 'timer' ? t("定时任务")
+        : '';
+  if (!label) return null;
+  const brand = CHANNEL_BRAND.has(round.source)
+    ? h('span', { class: 'brand-ico channel conv-ch-ico', 'aria-hidden': 'true' }, h('img', { src: `/brand/${round.source}.svg`, alt: '' }))
+    : null;
+  return h('span', { class: 'conv-ch-chip' }, brand, h('span', {}, label));
 }
 
 function roundView(round, {
@@ -1027,7 +1134,14 @@ function roundView(round, {
   const actionAt = round.decidedAt ?? said[0]?.at ?? silent?.at ?? reactions[0]?.at;
   const roundKey = round.seq ?? round.id;
 
-  const responseBoxes = said.map((reply, replyIndex) => {
+  const isSilentCard = !said.length && !round.tasks.length && (
+    round.decision === 'silent' || round.decision === 'covered' || round.decision === 'reaction'
+  );
+  const answerTone = (round.tasks.length || round.decision === 'task') ? 'tone-task'
+    : (round.decision === 'missing' || round.decision === 'unrecorded') ? 'tone-warn'
+      : isSilentCard ? 'tone-silent' : '';
+
+  const responseItems = said.map((reply, replyIndex) => {
     const action = DELIVERY_MODE[reply.action];
     const text = reply.action && reply.action !== 'message.reply' && action
       ? [action, reply.text].filter(Boolean).join(' · ') : reply.text || '—';
@@ -1035,8 +1149,12 @@ function roundView(round, {
     const compact = !text.includes('\n') && text.length <= 28 && showStatus;
     const expandKey = roundKey != null ? `reply:${roundKey}:${reply.outboxId ?? replyIndex}` : null;
     return compact
-      ? h('div', { class: 'reply-box reply-box-inline' }, h('span', {}, text), h('span', { class: `state ${reply.state}`, style: 'margin-top:0' }, DELIVERY_TEXT[reply.state] ?? reply.state))
-      : h('div', { class: 'reply-box' }, longText(text, 480, 8, { expanded: expandedTexts, key: expandKey }), showStatus ? h('div', { class: `state ${reply.state}` }, DELIVERY_TEXT[reply.state] ?? reply.state) : null);
+      ? h('div', { class: 'conv-reply-item conv-reply-item-inline' },
+        renderReplyText(text, { expandedTexts, expandKey }),
+        h('span', { class: `state ${reply.state}` }, DELIVERY_TEXT[reply.state] ?? reply.state))
+      : h('div', { class: 'conv-reply-item' },
+        renderReplyText(text, { expandedTexts, expandKey }),
+        showStatus ? h('div', { class: `state ${reply.state}` }, DELIVERY_TEXT[reply.state] ?? reply.state) : null);
   });
 
   const statusText = silent && round.decision === 'silent' ? (silent.reason || t("判定无需回复，保持静默。"))
@@ -1044,29 +1162,18 @@ function roundView(round, {
     : round.decision === 'queued' ? t("这条消息还在 Router 收件箱中排队。")
     : round.decision === 'unrecorded' ? t("这一轮已结束，但没有找到投递或决定记录。")
     : round.decision === 'covered' ? t("与相邻消息在同一决策中合并处理。")
-    : null;
+    : (!responseItems.length && reactions.length
+      ? reactions.map((reply) => [t("表情 {0}", reply.reaction), DELIVERY_TEXT[reply.state] ?? reply.state].join(' · ')).join(' · ')
+      : null);
 
-  const responseStack = h('div', { class: 'ai-response-stack' },
-    ...responseBoxes,
-    !responseBoxes.length && statusText
-      ? h('div', { class: 'reply-box silent-box' }, statusText)
-      : (!responseBoxes.length && reactions.length
-        ? h('div', { class: 'reply-box silent-box' },
-          reactions.map((reply) => [t("表情 {0}", reply.reaction), DELIVERY_TEXT[reply.state] ?? reply.state].join(' · ')).join(' · '))
-        : null));
+  const inlineSilentNote = isSilentCard && statusText && !statusText.includes('\n') && statusText.length <= 64
+    ? statusText : null;
 
-  const reviewBtn = round.seq != null && onOpenReview
-    ? renderReviewButton(h, review, {
-      seq: round.seq,
-      onClick: (event) => onOpenReview(event.currentTarget),
-    })
-    : null;
-
-  const responseRow = (responseStack.childElementCount || reviewBtn)
-    ? h('div', { class: 'ai-response-row' },
-      responseStack.childElementCount ? responseStack : h('div', { class: 'ai-response-spacer' }),
-      reviewBtn)
-    : null;
+  const responseStack = responseItems.length
+    ? h('div', { class: 'ai-response-stack' }, ...responseItems)
+    : (!inlineSilentNote && statusText
+      ? h('div', { class: 'conv-status-note' }, statusText)
+      : null);
 
   let correctionStrip = null;
   if (review && (review.decision === 'unreasonable' || review.decision === 'insufficient') && onOpenReview) {
@@ -1085,69 +1192,94 @@ function roundView(round, {
     h('span', { class: 'review-edit-hint' }, t("编辑 ›")));
   }
 
+  const reviewBtn = round.seq != null && onOpenReview
+    ? renderReviewButton(h, review, {
+      compact: true,
+      seq: round.seq,
+      onClick: (event) => onOpenReview(event.currentTarget),
+    })
+    : null;
+
   const execParts = [
     round.tools ? t("{0} 次工具调用", round.tools) : '',
     round.durationMs ? duration(round.durationMs) : '',
-    reactions.length && responseBoxes.length ? t("表情回应") : '',
+    reactions.length && responseItems.length ? t("表情回应") : '',
   ].filter(Boolean);
 
   const isBasisActive = Boolean(activeDrawer && (activeDrawer.tab === 'basis' || activeDrawer.tab === 'context'));
   const isTraceActive = Boolean(activeDrawer && activeDrawer.tab === 'trace');
+  const showDrawerTriggers = Boolean(round.seq != null && onOpenDrawer && !(joinsNext && round.decision === 'covered'));
 
-  const footBar = (execParts.length || (round.seq != null && onOpenDrawer)) && !(joinsNext && round.decision === 'covered')
+  const footBar = (execParts.length || reviewBtn || showDrawerTriggers)
     ? h('div', { class: 'decision-foot' },
       h('span', { class: 'exec-summary num' }, execParts.join(' · ')),
-      round.seq != null && onOpenDrawer ? h('div', { class: 'drawer-triggers' },
-        h('button', {
-          type: 'button',
-          class: `drawer-trigger${isBasisActive ? ' active' : ''}`,
-          'data-drawer-tab': 'basis',
-          'aria-expanded': String(isBasisActive),
-          onclick: (event) => onOpenDrawer('basis', event.currentTarget),
-        }, svgIcon(ICON_DOC, 'drawer-trigger-ico'), h('span', {}, t("决策依据 ›"))),
-        h('span', { class: 'trigger-sep', 'aria-hidden': 'true' }),
-        h('button', {
-          type: 'button',
-          class: `drawer-trigger${isTraceActive ? ' active' : ''}`,
-          'data-drawer-tab': 'trace',
-          'aria-expanded': String(isTraceActive),
-          onclick: (event) => onOpenDrawer('trace', event.currentTarget),
-        }, svgIcon(ICON_ACTIVITY, 'drawer-trigger-ico'), h('span', {}, t("执行轨迹 ›")))) : null)
+      (reviewBtn || showDrawerTriggers) ? h('div', { class: 'conv-card-actions' },
+        reviewBtn,
+        reviewBtn && showDrawerTriggers ? h('span', { class: 'trigger-sep', 'aria-hidden': 'true' }) : null,
+        showDrawerTriggers ? h('div', { class: 'drawer-triggers' },
+          h('button', {
+            type: 'button',
+            class: `drawer-trigger${isBasisActive ? ' active' : ''}`,
+            'data-drawer-tab': 'basis',
+            'aria-expanded': String(isBasisActive),
+            onclick: (event) => onOpenDrawer('basis', event.currentTarget),
+          }, svgIcon(ICON_DOC, 'drawer-trigger-ico'), h('span', {}, t("决策依据 ›"))),
+          h('button', {
+            type: 'button',
+            class: `drawer-trigger${isTraceActive ? ' active' : ''}`,
+            'data-drawer-tab': 'trace',
+            'aria-expanded': String(isTraceActive),
+            onclick: (event) => onOpenDrawer('trace', event.currentTarget),
+          }, svgIcon(ICON_ACTIVITY, 'drawer-trigger-ico'), h('span', {}, t("执行轨迹 ›")))) : null) : null)
     : null;
 
+  const headTimeText = [
+    actionAt ? time(actionAt) : '',
+    round.durationMs ? duration(round.durationMs) : '',
+  ].filter(Boolean).join(' · ');
+
   const right = h('div', { class: 'decision' },
-    h('div', { class: 'decision-head' },
-      h('span', { class: `decision-icon ${tone}` }, icon), h('b', {}, label), stateChip,
-      h('span', { class: 'when num' }, actionAt ? time(actionAt, { date: true }) : '')),
-    round.tasks.map((task) => h('button', { class: 'task-link', type: 'button', onclick: (event) => openTask(task.id, event.currentTarget) },
-      h('div', {}, h('b', {}, task.title), h('div', { class: 'task-link-meta num' }, [task.id, task.reopened === true ? t("给已有任务开启新一轮") : task.reopened === false ? t("新建 Worker") : null, runtimeLabel(task.runtime)].filter(Boolean).join(' · '))),
-      taskChip(task), h('span', { class: 'muted' }, '›'))),
-    responseRow,
-    correctionStrip,
-    footBar);
+    h('div', { class: `conv-answer-box ${answerTone}`.trim() },
+      h('div', { class: 'decision-head' },
+        h('div', { class: 'decision-head-left' },
+          h('span', { class: `decision-icon ${tone}` }, icon),
+          h('b', { class: isSilentCard ? 'muted' : '' }, label),
+          stateChip,
+          inlineSilentNote ? h('span', { class: 'conv-silent-inline' }, `· ${inlineSilentNote}`) : null),
+        headTimeText ? h('span', { class: 'when num' }, headTimeText) : null),
+      round.tasks.map((task) => h('button', { class: 'task-link', type: 'button', onclick: (event) => openTask(task.id, event.currentTarget) },
+        h('div', {}, h('b', {}, task.title), h('div', { class: 'task-link-meta num' }, [task.id, task.reopened === true ? t("给已有任务开启新一轮") : task.reopened === false ? t("新建 Worker") : null, runtimeLabel(task.runtime)].filter(Boolean).join(' · '))),
+        taskChip(task), h('span', { class: 'muted' }, '›'))),
+      responseStack,
+      correctionStrip));
+
+  const senderLabel = round.sender || '—';
+  const left = h('div', { class: 'incoming' },
+    h('div', { class: 'incoming-head' },
+      h('span', {
+        class: `conv-avatar${round.sourceType === 'group' ? ' group-member' : ''}`,
+        'aria-hidden': 'true',
+      }, avatarInitial(senderLabel)),
+      h('b', {}, senderLabel),
+      renderScopeChip(round),
+      round.at ? h('span', { class: 'conv-meta-sep', 'aria-hidden': 'true' }, '·') : null,
+      round.at ? h('span', { class: 'when num' }, time(round.at)) : null),
+    h('div', { class: 'incoming-body' }, renderInboundBody(round, { expandedTexts, roundKey })));
+
+  const bridgeTone = answerTone === 'tone-warn' ? ' tone-warn' : '';
+  const bridge = h('div', { class: `conv-bridge${bridgeTone}`, 'aria-hidden': 'true' },
+    h('span', { class: 'conv-bridge-icon' }, svgIcon(ICON_ARROW_RIGHT, 'conv-bridge-ico')));
+
   const grouped = joinsPrev || joinsNext;
-  const sourceBadge = round.sourceType === 'p2p'
-    ? h('span', { class: 'chip chip-brand' },
-      CHANNEL_BRAND.has(round.source) ? h('span', { class: 'brand-ico channel', 'aria-hidden': 'true' }, h('img', { src: `/brand/${round.source}.svg`, alt: '' })) : null,
-      t("私聊"))
-    : null;
-  return h('div', {
-    class: `conv-row ${grouped ? 'grouped' : ''} ${joinsPrev ? 'join-prev' : ''} ${joinsNext ? 'join-next' : ''} ${focused ? 'focused' : ''} ${activeDrawer ? 'is-active' : ''}`.trim(),
+  return h('article', {
+    class: `conv-row ${isSilentCard ? 'is-silent' : ''} ${grouped ? 'grouped' : ''} ${joinsPrev ? 'join-prev' : ''} ${joinsNext ? 'join-next' : ''} ${focused ? 'focused' : ''} ${activeDrawer ? 'is-active' : ''}`.trim(),
     'data-seq': round.seq != null ? String(round.seq) : null,
+    'aria-current': focused ? 'location' : null,
     tabindex: focused ? '-1' : null,
     title: grouped ? t("这些消息在同一批输入或同一项决策中出现") : null,
   },
-  h('div', { class: 'incoming' },
-    h('span', { class: 'when num' }, timeLines(round.at)),
-    h('div', { style: 'min-width:0' },
-      h('div', { class: 'incoming-head' }, h('b', {}, round.sender || '—'), sourceBadge,
-        round.seq != null ? h('a', { class: 'link num', href: conversationHref(round.seq),
-          'aria-label': t("定位到消息 #{0}", round.seq), 'aria-current': focused ? 'location' : null }, `#${round.seq}`) : null),
-      longText(round.text || `[${round.messageType || t("消息")}]`, 280, 5, {
-        expanded: expandedTexts,
-        key: roundKey != null ? `in:${roundKey}` : null,
-      }))),
-  right);
+  h('div', { class: 'conv-pair-grid' }, left, bridge, right),
+  footBar);
 }
 
 function taskChip(task) {
@@ -3815,6 +3947,12 @@ const ICON_DATABASE = '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0
 const ICON_SPARK = '<path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z"/>';
 const ICON_LAYERS = '<path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>';
 const ICON_DOC = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>';
+const ICON_ARROW_RIGHT = '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>';
+const ICON_IMAGE = '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/>';
+const ICON_FILE = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>';
+const ICON_VIDEO = '<rect x="2.5" y="5" width="14" height="14" rx="2"/><path d="m16.5 10 5-3v10l-5-3z"/>';
+const ICON_AUDIO = '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M19 11a7 7 0 0 1-14 0"/><path d="M12 18v3"/>';
+const ICON_SMILE = '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5s1.3 2 3.5 2 3.5-2 3.5-2"/><path d="M9 9.5h.01M15 9.5h.01"/>';
 
 function chevronIcon() {
   const el = document.createElementNS(SVG, 'svg');
