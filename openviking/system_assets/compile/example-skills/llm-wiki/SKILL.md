@@ -119,7 +119,6 @@ and `replace` for an existing page.
 python3 <skill-dir>/scripts/write_wiki.py <destination-uri> --from-file <page.md> --mode <create|replace>
 ```
 
-
 Keep the UTF-8 input file unchanged until the command exits. Report a nonzero
 exit as a failed write.
 
