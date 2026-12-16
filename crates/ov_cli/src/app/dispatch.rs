@@ -407,6 +407,19 @@ pub(super) async fn dispatch(
             )
             .await
         }
+        Commands::Download {
+            task_id,
+            output_path,
+            max_download_mbps,
+        } => {
+            let result = ctx
+                .get_client()
+                .with_pack_download_mbps(max_download_mbps)?
+                .download_ovpack_task(&task_id, &output_path)
+                .await?;
+            crate::output::output_success(&result, ctx.output_format, ctx.compact);
+            Ok(())
+        }
         Commands::DownloadFull {
             task_id,
             output_path,

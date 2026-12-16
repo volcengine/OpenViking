@@ -73,21 +73,24 @@ describe("OpenVikingClient", () => {
       try {
         const fetcher = vi.fn<typeof fetch>(async (input, init) => {
           const path = new URL(String(input)).pathname;
-          if (path === "/api/v1/pack/backup-full") {
+          if (path === "/api/v1/pack/backup") {
             expect(JSON.parse(String(init?.body))).toEqual({
+              full: true, wait: false,
               max_part_size: 2048,
             });
             return ok({ task_id: "backup", status: "accepted" });
           }
-          if (path === "/api/v1/pack/upload-full") {
+          if (path === "/api/v1/resources/temp_upload") {
+            expect((init?.body as FormData).get("purpose")).toBe("full_dump");
+            expect((init?.body as FormData).get("upload_mode")).toBe("shared");
             const file = (init?.body as FormData).get("file") as Blob;
             expect(file.size).toBe(size);
             expect(await file.slice(0, 14).text()).toBe("full-dump-data");
             return ok({ temp_file_id: "shared" });
           }
-          expect(path).toBe("/api/v1/pack/restore-full");
+          expect(path).toBe("/api/v1/pack/restore");
           expect(JSON.parse(String(init?.body))).toEqual({
-            files: [{ path: "full-dump.json", temp_file_id: "shared" }],
+            full: true, wait: false, manifest_temp_file_id: "shared", part_temp_file_ids: ["a-id", "z-id"],
           });
           return ok({ task_id: "restore", status: "accepted" });
         });
@@ -101,7 +104,9 @@ describe("OpenVikingClient", () => {
         await writeFile(path, "full-dump-data");
         await truncate(path, size);
         const id = await client.uploadFullOVPackFile(path);
-        expect(await client.restoreFullOVPack({ "full-dump.json": id }))
+        expect(await client.restoreFullOVPack({
+          "z/part.ovpack": "z-id", "full-dump.json": id, "a/part.ovpack": "a-id",
+        }))
           .toEqual({ task_id: "restore", status: "accepted" });
         expect(readFileSpy).not.toHaveBeenCalled();
         expect(fetcher).toHaveBeenCalledTimes(3);

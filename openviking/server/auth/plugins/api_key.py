@@ -41,9 +41,34 @@ def _api_key_root_can_access_path(path: str) -> bool:
         path,
     ):
         return True
+    if re.fullmatch(
+        r"/api/v1/pack/download/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+        r"(?:/manifest|/parts/[0-9]+)?",
+        path,
+    ):
+        return True
     if path.startswith(_API_KEY_ROOT_ALLOWED_PREFIXES):
         return True
     return False
+
+
+async def root_pack_check_path(request: Request) -> str:
+    """Authorize shared full-mode requests with the existing full-route policy."""
+    path = request.url.path
+    if request.method != "POST":
+        return path
+    if path in {"/api/v1/pack/backup", "/api/v1/pack/restore"}:
+        try:
+            body = await request.json()
+        except ValueError:
+            return path
+        if isinstance(body, dict) and body.get("full") is True:
+            return f"{path}-full"
+    elif path == "/api/v1/resources/temp_upload":
+        form = await request.form()
+        if form.get("purpose") == "full_dump":
+            return "/api/v1/pack/upload-full"
+    return path
 
 
 def _remove_header(request: Request, name: bytes) -> None:

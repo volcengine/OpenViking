@@ -61,6 +61,8 @@ def build_store_part_resolver(
     store: Any,
     part_temp_file_ids: list[str],
     ctx: RequestContext,
+    *,
+    purpose: str | None = None,
 ):
     """Build a lazy per-part temp-upload resolver that materializes at most one part at a time."""
 
@@ -71,7 +73,10 @@ def build_store_part_resolver(
                 "ovpack bundle part_temp_file_ids is missing requested part",
                 details={"part_index": part_index, "provided": len(part_temp_file_ids)},
             )
-        resolved = await store.resolve_for_consume(part_temp_file_ids[part_index - 1], ctx)
+        options = {"purpose": purpose} if purpose else {}
+        resolved = await store.resolve_for_consume(
+            part_temp_file_ids[part_index - 1], ctx, **options
+        )
         try:
             yield resolved.local_path
         finally:
@@ -206,6 +211,11 @@ class PackTasks(DequeueHandlerBase):
             async with store.hold_pack_uploads(upload_ids, ctx) as upload_leases:
                 return await run_to_completion(lambda: dispatch(upload_leases))
         return await run_to_completion(dispatch)
+
+    async def submit_full_restore(self, manifest_id, part_ids, ctx):
+        transfer = self._full_transfer("restore_full", ctx)
+        files = await transfer.bundle_uploads(manifest_id, part_ids, ctx)
+        return await self.submit("restore_full", {"files": files}, ctx)
 
     async def run_archive_sync(
         self, operation: str, args: dict[str, Any], ctx: RequestContext
@@ -527,8 +537,10 @@ class PackTasks(DequeueHandlerBase):
     async def _load_completed_archive_task(self, task_id: str, ctx: RequestContext):
         tracker = get_task_tracker()
         task = await tracker.get(task_id, account_id=ctx.account_id, user_id=ctx.user.user_id)
-        if task is None or task.task_type not in _ARCHIVE_TASK_TYPES:
+        if task is None or task.task_type not in {*_ARCHIVE_TASK_TYPES, "pack_backup_full"}:
             raise NotFoundError(task_id, "OVPack task")
+        if task.task_type == "pack_backup_full" and ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Full dump requires ROOT")
         if task.task_type == "pack_backup" and ctx.role not in {Role.ROOT, Role.ADMIN}:
             raise PermissionDeniedError("OVPack backups require ROOT or ADMIN role")
         if task.status != TaskStatus.COMPLETED or not task.result:
@@ -553,14 +565,9 @@ class PackTasks(DequeueHandlerBase):
     async def _load_completed_full_backup(self, task_id: str, ctx: RequestContext):
         if ctx.role != Role.ROOT:
             raise PermissionDeniedError("Full dump requires ROOT")
-        tracker = get_task_tracker()
-        task = await tracker.get(task_id, account_id=ctx.account_id, user_id=ctx.user.user_id)
-        if task is None or task.task_type != "pack_backup_full":
+        task = await self._load_completed_archive_task(task_id, ctx)
+        if task.task_type != "pack_backup_full":
             raise NotFoundError(task_id, "Full dump task")
-        if task.status != TaskStatus.COMPLETED or not task.result:
-            raise FailedPreconditionError("Full dump files are available after backup completes.")
-        if time.time() >= task.updated_at + tracker.TTL_COMPLETED:
-            raise NotFoundError(task_id, "Full dump archive")
         return task
 
     async def full_index(self, task_id: str, ctx: RequestContext):
@@ -568,6 +575,23 @@ class PackTasks(DequeueHandlerBase):
         root = f"{FULL_DUMP_ARTIFACT_DIR}/{task.task_id}"
         vfs = self._pack._ensure_initialized()
         return json.loads(await vfs.read_file_bytes(f"{root}/index.json", ctx=ctx))
+
+    async def artifact_index(self, task_id, ctx):
+        task = await self._load_completed_archive_task(task_id, ctx)
+        if task.task_type == "pack_backup_full":
+            return await self.full_index(task_id, ctx)
+        if task.result.get("kind") != OVPACK_BUNDLE_KIND:
+            return None
+        result = task.result
+        return {
+            "files": [
+                {
+                    "path": item["filename"],
+                    **{key: item[key] for key in ("size", "sha256", "download_path")},
+                }
+                for item in [result["manifest"], *result["parts"]]
+            ]
+        }
 
     async def download_full_file(self, task_id: str, position: int, ctx: RequestContext):
         task = await self._load_completed_full_backup(task_id, ctx)
@@ -604,6 +628,9 @@ class PackTasks(DequeueHandlerBase):
 
     async def download_manifest(self, task_id: str, ctx: RequestContext) -> tuple[str, int, bytes]:
         task = await self._load_completed_archive_task(task_id, ctx)
+        if task.task_type == "pack_backup_full":
+            size, stream = await self.download_full_file(task_id, 0, ctx)
+            return "full-dump.json", size, b"".join([chunk async for chunk in stream])
         if task.result.get("kind") != OVPACK_BUNDLE_KIND:
             raise NotFoundError(f"{task_id}/manifest", "OVPack bundle manifest")
         root = self._archive_uri(task_id, ctx)
@@ -616,6 +643,12 @@ class PackTasks(DequeueHandlerBase):
         self, task_id: str, part_index: int, ctx: RequestContext
     ) -> tuple[str, int, AsyncIterator[bytes]]:
         task = await self._load_completed_archive_task(task_id, ctx)
+        if task.task_type == "pack_backup_full":
+            index = await self.full_index(task_id, ctx)
+            if not 1 <= part_index < len(index["files"]):
+                raise NotFoundError(str(part_index), "OVPack part")
+            size, stream = await self.download_full_file(task_id, part_index, ctx)
+            return index["files"][part_index]["path"], size, stream
         if task.result.get("kind") != OVPACK_BUNDLE_KIND:
             raise NotFoundError(f"{task_id}/parts/{part_index}", "OVPack bundle part")
         parts = task.result.get("parts") or []

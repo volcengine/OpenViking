@@ -1197,6 +1197,15 @@ pub(crate) enum Commands {
         )]
         wait: Option<bool>,
     },
+    /// [Data] Download a completed account or full backup by task ID
+    Download {
+        task_id: String,
+        #[arg(value_name = "output")]
+        output_path: String,
+        /// Maximum download MB/s (0 = unlimited)
+        #[arg(long, default_value_t = 20.0, value_parser = crate::client::parse_download_mbps)]
+        max_download_mbps: f64,
+    },
     /// [Data] Download a completed full backup as one .ovpack file (ROOT only)
     DownloadFull {
         task_id: String,
@@ -1242,10 +1251,10 @@ pub(crate) enum Commands {
     },
     /// [Data] Restore public scopes, or all saved accounts with --full (ROOT only)
     Restore {
-        /// Input .ovpack file, bundle directory, or manifest.json; --full takes a full backup .ovpack
+        /// Input .ovpack file, bundle directory, or manifest; --full also accepts full-dump.json
         #[arg(value_name = "path")]
         file_path: String,
-        /// Upload a full backup .ovpack and submit a restore (ROOT only)
+        /// Upload a full backup file or directory and submit a restore (ROOT only)
         #[arg(long, conflicts_with_all = ["on_conflict", "vector_mode", "wait"], help_heading = "Common options")]
         full: bool,
         /// Conflict policy: fail, overwrite, or skip
@@ -1449,7 +1458,7 @@ impl Commands {
         match self {
             Self::Admin { .. } | Self::System { .. } | Self::Reindex { .. } => true,
             Self::Backup { full, .. } | Self::Restore { full, .. } => *full,
-            Self::DownloadFull { .. } => true,
+            Self::Download { .. } | Self::DownloadFull { .. } => true,
             Self::Task { action } => matches!(
                 action,
                 TaskCommands::Status { .. } | TaskCommands::List { .. }

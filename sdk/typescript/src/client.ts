@@ -1396,8 +1396,8 @@ export class OpenVikingClient {
   backupFullOVPack(
     options: ExportPackOptions = {},
   ): Promise<JsonObject> {
-    return this.request("POST", "/api/v1/pack/backup-full", {
-      body: compact({ max_part_size: options.maxPartSize }),
+    return this.request("POST", "/api/v1/pack/backup", {
+      body: compact({ full: true, wait: false, max_part_size: options.maxPartSize }),
       ...(options.signal ? { signal: options.signal } : {}),
     });
   }
@@ -1412,20 +1412,26 @@ export class OpenVikingClient {
       throw new Error("Full dump entry must be an existing Node.js local file");
     const form = new FormData();
     form.set("file", file.blob, file.filename);
+    form.set("upload_mode", "shared");
+    form.set("purpose", "full_dump");
     const result = await this.request<{ temp_file_id: string }>(
-      "POST", "/api/v1/pack/upload-full", { form },
+      "POST", "/api/v1/resources/temp_upload", { form },
     );
     return result.temp_file_id;
   }
 
   /** Submit a ROOT restore from relative path to upload ID mappings. */
   restoreFullOVPack(uploads: Record<string, string>): Promise<JsonObject> {
-    const files = Object.entries(uploads).map(([path, temp_file_id]) => ({ path, temp_file_id }));
-    return this.request("POST", "/api/v1/pack/restore-full", { body: { files } });
+    if (!uploads["full-dump.json"])
+      throw new TypeError("full-dump.json upload is required");
+    return this.request("POST", "/api/v1/pack/restore", { body: {
+      full: true, wait: false, manifest_temp_file_id: uploads["full-dump.json"],
+      part_temp_file_ids: Object.keys(uploads).filter(path => path !== "full-dump.json").sort().map(path => uploads[path]),
+    } });
   }
 
   getFullOVPackIndex(taskId: string): Promise<JsonObject> {
-    return this.request("GET", `/api/v1/pack/download-full/${pathPart(taskId)}`);
+    return this.request("GET", `/api/v1/pack/download/${pathPart(taskId)}`);
   }
 
   /** Download one indexed file and verify its SHA-256 before publishing it. */
@@ -1435,7 +1441,7 @@ export class OpenVikingClient {
     if (!Number.isSafeInteger(position) || position < 0 || !/^[0-9a-f]{64}$/i.test(sha256))
       throw new TypeError("Full dump file requires a valid position and SHA-256 checksum");
     return this.downloadGetToFile(
-      `/api/v1/pack/download-full/${pathPart(taskId)}/${position}`, to, sha256, signal,
+      `/api/v1/pack/download/${pathPart(taskId)}/${position === 0 ? "manifest" : `parts/${position}`}`, to, sha256, signal,
     );
   }
 

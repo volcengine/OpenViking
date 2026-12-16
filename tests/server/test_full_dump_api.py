@@ -16,7 +16,7 @@ from starlette.datastructures import UploadFile
 
 from openviking.server.config import PackConfig, ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, ResolvedIdentity, Role
-from openviking.server.routers import pack, tasks
+from openviking.server.routers import pack, resources, tasks
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service import pack_tasks
 from openviking.service.full_dump_tasks import FullDumpTransfer, validate_paths
@@ -62,10 +62,19 @@ def task_record(task_type="pack_backup_full", **kwargs):
 @pytest.mark.parametrize("role", [Role.ROOT, Role.ADMIN, Role.USER])
 async def test_full_dump_http_boundary(monkeypatch, role):
     submitted = {"task_id": TASK_ID, "status": "accepted"}
+
+    async def upload(file, ctx):
+        # The shared upload endpoint delegates the ROOT check to PackTasks.
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Full dump requires ROOT")
+        return "shared_1"
+
     handler = SimpleNamespace(
         submit=AsyncMock(return_value=submitted),
+        submit_full_restore=AsyncMock(return_value=submitted),
         full_index=AsyncMock(return_value={"files": []}),
-        upload_full_file=AsyncMock(return_value="shared_1"),
+        artifact_index=AsyncMock(return_value={"files": []}),
+        upload_full_file=AsyncMock(side_effect=upload),
     )
     monkeypatch.setattr(pack, "get_service", lambda: SimpleNamespace(pack_tasks=handler))
     record = task_record()
@@ -79,12 +88,47 @@ async def test_full_dump_http_boundary(monkeypatch, role):
         root_api_key=ROOT_KEY,
     )
     app.include_router(pack.router)
+    app.include_router(resources.router)
     app.include_router(tasks.router)
+    app.state.api_key_manager = SimpleNamespace(
+        resolve_identity=AsyncMock(
+            return_value=ResolvedIdentity(role, account_id="acct", user_id="admin", group_ids=())
+        )
+    )
+    monkeypatch.setattr(resources, "get_service", lambda: SimpleNamespace(pack_tasks=handler))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app),
         base_url="http://testserver",
         headers={"X-API-Key": ROOT_KEY},
     ) as client:
+        if role == Role.ROOT:
+            for body in [None, {"full": False}]:
+                response = await client.post("/api/v1/pack/backup", json=body)
+                assert response.status_code == 403, response.text
+            response = await client.post(
+                "/api/v1/resources/temp_upload", files={"file": ("part", b"data")}
+            )
+            assert response.status_code == 403, response.text
+            response = await client.post(
+                "/api/v1/resources/temp_upload",
+                files={"file": ("part", b"data")},
+                data={"upload_mode": "local", "purpose": "full_dump"},
+            )
+            assert response.status_code == 403, response.text
+        for op, body in [
+            ("backup", {"full": True, "wait": False}),
+            (
+                "restore",
+                {
+                    "full": True,
+                    "wait": False,
+                    "manifest_temp_file_id": "shared_1",
+                    "part_temp_file_ids": [],
+                },
+            ),
+        ]:
+            response = await client.post(f"/api/v1/pack/{op}", json=body)
+            assert response.status_code == (202 if role == Role.ROOT else 403), response.text
         for op, body in [
             ("backup", None),
             ("restore", {"files": [{"path": MANIFEST, "temp_file_id": "shared_1"}]}),
@@ -94,6 +138,14 @@ async def test_full_dump_http_boundary(monkeypatch, role):
             if role == Role.ROOT:
                 assert response.json()["result"] == submitted
         for suffix, response in [
+            (
+                "shared-upload",
+                await client.post(
+                    "/api/v1/resources/temp_upload",
+                    files={"file": ("part", b"data")},
+                    data={"upload_mode": "shared", "purpose": "full_dump"},
+                ),
+            ),
             (
                 "upload",
                 await client.post("/api/v1/pack/upload-full", files={"file": ("m", b"data")}),
@@ -110,7 +162,7 @@ async def test_full_dump_http_boundary(monkeypatch, role):
             assert (await client.get("/api/v1/tasks?include_internal=true")).json()["result"] == []
             assert (await client.post(f"/api/v1/tasks/{TASK_ID}/cancel")).status_code == 404
             handler.submit.assert_not_awaited()
-            handler.upload_full_file.assert_not_awaited()
+            assert handler.upload_full_file.await_count == 1
 
 
 @pytest.mark.parametrize(
@@ -127,6 +179,27 @@ async def test_full_dump_http_boundary(monkeypatch, role):
 def test_full_dump_transport_rejects_unsafe_paths(files):
     with pytest.raises(InvalidArgumentError):
         validate_paths(files, 10)
+
+
+@pytest.mark.asyncio
+async def test_full_restore_maps_part_ids_in_sorted_manifest_order(tmp_path):
+    manifest = tmp_path / MANIFEST
+    manifest.write_text(json.dumps({"files": {"z/part": {}, "a/part": {}}}))
+    cleanup = AsyncMock()
+    store = SimpleNamespace(
+        full_dump_upload_size=AsyncMock(return_value=manifest.stat().st_size),
+        resolve_for_consume=AsyncMock(
+            return_value=SimpleNamespace(local_path=str(manifest), cleanup=cleanup)
+        ),
+        temp_cfg=SimpleNamespace(shared_max_size_bytes=1024),
+    )
+    transfer = FullDumpTransfer(None, store, PackConfig())
+    assert await transfer.bundle_uploads("manifest-id", ["a-id", "z-id"], ROOT) == [
+        {"path": MANIFEST, "temp_file_id": "manifest-id"},
+        {"path": "a/part", "temp_file_id": "a-id"},
+        {"path": "z/part", "temp_file_id": "z-id"},
+    ]
+    cleanup.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -215,7 +288,29 @@ async def test_full_dump_task_roundtrip_and_upload_isolation(tmp_path, monkeypat
     handler.upload_store = TempUploadStore(
         ServerConfig(temp_upload=TempUploadConfig(ttl_seconds=0))
     )
-    backup_task = await handler.submit("backup_full", {"max_part_size": None}, ROOT)
+    app = _build_auth_http_test_app(
+        ResolvedIdentity(
+            Role.ROOT, account_id=ROOT.account_id, user_id=ROOT.user.user_id, group_ids=()
+        ),
+        root_api_key=ROOT_KEY,
+    )
+    app.include_router(pack.router)
+    app.include_router(resources.router)
+    app.state.api_key_manager = SimpleNamespace(
+        resolve_identity=AsyncMock(
+            return_value=ResolvedIdentity(
+                Role.ROOT, account_id=ROOT.account_id, user_id=ROOT.user.user_id, group_ids=()
+            )
+        )
+    )
+    monkeypatch.setattr(pack, "get_service", lambda: SimpleNamespace(pack_tasks=handler))
+    monkeypatch.setattr(resources, "get_service", lambda: SimpleNamespace(pack_tasks=handler))
+    client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app), base_url="http://test", headers={"X-API-Key": ROOT_KEY}
+    )
+    response = await client.post("/api/v1/pack/backup", json={"full": True, "wait": False})
+    assert response.status_code == 202, response.text
+    backup_task = response.json()["result"]
     backup_id = backup_task["task_id"]
     assert backup_task["status"] == "accepted"
     with pytest.raises(FailedPreconditionError):
@@ -223,6 +318,10 @@ async def test_full_dump_task_roundtrip_and_upload_isolation(tmp_path, monkeypat
 
     await handler.on_dequeue(queued.pop())
     index = await handler.full_index(backup_id, ROOT)
+    assert await handler.artifact_index(backup_id, ROOT) == index
+    response = await client.get(f"/api/v1/pack/download/{backup_id}")
+    assert response.status_code == 200, response.text
+    assert response.json()["result"] == index
     uploads = []
     for position, item in enumerate(index["files"]):
         prefix = f"{pack_tasks.FULL_DUMP_ARTIFACT_DIR}/{backup_id}/{position}"
@@ -232,7 +331,25 @@ async def test_full_dump_task_roundtrip_and_upload_isolation(tmp_path, monkeypat
         blob = b"".join([chunk async for chunk in stream])
         assert size == len(blob) == item["size"]
         assert hashlib.sha256(blob).hexdigest() == item["sha256"]
-        upload = await handler.upload_full_file(UploadFile(io.BytesIO(blob), filename="part"), ROOT)
+        if position == 0:
+            name, shared_size, shared_blob = await handler.download_manifest(backup_id, ROOT)
+            assert name == MANIFEST and shared_blob == blob and shared_size == size
+        else:
+            name, shared_size, shared_stream = await handler.download_part(
+                backup_id, position, ROOT
+            )
+            assert name == item["path"] and shared_size == size
+            assert b"".join([chunk async for chunk in shared_stream]) == blob
+        assert item["download_path"].startswith(f"/api/v1/pack/download/{backup_id}/")
+        response = await client.get(item["download_path"])
+        assert response.status_code == 200 and response.content == blob
+        response = await client.post(
+            "/api/v1/resources/temp_upload",
+            files={"file": ("part", blob)},
+            data={"upload_mode": "shared", "purpose": "full_dump"},
+        )
+        assert response.status_code == 200, response.text
+        upload = response.json()["result"]["temp_file_id"]
         uploads.append({"path": item["path"], "temp_file_id": upload})
         with pytest.raises(PermissionDeniedError):
             await handler.upload_store.resolve_for_consume(upload, ROOT)
@@ -262,7 +379,25 @@ async def test_full_dump_task_roundtrip_and_upload_isolation(tmp_path, monkeypat
         with pytest.raises(PermissionDeniedError, match="expired"):
             await handler.submit("restore_full", {"files": uploads}, ROOT)
 
-    restored = await handler.submit("restore_full", {"files": uploads}, ROOT)
+    manifest_id = uploads[0]["temp_file_id"]
+    part_ids = [item["temp_file_id"] for item in sorted(uploads[1:], key=lambda item: item["path"])]
+    with monkeypatch.context() as patch:
+        patch.setattr(handler, "full_restore_exclusive", lambda: False)
+        with pytest.raises(FailedPreconditionError, match="exclusive"):
+            await handler.submit_full_restore(manifest_id, part_ids, ROOT)
+    with pytest.raises(InvalidArgumentError, match="count"):
+        await handler.submit_full_restore(manifest_id, [], ROOT)
+    response = await client.post(
+        "/api/v1/pack/restore",
+        json={
+            "full": True,
+            "wait": False,
+            "manifest_temp_file_id": manifest_id,
+            "part_temp_file_ids": part_ids,
+        },
+    )
+    assert response.status_code == 202, response.text
+    restored = response.json()["result"]
     owner = {"account_id": ROOT.account_id, "user_id": ROOT.user.user_id}
     assert (await tracker.get(restored["task_id"], **owner)).status == TaskStatus.PENDING
     await handler.on_dequeue(queued.pop())
@@ -275,6 +410,7 @@ async def test_full_dump_task_roundtrip_and_upload_isolation(tmp_path, monkeypat
     tracker.pack_artifact_cleanup = handler.cleanup_expired
     await tracker.delete_expired()
     assert not await vfs.exists(f"viking://upload/.full-dump-artifacts/{backup_id}", ctx=ROOT)
+    await client.aclose()
 
 
 @pytest.mark.asyncio

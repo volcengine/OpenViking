@@ -9,18 +9,23 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 恢复保留目标已有 API Key 和目标独有身份，替换已保存账号的内容范围、设置和 MCP 文档。
 设置和 MCP 连接信息可能包含秘密，应按源存储的要求保护备份。
 
-全量接口都要求 ROOT。备份和恢复提交成功后都返回 HTTP 202：
+全量与普通分片复用备份、恢复、上传和下载接口；全量模式要求 ROOT。备份和恢复提交成功后都返回 HTTP 202：
 `{"status":"ok","result":{"task_id":"…","status":"accepted"}}`。
-提交后用任务 ID 查询进度；全量模式不接受 `wait`。
+提交后用任务 ID 查询进度；全量始终异步执行，不受 `wait` 影响。
 
 | 方法 | 路径 | 输入或返回 |
 |---|---|---|
-| POST | `/api/v1/pack/backup-full` | 可选 JSON `{"max_part_size":268435456}`；固定包含向量 |
+| POST | `/api/v1/pack/backup` | JSON `{"full":true,"wait":false,"max_part_size":268435456}`；固定包含向量 |
 | GET | `/api/v1/tasks/{task_id}` | 任务状态；备份成功返回 `result.download_path`，恢复成功返回 `result.restored=true` |
-| GET | `/api/v1/pack/download-full/{task_id}` | `result.files`，按序列出文件的 `path`、`size`、`sha256` 和 `download_path` |
-| GET | `/api/v1/pack/download-full/{task_id}/{position}` | 下载索引中指定位置的文件，位置从 0 开始 |
-| POST | `/api/v1/pack/upload-full` | Multipart `file`，逐文件上传，返回 `result.temp_file_id` |
-| POST | `/api/v1/pack/restore-full` | JSON `{"files":[{"path":"full-dump.json","temp_file_id":"shared_…"},…]}`，每个文件一条记录 |
+| GET | `/api/v1/pack/download/{task_id}` | 普通分片和全量备份均返回 `result.files`，包含 `path`、`size`、`sha256` 和 `download_path`；普通单文件备份仍返回文件内容 |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | 普通 `manifest.json` 或全量 `full-dump.json` |
+| GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载清单之外的一个文件，编号从 1 开始 |
+| POST | `/api/v1/resources/temp_upload` | Multipart `file`、`upload_mode=shared`、`purpose=full_dump`，返回 `result.temp_file_id` |
+| POST | `/api/v1/pack/restore` | JSON `{"full":true,"wait":false,"manifest_temp_file_id":"shared_…","part_temp_file_ids":["shared_…",…]}` |
+
+全量恢复以 `full-dump.json` 为清单，其余上传 ID 按文件相对路径的 ASCII 升序排列；
+服务端根据清单确定路径并检查文件数量。两种恢复均须先上传全部文件再提交。
+原有 `backup-full`、`download-full`、`upload-full`、`restore-full` 接口保留为兼容入口。
 
 直接调用 HTTP 时，按索引逐文件下载并校验 SHA-256，保存或恢复 `full-dump.json`
 及其引用的账号分片时保留相对路径。备份完成后才允许提交者下载，产物随任务过期。恢复提交者必须是上传文件的
@@ -41,15 +46,20 @@ ROOT 身份；修改数据前会校验完整清单、文件校验和及账号包
 ov backup --full --sudo --max-part-size 256MB
 ov task status <备份任务ID> --sudo
 # 备份任务完成后：
-ov download-full <备份任务ID> ./full-dump.ovpack --sudo
+ov download <备份任务ID> ./full-dump.ovpack --sudo
 ov restore ./full-dump.ovpack --full --sudo
 ov task status <恢复任务ID> --sudo
 ```
 
-`--sudo` 使用配置中的 `root_api_key`。`download-full` 逐项校验，写入一个新的
+`--sudo` 使用配置中的 `root_api_key`。`download` 逐项校验，写入一个新的
 `.ovpack` 文件。外层使用 ZIP/ZIP64，直接封装 `full-dump.json` 和账号分片，不重新压缩。
 恢复时用 `restore --full`，CLI 会逐项上传。可用 `--max-download-mbps` 调整下载限速
 （默认 20 MB/s，0 表示不限速）。
+
+也可以用 `ov download <任务ID> ./backup-directory` 将普通或全量备份保存为目录。
+普通目录用 `ov restore ./backup-directory` 恢复，全量目录用
+`ov restore ./backup-directory --full --sudo` 恢复。
+`download-full` 保留用于下载单文件全量归档。
 
 SDK 备份方法返回任务。恢复方法接收「归档相对路径 → 专用上传 ID」的映射，返回恢复任务。
 两类任务均使用已有的任务查询方法。

@@ -2118,11 +2118,11 @@ impl HttpClient {
     }
 
     pub async fn backup_full_dump(&self, max_part_size: Option<u64>) -> Result<Value> {
-        let mut body = json!({});
+        let mut body = json!({"full": true, "wait": false});
         if let Some(size) = max_part_size {
             body["max_part_size"] = json!(size);
         }
-        self.post("/api/v1/pack/backup-full", &body).await
+        self.post("/api/v1/pack/backup", &body).await
     }
 
     fn detect_pack_bundle(path: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
@@ -3557,6 +3557,12 @@ mod tests {
 
     #[tokio::test]
     async fn full_dump_client_submits_downloads_and_restores_without_polling() {
+        for mode in ["legacy-zip", "zip", "directory", "manifest"] {
+            full_dump_roundtrip(mode).await;
+        }
+    }
+
+    async fn full_dump_roundtrip(mode: &str) {
         use sha2::{Digest, Sha256};
         use std::io::Read;
         use std::time::Duration;
@@ -3599,29 +3605,100 @@ mod tests {
         .await;
         let client = HttpClient::new(url, None, None, None, None, 5.0, false, None);
         let directory = tempfile::tempdir().unwrap();
-        let dump = directory.path().join("dump.ovpack");
+        let dump = directory.path().join(if mode.ends_with("zip") {
+            "dump.ovpack"
+        } else {
+            "dump"
+        });
         let result = client.backup_full_dump(Some(2048)).await.unwrap();
         assert_eq!(result["task_id"], backup_id);
-        let download = client
-            .download_full_dump(&backup_id, dump.to_str().unwrap())
+        let download = if mode == "legacy-zip" {
+            client
+                .download_full_dump(&backup_id, dump.to_str().unwrap())
+                .await
+        } else {
+            client
+                .download_ovpack_task(&backup_id, dump.to_str().unwrap())
+                .await
+        }
+        .unwrap();
+        assert_eq!(
+            download[if dump.is_dir() { "directory" } else { "path" }],
+            dump.to_str().unwrap()
+        );
+        assert_eq!(directory.path().read_dir().unwrap().count(), 1);
+        if dump.is_dir() {
+            assert_eq!(
+                std::fs::read(dump.join("full-dump.json")).unwrap(),
+                manifest
+            );
+            assert_eq!(std::fs::read(dump.join(name)).unwrap(), part);
+        } else {
+            let mut archive = zip::ZipArchive::new(std::fs::File::open(&dump).unwrap()).unwrap();
+            for (name, expected) in [("full-dump.json", manifest.as_slice()), (name, part.as_slice())] {
+                let mut bytes = Vec::new();
+                archive
+                    .by_name(name)
+                    .unwrap()
+                    .read_to_end(&mut bytes)
+                    .unwrap();
+                assert_eq!(bytes, expected);
+            }
+        }
+        let source = if mode == "manifest" {
+            dump.join("full-dump.json")
+        } else {
+            dump
+        };
+        let result = client
+            .restore_full_dump(source.to_str().unwrap())
             .await
             .unwrap();
-        assert_eq!(download["path"], dump.to_str().unwrap());
-        assert_eq!(directory.path().read_dir().unwrap().count(), 1);
-        let mut archive = zip::ZipArchive::new(std::fs::File::open(&dump).unwrap()).unwrap();
-        for (name, expected) in [("full-dump.json", manifest.as_slice()), (name, part.as_slice())] {
-            let mut bytes = Vec::new();
-            archive
-                .by_name(name)
-                .unwrap()
-                .read_to_end(&mut bytes)
-                .unwrap();
-            assert_eq!(bytes, expected);
-        }
-        drop(archive);
-        let result = client.restore_full_dump(dump.to_str().unwrap()).await.unwrap();
         assert_eq!(result["task_id"], "restore");
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn generic_pack_download_publishes_complete_directory_only() {
+        use sha2::{Digest, Sha256};
+        use std::time::Duration;
+        for invalid_size in [false, true] {
+            let id = uuid::Uuid::new_v4().to_string();
+            let manifest = b"manifest";
+            let part = b"part";
+            let sha = |bytes: &[u8]| hex::encode(Sha256::digest(bytes));
+            let index = json!({"status": "ok", "result": {"files": [
+                {"path": "manifest.json", "size": manifest.len(), "sha256": sha(manifest)},
+                {"path": "part-0001.ovpack", "size": part.len() + usize::from(invalid_size), "sha256": sha(part)}
+            ]}});
+            let (url, server) = spawn_pack_download_server(vec![
+                (index.to_string().into_bytes(), Duration::ZERO),
+                (manifest.to_vec(), Duration::ZERO),
+                (part.to_vec(), Duration::ZERO),
+            ])
+            .await;
+            let client = HttpClient::new(url, None, None, None, None, 5.0, false, None);
+            let directory = tempfile::tempdir().unwrap();
+            let target = directory.path().join("bundle");
+            let result = client
+                .download_ovpack_task(&id, target.to_str().unwrap())
+                .await;
+            if invalid_size {
+                assert!(result.is_err());
+                assert_eq!(directory.path().read_dir().unwrap().count(), 0);
+            } else {
+                assert_eq!(result.unwrap()["file_count"], 2);
+                assert_eq!(
+                    std::fs::read(target.join("manifest.json")).unwrap(),
+                    manifest
+                );
+                assert_eq!(
+                    std::fs::read(target.join("part-0001.ovpack")).unwrap(),
+                    part
+                );
+            }
+            server.await.unwrap();
+        }
     }
 
     async fn spawn_pack_download_server(

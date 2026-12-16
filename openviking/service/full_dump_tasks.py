@@ -67,6 +67,26 @@ class FullDumpTransfer:
         self.check_sizes(sizes)
         return sizes
 
+    async def bundle_uploads(self, manifest_id, part_ids, ctx):
+        size = await self.store.full_dump_upload_size(manifest_id, ctx, check_expiry=True)
+        self.check_sizes({MANIFEST: size})
+        resolved = await self.store.resolve_for_consume(manifest_id, ctx, purpose="full_dump")
+        try:
+            inventory = await _disk(_manifest_inventory, resolved.local_path)
+        finally:
+            await resolved.cleanup()
+        names = sorted(inventory)
+        validate_paths([MANIFEST, *names], self.config.full_dump_max_files)
+        if len(names) != len(part_ids):
+            raise InvalidArgumentError("Full dump part_temp_file_ids count does not match manifest")
+        return [
+            {"path": MANIFEST, "temp_file_id": manifest_id},
+            *[
+                {"path": name, "temp_file_id": upload_id}
+                for name, upload_id in zip(names, part_ids, strict=True)
+            ],
+        ]
+
     async def archive(self, task_id, args, ctx, vfs, write_chunks):
         root = f"{FULL_DUMP_ARTIFACT_DIR}/{task_id}"
         with suppress(AGFSNotFoundError):
@@ -102,13 +122,14 @@ class FullDumpTransfer:
             _, digest = await _disk(sha256_file, str(manifest))
             files = {MANIFEST: {"size": manifest_size, "sha256": digest}, **inventory}
             self.check_sizes({name: entry["size"] for name, entry in files.items()})
-            download = f"/api/v1/pack/download-full/{task_id}"
+            download = f"/api/v1/pack/download/{task_id}"
             index = []
             for pos, (name, entry) in enumerate(files.items()):
                 size = await write_chunks(vfs, dump_dir / name, f"{root}/{pos}", ctx)
                 if size != entry["size"]:
                     raise InvalidArgumentError("Full dump file changed while publishing")
-                index.append({"path": name, **entry, "download_path": f"{download}/{pos}"})
+                suffix = "manifest" if pos == 0 else f"parts/{pos}"
+                index.append({"path": name, **entry, "download_path": f"{download}/{suffix}"})
             await vfs.write_file_bytes(
                 f"{root}/index.json", json.dumps({"files": index}).encode(), ctx=ctx
             )
@@ -121,21 +142,24 @@ class FullDumpTransfer:
             await _disk(shutil.rmtree, directory)
 
     async def restore(self, files, ctx, before_write):
+        from openviking.service.pack_tasks import build_store_part_resolver
+
         sizes = await self.uploaded_sizes(files, ctx)
         uploads = {item["path"]: item["temp_file_id"] for item in files}
+        positions = {name: pos for pos, name in enumerate(uploads, 1)}
+        resolve_part = build_store_part_resolver(
+            self.store, list(uploads.values()), ctx, purpose="full_dump"
+        )
         directory = Path(tempfile.mkdtemp(prefix="ov-full-restore-"))
 
         async def materialize(name):
-            resolved = await self.store.resolve_for_consume(uploads[name], ctx, purpose="full_dump")
-            try:
+            async with resolve_part(positions[name]) as local_path:
                 target = directory / name
-                if Path(resolved.local_path).stat().st_size != sizes[name]:
+                if Path(local_path).stat().st_size != sizes[name]:
                     raise InvalidArgumentError("Full dump upload length changed")
                 await _disk(target.parent.mkdir, parents=True, exist_ok=True)
                 # The upload store and this staging directory share the temp filesystem.
-                await _disk(Path(resolved.local_path).replace, target)
-            finally:
-                await resolved.cleanup()
+                await _disk(Path(local_path).replace, target)
 
         try:
             await materialize(MANIFEST)

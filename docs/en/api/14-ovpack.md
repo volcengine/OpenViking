@@ -11,18 +11,27 @@ derived relations. Existing target API keys and target-only identities survive;
 saved accounts' content scopes, settings and MCP documents are replaced. Dumps may
 contain secrets from settings and MCP connections; protect them like source storage.
 
-All full dump routes require ROOT. Both submissions return HTTP 202 with
+Full mode uses the same upload, download, backup and restore endpoints as account
+bundles, and requires ROOT. Both full submissions return HTTP 202 with
 `{"status":"ok","result":{"task_id":"…","status":"accepted"}}`. Query the task
-explicitly; submission never waits for execution. Full mode does not accept `wait`.
+explicitly; full submission never waits for execution, regardless of `wait`.
 
 | Method | Path | Input or result |
 |---|---|---|
-| POST | `/api/v1/pack/backup-full` | Optional JSON `{"max_part_size":268435456}`; always includes vectors |
+| POST | `/api/v1/pack/backup` | JSON `{"full":true,"wait":false,"max_part_size":268435456}`; always includes vectors |
 | GET | `/api/v1/tasks/{task_id}` | Status; a successful backup returns `result.download_path`, and a successful restore returns `result.restored=true` |
-| GET | `/api/v1/pack/download-full/{task_id}` | `result.files`: ordered entries with `path`, `size`, `sha256`, `download_path` |
-| GET | `/api/v1/pack/download-full/{task_id}/{position}` | Bytes for the zero-based position in the index |
-| POST | `/api/v1/pack/upload-full` | Multipart `file`; upload one file and keep its `result.temp_file_id` |
-| POST | `/api/v1/pack/restore-full` | JSON `{"files":[{"path":"full-dump.json","temp_file_id":"shared_…"},…]}`, with one entry for every file |
+| GET | `/api/v1/pack/download/{task_id}` | For account bundles and full dumps, `result.files`: ordered entries with `path`, `size`, `sha256`, `download_path`; single-file account backups retain their byte response |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | The account `manifest.json` or full `full-dump.json` |
+| GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | One file after the manifest, numbered from 1 |
+| POST | `/api/v1/resources/temp_upload` | Multipart `file`, `upload_mode=shared`, `purpose=full_dump`; keep `result.temp_file_id` |
+| POST | `/api/v1/pack/restore` | JSON `{"full":true,"wait":false,"manifest_temp_file_id":"shared_…","part_temp_file_ids":["shared_…",…]}` |
+
+For full restore, upload `full-dump.json` as the manifest and order all other
+upload IDs by their relative paths in ascending ASCII order. The server derives
+the paths from the manifest and checks the part count. All uploads must finish
+before submitting either account or full restore. The previous `backup-full`,
+`download-full`, `upload-full` and `restore-full` routes remain compatibility
+entry points; they share the same task and transfer implementation.
 
 When using HTTP directly, download each indexed file and check its SHA-256. Keep
 the relative paths when storing or restoring `full-dump.json` and its referenced account bundles. Backup
@@ -50,16 +59,21 @@ stopped until the original task terminates and retry with the same unchanged dum
 ov backup --full --sudo --max-part-size 256MB
 ov task status <backup-task-id> --sudo
 # After the backup task completes:
-ov download-full <backup-task-id> ./full-dump.ovpack --sudo
+ov download <backup-task-id> ./full-dump.ovpack --sudo
 ov restore ./full-dump.ovpack --full --sudo
 ov task status <restore-task-id> --sudo
 ```
 
-`--sudo` selects the configured `root_api_key`. `download-full` verifies each
+`--sudo` selects the configured `root_api_key`. `download` verifies each
 part and writes a single `.ovpack` at a new path. The archive uses ZIP/ZIP64 with
 stored entries for `full-dump.json` and the account bundles. Use `restore --full`
-to restore it; the CLI uploads the entries individually. `download-full` supports
+to restore it; the CLI uploads the entries individually. `download` supports
 `--max-download-mbps` (default 20 MB/s, 0 unlimited).
+
+`ov download <task-id> ./backup-directory` also saves either kind of bundle as a
+directory. Restore an account directory with `ov restore ./backup-directory`;
+restore a full directory with `ov restore ./backup-directory --full --sudo`.
+`download-full` remains available for the single-file full dump output.
 
 SDK backup methods return the task; restore methods take a map of relative paths
 to IDs from the dedicated upload method and return the restore task. Query either

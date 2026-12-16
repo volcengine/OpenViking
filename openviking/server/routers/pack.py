@@ -133,6 +133,7 @@ class BackupRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    full: bool = False
     include_vectors: bool = False
     wait: bool = True
     max_part_size: Optional[int] = None
@@ -161,6 +162,7 @@ class RestoreRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    full: bool = False
     temp_file_id: Optional[str] = None
     manifest_temp_file_id: Optional[str] = None
     part_temp_file_ids: Optional[list[str]] = None
@@ -285,8 +287,19 @@ async def backup_ovpack(
     ctx: RequestContext = Depends(get_request_context),
 ):
     """Back up the current account as a single .ovpack stream or multi-part OVPack bundle."""
-    await _require_single_admin_account(request, ctx)
     service = get_service()
+    if body is not None and body.full:
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Full dump requires ROOT")
+        result = await service.pack_tasks.submit(
+            "backup_full", {"max_part_size": body.max_part_size}, ctx
+        )
+        return FastAPIResponse(
+            Response(status="ok", result=result).model_dump_json(),
+            status_code=202,
+            media_type="application/json",
+        )
+    await _require_single_admin_account(request, ctx)
     include_vectors = bool(body.include_vectors) if body is not None else False
     wait = body.wait if body is not None else True
     max_part_size = normalize_max_part_size(body.max_part_size) if body is not None else None
@@ -401,11 +414,31 @@ async def restore_ovpack(
     ctx: RequestContext = Depends(get_request_context),
 ):
     """Restore single backup .ovpack file or multi-part backup OVPack bundle."""
-    await _require_single_admin_account(request, ctx)
     service = get_service()
+    if body.full:
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Full dump requires ROOT")
+        if (
+            body.temp_file_id is not None
+            or body.manifest_temp_file_id is None
+            or body.part_temp_file_ids is None
+        ):
+            raise InvalidArgumentError(
+                "Full restore requires manifest_temp_file_id and part_temp_file_ids"
+            )
+        result = await service.pack_tasks.submit_full_restore(
+            body.manifest_temp_file_id, body.part_temp_file_ids, ctx
+        )
+        return FastAPIResponse(
+            Response(status="ok", result=result).model_dump_json(),
+            status_code=202,
+            media_type="application/json",
+        )
+    await _require_single_admin_account(request, ctx)
     is_bundle = _validate_pack_upload_input(body)
     if not body.wait:
         args = body.model_dump(exclude={"wait"}, exclude_none=True)
+        args.pop("full", None)
         args["backup_type"] = "data"
         result = await service.pack_tasks.submit("restore", args, ctx)
         return Response(status="ok", result=result)
@@ -451,7 +484,11 @@ async def restore_ovpack(
 async def download_ovpack(
     request: Request, task_id: str, ctx: RequestContext = Depends(get_request_context)
 ):
-    filename, size, stream = await get_service().pack_tasks.download(task_id, ctx)
+    handler = get_service().pack_tasks
+    index = await handler.artifact_index(task_id, ctx)
+    if index is not None:
+        return Response(status="ok", result=index)
+    filename, size, stream = await handler.download(task_id, ctx)
     return StreamingResponse(
         stream,
         media_type="application/zip",

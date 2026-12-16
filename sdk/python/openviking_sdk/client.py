@@ -2614,34 +2614,38 @@ class AsyncHTTPClient:
 
     async def backup_full_ovpack(self, *, max_part_size: Optional[int] = None) -> Dict[str, Any]:
         """ROOT only. Submit a full backup and return the accepted task."""
-        body: Dict[str, Any] = {}
+        body: Dict[str, Any] = {"full": True, "wait": False}
         if max_part_size is not None:
             body["max_part_size"] = max_part_size
-        return self._handle_response(
-            await self._request("POST", "/api/v1/pack/backup-full", json=body)
-        )
+        return self._handle_response(await self._request("POST", "/api/v1/pack/backup", json=body))
 
     async def upload_full_ovpack_file(self, file_path: str) -> str:
         """ROOT only. Upload one full dump file for a subsequent restore."""
         with open(file_path, "rb") as file:
             response = await self._request(
                 "POST",
-                "/api/v1/pack/upload-full",
+                "/api/v1/resources/temp_upload",
+                data={"upload_mode": "shared", "purpose": "full_dump"},
                 files={"file": (Path(file_path).name, file, "application/octet-stream")},
             )
         return str(self._handle_response(response)["temp_file_id"])
 
     async def restore_full_ovpack(self, uploads: Dict[str, str]) -> Dict[str, Any]:
         """Submit a ROOT restore from relative path to upload ID mappings."""
-        files = [{"path": path, "temp_file_id": file_id} for path, file_id in uploads.items()]
-        return self._handle_response(
-            await self._request("POST", "/api/v1/pack/restore-full", json={"files": files})
-        )
+        body = {
+            "full": True,
+            "wait": False,
+            "manifest_temp_file_id": uploads["full-dump.json"],
+            "part_temp_file_ids": [
+                uploads[path] for path in sorted(uploads) if path != "full-dump.json"
+            ],
+        }
+        return self._handle_response(await self._request("POST", "/api/v1/pack/restore", json=body))
 
     async def get_full_ovpack_index(self, task_id: str) -> Dict[str, Any]:
         """Get the file index of a completed full backup."""
         return self._handle_response(
-            await self._request("GET", f"/api/v1/pack/download-full/{quote(task_id, safe='')}")
+            await self._request("GET", f"/api/v1/pack/download/{quote(task_id, safe='')}")
         )
 
     async def download_full_ovpack_file(
@@ -2654,7 +2658,8 @@ class AsyncHTTPClient:
         path.parent.mkdir(parents=True, exist_ok=True)
         await self._stream_to_file(
             "GET",
-            f"/api/v1/pack/download-full/{quote(task_id, safe='')}/{position}",
+            f"/api/v1/pack/download/{quote(task_id, safe='')}/"
+            + ("manifest" if position == 0 else f"parts/{position}"),
             path,
             expected_sha256=sha256,
         )

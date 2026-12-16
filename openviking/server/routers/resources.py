@@ -27,7 +27,7 @@ from openviking.server.skill_ingest import ingest_temp_upload_skill, install_ski
 from openviking.server.telemetry import run_operation
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.telemetry import TelemetryRequest
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
 
 router = APIRouter(prefix="/api/v1", tags=["resources"])
 
@@ -141,6 +141,7 @@ async def temp_upload(
     file: UploadFile = File(...),
     telemetry: bool = Form(False),
     upload_mode: Optional[Literal["local", "shared"]] = Form(None),
+    purpose: Optional[Literal["full_dump"]] = Form(None),
     _ctx: RequestContext = Depends(get_upload_request_context),
 ):
     """Upload a temporary file for add_resource or import_ovpack.
@@ -158,6 +159,11 @@ async def temp_upload(
     effective_upload_mode = upload_mode or request.app.state.config.temp_upload.default_mode
 
     async def _upload() -> dict[str, Any]:
+        if purpose == "full_dump":
+            if signed is not None or effective_upload_mode != "shared":
+                raise PermissionDeniedError("Full dump requires an authenticated shared upload")
+            temp_file_id = await get_service().pack_tasks.upload_full_file(file, _ctx)
+            return {"temp_file_id": temp_file_id}
         store = TempUploadStore.build(request.app.state.config)
         temp_file_id = await store.save_upload(file, effective_upload_mode, _ctx)
         if signed is None:
