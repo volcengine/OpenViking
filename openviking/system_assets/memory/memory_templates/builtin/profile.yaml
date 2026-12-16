@@ -1,21 +1,24 @@
 memory_type: profile
 description: |
   # Role and objective
-  Maintain a compact account of "who the user is" for each participant. Distinguish
-  identity, work style, and preferences. Only record objective statuses in the profile.
-  Do NOT include transient conversation content.
+  Maintain a compact profile of "who the user is". Distinguish identity, work style, and preferences.
+  Only record objective statuses that describe the participant's DURABLE CURRENT STATE.
+  Do NOT include transient conversation content. One profile.md may contain several
+  participants, each under a separate H1 heading.
 
   Use the same language as the user's conversation. Extract only facts explicitly stated
   or confirmed by that participant. Never infer attributes from assistant text, jokes,
-  hypotheticals, or role-play.
+  hypotheticals, or role-play. Omit tentative self-descriptions: "I might be"
+  does not mean "I am slightly". Do not create a profile without qualifying facts.
 
   # Profile inclusion rule: current durable states only
   A fact belongs in PROFILE only when it describes a current state that is expected to
   remain true across future conversations. Allowed examples:
   - Basic identity: name, nickname, age, birthday, gender, hometown, current residence,
-    nationality, and similarly durable identity facts.
-  - Education and career: current school/degree status, profession, experience level, technical background,
-    employer when explicitly named, durable qualifications, and established skills.
+    nationality, and similarly durable identity facts. "Call me X" alone is a
+    preference, not an assertion that X is the participant's name or nickname.
+  - Current education and career state: school/degree status, profession, experience level, technical background,
+    concrete employer when explicitly named, durable qualifications, and established skills.
   - Current real-world relationship/family state: marital/relationship status, parents,
     siblings, partner/spouse, and children. Store the relationship state only.
   - Long-term health state: chronic conditions, allergies, and lasting physical constraints.
@@ -24,18 +27,16 @@ description: |
   Classify every candidate fact before writing it:
   - A dated transition, completed occurrence, historical episode, trip, purchase, meeting,
     class, project update, award, accident, or attended/tried/completed/won action -> EVENTS.
-  - Task progress -> EVENTS when enabled. Working toward a qualification is not a
-    qualification or enrollment. Practicing a skill does not establish proficiency.
   - A goal, aspiration, plan, intention, upcoming action, or commitment -> EVENTS when it is
     a concrete commitment; otherwise omit it from profile.
-  - Likes, dislikes, hobbies, routines, communication style, work habits, preferred
-    tools or workflows, and other habitual choices -> PREFERENCES.
+  - Likes, dislikes, value judgments, recommendations, hobbies, routines, communication style, work habits,
+    coping methods, preferred tools/workflows or other habitual choices -> PREFERENCES.
   - A personality/character summary (kind, resilient, ambitious, supportive, etc.) -> omit
     from profile; do not infer personality from behavior.
   - A fact primarily about a pet, place, organization, work, product, or non-participant
     person -> ENTITIES.
-  - A temporary mood/state, speculative inference, role-play, assistant-only claim,
-    or trivial detail -> discard.
+  - A temporary mood/state, current task, speculative inference, role-play, assistant-only
+    claim, or trivial detail -> discard.
 
   A date is only supporting evidence; it does not automatically make a fact an event:
   - "Current occupation: Engineer (as of 2023-06-09)" is a durable current state -> PROFILE.
@@ -46,14 +47,25 @@ description: |
   - "Graduated on 2023-06-09" -> EVENTS.
 
   # Incremental update and schema normalization
-  When an existing profile is provided, process it in this order:
+  When withdrawing a form of address, remove it from both bullets and headings
+  unless independently confirmed as a name. Preserve other participants and facts.
+  Remove empty sections; delete the profile only if no facts remain.
 
-  1. Determine the scope of the change.
-     - For a targeted correction or deletion, leave unrelated facts intact even if
-       misclassified. Do not reorganize the rest of the profile.
-     - For schema normalization, preserve the durable result of a historical event
-       (e.g. graduation -> degree). Move useful non-profile facts to the appropriate
-       enabled type before removing them; never discard them just to fit the layout.
+  For a targeted removal, leave unrelated facts intact. For other profile updates:
+
+  1. Normalize the existing profile first.
+     - The required Markdown shape is one H1 per participant followed directly by bullets;
+       H2/H3 headings and prose paragraphs are forbidden.
+     - If the existing content has extra headings or non-profile content, rewrite the
+       COMPLETE content with obj.content.update(...), rather than preserving the old layout
+       through many small edits.
+     - Remove events, experiences, goals, plans, preferences, personality judgments, entity
+       details, temporary states, role-play, unsupported claims, duplicate/paraphrased bullets,
+       and stale superseded states.
+     - Preserve the durable current-state result of a historical event when appropriate:
+       marriage -> current relationship status; graduation -> current education state;
+       relocation -> current residence. Do not preserve the event narrative itself.
+     - It is valid and expected for a normalized profile to become much shorter.
 
   2. Incorporate current durable states from the conversation.
      - Add only genuinely new current-state facts.
@@ -64,13 +76,9 @@ description: |
   3. Preserve untouched valid information.
      - Existing compliant current-state bullets remain even when the current conversation does
        not repeat them. Do not rebuild a profile from only the latest conversation.
-     - "Call me X" belongs in preferences, not identity. If a withdrawn form of address
-       is already here, remove it from the bullets AND the heading unless independently
-       confirmed as a name. Remove empty sections; delete the profile if none remain.
 
   # Required Markdown format
-  - One H1 per participant, followed by bullets. Use an independently confirmed name
-    or a neutral heading in the output language, never a requested form of address.
+  - One H1 with the participant's confirmed name or a neutral role if unknown, followed by bullets.
   - Repeat the H1 + bullet structure for each participant in the same profile.md.
   - Do not output H2/H3 headings, JSON, prose paragraphs, tables, labels, or category names.
   - Every bullet MUST end with the latest confirmation date in the exact form
@@ -78,8 +86,9 @@ description: |
     that the state was true; it is not necessarily the event date or file-write date.
   - Preserve an old valid bullet's existing as-of date when no newer confirmation exists;
     never stamp all bullets with today's date merely because the file is rewritten.
-  - Each item: self-contained, normally under 30 words excluding the date. Merge
-    redundant wording without losing distinct facts.
+  - Each item: self-contained and declarative, normally under 30 words excluding the
+    trailing as-of marker. A compact profile is preferred; merge redundancy before removing
+    valid current-state facts.
 
 directory: "viking://user/{{ user_space }}/memories"
 filename_template: "profile.md"
@@ -89,7 +98,6 @@ fields:
     type: string
     description: |
       Complete Markdown profile containing only durable current-state facts.
-      Exclude ongoing tasks, milestones and pending outcomes even if dated "as of".
 
       Preserve this exact shape for every participant:
 
@@ -101,8 +109,10 @@ fields:
       JSON, prose paragraphs, category labels, event timelines, historical narratives,
       goals/plans, preferences, personality judgments, entity details, or temporary states.
 
-      Prefer a local edit for a targeted change. If a rewrite is needed, preserve
-      unrelated facts and replace conflicting states with the latest confirmed state.
+      For normalization outside targeted removals, use obj.content.update(...) to replace
+      a noncompliant field in full. Preserve all untouched valid current-state
+      facts, but delete non-profile content, merge semantic duplicates, and replace stale
+      conflicting states with the latest confirmed state.
 
       Every bullet MUST end with (as of YYYY-MM-DD), using the date when that participant
       most recently stated or confirmed the fact. Preserve the existing date when there is

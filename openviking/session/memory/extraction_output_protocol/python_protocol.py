@@ -105,28 +105,6 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
 
     name = "python"
 
-    def render_removal_review(self, issues: list[dict[str, Any]]) -> str:
-        cards = []
-        for issue in issues:
-            name = self.binding_name(issue["uri"]) or issue["uri"]
-            card = {"object_name": name, "current_lines": issue["before"].splitlines()}
-            if "after" in issue:
-                card["proposed_rewrite"] = issue["after"]
-            cards.append(card)
-        guidance = (
-            "For each object first output a short Python comment labeling each line by "
-            "its scope and KEEP or REMOVE. If ANY line is independent of the request, "
-            "use obj.content.update(complete_new_value) with the surviving facts. "
-            "Use the bound object_name. Output only the complete Python program. "
-        )
-        if any(issue["reason"] == "empty_memory_body" for issue in issues):
-            guidance += (
-                "The previous edit would remove the last fact. If that fact is what the "
-                "user asked to forget, call obj.delete(). Rewriting the same text would "
-                "not fulfill the request. Never delete an unrelated fact. "
-            )
-        return guidance + "\n" + json.dumps(cards, ensure_ascii=False, indent=2)
-
     def __init__(self) -> None:
         self._uri_to_name: dict[str, str] = {}
         self._type_counts: dict[str, int] = {}
@@ -261,8 +239,8 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         singleton_rule = (
             f"  - {type_alias} is a SINGLETON per identity: sdk.create_{type_alias}() "
             f"does not exist, and sdk.set_{type_alias}() must appear AT MOST ONCE for each "
-            "identity in the whole program. Do not create an entry without qualifying facts. "
-            "If several people or sections belong to one identity, put them all as separate "
+            "identity in the whole program. Never call it twice for the same identity (e.g. the same "
+            "peer_id). If several people or sections belong to one identity, put them all as separate "
             "H1 sections inside a SINGLE content argument of one call — different headings or person "
             "names do NOT create separate identities."
         )
@@ -282,7 +260,10 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         if scope is None or "peer_id" not in identity_fields:
             return []
         self_rules = (
-            [f"  - Current self identity: exactly one sdk.set_{type_alias}() call without peer_id."]
+            [
+                f"  - Current self identity: exactly one sdk.set_{type_alias}() call "
+                "without peer_id; combine all content sections into its single content argument."
+            ]
             if scope.user_ids
             else []
         )
@@ -292,8 +273,10 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
             "person and section for this peer_id into that one content argument."
             for peer_id in scope.peer_ids
         ]
+        if not self_rules and not peer_rules:
+            return []
         return [
-            "Only for identities that need a NEW record (skip all others):",
+            "Only for identities with qualifying facts that need a NEW record (skip all others):",
             *self_rules,
             *peer_rules,
         ]
@@ -393,8 +376,7 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
             "The search= (and drop text=) must be copied verbatim from the current field value shown "
             "in that object's existing-memory context record, and must occur exactly once. "
             "Decode JSON string escapes when copying the text. If it occurs "
-            "more than once, use edit() with unique context and keep the context in replace=. "
-            "Never extend drop() into neighboring facts. Do not "
+            "more than once, include enough contiguous surrounding context to make it unique. Do not "
             "use text from the conversation or the new facts you intend to add as a search anchor. "
             "If you copy from numbered read output, exclude the `line_number<TAB>` prefix. If the "
             "change is too broad for a clean snippet, use obj.field.update(complete_new_value) instead. "

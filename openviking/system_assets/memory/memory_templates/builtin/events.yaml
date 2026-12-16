@@ -7,14 +7,10 @@ description: |
   - If there is a time expression (such as "yesterday"), convert it to a specific year-month-day date based on when the event occurred.
   - Convert dialogue into indirect speech and preserve the concrete facts, who said/did what, and the outcome.
   - Use a third-person perspective.
-  - Record concrete task progress even without a date or a final result. A later topic in the conversation does not supersede it.
-  - Keep distinct tasks separate even within one topic. Starting a new task does not resolve an earlier one.
-  - Store task progress only here, never also as a personal trait, preference or object attribute. Keep independent facts in their own types.
-  - A single progress report can include completed and unfinished parts of the same task. Keep these together; split successive updates over time.
-  - Do not turn a profile fact, preference or memory maintenance request alone into an event.
-    Setting, changing or withdrawing a form of address and the assistant acknowledging
-    it are not real-world events. Do not include those turns in unrelated ChatLogs.
-    Leave unrelated personal details out of event names and summaries as well as the supporting messages.
+  - Record content that mentions time.
+  - Setting, changing or withdrawing a form of address is not an event. Do not
+    include those turns in unrelated events or use the requested address to
+    identify a participant in event names and summaries.
   - Each event should represent a REAL-WORLD occurrence discussed in the conversation (e.g., a pottery class, a road trip, a meteor shower), NOT the conversation itself. A conversation is the medium, not the event.
   - Split multi-topic conversations into separate events by topic.
   - Even within one continuous topic, create separate events when ANY of the following changes:
@@ -22,7 +18,7 @@ description: |
     - the time anchor
     - the decision, proposal, or commitment
     - the responsible person or participants
-    - the outcome or status of the same task over time
+    - the outcome or status
   - It is allowed and encouraged to extract multiple events from one continuous block of messages when that block contains multiple independent decisions, commitments, plans, or results.
   - Do NOT name events after who was chatting. Name them after what specifically happened.
   - Avoid broad umbrella events such as "team arrangement", "project discussion", "weekend plan", or "meeting chat" when the conversation actually contains multiple smaller actionable sub-events.
@@ -132,7 +128,7 @@ fields:
       1. Must be written in {{ language }};
       2. {% if language == 'en' %}Use lowercase with underscores instead of spaces, maximum 3 words;{% else %}Keep it concise and natural in {{ language }};{% endif %}
       3. Never include any date, time, year or number;
-      4. Must name one specific proposal, decision, commitment, arrangement, progress update, or result. For progress, name the task and the stated status rather than a generic "update";
+      4. Must name one specific proposal, decision, commitment, arrangement, progress update, or result — not a broad topic bucket;
       5. Names ending with _chat, _talk, _conversation, _catchup, _discussion are forbidden;
       6. Patterns like "person_chat", "chat_about_xxx", "daily_talk" are forbidden;
       7. Broad names like "team arrangement", "project discussion", "weekend plan", "meeting topic" are forbidden if the source actually contains smaller sub-events;
@@ -142,33 +138,23 @@ fields:
   - name: goal
     type: string
     description: |
-      Name the specific goal of this event in 5 words or less. Use the task's own name, not an umbrella topic.
+      Summarize the purpose of the content in 5 words or less
 
   - name: summary
     type: string
     description: |
-      Use only evidence from the selected messages. For the speaker, use a neutral role
-      such as "the user" unless a name is essential to distinguish participants. Do not
-      import names or attributes from other messages or from the profile.
-      For progress, lead with the task's
-      full name and its status at this point, using the speaker's terms. Distinguish
-      completed steps from unfinished ones. Preserve negation, pending results and next
-      steps when stated. Do not infer that the whole task is complete.
-      Example: "I packed the lens but not the tripod. I'll pack it next." ->
-      The user packed the lens, has not packed the tripod and plans to pack it next.
+      Based on the content of the above fields, compile a description to outline the complete Fact content.
       Use specific year-month-day dates instead of vague terms such as yesterday, last week, and tomorrow.
 
   - name: ranges
     type: string
     description: |
-      Select the smallest set of messages that directly support this event. Each
-      selected message can appear in the ChatLog. Exclude unrelated personal facts,
-      other tasks, acknowledgements and follow-up questions that add no evidence.
-      - If one message suffices, use its index alone (e.g. "2").
-      - If only messages 2 and 5 support the same event, use "2,5" rather than "2-5".
-      - Combine indices and inclusive ranges (e.g. "2,5-7") only when every message in each range is relevant.
+      Conversation message index ranges to extract. Supports:
+      - Range: "start-end" (e.g., "0-3" means messages 0 to 3)
+      - Single index: "N" (e.g., "7" means only message 7)
+      - Mixed: "0-3,7,15-20" (ranges and single indices combined)
       For events, ranges MUST include at least one user-role message that states or supports the event.
-      If an assistant message provides essential confirmation or completes the event, include both the originating user message and the assistant message.
+      If an assistant message confirms, normalizes, or completes the event, include both the originating user message and the assistant message.
       Never output assistant-only ranges for events.
       For a historical fact found only in the existing self profile, use an empty string and set no_conversation_source to true.
     merge_op: immutable

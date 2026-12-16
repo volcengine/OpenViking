@@ -32,17 +32,11 @@ from openviking.session.memory.utils.line_numbers import (
     strip_line_numbers,
 )
 
-_DELETE_MATCH_ERROR = "Deletion requires an exact, unique match in the current text"
-
 
 class PatchParseError(Exception):
     """Error parsing patch content."""
 
     pass
-
-
-class UnsafeDeletionError(PatchParseError):
-    """A failed deletion must not be reported as a successful field update."""
 
 
 # ============================================================================
@@ -271,16 +265,9 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
     if not patch.blocks:
         return original_content
 
-    try:
-        return _apply_blocks(original_content, patch)
-    except PatchParseError as exc:
-        if any(not block.replace.strip() for block in patch.blocks):
-            raise UnsafeDeletionError(str(exc)) from exc
-        raise
-
-
-def _apply_blocks(original_content: str, patch: StrPatch) -> str:
+    # First try simple substring replacement - this handles the common case
     result_content = original_content
+    all_applied = True
 
     for block in patch.blocks:
         search_content = unescape_markers(block.search)
@@ -289,23 +276,13 @@ def _apply_blocks(original_content: str, patch: StrPatch) -> str:
         if search_content == replace_content:
             continue
 
-        is_deletion = not replace_content.strip()
-        if is_deletion and "\n" in search_content and "\r\n" in result_content:
-            # Read tools show LF. Restore CRLF only for uniform files; mixed
-            # endings can make two visually identical ranges look unique.
-            if result_content.count("\r\n") != result_content.count("\n"):
-                raise PatchParseError(_DELETE_MATCH_ERROR)
-            if "\r\n" not in search_content:
-                search_content = search_content.replace("\n", "\r\n")
+        if not search_content:
+            all_applied = False
+            break
 
-        start = result_content.find(search_content)
-        if not search_content or start < 0:
-            if is_deletion:
-                raise PatchParseError(_DELETE_MATCH_ERROR)
-            # Match one edit at a time, as in validation. A later failed block
-            # must not make a partially applied patch a successful replacement.
-            result_content = _apply_fuzzy_patch(result_content, StrPatch(blocks=[block]))
-            continue
+        if search_content not in result_content:
+            all_applied = False
+            break
 
         match_count = result_content.count(search_content)
         if match_count > 1:
@@ -315,20 +292,15 @@ def _apply_blocks(original_content: str, patch: StrPatch) -> str:
                 "to make sure it is unique."
             )
 
-        # str.count ignores overlapping matches (e.g. "aaa" in "aaaa").
-        if is_deletion and result_content.rfind(search_content) != start:
-            raise PatchParseError(_DELETE_MATCH_ERROR)
-
         if isinstance(block, DeleteBlock):
             result_content = _delete_complete_lines(result_content, search_content)
         else:
             result_content = result_content.replace(search_content, replace_content, 1)
 
-    return result_content
+    if all_applied:
+        return result_content
 
-
-def _apply_fuzzy_patch(original_content: str, patch: StrPatch) -> str:
-    """Fall back to line-based matching for non-deleting edits only."""
+    # Fall back to line-based approach for complex cases
     fuzzy_threshold = 0.8
     buffer_lines = 40
 
@@ -534,16 +506,8 @@ def _apply_fuzzy_patch(original_content: str, patch: StrPatch) -> str:
                 )
                 continue
 
-        # Stripping line numbers can turn an apparent edit into a deletion.
-        if not replace_content.strip():
-            raise UnsafeDeletionError(_DELETE_MATCH_ERROR)
-
         # Get matched lines from original content
         matched_lines = result_lines[match_index : match_index + len(search_lines)]
-        # Fuzzy matching can score only a substring, but the write below replaces
-        # whole lines. Ask for a better anchor instead of losing adjacent facts.
-        if len(matched_lines) == 1 and best_match_content.strip() != matched_lines[0].strip():
-            raise PatchParseError("A partial fuzzy match cannot replace an entire line")
 
         # Get exact indentation of each line
         original_indents = []
@@ -605,6 +569,8 @@ def _apply_fuzzy_patch(original_content: str, patch: StrPatch) -> str:
     has_failures = any(not result.get("success", False) for result in diff_results)
 
     if applied_count == 0 and has_failures:
-        raise PatchParseError("Patch application failed: search content not found in original")
+        raise PatchParseError(
+            f"Patch application failed: search content not found in original, original_content={original_content}, patch={patch}"
+        )
 
     return final_content

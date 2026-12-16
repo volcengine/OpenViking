@@ -21,13 +21,6 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
 
     name = "json"
 
-    def render_removal_review(self, issues: list[dict[str, Any]]) -> str:
-        return (
-            "Edit only affected facts. If no facts should remain, use delete_ids with the "
-            "existing page_id instead of a patch removing the last line.\n"
-            + json.dumps(issues, ensure_ascii=False, indent=2)
-        )
-
     def render_tool_result_messages(
         self,
         context: ExtractionOutputContext,
@@ -131,8 +124,7 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
             "The SEARCH/REPLACE or DELETE patch could not be applied to the target memory file. "
             "The SEARCH or DELETE text must be copied exactly from the read result of the file bound to that operation's page_id. "
             "The matched text must occur exactly once in the target file. "
-            "For repeated text use SEARCH/REPLACE with unique context retained in REPLACE. "
-            "Never extend DELETE into neighboring facts. "
+            "If it occurs more than once, include enough contiguous surrounding context to make it unique. "
             "Do not use match text from the conversation or from another page. "
             "If you copy from numbered read output, exclude the `line_number<TAB>` prefix from SEARCH, REPLACE, and DELETE text. "
             "If found_in_other_uris is non-empty, diagnose this as a possible page_id mismatch and choose the correct target page_id or rewrite the patch for the current page_id; do not silently move the patch. "

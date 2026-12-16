@@ -5,15 +5,13 @@ description: |
   Each preference should be about a specific topic (not generic).
   Topics can be: code style, communication style, tools, workflow, food, commute, etc.
   Store different topics as separate memory files; do not mix unrelated preferences.
-  "Call me X" is a communication preference, not proof of a name. Keep X only in the
-  body, under a stable topic such as "form of address". Update that same preference
-  when it changes. Do not duplicate it in a profile or event.
-  Keep independently changeable instructions separate, even when given together
-  (e.g. presentation style vs. how to interpret statements).
-  When a rule refers to a changing preference, record the dependency on the current
-  preference rather than freezing today's value as a second, independent rule.
-  Keep reusable choices, not one-time requests or task progress. A standing instruction
-  can be stated once. Repeated updates on one task do not establish a habit.
+  A single command does not establish a reusable preference. Keep explicit habits
+  and standing instructions, not one-off requests.
+  Keep independently revocable instructions separate, e.g. how to present answers
+  vs. how to interpret the user's statements. Withdrawing one does not revoke the other.
+  "Call me X" is a communication preference, not proof of a name. Store X only in
+  the body under a stable topic such as "form of address". Update that same preference
+  when the requested address changes.
 directory: "viking://user/{{ user_space }}/memories/preferences"
 filename_template: "{{ user|lower }}/{{ topic|lower }}.md"
 directory_maintenance:
@@ -51,9 +49,8 @@ fields:
   - name: user
     type: string
     description: |
-      Stable username for the preference owner. Do not use a requested form of address
-      as an identifier. Reuse the existing owner key, or use the speaker's stable ID
-      when no independent username is known.
+      Stable username for the preference owner. Reuse the existing owner key or
+      the speaker's stable ID, not a requested form of address.
     merge_op: immutable
 
   - name: topic
@@ -74,9 +71,7 @@ fields:
     description: |
       Preference content in Markdown format describing "what the user prefers/is accustomed to".
       Write one concise bullet per distinct, reusable preference; omit exact duplicates,
-      events, dates, and plans. Do not turn a task's steps, status or remaining work
-      into a preference topic or add them to an existing preference. If the user also
-      states a reusable choice, keep only that choice here. Preserve its list members, conditions,
+      events, dates, and plans. Preserve the specific choice, list members, conditions,
       exceptions, and user-stated reason or emotional meaning when they make the preference
       answerable or distinguish it from nearby preferences.
       Example:

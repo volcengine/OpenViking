@@ -36,8 +36,7 @@ from openviking.session.memory.dataclass import (
     StoredLink,
 )
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry, get_default_registry
-from openviking.session.memory.merge_op import MergeOpFactory, StrPatch
-from openviking.session.memory.merge_op.patch_handler import UnsafeDeletionError
+from openviking.session.memory.merge_op import MergeOpFactory
 from openviking.session.memory.page_id_map import PageIdMap
 from openviking.session.memory.tools import memory_directory_entries
 from openviking.session.memory.utils.memory_file_utils import (
@@ -1046,6 +1045,7 @@ class MemoryUpdater:
             operations, ctx, extract_context
         )
         self._skip_unverified_directory_replacements(operations, directory_replacements, result)
+        directory_targets = {target for _, target in directory_replacements}
         migration_errors = await self._validate_uri_migrations(
             operations, ctx, directory_replacements
         )
@@ -1098,9 +1098,6 @@ class MemoryUpdater:
 
         uri_remap = dict(getattr(operations, "delete_replacements", {}) or {})
         split_replacements = detect_split_replacements(operations)
-        replacement_targets = set(uri_remap.values())
-        for targets in split_replacements.values():
-            replacement_targets.update(targets)
         upsert_uri_keys = {
             _same_batch_delete_conflict_key(uri) for op in applicable_upserts for uri in op.uris
         }
@@ -1186,7 +1183,7 @@ class MemoryUpdater:
                             extract_context=extract_context,
                             lease_ref=self._transaction_handle,
                             uri_remap=uri_remap,
-                            strict_content_merge=uri in replacement_targets,
+                            directory_replacement=uri in directory_targets,
                         )
                     add_result(uri)
                     uri_memory_type_map[uri] = resolved_op.memory_type
@@ -1222,13 +1219,17 @@ class MemoryUpdater:
             if source_uri not in invalid_replacement_sources
         }
         operations.delete_replacements = active_uri_remap
-        # Each split target may contain a different fact. Keep the source if
-        # any target failed, even when the other writes succeeded.
+        active_split_replacements = {
+            source_uri: [target for target in targets if target not in failed_upsert_uris]
+            for source_uri, targets in split_replacements.items()
+        }
         active_split_replacements = {
             source_uri: targets
-            for source_uri, targets in split_replacements.items()
-            if failed_upsert_uris.isdisjoint(targets)
+            for source_uri, targets in active_split_replacements.items()
+            if targets
         }
+        # A detected split whose derived files all failed to write must not lose
+        # its source: without any live replacement, deleting it would dangle.
         failed_split_sources = set(split_replacements) - set(active_split_replacements)
         upserted_uris = set(result.written_uris + result.edited_uris)
         upserts_by_case_key: dict[str, set[str]] = {}
@@ -1896,7 +1897,7 @@ class MemoryUpdater:
         extract_context: Any = None,
         lease_ref: Any = None,
         uri_remap: Optional[Dict[str, str]] = None,
-        strict_content_merge: bool = False,
+        directory_replacement: bool = False,
     ):
         """Apply upsert operation from a flat model."""
         viking_fs = self._get_viking_fs()
@@ -2000,27 +2001,10 @@ class MemoryUpdater:
                             current_value = old_content.extra_fields.get(field.name)
                     # Use merge_op to process field value
                     merge_op = MergeOpFactory.from_field(field)
-                    strict_body = strict_content_merge and field.name == "content"
-                    if strict_body and current_value is not None and schema.has_patch_body():
-                        if isinstance(patch_value, dict):
-                            patch_value = StrPatch.model_validate(patch_value)
-                        if isinstance(patch_value, StrPatch) and (
-                            not patch_value.blocks or any(not b.search for b in patch_value.blocks)
-                        ):
-                            raise ValueError(
-                                "Replacement of an existing body requires a search target"
-                            )
-                        if patch_value is None or patch_value == "":
-                            raise ValueError("Replacement body must not be empty")
                     try:
                         new_value = await merge_op.apply(current_value, patch_value)
                     except Exception as e:
-                        # A failed replacement must not authorize deleting its source.
-                        if strict_body or (
-                            isinstance(e, UnsafeDeletionError)
-                            and field.name == "content"
-                            and schema.has_patch_body()
-                        ):
+                        if directory_replacement and field.name == "content":
                             raise
                         tracer.info(
                             f"[memory_updater] Skipping field update after merge_op failure: uri={uri}, field={field.name}, error={e}"
@@ -2096,14 +2080,6 @@ class MemoryUpdater:
                     metadata["backlinks"] = existing_backlinks
 
             mf = MemoryFile.from_parsed(uri=uri, parsed=metadata)
-            # A replacement must carry content even when the target is brand new.
-            # For ordinary edits, check against the fresh read after merging.
-            if (
-                not mf.content.strip()
-                and schema.has_patch_body()
-                and (strict_content_merge or (old_content and old_content.plain_content().strip()))
-            ):
-                raise ValueError("Refusing to replace existing memory with an empty body")
             new_full_content = MemoryFileUtils.write(
                 mf,
                 content_template=(

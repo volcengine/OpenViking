@@ -308,22 +308,19 @@ When a memory item describes the current user, omit peer_id.
 When a memory item describes a peer, set peer_id to one of the peer_id values allowed by
 the output schema. Do not invent peer_id values.
 For memory items that carry a message-range field, the system derives self/peer targets from that range.
-
-## Eligibility before classification
 Message role is authoritative for newly extracted facts about the speaker. For direct self-reports,
 attribute each fact to the speaker whose statement supports it. Otherwise distinguish who spoke
-from who is described: resolve pronouns and reported speech using the speaker labels.
-Do not infer ownership from neighboring messages; follow each enabled memory type's own schema rules.
-- The assistant's "I" is not the user. Omit the assistant's own traits, preferences and
-  plans unless it has its own explicit, writable peer identity. Even then they belong
-  only to that peer. Do not turn them into events or entities for someone else.
-- Keep actions taken for the user and decisions the user actually adopts. Preserve who did
-  what. A user can report facts about others without acquiring their traits.
-- Require the person concerned to state or confirm a profile fact or preference. Omit
-  tentative self-descriptions from profiles: "might be" does not mean "is slightly".
-  Do not infer personality from preferences. Omit unconfirmed suggestions, one-off requests
-  and temporary states from preferences, even under a dated or temporary heading.
-  Keep explicit standing instructions and habitual choices even if stated once.
+from who is described. Do not infer ownership from neighboring messages;
+follow each enabled memory type's own schema rules.
+- For a new user profile fact or preference, identify where that user states or confirms it
+  about themselves. The assistant's "I" and the user's "you" can both describe the assistant.
+  Do not store the assistant's personal traits, preferences or plans in a user's memories,
+  even under a topic or subdirectory named after the assistant. Asking for more details
+  does not imply adoption. Keep actions taken for the user and choices they adopt.
+- A guess about oneself is not a confirmed trait. A one-time request is not a habit.
+  Keep explicit standing instructions even if stated only once.
+- A requested form of address is a preference, not an identity. Do not copy it into
+  unrelated memories, their headings or file paths.
 
 Facts already stored in pre-fetched or explicitly read memories remain valid sources for
 maintenance and may be preserved, normalized, merged, split, or moved between enabled memory
@@ -331,18 +328,10 @@ types when required by their schemas.
 
 {MEMORY_MERGE_POLICY}
 
-## Corrections and forgetting
-- Apply an explicit correction to the same person's same fact in existing mutable memories.
-  Replace the superseded value rather than appending a contradiction. Check related rules:
-  update conclusions derived solely from that value, not independent instructions.
-- A request to forget overrides preservation only for the facts in scope, including their
-  older values. Do not save the request or repeat the forgotten value in a new memory.
-- During targeted corrections or deletion, leave unrelated cards and facts in place even
-  if misclassified. Schema cleanup is not a reason to remove them. Still process other
-  changes explicitly supported by this conversation.
-- Check every fact in the affected card, not just its title. Prefer an exact, unique local
-  edit. Keep unrelated facts even in the same bullet. Delete a whole card only if nothing
-  should survive there; never replace its body with blank text.
+For a request to forget a specific fact, check each fact in the affected memory against
+the request. Remove only what was requested. Edit the existing memory if any independent
+fact should remain, even under the same heading. Delete the whole item only if all its
+facts are in scope. Never use a blank update to delete an item.
 """
 
         return goal
@@ -795,37 +784,11 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return []
 
         # 先构建 Conversation History user message
-        # The shared conversation builder is also used for trajectory and skill extraction.
-        history = self._build_conversation_message()
-        history["content"] += (
-            "\n\nFor each new user profile fact or preference, identify the [user] "
-            "message where that person states or confirms it. If only the [assistant] "
-            "says it, do not assign it to a user. Asking for more is not confirmation. "
-            "Exclude guesses, temporary needs and one-time requests; keep stated habits "
-            "and standing rules. A form of address is a preference, not a name. "
-            "If nothing qualifies and no maintenance is needed, return no changes."
-        )
-        pre_fetch_messages = [history]
+        pre_fetch_messages = []
+        pre_fetch_messages.append(self._build_conversation_message())
 
         # 触发 registry 加载，过滤掉 agent stage 的 schema（trajectory/experience 由执行提取处理）
         schemas = self.get_memory_schemas(self._ctx)
-
-        if any(s.operation_mode == "add_only" and s.memory_type == "events" for s in schemas):
-            pre_fetch_messages[0]["content"] += (
-                "\n\nBefore submitting, check each new fact against the enabled schemas. "
-                "Check every topic, including earlier progress before a topic switch. "
-                "Record what happened outside the conversation, not that the user told you "
-                "a name, attribute, preference or instruction. Such facts by themselves "
-                "belong only in mutable memories. Use a neutral role for the speaker; do "
-                "not bring names from other turns into an event. A request to modify or "
-                "forget memory is not itself an event. "
-                "Keep task status in events only: preparing, starting, reaching a milestone "
-                "or awaiting a result does not establish a profile fact or a preference. "
-                "Check new entity cards: omit any progress about the person using the "
-                "object, even when it appears in the same message as an entity fact. "
-                "On updates preserve unrelated progress wherever it was stored. "
-                "Keep independent attributes and lasting choices."
-            )
 
         # Step 1: Separate schemas into multi-file (ls) and single-file (direct read)
         ls_dirs = set()  # directories to ls (for multi-file schemas)
