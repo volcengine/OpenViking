@@ -51,6 +51,12 @@ def test_target_ids_keep_normal_ids_and_distinguish_lossy_ids(tmp_path):
         assert targets["a--b"].startswith("import__hermes__-ext-")
         assert "/" not in targets["a/b"] and ".." not in targets["a/b"]
 
+        long_id = "x" * 180 + "--" + "y" * 10
+        long_target = replayer.ov_session_id("hermes", long_id)
+        assert long_target.startswith("import__hermes__-ext-h.")
+        assert len(long_target.encode("utf-8")) <= 255
+        assert long_target != replayer.ov_session_id("hermes", long_id.replace("--", "-"))
+
 
 async def test_distinct_source_sessions_replay_to_distinct_targets(tmp_path):
     logs = tmp_path / "logs"

@@ -888,6 +888,10 @@ test("--input: session ids, live ids and peers follow each host's plugin", async
   assert.equal(sessionId("opencode", "a:b/c d?."), "import__opencode__-ext-YTpiL2MgZD8u");
   assert.equal(sessionId("opencode", "a:b"), "import__opencode__-ext-YTpi");
   assert.notEqual(sessionId("opencode", "x/y"), sessionId("opencode", "x:y"));
+  const longId = `${"x".repeat(180)}--${"y".repeat(10)}`;
+  const longTarget = sessionId("opencode", longId);
+  assert.equal(longTarget, `import__opencode__-ext-h.${createHash("sha256").update(longId).digest("base64url")}`);
+  assert.ok(Buffer.byteLength(longTarget, "utf8") <= 255);
 
   // Peers, against the plugin loader with each host's harness name.
   const ovcli = (body) => writeFileSync(join(root, "ovcli.conf"), JSON.stringify(body));

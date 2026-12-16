@@ -19,6 +19,7 @@ from the confirmed cursor). The cursor only advances on a confirmed append, and
 from __future__ import annotations
 
 import base64
+import hashlib
 import re
 from typing import Any, Dict, List, Optional
 
@@ -34,6 +35,10 @@ logger = get_logger(__name__)
 _BATCH = 100  # server-side cap for batch_add_messages
 _SID_ALLOWED = re.compile(r"[^a-zA-Z0-9_.@-]+")
 _ENCODED_ID_PREFIX = "-ext-"
+_COMPACT_ID_PREFIX = "-ext-h."
+# VikingFS shortens path components longer than this with a hash suffix, which
+# would make the stored session id differ from the cursor target.
+_MAX_SESSION_ID_BYTES = 255
 
 
 def _sanitize_id(value: str) -> str:
@@ -42,24 +47,30 @@ def _sanitize_id(value: str) -> str:
     return re.sub(r"-{2,}", "-", cleaned).strip("-.") or "unknown"
 
 
-def _encode_id(value: str) -> str:
-    """Encode one raw ID component without changing its identity."""
+def _encode_id(value: str, *, compact: bool = False) -> str:
+    """Encode one raw ID component; compact uses a length-bounded SHA-256 digest."""
+    if compact:
+        digest = hashlib.sha256((value or "").encode("utf-8")).digest()
+        encoded = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+        return f"{_COMPACT_ID_PREFIX}{encoded}"
     encoded = base64.urlsafe_b64encode((value or "").encode("utf-8")).decode("ascii").rstrip("=")
     return f"{_ENCODED_ID_PREFIX}{encoded}"
 
 
-def _session_id_component(value: str) -> str:
+def _session_id_component(value: str, *, compact: bool = False) -> str:
     """Return a collision-free target component for one raw ID.
 
     Normal IDs that survive the legacy sanitizer unchanged keep their historical
     form. Anything the legacy sanitizer would alter is base64url-encoded behind
-    ``-ext-``. A legacy sanitized component can never start with ``-``, so encoded
-    targets cannot collide with canonical or historical targets.
+    ``-ext-``; ``compact`` switches to a SHA-256 form when the full target would
+    exceed the server's path-component limit. A legacy sanitized component can
+    never start with ``-``, so encoded targets cannot collide with canonical or
+    historical targets.
     """
     raw = value or ""
     if raw == _sanitize_id(raw):
         return raw
-    return _encode_id(raw)
+    return _encode_id(raw, compact=compact)
 
 
 class ConversationReplayClient:
@@ -157,14 +168,24 @@ class SessionReplayer:
     def _collision_safe_session_id(
         self, harness: str, native_session_id: str, *, force_native: bool = False
     ) -> str:
-        native_part = (
-            _encode_id(native_session_id)
-            if force_native
-            else _session_id_component(native_session_id)
-        )
-        return "__".join(
-            [_session_id_component(self.prefix), _session_id_component(harness), native_part]
-        )
+        def build(*, compact: bool) -> str:
+            native_part = (
+                _encode_id(native_session_id, compact=compact)
+                if force_native
+                else _session_id_component(native_session_id, compact=compact)
+            )
+            return "__".join(
+                [
+                    _session_id_component(self.prefix, compact=compact),
+                    _session_id_component(harness, compact=compact),
+                    native_part,
+                ]
+            )
+
+        target = build(compact=False)
+        if len(target.encode("utf-8")) > _MAX_SESSION_ID_BYTES:
+            target = build(compact=True)
+        return target
 
     def _resolve_session_id(
         self, harness: str, native_session_id: str, *, stored: Optional[str]
