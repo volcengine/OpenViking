@@ -1073,7 +1073,7 @@ HTTP `POST /api/v1/search/grep` 在不做过滤时可传 `include_tags: true` �
 
 ---
 
-### ov rg / 文件系统搜索
+### rg()
 
 `ov rg` 默认直接搜索文件系统内容，复用 Rust 搜索库和 ByteNAS 的并行目录遍历。普通输出默认包含文件 URI 和行号。MVP 提供以下六个命令参数，不会把任意参数转发给外部 `rg` 可执行文件。
 

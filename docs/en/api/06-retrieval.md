@@ -1074,7 +1074,7 @@ For HTTP `POST /api/v1/search/grep`, set `include_tags: true` to include tags wi
 
 ---
 
-### ov rg / filesystem search
+### rg()
 
 `ov rg` searches filesystem content directly, using the Rust search libraries and the existing parallel directory walk on ByteNAS. Match output includes the file URI and line number by default. The MVP exposes six command options; it does not forward arbitrary flags to an external `rg` executable.
 
