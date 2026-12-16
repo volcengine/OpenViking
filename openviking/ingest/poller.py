@@ -105,13 +105,16 @@ class IngestPoller:
             except Exception:  # noqa: BLE001
                 logger.exception("[ingest:%s] read failed for %s", name, ref.native_session_id)
                 return
+            from_value = (cursor or Cursor.zero(source.cursor_kind)).value
             if not messages:
-                from_value = (cursor or Cursor.zero(source.cursor_kind)).value
                 if new_cursor.value != from_value:
                     sid = self.replayer.ov_session_id(name, ref.native_session_id)
                     self.store.advance_cursor(
                         name, ref.native_session_id, sid, new_cursor, locator=ref.locator
                     )
+                    # The page advanced only past filtered records (for
+                    # example, synthetic MiMo rows); keep polling.
+                    continue
                 break
             from_cursor = cursor or Cursor.zero(source.cursor_kind)
             added = await self.replayer.append_batch(name, ref, messages, from_cursor, new_cursor)
