@@ -1638,4 +1638,8 @@ export default {
   "实时同步": "Live sync",
   "仅保存在当前浏览器 · 修改后立即生效": "Saved in this browser only · Applies immediately",
   "当前为本机免密访问模式 · 按 Esc 或点击遮罩关闭弹窗。": "Local passwordless mode · Press Esc or click outside to close.",
+  "第 {0} 轮": "Round {0}",
+  "共 {0} 轮": "{0} rounds",
+  "创建于 {0}": "Created {0}",
+  "更新于 {0}": "Updated {0}",
 };
