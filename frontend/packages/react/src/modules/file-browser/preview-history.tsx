@@ -6,7 +6,7 @@ import { useCallback, useState } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
 import { PreviewQueryState } from './preview-query-state.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { readHistoryFiles } from './preview-history-files.js';
 import { PreviewHistoryFile } from './preview-history-file.js';
 import type { PreviewWorkflowProps } from './preview-workflow-types.js';

@@ -1,3 +1,4 @@
+import { MiddleEllipsisPath } from '../../components/middle-ellipsis-path/index.js';
 import type { CSSProperties } from 'react';
 
 import {
@@ -6,7 +7,7 @@ import {
   resolveFileTypeIconKey,
 } from '../../icons/index.js';
 import { Tooltip } from '@arco-design/web-react';
-import type { ExperienceDashboardLabels, ExperienceItem } from './types.js';
+import type { ExperienceViewLabels, ExperienceItem } from './types.js';
 
 /**
  * 更新时间的展示：不足 3 天显示相对时间，更早显示日期与时刻，与火山版一致。
@@ -91,7 +92,7 @@ export function ExperienceList({
   items: readonly ExperienceItem[];
   startIndex?: number;
   locale?: 'en-US' | 'zh-CN';
-  labels: ExperienceDashboardLabels;
+  labels: ExperienceViewLabels;
   onOpenUri?: (uri: string) => void;
 }) {
   return (
@@ -140,15 +141,24 @@ export function ExperienceList({
                       } as CSSProperties
                     }
                   />
-                  <Tooltip content={item.name}>
-                    <button
-                      type="button"
-                      className="ov-experience-dashboard__table-file-name"
-                      disabled={!onOpenUri}
-                      onClick={() => onOpenUri?.(item.uri)}
+                  <Tooltip
+                    trigger={['hover', 'focus']}
+                    escToClose
+                    content={item.name}
+                  >
+                    <span
+                      className="ov-experience-dashboard__name-target"
+                      tabIndex={onOpenUri ? undefined : 0}
                     >
-                      {item.name}
-                    </button>
+                      <button
+                        type="button"
+                        className="ov-experience-dashboard__table-file-name"
+                        disabled={!onOpenUri}
+                        onClick={() => onOpenUri?.(item.uri)}
+                      >
+                        {item.name}
+                      </button>
+                    </span>
                   </Tooltip>
                   {item.isUpdated ? (
                     <span className="ov-experience-dashboard__updated-tag">
@@ -157,9 +167,7 @@ export function ExperienceList({
                   ) : null}
                 </div>
                 <div className="ov-experience-dashboard__table-file-meta">
-                  <Tooltip content={item.uri}>
-                    <span>{item.uri}</span>
-                  </Tooltip>
+                  <MiddleEllipsisPath text={item.uri} focusable />
                   {item.modTime ? (
                     <>
                       <span aria-hidden="true">·</span>

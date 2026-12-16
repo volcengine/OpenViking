@@ -7,7 +7,7 @@ import type {
 } from '../../components/file-tree/index.js';
 import type { Workflow } from '../../shared/monitoring/workflow.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
-import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
+import type { ExperienceDataSource } from '../experience-dashboard/experience-data-source.js';
 import type { FileBrowserOpenResourceOptions } from './resource-navigation-types.js';
 import type {
   FileBrowserDashboardLabels,
@@ -124,7 +124,7 @@ export interface UseFileBrowserOptions {
   dashboardLabels?: FileBrowserDashboardLabels;
   dashboardKinds?: readonly FileBrowserDashboard['kind'][];
   /** Overrides individual requests for the built-in experience dashboard. */
-  experienceDataSource?: FileBrowserExperienceDataSource;
+  experienceDataSource?: ExperienceDataSource;
   renderDashboard?: NonNullable<
     import('./types.js').FileBrowserProps['slots']
   >['dashboard'];

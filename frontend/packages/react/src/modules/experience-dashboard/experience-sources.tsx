@@ -2,7 +2,7 @@ import { ExperienceQueryState } from './experience-state.js';
 import { experienceTime } from './experience-time.js';
 import { ExperienceTrajectories } from './experience-trajectories.js';
 import type {
-  ExperienceDashboardLabels,
+  ExperienceViewLabels,
   ExperienceDashboardState,
   ExperienceSourceGroup,
   ExperienceTrajectory,
@@ -20,7 +20,7 @@ export function ExperienceSources({
   items?: readonly ExperienceTrajectory[];
   groups?: readonly ExperienceSourceGroup[];
   state?: ExperienceDashboardState;
-  labels: ExperienceDashboardLabels;
+  labels: ExperienceViewLabels;
   locale?: 'en-US' | 'zh-CN';
   onOpenUri?: (uri: string) => void;
   onOpenTrajectory?: (

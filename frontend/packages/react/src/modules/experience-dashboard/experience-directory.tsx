@@ -4,8 +4,8 @@ import type { Locale } from '../../shared/locale.js';
 import { ExperienceList } from './experience-list.js';
 import { ExperienceTableSkeleton } from './experience-state.js';
 import type {
-  ExperienceDashboardData,
-  ExperienceDashboardLabels,
+  ExperienceViewData,
+  ExperienceViewLabels,
   ExperienceDashboardState,
 } from './types.js';
 
@@ -20,8 +20,8 @@ export function ExperienceDirectory({
   renderList,
   pagination,
 }: {
-  data: ExperienceDashboardData;
-  labels: ExperienceDashboardLabels;
+  data: ExperienceViewData;
+  labels: ExperienceViewLabels;
   locale: Locale;
   pageSize: number;
   startIndex: number;

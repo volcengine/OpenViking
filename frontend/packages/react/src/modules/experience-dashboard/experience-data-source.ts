@@ -1,10 +1,10 @@
 import type {
-  ExperienceDashboardData,
+  ExperienceViewData,
   ExperienceItem,
   ExperienceSourceGroup,
   ExperienceTrajectoryMessages,
   ExperienceTrajectory,
-} from '../experience-dashboard/types.js';
+} from './types.js';
 
 interface ExperienceRequest {
   uri: string;
@@ -32,7 +32,7 @@ export interface ExperienceListPage {
  * Custom loaders for the built-in experience board.
  * Keep the callback references stable and pass the signal to the underlying request.
  */
-export interface FileBrowserExperienceDataSource {
+export interface ExperienceDataSource {
   /** Resolve to undefined to use the default listing for this URI. */
   list?: (
     request: ExperienceRequest & ExperiencePageRequest,
@@ -40,20 +40,22 @@ export interface FileBrowserExperienceDataSource {
   /** Loads summary metrics for an experience. Omit to show unavailable metrics. */
   effect?: (
     request: ExperienceRequest & ExperienceDateRange,
-  ) => Promise<NonNullable<ExperienceDashboardData['effect']>>;
+  ) => Promise<NonNullable<ExperienceViewData['effect']>>;
   outcomes?: (
     request: ExperienceRequest & ExperienceDateRange,
-  ) => Promise<NonNullable<ExperienceDashboardData['outcomes']>>;
+  ) => Promise<NonNullable<ExperienceViewData['outcomes']>>;
   trajectories?: (
     request: ExperienceRequest & ExperienceDateRange & ExperiencePageRequest,
   ) => Promise<{
     items: readonly ExperienceTrajectory[];
     hasMore: boolean;
+    /** 原生短页提供实际下一偏移，网关默认按整页递增。Next offset for a short page. */
+    nextOffset?: number;
     total: number;
   }>;
   /** Provides paged test materials for a single experience. Omit to hide the Test tab. */
   tests?: (request: ExperienceRequest & ExperiencePageRequest) => Promise<{
-    items: NonNullable<ExperienceDashboardData['testMaterials']>;
+    items: NonNullable<ExperienceViewData['testMaterials']>;
     total: number;
   }>;
   /** Return update groups newest first. Takes precedence over the flat sources loader. */

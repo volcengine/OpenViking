@@ -49,10 +49,11 @@ const rows = [] as const;
   query=""
   onQueryChange={() => {}}
 />;
-// @ts-expect-error trajectory controls are not available in the directory
 <ExperienceDashboard
   kind="directory"
   uri="viking://resources"
+  data={{ items: [] }}
+  // @ts-expect-error trajectory controls are not available in the directory
   onLoadMore={() => {}}
 />;
 

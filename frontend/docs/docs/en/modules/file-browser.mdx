@@ -159,7 +159,7 @@ Opening a folder automatically expands a chain of sole child folders. Expansion 
 | slots.importResources     | Receives trigger and disabled. Disable restricted imports in read-only mode. The host controls unrelated management actions. Pass null to hide.      | `ComponentType<FileBrowserImportResourcesSlotProps> \| null`                    | -             |
 | previewActions            | Shows or hides the built-in preview actions, see `FileBrowserPreviewActions` below                                                                   | `FileBrowserPreviewActions`                                                     | -             |
 | systemFileEditing         | Editing configuration for one system file, subject to read-only mode.                                                                                | `FileBrowserProps['systemFileEditing']`                                         | -             |
-| experienceDataSource      | Overrides individual requests for the built-in experience dashboard and keeps its UI, paging, and retry behavior                                     | `FileBrowserExperienceDataSource`                                               | -             |
+| experienceDataSource      | Overrides individual requests for the built-in experience dashboard and keeps its UI, paging, and retry behavior                                     | `ExperienceDataSource`                                                          | -             |
 | slots.dashboard           | Omit for built-in dashboards, render your own component, or pass null to turn off all dashboards.                                                    | `ComponentType<FileBrowserDashboardSlotProps> \| null`                          | -             |
 | slots                     | `treeFooter` stays at the bottom of the tree pane; `errorFallback` replaces [rendering-error content](../guide/getting-started#custom-error-display) | `FileBrowserProps['slots']`                                                     | -             |
 | className, style          | Root style and layout with accessibility, focus and keyboard attributes                                                                              | HTML attributes                                                                 | -             |
@@ -527,7 +527,7 @@ Pass host request functions through `experienceDataSource`. Omitted functions us
 
 ### Experience dashboard sections
 
-Use `slots.dashboard` to replace the whole view or return `children` for the built-in dashboard. For custom sections, supply data and slots to a standalone [ExperienceDashboard](./experience-dashboard). The application owns those requests.
+Use `slots.dashboard` to replace the whole view or return `children` for the built-in dashboard. For custom sections, supply data and slots to a standalone [ExperienceDashboard](./experience-dashboard). Alternatively pass source. Import ExperienceDataSource from the experience dashboard module.
 
 :::
 

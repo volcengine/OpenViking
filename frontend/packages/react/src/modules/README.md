@@ -11,7 +11,7 @@ English / [中文](README_CN.md)
 | `file-browser`         | `FileBrowser`         | `@openviking/react/modules/file-browser`         | Directory tree, search and file preview around one current resource          |
 | `console`              | `Console`             | `@openviking/react/modules/console`              | Conversation (`VikingBot`) and command (`CommandConsole`) modes in one panel |
 | `scope-cascade`        | `ScopeCascade`        | `@openviking/react/modules/scope-cascade`        | Library, space and user selectors that cascade                               |
-| `experience-dashboard` | `ExperienceDashboard` | `@openviking/react/modules/experience-dashboard` | Lists and detail analysis backed by host data                                |
+| `experience-dashboard` | `ExperienceDashboard` | `@openviking/react/modules/experience-dashboard` | Static lists and service-backed analysis                                |
 
 Each block also has a stylesheet entry, `@openviking/react/modules/<block>/style.css`, which includes the styles of the components it composes. Usage, props and examples are in the [block docs](../../../../docs/docs/en/modules/index.mdx).
 
@@ -96,7 +96,7 @@ That hook is not exported: a host never needs to know which requests a block sen
 
 - **FileBrowser coordinates the current resource.** It keeps the current URI in sync across the directory, search and preview. Pass `uri` and `onNavigate` to control the URI from the host, for example to open a link that `Console` reports through `onOpenUri`. A block reports changes and never reaches into another block's state or the router.
 - **Identity comes from the host.** Switching library, space or user is a different operation from switching the signed-in account. `ScopeCascade` provides the library, space and user selection; sign-in, account storage, API Key management and expiry handling stay with the host.
-- **Dashboards.** FileBrowser owns the Wiki conflict view and loads the data for the embedded experience view. Use `modules/experience-dashboard` for standalone analysis. Pass null to `slots.dashboard` to disable dashboard discovery. Return `children` from `slots.dashboard` to keep the built-in view.
+- **Dashboards.** FileBrowser owns the Wiki conflict view and loads the data for the embedded experience view. Use `modules/experience-dashboard` for standalone analysis with `data` or `source`. Pass null to `slots.dashboard` to disable dashboard discovery. Return `children` from `slots.dashboard` to keep the built-in view.
 - **Preview footer metadata.** `slots.footerMeta` adds host content beside the character count and updated time for loaded file and directory previews. It receives the preview URI, kind, and optional server expiry `expiresAt`: `null` means explicitly no expiry, while `undefined` means not supplied.
 - **Layout.** Each block lays out its own internal areas, and hosts customize them through props and slots. The outer layout and where a block sits in the page are the host's decision.
 

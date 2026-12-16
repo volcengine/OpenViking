@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { parseWikiFileConflicts } from './wiki-conflicts.js';
 import { readFileContent } from './fs-read-content.js';
 import { readDashboardStat } from './dashboard-resource.js';

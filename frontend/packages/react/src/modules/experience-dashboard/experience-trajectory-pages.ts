@@ -1,5 +1,5 @@
 import type { Workflow } from '../../shared/monitoring/workflow.js';
-import type { ExperienceTrajectory } from '../experience-dashboard/types.js';
+import type { ExperienceTrajectory } from './types.js';
 import type { ExperienceTrajectoryPage } from './experience-data.js';
 
 /** 已加载的页与下一页的请求状态。 The loaded pages and the next page's request state. */
@@ -13,9 +13,8 @@ export interface TrajectoryPages {
   loading: boolean;
   loadingMore: boolean;
   error: Error | null;
-  /** 已加载的页数；下一次「加载更多」的 offset 由它决定。 */
-  /** How many pages are loaded; the next load-more offset comes from it. */
-  loadedPages: number;
+  nextOffset: number;
+  failedMode?: 'first' | 'more';
 }
 
 /** 空状态：还没加载任何页，或身份已经变化。 Empty: nothing loaded, or a new identity. */
@@ -26,7 +25,7 @@ export const emptyTrajectoryPages = (owner: unknown[]): TrajectoryPages => ({
   loading: false,
   loadingMore: false,
   error: null,
-  loadedPages: 0,
+  nextOffset: 0,
 });
 
 /**
@@ -62,18 +61,19 @@ export function appendTrajectoryPage(
   mode: 'first' | 'more',
 ): TrajectoryPages {
   const same = previous.owner === owner;
+  const rows = new Map<string, ExperienceTrajectory>();
+  if (same && mode === 'more')
+    for (const item of previous.items) rows.set(item.uri, item);
+  for (const item of result.items) rows.set(item.uri, item);
   return {
     owner,
-    items:
-      mode === 'first' || !same
-        ? result.items
-        : [...previous.items, ...result.items],
+    nextOffset: result.nextOffset ?? 0,
+    items: [...rows.values()],
     total: result.total,
     hasMore: result.has_more,
     loading: false,
     loadingMore: false,
     error: null,
-    loadedPages: mode === 'first' || !same ? 1 : previous.loadedPages + 1,
   };
 }
 
@@ -86,12 +86,14 @@ export function failTrajectoryPage(
   previous: TrajectoryPages,
   owner: unknown[],
   cause: unknown,
+  mode: 'first' | 'more',
 ): TrajectoryPages {
   return {
     ...(previous.owner === owner ? previous : emptyTrajectoryPages(owner)),
     owner,
     loading: false,
     loadingMore: false,
+    failedMode: mode,
     error: cause instanceof Error ? cause : new Error(String(cause)),
   };
 }

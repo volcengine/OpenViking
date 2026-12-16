@@ -55,7 +55,7 @@ export interface ExperienceTrajectoryMessages {
   }[];
 }
 
-export interface ExperienceDashboardData {
+export interface ExperienceViewData {
   /** 目录视图的经验列表。Directory entries. */
   experiences?: readonly ExperienceItem[];
   /** 满足当前筛选条件的总条数。Total matching entries. */
@@ -79,14 +79,13 @@ export interface ExperienceDashboardData {
   /** 测试页签的材料。Materials for the test tab. */
   testMaterials?: readonly {
     id: string;
-    title: string;
     content: string;
     taskQuery?: string;
     uri?: string;
   }[];
 }
 
-export interface ExperienceDashboardLabels {
+export interface ExperienceViewLabels {
   title: string;
   allExperiences: string;
   index: string;
@@ -153,24 +152,17 @@ export interface ExperienceDashboardLabels {
 export type ExperienceDashboardSection =
   'list' | 'effect' | 'outcomes' | 'trajectories' | 'sources' | 'tests';
 
-export interface ExperienceDashboardSectionContext extends Pick<
-  ExperienceDashboardProps,
-  | 'uri'
-  | 'page'
-  | 'pageSize'
-  | 'hasMore'
-  | 'loadingMore'
-  | 'onPageChange'
-  | 'onLoadMore'
-  | 'onOpenUri'
-  | 'onOpenTrajectory'
-> {
-  /** 当前页之前的行数，由 page 和 pageSize 计算。Rows preceding this page. */
+export interface ExperienceDashboardSectionContext {
+  uri: string;
+  section: ExperienceDashboardSection;
   readonly startIndex: number;
-  data: ExperienceDashboardData;
+  data: ExperienceViewData;
   state?: ExperienceDashboardState;
-  days: number;
+  days?: number;
   locale: 'zh-CN' | 'en-US';
+  onOpenUri?: (uri: string) => void;
+  onPageChange?: (page: number) => void;
+  onLoadMore?: () => void;
 }
 
 export interface ExperienceDashboardSectionSlotProps {
@@ -188,7 +180,7 @@ interface ExperienceDashboardBaseProps extends RootAttributes {
   /** 目录展示列表，文件展示单项效果和来源。Directory list or file detail. */
   kind: 'directory' | 'file';
   /** 宿主提供的数据，目录列表从 experiences 开始。Host data, starting with experiences for a directory. */
-  data?: ExperienceDashboardData;
+  data?: ExperienceViewData;
   /** 当前目录或文件的完整 URI，数据另由 data 提供。Identity of the displayed resource. */
   uri: string;
   /** 受控的文件详情页签。Controlled detail tab. */
@@ -220,7 +212,7 @@ interface ExperienceDashboardBaseProps extends RootAttributes {
     sections?: ExperienceDashboardSections;
   };
   /** 按需覆盖内置文案。Override individual labels. */
-  labels?: Partial<ExperienceDashboardLabels>;
+  labels?: Partial<Pick<ExperienceViewLabels, 'empty' | 'allExperiences'>>;
   /** 追加游标分页的轨迹，省略时不加载更多。Append trajectories by cursor, independent of numbered pages. */
   onLoadMore?: () => void;
   /** 打开文件或来源的完整 URI。Open a resource by URI. */
@@ -232,24 +224,14 @@ interface ExperienceDashboardBaseProps extends RootAttributes {
   ) => void;
 }
 
-/** 目录列表与文件详情。目录和测试按页码翻页，轨迹按游标追加。Directories and tests use numbered pages, trajectories use a cursor. */
-export type ExperienceDashboardProps = ExperienceDashboardBaseProps &
-  (
-    | {
-        activeKey?: never;
-        onActiveChange?: never;
-        days?: never;
-        onDaysChange?: never;
-        loadingMore?: never;
-        onLoadMore?: never;
-        onOpenTrajectory?: never;
-      }
-    | ({ kind: 'file' } & (
-        | { activeKey?: never }
-        | { onActiveChange: (tab: ExperienceDashboardTab) => void }
-      ) &
-        ({ days?: never } | { onDaysChange: (days: number) => void }))
-  );
+export type ExperienceViewProps = ExperienceDashboardBaseProps;
 
 export type ExperienceDashboardTab = 'impact' | 'source' | 'test';
 export type ExperienceDashboardState = DashboardStatus;
+export type {
+  ExperienceDays,
+  ExperienceDirectoryData,
+  ExperienceDashboardData,
+  ExperienceDashboardLabels,
+  ExperienceDashboardProps,
+} from './public-props.js';

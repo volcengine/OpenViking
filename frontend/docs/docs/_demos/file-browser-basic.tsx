@@ -1,3 +1,4 @@
+import type { ExperienceDataSource } from '@openviking/react/modules/experience-dashboard';
 import { Button } from '@arco-design/web-react';
 import { DEMO_EXPERIENCE, DEMO_WIKI } from '#dashboard-demo-data';
 
@@ -5,10 +6,7 @@ import { useLang } from '@rspress/core/runtime';
 import { useRef, useState } from 'react';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
-import type {
-  FileBrowserExperienceDataSource,
-  FileBrowserHandle,
-} from '@openviking/react/modules/file-browser';
+import type { FileBrowserHandle } from '@openviking/react/modules/file-browser';
 import { usePreviewControls } from '#file-browser-preview-controls';
 import {
   DEMO_WIKI_FILE,
@@ -18,7 +16,7 @@ import {
 import { DEMO_PREVIEW_VIDEO } from '#file-browser-native-demo';
 import '@openviking/react/modules/file-browser/style.css';
 
-const demoMetrics: FileBrowserExperienceDataSource = {
+const demoMetrics: ExperienceDataSource = {
   effect: ({ startDate }) =>
     Promise.resolve(
       startDate

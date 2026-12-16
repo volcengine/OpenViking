@@ -79,7 +79,7 @@ export function ExperienceSourceMessages({
                     {tool.name} · {tool.status}
                   </summary>
                   {tool.input === undefined ? null : (
-                    <pre>{JSON.stringify(tool.input, null, 2)}</pre>
+                    <pre>{formatInput(tool.input)}</pre>
                   )}
                   {tool.output ? <pre>{tool.output}</pre> : null}
                 </details>
@@ -95,4 +95,13 @@ export function ExperienceSourceMessages({
       })}
     </ol>
   );
+}
+
+// Only the tool payload should degrade when a host supplies a cycle or BigInt.
+function formatInput(value: unknown) {
+  try {
+    return JSON.stringify(value, null, 2) ?? '—';
+  } catch {
+    return '—';
+  }
 }

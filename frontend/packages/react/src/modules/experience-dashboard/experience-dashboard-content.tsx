@@ -13,10 +13,7 @@ import { ExperienceDirectory } from './experience-directory.js';
 import { ExperiencePagination } from './experience-pagination.js';
 import { ExperienceSources } from './experience-sources.js';
 import { ExperienceTests } from './experience-tests.js';
-import type {
-  ExperienceDashboardTab,
-  ExperienceDashboardProps,
-} from './types.js';
+import type { ExperienceDashboardTab, ExperienceViewProps } from './types.js';
 
 export function ExperienceDashboardContent({
   uri,
@@ -39,19 +36,19 @@ export function ExperienceDashboardContent({
   slots,
   className,
   ...rest
-}: ExperienceDashboardProps) {
+}: ExperienceViewProps) {
   const track = useTrack();
   const events = useDashboardAnalytics({ onOpenUri, onPageChange });
   const exposure = useExposure('experience_dashboard_show', uri);
   const locale = useLocale();
   const [localTab, setLocalTab] = useState<ExperienceDashboardTab>('impact');
-  const [localDays, setLocalDays] = useState(7);
+
   const selectedTab = controlledTab ?? localTab;
   const missingTest = data.testMaterials === undefined;
   const tab = selectedTab === 'test' && missingTest ? 'impact' : selectedTab;
   // Only an unavailable Test selection expires; material updates keep other state.
   if (localTab === 'test' && missingTest) setLocalTab('impact');
-  const days = controlledDays ?? localDays;
+  const days = controlledDays ?? 7;
   const setTab = (value: ExperienceDashboardTab) => {
     if (value !== tab) track('experience_dashboard_tab_change');
     setLocalTab(value);
@@ -59,7 +56,7 @@ export function ExperienceDashboardContent({
   };
   const setDays = (value: number) => {
     if (value !== days) track('experience_dashboard_range_change');
-    setLocalDays(value);
+
     onDaysChange?.(value);
   };
   const t = experienceLabels(labels);
@@ -105,15 +102,10 @@ export function ExperienceDashboardContent({
       data,
       days,
       locale,
-      page,
-      pageSize,
       startIndex,
-      hasMore,
-      loadingMore,
       onPageChange: events.page,
       onLoadMore,
       onOpenUri,
-      onOpenTrajectory,
     },
     states,
     events,
@@ -153,7 +145,7 @@ export function ExperienceDashboardContent({
                 labels={t}
                 locale={locale}
                 days={days}
-                onDaysChange={setDays}
+                onDaysChange={onDaysChange ? setDays : undefined}
                 effectState={states.effect ?? {}}
                 outcomesState={states.outcomes ?? {}}
                 trajectoriesState={states.trajectories ?? {}}
@@ -198,7 +190,7 @@ export function ExperienceDashboardContent({
                     />
                   ),
                 )}
-                {data.testMaterials?.length ? pagination : null}
+                {pagination}
               </>
             )}
           </div>

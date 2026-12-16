@@ -159,7 +159,7 @@ export function Workspace({
 | slots.importResources     | 接收 trigger 和 disabled。只读时禁用受限导入，宿主独立管理操作按自身权限处理。显式传 null 隐藏。           | `ComponentType<FileBrowserImportResourcesSlotProps> \| null`                    | -             |
 | previewActions            | 显示或隐藏内置的预览操作，类型见下方 `FileBrowserPreviewActions`                                           | `FileBrowserPreviewActions`                                                     | -             |
 | systemFileEditing         | 单个系统文件的编辑配置，仍受只读约束。                                                                     | `FileBrowserProps['systemFileEditing']`                                         | -             |
-| experienceDataSource      | 按需替换内置经验看板的请求，保留原有界面、分页和重试                                                       | `FileBrowserExperienceDataSource`                                               | -             |
+| experienceDataSource      | 按需替换内置经验看板的请求，保留原有界面、分页和重试                                                       | `ExperienceDataSource`                                                          | -             |
 | slots.dashboard           | 省略时使用内置看板，传组件自定义展示，传 null 关闭全部看板。                                               | `ComponentType<FileBrowserDashboardSlotProps> \| null`                          | -             |
 | slots                     | `treeFooter` 固定在目录栏底部；`errorFallback` 替换[渲染异常展示](../guide/getting-started#自定义错误展示) | `FileBrowserProps['slots']`                                                     | -             |
 | className、style          | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                               | HTML 属性                                                                       | -             |
@@ -526,7 +526,7 @@ export function Explorer({
 
 ### 经验看板区块
 
-使用 `slots.dashboard` 替换完整看板，返回 `children` 继续展示内置内容。需要自行渲染分区时，可给独立 [ExperienceDashboard](./experience-dashboard) 提供数据和 slots。该独立用法由应用管理请求。
+使用 `slots.dashboard` 替换完整看板，返回 `children` 继续展示内置内容。需要自行渲染分区时，可给独立 [ExperienceDashboard](./experience-dashboard) 提供数据和 slots。也可使用 source 加载，ExperienceDataSource 从经验看板模块导入。
 
 :::
 

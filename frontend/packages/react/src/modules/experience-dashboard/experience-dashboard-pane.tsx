@@ -1,12 +1,14 @@
+import { useExperienceScope } from './use-experience-scope.js';
 import { useRef, useState } from 'react';
-import {
-  ExperienceDashboard,
-  type ExperienceDashboardProps,
-  type ExperienceTrajectory,
-} from '../experience-dashboard/index.js';
+import { ExperienceDashboardContent } from './experience-dashboard-content.js';
+import type {
+  ExperienceViewProps,
+  ExperienceTrajectory,
+  ExperienceDays,
+} from './types.js';
 import { ExperienceTrajectoryDetailPane } from './experience-trajectory-detail-pane.js';
 import { useExperienceEffect } from './use-experience-effect.js';
-import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
+import type { ExperienceDataSource } from './experience-data-source.js';
 import type { OvRequestOptions } from '../../client/types.js';
 import { useExperienceDashboard } from './use-experience-dashboard.js';
 import { useExperienceTrajectories } from './use-experience-trajectories.js';
@@ -15,18 +17,57 @@ import {
   isExperienceDirectory,
 } from './experience-data.js';
 
-type Props = Pick<ExperienceDashboardProps, 'uri' | 'onOpenUri'> & {
-  requestOptions?: OvRequestOptions;
-  dataSource?: FileBrowserExperienceDataSource;
-  refreshGeneration?: number;
-};
+type Props = import('../../shared/root-attributes.js').RootAttributes &
+  Pick<ExperienceViewProps, 'uri' | 'onOpenUri' | 'slots'> & {
+    kind?: 'directory' | 'file';
+    defaultDays?: ExperienceDays;
+    requestOptions?: OvRequestOptions;
+    dataSource?: ExperienceDataSource;
+    refreshGeneration?: number;
+  };
 export function ExperienceDashboardPane({
   uri,
   dataSource,
   requestOptions,
   refreshGeneration,
   onOpenUri,
+  defaultDays = 7,
+  kind,
+  ...root
 }: Props) {
+  const directory = kind ? kind === 'directory' : isExperienceDirectory(uri);
+  const version = useExperienceScope(
+    uri,
+    directory,
+    dataSource,
+    requestOptions,
+  );
+  return (
+    <ScopedDashboard
+      embedded={kind === undefined}
+      key={version}
+      {...root}
+      uri={uri}
+      directory={directory}
+      dataSource={dataSource}
+      requestOptions={requestOptions}
+      refreshGeneration={refreshGeneration}
+      onOpenUri={onOpenUri}
+      defaultDays={[0, 3, 7, 30].includes(defaultDays) ? defaultDays : 7}
+    />
+  );
+}
+function ScopedDashboard({
+  uri,
+  directory,
+  embedded,
+  dataSource,
+  requestOptions,
+  refreshGeneration,
+  onOpenUri,
+  defaultDays,
+  ...root
+}: Omit<Props, 'kind'> & { directory: boolean; embedded: boolean }) {
   const [selection, setSelection] = useState<{
     experienceUri: string;
     trajectory: ExperienceTrajectory;
@@ -38,15 +79,18 @@ export function ExperienceDashboardPane({
     dataSource,
     requestOptions,
     refreshGeneration,
+    directory,
+    defaultDays,
+    embedded,
   });
-  const directory = isExperienceDirectory(uri);
   // 轨迹自己管分页：目录视图不需要它，只有文件视图的「应用效果」页签会取数。
   //
   // Trajectories own their paging: the directory view never needs it, and only the
   // file view's Impact tab fetches.
   const effect = useExperienceEffect({
     uri,
-    days: browser.days,
+    range: browser.range,
+    embedded,
     loader: dataSource?.effect,
     requestOptions,
     enabled: !directory && browser.tab === 'impact',
@@ -54,11 +98,11 @@ export function ExperienceDashboardPane({
   });
   const trajectories = useExperienceTrajectories({
     uri,
-    days: browser.days,
+    range: browser.range,
+    embedded,
     enabled: !directory && browser.tab === 'impact',
     dataSource,
     requestOptions,
-    refreshGeneration,
   });
   const status = (query: {
     loading: boolean;
@@ -67,7 +111,8 @@ export function ExperienceDashboardPane({
   }) => ({ loading: query.loading, error: query.error, onRetry: query.retry });
   return (
     <>
-      <ExperienceDashboard
+      <ExperienceDashboardContent
+        {...root}
         uri={uri}
         onOpenUri={onOpenUri}
         {...(directory

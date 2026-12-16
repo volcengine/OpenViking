@@ -4,7 +4,7 @@ import '@openviking/react/modules/experience-dashboard/style.css';
 
 const uri = 'viking://user/default/memories/experiences';
 const data = {
-  experiences: [
+  items: [
     {
       name: 'Release checklist',
       uri: uri + '/release-check.md',

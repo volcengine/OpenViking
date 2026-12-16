@@ -154,14 +154,6 @@ export const dashboardDemoFetch: typeof fetch = (input, init) => {
 };
 
 export const experienceViewData: ExperienceDashboardData = {
-  experiences: [
-    {
-      uri: DEMO_EXPERIENCE,
-      name: 'release-check.md',
-      modTime: '2026-11-09 12:03',
-      isUpdated: true,
-    },
-  ],
   outcomes: [
     { outcome: 'success', count: 8 },
     { outcome: 'partial', count: 2 },

@@ -63,7 +63,9 @@
 .ov-file-browser-acl-menu,
 .ov-file-browser-acl-picker,
 .ov-file-browser-acl-tag-detail,
-.arco-modal-mask:has(+ .arco-modal-wrapper .ov-file-browser-search),
+/* The optimizer groups this list under :is(). Keep the mask at class
+   specificity so it cannot override the dark palette of unrelated roots. */
+.arco-modal-mask:where(:has(+ .arco-modal-wrapper .ov-file-browser-search)),
 .ov-file-preview,
 .ov-file-preview__menu-surface,
 .ov-error-boundary,

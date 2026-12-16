@@ -1,3 +1,4 @@
+import { validOutcomes } from './validate.js';
 import type { ReactNode } from 'react';
 import type { DashboardStatus } from '../../shared/dashboard/dashboard-state.js';
 import type { Locale } from '../../shared/locale.js';
@@ -6,8 +7,8 @@ import { ExperienceQueryState } from './experience-state.js';
 import { ExperienceTimeRange } from './experience-time-range.js';
 import { ExperienceTrajectories } from './experience-trajectories.js';
 import type {
-  ExperienceDashboardData,
-  ExperienceDashboardLabels,
+  ExperienceViewData,
+  ExperienceViewLabels,
   ExperienceOutcome,
 } from './types.js';
 
@@ -41,11 +42,11 @@ export function ExperienceImpact({
   onOpenUri,
   renderSection,
 }: {
-  data: ExperienceDashboardData;
-  labels: ExperienceDashboardLabels;
+  data: ExperienceViewData;
+  labels: ExperienceViewLabels;
   locale: Locale;
   days: number;
-  onDaysChange: (days: number) => void;
+  onDaysChange?: (days: number) => void;
   effectState?: DashboardStatus;
   outcomesState: DashboardStatus;
   trajectoriesState: DashboardStatus;
@@ -58,7 +59,11 @@ export function ExperienceImpact({
     content: ReactNode,
   ) => ReactNode;
 }) {
-  const total = data.outcomes?.reduce((sum, item) => sum + item.count, 0) ?? 0;
+  const outcomes =
+    data.outcomes === undefined || validOutcomes(data.outcomes)
+      ? data.outcomes
+      : null;
+  const total = outcomes?.reduce((sum, item) => sum + item.count, 0) ?? 0;
   return (
     <div className="ov-experience-dashboard__impact">
       <div className="ov-experience-dashboard__heading">
@@ -66,7 +71,9 @@ export function ExperienceImpact({
           <h2>{t.application}</h2>
           <span className="ov-experience-dashboard__notice">{t.notice}</span>
         </div>
-        <ExperienceTimeRange days={days} labels={t} onChange={onDaysChange} />
+        {onDaysChange && (
+          <ExperienceTimeRange days={days} labels={t} onChange={onDaysChange} />
+        )}
       </div>
       {renderSection(
         'effect',
@@ -83,11 +90,10 @@ export function ExperienceImpact({
           className="ov-experience-dashboard__distribution"
           aria-label={t.outcomes}
         >
-          {data.outcomes?.length ? (
+          {outcomes?.length ? (
             ORDER.map((outcome) => {
               const count =
-                data.outcomes?.find((item) => item.outcome === outcome)
-                  ?.count ?? 0;
+                outcomes?.find((item) => item.outcome === outcome)?.count ?? 0;
               return (
                 <div className="ov-experience-dashboard__outcome" key={outcome}>
                   <div className="ov-experience-dashboard__outcome-meta">
@@ -113,7 +119,14 @@ export function ExperienceImpact({
             })
           ) : (
             <ExperienceQueryState
-              state={outcomesState}
+              state={
+                outcomes === null
+                  ? {
+                      ...outcomesState,
+                      error: new Error('Invalid Experience outcomes'),
+                    }
+                  : outcomesState
+              }
               rows={3}
               empty={t.emptyOutcomes}
               loading={t.loading}
@@ -138,7 +151,7 @@ export function ExperienceImpact({
                 items={data.trajectories}
                 labels={t}
                 locale={locale}
-                hasMore={hasMore}
+                hasMore={hasMore && !trajectoriesState.error}
                 loadingMore={loadingMore ?? trajectoriesState.loading}
                 scrollLoadMore
                 onLoadMore={onLoadMore}

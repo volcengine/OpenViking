@@ -2,16 +2,19 @@ import { normalizeResourceUri } from '../../shared/resource-uri.js';
 import { toApiDate } from '../../shared/api-date.js';
 import { experienceDateBounds } from './experience-date-range.js';
 import { OV_PATHS } from '../../client/paths.js';
-import { resolveDashboardUri } from './dashboard-resource.js';
+import { resolveDashboardUri } from '../file-browser/dashboard-resource.js';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import type {
   ExperienceTrajectory,
   ExperienceOutcome,
   ExperienceItem,
-} from '../experience-dashboard/types.js';
+} from './types.js';
 
 /** Keep the same UTC date window across native requests and custom loaders. */
-export function experienceDateQuery(days: number) {
+export function experienceDateQuery(days: number): {
+  startDate?: string;
+  endDate?: string;
+} {
   const bounds = experienceDateBounds(days);
   if (!bounds) return {};
   return {
@@ -114,6 +117,7 @@ export interface ExperienceTrajectoryPage {
   items: readonly ExperienceTrajectory[];
   total: number;
   has_more: boolean;
+  nextOffset?: number;
 }
 export interface ExperienceOutcomeResult {
   outcome_distribution: { outcome: ExperienceOutcome; count: number }[];

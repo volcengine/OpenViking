@@ -26,7 +26,7 @@
   );
   --ov-ui-experience-muted: var(
     --ov-ui-color-dashboard-muted,
-    var(--ov-ui-dashboard-muted-default)
+    var(--ov-ui-color-text-2, var(--ov-ui-text-2-default))
   );
   --ov-ui-experience-success: var(
     --ov-ui-color-dashboard-success,
@@ -57,6 +57,7 @@
     var(--ov-ui-dashboard-accent-text-default)
   );
 
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -395,7 +396,7 @@
 /* 指标卡：104 高、三等分、虚线竖分隔。 */
 .ov-experience-dashboard__metrics {
   display: grid;
-  height: 104px;
+  min-height: 104px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0 0 12px;
   padding: 16px;
@@ -408,7 +409,7 @@
  * regular metrics, so the page does not jump. */
 .ov-experience-dashboard__metrics-state {
   display: flex;
-  height: 104px;
+  min-height: 104px;
   margin: 0 0 12px;
   align-items: center;
   border: 1px solid var(--ov-ui-experience-border);
@@ -534,4 +535,102 @@
   border-radius: var(--ov-ui-experience-bar-radius, 5px);
   background: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
   transition: width 180ms ease;
+}
+
+.ov-experience-dashboard__name-target {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ov-experience-dashboard :focus-visible {
+  outline: 2px solid var(--color-primary-light-4, currentColor);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ov-experience-dashboard__tab-indicator,
+  .ov-experience-dashboard__source-chevron {
+    transition: none;
+  }
+}
+
+.ov-experience-dashboard__metric-hint {
+  cursor: help;
+  color: inherit;
+  font: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: start;
+  white-space: normal;
+}
+
+.ov-experience-dashboard .ov-experience-dashboard__trajectory-name,
+.ov-experience-dashboard .ov-experience-dashboard__test-task {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
+
+@container (max-width: 440px) {
+  .ov-experience-dashboard__heading,
+  .ov-experience-dashboard__heading-title {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .ov-experience-dashboard__heading-title {
+    flex-basis: 100%;
+  }
+
+  .ov-experience-dashboard__notice {
+    white-space: normal;
+  }
+
+  .ov-experience-dashboard__metrics {
+    padding: 12px 8px;
+  }
+
+  .ov-experience-dashboard__metrics > div + div {
+    padding-inline-start: 8px;
+  }
+
+  .ov-experience-dashboard__metrics dt {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+@container (max-width: 300px) {
+  .ov-experience-dashboard__metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ov-experience-dashboard__metrics > div {
+    display: grid;
+    grid-template-columns: 16px 1fr auto;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .ov-experience-dashboard__metrics > div + div {
+    margin-top: 8px;
+    padding: 8px 0 0;
+    border-inline-start: 0;
+    border-top: 1px dashed var(--ov-ui-experience-border);
+  }
+
+  .ov-experience-dashboard__metrics svg {
+    margin: 0;
+  }
+
+  .ov-experience-dashboard__metrics dd,
+  .ov-experience-dashboard__metrics > div:first-child dd {
+    grid-column: 3;
+    grid-row: 1;
+    font-size: 16px;
+  }
 }

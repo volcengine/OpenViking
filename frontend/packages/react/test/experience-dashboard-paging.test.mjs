@@ -19,15 +19,13 @@ test('a bare percent in a trajectory URI is displayed safely without a loader', 
         ],
         trajectoryTotal: 1,
       },
-      hasMore: true,
     }),
   );
   try {
     const loadMore = view.container.querySelector(
       '.ov-experience-dashboard__load-more-action',
     );
-    assert.ok(loadMore);
-    assert.equal(loadMore.disabled, true);
+    assert.ok(!loadMore);
 
     // 文件名里的裸 % 会让 decodeURIComponent 抛错；回退后必须原样显示，而不是白屏。
     //
@@ -49,9 +47,13 @@ test('pagination names follow the interface language', async () => {
     h(ExperienceDashboard, {
       uri: 'paged-zh',
       kind: 'directory',
-      locale: 'zh-CN',
-      data: { experiences: [{ uri: 'a.md', name: 'a.md' }], total: 200 },
-      pageSize: 20,
+
+      data: {
+        items: [{ uri: 'a.md', name: 'a.md' }],
+        total: 200,
+        page: 0,
+        pageSize: 20,
+      },
     }),
   );
   try {
@@ -75,34 +77,6 @@ test('pagination names follow the interface language', async () => {
   }
 });
 
-test('a numbered page change handler must not fetch cursor-based trajectories', async () => {
-  const pages = [];
-  const view = await mount(
-    h(ExperienceDashboard, {
-      uri: 'file',
-      kind: 'file',
-      data: {
-        trajectories: [
-          { uri: 'viking://user/a/memories/trajectories/t1.md', name: 'T1' },
-        ],
-        trajectoryTotal: 2,
-      },
-      hasMore: true,
-      onPageChange: (page) => pages.push(page),
-    }),
-  );
-  try {
-    const button = view.container.querySelector(
-      '.ov-experience-dashboard__load-more-action',
-    );
-    assert.equal(button.disabled, true);
-    await act(async () => button.click());
-    assert.deepEqual(pages, []);
-  } finally {
-    await view.unmount();
-  }
-});
-
 test('directory numbering follows the zero-based page, including a short last page', async () => {
   const renders = [];
   const list = ({ context, children }) => {
@@ -113,9 +87,12 @@ test('directory numbering follows the zero-based page, including a short last pa
     h(ExperienceDashboard, {
       uri: 'viking://resources/guides',
       kind: 'directory',
-      page,
-      pageSize,
-      data: { experiences: [{ uri: 'guide.md', name: 'guide.md' }], total: 41 },
+      data: {
+        page,
+        pageSize: pageSize ?? 20,
+        items: [{ uri: 'guide.md', name: 'guide.md' }],
+        total: 41,
+      },
       slots: { sections: { list } },
     });
   const view = await mount(render(2));
@@ -134,25 +111,31 @@ test('directory numbering follows the zero-based page, including a short last pa
   }
 });
 
-test('test materials share the same page offset as the directory', async () => {
+test('static test materials are enabled by presence and need no invented title', async () => {
   const view = await mount(
     h(ExperienceDashboard, {
-      uri: 'viking://resources/guides/check.md',
+      uri: 'test',
       kind: 'file',
-      activeKey: 'test',
-      page: 2,
-      pageSize: 3,
-      labels: { testMessage: 'case-{index}' },
-      data: {
-        testMaterials: [{ id: 'sample', title: 'A', content: 'Result' }],
-        total: 7,
-      },
+      data: { testMaterials: [{ id: 'sample', content: 'Sample body' }] },
     }),
   );
   try {
+    await act(async () =>
+      view.container.querySelectorAll('[role=tab]')[2].click(),
+    );
     assert.match(
       view.container.querySelector('article').textContent,
-      /case-7\b/,
+      /Sample body/,
+    );
+    await view.render(
+      h(ExperienceDashboard, { uri: 'test', kind: 'file', data: {} }),
+    );
+    assert.equal(view.container.querySelectorAll('[role=tab]').length, 2);
+    assert.equal(
+      view.container
+        .querySelectorAll('[role=tab]')[0]
+        .getAttribute('aria-selected'),
+      'true',
     );
   } finally {
     await view.unmount();

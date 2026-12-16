@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
-import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
+import type { ExperienceDataSource } from './experience-data-source.js';
 import { EXPERIENCE_PAGE_SIZE } from './experience-data.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 
 export function useExperienceTests({
   uri,
@@ -10,13 +10,15 @@ export function useExperienceTests({
   loader,
   requestOptions,
   enabled,
+  embedded,
   refreshGeneration,
 }: {
   uri: string;
   page: number;
-  loader?: FileBrowserExperienceDataSource['tests'];
+  loader?: ExperienceDataSource['tests'];
   requestOptions?: OvRequestOptions;
   enabled: boolean;
+  embedded: boolean;
   refreshGeneration: number;
 }) {
   const loadTests = useCallback(
@@ -37,7 +39,7 @@ export function useExperienceTests({
     requestOptions,
     enabled && !!loader,
     refreshGeneration,
-    'file_browser_experience_dashboard_load',
+    embedded ? 'file_browser_experience_dashboard_load' : undefined,
     (value) => value?.items.length === 0,
     true,
   );

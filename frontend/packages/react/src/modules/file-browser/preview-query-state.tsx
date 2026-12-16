@@ -5,7 +5,7 @@ import {
 } from '../../shared/feedback/error-notification.js';
 import { IconLoading } from '@arco-design/web-react/icon/index.js';
 
-import type { DashboardQuery } from './use-dashboard-query.js';
+import type { DashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import type { FileBrowserWorkflowLabels } from './preview-workflow-types.js';
 
 export function PreviewQueryState<T>({

@@ -5,7 +5,7 @@ import { TabList } from '../../shared/primitives/tabs/tab-list.js';
 import { normalizeResourceUri } from '../../shared/resource-uri.js';
 import { resolveDashboardUri } from './dashboard-resource.js';
 import { readCompileCatalog } from './dashboard-data.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { PreviewQueryState } from './preview-query-state.js';
 import { PreviewCompileDetails } from './preview-compile-details.js';
 import type {

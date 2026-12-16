@@ -1,5 +1,5 @@
 import { Pagination } from '../../shared/primitives/pagination/pagination.js';
-import type { ExperienceDashboardLabels } from './types.js';
+import type { ExperienceViewLabels } from './types.js';
 
 /**
  * 看板的分页：把宿主给的「当前页 + 是否还有下一页」翻译成页码数，再交给分页器。
@@ -28,7 +28,7 @@ export function ExperiencePagination({
   total?: number;
   pageSize: number;
   loading?: boolean;
-  labels: ExperienceDashboardLabels;
+  labels: ExperienceViewLabels;
   onPageChange?: (page: number) => void;
 }) {
   const count =

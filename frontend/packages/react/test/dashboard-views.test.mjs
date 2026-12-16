@@ -47,7 +47,11 @@ test('dashboard views render supplied states without a Provider or requests', as
       null,
     );
     await view.render(
-      h(ExperienceDashboard, { uri: 'experience-view', kind: 'file' }),
+      h(ExperienceDashboard, {
+        uri: 'experience-view',
+        kind: 'file',
+        data: {},
+      }),
     );
     assert.match(view.container.textContent, /No distribution data/);
     assert.doesNotMatch(view.container.textContent, /Provider/);
@@ -62,18 +66,14 @@ test('dashboard labels inherit undefined defaults and preserve explicit empty st
   const view = await mount(
     h(ExperienceDashboard, {
       uri: 'id',
-      kind: 'file',
-      activeKey: 'source',
-      data: { sources: [{ uri: 'source', name: 'source' }] },
-      labels: { sourceCount: undefined, latest: '' },
+      kind: 'directory',
+      data: { items: [] },
+      labels: { allExperiences: '', empty: 'No matches' },
     }),
   );
   try {
-    assert.match(view.container.textContent, /Generated from 1 trajectories/);
-    assert.equal(
-      view.container.querySelector('summary strong').textContent,
-      '',
-    );
+    assert.equal(view.container.querySelector('h2').textContent, '');
+    assert.match(view.container.textContent, /No matches/);
     await view.render(
       h(WikiDashboard, {
         kind: 'file',

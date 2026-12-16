@@ -35,6 +35,9 @@ const conflicts = await import(
 );
 export const parseWikiFileConflicts = conflicts.parseWikiFileConflicts;
 export const locateWikiConflict = conflicts.locateWikiConflict;
+export const { ExperienceDashboardContent } = await import(
+  pathToFileURL(join(output, 'experience-content.js'))
+);
 const experience = await import(
   pathToFileURL(join(output, 'experience-pane.js'))
 );

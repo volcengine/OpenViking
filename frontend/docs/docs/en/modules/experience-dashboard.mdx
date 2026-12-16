@@ -1,40 +1,37 @@
 # ExperienceDashboard
 
-Shows how Agent experiences are used: the directory view lists experience files, and the file view shows one experience's impact, source trajectories and test materials.
-
-For standalone pages, the application supplies data and navigation. [FileBrowser](./file-browser) already includes this view.
+Explore experience files, impact, sources and test materials. [FileBrowser](./file-browser) includes its own dashboard.
 
 ## Quick start
 
-Supply `data.experiences` for a directory. Selecting an entry reports its full URI through `onOpenUri`. Add pagination or incremental loading when needed.
+Pass `data` for a snapshot. This directory requires no Provider and makes no requests. Select a file to see its full URI.
 
 ```tsx file="../../_demos/experience-dashboard-local.tsx" preview
 
 ```
 
-:::details When to choose this component
+## Load on demand
 
-### When to use
+With [OpenVikingProvider](./) configured, use `source="openviking"` with an accessible experience URI.
 
-- You need to review how experiences are used while browsing files, and jump to a specific experience or trajectory.
-- You want to decide the data source, pagination and page layout yourself. The component only renders: it sends no requests and does not need `OpenVikingProvider`.
-- When you use [FileBrowser](../modules/file-browser), the dashboard is built in and needs no separate setup.
+```tsx
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
+import '@openviking/react/modules/experience-dashboard/style.css';
 
-:::
+export function Analysis({ uri }: { uri: string }) {
+  return <ExperienceDashboard kind="file" uri={uri} source="openviking" />;
+}
+```
 
-## More examples
+:::details Date ranges, more trajectories and test materials
 
-:::details Traces and test materials
+### Try custom loaders
 
-### Traces and test materials
-
-Switch between "Experience directory", "Experience file", "Host data" and "Error state"; the tabs support arrow keys and Home/End. "Host data" adds the impact metrics and test materials: the metrics show "—" without `effect`, and the Test tab appears only when `testMaterials` is provided.
+This example runs locally. Select all time for more trajectories. Choose “Fail the next page”, then scroll to the bottom or load more. Existing rows stay visible. Retry loads only the failed page. Use the arrow keys, Home or End to switch tabs.
 
 ```tsx file="../../_demos/experience-dashboard-basic.tsx" preview
 
 ```
-
-The example uses fixed data: click an experience name to open its file view; clicking a trajectory name only shows the URI it receives.
 
 :::
 
@@ -54,45 +51,27 @@ When host content fails to render, the component shows the default fallback: an 
 
 ### ExperienceDashboard
 
-Directory and test slots receive the computed offset in `context.startIndex`. Cursor-based trajectories append to the list with offset zero.
+Choose exactly one of `data` and `source`. Give the container a height. Import types from `@openviking/react/modules/experience-dashboard`.
 
-| Property         | Description                                                                                                                                     | Type                                                                                                                    | Default    |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------- |
-| uri              | URI of the current resource; changing it resets internal state such as the tab and the time range                                               | `string`                                                                                                                | Required   |
-| kind             | View mode, not inferred from `uri`: `directory` lists experience files, `file` shows the dashboard of one experience                            | `'directory' \| 'file'`                                                                                                 | Required   |
-| data             | Display data; sections without data show the matching `states` entry                                                                            | `ExperienceDashboardData`                                                                                               | `{}`       |
-| activeKey        | Current tab of the file view: `impact`, `source` or `test`. Controlled when set; update it in `onActiveChange`                                  | `'impact' \| 'source' \| 'test'`                                                                                        | `'impact'` |
-| days             | Statistics period of the Impact tab, in days: `3`, `7`, `30`, or `0` for all time. Controlled when set; update it in `onDaysChange`             | `number`                                                                                                                | `7`        |
-| page             | Zero-based page. Numbering in the directory and test materials starts at `page * pageSize + 1`.                                                 | `number`                                                                                                                | `0`        |
-| pageSize         | Rows per page, used to turn `data.total` into a page count                                                                                      | `number`                                                                                                                | `20`       |
-| hasMore          | Whether another page is available; without `data.total` it decides whether the paging buttons are enabled                                       | `boolean`                                                                                                               | `false`    |
-| loadingMore      | Whether the next trajectory page is being appended; "Load more" shows a loading label while true                                                | `boolean`                                                                                                               | `false`    |
-| states           | Loading and error state of each section; see Notes for what each key covers                                                                     | `Partial<Record<'list' \| 'effect' \| 'outcomes' \| 'trajectories' \| 'sources' \| 'tests', ExperienceDashboardState>>` | `{}`       |
-| onActiveChange   | Called when the tab changes, with the new tab                                                                                                   | `(tab: 'impact' \| 'source' \| 'test') => void`                                                                         | -          |
-| onDaysChange     | Called when the statistics period changes, with the selected days; the component does not filter `data` by period, so reload it in the callback | `(days: number) => void`                                                                                                | -          |
-| onPageChange     | Report the requested page for the directory or test materials                                                                                   | `(page: number) => void`                                                                                                | -          |
-| onLoadMore       | Append the next batch of trajectories. Omit to disable loading more.                                                                            | `() => void`                                                                                                            | -          |
-| onOpenUri        | Called with the matching URI when an experience name or a trajectory's open button is clicked; those buttons are disabled when omitted          | `(uri: string) => void`                                                                                                 | -          |
-| onOpenTrajectory | Called when a row’s Trajectory details button is clicked. Supplying it shows the button.                                                        | `(trajectory: ExperienceTrajectory, trigger: HTMLButtonElement) => void`                                                | -          |
-| labels           | Overrides interface text                                                                                                                        | `Partial<ExperienceDashboardLabels>`                                                                                    | -          |
-| slots            | Replaces dashboard sections or the [rendering error fallback](../guide/getting-started#custom-error-display)                                    | `ExperienceDashboardProps['slots']`                                                                                     | -          |
-| className, style | Root style and layout with accessibility, focus and keyboard attributes                                                                         | HTML attributes                                                                                                         | -          |
+| Prop         | Usage                                                                    |
+| ------------ | ------------------------------------------------------------------------ |
+| kind         | Required. `directory` for a list or `file` for details                   |
+| uri          | Required. Full resource URI                                              |
+| data         | Local ExperienceDirectoryData or ExperienceDashboardData                 |
+| source       | Native service `openviking` or stable loaders in a Provider              |
+| defaultDays  | Service details only. 3, 7, 30 or 0 for all time. Defaults to 7          |
+| states       | Local sections may specify loading, error and onRetry                    |
+| onPageChange | Requested zero-based page for an external directory                      |
+| onOpenUri    | Navigate using the full URI. Omit to disable open actions                |
+| labels       | External directory search heading allExperiences and empty message empty |
+| slots        | Customize sections or render failures with errorFallback                 |
 
-:::details Related types and labels
+### Data and pagination
 
-### ExperienceDashboardData
-
-| Property        | Description                                                                                                                                           | Type                                                                                                      | Default |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------- |
-| experiences     | Experience list of the directory view                                                                                                                 | `readonly ExperienceItem[]`                                                                               | -       |
-| total           | Total number of experiences, shown after the directory view title and used for the page count; hidden when omitted                                    | `number`                                                                                                  | -       |
-| effect          | Impact metrics: context injections, retrieval recalls, and an injection rate between 0 and 1 (shown as a percentage); all three show "—" when omitted | `{ injectionCount: number; recallCount: number; injectionRate: number }`                                  | -       |
-| outcomes        | Task outcome distribution, always shown in the order success, partial, unfinished, failure, unknown; outcomes you leave out count as 0                | `readonly { outcome: 'success' \| 'partial' \| 'unfinished' \| 'failure' \| 'unknown'; count: number }[]` | -       |
-| trajectories    | Injection trajectories on the Impact tab, in the order you pass them                                                                                  | `readonly ExperienceTrajectory[]`                                                                         | -       |
-| trajectoryTotal | Total number of injection trajectories, shown after the heading; hidden when omitted                                                                  | `number`                                                                                                  | -       |
-| sources         | Trajectories the experience was generated from, on the Source tab, in the order you pass them                                                         | `readonly ExperienceTrajectory[]`                                                                         | -       |
-| sourceGroups    | Commit groups newest first. Takes precedence over the flat `sources` list.                                                                            | `readonly ExperienceSourceGroup[]`                                                                        | -       |
-| testMaterials   | Test materials, see `data.testMaterials` below for the fields; the Test tab appears once this is provided, even as an empty array                     | `readonly { id: string; title: string; content: string; taskQuery?: string; uri?: string }[]`             | -       |
+- Pass `{ items }` for a directory or null while waiting. For a server page include both page and pageSize. Supply total when known, otherwise use hasMore. Keep the requested size on a short last page.
+- A static file accepts effect (injectionCount, recallCount, injectionRate), outcomes (outcome and count), trajectories, trajectoryTotal and either sources or sourceGroups. Unavailable metrics show “—”.
+- testMaterials accepts an array of `{ id, content, taskQuery?, uri? }`. Omit it to hide the Test tab or pass an empty array for its empty state. Titles follow the item number. Snapshots have no date filter.
+- With `source`, the dashboard manages tabs, dates, paging and retries. Use list for directories. Files can use effect, outcomes, trajectories, sources or sourceGroups, trajectoryMessages and tests. See [FileBrowser](./file-browser) for loader requests. Forward signal. Provide nextOffset for custom short trajectory pages, otherwise the requested page size determines the next offset.
 
 ### ExperienceItem
 
@@ -116,41 +95,9 @@ Directory and test slots receive the computed offset in `context.startIndex`. Cu
 | updated_at  | Update time; the interface does not show it                                                                                                                     | `string`                                                           | -        |
 | description | Trajectory description, shown below the URI row                                                                                                                 | `string`                                                           | -        |
 
-### data.testMaterials
-
-Fields of each item in the `data.testMaterials` array.
-
-| Property  | Description                                                                                                                                          | Type     | Default  |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------- |
-| id        | Unique identifier of the material, used as the card key                                                                                              | `string` | Required |
-| title     | Reserved; the card heading is always "Test message N"                                                                                                | `string` | Required |
-| content   | Material body, shown line by line: `User:` / `Assistant:` prefixes colour the role, `# ` headings take the muted tone; it can be copied in one click | `string` | Required |
-| taskQuery | Task description, shown in the card header and clamped to two lines                                                                                  | `string` | -        |
-| uri       | URI of the source trajectory, shown in the card header; it can be copied and opened                                                                  | `string` | -        |
-
-### ExperienceDashboardState
-
-| Property | Description                                                                                                | Type            | Default |
-| -------- | ---------------------------------------------------------------------------------------------------------- | --------------- | ------- |
-| loading  | Shows a skeleton in the section while it loads, with the loading state also stated as visually hidden text | `boolean`       | `false` |
-| error    | Shows the error state and `error.message` when the section has no data, except appended trajectory pages   | `Error \| null` | -       |
-| onRetry  | Called when Retry is clicked; the component sends no requests itself. The button is disabled when omitted  | `() => void`    | -       |
-
 ### Section slots
 
-Pass callbacks in `slots.sections` for `list`, `effect`, `outcomes`, `trajectories`, `sources`, or `tests`. Each callback receives the dashboard data, the section’s request state (including retry when available), and pagination and navigation controls. Its second argument is the built-in content. Return that content to reuse it or `null` to hide the section. Test tab availability follows `data.testMaterials`.
-
-:::
-
-## Notes
-
-- `states` is set per section and usually shows only while that section has no data: `list` covers the experience list of the directory view, `effect` the three Impact metrics, `outcomes` the outcome distribution, `trajectories` the injection trajectories, `sources` the source trace and `tests` the test materials. Two exceptions apply. When appending a trajectory page fails, the loaded rows stay and the error with its retry appears below the list. When `effect` carries `loading` or `error`, that block becomes a skeleton or an error even if `data.effect` still has values, because the metrics fetch on their own and stale numbers must not sit beside a failed refresh. The errors and retries of different sections are independent.
-- The pager appears when there is more than one page: `data.total` and `pageSize` decide the count, otherwise `hasMore` bounds it. The paging buttons are disabled while the matching section's `loading` is `true`.
-- The Impact tab lists injection trajectories and offers "Scroll down to load more" when `hasMore` is `true`: scrolling within 240px of the bottom appends the next page, and the button does the same. It calls `onLoadMore` and leaves the page number unchanged. Resting in place does not request repeatedly; after scrolling back up or leaving the trigger zone, returning to the end asks once more. That is what retries the same page after a failure, where the content does not grow. A loading label shows while `loadingMore` is `true`.
-- Updating the test materials keeps the selected tab and time range. When `testMaterials` becomes `undefined`, a selected Test tab falls back to Impact.
-- Copying uses `navigator.clipboard.writeText`, which is available only over HTTPS or on localhost; when it is unavailable or the browser rejects it, the button shows "Copy failed".
-- The component is `100%` high and scrolls its content internally, so give its parent a height.
-- Types are exported from `@openviking/react/modules/experience-dashboard`, including `ExperienceDashboardTab` and `ExperienceOutcome`; the package root exports only the component and `ExperienceDashboardProps`.
+`slots.sections` supports list, effect, outcomes, trajectories, sources and tests. Each component receives one `{ context, children }` object. The context provides the section, resource, state, data and applicable navigation and paging actions. Return children to reuse the default view. Replacing the view alone does not disable requests.
 
 ## Analytics
 

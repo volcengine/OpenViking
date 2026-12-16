@@ -1,9 +1,8 @@
 import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard'
-import type { ExperienceDashboardTab } from '@openviking/react/modules/experience-dashboard'
+import type { ExperienceDataSource } from '@openviking/react/modules/experience-dashboard'
 import '@openviking/react/modules/experience-dashboard/style.css'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
@@ -16,7 +15,37 @@ import {
   fetchSourceTrajectories,
   fetchTrajectories,
 } from './lib/api'
-import { resolveTimeRange } from './lib/experience'
+
+// Keep Studio transport and link normalization. The dashboard owns request lifetimes.
+const studioSource = {
+  async outcomes({ uri, signal, startDate, endDate }) {
+    return (
+      await fetchOutcomeDistribution({
+        experienceUri: uri,
+        signal,
+        timeRange: { startDate, endDate },
+      })
+    ).distribution
+  },
+  async trajectories({ uri, signal, startDate, endDate, offset, limit }) {
+    const page = await fetchTrajectories({
+      experienceUri: uri,
+      signal,
+      timeRange: { startDate, endDate },
+      offset,
+      limit,
+    })
+    return { ...page, nextOffset: offset + page.items.length }
+  },
+  async sources({ uri, signal }) {
+    const sources = await fetchSourceTrajectories(uri, signal)
+    return sources.map(({ uri: target, reason }) => ({
+      uri: target,
+      name: fileNameFromUri(target),
+      description: reason,
+    }))
+  },
+} satisfies ExperienceDataSource
 
 const routeApi = getRouteApi('/agent-experience/$experienceUri')
 
@@ -35,9 +64,6 @@ function ExperienceDetail({ experienceUri }: { experienceUri: string }) {
   const { t } = useTranslation('agentExperiencePage')
   const { identityScopeKey } = useAppConnection()
   const navigate = useNavigate()
-  const [tab, setTab] = useState<ExperienceDashboardTab>('impact')
-  const [days, setDays] = useState(0)
-  const timeRange = resolveTimeRange(days)
   const openResource = (uri: string) => {
     void navigate({
       to: '/filesystem',
@@ -47,46 +73,6 @@ function ExperienceDetail({ experienceUri }: { experienceUri: string }) {
   const file = useQuery({
     queryKey: ['agent-experience-file', identityScopeKey, experienceUri],
     queryFn: () => fetchFsStat(experienceUri, { throwOnError: true }),
-  })
-  const outcomes = useQuery({
-    enabled: tab === 'impact',
-    queryKey: [
-      'agent-experience-outcomes',
-      identityScopeKey,
-      experienceUri,
-      timeRange,
-    ],
-    queryFn: ({ signal }) =>
-      fetchOutcomeDistribution({ experienceUri, timeRange, signal }),
-    retry: false,
-  })
-  const trajectories = useInfiniteQuery({
-    enabled: tab === 'impact',
-    queryKey: [
-      'agent-experience-trajectories',
-      identityScopeKey,
-      experienceUri,
-      timeRange,
-    ],
-    initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) =>
-      fetchTrajectories({
-        experienceUri,
-        offset: pageParam,
-        timeRange,
-        signal,
-      }),
-    getNextPageParam: (last) =>
-      last.hasMore && last.items.length > 0
-        ? last.offset + last.items.length
-        : undefined,
-    retry: false,
-  })
-  const sources = useQuery({
-    enabled: tab === 'source',
-    queryKey: ['agent-experience-sources', identityScopeKey, experienceUri],
-    queryFn: ({ signal }) => fetchSourceTrajectories(experienceUri, signal),
-    retry: false,
   })
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -134,44 +120,8 @@ function ExperienceDetail({ experienceUri }: { experienceUri: string }) {
         <ExperienceDashboard
           uri={experienceUri}
           kind="file"
-          activeKey={tab}
-          onActiveChange={setTab}
-          days={days}
-          onDaysChange={setDays}
-          data={{
-            outcomes: outcomes.data?.distribution,
-            trajectories: trajectories.data?.pages.flatMap(
-              (page) => page.items,
-            ),
-            trajectoryTotal: trajectories.data?.pages[0]?.total,
-            sources: sources.data?.map(({ uri, reason }) => ({
-              uri,
-              name: fileNameFromUri(uri),
-              description: reason,
-            })),
-          }}
-          states={{
-            outcomes: {
-              loading: outcomes.isPending,
-              error: outcomes.error,
-              onRetry: () => void outcomes.refetch(),
-            },
-            trajectories: {
-              loading: trajectories.isPending,
-              error: trajectories.isFetchNextPageError
-                ? null
-                : trajectories.error,
-              onRetry: () => void trajectories.refetch(),
-            },
-            sources: {
-              loading: sources.isPending,
-              error: sources.error,
-              onRetry: () => void sources.refetch(),
-            },
-          }}
-          hasMore={trajectories.hasNextPage}
-          loadingMore={trajectories.isFetchingNextPage}
-          onLoadMore={() => void trajectories.fetchNextPage()}
+          source={studioSource}
+          defaultDays={0}
           onOpenUri={openResource}
         />
       </div>

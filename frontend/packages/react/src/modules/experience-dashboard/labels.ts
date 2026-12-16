@@ -3,8 +3,7 @@ import { i18next } from '../../i18n/instance.js';
 import { localizedCopy } from '../../shared/localized-copy.js';
 
 import { useI18nRevision } from '../../shared/locale-context.js';
-import type { ExperienceDashboardLabels } from './types.js';
-import { mergeLabels } from '../../shared/locale.js';
+import type { ExperienceViewLabels } from './types.js';
 
 const getDefaultLabels = localizedCopy(() => ({
   title: i18next.t('experience_dashboard_title', 'Agent 经验'),
@@ -44,14 +43,11 @@ const getDefaultLabels = localizedCopy(() => ({
     'experience_dashboard_source_count',
     '由 {count} 条轨迹生成',
   ),
-  sourceUri: i18next.t(
-    'experience_dashboard_source_uri',
-    '来源 Trajectory URI',
-  ),
+  sourceUri: i18next.t('experience_dashboard_source_uri', '来源轨迹 URI'),
   task: i18next.t('experience_dashboard_task', '任务描述'),
   testMessage: i18next.t(
     'experience_dashboard_test_message',
-    '测试 Message {index}',
+    '测试消息 {index}',
   ),
   trajectoryDetails: i18next.t(
     'experience_dashboard_trajectory_details',
@@ -103,18 +99,14 @@ const getDefaultLabels = localizedCopy(() => ({
 }));
 
 export const experienceLabels = (
-  labels?: Partial<ExperienceDashboardLabels>,
-): ExperienceDashboardLabels => {
-  const merged = mergeLabels(getDefaultLabels(), labels);
-  // A host that names only the generic copy action still means the trajectory
-  // URI action. Order: host URI label, host generic label, SDK default.
-  if (labels?.copyTrajectoryUri == null && labels?.copy != null) {
-    merged.copyTrajectoryUri = labels.copy;
-  }
-  if (labels?.trajectoryUriCopied == null && labels?.copied != null) {
-    merged.trajectoryUriCopied = labels.copied;
-  }
-  return merged;
+  labels?: Partial<Pick<ExperienceViewLabels, 'empty' | 'allExperiences'>>,
+): ExperienceViewLabels => {
+  const defaults = getDefaultLabels();
+  return {
+    ...defaults,
+    empty: labels?.empty ?? defaults.empty,
+    allExperiences: labels?.allExperiences ?? defaults.allExperiences,
+  };
 };
 
 export const trajectoryDetailLabels = () => getTrajectoryDetail();

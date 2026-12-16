@@ -6,7 +6,7 @@ import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import ChevronIcon from '../../../../icons/svg/chevron-right.svg?react';
 import { FolderIcon } from '../../icons/index.js';
 import { readCompileConfig } from './preview-native.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { PreviewQueryState } from './preview-query-state.js';
 import { PreviewCompileEdit } from './preview-compile-edit.js';
 import type {

@@ -4,8 +4,8 @@ import type { FilePreviewTab } from '../../components/file-preview/index.js';
 import { ExperienceBoardIcon, WikiBoardIcon } from '../../icons/index.js';
 import { dashboardLabels } from './dashboard-labels.js';
 import { dashboardKey, type FileBrowserDashboard } from './dashboard-model.js';
-import { ExperienceDashboardPane } from './experience-dashboard-pane.js';
-import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
+import { EmbeddedExperienceDashboard } from '../experience-dashboard/experience-dashboard.js';
+import type { ExperienceDataSource } from '../experience-dashboard/experience-data-source.js';
 import type { FileBrowserDashboardLabels } from './types.js';
 import { WikiDashboardView } from './wiki-dashboard-pane.js';
 import type { useWikiDashboard } from './use-wiki-dashboard.js';
@@ -28,7 +28,7 @@ export function createDashboardTab(
     generation: number;
     isFile: boolean;
     wikiQuery: ReturnType<typeof useWikiDashboard>;
-    experienceDataSource?: FileBrowserExperienceDataSource;
+    experienceDataSource?: ExperienceDataSource;
     renderDashboard?: NonNullable<
       import('./types.js').FileBrowserProps['slots']
     >['dashboard'];
@@ -47,7 +47,7 @@ export function createDashboardTab(
       : result?.data.conflictFileCount;
   const common = { uri, onOpenUri };
   const content = experience
-    ? createElement(ExperienceDashboardPane, {
+    ? createElement(EmbeddedExperienceDashboard, {
         ...common,
         requestOptions,
         dataSource: experienceDataSource,

@@ -1,18 +1,18 @@
-import { useCallback, useMemo, useState } from 'react';
-import { useOvClient, useOvSignal } from '../../client/provider.js';
+import { validOutcomes } from './validate.js';
+import { useCallback, useState, useMemo } from 'react';
+
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import { OV_PATHS } from '../../client/paths.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { useExperienceSources } from './use-experience-sources.js';
 import { useExperienceTests } from './use-experience-tests.js';
 import type {
   ExperienceListPage,
-  FileBrowserExperienceDataSource,
+  ExperienceDataSource,
 } from './experience-data-source.js';
 import {
   experienceDateQuery,
   EXPERIENCE_PAGE_SIZE,
-  isExperienceDirectory,
   readExperiences,
 } from './experience-data.js';
 import type { ExperienceOutcomeResult } from './experience-data.js';
@@ -22,61 +22,45 @@ export function useExperienceDashboard({
   requestOptions,
   dataSource,
   enabled = true,
+  embedded,
+  directory,
+  defaultDays = 7,
   refreshGeneration = 0,
 }: {
   uri: string;
   requestOptions?: OvRequestOptions;
-  dataSource?: FileBrowserExperienceDataSource;
+  dataSource?: ExperienceDataSource;
   enabled?: boolean;
+  embedded: boolean;
+  directory: boolean;
+  defaultDays?: number;
   refreshGeneration?: number;
 }) {
-  const client = useOvClient();
-  const signal = useOvSignal();
-  const owner = useMemo(
-    () => [
-      uri,
-      client,
-      signal,
-      requestOptions?.baseURL,
-      requestOptions?.apiKey,
-      requestOptions?.accountId,
-      requestOptions?.userId,
-      requestOptions?.resourceId,
-    ],
-    [
-      uri,
-      client,
-      signal,
-      requestOptions?.baseURL,
-      requestOptions?.apiKey,
-      requestOptions?.accountId,
-      requestOptions?.userId,
-      requestOptions?.resourceId,
-    ],
-  );
   const [state, setState] = useState({
-    owner,
     page: 0,
-    days: 7,
+    days: defaultDays,
     tab: 'impact' as 'impact' | 'source' | 'test',
   });
-  let current =
-    state.owner === owner
-      ? state
-      : { owner, page: 0, days: 7, tab: 'impact' as const };
+  let current = state;
   // Revoking Test also expires its saved selection, so restoring it stays on Impact.
   if (current.tab === 'test' && !dataSource?.tests) {
     current = { ...current, tab: 'impact', page: 0 };
     setState(current);
   }
   const { page, days, tab } = current;
+  // One UTC interval for the whole batch, including later trajectory pages.
+  const range = useMemo(
+    () => ({ ...experienceDateQuery(days), generation: refreshGeneration }),
+    [days, refreshGeneration],
+  );
+
   const setPage = (value: number) =>
     setState({ ...current, page: Math.max(0, value) });
   const setDays = (value: number) =>
     setState({ ...current, days: value, page: 0 });
   const setTab = (value: 'impact' | 'source' | 'test') =>
     setState({ ...current, tab: value, page: 0 });
-  const directory = isExperienceDirectory(uri);
+
   const { list: listSource, outcomes: outcomesSource } = dataSource ?? {};
   const loadList = useCallback(
     async (
@@ -90,7 +74,16 @@ export function useExperienceDashboard({
         signal: options.signal,
       });
       options.signal.throwIfAborted();
-      return custom ?? readExperiences(client, uri, page, options);
+      if (custom === undefined)
+        return readExperiences(client, uri, page, options);
+      if (
+        !Array.isArray(custom?.items) ||
+        typeof custom.hasMore !== 'boolean' ||
+        (custom.total !== undefined &&
+          (!Number.isSafeInteger(custom.total) || custom.total < 0))
+      )
+        throw new TypeError('Invalid experience directory');
+      return custom;
     },
     [uri, page, listSource],
   );
@@ -99,52 +92,38 @@ export function useExperienceDashboard({
       client: OvClient,
       options: OvRequestOptions & { signal: AbortSignal },
     ) => {
-      const { startDate, endDate } = experienceDateQuery(days);
-      if (outcomesSource) {
-        return outcomesSource({
-          uri,
-          startDate,
-          endDate,
-          signal: options.signal,
-        });
-      }
-      const result = await client.request<ExperienceOutcomeResult>({
-        method: 'GET',
-        path: OV_PATHS.experienceOutcomes,
-        query: {
-          experience_uri: uri,
-          start_date: startDate,
-          end_date: endDate,
-        },
-        options,
-      });
-      if (
-        !Array.isArray(result?.outcome_distribution) ||
-        result.outcome_distribution.some(
-          (entry) =>
-            ![
-              'success',
-              'partial',
-              'unfinished',
-              'failure',
-              'unknown',
-            ].includes(entry?.outcome) ||
-            !Number.isSafeInteger(entry.count) ||
-            entry.count < 0,
-        )
-      ) {
+      const { startDate, endDate } = range;
+      const result = outcomesSource
+        ? {
+            outcome_distribution: await outcomesSource({
+              uri,
+              startDate,
+              endDate,
+              signal: options.signal,
+            }),
+          }
+        : await client.request<ExperienceOutcomeResult>({
+            method: 'GET',
+            path: OV_PATHS.experienceOutcomes,
+            query: {
+              experience_uri: uri,
+              start_date: startDate,
+              end_date: endDate,
+            },
+            options,
+          });
+      if (!validOutcomes(result?.outcome_distribution))
         throw new TypeError('Invalid Experience outcomes');
-      }
       return result.outcome_distribution;
     },
-    [uri, days, outcomesSource],
+    [uri, range, outcomesSource],
   );
   const list = useDashboardQuery(
     loadList,
     requestOptions,
     enabled && directory,
     refreshGeneration,
-    'file_browser_experience_dashboard_load',
+    embedded ? 'file_browser_experience_dashboard_load' : undefined,
     (value) => value.items.length === 0,
     !!listSource,
   );
@@ -153,6 +132,7 @@ export function useExperienceDashboard({
     dataSource,
     requestOptions,
     enabled: enabled && !directory && tab === 'source',
+    embedded,
     refreshGeneration,
   });
   const outcomes = useDashboardQuery(
@@ -160,7 +140,7 @@ export function useExperienceDashboard({
     requestOptions,
     enabled && !directory && tab === 'impact',
     refreshGeneration,
-    'file_browser_experience_dashboard_load',
+    embedded ? 'file_browser_experience_dashboard_load' : undefined,
     (value) => value.length === 0,
     !!outcomesSource,
   );
@@ -170,6 +150,7 @@ export function useExperienceDashboard({
     loader: dataSource?.tests,
     requestOptions,
     enabled: enabled && !directory && tab === 'test',
+    embedded,
     refreshGeneration,
   });
   // A refresh can remove the final page; reset before committing the empty view.
@@ -191,6 +172,7 @@ export function useExperienceDashboard({
     page,
     setPage,
     days,
+    range,
     setDays,
     tab,
     setTab,

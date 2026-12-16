@@ -1,5 +1,5 @@
 import { markDashboardConflicts } from './mark-dashboard-conflicts.js';
-import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
+import type { ExperienceDataSource } from '../experience-dashboard/experience-data-source.js';
 import { useDashboardTab } from './use-dashboard-tab.js';
 import type { FileBrowserDashboardLabels, FileBrowserProps } from './types.js';
 import { readCompileTargets } from './dashboard-data.js';
@@ -7,7 +7,7 @@ import { useCallback, useState } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import { isOvClientError } from '../../client/errors.js';
 import type { FileTreeRow } from '../../components/file-tree/index.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { useWikiConflictIndicators } from './wiki-conflict-indicators.js';
 import {
   useWikiConflictIndex,
@@ -47,7 +47,7 @@ export function useBrowserDashboards({
   canViewWiki: boolean;
   wikiDashboardRequiresWrite?: (uri: string) => boolean;
   listedWritableUris?: ReadonlySet<string>;
-  experienceDataSource?: FileBrowserExperienceDataSource;
+  experienceDataSource?: ExperienceDataSource;
   renderDashboard?: NonNullable<FileBrowserProps['slots']>['dashboard'];
   requestOptions?: OvRequestOptions;
   onOpenUri: (uri: string) => Promise<void>;

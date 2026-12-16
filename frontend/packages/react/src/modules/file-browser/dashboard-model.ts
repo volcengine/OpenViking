@@ -3,7 +3,10 @@ import type {
   FileTreeEntryRow,
   FileTreeRow,
 } from '../../components/file-tree/index.js';
-import { isExperienceDirectory, isExperienceFile } from './experience-data.js';
+import {
+  isExperienceDirectory,
+  isExperienceFile,
+} from '../experience-dashboard/experience-data.js';
 
 export interface FileBrowserDashboard {
   kind: 'experience' | 'wiki';

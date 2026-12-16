@@ -2,13 +2,16 @@ import { beginWorkflow } from '../../shared/monitoring/workflow.js';
 import { useWorkflowCommit } from '../../shared/monitoring/use-workflow-commit.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useOvClient, useOvSignal } from '../../client/provider.js';
-import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
+import type { ExperienceDataSource } from './experience-data-source.js';
 import {
   experienceDateQuery,
   EXPERIENCE_PAGE_SIZE,
 } from './experience-data.js';
 import type { OvRequestOptions } from '../../client/types.js';
-import { readExperienceTrajectoryPage } from './experience-trajectory-page.js';
+import {
+  readExperienceTrajectoryPage,
+  validatePage,
+} from './experience-trajectory-page.js';
 import {
   appendTrajectoryPage,
   beginTrajectoryPage,
@@ -29,18 +32,18 @@ import type { TrajectoryPages } from './experience-trajectory-pages.js';
  */
 export function useExperienceTrajectories({
   uri,
-  days,
+  range,
   enabled,
+  embedded,
   requestOptions,
   dataSource,
-  refreshGeneration = 0,
 }: {
   uri: string;
-  days: number;
+  range: ReturnType<typeof experienceDateQuery>;
   enabled: boolean;
+  embedded: boolean;
   requestOptions?: OvRequestOptions;
-  dataSource?: FileBrowserExperienceDataSource;
-  refreshGeneration?: number;
+  dataSource?: ExperienceDataSource;
 }) {
   const client = useOvClient('local');
   const loadPage = dataSource?.trajectories;
@@ -50,36 +53,9 @@ export function useExperienceTrajectories({
   // 身份决定「哪一组页」：其中任何一项变化都要丢弃已加载的页。
   //
   // The identity decides which set of pages this is; a change discards what is loaded.
-  const owner = useMemo(
-    () => [
-      uri,
-      days,
-      client,
-      loadPage,
-      baseURL,
-      apiKey,
-      accountId,
-      userId,
-      resourceId,
-      signal,
-      inheritedSignal,
-      refreshGeneration,
-    ],
-    [
-      uri,
-      days,
-      client,
-      loadPage,
-      baseURL,
-      apiKey,
-      accountId,
-      userId,
-      resourceId,
-      signal,
-      inheritedSignal,
-      refreshGeneration,
-    ],
-  );
+  // ScopedDashboard remounts on account, transport, URI and loader changes.
+  const owner = useMemo(() => [range], [range]);
+  const completed = useRef<unknown[]>(undefined);
   const [state, setState] = useState<TrajectoryPages>(() =>
     emptyTrajectoryPages(owner),
   );
@@ -98,14 +74,8 @@ export function useExperienceTrajectories({
   const current = state.owner === owner;
 
   const load = useCallback(
-    async (page: number, mode: 'first' | 'more') => {
-      // 同一时刻只保留一个在途请求：新的一次先把上一个真正中止，而不只是让序号
-      // 失效——否则旧连接会一直挂着，直到服务端返回。
-      //
-      // Only one request is in flight at a time: a new one aborts the previous for
-      // real instead of merely invalidating its ticket, or the old connection would
-      // hang until the server answers.
-      inFlight.current?.abort();
+    async (offset: number, mode: 'first' | 'more') => {
+      if (inFlight.current && !inFlight.current.signal.aborted) return;
       const ticket = ++requestId.current;
       setState((previous) => beginTrajectoryPage(previous, owner, mode));
       const controller = new AbortController();
@@ -121,33 +91,42 @@ export function useExperienceTrajectories({
         resourceId,
         signal: AbortSignal.any(signals),
       };
-      const monitoring = beginWorkflow(
-        client,
-        'file_browser_experience_trajectory_load',
-        options.signal,
-      );
+      const monitoring =
+        embedded && client
+          ? beginWorkflow(
+              client,
+              'file_browser_experience_trajectory_load',
+              options.signal,
+            )
+          : undefined;
       if (loadPage) monitoring?.span.gap('opaque-host-service');
       try {
-        const result = loadPage
-          ? await loadPage({
-              uri,
-              offset: page * EXPERIENCE_PAGE_SIZE,
-              limit: EXPERIENCE_PAGE_SIZE,
-              ...experienceDateQuery(days),
-              signal: options.signal,
-            }).then(({ items, total, hasMore }) => ({
-              items,
-              total,
-              has_more: hasMore,
-            }))
-          : await readExperienceTrajectoryPage(
-              monitoring?.client(client!) ?? client!,
-              uri,
-              days,
-              page,
-              options,
-            );
+        const result = validatePage(
+          loadPage
+            ? await loadPage({
+                uri,
+                offset,
+                limit: EXPERIENCE_PAGE_SIZE,
+                startDate: range.startDate,
+                endDate: range.endDate,
+                signal: options.signal,
+              }).then(({ items, total, hasMore, nextOffset }) => ({
+                nextOffset: nextOffset ?? offset + EXPERIENCE_PAGE_SIZE,
+                items,
+                total,
+                has_more: hasMore,
+              }))
+            : await readExperienceTrajectoryPage(
+                monitoring?.client(client!) ?? client!,
+                uri,
+                range,
+                offset,
+                options,
+              ),
+          offset,
+        );
         if (options.signal?.aborted || ticket !== requestId.current) return;
+        completed.current = owner;
         setState((previous) => ({
           ...appendTrajectoryPage(previous, owner, result, mode),
           monitoring,
@@ -156,7 +135,11 @@ export function useExperienceTrajectories({
       } catch (cause) {
         if (options.signal?.aborted || ticket !== requestId.current) return;
         monitoring?.fail(cause, 'protocol', options.signal);
-        setState((previous) => failTrajectoryPage(previous, owner, cause));
+        setState((previous) =>
+          failTrajectoryPage(previous, owner, cause, mode),
+        );
+      } finally {
+        if (inFlight.current === controller) inFlight.current = null;
       }
     },
     [
@@ -164,9 +147,10 @@ export function useExperienceTrajectories({
       apiKey,
       baseURL,
       client,
-      days,
+      range,
       inheritedSignal,
       loadPage,
+      embedded,
       owner,
       resourceId,
       signal,
@@ -189,7 +173,11 @@ export function useExperienceTrajectories({
     // The request in flight during this effect; the cleanup aborts it so a late
     // response neither streams nor writes back. Ticket invalidation happens when the
     // next `load` starts; this only stops the network request.
-    void load(0, 'first');
+    if (completed.current !== owner) void load(0, 'first');
+    else
+      setState((previous) =>
+        previous.loadingMore ? { ...previous, loadingMore: false } : previous,
+      );
     return () => {
       // 清理时读取 ref 的最新值：这里要中止的是「此刻在途的那个请求」，而不是
       // effect 建立时那一个——加载更多会替换它，而加载更多同样属于本次挂载。
@@ -212,24 +200,24 @@ export function useExperienceTrajectories({
   );
 
   const loadMore = useCallback(() => {
-    if (state.loadingMore || !state.hasMore) return;
-    // 页数由 `loadedPages` 决定，不从条数反推——服务端返回的条数与页大小未必一致。
-    //
-    // The page index comes from `loadedPages`, never from the row count: the server
-    // need not return exactly one page's worth of rows.
-    void load(state.loadedPages, 'more');
-  }, [load, state.hasMore, state.loadedPages, state.loadingMore]);
-
+    if (
+      !enabled ||
+      !current ||
+      state.loading ||
+      state.loadingMore ||
+      !state.hasMore ||
+      state.error
+    )
+      return;
+    void load(state.nextOffset, 'more');
+  }, [enabled, current, load, state]);
   const retry = useCallback(() => {
-    // 失败后重试当前要补的那一页；首批失败则从第一页重来。
-    //
-    // Retry the page that was being appended, or start over after a failed first page.
+    if (!enabled || !current || !state.error) return;
     void load(
-      state.loadedPages === 0 ? 0 : state.loadedPages,
-      state.loadedPages === 0 ? 'first' : 'more',
+      state.failedMode === 'more' ? state.nextOffset : 0,
+      state.failedMode ?? 'first',
     );
-  }, [load, state.loadedPages]);
-
+  }, [enabled, current, load, state]);
   return {
     monitoring: current ? state.monitoring : undefined,
     data: current
@@ -239,9 +227,14 @@ export function useExperienceTrajectories({
           has_more: state.hasMore,
         }
       : undefined,
-    loading: enabled && (!current || state.loading),
+    loading: !!client && enabled && (!current || state.loading),
     loadingMore: current && state.loadingMore,
-    error: current ? state.error : null,
+    error:
+      !client && enabled
+        ? new Error('OpenVikingProvider is required')
+        : current
+          ? state.error
+          : null,
     hasMore: current ? state.hasMore : false,
     loadMore,
     retry,

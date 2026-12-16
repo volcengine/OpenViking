@@ -1,15 +1,13 @@
 import { useCallback } from 'react';
 import type { RefObject } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
-import { ExperienceTrajectoryDetail } from '../experience-dashboard/experience-trajectory-detail.js';
-import type { ExperienceTrajectory } from '../experience-dashboard/types.js';
-import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
-import { readFileContent } from './fs-read-content.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { ExperienceTrajectoryDetail } from './experience-trajectory-detail.js';
+import type { ExperienceTrajectory } from './types.js';
+import type { ExperienceDataSource } from './experience-data-source.js';
+import { readFileContent } from '../file-browser/fs-read-content.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 
-type LoadMessages = NonNullable<
-  FileBrowserExperienceDataSource['trajectoryMessages']
->;
+type LoadMessages = NonNullable<ExperienceDataSource['trajectoryMessages']>;
 type LoadOptions = OvRequestOptions & { signal: AbortSignal };
 
 export function ExperienceTrajectoryDetailPane({

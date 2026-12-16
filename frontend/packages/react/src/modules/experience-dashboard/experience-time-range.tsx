@@ -1,6 +1,6 @@
 import { Select } from '@arco-design/web-react';
 
-import type { ExperienceDashboardLabels } from './types.js';
+import type { ExperienceViewLabels } from './types.js';
 
 /** 可选区间：天数（`0` 表示不限时间）与对应的文案键。 Day count and its label key. */
 const OPTIONS = [
@@ -29,10 +29,10 @@ export function ExperienceTimeRange({
   onChange,
 }: {
   days: number;
-  labels: ExperienceDashboardLabels;
+  labels: ExperienceViewLabels;
   onChange: (_days: number) => void;
 }) {
-  const current = OPTIONS.find((option) => option.days === days) ?? OPTIONS[3];
+  const current = OPTIONS.find((option) => option.days === days) ?? OPTIONS[1];
   return (
     <Select
       size="small"

@@ -1,3 +1,4 @@
+import { Tooltip } from '@arco-design/web-react';
 import {
   ActivityIcon,
   FileInputIcon,
@@ -6,10 +7,7 @@ import {
 import type { DashboardStatus } from '../../shared/dashboard/dashboard-state.js';
 import type { Locale } from '../../shared/locale.js';
 import { ExperienceQueryState } from './experience-state.js';
-import type {
-  ExperienceDashboardData,
-  ExperienceDashboardLabels,
-} from './types.js';
+import type { ExperienceViewData, ExperienceViewLabels } from './types.js';
 
 /**
  * 注入率：服务端给 0 到 1 的比例，固定显示一位小数的百分比。
@@ -52,8 +50,8 @@ export function ExperienceMetrics({
   locale,
   state = {},
 }: {
-  data: ExperienceDashboardData;
-  labels: ExperienceDashboardLabels;
+  data: ExperienceViewData;
+  labels: ExperienceViewLabels;
   locale: Locale;
   state?: DashboardStatus;
 }) {
@@ -88,7 +86,7 @@ export function ExperienceMetrics({
     {
       key: 'rate',
       label: t.rate,
-      hint: t.injectionHint,
+      hint: undefined,
       value: data.effect
         ? formatRate(data.effect.injectionRate, locale)
         : undefined,
@@ -98,10 +96,28 @@ export function ExperienceMetrics({
   return (
     <dl className="ov-experience-dashboard__metrics">
       {metrics.map((metric) => (
-        <div key={metric.key} title={metric.hint}>
+        <div key={metric.key}>
           {metric.icon}
           <dd>{metric.value ?? '—'}</dd>
-          <dt>{metric.label}</dt>
+          <dt>
+            {metric.hint ? (
+              <Tooltip
+                trigger={['hover', 'focus']}
+                escToClose
+                content={metric.hint}
+              >
+                <button
+                  type="button"
+                  className="ov-experience-dashboard__metric-hint"
+                  aria-label={[metric.label, metric.hint].join(' ')}
+                >
+                  {metric.label}
+                </button>
+              </Tooltip>
+            ) : (
+              metric.label
+            )}
+          </dt>
         </div>
       ))}
     </dl>

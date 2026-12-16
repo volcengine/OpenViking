@@ -1,7 +1,7 @@
 import { CheckIcon, CopyIcon } from '../../icons/index.js';
 import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
 import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
-import type { ExperienceDashboardLabels } from './types.js';
+import type { ExperienceViewLabels } from './types.js';
 
 export function ExperienceCopyAction({
   value,
@@ -10,7 +10,7 @@ export function ExperienceCopyAction({
   disabled = false,
 }: {
   value?: string;
-  labels: ExperienceDashboardLabels;
+  labels: ExperienceViewLabels;
   labelled?: boolean;
   disabled?: boolean;
 }) {

@@ -73,7 +73,7 @@ export function AgentExperienceList({
           })
         : fetchExperiences({
             experiencesUri: directoryUri,
-            page: page + 1,
+            page,
             pageSize: PAGE_SIZE,
             signal,
           }),
@@ -111,7 +111,9 @@ export function AgentExperienceList({
       <ExperienceDashboard
         uri={directoryUri}
         kind="directory"
-        data={{ experiences: query.data?.items }}
+        data={
+          query.data ?? (page ? { items: [], page, pageSize: PAGE_SIZE } : null)
+        }
         states={{
           list: {
             loading: query.isPending,
@@ -119,9 +121,6 @@ export function AgentExperienceList({
             onRetry: () => void query.refetch(),
           },
         }}
-        page={page}
-        pageSize={PAGE_SIZE}
-        hasMore={query.data?.hasMore}
         onPageChange={setPage}
         onOpenUri={onOpenFile}
         labels={

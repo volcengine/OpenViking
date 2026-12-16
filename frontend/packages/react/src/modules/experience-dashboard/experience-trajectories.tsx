@@ -1,10 +1,11 @@
+import { MiddleEllipsisPath } from '../../components/middle-ellipsis-path/index.js';
 import { experienceTime } from './experience-time.js';
 import { ArrowUpRightIcon, FileLinkIcon } from '../../icons/index.js';
 import { Tooltip } from '@arco-design/web-react';
 import { ExperienceCopyAction } from './experience-copy-action.js';
 import { useLoadMoreOnScroll } from './use-load-more-on-scroll.js';
 import type {
-  ExperienceDashboardLabels,
+  ExperienceViewLabels,
   ExperienceOutcome,
   ExperienceTrajectory,
 } from './types.js';
@@ -74,7 +75,7 @@ export function ExperienceTrajectories({
   onOpenTrajectory,
 }: {
   items: readonly ExperienceTrajectory[];
-  labels: ExperienceDashboardLabels;
+  labels: ExperienceViewLabels;
   locale?: 'en-US' | 'zh-CN';
   hasMore?: boolean;
   loadingMore?: boolean;
@@ -124,9 +125,15 @@ export function ExperienceTrajectories({
                  * The title is plain text: the icon button on the right owns the open
                  * action, as in the console. Two triggers for one destination would make
                  * the same row offer the same trip twice. */}
-                  <strong className="ov-experience-dashboard__trajectory-name">
-                    {titleOf(item)}
-                  </strong>
+                  <Tooltip
+                    trigger={['hover', 'focus']}
+                    escToClose
+                    content={titleOf(item)}
+                  >
+                    <strong className="ov-experience-dashboard__trajectory-name">
+                      {titleOf(item)}
+                    </strong>
+                  </Tooltip>
                   {item.outcome ? (
                     <span
                       className={[
@@ -143,7 +150,7 @@ export function ExperienceTrajectories({
                 </div>
                 <div className="ov-experience-dashboard__trajectory-path">
                   <FileLinkIcon aria-hidden="true" width={12} height={12} />
-                  <span title={item.uri}>{item.uri}</span>
+                  <MiddleEllipsisPath text={item.uri} focusable />
                   <span className="ov-experience-dashboard__path-actions">
                     <ExperienceCopyAction value={item.uri} labels={t} />
                     <Tooltip

@@ -447,7 +447,7 @@
   "experience_dashboard_render_errors_dashboard": "Experience dashboard could not be displayed.",
   "experience_dashboard_retry": "Retry",
   "experience_dashboard_source": "Source trace",
-  "experience_dashboard_source_count": "Generated from {count} trajectories",
+  "experience_dashboard_source_count": "Source trajectories: {count}",
   "experience_dashboard_source_uri": "Source trajectory URI",
   "experience_dashboard_success": "Task success",
   "experience_dashboard_task": "Task",

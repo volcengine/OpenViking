@@ -7,7 +7,7 @@ import { FilePreviewEditContext } from '../../components/file-preview/file-previ
 import type { OvRequestOptions } from '../../client/types.js';
 import { useWikiDashboard } from './use-wiki-dashboard.js';
 import type { WikiDashboardResult } from './use-wiki-dashboard.js';
-import type { DashboardQuery } from './use-dashboard-query.js';
+import type { DashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 
 type Props = Pick<WikiDashboardProps, 'labels' | 'className' | 'style'> & {
   uri: string;

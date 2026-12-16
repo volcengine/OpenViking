@@ -1,161 +1,118 @@
-import { Button } from '@arco-design/web-react';
-
+import { Button, Space } from '@arco-design/web-react';
 import { useLang } from '@rspress/core/runtime';
-import { useState } from 'react';
-import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
+import { useMemo, useState } from 'react';
+import { OpenVikingProvider } from '@openviking/react/client';
+import {
+  ExperienceDashboard,
+  type ExperienceDataSource,
+} from '@openviking/react/modules/experience-dashboard';
 import '@openviking/react/modules/experience-dashboard/style.css';
 import {
   experienceViewData,
-  DEMO_EXPERIENCES,
   DEMO_EXPERIENCE,
   DEMO_TRAJECTORY,
 } from '#dashboard-demo-data';
 
 export default function ExperienceDashboardBasic() {
   const zh = useLang() === 'zh';
-  const locale = zh ? 'zh-CN' : 'en-US';
-  const text = zh
-    ? {
-        description:
-          '纯 UI 示例，固定数据由调用方传入；未提供的指标显示“—”，组件不发送请求。',
-        directory: '经验目录',
-        file: '经验文件',
-        host: '宿主数据',
-        failure: '失败状态',
-        error: '示例加载失败',
-        opened: '打开意图',
-        testTitle: '测试 Message 1',
-        testContent:
-          '# 发布检查\nUser: 验证审批规则和回滚条件。\nAssistant: 检查通过，已保存验证证据。',
-      }
-    : {
-        description:
-          'Pure UI example with fixed host data. Missing metrics display “—”; the component makes no requests.',
-        directory: 'Experience directory',
-        file: 'Experience file',
-        host: 'Host data',
-        failure: 'Error state',
-        error: 'Example load failed',
-        opened: 'Open intent',
-        testTitle: 'Test Message 1',
-        testContent:
-          '# Release checks\nUser: Verify approval rules and rollback conditions.\nAssistant: Checks passed; verification evidence saved.',
-      };
-  const [uri, setUri] = useState(DEMO_EXPERIENCE);
-  const [gateway, setGateway] = useState(false);
-  const [failure, setFailure] = useState(false);
-  const [opened, setOpened] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [armed, setArmed] = useState(false);
+  const [path, open] = useState('');
+  const source = useMemo(() => {
+    let fail = attempt > 0;
+    return {
+      async effect({ startDate }) {
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        return startDate
+          ? { injectionCount: 6, recallCount: 8, injectionRate: 0.75 }
+          : { injectionCount: 14, recallCount: 20, injectionRate: 0.7 };
+      },
+      async outcomes() {
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        return experienceViewData.outcomes ?? [];
+      },
+      async trajectories({ offset, startDate, signal }) {
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        signal.throwIfAborted();
+        if (offset > 0 && fail) {
+          fail = false;
+          setArmed(false);
+          throw new Error(zh ? '模拟追加失败' : 'Simulated append failure');
+        }
+        const total = startDate ? 3 : 5;
+        const items = Array.from(
+          { length: Math.min(2, total - offset) },
+          (_, i) => ({
+            uri: DEMO_TRAJECTORY.replace('.md', '-' + (offset + i + 1) + '.md'),
+            name:
+              (zh ? '发布验证 ' : 'Release verification ') + (offset + i + 1),
+          }),
+        );
+        return {
+          items,
+          total,
+          hasMore: offset + items.length < total,
+          nextOffset: offset + items.length,
+        };
+      },
+      async sources() {
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        return experienceViewData.sources ?? [];
+      },
+      async tests() {
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        return {
+          items: [
+            {
+              id: 'test-1',
+              uri: DEMO_TRAJECTORY,
+              content: zh
+                ? 'User: 检查发布清单\nAssistant: 已核对回滚步骤。'
+                : 'User: Check the release plan.\nAssistant: Rollback steps verified.',
+            },
+          ],
+          total: 1,
+        };
+      },
+    } satisfies ExperienceDataSource;
+  }, [attempt, zh]);
   return (
-    <div lang={locale}>
-      <p>{text.description}</p>
-      <p className="ov-demo-controls">
+    <OpenVikingProvider>
+      <Space wrap>
         <Button
           size="small"
-          type="default"
-          htmlType="button"
           onClick={() => {
-            setUri(DEMO_EXPERIENCES);
-            setGateway(false);
+            setArmed(true);
+            setAttempt((n) => Math.max(1, n + 1));
           }}
         >
-          {text.directory}
-        </Button>{' '}
-        <Button
-          size="small"
-          type="default"
-          htmlType="button"
-          onClick={() => setUri(DEMO_EXPERIENCE)}
-        >
-          {text.file}
-        </Button>{' '}
-        <Button
-          size="small"
-          type={gateway ? 'primary' : 'secondary'}
-          htmlType="button"
-          aria-pressed={gateway}
-          onClick={() => {
-            setGateway(!gateway);
-            setFailure(false);
-            setUri(DEMO_EXPERIENCE);
-          }}
-        >
-          {text.host}
-        </Button>{' '}
-        <Button
-          size="small"
-          type={failure ? 'primary' : 'secondary'}
-          htmlType="button"
-          aria-pressed={failure}
-          onClick={() => {
-            setFailure(!failure);
-            setGateway(false);
-          }}
-        >
-          {text.failure}
+          {zh ? '模拟下一页失败' : 'Fail the next page'}
         </Button>
-      </p>
-      <ExperienceDashboard
-        uri={uri}
-        kind={uri === DEMO_EXPERIENCES ? 'directory' : 'file'}
-        states={
-          failure
-            ? {
-                outcomes: {
-                  error: new Error(text.error),
-                  onRetry: () => setFailure(false),
-                },
-                trajectories: {
-                  error: new Error(text.error),
-                  onRetry: () => setFailure(false),
-                },
-              }
-            : undefined
-        }
-        onOpenUri={(value) =>
-          value === DEMO_EXPERIENCE ? setUri(value) : setOpened(value)
-        }
-        data={
-          failure
-            ? {}
-            : gateway
-              ? {
-                  effect: {
-                    injectionCount: 12,
-                    recallCount: 20,
-                    injectionRate: 0.6,
-                  },
-                  outcomes: [
-                    { outcome: 'success', count: 8 },
-                    { outcome: 'partial', count: 2 },
-                  ],
-                  trajectories: [
-                    {
-                      uri: DEMO_TRAJECTORY,
-                      name: 'Release verification',
-                      created_at: '2026-11-09T12:03:00Z',
-                    },
-                  ],
-                  trajectoryTotal: 1,
-                  sources: [
-                    { uri: DEMO_TRAJECTORY, name: 'Release verification' },
-                  ],
-                  testMaterials: [
-                    {
-                      id: 'test-1',
-                      title: text.testTitle,
-                      uri: DEMO_TRAJECTORY,
-                      content: text.testContent,
-                    },
-                  ],
-                }
-              : experienceViewData
-        }
-      />
-      {opened ? (
-        <p role="status">
-          {text.opened}: {opened}
-        </p>
-      ) : null}
-    </div>
+        <Button
+          size="small"
+          onClick={() => {
+            setAttempt((n) => (n > 0 ? 0 : n - 1));
+            setArmed(false);
+            open('');
+          }}
+        >
+          {zh ? '重置示例' : 'Reset example'}
+        </Button>
+        {armed && (
+          <span role="status">
+            {zh ? '下一次追加将模拟失败。' : 'The next append will fail.'}
+          </span>
+        )}
+      </Space>
+      <div style={{ height: 490, marginTop: 12 }}>
+        <ExperienceDashboard
+          kind="file"
+          uri={DEMO_EXPERIENCE}
+          source={source}
+          onOpenUri={open}
+        />
+      </div>
+      {path && <output style={{ overflowWrap: 'anywhere' }}>{path}</output>}
+    </OpenVikingProvider>
   );
 }

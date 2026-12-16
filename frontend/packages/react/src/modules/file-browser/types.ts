@@ -20,7 +20,7 @@ export type {
 } from './preview-types.js';
 import type { AgentConnectProps } from '../../components/agent-connect/index.js';
 import type { FileBrowserActionBarLabels } from '../../components/file-browser-action-bar/types.js';
-import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
+import type { ExperienceDataSource } from '../experience-dashboard/experience-data-source.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
 import type { FilePreviewLabels } from '../../components/file-preview/index.js';
 import type {
@@ -252,7 +252,7 @@ interface FileBrowserBaseProps extends RootAttributes {
    */
   agentConnect?: AgentConnectProps;
   /** Overrides individual requests for the built-in experience dashboard. */
-  experienceDataSource?: FileBrowserExperienceDataSource;
+  experienceDataSource?: ExperienceDataSource;
   /** 切资源、看板或预览页签前确认，拒绝时保留原视图。Confirm before changing resources, dashboards or preview tabs. */
   confirmResourceLeave?: () => boolean | Promise<boolean>;
   /** 系统文件编辑配置，实际权限由宿主和服务校验。Host-provided system file editing options. */

@@ -143,8 +143,10 @@ try {
               'wiki-conflicts': './src/modules/file-browser/wiki-conflicts.ts',
               'wiki-manual-conflict-save':
                 './src/modules/file-browser/wiki-manual-conflict-save.ts',
+              'experience-content':
+                './src/modules/experience-dashboard/experience-dashboard-content.tsx',
               'experience-pane':
-                './src/modules/file-browser/experience-dashboard-pane.tsx',
+                './src/modules/experience-dashboard/experience-dashboard-pane.tsx',
             },
           },
           tools: {

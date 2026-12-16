@@ -1,10 +1,8 @@
+import { MiddleEllipsisPath } from '../../components/middle-ellipsis-path/index.js';
 import { ArrowUpRightIcon } from '../../icons/index.js';
 import { Tooltip } from '@arco-design/web-react';
 import { ExperienceCopyAction } from './experience-copy-action.js';
-import type {
-  ExperienceDashboardData,
-  ExperienceDashboardLabels,
-} from './types.js';
+import type { ExperienceViewData, ExperienceViewLabels } from './types.js';
 
 /**
  * 测试内容的一行。`User:` / `Assistant:` 前缀换成两种颜色，`# ` 开头的小标题
@@ -55,9 +53,9 @@ export function ExperienceTests({
   labels: t,
   onOpenUri,
 }: {
-  items: NonNullable<ExperienceDashboardData['testMaterials']>;
+  items: NonNullable<ExperienceViewData['testMaterials']>;
   startIndex?: number;
-  labels: ExperienceDashboardLabels;
+  labels: ExperienceViewLabels;
   onOpenUri?: (uri: string) => void;
 }) {
   return (
@@ -77,7 +75,13 @@ export function ExperienceTests({
                   <span className="ov-experience-dashboard__test-meta-label">
                     {t.sourceUri}
                   </span>
-                  <code title={item.uri}>{item.uri ?? '—'}</code>
+                  <code>
+                    {item.uri ? (
+                      <MiddleEllipsisPath text={item.uri} focusable />
+                    ) : (
+                      '—'
+                    )}
+                  </code>
                   <span className="ov-experience-dashboard__path-actions">
                     <ExperienceCopyAction value={item.uri} labels={t} />
                     <Tooltip

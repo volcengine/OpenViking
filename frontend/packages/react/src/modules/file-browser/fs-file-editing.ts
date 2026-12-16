@@ -9,7 +9,7 @@ import {
 export type { WikiSaveStatus, WikiSaveStatusHandler };
 import type { FilePreviewEditing } from '../../components/file-preview/index.js';
 import type { WikiConflict } from './wiki-dashboard/types.js';
-import { isExperienceFile } from './experience-data.js';
+import { isExperienceFile } from '../experience-dashboard/experience-data.js';
 import { isSystemUri } from '../../shared/resource-uri.js';
 import { isSummaryUri } from './preview-policy.js';
 import { readFileContent } from './fs-read-content.js';

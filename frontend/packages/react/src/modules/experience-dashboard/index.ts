@@ -1,6 +1,8 @@
 export { ExperienceDashboard } from './experience-dashboard.js';
 export type {
   ExperienceDashboardProps,
+  ExperienceDirectoryData,
+  ExperienceDays,
   ExperienceDashboardSectionSlotProps,
   ExperienceDashboardTab,
   ExperienceDashboardState,
@@ -16,3 +18,7 @@ export type {
 } from './types.js';
 
 export type { ErrorFallbackSlotProps } from '../../shared/error-boundary/types.js';
+export type {
+  ExperienceDataSource,
+  ExperienceListPage,
+} from './experience-data-source.js';

@@ -1,6 +1,6 @@
 import { createElement, type ReactNode } from 'react';
 import type {
-  ExperienceDashboardProps,
+  ExperienceViewProps,
   ExperienceDashboardSection,
   ExperienceDashboardSectionContext,
   ExperienceDashboardSections,
@@ -10,8 +10,8 @@ type OpenUri = (uri: string) => void;
 
 export function createSectionRenderer(
   sections: ExperienceDashboardSections | undefined,
-  context: ExperienceDashboardSectionContext,
-  states: NonNullable<ExperienceDashboardProps['states']>,
+  context: Omit<ExperienceDashboardSectionContext, 'section'>,
+  states: NonNullable<ExperienceViewProps['states']>,
   events: Partial<
     Record<'experience' | 'trajectory' | 'source' | 'test', OpenUri>
   >,
@@ -28,6 +28,19 @@ export function createSectionRenderer(
       ? createElement(render, {
           context: {
             ...context,
+            section,
+            days:
+              section === 'effect' ||
+              section === 'outcomes' ||
+              section === 'trajectories'
+                ? context.days
+                : undefined,
+            onPageChange:
+              section === 'list' || section === 'tests'
+                ? context.onPageChange
+                : undefined,
+            onLoadMore:
+              section === 'trajectories' ? context.onLoadMore : undefined,
             state: states[section],
             onOpenUri: navigation[section] ?? context.onOpenUri,
           },

@@ -93,6 +93,7 @@ const activeReply = { streaming: { parts: [], iteration: 0 }, onCancel() {} };
 <ExperienceDashboard
   kind="directory"
   uri="viking://resources"
+  data={{ items: [] }}
   // @ts-expect-error Page offsets are derived, not independently configurable.
   startIndex={20}
 />;
@@ -199,3 +200,41 @@ void twoOwners;
 const retiredUpload = { labels: {}, attachments: [] };
 // @ts-expect-error Legacy upload properties cannot shadow the managed service.
 <Console chatOptions={{ service }} conversation={retiredUpload} />;
+
+<ExperienceDashboard
+  uri="file"
+  kind="file"
+  source="openviking"
+  defaultDays={0}
+/>;
+<ExperienceDashboard
+  uri="file"
+  kind="file"
+  data={{ testMaterials: [{ id: '1', content: 'test' }] }}
+/>;
+<ExperienceDashboard
+  uri="folder"
+  kind="directory"
+  data={{ items: [], page: 0, pageSize: 20, hasMore: true }}
+  onPageChange={() => {}}
+/>;
+// @ts-expect-error Snapshots and requests are mutually exclusive.
+<ExperienceDashboard uri="file" kind="file" data={{}} source="openviking" />;
+<ExperienceDashboard
+  uri="file"
+  kind="file"
+  source="openviking"
+  // @ts-expect-error Only supported ranges are selectable.
+  defaultDays={14}
+/>;
+<ExperienceDashboard
+  uri="folder"
+  kind="directory"
+  data={{ items: [] }}
+  // @ts-expect-error Directory data cannot configure a trajectory query.
+  defaultDays={7}
+/>;
+// @ts-expect-error A URI alone must not trigger a request.
+<ExperienceDashboard uri="file" kind="file" />;
+// @ts-expect-error Static data has no remote range control.
+<ExperienceDashboard uri="file" kind="file" data={{}} days={7} />;

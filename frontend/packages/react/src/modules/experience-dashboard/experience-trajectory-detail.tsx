@@ -1,3 +1,4 @@
+import { MiddleEllipsisPath } from '../../components/middle-ellipsis-path/index.js';
 import { Tooltip } from '@arco-design/web-react';
 import { useState } from 'react';
 import type { RefObject } from 'react';
@@ -40,9 +41,6 @@ export function ExperienceTrajectoryDetail({
   const copy = trajectoryDetailLabels();
   const t = experienceLabels();
   const [raw, setRaw] = useState(false);
-  const slash = trajectory.uri.lastIndexOf('/') + 1;
-  const prefix = trajectory.uri.slice(0, slash);
-  const name = trajectory.uri.slice(slash);
   const query = { loading: t.loading, failed: t.failed, retry: t.retry };
   return (
     <ScopedModal
@@ -55,9 +53,8 @@ export function ExperienceTrajectoryDetail({
     >
       <header className="ov-experience-trajectory-detail__header">
         <FileLinkIcon aria-hidden="true" width={12} height={12} />
-        <h2 title={trajectory.uri}>
-          <span>{prefix}</span>
-          <strong>{name}</strong>
+        <h2>
+          <MiddleEllipsisPath text={trajectory.uri} focusable />
         </h2>
         <ExperienceCopyAction value={trajectory.uri} labels={t} />
         {onOpenUri ? (
@@ -133,8 +130,8 @@ export function ExperienceTrajectoryDetail({
           <header className="ov-experience-trajectory-detail__message-heading">
             <h3>{copy.messages}</h3>
             {messages?.archiveUri ? (
-              <p title={messages.archiveUri}>
-                <code>{messages.archiveUri}</code>
+              <p>
+                <MiddleEllipsisPath text={messages.archiveUri} focusable />
               </p>
             ) : null}
           </header>

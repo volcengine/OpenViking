@@ -1,11 +1,11 @@
 import { useTrack } from '../../shared/analytics/use-track.js';
-import type { ExperienceDashboardProps } from './types.js';
+import type { ExperienceViewProps } from './types.js';
 
 /** Each native navigation target has its own event; optional host actions stay optional. */
 export function useDashboardAnalytics({
   onOpenUri,
   onPageChange,
-}: Pick<ExperienceDashboardProps, 'onOpenUri' | 'onPageChange'>) {
+}: Pick<ExperienceViewProps, 'onOpenUri' | 'onPageChange'>) {
   const track = useTrack();
   const open = (
     key: 'experience' | 'trajectory' | 'source' | 'test_material',

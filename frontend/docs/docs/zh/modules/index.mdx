@@ -5,7 +5,7 @@
 | 任务               | 区块                                          | 接入方式                                                                                         |
 | ------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
 | 浏览和编辑文件     | [FileBrowser](./file-browser)                 | 在 `OpenVikingProvider` 配置服务，给容器设置高度。                                               |
-| 独立分析经验       | [ExperienceDashboard](./experience-dashboard) | 应用提供列表、效果和轨迹。通过文件树查看时直接用 FileBrowser。                                   |
+| 独立分析经验       | [ExperienceDashboard](./experience-dashboard) | 传 data 展示已有数据，或传 source 加载。通过文件树查看时直接用 FileBrowser。                     |
 | 对话或执行命令     | [Console](./console)                          | 原生服务可共享 Provider。自定义对话传 `chatOptions.service`，应用自行收发时改传 `conversation`。 |
 | 选择库、空间或用户 | [ScopeCascade](./scope-cascade)               | 已有选项时传 `levels`，自动三级联动时传三个加载函数。                                            |
 
