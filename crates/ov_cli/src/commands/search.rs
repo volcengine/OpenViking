@@ -577,6 +577,8 @@ fn render_search_result_card(
         }
     }
 
+    render_file_size(object, lines);
+
     if render_item_search_details(object, text_width, lines) {
         return;
     }
@@ -608,6 +610,18 @@ fn render_search_result_card(
         for line in content.lines() {
             lines.push(format!("{SEARCH_INDENT}{}", theme::body(line)));
         }
+    }
+}
+
+fn render_file_size(object: Option<&serde_json::Map<String, Value>>, lines: &mut Vec<String>) {
+    if let Some(size) = object
+        .and_then(|object| object.get("size"))
+        .and_then(Value::as_u64)
+    {
+        lines.push(format!(
+            "{SEARCH_INDENT}{}",
+            theme::muted(format!("size: {size} bytes"))
+        ));
     }
 }
 
@@ -991,15 +1005,7 @@ fn render_grep_match_card(
         }
     }
 
-    let size = object
-        .and_then(|object| object.get("size"))
-        .and_then(Value::as_u64)
-        .map(|size| format!("{size} bytes"))
-        .unwrap_or_else(|| "unknown".to_string());
-    lines.push(format!(
-        "{SEARCH_INDENT}{}",
-        theme::muted(format!("size: {size}"))
-    ));
+    render_file_size(object, lines);
 
     let has_context = object.is_some_and(|object| {
         object.contains_key("before_context") || object.contains_key("after_context")
@@ -1140,6 +1146,7 @@ mod tests {
                 "score": 0.3805481195449829,
                 "origin_score": 0.8,
                 "time_score": 0.5,
+                "size": 16384,
                 "abstract": "Entity memories from user's world. Each entity has its own subdirectory including projects, people, concepts, etc."
             }
         ]);
@@ -1149,6 +1156,7 @@ mod tests {
         assert!(rendered.starts_with("1 result\nRanked by relevance\n\n"));
         assert!(rendered.contains("1. memory · Level 1 · semantic 0.800 · time 0.500 · final 0.381"));
         assert!(rendered.contains("viking://user/default/memories/entities/.overview.md"));
+        assert!(rendered.contains("size: 16384 bytes"));
         assert!(rendered.contains("Entity memories from user's world."));
         assert!(!rendered.contains("peop\n   le"));
         assert!(!rendered.contains("context_type  uri"));
@@ -1174,6 +1182,7 @@ mod tests {
             .collect();
 
         assert!(!abstract_lines.is_empty());
+        assert!(!rendered.contains("size:"));
         assert!(rendered.contains("..."));
         for line in rendered.lines() {
             assert!(
@@ -1419,6 +1428,7 @@ mod tests {
                     "uri": "viking://user/default/memories/entities/football_player/cristiano_ronaldo.md",
                     "level": 2,
                     "score": 0.5194366574287415,
+                    "size": 0,
                     "abstract": "- 8 major individual awards\n- 35 career trophies"
                 }
             ],
@@ -1430,6 +1440,7 @@ mod tests {
         let rendered = strip_ansi(&render_search_results_for_table(&results).expect("cards"));
 
         assert!(rendered.contains("1. memory · Level 2 · score 0.519"));
+        assert!(rendered.contains("size: 0 bytes"));
         assert!(rendered.contains(
             "viking://user/default/memories/entities/football_player/cristiano_ronaldo.md"
         ));
@@ -1499,7 +1510,8 @@ mod tests {
         assert!(rendered.contains("2 matches · 1 file scanned"));
         assert!(rendered.contains("1. line 1"));
         assert!(rendered.contains("size: 16384 bytes"));
-        assert!(rendered.contains("size: unknown"));
+        assert!(!rendered.contains("size: unknown"));
+        assert_eq!(rendered.matches("size:").count(), 1);
         assert!(
             rendered.contains("viking://user/haozhe/memories/events/2026/05/26/gent_canoeing.md")
         );

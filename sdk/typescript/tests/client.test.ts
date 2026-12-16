@@ -68,14 +68,17 @@ describe("OpenVikingClient", () => {
       const size = 2 ** 31 + 1;
       const readFileSpy = vi
         .spyOn(fsPromises, "readFile")
-        .mockRejectedValue(new Error("Full dump upload must not call readFile"));
+        .mockRejectedValue(
+          new Error("Full dump upload must not call readFile"),
+        );
       syncBuiltinESMExports();
       try {
         const fetcher = vi.fn<typeof fetch>(async (input, init) => {
           const path = new URL(String(input)).pathname;
           if (path === "/api/v1/pack/backup") {
             expect(JSON.parse(String(init?.body))).toEqual({
-              full: true, wait: false,
+              full: true,
+              wait: false,
               max_part_size: 2048,
             });
             return ok({ task_id: "backup", status: "accepted" });
@@ -90,7 +93,10 @@ describe("OpenVikingClient", () => {
           }
           expect(path).toBe("/api/v1/pack/restore");
           expect(JSON.parse(String(init?.body))).toEqual({
-            full: true, wait: false, manifest_temp_file_id: "shared", part_temp_file_ids: ["a-id", "z-id"],
+            full: true,
+            wait: false,
+            manifest_temp_file_id: "shared",
+            part_temp_file_ids: ["a-id", "z-id"],
           });
           return ok({ task_id: "restore", status: "accepted" });
         });
@@ -98,16 +104,21 @@ describe("OpenVikingClient", () => {
           baseUrl: "https://example.com",
           fetch: fetcher,
         });
-        expect(await client.backupFullOVPack({ maxPartSize: 2048 }))
-          .toEqual({ task_id: "backup", status: "accepted" });
+        expect(await client.backupFullOVPack({ maxPartSize: 2048 })).toEqual({
+          task_id: "backup",
+          status: "accepted",
+        });
         const path = join(directory, "full-dump.json");
         await writeFile(path, "full-dump-data");
         await truncate(path, size);
         const id = await client.uploadFullOVPackFile(path);
-        expect(await client.restoreFullOVPack({
-          "z/part.ovpack": "z-id", "full-dump.json": id, "a/part.ovpack": "a-id",
-        }))
-          .toEqual({ task_id: "restore", status: "accepted" });
+        expect(
+          await client.restoreFullOVPack({
+            "z/part.ovpack": "z-id",
+            "full-dump.json": id,
+            "a/part.ovpack": "a-id",
+          }),
+        ).toEqual({ task_id: "restore", status: "accepted" });
         expect(readFileSpy).not.toHaveBeenCalled();
         expect(fetcher).toHaveBeenCalledTimes(3);
       } finally {
@@ -1019,7 +1030,10 @@ describe("OpenVikingClient", () => {
         const pathname = new URL(String(input)).pathname;
         if (pathname === "/api/v1/pack/export")
           return new Response(
-            JSON.stringify({ status: "ok", result: { task_id: "t1", status: "accepted" } }),
+            JSON.stringify({
+              status: "ok",
+              result: { task_id: "t1", status: "accepted" },
+            }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
         if (pathname === "/api/v1/tasks/t1")
@@ -1091,7 +1105,11 @@ describe("OpenVikingClient", () => {
       ).toBe("viking://resources/imported/docs");
 
       // Path traversal in manifest.json must be rejected before uploading.
-      for (const badName of ["../docs.ovpack", "/etc/passwd", "sub/part-0001.ovpack"]) {
+      for (const badName of [
+        "../docs.ovpack",
+        "/etc/passwd",
+        "sub/part-0001.ovpack",
+      ]) {
         await writeFile(
           join(bundleDir, "manifest.json"),
           JSON.stringify({

@@ -452,12 +452,21 @@ impl HttpClient {
         &self,
         compile_name: &str,
         args: Option<&serde_json::Map<String, Value>>,
+        idempotency_key: Option<&str>,
     ) -> Result<CompileAccepted> {
         let mut body = serde_json::json!({"compile_name": compile_name});
         if let Some(args) = args {
             body["args"] = serde_json::json!(args);
         }
-        self.post("/api/v1/compile", &body).await
+        let Some(key) = idempotency_key else {
+            return self.post("/api/v1/compile", &body).await;
+        };
+        // Override a configured header only for this submission, including gateway retries.
+        let mut client = self.base.clone();
+        let headers = client.extra_headers.get_or_insert_with(Default::default);
+        headers.retain(|name, _| !name.eq_ignore_ascii_case("Idempotency-Key"));
+        headers.insert("Idempotency-Key".into(), key.into());
+        client.post("/api/v1/compile", &body).await
     }
 
     pub async fn create_compile(
@@ -2027,11 +2036,10 @@ impl HttpClient {
         }
 
         let to_path = Path::new(to);
-        let extension = "ovpack";
         let final_path = if to_path.is_dir() {
-            to_path.join(format!("{}.{}", default_name, extension))
-        } else if !to.ends_with(&format!(".{}", extension)) {
-            Path::new(&format!("{}.{}", to, extension)).to_path_buf()
+            to_path.join(format!("{}.ovpack", default_name))
+        } else if !to.ends_with(".ovpack") {
+            Path::new(&format!("{}.ovpack", to)).to_path_buf()
         } else {
             to_path.to_path_buf()
         };
@@ -2959,6 +2967,26 @@ mod tests {
     use tokio::sync::oneshot;
 
     #[tokio::test]
+    async fn full_backup_submits_without_polling() {
+        for max_part_size in [None, Some(2048)] {
+            let (base_url, request_rx) = spawn_request_capture_server().await;
+            let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+            client.backup_full_dump(max_part_size).await.unwrap();
+            let request = request_rx.await.unwrap();
+            assert!(request.starts_with("POST /api/v1/pack/backup HTTP/1.1\r\n"));
+            let (_, body) = request.split_once("\r\n\r\n").unwrap();
+            let mut expected = json!({"full": true, "wait": false});
+            if let Some(size) = max_part_size {
+                expected["max_part_size"] = json!(size);
+            }
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(body).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn admin_group_members_send_singleton_json_to_collection_route() {
         for method in ["PUT", "DELETE"] {
             let (base_url, request_rx) = spawn_request_capture_server().await;
@@ -3298,7 +3326,11 @@ mod tests {
             .unwrap();
         assert_eq!(config.compile_name, compile_name);
         assert_eq!(
-            client.run_compile(compile_name, None).await.unwrap().task_id,
+            client
+                .run_compile(compile_name, None, None)
+                .await
+                .unwrap()
+                .task_id,
             "cmp_2"
         );
         server.await.unwrap();
@@ -3556,147 +3588,43 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn full_dump_client_submits_downloads_and_restores_without_polling() {
-        for mode in ["legacy-zip", "zip", "directory", "manifest"] {
-            full_dump_roundtrip(mode).await;
-        }
-    }
-
-    async fn full_dump_roundtrip(mode: &str) {
-        use sha2::{Digest, Sha256};
-        use std::io::Read;
+    async fn full_restore_uploads_zip_directory_and_manifest_without_polling() {
+        use std::io::Write;
         use std::time::Duration;
-        let backup_id = uuid::Uuid::new_v4().to_string();
-        let name = "accounts/acme/data/part-0001.ovpack";
-        let part = b"account data";
-        let sha = |bytes: &[u8]| hex::encode(Sha256::digest(bytes));
-        let manifest = serde_json::to_vec(&json!({
-            "kind": "openviking.full-dump", "version": 1, "accounts": [],
-            "files": { (name): {"size": part.len(), "sha256": sha(part)} }
-        }))
-        .unwrap();
-        let accepted = json!({
-            "status": "ok", "result": {"task_id": backup_id, "status": "accepted"}
-        });
-        let index = json!({
-            "status": "ok", "result": {"files": [
-                {"path": "full-dump.json", "size": manifest.len(), "sha256": sha(&manifest)},
-                {"path": name, "size": part.len(), "sha256": sha(part)},
-            ]}
-        });
-        let (url, server) = spawn_pack_download_server(vec![
-            (accepted.to_string().into_bytes(), Duration::ZERO),
-            (index.to_string().into_bytes(), Duration::ZERO),
-            (manifest.clone(), Duration::ZERO),
-            (part.to_vec(), Duration::ZERO),
-            (
-                br#"{"status":"ok","result":{"temp_file_id":"shared_manifest"}}"#.to_vec(),
-                Duration::ZERO,
-            ),
-            (
-                br#"{"status":"ok","result":{"temp_file_id":"shared_part"}}"#.to_vec(),
-                Duration::ZERO,
-            ),
-            (
-                br#"{"status":"ok","result":{"task_id":"restore","status":"accepted"}}"#.to_vec(),
-                Duration::ZERO,
-            ),
-        ])
-        .await;
-        let client = HttpClient::new(url, None, None, None, None, 5.0, false, None);
-        let directory = tempfile::tempdir().unwrap();
-        let dump = directory.path().join(if mode.ends_with("zip") {
-            "dump.ovpack"
-        } else {
-            "dump"
-        });
-        let result = client.backup_full_dump(Some(2048)).await.unwrap();
-        assert_eq!(result["task_id"], backup_id);
-        let download = if mode == "legacy-zip" {
-            client
-                .download_full_dump(&backup_id, dump.to_str().unwrap())
-                .await
-        } else {
-            client
-                .download_ovpack_task(&backup_id, dump.to_str().unwrap())
-                .await
-        }
-        .unwrap();
-        assert_eq!(
-            download[if dump.is_dir() { "directory" } else { "path" }],
-            dump.to_str().unwrap()
-        );
-        assert_eq!(directory.path().read_dir().unwrap().count(), 1);
-        if dump.is_dir() {
-            assert_eq!(
-                std::fs::read(dump.join("full-dump.json")).unwrap(),
-                manifest
-            );
-            assert_eq!(std::fs::read(dump.join(name)).unwrap(), part);
-        } else {
-            let mut archive = zip::ZipArchive::new(std::fs::File::open(&dump).unwrap()).unwrap();
-            for (name, expected) in [("full-dump.json", manifest.as_slice()), (name, part.as_slice())] {
-                let mut bytes = Vec::new();
-                archive
-                    .by_name(name)
-                    .unwrap()
-                    .read_to_end(&mut bytes)
-                    .unwrap();
-                assert_eq!(bytes, expected);
-            }
-        }
-        let source = if mode == "manifest" {
-            dump.join("full-dump.json")
-        } else {
-            dump
-        };
-        let result = client
-            .restore_full_dump(source.to_str().unwrap())
-            .await
-            .unwrap();
-        assert_eq!(result["task_id"], "restore");
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn generic_pack_download_publishes_complete_directory_only() {
-        use sha2::{Digest, Sha256};
-        use std::time::Duration;
-        for invalid_size in [false, true] {
-            let id = uuid::Uuid::new_v4().to_string();
-            let manifest = b"manifest";
-            let part = b"part";
-            let sha = |bytes: &[u8]| hex::encode(Sha256::digest(bytes));
-            let index = json!({"status": "ok", "result": {"files": [
-                {"path": "manifest.json", "size": manifest.len(), "sha256": sha(manifest)},
-                {"path": "part-0001.ovpack", "size": part.len() + usize::from(invalid_size), "sha256": sha(part)}
-            ]}});
-            let (url, server) = spawn_pack_download_server(vec![
-                (index.to_string().into_bytes(), Duration::ZERO),
-                (manifest.to_vec(), Duration::ZERO),
-                (part.to_vec(), Duration::ZERO),
-            ])
-            .await;
-            let client = HttpClient::new(url, None, None, None, None, 5.0, false, None);
+        for mode in ["zip", "directory", "manifest"] {
             let directory = tempfile::tempdir().unwrap();
-            let target = directory.path().join("bundle");
-            let result = client
-                .download_ovpack_task(&id, target.to_str().unwrap())
-                .await;
-            if invalid_size {
-                assert!(result.is_err());
-                assert_eq!(directory.path().read_dir().unwrap().count(), 0);
-            } else {
-                assert_eq!(result.unwrap()["file_count"], 2);
-                assert_eq!(
-                    std::fs::read(target.join("manifest.json")).unwrap(),
-                    manifest
-                );
-                assert_eq!(
-                    std::fs::read(target.join("part-0001.ovpack")).unwrap(),
-                    part
-                );
-            }
+            let name = "accounts/acme/data/part-0001.ovpack";
+            let part = b"account data";
+            let manifest = serde_json::to_vec(&json!({
+                "kind": "openviking.full-dump", "version": 1,
+                "files": { (name): {"size": part.len()} }
+            })).unwrap();
+            let dump = directory.path().join("dump");
+            std::fs::create_dir_all(dump.join("accounts/acme/data")).unwrap();
+            std::fs::write(dump.join("full-dump.json"), &manifest).unwrap();
+            std::fs::write(dump.join(name), part).unwrap();
+            let source = match mode {
+                "zip" => {
+                    let path = directory.path().join("dump.ovpack");
+                    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+                    for (name, bytes) in [("full-dump.json", manifest.as_slice()), (name, part.as_slice())] {
+                        zip.start_file(name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
+                        zip.write_all(bytes).unwrap();
+                    }
+                    zip.finish().unwrap();
+                    path
+                }
+                "manifest" => dump.join("full-dump.json"),
+                _ => dump,
+            };
+            let (url, server) = spawn_pack_download_server(vec![
+                (br#"{"status":"ok","result":{"temp_file_id":"shared_manifest"}}"#.to_vec(), Duration::ZERO),
+                (br#"{"status":"ok","result":{"temp_file_id":"shared_part"}}"#.to_vec(), Duration::ZERO),
+                (br#"{"status":"ok","result":{"task_id":"restore","status":"accepted"}}"#.to_vec(), Duration::ZERO),
+            ]).await;
+            let client = HttpClient::new(url, None, None, None, None, 5.0, false, None);
+            let result = client.restore_full_dump(source.to_str().unwrap()).await.unwrap();
+            assert_eq!(result["task_id"], "restore");
             server.await.unwrap();
         }
     }

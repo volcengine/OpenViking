@@ -987,6 +987,7 @@ VLM 的 `model` 填写对应的方舟模型 endpoint ID。`video_fps` 仅用于�
 {
   "bot": {
     "compile": {
+      "worker_concurrency": 3,
       "map_concurrency": 8,
       "shuffle_concurrency": 4,
       "shuffle_batch_size": 4,
@@ -998,12 +999,13 @@ VLM 的 `model` 填写对应的方舟模型 endpoint ID。`video_fps` 仅用于�
 
 | 字段 | 默认值 | 说明 |
 |------|--------|------|
-| `map_concurrency` | 继承 `vlm.max_concurrent` | Map 提取工作并发数 |
-| `shuffle_concurrency` | 继承 `vlm.max_concurrent` | Shuffle 路由工作及 embedding 批次并发数 |
+| `worker_concurrency` | `3` | 单个 Compile 任务的并发工作数，与 `vlm.max_concurrent` 独立 |
+| `map_concurrency` | 继承 `worker_concurrency` | Map 提取工作并发数 |
+| `shuffle_concurrency` | 继承 `worker_concurrency` | Shuffle 路由工作及 embedding 批次并发数 |
 | `shuffle_batch_size` | `4` | 每次 Shuffle 路由请求的主记录数上限；与并发数、字符软预算独立 |
-| `reduce_concurrency` | 继承 `vlm.max_concurrent` | Reduce 工作并发数；同路径候选的最终 merge 复用此值 |
+| `reduce_concurrency` | 继承 `worker_concurrency` | Reduce 工作并发数；同路径候选的最终 merge 复用此值 |
 
-三个并发配置项必须为正整数；省略或设为 `null` 时继承默认值。`shuffle_batch_size` 必须为正整数，省略时为 `4`，不接受 `null`。路由逐条保存合法结果，仅失败记录重新组批重试，最后一次降为单条；每条记录最多尝试三轮。修改后需重启 VikingBot 服务。一个 VikingBot 服务内的所有 Compile 任务仍共享 `vlm.max_concurrent` 限制的模型请求容量，因此提高阶段并发不会突破这一总上限。Embedding 请求另受 embedding 服务的并发限制。恢复任务默认使用相同的 reduce 配置，显式 `--concurrency` 可覆盖恢复并发数。
+并发配置项必须为正整数；阶段配置省略或设为 `null` 时继承 `worker_concurrency`。`shuffle_batch_size` 必须为正整数，省略时为 `4`，不接受 `null`。路由逐条保存合法结果，仅失败记录重新组批重试，最后一次降为单条；每条记录最多尝试三轮。修改后需重启 VikingBot 服务。一个 VikingBot 服务内的所有 Compile 任务仍共享 `vlm.max_concurrent` 限制的模型请求容量，单任务并发与多任务叠加都不会突破这一总上限。Embedding 请求另受 embedding 服务的并发限制。恢复任务默认使用相同的 reduce 配置，显式 `--concurrency` 可覆盖恢复并发数。
 
 Compile 继承模型的 thinking 和 reasoning 配置。模型请求使用有效模型超时配置（`bot.agents.timeout` 或继承的 `vlm.timeout`）。
 
@@ -1687,10 +1689,9 @@ RAGFS 默认使用 Rust binding 模式，通过 Rust 实现直接访问文件系
 | `sqlite_path` | str / null | 使用 `sqlite` 时必填：本地磁盘上共享数据库的绝对路径，不能位于 EFS/NFS | `null` |
 | `operation_timeout_ms` | int | 单次 cache 协调操作的截止时间（毫秒），仅用于 cache，必须为正数 | `5000` |
 
-`watch_leader_provider` 已 deprecated，下个版本移除。未显式指定 coordination provider 时，
-`auto`（默认）在 File WatchStore 下选择 `memory`、MySQL 下选择 `cache`；
-`local` 映射为 `memory`，`cache` 映射为 `cache`。
-迁移时显式设置 `storage.agfs.coordination.provider`，并删除旧字段。
+`watch_leader_provider: auto` 已移除。使用 MySQL、PostgreSQL 或 HTTP 存储且开启 Watch
+调度时，请显式设置 `storage.agfs.coordination.provider`：多节点用 `cache`，单进程用
+`memory`。旧字段的显式值 `local` 和 `cache` 暂时兼容，分别映射为 `memory` 和 `cache`。
 
 ##### 主备存储配置
 
@@ -2420,7 +2421,7 @@ ov add-resource ./docs --exclude "*.tmp"
 | `port` | int | 绑定端口 | `1933` |
 | `auth_mode` | str / null | 内置模式：`"dev"`、`"api_key"`、`"trusted"`、`"oidc"`、`"ldap"`。省略或设为 null 时，有非空 `root_api_key` 则推导为 `api_key`，否则为 `dev`。 | `null` |
 | `root_api_key` | str | `api_key` 模式必填的 Root API Key；`trusted` 模式在所有部署中均必填，包括 localhost，不负责解析普通用户身份 | `null` |
-| `account_store.provider` | str | 完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
+| `account_store.provider` | str | 完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"`、`"sqlite"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"sqlite"` 使用本地持久化数据库。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
 | `account_store.params` | object | Provider 启动参数。不能通过这里覆盖框架注入的 VikingFS 和 File Provider API Key Hash 配置。 | `{}` |
 | `account_store.params.read_only` | bool | 仅 File Provider。只读取 writer 已创建的注册表，启动时不写锁、不初始化、不迁移凭据，并拒绝身份变更。副本数据盘仍保持只读挂载，设置 `reconcile_system_assets_on_startup=false`；开启 `api_key_watch_enabled` 感知 writer 的变更。注册表缺失时拒绝启动。[任务历史清理](#task-history-cleanup)需另行配置。 | `false` |
 | `enable_task_history_cleanup` | bool | 是否在本节点定期清理过期的 Task 和 Compile 历史。 | `true` |
@@ -2438,14 +2439,58 @@ ov add-resource ./docs --exclude "*.tmp"
 | `user_config_defaults.privacy` | object | 用户未显式配置时使用的部署级默认隐私处理策略。 | `mode=off`、`restore=true` |
 | `agent_evolution.enabled` | bool | Agent 进化的集群启动默认值，运行时可由 Account 或 Cluster Admin settings 覆盖。开启时，session commit 可按 session `memory_policy` 生成或更新 cases、trajectories 和 experiences；关闭后已有记忆仍可读取和检索。 | `false` |
 
-MySQL Provider 默认保存高熵 API Key 的带版本 SHA-256 摘要，并通过独立摘要索引
-进行固定成本查询。将 `credential_storage` 设为 `"encrypted"` 可改用 AES-GCM
+MySQL 和 PostgreSQL Provider 默认使用无需密钥的 `credential_storage="hash"`。
+未配置凭证密钥时，新凭证继续保存 `sha256:v1` material 和 SHA256 查询索引，
+启动初始化、创建账号、注册用户和轮换 API Key 均可沿用现有配置。
+显式配置 `credential_lookup_key`（base64 编码的 32 字节密钥）或
+`credential_encryption_key` 后，才通过 HKDF 派生 HMAC-SHA256 查询密钥；
+此时哈希模式的 material 保存带版本的 HMAC，旧 SHA256 凭证通过双候选查询
+和条件轮换继续兼容。配置密钥后所有节点须共用这些密钥，无需修改数据库 schema。
+将 `credential_storage` 设为 `"encrypted"` 可改用 AES-GCM
 可逆加密；此时必须提供 `credential_encryption_key`，其值为 base64 编码的
 32 字节密钥。MySQL 不会持久化 API Key 原文。哈希模式的用户列表只展示 key
 prefix；加密模式可为同一列表工作流解密展示 key。`credential_storage` 仅决定
 新写入凭证的格式，读取时根据每条记录的 `material` 前缀选择解码方式。从加密模式
 迁移到哈希模式时，应保留 `credential_encryption_key`，直到所有旧加密凭证完成
 轮换。`aesgcm:v1` 记录不包含 key id，因此不支持直接替换该加密密钥。
+查询密钥也应保持稳定，直到全部凭证完成迁移或轮换。转换旧哈希 material 会改变
+指纹，使由该指纹授权的 OAuth token 失效。
+
+HTTP 模式下，Task、Watch、Compile 和 Account 统一配置：
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "http",
+      "params": {
+        "base_url": "https://kernel.example.internal",
+        "token": "<部署服务令牌>",
+        "encryption_key": "<原账号凭据密钥>",
+        "http_timeout_seconds": 30
+      }
+    },
+    "agfs": {"coordination": {"provider": "cache", "instance": "default"}}
+  }
+}
+```
+
+示例中的调度协调依赖名为 `default` 的共享缓存实例。HTTP 超时可选，默认 30 秒。
+`encryption_key` 为 Base64 编码的 32 字节密钥；从 SQL Account Store 切换时，
+沿用原账号凭据密钥、数据库和 `service_name`。启用 `meta_store` 后不要再分别选择
+后端；账号策略仍配置在 `server.account_store.bootstrap_default_account` 和
+`server.account_store.params.read_only`。
+
+Account 用配置的密钥读写 AES-GCM 凭据；Task/Watch 从同一个值派生独立的字段密钥。
+新写入的指定敏感字段加密；旧字段无密文标记时按旧格式读取，有标记却无法解密时
+直接报错。回切到旧版 MySQL 客户端时，后者可能无法读取新写入的密文字段。
+
+Account 查询索引使用由账号密钥派生的 HMAC。
+客户端沿用 AccountService 的单摘要协议：HMAC 查询未命中时再查询旧 SHA256 索引，
+条件轮换使用实际读到的摘要执行一次原子 CAS 写入。存量加密凭证和旧 SHA256 哈希
+记录仍可读取，HTTP 协议和数据库表结构保持不变。
+HTTP 存储不在共享客户端配置 account、user、peer 或请求 ID。每次调用通过
+`X-Request-ID` 透传当前日志上下文的请求 ID，没有上下文时生成新 ID，并保留服务鉴权。
 
 安装 MySQL extra 后，通过顶层 `service_name` 配置部署名称。该值会写入每张
 Account Store 表的 `service_name` 列，并在多个 OpenViking 集群共用一个数据库时
@@ -2520,6 +2565,32 @@ PG 凭证存储支持与 MySQL 相同的 `hash` 和 `encrypted` 模式及
 跨实例认证直接读取 PG 最新已提交状态；用户分页及统计使用同一 MVCC 快照。
 已有 File/MySQL 账号数据不会自动迁移。此设置仅替换 Account Store；
 Task、Work 和 Watch 的存储配置分别独立。
+
+SQLite Account Store 适用于单机单个 OpenViking 服务实例：
+
+```json
+{
+  "service_name": "production",
+  "server": {
+    "account_store": {
+      "provider": "sqlite"
+    }
+  }
+}
+```
+
+顶层 `service_name` 必填。可通过 `server.account_store.params` 设置以下参数：
+
+| 参数 | 说明 | 默认值 |
+|------|------|--------|
+| `path` | 本地持久化数据库路径；相对路径按服务启动工作目录解析 | `<storage.workspace>/_system/accounts.db` |
+| `busy_timeout_ms` | 等待数据库锁的超时时间，单位毫秒，必须为正整数 | `5000` |
+| `maxsize` | 数据库连接池上限，必须为正整数 | `10` |
+| `credential_storage` | 凭据存储模式：`hash` 或 `encrypted` | `hash` |
+| `credential_encryption_key` | `encrypted` 模式必填，Base64 编码的 32 字节密钥 | 无 |
+
+数据库文件应放在本地磁盘上。多实例部署使用 MySQL 或 PostgreSQL。
+已有账号数据不会自动迁移；此配置仅影响账号存储。
 
 `redis_mysql` 需要安装 `mysql` extra。`mysql` 部分使用与 MySQL provider
 相同的参数；`cache` 只能包含 `instance`，用于选择顶层

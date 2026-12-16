@@ -2484,11 +2484,7 @@ class AsyncHTTPClient:
         to: str,
         max_part_size: int,
     ) -> str:
-        if (
-            isinstance(max_part_size, bool)
-            or not isinstance(max_part_size, int)
-            or max_part_size <= 0
-        ):
+        if isinstance(max_part_size, bool) or not isinstance(max_part_size, int) or max_part_size <= 0:
             raise ValueError("max_part_size must be a positive integer")
         out_dir = Path(to)
         if out_dir.is_file():
@@ -2641,29 +2637,6 @@ class AsyncHTTPClient:
             ],
         }
         return self._handle_response(await self._request("POST", "/api/v1/pack/restore", json=body))
-
-    async def get_full_ovpack_index(self, task_id: str) -> Dict[str, Any]:
-        """Get the file index of a completed full backup."""
-        return self._handle_response(
-            await self._request("GET", f"/api/v1/pack/download/{quote(task_id, safe='')}")
-        )
-
-    async def download_full_ovpack_file(
-        self, task_id: str, position: int, to: str, *, sha256: str
-    ) -> str:
-        """Download one indexed file and verify its SHA-256 before publishing it."""
-        if position < 0 or len(sha256) != 64:
-            raise ValueError("Full dump file requires a valid position and SHA-256 checksum")
-        path = Path(to)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        await self._stream_to_file(
-            "GET",
-            f"/api/v1/pack/download/{quote(task_id, safe='')}/"
-            + ("manifest" if position == 0 else f"parts/{position}"),
-            path,
-            expected_sha256=sha256,
-        )
-        return str(path)
 
     async def import_ovpack(
         self,
@@ -4180,16 +4153,6 @@ class SyncHTTPClient:
 
     def upload_full_ovpack_file(self, file_path: str) -> str:
         return run_async(self._async_client.upload_full_ovpack_file(file_path))
-
-    def get_full_ovpack_index(self, task_id: str) -> Dict[str, Any]:
-        return run_async(self._async_client.get_full_ovpack_index(task_id))
-
-    def download_full_ovpack_file(
-        self, task_id: str, position: int, to: str, *, sha256: str
-    ) -> str:
-        return run_async(
-            self._async_client.download_full_ovpack_file(task_id, position, to, sha256=sha256)
-        )
 
     def import_ovpack(
         self,

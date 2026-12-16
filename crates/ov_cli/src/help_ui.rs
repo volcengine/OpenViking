@@ -14,7 +14,7 @@ use crate::{
 };
 
 const BOX_WIDTH: usize = 74;
-const COMMAND_WIDTH: usize = 17;
+const COMMAND_WIDTH: usize = 16;
 const COMMAND_HELP_LEFT_WIDTH: usize = 34;
 
 #[derive(Debug, Clone, Copy)]
@@ -85,18 +85,17 @@ const CONFIG_STATUS: &[HelpCommand] = help_commands![
 ];
 
 const IMPORT_EXPORT_SESSIONS: &[HelpCommand] = help_commands![
-    "import",
-    "export",
-    "backup",
-    "download-full",
-    "restore",
-    "snapshot",
-    "session",
-    "privacy"
+    "import", "export", "backup", "restore", "snapshot", "session", "privacy"
 ];
 
-const INTERACTIVE_ADMIN: &[HelpCommand] =
-    help_commands!["tui", "chat", "compile", "admin", "system", "reindex",];
+const INTERACTIVE_ADMIN: &[HelpCommand] = help_commands![
+    "tui",
+    "chat",
+    "compile",
+    "admin",
+    "system",
+    "reindex",
+];
 
 const HELP_SECTIONS: &[HelpSection] = &[
     HelpSection {
@@ -893,26 +892,14 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
         ],
         next_steps: &[
             HelpItem {
-                label: "ov download-full <task-id> ./full-dump.ovpack --sudo",
-                description: "Download a full backup after its task completes.",
+                label: "ov task status <task-id> --sudo",
+                description: "Check the full backup task status.",
             },
             HelpItem {
                 label: "ov restore ./openviking-backup.ovpack",
                 description: "Restore an ordinary OVPack backup.",
             },
         ],
-    },
-    CommandHelpSpec {
-        path: &["download-full"],
-        purpose: "Download a completed full backup as one .ovpack file (ROOT only).",
-        examples: &[HelpItem {
-            label: "ov download-full <task-id> ./full-dump.ovpack --sudo",
-            description: "Verify the downloaded parts and save them as one .ovpack file.",
-        }],
-        next_steps: &[HelpItem {
-            label: "ov restore ./full-dump.ovpack --full --sudo",
-            description: "Submit a full restore with writers stopped.",
-        }],
     },
     CommandHelpSpec {
         path: &["import"],
@@ -988,15 +975,23 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["compile"],
-        purpose: "Use a VikingBot Skill to transform materials into reports, JSON, Wiki pages or other Skill-defined files, or `ov compile memory` to consolidate existing memories in place.",
+        purpose: "Compile materials with a VikingBot Skill, manage configurations and schedules, inspect runs, or use `ov compile memory` to consolidate existing memories in place.",
         examples: &[
             HelpItem {
                 label: "ov compile create --compile-name weekly-wiki --from viking://resources/weekly --to viking://resources/wiki --skill viking://agent/skills/monthly_wiki",
                 description: "Save the inputs for the weekly Wiki.",
             },
             HelpItem {
-                label: "ov compile --compile-name weekly-wiki",
-                description: "Run the saved Wiki configuration.",
+                label: "ov compile --compile-name weekly-wiki --idempotency-key weekly-wiki:2026-12-15",
+                description: "Reuse this key only when retrying the same run.",
+            },
+            HelpItem {
+                label: "ov compile update weekly-wiki --auto-update false",
+                description: "Pause scheduled runs and keep the schedule.",
+            },
+            HelpItem {
+                label: "ov compile runs list weekly-wiki --limit 5",
+                description: "Show the five most recent runs.",
             },
             HelpItem {
                 label: "ov compile memory",
@@ -1775,16 +1770,10 @@ fn global_options_for(spec: &CommandHelpSpec) -> Vec<RenderedHelpItem> {
         spec.path,
         ["config", "add", "ov-service"] | ["config", "add", "custom"] | ["config", "edit"]
     );
-    let include_sudo = spec.path.starts_with(&["admin"])
-        || matches!(
-            spec.path,
-            ["system"]
-                | ["system", "backend"]
-                | ["reindex"]
-                | ["backup"]
-                | ["download-full"]
-                | ["restore"]
-        );
+    let include_sudo = matches!(
+        spec.path,
+        ["admin"] | ["system"] | ["system", "backend"] | ["reindex"] | ["backup"] | ["restore"]
+    );
 
     let mut root = Cli::command();
     root.build();
@@ -2036,6 +2025,9 @@ fn localized_command_purpose(spec: &CommandHelpSpec, language: Language) -> &str
         return spec.purpose;
     }
     match spec.path {
+        ["compile"] => {
+            "用 VikingBot 技能编译资料，管理编译配置与调度，查看运行历史，或原地整理记忆。"
+        }
         ["config"] => "添加、编辑、删除、显示、验证或切换 OpenViking CLI 配置。",
         ["config", "show"] => "显示当前 CLI 配置，并隐藏敏感信息。",
         ["config", "validate"] => "解析当前配置，并探测 OpenViking 服务器。",
@@ -2071,6 +2063,11 @@ fn localized_help_item_description<'a>(
         return description;
     }
     match label {
+        "ov compile update weekly-wiki --auto-update false" => "暂停自动更新并保留调度计划。",
+        "ov compile runs list weekly-wiki --limit 5" => "查看最近五次运行。",
+        "ov compile --compile-name weekly-wiki --idempotency-key weekly-wiki:2026-12-15" => {
+            "仅在重试同一次编译时复用相同的幂等键。"
+        }
         "ov config" => "打开交互式配置管理。",
         "ov config validate" => "验证当前配置。",
         "show" => "显示当前配置，并隐藏敏感信息。",
@@ -2517,7 +2514,6 @@ fn localized_command_description<'a>(
         "import" => "导入 .ovpack",
         "export" => "导出为 .ovpack",
         "backup" => "备份公共范围；--full 全量备份所有账号（仅 ROOT，先停止写入）",
-        "download-full" => "下载已完成的全量备份（仅 ROOT）",
         "restore" => "恢复公共范围；--full 全量恢复所有账号（仅 ROOT，需先停止写入）",
         "snapshot" => "管理工作区快照",
         "tui" => "打开交互式浏览器",

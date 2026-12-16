@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from vikingbot.agent.tools.base import ToolContext
 from vikingbot.agent.tools.compile import CompileChildTool
 from vikingbot.agent.tools.filesystem import WriteFileTool
+from vikingbot.agent.tools.shell import ExecTool
 from vikingbot.bus.queue import MessageBus
 from vikingbot.compile import pipeline as compile_pipeline
 from vikingbot.compile import simple
@@ -27,6 +28,7 @@ from vikingbot.compile.ops import finalize
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.pipeline import Pipeline
+from vikingbot.compile.pipeline_agent import worker_tools
 from vikingbot.compile.pipeline_io import PipelineResume
 from vikingbot.compile.plan import Contract, PlanProposal, Routing, Transform, parse_plan
 from vikingbot.compile.renderer import RenderedBundle
@@ -71,8 +73,19 @@ class Provider(LLMProvider):
         raise AssertionError("A test response must be configured")
 
 
+SKILL_MD = (
+    "---\nname: wiki\ndescription: Compile fixture Skill\n---\n"
+    "Write Markdown with original source citations.\n"
+)
+
+
+def skill_file(path, content):
+    uri = f"viking://agent/skills/wiki/{path}"
+    return {"path": path, "uri": uri, "size": len(content), "sha256": content_hash(content)}
+
+
 @pytest.fixture
-async def pipeline(tmp_path):
+async def pipeline(tmp_path, monkeypatch):
     config = Config()
     key = SessionKey(type="cli", channel_id="test", chat_id="markdown")
     sandbox = DirectBackend(config.sandbox, key, tmp_path)
@@ -84,7 +97,17 @@ async def pipeline(tmp_path):
         read_raw=AsyncMock(return_value="source fact"),
         download_bytes=AsyncMock(side_effect=NotFoundError("file")),
         batch_write=AsyncMock(return_value={"created": ["viking://resources/wiki/topic.md"]}),
+        get_skill=AsyncMock(
+            return_value={
+                "root_uri": "viking://agent/skills/wiki",
+                "content": SKILL_MD,
+                "revision": "test",
+                "content_sha256": content_hash(SKILL_MD),
+                "files": [skill_file("SKILL.md", SKILL_MD.encode())],
+            }
+        ),
     )
+    monkeypatch.setattr(VikingClient, "create", AsyncMock(return_value=client))
     manager = SimpleNamespace(
         get_sandbox=AsyncMock(return_value=sandbox), to_workspace_id=lambda key: "test"
     )
@@ -111,11 +134,12 @@ async def pipeline(tmp_path):
             skill="viking://agent/skills/wiki",
             instruction="Compile facts.",
         ),
-        skill="Write Markdown with original source citations.",
+        skill=SKILL_MD,
         usage={},
     )
     pipeline.contract = contract()
     pipeline.timestamp = "2026-11-14T00:00:00Z"
+    pipeline.skill_dir = ".remote-skill/test/wiki"
     yield pipeline
     await sandbox.stop()
 
@@ -605,6 +629,14 @@ async def test_unread_skill_file_skips_the_whole_package(pipeline):
     assert task.result.created == task.result.updated == task.result.unchanged == []
     assert task.result.page_count == 0
     pipeline.client.stat.assert_not_awaited()
+
+
+async def test_a_skill_package_target_is_never_given_a_pipeline_written_root_index(pipeline):
+    pipeline.skill_target = True
+    pipeline.contract = pipeline.contract.model_copy(update={"root_index": True})
+    index = Document("index.md", "index.md")
+    assert not pipeline.writes_root_index
+    assert pipeline.without_root_index([index]) == [index]
 
 
 async def test_complex_publish_preserves_receipts_across_conflict_retries(pipeline):
@@ -1379,3 +1411,31 @@ async def test_complex_resume_across_map_and_reduce_failures(
     assert result.created == [b] and result.unchanged == [a]
     assert calls == [("map", "b.md"), "route", ("reduce", "b.md")]
     assert targets[b].endswith(b"Updated source fact")
+
+
+@pytest.mark.asyncio
+async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
+    pipeline.loop.config.sandbox.backends.direct.allow_compile_exec = True
+    if pipeline.loop.tools.get("exec") is None:
+        pipeline.loop.tools.register(ExecTool())
+    script = b"print('page')\n"
+    pipeline.client.get_skill.return_value["files"].append(
+        skill_file("scripts/write_wiki.py", script)
+    )
+    pipeline.client.download_bytes = AsyncMock(
+        side_effect=lambda uri: SKILL_MD.encode() if uri.endswith("SKILL.md") else script
+    )
+
+    await pipeline.prepare_skill()
+    await pipeline.prepare_skill()  # a second call reuses the task's Skill
+    first, reader = await worker_tools(pipeline, "out", {}, {})
+
+    # One activation, one confirmation and one download for the whole task, not per worker.
+    assert pipeline.client.get_skill.await_count == 2
+    assert pipeline.client.download_bytes.await_count == 1
+    assert not first.has("exec") and reader is not None
+    assert (
+        await pipeline.files.sandbox.read_file_bytes(f"{pipeline.skill_dir}/scripts/write_wiki.py")
+        == script
+    )
+    await pipeline.close()

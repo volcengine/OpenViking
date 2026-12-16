@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -30,7 +29,7 @@ func (c *Client) ExportOVPack(ctx context.Context, uri, to string, opts *PackOpt
 			"max_part_size":   opts.MaxPartSize,
 		}, to)
 	}
-	outPath := packOutputPath(to, uri, "export", ".ovpack")
+	outPath := packOutputPath(to, uri, "export")
 	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/export", map[string]any{
 		"uri":             NormalizeURI(uri),
 		"include_vectors": includeVectors,
@@ -47,7 +46,7 @@ func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions)
 			"max_part_size":   opts.MaxPartSize,
 		}, to)
 	}
-	outPath := packOutputPath(to, "", "openviking-backup", ".ovpack")
+	outPath := packOutputPath(to, "", "openviking-backup")
 	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/backup", map[string]any{
 		"include_vectors": includeVectors,
 	}, outPath, "")
@@ -103,38 +102,11 @@ func (c *Client) RestoreFullOVPack(ctx context.Context, uploads map[string]strin
 	return result, err
 }
 
-type FullOVPackFile struct {
-	Path         string `json:"path"`
-	Size         int64  `json:"size"`
-	SHA256       string `json:"sha256"`
-	DownloadPath string `json:"download_path"`
-}
-
-// GetFullOVPackIndex lists the files of a completed full backup in download order.
-func (c *Client) GetFullOVPackIndex(ctx context.Context, taskID string) ([]FullOVPackFile, error) {
-	var index struct {
-		Files []FullOVPackFile `json:"files"`
-	}
-	err := c.doJSON(ctx, http.MethodGet, "/api/v1/pack/download/"+url.PathEscape(taskID), nil, nil, &index)
-	return index.Files, err
-}
-
-// DownloadFullOVPackFile verifies the supplied SHA-256 before publishing one file.
-func (c *Client) DownloadFullOVPackFile(ctx context.Context, taskID string, position int, to, expectedSHA256 string) error {
-	if position < 0 || len(expectedSHA256) != sha256.Size*2 {
-		return errors.New("openviking: full dump file requires a SHA-256 checksum")
-	}
-	path := fmt.Sprintf("/api/v1/pack/download/%s/manifest", url.PathEscape(taskID))
-	if position > 0 {
-		path = fmt.Sprintf("/api/v1/pack/download/%s/parts/%d", url.PathEscape(taskID), position)
-	}
-	return c.downloadPackArtifactWithRetry(ctx, path, to, expectedSHA256)
-}
-
-func packOutputPath(to, uri, fallback, extension string) string {
+func packOutputPath(to, uri, fallback string) string {
 	if to == "" {
 		to = "."
 	}
+	out := to
 	if info, err := os.Stat(to); err == nil && info.IsDir() {
 		name := fallback
 		if uri != "" {
@@ -143,12 +115,11 @@ func packOutputPath(to, uri, fallback, extension string) string {
 				name = last
 			}
 		}
-		return filepath.Join(to, name+extension)
+		out = filepath.Join(to, name+".ovpack")
+	} else if !strings.HasSuffix(out, ".ovpack") {
+		out += ".ovpack"
 	}
-	if !strings.HasSuffix(to, extension) {
-		to += extension
-	}
-	return to
+	return out
 }
 
 func (c *Client) downloadPack(

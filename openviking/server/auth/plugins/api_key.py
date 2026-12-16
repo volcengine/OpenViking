@@ -21,9 +21,6 @@ _API_KEY_ROOT_ALLOWED_PATHS = {
     "/api/v1/system/status",
     "/api/v1/system/wait",
     "/api/v1/debug/health",
-    "/api/v1/pack/backup-full",
-    "/api/v1/pack/restore-full",
-    "/api/v1/pack/upload-full",
 }
 _API_KEY_ROOT_ALLOWED_PREFIXES = (
     "/api/v1/admin",
@@ -37,11 +34,6 @@ def _api_key_root_can_access_path(path: str) -> bool:
     if path in _API_KEY_ROOT_ALLOWED_PATHS:
         return True
     if re.fullmatch(
-        r"/api/v1/pack/download-full/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:/[0-9]+)?",
-        path,
-    ):
-        return True
-    if re.fullmatch(
         r"/api/v1/pack/download/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
         r"(?:/manifest|/parts/[0-9]+)?",
         path,
@@ -52,23 +44,23 @@ def _api_key_root_can_access_path(path: str) -> bool:
     return False
 
 
-async def root_pack_check_path(request: Request) -> str:
-    """Authorize shared full-mode requests with the existing full-route policy."""
+async def root_can_access_full_pack(request: Request) -> bool:
+    """Allow ROOT full backup, restore and purpose-scoped uploads."""
     path = request.url.path
     if request.method != "POST":
-        return path
+        return False
     if path in {"/api/v1/pack/backup", "/api/v1/pack/restore"}:
         try:
             body = await request.json()
         except ValueError:
-            return path
+            return False
         if isinstance(body, dict) and body.get("full") is True:
-            return f"{path}-full"
+            return True
     elif path == "/api/v1/resources/temp_upload":
         form = await request.form()
         if form.get("purpose") == "full_dump":
-            return "/api/v1/pack/upload-full"
-    return path
+            return form.get("upload_mode") == "shared"
+    return False
 
 
 def _remove_header(request: Request, name: bytes) -> None:
@@ -211,16 +203,21 @@ class ApiKeyAuthPlugin(AuthPlugin):
     async def initialize(self, app, service, config) -> None:
         if not config.root_api_key or config.root_api_key == "":
             raise RuntimeError("api_key mode requires root_api_key")
+        cluster_config = get_openviking_config()
         manager = build_api_key_manager(
             root_key=config.root_api_key,
             viking_fs=service.viking_fs,
             api_key_hashing_enabled=config.api_key_hashing_enabled,
             service_name=app.state.service_name,
+            workspace=cluster_config.storage.workspace,
             account_store_provider=config.account_store.provider,
             account_store_params=config.account_store.params,
             account_store_watch_enabled=config.api_key_watch_enabled,
             account_store_watch_interval_seconds=config.api_key_watch_interval_seconds,
-            bootstrap_default_account=has_valid_cluster_resources(get_openviking_config()),
+            bootstrap_default_account=(
+                config.account_store.bootstrap_default_account
+                and has_valid_cluster_resources(cluster_config)
+            ),
             issue_user_keys=True,
         )
         await manager.load()

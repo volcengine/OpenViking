@@ -7,10 +7,10 @@ import tempfile
 from typing import Literal, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.responses import Response as FastAPIResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 from starlette.background import BackgroundTask
 
 from openviking.core.path_variables import resolve_path_variables
@@ -34,87 +34,6 @@ from openviking_cli.exceptions import (
 )
 
 router = APIRouter(prefix="/api/v1/pack", tags=["pack"])
-
-
-class FullDumpBackupRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    max_part_size: Optional[int] = None
-
-
-class FullDumpUpload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    path: str = Field(min_length=1, max_length=1024)
-    temp_file_id: str = Field(min_length=1, max_length=128)
-
-
-class FullDumpRestoreRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    files: list[FullDumpUpload] = Field(min_length=1, max_length=100_000)
-
-
-@router.post("/backup-full", status_code=202)
-@require_auth_role(Role.ROOT)
-async def backup_full_dump(
-    request: Request,
-    body: Optional[FullDumpBackupRequest] = None,
-    ctx: RequestContext = Depends(get_request_context),
-):
-    result = await get_service().pack_tasks.submit(
-        "backup_full", {"max_part_size": body.max_part_size if body else None}, ctx
-    )
-    return Response(status="ok", result=result)
-
-
-@router.post("/upload-full")
-@require_auth_role(Role.ROOT)
-async def upload_full_dump_file(
-    request: Request,
-    file: UploadFile = File(...),
-    ctx: RequestContext = Depends(get_request_context),
-):
-    # The transport path comes from the restore request, never the multipart filename.
-    file.filename = "full-dump-part"
-    upload_id = await get_service().pack_tasks.upload_full_file(file, ctx)
-    return Response(status="ok", result={"temp_file_id": upload_id})
-
-
-@router.post("/restore-full", status_code=202)
-@require_auth_role(Role.ROOT)
-async def restore_full_dump(
-    request: Request,
-    body: FullDumpRestoreRequest,
-    ctx: RequestContext = Depends(get_request_context),
-):
-    result = await get_service().pack_tasks.submit("restore_full", body.model_dump(), ctx)
-    return Response(status="ok", result=result)
-
-
-@router.get("/download-full/{task_id}")
-@require_auth_role(Role.ROOT)
-async def download_full_dump_index(
-    request: Request,
-    task_id: str,
-    ctx: RequestContext = Depends(get_request_context),
-):
-    result = await get_service().pack_tasks.full_index(task_id, ctx)
-    return Response(status="ok", result=result)
-
-
-@router.get("/download-full/{task_id}/{position}")
-@require_auth_role(Role.ROOT)
-async def download_full_dump_file(
-    request: Request,
-    task_id: str,
-    position: int,
-    ctx: RequestContext = Depends(get_request_context),
-):
-    size, stream = await get_service().pack_tasks.download_full_file(task_id, position, ctx)
-    return StreamingResponse(
-        stream, media_type="application/octet-stream", headers={"Content-Length": str(size)}
-    )
 
 
 class ExportRequest(BaseModel):
@@ -291,6 +210,12 @@ async def backup_ovpack(
     if body is not None and body.full:
         if ctx.role != Role.ROOT:
             raise PermissionDeniedError("Full dump requires ROOT")
+        if "wait" in body.model_fields_set and body.wait:
+            raise InvalidArgumentError("Full backup is asynchronous; wait must be false.")
+        if "include_vectors" in body.model_fields_set and not body.include_vectors:
+            raise InvalidArgumentError(
+                "Full backup always includes vectors; include_vectors must be true."
+            )
         result = await service.pack_tasks.submit(
             "backup_full", {"max_part_size": body.max_part_size}, ctx
         )
@@ -418,10 +343,16 @@ async def restore_ovpack(
     if body.full:
         if ctx.role != Role.ROOT:
             raise PermissionDeniedError("Full dump requires ROOT")
+        if "wait" in body.model_fields_set and body.wait:
+            raise InvalidArgumentError("Full restore is asynchronous; wait=true is not supported")
+        if body.on_conflict is not None or body.vector_mode is not None:
+            raise InvalidArgumentError("Full restore does not support on_conflict or vector_mode")
         if (
             body.temp_file_id is not None
             or body.manifest_temp_file_id is None
             or body.part_temp_file_ids is None
+            or not body.manifest_temp_file_id.strip()
+            or any(not item.strip() for item in body.part_temp_file_ids)
         ):
             raise InvalidArgumentError(
                 "Full restore requires manifest_temp_file_id and part_temp_file_ids"
@@ -485,10 +416,10 @@ async def download_ovpack(
     request: Request, task_id: str, ctx: RequestContext = Depends(get_request_context)
 ):
     handler = get_service().pack_tasks
-    index = await handler.artifact_index(task_id, ctx)
-    if index is not None:
-        return Response(status="ok", result=index)
-    filename, size, stream = await handler.download(task_id, ctx)
+    artifact = await handler.download_artifact(task_id, ctx)
+    if isinstance(artifact, dict):
+        return Response(status="ok", result=artifact)
+    filename, size, stream = artifact
     return StreamingResponse(
         stream,
         media_type="application/zip",

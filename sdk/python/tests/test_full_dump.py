@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 
-import hashlib
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -11,7 +11,7 @@ from openviking_sdk import AsyncHTTPClient, SyncHTTPClient
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
-async def test_full_dump_clients(tmp_path, client_type):
+async def test_full_backup_and_restore_submit_without_polling(client_type, tmp_path):
     calls = []
 
     def handle(request):
@@ -22,8 +22,6 @@ async def test_full_dump_clients(tmp_path, client_type):
                 "wait": False,
                 "max_part_size": 2048,
             }
-        elif request.url.path.endswith("/download/task/manifest"):
-            return httpx.Response(200, content=b"full-dump-file")
         elif request.url.path == "/api/v1/resources/temp_upload":
             assert b"full-dump-file" in request.content
             assert b"full_dump" in request.content and b"shared" in request.content
@@ -51,8 +49,8 @@ async def test_full_dump_clients(tmp_path, client_type):
 
         assert (await call(client.backup_full_ovpack(max_part_size=2048)))["task_id"] == "task"
         path = str(tmp_path / "nested" / "full-dump.json")
-        sha = hashlib.sha256(b"full-dump-file").hexdigest()
-        await call(client.download_full_ovpack_file("task", 0, path, sha256=sha))
+        Path(path).parent.mkdir(parents=True)
+        Path(path).write_bytes(b"full-dump-file")
         upload = await call(client.upload_full_ovpack_file(path))
         assert (
             await call(
@@ -63,7 +61,6 @@ async def test_full_dump_clients(tmp_path, client_type):
         )["status"] == "accepted"
         assert calls == [
             "/api/v1/pack/backup",
-            "/api/v1/pack/download/task/manifest",
             "/api/v1/resources/temp_upload",
             "/api/v1/pack/restore",
         ]

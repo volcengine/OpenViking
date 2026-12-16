@@ -14,7 +14,11 @@ contain secrets from settings and MCP connections; protect them like source stor
 Full mode uses the same upload, download, backup and restore endpoints as account
 bundles, and requires ROOT. Both full submissions return HTTP 202 with
 `{"status":"ok","result":{"task_id":"…","status":"accepted"}}`. Query the task
-explicitly; full submission never waits for execution, regardless of `wait`.
+explicitly; full submission never waits for execution.
+
+For full backup, omitted `wait` and `include_vectors` select asynchronous
+execution with vectors. Explicit `wait=true` or `include_vectors=false` is
+rejected with HTTP 400; `wait=false` and `include_vectors=true` are accepted.
 
 | Method | Path | Input or result |
 |---|---|---|
@@ -29,9 +33,8 @@ explicitly; full submission never waits for execution, regardless of `wait`.
 For full restore, upload `full-dump.json` as the manifest and order all other
 upload IDs by their relative paths in ascending ASCII order. The server derives
 the paths from the manifest and checks the part count. All uploads must finish
-before submitting either account or full restore. The previous `backup-full`,
-`download-full`, `upload-full` and `restore-full` routes remain compatibility
-entry points; they share the same task and transfer implementation.
+before submitting either account or full restore. Full restore rejects explicit
+`wait=true`, `on_conflict` and `vector_mode`; omit these fields or use `wait=false`.
 
 When using HTTP directly, download each indexed file and check its SHA-256. Keep
 the relative paths when storing or restoring `full-dump.json` and its referenced account bundles. Backup
@@ -58,22 +61,15 @@ stopped until the original task terminates and retry with the same unchanged dum
 ```bash
 ov backup --full --sudo --max-part-size 256MB
 ov task status <backup-task-id> --sudo
-# After the backup task completes:
-ov download <backup-task-id> ./full-dump.ovpack --sudo
+# Retrieve the completed backup through the HTTP file endpoints above.
 ov restore ./full-dump.ovpack --full --sudo
 ov task status <restore-task-id> --sudo
 ```
 
-`--sudo` selects the configured `root_api_key`. `download` verifies each
-part and writes a single `.ovpack` at a new path. The archive uses ZIP/ZIP64 with
-stored entries for `full-dump.json` and the account bundles. Use `restore --full`
-to restore it; the CLI uploads the entries individually. `download` supports
-`--max-download-mbps` (default 20 MB/s, 0 unlimited).
-
-`ov download <task-id> ./backup-directory` also saves either kind of bundle as a
-directory. Restore an account directory with `ov restore ./backup-directory`;
-restore a full directory with `ov restore ./backup-directory --full --sudo`.
-`download-full` remains available for the single-file full dump output.
+`--sudo` selects the configured `root_api_key`. Full restore accepts a directory,
+its `full-dump.json`, or a stored ZIP/ZIP64 `.ovpack` containing that manifest and
+the account bundles. The CLI validates the inventory and uploads entries individually.
+For a directory, use `ov restore ./backup-directory --full --sudo`.
 
 SDK backup methods return the task; restore methods take a map of relative paths
 to IDs from the dedicated upload method and return the restore task. Query either
@@ -81,9 +77,9 @@ task with the existing task status method.
 
 | SDK | Backup / restore | File transfer |
 |---|---|---|
-| Python | `backup_full_ovpack(max_part_size=…)`, `restore_full_ovpack(uploads)` | `get_full_ovpack_index`, `download_full_ovpack_file`, `upload_full_ovpack_file` |
-| Go | `BackupFullOVPack(ctx, maxPartSize)`, `RestoreFullOVPack(ctx, uploads)` | `GetFullOVPackIndex`, `DownloadFullOVPackFile`, `UploadFullOVPackFile` |
-| TypeScript | `backupFullOVPack({maxPartSize})`, `restoreFullOVPack(uploads)` | `getFullOVPackIndex`, `downloadFullOVPackFile`, `uploadFullOVPackFile` |
+| Python | `backup_full_ovpack(max_part_size=…)`, `restore_full_ovpack(uploads)` | `upload_full_ovpack_file` |
+| Go | `BackupFullOVPack(ctx, maxPartSize)`, `RestoreFullOVPack(ctx, uploads)` | `UploadFullOVPackFile` |
+| TypeScript | `backupFullOVPack({maxPartSize})`, `restoreFullOVPack(uploads)` | `uploadFullOVPackFile` |
 
 Go uses the server default part size when `maxPartSize` is zero.
 TypeScript file upload uses `fs.openAsBlob` (Node.js 20+).

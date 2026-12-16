@@ -36,7 +36,11 @@ describe("OpenClaw configuration migration", () => {
   });
 
   it("points retired tool filters to host policy", () => {
-    expect(parse({ enabledTools: ["memory"] }).notices.join(" ")).toContain("mcp.servers.openviking.toolFilter");
+    const notice = parse({ enabledTools: ["memory"] }).notices.join(" ");
+    expect(notice).toContain("mcp.servers.openviking.toolFilter");
+    for (const name of ["openviking__rm", "openviking__mv", "openviking__forget"]) {
+      expect(notice).toContain(name);
+    }
   });
 
   it("keeps explicit peer roles and legacy person, and rejects invalid roles", () => {

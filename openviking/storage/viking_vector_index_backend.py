@@ -93,6 +93,7 @@ RETRIEVAL_OUTPUT_FIELDS = [
     "active_count",
     "updated_at",
     "search_tags",
+    "description",
 ]
 
 LOOKUP_OUTPUT_FIELDS = [

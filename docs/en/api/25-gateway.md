@@ -6,7 +6,7 @@ Model clients do not call these endpoints. They use a gateway key on `/gateway/v
 
 ## Credentials and account scope {#credentials-and-account-scope}
 
-Every management request carries an OpenViking API key in `X-API-Key` or `Authorization: Bearer`. The gateway asks OpenViking which account, user and role the key belongs to, and caches the answer for up to 30 seconds. Local dev mode needs no key; the caller is always the root identity `default/default`. The gateway does not support trusted authentication.
+Every management request carries an OpenViking API key in `X-API-Key` or `Authorization: Bearer`; an `Authorization` header with another scheme carries no key, and two different keys get 401 `credential_conflict`. The gateway asks OpenViking which account, user and role the key belongs to, and caches the answer for up to 30 seconds. Local dev mode needs no key; the caller is always the root identity `default/default`. The gateway does not support trusted authentication.
 
 Upstreams and context profiles (called `policies` in the API) belong to an account and are shared by its users. A request acts on the caller's account by default. Root can name another account with the `account_id` query parameter; admins and users can only reach their own account.
 
@@ -363,6 +363,7 @@ Check `reason`, not the text of `detail`. When the server does not have the gate
 | HTTP | `reason` | Meaning and fix |
 | --- | --- | --- |
 | 401 | `management_key_invalid` | The management key is wrong. Ask the deployer for the current one, or see [Lost the management key](../guides/22-gateway-operations.md#lost-the-management-key). |
+| 401 | `credential_conflict` | `X-API-Key` and `Authorization: Bearer` carry different keys. Send one key, or the same key in both. |
 | 403 | `management_key_required` | A management key is set, and changing upstreams or context profiles requires it. |
 | 401 | `openviking_http_401` | OpenViking rejected the API key. Use a currently valid key. |
 | 401 | `openviking_identity_missing` | OpenViking returned no user for this key. |
@@ -390,6 +391,7 @@ An error the gateway produces on a model route (`/gateway/v1/*`, `/gateway/api/v
 | Status | Reason | Origin | Meaning |
 | --- | --- | --- | --- |
 | 401 | `gateway_key_invalid` | gateway | The gateway key is missing, wrong or revoked. |
+| 401 | `credential_conflict` | gateway | `X-API-Key` and `Authorization: Bearer` carry different keys. |
 | 401 | `openviking_key_invalid` | openviking | OpenViking rejected the OpenViking API key the client sent, or the one behind the gateway key. |
 | 401 | `openviking_identity_missing` | openviking | OpenViking returned no identity for the key. |
 | 402 | `openviking_not_ordered` | openviking | OpenViking service is not ordered for the key. |

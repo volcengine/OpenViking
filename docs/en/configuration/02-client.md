@@ -327,6 +327,21 @@ The `ov` CLI directly uses only a small set of environment variables:
 | `OPENVIKING_CLI_CONFIG_FILE` | Select the `ovcli.conf` path |
 | `OPENVIKING_UPLOAD_MODE` | Select temporary upload mode: `local` or `shared` |
 
+In a container or cloud environment, you can reference environment variables in `ovcli.conf` for either or both connection fields.
+
+```json
+{
+  "url": "${OPENVIKING_URL}",
+  "api_key": "${OPENVIKING_API_KEY}"
+}
+```
+
+A reference must occupy the entire field value. The `url` variable must contain an HTTP(S) base URL. It may include a path prefix but cannot include credentials, a query, or a fragment. Keys supplied through environment variables must have no leading or trailing whitespace. The CLI resolves only the fields the command uses and identifies missing or blank variables by name. Run `ov config validate` to check the configuration. The file retains the references.
+
+The CLI also accepts a reference in `root_api_key`. For example, `ov --sudo system status` can use the administrator key even if the variable referenced by the regular `api_key` is unset. Rotate keys in the system that supplies them.
+
+If other clients share the default configuration, keep the references in a separate file and select it for a single CLI invocation with `OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf ov system status`.
+
 The `--api-key-env <name>` and `--root-api-key-env <name>` options for `ov config add` and `ov config edit` read keys from a named environment variable and write them to the configuration.
 
 Agent plugins read environment variables such as `OPENVIKING_AUTO_RECALL`, `OPENVIKING_RECALL_LIMIT`, `OPENVIKING_AUTO_CAPTURE`, and `OPENVIKING_DEBUG`. Do not use the environment-variable names as JSON keys; supported file settings use their corresponding fields under `plugin`.

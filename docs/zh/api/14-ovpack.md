@@ -11,7 +11,11 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 
 全量与普通分片复用备份、恢复、上传和下载接口；全量模式要求 ROOT。备份和恢复提交成功后都返回 HTTP 202：
 `{"status":"ok","result":{"task_id":"…","status":"accepted"}}`。
-提交后用任务 ID 查询进度；全量始终异步执行，不受 `wait` 影响。
+提交后用任务 ID 查询进度；全量始终异步执行。
+
+全量备份省略 `wait` 和 `include_vectors` 表示异步执行且包含向量。
+显式传入 `wait=true` 或 `include_vectors=false` 会返回 HTTP 400；
+允许传入 `wait=false` 和 `include_vectors=true`。
 
 | 方法 | 路径 | 输入或返回 |
 |---|---|---|
@@ -25,7 +29,7 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 
 全量恢复以 `full-dump.json` 为清单，其余上传 ID 按文件相对路径的 ASCII 升序排列；
 服务端根据清单确定路径并检查文件数量。两种恢复均须先上传全部文件再提交。
-原有 `backup-full`、`download-full`、`upload-full`、`restore-full` 接口保留为兼容入口。
+全量恢复拒绝显式 `wait=true`、`on_conflict` 和 `vector_mode`；省略这些字段或设置 `wait=false`。
 
 直接调用 HTTP 时，按索引逐文件下载并校验 SHA-256，保存或恢复 `full-dump.json`
 及其引用的账号分片时保留相对路径。备份完成后才允许提交者下载，产物随任务过期。恢复提交者必须是上传文件的
@@ -45,30 +49,23 @@ ROOT 身份；修改数据前会校验完整清单、文件校验和及账号包
 ```bash
 ov backup --full --sudo --max-part-size 256MB
 ov task status <备份任务ID> --sudo
-# 备份任务完成后：
-ov download <备份任务ID> ./full-dump.ovpack --sudo
+# 通过上述 HTTP 文件接口获取已完成的备份。
 ov restore ./full-dump.ovpack --full --sudo
 ov task status <恢复任务ID> --sudo
 ```
 
-`--sudo` 使用配置中的 `root_api_key`。`download` 逐项校验，写入一个新的
-`.ovpack` 文件。外层使用 ZIP/ZIP64，直接封装 `full-dump.json` 和账号分片，不重新压缩。
-恢复时用 `restore --full`，CLI 会逐项上传。可用 `--max-download-mbps` 调整下载限速
-（默认 20 MB/s，0 表示不限速）。
-
-也可以用 `ov download <任务ID> ./backup-directory` 将普通或全量备份保存为目录。
-普通目录用 `ov restore ./backup-directory` 恢复，全量目录用
-`ov restore ./backup-directory --full --sudo` 恢复。
-`download-full` 保留用于下载单文件全量归档。
+`--sudo` 使用配置中的 `root_api_key`。全量恢复接受目录、目录内的
+`full-dump.json`，或包含该清单和账号分片的无压缩 ZIP/ZIP64 `.ovpack` 文件。
+CLI 校验清单并逐项上传。全量目录用 `ov restore ./backup-directory --full --sudo` 恢复。
 
 SDK 备份方法返回任务。恢复方法接收「归档相对路径 → 专用上传 ID」的映射，返回恢复任务。
 两类任务均使用已有的任务查询方法。
 
 | SDK | 提交备份／恢复 | 文件传输 |
 |---|---|---|
-| Python | `backup_full_ovpack(max_part_size=…)`、`restore_full_ovpack(uploads)` | `get_full_ovpack_index`、`download_full_ovpack_file`、`upload_full_ovpack_file` |
-| Go | `BackupFullOVPack(ctx, maxPartSize)`、`RestoreFullOVPack(ctx, uploads)` | `GetFullOVPackIndex`、`DownloadFullOVPackFile`、`UploadFullOVPackFile` |
-| TypeScript | `backupFullOVPack({maxPartSize})`、`restoreFullOVPack(uploads)` | `getFullOVPackIndex`、`downloadFullOVPackFile`、`uploadFullOVPackFile` |
+| Python | `backup_full_ovpack(max_part_size=…)`、`restore_full_ovpack(uploads)` | `upload_full_ovpack_file` |
+| Go | `BackupFullOVPack(ctx, maxPartSize)`、`RestoreFullOVPack(ctx, uploads)` | `UploadFullOVPackFile` |
+| TypeScript | `backupFullOVPack({maxPartSize})`、`restoreFullOVPack(uploads)` | `uploadFullOVPackFile` |
 
 Go 的 `maxPartSize=0` 使用服务端默认分片大小。TypeScript 文件上传使用
 `fs.openAsBlob`（Node.js 20+）。

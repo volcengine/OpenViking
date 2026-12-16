@@ -2,8 +2,8 @@
 
 use crate::CliContext;
 use crate::cli::{
-    AttrsCommands, Commands, CompileCommands, McpCommands, SkillCommands, TaskCommands,
-    UploadCliOptions, WatchCommands,
+    AttrsCommands, Commands, CompileCommands, McpCommands, PrivacyCommands, SkillCommands,
+    SystemCommands, TaskCommands, UploadCliOptions, WatchCommands,
 };
 use crate::commands;
 use crate::config;
@@ -19,6 +19,16 @@ pub(super) async fn dispatch(
     ctx: CliContext,
     legacy_upload_options: UploadCliOptions,
 ) -> Result<()> {
+    // Config edits keep original references; local commands defer resolution until needed.
+    let ctx = match &command {
+        Commands::Config { .. } => ctx,
+        Commands::System {
+            action: SystemCommands::Crypto { .. },
+        } => ctx,
+        Commands::Privacy { action } if matches!(**action, PrivacyCommands::Run { .. }) => ctx,
+        _ if command.requires_cli_config_file() => ctx.resolve_connection()?,
+        _ => ctx,
+    };
     match command {
         Commands::AddResource {
             path,
@@ -407,32 +417,6 @@ pub(super) async fn dispatch(
             )
             .await
         }
-        Commands::Download {
-            task_id,
-            output_path,
-            max_download_mbps,
-        } => {
-            let result = ctx
-                .get_client()
-                .with_pack_download_mbps(max_download_mbps)?
-                .download_ovpack_task(&task_id, &output_path)
-                .await?;
-            crate::output::output_success(&result, ctx.output_format, ctx.compact);
-            Ok(())
-        }
-        Commands::DownloadFull {
-            task_id,
-            output_path,
-            max_download_mbps,
-        } => {
-            let result = ctx
-                .get_client()
-                .with_pack_download_mbps(max_download_mbps)?
-                .download_full_dump(&task_id, &output_path)
-                .await?;
-            crate::output::output_success(&result, ctx.output_format, ctx.compact);
-            Ok(())
-        }
         Commands::Import {
             file_path,
             target_uri,
@@ -700,11 +684,12 @@ pub(super) async fn dispatch(
                 no_format,
                 no_history,
             };
-            cmd.run().await
+            cmd.run(ctx.config).await
         }
         Commands::Compile {
             command,
             compile_name,
+            idempotency_key,
             from_uris,
             to,
             skill,
@@ -716,6 +701,7 @@ pub(super) async fn dispatch(
                 return commands::compile::run_saved(
                     &client,
                     &compile_name,
+                    idempotency_key.as_deref(),
                     args,
                     ctx.output_format,
                     ctx.compact,
@@ -723,6 +709,24 @@ pub(super) async fn dispatch(
                 .await;
             }
             let (from_uris, to, skill, instruction, args, compile_name) = match command {
+                Some(CompileCommands::Config(action)) => {
+                    return commands::compile::config(
+                        &client,
+                        *action,
+                        ctx.output_format,
+                        ctx.compact,
+                    )
+                    .await;
+                }
+                Some(CompileCommands::Runs(action)) => {
+                    return commands::compile::runs(
+                        &client,
+                        action,
+                        ctx.output_format,
+                        ctx.compact,
+                    )
+                    .await;
+                }
                 Some(CompileCommands::Create {
                     compile_name,
                     from_uris,
@@ -782,6 +786,9 @@ pub(super) async fn dispatch(
             );
 
             // Try to get server version from /health endpoint with a short timeout (3 seconds)
+            let Ok(ctx) = ctx.resolve_connection() else {
+                return Ok(());
+            };
             let client = ctx.get_client_with_timeout(Some(3.0));
             match client.get::<serde_json::Value>("/health", &[]).await {
                 Ok(health) => {

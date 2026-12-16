@@ -118,12 +118,13 @@ async def _build_request_context(
     api_key: Optional[str] = None,
 ) -> RequestContext:
     plugin = _get_plugin(request)
-    check_path = request.url.path
+    full_pack = False
     if plugin.auth_mode == AuthMode.API_KEY.value and identity.role == Role.ROOT:
-        from openviking.server.auth.plugins.api_key import root_pack_check_path
+        from openviking.server.auth.plugins.api_key import root_can_access_full_pack
 
-        check_path = await root_pack_check_path(request)
-    plugin.get_request_context_checks(check_path, identity)
+        full_pack = await root_can_access_full_pack(request)
+    if not full_pack:
+        plugin.get_request_context_checks(request.url.path, identity)
     account_id = identity.account_id or "default"
     user_id = identity.user_id or "default"
     has_auth_groups = (

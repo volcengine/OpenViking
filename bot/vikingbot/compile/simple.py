@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from bisect import bisect_right
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
@@ -74,6 +75,9 @@ stage task files in /tmp or other directories outside the workspace.
 Before drafting an output, determine its final path relative to the target
 from the task and the Skill. Use that path for the destination and resolve links against it.
 
+The assignment gives the current time as time_unix and, when the Skill has files on disk,
+their directory as skill_dir; use both instead of looking for them. A write receipt
+confirms a write: do not read the target back to check it.
 Use openviking_write to save completed text outputs at their target-relative paths by default.
 If the request's to is a Skills root, prepare the complete Skill package in the workspace and
 publish it with openviking_add_skill, passing the package directory as path and the request's to as to.
@@ -614,6 +618,7 @@ async def run(
         "instruction": request.instruction,
         "skill_uri": request.skill,
         "skill": skill,
+        "time_unix": int(time.time()),
     }
     registry = ToolRegistry(config=loop.config)
     # Bind file paths to the same task workspace that exec uses.
@@ -706,6 +711,7 @@ async def run(
         return None
 
     captured_turns = []
+    turn_usage: dict[str, int] = {}
     runtime = None
     exec_tool = loop.tools.get("exec") if exec_enabled else None
     try:
@@ -725,6 +731,10 @@ async def run(
                     "SKILL_INVALID", "Expected a remote Skill definition", stage="agent"
                 )
             assignment["skill"] = runtime.render_skill_content(active)
+            # The Skill's files are not in the workspace until the Skill is on disk.
+            # Name the directory, so the Skill's script is run where it is instead of
+            # being searched for or written again.
+            assignment["skill_dir"] = await runtime.materialize(active)
 
             async def execute(tool_context, command, **kwargs):
                 """Keep acknowledged writes even if a later model turn fails."""
@@ -747,6 +757,7 @@ async def run(
             messages.append({"role": "user", "content": assignment_text})
             final, reasoning, calls, tokens, _ = await loop._run_agent_loop(
                 messages=messages,
+                token_usage=turn_usage,
                 session_key=session_key,
                 tool_registry=registry,
                 skill_runtime=runtime,
@@ -764,7 +775,9 @@ async def run(
         ):
             raise
         calls = [call for turn in captured_turns for call in turn["tool_calls"]]
-        final, tokens = f"INCOMPLETE: {str(exc) or type(exc).__name__}", {}
+        # The loop keeps its totals in turn_usage, so a turn that ends in a model
+        # error still reports what it spent.
+        final, tokens = f"INCOMPLETE: {str(exc) or type(exc).__name__}", turn_usage
     else:
         if final is not None:
             await loop.record(session_key, final, reasoning_content=reasoning, token_usage=tokens)

@@ -35,7 +35,7 @@ The tool list comes straight from the MCP tools your OpenViking server provides,
 | Browse and read | `list`, `tree`, `read` | Expanding a recalled entry to its original text by URI; browsing memory and skill directories. |
 | Write | `remember`, `write`, `edit` | Storing a long-term memory; writing or editing memory files. |
 | Import | `add_resource`, `add_skill` | Importing a web page or repository by URL, importing a chat attachment, creating a skill from text, all without a shell on the client. |
-| Delete and permissions | `forget`, `set_acl` and others | Deleting memory permanently; changing access to shared resources. |
+| Files | `rm`, `mv` | Deleting, moving or renaming memories and resources. |
 
 Which of these a new profile selects is under [Choose tools](#choose-tools). An experimental profile setting, **Agent-managed context windows**, gives the model two more tools for starting a fresh context window; see [Experimental: agent-managed context windows](05-long-conversations.md#experimental-agent-managed-context-windows).
 
@@ -70,7 +70,7 @@ To hide the notices, turn off **Show tool calls**. Like other profile changes, t
 
 > **Warning**: Selected tools run without the client's permission prompts, including tools that write or delete data; a tool-call notice reports a call after it ran and is not an approval step. If users need to approve each call, connect the OpenViking plugin or MCP server instead (see [Gateway or plugin?](../guides/15-gateway.md#gateway-or-plugin)). The model can never do more than the user's own OpenViking permissions allow.
 
-Tools that change data, `forget` and `set_acl` included, are selected by default; make sure that is acceptable, or uncheck them. For profiles used by chat apps, uncheck at least `forget` and `set_acl`.
+Tools that change data, `rm` and `mv` included, are selected by default; make sure that is acceptable, or uncheck them. For profiles used by chat apps, uncheck at least `rm` and `mv`.
 
 What admins control:
 
@@ -83,7 +83,7 @@ What admins control:
 
 ## Choose tools {#choose-tools}
 
-The **Tools** list in a [context profile](08-context-profiles.md#context-profiles)'s **OpenViking tools** section decides which OpenViking tools the model gets. New context profiles have **OpenViking tools** on, including those made with **Create with recommended settings**, and every tool is selected, including the ones that change data, such as `remember`, `write`, `edit`, `add_resource`, `forget` and `set_acl`.
+The **Tools** list in a [context profile](08-context-profiles.md#context-profiles)'s **OpenViking tools** section decides which OpenViking tools the model gets. New context profiles have **OpenViking tools** on, including those made with **Create with recommended settings**, and every tool is selected, including the ones that change data, such as `remember`, `write`, `edit`, `add_resource`, `rm` and `mv`.
 
 Uncheck the tools the model should not use. Before you leave any tool that changes data selected, read the warning in [Risks and controls](#risks-and-controls).
 
@@ -93,6 +93,7 @@ Things to know about the list:
 
 - **Where it comes from**: the **Tools** list comes from your OpenViking service, and Studio describes what each tool does. When OpenViking annotates a tool, Studio also shows a **Read only** or **Modifies data** badge next to it.
 - **Tools added later**: tools that OpenViking adds later are available by default; ongoing conversations keep the tool list they started with. Existing context profiles keep their selection. An account without a saved `default` profile uses the deployment's `default_profile`, which selects every tool unless it sets `disabled_tools`.
+- **Legacy deletion permissions**. If `disabled_tools` includes `forget`, the gateway disables both `rm` and `mv` after an upgrade because moving a file can overwrite its destination. Studio lets you enable them independently.
 - **The list is empty for root**: OpenViking does not accept root API keys for its tools, so for root the gateway reads the list with the OpenViking key behind a [gateway key](09-gateway-keys.md#gateway-keys) issued in the current account. Until the account has a gateway key, the list can be empty and Studio shows **Issue a gateway key to load the tool list.** Issue a key first, or edit the profile signed in as a user or account admin. A profile saved before then keeps the default selection.
 - **`download` needs a shell**: `download` returns a one-time `curl` command, so the client needs a shell tool, and the link must be reachable from the client. See [With a client shell tool](#import-with-a-shell-tool) for which names count and where the link points.
 

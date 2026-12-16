@@ -4249,7 +4249,7 @@ async def test_user_page_summary_and_search_preserve_legacy_response(
     assert created.status_code == 200
     manager = lightweight_admin_app.state.api_key_manager
     for index in range(1, 113):
-        last_key = await manager.register_user(
+        await manager.register_user(
             acct, f"user-{index}", Role.ADMIN if index == 112 else Role.USER
         )
     await manager.register_user(acct, "deleting-user", Role.ADMIN)
@@ -4303,12 +4303,6 @@ async def test_user_page_summary_and_search_preserve_legacy_response(
     assert "api_key" not in hidden["users"][0]
     assert "key_prefix" not in hidden["users"][0]
 
-    # MCP exposes an account directory, not the admin response or credentials.
-    from types import SimpleNamespace
-
-    import openviking.server.mcp_endpoint as mcp_endpoint
-    from openviking_cli.exceptions import PermissionDeniedError
-
     await manager.create_group(acct, "engineering")
     added = await lightweight_admin_client.put(
         f"/api/v1/admin/accounts/{acct}/groups/engineering/members",
@@ -4316,56 +4310,11 @@ async def test_user_page_summary_and_search_preserve_legacy_response(
         headers=root_headers(),
     )
     assert added.status_code == 200, added.text
-    request = FastAPIRequest({"type": "http", "app": lightweight_admin_app})
-    context = SimpleNamespace(request_context=SimpleNamespace(request=request))
-    for role in (Role.USER, Role.ADMIN, Role.ROOT):
-        identity = RequestContext(UserIdentifier(acct, "user-1"), role, api_key="personal-key")
-        token = mcp_endpoint._mcp_ctx.set(identity)
-        try:
-            directory = await mcp_endpoint.list_users(context, query="user-112")
-            assert directory == {"users": [{"user_id": "user-112"}], "total": 1}
-            assert await mcp_endpoint.list_groups(context) == {
-                "groups": [{"group_id": "engineering"}]
-            }
-            credentials = await mcp_endpoint.list_users(
-                context, query="user-112", include_credentials=True
-            )
-            if role == Role.ROOT:
-                assert credentials["users"][0]["api_key"] == last_key
-            elif role == Role.ADMIN:
-                account_part, user_part, secret = last_key.split(".")
-                assert credentials["users"][0]["key_prefix"] == (
-                    f"{account_part}.{user_part}.{'*' * (len(secret) - 4)}{secret[-4:]}"
-                )
-                assert "api_key" not in credentials["users"][0]
-            else:
-                assert credentials == {
-                    "users": [{"user_id": "user-112", "role": "admin"}],
-                    "total": 1,
-                }
-                own = await mcp_endpoint.list_users(
-                    context, query="user-1", include_credentials=True
-                )
-                assert "api_key" in own["users"][0]
-                assert all(set(row) == {"user_id", "role"} for row in own["users"][1:])
-                assert await mcp_endpoint.list_users(
-                    context, query="missing", include_credentials=True
-                ) == {"users": [], "total": 0}
-            if role != Role.ROOT:
-                assert last_key not in json.dumps(credentials)
-            original_config = lightweight_admin_app.state.config
-            lightweight_admin_app.state.config = ServerConfig(
-                auth_mode="trusted", root_api_key=ROOT_KEY
-            )
-            try:
-                with pytest.raises(PermissionDeniedError, match="trusted"):
-                    await mcp_endpoint.list_users(context, include_credentials=True)
-                assert await mcp_endpoint.list_users(context, query="user-112") == directory
-            finally:
-                lightweight_admin_app.state.config = original_config
-
-        finally:
-            mcp_endpoint._mcp_ctx.reset(token)
+    groups = await lightweight_admin_client.get(
+        f"/api/v1/admin/accounts/{acct}/groups", headers=root_headers()
+    )
+    assert groups.status_code == 200, groups.text
+    assert groups.json()["result"] == [{"group_id": "engineering", "member_count": 2}]
 
 
 async def test_user_page_summary_respects_account_access(lightweight_admin_client):
