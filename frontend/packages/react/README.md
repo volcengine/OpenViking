@@ -132,9 +132,8 @@ Pass `options`, `selectedKey` and `onSelectionChange` to each selectable level. 
 
 - Start with VikingBot messages. Add onSend to enable a local draft. Return a promise for asynchronous delivery. A successful send clears only the submitted text. Your app owns messages and transport.
 - Console uses the native service or a custom chatOptions.service with createSession and stream. Add history and deletion as needed.
-- ContextPicker takes rows, open, onConfirm and onCancel. Use defaultValue on each opening or control selection with value.
 - A local CommandConsole needs records and onSubmit. A standalone VikingBotComposer needs onSend. Return a promise for asynchronous submissions.
-- Use toFileTreeRows from the file-tree entry for static trees and ContextPicker. FileBrowser reads the initial directory path once per mount.
+- Use toFileTreeRows from the file-tree entry for static trees. FileBrowser reads the initial directory path once per mount.
 - Use FileBrowser for permissions and ConsoleActivationPanel for activation. The tree owns its loading indicator. A selectable scope requires onSelectionChange.
 
 ## TypeScript editor support
@@ -164,6 +163,9 @@ Use `defaultUri` for a starting resource or pair `uri` with `onNavigate` for rou
 
 `confirmResourceLeave` covers resource, dashboard and preview tab changes. Read `ref.current?.getEditor()` inside a save shortcut or draft recovery handler. Menu renderers must stay pure. Use the built-in `agentConnect` drawer or the host's `slots.connectAgent` flow.
 
-`ContextPicker` requires `open`, `rows` and `onCancel`. Use `onConfirm` to accept a selection. Pair controlled `value` with `onChange` and `query` with `onQueryChange`. Use `confirming` only during submission.
 
 `onNavigate` receives a single intent. Commit `intent.uri` only for `row` and `resource`. Keep the view on `reselect`. Handle `missing` only if the controlled selection still targets that file. Only `row` and `reselect` carry an entry. Pass preview regions through `slots`. Use `previewActions.exportPackEnabled` to offer directory exports. To hide denied rows without enabling grant management, pass `acl={{ enabled: false, deniedEntries: 'hide' }}`.
+
+## Directory selection and console mode
+
+Use `customOption.directoryPicker` on VikingBotInteraction or use FileTree for a standalone tree. Pair `Console.mode` with `onModeChange`. For an initial mode use `defaultMode`.

@@ -12,7 +12,7 @@ function AgentPanel(
   return (
     <AgentConversation {...props}>
       {(conversation) => (
-        <Console mode="conversation" conversation={conversation} />
+        <Console modes={['conversation']} conversation={conversation} />
       )}
     </AgentConversation>
   )

@@ -160,14 +160,6 @@
     "./modules/experience-dashboard/style.css": {
       "types": "./dist/style-entry.d.ts",
       "default": "./dist/modules/experience-dashboard/style.css"
-    },
-    "./components/context-picker": {
-      "types": "./dist/components/context-picker/index.d.ts",
-      "import": "./dist/components/context-picker.js"
-    },
-    "./components/context-picker/style.css": {
-      "types": "./dist/style-entry.d.ts",
-      "default": "./dist/components/context-picker/style.css"
     }
   },
   "scripts": {

@@ -143,6 +143,7 @@ try {
               'wiki-conflicts': './src/modules/file-browser/wiki-conflicts.ts',
               'wiki-manual-conflict-save':
                 './src/modules/file-browser/wiki-manual-conflict-save.ts',
+              'private-picker': './src/components/context-picker/index.ts',
               'experience-content':
                 './src/modules/experience-dashboard/experience-dashboard-content.tsx',
               'experience-pane':

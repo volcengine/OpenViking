@@ -21,7 +21,7 @@ import type { ConsoleMode, ConsoleOptions, ConsoleResult } from './types.js';
 /** Internal command execution and draft orchestration. */
 export function useConsole(
   {
-    mode: controlledMode,
+    mode: requested,
     modes = ['conversation', 'command'],
     defaultMode = 'conversation',
     scopeKey,
@@ -103,7 +103,11 @@ export function useConsole(
     conversationIdentity,
     conversationScopeKey,
   );
-  const [internalMode, setInternalMode] = useState<ConsoleMode>(defaultMode);
+  // A JavaScript caller may pass a mode without a writer. Treat it as an initial choice.
+  const controlledMode = onModeChange ? requested : undefined;
+  const [internalMode, setInternalMode] = useState<ConsoleMode>(
+    requested ?? defaultMode,
+  );
   const requestedMode = controlledMode ?? internalMode;
   const mode = modes.includes(requestedMode) ? requestedMode : modes[0];
   const records = localizeConsoleRecords(

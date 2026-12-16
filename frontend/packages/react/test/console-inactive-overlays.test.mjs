@@ -20,6 +20,7 @@ const frame = (mode, conversation) =>
     { fetch },
     h(Console, {
       mode,
+      onModeChange() {},
       conversation: {
         messages: [],
         slots: { composer: false },
@@ -46,7 +47,7 @@ test('the command panel mounts on its first visit and keeps its draft when hidde
   try {
     const panel = host.container.querySelector('[id$="-command"]');
     assert.ok(panel);
-    assert.equal(panel.querySelector('textarea'), null);
+    assert.ok(!panel.querySelector('textarea'));
 
     await host.render(frame('command', {}));
     const input = panel.querySelector('textarea');
@@ -74,10 +75,7 @@ test('a controlled Console removes a host body portal while conversation is inac
   try {
     assert.ok(document.querySelector('[aria-label="Portaled clarification"]'));
     await host.render(frame('command', conversation));
-    assert.equal(
-      document.querySelector('[aria-label="Portaled clarification"]'),
-      null,
-    );
+    assert.ok(!document.querySelector('[aria-label="Portaled clarification"]'));
     const terminal = host.container.querySelector('textarea');
     await act(async () => terminal.focus());
     await settle();
@@ -139,10 +137,7 @@ test('inactive Skill upload releases its focus and body lock while its inline an
     assert.ok(document.querySelector('.ov-viking-bot__compile-skill-upload'));
     assert.equal(document.body.style.overflow, 'hidden');
     await host.render(frame('command', conversation));
-    assert.equal(
-      document.querySelector('.ov-viking-bot__compile-skill-upload'),
-      null,
-    );
+    assert.ok(!document.querySelector('.ov-viking-bot__compile-skill-upload'));
     assert.equal(document.body.style.overflow, initialOverflow);
     const terminal = host.container.querySelector('textarea');
     await act(async () => terminal.focus());

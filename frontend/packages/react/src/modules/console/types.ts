@@ -1,3 +1,4 @@
+import type { ConsoleModeControl } from './mode-control.js';
 import type { ManagedView, HostView } from './managed-view.js';
 import type { RootAttributes } from '../../shared/root-attributes.js';
 import type {
@@ -225,6 +226,7 @@ interface HostConversation {
 }
 
 export type ConsoleProps = ConsoleBaseProps &
+  ConsoleModeControl &
   (HostConversation | ManagedConversation);
 
 interface ConsoleBaseProps extends ConsoleOptions, RootAttributes {

@@ -97,9 +97,9 @@ import { VikingBotInteraction } from '@openviking/react/components/viking-bot/in
 import '@openviking/react/components/viking-bot/interaction/style.css';
 ```
 
-### Host-controlled directory selection
+### Select a directory
 
-Use `customOption.onOpen` to own the picker. Render [ContextPicker](./context-picker), then call `select` to return the answer.
+Provide rows and search callbacks through `customOption.directoryPicker`. The interaction panel owns the dialog and draft. Search for `wiki` and confirm, or enter `error` to keep the last results on failure. Clear the search to recover. If your app already has a picker, use `customOption.onOpen` and call `select` when confirmed.
 
 ```tsx file="../../_demos/viking-bot-custom-directory.tsx" preview
 

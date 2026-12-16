@@ -1,10 +1,5 @@
-import {
-  FileBrowser,
-  ContextPicker,
-  ExperienceDashboard,
-} from '@openviking/react';
+import { FileBrowser, ExperienceDashboard } from '@openviking/react';
 import { FilePreview } from '@openviking/react/components/file-preview';
-const rows = [] as const;
 <FileBrowser defaultUri="viking://resources" />;
 <FileBrowser uri={null} onNavigate={() => {}} />;
 <FileBrowser defaultExpansion={{ expandedUris: [], collapsedUris: [] }} />;
@@ -34,21 +29,6 @@ const rows = [] as const;
 <FileBrowser defaultExpandedUris={[]} />;
 // @ts-expect-error a single leave decision covers resource and tab changes
 <FileBrowser requestPreviewTabChange={() => {}} />;
-// @ts-expect-error a search writer alone cannot display the typed query
-<ContextPicker open rows={rows} onCancel={() => {}} onQueryChange={() => {}} />;
-// @ts-expect-error query must be writable
-<ContextPicker open rows={rows} onCancel={() => {}} query="" />;
-// @ts-expect-error controlled selection must be writable
-<ContextPicker open rows={rows} onCancel={() => {}} value={[]} />;
-<ContextPicker
-  open
-  rows={rows}
-  onCancel={() => {}}
-  value={[]}
-  onChange={() => {}}
-  query=""
-  onQueryChange={() => {}}
-/>;
 <ExperienceDashboard
   kind="directory"
   uri="viking://resources"
@@ -56,11 +36,6 @@ const rows = [] as const;
   // @ts-expect-error trajectory controls are not available in the directory
   onLoadMore={() => {}}
 />;
-
-// @ts-expect-error An open modal needs a dismissal path
-<ContextPicker open rows={rows} />;
-// @ts-expect-error Use confirming only while submitting
-<ContextPicker open rows={rows} onCancel={() => {}} disabled />;
 
 const previewTabs = [
   {

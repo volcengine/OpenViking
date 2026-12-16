@@ -16,6 +16,7 @@ const frame = (mode, interaction) =>
     { fetch },
     h(Console, {
       mode,
+      onModeChange() {},
       conversation: { messages: [], slots: { composer: false }, interaction },
     }),
   );
@@ -85,10 +86,7 @@ for (const [name, interaction] of cases) {
       assert.ok(output);
       const text = output.textContent;
       await host.render(frame('command', interaction));
-      assert.equal(
-        document.querySelector('[data-testid="custom-portal"]'),
-        null,
-      );
+      assert.ok(!document.querySelector('[data-testid="custom-portal"]'));
       const terminal = host.container.querySelector('textarea');
       await act(async () => terminal.focus());
       await settle();
@@ -135,7 +133,7 @@ test('a retained inactive step also removes its custom portal while keeping the 
     await act(async () =>
       document.querySelector('[data-testid="step-portal"]').click(),
     );
-    assert.equal(document.querySelector('[data-testid="step-portal"]'), null);
+    assert.ok(!document.querySelector('[data-testid="step-portal"]'));
     const input = host.container.querySelector('input[name="answer"]');
     await act(async () => {
       Object.getOwnPropertyDescriptor(
@@ -145,9 +143,9 @@ test('a retained inactive step also removes its custom portal while keeping the 
       input.dispatchEvent(new window.Event('input', { bubbles: true }));
     });
     await host.render(frame('command', interaction));
-    assert.equal(document.querySelector('[data-testid="step-portal"]'), null);
+    assert.ok(!document.querySelector('[data-testid="step-portal"]'));
     await host.render(frame('conversation', interaction));
-    assert.equal(host.container.querySelector('input[name="answer"]'), input);
+    assert.ok(host.container.querySelector('input[name="answer"]') === input);
     assert.equal(input.value, 'Second answer');
   } finally {
     await host.unmount();

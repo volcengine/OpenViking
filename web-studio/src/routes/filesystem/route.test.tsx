@@ -750,7 +750,9 @@ describe('filesystem workbench', () => {
       mocks.preview.mock.lastCall?.[0].previewActions.excludedActions,
     ).toContain('delete')
     expect(mocks.agent).not.toHaveBeenCalled()
-    expect(mocks.console.mock.lastCall?.[0]).toMatchObject({ mode: 'command' })
+    expect(mocks.console).toHaveBeenCalled()
+    expect(mocks.console.mock.lastCall?.[0].mode).toBeUndefined()
+    expect(mocks.console.mock.lastCall?.[0].onModeChange).toBeUndefined()
     expect(mocks.console.mock.lastCall?.[0].conversation).toBeUndefined()
     expect(screen.queryByText('addResource.title')).toBeNull()
   })

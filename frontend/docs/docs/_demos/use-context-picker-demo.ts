@@ -7,7 +7,7 @@ export function useContextPickerDemo(
   mode: 'sources' | 'target' | 'skill',
   isZh: boolean,
 ) {
-  const [catalog, setCatalog] = useState(contextPickerCatalog);
+  const catalog = contextPickerCatalog;
   const [query, setQuery] = useState('');
   const [loadedQuery, setLoadedQuery] = useState('');
   const [expanded, setExpanded] = useState(new Set<string>());
@@ -84,33 +84,17 @@ export function useContextPickerDemo(
     else walk('', 0);
     return result;
   }, [catalog, mode, loadedQuery, expanded, pages]);
-  const add = (parent: string, name: string) => {
-    const uri = `${parent}/${name}`;
-    setCatalog((items) =>
-      items.some((item) => item.uri === uri)
-        ? items
-        : [...items, { uri, name, parent }],
-    );
-    setExpanded((items) => new Set([...items, parent]));
-    setPages((items) => ({
-      ...items,
-      [parent]: catalog.filter((item) => item.parent === parent).length + 1,
-    }));
-    setQuery('');
-    return uri;
-  };
   return {
     rows,
     query,
     onQueryChange: setQuery,
-    isReady: ready,
+    treeLoading: !ready,
     loading,
     error: failed
       ? isZh
         ? '模拟搜索失败，保留上次结果。'
         : 'Simulated search failure. Previous results retained.'
       : undefined,
-    add,
     retry: () => setRevision((value) => value + 1),
     operations: {
       toggleExpand: (row: { uri: string }) => {

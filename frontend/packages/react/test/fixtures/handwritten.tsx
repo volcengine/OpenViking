@@ -4,7 +4,6 @@ import {
   CommandConsole,
   ExperienceDashboard,
   Console,
-  ContextPicker,
   FileBrowser,
   FileTree,
   VikingBot,
@@ -57,12 +56,6 @@ export const examples = (
       onKeyDownCapture={(event) => void event.key}
     />
     <FileTree rows={rows} />
-    <ContextPicker
-      open
-      rows={rows}
-      onConfirm={(entries) => void entries[0]?.uri}
-      onCancel={() => {}}
-    />
     <ScopeCascade levels={[{ trigger: { label: 'Fixed' } }]} />
     <StackedNotification {...notices} />
   </>
@@ -101,8 +94,6 @@ const activeReply = { streaming: { parts: [], iteration: 0 }, onCancel() {} };
 <VikingBot messages={[]}>Ignored conversation</VikingBot>;
 // @ts-expect-error Expiration actions belong to the host's rowTrailing slot.
 <FileTree rows={rows} onOpenRetentionSettings={() => {}} />;
-// @ts-expect-error Loading, query and selection drive the opening reveal.
-<ContextPicker rows={rows} open onCancel={() => {}} autoRevealDisabled />;
 
 // @ts-expect-error The application owns locale through @openviking/react/i18n.
 <FileBrowser locale="en-US" />;
@@ -160,8 +151,6 @@ const mixed = {
 <ScopeCascade {...mixed} />;
 // @ts-expect-error The host composes its toolbar beside FileTree.
 <FileTree rows={rows} onSearch={() => {}} />;
-// @ts-expect-error Omit onConfirm to disable confirmation.
-<ContextPicker rows={rows} open onCancel={() => {}} confirmDisabled />;
 
 // @ts-expect-error A controlled panel needs a writer for selection, blur and Escape.
 <ScopeCascade levels={[{ ...choice, open: false }]} />;
@@ -238,3 +227,13 @@ const retiredUpload = { labels: {}, attachments: [] };
 <ExperienceDashboard uri="file" kind="file" />;
 // @ts-expect-error Static data has no remote range control.
 <ExperienceDashboard uri="file" kind="file" data={{}} days={7} />;
+
+// @ts-expect-error The picker is private to the directory and compile workflows.
+import { ContextPicker } from '@openviking/react';
+// @ts-expect-error A controlled mode requires a writer.
+<Console mode="command" />;
+// @ts-expect-error A default is not meaningful in controlled mode.
+<Console mode="command" defaultMode="conversation" onModeChange={() => {}} />;
+<Console defaultMode="command" />;
+<Console mode="conversation" onModeChange={() => {}} />;
+<Console modes={['command']} />;

@@ -183,3 +183,5 @@ FileTree 的搜索与刷新由宿主在树外组合，分页和重试使用 oper
 ## 文件浏览契约
 
 树恢复保留完整展开快照。资源、看板和预览页签共用离开判断，异步完成前核验作用域与当前操作。菜单渲染保持纯函数，宿主在事件中读取已提交编辑器。选择弹窗的受控值和搜索词须有对应回写，保留取消和确认失败后的恢复路径。变动时同步验证手写类型样例、两种语言的文档和公开入口回归。
+
+ContextPicker 仅供目录和编译交互内部组合。文档示例从 VikingBotInteraction 的 `customOption.directoryPicker` 接入。Console 的受控 mode 需配对 onModeChange。

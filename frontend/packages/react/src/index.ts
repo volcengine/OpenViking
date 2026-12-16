@@ -1,5 +1,3 @@
-export { ContextPicker } from './components/context-picker/index.js';
-export type { ContextPickerProps } from './components/context-picker/index.js';
 export { FileTree } from './components/file-tree/index.js';
 export type { FileTreeProps } from './components/file-tree/index.js';
 export { CommandConsole } from './components/command-console/index.js';

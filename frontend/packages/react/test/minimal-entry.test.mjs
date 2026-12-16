@@ -2,7 +2,8 @@ import { VikingBotComposer } from '@openviking/react/components/viking-bot';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h, createRef } from 'react';
-import { ContextPicker, VikingBot, Console } from '@openviking/react';
+import { ContextPicker } from './helpers/internal-hooks.mjs';
+import { VikingBot, Console } from '@openviking/react';
 import { mount, settle, deferred } from './helpers/module-dom.mjs';
 
 const row = (id) => ({
@@ -42,7 +43,7 @@ test('local selection survives paging and resets from the last confirmed value o
     await view.render(picker(true, ['c']));
     await click(confirm());
     assert.deepEqual(
-      saved.map((x) => x.id),
+      saved.map((x) => x.name),
       ['a', 'b'],
     );
     await click(option());

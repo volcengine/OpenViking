@@ -231,8 +231,8 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------- |
 | modes                            | 启用的模式及工具栏顺序；只传一项即可单独接入对话或 TUI，空数组不显示面板                                                                                                 | `readonly ConsoleMode[]`                                   | `['conversation', 'command']`                                       |
 | mode                             | 当前模式，传入后由宿主控制；`'conversation'` 为对话，`'command'` 为命令                                                                                                  | `ConsoleMode`                                              | -                                                                   |
-| defaultMode                      | 初始模式，传入 `mode` 后不再生效                                                                                                                                         | `ConsoleMode`                                              | `'conversation'`                                                    |
-| onModeChange                     | 用户切换模式时触发，参数为切换后的模式；传入 `mode` 时由宿主更新它                                                                                                       | `(mode: ConsoleMode) => void`                              | -                                                                   |
+| defaultMode                      | 非受控初始模式。不能与 mode 同传                                                                                                                                         | `ConsoleMode`                                              | `conversation`                                                      |
+| onModeChange                     | 传 mode 时必填，收到选择后更新 mode。只有一个面板时直接传 modes                                                                                                          | `(mode: ConsoleMode) => void`                              | -                                                                   |
 | conversation                     | 传 messages 或 onSend 时由宿主收发。托管时可覆盖展示和插槽，消息、发送、流式状态、会话标识和取消由服务管理。                                                             | `ConsoleProps['conversation']`                             | -                                                                   |
 | commandTaskNotificationsDisabled | 不发送来自命令执行的任务通知。                                                                                                                                           | `boolean`                                                  | -                                                                   |
 | taskService                      | 后台任务查询适配器，两个模式默认共享                                                                                                                                     | `ConsoleTaskService`                                       | 原生任务查询接口                                                    |
@@ -403,6 +403,8 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 | onRemoveExtraNotice | 关闭外部通知时传回原 ID，省略时由应用管理生命周期    | `(id: string) => void`                   | -        |
 
 在页面级挂载 TaskNoticeCenter 并提供 `trackedTasks`，切换子页面或关闭运行中气泡后，任务仍会查询到终态。已完成的任务停止轮询，通知保留至用户关闭。任务与通知不跨页面刷新持久化。
+
+传入 `trackedTasks` 后，未指定任务服务时使用当前作用域的原生请求。页面已挂载 `TaskNoticeCenter` 时，由它统一展示通知，子区块上的通知展示选项不生效。相同请求身份和任务编号共享查询，仅由列表登记的任务在最后一个登记者移除后停止查询。命令或工具也在跟踪时，移除列表不会中止它们的任务。切换账号时同步更新 `scopeKey`。
 
 ### ConsoleTaskSnapshot
 

@@ -80,7 +80,7 @@ interface ContextPickerBaseProps extends Pick<
   /** 按需覆盖内置文案。Override individual labels. */
   labels?: ContextPickerLabels;
   /** 确认时收到选中条目，宿主保存并关闭弹窗。省略时默认按钮禁用。Save the selection and close the picker. */
-  onConfirm?: (value: readonly ContextPickerEntry[]) => void;
+  onConfirm?: (value: readonly ContextPickerEntry[]) => void | Promise<void>;
   /** 取消或请求关闭时触发。宿主关闭弹窗并保留上次已确认值。Close without saving changes. */
   onCancel: () => void;
   /** 点击已选条目时打开资源，区别于确认。Open a selected resource without confirming. */

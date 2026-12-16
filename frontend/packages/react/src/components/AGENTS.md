@@ -20,3 +20,5 @@
 ## 公开入口边界
 
 先核验独立使用场景，再新增组件、区块或配套导出。Wiki 冲突视图随 `FileBrowser` 交付，会话操作使用 `VikingBot.sessions` 和 `slots.headerActions`，两者不设独立入口。独立经验分析使用 `modules/experience-dashboard`，用 data 展示快照或 source 按需查询，导航归应用。入口调整同步核验类型、样式、消费方、双语文档及打包结果。
+
+ContextPicker 仅供目录和编译交互内部组合。文档示例从 VikingBotInteraction 的 `customOption.directoryPicker` 接入。Console 的受控 mode 需配对 onModeChange。

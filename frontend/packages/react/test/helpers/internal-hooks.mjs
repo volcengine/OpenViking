@@ -49,3 +49,6 @@ export const FileBrowserActionBar = entries.FileBrowserActionBar;
 export const { groupByActivity } = await import(
   pathToFileURL(join(output, 'bot-message-groups.js'))
 );
+export const { ContextPicker } = await import(
+  pathToFileURL(join(output, 'private-picker.js'))
+);

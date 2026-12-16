@@ -2,7 +2,7 @@ import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h, useState } from 'react';
-import { ContextPicker } from '@openviking/react/components/context-picker';
+import { ContextPicker } from './helpers/internal-hooks.mjs';
 
 const folder = (name, extra = {}) => ({
   kind: 'entry',

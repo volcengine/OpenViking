@@ -20,3 +20,5 @@
 应用在入口通过 `@openviking/react/i18n` 统一切换语言。组件、区块、Provider 及嵌套配置不接收 `locale`，文案、格式和布局跟随同一实例。业务文案、可访问名称和向宿主报告的当前语言按真实用途保留。公开入口还需核对领域独特性、宿主替代成本及维护收益。作用域统一从 `modules/scope-cascade` 引入 `ScopeCascade`。已有选项使用 `levels`，自动三级联动使用三个加载函数。身份与权限留在宿主。
 
 消息列表和归并逻辑只供内部使用。公开入口保留 VikingBot、VikingBotComposer 和 interaction 子路径，托管对话使用 Console。公开参数按入口和嵌套实际成本复核。内部组件仅豁免 Props 数量要求，必要性、类型、命名、可访问性及回归要求不变。
+
+ContextPicker 仅供目录和编译交互内部组合。文档示例从 VikingBotInteraction 的 `customOption.directoryPicker` 接入。Console 的受控 mode 需配对 onModeChange。

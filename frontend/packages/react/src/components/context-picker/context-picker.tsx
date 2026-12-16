@@ -1,3 +1,4 @@
+import { SelectedEntry } from './selected-entry.js';
 import { getBuiltInLabels } from './built-in-labels.js';
 import { Button } from '@arco-design/web-react';
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
@@ -6,12 +7,10 @@ import { useI18nRevision } from '../../shared/locale-context.js';
 
 import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
 
-import { ResourceLink } from '../../shared/resource-link/resource-link.js';
-import { FolderIcon } from '../../icons/index.js';
-import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
 import { PickerTree } from './picker-tree.js';
 import type { FileTreeHandle, FileTreeEntryRow } from '../file-tree/types.js';
-import { normalizeUri, useContextReveal } from './use-context-reveal.js';
+import { normalizeUri, selectionOf, usePickerSubmit } from './selection.js';
+import { useContextReveal } from './use-context-reveal.js';
 import type { ContextPickerProps, PickerPanelProps } from './types.js';
 
 /** Private panel content for flows that retain one modal across several views. */
@@ -39,7 +38,7 @@ export function ContextPickerPanel(props: PickerPanelProps) {
   const tree = useRef<FileTreeHandle>(null);
   const stopReveal = useContextReveal(props, tree);
   const blocked = confirming;
-  const selection = multiple ? value : value.slice(0, 1);
+  const selection = selectionOf(value, multiple);
   const selected = new Set(selection.map((entry) => normalizeUri(entry.uri)));
   const select = (row: FileTreeEntryRow) => {
     if (blocked || row.disabled || row.selectable === false) {
@@ -52,8 +51,8 @@ export function ContextPickerPanel(props: PickerPanelProps) {
           ? selection.filter(
               (entry) => normalizeUri(entry.uri) !== normalizeUri(row.uri),
             )
-          : [...selection, row]
-        : [row],
+          : [...selection, { uri: row.uri, name: row.name, type: row.type }]
+        : [{ uri: row.uri, name: row.name, type: row.type }],
     );
   };
   const invalid = rows.some(
@@ -74,7 +73,7 @@ export function ContextPickerPanel(props: PickerPanelProps) {
         !selection.length ||
         invalid
       }
-      onClick={() => onConfirm?.(selection)}
+      onClick={() => void onConfirm?.(selection)}
     >
       {text.confirm}
     </Button>
@@ -93,30 +92,12 @@ export function ContextPickerPanel(props: PickerPanelProps) {
             <span>{text.selected}</span>
             {!selection.length ? <span>{text.unselected}</span> : null}
             {selection.map((entry) => (
-              <span
+              <SelectedEntry
                 key={entry.uri}
-                className="ov-context-picker__selected-entry"
-              >
-                {entry.type === 'directory' ? (
-                  <FolderIcon width={14} height={14} />
-                ) : (
-                  renderFileTypeIcon(
-                    entry.name || (entry.uri.split('/').pop() ?? ''),
-                    { size: 14 },
-                  )
-                )}
-                {props.onOpenEntry ? (
-                  <ResourceLink
-                    uri={entry.uri}
-                    disabled={blocked}
-                    onOpenUri={() => props.onOpenEntry?.(entry)}
-                  >
-                    {entry.uri}
-                  </ResourceLink>
-                ) : (
-                  <span title={entry.uri}>{entry.uri}</span>
-                )}
-              </span>
+                entry={entry}
+                blocked={blocked}
+                onOpenEntry={props.onOpenEntry}
+              />
             ))}
           </div>
         ) : null}
@@ -147,7 +128,7 @@ export function ContextPickerPanel(props: PickerPanelProps) {
               : null}
         </div>
         <div className="ov-context-picker__actions">
-          <Button disabled={blocked} onClick={onCancel}>
+          <Button disabled={blocked || !onCancel} onClick={onCancel}>
             {text.cancel}
           </Button>
           {slots?.confirm ? (
@@ -168,8 +149,11 @@ function Picker(props: ContextPickerProps) {
     props.onChange?.(next);
   };
   const anchor = useRef<HTMLElement>(null);
+  const { pending, confirm } = usePickerSubmit(props.onConfirm);
   const content = {
     ...props,
+    onConfirm: confirm,
+    confirming: props.confirming || pending,
     value: props.value ?? draft,
     onChange: props.value === undefined ? change : props.onChange,
   };
@@ -183,7 +167,7 @@ function Picker(props: ContextPickerProps) {
       }}
 
       triggerRef={props.triggerRef ?? anchor}
-      onClose={props.confirming ? undefined : props.onCancel}
+      onClose={content.confirming ? undefined : props.onCancel}
       className={[
         'ov-context-picker',
         props.multiple && 'ov-context-picker--multiple',
@@ -202,23 +186,4 @@ function ContextPickerView(props: ContextPickerProps) {
   return props.open ? <Picker {...props} /> : null;
 }
 
-/**
- * 宿主管理 open，确认或取消后关闭。默认暂存选择，重开回显用 defaultValue，受控编辑需配对 value 与 onChange。
- * The host closes the picker on confirmation or cancellation. Use defaultValue to restore a previous selection.
- *
- * @example
- * ```tsx
- * import { useState } from 'react'
- * import { ContextPicker } from '@openviking/react/components/context-picker'
- * import { toFileTreeRows } from '@openviking/react/components/file-tree'
- * import '@openviking/react/components/context-picker/style.css'
- *
- * function Demo() {
- *   const [open, setOpen] = useState(true)
- *   const rows = toFileTreeRows([{ uri: 'viking://resources/a.txt' }])
- *   return <ContextPicker open={open} rows={rows} onCancel={() => setOpen(false)}
- *     onConfirm={items => { console.log(items); setOpen(false) }} />
- * }
- * ```
- */
 export const ContextPicker = withMonitoring(ContextPickerView, 'ContextPicker');

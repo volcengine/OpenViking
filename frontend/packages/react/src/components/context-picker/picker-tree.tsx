@@ -13,7 +13,7 @@ import { CheckIcon } from '../../icons/index.js';
 import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
 import { FileTree } from '../file-tree/index.js';
 import type { FileTreeHandle, FileTreeEntryRow } from '../file-tree/types.js';
-import { normalizeUri } from './use-context-reveal.js';
+import { normalizeUri } from './selection.js';
 import type { ContextPickerProps, PickerPanelProps } from './types.js';
 
 export function PickerTree({
@@ -39,20 +39,30 @@ export function PickerTree({
 }) {
   const { rows, multiple, operations, onQueryChange, query = '' } = props;
   const input = useRef<HTMLInputElement>(null);
-  const focusSearch = useCallback((node: HTMLInputElement | null) => {
-    input.current = node;
-    node?.focus();
-  }, []);
+  const focusSearch = useCallback(
+    (control: { dom?: HTMLInputElement | null } | null) => {
+      const node = control?.dom ?? null;
+      input.current = node;
+      node?.focus();
+    },
+    [],
+  );
   const selectedIds = rows
     .filter(
       (row) => row.kind === 'entry' && selected.has(normalizeUri(row.uri)),
     )
     .map((row) => row.id);
   return (
-    <div className="ov-context-picker__tree-panel">
+    <div
+      className="ov-context-picker__tree-panel"
+      onPointerDownCapture={stopReveal}
+      onKeyDownCapture={stopReveal}
+      onWheelCapture={stopReveal}
+      onTouchMoveCapture={stopReveal}
+    >
       {onQueryChange ? (
         <Input
-          ref={(control) => focusSearch(control?.dom ?? null)}
+          ref={focusSearch}
           type="search"
           prefix={<SearchIcon width={14} height={14} />}
           suffix={
@@ -105,7 +115,12 @@ export function PickerTree({
             blocked
               ? undefined
               : {
-                  retry: operations?.retry,
+                  retry: operations?.retry
+                    ? (row) => {
+                        stopReveal();
+                        return operations.retry!(row);
+                      }
+                    : undefined,
                   toggleExpand: operations?.toggleExpand
                     ? (row) => {
                         stopReveal();

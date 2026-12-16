@@ -99,9 +99,9 @@ import { VikingBotInteraction } from '@openviking/react/components/viking-bot/in
 import '@openviking/react/components/viking-bot/interaction/style.css';
 ```
 
-### 外部目录选择
+### 选择目录
 
-通过 `customOption.onOpen` 接管目录选择，使用公共 [ContextPicker](./context-picker) 管理弹窗，确认后调用 `select` 写回答案。
+通过 `customOption.directoryPicker` 提供目录行和查询回调，交互面板管理弹窗与选择草稿。试着搜索 `wiki` 并确认，或输入 `error` 查看失败时保留的结果，清空搜索即可恢复。应用已有选择界面时，可改用 `customOption.onOpen`，确认后调用 `select`。
 
 ```tsx file="../../_demos/viking-bot-custom-directory.tsx" preview
 

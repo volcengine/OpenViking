@@ -2,8 +2,10 @@ import { useEffect, useRef, type RefObject } from 'react';
 import type { FileTreeHandle } from '../file-tree/types.js';
 import type { PickerPanelProps } from './types.js';
 
-export const normalizeUri = (uri: string) => uri.replace(/\/+$/, '');
-
+import { normalizeUri, selectionOf } from './selection.js';
+const ancestorOf = (parent: string, child: string) =>
+  child !== parent &&
+  child.startsWith(parent === 'viking://' ? parent : parent + '/');
 /** 只发出树导航意图；目录数据、权限与请求均由宿主维护。 */
 export function useContextReveal(
   props: PickerPanelProps,
@@ -16,7 +18,11 @@ export function useContextReveal(
       : undefined,
   ).current;
   const initial = useRef(
-    fallback ? [fallback] : props.value.map((entry) => normalizeUri(entry.uri)),
+    fallback
+      ? [fallback]
+      : selectionOf(props.value, props.multiple).map((entry) =>
+          normalizeUri(entry.uri),
+        ),
   );
   const stopped = useRef(false);
   const done = useRef(false);
@@ -39,16 +45,17 @@ export function useContextReveal(
       initial.current.some(
         (selected) =>
           selected === normalizeUri(uri) ||
-          selected.startsWith(`${normalizeUri(uri)}/`),
+          ancestorOf(normalizeUri(uri), selected),
       );
     const ancestor = entries.find(
       (row) =>
         initial.current.some(
           (uri) =>
-            uri.startsWith(`${normalizeUri(row.uri)}/`) ||
+            ancestorOf(normalizeUri(row.uri), uri) ||
             // A fallback directory is opened to browse it, so expand it as well.
             (fallback !== undefined && uri === normalizeUri(row.uri)),
         ) &&
+        row.type === 'directory' &&
         !row.expanded &&
         row.hasChildren !== false &&
         !row.disabled &&

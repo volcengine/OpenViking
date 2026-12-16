@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { ContextPicker } from '@openviking/react/components/context-picker';
+import { ContextPicker } from './helpers/internal-hooks.mjs';
 import { mount } from './helpers/module-dom.mjs';
 
 for (const cancel of ['Cancel selection', '取消选择']) {

@@ -80,7 +80,7 @@ export function PreviewCompileEdit({
       return;
     }
     clearMessages();
-    void mutation.run(
+    return mutation.run(
       (api, options) => updateCompileConfig(api, options, next),
       () => onSaved(next),
       'file_browser_compile_config_save',
@@ -126,7 +126,7 @@ export function PreviewCompileEdit({
                 setInvalidWeekday(true);
                 return;
               }
-              save();
+              void save();
             }}
           >
             {field === 'instruction' ? (

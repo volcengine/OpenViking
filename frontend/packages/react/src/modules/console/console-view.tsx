@@ -1,7 +1,7 @@
 import { clearCommand } from './clear-command.js';
 import { useConsoleActivation } from './use-console-activation.js';
 import { useConversationMode } from './use-conversation-mode.js';
-import { useConsoleHostTasks } from './use-console-host-tasks.js';
+import { ConsoleTrackedTasks } from './tracked-tasks.js';
 import { consoleLabels, useRenderErrors } from './labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { ConsoleTaskNotifications } from './task-notifications.js';
@@ -46,10 +46,9 @@ export function ConsoleView(props: ConsoleProps) {
   } = props;
   const locale = useLocale();
   const renderErrors = useRenderErrors();
-  const { activation, chatReady, visibleModes } = useConsoleActivation(
-    props,
-    modes,
-  );
+  const { activation, chatReady, visibleModes } = useConsoleActivation(props, [
+    ...new Set(modes),
+  ]);
   const showConversation = visibleModes.includes('conversation');
   const draftIdentity = useConversationDraftIdentity(props);
   const state = useConsole({ ...props, modes: visibleModes }, draftIdentity);
@@ -66,7 +65,7 @@ export function ConsoleView(props: ConsoleProps) {
     ...consoleLabels(locale, overrides).vikingBot,
     ...conversationProps.labels,
   };
-  useConsoleHostTasks(trackedTasks);
+
   const hasNoticeCenter = useContext(TaskNoticeCenterPresence);
   const id = useId();
   const commandPanel = useRef<HTMLDivElement>(null);
@@ -81,6 +80,14 @@ export function ConsoleView(props: ConsoleProps) {
       {...rest}
       className={['ov-console', className].filter(Boolean).join(' ')}
     >
+      {trackedTasks?.length ? (
+        <ConsoleTrackedTasks
+          tasks={trackedTasks}
+          scopeKey={scopeKey}
+          taskService={props.taskService}
+          requestOptions={props.requestOptions}
+        />
+      ) : null}
       {feedback}
       {!hasNoticeCenter && (
         <ConsoleTaskNotifications

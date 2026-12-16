@@ -16,7 +16,7 @@ export const cancellableHistory: VikingBotSessions = {
 };
 
 import type { ConsoleChatOptions } from '@openviking/react/modules/console';
-import type { VikingBotProps, ContextPickerProps } from '@openviking/react';
+import type { VikingBotProps } from '@openviking/react';
 
 export const minimal: ConsoleChatOptions = {
   service: {
@@ -31,12 +31,6 @@ export const minimal: ConsoleChatOptions = {
 export const localBot: VikingBotProps = {
   messages: [],
   onSend: async () => {},
-};
-export const localPicker: ContextPickerProps = {
-  open: true,
-  rows: [],
-  onConfirm() {},
-  onCancel() {},
 };
 
 import type { ConsoleProps, CommandConsoleProps } from '@openviking/react';

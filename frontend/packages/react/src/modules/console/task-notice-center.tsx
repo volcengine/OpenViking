@@ -105,7 +105,9 @@ export function TaskNoticeCenter({
           rendering a duplicate set of notices that then unmounts. */}
       <TaskNoticeCenterPresence.Provider value={true}>
         <Context.Provider value={value}>
-          <ConsoleTrackedTasks tasks={trackedTasks} />
+          {trackedTasks?.length ? (
+            <ConsoleTrackedTasks tasks={trackedTasks} />
+          ) : null}
           <ConsoleTaskNotifications
             notificationStyle={notificationStyle}
             {...(onOpenUri ? { onOpenMemoryUri: onOpenUri } : {})}

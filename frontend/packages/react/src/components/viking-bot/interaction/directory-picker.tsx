@@ -13,7 +13,7 @@ import { resolveDirectoryPermission } from './directory-state.js';
 import { DirectoryPermission } from './directory-permission.js';
 import { CreateDirectory } from './create-directory.js';
 
-/** HITL 只适配目录答案；弹窗和树由公共 ContextPicker 负责。 */
+/** HITL 只适配目录答案；弹窗和树由内部 ContextPicker 负责。 */
 export function DirectoryPicker({
   picker,
   value,

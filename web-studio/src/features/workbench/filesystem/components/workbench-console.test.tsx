@@ -43,9 +43,7 @@ it('uses the Console shortcuts and routes its commands through Studio’s data c
     status: 200,
     data: { status: 'ok', result: [] },
   })
-  render(
-    <WorkbenchConsole mode="command" onOpenResource={vi.fn()} toolbar={null} />,
-  )
+  render(<WorkbenchConsole onOpenResource={vi.fn()} toolbar={null} />)
   expect(document.querySelector('.ov-console__modes')).toBeNull()
   expect(document.querySelector('.ov-viking-bot')).toBeNull()
   const input = await screen.findByRole('textbox')
@@ -77,9 +75,7 @@ it('reuses the Idempotency-Key when retrying a compile command after a lost resp
       data: { status: 'ok', result: { task_id: 'task-1', status: 'pending' } },
     })
 
-  render(
-    <WorkbenchConsole mode="command" onOpenResource={vi.fn()} toolbar={null} />,
-  )
+  render(<WorkbenchConsole onOpenResource={vi.fn()} toolbar={null} />)
   const input = await screen.findByRole('textbox')
   const cmd =
     'ov compile --from viking://resources/a --to viking://resources/b --skill viking://system/compile/example-skills/demo'
@@ -127,6 +123,7 @@ it('preserves raw /messages.jsonl content when read via CLI command mode', async
   render(
     <WorkbenchConsole
       mode="command"
+      onModeChange={vi.fn()}
       conversation={{}}
       onOpenResource={vi.fn()}
       toolbar={null}

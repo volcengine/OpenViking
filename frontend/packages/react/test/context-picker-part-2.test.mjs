@@ -2,7 +2,7 @@ import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement as h } from 'react';
-import { ContextPicker } from '@openviking/react/components/context-picker';
+import { ContextPicker } from './helpers/internal-hooks.mjs';
 import { DocumentIcon, getFileTypeIcon } from '@openviking/react/icons';
 import { renderMarkup } from './helpers/csr-render.mjs';
 

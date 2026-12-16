@@ -1312,7 +1312,6 @@ function FilesystemActionContent({
   if (!showAgentTab) {
     return (
       <WorkbenchConsole
-        mode="command"
         onOpenResource={onOpenResource}
         onOpenLocalResourceImport={onOpenLocalResourceImport}
         onFilesystemWrite={onFilesystemWrite}

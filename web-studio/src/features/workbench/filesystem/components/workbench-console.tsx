@@ -83,14 +83,18 @@ export function WorkbenchConsole({
   onFilesystemWrite,
   toolbar,
 }: {
-  conversation?: ConsoleManagedConversation
-  mode: ConsoleMode
-  onModeChange?: (mode: ConsoleMode) => void
   onOpenResource: ResourceOpenHandler
   onOpenLocalResourceImport?: () => void
   onFilesystemWrite?: () => void
   toolbar: ReactNode
-}) {
+} & (
+  | {
+      conversation: ConsoleManagedConversation
+      mode: ConsoleMode
+      onModeChange: (mode: ConsoleMode) => void
+    }
+  | { conversation?: never; mode?: never; onModeChange?: never }
+)) {
   const { identityScopeKey } = useAppConnection()
   const queryClient = useQueryClient()
   const { invalidateAll } = useInvalidateVikingFs()
@@ -219,10 +223,9 @@ export function WorkbenchConsole({
     <OpenVikingProvider baseUrl="" fetch={request}>
       <Console
         className={styles.console}
-        modes={conversation ? undefined : ['command']}
-        mode={mode}
-        onModeChange={onModeChange}
-        conversation={conversation}
+        {...(conversation
+          ? { conversation, mode, onModeChange }
+          : { modes: ['command'] as const })}
         scopeKey={identityScopeKey}
         commandOptions={commandOptions}
         slots={{ toolbar }}

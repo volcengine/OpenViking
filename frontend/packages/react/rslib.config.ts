@@ -33,8 +33,6 @@ export default defineConfig({
           index: './src/index.ts',
           i18n: './src/i18n/index.ts',
           theme: './src/theme/index.ts',
-          'components/context-picker':
-            './src/components/context-picker/index.ts',
           icons: './src/icons/index.tsx',
           client: './src/client/index.ts',
           'modules/scope-cascade': './src/modules/scope-cascade/index.ts',

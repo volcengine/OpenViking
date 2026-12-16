@@ -132,9 +132,8 @@ export function Browser({ apiKey }: { apiKey: string }) {
 
 - VikingBot 只显示消息时传 `messages`。加上 `onSend` 即可启用本地草稿。异步发送请返回 Promise，成功后清空已发送的文本。消息与服务由宿主管理。
 - Console 使用原生服务，或通过 `chatOptions.service` 提供 `createSession` 和 `stream`。历史与删除按能力接入。
-- ContextPicker 接收 `rows`、`open`、`onConfirm`、`onCancel`。每次打开以 `defaultValue` 初始化，传入 `value` 可持续控制选择。
 - CommandConsole 传 records 和 onSubmit，独立 VikingBotComposer 传 onSend 即可托管文本。异步提交需返回 Promise。
-- 静态 FileTree 和 ContextPicker 共用 file-tree 子路径的 toFileTreeRows。FileBrowser 挂载时读取初始展开路径。
+- 静态 FileTree 使用 file-tree 子路径的 toFileTreeRows。FileBrowser 挂载时读取初始展开路径。
 - 权限管理由 FileBrowser 承载，独立激活使用 ConsoleActivationPanel。文件树管理加载图标。可切换作用域需传 onSelectionChange。
 
 ## TypeScript 编辑器提示
@@ -157,3 +156,7 @@ import '@openviking/react/modules/console/activation-card/style.css';
 文件树只需 `rows`。需要完整工具栏和预览时使用 `FileBrowser`。受控作用域通过 `levels` 传入。
 
 对话用 `VikingBot` 展示消息，提供 `onSend` 后托管本地草稿。只读历史直接传 `messages`。外控输入使用 `VikingBotComposer` 的 `value` 和 `onChange`，文件使用 `files`。独立表单与其类型从 `@openviking/react/components/viking-bot/interaction` 引入。完整托管对话使用 `Console`。
+
+## 目录选择与终端模式
+
+目录选择使用 VikingBotInteraction 的 `customOption.directoryPicker`，独立目录树使用 FileTree。受控 Console 传 `mode` 和 `onModeChange`，只需初值时使用 `defaultMode`。

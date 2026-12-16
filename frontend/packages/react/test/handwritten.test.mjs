@@ -29,7 +29,6 @@ async function writeExamples(dir) {
   const dist = join(root, 'dist');
   const files = [];
   const required = new Set([
-    'ContextPicker',
     'FileTree',
     'CommandConsole',
     'AgentConnect',
@@ -127,5 +126,18 @@ test('published types support hand-written JSX and only exported stylesheet path
     assert.equal(result.status, 0, result.stdout + result.stderr);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('public exports exclude the internal picker and its stylesheet', async () => {
+  const entry = await import('@openviking/react');
+  assert.equal('ContextPicker' in entry, false);
+  for (const path of [
+    '@openviking/react/components/context-picker',
+    '@openviking/react/components/context-picker/style.css',
+  ]) {
+    assert.throws(() => import.meta.resolve(path), {
+      code: 'ERR_PACKAGE_PATH_NOT_EXPORTED',
+    });
   }
 });
