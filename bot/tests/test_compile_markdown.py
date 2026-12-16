@@ -663,6 +663,22 @@ async def test_service_reports_each_source_no_page_cites(pipeline, monkeypatch):
     ]
 
 
+async def test_source_link_that_misses_its_uri_is_repaired_before_publication(pipeline):
+    digest = "129ed8cb59a08da5093bdf937db87c97e034db899_745259ea"
+    uri = f"viking://resources/bench/{digest}/{digest}.md"
+    pipeline.evidence["source"] = {"uri": uri}
+    pipeline.status["source"] = "prepared"
+    document = Document("topic.md", "drafts/topic.md", ["source"])
+    await pipeline.files.sandbox.write_file(
+        document.workspace_path, f"# Topic\n\n[Source]({uri[:-3]}.)\n"
+    )
+    await pipeline.repair_source_links([document])
+    page = await pipeline.files.sandbox.read_file(document.workspace_path)
+    assert page == f"# Topic\n\n[Source]({uri})\n"
+    pipeline.check_citations([page])
+    assert pipeline.warnings == []
+
+
 async def test_service_exposes_completed_only_after_drafts_are_preserved(pipeline, monkeypatch):
     await configure_pipeline(pipeline, monkeypatch)
     started = asyncio.Event()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 import uuid
 from collections import Counter
@@ -52,6 +53,26 @@ from vikingbot.compile.renderer import (
     validate_relative_file_path,
 )
 from vikingbot.compile.results import Document, Source
+
+_SOURCE_LINK = re.compile(r"viking://[^\s)>\]\"']+")
+_EXACT_URI_PREFIX = 24
+
+
+def _exact_source_link(link, uris):
+    """Return the link with a near-miss URI replaced by the one source URI it must mean."""
+    uri = link.rstrip(".,;:")
+    if uri in uris:
+        return link
+    parent, _, name = uri.rpartition("/")
+    candidates = [
+        candidate
+        for candidate in uris
+        if candidate.rpartition("/")[0] == parent
+        and len(name) >= _EXACT_URI_PREFIX
+        and candidate.rpartition("/")[2].startswith(name[:_EXACT_URI_PREFIX])
+    ]
+    return candidates[0] if len(candidates) == 1 else link
+
 
 _PLANNER = (
     """Choose the simplest stage sequence that fulfills the authoritative Skill and
@@ -592,6 +613,29 @@ class Pipeline:
             raise
         finally:
             await self.close()
+
+    async def repair_source_links(self, documents):
+        """Rewrite a source link that misses its URI by a few characters when it names one source.
+
+        Source URIs carry long identifiers. A link that keeps the directory of exactly one
+        source and the start of its file name is replaced by that source's exact URI.
+        """
+        if classify_uri(self.target).context_type != "resource":
+            return
+        uris = [
+            metadata["uri"]
+            for metadata in self.evidence.values()
+            if not metadata.get("change_type")
+        ]
+        for document in documents:
+            content = (await self.files.sandbox.read_file_bytes(document.workspace_path)).decode(
+                "utf-8"
+            )
+            fixed = _SOURCE_LINK.sub(
+                lambda match: _exact_source_link(match.group(0), uris), content
+            )
+            if fixed != content:
+                await self.files.sandbox.write_file(document.workspace_path, fixed)
 
     def check_citations(self, pages):
         """Mark every source no finished page cites, and name those sources in the warnings."""
