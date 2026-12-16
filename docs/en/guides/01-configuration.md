@@ -2568,22 +2568,21 @@ SQLite can also configure all four metadata stores together. Install `pip instal
     "meta_store": {
       "provider": "sqlite",
       "params": {
-        "watch": {"credential_encryption_key": "<Base64-encoded 32-byte key>"}
+        "encryption_key": "<Base64-encoded 32-byte key>",
+        "busy_timeout_ms": 5000
       }
     }
   }
 }
 ```
 
-Optional `directory` defaults to `storage.workspace`; an explicit value must be an
-absolute local path. Default database paths are `_system/accounts.db`,
+Required `encryption_key` must decode to 32 bytes in Base64 and protects Watch
+private state. Account credentials keep their default hash storage.
+Optional `busy_timeout_ms` must be a positive integer and defaults to 5000.
+All four databases are under `storage.workspace`, at `_system/accounts.db`,
 `task_store/tasks.db`, `_system/watch/watch.db`, and `compile_store/compile.db`.
-The common `busy_timeout_ms` defaults to 5000. `account`, `task`, `watch`, and
-`compile` accept overrides for `path`, `busy_timeout_ms`, and their existing
-SQLite Store parameters; `path` must be an absolute local path.
-The Watch key is required. Account credentials default to hashes; setting
-`account.credential_storage` to `"encrypted"` requires a separate
-`account.credential_encryption_key`. Keep existing paths, keys and `service_name`
+Use the separate Store configurations for custom database paths or encrypted
+account credentials. Keep existing paths, the Watch key and `service_name`
 when switching to the unified entrypoint. Do not configure separate Store
 backends. The only account policy is `server.account_store.bootstrap_default_account`;
 `read_only: true` is unsupported. Use this mode for one service instance on one

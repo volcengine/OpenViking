@@ -2498,21 +2498,20 @@ SQLite 模式也可统一配置四类元数据存储，安装 `pip install 'open
     "meta_store": {
       "provider": "sqlite",
       "params": {
-        "watch": {"credential_encryption_key": "<Base64 编码的 32 字节密钥>"}
+        "encryption_key": "<Base64 编码的 32 字节密钥>",
+        "busy_timeout_ms": 5000
       }
     }
   }
 }
 ```
 
-`directory` 可选，默认为 `storage.workspace`；指定时必须是绝对本地路径。
-默认数据库相对路径为 `_system/accounts.db`、`task_store/tasks.db`、
-`_system/watch/watch.db`、`compile_store/compile.db`。公共 `busy_timeout_ms`
-默认为 5000；`account`、`task`、`watch`、`compile` 可分别覆盖 `path`、
-`busy_timeout_ms` 及对应 SQLite Store 的现有参数，`path` 必须是绝对本地路径。
-Watch 密钥必填；Account 默认存储哈希，选择 `account.credential_storage: "encrypted"`
-时需单独设置 `account.credential_encryption_key`。切换统一入口时沿用原路径、密钥
-和 `service_name`。不要同时配置各 Store 后端；账号策略仅保留
+`encryption_key` 必填，为 Base64 编码的 32 字节密钥，用于 Watch 私密状态；
+Account 保持默认哈希存储。`busy_timeout_ms` 可选，须为正整数，默认 5000。
+四个数据库均位于 `storage.workspace` 下，相对路径为 `_system/accounts.db`、
+`task_store/tasks.db`、`_system/watch/watch.db`、`compile_store/compile.db`。
+需要自定义数据库路径或账号凭据加密时，使用各 Store 的独立配置。切换统一入口时
+沿用原路径、Watch 密钥和 `service_name`。不要同时配置各 Store 后端；账号策略保留
 `server.account_store.bootstrap_default_account`，不支持 `read_only: true`。
 此模式用于单机单服务实例，数据库应放在本地磁盘。
 
