@@ -24,7 +24,13 @@ async def run(runtime, node, groups):
                 {
                     "documents": [vars(doc) for doc in group.documents],
                     "historical_files": group.target_uris,
-                    "inputs": [{"payload": {"source_ranges": refs}}],
+                    "inputs": [
+                        {
+                            "id": ref,
+                            "payload": {**runtime.evidence.get(ref, {}), "source_ranges": [ref]},
+                        }
+                        for ref in refs
+                    ],
                 },
                 refs,
                 stage="reduce",
@@ -84,7 +90,16 @@ async def resolve_files(runtime, documents):
                         "reserved_paths": sorted(
                             display_paths[p] for p, owner in reserved.items() if owner != path
                         ),
-                        "inputs": [{"payload": {"source_ranges": refs}}],
+                        "inputs": [
+                            {
+                                "id": ref,
+                                "payload": {
+                                    **runtime.evidence.get(ref, {}),
+                                    "source_ranges": [ref],
+                                },
+                            }
+                            for ref in refs
+                        ],
                     },
                     refs,
                     stage="reduce",

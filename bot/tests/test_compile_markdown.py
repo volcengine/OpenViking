@@ -855,6 +855,48 @@ async def test_alias_conflicts_retry_without_blocking_unrelated_publication(
     assert any(item["uri"].endswith("/unrelated.md") for item in bundle.operations)
 
 
+async def test_declared_skill_fixes_the_stages_without_a_planner(pipeline, monkeypatch):
+    pipeline.skill = (
+        "---\nname: wiki\ndescription: Fixture\ncompile:\n  map: write.md\n  reduce: merge.md\n"
+        "  root_index: true\n---\nWrite a Wiki.\n"
+    )
+    pipeline.prepare_skill = AsyncMock()
+    for name, text in (
+        ("write.md", "Write cited pages."),
+        ("merge.md", "Merge same-subject drafts."),
+    ):
+        await pipeline.files.sandbox.write_file(f"{pipeline.skill_dir}/{name}", text)
+    seen = []
+
+    async def worker(runtime, system, data, *, worker, **labels):
+        seen.append((system, [item["id"] for item in data["inputs"]]))
+        root = f"__compile_staging__/drafts/{worker}/output"
+        await runtime.files.sandbox.write_file(root + "/topic.md", "# Topic\n")
+        await runtime.files.sandbox.write_file(root + "/result.json", '{"covered": 1}')
+        return root, "Done.", {}
+
+    monkeypatch.setattr(compile_pipeline, "write_drafts", worker)
+    pipeline.loop.provider.chat = AsyncMock()
+    await pipeline.run(sources(1))
+    pipeline.loop.provider.chat.assert_not_awaited()
+    [system] = [item[0] for item in seen]
+    assert "Write a Wiki.\n" in system and "Write cited pages." in system
+    assert "compile:" not in system and "Merge same-subject drafts." not in system
+    assert pipeline.artifacts[0].manifest == {"covered": 1}
+    assert [document.path for document in pipeline.artifacts[1:]] == ["index.md"]
+
+    for shards, expected in (
+        (1, ["map", "finalize"]),
+        (2, ["map", "shuffle", "reduce", "finalize"]),
+    ):
+        proposal = await pipeline.declared_plan(shards)
+        assert [node.op for node in parse_plan(proposal.plan, proposal.contract)] == expected
+    assert (
+        "Merge same-subject drafts."
+        in (await pipeline.declared_plan(2)).contract.reduce.instructions
+    )
+
+
 @pytest.fixture
 async def conversation_service(pipeline, tmp_path, monkeypatch):
     """Use the task service and disk sessions with a local stub for OpenViking I/O."""

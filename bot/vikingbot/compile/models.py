@@ -18,6 +18,8 @@ DEFAULT_COMPILE_INSTRUCTION = (
 LOOP_TURN_FLOOR = 150
 COMPILE_STAGING_ROOT = "__compile_staging__"
 COMPILE_DRAFT_ROOT = f"{COMPILE_STAGING_ROOT}/drafts"
+# A worker's optional JSON result, carried with its drafts and never published.
+RESULT_JSON = "result.json"
 OKF_VERSION = "0.1"
 TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 
@@ -195,6 +197,7 @@ __all__ = [
     "DEFAULT_COMPILE_INSTRUCTION",
     "LOOP_TURN_FLOOR",
     "OKF_VERSION",
+    "RESULT_JSON",
     "SanitizedCompileRequest",
     "TERMINAL_STATUSES",
     "utc_now",

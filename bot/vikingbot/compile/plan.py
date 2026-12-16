@@ -6,7 +6,10 @@ import ast
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+from vikingbot.compile.models import CompileFailure
+from vikingbot.compile.renderer import declared_frontmatter
 
 PLANNING_RULES = """## Available stages and plan syntax
 The runtime binds p, sources, and target (request.to).
@@ -45,6 +48,49 @@ class PlanModel(BaseModel):
     """Reject undeclared planning options instead of silently ignoring stage mistakes."""
 
     model_config = ConfigDict(extra="forbid")
+
+
+# Grouping rule of a Skill that declares a merge procedure but no grouping rule.
+DECLARED_ROUTING = (
+    "Group drafts that explain the same subject and belong on one page. Keep drafts about "
+    "different subjects apart."
+)
+
+
+class CompileProfile(PlanModel):
+    """The pipeline stages a Skill declares under ``compile`` in its SKILL.md frontmatter.
+
+    ``map`` and ``reduce`` name Skill files whose text is the procedure of a worker in that
+    stage. A Skill that declares ``map`` fixes the stage sequence: one Map worker per source
+    shard, then merging when the compile has several shards and a ``reduce`` procedure.
+    """
+
+    map: list[str] = Field(min_length=1)
+    reduce: list[str] = Field(default_factory=list)
+    root_index: bool = False
+
+    @field_validator("map", "reduce", mode="before")
+    @classmethod
+    def _list(cls, value):
+        return [value] if isinstance(value, str) else value
+
+    @classmethod
+    def from_skill(cls, skill_text: str) -> CompileProfile | None:
+        """Return the profile declared in a Skill's frontmatter, or None when it declares none."""
+        declared = declared_frontmatter("SKILL.md", skill_text.encode("utf-8")) or {}
+        if not isinstance(declared.get("compile"), dict):
+            return None
+        try:
+            return cls.model_validate(declared["compile"])
+        except ValidationError as exc:
+            raise CompileFailure(
+                "SKILL_INVALID",
+                "Invalid compile profile in the Skill frontmatter: "
+                + "; ".join(
+                    f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
+                ),
+                stage="pipeline",
+            ) from exc
 
 
 class Transform(PlanModel):

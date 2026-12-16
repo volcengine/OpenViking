@@ -11,7 +11,7 @@ from vikingbot.agent.tools.compile import CompileChildTool, CompileImageReadTool
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.compile.loop import CompileReadTool
-from vikingbot.compile.models import COMPILE_DRAFT_ROOT
+from vikingbot.compile.models import COMPILE_DRAFT_ROOT, RESULT_JSON
 from vikingbot.compile.renderer import validate_resource_markdown
 from vikingbot.compile.skill_resources import EvidenceReader
 
@@ -45,10 +45,20 @@ class StoredPageTool(Tool):
         if (
             self.checks
             and self.tool.name in {"write_file", "edit_file"}
-            and path.lower().endswith(".md")
             and result.startswith("Successfully ")
+            and (path.lower().endswith(".md") or path.rsplit("/", 1)[-1] == RESULT_JSON)
         ):
-            rejection = validate_resource_markdown(path, await self.sandbox.read_file_bytes(path))
+            content = await self.sandbox.read_file_bytes(path)
+            if path.rsplit("/", 1)[-1] == RESULT_JSON:
+                try:
+                    rejection = (
+                        None if isinstance(json.loads(content), dict) else "must be a JSON object"
+                    )
+                except ValueError as exc:
+                    rejection = f"is not valid JSON ({exc})"
+                rejection = f"{RESULT_JSON} {rejection}" if rejection else None
+            else:
+                rejection = validate_resource_markdown(path, content)
             if rejection:
                 raise ValueError(rejection)
         return result

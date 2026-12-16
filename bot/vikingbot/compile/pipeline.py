@@ -20,17 +20,33 @@ from vikingbot.agent.loop import _PlainTextDelivered, _PlainTextFinal
 from vikingbot.agent.remote_skills import SkillRuntimeContext
 from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.compile.hashing import content_hash, digest
-from vikingbot.compile.models import COMPILE_DRAFT_ROOT, CompileFailure, has_directory_plan, utc_now
+from vikingbot.compile.models import (
+    COMPILE_DRAFT_ROOT,
+    RESULT_JSON,
+    CompileFailure,
+    has_directory_plan,
+    utc_now,
+)
 from vikingbot.compile.ops import finalize as finalize_op
 from vikingbot.compile.ops import map as map_op
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.pipeline_agent import write_drafts
 from vikingbot.compile.pipeline_io import PipelineResume, TaskFiles, bounded_jobs
-from vikingbot.compile.plan import PLANNING_RULES, PlanProposal, parse_plan
+from vikingbot.compile.plan import (
+    DECLARED_ROUTING,
+    PLANNING_RULES,
+    CompileProfile,
+    Contract,
+    PlanProposal,
+    Routing,
+    Transform,
+    parse_plan,
+)
 from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
     RenderedBundle,
+    declared_frontmatter,
     is_root_index,
     validate_relative_file_path,
 )
@@ -88,6 +104,8 @@ class Pipeline:
         # the workers of a compile do not each read and materialize the same package.
         self.skill_runtime: SkillRuntimeContext | None = None
         self.skill_dir: str | None = None
+        self.profile: CompileProfile | None = None
+        self.timestamp, self.time_unix = None, None
 
     async def prepare_skill(self) -> None:
         """Activate the Skill once and put its files on disk for every worker of this task.
@@ -124,6 +142,48 @@ class Pipeline:
         if self.skill_runtime is not None:
             runtime, self.skill_runtime = self.skill_runtime, None
             await runtime.close()
+
+    async def declared_plan(self, shard_count: int) -> PlanProposal | None:
+        """Return the stage sequence fixed by the Skill's declared procedures, if it declares any."""
+        profile = self.profile
+        if profile is None or not profile.map:
+            return None
+        await self.prepare_skill()
+
+        async def procedure(paths):
+            """Join the Skill files that hold one stage's worker procedure."""
+            texts = []
+            for path in paths:
+                name = validate_relative_file_path(path)
+                texts.append(await self.files.sandbox.read_file(f"{self.skill_dir}/{name}"))
+            return "\n\n".join(texts)
+
+        merge = shard_count > 1 and bool(profile.reduce) and not self.skill_target
+        contract = Contract(
+            extract=Transform(instructions=await procedure(profile.map)),
+            reduce=Transform(instructions=await procedure(profile.reduce)) if merge else None,
+            routing=Routing(instructions=DECLARED_ROUTING) if merge else None,
+            output_format="files" if self.skill_target else "wiki",
+            root_index=profile.root_index and not self.skill_target,
+        )
+        plan = "drafts = p.map(sources, task=contract.extract)\n"
+        if merge:
+            plan += (
+                "groups = p.shuffle(drafts, by=contract.routing)\n"
+                "files = p.reduce(groups, task=contract.reduce)\n"
+                "p.finalize(files, into=target)"
+            )
+        else:
+            plan += "p.finalize(drafts, into=target)"
+        return PlanProposal(contract=contract, plan=plan)
+
+    @property
+    def skill_body(self):
+        """Return the Skill text without its frontmatter."""
+        frontmatter = declared_frontmatter("SKILL.md", self.skill.encode("utf-8"))
+        if frontmatter is None:
+            return self.skill
+        return self.skill.split("---", 2)[2].strip() if self.skill.startswith("---") else self.skill
 
     @property
     def output_format(self):
@@ -310,7 +370,7 @@ class Pipeline:
             "detail, citations, numbers, conditions, exceptions and applicability. Do not invent facts. "
             "Each worker handles part of the task; do not claim unseen materials were processed.\n"
             f"{guidance}"
-            f"Skill:\n{self.skill}\nUser instruction:\n{self.request.instruction}\n"
+            f"Skill:\n{self.skill_body}\nUser instruction:\n{self.request.instruction}\n"
             f"Stage task:\n{instructions}\n{self.output_instructions}"
         )
         if self.changes:
@@ -329,7 +389,7 @@ class Pipeline:
                 system,
                 {
                     **data,
-                    "runtime": {"time": self.timestamp},
+                    "runtime": {"time": self.timestamp, "time_unix": self.time_unix},
                     "changes": self.changes,
                     "to": self.target,
                 },
@@ -374,18 +434,24 @@ class Pipeline:
             raise ValueError("Invalid private worker output directory")
         documents = []
         hashes = {}
+        manifest = None
         for entry in await self.files.sandbox.list_files(root, max_entries=None):
             prefix = root + "/"
             if not entry.path.startswith(prefix):
                 raise ValueError("Worker output is outside its private output directory")
             path = validate_relative_file_path(entry.path[len(prefix) :])
             content = (await self.files.sandbox.read_file_bytes(entry.path)).decode("utf-8")
+            if path == RESULT_JSON:
+                manifest = json.loads(content)
+                continue
             if not path.lower().endswith(".md") or not content.strip():
                 raise ValueError(f"Output must be nonempty Markdown: {path}")
             hashes[path] = content_hash(content)
-            documents.append(Document(path, entry.path, list(source_refs), summary))
+            documents.append(Document(path, entry.path, list(source_refs), summary, manifest=None))
         if not documents and not (has_directory_plan(self.changes) and self.changes.get("head")):
             raise ValueError("Worker completed without Markdown files")
+        for document in documents:
+            document.manifest = manifest
         return documents, digest(hashes)
 
     async def run(self, batches) -> RenderedBundle:
@@ -411,11 +477,26 @@ class Pipeline:
             # Live source bodies can change without appearing in a snapshot diff.
             shards = await self.seed(batches)
             sources = [source for shard in shards for source in shard]
-            self.timestamp = utc_now()
+            self.timestamp, self.time_unix = utc_now(), int(time.time())
             self.target_has_content = bool(
                 await self.client.list_resources(self.target, node_limit=1)
             )
 
+            self.profile = CompileProfile.from_skill(self.skill)
+            if proposal is None:
+                declared = await self.declared_plan(len(shards))
+            else:
+                declared = None
+            if declared is not None:
+                validate(declared)
+                await self.loop.record(
+                    self.session_key,
+                    declared.model_dump_json(),
+                    kind="decision",
+                    stage="plan",
+                    skill_hash=content_hash(self.skill),
+                )
+                proposal = declared
             if proposal is None:
                 context = {
                     "skill": self.skill,
