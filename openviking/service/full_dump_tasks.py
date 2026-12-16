@@ -144,13 +144,11 @@ class FullDumpTransfer:
             with anyio.CancelScope(shield=True):
                 await _disk(shutil.rmtree, directory)
 
-    async def restore(self, files, ctx, before_write):
-        from openviking.service.pack_tasks import build_store_part_resolver
-
+    async def restore(self, files, ctx, before_write, *, resolver_factory):
         sizes = await self.uploaded_sizes(files, ctx)
         uploads = {item["path"]: item["temp_file_id"] for item in files}
         positions = {name: pos for pos, name in enumerate(uploads, 1)}
-        resolve_part = build_store_part_resolver(
+        resolve_part = resolver_factory(
             self.store, list(uploads.values()), ctx, purpose="full_dump"
         )
         directory = Path(tempfile.mkdtemp(prefix="ov-full-restore-"))

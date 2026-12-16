@@ -133,12 +133,11 @@ export async function nodePathToBlob(
   };
 }
 
-/** Resolve the Python/Go-compatible local destination for an archive. */
+/** Resolve the Python/Go-compatible local destination for an OVPack. */
 export async function packOutputPath(
   to: string,
   uri: string | undefined,
   fallback: string,
-  extension = ".ovpack",
 ): Promise<string> {
   const [fs, paths] = await Promise.all([nodeFs(), nodePath()]);
   let output = to || ".";
@@ -146,9 +145,9 @@ export async function packOutputPath(
     const name = uri
       ? paths.basename(uri.trim().replace(/\/+$/, "")) || fallback
       : fallback;
-    output = paths.join(output, `${name}${extension}`);
+    output = paths.join(output, `${name}.ovpack`);
   }
-  if (!output.endsWith(extension)) output += extension;
+  if (!output.endsWith(".ovpack")) output += ".ovpack";
   await fs.mkdir(paths.dirname(output), { recursive: true });
   return output;
 }

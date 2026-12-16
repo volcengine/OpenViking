@@ -342,7 +342,12 @@ class PackTasks(DequeueHandlerBase):
                         async def before_write():
                             await record_write("viking://", False)
 
-                        await transfer.restore(args["files"], ctx, before_write)
+                        await transfer.restore(
+                            args["files"],
+                            ctx,
+                            before_write,
+                            resolver_factory=build_store_part_resolver,
+                        )
                         result = {"restored": True}
                     else:
                         result = await transfer.archive(

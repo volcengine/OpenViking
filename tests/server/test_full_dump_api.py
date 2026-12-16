@@ -420,7 +420,9 @@ async def test_full_restore_cancellation_removes_staging(tmp_path, monkeypatch):
             await anyio.lowlevel.checkpoint()
 
         transfer.store = SimpleNamespace(resolve_for_consume=resolve)
-        await transfer.restore(files, ROOT, AsyncMock())
+        await transfer.restore(
+            files, ROOT, AsyncMock(), resolver_factory=pack_tasks.build_store_part_resolver
+        )
     assert scope.cancelled_caught
     assert not directory.exists()
 
@@ -467,10 +469,14 @@ async def test_full_restore_stages_complete_inventory_before_calling_core(tmp_pa
     before_write = AsyncMock()
     if bad:
         with pytest.raises(InvalidArgumentError):
-            await transfer.restore(uploads, ROOT, before_write)
+            await transfer.restore(
+                uploads, ROOT, before_write, resolver_factory=pack_tasks.build_store_part_resolver
+            )
         dump.restore.assert_not_awaited()
     else:
-        await transfer.restore(uploads, ROOT, before_write)
+        await transfer.restore(
+            uploads, ROOT, before_write, resolver_factory=pack_tasks.build_store_part_resolver
+        )
         before_write.assert_awaited_once()
     assert not any(path.exists() for path in staged)
 
