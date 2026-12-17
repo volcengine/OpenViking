@@ -699,8 +699,7 @@ task_id      uuid-xxx
 | `source_path` | string | Original source file path or URL |
 | `meta` | object | Metadata from resource parsing (file type, size, etc.) |
 | `errors` | array | List of errors encountered during processing |
-| `warnings` | array | Optional warnings, including partial processing or memory-linking failures |
-| `degraded_records` | integer | Optional; resource files submitted for embedding from nonempty bodies after summary model failure. Terminal warnings contain the URI and normalized reason; embedding failures still fail normally |
+| `warnings` | array | Optional warnings, including body embedding fallback after summary failure, partial processing, or memory-linking failures |
 | `queue_status` | object | Queue summary when waiting synchronously or reading a completed task result; grouped by queue with `processed`, `requeue_count`, `error_count`, and `errors` |
 | `memory_linking` | object | Optional result of linking the resource URI to memories generated from `reason`. `status="accepted"` means the memory commit is queued, not finished: poll `commit_task_id` via `/api/v1/tasks/{task_id}` for its result |
 

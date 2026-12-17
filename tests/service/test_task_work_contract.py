@@ -46,7 +46,7 @@ async def test_summary_degradations_survive_concurrent_workers_and_restart(task_
             for tracker, uri in zip((first, second), uris, strict=True)
         )
     )
-    # A repeated delivery of the same file does not inflate the degraded count.
+    # A repeated delivery of the same file does not duplicate its warning.
     await second.patch_task(
         "summary-fallback",
         TaskPatch(meta={"semantic_degradations": {uris[0]: "content_safety"}}),
@@ -55,7 +55,7 @@ async def test_summary_degradations_survive_concurrent_workers_and_restart(task_
     await second.mark_work_done("summary-fallback", "semantic", **OWNER)
     task = await TaskTracker(second_store).get("summary-fallback", **OWNER)
     assert task.status is TaskStatus.COMPLETED
-    assert task.result["degraded_records"] == 2
+    assert "degraded_records" not in task.result
     assert len(task.result["warnings"]) == 3
     assert task.result["warnings"][0] == "existing warning"
     assert task.result["queue_status"]["Semantic"]["error_count"] == 0

@@ -579,7 +579,6 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
     if isinstance(task.result, dict):
         degradations = task.meta.get("semantic_degradations") or {}
         if degradations:
-            task.result["degraded_records"] = len(degradations)
             warnings = list(task.result.get("warnings") or [])
             for uri, reason in sorted(degradations.items()):
                 warning = sanitize_error(

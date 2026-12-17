@@ -141,6 +141,7 @@ class _FakeProcessor:
         scalar_override=None,
         action="merge",
         field_patch=None,
+        use_content=False,
     ):
         self.vectorized_files.append(file_path)
         self.file_ingest_options[file_path] = ingest_options
@@ -150,6 +151,7 @@ class _FakeProcessor:
         self.file_contents[("action", file_path)] = action
         self.file_contents[("scalar_override", file_path)] = scalar_override
         self.file_contents[("field_patch", file_path)] = field_patch
+        self.file_contents[("use_content", file_path)] = use_content
         return True
 
     async def _vectorize_directory(
@@ -220,7 +222,11 @@ class _FakeProcessor:
 
 
 @pytest.mark.asyncio
-async def test_file_root_semantic_plan_runs_file_node_without_listing_or_sidecars(monkeypatch):
+@pytest.mark.parametrize("summary_error", [False, True])
+async def test_file_root_semantic_plan_runs_file_node_without_listing_or_sidecars(
+    monkeypatch, summary_error
+):
+    from openviking.models.model_error import ModelError, ModelErrorKind
     from openviking.storage.context_update_plan import (
         IndexSlot,
         SemanticPlan,
@@ -235,6 +241,12 @@ async def test_file_root_semantic_plan_runs_file_node_without_listing_or_sidecar
         "openviking.storage.queuefs.semantic_executor.get_viking_fs", lambda: fake_fs
     )
     processor = _FakeProcessor(fake_fs)
+    processor._generate_single_file_summary = AsyncMock(
+        wraps=processor._generate_single_file_summary,
+        side_effect=ModelError(ModelErrorKind.CONTENT_SAFETY, "filtered")
+        if summary_error
+        else None,
+    )
     plan = SemanticPlan(
         file_uri,
         "resource",
@@ -261,8 +273,10 @@ async def test_file_root_semantic_plan_runs_file_node_without_listing_or_sidecar
 
     await executor.run(file_uri)
 
-    assert processor.summarized_files == [file_uri]
+    processor._generate_single_file_summary.assert_awaited_once()
     assert processor.vectorized_files == [file_uri]
+    assert processor.file_contents[("vector", file_uri)] == b"report body"
+    assert processor.file_contents[("use_content", file_uri)] is summary_error
     assert fake_fs.writes == []
     assert executor.get_stats().indexed_records == 1
 
