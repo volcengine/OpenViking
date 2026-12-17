@@ -8,6 +8,7 @@ import { fields, taskFacts } from './quality-facts.mjs';
 import { messageText } from './text.mjs';
 import { ordered, cleanText, omit } from './history-text.mjs';
 import { executionFacts, routerInputs } from './history-execution.mjs';
+import { prepareDialogue } from './history-dialogue.mjs';
 import { BOT_SENDERS } from '../../../daemon/src/runtime-input.mjs';
 
 const key = (...values) => JSON.stringify(values);
@@ -52,11 +53,12 @@ function linkedInputs(reader,seed,start,end) {
 
 // Long requests often put the actual questions after the reference document.
 // Sanitize before taking excerpts. Router reads still use their own snapshots.
-function reviewText(message,names,selected) {
+function reviewText(message,names,limit) {
   const row={...message,mentions_json:'[]'};
-  if (!selected) return cleanText(messageText(row,4000),names,1000);
+  if (!limit) return cleanText(messageText(row,4000),names,1000);
   const text=cleanText(messageText(row,64000),names,64000);
-  return text.length<=3000 ? text : text.slice(0,1000)+' …[中间内容已省略]… '+text.slice(-2000);
+  const head=Math.floor(limit/3);
+  return text.length<=limit ? text : text.slice(0,head)+' …[中间内容已省略]… '+text.slice(head-limit);
 }
 
 function readMessages(reader,{seqs,start,end}) {
@@ -119,7 +121,7 @@ function readMessages(reader,{seqs,start,end}) {
     m.actor = BOT_SENDERS.has(m.sender_type) ? 'bot' : m.sender_type === 'user' && m.sender_id ?
       'u'+idFor(actors,key(m.connector_instance,m.tenant_key,m.sender_id)) : 'unknown';
     m.id = 'M'+m.seq;
-    m.text = reviewText(m,names,seqs.includes(m.seq));
+    m.text = reviewText(m,names,seqs.includes(m.seq)?3000:0);
     if (!m.text || m.text===omit) continue;
     bySeq.set(m.seq,m);
     index(byEvent,m.event_id,m);
@@ -181,6 +183,9 @@ function readRelations(reader,source,{start,end}) {
     for (const i of reader.statement('SELECT id,seq,task_id AS task,round,role,created_at_ms AS at,'+
       opt('seen_at_ms')+','+opt('handed_back_at_ms')+' FROM task_inputs WHERE created_at_ms<? ORDER BY created_at_ms,id').iterate(end)) {
       if (!/^t[0-9]{1,10}$/.test(i.task) || !(i.round>0)) continue;
+      // A later handback must not sever the connection as of this window.
+      if (i.handed_back_at_ms>=end) i.handed_back_at_ms=null;
+      if (i.seen_at_ms>=end) i.seen_at_ms=null;
       add(roundInputs,key(i.task,i.round),i);
       if (bySeq.get(i.seq)?.at<=i.at) add(inputs,i.seq,i);
     }
@@ -196,16 +201,20 @@ function readRelations(reader,source,{start,end}) {
   // completely unrelated inbound. Follow its report_id to that one round.
   function references(m) {
     const refs = [], quotes = [], reportRefs=[];
+    const parents=new Set();
     let missingQuote=Boolean(m.parent_id);
     for (const id of new Set([m.parent_id,m.root_id,m.thread_root_id].filter(Boolean))) {
       const p = findMessage(m.room,id);
       if (p && p.at<m.at) {
-        if (id===m.parent_id) missingQuote=false;
+        if (id===m.parent_id) { missingQuote=false;parents.add(p.seq); }
         refs.push(p.seq);
       }
       const sent = remote.get(key(m.room,id));
       if (!sent || sent.at>=m.at || !sent.target && (!sent.conv || sent.conv!==m.conv_key)) continue;
-      if (id===m.parent_id) missingQuote=false;
+      if (id===m.parent_id) {
+        missingQuote=false;
+        if (sent.target) parents.add(sent.target);
+      }
       quotes.push(sent);
       if (sent.target) refs.push(sent.target);
       for (const r of reports.get(sent.outbox) ?? []) {
@@ -213,7 +222,8 @@ function readRelations(reader,source,{start,end}) {
         for (const i of round(r.task,r.round)) if (i.at<=r.at && bySeq.get(i.seq)?.room===m.room) reportRefs.push(i.seq);
       }
     }
-    return {refs:[...new Set(refs)],reportRefs,quotes,missingQuote};
+    const parent=parents.size===1 ? [...parents][0] : undefined;
+    return {refs:[...new Set(refs)],reportRefs,quotes,missingQuote,parent};
   }
   for (const messages of byScope.values()) {
     const sent = (inThread.get(messages[0].scope) ?? []).sort(ordered);
@@ -248,58 +258,52 @@ function readRelations(reader,source,{start,end}) {
       }
     }
   }
-  return {sends,replies,links,inputs,round,capabilities};
+  const ownerTasks=seq=>(inputs.get(seq)??[]).filter(i=>i.role==='owner' && !i.handed_back_at_ms).map(i=>i.task);
+  return {sends,replies,links,inputs,round,capabilities,ownerTasks};
 }
 
-function terms(text) {
-  const set = new Set();
-  for (const [word] of text.toLowerCase().matchAll(/[a-z0-9_#.+-]{3,}|\p{Script=Han}{2,}/gu)) {
-    if (/^[a-z0-9_#.+-]/.test(word)) set.add(word);
-    else for (let i=1;i<word.length;i++) set.add(word.slice(i-1,i+1));
+// A date hint is local only. Do not fetch older bodies, extend a private
+// conversation to another participant, or open a linked group's history.
+function earlierContextAt(reader,source,seqs,{start,end,availableStart=0}) {
+  if (start<=availableStart) return;
+  let earliest=start;
+  const checked=new Set();
+  const outbox=fields(reader,'outbox');
+  const canFindReply=['remote_message_id','connector','chat_id','status','sent_at_ms'].every(k=>outbox.has(k));
+  const handback=source.capabilities.handback ? 'AND (i.handed_back_at_ms IS NULL OR i.handed_back_at_ms>=?)' : '';
+  for (const seq of seqs) {
+    const m=source.bySeq.get(seq);
+    if (source.groups[m.room-1].linkedOnly) continue;
+    const direct=m.chat_type==='p2p';
+    const room="m.kind='message.created' AND m.connector_instance=? AND m.tenant_key IS ? AND m.chat_id=? AND m.chat_type=? "+
+      (direct ? 'AND m.sender_id=? AND m.conv_key=? ' : '');
+    const args=[m.connector_instance,m.tenant_key,m.chat_id,m.chat_type,...(direct ? [m.sender_id,m.conv_key] : [])];
+    const edge=source.links.get(seq);
+    const ref=edge.missingQuote ? m.parent_id : !m.parent_id && !edge.refs.length && (m.root_id || m.thread_root_id);
+    if (ref && !checked.has(key(m.room,ref))) {
+      checked.add(key(m.room,ref));
+      const earlier=reader.all('SELECT m.received_at_ms AS at FROM connector_events m WHERE '+room+
+        'AND m.message_id=? AND m.received_at_ms>=? AND m.received_at_ms<? LIMIT 2',...args,ref,availableStart,m.at);
+      // A quoted assistant reply may have no connector event. The outbox
+      // cannot disambiguate private peers or a reused group across tenants.
+      if (!direct && !source.ambiguous.has(m.room) && canFindReply) {
+        earlier.push(...reader.all('SELECT sent_at_ms AS at FROM outbox WHERE connector=? AND chat_id=? '+
+          "AND remote_message_id=? AND status='SENT' AND sent_at_ms>=? AND sent_at_ms<? LIMIT 2",
+          m.connector_instance,m.chat_id,ref,availableStart,m.at));
+      }
+      if (earlier.length===1 && earlier[0].at>0) earliest=Math.min(earliest,earlier[0].at);
+    }
+    for (const task of source.ownerTasks(seq)) {
+      if (checked.has(key(m.scope,task))) continue;
+      checked.add(key(m.scope,task));
+      const row=reader.get('SELECT MIN(m.received_at_ms) AS at FROM task_inputs i JOIN connector_events m ON m.seq=i.seq WHERE '+room+
+        'AND m.scope_key=? AND m.thread_id IS ? AND m.received_at_ms>=? AND m.received_at_ms<? '+
+        "AND i.task_id=? AND i.role='owner' AND i.round>0 AND i.created_at_ms>=m.received_at_ms AND i.created_at_ms<? "+handback,
+        ...args,m.scope_key,m.thread_id,availableStart,start,task,end,...(handback?[end]:[]));
+      if (row?.at) earliest=Math.min(earliest,row.at);
+    }
   }
-  return set;
-}
-
-// Retrieve from the whole authorised period, both directions. Proximity is
-// just one nomination channel. The model decides membership.
-function nominate(source,{seqs}) {
-  const {bySeq,byScope,links} = source;
-  const selected = new Set(seqs);
-  const seeds = seqs.map(s=>bySeq.get(s));
-  const words = new Set(seeds.flatMap(m=>[...terms(m.text)]));
-  const ranked = [], related = [];
-  const wanted = new Set(seqs);
-  for (const batch of source.batches) {
-    if (!batch.seqs.some(s=>wanted.has(s))) continue;
-    for (const seq of batch.seqs) selected.add(seq);
-    for (const {seq,forSeq} of batch.context) if (wanted.has(forSeq)) selected.add(seq);
-  }
-  for (const m of seeds) {
-    const edge = links.get(m.seq);
-    for (const id of edge.refs) selected.add(id);
-    if (edge.previous?.target) selected.add(edge.previous.target);
-    const rows = byScope.get(m.scope);
-    // Retain interleaved conversation, including other people and bots.
-    const i = rows.indexOf(m);
-    for (const r of rows.slice(Math.max(0,i-10),i+15)) selected.add(r.seq);
-  }
-  const stop = /别找|算了|停[止下]|不(?:用|要|对|是)|搞错|改为|撤回|谢谢|收到|可以了|确认|重来|再试|刚才|不再|取消|stop|instead|wrong|cancel|thanks/i;
-  for (const m of bySeq.values()) {
-    if (selected.has(m.seq)) continue;
-    const edge = links.get(m.seq);
-    if (edge.refs.some(id=>wanted.has(id)) || edge.quotes.some(o=>wanted.has(o.target))) { selected.add(m.seq); continue; }
-    const match = seeds.filter(s=>s.scope===m.scope);
-    const shared = [...terms(m.text)].reduce((score,word)=>score+(words.has(word) ? Math.min(6,word.length) : 0),0);
-    if (match.length) {
-      const nearest = Math.min(...match.map(s=>Math.abs(s.at-m.at)));
-      related.push({seq:m.seq,score:shared+(stop.test(m.text)?4:0)+1/(1+nearest/3600000)});
-    } else if (shared>=4) ranked.push({seq:m.seq,score:shared});
-  }
-  for (const [list,capacity] of [[related,34],[ranked,12]]) {
-    list.sort((a,b)=>b.score-a.score);
-    for (const m of list.slice(0,capacity*seeds.length)) selected.add(m.seq);
-  }
-  return selected;
+  return earliest<start ? earliest : undefined;
 }
 
 export function prepareHistory(reader,options) {
@@ -309,7 +313,15 @@ export function prepareHistory(reader,options) {
   Object.assign(source,readRelations(reader,source,options));
   source.batches=routerInputs(reader,source,options);
   const {bySeq,links,names,groups} = source;
-  const initial = nominate(source,options);
+  const {initial,context}=prepareDialogue(source,seqs);
+  // The instruction can be at the end of an earlier document too. Bound
+  // the total text repeated in every part, without changing Router snapshots.
+  const contextChars=Math.min(3000,Math.floor(8000/Math.max(1,context.length)));
+  for (const seq of context) {
+    const m=bySeq.get(seq);
+    if (m.text.endsWith('…')) m.text=reviewText(m,names,contextChars);
+  }
+  const earlierAt=earlierContextAt(reader,source,[...seqs,...context],options);
   const selected = new Set(initial);
   // Freeze the local lookups for a later model request. Extra rows are not
   // evidence of goal membership and are disclosed to the user before use.
@@ -360,10 +372,10 @@ export function prepareHistory(reader,options) {
       refs:known,dialogueRefs:refs.filter(n=>selected.has(n)),peers:peers.filter(n=>selected.has(n)),quotes:quoteIds,
       previous:facts.sends.has(previous?.id) ? previous.id : undefined,
       missingQuote:links.get(m.seq).missingQuote,
-      seed:seqs.includes(m.seq),via:reasons.get(m.seq),origins:origins.get(m.seq),
+      seed:seqs.includes(m.seq),via:context.includes(m.seq)?'related':reasons.get(m.seq),origins:origins.get(m.seq),
       source:{...groups[m.room-1],thread:m.thread_id,at:m.create_time_ms || m.at}};
   });
   const events = [...facts.events.values()].sort(ordered);
-  return {seqs,start,end,groups,initial:[...initial],messages,events,
+  return {seqs,start,end,groups,initial:[...initial],context,earlierAt,messages,events,
     total:bySeq.size,skipped:source.skipped,missing:facts.missing};
 }

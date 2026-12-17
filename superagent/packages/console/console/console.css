@@ -5960,6 +5960,8 @@ dialog.qa-dialog { width:min(980px,calc(100% - 32px)); max-height:calc(100dvh - 
 .th-ref { color:var(--blue); background:none; border:0; border-radius:4px; padding:1px 4px; font:inherit; font-size:var(--type-meta); font-weight:500; }
 .th-ref:hover { background:var(--blue-bg); text-decoration:underline; }
 .th-tools { border-top:1px solid var(--line); padding:12px 24px; }
+.th-jumps { display:flex; flex-wrap:wrap; gap:4px; }
+.th-jumps .th-ref { white-space:nowrap; }
 .th-options label { display:inline-flex; align-items:center; gap:5px; cursor:pointer; white-space:nowrap; }
 .th-options input { accent-color:var(--blue); margin:0; }
 .th-options select { font-size:inherit; }

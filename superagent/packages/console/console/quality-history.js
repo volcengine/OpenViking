@@ -72,6 +72,12 @@ export function messageNumber(value) {
   return /^[1-9]\d{0,15}$/.test(text) && Number.isSafeInteger(Number(text)) ? Number(text) : null;
 }
 
+// A saved task can match today's list because of an amendment, even when
+// the original request predates the filter. Keep that message reachable.
+export function originalDates(study,window,at) {
+  if (study && (at<window.start || at>=window.end)) return {start:study.start,end:study.end};
+}
+
 export function historyView({h,initial,range,time,query,names,client,isCurrent,reviewSelectionHref,
   renderEvidence,loadSamples,onAnchor,actions}) {
   const root=h('div',{class:'th-root'});
@@ -122,7 +128,8 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
     const group=h('select',{'aria-label':t("消息来源")},
       h('option',{value:'all'},t("全部消息")+' · '+n(data.messages.length)),
       groups.map(g=>h('option',{value:g.key},g.label+' · '+n(g.count))));
-    const ordered=[...data.messages].sort((a,b)=>Number(b.seed)-Number(a.seed));
+    const rank=m=>m.seed?0:m.via==='related'?1:2;
+    const ordered=[...data.messages].sort((a,b)=>rank(a)-rank(b));
     const list=h('div',{class:'th-records'}), filter=h('input',{type:'search',placeholder:t("查找消息或序号"),'aria-label':t("查找消息或序号")});
     let limit=30;
     function draw() {
@@ -161,9 +168,18 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
     return h('details',{class:'th-materials'},
       h('summary',{},t("查看分析材料")),
       h('p',{},privateChat?t("只检查这段私聊及其关联的操作。"):t("会结合原话、相关对话和实际执行记录核实任务。")),
+      data.estimate.chunks>1 && data.messages.some(m=>m.via==='related') &&
+        h('p',{},t("对话分为 {0} 段。每段都带上所选消息和可能相关的原话，由模型判断哪些属于同一个目标。",n(data.estimate.chunks))),
       h('div',{class:'muted'},localDay(data.start),' – ',localDay(data.end-1),' · ',
         t("最多涉及 {0} 条消息、{1} 次模型调用。",n(data.messages.length),n(data.estimate.limit))),
       candidates(data));
+  }
+
+  function earlierNotice(data,params) {
+    if (!(data.earlierAt>0 && data.earlierAt<data.start)) return null;
+    const range={start:data.earlierAt,end:data.end};
+    return h('div',{class:'th-alert'},t("有更早的关联记录，当前日期范围未包含这些原话。"),' ',
+      h('a',{class:'qa-link',href:historyHref(range,{...params,preview:1})},t("从 {0} 开始查看",localDay(range.start))));
   }
 
   // Navigation never submits credentials. A configured tab needs just one
@@ -325,7 +341,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
       tab==='audit'?t("未命中规则"):Object.keys(r.flags).map(k=>names[k]).join(' · ');
     const open=()=>{
       dialog.close();
-      if (saved) void openStudy(r.id,index);
+      if (saved) void openStudy(r.id,index,false,messageNumber(term));
       else void select(r.seq);
     };
     return h('div',{class:'th-entry'},
@@ -371,12 +387,14 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
     return renderEvidence(input,{...options,expectedSeq:input,
       identity:{kind:'task',value:params.worker,round:params.round ? Number(params.round) : undefined}});
   }
-  function timeline(goal,params,restore) {
+  function timeline(goal,params,restore,study) {
     const position=focus=>({...params,...focus});
     currentTimeline=journeyTrack({
       h,goal,query,draft:!params.run,restore,messageSeq:active,reviewSelectionHref,
       renderEvidence:(input,options)=>reader(params,input,options),
-      messageLink:message=>message.seq!==active && h('a',{href:url({seq:message.seq})},t("任务历程")),
+      messageLink:message=>message.seq!==active && h('a',{
+        href:historyHref(originalDates(study,initial.window,message.at)??range,{seq:message.seq}),
+      },t("任务历程")),
       href:focus=>url(position(focus)),
       onPosition:(focus,source)=>{
         saveUrl(position(focus));
@@ -417,7 +435,8 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
     if (!seq) return showTitle(t("请输入有效的消息序号。"));
     const params={seq:String(seq),...(restore ? workerSelection(query) : {})};
     const prior=savedForMessage(items,seq);
-    if (!fresh && prior && !(restore && (params.worker || query.has('focus') || query.has('evidence')))) {
+    if (fresh && prior || restore && query.get('preview')==='1') params.preview=1;
+    if (!params.preview && prior && !(restore && (params.worker || query.has('focus') || query.has('evidence')))) {
       return openStudy(prior.item.id,prior.index,false,seq);
     }
     if (!restore) saveUrl(params);
@@ -439,7 +458,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
             h('h2',{},title.slice(0,90)+(title.length>90?'…':'')),
             recordedSummary(data.rows)),
           control.element),
-        analysisMaterials(data));
+        earlierNotice(data,params),analysisMaterials(data));
       showSheet(meta,timeline(data,params,restore));
       if (analyze) void control.begin();
     } catch(e) {
@@ -467,6 +486,9 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
         const goal=item.goals[i];
         active=goal?.main.includes(sourceSeq) ? sourceSeq : item.seqs.find(seq=>goal?.main.includes(seq)) ?? item.seqs[0];
         const params={run:id,goal:i||'',message:active};
+        const at=goal?.rows.find(m=>m.id==='M'+active)?.at ?? item.anchors?.[item.seqs.indexOf(active)];
+        const dates=originalDates(item,initial.window,at);
+        const preview=historyHref(dates??range,{seq:active,preview:1});
         if (!goal) { saveUrl(params);onAnchor('#/router-review'); }
         const picker=h('select',{'aria-label':t("切换用户目标"),onchange:e=>show(Number(e.target.value))},
           item.goals.map((g,pos)=>h('option',{value:pos,selected:i===pos},
@@ -479,7 +501,9 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
               if (!live()) return;
               dialog.close();status.replaceChildren();run=null;onAnchor('#/router-review');
               await loadList();
-              if (live() && revision===selection) void select(active,{fresh:true});
+              if (!live() || revision!==selection) return;
+              if (dates) location.hash=preview;
+              else void select(active,{fresh:true});
             }catch(e){body.append(onError(e));}
           },'btn small')));
         const repeat=button(t("重新分析"),()=>select(active,{fresh:true,analyze:true}),'btn small');
@@ -495,12 +519,15 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
             h('div',{class:'th-byline'},'#'+active,' · ',t("记录截至 {0}",stamp(item.end-1)),
               ' · ',t("分析于 {0}",stamp(item.createdAt)),
               typeof item.source==='string' && item.source && ' · '+item.source)),
-          h('div',{class:'qa-flex th-review-actions'},repeat,button(t("删除"),remove,'btn small ghost th-remove'))),
+          h('div',{class:'qa-flex th-review-actions'},
+            h('a',{class:'qa-link',href:preview},dates ? t("按原分析日期准备对话") : t("重新准备对话")),
+            !dates && repeat,button(t("删除"),remove,'btn small ghost th-remove'))),
           item.goals.length>1 && h('label',{class:'th-goal'},t("切换用户目标"),picker),
           !goal && h('p',{},t("根据当前对话无法确定用户要完成的事。请核对原话。")),
+          earlierNotice(item,{seq:active}),
           !items.some(r=>r.id===item.id) && h('div',{class:'th-alert'},t("此任务不在当前筛选日期内，仍显示原审查结果。")),
           (!item.current || item.unresolved) && h('div',{class:'th-alert'},item.current?t("还有关联消息未核实，结论需复核。"):errorText('study_changed')));
-        showSheet(top,goal && timeline(goal,params,restorePosition),detailsFor(item,goal));
+        showSheet(top,goal && timeline(goal,params,restorePosition,item),detailsFor(item,goal));
         drawList();
       }
       show(item.goals[goalIndex]?goalIndex:0,restore && !!item.goals[goalIndex]);

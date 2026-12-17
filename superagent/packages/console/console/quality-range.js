@@ -89,7 +89,7 @@ function taskSelection(params) {
     return {run,goal:/^[1-9]\d{0,5}$/.test(goal)?goal:'',message:/^[1-9]\d{0,15}$/.test(message)?message:'',...point};
   }
   if (!/^[1-9]\d{0,15}(?:,[1-9]\d{0,15}){0,11}$/.test(seq)) return null;
-  return {seq:seq.split(',')[0],...workerSelection(params),...point};
+  return {seq:seq.split(',')[0],preview:params.get('preview')==='1'?'1':undefined,...workerSelection(params),...point};
 }
 
 function canonicalTask(params) {

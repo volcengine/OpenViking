@@ -109,8 +109,8 @@ function validate(body) {
 }
 
 function previewInfo(plan,estimate) {
-  const {seqs,start,end,total,skipped,groups,messages,initial}=plan;
-  return {seqs,start,end,estimate,total,skipped,groups,messages,initial:initial.length};
+  const {seqs,start,end,total,skipped,groups,messages,initial,earlierAt}=plan;
+  return {seqs,start,end,estimate,total,skipped,groups,messages,initial:initial.length,earlierAt};
 }
 
 export function historyService({archive,fetchImpl,historyDir=path.join(os.homedir(),'.ov-superagent','quality-history')}) {
@@ -178,9 +178,9 @@ export function historyService({archive,fetchImpl,historyDir=path.join(os.homedi
     async function execute() {
       const result=await studyHistory(p.plan,{infer,progress,checkpoint,remaining:()=>job.limit-job.calls});
       signal.throwIfAborted();
-      const {seqs,start,end,groups}=p.plan;
+      const {seqs,start,end,groups,earlierAt}=p.plan;
       const item={version:historyVersion,id:job.id,model:job.model,createdAt:Date.now(),...totals(),
-        seqs,start,end,groups,anchors:p.plan.messages.filter(m=>m.seed).map(m=>m.at),...result};
+        seqs,start,end,groups,earlierAt,anchors:p.plan.messages.filter(m=>m.seed).map(m=>m.at),...result};
       await storage.save(item);
       job.saved=job.id;
       job.goals=result.goals.length;
@@ -254,7 +254,7 @@ export function historyService({archive,fetchImpl,historyDir=path.join(os.homedi
       if (action==='list') return {window,items:await storage.list(start,end),job:current?.job??null};
       if (end<=start) reject('history_scope',400);
       return readInOrder(scope,async ()=>{
-        const history={seqs:body.seqs,start,end};
+        const history={seqs:body.seqs,start,end,availableStart:window.availableStart};
         const plan=await qualityWorker({dataDir,history});
         const estimate=historyEstimate(plan);
         const timeline=localTimeline(plan);

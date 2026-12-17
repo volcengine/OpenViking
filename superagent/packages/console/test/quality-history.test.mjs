@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { createConsoleClient } from '../console/client.js';
 import { contextGroups } from '../console/quality-context.js';
-import { historySamples, matchingGoal, messageNumber, savedForMessage } from '../console/quality-history.js';
+import { historySamples, matchingGoal, messageNumber, originalDates, savedForMessage } from '../console/quality-history.js';
 import { callReceipts, factLabel, eventMessages, eventSummary, featuredFeedback, messageHref, processLanes, feedbackSummary, latestResponse, recordedProgress } from '../console/quality-history-timeline.js';
 import { t as translate } from '../console/i18n.js';
 import { historyHref, returnTaskHref, switchRange, withTask } from '../console/quality-range.js';
@@ -142,6 +142,7 @@ test('message links round trip a task selection, review or activity, never a red
   const message='#/router-review?chat=chat&connector=lark&message=22&at=123';
   for (const selection of [
     {seq:10,focus:'I3162',origin:22,evidence:22},
+    {seq:22,preview:1,focus:'M10',origin:10},
     {seq:22,worker:'t1597',round:3,evidence:22},
     {run,goal:1,focus:'A294925',origin:21},
     {seq:22,focus:'Ft45-3',origin:22},
@@ -253,6 +254,7 @@ test('join by target, report and Worker round, keep retries, separate parallel a
   const quoted=localTimeline(f.plan([5]));
   assert.deepEqual(quoted.rows.find(r=>r.seq===5).refs,[1,2]);
   assert.equal(quoted.rows.find(r=>r.id==='S10').background,true);
+  assert.equal(quoted.rows.find(r=>r.id==='S10').association,'related');
   assert.ok(quoted.gaps.some(g=>g.need==='scope'));
   assert.doesNotMatch(JSON.stringify(quoted),/private_report|hidden_payload/);
   const controls=localTimeline(f.plan([3]));
@@ -307,6 +309,14 @@ function simulate(input) {
   }
   assert.fail('unexpected request');
 }
+
+test('a saved task can reopen its original request outside the filter and keep in-range amendments in place',()=>{
+  const window={start:800,end:1000},study={start:100,end:950};
+  assert.deepEqual(originalDates(study,window,300),study);
+  assert.equal(originalDates(study,window,800),undefined);
+  assert.equal(originalDates(study,window,900),undefined);
+  assert.equal(originalDates(undefined,window,300),undefined);
+});
 
 test('message lookup reopens the exact saved goal, including a later requirement',()=>{
   const item={seqs:[12],goals:[{main:[12,23]},{main:[12,42]}]};
@@ -896,6 +906,163 @@ test('a continuing task can recover an earlier owner for a follow-up without imp
   assert.deepEqual(g.main,[1,50]);
   db.exec("UPDATE task_inputs SET task_id='t4' WHERE id=10");
   assert.equal(plan([50]).messages.find(m=>m.seq===50).origins,undefined);
+});
+
+test('starting at a request, an unrouted amendment or a later round prepares the same dialogue',async t=>{
+  const {message,plan,activity,line,db}=fixture(t);
+  const thread='docs';
+  const texts=['Write the onboarding guide','Also include a public link','Make the link read-only','I will try it tonight'];
+  message(20,1000,texts[0],{thread});
+  message(21,1050,texts[1],{thread,parent:'msg20',sender:'bob'});
+  message(22,1070,texts[2],{thread,parent:'msg21'});
+  message(23,4000,texts[3],{thread});
+  message(24,1010,'Parallel discussion',{thread});
+  for (let i=0;i<100;i++) message(100+i,1200+i,'Interleaved conversation. '.repeat(35),{thread});
+  activity(20,'agent.turn_started',20,1010,{inboundSeqs:[20],input:line(20,texts[0],thread)});
+  db.exec(`INSERT INTO task_inputs VALUES (20,'t20',20,'owner',1030,NULL,1,1031),
+    (23,'t20',23,'owner',4010,NULL,2,4011),(24,'t20',24,'owner',1035,1040,1,1037);
+    INSERT INTO task_rounds VALUES ('t20',1,20,'done',1030,1045),('t20',2,23,'done',4010,4100)`);
+  let baseline;
+  for (const seq of [23,20,21,22]) {
+    const p=plan([seq]),preview=localTimeline(p),parts=[];
+    assert.deepEqual(preview.main,[seq]);
+    assert.deepEqual(preview.rows.filter(m=>m.type==='message' && (!m.background || m.via==='related')).map(m=>m.seq),[20,21,22,23]);
+    assert.ok(!p.context.includes(24),'a returned assignment does not connect rounds');
+    let firstChecked=false;
+    const {goals:[goal]}=await studyHistory(p,{infer:async(_,input)=>{
+      if (input.seeds) {
+        const rows=input.dialogue??input.records;
+        assert.deepEqual(input.focus.map(m=>m.text),[texts[seq-20]]);
+        if (input.dialogue) {
+          assert.ok(rows.every(m=>m.type==='message' && !m.task && !m.round && !m.via));
+          assert.equal(new Set(rows.map(m=>m.id)).size,rows.length);
+          assert.ok(rows.every(m=>m.repliesTo.every(id=>rows.some(row=>row.id===id))));
+          parts.push(rows.map(m=>m.text));
+        }
+        return {raw:group(texts.map((text,i)=>requestStep(rows.find(m=>m.text===text).id,
+          ['request','add','change','feedback'][i]))),tokens:1};
+      }
+      if (input.action && input.records.at(-1).round===1 && input.records.at(-1).type==='assign') {
+        firstChecked=true;
+        assert.doesNotMatch(JSON.stringify(input),/public link|read-only|tonight|Parallel discussion/);
+      }
+      return {raw:simulate(input),tokens:1};
+    }});
+    assert.ok(firstChecked);
+    assert.deepEqual(goal.main,[20,21,22,23]);
+    assert.ok(parts.length>1);
+    assert.equal(parts.length,historyEstimate(p).chunks);
+    baseline??={initial:p.initial,parts};
+    assert.deepEqual({initial:p.initial,parts},baseline);
+  }
+});
+
+test('a quoted exchange without a Worker keeps earlier requirements and the end of a long request',async t=>{
+  const {plan,message}=fixture(t);
+  const thread='no-worker';
+  message(20,1000,'Export the results. '+'Context. '.repeat(500)+'Only publish totals.',{thread});
+  message(21,1100,'Include charts.',{thread,parent:'msg20'});
+  message(22,1200,'Use the new style.',{thread,parent:'msg21'});
+  const p=plan([22]);
+  assert.deepEqual(p.context,[20,21]);
+  assert.ok(!p.events.some(e=>e.seqs.includes(22)));
+  const {goals:[g]}=await studyHistory(p,{infer:async(prompt,input)=>{
+    if (input.seeds) {
+      const rows=input.dialogue??input.records;
+      assert.match(prompt,/核对末尾/);
+      const first=rows.find(m=>m.text?.startsWith('Export the results.'));
+      assert.match(first.text,/中间内容已省略.*Only publish totals/);
+      return {raw:group([requestStep(first.id),requestStep(input.seeds[0],'change')]),tokens:1};
+    }
+    return {raw:simulate(input),tokens:1};
+  }});
+  assert.deepEqual(g.main,[20,22],'even an explicit quotation is only a candidate');
+  assert.equal(g.rows.find(m=>m.seq===21).background,true);
+  const narrow=plan([22],{start:1100});
+  assert.equal(narrow.earlierAt,1000);
+  assert.deepEqual(narrow.context,[21]);
+  assert.doesNotMatch(JSON.stringify(narrow),/Export the results|publish totals/);
+  assert.equal(plan([22],{start:1100,availableStart:1100}).earlierAt,undefined);
+});
+
+test('an in-topic request can start work through a reply without importing a generic group root',t=>{
+  const {message,plan,db}=fixture(t);
+  const thread='artwork';
+  message(20,1000,'Prepare a poster',{thread});
+  message(21,1100,'Make two versions',{thread,parent:'msg20'});
+  message(22,1200,'I will check the drafts',{thread});
+  db.exec("UPDATE connector_events SET root_id=parent_id WHERE seq=21");
+  assert.deepEqual(plan([20]).context,[21]);
+  assert.deepEqual(plan([21]).context,[20]);
+  db.exec(`INSERT INTO task_inputs VALUES (20,'t20',21,'owner',1110,NULL,1,1111),
+    (21,'t20',22,'owner',1210,NULL,2,1211)`);
+  for (const seq of [20,21,22]) assert.deepEqual(plan([seq]).context,[20,21,22].filter(n=>n!==seq));
+  db.exec("UPDATE connector_events SET thread_id=NULL,scope_key='group' WHERE seq=20");
+  assert.deepEqual(plan([22]).context,[21],'a shared topic root outside the thread is not a requirement');
+});
+
+test('a busy topic opener stays in the dialogue without pulling in every sibling',t=>{
+  const {message,plan,db}=fixture(t);
+  const thread='busy';
+  message(20,1000,'General discussion',{thread});
+  for (let i=21;i<=240;i++) {
+    message(i,1000+i,'Independent work '+i,{thread,parent:'msg20'});
+  }
+  message(241,1300,'Also support tablets',{thread,parent:'msg80'});
+  db.exec("UPDATE connector_events SET root_id='msg20' WHERE seq>20");
+  for (const seq of [80,241]) {
+    const p=plan([seq]);
+    assert.deepEqual(p.context,[seq===80?241:80]);
+    assert.ok(p.initial.includes(20),'the shared opener is still available as background');
+    assert.ok(p.initial.length<90,'other topic replies remain subject to the ordinary selection budget');
+  }
+  assert.ok(plan([20]).initial.length<90,'opening the topic itself is also bounded');
+});
+
+test('date hints require a verified quote or owner in scope and never fetch excluded text',t=>{
+  const {plan,message,db}=fixture(t);
+  const narrow=seq=>plan([seq],{start:225});
+  const task=narrow(3);
+  assert.equal(task.earlierAt,100);
+  assert.doesNotMatch(JSON.stringify(task),/Please write a guide|Add an external link/);
+  db.exec("UPDATE task_inputs SET handed_back_at_ms=400 WHERE id=1");
+  assert.equal(plan([3],{start:225,end:400}).earlierAt,100);
+  assert.ok(plan([3],{end:400}).context.includes(1));
+  assert.ok(!plan([3],{end:401}).context.includes(1));
+  db.exec("UPDATE task_inputs SET handed_back_at_ms=180 WHERE id=1");
+  assert.equal(narrow(3).earlierAt,undefined,'a different topic or a returned owner cannot open the window');
+  assert.equal(plan([5],{start:500}).earlierAt,310,'only the date of the quoted reply is known');
+  const dm={chat:'private',privateChat:true};
+  message(20,450,'More details',{...dm,parent:'msg8'});
+  assert.equal(narrow(20).earlierAt,50);
+  db.exec("UPDATE connector_events SET sender_id='someone_else' WHERE seq=8");
+  assert.equal(narrow(20).earlierAt,undefined);
+  db.exec("UPDATE connector_events SET sender_id='author',conv_key='different' WHERE seq=8");
+  assert.equal(narrow(20).earlierAt,undefined);
+  message(21,450,'Same quoted ID',{thread:'solo',parent:'msg1'});
+  assert.equal(narrow(21).earlierAt,100);
+  message(22,120,'Duplicate message ID');
+  db.exec("UPDATE connector_events SET message_id='msg1' WHERE seq=22");
+  assert.equal(narrow(21).earlierAt,undefined);
+  db.exec("UPDATE connector_events SET tenant_key='elsewhere' WHERE seq IN (1,22)");
+  assert.equal(narrow(21).earlierAt,undefined);
+  assert.equal(plan([5],{start:500}).earlierAt,undefined,'outbox has no tenant key');
+});
+
+test('a long-running task reserves the original and latest wording within a bounded context',t=>{
+  const {plan,message,db}=fixture(t);
+  for (let i=0;i<22;i++) {
+    message(20+i,1000+i*20,'Amendment '+i,{thread:'large'});
+    db.prepare("INSERT INTO task_inputs VALUES(?, 't20', ?, 'owner', ?, NULL, ?, NULL)").run(20+i,20+i,1001+i*20,i+1);
+  }
+  const p=plan([32]);
+  assert.equal(p.context.length,8);
+  assert.equal(p.context[0],20);
+  assert.equal(p.context.at(-1),41);
+  assert.ok(!p.context.includes(32));
+  const earlier=plan([32],{end:1300});
+  assert.ok(earlier.messages.every(m=>m.at<1300));
+  assert.doesNotMatch(JSON.stringify(earlier),/Amendment 21/);
 });
 
 test('a later correction is a candidate even if the first pass missed it, not proof of acceptance',async t=>{

@@ -52,6 +52,14 @@ export function relatedMessages(index,seqs) {
   return links;
 }
 
+// A Worker report can be linked to several inputs. Only its actual reply
+// target connects the spoken answer to a specific message in the dialogue.
+export function dialogueReplies(index,message) {
+  const sent=(index.actions.get(message.seq)??[]).filter(e=>e.type==='send' && e.state==='SENT' &&
+    e.target===message.seq && e.at>=message.at);
+  return sent.length<=2 ? sent : [sent[0],sent.at(-1)];
+}
+
 function actualChoices(index,m) {
   const records=(index.actions.get(m.seq) ?? []).filter(r=>!r.contextOnly && r.role!=='daemon' && r.at>=m.at);
   const choices=records.filter(e=>['assign','context','handback','blocked','send','reaction'].includes(e.type) ||
@@ -84,6 +92,21 @@ export function historyTimeline(index,steps,{draft=false}={}) {
     }
     spans.set(k,bounds);
     for (const id of [...m.quotes,m.previous]) includeBackground(id);
+  }
+  // Preview both sides of the exchange. A candidate's replies do not
+  // count as delivery for the selected message or bring in other rounds.
+  const contextReplies=new Set();
+  if (draft) for (const seq of plan.context??[]) {
+    const m=messages.get(seq);
+    if (!linked.has(seq)) linked.set(seq,'related');
+    for (const reply of dialogueReplies(index,m)) {
+      includeBackground(reply.id);
+      contextReplies.add(reply.id);
+    }
+    const span=spans.get(m.room+'/'+m.thread);
+    if (!span) continue;
+    span[0]=Math.min(span[0],m.at);
+    span[1]=Math.max(span[1],m.at);
   }
   // An explicit reply may live in a different thread. Keep it available
   // for inspection without labelling it a requirement or a sentiment.
@@ -134,7 +157,8 @@ export function historyTimeline(index,steps,{draft=false}={}) {
     const extra=(misc.has(e.type) && e.state!=='FAILED' && !(e.type==='work' && e.text)) ||
       (e.type==='decision' && !decisions.has(id)) ||
       (e.type==='finish' && ['done','handed_back'].includes(e.state));
-    rows.push({...e,background:bg,details:extra,choice:decisions.has(id)});
+    rows.push({...e,background:bg,details:extra,choice:decisions.has(id),
+      ...(bg && contextReplies.has(id) && {association:'related'})});
   }
   rows.sort(ordered);
   const gaps = plan.missing.filter(r=>chosen.has(r.seq)).flatMap(r=>r.kinds.map(need=>({id:'M'+r.seq,need})));

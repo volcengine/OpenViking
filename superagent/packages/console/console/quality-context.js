@@ -9,6 +9,7 @@ import { withTask } from './quality-range.js';
 // messages describe what was actually attributed to that goal.
 export function contextSource(message) {
   if (message.seed) return 'seed';
+  if (message.via === 'related') return 'related';
   if (message.via === 'origin') return 'origin';
   if (message.via === 'worker') return 'worker';
   if (message.via === 'quote' || message.via === 'reply') return 'reference';
@@ -16,9 +17,9 @@ export function contextSource(message) {
 }
 
 export function contextGroups(messages) {
-  const counts = {seed:0, dialogue:0, worker:0, reference:0, origin:0};
+  const counts = {seed:0, related:0, dialogue:0, worker:0, reference:0, origin:0};
   for (const message of messages) counts[contextSource(message)]++;
-  const labels = {seed:t("当前消息"), dialogue:t("周边对话"), worker:t("Worker 同轮消息"),
+  const labels = {seed:t("当前消息"), related:t("可能相关的原话"), dialogue:t("周边对话"), worker:t("Worker 同轮消息"),
     reference:t("引用与回复"), origin:t("Worker 首轮原话（按需补查）")};
   return Object.entries(counts).filter(([,count]) => count).map(([key,count]) => ({key,count,label:labels[key]}));
 }

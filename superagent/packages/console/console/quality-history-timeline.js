@@ -80,7 +80,7 @@ function deliveryStatus(state) {
 
 export function factLabel(r) {
   if (r.type==='message') return r.change ? changeLabel(r.change.kind) :
-    {worker:t("同轮关联消息"),quote:t("引用关联消息"),batch:t("同批消息"),parallel:t("穿插对话"),excerpt:t("当时的上下文"),
+    {related:t("可能相关的原话"),worker:t("同轮关联消息"),quote:t("引用关联消息"),batch:t("同批消息"),parallel:t("穿插对话"),excerpt:t("当时的上下文"),
       shared:t("一起处理的消息"),reply:t("上一条答复的原消息"),replyToSend:t("引用了助手的回复"),
       later:t("后续对话，待核对")}[r.association] ?? t("用户消息");
   if (r.type==='send' || r.type==='reaction') return [deliveryLabel(r),deliveryStatus(r.state)].join(' · ');
@@ -444,7 +444,7 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
   const more=h('input',{type:'checkbox',onchange:render});
   const taskLabel=e=>e.task && (e.round ? h('a',{class:'th-task',href:'#/task-history/task/'+e.task+'/'+e.round},
     e.task+' · '+t("第 {0} 轮",e.round)) : h('span',{},e.task));
-  function mark(id,seq) {
+  function highlight(id,seq) {
     const last=elements.get(highlighted);
     last?.classList.remove('th-focus');
     last?.querySelector('.th-origin[aria-current]')?.removeAttribute('aria-current');
@@ -456,13 +456,30 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
     const sources=id ? eventMessages(byId,byId.get(id)) : [];
     const message=sources.find(m=>m.seq===seq) ?? sources.find(m=>!m.background) ?? sources[0] ?? byId.get('M'+messageSeq) ?? byId.get('M'+goal.main[0]);
     highlightedSeq=message?.seq;
-    if (node && sources.length>1 && seq===highlightedSeq) {
-      const group=node.querySelector('.th-origins');
-      if (!group) return onPosition(id,message);
+    const group=node?.querySelector('.th-origins');
+    if (group && sources.length>1 && seq===highlightedSeq) {
       group.open=true;
       group.querySelector('[data-origin="'+seq+'"]')?.setAttribute('aria-current','true');
     }
-    onPosition(id,message);
+    return message;
+  }
+  function mark(id,seq) {
+    onPosition(id,highlight(id,seq));
+  }
+  // Scroll within the timeline. Preserve the exact row position when the
+  // reader shows interleaved messages, expands details or switches lanes.
+  function positionRow(node,previous) {
+    const frame=track.getBoundingClientRect(), rect=node.getBoundingClientRect();
+    if (previous) {
+      if (previous.bottom<=frame.top || previous.top>=frame.bottom) return;
+      track.scrollTop+=rect.top-previous.top;
+    } else {
+      const visible=Math.min(frame.height,window.innerHeight-frame.top-16);
+      const height=visible>=160 ? visible : frame.height;
+      if (rect.bottom>frame.top+height) track.scrollTop+=rect.top-frame.top-Math.max(60,(height-rect.height)/2);
+    }
+    if (rect.right>frame.right) track.scrollLeft+=rect.right-frame.right+12;
+    if (rect.left<frame.left) track.scrollLeft+=rect.left-frame.left-12;
   }
   function jump(id,seq) {
     const r=byId.get(id);
@@ -618,13 +635,18 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
   const peers=goal.rows.filter(r=>r.association==='worker');
   const response=draft && latestResponse(goal.rows);
   const relevantPeer=e=>peers.length<=3 || focus.some(m=>m.at<e.at);
+  function visibleInPreview(e) {
+    if (e.association==='related') return true;
+    if (e.type==='send') return focus.some(m=>e.id===m.previous && e.card || m.quotes.includes(e.id));
+    if (e.type!=='message') return false;
+    if (e.via==='related' || e===response || ['later','shared','reply'].includes(e.association)) return true;
+    if (e.association==='worker') return relevantPeer(e);
+    return e.association==='quote' && focus.some(m=>m.quotes.length && m.refs.includes(e.seq));
+  }
   function render() {
+    const previous=elements.get(highlighted)?.getBoundingClientRect();
     elements.clear();
-    const importantBackground=e=>draft && (e.type==='message' && (
-      e===response || ['later','shared','reply'].includes(e.association) || e.association==='worker' && relevantPeer(e) ||
-      e.association==='quote' && focus.some(m=>m.quotes.length && m.refs.includes(e.seq))) ||
-      e.type==='send' && focus.some(m=>e.id===m.previous && e.card || m.quotes.includes(e.id)));
-    const shown=goal.rows.filter(e=>(!e.background || bg.checked || importantBackground(e)) &&
+    const shown=goal.rows.filter(e=>(!e.background || bg.checked || draft && visibleInPreview(e)) &&
       (!e.details || more.checked || repeated.has(e.id)));
     const {lanes,bands}=processLanes(shown,layout.value);
     const header=lane=>h('th',{scope:'col',class:'th-column '+lane.kind,'data-lane':lane.id},
@@ -646,17 +668,35 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
     table.style.setProperty('--columns',lanes.length);
     track.replaceChildren(table);
     if (highlighted) {
-      if (elements.has(highlighted)) mark(highlighted,highlightedSeq);
-      else mark(null);
+      if (!elements.has(highlighted)) return mark(null);
+      highlight(highlighted,highlightedSeq);
+      positionRow(elements.get(highlighted),previous);
     }
   }
+  const first=messages.find(m=>!m.background || draft && m.via==='related');
+  const current=byId.get('M'+messageSeq);
   const controls=h('div',{class:'th-options'},
+    current && first && current!==first && h('span',{class:'th-jumps'},
+      button(draft?t("较早的原话 #{0}",first.seq):t("任务开头 #{0}",first.seq),()=>jump(first.id),'th-ref'),
+      button(t("所选消息 #{0}",current.seq),()=>jump(current.id),'th-ref')),
     (byThread || group) && layout,goal.rows.some(e=>e.background) && h('label',{},bg,t("穿插对话")),
     goal.rows.some(e=>e.details) && h('label',{},more,t("执行细节")));
   target.append(track);
   render();
   if (byId.has(focusId)) {
     requestAnimationFrame(()=>{ if (target.isConnected) jump(focusId,originSeq); });
+  } else if (current && elements.has(current.id)) {
+    // Highlight the entry without moving the page away from the summary or
+    // overriding an explicitly linked event on return from the evidence tab.
+    onPosition(undefined,highlight(current.id,current.seq));
+    requestAnimationFrame(()=>{
+      const node=elements.get(current.id);
+      if (!node?.isConnected || highlighted!==current.id || !track.clientHeight) return;
+      if (draft && track.getBoundingClientRect().top>window.innerHeight-160) {
+        track.closest('.th-sheet')?.scrollIntoView({block:'start'});
+      }
+      positionRow(node);
+    });
   } else mark(null);
   return {element:target,findings,controls,jump};
 }
