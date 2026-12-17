@@ -23,7 +23,7 @@ from openviking.privacy.service import UserPrivacyConfigService
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_runtime import WatchRuntime
 from openviking.server.identity import RequestContext, Role
-from openviking.service.agent_evolution.evolution import AgentEvolutionService
+from openviking.service.agent_evolution.service import AgentEvolutionService
 from openviking.service.compile.scheduler import CompileScheduler, build_credential_encryptor
 from openviking.service.compile.service import CompileService
 from openviking.service.compile.targets import CompileLifecycle, CompileStateStore, CompileStore
