@@ -394,10 +394,20 @@ class ExtractLoop:
                     or not self._within_review_scope(candidate_operations, repair_target)
                 ):
                     # Never fall back to the original whole-card delete on a bad review.
+                    # An errors-only result has no streaming group and loses its diagnostic.
+                    skipped = ResolvedOperation(
+                        page_id=self._extract_context.page_id_map.get_page_id(repair_target.uri),
+                        old_memory_file_content=repair_target,
+                        memory_type=repair_target.memory_type or "unknown",
+                        memory_fields={},
+                        uris=[],
+                        resolution_skip=MemoryOperationSkip(
+                            reason_code=MemoryOperationSkipCode.INVALID_PATCH,
+                            reason="Single-card memory repair changed its target",
+                        ),
+                    )
                     return ResolvedOperations(
-                        upsert_operations=[],
-                        delete_file_contents=[],
-                        errors=["Single-card memory repair changed its target"],
+                        upsert_operations=[skipped], delete_file_contents=[], errors=[]
                     ), tools_used
                 if pending_resolution_repair is not None:
                     base_operations, base_links = pending_resolution_repair
@@ -428,16 +438,23 @@ class ExtractLoop:
 
                     continue
                 patch_errors = await self._validate_patch_operations(final_operations)
-                if patch_errors and patch_repair_count == 0:
-                    if (
-                        patch_errors[0]["reason"] == "empty_content"
+                # A deletion retry must not regenerate an independent write or
+                # authorize removal of another card. Only retry a standalone edit.
+                session = type(self.context_provider) is SessionExtractContextProvider
+                retry_patch = bool(patch_errors) and patch_repair_count == 0
+                if session and any(error.get("removal") for error in patch_errors):
+                    retry_patch = (
+                        retry_patch
                         and len(final_operations.upsert_operations) == 1
                         and not final_operations.delete_file_contents
+                        and not final_operations.errors
                         and not directory_candidates
                         and not raw_links
-                    ):
+                    )
+                    if retry_patch:
                         (edit,) = final_operations.upsert_operations
                         repair_target = edit.old_memory_file_content
+                if retry_patch:
                     resolution_repair_ranges_only = False
                     patch_repair_count += 1
                     max_iterations += 1
@@ -452,15 +469,21 @@ class ExtractLoop:
                         f"Extended max_iterations to {max_iterations} for retry patch repair"
                     )
                     continue
-                if patch_errors:
+                if session and patch_errors:
                     await self.finalize_operations(final_operations, raw_links)
                     self._skip_invalid_patches(final_operations, patch_errors)
                     return final_operations, tools_used
                 # Never regenerate unrelated writes, links or directory operations
                 # just to confirm the scope of a single deletion.
-                if not reviewed_deletion and not directory_candidates and not raw_links:
+                if not reviewed_deletion and not raw_links:
                     review = self._preference_deletion_review(final_operations)
-                    if review:
+                    # An invalid directory proposal cannot turn a standalone
+                    # deletion into a mixed plan and bypass its scope check.
+                    if review and not (
+                        directory_candidates
+                        and self.context_provider.select_directory_operations(directory_candidates)
+                    ):
+                        directory_candidates = []
                         reviewed_deletion = True
                         repair_target = final_operations.delete_file_contents[0]
                         max_iterations += 1
@@ -469,7 +492,7 @@ class ExtractLoop:
                         continue
                 # Only cache a fallback after reads and patch validation have completed.
                 resolution_issues = self._retryable_resolution_issues(final_operations)
-                if resolution_issues and resolution_repair_count == 0:
+                if not patch_errors and resolution_issues and resolution_repair_count == 0:
                     resolution_repair_count += 1
                     pending_resolution_repair = (final_operations, raw_links)
                     resolution_repair_ranges_only = True
@@ -487,7 +510,7 @@ class ExtractLoop:
                         console=True,
                     )
                     continue
-                if directory_candidates and not resolution_issues:
+                if directory_candidates and not patch_errors and not resolution_issues:
                     inspection = self.context_provider.select_directory_operations(
                         directory_candidates
                     )
@@ -1914,6 +1937,7 @@ class ExtractLoop:
             for field_name, patch_value in operation.memory_fields.items():
                 if (
                     field_name == "content"
+                    and type(self.context_provider) is SessionExtractContextProvider
                     and isinstance(patch_value, str)
                     and not patch_value.strip()
                     and operation.old_memory_file_content.plain_content().strip()
@@ -1933,6 +1957,7 @@ class ExtractLoop:
                             "page_id": operation.page_id,
                             "field": field_name,
                             "reason": "empty_content",
+                            "removal": True,
                         }
                     )
                     continue
@@ -1991,6 +2016,8 @@ class ExtractLoop:
                             "found_in_other_uris": found_in,
                         }
                     )
+                    if not block.replace.strip():
+                        errors[-1]["removal"] = True
                     break
         if errors:
             tracer.info(f"String patch validation failed before apply: {errors}")
@@ -1999,7 +2026,15 @@ class ExtractLoop:
     @staticmethod
     def _skip_invalid_patches(operations: ResolvedOperations, errors: list[dict]) -> None:
         """Keep independent writes, but never apply a delete or link through a failed edit."""
+        from openviking.session.memory.memory_updater import detect_split_replacements
+
         failed = {error["page_id"] for error in errors}
+        dependents: dict[str, set[str]] = {}
+        for source, targets in detect_split_replacements(operations).items():
+            for target in targets:
+                dependents.setdefault(target, set()).add(source)
+        for source, target in operations.delete_replacements.items():
+            dependents.setdefault(target, set()).add(source)
         blocked = set()
         for op in operations.upsert_operations:
             if op.page_id not in failed:
@@ -2010,14 +2045,18 @@ class ExtractLoop:
             op.uris = []
             op.resolution_skip = MemoryOperationSkip(
                 reason_code=MemoryOperationSkipCode.INVALID_PATCH,
-                reason="Memory edit still invalid after patch repair",
+                reason="Invalid memory edit; original content preserved",
             )
         # Streaming groups deletes separately from unresolved upserts.
+        # Protect sources transitively, including split and chained replacements.
+        pending = list(blocked)
+        while pending:
+            for source in dependents.get(pending.pop(), ()):
+                if source not in blocked:
+                    blocked.add(source)
+                    pending.append(source)
         operations.delete_file_contents = [
-            card
-            for card in operations.delete_file_contents
-            if card.uri not in blocked
-            and operations.delete_replacements.get(card.uri) not in blocked
+            card for card in operations.delete_file_contents if card.uri not in blocked
         ]
         operations.delete_replacements = {
             src: dst
