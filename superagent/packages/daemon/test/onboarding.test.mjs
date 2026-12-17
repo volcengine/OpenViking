@@ -112,6 +112,7 @@ describe('onboarding', () => {
     assert.ok(hint.includes('我能一边在后台帮你干活，一边接着陪你聊'), 'the opening lines');
     assert.match(hint, /`task_create`/);
     assert.match(hint, /\*\*更了解你\*\*：.*「其他设置 → 隐私授权」/, 'how to let it read their chats');
+    assert.match(hint, /\*\*有人@你\*\*：在我所在的群里，有人@你的消息我也会帮你看/, 'what it does with a group line that @mentions the owner');
     assert.ok(!hint.includes('{{') && !hint.includes('<!--'));
     advance(ONBOARDING_SCAN_WAIT_MS);
     assert.equal(onboarding.dueScan(), null, 'nothing starts by itself');
@@ -120,6 +121,7 @@ describe('onboarding', () => {
     botOnly.onboarding.init();
     const bot = botOnly.onboarding.hint(ownerLine(), { owner: true });
     assert.ok(bot.includes('**拉我进群**'));
+    assert.ok(bot.includes('**有人@你**'), 'the owner is known on a bot-only instance too');
     assert.ok(!bot.includes('更了解你'));
   });
 
@@ -206,6 +208,8 @@ describe('onboarding', () => {
     const hint = onboarding.hint(ownerLine(), { owner: true });
     assert.match(hint, /^\[daemon onboarding\] Getting to know the owner is still open on this instance \(the reading has not started\)\. Follow this guide/);
     assert.ok(hint.includes('要不要我花上几分钟看看你最近在做什么？'), 'the opening question');
+    // Any group line that @mentions the owner wakes it (listen.mjs owner_mention): the third message says so.
+    assert.ok(hint.includes('另外，只要是我在的群，有人@你的消息我也会帮你看'), 'what it does with a group line that @mentions the owner');
     assert.ok(!hint.includes('{{'), 'every placeholder filled');
     assert.ok(!hint.includes('<!--'), 'no comment');
     assert.match(hint, /\[\/daemon onboarding\]$/);
