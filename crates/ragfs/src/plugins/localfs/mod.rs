@@ -1059,28 +1059,30 @@ impl FileSystem for LocalFileSystem {
 
     async fn remove(&self, path: &str) -> Result<()> {
         let local_path = self.resolve_path(path)?;
+        let map_remove_error = |error: io::Error| match error.kind() {
+            ErrorKind::NotFound => Error::NotFound(path.to_string()),
+            ErrorKind::NotADirectory => Error::NotADirectory(path.to_string()),
+            ErrorKind::DirectoryNotEmpty => Error::DirectoryNotEmpty(path.to_string()),
+            _ => Error::plugin(format!("failed to remove: {}", error)),
+        };
+        let file_type = fs::symlink_metadata(&local_path)
+            .map_err(map_remove_error)?
+            .file_type();
+        let is_dir = file_type.is_dir();
+        #[cfg(windows)]
+        let is_dir = {
+            use std::os::windows::fs::FileTypeExt;
+            is_dir || file_type.is_symlink_dir()
+        };
 
-        // Check if exists
-        if !local_path.exists() {
-            return Err(Error::NotFound(path.to_string()));
+        // The entry can disappear after the metadata lookup. Keep the deletion's
+        // original error so callers can distinguish a missing entry from bad paths.
+        if is_dir {
+            fs::remove_dir(&local_path)
+        } else {
+            fs::remove_file(&local_path)
         }
-
-        // If directory, check if empty
-        if local_path.is_dir() {
-            let entries = fs::read_dir(&local_path)
-                .map_err(|e| Error::plugin(format!("failed to read directory: {}", e)))?;
-
-            if entries.count() > 0 {
-                return Err(Error::plugin(format!("directory not empty: {}", path)));
-            }
-        }
-
-        // Remove file or empty directory
-        fs::remove_file(&local_path)
-            .or_else(|_| fs::remove_dir(&local_path))
-            .map_err(|e| Error::plugin(format!("failed to remove: {}", e)))?;
-
-        Ok(())
+        .map_err(map_remove_error)
     }
 
     async fn remove_all(&self, path: &str) -> Result<()> {
@@ -1552,6 +1554,20 @@ mod tests {
             std::fs::create_dir_all(parent).unwrap();
         }
         std::fs::write(path, content).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_remove_distinguishes_missing_entry_from_non_directory_parent() {
+        let (dir, fs) = localfs();
+        write_file(dir.path(), "file", "content");
+
+        assert!(matches!(
+            fs.remove("/file/child").await,
+            Err(Error::NotADirectory(_))
+        ));
+        fs.remove("/file").await.unwrap();
+        assert!(matches!(fs.remove("/file").await, Err(Error::NotFound(_))));
     }
 
     #[cfg(unix)]
