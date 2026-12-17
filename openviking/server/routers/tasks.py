@@ -17,7 +17,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.service.pack.full_dump import FULL_DUMP_TASK_TYPES
 from openviking.service.task.domain import TaskRecord, TaskStatus
-from openviking.service.task.store import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
+from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task.tracker import get_task_tracker
 from openviking_cli.exceptions import (
     FailedPreconditionError,

@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from openviking.pyagfs import get_binding_client
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
 from openviking.storage.queuefs.semantic_msg import SemanticMsg, build_semantic_coalesce_key
 from openviking.storage.queuefs.semantic_ops.directory_refresh import enqueue_directory_refresh
@@ -69,7 +69,7 @@ async def test_write_and_ingest_directory_refreshes_coalesce(monkeypatch, native
     q = native_queue
     monkeypatch.setattr(
         "openviking.service.task.tracker._instance",
-        TaskTracker(PersistentTaskStore(_FakeAgfs())),
+        TaskTracker(FileTaskWorkStore(_FakeAgfs())),
     )
     directory_uri = f"viking://resources/docs/{uuid4().hex}"
     monkeypatch.setattr(

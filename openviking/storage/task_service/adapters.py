@@ -31,7 +31,7 @@ from openviking.service.task.domain import (
     WorkState,
     WorkSummary,
 )
-from openviking.service.task.store import (
+from openviking.service.task.store_base import (
     DeleteTasksResult,
     QueueWorkCounts,
     StoreOperationResult,

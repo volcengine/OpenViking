@@ -268,11 +268,11 @@ async def test_keyed_lock_registry_is_cleaned_after_waiter_cancellation():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", ["none", "identity-query", "cancel"])
 async def test_file_store_concurrent_fixed_id_create_is_idempotent(failure):
-    from openviking.service.task.store import PersistentTaskStore
+    from openviking.service.task.store_file import FileTaskWorkStore
     from openviking.service.task.tracker import TaskStatus, TaskTracker
     from tests.test_task_tracker import _FakeAgfs
 
-    store = PersistentTaskStore(_FakeAgfs())
+    store = FileTaskWorkStore(_FakeAgfs())
     writer, replay = TaskTracker(store), TaskTracker(store)
     entered, release = asyncio.Event(), asyncio.Event()
     create = store.create
@@ -320,11 +320,11 @@ async def test_file_store_concurrent_fixed_id_create_is_idempotent(failure):
 
 @pytest.mark.asyncio
 async def test_file_store_create_if_no_running_is_unique_per_business_key():
-    from openviking.service.task.store import PersistentTaskStore
+    from openviking.service.task.store_file import FileTaskWorkStore
     from openviking.service.task.tracker import TaskTracker
     from tests.test_task_tracker import _FakeAgfs
 
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     results = await asyncio.gather(
         *[
             tracker.create_if_no_running(

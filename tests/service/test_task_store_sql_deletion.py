@@ -9,7 +9,7 @@ from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from openviking.service.task.domain import TaskRecord, TaskStatus, WorkState
-from openviking.service.task.store import StoreOperationCode
+from openviking.service.task.store_base import StoreOperationCode
 from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 
 

@@ -150,9 +150,7 @@ class StorageConfig(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def ignore_deprecated_task_tracker(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "task_service" in data:
-            raise ValueError("Use storage.meta_store instead of storage.task_service")
+    def warn_legacy_store_configs(cls, data: Any) -> Any:
         if isinstance(data, dict) and data.get("meta_store") is None:
             legacy = [f"storage.{name}" for name in _DOMAIN_STORES if name in data]
             if legacy:
@@ -161,13 +159,6 @@ class StorageConfig(BaseModel):
                     "removed in the next version; use storage.meta_store instead",
                     ", ".join(legacy),
                 )
-        if isinstance(data, dict) and "task_tracker" in data:
-            data = dict(data)
-            data.pop("task_tracker", None)
-            logger.info(
-                "'task_tracker' is deprecated and ignored. Task records are always persisted.",
-                extra={"degraded": True},
-            )
         return data
 
     @model_validator(mode="after")
@@ -227,14 +218,15 @@ class StorageConfig(BaseModel):
 
     def build_task_tracker(self, agfs: Any, *, service_name: str | None = None):
         """Build the persistent TaskTracker from storage config."""
-        from openviking.service.task.store import PersistentTaskStore, TaskWorkStore
+        from openviking.service.task.store_base import TaskWorkStore
+        from openviking.service.task.store_file import FileTaskWorkStore
         from openviking.service.task.tracker import TaskTracker
 
         if self.meta_store is not None and self.meta_store.provider == "http":
             return TaskTracker(store=self._build_task_service(self.meta_store).tasks)
         provider = self.meta_store.provider if self.meta_store else self.task_store.provider
         if self.meta_store is None and "provider" not in self.task_store.model_fields_set:
-            provider = "file" if PersistentTaskStore.has_task_store(agfs) else "sqlite"
+            provider = "file" if FileTaskWorkStore.has_task_store(agfs) else "sqlite"
 
         store: TaskWorkStore
         if provider == "mysql":
@@ -256,7 +248,7 @@ class StorageConfig(BaseModel):
             params.setdefault("path", str(Path(self.workspace) / "task_store" / "tasks.db"))
             store = SQLiteTaskWorkStore(params=params, service_name=service_name)
         else:
-            store = PersistentTaskStore(agfs)
+            store = FileTaskWorkStore(agfs)
         return TaskTracker(store=store)
 
     def build_watch_store(self, *, service_name: str, viking_fs: Any):
