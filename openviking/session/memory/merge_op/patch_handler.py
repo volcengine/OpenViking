@@ -226,6 +226,22 @@ def unescape_markers(content: str) -> str:
 # ============================================================================
 
 
+def _removal_start(content: str, search: str) -> int:
+    start = content.find(search)
+    if not search or start < 0:
+        raise PatchParseError("Removal must match exactly")
+    # count() misses overlapping matches, e.g. two adjacent repeated lines.
+    if content.find(search, start + 1) >= 0:
+        raise PatchParseError("Removal matched 2 locations or more; expected unique text")
+    return start
+
+
+def check_removed_anchor(original: str, current: str, search: str) -> None:
+    """Do not redirect a later edit to a similar line after removing its anchor."""
+    if search not in current and search in original:
+        raise PatchParseError("An earlier block removed the edit target")
+
+
 def _delete_complete_lines(content: str, delete_content: str) -> str:
     """Delete a unique block of complete lines, including one adjacent line ending."""
     # The caller may copy adjacent line endings. Preserve indentation and
@@ -233,11 +249,7 @@ def _delete_complete_lines(content: str, delete_content: str) -> str:
     delete_content = delete_content.strip("\r\n")
     if not delete_content.strip():
         raise PatchParseError("DELETE content must contain non-empty complete lines")
-    start = content.find(delete_content)
-    if start < 0:
-        raise PatchParseError("DELETE content must match exactly")
-    if content.find(delete_content, start + 1) >= 0:
-        raise PatchParseError("DELETE content matched 2 locations or more; expected unique lines")
+    start = _removal_start(content, delete_content)
     end = start + len(delete_content)
 
     starts_at_line_boundary = start == 0 or content[start - 1] == "\n"
@@ -284,8 +296,11 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
             else:
                 # An edit to an empty string can remove a fragment, but never
                 # let a near match turn it into a whole-line deletion.
-                if not block.replace.strip() and unescape_markers(block.search) not in result:
-                    raise PatchParseError("Removal must match exactly")
+                search = unescape_markers(block.search)
+                if not block.replace.strip():
+                    _removal_start(result, search)
+                else:
+                    check_removed_anchor(original_content, result, search)
                 result = _apply_replacements(result, StrPatch(blocks=[block]))
         return result
     return _apply_replacements(original_content, patch)

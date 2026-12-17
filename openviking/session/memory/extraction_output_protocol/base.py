@@ -138,8 +138,9 @@ class ExtractionOutputProtocol(ABC):
             "For example, in 'Prefer A and avoid B', forgetting A must leave 'Avoid B'. "
             "Removing presentation rules does not revoke rules about interpreting input. "
             "Keep the conditions and exceptions of surviving facts. If a line mixes removed "
-            "and retained facts, rewrite it to keep the latter. Delete the card only if "
-            "the request covers every fact. Return only an in-place edit or "
+            "and retained facts, rewrite it to keep the latter. Only if the request covers "
+            "every fact, delete the card explicitly instead of clearing its text. "
+            "Return only an in-place edit or "
             "deletion of this same card, or no changes.\n" + json.dumps(cards, ensure_ascii=False)
         )
 
