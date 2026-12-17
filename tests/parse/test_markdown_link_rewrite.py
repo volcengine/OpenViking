@@ -114,6 +114,23 @@ class TestRewriteRelativeLinks:
             content = f"[t]({link})"
             assert await self._rewrite(p, kb, content) == content
 
+    @pytest.mark.parametrize(
+        ("content", "expected"),
+        [
+            # A linked image: ingestion keeps the image, the outer link still moves.
+            ("[![b](badge.png)](guide.md)", "[![b](badge.png)](../guide/)"),
+            ("[see [1]](guide.md)", "[see [1]](../guide/)"),
+            # Already worked, must not change: a nested link and an unbalanced "[".
+            ("[a [b](guide.md) c](x.md)", "[a [b](../guide/) c](x.md)"),
+            ("[list[0](guide.md)", "[list[0](../guide/)"),
+        ],
+    )
+    async def test_brackets_and_images_in_link_text(self, tmp_path: Path, content, expected):
+        kb = self._make_tree(tmp_path)
+        (kb / "guide.md").write_text("# Guide\n", encoding="utf-8")
+        _write_valid_png(kb / "badge.png")
+        assert await self._rewrite(self._parser(), kb, content) == expected
+
     async def test_missing_target_unchanged(self, tmp_path: Path):
         kb = self._make_tree(tmp_path)
         out = await self._rewrite(self._parser(), kb, "[t](./nope.md)")
