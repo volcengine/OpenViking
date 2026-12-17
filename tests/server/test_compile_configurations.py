@@ -332,6 +332,17 @@ async def test_creation_rejects_invalid_input_before_side_effects(
     for args, reason in (
         ({"auto_update": "false"}, "args.auto_update must be a boolean"),
         (
+            {
+                "auto_update": True,
+                "update_schedule": {"frequency": "daily", "hour": "2", "minute": 0},
+            },
+            "Invalid update_schedule:",
+        ),
+        (
+            {"auto_update": True, "update_schedule": {"frequency": "weekly", "weekday": True}},
+            "Invalid update_schedule:",
+        ),
+        (
             {"mode": "full", "changes": {}, "last_compile_time": 1},
             "Compile execution controls are server-owned: changes, last_compile_time, mode",
         ),
@@ -510,6 +521,31 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
     assert changed.status_code == 200, changed.text
     assert (await service.compile.get_config(name, ctx))["instruction"] == ctx.user.user_id
     assert (await service.compile.get_config(name, other))["instruction"] == "updated"
+
+
+async def test_update_config_rejects_stale_revision_under_lock(service, app, client, monkeypatch):
+    ctx, _ = await prepare(service, app, monkeypatch)
+    name = SAVED_INPUTS["compile_name"]
+    original = {**SAVED_INPUTS, "args": {"language": "zh", "style": "old"}}
+    assert (await client.post("/api/v1/compile/create", json=original)).status_code == 200
+    saved = await client.get("/api/v1/compile/config", params={"compile_name": name})
+    revision = saved.json()["result"]["revision"]
+    store = service.compile.lifecycle.store
+    scope = (ctx.account_id, ctx.user.user_id, name)
+    stale = await store.get(*scope)
+    monkeypatch.setattr(service.compile, "_configuration", AsyncMock(return_value=stale))
+    # Run progress is not a configuration edit.
+    await store.update_config(*scope, {"progress": {"source_commit": "baseline"}})
+    body = {**SAVED_INPUTS, "auto_update": False, "expected_revision": revision}
+    path = "/api/v1/compile/config/update"
+    updated = await client.post(path, json={**body, "args": {"language": "zh"}})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["result"]["revision"] != revision
+    response = await client.post(path, json={**body, "instruction": "stale"})
+    assert response.status_code == 409, response.text
+    current = await store.get(*scope)
+    assert current["args"] == {"language": "zh"}
+    assert current["instruction"] is None
 
 
 async def test_update_config_revalidates_target_against_locked_state(
@@ -804,7 +840,14 @@ async def test_compile_admission_rejects_invalid_inputs_before_publication(
 ):
     ctx, runtime = await prepare(service, app, monkeypatch)
     inputs = SAVED_INPUTS if endpoint.endswith("/create") else INPUTS
-    for target in (SOURCE, f"{SOURCE}/child", "viking://~/memories/experiences/project/"):
+    for target in (
+        SOURCE,
+        f"{SOURCE}/child",
+        "viking://~/memories/experiences/project/",
+        "viking://~/sessions/compile-out",
+        "viking://~/privacy/compile-out",
+        "viking://agent/custom/compile-out",
+    ):
         response = await client.post(endpoint, json={**inputs, "to": target})
         assert response.status_code == 400, response.text
     service.fs.ensure_compile_target.assert_not_awaited()

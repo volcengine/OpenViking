@@ -15,6 +15,7 @@ from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
+from openviking.service.full_dump_tasks import FULL_DUMP_TASK_TYPES
 from openviking.service.task_domain import TaskRecord, TaskStatus
 from openviking.service.task_store import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task_tracker import get_task_tracker
@@ -25,6 +26,27 @@ from openviking_cli.exceptions import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["tasks"])
+
+
+async def _list_user_tasks(tracker, ctx, *, before=None, limit, **filters):
+    """Skip ROOT tasks without consuming the caller's page or exposing a cursor for one."""
+    if filters.get("task_type") in FULL_DUMP_TASK_TYPES:
+        return []
+    visible: list[TaskRecord] = []
+    while len(visible) < limit:
+        page = await tracker.list_tasks(
+            account_id=ctx.account_id,
+            user_id=ctx.user.user_id,
+            limit=limit - len(visible),
+            **({"before": before} if before is not None else {}),
+            **filters,
+        )
+        remaining = limit - len(visible)
+        visible.extend(task for task in page if task.task_type not in FULL_DUMP_TASK_TYPES)
+        if len(page) < remaining:
+            break
+        before = (page[-1].created_at, page[-1].task_id)
+    return visible
 
 
 def _list_item(task: TaskRecord) -> dict:
@@ -62,7 +84,7 @@ async def get_task(
             account_id=_ctx.account_id,
             user_id=_ctx.user.user_id,
         )
-    if not task:
+    if not task or (_ctx.role != Role.ROOT and task.task_type in FULL_DUMP_TASK_TYPES):
         raise OpenVikingError(
             "Task not found or expired",
             code="NOT_FOUND",
@@ -80,6 +102,9 @@ async def cancel_task(
     if _ctx.role == Role.ROOT:
         raise PermissionDeniedError("ROOT may not cancel tasks")
     tracker = get_task_tracker()
+    existing = await tracker.get(task_id, account_id=_ctx.account_id, user_id=_ctx.user.user_id)
+    if existing is not None and existing.task_type in FULL_DUMP_TASK_TYPES:
+        raise OpenVikingError("Task not found or expired", code="NOT_FOUND")
     try:
         task = await tracker.cancel(
             task_id,
@@ -150,9 +175,9 @@ async def list_tasks(
                 q=q,
             )
             if _ctx.role == Role.ROOT
-            else tracker.list_tasks(
-                account_id=_ctx.account_id,
-                user_id=_ctx.user.user_id,
+            else _list_user_tasks(
+                tracker,
+                _ctx,
                 limit=limit + 1,
                 before=decode_cursor(cursor, scope),
                 task_type=task_type,
@@ -194,13 +219,13 @@ async def list_tasks(
         tasks_by_id.update({task.task_id: task for task in system_tasks})
         tasks = sorted(tasks_by_id.values(), key=lambda task: task.created_at, reverse=True)[:limit]
     else:
-        tasks = await tracker.list_tasks(
+        tasks = await _list_user_tasks(
+            tracker,
+            _ctx,
             task_type=task_type,
             status=status,
             resource_id=resource_id,
             limit=limit,
-            account_id=_ctx.account_id,
-            user_id=_ctx.user.user_id,
             include_internal=include_internal,
         )
     return Response(status="ok", result=[_list_item(t) for t in tasks])

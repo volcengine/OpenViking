@@ -204,13 +204,17 @@ Discovery is bounded by the configured timeout (and 15 seconds total), and
 failure leaves hooks and model management available. Reload the plugin after
 the server becomes available to populate the fixed catalog.
 
-`find`, `read`, `rule_search` and `remember` retain their base names with server
-parameters; `status` and `ls` become `health` and `list`. Other server tools,
+`find`, `read` and `remember` retain their base names with server
+parameters. `ls` becomes `list`. Other server tools,
 including writes, appear automatically. Magpie adds installation-dependent
 prefixes. `session_history` requires the session argument explicitly. Calls
 recheck global enable and `mcpEnabled` immediately. MCP authentication/session
 recovery is provided by the shared proxy. Results, including media content
 blocks, are returned through Magpie's JSON/text tool result interface.
+
+Rule checks require a Python SDK or trusted HTTP client already authorized for
+the same server and user (`POST /api/v1/rules/search`). Built-in MCP alone
+cannot check Rules.
 
 Enabling the Library server delegates the configured file identity to callers
 Magpie permits. Server ACLs remain authoritative; tool arguments cannot change

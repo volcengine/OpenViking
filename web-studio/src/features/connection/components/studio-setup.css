@@ -44,9 +44,35 @@
   width: 142px;
   height: 32px;
 }
+.setup-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.setup-version-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.setup-version-switch:hover {
+  background: var(--setup-soft);
+  color: var(--foreground);
+}
 .setup-languages {
   display: flex;
-  margin-left: auto;
   white-space: nowrap;
 }
 .setup-languages button {

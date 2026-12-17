@@ -24,6 +24,7 @@ from urllib.parse import unquote
 import yaml
 
 from openviking.config.vlm import VLMResolver
+from openviking.core.item_search import declare_item
 from openviking.core.mcp_converter import is_mcp_format, mcp_to_skill
 from openviking.core.namespace import canonical_user_root
 from openviking.core.skill_loader import SkillLoader
@@ -50,7 +51,6 @@ from openviking.server.identity import RequestContext
 from openviking.server.local_input_guard import deny_direct_local_skill_input
 from openviking.server.user_config import ResolvedPrivacyConfig
 from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.storage.catalog import declare_item
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.vikingdb_manager import VikingDBManager
@@ -264,16 +264,14 @@ class SkillProcessor:
                     before_hash = await skill_package_hash(viking_fs, ctx, skill_dir_uri)
             item_root = None
             if as_item:
-                declaration = await run_to_completion(
+                _, item_root = await run_to_completion(
                     lambda: declare_item(
                         viking_fs,
                         skill_dir_uri,
                         ctx,
-                        new_skill=not skill_exists,
                         existing_only=skill_exists,
                     )
                 )
-                item_root = declaration.get("_item_root")
             # Privacy changes finish under the package lease even if installation is cancelled.
             if apply_privacy:
                 skill_dict = await run_to_completion(

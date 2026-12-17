@@ -116,12 +116,36 @@ class TaskRetentionPolicy:
         return status == "failed" and now - updated_at > self.failed_seconds
 
 
+def compile_snapshot_auth(task_type: str, auth: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Return the Compile snapshot auth retained after private-context cleanup."""
+    if task_type != "compile":
+        return {}
+    checkpoint = (auth or {}).get("compile_execution") or {}
+    snapshots = {
+        key: oid
+        for key, oid in (checkpoint.get("snapshots") or {}).items()
+        if key in ("start_snapshot", "finish_snapshot") and oid
+    }
+    return {"compile_execution": {"snapshots": snapshots}} if snapshots else {}
+
+
+def compile_task_snapshots(
+    auth: Optional[Dict[str, Any]],
+) -> tuple[Optional[str], Optional[str]]:
+    """Return the one-off Compile start and finish snapshots from a task checkpoint."""
+    checkpoint = (auth or {}).get("compile_execution") or {}
+    snapshots = checkpoint.get("snapshots") or {}
+    return snapshots.get("start_snapshot"), snapshots.get("finish_snapshot")
+
+
 @dataclass(frozen=True)
 class DeletedTask:
     task_id: str
     account_id: str
     user_id: str
     task_type: str = ""
+    start_snapshot: Optional[str] = None
+    finish_snapshot: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -481,6 +505,24 @@ def resolve_queue_status_error_code(
     return resolve_work_errors_code(collected, default=default) if collected else default
 
 
+def resolve_task_error_code(
+    task: TaskRecord,
+    *,
+    result: Optional[Dict[str, Any]] = None,
+    default: str = "PROCESSING_ERROR",
+) -> str:
+    """Resolve the canonical error code for a failed Task."""
+    effective_result = (
+        result
+        if isinstance(result, dict)
+        else (task.result if isinstance(task.result, dict) else {})
+    )
+    raw_code = effective_result.get("code")
+    if isinstance(raw_code, str) and raw_code:
+        return raw_code
+    return resolve_queue_status_error_code(effective_result.get("queue_status"), default=default)
+
+
 def task_failure_to_error(
     task: TaskRecord,
     *,
@@ -494,14 +536,7 @@ def task_failure_to_error(
         if isinstance(result, dict)
         else (task.result if isinstance(task.result, dict) else {})
     )
-    raw_code = effective_result.get("code")
-    code = (
-        raw_code
-        if isinstance(raw_code, str) and raw_code
-        else resolve_queue_status_error_code(
-            effective_result.get("queue_status"), default=default_code
-        )
-    )
+    code = resolve_task_error_code(task, result=effective_result, default=default_code)
     details: Dict[str, Any] = {"task_id": task.task_id}
     if isinstance(effective_result.get("details"), dict):
         details.update(effective_result["details"])
@@ -580,6 +615,7 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
     # for recovery and cleanup. Both expire with the Task record.
     if task.status != TaskStatus.CANCELLED:
         task.stage = task.status.value
-        task.auth = {}
+        # One-off Compile snapshots outlive auth cleanup; task expiry reclaims them by task id.
+        task.auth = compile_snapshot_auth(task.task_type, task.auth)
     task.processing_seconds = processing_seconds(works)
     return True

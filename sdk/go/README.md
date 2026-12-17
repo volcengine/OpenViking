@@ -1,5 +1,8 @@
 # OpenViking Go SDK
 
+ROOT clients submit full backup tasks with `BackupFullOVPack(ctx, 0)` and query
+them with `GetTask`.
+
 The Go SDK is an HTTP client for a running OpenViking server. It lives in the
 main OpenViking repository as an independent Go module.
 
@@ -199,6 +202,8 @@ Implemented:
 | Packs | `ExportOVPack`, `BackupOVPack`, `ImportOVPack`, `RestoreOVPack` |
 | System and observer | `Health`, `CheckConsistency`, `GetStatus`, `IsHealthy`, `QueueStatus`, `VikingDBStatus`, `ModelsStatus` |
 | Admin | `AdminCreateAccount`, `AdminCreateAccountWithOptions`, `AdminListAccounts`, `AdminGetAccount`, `AdminDeleteAccount`, `AdminRegisterUser`, `AdminRegisterUserWithOptions`, `AdminListUsers`, `AdminGetUser`, `AdminRemoveUser`, `AdminSetRole`, `AdminRegenerateKey`, `AdminRegenerateKeyWithOptions` |
+
+`Grep` and `GrepMulti` preserve each match's `size`: the complete file size in bytes after decryption. JSON numbers decode as `float64` in the returned maps; unknown sizes are `nil`, and older servers may omit the field.
 
 Not implemented in Go SDK v1:
 

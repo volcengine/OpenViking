@@ -22,6 +22,7 @@ from openviking.core.context import (
     ResourceContentType,
     Vectorize,
 )
+from openviking.core.index_metadata import FileInfo, IndexMetadata, merge_index_metadata
 from openviking.core.namespace import (
     context_type_for_uri,
     is_session_uri,
@@ -143,6 +144,36 @@ def _apply_ingest_options(
 EmbeddingWriter = Callable[[EmbeddingMsg], Awaitable[bool]]
 
 
+async def _stat_source(uri: str, viking_fs: Any, ctx: RequestContext | None) -> dict:
+    try:
+        fs = viking_fs if viking_fs is not None else get_viking_fs()
+        return await fs.stat_raw(uri, ctx=ctx) or {}
+    except Exception:
+        return {}
+
+
+def _apply_file_info(embedding_msg, size: Any) -> None:
+    if not embedding_msg:
+        return
+    file_info = FileInfo(size=size)
+    if file_info.size is None:
+        embedding_msg.context_data["_preserve_file_size"] = True
+        return
+    description = IndexMetadata(file_info=file_info).model_dump_json()
+    if getattr(embedding_msg, "action", None) is IndexAction.MERGE:
+        patch = embedding_msg.field_patch
+        embedding_msg.payload.field_patch = FieldPatch(
+            {**(patch.values if patch else {}), "description": description},
+            patch.modes if patch else {},
+            patch.seed_fields if patch else {},
+        )
+        embedding_msg.context_data.pop("description", None)
+    else:
+        embedding_msg.context_data["description"] = merge_index_metadata(
+            embedding_msg.context_data.get("description"), description
+        )
+
+
 def queued_embedding_writer() -> EmbeddingWriter:
     manager = get_queue_manager()
     return partial(_enqueue_embedding_message, manager.get_queue(manager.EMBEDDING))
@@ -198,11 +229,13 @@ async def _resolve_context_timestamps(
     *,
     preserve_existing_created_at: bool = False,
     viking_fs: Any = None,
+    stat_result: dict | None = None,
 ) -> tuple[datetime, datetime]:
     updated_at = datetime.now(timezone.utc)
     try:
         fs = viking_fs if viking_fs is not None else get_viking_fs()
-        stat_result = await fs.stat_raw(uri, ctx=ctx)
+        if stat_result is None:
+            stat_result = await fs.stat_raw(uri, ctx=ctx)
         stat_mod_time = _coerce_datetime((stat_result or {}).get("modTime"))
         if stat_mod_time is not None:
             updated_at = stat_mod_time
@@ -536,6 +569,9 @@ async def vectorize_directory_meta(
             _apply_scalar_overrides(msg, (scalar_overrides or {}).get(level_int))
             _apply_planned_field_patch(msg, (field_patches or {}).get(level_int))
             _apply_ingest_options(msg, ingest_options)
+            marker = ".abstract.md" if level_int == 0 else ".overview.md"
+            source_stat = await _stat_source(f"{uri.rstrip('/')}/{marker}", viking_fs, ctx)
+            _apply_file_info(msg, source_stat.get("size"))
             if not msg:
                 continue
             if level is ContextLevel.ABSTRACT:
@@ -621,11 +657,13 @@ async def vectorize_file(
         # Cap below the bytes_row 65535-byte abstract-scalar limit (#2774 parity).
         summary = _truncate_abstract_bytes(summary)
 
+        source_stat = await _stat_source(file_path, resolved_fs, ctx)
         created_at, updated_at = await _resolve_context_timestamps(
             file_path,
             ctx,
             preserve_existing_created_at=preserve_existing_created_at,
             viking_fs=resolved_fs,
+            stat_result=source_stat,
         )
         context = Context(
             uri=file_path,
@@ -812,6 +850,7 @@ async def vectorize_file(
                 file_content
             )[:VIKINGDB_CONTENT_MAX_SIZE]
         _apply_planned_field_patch(embedding_msg, field_patch)
+        _apply_file_info(embedding_msg, source_stat.get("size"))
         enqueued = await submit(embedding_msg)
         if not enqueued:
             return False

@@ -703,6 +703,10 @@ class WatchManager:
             ctx.api_key, kwargs["args"] = await restore_feishu_request(
                 self._resource_service._connector, auth, path=task.path, ctx=ctx
             )
+        elif isinstance(auth, dict) and auth.get("provider") == "feishu_application":
+            from openviking.parse.accessors.feishu_auth import application_auth_args
+
+            kwargs.update(application_auth_args(auth))
         elif is_feishu_auth_state(auth):
             try:
                 if feishu_auth_state_needs_refresh(auth):

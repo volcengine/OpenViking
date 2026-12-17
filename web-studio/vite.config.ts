@@ -16,6 +16,7 @@ const config = defineConfig({
     // Shared UI lives in the sibling workspace and must use Studio's Arco and React instances.
     dedupe: ['@arco-design/web-react', 'react', 'react-dom'],
     alias: {
+      '#legacy': fileURLToPath(new URL('./legacy', import.meta.url)),
       react: fileURLToPath(new URL('./node_modules/react', import.meta.url)),
       'react-dom': fileURLToPath(
         new URL('./node_modules/react-dom', import.meta.url),

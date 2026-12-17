@@ -7,9 +7,6 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from openviking.core.context import ContextLevel
-from openviking.core.item_search import (
-    validate_item_search_request,
-)
 from openviking.core.namespace import context_type_for_uri
 from openviking.core.retrieval_targets import resolve_retrieval_targets
 from openviking.core.retrieval_types import SearchType
@@ -22,6 +19,7 @@ from openviking.storage.abstract_overview import (
     render_abstract_overview,
 )
 from openviking.storage.acl import AclAction
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_fs._base import (
     _ensure_filter_present,
     _ensure_non_empty_search_query,
@@ -35,6 +33,9 @@ from openviking.utils.time_decay import parse_duration_ms
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
+    NotFoundError,
+    NotInitializedError,
+    OpenVikingError,
 )
 from openviking_cli.retrieve import ContextType, FindResult, MatchedContext
 from openviking_cli.utils.config.retrieval_config import RetrievalConfig
@@ -80,11 +81,7 @@ class _SemanticMixin:
         uri: str,
         ctx: Optional[RequestContext] = None,
     ) -> str:
-        """Read directory's L0 summary (.abstract.md).
-
-        If the caller points to a file, its parent directory is used instead so
-        the endpoint remains usable for both file and directory URIs.
-        """
+        """Read a directory's L0 summary or a file's stored L2 index abstract."""
         real_ctx = self._ctx_or_default(ctx)
         ctx = self.authorize_read(real_ctx, [uri])
         await self._ensure_access(uri, ctx)
@@ -97,14 +94,20 @@ class _SemanticMixin:
                 raise mapped from exc
             raise
         if not info.get("isDir", info.get("is_dir")):
-            parent_path = path.rsplit("/", 1)[0] or "/"
-            parent_uri = self._path_to_uri(parent_path, ctx=ctx)
-            logger.info(
-                "content/abstract: %s is a file, falling back to parent directory %s",
-                safe_uri_for_log(str(uri)),
-                safe_uri_for_log(str(parent_uri)),
+            vector_store = self._get_vector_store()
+            if vector_store is None:
+                raise NotInitializedError("Vector store")
+            records = await vector_store.get_strict(
+                [vector_record_id(ctx.account_id, uri, level=2)], ctx=ctx
             )
-            return await self.abstract(parent_uri, ctx=real_ctx)
+            if not records or records[0].get("uri") != uri or records[0].get("level") != 2:
+                raise NotFoundError(uri, "index", reason="The file may not have been indexed yet")
+            abstract = records[0].get("abstract")
+            if abstract is None:
+                return ""
+            if not isinstance(abstract, str):
+                raise OpenVikingError("Stored index abstract must be a string", code="INTERNAL")
+            return abstract
         return await self._read_directory_summary(uri, "abstract", ctx=ctx)
 
     async def overview(
@@ -152,20 +155,10 @@ class _SemanticMixin:
         level: Optional[List[int]],
         search_type: SearchType,
         args: Optional[Dict[str, Any]],
-        item_tags: Optional[List[str]],
-        events_time_decay_protection: Optional[str] = None,
-        filter_only: bool = False,
     ) -> FindResult:
-        """Ask the storage engine for ordered groups, then attach Item roots."""
+        """Ask the storage engine for ordered Item groups, then assemble FindResult."""
         from openviking.models.embedder.base import embed_compat, embedder_supports_multimodal
-        from openviking.storage.catalog import decode_item_attrs
 
-        try:
-            validate_item_search_request(
-                True, events_time_decay_protection=events_time_decay_protection
-            )
-        except ValueError as exc:
-            raise InvalidArgumentError(str(exc)) from exc
         storage = self._get_vector_store()
         if not storage:
             raise RuntimeError("Vector store not initialized. Call OpenViking.initialize() first.")
@@ -173,9 +166,8 @@ class _SemanticMixin:
         for target_dir in target_directories:
             await self._ensure_retrieval_scope(target_dir, ctx)
 
-        query_vector = None
-        sparse_query_vector = None
-        if not filter_only and search_type != "keywords":
+        query_vector, sparse_query_vector = None, None
+        if search_type != "keywords":
             embedder = self._get_embedder(ctx)
             if embedder is None:
                 raise FailedPreconditionError("Item semantic search requires an embedder")
@@ -191,7 +183,7 @@ class _SemanticMixin:
             query_vector = embedded.dense_vector
             sparse_query_vector = embedded.sparse_vector or None
 
-        grouped = await storage.search_items_in_tenant(
+        groups = await storage.search_items_in_tenant(
             ctx,
             query_vector=query_vector,
             sparse_query_vector=sparse_query_vector,
@@ -199,18 +191,15 @@ class _SemanticMixin:
             extra_filter=filter,
             level=level,
             limit=limit,
-            item_tags=item_tags,
             aggregation=(args or {}).get("aggregation", "max"),
-            score_threshold=None if filter_only else score_threshold,
-            filter_only=filter_only,
-            keywords_query=query if not filter_only and search_type == "keywords" else None,
+            score_threshold=score_threshold,
+            keywords_query=query if search_type == "keywords" else None,
             keywords_args={k: v for k, v in (args or {}).items() if k != "aggregation"} or None,
         )
-        groups = grouped["groups"]
         if not groups:
             return FindResult(memories=[], resources=[], skills=[])
 
-        root_uris = [group["entity_uri"] for group in groups]
+        root_uris = [g["item_uri"] for g in groups]
         access = (
             await self._can_access_many(root_uris, ctx) if ctx.data_access is not None else None
         )
@@ -219,29 +208,20 @@ class _SemanticMixin:
             ContextType.RESOURCE: [],
             ContextType.SKILL: [],
         }
-        for group, root_uri in zip(groups, root_uris, strict=True):
+        for group in groups:
+            root_uri = group["item_uri"]
             if access is not None and not access.get(root_uri, False):
                 continue
-            extra_info = None
-            if "candidate_members_count" in group:
-                extra_info = {
-                    "candidate_members_count": group["candidate_members_count"],
-                    "candidate_members_uri": group["candidate_members_uri"],
-                }
-                if group["candidate_members_truncated"]:
-                    extra_info["candidate_members_truncated"] = True
-            attrs = group["entity_attrs"]
             context_type = ContextType(context_type_for_uri(root_uri))
             buckets[context_type].append(
                 MatchedContext(
                     uri=root_uri,
                     context_type=context_type,
                     level=ContextLevel.ABSTRACT,
-                    score=float(group["entity_score"]),
-                    match_reason="filter" if filter_only else "",
-                    item_uuid=group["entity_id"],
-                    item_attrs=decode_item_attrs(attrs),
-                    item_extra_info=extra_info,
+                    score=group["item_score"],
+                    match_reason="",
+                    item_uuid=group["item_id"],
+                    item_attrs=group["item_attrs"],
                 )
             )
         result = FindResult(
@@ -265,7 +245,6 @@ class _SemanticMixin:
         events_time_decay_protection: Optional[str] = None,
         search_type: SearchType = "semantic",
         search_as_item: bool = False,
-        item_tags: Optional[List[str]] = None,
         args: Optional[Dict[str, Any]] = None,
     ):
         """Semantic search.
@@ -290,8 +269,9 @@ class _SemanticMixin:
         # to invent a meaningless query string whose similarity score is noise.
         filter_only = is_filter_only_query(query, image_url)
         if filter_only:
-            if not (search_as_item and item_tags):
-                _ensure_filter_present(filter)
+            if search_as_item:
+                raise InvalidArgumentError("Item Search requires a query or image_url")
+            _ensure_filter_present(filter)
             if events_time_decay_protection is not None:
                 raise InvalidArgumentError(
                     "events_time_decay_protection requires a semantic query or image"
@@ -340,9 +320,6 @@ class _SemanticMixin:
                 level=level,
                 search_type=search_type,
                 args=args,
-                item_tags=item_tags,
-                events_time_decay_protection=events_time_decay_protection,
-                filter_only=filter_only,
             )
 
         if filter_only:
@@ -516,7 +493,6 @@ class _SemanticMixin:
         context_types: Optional[List[ContextType]] = None,
         args: Optional[Dict[str, Any]] = None,
         search_as_item: bool = False,
-        item_tags: Optional[List[str]] = None,
     ):
         """Complex search with session context.
 
@@ -531,12 +507,7 @@ class _SemanticMixin:
         Returns:
             FindResult
         """
-        filter_only = search_as_item and is_filter_only_query(query, image_url)
-        if filter_only:
-            if not (search_as_item and item_tags):
-                _ensure_filter_present(filter)
-        else:
-            _ensure_non_empty_search_query(query, image_url)
+        _ensure_non_empty_search_query(query, image_url)
         if events_time_decay_protection is not None:
             parse_duration_ms(
                 events_time_decay_protection, parameter_name="events_time_decay_protection"
@@ -569,9 +540,6 @@ class _SemanticMixin:
                 level=level,
                 search_type=search_type,
                 args=args,
-                item_tags=item_tags,
-                events_time_decay_protection=events_time_decay_protection,
-                filter_only=filter_only,
             )
 
         from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever

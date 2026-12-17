@@ -518,10 +518,10 @@ This catalog follows the routes actually mounted by the server. Each group headi
 | DELETE | `/api/v1/snapshot/ignore` | Clear snapshot ignore rules |
 | POST | `/api/v1/pack/export` | Export an `.ovpack` |
 | POST | `/api/v1/pack/import` | Import an `.ovpack` |
-| POST | `/api/v1/pack/backup` | Back up public scopes |
+| POST | `/api/v1/pack/backup` | Back up public scopes; `full=true` submits a ROOT backup of all accounts |
 | POST | `/api/v1/pack/restore` | Restore a backup package |
-| GET | `/api/v1/pack/download/{task_id}` | Download the `.ovpack` from an asynchronous export or backup |
-| GET | `/api/v1/pack/download/{task_id}/manifest` | Download `manifest.json` from a multi-part export or backup |
+| GET | `/api/v1/pack/download/{task_id}` | Download a single `.ovpack`, or list files of a multipart or full backup |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | Download `manifest.json` or `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | Download one part archive from a multi-part export or backup |
 
 ### [Background Tasks](17-tasks.md), [Runtime Observer](18-observer.md), and [Metrics](09-metrics.md)
@@ -571,8 +571,8 @@ This catalog follows the routes actually mounted by the server. Each group headi
 | POST | `/api/v1/admin/accounts/{account_id}/users` | Register a user |
 | GET | `/api/v1/admin/accounts/{account_id}/users` | List users |
 | GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}` | Get one user's credential-free membership info (user_id, role) |
-| GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | Get User add locations, memory policy, and TTL |
-| PATCH | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | Update User add locations, memory policy, and TTL |
+| GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | Get User add locations, memory policy, and privacy |
+| PATCH | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | Update User add locations, memory policy, and privacy |
 | GET | `/api/v1/user-settings/add-locations` | Get current-user add locations (deprecated) |
 | PATCH | `/api/v1/user-settings/add-locations` | Update current-user add locations (deprecated) |
 | DELETE | `/api/v1/user-settings/add-locations` | Clear current-user add-location overrides (deprecated) |

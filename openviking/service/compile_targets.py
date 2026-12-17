@@ -14,7 +14,6 @@ import base64
 import hashlib
 import heapq
 import json
-import math
 import random
 import re
 import time
@@ -39,6 +38,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    StrictInt,
     TypeAdapter,
     ValidationError,
     WithJsonSchema,
@@ -61,8 +61,18 @@ from openviking.pyagfs.exceptions import (
     GitRestoreWritebackPartialError,
 )
 from openviking.server.identity import RequestContext, Role
+from openviking.service.compile_snapshot_cleanup import (
+    KEEP_SUCCESS_RUNS,
+    CompileSnapshotCleanup,
+)
 from openviking.service.external_task_service import SUBMIT_EXHAUSTED, ExternalTaskSnapshot
-from openviking.service.task_domain import TaskPatch, TaskRecord, TaskStatus, sanitize_error
+from openviking.service.task_domain import (
+    DeletedTask,
+    TaskPatch,
+    TaskRecord,
+    TaskStatus,
+    sanitize_error,
+)
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.pathlock_recovery import (
@@ -138,7 +148,7 @@ CompileName = Annotated[
     ),
 ]
 _COMPILE_NAME = TypeAdapter(CompileName)
-HISTORY_RETENTION_SECONDS = 7 * 24 * 3600
+HISTORY_RETENTION_SECONDS = 15 * 24 * 3600
 GIT_RETRIES = 3
 SNAPSHOT_BUSY_SECONDS = 30.0
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
@@ -216,8 +226,8 @@ def execution_signature(record: Mapping[str, Any]) -> str:
 class ScheduleTime(TypedDict, total=False):
     """Beijing wall-clock time. Omit both parts to assign a minute before 04:00."""
 
-    hour: Annotated[int, Field(ge=0, le=23)]
-    minute: Annotated[int, Field(ge=0, le=59)]
+    hour: Annotated[StrictInt, Field(ge=0, le=23)]
+    minute: Annotated[StrictInt, Field(ge=0, le=59)]
 
 
 class DailySchedule(ScheduleTime):
@@ -230,7 +240,7 @@ class WeeklySchedule(ScheduleTime):
     """Run on one ISO weekday (Monday=1 through Sunday=7), assigned if omitted."""
 
     frequency: Literal["weekly"]
-    weekday: NotRequired[Annotated[int, Field(ge=1, le=7)]]
+    weekday: NotRequired[Annotated[StrictInt, Field(ge=1, le=7)]]
 
 
 UpdateSchedule = Annotated[Union[DailySchedule, WeeklySchedule], Field(discriminator="frequency")]
@@ -283,6 +293,9 @@ RUN_FIELDS = frozenset(
 )
 
 
+CompileConfigKey = tuple[str, str, str]  # account_id, compile_name, owner_user_id
+
+
 class CompileStore(Protocol):
     """Persistence for creator-scoped configs and runs.
 
@@ -317,8 +330,10 @@ class CompileStore(Protocol):
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
         fresh: bool = False,
+        auto_update: bool | None = None,
+        after_key: CompileConfigKey | None = None,
     ) -> AsyncIterator[tuple[str, str, dict]]:
-        """Iterate configurations matching the filters and cursor."""
+        """Iterate matching configurations, strictly after the optional full key."""
 
     async def list_runs(
         self,
@@ -369,6 +384,8 @@ class CompileStore(Protocol):
 class CompileStateStore:
     """Persist creator-scoped names and run records under AGFS path locks."""
 
+    snapshot_gc_table = False
+
     def __init__(self, agfs: Any) -> None:
         self._agfs = agfs if isinstance(agfs, AsyncAGFSClient) else AsyncAGFSClient(agfs)
 
@@ -411,12 +428,16 @@ class CompileStateStore:
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
         fresh: bool = False,
+        auto_update: bool | None = None,
+        after_key: CompileConfigKey | None = None,
     ) -> AsyncIterator[tuple[str, str, dict]]:
         if limit is not None and limit <= 0:
             return
         if compile_name is not None:
             compile_name = validate_compile_name(compile_name)
         if account_id is not None and user_id is not None and compile_name and cursor is None:
+            if after_key is not None and (account_id, compile_name, user_id) <= after_key:
+                return
             if fresh:
                 try:
                     await self._agfs.stat(
@@ -425,14 +446,24 @@ class CompileStateStore:
                 except (AGFSNotFoundError, FileNotFoundError):
                     return
             record = await self.get(account_id, user_id, compile_name)
-            if record is not None:
+            if record is not None and (
+                auto_update is None or record.get("auto_update") is auto_update
+            ):
                 yield account_id, compile_name, record
             return
-        accounts = [account_id] if account_id is not None else await self.list_accounts()
+        accounts = [account_id] if account_id is not None else sorted(await self.list_accounts())
         for account in accounts:
+            if after_key is not None and account < after_key[0]:
+                continue
             async for name, record in self.iter_records(
-                account, user_id=user_id, cursor=cursor, compile_name=compile_name
+                account,
+                user_id=user_id,
+                cursor=cursor,
+                compile_name=compile_name,
+                after_key=after_key,
             ):
+                if auto_update is not None and record.get("auto_update") is not auto_update:
+                    continue
                 yield account, name, record
                 if limit is not None:
                     limit -= 1
@@ -653,6 +684,7 @@ class CompileStateStore:
         user_id: Optional[str] = None,
         cursor: Optional[str] = None,
         compile_name: Optional[str] = None,
+        after_key: CompileConfigKey | None = None,
     ) -> AsyncIterator[tuple[str, dict]]:
         """Yield matching configs in (name, owner) order; cursors are name or name:owner."""
         if compile_name is not None:
@@ -676,6 +708,8 @@ class CompileStateStore:
             for entry in entries:
                 name = self._segment_name(str(entry.get("name") or ""))
                 if name is None or (compile_name is not None and name != compile_name):
+                    continue
+                if after_key is not None and (account_id, name, owner_user_id) <= after_key:
                     continue
                 if cursor_name is not None:
                     if cursor_owner is None and name <= cursor_name:
@@ -854,8 +888,18 @@ class CompileLifecycle:
         self._fs = viking_fs
         self.resolve_groups = None
         self.creation_guard: Callable[[str, str], Awaitable[bool]] | None = None
+        self._snapshot_cleanup = CompileSnapshotCleanup(store, viking_fs)
+        self.keep_success_runs = KEEP_SUCCESS_RUNS
         self._cleanup_scan: Optional[AsyncIterator[tuple[str, str, str, str]]] = None
         self._cleanup_lock = asyncio.Lock()
+
+    @property
+    def keep_success_runs(self) -> int:
+        return self._snapshot_cleanup.keep_success_runs
+
+    @keep_success_runs.setter
+    def keep_success_runs(self, value: int) -> None:
+        self._snapshot_cleanup.keep_success_runs = value
 
     @asynccontextmanager
     async def _lock_operation(self, path: str) -> AsyncIterator[None]:
@@ -1009,8 +1053,62 @@ class CompileLifecycle:
             last = rows[-1]
             after_key = (last["finished_at"], last["config_id"], last["task_id"])
 
+    async def record_user_snapshot_gc(self, account_id: str, user_id: str) -> None:
+        await self._snapshot_cleanup.record_user_snapshot_gc(account_id, user_id)
+
+    async def delete_oneoff_snapshots(self, tasks: tuple[DeletedTask, ...]) -> None:
+        """Reclaim snapshots left by terminal one-off Compile tasks."""
+        by_account: dict[str, list[DeletedTask]] = {}
+        for task in tasks:
+            if task.task_type == "compile" and (
+                task.start_snapshot or task.finish_snapshot
+            ):
+                by_account.setdefault(task.account_id, []).append(task)
+        for account_id, items in by_account.items():
+            keep_oids = await self._snapshot_cleanup.account_keep(
+                account_id, fresh=True
+            )
+            for task in items:
+                run = {
+                    "task_id": task.task_id,
+                    "meta": {
+                        "start_snapshot": task.start_snapshot,
+                        "finish_snapshot": task.finish_snapshot,
+                    },
+                }
+                reclaimed = await self._snapshot_cleanup.delete_run_snapshots(
+                    account_id,
+                    task.user_id,
+                    run,
+                    keep_oids,
+                    own_task_id=task.task_id,
+                )
+                # The task record is gone, so only the tombstone can retry or hold these.
+                left = (
+                    {task.start_snapshot, task.finish_snapshot}
+                    if not reclaimed
+                    else {
+                        oid
+                        for oid in (task.start_snapshot, task.finish_snapshot)
+                        if oid in keep_oids
+                    }
+                )
+                if left:
+                    await self._snapshot_cleanup.record_task_snapshot_gc(
+                        account_id,
+                        task.user_id,
+                        task.task_id,
+                        left,
+                    )
+                if not reclaimed:
+                    logger.warning(
+                        "Compile one-off snapshot cleanup deferred account=%s task=%s",
+                        account_id,
+                        task.task_id,
+                    )
+
     async def delete_expired(self, now: float, limit: int) -> int:
-        """Check at most limit runs and retain those still needed by a durable Task."""
+        """Delete expired runs and their snapshots, retaining recent successful baselines."""
         from openviking.service.task_tracker import get_task_tracker
 
         if limit <= 0:
@@ -1018,6 +1116,8 @@ class CompileLifecycle:
         removed = 0
         cutoff = now - HISTORY_RETENTION_SECONDS
         async with self._cleanup_lock:
+            self._snapshot_cleanup.reset_caches()
+            await self._snapshot_cleanup.cleanup_tombstones(limit=min(limit, 10))
             if self._cleanup_scan is None:
                 self._cleanup_scan = self._history_candidates(cutoff=cutoff, page_size=limit)
             for _ in range(limit):
@@ -1026,6 +1126,7 @@ class CompileLifecycle:
                 except StopAsyncIteration:
                     self._cleanup_scan = None
                     break
+                account_id, owner_user_id, compile_name, task_id = scope
                 async with self._lock_run(*scope):
                     run = await self.get_run(*scope)
                     if run is None:
@@ -1033,23 +1134,46 @@ class CompileLifecycle:
                     finished = run.get("finished_at")
                     if (
                         run["status"] not in TERMINAL
-                        or isinstance(finished, bool)
-                        or not isinstance(finished, (int, float))
-                        or not math.isfinite(finished)
-                        or finished < 0
+                        or not self._snapshot_cleanup.valid_finished_at(finished)
                         or finished >= cutoff
                     ):
                         continue
+                    keep_ids, config_keep_oids = (
+                        await self._snapshot_cleanup.config_keep_for(
+                            account_id, owner_user_id, compile_name, cutoff
+                        )
+                    )
+                    if task_id in keep_ids:
+                        continue
+                    if self._snapshot_cleanup.touches_skill(run.get("params") or {}):
+                        continue
                     tracker = get_task_tracker()
                     task = await tracker.get_durable_task(
-                        scope[3], account_id=scope[0], user_id=scope[1]
+                        task_id, account_id=account_id, user_id=owner_user_id
                     )
-                    if task is None and run["actor"] != scope[1]:
+                    if task is None and run["actor"] != owner_user_id:
                         task = await tracker.get_durable_task(
-                            scope[3], account_id=scope[0], user_id=run["actor"]
+                            task_id, account_id=account_id, user_id=run["actor"]
                         )
                     if task is not None and task.task_type == "compile" and not task.is_terminal():
                         continue
+                    account_oids = await self._snapshot_cleanup.account_keep(
+                        account_id
+                    )
+                    if not await self._snapshot_cleanup.delete_run_snapshots(
+                        account_id,
+                        owner_user_id,
+                        run,
+                        account_oids | config_keep_oids,
+                    ):
+                        continue
+                    # Held only by other configurations' baselines: retry once they move on.
+                    others = account_oids - config_keep_oids
+                    held = self._snapshot_cleanup.snapshot_oids(run) & others
+                    if held:
+                        await self._snapshot_cleanup.record_task_snapshot_gc(
+                            account_id, owner_user_id, task_id, held
+                        )
                     if await self._store.delete_run(
                         *scope,
                         expected={key: run[key] for key in ("status", "finished_at", "actor")},
@@ -1431,23 +1555,6 @@ class CompileLifecycle:
         run["started_at"] = run["started_at"] or time.time()
         # Snapshot failures must retain the start time for terminal run publication.
         await self._save_run(task, run)
-        if (
-            compile_name
-            and not classify_uri(request["skill"]).is_system
-            and meta["skill_snapshot_id"] is None
-        ):
-            async with self._locked_output(request["skill"], ctx) as lease:
-                meta["skill_snapshot_id"] = await commit_snapshot(
-                    self._fs,
-                    [request["skill"]],
-                    f"compile {task.task_id} skill",
-                    ctx,
-                    wait_busy=False,
-                    lease_ref=lease,
-                )
-                if not meta["skill_snapshot_id"]:
-                    raise FailedPreconditionError("Compile Skill snapshot is unavailable")
-            await self._save_run(task, run)
         if meta["start_snapshot"] is None:
             paths = [request["to"], *request["from"]] if compile_name else [request["to"]]
             async with self._locked_output(request["to"], ctx) as lease:
@@ -1462,27 +1569,13 @@ class CompileLifecycle:
             if not meta["start_snapshot"]:
                 raise FailedPreconditionError("Compile start snapshot is unavailable")
             await self._save_run(task, run)
-        previous = progress.get("skill_snapshot") or {}
+        # The Skill is read live, so its contents never decide between incremental and full.
         incremental = bool(
             compile_name
             and progress.get("source_commit")
             and (request.get("instruction") or "") == (progress.get("instruction") or "")
             and (request.get("args") or {}).get("model_name", "") == progress.get("model_name")
-            and previous.get("uri") == request["skill"]
         )
-        if incremental and not classify_uri(request["skill"]).is_system:
-            base, head = previous.get("snapshot_id"), meta["skill_snapshot_id"]
-            incremental = bool(
-                base
-                and head
-                and not await self._fs._async_agfs.run(
-                    "git_diff_paths",
-                    account=ctx.account_id,
-                    base=base,
-                    head=head,
-                    paths=[self._fs._uri_to_tree_path(request["skill"], ctx=ctx)],
-                )
-            )
         meta["mode"] = "incremental" if incremental else "full"
         meta["base_snapshot"] = progress.get("source_commit") if incremental else None
         processed = set(progress.get("processed_roots") or [])
@@ -1494,7 +1587,6 @@ class CompileLifecycle:
             "diff_dirs": diff_dirs,
             "full_dirs": full_dirs,
             "execution": {"mode": meta["mode"]},
-            "skill_snapshot": {"uri": request["skill"], "snapshot_id": meta["skill_snapshot_id"]},
         }
         changes = (
             await self._fs.diff_paths(dirs=diff_dirs, base=plan["base"], head=plan["head"], ctx=ctx)
@@ -1946,10 +2038,6 @@ class CompileLifecycle:
                         "instruction": run["params"].get("instruction"),
                         # Empty uses Runtime's default model selection.
                         "model_name": (run["params"].get("args") or {}).get("model_name", ""),
-                        "skill_snapshot": {
-                            "uri": run["params"]["skill"],
-                            "snapshot_id": run["meta"]["skill_snapshot_id"],
-                        },
                     }
                 if same_json_value(state, after):
                     return

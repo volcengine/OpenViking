@@ -115,7 +115,6 @@ async def test_service_waits_for_account_embedder_before_closing_storage(monkeyp
     service._config = SimpleNamespace(vlm=SimpleNamespace(close=lambda: events.append("vlm")))
     service._runtime_config_manager = None
     service._compile_scheduler = None
-    service._ttl_adapter = None
     service._expiry_runtime = None
     service._vlm_resolver = SimpleNamespace(close=lambda: events.append("resolver"))
     service._resource_service = _ResourceService()

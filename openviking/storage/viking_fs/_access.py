@@ -20,6 +20,7 @@ from openviking.core.namespace import (
 from openviking.core.namespace_policy import (
     is_system_compile_global_uri,
     is_system_custom_asset_uri,
+    is_system_strategy_asset_uri,
     is_system_uri,
 )
 from openviking.resource.watch_storage import is_watch_task_control_uri
@@ -317,7 +318,7 @@ class _AccessMixin:
         return (
             ctx.role == Role.ADMIN
             and action in {AclAction.WRITE, AclAction.MANAGE}
-            and is_system_custom_asset_uri(uri)
+            and (is_system_custom_asset_uri(uri) or is_system_strategy_asset_uri(uri))
         )
 
     async def _can_access_many(
@@ -535,12 +536,15 @@ class _AccessMixin:
         real_ctx = self._ctx_or_default(ctx)
         self._safe_uri_parts(uri)
         acl_ancestors(uri)
+        if not await self.acl_manager.is_enabled(real_ctx.account_id):
+            raise PermissionDeniedError(
+                f"ACL is disabled for account {real_ctx.account_id}", resource=uri
+            )
         if has_implicit_manage(real_ctx, uri):
             return real_ctx, None
-        if await self.acl_manager.is_enabled(real_ctx.account_id):
-            effective = await self.acl_manager.resolve(uri, real_ctx)
-            if acl_allows(effective, real_ctx, AclAction.MANAGE):
-                return real_ctx, effective
+        effective = await self.acl_manager.resolve(uri, real_ctx)
+        if acl_allows(effective, real_ctx, AclAction.MANAGE):
+            return real_ctx, effective
         raise PermissionDeniedError(
             f"ACL management denied for {uri}: manage permission required", resource=uri
         )

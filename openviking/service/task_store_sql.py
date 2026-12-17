@@ -36,6 +36,7 @@ from openviking.service.task_domain import (
     WorkState,
     WorkSummary,
     append_task_events,
+    compile_task_snapshots,
     finalize_task,
     processing_seconds,
     sanitize_error,
@@ -104,8 +105,8 @@ def _applied_finalization(
     finalized: tuple[TaskRecord, bool] | None,
 ) -> StoreOperationResult:
     return StoreOperationResult.applied(
-        task_terminal_status=(
-            finalized[0].status
+        terminal_task=(
+            finalized[0]
             if finalized is not None
             and finalized[1]
             and finalized[0].status in TERMINAL_TASK_STATUSES
@@ -950,7 +951,15 @@ class SQLTaskWorkStore(TaskWorkStore):
             for row in rows:
                 if row.task_id in open_task_ids:
                     continue
-                deleted.append(DeletedTask(row.task_id, row.account_id, row.user_id, row.task_type))
+                deleted.append(
+                    DeletedTask(
+                        row.task_id,
+                        row.account_id,
+                        row.user_id,
+                        row.task_type,
+                        *compile_task_snapshots(row.auth),
+                    )
+                )
             await self._delete_task_records(session, [task.task_id for task in deleted])
             return DeleteExpiredResult(
                 tuple(deleted),

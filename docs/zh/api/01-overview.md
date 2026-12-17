@@ -511,10 +511,10 @@ JSON 输出 - 错误：
 | DELETE | `/api/v1/snapshot/ignore` | 清空快照忽略规则 |
 | POST | `/api/v1/pack/export` | 导出 `.ovpack` |
 | POST | `/api/v1/pack/import` | 导入 `.ovpack` |
-| POST | `/api/v1/pack/backup` | 备份公开作用域 |
+| POST | `/api/v1/pack/backup` | 备份公开作用域；`full=true` 提交 ROOT 全账号备份 |
 | POST | `/api/v1/pack/restore` | 恢复备份包 |
-| GET | `/api/v1/pack/download/{task_id}` | 下载异步导出或备份生成的 `.ovpack` |
-| GET | `/api/v1/pack/download/{task_id}/manifest` | 下载多文件分片导出或备份的 `manifest.json` |
+| GET | `/api/v1/pack/download/{task_id}` | 下载单文件 `.ovpack`，或查询普通分片及全量备份的文件清单 |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | 下载 `manifest.json` 或 `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载多文件分片导出或备份的单个分片 `.ovpack` |
 
 ### [后台任务](17-tasks.md)、[运行观测](18-observer.md)与 [Metrics](09-metrics.md)
@@ -564,8 +564,8 @@ JSON 输出 - 错误：
 | POST | `/api/v1/admin/accounts/{account_id}/users` | 注册用户 |
 | GET | `/api/v1/admin/accounts/{account_id}/users` | 列出用户 |
 | GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}` | 获取单个用户的无凭据成员信息（user_id、role） |
-| GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | 获取用户添加位置、记忆策略和 TTL |
-| PATCH | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | 更新用户添加位置、记忆策略和 TTL |
+| GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | 获取用户添加位置、记忆策略和隐私配置 |
+| PATCH | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | 更新用户添加位置、记忆策略和隐私配置 |
 | GET | `/api/v1/user-settings/add-locations` | 读取当前用户的添加位置（deprecated） |
 | PATCH | `/api/v1/user-settings/add-locations` | 更新当前用户的添加位置（deprecated） |
 | DELETE | `/api/v1/user-settings/add-locations` | 清除当前用户的添加位置设置（deprecated） |

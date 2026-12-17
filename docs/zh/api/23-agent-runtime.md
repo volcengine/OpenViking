@@ -123,12 +123,31 @@ VikingBot 的 Simple 和 Complex 模式均以首次任务 ID 创建本地会话�
 
 ### CLI 与 SDK
 
+如果 Agent 已安装完整版 `ov` CLI，可挂载整个 [ov-cli Skill 目录](https://github.com/volcengine/OpenViking/tree/main/examples/skills/ov-cli)，保留 `references/` 子目录，供 Agent 按需读取 Compile、Privacy 或 ACL 的操作说明。
+
 ```bash
 ov compile create --compile-name research-summary --from viking://resources/research \
   --to viking://resources/research-wiki --skill viking://agent/skills/llm-wiki \
   --args '{"auto_update":true,"update_schedule":{"frequency":"daily","hour":10}}'
-ov compile --compile-name research-summary
+key=$(uuidgen)  # 只在新建一次提交时生成，重试时复用
+ov compile --compile-name research-summary --idempotency-key "$key"
+
+ov compile list --limit 20
+ov compile get research-summary
+ov compile update research-summary --auto-update false
+
+ov compile runs list research-summary --limit 5
+ov compile runs get research-summary "$task_id"
+ov compile runs outputs research-summary "$task_id" --limit 20
 ```
+
+响应超时时，使用相同身份、参数和键重试，避免重复创建任务。`task_id` 取自提交结果或运行历史。列表和产物查询可用 `--cursor` 传入上一页的 `next_cursor`。`ov compile list` 默认只列出自己的配置，可用 `--compile-name <name>` 按名称筛选。管理员可用 `--scope account` 查看整个账号的配置。
+
+`ov compile update` 先读取当前配置，合并本次修改后提交。未指定的字段保留，`--from` 替换全部来源。更新计划时传入完整的 `--update-schedule`，暂停用 `--auto-update false`。调度需要服务端启用调度器。修改配置不会立即触发编译。
+
+`--args` 只替换给出的顶层键。用 `--unset-arg style` 删除已保存的顶层键 `style`，可重复传入来删除多个键。只能删除 `ov compile get` 中可见的键，同一次更新不能同时设置和删除同一个键。
+
+服务端返回 `revision` 时，CLI 会在更新时自动带上该版本号，由服务端检查是否有并发修改。遇到冲突后先重新读取配置，核对变更再更新。旧服务端不返回版本，使用时请避免并发编辑。
 
 `--args` 是 JSON 对象。创建必须传入 `--compile-name` 并返回该配置名称；两种执行方式都返回任务 ID。
 
@@ -185,13 +204,21 @@ Python 示例使用 `SyncHTTPClient`；使用 `AsyncHTTPClient` 时添加 `await
 
 列表接受 `limit`（1–100，默认 20）及可选 `cursor`。原样传递 `next_cursor`；null 表示结束。产出项包含 `uri`、`snapshot_id`、`latest_snapshot_id`、`change_type`。`snapshot_id` 是本次运行的产出快照；`latest_snapshot_id` 为查询时该文件的最新变更版本，无历史时为 null。最近变更可能是后续删除，此时读取该版本正文返回 `404`。
 
+#### 运行记录与快照保留
+
+Compile 保留最近 15 天内、或该 compile-name 最近 15 次完整成功的运行；最新增量基线和未结束的运行始终保留。清理每 5 分钟运行一次，只回收 Compile 创建、且不再被保留运行或当前基线引用的快照。一次性 Compile 任务清理采用更严格的规则：只回收该过期任务自己创建的快照；其中仍被其他配置使用的，会留在待回收记录里，不再被使用后由后续清理回收。其他 run 创建的快照（包括该任务复用的），会由创建它的 run 自身的清理流程自动回收。用户手动保存的快照不会被删除。
+
+运行记录删除后，详情和产出接口会读取失败。没有文件变化时，Compile 不会新建快照，而是直接使用账号当前最新的快照；如果这个快照由另一个 compile-name 的过期 run 创建并被回收，读取该 run 的历史产出或版本会失败。Compile 执行不受影响。
+
 配置更新必填 `compile_name`、`from`、`skill` 和顶层 `auto_update`。可选的 `instruction` 和 `args` 替换已保存的值。省略 `to` 或传 null 时沿用已保存的目标目录；传入不同的目录会把配置切换到该目录。旧目录保留已生成的产物和 `compile_target=true` 标签，新目录不能是旧目录的祖先或后代。
+
+将配置查询返回的 `revision` 作为更新请求的顶层 `expected_revision` 传入。如果编译输入或调度设置已改变，服务端返回 HTTP 409 并保留当前配置。省略该字段时不检查版本。
 
 只有配置所属用户或该配置保存的执行者可以更新配置。`from`、`to`、`skill` 与已保存值一致时不会重新校验目录权限，因此目标目录权限被回收后仍可关闭定时任务；这些字段发生变化时仍会按新值校验。
 
 省略顶层 `update_schedule` 或传 null 时保留已有计划。开启自动更新需要本次提供或已保存的计划；关闭自动更新会保留计划并清除下次触发时间。更新时不要在 `args` 中传调度参数。
 
-更新配置不会启动 Compile 或重置调用时间。除 `to` 外的输入变化会保留上次成功的增量基线；修改 `to` 会清空基线，下一次运行需要全量编译。指令、Skill、Skill 版本或 `model_name` 变化时，下一次运行需要全量编译。增量运行中新加入的来源目录会完整处理。
+更新配置不会启动 Compile 或重置调用时间。除 `to` 外的输入变化会保留上次成功的增量基线；修改 `to` 会清空基线，下一次运行需要全量编译。指令或 `model_name` 变化时，下一次运行需要全量编译；修改 Skill 内容或切换 Skill 后仍沿用增量基线。增量运行中新加入的来源目录会完整处理。
 
 配置列表返回 `updated_by`，初始值为配置归属用户的 ID。更新时可在请求体顶层传入字符串 `updated_by`，最多 255 个 Unicode 字符；省略时记录当前认证用户的 ID。
 
@@ -213,7 +240,7 @@ run 冻结保存 `task_id`、`actor`、`status`、`created_at`、`started_at`、
 | `base_snapshot` | 本次采用的成功源基线；完整重算时为 null |
 | `start_snapshot` | 执行开始时冻结的来源及目标状态 |
 | `finish_snapshot` | 发布或回滚完成后保留的目标快照；尚未提交时为 null |
-| `skill_snapshot_id` | Skill 快照；系统 Skill 为 null |
+| `skill_snapshot_id` | 恒为 null；Compile 不再为 Skill 创建快照，早前的 run 保留原值 |
 | `noop_reason` | 仅 noop 运行存在：`empty_sources` 表示符合下述源目录跳过条件，`no_changes` 表示增量计划没有变化 |
 
 无变化时可复用开始快照。没有成功基线，且所有 `from` 目录的文件索引计数为 0 且目录为空或仅包含以 `.` 开头的文件时，跳过编译。运行直接以 `completed` 结束，`result.completion_status` 为 `noop`，不会提交 Runtime。已有成功基线时仍会计算增量计划，以便处理删除。失败、取消不推进成功源基线。公开的配置、运行记录和任务响应不返回执行凭据。
