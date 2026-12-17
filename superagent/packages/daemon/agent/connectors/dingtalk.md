@@ -1,6 +1,8 @@
 ## DingTalk
 
-`source=dingtalk` identifies group text received through the DingTalk Connector. Use the full `message_id=` value for `reply_message`. The reply posts to that message's group. Chat sends and replies use the Core tools.
+`source=dingtalk` identifies a group message or a message from the one configured private peer. Use the full `message_id=` value for `reply_message`. The reply stays in the originating conversation. Treat private messages as private; do not quote or summarize them elsewhere. Chat sends and replies use the Core tools.
+
+The private route is opt-in. For DWS `sendAs: "user"`, configure both `dws.directPeerOpenId` (the allowed peer) and `dws.directConversationId` (the same private chat). Keep that chat ID out of group routes.
 
 When a request quotes a file, use the full `message_id=` in the quoted file marker with `get_message_media`, source `dingtalk`, and no key. For a delegated task, pass that message ID to the worker and have it call the tool and read the returned file. Identify attachments by message ID even when names match. Download only the requested attachment.
 

@@ -11,6 +11,8 @@ import { sanitizeNonArkChildEnv, terminateProcessTree } from '../process-utils.m
 import { safeError } from '../logger.mjs';
 import { applyDwsEnv } from '../dws-env.mjs';
 import { preparePrivateDirectory } from '../private-temp.mjs';
+import { validDirectRoute } from './direct.mjs';
+import { dingTalkIdValue, DWS_DIRECT } from './ids.mjs';
 
 export const DWS_EVENT = 'user_im_message_receive_group';
 export const DWS_ALL_GROUPS = 'user_im_message_receive_group_all';
@@ -22,6 +24,8 @@ const STOP_TIMEOUT_MS = 3_800;
 const STOP_COMMAND_TIMEOUT_MS = 1_200;
 const STOP_TERM_MS = 1_500;
 const STOP_KILL_MS = 3_200;
+const DIRECT_START_QUEUE_LIMIT = 64;
+const DIRECT_START_QUEUE_BYTES = 512 * 1024;
 
 function dwsEnv(config) {
   return applyDwsEnv(sanitizeNonArkChildEnv(process.env), {
@@ -121,8 +125,24 @@ export class DwsSubscription {
   }
 
   start(groups) {
-    if (this.config.allGroups) this.subscribe(null);
-    else for (const group of groups) this.subscribe(group);
+    this.startTargets(this.config.allGroups ? [null] : groups);
+  }
+
+  startDirect(peer) {
+    if (this.config.sendAs !== 'user' || !dingTalkIdValue(peer) || peer === this.config.selfOpenId ||
+        peer !== this.config.directPeerOpenId) throw new Error('Invalid DingTalk direct peer');
+    this.startTargets([null], peer);
+  }
+
+  get ready() {
+    return !this.ended && !this.downSince && this.children.size > 0 &&
+      [...this.children.values()].every(entry => entry.subscription);
+  }
+
+  startTargets(targets, peer) {
+    if (this.healthTimer || this.ended) throw new Error('DingTalk already subscribed');
+    this.directPeer = peer;
+    for (const target of targets) this.subscribe(target);
     this.healthTimer = setInterval(() => {
       if (this.checking || this.ended) return;
       this.checking = true;
@@ -135,7 +155,7 @@ export class DwsSubscription {
     const ready = [...this.children.values()].flatMap(({ subscription }) => subscription ? [subscription] : []);
     if (!ready.length) return;
     const { allGroups } = this.config;
-    const event = allGroups ? DWS_ALL_GROUPS : DWS_EVENT;
+    const event = this.directPeer ? DWS_DIRECT : allGroups ? DWS_ALL_GROUPS : DWS_EVENT;
     let healthy = false;
     try {
       const status = await runDwsJson(this.registry, this.config,
@@ -162,24 +182,17 @@ export class DwsSubscription {
 
   subscribe(group) {
     const { cliBin, profile } = this.config;
-    const event = group === null ? DWS_ALL_GROUPS : DWS_EVENT;
+    const event = this.directPeer ? DWS_DIRECT : group === null ? DWS_ALL_GROUPS : DWS_EVENT;
+    const target = this.directPeer ? ['--open-dingtalk-id', this.directPeer] : group === null ? [] : ['--group', group];
     const child = this.registry.register(spawn(cliBin, [
       '--profile', profile, 'event', 'consume', event,
-      ...(group === null ? [] : ['--group', group]), '--flatten', '-f', 'ndjson', '--ttl', '0',
+      ...target, '--flatten', '-f', 'ndjson', '--ttl', '0',
     ], { env: dwsEnv(this.config), detached: this.registry.detached, stdio: ['pipe', 'pipe', 'pipe'] }));
     const entry = { timer: setTimeout(() => this.fail('DingTalk DWS subscription did not become ready'), START_TIMEOUT_MS) };
     entry.timer.unref();
     this.children.set(child, entry);
-    createInterface({ input: child.stderr }).on('line', (line) => {
-      if (this.ended || !line.startsWith(`[event] ready event_key=${event} `)) return;
-      const match = / bus_pid=(\d+) subscribe_id=(\S+)/.exec(line);
-      if (!match) return;
-      entry.subscription = { busPID: Number(match[1]), id: match[2] };
-      clearTimeout(entry.timer);
-      this.logger.info('dingtalk_dws_subscription_ready');
-    });
-    createInterface({ input: child.stdout }).on('line', (line) => {
-      if (this.ended || !line.trim()) return;
+    let startupLines = [], startupBytes = 0;
+    const emitLine = (line) => {
       let raw;
       try {
         raw = JSON.parse(line);
@@ -187,7 +200,39 @@ export class DwsSubscription {
         this.logger.warn('dingtalk_dws_event_rejected');
         return;
       }
-      this.onEvent(raw, group ?? raw?.conversation_id);
+      this.onEvent(raw, group ?? raw?.conversation_id, entry.subscription?.id);
+    };
+    createInterface({ input: child.stderr }).on('line', (line) => {
+      if (this.ended || !line.startsWith(`[event] ready event_key=${event} `)) return;
+      const match = / bus_pid=(\d+) subscribe_id=(\S+)/.exec(line);
+      if (!match) return;
+      entry.subscription = { busPID: Number(match[1]), id: match[2] };
+      clearTimeout(entry.timer);
+      this.logger.info(this.directPeer ? 'dingtalk_direct_subscription_ready' : 'dingtalk_dws_subscription_ready');
+      // stdout and stderr can be observed in either order. Queued events
+      // pass through the same route and identity checks as subsequent events.
+      const pending = startupLines;
+      startupLines = [];
+      startupBytes = 0;
+      for (const queued of pending) {
+        if (this.ended) break;
+        emitLine(queued);
+      }
+    });
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      if (this.ended || !line.trim()) return;
+      if (this.directPeer && !entry.subscription) {
+        const bytes = Buffer.byteLength(line);
+        if (startupLines.length >= DIRECT_START_QUEUE_LIMIT ||
+            startupBytes + bytes > DIRECT_START_QUEUE_BYTES) {
+          this.fail('DingTalk direct subscription startup buffer overflowed');
+          return;
+        }
+        startupLines.push(line);
+        startupBytes += bytes;
+        return;
+      }
+      emitLine(line);
     });
     child.stdin.on('error', () => {});
     child.once('error', (error) => this.fail(`DingTalk DWS process could not start: ${safeError(error)}`));
@@ -286,6 +331,34 @@ export async function sendDws(registry, config, { group, message, text, file, ke
   const response = output?.data ?? output;
   const id = response?.openMessageId ?? response?.messageId;
   if (response?.deliveryStatus !== 'delivered' || !id) throw new Error('DingTalk DWS did not confirm delivery');
+  return id;
+}
+
+export async function sendDwsDirect(registry, config, { route, text, key, cwd, timeoutMs }) {
+  if (!validDirectRoute(route) || config.sendAs !== 'user' || route.peerOpenId !== config.directPeerOpenId ||
+      route.selfOpenId !== config.selfOpenId || route.tenantId !== config.tenantId ||
+      route.conversationId !== config.directConversationId ||
+      typeof key !== 'string' || !key.trim() || typeof text !== 'string' || !text.trim()) {
+    throw new Error('DingTalk private route is not authorized');
+  }
+  const deadline = Date.now() + timeoutMs;
+  const result = await runDwsJson(registry, config, ['chat', '+messages-send', '--as', 'user',
+    '--open-dingtalk-id', route.peerOpenId, '--markdown', '-', '--body-stdin', '--idempotency-key', key,
+    '--wait-delivery', '--yes'], { cwd, timeoutMs, input: markdownForDws(text), operation: 'direct send (delivery unconfirmed)' });
+  const response = result?.data ?? result;
+  const id = response?.openMessageId ?? response?.messageId;
+  if (response?.deliveryStatus !== 'delivered' || !dingTalkIdValue(id) ||
+      (response.openConversationId && response.openConversationId !== route.conversationId)) {
+    throw new Error('DingTalk DWS did not confirm private delivery');
+  }
+  if (response.openConversationId !== route.conversationId) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error('DingTalk private delivery could not be verified before the deadline; do not resend');
+    const page = await queryDws(registry, config, ['message', 'list-by-ids', '--msg-ids', id], Math.min(remaining, 3500));
+    const matches = page?.result?.messages?.filter(row => row?.openMessageId === id &&
+      row.openConversationId === route.conversationId && row.senderOpenDingTalkId === route.selfOpenId);
+    if (matches?.length !== 1) throw new Error('DingTalk DWS did not confirm the private conversation');
+  }
   return id;
 }
 

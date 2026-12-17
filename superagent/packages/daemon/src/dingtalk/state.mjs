@@ -4,6 +4,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
+import { validDirectRoute } from './direct.mjs';
+
+const DIRECT_RECEIPT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const DIRECT_RECEIPT_MAX_ROWS = 4_096;
+
+function directBinding(profile, route) {
+  if (!profile || !validDirectRoute(route)) return null;
+  return createHash('sha256').update(JSON.stringify([
+    profile, route.tenantId, route.selfOpenId, route.peerOpenId, route.conversationId,
+  ])).digest('hex');
+}
 
 // Group messages taken from the Stream and not yet handed to the Core. A
 // message is committed here before DingTalk is acknowledged and removed once
@@ -28,12 +40,47 @@ export class DingTalkState {
         profile TEXT NOT NULL, message_id TEXT NOT NULL, sent_at INTEGER NOT NULL,
         PRIMARY KEY (profile, message_id)
       );
+      CREATE TABLE IF NOT EXISTS dws_direct_received (
+        binding TEXT NOT NULL, message_id TEXT NOT NULL, received_at INTEGER NOT NULL,
+        PRIMARY KEY (binding, message_id)
+      );
     `);
     this.db.exec('CREATE INDEX IF NOT EXISTS dws_sent_age ON dws_sent(sent_at)');
     // A table with a kind column may hold DWS rows; only Stream rows are delivered.
     // TODO(2027-03-01): Remove no later than this date: the cleanup of those rows.
     const columns = this.db.prepare('PRAGMA table_info(pending)').all().map(({ name }) => name);
     if (columns.includes('kind')) this.db.exec("DELETE FROM pending WHERE kind <> 'stream'");
+  }
+
+  configureDirectRoute(route, now = Date.now()) {
+    this.directBinding = directBinding(this.profile, route);
+    if (!this.directBinding) {
+      this.db.exec('DELETE FROM dws_direct_received');
+      return;
+    }
+    this.db.prepare('DELETE FROM dws_direct_received WHERE binding <> ? OR received_at < ?')
+      .run(this.directBinding, now - DIRECT_RECEIPT_MAX_AGE_MS);
+  }
+
+  // Only called after normalizing a verified incoming event for this binding;
+  // no private text is stored here, and replies cannot register themselves.
+  recordDirectInbound(route, messageId, now = Date.now()) {
+    if (!this.directBinding || directBinding(this.profile, route) !== this.directBinding) return false;
+    // A duplicate still proves receipt under this binding; this table does not deduplicate delivery.
+    this.db.prepare('INSERT OR IGNORE INTO dws_direct_received VALUES (?, ?, ?)')
+      .run(this.directBinding, messageId, now);
+    this.db.prepare('DELETE FROM dws_direct_received WHERE binding = ? AND received_at < ?')
+      .run(this.directBinding, now - DIRECT_RECEIPT_MAX_AGE_MS);
+    this.db.prepare(`DELETE FROM dws_direct_received WHERE binding = ? AND message_id IN (
+      SELECT message_id FROM dws_direct_received WHERE binding = ? ORDER BY received_at DESC, rowid DESC LIMIT -1 OFFSET ?
+    )`).run(this.directBinding, this.directBinding, DIRECT_RECEIPT_MAX_ROWS);
+    return true;
+  }
+
+  hasDirectInbound(route, messageId, now = Date.now()) {
+    if (!this.directBinding || directBinding(this.profile, route) !== this.directBinding) return false;
+    return Boolean(this.db.prepare('SELECT 1 FROM dws_direct_received WHERE binding = ? AND message_id = ? AND received_at >= ?')
+      .get(this.directBinding, messageId, now - DIRECT_RECEIPT_MAX_AGE_MS));
   }
 
   recordDwsSent(messageId, before) {
