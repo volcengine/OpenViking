@@ -1293,7 +1293,8 @@ Grep engine configuration for content pattern search. These settings are server-
 {
   "grep": {
     "engine": "auto",
-    "switch_to_remote_threshold": 10000
+    "switch_to_remote_threshold": 10000,
+    "fallback_on_empty": false
   }
 }
 ```
@@ -1302,6 +1303,7 @@ Grep engine configuration for content pattern search. These settings are server-
 |-----------|------|-------------|---------|
 | `engine` | str | `"fs"` uses filesystem search. `"auto"` uses available full-text recall when the scoped record count reaches the threshold. `"fulltext"` tries available full-text recall without checking the record count. Both `"auto"` and `"fulltext"` fall back to filesystem search when full-text capability is unavailable or recall fails. | `"auto"` |
 | `switch_to_remote_threshold` | int | Record-count threshold for `"auto"`, scoped to the current account and search URI subtree, without restricting records to L2. A count at or above the threshold selects available full-text recall. Set to `0` to skip counting. Must be ≥ 0; ignored in `"fs"` and `"fulltext"`. | `10000` |
+| `fallback_on_empty` | bool | In `"auto"` mode, scan the same scope on the filesystem if the index returns zero candidates. This can recover matches while the index lags, at the cost of a scan on genuine misses. Filtering out candidates or finding no regex match does not trigger a retry. | `false` |
 
 To try full-text recall even for small search scopes, configure:
 

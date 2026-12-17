@@ -176,6 +176,67 @@ async def test_indexed_grep_notice_omits_internal_search_mode(monkeypatch, fs):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "config, candidates, expect_fallback",
+    [
+        pytest.param({}, [], False, id="default"),
+        pytest.param({"fallback_on_empty": True}, [], True, id="opt-in"),
+        pytest.param({"engine": "fulltext", "fallback_on_empty": True}, [], False, id="fulltext"),
+        pytest.param({"fallback_on_empty": True}, ["excluded.md"], False, id="excluded-candidate"),
+        pytest.param({"fallback_on_empty": True}, ["b.md"], False, id="regex-miss"),
+    ],
+)
+async def test_grep_auto_fallback_on_empty_recall(
+    tmp_path, monkeypatch, config, candidates, expect_fallback
+):
+    agfs = MockLocalAGFS(root_path=tmp_path)
+    agfs.write("/local/acc/resources/a.md", "Needle")
+    agfs.write("/local/acc/resources/b.md", "haystack")
+    agfs.write("/local/acc/resources/excluded.md", "needle")
+    root = "viking://resources"
+    store = _CustomFulltextStore([{"uri": f"{root}/{name}"} for name in candidates])
+    fs = VikingFS(
+        agfs=agfs,
+        vector_store=store,
+        grep_config=GrepConfig(switch_to_remote_threshold=0, **config),
+    )
+    monkeypatch.setattr(fs._async_agfs, "grep", AsyncMock(side_effect=NotImplementedError))
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+
+    result = await FSService(viking_fs=fs).grep(
+        root, "needle", ctx=ctx, case_insensitive=True, exclude_uri=f"{root}/excluded.md"
+    )
+
+    expected_uris = [f"{root}/a.md"] if expect_fallback else []
+    assert [match["uri"] for match in result["matches"]] == expected_uris
+    assert ("notice" in result) == (not expect_fallback)
+
+
+@pytest.mark.asyncio
+async def test_empty_recall_fallback_respects_tag_filter(tmp_path, monkeypatch):
+    agfs = MockLocalAGFS(root_path=tmp_path)
+    agfs.write("/local/acc/resources/tagged.md", "needle")
+    agfs.write("/local/acc/resources/other.md", "needle")
+    store = _CustomFulltextStore()
+    records = [{"uri": "viking://resources/tagged.md", "search_tags": ["env=prod"], "level": 2}]
+    monkeypatch.setattr(store, "filter", AsyncMock(return_value=records), raising=False)
+    fs = VikingFS(
+        agfs=agfs,
+        vector_store=store,
+        grep_config=GrepConfig(switch_to_remote_threshold=0, fallback_on_empty=True),
+    )
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+
+    result = await FSService(viking_fs=fs).grep(
+        "viking://resources", "needle", ctx=ctx, tags=["env=prod"]
+    )
+
+    assert [(m["uri"], m["tags"]) for m in result["matches"]] == [
+        ("viking://resources/tagged.md", ["env=prod"])
+    ]
+
+
+@pytest.mark.asyncio
 async def test_strict_grep_finds_file_without_index_candidates(tmp_path, monkeypatch):
     agfs = MockLocalAGFS(root_path=tmp_path)
     agfs.write("/local/acc/resources/a.md", "needle")

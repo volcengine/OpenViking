@@ -933,7 +933,7 @@ Native filesystem grep applies `node_limit` before ACL filtering and returns a b
 
 When BM25 returns as many candidate files as grep requested, grep sets `candidate_limit_reached: true`. Other files may have been left out even when `matches` is empty. Narrow the URI or read a promising candidate directly to check the evidence.
 
-Results that used index-based candidate retrieval include `result.notice`, even when no matches are returned or the candidate limit is not reached. Filesystem results, including index-error fallbacks, omit this notice:
+Filesystem results omit `result.notice`, including retries after an index error or an empty candidate list with `grep.fallback_on_empty` enabled. Indexed results include the following notice even when there are no matches or the candidate limit is not reached.
 
 > This search used index-based candidate retrieval, so results may be incomplete. For strict search, call grep again with the same parameters and set strict=true.
 

@@ -932,7 +932,7 @@ HTTP API、Python/TypeScript/Go SDK 和 CLI JSON 输出保留该字段。CLI 表
 
 grep 使用 BM25 召回文件再执行正则匹配时，候选返回数量达到本次请求的上限会返回 `candidate_limit_reached: true`。即使 `matches` 为空，仍可能有文件未进入正则扫描。可缩小 URI 范围或直接读取有希望的文件核验证据。
 
-使用索引候选检索的结果返回 `result.notice`，包括空结果和候选未达到上限的情况。文件系统检索及索引出错后回退到文件系统的结果省略这句提示：
+文件系统检索结果省略 `result.notice`。索引出错后回退到文件系统，或开启 `grep.fallback_on_empty` 后因候选为空而回退时，也会省略该提示。使用索引候选的结果即使没有匹配或未达到候选上限，也会返回以下提示。
 
 > This search used index-based candidate retrieval, so results may be incomplete. For strict search, call grep again with the same parameters and set strict=true.
 
