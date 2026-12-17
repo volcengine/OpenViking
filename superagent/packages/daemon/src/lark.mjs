@@ -585,20 +585,17 @@ export class LarkClient {
     const delivered = await this.deliver([
       '+messages-reply', '--as', 'bot', '--message-id', messageId, ...(inThread ? ['--reply-in-thread'] : []),
     ], content, idempotencyKey);
-    // The reply shortcut answers with a message id, a chat id and a time: no
-    // thread, whichever thread it landed in. Card callbacks are routed by the
-    // delivered thread and Core records where a reply landed, so read it back
-    // instead of guessing from the target. The reply is already sent: a failed
-    // lookup only leaves the thread unknown, which is reported, never resent.
-    if (inThread && !delivered.thread_id && delivered.message_id) {
+    // The reply shortcut may return only a message id. Card callbacks are routed
+    // by the delivered thread, so read it back instead of guessing from the root.
+    // The card is already sent: a failed lookup only leaves the thread unknown,
+    // which the Core reports as a callback registration warning.
+    if (content.type === 'card' && inThread && !delivered.thread_id && delivered.message_id) {
       try {
         const details = await this.im([
           '+messages-mget', '--as', 'bot', '--message-ids', delivered.message_id, '--no-reactions', '--format', 'json',
         ], 'resolve delivered thread');
         return { ...deliveredMessage(details), ...delivered };
-      } catch (error) {
-        this.logger.warn('lark_thread_unknown', { message_id: delivered.message_id,
-          error: redactSensitive(String(error?.message ?? error)).slice(-300) });
+      } catch {
         return delivered;
       }
     }

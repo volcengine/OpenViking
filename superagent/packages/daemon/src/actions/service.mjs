@@ -155,20 +155,6 @@ function actionKey(...parts) {
   return `ld_${createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 40)}`;
 }
 
-// What a Connector's answer says about where the delivery landed. Only what it
-// actually returned: a reply whose read-back failed has no thread here, and
-// nothing is invented from the target.
-function landingOf(result, action, input, scope) {
-  const threadId = typeof result?.thread_id === 'string' && result.thread_id ? result.thread_id : null;
-  if (!threadId) return null;
-  return {
-    threadId,
-    chatId: (typeof result.chat_id === 'string' && result.chat_id) || scope.chatId || null,
-    targetMessageId: action === 'message.reply' && typeof input?.message_id === 'string' ? input.message_id : null,
-    rootMessageId: action === 'message.reply' && typeof result.root_id === 'string' && result.root_id ? result.root_id : null,
-  };
-}
-
 // An inbound event in an idempotency key: the same event whichever id named it,
 // and distinct per instance.
 function eventRef(row) {
@@ -1244,12 +1230,13 @@ export class ActionService {
     // A card action's message_id= is internal (ca_...); replies go to its card= id.
     const target = ['card_action', 'reaction'].includes(fence.message_type) ? fence.parent_id : fence.message_id;
     // The decision may be a message that arrived outside any thread while a
-    // reply has since opened one under it: the inbound row cannot know, the
-    // provider does. Both are the same mistake for the user.
-    const threadId = fence.thread_id ?? this.store.messageThread(connector, target);
+    // reply has since opened one under it: its own row cannot show that, the
+    // records of that reply do. Both are the same mistake for the user.
+    const threadId = fence.thread_id ?? this.store.threadUnder(connector, chatId, target);
     if (!threadId) return;
+    const thread = typeof threadId === 'string' ? ` (thread=${threadId})` : '';
     throw blocked('thread_target_mismatch',
-      `Delivery blocked: decision_id is a message inside a thread (thread=${threadId}), and send_message to its chat posts outside that thread. Answer inside the thread with reply_message, message_id=${target}, reply_in_thread=true. If this message does not answer that thread but carries out a request made in another conversation, decide on the newest input where that request was made instead. ${NO_ACTION}`);
+      `Delivery blocked: decision_id is a message inside a thread${thread}, and send_message to its chat posts outside that thread. Answer inside the thread with reply_message, message_id=${target}, reply_in_thread=true. If this message does not answer that thread but carries out a request made in another conversation, decide on the newest input where that request was made instead. ${NO_ACTION}`);
   }
 
   isTimerReminder(fence) {
@@ -1413,7 +1400,7 @@ export class ActionService {
       this.store.settleOutbox(reservation.id, 'UNCERTAIN', { error: safeError(error) });
       throw error;
     }
-    this.store.settleOutbox(reservation.id, 'SENT', { result, landing: landingOf(result, action, input, scope) });
+    this.store.settleOutbox(reservation.id, 'SENT', { result });
     // The agent answered in this conversation: the listen gate's grace after a
     // release ends, and the chat must be quiet again before the next one. A
     // reaction, a retract or an interim message is not that answer.
@@ -1538,9 +1525,10 @@ export class ActionService {
       throw blocked('unsupported', `${connector} does not support thread replies. ${NO_ACTION}`);
     }
     // A reply that says nothing about threads continues the one its target is
-    // already in, including a thread someone else opened under it. The inbound
-    // row keeps where the message arrived; the table keeps where it sits now.
-    const threadTarget = this.knownThread(connector, input.message_id, target);
+    // already in, including a thread a reply opened under it later, ours or
+    // someone else's. The inbound row keeps where the message arrived; the
+    // records of those replies show the rest.
+    const threadTarget = target?.thread_id ?? this.store.threadUnder(connector, target?.chat_id, input.message_id);
     const inThread = explicitThread === true
       || (explicitThread === undefined && Boolean(threadTarget) && Boolean(spec.thread));
     const fence = this.fence(input, caller);
@@ -1553,30 +1541,18 @@ export class ActionService {
     this.authorize(fence);
     const responseTo = this.attribution(caller, input.response_to_id, fence, { connector, messageId: input.message_id });
     const content = await this.content(input, connector, 'message.reply', { chatId, fence, caller });
-    const replyKey = (thread) => this.key(input.idempotency_key, 'reply', connector, deliveryRef(fence),
-      deliveryRef(responseTo), input.message_id, thread, content.canonical);
-    if (inThread && explicitThread !== true) {
-      // The thread was learned between attempts: the same call spelled without
-      // the flag was reserved under the other key before we knew. It must not
-      // go out twice because the resolution changed.
-      const earlier = this.store.outboxByKey(connector, replyKey(false));
-      if (earlier?.status === 'SENT') {
-        this.settleDecision(caller, fence, !interim);
-        return this.deliveryResult({ ...(earlier.result ?? {}), duplicate: true }, `reply to message_id=${input.message_id}`);
-      }
-      if (earlier) {
-        throw earlier.status === 'PENDING'
-          ? blocked('in_progress', `Delivery blocked: this identical action is still in progress. ${NO_ACTION}`)
-          : blocked('uncertain_not_retried', `Delivery blocked: this identical action was already attempted and its outcome is uncertain. ${NO_ACTION}`);
-      }
-    }
     try {
       const result = await this.deliver({
         caller, connector, action: 'message.reply',
         input: { message_id: input.message_id, content: content.payload, reply_in_thread: inThread },
-        key: replyKey(inThread),
+        // The key is the call as written, not where it resolved: a retry of the
+        // same call keeps its key even when a thread was learned in between, so
+        // the outbox answers it as a duplicate instead of sending it again.
+        key: this.key(input.idempotency_key, 'reply', connector, deliveryRef(fence), deliveryRef(responseTo),
+          input.message_id, input.reply_in_thread === true, content.canonical),
         summary: content.summary,
-        scope: { chatId, threadId: inThread ? threadTarget : null, convKey: target ? target.conv_key : responseTo.conv_key },
+        scope: { chatId, threadId: target?.thread_id ?? (inThread && typeof threadTarget === 'string' ? threadTarget : null),
+          convKey: target ? target.conv_key : responseTo.conv_key },
         fence,
         inboundSeq: responseTo.seq,
         // Non-chat history is rendered from the event it answers.
@@ -1853,12 +1829,6 @@ export class ActionService {
       ? `Already delivered earlier: ${what}.${remote}${thread} No new message was sent.`
       : `Delivered ${what}.${remote}${thread}${warning ? ` Warning: ${warning}` : ''}`;
     return { text, data: { ...result, ...(warning ? { delivery_warning: warning } : {}) } };
-  }
-
-  // The thread a reply target is known to be in: the row it arrived as, one of
-  // our own deliveries, or the thread the provider reported for it later.
-  knownThread(connector, messageId, target = null) {
-    return target?.thread_id ?? this.store.messageThread(connector, messageId);
   }
 
   async rememberTemporaryReaction(scope, token) {

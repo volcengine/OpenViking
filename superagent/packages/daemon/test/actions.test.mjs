@@ -934,60 +934,96 @@ describe('agent tools', () => {
     ]);
   });
 
-  it('records where a reply landed and answers the same message in that thread next time', async (t) => {
+  it('answers a message in the thread our reply opened under it, and refuses a send to the chat', async (t) => {
+    // Lark's reply shortcut answers with a message id and a chat id only: no
+    // thread, so the thread is known to exist but not by its id.
     let delivered = 0;
-    const { call, connectors, inbound, store } = setup(t, { ids: ['lark'], run: (_connector, action) => (action === 'message.reply'
-      ? { message_id: `om_delivered0${++delivered}`, chat_id: 'oc_group12345678', thread_id: 'omt_landing1234', root_id: 'om_rootThread1' }
-      : { message_id: 'om_sent123456789', chat_id: 'oc_group12345678' }) });
+    const { call, connectors, inbound, store } = setup(t, { ids: ['lark'], run: () => (
+      { message_id: `om_delivered0${++delivered}`, chat_id: 'oc_group12345678' }) });
     const chat = 'oc_group12345678';
     inbound({ messageId: 'om_rootThread1', chatId: chat, content: '评审一下' });
 
-    // The first reply asks for the thread and Lark says where it went.
-    const first = await call('reply_message', { message_id: 'om_rootThread1', markdown: '在评', reply_in_thread: true,
+    await call('reply_message', { message_id: 'om_rootThread1', markdown: '在评', reply_in_thread: true,
       decision_id: 'message:om_rootThread1' });
-    assert.match(first.text, /thread=omt_landing1234/);
-    assert.equal(store.messageThread('lark', 'om_rootThread1'), 'omt_landing1234');
-    assert.equal(store.messageThread('lark', 'om_delivered01'), 'omt_landing1234');
-    const outbound = store.db.prepare("SELECT thread_id FROM cognition_journal WHERE kind = 'outbound'").get();
-    assert.equal(outbound.thread_id, 'omt_landing1234', 'the journal line belongs to the thread it landed in');
-    assert.equal(store.db.prepare("SELECT conv_key FROM outbox WHERE remote_message_id = 'om_delivered01'").get().conv_key,
-      JSON.stringify(['lark', 'conversation', 'tenant', chat, null]), 'the reserved scope is left alone');
+    assert.equal(store.threadUnder('lark', chat, 'om_rootThread1'), true);
+    assert.equal(store.threadUnder('lark', chat, 'om_delivered01'), true, 'our reply sits in that thread too');
 
-    // Nothing said about threads: the reply continues the one the message is in.
-    const second = await call('reply_message', { message_id: 'om_rootThread1', markdown: '再补一句', decision_id: 'message:om_rootThread1' });
+    // Nothing said about threads: the reply continues the thread under the message.
+    await call('reply_message', { message_id: 'om_rootThread1', markdown: '再补一句', decision_id: 'message:om_rootThread1' });
     assert.equal(connectors.calls.at(-1).input.reply_in_thread, true);
-    assert.match(second.text, /thread=omt_landing1234/);
+    // And so does a reply to our own message inside it.
+    await call('reply_message', { message_id: 'om_delivered01', markdown: '接着说', decision_id: 'message:om_rootThread1' });
+    assert.equal(connectors.calls.at(-1).input.reply_in_thread, true);
 
-    // Asking for the main chat is still possible, and says so.
+    // Asking for the main chat is still possible.
     await call('reply_message', { message_id: 'om_rootThread1', markdown: '主群一条', reply_in_thread: false,
       decision_id: 'message:om_rootThread1' });
     assert.equal(connectors.calls.at(-1).input.reply_in_thread, false);
 
-    // A send to that chat would post outside the thread the message sits in.
+    // A send to that chat would post outside the thread under the message.
     await assert.rejects(call('send_message', { chat_id: chat, markdown: '以为没有话题', decision_id: 'message:om_rootThread1' }),
-      (error) => error.code === 'thread_target_mismatch' && /thread=omt_landing1234/.test(error.message)
+      (error) => error.code === 'thread_target_mismatch' && !/\(thread=/.test(error.message)
         && /message_id=om_rootThread1/.test(error.message));
 
-    // The same reply spelled without the flag is not delivered twice.
+    // The same call again is the same delivery.
     const before = connectors.calls.length;
     const repeat = await call('reply_message', { message_id: 'om_rootThread1', markdown: '再补一句', decision_id: 'message:om_rootThread1' });
     assert.equal(repeat.data.duplicate, true);
-    assert.equal(connectors.calls.length, before, 'a learned thread does not turn one reply into two');
+    assert.equal(connectors.calls.length, before);
     assert.equal(store.db.prepare("SELECT thread_id FROM connector_events WHERE message_id = 'om_rootThread1'").get().thread_id,
       null, 'where the message arrived is not rewritten');
   });
 
+  it('a reply refused by the provider opens no thread', async (t) => {
+    const { call, connectors, inbound } = setup(t, { ids: ['lark'], run: (_connector, _action, input) => {
+      if (input.reply_in_thread) throw new Error('230071 the group does not support reply in thread');
+      return { message_id: 'om_delivered01', chat_id: 'oc_group12345678' };
+    } });
+    inbound({ messageId: 'om_rootFailed1', chatId: 'oc_group12345678', content: '看下这个' });
+    await assert.rejects(call('reply_message', { message_id: 'om_rootFailed1', markdown: '在看', reply_in_thread: true,
+      decision_id: 'message:om_rootFailed1' }));
+    await call('reply_message', { message_id: 'om_rootFailed1', markdown: '看完了', decision_id: 'message:om_rootFailed1' });
+    assert.equal(connectors.calls.at(-1).input.reply_in_thread, false);
+  });
+
   it('learns a thread someone else opened under a message, and answers there', async (t) => {
-    const { call, connectors, inbound, store } = setup(t, { ids: ['lark'] });
+    let delivered = 0;
+    const { call, connectors, inbound, store } = setup(t, { ids: ['lark'], run: () => (
+      { message_id: `om_delivered0${++delivered}`, chat_id: 'oc_group12345678' }) });
     const chat = 'oc_group12345678';
     inbound({ messageId: 'om_rootOther1', chatId: chat, content: '看下这个' });
+    // Answered in the main chat while no thread was known.
+    await call('reply_message', { message_id: 'om_rootOther1', markdown: '回', decision_id: 'message:om_rootOther1' });
+    assert.equal(connectors.calls.at(-1).input.reply_in_thread, false);
+
     inbound({ messageId: 'om_inThread02', chatId: chat, threadId: 'omt_theirs123456', rootId: 'om_rootOther1',
       parentId: 'om_rootOther1', threadRootId: 'om_rootOther1', content: '我开个话题' });
-    assert.equal(store.messageThread('lark', 'om_rootOther1'), 'omt_theirs123456');
+    assert.equal(store.threadUnder('lark', chat, 'om_rootOther1'), 'omt_theirs123456');
 
-    await call('reply_message', { message_id: 'om_rootOther1', markdown: '回', decision_id: 'message:om_rootOther1' });
-    assert.equal(connectors.calls.at(-1).input.reply_in_thread, true, 'the reply continues the topic it sits in');
+    // A retry of that same call is still the delivery already made.
+    const before = connectors.calls.length;
+    assert.equal((await call('reply_message', { message_id: 'om_rootOther1', markdown: '回', decision_id: 'message:om_rootOther1' }))
+      .data.duplicate, true);
+    assert.equal(connectors.calls.length, before, 'a learned thread does not turn one reply into two');
+
+    await call('reply_message', { message_id: 'om_rootOther1', markdown: '在话题里回', decision_id: 'message:om_rootOther1' });
+    assert.equal(connectors.calls.at(-1).input.reply_in_thread, true, 'the reply continues the topic under it');
+    const outbound = store.db.prepare("SELECT thread_id FROM cognition_journal WHERE kind = 'outbound' ORDER BY seq DESC").get();
+    assert.equal(outbound.thread_id, 'omt_theirs123456', 'a known thread id puts the journal line in that thread');
     await assert.rejects(call('send_message', { chat_id: chat, markdown: '新消息', decision_id: 'message:om_rootOther1' }),
+      (error) => error.code === 'thread_target_mismatch' && /thread=omt_theirs123456/.test(error.message));
+  });
+
+  it('on Slack too, a channel message someone answered in a thread is answered in that thread', async (t) => {
+    const { call, connectors, inbound } = setup(t, { ids: ['slack'], run: () => (
+      { message_id: 'sl:T1:C1:1700000009.000100', chat_id: 'C1', thread_id: '1700000000.000100' }) });
+    const root = 'sl:T1:C1:1700000000.000100';
+    inbound({ source: 'slack', messageId: root, chatId: 'C1', eventId: 'T1:C1:1700000000.000100' });
+    inbound({ source: 'slack', messageId: 'sl:T1:C1:1700000005.000100', chatId: 'C1', threadId: '1700000000.000100',
+      rootId: root, parentId: root, threadRootId: root, eventId: 'T1:C1:1700000005.000100' });
+    await call('reply_message', { source: 'slack', message_id: root, markdown: 'answer', decision_id: 'T1:C1:1700000000.000100' });
+    assert.equal(connectors.calls.at(-1).input.reply_in_thread, true);
+    await assert.rejects(call('send_message', { source: 'slack', chat_id: 'C1', markdown: 'to the channel', decision_id: 'T1:C1:1700000000.000100' }),
       { code: 'thread_target_mismatch' });
   });
 
@@ -1235,8 +1271,7 @@ describe('agent tool front-ends', () => {
       assert.equal(store.decisionFor('lark', 'message:om_text123456789').outcome, 'delivered');
       const repeated = await handle({ ...request, id: 3 });
       assert.match(repeated.result.content[0].text, /^Already delivered earlier/);
-      const deliveries = lark.calls.filter((call) => call.args.some((arg) => ['+messages-reply', '+messages-send'].includes(arg)));
-      assert.equal(deliveries.length, 1, 'the repeated MCP call sends nothing twice');
+      assert.equal(lark.calls.length, 1, 'the repeated MCP call sends nothing twice');
     });
   }
 
