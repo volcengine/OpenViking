@@ -2623,6 +2623,19 @@ backends. The only account policy is `server.account_store.bootstrap_default_acc
 `read_only: true` is unsupported. Use this mode for one service instance on one
 host, with databases on local disk.
 
+To migrate local File data, stop all writers and back up the workspace. Prepare a separate
+`sqlite.conf` using the SQLite example above. Set `storage.workspace` explicitly and keep
+the original `service_name` and file decryption settings. Run preflight from the repository root.
+
+```bash
+python -m scripts.maintenance.meta_store.migrate_file_to_sqlite --config sqlite.conf
+```
+
+Check the row counts for all four stores, then repeat the command with `--execute`.
+Enable the new configuration only after success. The tool keeps the source files and
+stops on conflicting data. Argon2-only API key hashes cannot be converted; preflight stops
+without publishing databases. See `scripts/maintenance/meta_store/README.md` in the repository.
+
 Install the MySQL extra and configure the top-level `service_name`. Its value is
 stored in the `service_name` column on every account-store table and is the
 deployment boundary when multiple OpenViking clusters share a database. Changing

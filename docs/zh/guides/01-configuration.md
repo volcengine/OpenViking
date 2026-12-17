@@ -2546,6 +2546,19 @@ Account 保持默认哈希存储。`busy_timeout_ms` 可选，须为正整数，
 `server.account_store.bootstrap_default_account`，不支持 `read_only: true`。
 此模式用于单机单服务实例，数据库应放在本地磁盘。
 
+迁移本地 File 数据到 SQLite 时，先停止所有写入并备份工作目录。
+用上文的 SQLite 配置准备一份独立的 `sqlite.conf`，显式指定原 `storage.workspace`，
+保留原 `service_name` 和源文件解密设置。在仓库根目录执行预检查。
+
+```bash
+python -m scripts.maintenance.meta_store.migrate_file_to_sqlite --config sqlite.conf
+```
+
+核对四类记录数后，在同一命令后加 `--execute`。迁移成功后再启用新配置。
+迁移工具保留源文件，遇到目标数据冲突会停止。仅存有 Argon2 API Key 哈希时无法直接转换，
+预检查会停止且不发布数据库。详见仓库中的
+`scripts/maintenance/meta_store/README.md`。
+
 安装 MySQL extra 后，通过顶层 `service_name` 配置部署名称。该值会写入每张
 Account Store 表的 `service_name` 列，并在多个 OpenViking 集群共用一个数据库时
 充当隔离边界。修改 `service_name` 会选择另一组逻辑 Account Store 分区。
