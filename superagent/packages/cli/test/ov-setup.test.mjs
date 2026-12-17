@@ -327,6 +327,76 @@ test('an administrator key can create the instance a user of its own, and is the
   assert.doesNotMatch(h.text(), /admin-key/);
 });
 
+// The hosted service, whose admin API refuses even an administrator's key:
+// its users are made in its console.
+function fetchHostedKeys(keys, calls = []) {
+  return async (url, init) => {
+    calls.push({ method: init.method ?? 'GET', url, key: init.headers['X-API-Key'] });
+    if (url.startsWith(LOCAL_OV_URL)) throw new Error('offline');
+    assert.ok(url.startsWith(HOSTED_OV_URL));
+    if (url.includes('/admin/')) return Response.json({ status: 'error', message: 'permission denied' }, { status: 403 });
+    const who = keys[init.headers['X-API-Key']];
+    if (!who) return Response.json({ status: 'error' }, { status: 401 });
+    if (url.endsWith('/health')) return Response.json({ status: 'ok', auth_mode: 'api_key', account_id: 'acct', user_id: who.user, role: who.role });
+    return Response.json({ status: 'ok', result: { initialized: true, user: who.user } });
+  };
+}
+
+const HOSTED_KEYS = { 'owner-key': { user: 'alice', role: 'admin' }, 'assistant-key': { user: 'alice-assistant', role: 'user' } };
+
+test('on the hosted service an administrator key is not offered to create a user; the owner is told to make one in the console and its key is checked next', async (t) => {
+  //                   hosted  key          separate  its key
+  const h = fixture(t, ['3',   'owner-key', '2',      'assistant-key']);
+  const calls = [];
+  const result = await configureOpenViking({ ...h.options, taken: [], instanceId: 'fresh', fetchImpl: fetchHostedKeys(HOSTED_KEYS, calls) });
+  assert.match(h.text(), /To keep the assistant’s memory apart from yours, first create a user for it in the OpenViking console → User management/);
+  assert.doesNotMatch(h.text(), /Create a user for this instance/);
+  assert.match(h.text(), /Run as alice\s+an administrator; memory is shared with everything else using this key/);
+  assert.match(h.text(), /Give the assistant a user of its own\s+On Volcengine, create it in the console first, then enter its API key/);
+  assert.match(h.text(), /1\. Open https:\/\/console\.volcengine\.com\/vikingdb\/openviking\/\n\s+2\. User management → create a user for the assistant\n\s+3\. Copy that user’s API key and paste it below/);
+  // The new key is checked without the menu, and as nobody else uses it, it is the instance without a question.
+  assert.equal(h.text().split('Choose an OpenViking connection').length, 2);
+  assert.equal(h.text().split('This instance’s identity in OpenViking').length, 2);
+  assert.deepEqual(result.identity, { mode: 'key' });
+  assert.deepEqual(result.config, { url: HOSTED_OV_URL, api_key: 'assistant-key', user: 'alice-assistant' });
+  assert.equal(result.via, 'hosted');
+  assert.equal(calls.filter(({ url }) => url.includes('/admin/')).length, 0, 'no user is created through the admin API');
+  assert.doesNotMatch(h.text(), /owner-key|assistant-key/);
+});
+
+test('a hosted connection found in a file is recognized by its address, and its administrator key can still run the instance', async (t) => {
+  const h = fixture(t, ['1', '1']);
+  fs.mkdirSync(path.join(h.home, '.openviking'));
+  fs.writeFileSync(path.join(h.home, '.openviking', 'ovcli.conf'), JSON.stringify({ url: HOSTED_OV_URL, api_key: 'owner-key' }));
+  const result = await configureOpenViking({ ...h.options, taken: [], instanceId: 'fresh', fetchImpl: fetchHostedKeys(HOSTED_KEYS) });
+  assert.doesNotMatch(h.text(), /Create a user for this instance/);
+  assert.match(h.text(), /Give the assistant a user of its own/);
+  assert.deepEqual(result.identity, { mode: 'key' });
+  assert.equal(result.config.api_key, 'owner-key');
+});
+
+test('a hosted key another instance uses can be shared, or replaced by the key of a user made in the console', async (t) => {
+  const taken = [{ label: 'instance asd', url: HOSTED_OV_URL, user: null, apiKey: 'shared-key' }];
+  const keys = { ...HOSTED_KEYS, 'shared-key': { user: 'bob', role: 'user' } };
+  const h = fixture(t, ['3', 'shared-key', '1']);
+  const shared = await configureOpenViking({ ...h.options, taken, instanceId: 'fresh', fetchImpl: fetchHostedKeys(keys) });
+  assert.match(h.text(), /Share bob with instance asd\s+their memories are not kept apart\n\s+\d\) Give the assistant a user of its own/);
+  assert.deepEqual(shared.identity, { mode: 'shared' });
+
+  const apart = fixture(t, ['3', 'shared-key', '2', 'assistant-key']);
+  const result = await configureOpenViking({ ...apart.options, taken, instanceId: 'fresh', fetchImpl: fetchHostedKeys(keys) });
+  assert.deepEqual(result.identity, { mode: 'key' });
+  assert.equal(result.config.user, 'alice-assistant');
+});
+
+test('a key rejected after leaving for the console goes back to the connection menu', async (t) => {
+  //                   hosted  key          separate  wrong key    exit
+  const h = fixture(t, ['3',   'owner-key', '2',      'wrong-key', '6']);
+  await assert.rejects(configureOpenViking({ ...h.options, taken: [], fetchImpl: fetchHostedKeys(HOSTED_KEYS) }), { name: 'PromptAborted' });
+  assert.match(h.text(), /OpenViking rejected the API key \(HTTP 401\)/);
+  assert.equal(h.text().split('Choose an OpenViking connection').length, 3);
+});
+
 test('choosing a new user on the current admin connection writes a new config and preserves the old file until save', async (t) => {
   const h = fixture(t, ['1', '1']);
   const current = path.join(h.home, 'current.json');

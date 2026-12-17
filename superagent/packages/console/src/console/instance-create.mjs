@@ -33,10 +33,13 @@ import {
   HOSTED_OV_CONSOLE_URL,
   HOSTED_OV_URL,
   LOCAL_OV_URL,
+  OVRegistrationError,
   OVRegistrations,
+  canRegisterUser,
   detectOpenViking,
   instanceOvConfig,
   instanceUserName,
+  isHostedOV,
   requestNamesUser,
   writeInstanceOvConfig,
 } from '../../../cli/src/ov.mjs';
@@ -324,7 +327,12 @@ export function createInstanceCreator({
 
     const namesUser = requestNamesUser(result.authMode, normalizedConfig);
     const holder = holderOf(taken, { url: result.url || normalizedConfig.url, apiKey: normalizedConfig.api_key, user: result.user });
-    const canRegister = !namesUser && result.role === 'admin' && Boolean(result.account) && Boolean(result.user);
+    const canRegister = !namesUser && canRegisterUser(result, normalizedConfig);
+    // The hosted service makes users only in its console; there an
+    // administrator's key is the owner's own, so the page says how to give
+    // the assistant a user of its own instead of offering to create one.
+    const hostedUserHint = !namesUser && isHostedOV(result.url || normalizedConfig.url)
+      && (result.role === 'admin' || Boolean(holder));
     const identityChoices = [];
     if (namesUser) {
       identityChoices.push({ mode: 'instance', derivedUser: instanceUserName(result.user ?? normalizedConfig.user, trimString(body.instanceId) || '<id>') });
@@ -365,6 +373,7 @@ export function createInstanceCreator({
       at: Date.now(),
       detected: { ...result, configPath, config: normalizedConfig, via },
       soulExists,
+      canRegister,
     });
 
     return {
@@ -378,6 +387,7 @@ export function createInstanceCreator({
       legacySoulWarning: hasLegacySoulExtraction(result.version),
       identityChoices,
       defaultIdentityMode: identityChoices[0]?.mode ?? 'key',
+      hostedUserHint,
       soulExists,
       soulExcerpt,
     };
@@ -505,6 +515,8 @@ export function createInstanceCreator({
 
       const dataDir = path.join(superagentHome(env), 'data', id);
       const identityMode = trimString(body.identityMode) || 'key';
+      // Only a connection checked as able to create users is asked to.
+      if (identityMode === 'register' && !ovEntry.canRegister) throw new FlowError(400, 'ov_register_unsupported');
       const detectedOv = { ...ovEntry.detected, identity: { mode: identityMode } };
 
       // Build candidate manifest and validate BEFORE touching disk or showing QR.
@@ -577,6 +589,7 @@ export function createInstanceCreator({
         fs.rmSync(stagingDir, { recursive: true, force: true });
         if (ownedOvConfig) fs.rmSync(ownedOvConfig, { force: true });
         await registrations.discard({ fetchImpl }).catch(() => {});
+        if (error instanceof OVRegistrationError) throw new FlowError(502, 'ov_register_failed', { message: error.message });
         throw error;
       }
 

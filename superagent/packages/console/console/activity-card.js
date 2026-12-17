@@ -264,3 +264,250 @@ export function clipPreviewText(text, limit = 480, maxLines = 8) {
   }
   return { clipped: true, text: short };
 }
+
+/**
+ * Compute semantic chip tone for non-silent, non-reaction replies.
+ */
+export function resolveDeliveryTone(replies = []) {
+  if (!Array.isArray(replies) || !replies.length) return null;
+  if (replies.some((reply) => reply?.state === 'failed' || reply?.state === 'blocked')) return 'bad';
+  if (replies.some((reply) => reply?.state === 'uncertain')) return 'warn';
+  if (replies.some((reply) => reply?.state === 'queued')) return 'running';
+  if (replies.every((reply) => reply?.state === 'sent')) return 'ok';
+  return 'warn';
+}
+
+/**
+ * Resolve semantic visual presentation (icon, badge tone, answer card tone,
+ * bridge arrow tone, running motion flag, quiet/recessive flag, and status tag)
+ * for an Activity ("消息与决策") paired turn card.
+ */
+export function resolveDecisionPresentation(round = {}) {
+  const replies = Array.isArray(round.replies) ? round.replies : [];
+  const tasks = Array.isArray(round.tasks) ? round.tasks : [];
+  const said = replies.filter((reply) => !reply?.reaction && reply?.state !== 'silent');
+  const deliveryTone = resolveDeliveryTone(said);
+  const decision = round.decision ?? 'unrecorded';
+  const hasTasks = tasks.length > 0 || decision === 'task';
+
+  if (hasTasks) {
+    const failedReply = deliveryTone === 'bad';
+    return {
+      kind: 'task',
+      iconKind: 'dispatch',
+      iconTone: 'task',
+      answerTone: failedReply ? 'tone-bad' : 'tone-task',
+      bridgeTone: failedReply ? 'tone-bad' : 'tone-task',
+      isRunning: false,
+      isQuiet: false,
+      tagKind: 'task',
+      tagTone: 'task',
+      deliveryTone,
+    };
+  }
+
+  if (decision === 'reply') {
+    if (deliveryTone === 'bad') {
+      return {
+        kind: 'reply',
+        iconKind: 'error',
+        iconTone: 'bad',
+        answerTone: 'tone-bad',
+        bridgeTone: 'tone-bad',
+        isRunning: false,
+        isQuiet: false,
+        tagKind: null,
+        tagTone: null,
+        deliveryTone,
+      };
+    }
+    if (deliveryTone === 'warn') {
+      return {
+        kind: 'reply',
+        iconKind: 'warn',
+        iconTone: 'warn',
+        answerTone: 'tone-warn',
+        bridgeTone: 'tone-warn',
+        isRunning: false,
+        isQuiet: false,
+        tagKind: null,
+        tagTone: null,
+        deliveryTone,
+      };
+    }
+    if (deliveryTone === 'running') {
+      return {
+        kind: 'reply',
+        iconKind: 'spinner',
+        iconTone: 'running',
+        answerTone: 'tone-running',
+        bridgeTone: 'tone-running',
+        isRunning: true,
+        isQuiet: false,
+        tagKind: null,
+        tagTone: null,
+        deliveryTone,
+      };
+    }
+    const isExternal = said.some((reply) => reply?.action && reply.action !== 'message.reply');
+    return {
+      kind: 'reply',
+      iconKind: isExternal ? 'send' : 'check',
+      iconTone: 'ok',
+      answerTone: 'tone-reply',
+      bridgeTone: 'tone-reply',
+      isRunning: false,
+      isQuiet: false,
+      tagKind: null,
+      tagTone: null,
+      deliveryTone: deliveryTone ?? 'ok',
+    };
+  }
+
+  if (decision === 'processing') {
+    return {
+      kind: 'processing',
+      iconKind: 'spinner',
+      iconTone: 'running',
+      answerTone: 'tone-running',
+      bridgeTone: 'tone-running',
+      isRunning: true,
+      isQuiet: false,
+      tagKind: round.started ? 'processing' : 'pending',
+      tagTone: 'running',
+      deliveryTone: null,
+    };
+  }
+
+  if (decision === 'queued') {
+    return {
+      kind: 'queued',
+      iconKind: 'clock',
+      iconTone: 'queued',
+      answerTone: 'tone-queued',
+      bridgeTone: 'tone-queued',
+      isRunning: false,
+      isQuiet: false,
+      tagKind: 'queued',
+      tagTone: 'queued',
+      deliveryTone: null,
+    };
+  }
+
+  if (decision === 'silent') {
+    return {
+      kind: 'silent',
+      iconKind: 'silent',
+      iconTone: 'silent',
+      answerTone: 'tone-silent',
+      bridgeTone: 'tone-silent',
+      isRunning: false,
+      isQuiet: true,
+      tagKind: 'silent',
+      tagTone: 'silent',
+      deliveryTone: null,
+    };
+  }
+
+  if (decision === 'reaction') {
+    const reactions = replies.filter((reply) => reply?.reaction);
+    const reactionTone = resolveDeliveryTone(reactions);
+    if (reactionTone === 'bad') {
+      return {
+        kind: 'reaction',
+        iconKind: 'error',
+        iconTone: 'bad',
+        answerTone: 'tone-bad',
+        bridgeTone: 'tone-bad',
+        isRunning: false,
+        isQuiet: false,
+        tagKind: null,
+        tagTone: null,
+        deliveryTone: 'bad',
+      };
+    }
+    if (reactionTone === 'warn') {
+      return {
+        kind: 'reaction',
+        iconKind: 'warn',
+        iconTone: 'warn',
+        answerTone: 'tone-warn',
+        bridgeTone: 'tone-warn',
+        isRunning: false,
+        isQuiet: false,
+        tagKind: null,
+        tagTone: null,
+        deliveryTone: 'warn',
+      };
+    }
+    if (reactionTone === 'running') {
+      return {
+        kind: 'reaction',
+        iconKind: 'spinner',
+        iconTone: 'running',
+        answerTone: 'tone-running',
+        bridgeTone: 'tone-running',
+        isRunning: true,
+        isQuiet: false,
+        tagKind: null,
+        tagTone: null,
+        deliveryTone: 'running',
+      };
+    }
+    return {
+      kind: 'reaction',
+      iconKind: 'smile',
+      iconTone: 'reaction',
+      answerTone: 'tone-reaction',
+      bridgeTone: 'tone-reaction',
+      isRunning: false,
+      isQuiet: false,
+      tagKind: 'reaction',
+      tagTone: 'reaction',
+      deliveryTone: reactionTone ?? 'ok',
+    };
+  }
+
+  if (decision === 'covered') {
+    return {
+      kind: 'covered',
+      iconKind: 'merge',
+      iconTone: 'covered',
+      answerTone: 'tone-covered',
+      bridgeTone: 'tone-silent',
+      isRunning: false,
+      isQuiet: true,
+      tagKind: 'covered',
+      tagTone: 'covered',
+      deliveryTone: null,
+    };
+  }
+
+  if (decision === 'recorded') {
+    return {
+      kind: 'recorded',
+      iconKind: 'send',
+      iconTone: 'info',
+      answerTone: 'tone-info',
+      bridgeTone: 'tone-info',
+      isRunning: false,
+      isQuiet: false,
+      tagKind: 'recorded',
+      tagTone: 'info',
+      deliveryTone: null,
+    };
+  }
+
+  return {
+    kind: decision === 'missing' ? 'missing' : 'unrecorded',
+    iconKind: 'warn',
+    iconTone: 'warn',
+    answerTone: 'tone-warn',
+    bridgeTone: 'tone-warn',
+    isRunning: false,
+    isQuiet: false,
+    tagKind: 'warn',
+    tagTone: 'warn',
+    deliveryTone: null,
+  };
+}

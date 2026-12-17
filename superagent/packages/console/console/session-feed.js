@@ -4,10 +4,10 @@
 // Pure view-model helpers for the SuperAgent Console Sessions workspace:
 // avatar monograms/tones, consecutive user-message clustering, consolidated
 // routing/decision summaries, and deterministic snapshot fingerprinting for
-// 10s silent auto-refresh.
+// 60s silent auto-refresh.
 
 export const CLUSTER_GAP_MS = 5 * 60_000;
-export const SESSION_POLL_MS = 10_000;
+export const SESSION_POLL_MS = 60_000;
 
 const GROUP_AVATAR_TONES = [
   'grp-teal',

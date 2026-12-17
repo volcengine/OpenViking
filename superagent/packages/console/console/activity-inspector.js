@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { resolveDeliveryTone } from './activity-card.js';
 import { language, localized, t } from './i18n.js';
 import { inputSections, readableText, routerInputView } from './router-input.js';
 
@@ -495,12 +496,18 @@ export function createActivityInspector({
 
     function renderHeader() {
       const [decIcon, decLabel, decTone] = decisionMeta(currentRound);
-      const said = (currentRound.replies || []).filter((r) => !r.reaction && r.state !== 'silent');
+      const replies = currentRound.replies || [];
+      const said = replies.filter((r) => !r.reaction && r.state !== 'silent');
+      const reactions = replies.filter((r) => r.reaction);
+      const deliveryReplies = said.length ? said : (currentRound.decision === 'reaction' ? reactions : []);
+      const deliveryTone = resolveDeliveryTone(deliveryReplies);
       const deliveryChip = said.length
-        ? h('span', { class: `chip ${said.every((r) => r.state === 'sent') ? 'ok' : 'warn'}` }, deliverySummary(said))
-        : currentRound.decision === 'silent'
-          ? h('span', { class: 'chip' }, t("已静默"))
-          : null;
+        ? h('span', { class: `chip ${deliveryTone || 'warn'}` }, deliverySummary(said))
+        : currentRound.decision === 'reaction' && reactions.length && deliveryTone && deliveryTone !== 'ok'
+          ? h('span', { class: `chip ${deliveryTone}` }, deliverySummary(reactions))
+          : currentRound.decision === 'silent'
+            ? h('span', { class: 'chip silent' }, t("已静默"))
+            : null;
       const workerId = currentRound.tasks?.[0]?.id ?? caseBefore?.targets?.[0]?.id;
       const idx = rounds.findIndex((r) => r.seq === currentRound.seq);
 

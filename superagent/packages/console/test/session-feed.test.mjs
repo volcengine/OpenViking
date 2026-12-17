@@ -10,6 +10,7 @@ import {
   avatarTone,
   classifyDecision,
   CLUSTER_GAP_MS,
+  SESSION_POLL_MS,
   extractRecallHints,
   flowFingerprint,
   groupFeedEntries,
@@ -121,6 +122,7 @@ test('groupFeedEntries suppresses redundant delivered pill before direct bot rep
 });
 
 test('flowFingerprint and scopesFingerprint detect meaningful changes and stay stable for identical snapshots', () => {
+  assert.equal(SESSION_POLL_MS, 60_000);
   const entries = [
     { source: 'connector_events', seq: 1, at: baseAt, sender: '吴律', ledger: 'delivered', workers: [], content: { text: 'hi' } },
     { source: 'outbox', id: 2, inboundSeq: 1, status: 'SENT', at: baseAt + 1000, content: { text: 'hello' } },
