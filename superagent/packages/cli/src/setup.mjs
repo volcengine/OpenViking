@@ -47,7 +47,7 @@ import { LANGUAGES, languageChoice, list, saveLanguage, setLanguage, t, tags } f
 import { releaseInfo } from './version.mjs';
 import { EmailCancelled, askEmail, emailAccountPath, emailInstanceId, mailboxesOf, writeEmailAccount } from './email.mjs';
 import { GoBack } from './prompt.mjs';
-import { IM_LABELS, connectorsOf, ignoredFieldsNotice, imLabel, imList, imNames, instanceName, primaryMeaning } from './instances.mjs';
+import { IM_LABELS, connectorsOf, imLabel, imList, imNames, instanceName, primaryMeaning } from './instances.mjs';
 import { connectTelegram } from './telegram.mjs';
 import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
@@ -1506,12 +1506,9 @@ export async function checkLarkApps({ prompter, env, manifest }) {
   const checked = await Promise.all(agents.map((agent) => larkNeeds({ agent, larkCli }).then(
     (needs) => (needs.count ? { agent, ...needs } : null), () => null)));
   const lacking = checked.filter(Boolean);
-  if (lacking.length) {
-    spinning.warn(t(`${list(lacking.map(({ agent }) => instanceName(agent)))} 的飞书应用缺这个版本要的权限或事件：修改实例 →「飞书应用」里扫码补齐`,
-      `The Feishu/Lark app of ${list(lacking.map(({ agent }) => instanceName(agent)))} lacks permissions or events this release needs: change the instance and complete it under Feishu/Lark app`));
-  } else {
-    spinning.succeed(t('飞书应用的权限和事件都齐了', 'The Feishu/Lark apps have every permission and event they need'));
-  }
+  // What is missing shows only beside the instance in the menu, not as a warning up front.
+  if (lacking.length) spinning.stop();
+  else spinning.succeed(t('飞书应用的权限和事件都齐了', 'The Feishu/Lark apps have every permission and event they need'));
   return lacking;
 }
 
@@ -2060,7 +2057,7 @@ async function setupFlow({
   const cli = displayCommand(env);
   // The manifest is read before detection: a binary path pinned there is what the
   // daemon runs, so the probe has to see it too.
-  const { path: configPath, value: manifest, ignored } = readManifest(env);
+  const { path: configPath, value: manifest } = readManifest(env);
   const probeEnv = detectionEnv(env, manifest);
   if (!memo.runtimes) {
     if (!prompter.fancy) out(t('OpenViking SuperAgent setup：添加、修改或删除这台机器上的 agent 实例。\n\n', 'OpenViking SuperAgent setup: add, change or remove the agent instances on this machine.\n\n'));
@@ -2074,10 +2071,8 @@ async function setupFlow({
   // The connection this run chose (a new instance's, or a changed one), kept
   // for the next instance once the manifest is saved.
   let ov = null;
-  const notice = ignoredFieldsNotice(ignored, configPath);
-  if (notice) prompter.warn(notice);
   // Before anything is asked: which Feishu/Lark apps lack what this release
-  // needs (after an upgrade, say), to say so and complete them.
+  // needs (after an upgrade, say), to mark them in the menu and complete them.
   if (detect.larkApps && manifest?.agents?.length) memo.lacking ??= await detect.larkApps({ prompter, env, manifest });
   // ← and → move between the questions, until the scans begin.
   prompter.navigable = prompter.tty;
