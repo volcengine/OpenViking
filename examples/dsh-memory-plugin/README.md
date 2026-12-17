@@ -173,6 +173,20 @@ Each DSH session maps to `dsh-<session-id>` in OpenViking. IDs that contain Wind
 
 Workspace settings (peer, `recall.*`, `capture.*`) are loaded from `session.header.cwd`, not from the directory DSH was launched in, and the actor peer is resolved per session. Settings are resolved once per directory for the life of the DSH process. A session without a cwd falls back to the process's working directory.
 
+### Per-session privacy policy
+
+The plugin provides an `openvikingMemory` Cordis service so companion DSH UI or policy plugins can set a per-session mode without patching this bundle:
+
+- `normal` (default): unchanged recall, capture, commit, MCP tools, and skills.
+- `read-only`: blocks server session writes (`session/event`, `compaction/start`, `session/dispose`), skips startup `replayAgentPending`, and denies mutating `mcp__openviking__*` tools on `agent.ctx` (preferring MCP `annotations.readOnlyHint` with a name-based fallback, while explicitly keeping `mcp__openviking__search` allowed). Auto-recall and OpenViking read-only tools stay enabled; recall still updates local `hook-state/dsh/` metadata and passes `sessionId`, without creating a server session or writing to `~/.openviking/pending/`. Note: `mcp__openviking__invoke_mcp_tool` is also denied fail-closed in `read-only` mode because the client cannot statically distinguish read vs. write targets behind `tool_uri` — this blocks proxied read-only calls to OV-hosted external MCP tools (e.g., querying a Jira ticket via `invoke_mcp_tool`), while non-OpenViking MCP servers mounted directly in DSH remain unaffected.
+- `off`: short-circuits every lifecycle hook with zero HTTP requests and zero `hook-state`/`pending/` writes, silences `uri-guard`, strips any pre-injected `<openviking-context>` messages in `agent/pre-step`, and denies all `mcp__openviking__*` tools plus the bundled OpenViking skills.
+
+**Inheritance and mid-session boundaries:**
+
+- Child sessions (subagents and forks) automatically inherit the strictest policy along `session.header.parentSession` (`off > read-only > normal`) and cannot relax an ancestor's restriction.
+- Switching a session from `normal` to `read-only` or `off` mid-session takes effect immediately for all **subsequent** turns, tool calls, commits, and spawned child sessions. **It does not retroactively delete** messages already captured to the OpenViking server or already queued in `~/.openviking/pending/` prior to the switch.
+- `setSessionPolicy()` holds a bounded in-process LRU override table (up to 1,000 entries); plugins that persist policies across restarts should register a lookup callback via `registerPolicyResolver(fn)`.
+
 ## Tools
 
 The model sees the OpenViking MCP tools under the bridge's server-qualified names — `mcp__openviking__search`, `mcp__openviking__read`, `mcp__openviking__list`, `mcp__openviking__tree`, `mcp__openviking__grep`, `mcp__openviking__glob`, `mcp__openviking__remember`, `mcp__openviking__write`, `mcp__openviking__edit`, `mcp__openviking__rm`, `mcp__openviking__mv`, `mcp__openviking__add_resource`, `mcp__openviking__add_skill`, and the rest of whatever the connected server advertises. The list re-syncs when the server announces a change, so a server upgrade adds tools without a bundle release.
