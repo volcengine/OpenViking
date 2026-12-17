@@ -658,7 +658,23 @@ describe('global Codex/Claude hard switch', () => {
       store.setSetting('agy_model', 'gemini-3.8-flash-medium');
 
       // Automatic failover (persistPreference: false) must NOT clear configured_model,
-      // so recovering back to agy on restart preserves the user's /model choice.
+      // and manually switching back to the primary runtime via /runtime agy (persistPreference: true)
+      // must also preserve configured_model so a later ordinary restart keeps the /model choice.
+      await runtime.transition({ kind: 'select-runtime', runtime: 'codex', persistPreference: false });
+      assert.equal(runtime.runtime, 'codex');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+      await runtime.transition({ kind: 'select-runtime', runtime: 'agy', persistPreference: true });
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(startedAgyModel, 'gemini-3.8-flash-medium');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+      await runtime.stop();
+
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(startedAgyModel, undefined);
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-medium');
+
+      // Failover followed directly by restart reconciliation back to agy also preserves /model.
       await runtime.transition({ kind: 'select-runtime', runtime: 'codex', persistPreference: false });
       assert.equal(runtime.runtime, 'codex');
       assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');

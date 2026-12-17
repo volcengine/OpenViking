@@ -59,6 +59,18 @@ function normalizeConfiguredSelector(value) {
   return target.model ? `${target.runtime}:${target.model}` : '';
 }
 
+function readStoredConfiguredModel(store) {
+  const storedRaw = store.getSetting?.(CONFIGURED_MODEL_KEY);
+  const raw = storedRaw !== null && storedRaw !== undefined
+    ? storedRaw
+    : (store.getSetting?.(LEGACY_DSH_CONFIGURED_MODEL_KEY) ?? '');
+  return {
+    storedRaw,
+    raw,
+    normalized: normalizeConfiguredSelector(raw),
+  };
+}
+
 // The provider route a model id is on. The first slash splits it: a route name
 // cannot contain one while a model id may (dsh's `openrouter/deepseek/deepseek-chat`).
 function routeOf(model) {
@@ -201,11 +213,11 @@ export class AgentRuntime {
     // Apply an explicitly changed configured model once for any runtime, after
     // setup/console or the manifest saved it. Ordinary restarts keep later
     // /model choices from SQLite.
-    const storedConfiguredRaw = this.store.getSetting?.(CONFIGURED_MODEL_KEY);
-    const previousConfiguredRaw = storedConfiguredRaw !== null && storedConfiguredRaw !== undefined
-      ? storedConfiguredRaw
-      : (this.store.getSetting?.(LEGACY_DSH_CONFIGURED_MODEL_KEY) ?? '');
-    const previousConfiguredModel = normalizeConfiguredSelector(previousConfiguredRaw);
+    const {
+      storedRaw: storedConfiguredRaw,
+      raw: previousConfiguredRaw,
+      normalized: previousConfiguredModel,
+    } = readStoredConfiguredModel(this.store);
     const explicitConfiguredModel = selectorNamesModel(configuredSelector);
     const normalizedConfiguredModel = explicitConfiguredModel
       ? normalizeConfiguredSelector(configuredSelector)
@@ -991,6 +1003,17 @@ export class AgentRuntime {
 
       // Commit is the authority hand-off. The target sidecar was unable to send
       // during catch-up; after this transaction the old sidecar is unable to send.
+      // Clear configured_model atomically inside the same transaction only when
+      // persisting a switch away from the tracked runtime (leaving a manual
+      // /runtime switch back to the primary runtime after failover intact).
+      const trackedConfigured = target.persistPreference !== false
+        ? readStoredConfiguredModel(this.store)
+        : null;
+      const clearConfiguredModel = Boolean(
+        trackedConfigured?.raw
+        && (!trackedConfigured.normalized
+          || resolveRuntimeModelTarget(trackedConfigured.normalized).runtime !== target.runtime),
+      );
       this.store.commitRuntimeSwitch({
         runtime: target.runtime,
         authorityToken,
@@ -1009,12 +1032,10 @@ export class AgentRuntime {
         // A runtime with no effort override commits '' (the transports' own
         // spelling for it); writing the null would store the string "null".
         effort: effort === undefined ? undefined : (effort ?? ''),
+        ...(clearConfiguredModel ? { configuredModel: '' } : {}),
         expectedRuntime: cognition.runtime,
         expectedAuthorityToken: cognition.authorityToken,
       });
-      if (target.persistPreference !== false) {
-        this.store.setSetting?.(CONFIGURED_MODEL_KEY, '');
-      }
       staged.activate({ catchUp: true });
       this.backend = staged;
       this._settleIdle();

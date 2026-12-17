@@ -1055,6 +1055,7 @@ export class Store {
     sessionReady = true,
     model = '',
     effort,
+    configuredModel,
     nativeSessionId = null,
     expectedRuntime,
     expectedAuthorityToken,
@@ -1077,6 +1078,7 @@ export class Store {
       this.setNativeSessionId(sessionId, runtime, nativeSessionId);
       this.setMetaStatement.run(`setting:${runtime}_model`, String(model));
       if (effort !== undefined) this.setSetting(`${runtime}_effort`, effort);
+      if (configuredModel !== undefined) this.setSetting('configured_model', configuredModel);
       return { runtime, epoch, authorityToken };
     });
   }
