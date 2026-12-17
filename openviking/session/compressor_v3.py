@@ -1578,6 +1578,24 @@ def _operation_count(operations: Optional[ResolvedOperations]) -> int:
     )
 
 
+def _operation_types(operations: Optional[ResolvedOperations]) -> dict[str, int]:
+    """Count operations by memory type without inspecting their contents."""
+    if operations is None:
+        return {}
+
+    counts: dict[str, int] = {}
+    for operation in operations.upsert_operations:
+        memory_type = str(getattr(operation, "memory_type", None) or "unknown")
+        counts[memory_type] = counts.get(memory_type, 0) + 1
+    for memory_file in operations.delete_file_contents:
+        memory_type = str(getattr(memory_file, "memory_type", None) or "unknown")
+        counts[memory_type] = counts.get(memory_type, 0) + 1
+    for directory_operation in operations.directory_merges:
+        memory_type = str(getattr(directory_operation, "memory_type", None) or "unknown")
+        counts[memory_type] = counts.get(memory_type, 0) + 1
+    return dict(sorted(counts.items()))
+
+
 def _log_extraction_diagnostics(
     orchestrator: ExtractLoop,
     operations: Optional[ResolvedOperations],
@@ -1587,16 +1605,19 @@ def _log_extraction_diagnostics(
 ) -> None:
     """Log content-free extraction diagnostics for empty or failed commits."""
     operation_count = _operation_count(operations)
+    operation_types = _operation_types(operations)
     prompt_chars = int(getattr(orchestrator, "prompt_chars", 0) or 0)
     response_chars = int(getattr(orchestrator, "response_chars", 0) or 0)
     parse_error_kind = getattr(orchestrator, "parse_error_kind", None) or "none"
     llm_calls = int(getattr(orchestrator, "llm_calls", 0) or 0)
     logger.info(
         "v3 memory extraction finished step=%s outcome=%s operation_count=%d "
-        "prompt_chars=%d response_chars=%d parse_error_kind=%s llm_calls=%d",
+        "operation_types=%s prompt_chars=%d response_chars=%d "
+        "parse_error_kind=%s llm_calls=%d",
         scope,
         outcome,
         operation_count,
+        operation_types,
         prompt_chars,
         response_chars,
         parse_error_kind,
@@ -1605,6 +1626,7 @@ def _log_extraction_diagnostics(
             "memory_scope": scope,
             "outcome": outcome,
             "operation_count": operation_count,
+            "operation_types": operation_types,
             "prompt_chars": prompt_chars,
             "response_chars": response_chars,
             "parse_error_kind": parse_error_kind,

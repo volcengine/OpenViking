@@ -126,6 +126,26 @@ def test_extraction_scope_name_maps_memory_type_sets():
     assert compressor_v3._extraction_scope_name({"preferences", "cases"}) == "long_term"
 
 
+def test_operation_types_counts_all_operation_kinds():
+    operations = SimpleNamespace(
+        upsert_operations=[
+            SimpleNamespace(memory_type="preferences"),
+            SimpleNamespace(memory_type="entities"),
+            SimpleNamespace(memory_type="preferences"),
+        ],
+        delete_file_contents=[SimpleNamespace(memory_type="events")],
+        directory_merges=[SimpleNamespace(memory_type="cases")],
+    )
+
+    assert compressor_v3._operation_types(operations) == {
+        "cases": 1,
+        "entities": 1,
+        "events": 1,
+        "preferences": 2,
+    }
+    assert compressor_v3._operation_types(None) == {}
+
+
 def test_log_extraction_diagnostics_is_content_free():
     orchestrator = SimpleNamespace(
         prompt_chars=123,
@@ -134,8 +154,11 @@ def test_log_extraction_diagnostics_is_content_free():
         llm_calls=2,
     )
     operations = SimpleNamespace(
-        upsert_operations=[object()],
-        delete_file_contents=[],
+        upsert_operations=[
+            SimpleNamespace(memory_type="preferences"),
+            SimpleNamespace(memory_type="entities"),
+        ],
+        delete_file_contents=[SimpleNamespace(memory_type="events")],
         directory_merges=[],
     )
 
@@ -150,7 +173,8 @@ def test_log_extraction_diagnostics_is_content_free():
     assert extra == {
         "memory_scope": "long_term_user",
         "outcome": "completed",
-        "operation_count": 1,
+        "operation_count": 3,
+        "operation_types": {"entities": 1, "events": 1, "preferences": 1},
         "prompt_chars": 123,
         "response_chars": 45,
         "parse_error_kind": "parse_error",
