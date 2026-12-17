@@ -91,6 +91,21 @@ const results = await client.search("部署文档", {
 它与 Python、Go HTTP Client 使用相同的身份请求头和响应信封。更多示例见
 [`sdk/typescript/README_CN.md`](https://github.com/volcengine/OpenViking/blob/main/sdk/typescript/README_CN.md)。
 
+#### 请求关联
+
+三个 SDK 都可以从共享基础 client 派生请求级视图：
+
+```text
+Python:     client.with_options(request_id=business_request_id)
+Go:         client.WithOptions(openviking.ClientOptions{RequestID: businessRequestID})
+TypeScript: client.withOptions({ requestId: businessRequestId })
+```
+
+通过该视图发出的调用会携带 `X-Request-ID`，且不会修改基础 client。视图与基础
+client 共享 transport 和连接池，因此应用可以在并发请求中使用不同 ID，而不需要为
+每个业务请求新建网络 client。Request ID 未传、为空串或纯空白时，不设置请求级
+覆盖，并保留基础 client 的 Header。
+
 Python HTTP 客户端从 `ovcli.conf` 读取连接信息，显式传入的构造参数覆盖对应配置。`ovcli.conf` 是 HTTP 客户端和 CLI 共享的配置文件，默认路径 `~/.openviking/ovcli.conf`，也可通过环境变量指定：
 
 ```bash
@@ -496,9 +511,11 @@ JSON 输出 - 错误：
 | DELETE | `/api/v1/snapshot/ignore` | 清空快照忽略规则 |
 | POST | `/api/v1/pack/export` | 导出 `.ovpack` |
 | POST | `/api/v1/pack/import` | 导入 `.ovpack` |
-| POST | `/api/v1/pack/backup` | 备份公开作用域 |
+| POST | `/api/v1/pack/backup` | 备份公开作用域；`full=true` 提交 ROOT 全账号备份 |
 | POST | `/api/v1/pack/restore` | 恢复备份包 |
-| GET | `/api/v1/pack/download/{task_id}` | 下载异步导出或备份生成的 `.ovpack` |
+| GET | `/api/v1/pack/download/{task_id}` | 下载单文件 `.ovpack`，或查询普通分片及全量备份的文件清单 |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | 下载 `manifest.json` 或 `full-dump.json` |
+| GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载多文件分片导出或备份的单个分片 `.ovpack` |
 
 ### [后台任务](17-tasks.md)、[运行观测](18-observer.md)与 [Metrics](09-metrics.md)
 
@@ -547,8 +564,8 @@ JSON 输出 - 错误：
 | POST | `/api/v1/admin/accounts/{account_id}/users` | 注册用户 |
 | GET | `/api/v1/admin/accounts/{account_id}/users` | 列出用户 |
 | GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}` | 获取单个用户的无凭据成员信息（user_id、role） |
-| GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | 获取用户添加位置、记忆策略和 TTL |
-| PATCH | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | 更新用户添加位置、记忆策略和 TTL |
+| GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | 获取用户添加位置、记忆策略和隐私配置 |
+| PATCH | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | 更新用户添加位置、记忆策略和隐私配置 |
 | GET | `/api/v1/user-settings/add-locations` | 读取当前用户的添加位置（deprecated） |
 | PATCH | `/api/v1/user-settings/add-locations` | 更新当前用户的添加位置（deprecated） |
 | DELETE | `/api/v1/user-settings/add-locations` | 清除当前用户的添加位置设置（deprecated） |
@@ -598,6 +615,7 @@ JSON 输出 - 错误：
 | GET | `/gateway/admin/upstreams` | 列出本账号的上游 |
 | PUT / DELETE | `/gateway/admin/upstreams/{identifier}` | 创建/替换或删除上游 |
 | POST | `/gateway/admin/upstreams/{identifier}/test` | 测试上游连接或模型 |
+| POST | `/gateway/admin/upstreams/{identifier}/models` | 使用已保存的上游设置拉取模型 ID |
 | POST | `/gateway/admin/upstreams/import-vlm` | 把 Server 的 VLM 配置导入为上游（仅嵌入部署） |
 | GET | `/gateway/admin/policies` | 列出本账号的上下文配置 |
 | PUT / DELETE | `/gateway/admin/policies/{identifier}` | 创建/替换或删除上下文配置 |

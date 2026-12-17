@@ -1,5 +1,7 @@
-import { Button } from '../../../shared/primitives/button/button.js';
-import { Empty } from '../../../shared/primitives/empty/empty.js';
+import { Button } from '@arco-design/web-react';
+
+import { IllustratedEmpty } from '../../../shared/empty-state/illustrated-empty.js';
+
 import type { FileBrowserAclLevel } from '../acl-types.js';
 import { AclCandidate } from './acl-candidate.js';
 import type { AclText } from './acl-labels.js';
@@ -75,10 +77,16 @@ export function AclPrincipalPicker({
           </div>
         ) : null}
         {!directory.loading && !candidates.length && !directory.error ? (
-          <Empty
+          <IllustratedEmpty
             size="compact"
             illustration={hasKeyword ? 'search' : 'people'}
-            title={hasKeyword ? text.noMatches : text.empty}
+            title={
+              hasKeyword
+                ? text.noMatches
+                : type === 'group'
+                  ? text.emptyGroups
+                  : text.empty
+            }
           />
         ) : null}
       </div>

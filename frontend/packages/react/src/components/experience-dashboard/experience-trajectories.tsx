@@ -1,6 +1,6 @@
 import { experienceTime } from './experience-time.js';
 import { ArrowUpRightIcon, FileLinkIcon } from '../../icons/index.js';
-import { Tooltip } from '../../shared/primitives/tooltip/tooltip.js';
+import { Tooltip } from '@arco-design/web-react';
 import { ExperienceCopyAction } from './experience-copy-action.js';
 import { useLoadMoreOnScroll } from './use-load-more-on-scroll.js';
 import type {
@@ -146,7 +146,12 @@ export function ExperienceTrajectories({
                   <span title={item.uri}>{item.uri}</span>
                   <span className="ov-experience-dashboard__path-actions">
                     <ExperienceCopyAction value={item.uri} labels={t} />
-                    <Tooltip content={t.open} placement="top">
+                    <Tooltip
+                      trigger={['hover', 'focus']}
+                      escToClose
+                      content={t.open}
+                      position="top"
+                    >
                       <button
                         type="button"
                         className="ov-experience-dashboard__icon-button"

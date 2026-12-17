@@ -1,8 +1,9 @@
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
+import { getI18n } from '@openviking/react/i18n';
 import { FilePreview } from '@openviking/react/components/file-preview';
-import { mount } from './helpers/module-dom.mjs';
 
 const uri = 'viking://resources/中文目录/guide.md';
 const button = () => document.querySelector('.ov-path-copy-button');
@@ -138,6 +139,7 @@ test('successful feedback follows language and explicit label changes, including
   const view = await mount(render());
   try {
     await copy();
+    await act(() => getI18n().changeLanguage('zh'));
     await view.render(render({ locale: 'zh-CN' }));
     assert.equal(feedback()?.textContent.trim(), '路径已复制');
     await view.render(render({ labels: { copied: 'Custom path copied' } }));
@@ -161,6 +163,7 @@ test('successful feedback follows language and explicit label changes, including
     await escape();
     assert.equal(escaped, 1);
   } finally {
+    await act(() => getI18n().changeLanguage('en'));
     await view.unmount();
   }
 });

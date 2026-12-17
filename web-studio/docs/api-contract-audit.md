@@ -140,7 +140,7 @@
 - [原 Studio 兼容性与实例验证报告](https://www.feishu.cn/docx/XY1Cdkd27oxZy0x0ZY9cgLHonfe)
 - [开源技能路由与请求模型](https://github.com/volcengine/OpenViking/blob/1394d4769a34058dcd64bd9afcf917d3cae7ab54/openviking/server/routers/skills.py)
 - [开源资源请求模型](https://github.com/volcengine/OpenViking/blob/1394d4769a34058dcd64bd9afcf917d3cae7ab54/openviking/server/routers/resources.py)
-- [开源管理删除路由](https://github.com/volcengine/OpenViking/blob/1394d4769a34058dcd64bd9afcf917d3cae7ab54/openviking/server/routers/admin.py)、[删除任务结果](https://github.com/volcengine/OpenViking/blob/1394d4769a34058dcd64bd9afcf917d3cae7ab54/openviking/service/deletion.py)
+- [开源管理删除路由](https://github.com/volcengine/OpenViking/blob/1394d4769a34058dcd64bd9afcf917d3cae7ab54/openviking/server/routers/admin.py)、[删除任务结果](https://github.com/volcengine/OpenViking/blob/1394d4769a34058dcd64bd9afcf917d3cae7ab54/openviking/service/deletion/service.py)
 - [开源任务列表两种返回模式](https://github.com/volcengine/OpenViking/blob/1394d4769a34058dcd64bd9afcf917d3cae7ab54/openviking/server/routers/tasks.py)
 
 

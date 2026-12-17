@@ -133,9 +133,9 @@ async def record_skill_change(
     """Append one event while preserving the original creator and owner."""
     if operation not in {"create", "update", "delete"}:
         raise ValueError(f"Unsupported Skill history operation: {operation}")
-    record = await read_skill_history(
-        viking_fs, ctx, root_uri, _authorized=True
-    ) or _empty_history(root_uri)
+    record = await read_skill_history(viking_fs, ctx, root_uri, _authorized=True) or _empty_history(
+        root_uri
+    )
     occurred_at = _now()
     actor = ctx.user.user_id
     if record.get("created_by") is None and operation == "create":

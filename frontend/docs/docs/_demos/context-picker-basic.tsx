@@ -1,6 +1,7 @@
+import { Button, Checkbox, Input } from '@arco-design/web-react';
 import { useLang } from '@rspress/core/runtime';
 import { useRef, useState } from 'react';
-import { Button, Checkbox, Input } from '#demo-controls';
+
 import {
   ContextPicker,
   type ContextPickerEntry,
@@ -165,7 +166,7 @@ function Example({ mode, isZh }: { mode: Mode; isZh: boolean }) {
                 aria-label={isZh ? '子目录名称' : 'Subdirectory name'}
                 value={name}
                 disabled={disabled || confirming}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(value) => setName(value)}
               />
             ) : undefined,
         }}

@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.dialects import mysql, postgresql
 from sqlalchemy.schema import CreateTable
 
@@ -29,9 +29,10 @@ from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.postgres import PostgresAccountStore
 from openviking.server.account_stores.sql_schema import Account, Base
 from openviking.server.config import AccountStoreConfig
-from openviking.server.identity import Role
+from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
 from openviking.storage import sql_runtime
+from openviking.storage.ovpack.accounts import AccountRestore, capture_account_snapshot
 from openviking_cli.exceptions import (
     AlreadyExistsError,
     FailedPreconditionError,
@@ -39,6 +40,7 @@ from openviking_cli.exceptions import (
     NotFoundError,
     UnauthenticatedError,
 )
+from openviking_cli.session.user_id import UserIdentifier
 
 
 def test_postgres_configuration_and_mysql_dialect_compatibility():
@@ -235,11 +237,9 @@ async def test_pg_low_privilege_startup_reload_and_concurrent_default(pg_manager
 @pytest.mark.parametrize("mode", ["hash", "encrypted"])
 async def test_pg_credentials_groups_rotation_and_service_isolation(pg_database, mode):
     params, admin, _, _ = pg_database
-    params = {
-        **params,
-        "credential_storage": mode,
-        "credential_encryption_key": base64.b64encode(b"x" * 32).decode(),
-    }
+    params = {**params, "credential_storage": mode}
+    if mode == "encrypted":
+        params["credential_encryption_key"] = base64.b64encode(b"x" * 32).decode()
     service = "test-" + uuid4().hex
 
     def manager(name):
@@ -285,6 +285,29 @@ async def test_pg_credentials_groups_rotation_and_service_isolation(pg_database,
             {"account_id_hint": "missing", "user_id_hint": "alice"},
         ):
             assert await peer._store.get_auth_snapshot(user_key, **hints) is None
+
+        queries = []
+
+        def count_query(conn, cursor, statement, parameters, context, executemany):
+            queries.append(statement)
+
+        engine = peer._store._engine.sync_engine
+        event.listen(engine, "before_cursor_execute", count_query)
+        try:
+            trusted = await peer.get_trusted_auth_snapshot("acme", "alice")
+            assert len(queries) == 1
+            assert trusted["user"]["role"] == Role.ADMIN
+            assert trusted["group_ids"] == ("engineering",)
+            assert trusted["deletion"] is None
+            queries.clear()
+            missing = await peer.get_trusted_auth_snapshot("acme", "missing")
+            assert len(queries) == 1
+            assert missing["user"] is None and missing["group_ids"] == ()
+        finally:
+            event.remove(engine, "before_cursor_execute", count_query)
+        isolated = await other.get_trusted_auth_snapshot("acme", "alice")
+        assert isolated["user"] is None and isolated["deletion"] is None
+
         page = await peer.list_users_page("acme", name_filter="ali*", limit=1)
         assert page["total"] == 1 and page["account_total"] == 2
         assert page["manager_count"] == 2 and page["key_count"] == 2
@@ -296,6 +319,8 @@ async def test_pg_credentials_groups_rotation_and_service_isolation(pg_database,
             "SELECT material FROM ov_accounts_credentials WHERE service_name=%s", (service,)
         ).fetchall()
         assert len(materials) == 2
+        prefix = "sha256:v1:" if mode == "hash" else "aesgcm:v1:"
+        assert all(material.startswith(prefix) for (material,) in materials)
         assert all(
             user_key not in material and admin_key not in material for (material,) in materials
         )
@@ -312,6 +337,15 @@ async def test_pg_credentials_groups_rotation_and_service_isolation(pg_database,
         await writer._store.revoke_active_api_keys("acme", "alice")
         with pytest.raises(UnauthenticatedError):
             await peer.resolve_identity(new_key)
+        owner = {"owner_account_id": "acme", "owner_user_id": "admin"}
+        await writer.begin_deletion("acme", "alice", task_id="delete-user", **owner)
+        assert (await peer.get_trusted_auth_snapshot("acme", "alice"))["deletion"][
+            "task_id"
+        ] == "delete-user"
+        await writer.begin_deletion("acme", None, task_id="delete-account", **owner)
+        assert (await peer.get_trusted_auth_snapshot("acme", "missing"))["deletion"][
+            "task_id"
+        ] == "delete-account"
     finally:
         await asyncio.gather(writer.close(), peer.close(), other.close())
 
@@ -343,6 +377,14 @@ async def test_pg_last_admin_and_deletion_fences_cas_and_cascades(pg_manager, pg
     user_key = await pg_manager.register_user("acme", "alice")
     with pytest.raises(FailedPreconditionError, match="last"):
         await pg_manager.set_role("acme", "admin", "user")
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ROOT)
+    original = await capture_account_snapshot(pg_manager, ctx)
+    snapshot = await capture_account_snapshot(pg_manager, ctx)
+    for user in snapshot["users"]:
+        user["role"] = "user" if user["role"] == "admin" else "admin"
+    await AccountRestore(pg_manager, ctx, snapshot).restore()
+    await AccountRestore(pg_manager, ctx, original).restore()
+    assert pg_manager._store._engine.pool.checkedout() == 0
     owner = {"owner_account_id": "acme", "owner_user_id": "admin"}
     with pytest.raises(FailedPreconditionError, match="last"):
         await pg_manager.begin_deletion("acme", "admin", task_id="admin-task", **owner)

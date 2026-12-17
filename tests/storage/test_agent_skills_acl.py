@@ -23,7 +23,6 @@ from openviking.storage.acl import (
 from openviking.storage.collection_schemas import CollectionSchemas
 from openviking.storage.expr import And, Eq, PathScope
 from openviking.storage.viking_fs import VikingFS
-from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
 from openviking.utils.skill_processor import SkillProcessingPreparation, SkillProcessor
 from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
@@ -338,7 +337,9 @@ async def test_vector_search_enforces_acl_on_agent_skills(vector_backend_factory
             acl_enabled=True,
             request_filter=PathScope("uri", "viking://agent", depth=-1),
         )
-        assert scope_filter == And([Eq("account_id", "acct"), acl_filter(denied_ctx, AclAction.READ)])
+        assert scope_filter == And(
+            [Eq("account_id", "acct"), acl_filter(denied_ctx, AclAction.READ)]
+        )
     finally:
         await backend.close()
 
@@ -376,7 +377,7 @@ async def test_skill_history_respects_per_skill_acl():
 
         async def _can_access_many(self, uris, ctx, *, action):
             assert action is AclAction.READ
-            return {uri: ctx.user.user_id in self._readable_users for uri in uris}
+            return dict.fromkeys(uris, ctx.user.user_id in self._readable_users)
 
         async def read(self, uri, *, ctx):
             assert ctx.bypass_acl is True

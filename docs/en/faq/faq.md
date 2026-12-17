@@ -387,7 +387,7 @@ Each query runs one global vector search within its directory scope, permission 
 
 ### Is OpenViking open source?
 
-The main project uses AGPLv3; the CLI and most examples use Apache 2.0. See the repository [license summary](https://github.com/volcengine/OpenViking#license) for component licenses and exceptions.
+The main project (server, frontend, and VikingBot) uses AGPLv3; the SDKs, CLI, plugins, and most examples use Apache 2.0. See [LICENSING.md](https://github.com/volcengine/OpenViking/blob/main/LICENSING.md) for component licenses and exceptions.
 
 ## Related Documentation
 

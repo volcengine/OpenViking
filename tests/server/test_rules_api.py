@@ -3,7 +3,7 @@ import json
 import pytest
 import yaml
 
-from openviking.service.rule_service import RULE_SCHEMA, SCENARIO_SCHEMA
+from openviking.service.rule.service import RULE_SCHEMA, SCENARIO_SCHEMA
 from openviking_cli.utils.config.vlm_config import VLMConfig
 from tests.server.test_api_resources import _wait_task_terminal
 

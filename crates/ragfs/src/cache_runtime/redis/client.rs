@@ -636,8 +636,8 @@ async fn terminate_connection_task(
     task: ConnectHandle,
     timeout_duration: Duration,
 ) -> CacheResult<()> {
-    // Disabling ordinary command timeouts must not make connection shutdown
-    // wait forever for an unresponsive peer before aborting the connection task.
+    // Always bound shutdown before aborting the connection task, even if an
+    // internal caller supplies a zero duration.
     let timeout_duration = if timeout_duration.is_zero() {
         Duration::from_secs(5)
     } else {
@@ -670,9 +670,6 @@ async fn run_with_command_timeout<T, F>(
 where
     F: Future<Output = CacheResult<T>>,
 {
-    if timeout_duration.is_zero() {
-        return future.await;
-    }
     tokio::time::timeout(timeout_duration, future)
         .await
         .map_err(|_| {

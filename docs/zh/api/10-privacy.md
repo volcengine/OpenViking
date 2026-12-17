@@ -247,7 +247,7 @@ GET /api/v1/privacy-configs/tree
 
 可选查询参数 `category` 将结果限制在一个分类。非法标识符返回 `INVALID_ARGUMENT`。
 空存量返回 `categories: []`；过滤的分类不存在时返回该分类和 `targets: []`。
-HTTP 接口和 `ov privacy tree` 列出全部分类；MCP 工具 `privacy_tree` 只有在以 `category="auto"` 调用时才列出 `auto` 分类。
+HTTP 接口和 `ov privacy tree` 列出全部分类，包括 `auto`。
 
 ```bash
 curl "http://localhost:1933/api/v1/privacy-configs/tree?category=credential" \
@@ -438,8 +438,8 @@ OpenViking 生成、保存和返回的 canonical reference 始终不带空格。
 - 若与当前版本完全一致，则复用当前版本号，不新建版本
 - 顶层字符串值整串恰好是调用者自己 `credential` 或 `auto` 分类中某个字段的引用时，服务端写入该字段的当前值，而不是引用文本。目标不存在时相当于改名，目标已存在时相当于轮换并生成新版本。来源在 `auto` 中时，写入成功后会删除它（删除失败不影响本次写入）；来源在 `credential` 中时保留。写入目标不能位于 `auto`
 - 请求中至少有一个值是这样的引用时，响应的 `values` 中每个已存储的值都换成该字段自己的规范引用，因此不会回显被复制的明文（`ov privacy upsert` 的表格和 JSON 输出也一样）。只含普通值的请求仍照旧返回存储的值
-- 其他包含引用的顶层字符串值一律以 `INVALID_ARGUMENT` 拒绝：指向其他分类或其他用户、指向不存在的目标或字段，或嵌在更长字符串中；嵌套在对象或数组值中的引用不检查，按原样保存。PATCH、MCP `privacy_upsert` 工具和 CLI 同样适用
-- 目标可以在 label `description` 中保存一段简短说明。`list_privacy_tree()` 会在带有说明的目标上返回它，其他 label 不在树中返回。MCP `privacy_upsert` 工具接受可选的 `description` 参数（最多 500 个字符），设置该 label 并保留其他 label；不传时 label 保持不变。CLI 可通过 `--labels-json '{"description":"..."}'` 设置
+- 其他包含引用的顶层字符串值一律以 `INVALID_ARGUMENT` 拒绝：指向其他分类或其他用户、指向不存在的目标或字段，或嵌在更长字符串中；嵌套在对象或数组值中的引用不检查，按原样保存。PATCH 和 CLI 同样适用
+- 目标可以在 label `description` 中保存一段简短说明。`list_privacy_tree()` 会在带有说明的目标上返回它，其他 label 不在树中返回。CLI 可通过 `--labels-json '{"description":"..."}'` 设置
 
 **HTTP API**
 

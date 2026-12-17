@@ -47,12 +47,12 @@ export function recoverImportedMarkdownImages(root: Node): void {
     let afterMarker = false;
     const lines = node.value.split(/(\r?\n)/);
     for (let index = 0; index < lines.length; index += 2) {
-      const line = lines[index]!;
+      const line = lines[index];
       const image = afterMarker ? importedImageLine.exec(line) : null;
       if (image) {
         const [, alt, url] = image;
         lines[index] =
-          `<img alt="${escapeHtmlAttribute(alt!)}" src="${imagePreviewTarget(url!)}">`;
+          `<img alt="${escapeHtmlAttribute(alt)}" src="${imagePreviewTarget(url)}">`;
       } else {
         afterMarker = importedImageBoundary.test(line);
       }

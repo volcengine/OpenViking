@@ -1,37 +1,42 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 import json
-
-import requests  # type: ignore
-from requests.adapters import HTTPAdapter
-from volcengine.auth.SignerV4 import SignerV4
-from volcengine.base.Request import Request
-from volcengine.Credentials import Credentials
+from dataclasses import dataclass
+from typing import Any, Dict, Optional
 
 import openviking
+from openviking.pysvr.volcengine import (
+    BearerAuth,
+    Credential,
+    HttpClient,
+    SignatureV4Auth,
+    TransportError,
+    sign_request,
+)
+from openviking.storage.errors import ConnectionError
+from openviking_cli.utils.logger import get_logger
 
-# Default request timeout (seconds)
+logger = get_logger(__name__)
+
+# Default request timeout (seconds); enforced by the Rust transport
+# (crates/ov_svr/volcengine/src/http.rs). Kept because the embedder mixins
+# reuse it for their httpx clients.
 DEFAULT_TIMEOUT = 30
 
 # VikingDB API Version
 VIKING_DB_VERSION = "2025-06-09"
 
-# Connection pool sizing for the per-client keep-alive session.
-_POOL_CONNECTIONS = 16
-_POOL_MAXSIZE = 32
+# Signature V4 service name for all VikingDB OpenAPI calls.
+_SERVICE = "vikingdb"
 
 
-def _build_pooled_session() -> requests.Session:
-    """Create a session that reuses TCP/TLS connections across requests.
-
-    Each client owns one long-lived session so repeated search/find calls hit a
-    warm keep-alive connection instead of paying a fresh TCP + TLS handshake.
-    """
-    session = requests.Session()
-    adapter = HTTPAdapter(pool_connections=_POOL_CONNECTIONS, pool_maxsize=_POOL_MAXSIZE)
-    session.mount("https://", adapter)
-    session.mount("http://", adapter)
-    return session
+def _to_connection_error(path: str, exc: TransportError) -> ConnectionError:
+    return ConnectionError(
+        str(exc),
+        error_type="connection_error",
+        retryable=True,
+        action=path,
+    )
 
 
 class ClientForConsoleApi:
@@ -52,53 +57,47 @@ class ClientForConsoleApi:
         if not all([self.ak, self.sk, self.host, self.region]):
             raise ValueError("AK, SK, Host, and Region are required for ClientForConsoleApi")
 
-        self._session = _build_pooled_session()
-
-    def prepare_request(self, method, params=None, data=None):
-        if Request is None:
-            raise ImportError(
-                "volcengine package is required. Please install it via 'pip install volcengine'"
-            )
-
-        r = Request()
-        r.set_shema("https")
-        r.set_method(method)
-        r.set_connection_timeout(DEFAULT_TIMEOUT)
-        r.set_socket_timeout(DEFAULT_TIMEOUT)
-        mheaders = {
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "Host": self.host,
-            "User-Agent": f"openviking/{openviking.__version__}",
-        }
-        r.set_headers(mheaders)
-        if params:
-            r.set_query(params)
-        r.set_host(self.host)
-        r.set_path("/")
-        if data is not None:
-            r.set_body(json.dumps(data))
-
-        credentials = Credentials(
-            self.ak,
-            self.sk,
-            "vikingdb",
-            self.region,
-            session_token=self.session_token,
-        )
-        SignerV4.sign(r, credentials)
-        return r
+        # One long-lived pooled native client so repeated console calls reuse
+        # keep-alive connections, like the previous requests.Session.
+        self._client = HttpClient()
+        self._user_agent = f"openviking/{openviking.__version__}"
 
     def do_req(self, req_method, req_params=None, req_body=None):
-        req = self.prepare_request(method=req_method, params=req_params, data=req_body)
-        return self._session.request(
-            method=req.method,
-            url=f"https://{self.host}{req.path}",
-            headers=req.headers,
-            params=req.query,
-            data=req.body,
-            timeout=DEFAULT_TIMEOUT,
-        )
+        """POST to the console plane (``/``) with Signature V4 auth."""
+        try:
+            return self._client.request(
+                method=req_method,
+                scheme="https",
+                host=self.host,
+                path="/",
+                query=req_params,
+                user_agent=self._user_agent,
+                body=json.dumps(req_body) if req_body is not None else None,
+                auth=SignatureV4Auth(
+                    Credential(
+                        self.ak,
+                        self.sk,
+                        _SERVICE,
+                        self.region,
+                        self.session_token,
+                    )
+                ),
+            )
+        except TransportError as e:
+            logger.debug("Request to / failed: %s", type(e).__name__)
+            raise _to_connection_error("/", e) from e
+
+
+@dataclass(frozen=True)
+class PreparedRequest:
+    """A signed request that the caller sends with its own transport."""
+
+    method: str
+    host: str
+    path: str
+    query: Dict[str, Any]
+    headers: Dict[str, str]
+    body: Optional[str]
 
 
 class ClientForDataApi:
@@ -119,55 +118,69 @@ class ClientForDataApi:
         if not all([self.ak, self.sk, self.host, self.region]):
             raise ValueError("AK, SK, Host, and Region are required for ClientForDataApi")
 
-        self._session = _build_pooled_session()
+        # One long-lived pooled native client so repeated search/find calls
+        # reuse keep-alive connections, like the previous requests.Session.
+        self._client = HttpClient()
+        self._user_agent = f"openviking/{openviking.__version__}"
 
     def prepare_request(self, method, path, params=None, data=None):
-        if Request is None:
-            raise ImportError(
-                "volcengine package is required. Please install it via 'pip install volcengine'"
-            )
+        """Sign a data-plane request without sending it.
 
-        r = Request()
-        r.set_shema("https")
-        r.set_method(method)
-        r.set_connection_timeout(DEFAULT_TIMEOUT)
-        r.set_socket_timeout(DEFAULT_TIMEOUT)
-        mheaders = {
+        The VikingDB embedders' async path sends the result through their own
+        httpx client, so it needs the signature from the same native signer
+        ``do_req`` uses.
+        """
+        headers = {
             "Accept": "application/json",
             "Content-Type": "application/json",
             "Host": self.host,
-            "User-Agent": f"openviking/{openviking.__version__}",
+            "User-Agent": self._user_agent,
         }
-        r.set_headers(mheaders)
-        if params:
-            r.set_query(params)
-        r.set_host(self.host)
-        r.set_path(path)
-        if data is not None:
-            r.set_body(json.dumps(data))
-
-        credentials = Credentials(
-            self.ak,
-            self.sk,
-            "vikingdb",
-            self.region,
-            session_token=self.session_token,
+        body = json.dumps(data) if data is not None else None
+        headers.update(
+            sign_request(
+                method=method,
+                host=self.host,
+                path=path,
+                query=params,
+                headers=headers,
+                body=body,
+                credential=Credential(self.ak, self.sk, _SERVICE, self.region, self.session_token),
+            )
         )
-        SignerV4.sign(r, credentials)
-        return r
+        return PreparedRequest(
+            method=method,
+            host=self.host,
+            path=path,
+            query=params or {},
+            headers=headers,
+            body=body,
+        )
 
     def do_req(self, req_method, req_path, req_params=None, req_body=None):
-        req = self.prepare_request(
-            method=req_method, path=req_path, params=req_params, data=req_body
-        )
-        return self._session.request(
-            method=req.method,
-            url=f"https://{self.host}{req.path}",
-            headers=req.headers,
-            params=req.query,
-            data=req.body,
-            timeout=DEFAULT_TIMEOUT,
-        )
+        """Call the data plane at ``req_path`` with Signature V4 auth."""
+        try:
+            return self._client.request(
+                method=req_method,
+                scheme="https",
+                host=self.host,
+                path=req_path,
+                query=req_params,
+                user_agent=self._user_agent,
+                body=json.dumps(req_body) if req_body is not None else None,
+                auth=SignatureV4Auth(
+                    Credential(
+                        self.ak,
+                        self.sk,
+                        _SERVICE,
+                        self.region,
+                        self.session_token,
+                    )
+                ),
+            )
+        except TransportError as e:
+            logger.debug("Request to %s failed: %s", req_path, type(e).__name__)
+            raise _to_connection_error(req_path, e) from e
 
 
 class ClientForDataApiWithApiKey:
@@ -180,44 +193,23 @@ class ClientForDataApiWithApiKey:
         if not self.api_key or not self.host:
             raise ValueError("api_key and host are required for ClientForDataApiWithApiKey")
 
-        self._session = _build_pooled_session()
-
-    def prepare_request(self, method, path, params=None, data=None):
-        if Request is None:
-            raise ImportError(
-                "volcengine package is required. Please install it via 'pip install volcengine'"
-            )
-
-        r = Request()
-        r.set_shema("https")
-        r.set_method(method)
-        r.set_connection_timeout(DEFAULT_TIMEOUT)
-        r.set_socket_timeout(DEFAULT_TIMEOUT)
-        mheaders = {
-            "Accept": "application/json",
-            "Content-Type": "application/json",
-            "Host": self.host,
-            "Authorization": f"Bearer {self.api_key}",
-            "User-Agent": f"openviking/{openviking.__version__}",
-        }
-        r.set_headers(mheaders)
-        if params:
-            r.set_query(params)
-        r.set_host(self.host)
-        r.set_path(path)
-        if data is not None:
-            r.set_body(json.dumps(data))
-        return r
+        # One long-lived pooled native client, like the previous requests.Session.
+        self._client = HttpClient()
+        self._user_agent = f"openviking/{openviking.__version__}"
 
     def do_req(self, req_method, req_path, req_params=None, req_body=None):
-        req = self.prepare_request(
-            method=req_method, path=req_path, params=req_params, data=req_body
-        )
-        return self._session.request(
-            method=req.method,
-            url=f"https://{self.host}{req.path}",
-            headers=req.headers,
-            params=req.query,
-            data=req.body,
-            timeout=DEFAULT_TIMEOUT,
-        )
+        """Call the data plane at ``req_path`` with Bearer auth."""
+        try:
+            return self._client.request(
+                method=req_method,
+                scheme="https",
+                host=self.host,
+                path=req_path,
+                query=req_params,
+                user_agent=self._user_agent,
+                body=json.dumps(req_body) if req_body is not None else None,
+                auth=BearerAuth(self.api_key),
+            )
+        except TransportError as e:
+            logger.debug("Request to %s failed: %s", req_path, type(e).__name__)
+            raise _to_connection_error(req_path, e) from e

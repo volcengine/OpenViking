@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="660" viewBox="0 0 1480 660" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="658.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Per-Instance OpenViking Memory Layout and Tools</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Each instance owns a dedicated OpenViking user written exclusively by SuperAgent; separate instances stay isolated by default</text>
+<rect x="40" y="106" width="820" height="444" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="68" y="138" font-size="16" font-weight="700" fill="#0A7C93" text-anchor="start">Instance OpenViking User Space (viking://~/)</text>
+<rect x="592" y="118" width="244" height="28" rx="14.0" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.2"/>
+<text x="714.0" y="136.2" font-size="12" font-weight="600" fill="#0A7C93" text-anchor="middle">Separate ovConfig per instance</text>
+<rect x="68" y="160" width="764" height="62" rx="9" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.4"/>
+<text x="450.0" y="183.725" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Sessions &amp; Archives</text>
+<text x="450.0" y="204.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Syncs all DMs, groups, doc comments (incl. held lines) with from= speaker tags</text>
+<rect x="68" y="234" width="764" height="62" rx="9" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.4"/>
+<text x="450.0" y="257.725" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">memories/ (Auto-Extracted)</text>
+<text x="450.0" y="278.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">People, entities, and events (stored once; never writes preferences or SOUL)</text>
+<rect x="68" y="308" width="764" height="62" rx="9" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.4"/>
+<text x="450.0" y="331.725" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">memories/preferences/</text>
+<text x="450.0" y="352.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">owner/ (global standing rules)  |  &lt;name&gt;~&lt;hash&gt;/ (per-person isolated)</text>
+<rect x="68" y="382" width="764" height="62" rx="9" fill="#FFFFFF" stroke="#D97706" stroke-width="1.4"/>
+<text x="450.0" y="405.725" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">resources/emails/ · meetings/ · inbox/</text>
+<text x="450.0" y="426.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Full emails + parsed attachments · Feishu meeting notes · saved links &amp; files</text>
+<rect x="68" y="456" width="764" height="62" rx="9" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.4"/>
+<text x="450.0" y="479.725" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">SOUL.md · resources/superagent/&lt;id&gt;/timers-state.json</text>
+<text x="450.0" y="500.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Plain Markdown role file (identity &amp; habits) · portable timer state</text>
+<rect x="896" y="106" width="544" height="444" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="1168" y="138" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">Unified Memory Tools for Every Runtime</text>
+<text x="1168" y="160" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Disables each CLI&#x27;s built-in OpenViking plugin at launch</text>
+<rect x="922" y="176" width="492" height="58" rx="8" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.3"/>
+<text x="1168.0" y="197.8" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">openviking_find / search</text>
+<text x="1168.0" y="218.8" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Semantic &amp; keyword search across memories</text>
+<rect x="922" y="246" width="492" height="58" rx="8" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.3"/>
+<text x="1168.0" y="267.8" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">openviking_read / list</text>
+<text x="1168.0" y="288.8" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Read full text or browse viking:// trees</text>
+<rect x="922" y="316" width="492" height="58" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.3"/>
+<text x="1168.0" y="337.8" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">openviking_remember</text>
+<text x="1168.0" y="358.8" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Save/edit/delete sender&#x27;s preference (Core sets path)</text>
+<rect x="922" y="386" width="492" height="58" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.3"/>
+<text x="1168.0" y="407.8" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">openviking_add_resource</text>
+<text x="1168.0" y="428.8" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Import links or workspace files into inbox</text>
+<rect x="922" y="456" width="492" height="58" rx="8" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.3"/>
+<text x="1168.0" y="477.8" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">read_openviking_session_context</text>
+<text x="1168.0" y="498.8" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Read older archived raw conversation turns</text>
+<polyline points="896,328 862,328" fill="none" stroke="#7F3BF5" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="862.0,328.0 871.0,323.3 871.0,332.7" fill="#7F3BF5"/>
+<polyline points="860,356 894,356" fill="none" stroke="#0A7C93" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 3"/>
+<polygon points="894.0,356.0 885.0,360.7 885.0,351.3" fill="#0A7C93"/>
+<rect x="40" y="570" width="1400" height="68" rx="12" fill="#F5F7FA" stroke="#E5E6EB" stroke-width="1.4"/>
+<text x="740" y="597" font-size="13" font-weight="600" fill="#1F2329" text-anchor="middle">When OpenViking is temporarily down: chat continues uninterrupted, sync retries in background, timers refuse empty overwrites, and startup 4xx fails fast.</text>
+<text x="740" y="621" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Inspect sync counts, emails/meetings, Soul path, and per-message preference/recall attachments on the Memory page of the local console (:3737).</text>
+</svg>

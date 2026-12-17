@@ -23,8 +23,8 @@ from openviking.server.dependencies import set_service
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking.server.models import ERROR_CODE_TO_HTTP_STATUS, ErrorInfo, Response
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import (
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import (
     TaskTracker,
     get_task_tracker,
     set_task_tracker,
@@ -75,7 +75,7 @@ class _FakeAgfs:
 
 
 def _set_fake_task_tracker():
-    set_task_tracker(TaskTracker(store=PersistentTaskStore(_FakeAgfs())))
+    set_task_tracker(TaskTracker(store=FileTaskWorkStore(_FakeAgfs())))
 
 
 ROOT_KEY = "root-secret-key-for-testing-only-1234567890abcdef"
@@ -973,6 +973,14 @@ def test_validate_with_key_any_host_passes():
     for host in ("0.0.0.0", "::", "192.168.1.1", "127.0.0.1"):
         config = ServerConfig(host=host, root_api_key="some-secret-key")
         validate_server_config(config)  # should not raise
+
+
+def test_validate_rejects_unresolved_env_root_key():
+    """A root_api_key that still looks like ${NAME} or $NAME must not start the server."""
+    for key in ("${OV_MISSING_ROOT_KEY}", "$OV_MISSING_ROOT_KEY"):
+        with pytest.raises(SystemExit) as exit_info:
+            validate_server_config(ServerConfig(host="127.0.0.1", root_api_key=key))
+        assert exit_info.value.code == 1
 
 
 def test_validate_trusted_mode_requires_root_key_on_every_host():

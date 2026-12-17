@@ -8,8 +8,8 @@ import asyncio
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, TypeVar
 
 from openviking.server.identity import RequestContext
-from openviking.service.task_tracker import wait_for_enqueued_work
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker import wait_for_enqueued_work
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.queuefs.semantic_executor import SemanticTreeStats
 from openviking.storage.queuefs.semantic_lock import SemanticLockScope
@@ -172,9 +172,10 @@ class SkillSemanticMessageWork(SemanticMessageWork):
             return None
         # Report every file error, but settle this queue item only once.
         self.processor._merge_request_stats(self.msg.telemetry_id, error_count=len(stats.failures))
+        errors = tuple(stats.failure_errors) if stats.failure_errors else tuple(stats.failures)
         return ProcessResult.failed(
             "\n".join(stats.failures),
-            errors=tuple(stats.failures),
+            errors=errors,
         )
 
     async def reenqueue(self) -> None:

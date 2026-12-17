@@ -8,7 +8,7 @@ from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.server.models import Response
-from openviking.service.rule_service import RuleCompileRequest, RuleSearchRequest
+from openviking.service.rule.service import RuleCompileRequest, RuleSearchRequest
 
 router = APIRouter(prefix="/api/v1/rules", tags=["rules"])
 
