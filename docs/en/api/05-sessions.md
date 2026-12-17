@@ -410,9 +410,10 @@ Partially update the mutable configuration of an existing session. Changes take
 effect on subsequent message writes, idle scans, and commits. Saving an
 `auto_commit_policy` also checks the session's uncommitted messages against its
 thresholds right away, so a backlog already over a threshold is committed in
-the background without waiting for another write. Only the
-`/api/v1/sessions/{session_id}/config` subpath accepts `PATCH`; the base
-`/api/v1/sessions/{session_id}` endpoint does not.
+the background without waiting for another write. With the distributed idle
+scheduler, enabling idle auto-commit for an existing backlog registers a
+deadline that uses the last saved message time. Only the
+`/api/v1/sessions/{session_id}/config` subpath accepts `PATCH`.
 
 **Code Entry Points**:
 - `openviking/server/routers/sessions.py:update_session_config()` - HTTP route

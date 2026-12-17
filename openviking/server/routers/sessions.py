@@ -452,7 +452,8 @@ async def update_session_config(
     """Update event-memory default tags or the session's auto-commit policy.
 
     Takes effect on subsequent message writes, idle scans, and commits. Saving
-    a policy also checks the existing backlog against its thresholds.
+    a policy also checks the existing backlog against its thresholds. Enabling
+    idle auto-commit for a backlog registers a deadline in distributed mode.
     ``auto_commit_policy=null`` disables automatic commits.
     """
     from openviking_cli.exceptions import NotFoundError

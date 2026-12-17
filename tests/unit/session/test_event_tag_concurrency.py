@@ -2,12 +2,21 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 import json
-from unittest.mock import AsyncMock
+from typing import cast
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from openviking.message import Message, TextPart
+from openviking.scheduling.expiry import (
+    ExpiryMode,
+    ExpiryRegistration,
+    ExpiryScheduler,
+    ItemIdentity,
+)
+from openviking.service.session_expiry import SessionExpiryAdapter
 from openviking.session.session import Session, SessionMeta
+from openviking.storage.viking_fs import VikingFS
 
 
 class _PathLock:
@@ -141,3 +150,82 @@ async def test_update_config_updates_policy_and_tags_in_one_locked_write():
     assert saved_meta.pending_tokens == 8200
     assert len(viking_fs.writes) == 1
     assert viking_fs._async_agfs.acquired == viking_fs._async_agfs.released
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("original_policy", [None, {"idle_timeout_seconds": 0}])
+async def test_enabling_idle_policy_registers_deadline_for_saved_messages(original_policy):
+    session_uri = "viking://user/default/sessions/session-1"
+    viking_fs = _MetaVikingFS(
+        session_uri,
+        SessionMeta(
+            session_id="session-1",
+            message_count=1,
+            last_message_at="2026-12-05T09:00:00+00:00",
+            auto_commit_policy=original_policy,
+        ),
+    )
+    scheduler = MagicMock(spec=ExpiryScheduler)
+    session = Session(
+        viking_fs=cast(VikingFS, viking_fs),
+        session_id="session-1",
+        session_uri=session_uri,
+        expiry_reporter=SessionExpiryAdapter(scheduler),
+    )
+
+    state_at_report: list[tuple[int, int]] = []
+
+    async def record_report(_registration):
+        saved_meta = json.loads(viking_fs.files[viking_fs.meta_uri])
+        state_at_report.append(
+            (
+                saved_meta["auto_commit_policy"]["idle_timeout_seconds"],
+                viking_fs._async_agfs.released,
+            )
+        )
+
+    scheduler.report.side_effect = record_report
+    await session.update_config(auto_commit_policy={"idle_timeout_seconds": 300})
+
+    assert state_at_report == [(300, 0)]
+    scheduler.report.assert_awaited_once_with(
+        ExpiryRegistration(
+            identity=ItemIdentity(
+                "session", session.ctx.account_id, session.ctx.user.user_id, "session-1"
+            ),
+            due_at_ms=1796461500000,
+            timeout_seconds=300,
+            mode=ExpiryMode.IDLE_ONESHOT,
+        )
+    )
+    await session.update_config(event_search_tags=["channel=app"])
+    await session.update_config(auto_commit_policy={"pending_token_threshold": 0})
+    assert scheduler.report.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("message_count", [0, 1])
+async def test_enabling_idle_policy_saves_config_when_no_report_can_complete(message_count):
+    session_uri = "viking://user/default/sessions/session-1"
+    viking_fs = _MetaVikingFS(
+        session_uri,
+        SessionMeta(
+            session_id="session-1",
+            message_count=message_count,
+            last_message_at="2026-12-05T09:00:00+00:00",
+        ),
+    )
+    scheduler = MagicMock(spec=ExpiryScheduler)
+    scheduler.report.side_effect = RuntimeError("expiry unavailable")
+    session = Session(
+        viking_fs=cast(VikingFS, viking_fs),
+        session_id="session-1",
+        session_uri=session_uri,
+        expiry_reporter=SessionExpiryAdapter(scheduler),
+    )
+
+    await session.update_config(auto_commit_policy={"idle_timeout_seconds": 300})
+
+    saved_meta = json.loads(viking_fs.files[viking_fs.meta_uri])
+    assert saved_meta["auto_commit_policy"]["idle_timeout_seconds"] == 300
+    assert scheduler.report.await_count == message_count
