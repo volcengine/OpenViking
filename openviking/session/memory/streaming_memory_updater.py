@@ -122,6 +122,7 @@ class MemoryUpdateRequest:
     isolation_options: dict[str, Any] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
     memory_registry: MemoryTypeRegistry | None = None
+    offline_models: bool = False
 
 
 @dataclass(slots=True)
@@ -558,11 +559,15 @@ class StreamingMemoryUpdater:
         reason: str,
     ) -> StreamingMemoryUpdateResult:
         from openviking.observability.reporting.facts import bind_memory_batch
+        from openviking.utils.model_aimd import model_admission_scope
 
         # The shared timer can retain a previous commit's root. Only this
         # batch's persisted request metadata is evidence of Task ownership.
-        with bind_memory_batch(
-            requests[0].ctx, [request.metadata.get("task_id") for request in requests]
+        with (
+            bind_memory_batch(
+                requests[0].ctx, [request.metadata.get("task_id") for request in requests]
+            ),
+            model_admission_scope(any(request.offline_models for request in requests)),
         ):
             return await self._process_group_batch(group_key, requests, reason)
 
@@ -1942,6 +1947,7 @@ def clone_memory_update_request(
         isolation_options=dict(request.isolation_options or {}),
         metadata=dict(request.metadata or {}),
         memory_registry=request.memory_registry,
+        offline_models=request.offline_models,
     )
 
 

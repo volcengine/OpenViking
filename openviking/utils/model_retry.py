@@ -200,8 +200,14 @@ def _retry_limit(
     is_retryable: Callable[[Exception], bool],
     model_errors_only: bool,
 ) -> int:
-    from openviking.utils.model_aimd import all_routes_rate_limited, skip_rate_limit_backoff
+    from openviking.utils.model_aimd import (
+        ModelRecoveryExhausted,
+        all_routes_rate_limited,
+        skip_rate_limit_backoff,
+    )
 
+    if isinstance(error, ModelRecoveryExhausted):
+        return 0
     if skip_rate_limit_backoff.get() and all_routes_rate_limited(error):
         return 0
     model_error = model_error_from_exception(error)
