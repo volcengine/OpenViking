@@ -2996,62 +2996,34 @@ mod tests {
             );
         }
 
-        let fixture = tempfile::tempdir().unwrap();
-        let dump = fixture.path().join("dump");
-        let archive = fixture.path().join("dump.ovpack");
-        let manifest_name = "full-dump.json";
+        let dir = tempfile::tempdir().unwrap();
+        let (dump, archive) = (dir.path().join("dump"), dir.path().join("dump.ovpack"));
         let part_name = "accounts/acme/data/part-0001.ovpack";
-        let part = b"account data";
-        let manifest = json!({
-            "kind": "openviking.full-dump", "version": 1,
-            "files": { (part_name): {"size": part.len()} }
-        })
-        .to_string();
+        let manifest = json!({"kind": "openviking.full-dump", "version": 1, "files": {(part_name): {"size": 12}}}).to_string();
         std::fs::create_dir_all(dump.join("accounts/acme/data")).unwrap();
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
-        for (name, bytes) in [(manifest_name, manifest.as_bytes()), (part_name, part)] {
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, bytes) in [("full-dump.json", manifest.as_bytes()), (part_name, b"account data")] {
             std::fs::write(dump.join(name), bytes).unwrap();
-            zip.start_file(
-                name,
-                zip::write::SimpleFileOptions::default()
-                    .compression_method(zip::CompressionMethod::Stored),
-            )
-            .unwrap();
+            zip.start_file(name, stored).unwrap();
             zip.write_all(bytes).unwrap();
         }
         zip.finish().unwrap();
 
-        for source in [archive, dump.join(manifest_name), dump] {
-            // Serve two uploads and one submission; any polling request will fail.
+        for source in [archive, dump.join("full-dump.json"), dump] {
             let responses = [
-                json!({"temp_file_id": "shared_manifest"}),
-                json!({"temp_file_id": "shared_part"}),
-                json!({"task_id": "restore", "status": "accepted"}),
+                r#"{"status":"ok","result":{"temp_file_id":"shared_m"}}"#,
+                r#"{"status":"ok","result":{"temp_file_id":"shared_p"}}"#,
+                r#"{"status":"ok","result":{"task_id":"restore","status":"accepted"}}"#,
             ]
-            .map(|result| {
-                (
-                    json!({"status": "ok", "result": result})
-                        .to_string()
-                        .into_bytes(),
-                    std::time::Duration::ZERO,
-                )
-            });
+            .map(|body| (body.as_bytes().to_vec(), std::time::Duration::ZERO));
             let (url, server) = spawn_pack_download_server(responses.into()).await;
-            let client = HttpClient::new(
-                url,
-                Some("root-key".into()),
-                None,
-                None,
-                None,
-                5.0,
-                false,
-                None,
+            let client = HttpClient::new(url, Some("root-key".into()), None, None, None, 5.0, false, None);
+            assert_eq!(
+                client.restore_full_dump(source.to_str().unwrap()).await.unwrap(),
+                json!({"task_id": "restore", "status": "accepted"})
             );
-            let result = client
-                .restore_full_dump(source.to_str().unwrap())
-                .await
-                .unwrap();
-            assert_eq!(result, json!({"task_id": "restore", "status": "accepted"}));
             server.await.unwrap();
         }
     }
