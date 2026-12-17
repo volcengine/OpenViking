@@ -71,19 +71,7 @@ Dedicated sections below cover `embedding`, `vlm`, `query_planner`, `rerank`, `r
 
 ## Model Configuration
 
-### Volcengine Ark / BytePlus ModelArk Endpoints and Default Models
-
-Before configuring, activate your models in the [Volcano Ark Model Console](https://console.volcengine.com/ark/region:ark+cn-beijing/model) and create a key in [API Key Management](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey) (or run `openviking-server init` for browser sign-in — see [Cloud Providers](../../operate/deployment/cloud-providers.md)). See [Ark Model Releases](https://docs.volcengine.com/docs/ark/model-release-announcement?lang=zh) and [Ark Vectorization Docs](https://docs.volcengine.com/docs/ark/vectorization?lang=zh) for available models and dimensions.
-
-| Plan / Mode | `api_base` | Default Embedding Model | Default VLM Model |
-|---|---|---|---|
-| Volcengine Ark Pay-as-you-go | `https://ark.cn-beijing.volces.com/api/v3` | `doubao-embedding-vision-251215` | `doubao-seed-2-1-lite-260915` |
-| Volcengine Ark Agent Plan | `https://ark.cn-beijing.volces.com/api/plan/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
-| Volcengine Ark Coding Plan | `https://ark.cn-beijing.volces.com/api/coding/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
-| BytePlus ModelArk Pay-as-you-go | `https://ark.ap-southeast.bytepluses.com/api/v3` | `skylark-embedding-vision-251215` | `seed-2-0-lite-260428` |
-| BytePlus Coding Plan | `https://ark.ap-southeast.bytepluses.com/api/coding/v3` | `skylark-embedding-vision` | `dola-seed-2.0-lite` |
-
-> Subscription plans must use their dedicated plan endpoint and undated model IDs; calling `/api/v3` bills pay-as-you-go instead of consuming plan quota.
+`embedding`, `vlm`, `query_planner`, and `rerank` share core fields such as `provider`, `model`, `api_base`, `api_key`, `extra_headers`, and `timeout`. Examples below default to Volcengine Ark — activate models in the [Volcano Ark Model Console](https://console.volcengine.com/ark/region:ark+cn-beijing/model) and create keys in [API Key Management](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey) (see [Cloud Providers](../../operate/deployment/cloud-providers.md) for pay-as-you-go, Agent Plan, Coding Plan, and BytePlus ModelArk endpoints and default model IDs).
 
 **Ordered Credential Failover (`credentials`)**: `vlm`, `query_planner`, and `embedding.{dense,sparse,hybrid}` support an ordered `credentials` array (index `0` has highest priority; omitted `model` inherits parent; unsupported on `rerank`):
 

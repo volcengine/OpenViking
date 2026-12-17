@@ -87,7 +87,7 @@ openviking-server init --config /tmp/openviking-volcengine-test/ov.conf
 关键字段说明（完整字段见[服务端配置](../../reference/config/server.md)）：
 
 - `provider`：固定填 `"volcengine"`。
-- `api_base`：北京地域默认为 `https://ark.cn-beijing.volces.com/api/v3`；其他地域请从方舟控制台复制完整地址，勿仅替换域名中的地域名。
+- `api_base`：北京地域默认为 `https://ark.cn-beijing.volces.com/api/v3`（订阅套餐对应 `/api/plan/v3` 或 `/api/coding/v3`，请求 `/api/v3` 会按量计费而不扣减套餐额度）；其他地域请从方舟控制台复制完整地址。BytePlus ModelArk 使用 `https://ark.ap-southeast.bytepluses.com/api/v3`（Coding Plan `/api/coding/v3`，模型 `skylark-embedding-vision-251215` / `seed-2-0-lite-260428`，套餐去日期后缀）。
 - `model`：示例中的 `doubao-seed-2-1-lite-260915` 与 `doubao-embedding-vision-251215` 为按量付费参考版本（订阅套餐使用上表无日期后缀模型名），最新可用模型见[方舟模型发布记录](https://docs.volcengine.com/docs/ark/model-release-announcement?lang=zh)。
 - `embedding.dense.dimension` 与 `input`：须与模型输出维度及输入模态（`"multimodal"` 或 `"text"`）一致，见[方舟向量化文档](https://docs.volcengine.com/docs/ark/vectorization?lang=zh)。对存量数据更换 Embedding 模型前需评估索引重建。
 

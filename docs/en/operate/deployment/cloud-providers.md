@@ -87,7 +87,7 @@ Merge the `vlm` and `embedding` blocks into `~/.openviking/ov.conf` (preserving 
 Key fields (see [Server Configuration](../../reference/config/server.md) for all model options):
 
 - `provider`: `"volcengine"`
-- `api_base`: Beijing default is `https://ark.cn-beijing.volces.com/api/v3`. For other regions, copy the exact endpoint from the Ark console instead of guessing hostnames.
+- `api_base`: Beijing default is `https://ark.cn-beijing.volces.com/api/v3` (subscription plans use `/api/plan/v3` or `/api/coding/v3` — calling `/api/v3` bills pay-as-you-go instead of plan quota). For other regions, copy the exact endpoint from the Ark console. BytePlus ModelArk uses `https://ark.ap-southeast.bytepluses.com/api/v3` (Coding Plan `/api/coding/v3`, models `skylark-embedding-vision-251215` / `seed-2-0-lite-260428`, undated for plans).
 - `model`: Example IDs above (`doubao-seed-2-1-lite-260915` and `doubao-embedding-vision-251215`) are pay-as-you-go reference versions (subscription plans use the undated names in the table above); check [Ark Model Releases](https://docs.volcengine.com/docs/ark/model-release-announcement?lang=zh) for current availability.
 - `embedding.dense.dimension` and `input`: Must match the model's output dimension and modality (`"multimodal"` or `"text"`; see [Ark Vectorization Docs](https://docs.volcengine.com/docs/ark/vectorization?lang=zh)). Changing embedding models on existing data requires re-indexing.
 

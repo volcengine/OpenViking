@@ -71,19 +71,7 @@ OpenViking 服务端启动时读取 JSON 配置文件 `ov.conf`。首次配置�
 
 ## 模型配置
 
-### 火山方舟 / BytePlus ModelArk 端点与默认模型
-
-配置前请在[火山方舟模型管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/model)开通对应模型并在 [API Key 管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey)创建密钥（也可用 `openviking-server init` 一键授权，详见[云服务接入](../../operate/deployment/cloud-providers.md)）。最新模型与向量化说明见[方舟模型发布记录](https://docs.volcengine.com/docs/ark/model-release-announcement?lang=zh)与[向量化文档](https://docs.volcengine.com/docs/ark/vectorization?lang=zh)。
-
-| 接入方式 | `api_base` | 默认 Embedding 模型 | 默认 VLM 模型 |
-|---|---|---|---|
-| 火山方舟按量付费 | `https://ark.cn-beijing.volces.com/api/v3` | `doubao-embedding-vision-251215` | `doubao-seed-2-1-lite-260915` |
-| 火山方舟 Agent Plan | `https://ark.cn-beijing.volces.com/api/plan/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
-| 火山方舟 Coding Plan | `https://ark.cn-beijing.volces.com/api/coding/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
-| BytePlus ModelArk 按量付费 | `https://ark.ap-southeast.bytepluses.com/api/v3` | `skylark-embedding-vision-251215` | `seed-2-0-lite-260428` |
-| BytePlus Coding Plan | `https://ark.ap-southeast.bytepluses.com/api/coding/v3` | `skylark-embedding-vision` | `dola-seed-2.0-lite` |
-
-> 订阅套餐必须使用对应的套餐端点与无日期后缀模型名；请求 `/api/v3` 会按量计费而不扣减套餐额度。
+`embedding`、`vlm`、`query_planner` 与 `rerank` 共用 `provider`、`model`、`api_base`、`api_key`、`extra_headers`、`timeout` 等基础字段。默认示例以火山方舟为主，开通模型与创建密钥见[火山方舟模型管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/model)与 [API Key 管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey)（按量 / Agent Plan / Coding Plan 与 BytePlus ModelArk 端点及默认模型对照见[云服务接入](../../operate/deployment/cloud-providers.md)）。
 
 **主备凭据故障转移（`credentials`）**：`vlm`、`query_planner` 与 `embedding.{dense,sparse,hybrid}` 均支持有序 `credentials` 数组（索引 `0` 优先级最高；省略 `model` 继承父级；Rerank 不支持）：
 
