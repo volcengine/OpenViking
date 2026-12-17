@@ -74,7 +74,7 @@ function autoAnsweringOpencode(spawns, { defaultModel = 'volcengine-ark/ep-defau
 }
 
 // An `agy acp` child that answers its own handshake, with agy's model calls.
-function autoAnsweringAgy(spawns, { defaultModel = 'gemini-3.8-flash-low' } = {}) {
+function autoAnsweringAgy(spawns, { defaultModel = 'gemini-3.8-flash-low', models = [defaultModel, 'gemini-3.8-flash-high'] } = {}) {
   return () => {
     const child = new EventEmitter();
     child.pid = 987_654_500 + spawns.length;
@@ -94,7 +94,6 @@ function autoAnsweringAgy(spawns, { defaultModel = 'gemini-3.8-flash-low' } = {}
     child.requests = [];
     const send = (frame) => setImmediate(() => child.stdout.emit('data', `${JSON.stringify({ jsonrpc: '2.0', ...frame })}\n`));
     const answer = (id, result) => send({ id, result });
-    const models = [defaultModel, 'gemini-3.8-flash-high'];
     child.stdin.write = (line) => {
       const message = JSON.parse(line);
       if (message.method) child.requests.push(message);
@@ -515,6 +514,7 @@ describe('global Codex/Claude hard switch', () => {
     // Existing database previously running agy without a persisted agy_model.
     store.initializeCognition('agy', 'token-before-restart');
     const spawns = [];
+    const availableModels = ['gemini-3.8-flash-low', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-high'];
     const startWith = async (initialModel) => {
       const config = {
         agyBin: 'agy', agyModel: '', initialModel, workspace: directory, dataDir: directory,
@@ -523,7 +523,9 @@ describe('global Codex/Claude hard switch', () => {
       };
       const runtime = new AgentRuntime(config, store, quietLogger, {
         agyFactory: (options) => new SessionRuntime(config, store, quietLogger, {
-          ...options, spawn: autoAnsweringAgy(spawns, { defaultModel: 'gemini-3.8-flash-low' }), startStabilityMs: 1,
+          ...options,
+          spawn: autoAnsweringAgy(spawns, { defaultModel: 'gemini-3.8-flash-low', models: availableModels }),
+          startStabilityMs: 1,
         }, createAgyDriver),
       });
       await runtime.start();
@@ -537,29 +539,65 @@ describe('global Codex/Claude hard switch', () => {
       assert.equal(runtime.runtime, 'agy');
       assert.equal(runtime.model, 'gemini-3.8-flash-high');
       assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-high');
-      assert.equal(store.getSetting('agy_configured_model'), 'agy:gemini-3.8-flash-high');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
       assert.deepEqual(
         spawns.at(-1).requests.filter((m) => m.method === 'session/set_model').map((m) => m.params.modelId),
         ['gemini-3.8-flash-high'],
       );
       await runtime.stop();
 
-      // 2. Ordinary restart without changing config keeps a later /model choice from SQLite.
-      store.setSetting('agy_model', 'gemini-3.8-flash-low');
+      // 2. Ordinary restart without changing config keeps a later /model choice from SQLite
+      //    (distinct from both CLI default and configured model), including equivalent alias spellings.
+      store.setSetting('agy_model', 'gemini-3.8-flash-medium');
       runtime = await startWith('agy:gemini-3.8-flash-high');
-      assert.equal(runtime.model, 'gemini-3.8-flash-low');
-      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-low');
+      assert.equal(runtime.model, 'gemini-3.8-flash-medium');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-medium');
+      assert.deepEqual(
+        spawns.at(-1).requests.filter((m) => m.method === 'session/set_model').map((m) => m.params.modelId),
+        ['gemini-3.8-flash-medium'],
+      );
       await runtime.stop();
 
-      // 3. Switching config back to bare runtime clears the tracked selector so re-pinning applies again.
+      runtime = await startWith('antigravity:gemini-3.8-flash-high');
+      assert.equal(runtime.model, 'gemini-3.8-flash-medium');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-medium');
+      assert.deepEqual(
+        spawns.at(-1).requests.filter((m) => m.method === 'session/set_model').map((m) => m.params.modelId),
+        ['gemini-3.8-flash-medium'],
+      );
+      await runtime.stop();
+
+      // 3. Changing explicit model on the same runtime (agy:A -> agy:B) applies the new model.
+      runtime = await startWith('agy:gemini-3.8-flash-low');
+      assert.equal(runtime.model, 'gemini-3.8-flash-low');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-low');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-low');
+      await runtime.stop();
+
+      // 4. Switching config back to bare runtime clears the tracked selector so re-pinning applies again.
+      store.setSetting('agy_model', 'gemini-3.8-flash-medium');
       runtime = await startWith('agy');
-      assert.equal(store.getSetting('agy_configured_model'), '');
+      assert.equal(store.getSetting('configured_model'), '');
       await runtime.stop();
 
       runtime = await startWith('agy:gemini-3.8-flash-high');
       assert.equal(runtime.model, 'gemini-3.8-flash-high');
       assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-high');
-      assert.equal(store.getSetting('agy_configured_model'), 'agy:gemini-3.8-flash-high');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+      await runtime.stop();
+
+      // 5. Unsetting OV_SUPERAGENT_MODEL (empty string) also clears configured_model so re-pinning applies again.
+      store.setSetting('agy_model', 'gemini-3.8-flash-medium');
+      runtime = await startWith('');
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(runtime.model, 'gemini-3.8-flash-medium');
+      assert.equal(store.getSetting('configured_model'), '');
+      await runtime.stop();
+
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.model, 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
     } finally {
       await runtime?.stop();
       store.close();
@@ -587,7 +625,132 @@ describe('global Codex/Claude hard switch', () => {
       assert.equal(runtime.runtime, 'agy');
       assert.equal(startedModel, 'gemini-4-hydrogen-low');
       assert.equal(store.getSetting('agy_model'), 'gemini-4-hydrogen-low');
-      assert.equal(store.getSetting('agy_configured_model'), 'agy:gemini-4-hydrogen-low');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-4-hydrogen-low');
+    } finally {
+      await runtime.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('clears configured_model on persistent cross-runtime switches and preserves it across automatic failover', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-cross-runtime-configured-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    let startedAgyModel;
+    const startWith = async (initialModel) => {
+      startedAgyModel = undefined;
+      const runtime = new AgentRuntime({ initialModel }, store, quietLogger, {
+        codexFactory: (options) => fakeRuntime('codex', options),
+        agyFactory: (options) => {
+          startedAgyModel = options.model;
+          return fakeRuntime('agy', options);
+        },
+      });
+      await runtime.start();
+      return runtime;
+    };
+
+    let runtime = null;
+    try {
+      // Initial start with explicit agy model, then user picks another model via /model.
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+      store.setSetting('agy_model', 'gemini-3.8-flash-medium');
+
+      // Automatic failover (persistPreference: false) must NOT clear configured_model,
+      // so recovering back to agy on restart preserves the user's /model choice.
+      await runtime.transition({ kind: 'select-runtime', runtime: 'codex', persistPreference: false });
+      assert.equal(runtime.runtime, 'codex');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+      await runtime.stop();
+
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(startedAgyModel, 'gemini-3.8-flash-medium');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-medium');
+
+      // User /runtime codex (persistPreference: true) clears configured_model,
+      // so later returning to agy:gemini-3.8-flash-high via manifest applies it again.
+      await runtime.transition({ kind: 'select-runtime', runtime: 'codex', persistPreference: true });
+      assert.equal(runtime.runtime, 'codex');
+      assert.equal(store.getSetting('configured_model'), '');
+      await runtime.stop();
+
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(startedAgyModel, 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+      await runtime.stop();
+
+      // Reconciling via manifest to bare "codex:" also clears configured_model,
+      // so returning to agy:gemini-3.8-flash-high later applies it instead of reading stale agy_model.
+      store.setSetting('agy_model', 'gemini-3.8-flash-medium');
+      runtime = await startWith('codex:');
+      assert.equal(runtime.runtime, 'codex');
+      assert.equal(store.getSetting('configured_model'), '');
+      await runtime.stop();
+
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(startedAgyModel, 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+    } finally {
+      await runtime?.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('does not persist model or configured_model when starting an explicit configured model fails', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-configured-model-fail-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    store.initializeCognition('agy', 'token-before-restart');
+    store.setSetting('agy_model', 'gemini-3.8-flash-medium');
+    store.setSetting('configured_model', 'agy:gemini-3.8-flash-high');
+    const runtime = new AgentRuntime({
+      initialModel: 'agy:nonexistent-model',
+    }, store, quietLogger, {
+      agyFactory: (options) => {
+        const backend = fakeRuntime('agy', options);
+        backend.start = async () => {
+          throw new Error('Unknown model ID: nonexistent-model');
+        };
+        return backend;
+      },
+    });
+    try {
+      await assert.rejects(() => runtime.start(), /Unknown model ID: nonexistent-model/);
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-medium');
+      assert.equal(store.getSetting('configured_model'), 'agy:gemini-3.8-flash-high');
+    } finally {
+      await runtime.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('falls back to legacy dsh_configured_model and compares normalized selectors', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-legacy-dsh-configured-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    store.initializeCognition('dsh', 'token-before-restart');
+    store.setSetting('dsh_model', 'deepseek-official/deepseek-chat');
+    store.setSetting('dsh_configured_model', 'dsh:deepseek-flash');
+    let passedModel;
+    const runtime = new AgentRuntime({
+      initialModel: 'dsh:deepseek-official/deepseek-flash',
+    }, store, quietLogger, {
+      dshFactory: (options) => {
+        passedModel = options.model;
+        return fakeRuntime('dsh', options);
+      },
+    });
+    try {
+      await runtime.start();
+      assert.equal(passedModel, undefined);
+      assert.equal(store.getSetting('dsh_model'), 'deepseek-official/deepseek-chat');
+      assert.equal(store.getSetting('configured_model'), 'dsh:deepseek-official/deepseek-flash');
     } finally {
       await runtime.stop();
       store.close();

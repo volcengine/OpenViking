@@ -50,6 +50,15 @@ function selectorNamesModel(value) {
   return !isDirectRuntimeAlias(raw);
 }
 
+const CONFIGURED_MODEL_KEY = 'configured_model';
+const LEGACY_DSH_CONFIGURED_MODEL_KEY = 'dsh_configured_model';
+
+function normalizeConfiguredSelector(value) {
+  if (!selectorNamesModel(value)) return '';
+  const target = resolveRuntimeModelTarget(String(value).trim());
+  return target.model ? `${target.runtime}:${target.model}` : '';
+}
+
 // The provider route a model id is on. The first slash splits it: a route name
 // cannot contain one while a model id may (dsh's `openrouter/deepseek/deepseek-chat`).
 function routeOf(model) {
@@ -192,20 +201,29 @@ export class AgentRuntime {
     // Apply an explicitly changed configured model once for any runtime, after
     // setup/console or the manifest saved it. Ordinary restarts keep later
     // /model choices from SQLite.
-    const configuredModelKey = `${freshTarget.runtime}_configured_model`;
+    const storedConfiguredRaw = this.store.getSetting?.(CONFIGURED_MODEL_KEY);
+    const previousConfiguredRaw = storedConfiguredRaw !== null && storedConfiguredRaw !== undefined
+      ? storedConfiguredRaw
+      : (this.store.getSetting?.(LEGACY_DSH_CONFIGURED_MODEL_KEY) ?? '');
+    const previousConfiguredModel = normalizeConfiguredSelector(previousConfiguredRaw);
     const explicitConfiguredModel = selectorNamesModel(configuredSelector);
-    const changedConfiguredModel = explicitConfiguredModel
-      && this.store.getSetting?.(configuredModelKey) !== configuredSelector;
+    const normalizedConfiguredModel = explicitConfiguredModel
+      ? normalizeConfiguredSelector(configuredSelector)
+      : '';
+    const changedConfiguredModel = Boolean(normalizedConfiguredModel)
+      && previousConfiguredModel !== normalizedConfiguredModel;
     const commitConfiguredModel = () => {
       if (changedConfiguredModel) {
         const write = () => {
           this.store.setSetting?.(`${freshTarget.runtime}_model`, freshTarget.model);
-          this.store.setSetting?.(configuredModelKey, configuredSelector);
+          this.store.setSetting?.(CONFIGURED_MODEL_KEY, normalizedConfiguredModel);
         };
         if (this.store.transaction) this.store.transaction(write);
         else write();
-      } else if (configuredSelector && !explicitConfiguredModel && this.store.getSetting?.(configuredModelKey)) {
-        this.store.setSetting?.(configuredModelKey, '');
+      } else if (explicitConfiguredModel && storedConfiguredRaw == null && previousConfiguredRaw) {
+        this.store.setSetting?.(CONFIGURED_MODEL_KEY, normalizedConfiguredModel);
+      } else if (!explicitConfiguredModel && previousConfiguredRaw) {
+        this.store.setSetting?.(CONFIGURED_MODEL_KEY, '');
       }
     };
     const freshCognition = this.store.hasCognitionRuntime?.() === false;
@@ -994,6 +1012,9 @@ export class AgentRuntime {
         expectedRuntime: cognition.runtime,
         expectedAuthorityToken: cognition.authorityToken,
       });
+      if (target.persistPreference !== false) {
+        this.store.setSetting?.(CONFIGURED_MODEL_KEY, '');
+      }
       staged.activate({ catchUp: true });
       this.backend = staged;
       this._settleIdle();
