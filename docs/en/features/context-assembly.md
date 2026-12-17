@@ -58,6 +58,28 @@ Pick a preset via `purpose` or supply custom `quotas` across all six context buc
 - Supplying explicit `quotas` overrides `purpose` and `limit`.
 - Skill packages collapse into a single `<package-root>/SKILL.md` entry before quota and dedup checks so auxiliary files do not consume duplicate slots.
 
+### System-Level Custom Quotas (`context_quotas.json`) {#system-context-quotas}
+
+An account `ADMIN` or `ROOT` can declare account-wide purpose profiles in `viking://system/strategy/search/context_quotas.json`, including custom buckets pointing at shared knowledge such as `team_experiences` from [Team Experience Compilation](team-experiences.md):
+
+```json
+{
+  "default": {
+    "events": { "uri": ["viking://~/memories/events"], "limit": 5 },
+    "team_experiences": {
+      "uri": ["viking://resources/team-experiences/"],
+      "limit": 3,
+      "min_score": 0.2
+    }
+  }
+}
+```
+
+Key rules:
+- **Lookup order**: exact `purpose` match → `default` → built-in six buckets. Per-request `quotas` and `score_threshold` take precedence over the file.
+- **Bounds**: up to `20` buckets per profile, `limit` capped at `50`, optional `min_score` in `[0.0, 1.0]`, max file size `64 KiB`; `uri` accepts `viking://~/` and path variables, and skips any `viking://system/...` target.
+- **Permissions and caching**: writable by `ADMIN` and `ROOT` only (readable by all roles); cached per account for `30s` and invalidated immediately on write or delete.
+
 ## Token Budgets and Graceful Tier Fallback
 
 `max_tokens` caps the assembled payload (`64`–`32000`; CJK characters ≥ `0x3000` count as 1.5 tokens and other characters as `len / 4`):

@@ -11,6 +11,7 @@ description: Create named ov compile configurations, advance incremental baselin
 | Route | Runtime | Typical Outputs | Guide |
 | --- | --- | --- | --- |
 | **Skill-based compilation** | Compile Runtime (VikingBot) + named incremental configs | LLM Wiki, Knowledge Graph, Daily Report, Knowledge Distillation | [Compile Workflows](compile-workflows.md) |
+| **Team experience compilation** | `GLOBAL` role + `GLOBAL_POLICY.md` consent + `context_quotas.json` | Account-shared team knowledge (`viking://resources/team-experiences/`) | [Team Experience Compilation](team-experiences.md) |
 | **Memory consolidation (`memory`)** | In-process one-off execution (no VikingBot needed) | In-place dedup, merge, split, and compaction under `memories/` | [Memory Consolidation](memory-consolidation.md) |
 
 For the full HTTP contract, scheduling options, and task schema, see [Agents and Bot API](../reference/api/agents-and-bot.md) and [System and Ops API](../reference/api/system-and-ops.md).
@@ -95,6 +96,7 @@ Skills such as `llm-wiki` invoke helper scripts (e.g. `scripts/write_wiki.py`). 
 ## Related Documentation
 
 - [Compile Workflows](compile-workflows.md) — LLM Wiki, Knowledge Graph, Daily Report, and Knowledge Distillation recipes
+- [Team Experience Compilation](team-experiences.md) — `GLOBAL` role, `GLOBAL_POLICY.md`, and `context_quotas.json` team recall loop
 - [Memory Consolidation](memory-consolidation.md) — In-process memory cleanup with `ov compile memory`
 - [Skills](skills.md) — Authoring and installing custom compile Skills
 - [Agents and Bot API](../reference/api/agents-and-bot.md) — Compile create/run/schedule HTTP contract

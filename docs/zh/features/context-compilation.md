@@ -11,6 +11,7 @@ description: 使用 ov compile 创建命名编译配置、推进增量基线、�
 | 编译路径 | 运行方式 | 典型产物 | 详情指南 |
 | --- | --- | --- | --- |
 | **Skill 知识编译** | Compile Runtime（VikingBot）+ 命名配置 + 增量基线 | LLM Wiki、知识图谱、日报、跨库知识蒸馏 | [知识编译场景](compile-workflows.md) |
+| **团队经验编译** | `GLOBAL` 角色 + `GLOBAL_POLICY.md` 授权 + `context_quotas.json` | 账号共享团队经验（`viking://resources/team-experiences/`） | [团队经验编译](team-experiences.md) |
 | **记忆整理（`memory`）** | 服务端进程内一次性就地执行（无需 VikingBot） | `memories/` 去重、合并、拆分与精简 | [记忆整理](memory-consolidation.md) |
 
 完整 HTTP 接口、定时计划与任务字段见[Agent 与 Bot API](../reference/api/agents-and-bot.md) 和[系统与运维 API](../reference/api/system-and-ops.md)。
@@ -95,6 +96,7 @@ ov compile update research-summary --auto-update true
 ## 相关文档
 
 - [知识编译场景](compile-workflows.md) — LLM Wiki、知识图谱、日报与跨库知识蒸馏实操
+- [团队经验编译](team-experiences.md) — `GLOBAL` 角色、`GLOBAL_POLICY.md` 与 `context_quotas.json` 全员召回闭环
 - [记忆整理](memory-consolidation.md) — 使用 `ov compile memory` 进程内就地整理已有记忆
 - [技能管理](skills.md) — 编写与安装自定义编译 Skill
 - [Agent 与 Bot API](../reference/api/agents-and-bot.md) — Compile 创建、运行与定时计划接口

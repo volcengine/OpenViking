@@ -31,16 +31,14 @@ Within an OpenViking account, **upstreams** and **context profiles** are shared 
 
 | Term | Meaning |
 | --- | --- |
-| **Upstream** | A configured model endpoint and its credential; each upstream speaks one of the three APIs. See [Upstreams](studio-management.md#upstreams). |
-| **Context profile** | Named memory policy (recall budgets, saving/commit rules, compaction, OpenViking tools, secret sealing); each gateway key uses one. See [Context profiles](studio-management.md#context-profiles). |
-| **Gateway key** | Client credential (`ovgw_…`) replacing the provider API key; binds one OpenViking user, one context profile, and selected upstreams. See [Gateway keys](studio-management.md#gateway-keys). |
-| **OpenViking API key** | Your OpenViking user key; signs you in to Studio and determines the account/user identity used for memory reads and writes. |
-| **Gateway management key** | Optional deployment secret (`ovgm_…`); when set, only requests carrying it can modify upstreams and context profiles. See [Gateway management key](operations.md#gateway-management-key). |
-| **Conversation** | Requests treated as one chat; keeps its initial context profile and upstream, and writes turns to one OpenViking session until resynced. |
-| **Recall** | Searching OpenViking for memory relevant to a new user message and appending it to that message. |
-| **Saving & commit** | Writing each finished turn to an OpenViking session immediately, then committing the session so OpenViking archives messages and extracts memories in the background. |
-| **Compaction** | Asking the same model to summarize earlier history when a conversation nears its context window. See [Long conversations](connect-clients.md#long-conversations). |
-| **OpenViking tools** | Server-provided `openviking_*` tools executed by the gateway during model replies. See [Built-in OpenViking tools](connect-clients.md#openviking-tools). |
+| **Upstream** | Model endpoint and credential; one protocol per upstream ([Upstreams](studio-management.md#upstreams)). |
+| **Context profile** | Named recall, saving, compaction, tool, and sealing policy bound to a key ([Profiles](studio-management.md#context-profiles)). |
+| **Gateway key** | Client credential (`ovgw_…`) binding one user, one profile, and selected upstreams ([Keys](studio-management.md#gateway-keys)). |
+| **OpenViking API key** | User's own OpenViking key for Studio sign-in and memory read/write identity. |
+| **Gateway management key** | Optional deployment secret (`ovgm_…`) gating upstream and profile edits ([Management key](operations.md#gateway-management-key)). |
+| **Conversation** | Requests matched to one chat; keeps its initial profile and upstream until resynced. |
+| **Recall / Save / Compaction** | Inject relevant memory on new user messages; write finished turns to OpenViking for commit; summarize earlier history near the context limit ([Long conversations](connect-clients.md#long-conversations)). |
+| **OpenViking tools** | `openviking_*` tools executed inside the gateway during replies ([Built-in tools](connect-clients.md#openviking-tools)). |
 
 ## Architecture and turn lifecycle {#how-it-works}
 
@@ -94,14 +92,9 @@ Because the client's history omits gateway additions, the gateway stores each in
 
 ### Saving and committing conversations {#saving-conversations}
 
-A finished turn is written to the conversation's `gateway-…` session as soon as its reply completes (intermediate replies that ask the client to run client tools do not end the turn; the final reply saves the entire turn including client tool calls and results). Gateway additions and client noise such as `<system-reminder>` are stripped before saving; sub-agent, housekeeping, and token-count requests are not saved (except history preceding a Claude Code or Codex mid-turn compaction request).
+Finished turns write to the conversation's `gateway-…` session as soon as the final reply completes (including client tool calls and results), stripping gateway blocks and noise like `<system-reminder>`. Sub-agent, housekeeping, and token-count requests are not saved (except history before Claude Code / Codex mid-turn compaction). Edits and retries keep writing to the same session; only [Resync conversation](studio-management.md#saving-status) starts a new one. Failed saves backfill on the next finished turn if history is resent unchanged.
 
-If a client edits/regenerates a message or compacts history, saving continues in the same OpenViking session starting from the turn's latest user message; only [Resync conversation](studio-management.md#saving-status) starts a new session. Each finished turn is attempted once — failed saves are not retried in the background, and are recovered by the next finished turn if the history is resent unchanged.
-
-Saved messages become long-term memories only after the session is **committed**:
-
-- **Gateway-managed commit (default)**: works with any OpenViking server. Commits immediately when uncommitted tokens reach **Commit after** (default 100,000 tokens, keeping **Keep recent messages** = 10), or commits everything left after **Commit when idle for** (default 1,800 seconds). Idle due times are stored in gateway storage and checked every minute by any replica, surviving restarts.
-- **OpenViking auto-commit (`openviking_auto_commit: true`)**: writes the profile's commit thresholds into the session's `auto_commit_policy` and delegates commits to OpenViking (requires `memory.session_auto_commit.enabled: true` on the server for idle commits, with a 300 s minimum).
+By default, **gateway-managed commit** commits at **Commit after** (100,000 tokens, keeping 10 recent messages) or **Commit when idle for** (1,800 s). Set `openviking_auto_commit: true` to delegate commits to OpenViking (see [Save conversations and commit modes](studio-management.md#save-conversations)).
 
 ### Behaviors to expect {#behaviors-to-expect}
 
@@ -128,16 +121,9 @@ Choose **Gateway** for clients without plugins, central team management, or buil
 
 ### When both are in use {#when-both-are-in-use}
 
-When a request shows signs of an OpenViking plugin, the gateway steps aside for that conversation — stopping recall, turn saving, and gateway tools, and only forwarding requests. It recognizes:
+When a request carries an OpenViking plugin context block (`<openviking-context>` or legacy `<relevant-memories>`/`<memory-context>`/`<relevant-memory>`) or the `X-OpenViking-Plugin` header, the gateway steps aside to pass-through forwarding for that conversation (logged as **OpenViking plugin in use**; MCP tools alone only withhold duplicate gateway tools).
 
-- plugin context blocks such as `<openviking-context>` (used by shared-flow hosts including current OpenClaw and Hermes), plus legacy `<relevant-memories>`, `<memory-context>`, and `<relevant-memory>` blocks;
-- an explicit `X-OpenViking-Plugin` request header sent by plugin or app authors.
-
-The decision lasts for that conversation (start a new conversation without the plugin to use gateway context again), and Studio's request log marks it **OpenViking plugin in use**. OpenViking MCP tools alone do not trigger this bypass: the gateway keeps recalling and saving, and withholds only its own duplicate tools (**Not offered: The client already has OpenViking tools**).
-
-The [magpie plugin](../plugin-development.md) follows the same distinction between native plugins and MCP-only clients: a native plugin's context block or configured `nativeAgents` list stops magpie recall and capture for the whole session (tool names alone do not). Magpie does not expose request headers to plugins (so it cannot use `X-OpenViking-Plugin`) and ignores its own injected blocks and tags quoted as code. Because magpie's tool list is fixed at load time, disable magpie's duplicate tools in **Magpie Library** for any agent that also has an OpenViking plugin or MCP connection (recall and capture still work for MCP-only clients).
-
-Both the gateway and magpie have a detection gap before a native plugin emits its first context block (for example, when a new user's profile and recall are empty), so both integrations can capture those initial turns. Sending `X-OpenViking-Plugin` to the gateway or configuring magpie's `nativeAgents` avoids relying on that first block.
+Before a native plugin emits its first context block (e.g., empty initial recall), both sides can capture initial turns; send `X-OpenViking-Plugin` to avoid the gap (see [Plugin development](../plugin-development.md) for magpie's `nativeAgents` behavior).
 
 ## Quickstart {#quickstart}
 
@@ -224,15 +210,11 @@ SQLite runs hourly cleanup; Redis expires keys by TTL:
 | Stored request logs | 30 days (Redis caps at `request_log_limit`, default 10,000/account) | `log_retention_days` |
 | Responses upstream routing map | 30 days | `response_ttl_seconds` |
 
-An OpenViking key record is extended for a full `session_ttl_seconds` when a request arrives with less than half of the TTL remaining (and recreated on the next request if expired or evicted by Redis `volatile-lru`). With `openviking_auto_commit: true`, the record holds no key; a record saved earlier with a key drops it at its next renewal, or else expires with it. If `storage.kernel: redis` evicts conversation state, replay takes a cache miss and a lost saving cursor causes the next finished turn to write the full history into a new OpenViking session.
+OpenViking key records renew automatically when less than half of `session_ttl_seconds` remains (recreated on the next request if expired/evicted; stores no key under `openviking_auto_commit: true`). If Redis evicts conversation state, replay takes one cache miss and the next finished turn writes full history into a new session.
 
-Revoking a key does **not** delete user data. To delete gateway data (without touching OpenViking memories/sessions):
+Revoking a key never deletes user data. Delete gateway data (without affecting OpenViking memories/sessions) via Studio **Keys** (per user), `DELETE /gateway/admin/users/{user_id}/data`, `DELETE /gateway/admin/account/data?account_id=<account>` (`root`), or automatically when deleting a user/account in embedded `tenancy: account` mode.
 
-- **One user**: Studio **Keys** → **…** → **Delete this user's gateway data…**, or `DELETE /gateway/admin/users/{user_id}/data`.
-- **Whole account**: root calls `DELETE /gateway/admin/account/data?account_id=<account>`.
-- **Automatic (embedded only, `tenancy: account`)**: deleting a user or account in OpenViking removes its gateway data automatically.
-
-Back up `storage_path` (including `-wal` and `-shm`, or use `sqlite3 <db> ".backup <out>"`), or Redis AOF persistence, **together with** OpenViking's encryption root key. Losing `kernel` causes one cache miss and a fresh session on the next turn; losing `management` requires recreating upstreams, profiles, and keys; losing the encryption root key makes both databases unreadable.
+Back up `storage_path` (or Redis AOF) **together with** OpenViking's encryption root key (losing `kernel` causes one cache miss; losing `management` requires recreating config/keys; losing the root key makes both stores unreadable).
 
 ## Secret sealing {#seal-secrets}
 
@@ -254,10 +236,9 @@ In Studio: **Profiles** → open a profile → enable **Seal secrets** (`seal_se
 
 ### New tokens, tool calls, and streaming {#new-tokens-and-tools}
 
-- **Auto-enrollment**: recognized new tokens are saved into Privacy's `auto` category under a generated name (e.g. `github-k3j2m8`, max 1,024 new values per seal call). The model receives the reference and instructions to promote reusable secrets into `credential` via `ov privacy upsert credential <target> --field <field>='<reference>'` (which deletes the `auto` entry); without the CLI, hosts can call `GET /api/v1/privacy-configs/tree?category=auto` and `PATCH /api/v1/privacy-configs/credential/<target>` directly (MCP alone cannot manage credentials). To undo a false positive, run `ov privacy delete auto <target> --yes` and add the value to `never_mask` (see [Security and privacy](../../concepts/security-and-privacy.md)).
-- **Unsealing tool calls**: references inside client tool arguments are resolved to real values before delivery. Assistant prose, gateway records, OpenViking tools (names containing `openviking`), and `ov privacy` commands keep the reference unchanged. Unresolvable references stay as-is.
-- **Streaming**: tool-call arguments are buffered until complete rather than streamed chunk by chunk; normal assistant text still streams as it arrives.
-- **Request log metrics**: each request logs counts only — `secrets_sealed`, `secrets_enrolled`, `secrets_unsealed`, `seal_calls`, `seal_cache_hits`, and `seal_ms` — never secret values or references. Seal results are cached in process memory only (up to 64 MiB), with a 10-second per-call timeout.
+- **Auto-enrollment**: new tokens are saved under Privacy's `auto` category (max 1,024 per call) and can be promoted to `credential` via `ov privacy upsert credential <target> --field <field>='<reference>'` or the Privacy HTTP API (undo false positives with `ov privacy delete auto <target> --yes` and `never_mask`; see [Privacy Masking and Secrets](../../features/privacy.md)).
+- **Unsealing & streaming**: references inside client tool arguments resolve to real values before delivery (assistant prose, `openviking_*` tools, `ov privacy` commands, and unresolvable references stay sealed); tool arguments buffer until complete while prose streams normally.
+- **Logs & cache**: request logs record only seal/enroll/unseal counts and timing; results cache in process memory only (64 MiB/process, 10 s per-call timeout).
 
 ### Fail-closed errors and limitations {#sealing-errors}
 

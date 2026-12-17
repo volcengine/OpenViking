@@ -230,14 +230,9 @@ Standalone application logs (stderr or rotating `log_path`) emit UTC structured 
 
 ## Upgrades and migration {#upgrades}
 
-- **Order**: when upgrading standalone gateway separately from OpenViking Server, upgrade OpenViking first (standalone requires `min_server_version`, default `0.4.16`). When enabling `prices`, `currency`, or `failover`, upgrade all gateway replicas before saving those fields.
-- **Storage transitions**: switching SQLite → Redis starts a fresh conversation cache and requires recreating upstreams, profiles, and `ovgw_` keys. Redis keys include layout version (`<key_prefix>v1:`). For emergency stop, remove the proxy route or scale to zero so clients can temporarily point back at their provider.
-- **Migrating from v0.5 / sidecar**:
-  1. Back up `storage_path` (including `encryption.key`) and stop the old sidecar/process.
-  2. Remove deprecated fields (`host`, `port`, `workers`, `url`, `openviking_url`, `admin_token_env`, `encryption_key_env`, `capture_concurrency`, `capture_delivery_records`) from `ov.conf` → `gateway` (or run `openviking-server init` → **Update gateway**).
-  3. Update `public_url` (remove old `:1935` or trailing `/gateway`) and update clients to `/gateway` paths (`:1933/gateway/v1`, `:1933/gateway`, `:1933/gateway/api/v3`, `/gateway/admin/...`).
-  4. For one-time decryption of v0.5 data, keep `OPENVIKING_GATEWAY_ENCRYPTION_KEY` or `encryption.key` present for the first start (with OpenViking encryption enabled beforehand if you want data re-encrypted), then remove it after startup succeeds.
-  5. Replace `OPENVIKING_GATEWAY_ADMIN_TOKEN` with explicit `management_key` if needed, and **Test** upstreams after automatic Base URL normalization.
+- **Order**: upgrade OpenViking Server before standalone gateways (requires ≥ `min_server_version`, default `0.4.16`), and upgrade all gateway replicas before saving `prices`, `currency`, or `failover`.
+- **Storage transitions**: switching SQLite → Redis starts an empty cache and requires recreating upstreams, profiles, and `ovgw_` keys (Redis keys use `<key_prefix>v1:`). For emergency stop, remove the proxy route or scale to zero.
+- **Legacy migration**: when migrating from a v0.5 sidecar, back up `storage_path` and the old encryption key, run `openviking-server init` → **Update gateway** to drop deprecated fields and update clients to `/gateway` paths, keep the old encryption key for the first startup, then **Test** upstreams.
 
 ## Troubleshooting {#troubleshooting}
 

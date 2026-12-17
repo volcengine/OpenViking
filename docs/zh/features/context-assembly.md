@@ -58,6 +58,28 @@ curl -sS -X POST "http://127.0.0.1:1933/api/v1/search/search" \
 - 传入自定义 `quotas` 时会忽略 `purpose` 与 `limit`。
 - Skill 包在配额与去重之前自动合并为单条 `<包根>/SKILL.md`，避免同一个技能包的多个附件重复占坑。
 
+### 系统级自定义配额（`context_quotas.json`） {#system-context-quotas}
+
+账号 `ADMIN` 或 `ROOT` 可在 `viking://system/strategy/search/context_quotas.json` 中按 `purpose`（如 `default`、`coding`、`chat`）声明账号级配额桶（包括指向团队共享目录的自定义桶，如[团队经验编译](team-experiences.md)产出的 `team_experiences`）：
+
+```json
+{
+  "default": {
+    "events": { "uri": ["viking://~/memories/events"], "limit": 5 },
+    "team_experiences": {
+      "uri": ["viking://resources/team-experiences/"],
+      "limit": 3,
+      "min_score": 0.2
+    }
+  }
+}
+```
+
+关键约束：
+- **查找顺序**：精确匹配请求 `purpose` → 回退 `default` → 回退内置六桶；单次请求显式传入的 `quotas` 与 `score_threshold` 优先于系统配置。
+- **字段边界**：每套 Profile 最多 `20` 个桶，每桶 `limit` 上限 `50`、`min_score` 范围 `[0.0, 1.0]`，文件大小上限 `64 KiB`；`uri` 支持 `viking://~/` 与路径变量，但禁止指向 `viking://system/...`。
+- **缓存与权限**：仅 `ADMIN` 与 `ROOT` 可写入（所有角色可读），服务端按账号缓存 `30` 秒并在写入或删除时立即失效。
+
 ## Token 预算与渐进档位退档
 
 `max_tokens` 控制最终组装结果的总 Token 上限（范围 `64`–`32000`，CJK 字符按 1.5 token/字、其余按字符数/4 估算）：

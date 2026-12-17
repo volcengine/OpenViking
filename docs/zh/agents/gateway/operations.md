@@ -230,14 +230,9 @@ config:
 
 ## 升级与迁移 {#upgrades}
 
-- **升级顺序**：独立网关与 OpenViking Server 分开升级时，先升级 OpenViking（独立网关要求 `min_server_version`，默认 `0.4.16`）。启用 `prices`、`currency` 或 `failover` 前须先完成所有网关副本升级。
-- **存储切换与回滚**：SQLite 切到 Redis 后对话缓存从空开始，需重建上游、配置与 `ovgw_` 密钥。Redis 键带布局版本（`<key_prefix>v1:`）。紧急止损可移除代理路由或将 Deployment 缩容为 0，客户端临时改回直连服务商。
-- **从 v0.5 / sidecar 迁移**：
-  1. 备份 `storage_path`（含 `encryption.key`）并停止旧进程或 sidecar。
-  2. 清理 `ov.conf` → `gateway` 下已废弃字段（`host`、`port`、`workers`、`url`、`openviking_url`、`admin_token_env`、`encryption_key_env`、`capture_concurrency`、`capture_delivery_records`，或用 `openviking-server init` → **Update gateway** 自动清理）。
-  3. 修正 `public_url`（移除旧 `:1935` 或末尾 `/gateway`）并将客户端地址更新至 `/gateway` 路径（`:1933/gateway/v1`、`:1933/gateway`、`:1933/gateway/api/v3`、`/gateway/admin/...`）。
-  4. 首次启动会自动转换 v0.5 加密数据：保留 `OPENVIKING_GATEWAY_ENCRYPTION_KEY` 或 `encryption.key`（并提前开启 OpenViking 加密以保持密文），启动成功后即可删除旧密钥。
-  5. 用显式 `management_key` 替代废弃的 `OPENVIKING_GATEWAY_ADMIN_TOKEN`，并在自动改写上游 Base URL 后逐个**测试**上游。
+- **升级顺序**：独立部署时先升级 OpenViking Server（要求 ≥ `min_server_version`，默认 `0.4.16`）；启用 `prices`、`currency` 或 `failover` 前须先升级全部网关副本。
+- **存储切换与回滚**：SQLite 切到 Redis 后缓存从空开始，需重建上游、配置与 `ovgw_` 密钥（Redis 键带 `<key_prefix>v1:` 前缀）。紧急止损可移除代理路由或将 Deployment 缩容为 0，客户端临时改回直连服务商。
+- **旧版迁移**：从旧版 sidecar / 0.5 迁移时，先备份 `storage_path` 与旧加密密钥，运行 `openviking-server init` → **Update gateway** 清理废弃配置并将客户端切至 `/gateway` 路径，首次启动携带旧密钥完成密文转换后逐个测试上游。
 
 ## 排障速查 {#troubleshooting}
 

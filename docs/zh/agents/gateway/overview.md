@@ -31,16 +31,14 @@ OpenViking 网关是一个模型 API 代理：只要客户端允许修改 Base U
 
 | 术语 | 含义 |
 | --- | --- |
-| **上游** | 网关转发请求的模型服务地址及凭据；每个上游只使用三种 API 中的一种。见[上游](studio-management.md#upstreams)。 |
-| **上下文配置** | 命名的记忆策略（召回预算、保存与提交规则、压缩、OpenViking 工具、密钥封存）；每把网关密钥绑定一份。见[上下文配置](studio-management.md#context-profiles)。 |
-| **网关密钥** | 代替服务商 API Key 的客户端凭据（`ovgw_…`），绑定一位 OpenViking 用户、一份上下文配置和一组上游。见[网关密钥](studio-management.md#gateway-keys)。 |
-| **OpenViking API Key** | 你的 OpenViking 用户密钥，用于登录 Studio 并决定读写记忆时的账号与用户身份。 |
-| **网关管理密钥** | 可选的部署级密钥（`ovgm_…`）；设置后，只有携带它的请求才能修改上游与上下文配置。见[网关管理密钥](operations.md#gateway-management-key)。 |
-| **对话** | 网关视为同一次聊天的请求序列；沿用初始上下文配置和上游，轮次持续写入同一个 OpenViking 会话，直到手动重新同步。 |
-| **召回** | 用新用户消息检索 OpenViking 并将相关记忆附加到该消息末尾。 |
-| **保存与提交** | 每轮结束时立即写入 OpenViking 会话；会话提交后，OpenViking 在后台归档消息并提取记忆。 |
-| **压缩** | 对话接近模型上下文窗口时，由同一模型写摘要替换截断点前的历史。见[长对话与压缩](connect-clients.md#long-conversations)。 |
-| **OpenViking 工具** | 服务端提供的 `openviking_*` 工具，由网关在模型回复过程中直接执行。见[内置 OpenViking 工具](connect-clients.md#openviking-tools)。 |
+| **上游** | 模型服务地址与凭据，单上游固定一种协议（[配置上游](studio-management.md#upstreams)）。 |
+| **上下文配置** | 命名的记忆/工具/压缩/封存策略，每把网关密钥绑定一份（[上下文配置](studio-management.md#context-profiles)）。 |
+| **网关密钥** | 客户端凭据（`ovgw_…`），绑定一位用户、一份配置与一组上游（[网关密钥](studio-management.md#gateway-keys)）。 |
+| **OpenViking API Key** | 用户自身的 OpenViking 密钥，决定 Studio 登录与记忆读写身份。 |
+| **网关管理密钥** | 可选部署级密钥（`ovgm_…`），控制上游与配置的写权限（[管理密钥](operations.md#gateway-management-key)）。 |
+| **对话** | 视为同一次聊天的请求序列，固定沿用初始配置与上游直至重新同步。 |
+| **召回 / 保存 / 压缩** | 新消息检索并注入记忆；轮末写 OpenViking 会话后提交提取；逼近上下文窗口时由同模型摘要早期历史（[长对话与压缩](connect-clients.md#long-conversations)）。 |
+| **OpenViking 工具** | 网关在回复中代为执行的 `openviking_*` 工具（[内置工具](connect-clients.md#openviking-tools)）。 |
 
 ## 架构与单轮处理流程 {#how-it-works}
 
@@ -94,14 +92,9 @@ Relevant memory from OpenViking. It is this user's own saved history (past conve
 
 ### 保存与提交对话 {#saving-conversations}
 
-每轮在最终回复结束时立即写入该对话的 `gateway-…` 会话（交由客户端执行工具的中间回复不结束轮次，最终回复会把整轮连同客户端工具调用与结果一起写入）。保存前会剥离网关注入块与 `<system-reminder>` 等客户端噪声；子 Agent、辅助请求与 Token 计数请求不保存（Claude Code / Codex 轮中压缩请求之前的历史除外）。
+每轮在最终回复结束时立即写入对应 `gateway-…` 会话（客户端工具调用中间轮次不结束轮次，最终回复连同工具入参/结果一并写入），保存前剥离网关注入块与 `<system-reminder>` 等噪声。子 Agent、辅助请求与 Token 计数请求不保存（Claude Code / Codex 轮中压缩前的历史除外）；编辑/重试继续写同一会话，仅[重新同步对话](studio-management.md#saving-status)切换新会话。每轮仅写一次，失败轮次在下一轮历史原样回传时补齐。
 
-若客户端编辑/重新生成回复或自行压缩历史，网关从本轮最新用户消息起继续写入同一 OpenViking 会话；只有[重新同步对话](studio-management.md#saving-status)会切换新会话。每轮仅尝试写入一次、不后台重试；失败的轮次在历史原样回传的下一轮结束时补齐。
-
-已保存的消息须**提交**后才会提取为记忆：
-
-- **网关托管提交（默认）**：适用于任何 OpenViking 服务。未提交内容达到**提交阈值**（默认 100,000 Token，保留**保留最近消息** = 10 条）时立即提交；无新轮次结束达到**空闲提交时间**（默认 1,800 秒）后提交剩余全部消息。到期时间保存在网关存储中并由任意副本每分钟扫描，重启不丢失。
-- **交由 OpenViking 自动提交（`openviking_auto_commit: true`）**：将三项阈值写入会话 `auto_commit_policy`，由服务端自动提交（空闲提交需服务端启用 `memory.session_auto_commit.enabled: true`，且最低 300 秒）。
+提交模式默认使用**网关托管提交**（按**提交阈值** 100,000 Token 保留最近 10 条，或**空闲提交时间** 1,800 秒提交全部）；开启 `openviking_auto_commit: true` 后改为委托 OpenViking 服务端自动提交（详见[保存对话与提交模式](studio-management.md#save-conversations)）。
 
 ### 使用须知 {#behaviors-to-expect}
 
@@ -128,16 +121,9 @@ OpenViking 也提供原生 [Agent 插件](../overview.md)（Claude Code、Codex�
 
 ### 两者同时使用时 {#when-both-are-in-use}
 
-请求中出现 OpenViking 插件信号时，网关会在该段对话自动退让——停止补充上下文、保存轮次和提供网关工具，仅做透传转发。网关识别以下两类信号：
+请求出现 OpenViking 插件上下文块（`<openviking-context>` 及旧版 `<relevant-memories>`/`<memory-context>`/`<relevant-memory>`）或 `X-OpenViking-Plugin` 请求头时，网关会在该段对话自动退让为纯透传转发（日志标为**检测到 OpenViking 插件**；仅接入 OpenViking MCP 工具不触发退让，只隐藏重复网关工具）。
 
-- 插件上下文块，如共享 flow 宿主（含当前 OpenClaw 和 Hermes）使用的 `<openviking-context>`，以及旧版 `<relevant-memories>`、`<memory-context>`、`<relevant-memory>`；
-- 插件或应用作者显式发送的 `X-OpenViking-Plugin` 请求头。
-
-判断对整段对话有效（重新使用网关上下文需不带插件开启新对话），Studio 请求日志会标为**检测到 OpenViking 插件**。仅接入 OpenViking MCP 工具不会触发整段退让：网关继续召回和保存，仅隐藏自身重复工具（日志显示**未提供：客户端已接入 OpenViking 工具**）。
-
-[magpie 插件](../plugin-development.md) 同样区分原生插件与仅 MCP 客户端：原生插件上下文块或配置的 `nativeAgents` 名单会让 magpie 在整段会话停止召回和采集，仅工具名不会。Magpie 不向插件暴露请求头（无法使用 `X-OpenViking-Plugin`），并忽略自身注入块和代码引用中的标签。由于 magpie 工具列表在插件加载时固定、无法按 Agent 自动隐藏，当某个 Agent 同时有原生 OpenViking 插件或 MCP 连接时，请在 **Magpie Library** 中为其关闭重复工具（仅 MCP 客户端仍可使用 magpie 的召回和采集）。
-
-网关与 magpie 在原生插件尚未注入首个上下文块之前存在识别空窗（例如新用户画像与召回均为空时），两边可能同时采集最初的轮次。向网关发送 `X-OpenViking-Plugin` 或在 magpie 中配置 `nativeAgents` 可避免依赖首个上下文块。
+若原生插件首个上下文块尚未注入（如新用户召回为空），前几轮可能被双边同时采集；发送 `X-OpenViking-Plugin` 可避免空窗（[magpie 插件](../plugin-development.md)的退让与 `nativeAgents` 规则见插件开发文档）。
 
 ## 快速上手 {#quickstart}
 
@@ -224,15 +210,11 @@ SQLite 每小时清理过期数据，Redis 依靠键 TTL 过期：
 | 存储型请求日志 | 30 天（Redis 每账号上限 `request_log_limit`，默认 10,000 条） | `log_retention_days` |
 | Responses 上游路由映射 | 30 天 | `response_ttl_seconds` |
 
-OpenViking 密钥记录在使用期间剩余时间不足 `session_ttl_seconds` 一半时自动续期（过期或被 Redis `volatile-lru` 驱逐后，下次请求重新验证并重建记录）。开启 `openviking_auto_commit: true` 时记录不存密钥；先前存有密钥的记录会在下次续期时去掉密钥，不再续期的则随记录过期。若 `storage.kernel: redis` 发生驱逐，回放会出现一次缓存未命中；保存进度丢失会导致下一轮把完整历史重新写入新会话。
+OpenViking 密钥记录在使用期间剩余 TTL 不足一半时自动续期（过期或驱逐后于下次请求重建；`openviking_auto_commit: true` 下不保存密钥）。若 Redis 驱逐对话状态，回放出现一次缓存未命中并在下一轮将完整历史写入新会话。
 
-吊销密钥**不会**删除用户数据。删除网关数据（不影响已存入 OpenViking 的记忆与会话）：
+吊销密钥不删用户数据。清理网关数据（不影响 OpenViking 记忆与会话）：Studio **密钥**页单用户删除、`DELETE /gateway/admin/users/{user_id}/data`、`DELETE /gateway/admin/account/data?account_id=<account>`（`root`），或嵌入模式 `tenancy: account` 下随 OpenViking 删除用户/账号自动清理。
 
-- **单用户**：Studio **密钥**页 → **…** → **删除该用户的网关数据…**，或调用 `DELETE /gateway/admin/users/{user_id}/data`。
-- **整账号**：root 调用 `DELETE /gateway/admin/account/data?account_id=<account>`。
-- **自动删除（仅嵌入部署 `tenancy: account`）**：在 OpenViking 中删除用户或账号会自动清理对应网关数据。
-
-备份时须将 `storage_path`（含 `-wal`、`-shm`，或用 `sqlite3 <db> ".backup <out>"`）或 Redis AOF 持久化文件，与 OpenViking **加密根密钥**一并备份。丢失 `kernel` 仅导致一次缓存未命中并在下一轮新建会话；丢失 `management` 需重建上游、配置与密钥；丢失加密根密钥会导致两个库均无法读取。
+备份时须将 `storage_path`（或 Redis AOF）与 OpenViking **加密根密钥**一并备份（丢失 `kernel` 仅造成一次缓存未命中；丢失 `management` 需重建配置与密钥；丢失根密钥会导致两库均不可读）。
 
 ## 密钥封存 {#seal-secrets}
 
@@ -254,10 +236,9 @@ OpenViking 密钥记录在使用期间剩余时间不足 `session_ttl_seconds` �
 
 ### 新 Token、工具调用与流式输出 {#new-tokens-and-tools}
 
-- **自动登记**：探测到的新 Token 会以自动名称（如 `github-k3j2m8`）存入 Privacy 的 `auto` 分类（单次封存调用上限 1,024 个新值），网关会向模型提供引用并提示通过 `ov privacy upsert credential <target> --field <field>='<reference>'` 将可复用密钥改存到 `credential`（同时删除 `auto` 条目）；无 CLI 时宿主可直接调用 `GET /api/v1/privacy-configs/tree?category=auto` 与 `PATCH /api/v1/privacy-configs/credential/<target>`（仅靠 MCP 无法管理凭据）。撤销误报可执行 `ov privacy delete auto <target> --yes` 并将值加入 `never_mask`（见[安全与隐私](../../concepts/security-and-privacy.md)）。
-- **工具调用还原真值（启封）**：客户端工具参数中的引用在返回客户端前替换为真值；助手正文、网关自身记录、名称包含 `openviking` 的工具以及 `ov privacy` 命令保留引用不还原真值。已失效的引用保持原样，不报错。
-- **流式输出**：工具参数不再逐段流式输出，收齐完整参数后再下发；普通正文照常流式返回。
-- **请求日志计数**：仅记录 `secrets_sealed`、`secrets_enrolled`、`secrets_unsealed`、`seal_calls`、`seal_cache_hits`、`seal_ms`，不记录真值或引用。封存结果仅缓存在网关进程内存（每进程上限 64 MiB），单次调用超时 10 秒。
+- **自动登记**：探测到的新 Token 自动存入 Privacy 的 `auto` 分类（单次上限 1,024 个），可按模型提示用 `ov privacy upsert credential <target> --field <field>='<reference>'` 转存至 `credential`（无 CLI 时调 Privacy HTTP API；误报用 `ov privacy delete auto <target> --yes` 并加入 `never_mask`，见[隐私脱敏与凭据管理](../../features/privacy.md)）。
+- **工具启封与流式**：客户端工具参数中的引用在返回前还原为真值（助手正文、`openviking_*` 工具与 `ov privacy` 命令保持引用，失效引用原样保留）；工具参数收齐后再下发，普通正文照常流式输出。
+- **日志与缓存**：请求日志仅记封存/登记/启封计数与耗时，结果仅缓存在网关内存（64 MiB/进程，单次超时 10 秒）。
 
 ### 异常拦截（Fail-Closed）与覆盖边界 {#sealing-errors}
 
