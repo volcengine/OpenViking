@@ -709,7 +709,7 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
     ):
         raise ValueError("HTTP account storage must be configured through storage.meta_store")
     elif isinstance(account_store, dict) and "provider" in account_store:
-        logger.warning(
+        logger.error(
             "server.account_store.provider is deprecated and will be removed "
             "in the next version; use storage.meta_store instead"
         )

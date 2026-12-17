@@ -2538,7 +2538,7 @@ File uses the existing AGFS files, takes no provider parameters and performs no 
 Keep account policy in `server.account_store.bootstrap_default_account` and the
 `read_only`, `watch_enabled` and `watch_interval_seconds` fields of `server.account_store.params`.
 
-`meta_store.provider=file` is a transitional configuration. It emits a deprecation warning
+`meta_store.provider=file` is a transitional configuration. It logs an `ERROR`-level deprecation notice
 in this release and is planned for removal in a future version. Migrate existing File data
 before switching to SQLite or HTTP.
 
@@ -2549,7 +2549,7 @@ their current configuration during the transition.
 
 Separate backend settings in `server.account_store.provider`, `storage.task_store`,
 `storage.watch_store` and `storage.compile_store` remain supported in this release.
-They emit deprecation warnings and are planned for removal in the next version.
+They log `ERROR`-level deprecation notices and are planned for removal in the next version.
 Never combine them with `storage.meta_store`.
 
 Configure HTTP Task, Watch, Compile and Account storage together:
