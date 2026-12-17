@@ -8,6 +8,8 @@ entities/
 relations.jsonl       # 每行一条有向边
 ```
 
+图谱较大时，可在 `--instruction` 中加上“按起点实体拆分关系”，并使用新的目标目录。只接受 Markdown 的工作进程也使用这种布局。每个 `relations/<起点实体 ID>.md` 文件只包含一个标记为 `jsonl` 的围栏代码块，记录该实体的出边。增量更新时只需重写受影响的关系页。同一目录只使用一种布局，刷新时沿用原布局。
+
 每条边是一行紧凑 JSON，可读成 `<from> <relation> <to>` 这样一句话：
 
 ```json
@@ -57,13 +59,13 @@ ov task cancel cmp_01abc      # 协作式取消
 
 ```bash
 ov tree viking://resources/journal-kg
-ov read viking://resources/journal-kg/relations.jsonl
+ov read viking://resources/journal-kg/relations.jsonl  # 分页布局则读取 relations/孙悟空.md
 ov read viking://resources/journal-kg/entities/孙悟空.md
 ```
 
 ## 第五步：可视化成交互式图谱
 
-与 LLM Wiki 的脚本不同，`knowledge_graph.py` 读取的是**本地目录**（需要 `entities/` 和 `relations.jsonl` 都在本地）。所以先把产物拉到本地，再生成 HTML。
+与 LLM Wiki 的脚本不同，`knowledge_graph.py` 读取的是**本地目录**（需要 `entities/`，以及 `relations.jsonl` 或 `relations/` 中的关系页）。所以先把产物拉到本地，再生成 HTML。
 
 `ov get` 一次下载一个文件。下面的脚本只下载实体 Markdown 和关系表：
 
@@ -72,9 +74,9 @@ SRC="viking://resources/journal-kg"
 DST="./journal-kg"
 mkdir -p "$DST"
 ov ls -r -s "$SRC" | while read -r uri; do
-  # 只下载文件（entities/*.md 和 relations.jsonl），跳过目录
+  # 只下载实体和关系文件。
   case "$uri" in
-    "$SRC"/entities/*.md|"$SRC"/relations.jsonl) ;;
+    "$SRC"/entities/*.md|"$SRC"/relations.jsonl|"$SRC"/relations/*.md) ;;
     *) continue ;;
   esac
   rel="${uri#$SRC/}"
@@ -88,7 +90,7 @@ done
 确认本地目录结构正确：
 
 ```bash
-find ./journal-kg          # 应能看到 entities/*.md 和 relations.jsonl
+find ./journal-kg          # 检查实体和关系文件
 ```
 
 生成交互式 HTML：
@@ -100,7 +102,7 @@ python examples/compile/graph-show/knowledge-graph/knowledge_graph.py \
   --title "西游知识图谱"
 ```
 
-用浏览器打开 `journal-kg.html`。脚本会先做校验——`relations.jsonl` 必须是合法 JSON、每个实体文件都要有稳定的 `id` 和 `title`、每条边的两端都要能对上某个实体节点——校验不通过会直接报错并指出问题行，所以它同时也是产物质量的检查器。节点按 `entity_type` 分色分形，边显示本地化 `label`，点节点能看到该实体的正文、别名和出处。
+用浏览器打开 `journal-kg.html`。脚本会先做校验——每条边都必须是合法 JSON、每个实体文件都要有稳定的 `id` 和 `title`、每条边的两端都要能对上某个实体节点——校验不通过会直接报错并指出问题行，所以它同时也是产物质量的检查器。节点按 `entity_type` 分色分形，边显示本地化 `label`，点节点能看到该实体的正文、别名和出处。
 
 ## 相关文档
 

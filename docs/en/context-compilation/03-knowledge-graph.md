@@ -8,6 +8,8 @@ entities/
 relations.jsonl       # one directed edge per line
 ```
 
+For a large graph, add `Shard edges by source entity` to `--instruction` and start with a fresh target. Markdown-only workers also use this layout. Each `relations/<from-id>.md` contains one fenced `jsonl` block of outgoing edges, so updates can rewrite just the affected pages. A refresh keeps the existing layout. Use only one layout per target.
+
 Each edge is a compact JSON line, readable as the statement `<from> <relation> <to>`:
 
 ```json
@@ -57,13 +59,13 @@ ov task cancel cmp_01abc      # cooperative cancel
 
 ```bash
 ov tree viking://resources/journal-kg
-ov read viking://resources/journal-kg/relations.jsonl
+ov read viking://resources/journal-kg/relations.jsonl  # single file, or read relations/sun-wukong.md for sharded output
 ov read viking://resources/journal-kg/entities/sun-wukong.md
 ```
 
 ## Step 5: Visualize it as an interactive graph
 
-Unlike the LLM Wiki script, `knowledge_graph.py` reads from a **local directory** (it needs both `entities/` and `relations.jsonl` on disk). So download the output first, then generate the HTML.
+Unlike the LLM Wiki script, `knowledge_graph.py` reads from a **local directory** (download `entities/` and either `relations.jsonl` or the `relations/` pages). So download the output first, then generate the HTML.
 
 `ov get` downloads one file at a time. This script downloads only the entity Markdown files and edge list:
 
@@ -72,9 +74,9 @@ SRC="viking://resources/journal-kg"
 DST="./journal-kg"
 mkdir -p "$DST"
 ov ls -r -s "$SRC" | while read -r uri; do
-  # only download files (entities/*.md and relations.jsonl), skip directories
+  # Download entity and relation files.
   case "$uri" in
-    "$SRC"/entities/*.md|"$SRC"/relations.jsonl) ;;
+    "$SRC"/entities/*.md|"$SRC"/relations.jsonl|"$SRC"/relations/*.md) ;;
     *) continue ;;
   esac
   rel="${uri#$SRC/}"
@@ -88,7 +90,7 @@ done
 Confirm the local layout is correct:
 
 ```bash
-find ./journal-kg          # should show entities/*.md and relations.jsonl
+find ./journal-kg          # check the entity and relation files
 ```
 
 Generate the interactive HTML:
@@ -100,7 +102,7 @@ python examples/compile/graph-show/knowledge-graph/knowledge_graph.py \
   --title "Journey to the West Knowledge Graph"
 ```
 
-Open `journal-kg.html` in a browser. The script validates first — `relations.jsonl` must be valid JSON, every entity file must have a stable `id` and `title`, and both ends of every edge must resolve to an entity node — and fails with the offending line if not, so it doubles as a quality check on the output. Nodes are colored and shaped by `entity_type`, edges show their localized `label`, and clicking a node reveals that entity's body, aliases, and sources.
+Open `journal-kg.html` in a browser. The script validates first — each edge must be valid JSON, every entity file must have a stable `id` and `title`, and both ends of every edge must resolve to an entity node — and fails with the offending line if not, so it doubles as a quality check on the output. Nodes are colored and shaped by `entity_type`, edges show their localized `label`, and clicking a node reveals that entity's body, aliases, and sources.
 
 ## Related docs
 
