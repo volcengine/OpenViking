@@ -652,15 +652,17 @@ export const TOOLS = [
     annotations: LOCAL_WRITE,
   },
   {
-    // Starts the onboarding scan (onboarding.mjs): offered while it is open.
+    // Starts the onboarding reading (onboarding.mjs): offered while an
+    // onboarding that reads is open.
     name: 'onboarding_scan',
-    onboarding: true,
+    onboarding: 'scan',
     title: 'Start reading to get to know the owner',
-    description: 'Start reading the owner\'s recent chats to get to know them, once the owner agreed to it. The daemon starts the reading as a task and tells the owner itself, in two lines; its result comes back as a [task report] input. Once only.',
+    description: 'Start the onboarding reading, as your onboarding guide says, once the owner agreed to it or, for a Q&A assistant, named what you answer questions about. The daemon starts the reading as a task and tells the owner itself, in two lines; its result comes back as a [task report] input. Once only.',
     inputSchema: schema({
-      decision_id: { ...DECISION, description: 'The event= of the owner\'s message agreeing to the reading, copied exactly from its line.' },
+      decision_id: { ...DECISION, description: 'The event= of the owner\'s message agreeing to the reading or naming the subject, copied exactly from its line.' },
       decision_instance: DECISION_INSTANCE,
-      note: { type: 'string', maxLength: 300, description: 'Optional: what the owner said that bears on the reading (what to skip, what matters to them).' },
+      subject: { type: 'string', minLength: 1, maxLength: 80, description: 'Q&A assistant only, and required there: the product or project you answer questions about, in the owner\'s words. The daemon writes it into your soul.' },
+      note: { type: 'string', maxLength: 300, description: 'Optional: what the owner said that bears on the reading (links, what to skip, what matters to them).' },
     }, ['decision_id']),
     annotations: WRITE,
   },
@@ -673,8 +675,10 @@ export const TOOLS = [
     inputSchema: schema({
       decision_id: { ...DECISION, description: 'The event= of the owner\'s latest message in your direct chat, copied exactly from its line.' },
       decision_instance: DECISION_INSTANCE,
+      subject: { type: 'string', minLength: 1, maxLength: 80, description: 'Q&A assistant only, and only when the owner corrected it: what you answer questions about, in their words. The daemon rewrites it in your soul.' },
     }, ['decision_id']),
-    annotations: LOCAL_WRITE,
+    // It may rewrite the soul in OpenViking, like openviking_write.
+    annotations: WRITE,
   },
 ];
 

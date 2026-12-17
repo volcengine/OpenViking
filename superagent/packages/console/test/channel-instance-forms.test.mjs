@@ -471,6 +471,8 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   const listenDoc = JSON.parse(fs.readFileSync(path.join(workDataDir, 'listen.json'), 'utf8'));
   assert.equal(listenDoc['*'], 'all');
   assert.ok(soulWritten?.content.includes('Work Bot'));
+  // The daemon's first start gets to know the owner as a Q&A assistant (onboarding.mjs).
+  assert.equal(JSON.parse(fs.readFileSync(path.join(workDataDir, 'onboarding.json'), 'utf8')).role, 'qa');
   const finalManifest = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8'));
   assert.equal(finalManifest.agents.length, 2);
   assert.equal(finalManifest.agents[1].id, 'work');

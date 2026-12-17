@@ -27,7 +27,7 @@ import { unsendableVideoError } from '../lark-video.mjs';
 import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
-import { SCAN_TITLE, scanStartLines } from '../onboarding.mjs';
+import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntime } from '../runtime-catalog.mjs';
 import { updateListenFile } from '../listen-config.mjs';
@@ -215,6 +215,7 @@ export class ActionService {
     hasTurnInput = () => false,
     onTimersChanged = () => {},
     onPreferencesChanged = () => {},
+    onSoulChanged = () => {},
     onNoProgress = null,
     onStaleDecision = null,
     onDelivered = null,
@@ -223,7 +224,7 @@ export class ActionService {
   }) {
     Object.assign(this, {
       config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, onboarding, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
-      onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
+      onSoulChanged, onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
     });
     // Loop guard: no-progress outcomes in the current turn, cleared
     // by resetLoopGuard() at every turn end.
@@ -556,7 +557,8 @@ export class ActionService {
     if (tool.openviking) return Boolean(this.ovTools || this.ovClient || this.config.openVikingConfigPath);
     if (tool.timer) return Boolean(this.timers);
     if (tool.listen) return Boolean(this.listen);
-    if (tool.onboarding) return this.onboarding?.isOpen() === true;
+    // onboarding_scan only where onboarding has a reading (Onboarding.reads).
+    if (tool.onboarding) return this.onboarding?.isOpen() === true && (tool.onboarding !== 'scan' || this.onboarding.reads());
     if (tool.inbox) return ['inbox', 'workers'].includes(this.config.scheduler);
     if (tool.router) return this.config.scheduler === 'workers';
     if (tool.worker) return false;
@@ -1942,22 +1944,24 @@ export class ActionService {
     return { text: `Thread messages (${data.messages.length}) in ${input.thread_id}:\n${messageLines(data.messages)}${morePages(data)}`, data };
   }
 
-  // The onboarding scan (onboarding.mjs): one task reading the owner's chats
-  // as agent/onboarding-scan.md says, and the daemon's own two lines telling
-  // the owner, the same whether they agreed (onboarding_scan) or half an hour
-  // went by without an answer (startOnboardingScanAfterWait). `row` is the
-  // owner's direct line it starts on: the report answers there.
-  async startOnboardingScan(row, said = '') {
+  // The onboarding reading (onboarding.mjs): one task reading as its guide
+  // says (agent/onboarding-scan.md, or onboarding-qa-scan.md for a Q&A
+  // assistant), and the daemon's own two lines telling the owner, the same
+  // whether they agreed (onboarding_scan) or half an hour went by without an
+  // answer (startOnboardingScanAfterWait). `row` is the owner's direct line it
+  // starts on: the report answers there.
+  async startOnboardingScan(row, said = '', { subject = '' } = {}) {
     const tasks = this.requireTasks();
     const runtime = this.taskRuntime();
     if (!this.taskRuntimeSupported(runtime)) {
       throw blocked('unsupported', `Workers run on ${WORKER_RUNTIMES.join(', ')}; this runtime is ${runtime}. Call onboarding_finish. ${NO_ACTION}`);
     }
     const event = this.store.inboundBySeq(row.seq);
-    const task = tasks.create({ rows: [row], title: SCAN_TITLE, note: this.onboarding.scanNote(said), requester: senderLabel(event), runtime });
+    const task = tasks.create({ rows: [row], title: SCAN_TITLE, note: this.onboarding.scanNote(said, { subject }), requester: senderLabel(event), runtime });
     this.onboarding.scanStarted(task.id);
     const text = typeof event?.content === 'string' ? event.content : '';
-    for (const [index, line] of scanStartLines(text).entries()) {
+    const lines = scanStartLines(text, { variant: this.onboarding.variant(), subject, messages: this.onboarding.readsChats() });
+    for (const [index, line] of lines.entries()) {
       await this.notifyOwnerForEvent(event, line, `onboarding-scan-${index + 1}`);
     }
     return task;
@@ -1970,13 +1974,48 @@ export class ActionService {
       throw blocked('not_owner', `Not started: only the owner agrees to the reading, and that input is not the owner's. ${NO_ACTION}`);
     }
     const started = this.onboarding.state()?.scan_task;
-    const task = started ? null : await this.startOnboardingScan(row, input.note);
-    this.routedDecisions([row]);
-    return task
-      ? { text: `Started ${task.id}. The daemon told the owner, in two lines, that you are reading and that they can ask you anything meanwhile: send nothing more about it. The result comes back as a [task report] input.`,
-        data: { task_id: task.id } }
-      : { text: `The reading already started as ${started}: its result comes back as a [task report] input. Send nothing more about it.`,
+    if (started) {
+      this.routedDecisions([row]);
+      return { text: `The reading already started as ${started}: its result comes back as a [task report] input. Send nothing more about it.`,
         data: { task_id: started } };
+    }
+    // A Q&A assistant reads up on what the owner says it answers questions
+    // about, and keeps that in its soul.
+    const subject = this.onboarding.asksSubject() ? cleanSubject(input.subject) : '';
+    if (this.onboarding.asksSubject() && !subject) {
+      throw blocked('invalid_input', 'Not started: pass `subject`, the product or project the owner said you answer questions about. When they have not named one, ask them first.');
+    }
+    const soul = subject ? await this.writeOnboardingSubject(subject) : null;
+    const task = await this.startOnboardingScan(row, input.note, { subject });
+    this.routedDecisions([row]);
+    return {
+      text: [
+        `Started ${task.id}. The daemon told the owner, in two lines, that you are reading and that they can ask you anything meanwhile: send nothing more about it. The result comes back as a [task report] input.`,
+        ...(soul ? [soul.text] : []),
+      ].join(' '),
+      data: { task_id: task.id, ...(soul ? { soul: soul.status } : {}) },
+    };
+  }
+
+  // The subject into the soul, and onboarding's record of it. A soul that
+  // changed reaches the router in a new session once it is idle
+  // (onSoulChanged); one that cannot be written is said, and kept as it was.
+  async writeOnboardingSubject(subject) {
+    this.onboarding.subjectSet(subject);
+    try {
+      const changed = await writeSoulSubject({
+        config: this.config,
+        subject,
+        readOV: (uri) => (this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath)).read(uri, 0, -1),
+        writeOV: (uri, content) => this.ovToolClient().write({ uri, content, mode: 'replace' }),
+      });
+      if (!changed) return { status: 'unchanged', text: 'Your soul already names this subject.' };
+      this.onSoulChanged?.();
+      return { status: 'written', text: 'The subject is in your soul now: it applies from your next turn.' };
+    } catch (error) {
+      this.logger.warn('onboarding_subject_unwritten', { error: safeError(error) });
+      return { status: 'failed', text: `The subject could not be written into your soul (${oneLine(error?.message ?? String(error))}); onboarding_finish with \`subject\` tries again.` };
+    }
   }
 
   // Half an hour after the owner's last direct line with nobody starting
@@ -1989,15 +2028,23 @@ export class ActionService {
   }
 
   // The end of onboarding: the owner's guide stops coming with their lines.
-  onboardingFinish(input, caller) {
+  // A Q&A assistant's subject the owner corrected is written first.
+  async onboardingFinish(input, caller) {
     const row = this.resolveDecision(input, caller, 'Not finished');
     const event = normalizeEvent(JSON.parse(row.event_json));
     if (!this.isOwnerEvent(event)) {
       throw blocked('not_owner', `Not finished: onboarding is with the owner, and that input is not the owner's. ${NO_ACTION}`);
     }
+    const subject = this.onboarding.asksSubject() ? cleanSubject(input.subject) : '';
+    const soul = subject ? await this.writeOnboardingSubject(subject) : null;
     const finished = this.onboarding.finish('finished');
-    return { text: finished ? 'Onboarding is finished: its guide no longer comes with the owner\'s lines.' : 'Onboarding is already finished: nothing to do.',
-      data: { finished } };
+    return {
+      text: [
+        finished ? 'Onboarding is finished: its guide no longer comes with the owner\'s lines.' : 'Onboarding is already finished: nothing to do.',
+        ...(soul ? [soul.text] : []),
+      ].join(' '),
+      data: { finished, ...(soul ? { soul: soul.status } : {}) },
+    };
   }
 
   async getMessageMedia(input, caller) {

@@ -111,6 +111,9 @@ export class PersonalAgentDaemon {
     this.ovContext = null;
     this.ovSyncTimer = null;
     this.ovSyncBusy = false;
+    // A soul reload waiting for the router to be idle (reloadSoulWhenIdle).
+    this.soulReload = null;
+    this.soulStale = false;
   }
 
   // A turn's end takes its OnIt reactions down, except where a task's worker
@@ -118,6 +121,32 @@ export class PersonalAgentDaemon {
   keepReactions() {
     const live = this.tasks?.liveScopes();
     return live?.size ? { keep: (scope) => live.has(scope) } : {};
+  }
+
+  // The soul changed under the running router (onboarding wrote the Q&A
+  // subject into it): once the router is idle it reloads it, in a new session
+  // that goes on with the conversation (AgentRuntime reload-soul). A turn that
+  // started meanwhile makes it wait again; a change made while one reload is
+  // under way is read by another after it.
+  reloadSoulWhenIdle() {
+    this.soulStale = true;
+    const runtime = this.agentRuntime;
+    if (this.soulReload || !runtime) return this.soulReload ?? null;
+    this.soulReload = (async () => {
+      while (this.soulStale && !this.shuttingDown) {
+        await runtime.whenIdle();
+        if (this.shuttingDown) return;
+        this.soulStale = false;
+        const result = await runtime.transition({ kind: 'reload-soul' });
+        if (result?.reason === 'busy') this.soulStale = true;
+        else this.logger.info('soul_reloaded', { unchanged: result?.unchanged === true });
+      }
+    })().catch((error) => {
+      this.logger.warn('soul_reload_failed', { error: safeError(error) });
+    }).finally(() => {
+      this.soulReload = null;
+    });
+    return this.soulReload;
   }
 
   recordSystemActivity(kind, fields = {}, eventSuffix = null) {
@@ -314,6 +343,7 @@ export class PersonalAgentDaemon {
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),
+        onSoulChanged: () => { void this.reloadSoulWhenIdle(); },
         // A model that keeps redoing a settled decision: end its turn so the
         // inputs it holds go on (AgentRuntime.breakLoop).
         onNoProgress: (info) => this.agentRuntime?.breakLoop(info),

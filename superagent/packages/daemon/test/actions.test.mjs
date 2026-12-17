@@ -28,6 +28,7 @@ import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
 import { ListenFile } from '../src/listen-config.mjs';
 import { Onboarding, scanStartLines } from '../src/onboarding.mjs';
+import { rolePresetText } from '../src/conversation-policy.mjs';
 import { LarkClient } from '../src/lark.mjs';
 import { ChatRoster } from '../src/roster.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
@@ -2587,6 +2588,63 @@ describe('workers scheduler', () => {
     assert.equal(task.title, 'Onboarding scan');
     assert.equal(service.onboarding.state().scan_task, task.id);
     assert.match(connectors.calls[0].input.content.text, /^OK, I'm reading now/);
+  });
+
+  it('a Q&A assistant\'s reading needs the subject: it goes into the soul, the task note and the owner\'s lines', async (t) => {
+    const { service, store, workspace, call, connectors, directory } = setup(t, {
+      scheduler: 'workers', openVikingConfigPath: '/ov.json', privacyConsent: ['ownerDocs'],
+    });
+    const { turns } = attachTasks(service, store, workspace);
+    const soul = path.join(directory, 'SOUL.md');
+    fs.writeFileSync(soul, rolePresetText('qa'));
+    service.config.soulUri = soul;
+    const changes = [];
+    service.onSoulChanged = () => changes.push('soul');
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', variant: 'qa', created_at: Date.now() });
+    store.ingest(chatEvent({ messageId: 'om_ownerQa1234567', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: '负责 OpenViking 的答疑' }));
+    await assert.rejects(call('onboarding_scan', { decision_id: 'message:om_ownerQa1234567' }), { code: 'invalid_input', message: /pass `subject`/ });
+    assert.equal(turns.length, 0);
+    const started = await call('onboarding_scan', { decision_id: 'message:om_ownerQa1234567', subject: ' OpenViking\n', note: '文档在官网' });
+    assert.match(started.text, /^Started t1\. .* The subject is in your soul now: it applies from your next turn\.$/);
+    assert.equal(started.data.soul, 'written');
+    assert.deepEqual(changes, ['soul'], 'a new session takes it');
+    assert.ok(fs.readFileSync(soul, 'utf8').includes('You answer questions about: OpenViking\n'));
+    assert.equal(service.onboarding.state().subject, 'OpenViking');
+    assert.match(turns[0].prompt, /Follow the onboarding scan guide at .*onboarding-qa-scan\.md\. The subject: OpenViking\. Chats: not allowed; documents only\. What the owner said about it: 文档在官网/);
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content.text),
+      scanStartLines('负责 OpenViking 的答疑', { variant: 'qa', subject: 'OpenViking', messages: false }));
+    // A subject the owner corrects at the end is rewritten.
+    store.ingest(chatEvent({ messageId: 'om_ownerQaFix1234', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: '其实是火山版' }));
+    const fixed = await call('onboarding_finish', { decision_id: 'message:om_ownerQaFix1234', subject: 'OpenViking 火山版' });
+    assert.deepEqual([fixed.data.finished, fixed.data.soul], [true, 'written']);
+    assert.ok(fs.readFileSync(soul, 'utf8').includes('You answer questions about: OpenViking 火山版\n'));
+    assert.deepEqual(changes, ['soul', 'soul']);
+  });
+
+  it('starts a Q&A assistant\'s reading even when its soul cannot be written, and says so', async (t) => {
+    const down = { read: async () => { throw Object.assign(new Error('OpenViking is down'), { httpStatus: 503 }); } };
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', ovClient: down });
+    attachTasks(service, store, workspace);
+    const changes = [];
+    service.onSoulChanged = () => changes.push('soul');
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', variant: 'qa', created_at: Date.now() });
+    store.ingest(chatEvent({ messageId: 'om_ownerQa7654321', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: 'OpenViking' }));
+    const started = await call('onboarding_scan', { decision_id: 'message:om_ownerQa7654321', subject: 'OpenViking' });
+    assert.equal(started.data.task_id, 't1');
+    assert.equal(started.data.soul, 'failed');
+    assert.match(started.text, /The subject could not be written into your soul \(the soul could not be read\); onboarding_finish with `subject` tries again\./);
+    assert.deepEqual(changes, []);
+  });
+
+  it('offers no reading where onboarding shows the owner around instead', (t) => {
+    const { service, store } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', privacyConsent: ['ownerDocs'] });
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', variant: 'colleague-tour', created_at: Date.now() });
+    const names = service.tools().map((tool) => tool.name);
+    assert.ok(names.includes('onboarding_finish'));
+    assert.ok(!names.includes('onboarding_scan'));
   });
 
   it('task_create hands the named inputs to a worker and counts as the decision on them', async (t) => {

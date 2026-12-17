@@ -24,6 +24,7 @@ import { capabilities } from '../../daemon/src/capabilities.mjs';
 import { Store } from '../../daemon/src/store.mjs';
 import { OVConnection, readOVConfig } from '../../daemon/src/ov-connection.mjs';
 import { OV_SWITCH_FILE } from '../../daemon/src/ov-session-context.mjs';
+import { ONBOARDING_SEED_FILE } from '../../daemon/src/onboarding.mjs';
 import { PRIVACY_CONSENT_VERSION, askPrivacyConsent } from '../src/privacy-consent.mjs';
 
 const CONSENT = { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-12-01T00:00:00.000Z', capabilities: ['ownerDocs', 'ownerCalendar'] };
@@ -188,10 +189,30 @@ test('a new AI colleague on Feishu that may read chats as the owner opens with t
   const [, , hello] = h.calls.find(([kind]) => kind === 'greet');
   assert.equal(hello, '你好，我是 OpenViking SuperAgent，你的 AI 搭档 👋 要不要我花上几分钟看看你最近在做什么？');
   assert.match(h.written(), /飞书：它在私聊里问你要不要先看看你最近在做什么，回它就行/);
-  // Without reads as the owner, the usual hello.
+  // The daemon's first start goes by the role now in the soul (onboarding.mjs).
+  const seed = path.join(h.manifest().agents[0].dataDir, ONBOARDING_SEED_FILE);
+  assert.equal(JSON.parse(fs.readFileSync(seed, 'utf8')).role, 'colleague');
+  // Without reads as the owner, it offers to show how it works.
   const plain = harness(t, ['OpenViking SuperAgent', '', '', '1', '1', '', '', 'y']);
   assert.equal(await setupCommand(plain.options), 0);
-  assert.match(plain.calls.find(([kind]) => kind === 'greet')[2], /已经在你的电脑上跑起来了/);
+  assert.match(plain.calls.find(([kind]) => kind === 'greet')[2], /^你好，我是 OpenViking SuperAgent，你的 AI 搭档 👋 我能一边在后台帮你干活，一边接着陪你聊。.*「你先演示一下」/);
+  assert.match(plain.written(), /飞书：它在私聊里问你有没有活想交给它，回它就行/);
+});
+
+test('a new Q&A assistant on Feishu opens by asking what it answers questions about', async (t) => {
+  //                   name                     role:qa
+  const h = harness(t, ['OpenViking SuperAgent', '2', '', '1', '1', '', '', 'y']);
+  assert.equal(await setupCommand(h.options), 0);
+  assert.equal(h.calls.find(([kind]) => kind === 'greet')[2],
+    '你好，我是 OpenViking SuperAgent，你的答疑助手 👋 我主要负责哪个产品或项目的答疑？有相关文档的链接也可以一起发我。');
+  assert.match(h.written(), /飞书：它在私聊里问你它负责哪个产品的答疑，回它就行/);
+  const seed = path.join(h.manifest().agents[0].dataDir, ONBOARDING_SEED_FILE);
+  assert.equal(JSON.parse(fs.readFileSync(seed, 'utf8')).role, 'qa');
+  // A soul the owner kept is no role's: onboarding takes it for a colleague's.
+  const kept = harness(t, ['OpenViking SuperAgent', '2', '', '1', '1', '', '', 'y', ''], { soulText: 'Hand-written soul.' });
+  assert.equal(await setupCommand(kept.options), 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(kept.manifest().agents[0].dataDir, ONBOARDING_SEED_FILE), 'utf8')).role, null);
+  assert.match(kept.calls.find(([kind]) => kind === 'greet')[2], /我能一边在后台帮你干活/);
 });
 
 test('a startup failure points to the instance logs before retrying start', async (t) => {
@@ -1858,14 +1879,16 @@ test('on a terminal, setup asks the owner to reply on Feishu and waits; s skips 
     const screen = stripAnsi(h.screen());
     assert.deepEqual(h.calls.map(([kind]) => kind), ['lark', 'start', ...(capabilities.console ? ['start'] : []), 'listen', 'greet']);
     assert.deepEqual(h.calls.find(([kind]) => kind === 'listen'), ['listen', 3738]);
-    assert.match(screen, /在飞书里回它一句（说什么都行），确认它收得到你的消息/);
+    // A new AI colleague that may not read the owner's chats opens with its
+    // onboarding's offer to take work (daemon onboarding.mjs colleague-tour).
+    assert.match(screen, /它在飞书里问你有没有活想交给它：回它一句（比如“你先演示一下”），也确认它收得到你的消息/);
     if (arrives) {
       assert.match(screen, /收到你的消息了，飞书这条路是通的/);
       assert.match(screen, /飞书：已经收到你的消息，接着聊就行/);
     } else {
       assert.match(screen, /跳过了；之后它要是收不到你的消息，按下面查：\n {4}1\. 开放平台「事件与回调」里，事件订阅方式是长连接/);
       assert.ok(screen.includes(`4. 运行 ${superagentCommand(h.options.env)} logs primary 看飞书连接有没有报错`));
-      assert.match(screen, /飞书：私聊里它已经跟你打了招呼，直接回它/);
+      assert.match(screen, /飞书：它在私聊里问你有没有活想交给它，回它就行/);
     }
   }
 });
@@ -2200,10 +2223,10 @@ test('in English, a first setup says it all in English, and the bot says hello i
   assert.match(text, /\d\) Pi  built in · ok\n/);
   assert.match(text, /Primary channel \(where the bot reaches you first, e\.g\. new-mail alerts\)/);
   assert.match(text, /Next, scanning: Feishu\/Lark 2 scans, WeChat 1 scan; the instance is saved after the scans are done/);
-  assert.match(text, /Vee \(primary\) is ready\.\n  Feishu\/Lark: It said hello in your chat; just reply\n  WeChat: Say "hi" to it first/);
+  // A new AI colleague that may not read the owner's chats opens with its onboarding (daemon onboarding.mjs).
+  assert.match(text, /Vee \(primary\) is ready\.\n  Feishu\/Lark: In your chat it asks whether you have something to hand it; just answer\n  WeChat: Say "hi" to it first/);
   const [, , hello] = h.calls.find(([kind]) => kind === 'greet');
-  assert.match(hello, /^Hi, I'm Vee, now running on your computer\. .* When I need to reach you on my own/);
-  assert.match(hello, /\n\nUse \/help to learn how to use commands\.$/);
+  assert.match(hello, /^Hi, I'm Vee, your AI partner 👋 I can work on things in the background and keep chatting with you meanwhile\. .* reply "show me" and I'll give myself a small job to show you\.$/);
   // OV_SUPERAGENT_LANG is the owner's own choice, so later commands keep it.
   assert.equal(fs.readFileSync(path.join(h.home, '.ov-superagent', 'language'), 'utf8'), 'en\n');
 });

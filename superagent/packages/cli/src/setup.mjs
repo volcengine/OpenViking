@@ -34,7 +34,7 @@ import {
 import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
 import { ListenFile, parseListenConfig, updateListenFile } from '../../daemon/src/listen-config.mjs';
-import { onboardingApplies } from '../../daemon/src/onboarding.mjs';
+import { onboardingApplies, onboardingVariant, writeOnboardingSeed } from '../../daemon/src/onboarding.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
@@ -425,9 +425,9 @@ function soulExcerpt(text, { lines = 12, chars = 800 } = {}) {
 
 // The chosen persona and bundled habits seed one Soul as the instance's OV
 // user. A Soul with text is shown and replaced only when the owner says so.
-// Nothing here stops a save.
+// Nothing here stops a save. Resolves whether the role's text is the soul now.
 async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }) {
-  if (!role) return;
+  if (!role) return false;
   const label = ROLE_CHOICES()[role].label;
   let text;
   try {
@@ -435,7 +435,7 @@ async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }
   } catch (error) {
     prompter.warn(t(`读不到 soul（${uri}），没有改它：${error.message}`,
       `Could not read the soul (${uri}), so it is left unchanged: ${error.message}`));
-    return;
+    return false;
   }
   if (text.trim()) {
     prompter.info(t(`soul（${uri}）已经有内容：\n${soulExcerpt(text)}`,
@@ -446,16 +446,18 @@ async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }
     ], { initial: 0, label: 'Soul', back: false });
     if (choice !== 'replace') {
       prompter.info(t('soul 保持不变', 'The soul is left unchanged'));
-      return;
+      return false;
     }
   }
   try {
     await step(prompter, t(`把「${label}」写入 soul`, `Writing ${label} into the soul`),
       () => soul.write({ configPath, uri, content: substitutePromptPlaceholders(rolePresetText(role), { agentName }) }),
       () => t(`角色已写入 ${uri}`, `The role is in ${uri}`));
+    return true;
   } catch (error) {
     prompter.warn(t(`没能写入 soul：${error.message}；之后再运行 setup 选角色`,
       `Could not write the soul: ${error.message}; run setup again and choose the role later`));
+    return false;
   }
 }
 
@@ -1677,11 +1679,10 @@ const receivingChecklist = (id, cli) => [
 
 // The owner replies on Feishu/Lark and setup waits to see it arrive, a few
 // minutes at most; s skips. Resolves true when it arrived.
-async function confirmReceiving({ prompter, listener, greeted, asked = false, name, id, cli, timeoutMs = 180_000 }) {
+async function confirmReceiving({ prompter, listener, greeted, asked = null, name, id, cli, timeoutMs = 180_000 }) {
   prompter.info(greeted
     ? asked
-      ? t('它在飞书里问你要不要先看看你最近在做什么：回它一句（比如“好”），也确认它收得到你的消息',
-        'On Feishu/Lark it asks whether to look at what you have been working on: answer it ("sure" will do), which also checks it gets your messages')
+      ? onboardingAsks(asked).confirm
       : t('在飞书里回它一句（说什么都行），确认它收得到你的消息', 'Reply to it on Feishu/Lark (anything will do) to check it gets your messages')
     : t(`在飞书里搜「${name}」给它发一句，确认它收得到你的消息`, `Search for "${name}" on Feishu/Lark and message it, to check it gets your messages`));
   const controller = new AbortController();
@@ -1709,11 +1710,45 @@ async function confirmReceiving({ prompter, listener, greeted, asked = false, na
   return false;
 }
 
+// What the terminal says of the hello of each onboarding (daemon
+// onboarding.mjs VARIANTS): while setup waits for the owner's answer
+// (`confirm`), and in what to do next (`next`).
+function onboardingAsks(variant) {
+  if (variant === 'colleague-tour') {
+    return {
+      confirm: t('它在飞书里问你有没有活想交给它：回它一句（比如“你先演示一下”），也确认它收得到你的消息',
+        'On Feishu/Lark it asks whether you have something to hand it: answer it ("show me" will do), which also checks it gets your messages'),
+      next: t('它在私聊里问你有没有活想交给它，回它就行', 'In your chat it asks whether you have something to hand it; just answer'),
+    };
+  }
+  if (variant === 'qa') {
+    return {
+      confirm: t('它在飞书里问你它负责哪个产品的答疑：回它一句（比如产品名），也确认它收得到你的消息',
+        'On Feishu/Lark it asks which product it answers questions about: answer it (the name will do), which also checks it gets your messages'),
+      next: t('它在私聊里问你它负责哪个产品的答疑，回它就行', 'In your chat it asks which product it answers questions about; just answer'),
+    };
+  }
+  return {
+    confirm: t('它在飞书里问你要不要先看看你最近在做什么：回它一句（比如“好”），也确认它收得到你的消息',
+      'On Feishu/Lark it asks whether to look at what you have been working on: answer it ("sure" will do), which also checks it gets your messages'),
+    next: t('它在私聊里问你要不要先看看你最近在做什么，回它就行', 'In your chat it asks whether to look at what you have been working on; just answer'),
+  };
+}
+
 // What the bot says on Feishu when it is newly connected; on the primary IM,
 // also that it reaches the owner there. A new instance that will get to know
-// its owner (daemon onboarding.mjs) opens with onboarding's first question
-// instead (daemon agent/onboarding.md): the owner's reply answers it.
-export function greeting({ name, newInstance, primary, onboarding = false }) {
+// its owner (daemon onboarding.mjs) opens with its onboarding's first lines
+// instead (daemon agent/onboarding*.md): the owner's reply answers them.
+// `onboarding`: that onboarding (VARIANTS), or null.
+export function greeting({ name, newInstance, primary, onboarding = null }) {
+  if (onboarding === 'colleague-tour') {
+    return t(`你好，我是 ${name}，你的 AI 搭档 👋 我能一边在后台帮你干活，一边接着陪你聊。有什么想交给我的吗？查资料、读文档、写脚本都行；暂时没有的话，回我一句「你先演示一下」，我给自己派个小活给你看。`,
+      `Hi, I'm ${name}, your AI partner 👋 I can work on things in the background and keep chatting with you meanwhile. Anything you'd like to hand me? Research, reading a doc, writing a script all work; if nothing comes to mind, reply "show me" and I'll give myself a small job to show you.`);
+  }
+  if (onboarding === 'qa') {
+    return t(`你好，我是 ${name}，你的答疑助手 👋 我主要负责哪个产品或项目的答疑？有相关文档的链接也可以一起发我。`,
+      `Hi, I'm ${name}, your Q&A assistant 👋 Which product or project do I answer questions about? Links to its documents are welcome too.`);
+  }
   if (onboarding) {
     return t(`你好，我是 ${name}，你的 AI 搭档 👋 要不要我花上几分钟看看你最近在做什么？`,
       `Hi, I'm ${name}, your AI partner 👋 Shall I take a few minutes to look at what you've been working on lately?`);
@@ -2483,7 +2518,10 @@ async function setupFlow({
   const id = state.id;
   const mail = mailPlan(state);
   for (const { config, account } of mail.write) writeEmailAccount(config, account);
-  await seedSoul(ctx, { role: state.role, configPath: agent.ovConfig, uri: agent.soulUri ?? OV_SOUL_URI, agentName: agent.displayName || agent.id });
+  const seeded = await seedSoul(ctx, { role: state.role, configPath: agent.ovConfig, uri: agent.soulUri ?? OV_SOUL_URI, agentName: agent.displayName || agent.id });
+  // The role a new instance's onboarding goes by (daemon onboarding.mjs):
+  // the one now in its soul, none when the soul was kept.
+  const seededRole = seeded ? state.role : null;
 
   fs.mkdirSync(state.workspace, { recursive: true, mode: 0o700 });
   // The DSH route stayed in memory until here: this is where the instance is
@@ -2527,6 +2565,7 @@ async function setupFlow({
   }
   writeManifest(configPath, manifestWith(agent), { expected: manifest });
   if (current && agent.ovConfig !== current.ovConfig) saveOVSwitch(state.dataDir, state.ovSwitch);
+  if (!current) writeOnboardingSeed(state.dataDir, { role: seededRole });
   pendingOV.delete(agent.ovConfig);
   registrations?.keep(agent.ovConfig);
   if (ov && agent.ovConfig !== current?.ovConfig) saveOVConnection(ov, { env, homeDir });
@@ -2605,13 +2644,13 @@ async function setupFlow({
   // Only someone at a terminal can write to the bot while setup waits; where
   // the feed stood before the hello, so a quick reply still counts.
   const listener = lark && prompter.tty ? await listen({ port, fetchImpl }) : null;
-  // A new instance that gets to know its owner, as its daemon decides it at
-  // the first start (onboarding.mjs).
+  // A new instance that gets to know its owner, and how, as its daemon
+  // decides it at the first start (onboarding.mjs).
+  const reads = { larkMessageAccess: agent.larkMessageAccess, privacyConsent: agent.privacyConsent?.capabilities ?? null };
   const onboarding = !current && state.channel === 'lark' && onboardingApplies({
-    channel: agent.channel, scheduler: agent.scheduler, openVikingConfigPath: agent.ovConfig,
-    larkMessageAccess: agent.larkMessageAccess, privacyConsent: agent.privacyConsent?.capabilities ?? null,
+    channel: agent.channel, scheduler: agent.scheduler, openVikingConfigPath: agent.ovConfig, ...reads,
     onboarding: manifest?.env?.OV_SUPERAGENT_ONBOARDING,
-  });
+  }) ? onboardingVariant(reads, seededRole) : null;
   if (lark) {
     const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark', onboarding });
     const spinning = prompter.spin(t('在飞书里跟你打个招呼', 'Saying hello on Feishu/Lark'));
@@ -2628,7 +2667,7 @@ async function setupFlow({
   const next = [];
   if (lark) {
     next.push([IM_LABELS.lark, received ? t('已经收到你的消息，接着聊就行', 'Your message got through; carry on there')
-      : greeted && onboarding ? t('它在私聊里问你要不要先看看你最近在做什么，回它就行', 'In your chat it asks whether to look at what you have been working on; just answer')
+      : greeted && onboarding ? onboardingAsks(onboarding).next
       : greeted ? t('私聊里它已经跟你打了招呼，直接回它', 'It said hello in your chat; just reply')
         : t(`在飞书里搜「${state.displayName}」，给它发消息`, `Search for "${state.displayName}" and message it`)]);
   }

@@ -6,8 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { DEFAULT_PROMPT_DIR } from '../src/conversation-policy.mjs';
-import { ONBOARDING_QUIET_MS, ONBOARDING_SCAN_WAIT_MS, ONBOARDING_START_MS, Onboarding, onboardingApplies, scanStartLines } from '../src/onboarding.mjs';
+import { DEFAULT_PROMPT_DIR, rolePresetText, rolePrompt } from '../src/conversation-policy.mjs';
+import {
+  ONBOARDING_QUIET_MS, ONBOARDING_SCAN_WAIT_MS, ONBOARDING_SEED_FILE, ONBOARDING_START_MS, Onboarding, SUBJECT_END, SUBJECT_START,
+  cleanSubject, onboardingApplies, onboardingVariant, scanStartLines, soulWithSubject, writeOnboardingSeed, writeSoulSubject,
+} from '../src/onboarding.mjs';
+import { PersonalAgentDaemon } from '../src/daemon.mjs';
 import { Store } from '../src/store.mjs';
 import { chatEvent } from './event-fixture.mjs';
 
@@ -15,8 +19,11 @@ const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return 
 const OWNER = 'ou_owner12345678';
 const CONFIG = { channel: 'lark', scheduler: 'workers', openVikingConfigPath: '/ov.json' };
 
-function setup(t, { config = CONFIG, history = false } = {}) {
+function setup(t, { config = CONFIG, history = false, role = undefined } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'onboarding-'));
+  // Setup's seed, in the data directory the daemon starts with.
+  if (role !== undefined) writeOnboardingSeed(directory, { role });
+  config = { ...config, dataDir: directory };
   const store = new Store(path.join(directory, 'state.sqlite3'), logger);
   t.after(() => { store.close(); fs.rmSync(directory, { recursive: true, force: true }); });
   if (history) store.ingest(chatEvent({ messageId: 'om_before12345678', senderId: OWNER }));
@@ -26,17 +33,16 @@ function setup(t, { config = CONFIG, history = false } = {}) {
     store, config, clock: () => now, isOwner: (event) => event.senderId === OWNER,
     recordActivity: (kind, fields) => activities.push({ kind, ...fields }),
   });
-  return { store, onboarding, activities, advance: (ms) => { now += ms; } };
+  return { directory, store, onboarding, activities, advance: (ms) => { now += ms; } };
 }
 
 const ownerLine = (fields = {}) => chatEvent({ messageId: 'om_owner12345678', chatId: 'oc_dm1234567890', senderId: OWNER, ...fields });
 
 describe('onboarding', () => {
-  it('applies to a new Lark instance that reads as the owner, with workers and OpenViking', () => {
+  it('applies to a new Lark instance with workers and OpenViking, whatever it may read', () => {
     assert.equal(onboardingApplies(CONFIG), true);
-    assert.equal(onboardingApplies({ ...CONFIG, larkMessageAccess: 'bot' }), false, 'reads kept to the bot: nothing to read');
-    assert.equal(onboardingApplies({ ...CONFIG, privacyConsent: ['ownerDocs'] }), false, 'no consent to read messages as the owner');
-    assert.equal(onboardingApplies({ ...CONFIG, privacyConsent: ['ownerMessages'] }), true);
+    assert.equal(onboardingApplies({ ...CONFIG, larkMessageAccess: 'bot' }), true);
+    assert.equal(onboardingApplies({ ...CONFIG, privacyConsent: ['ownerDocs'] }), true);
     assert.equal(onboardingApplies({ ...CONFIG, channel: 'weixin' }), false);
     assert.equal(onboardingApplies({ ...CONFIG, channel: 'weixin', onboarding: 'on' }), true);
     assert.equal(onboardingApplies({ ...CONFIG, onboarding: 'off' }), false);
@@ -59,8 +65,136 @@ describe('onboarding', () => {
     assert.equal(used.onboarding.hint(ownerLine(), { owner: true }), '');
     const tryingOut = setup(t, { history: true, config: { ...CONFIG, onboarding: 'on' } });
     assert.equal(tryingOut.onboarding.init().status, 'open', 'on: opened on a used instance, to try it out');
-    const botOnly = setup(t, { config: { ...CONFIG, larkMessageAccess: 'bot' } });
-    assert.deepEqual([botOnly.onboarding.init().status, botOnly.onboarding.state().reason], ['done', 'not_applicable']);
+    const inbox = setup(t, { config: { ...CONFIG, scheduler: 'inbox' } });
+    assert.deepEqual([inbox.onboarding.init().status, inbox.onboarding.state().reason], ['done', 'not_applicable']);
+  });
+
+  it('goes the way the seeded role and the owner\'s chat consent say, decided at the first start', (t) => {
+    // role × may it read the owner's chats as them.
+    const noChats = { ...CONFIG, privacyConsent: ['ownerDocs'] };
+    const botOnly = { ...CONFIG, larkMessageAccess: 'bot' };
+    for (const [role, config, variant] of [
+      ['colleague', CONFIG, 'colleague-scan'],
+      ['colleague', noChats, 'colleague-tour'],
+      ['colleague', botOnly, 'colleague-tour'],
+      ['qa', CONFIG, 'qa'],
+      ['qa', noChats, 'qa'],
+      ['qa', botOnly, 'qa'],
+      // A kept soul, or an instance setup left nothing for, is a colleague's.
+      [null, CONFIG, 'colleague-scan'],
+      [undefined, noChats, 'colleague-tour'],
+    ]) {
+      assert.equal(onboardingVariant(config, role ?? null), variant, `${role} ${JSON.stringify(config)}`);
+      const { directory, onboarding } = setup(t, { config, role });
+      assert.deepEqual([onboarding.init().status, onboarding.variant()], ['open', variant], `${role}`);
+      assert.ok(!fs.existsSync(path.join(directory, ONBOARDING_SEED_FILE)), 'the seed is read once');
+    }
+    // A seed left on a used instance is removed and changes nothing.
+    const used = setup(t, { history: true, role: 'qa' });
+    assert.equal(used.onboarding.init().status, 'done');
+    assert.ok(!fs.existsSync(path.join(used.directory, ONBOARDING_SEED_FILE)));
+    // An unknown role is not kept.
+    const odd = setup(t, { role: 'pirate' });
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(odd.directory, ONBOARDING_SEED_FILE), 'utf8')).role, null);
+    assert.equal(odd.onboarding.init().variant, 'colleague-scan');
+    // A state from before the variants read the owner's chats.
+    const older = setup(t);
+    older.store.setMetaJson('onboarding', { status: 'open', created_at: 1 });
+    assert.equal(older.onboarding.variant(), 'colleague-scan');
+  });
+
+  it('shows a colleague that does not read chats how it works, with no reading to start', async (t) => {
+    const { onboarding, advance } = setup(t, { role: 'colleague', config: { ...CONFIG, privacyConsent: ['ownerDocs'] } });
+    onboarding.init();
+    assert.equal(onboarding.reads(), false);
+    const hint = onboarding.hint(ownerLine(), { owner: true, seq: 3 });
+    assert.match(hint, /^\[daemon onboarding\] Getting to know the owner is still open on this instance\. Follow this guide/);
+    assert.ok(hint.includes('我能一边在后台帮你干活，一边接着陪你聊'), 'the opening lines');
+    assert.match(hint, /`task_create`/);
+    assert.match(hint, /\*\*更了解你\*\*：.*「其他设置 → 隐私授权」/, 'how to let it read their chats');
+    assert.ok(!hint.includes('{{') && !hint.includes('<!--'));
+    advance(ONBOARDING_SCAN_WAIT_MS);
+    assert.equal(onboarding.dueScan(), null, 'nothing starts by itself');
+    // On a bot-only instance there is no reading of their chats to offer.
+    const botOnly = setup(t, { role: 'colleague', config: { ...CONFIG, larkMessageAccess: 'bot' } });
+    botOnly.onboarding.init();
+    const bot = botOnly.onboarding.hint(ownerLine(), { owner: true });
+    assert.ok(bot.includes('**拉我进群**'));
+    assert.ok(!bot.includes('更了解你'));
+  });
+
+  it('asks a Q&A assistant what it answers for, and reads chats on it only where the owner allowed', (t) => {
+    const { onboarding, advance } = setup(t, { role: 'qa' });
+    onboarding.init();
+    assert.equal(onboarding.asksSubject(), true);
+    const hint = onboarding.hint(ownerLine(), { owner: true, seq: 5 });
+    assert.match(hint, /\(the reading has not started\)/);
+    assert.ok(hint.includes('我主要负责哪个产品或项目的答疑？'), 'the opening question');
+    assert.ok(hint.includes('only the messages about it (they let you read their chats at setup)'));
+    assert.ok(!hint.includes('{{') && !hint.includes('<!--'));
+    advance(ONBOARDING_SCAN_WAIT_MS);
+    assert.equal(onboarding.dueScan(), null, 'the reading needs the subject: it never starts by itself');
+    onboarding.subjectSet('OpenViking');
+    assert.match(onboarding.notice(), /\(the reading has not started; the subject is "OpenViking"\)/);
+    const guide = path.join(DEFAULT_PROMPT_DIR, 'onboarding-qa-scan.md');
+    assert.equal(onboarding.scanNote('文档在 wiki', { subject: 'OpenViking' }),
+      `Follow the onboarding scan guide at ${guide}. The subject: OpenViking. Chats: the owner lets you read theirs. What the owner said about it: 文档在 wiki`);
+    // What the owner said is cut to what a task note keeps.
+    const long = onboarding.scanNote('长'.repeat(500), { subject: 'OpenViking' });
+    assert.equal(long.length, 400);
+    assert.ok(long.endsWith('长…'));
+
+    const docsOnly = setup(t, { role: 'qa', config: { ...CONFIG, privacyConsent: ['ownerDocs'] } });
+    docsOnly.onboarding.init();
+    assert.ok(docsOnly.onboarding.hint(ownerLine(), { owner: true }).includes('and no chat messages: they did not let you read their chats at setup'));
+    assert.match(docsOnly.onboarding.scanNote('', { subject: 'X' }), /Chats: not allowed; documents only\.$/);
+  });
+
+  it('keeps the subject in the soul between its markers, as one clean line', async (t) => {
+    assert.equal(cleanSubject('  Open`Viking`\n<!-- 火山版 -->  '), 'Open Viking 火山版');
+    assert.equal(cleanSubject('x'.repeat(100)).length, 80);
+    const preset = rolePresetText('qa');
+    assert.ok(preset.includes(SUBJECT_START) && preset.includes(SUBJECT_END), 'the Q&A preset has its place');
+    assert.match(rolePrompt({ soulText: preset }), /What you answer questions about is not set yet: ask the owner privately\./);
+    const written = soulWithSubject(preset, 'OpenViking 火山版');
+    assert.match(rolePrompt({ soulText: written }), /You answer questions about: OpenViking 火山版\n/);
+    assert.doesNotMatch(rolePrompt({ soulText: written }), /not set yet/);
+    assert.equal(soulWithSubject(written, 'OpenViking 火山版'), written, 'the same subject changes nothing');
+    assert.equal(written.split(SUBJECT_START).length, 2, 'replaced in place, once');
+    const corrected = soulWithSubject(written, 'OpenViking');
+    assert.ok(corrected.includes('You answer questions about: OpenViking\n') && !corrected.includes('火山版'));
+    // A soul written by hand gets a section of its own at the end.
+    assert.equal(soulWithSubject('# SOUL.md\n\nBe brief.\n', 'X'),
+      `# SOUL.md\n\nBe brief.\n\n## What you support\n\n${SUBJECT_START}\nYou answer questions about: X\n${SUBJECT_END}\n`);
+
+    // Where the soul is kept: a local file, or OpenViking.
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'onboarding-soul-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const file = path.join(directory, 'SOUL.md');
+    fs.writeFileSync(file, preset);
+    assert.equal(await writeSoulSubject({ config: { soulUri: file }, subject: 'X' }), true);
+    assert.equal(fs.readFileSync(file, 'utf8'), soulWithSubject(preset, 'X'));
+    assert.equal(await writeSoulSubject({ config: { soulUri: file }, subject: 'X' }), false);
+    await assert.rejects(writeSoulSubject({ config: { soulUri: path.join(DEFAULT_PROMPT_DIR, 'SOUL.md') }, subject: 'X' }), /a file of the release/);
+    const stored = new Map([['viking://~/SOUL.md', preset]]);
+    const writes = [];
+    const ov = {
+      readOV: async (uri) => {
+        if (!stored.has(uri)) throw Object.assign(new Error('missing'), { httpStatus: 404 });
+        return stored.get(uri);
+      },
+      writeOV: async (uri, text) => { writes.push(uri); stored.set(uri, text); },
+    };
+    assert.equal(await writeSoulSubject({ config: {}, subject: 'Y', ...ov }), true);
+    assert.deepEqual(writes, ['viking://~/SOUL.md']);
+    assert.ok(stored.get('viking://~/SOUL.md').includes('You answer questions about: Y'));
+    // Only at the older place: it is written there.
+    stored.clear();
+    stored.set('viking://~/memories/soul.md', 'old soul');
+    assert.equal(await writeSoulSubject({ config: {}, subject: 'Z', ...ov }), true);
+    assert.equal(writes.at(-1), 'viking://~/memories/soul.md');
+    await assert.rejects(writeSoulSubject({ config: {}, subject: 'Z', readOV: async () => { throw Object.assign(new Error('down'), { httpStatus: 503 }); }, writeOV: ov.writeOV }),
+      /could not be read/);
   });
 
   it('carries the guide on the owner\'s direct lines only, while it is open', (t) => {
@@ -109,6 +243,12 @@ describe('onboarding', () => {
     assert.match(scanStartLines('好')[1], /\/tasks/);
     assert.match(scanStartLines('sure, go ahead')[0], /^OK, I'm reading now/);
     assert.equal(scanStartLines('')[0], scanStartLines('好')[0]);
+    // A Q&A assistant names the subject, and chats only where it reads them.
+    assert.equal(scanStartLines('OpenViking', { variant: 'qa', subject: 'OpenViking', messages: false })[0],
+      'OK, I\'m looking for the documents on OpenViking. It takes a few minutes; I\'ll come back with what I understood 👌');
+    assert.equal(scanStartLines('负责 OpenViking', { variant: 'qa', subject: 'OpenViking', messages: true })[0],
+      '好，我去找找「OpenViking」相关的文档，也看看你聊天里关于它的讨论，大概要几分钟，看完来跟你讲讲我的理解 👌');
+    assert.match(scanStartLines('负责 OpenViking', { variant: 'qa', subject: 'OpenViking' })[1], /\/tasks/);
   });
 
   it('names the judge\'s focus only where a judge is set up', (t) => {
@@ -158,5 +298,47 @@ describe('onboarding', () => {
     assert.equal(onboarding.reportHint({ origin_seq: other.seq, origin_chat_type: 'p2p' }), '');
     onboarding.finish('finished');
     assert.equal(onboarding.reportHint({ origin_seq: owner.seq, origin_chat_type: 'p2p' }), '');
+  });
+});
+
+describe('reloading the soul onboarding wrote', () => {
+  function daemonWith(transition) {
+    const calls = [];
+    const warnings = [];
+    const daemon = {
+      logger: { ...logger, warn: (message) => warnings.push(message) },
+      shuttingDown: false,
+      agentRuntime: {
+        whenIdle: async () => { calls.push('idle'); },
+        transition: async (request) => { calls.push(request.kind); return transition(daemon); },
+      },
+      reloadSoulWhenIdle: PersonalAgentDaemon.prototype.reloadSoulWhenIdle,
+    };
+    return { daemon, calls, warnings };
+  }
+
+  it('waits for an idle router, asks again when a turn started meanwhile, and reads a change made during a reload', async () => {
+    const results = [{ ok: false, reason: 'busy' }, { ok: true }, { ok: true, unchanged: true }];
+    const { daemon, calls } = daemonWith((self) => {
+      // The subject corrected while the second reload runs.
+      if (results.length === 2) self.reloadSoulWhenIdle();
+      return results.shift();
+    });
+    const first = daemon.reloadSoulWhenIdle();
+    assert.equal(daemon.reloadSoulWhenIdle(), first, 'one at a time');
+    await first;
+    assert.deepEqual(calls, ['idle', 'reload-soul', 'idle', 'reload-soul', 'idle', 'reload-soul']);
+    assert.equal(daemon.soulReload, null);
+  });
+
+  it('stops for a shutdown and keeps a failed reload to the log', async () => {
+    const stopping = daemonWith(() => ({ ok: true }));
+    stopping.daemon.agentRuntime.whenIdle = async () => { stopping.daemon.shuttingDown = true; };
+    await stopping.daemon.reloadSoulWhenIdle();
+    assert.deepEqual(stopping.calls, []);
+    const failing = daemonWith(() => { throw new Error('replacement failed'); });
+    await failing.daemon.reloadSoulWhenIdle();
+    assert.deepEqual(failing.warnings, ['soul_reload_failed']);
+    assert.equal(failing.daemon.soulReload, null);
   });
 });

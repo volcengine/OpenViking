@@ -1,29 +1,45 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// Getting to know the owner, once, on a new instance (agent/onboarding.md).
+// Getting to know the owner, once, on a new instance.
 //
 // The state is the daemon's own (meta `onboarding`), so it needs no
-// OpenViking and survives /new and restarts. A new instance that reads the
-// owner's chats as them starts `open`; every other one, and every instance
-// that already had lines when this arrived, starts `done`. While it is open,
-// the owner's lines in their direct chat with the agent, and the task reports
-// that answer there, carry the guide; once it is done nothing of it reaches
-// the model. It is done when the router says so (onboarding_finish), after a
-// day in which the owner wrote nothing there, or when a week passed without
-// their first line there.
+// OpenViking and survives /new and restarts. A new Lark instance with workers
+// and OpenViking starts `open`; every other one, and every instance that
+// already had lines when this arrived, starts `done`. While it is open, the
+// owner's lines in their direct chat with the agent, and the task reports that
+// answer there, carry the guide; once it is done nothing of it reaches the
+// model. It is done when the router says so (onboarding_finish), after a day
+// in which the owner wrote nothing there, or when a week passed without their
+// first line there.
 //
-// What it may read is the owner's setup choice alone (privacyConsent
-// ownerMessages, which a new AI colleague has ticked): onboarding asks only
-// whether to spend a few minutes reading, and reads what that choice allows.
-// The reading is one task (agent/onboarding-scan.md) that the daemon starts,
-// with the same two lines to the owner either way: when the router says the
-// owner agreed (onboarding_scan), or by itself half an hour after the
-// owner's last direct line when nobody started it (watch()).
+// How it goes is decided once, at the first start, from the role setup seeded
+// the soul with (ONBOARDING_SEED_FILE) and from what the owner let it read at
+// setup (privacyConsent ownerMessages): the VARIANTS.
+// - colleague-scan: an AI colleague that reads the owner's chats as them. One
+//   reading task (agent/onboarding-scan.md) learns what they are busy with,
+//   and the agent tells them in three messages (agent/onboarding.md). The
+//   daemon starts the reading, with the same two lines to the owner either
+//   way: when the router says the owner agreed (onboarding_scan), or by
+//   itself half an hour after the owner's last direct line (watch()).
+// - colleague-tour: an AI colleague that does not read their chats. Nothing
+//   is read: it shows how it works, handing a piece of work to a worker while
+//   it goes on talking, and how to use it (agent/onboarding-tour.md).
+// - qa: a Q&A assistant. It asks what it answers questions about, writes that
+//   into its soul (soulWithSubject; a new session takes it), and one reading
+//   task (agent/onboarding-qa-scan.md) finds the documents on it, and the
+//   messages on it only where the owner lets it read their chats; then it
+//   tells the owner what it understood (agent/onboarding-qa.md).
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_PROMPT_DIR, larkMessageReads, normalizePolicyText, substitutePromptPlaceholders } from './conversation-policy.mjs';
+import { createRequire } from 'node:module';
+import {
+  DEFAULT_PROMPT_DIR, OV_SOUL_URI, isLocalSoul, larkMessageReads, normalizePolicyText, readOpenVikingSoul,
+  resolveLocalSoulPath, substitutePromptPlaceholders,
+} from './conversation-policy.mjs';
+
+const { ROLE_PRESETS } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 const STATE_KEY = 'onboarding';
 export const ONBOARDING_QUIET_MS = 24 * 60 * 60 * 1000;
@@ -31,16 +47,40 @@ export const ONBOARDING_QUIET_MS = 24 * 60 * 60 * 1000;
 // the agent elsewhere: it does not start onboarding later.
 export const ONBOARDING_START_MS = 7 * 24 * 60 * 60 * 1000;
 // The owner's last direct line this long ago, and the reading not started:
-// it starts by itself (their tick at setup allowed it).
+// it starts by itself (their tick at setup allowed it). colleague-scan only.
 export const ONBOARDING_SCAN_WAIT_MS = 30 * 60 * 1000;
-export const GUIDE_FILE = 'onboarding.md';
-export const SCAN_GUIDE_FILE = 'onboarding-scan.md';
 export const SCAN_TITLE = 'Onboarding scan';
+// Left in the instance's data directory by setup and the console for its
+// first start (writeOnboardingSeed): which role's soul they seeded.
+export const ONBOARDING_SEED_FILE = 'onboarding.json';
+// A task note is kept to this many characters (TaskManager.create).
+const NOTE_CHARS = 400;
+const SUBJECT_CHARS = 80;
+
+// Each variant's guide for the router and, where it reads, the reading task's.
+export const VARIANTS = Object.freeze({
+  'colleague-scan': Object.freeze({ guide: 'onboarding.md', scanGuide: 'onboarding-scan.md', autoScan: true }),
+  'colleague-tour': Object.freeze({ guide: 'onboarding-tour.md' }),
+  qa: Object.freeze({ guide: 'onboarding-qa.md', scanGuide: 'onboarding-qa-scan.md', subject: true }),
+});
+
+// Where the Q&A subject sits in the soul (agent/roles/qa.md). The markers are
+// comments: the prompt never shows them (rolePrompt).
+export const SUBJECT_START = '<!-- onboarding:subject -->';
+export const SUBJECT_END = '<!-- /onboarding:subject -->';
 
 // What the owner is told when the reading starts, in the language of their
-// line (Chinese unless it has none).
-export function scanStartLines(text = '') {
-  const english = Boolean(text) && !/[\u3400-\u9fff]/.test(text);
+// line (Chinese unless it has none). A Q&A assistant names the subject, and
+// chats only where it may read them.
+export function scanStartLines(text = '', { variant = 'colleague-scan', subject = '', messages = false } = {}) {
+  const english = Boolean(text) && !/[㐀-鿿]/.test(text);
+  if (variant === 'qa') {
+    return english
+      ? [`OK, I'm looking for the documents on ${subject}${messages ? ' and what your chats say about it' : ''}. It takes a few minutes; I'll come back with what I understood 👌`,
+        'Meanwhile you can still ask me anything: I talk with you while the reading runs in the background, and /tasks shows what I\'m working on.']
+      : [`好，我去找找「${subject}」相关的文档${messages ? '，也看看你聊天里关于它的讨论' : ''}，大概要几分钟，看完来跟你讲讲我的理解 👌`,
+        '这段时间你还是可以随时找我问其他问题，我的前后台是分离的，你可以通过 /tasks 命令查看我当前正在运行的任务'];
+  }
   return english
     ? ['OK, I\'m reading now. It takes a few minutes; I\'ll come back when I\'m done 👌',
       'Meanwhile you can still ask me anything: I talk with you while the reading runs in the background. /tasks shows what I\'m working on, and you can ask me what I can do.']
@@ -48,23 +88,92 @@ export function scanStartLines(text = '') {
       '这段时间你还是可以随时找我问其他问题，我的前后台是分离的，你可以通过 /tasks 命令查看我当前正在运行的任务，你也可以问问我我都可以做什么'];
 }
 
-// Whether a new instance gets to know its owner: it reads the owner's chats
-// as them (Lark, with chat history allowed at setup) and has
-// workers for the reading and OpenViking for what it learns.
+// Whether a new instance gets to know its owner: on Lark, with workers for
+// the work it shows or the reading and OpenViking for what it learns.
 // OV_SUPERAGENT_ONBOARDING `off` turns it off; `on` drops the Lark condition
-// (a test Connector that reads as the owner) and opens it on an instance used
-// before too, at its first start with this version (trying it out).
+// (a test Connector) and opens it on an instance used before too, at its
+// first start with this version (trying it out).
 export function onboardingApplies(config) {
   if (config.onboarding === 'off') return false;
   if (config.scheduler !== 'workers' || !config.openVikingConfigPath) return false;
   if (config.onboarding === 'on') return true;
-  return config.channel === 'lark' && larkMessageReads(config) === 'owner';
+  return config.channel === 'lark';
+}
+
+// Which onboarding a new instance gets: the role setup seeded (null when the
+// soul was kept, which counts as a colleague) and whether it reads the
+// owner's chats as them.
+export function onboardingVariant(config, role = null) {
+  if (role === 'qa') return 'qa';
+  return larkMessageReads(config) === 'owner' ? 'colleague-scan' : 'colleague-tour';
+}
+
+// Setup and the console leave the role whose soul they seeded for the new
+// instance's first start; the daemon reads it once and removes it.
+export function writeOnboardingSeed(dataDir, { role = null } = {}) {
+  const file = path.join(dataDir, ONBOARDING_SEED_FILE);
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const temp = `${file}.${process.pid}.tmp`;
+  const seed = { version: 1, role: ROLE_PRESETS.includes(role) ? role : null, createdAt: new Date().toISOString() };
+  fs.writeFileSync(temp, `${JSON.stringify(seed)}\n`, { mode: 0o600 });
+  fs.renameSync(temp, file);
+}
+
+function takeSeed(dataDir) {
+  if (!dataDir) return null;
+  const file = path.join(dataDir, ONBOARDING_SEED_FILE);
+  let seed = null;
+  try { seed = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  try { fs.rmSync(file, { force: true }); } catch {}
+  return seed && typeof seed === 'object' ? seed : null;
+}
+
+// The owner's words for what a Q&A assistant answers questions about, as one
+// line fit for the soul: no line breaks, code or comment marks.
+export function cleanSubject(value) {
+  return String(value ?? '').replace(/<!--|-->/g, ' ').replace(/[`\s]+/g, ' ').trim().slice(0, SUBJECT_CHARS).trim();
+}
+
+// The soul with the subject in its place: between the markers, or at the end
+// in a section of its own when they are gone (a soul written by hand).
+export function soulWithSubject(text, subject) {
+  const block = `${SUBJECT_START}\nYou answer questions about: ${subject}\n${SUBJECT_END}`;
+  const source = String(text ?? '');
+  const start = source.indexOf(SUBJECT_START);
+  const end = start < 0 ? -1 : source.indexOf(SUBJECT_END, start);
+  if (end >= 0) return `${source.slice(0, start)}${block}${source.slice(end + SUBJECT_END.length)}`;
+  const base = source.trimEnd();
+  return `${base}${base ? '\n\n' : ''}## What you support\n\n${block}\n`;
+}
+
+// Writes the subject into the soul where the instance keeps it; resolves
+// whether its text changed. `readOV(uri)` gives a stored text whole and
+// `writeOV(uri, text)` replaces it. The release's own files are never written.
+export async function writeSoulSubject({ config, subject, readOV, writeOV }) {
+  const uri = config.soulUri || OV_SOUL_URI;
+  if (isLocalSoul(uri)) {
+    const file = resolveLocalSoulPath(uri);
+    const within = path.relative(DEFAULT_PROMPT_DIR, file);
+    if (!within.startsWith('..') && !path.isAbsolute(within)) throw new Error('the soul is a file of the release');
+    let text = '';
+    try { text = fs.readFileSync(file, 'utf8'); } catch (error) { if (error?.code !== 'ENOENT') throw error; }
+    const next = soulWithSubject(text, subject);
+    if (next === text) return false;
+    fs.writeFileSync(file, next);
+    return true;
+  }
+  const read = await readOpenVikingSoul(uri, readOV, { attempts: 2, delayMs: 300 });
+  if (read.unavailable) throw new Error('the soul could not be read');
+  const next = soulWithSubject(read.text, subject);
+  if (next === read.text) return false;
+  await writeOV(read.uri ?? uri, next);
+  return true;
 }
 
 export class Onboarding {
   constructor({ store, config, clock = Date.now, isOwner = () => false, logger = null, recordActivity = () => {} }) {
     Object.assign(this, { store, config, clock, isOwner, logger, recordActivity });
-    this.guideText = null;
+    this.guides = new Map();
     this.watcher = null;
     this.starting = false;
   }
@@ -73,19 +182,42 @@ export class Onboarding {
     return this.store.getMetaJson(STATE_KEY);
   }
 
+  update(fields) {
+    const state = { ...this.state(), ...fields };
+    this.store.setMetaJson(STATE_KEY, state);
+    return state;
+  }
+
   // At daemon start, before any line is taken in: decides once whether this
-  // instance gets to know its owner.
+  // instance gets to know its owner, and how. Setup's seed goes either way.
   init() {
+    const seed = takeSeed(this.config.dataDir);
     const existing = this.state();
     if (existing) return existing;
     const now = this.clock();
     const fresh = !this.store.hasHistory();
     const state = (fresh || this.config.onboarding === 'on') && onboardingApplies(this.config)
-      ? { status: 'open', created_at: now }
+      ? { status: 'open', variant: onboardingVariant(this.config, seed?.role ?? null), created_at: now }
       : { status: 'done', reason: fresh ? 'not_applicable' : 'existing', created_at: now, finished_at: now };
     this.store.setMetaJson(STATE_KEY, state);
-    this.logger?.info('onboarding', { event: 'init', status: state.status, reason: state.reason ?? null });
+    this.logger?.info('onboarding', { event: 'init', status: state.status, variant: state.variant ?? null, reason: state.reason ?? null });
     return state;
+  }
+
+  // A state from before there were variants read the owner's chats.
+  variant() {
+    const variant = this.state()?.variant;
+    return Object.hasOwn(VARIANTS, variant ?? '') ? variant : 'colleague-scan';
+  }
+
+  // Whether this onboarding has a reading task, which onboarding_scan starts.
+  reads() {
+    return Boolean(VARIANTS[this.variant()].scanGuide);
+  }
+
+  // Whether onboarding_scan takes the subject it answers questions about.
+  asksSubject() {
+    return VARIANTS[this.variant()].subject === true;
   }
 
   // Open, and neither left quiet for a day since it started nor never started.
@@ -113,7 +245,7 @@ export class Onboarding {
     this.logger?.info('onboarding', { event: 'finished', reason });
     this.recordActivity('onboarding.finished', {
       summary: { quiet: '入职引导一天没有回音，按默认结束', not_started: '一周内没有私聊，入职引导不再开始' }[reason] ?? '入职引导结束',
-      status: 'OK', metadata: { reason },
+      status: 'OK', metadata: { reason, variant: this.variant() },
     });
     return true;
   }
@@ -131,31 +263,37 @@ export class Onboarding {
     if (!this.ownerDirect(event, owner) || !this.isOpen()) return '';
     const now = this.clock();
     const state = this.state();
-    this.store.setMetaJson(STATE_KEY, { ...state, started_at: state.started_at ?? now, owner_at: now, owner_seq: seq ?? state.owner_seq ?? null });
+    this.update({ started_at: state.started_at ?? now, owner_at: now, owner_seq: seq ?? state.owner_seq ?? null });
     return this.notice();
   }
 
   // The reading has started, as this task.
   scanStarted(taskId) {
-    const state = this.state();
-    this.store.setMetaJson(STATE_KEY, { ...state, scan_task: taskId, scan_at: this.clock() });
+    this.update({ scan_task: taskId, scan_at: this.clock() });
     this.logger?.info('onboarding', { event: 'scan_started', task: taskId });
+  }
+
+  // What a Q&A assistant answers questions about, as the owner put it.
+  subjectSet(subject) {
+    this.update({ subject });
+    this.logger?.info('onboarding', { event: 'subject_set' });
   }
 
   // The owner's line the reading starts on by itself, once their last direct
   // line is half an hour old and nobody started it; null until then.
   dueScan() {
-    if (!this.isOpen()) return null;
+    if (!VARIANTS[this.variant()].autoScan || !this.isOpen()) return null;
     const state = this.state();
     if (state.scan_task || !state.owner_seq || !state.owner_at) return null;
     return this.clock() - state.owner_at >= ONBOARDING_SCAN_WAIT_MS ? state.owner_seq : null;
   }
 
   // Checks every minute while the daemon runs; `start(seq)` starts the
-  // reading on that line (ActionService.startOnboardingScanAfterWait).
+  // reading on that line (ActionService.startOnboardingScanAfterWait). Only
+  // a reading the owner's tick at setup allowed starts by itself.
   watch(start, intervalMs = 60_000) {
     this.stop();
-    if (this.state()?.status !== 'open') return;
+    if (this.state()?.status !== 'open' || !VARIANTS[this.variant()].autoScan) return;
     this.watcher = setInterval(() => void this.checkScan(start), intervalMs);
     this.watcher.unref?.();
   }
@@ -182,11 +320,28 @@ export class Onboarding {
     this.watcher = null;
   }
 
-  // The scan task's brief: where its guide is, and what the owner said.
-  scanNote(said = '') {
+  // Whether the reading may take in the owner's chats (their tick at setup).
+  readsChats() {
+    return larkMessageReads(this.config) === 'owner';
+  }
+
+  // The reading task's brief: where its guide is, the subject, whether it
+  // reads chats, and what the owner said, cut to what a task note keeps.
+  scanNote(said = '', { subject = '' } = {}) {
     const dir = this.config.promptDir || DEFAULT_PROMPT_DIR;
+    const variant = this.variant();
+    const head = [
+      `Follow the onboarding scan guide at ${path.join(dir, VARIANTS[variant].scanGuide ?? VARIANTS['colleague-scan'].scanGuide)}.`,
+      ...(variant === 'qa' ? [
+        `The subject: ${subject}.`,
+        this.readsChats() ? 'Chats: the owner lets you read theirs.' : 'Chats: not allowed; documents only.',
+      ] : []),
+    ].join(' ');
     const owner = String(said ?? '').trim();
-    return `Follow the onboarding scan guide at ${path.join(dir, SCAN_GUIDE_FILE)}.${owner ? ` What the owner said about it: ${owner}` : ''}`;
+    const lead = ' What the owner said about it: ';
+    const room = NOTE_CHARS - head.length - lead.length;
+    if (!owner || room < 20) return head;
+    return `${head}${lead}${owner.length > room ? `${owner.slice(0, room - 1)}…` : owner}`;
   }
 
   // The guide on a task report that answers in the owner's direct chat.
@@ -198,24 +353,34 @@ export class Onboarding {
   }
 
   notice() {
-    const task = this.state()?.scan_task;
-    const reading = task ? `the reading started as ${task}` : 'the reading has not started';
+    const state = this.state();
+    const facts = [];
+    if (this.reads()) facts.push(state?.scan_task ? `the reading started as ${state.scan_task}` : 'the reading has not started');
+    if (state?.subject) facts.push(`the subject is "${state.subject}"`);
     return [
-      `[daemon onboarding] Getting to know the owner is still open on this instance (${reading}). Follow this guide in their direct chat:`,
+      `[daemon onboarding] Getting to know the owner is still open on this instance${facts.length ? ` (${facts.join('; ')})` : ''}. Follow this guide in their direct chat:`,
       this.guide(),
       '[/daemon onboarding]',
     ].join('\n');
   }
 
   guide() {
-    if (this.guideText !== null) return this.guideText;
+    const variant = this.variant();
+    if (this.guides.has(variant)) return this.guides.get(variant);
     const dir = this.config.promptDir || DEFAULT_PROMPT_DIR;
-    const text = normalizePolicyText(fs.readFileSync(path.join(dir, GUIDE_FILE), 'utf8')).replace(/<!--[\s\S]*?-->\n?/g, '');
-    this.guideText = substitutePromptPlaceholders(text, this.config)
+    const text = normalizePolicyText(fs.readFileSync(path.join(dir, VARIANTS[variant].guide), 'utf8')).replace(/<!--[\s\S]*?-->\n?/g, '');
+    const botOnly = this.config.larkMessageAccess === 'bot';
+    const guide = substitutePromptPlaceholders(text, this.config)
       .replaceAll('{{LISTEN_FOCUS}}', this.config.listenJudge
         ? ', `level` "smart" and `focus` = one line on what the owner wants watched there'
         : '')
+      // The tour's tip on letting it read their chats, for an owner who can.
+      .replace(/^.*\{\{CHAT_READING\}\}.*(?:\n|$)/gm, (line) => (botOnly ? '' : line.replace('{{CHAT_READING}}', '')))
+      .replaceAll('{{QA_CHATS}}', this.readsChats()
+        ? 'and in their chats only the messages about it (they let you read their chats at setup)'
+        : 'and no chat messages: they did not let you read their chats at setup')
       .trim();
-    return this.guideText;
+    this.guides.set(variant, guide);
+    return guide;
   }
 }
