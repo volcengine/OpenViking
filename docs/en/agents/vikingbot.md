@@ -86,7 +86,7 @@ ov chat --session bot-review-v1 -m "Fictional task list: source import is comple
 ov chat --session bot-review-v1 -m "Using that list, suggest what to complete first and explain why in one sentence."
 ```
 
-The second turn should reuse the pending items without repeating the list. To reuse preferences across *different* sessions, see [Memory and Sessions](../guides/memory-and-sessions.md) (memory extraction runs asynchronously after commit).
+The second turn should reuse the pending items without repeating the list. To reuse preferences across *different* sessions, see [Memory and Sessions](../features/memory-and-sessions.md) (memory extraction runs asynchronously after commit).
 
 ### Mode B: Debug Locally with `vikingbot chat`
 
@@ -195,6 +195,6 @@ Operational notes:
 ## Related Documentation
 
 - [Agents and Bot API](../reference/api/agents-and-bot.md) — `/bot/v1` HTTP & SSE reference
-- [Resources](../guides/resources.md), [Memory and Sessions](../guides/memory-and-sessions.md), [Skills](../guides/skills.md), and [Context Compilation](../guides/context-compilation.md) — using VikingBot with OpenViking context
+- [Resources](../features/resources.md), [Memory and Sessions](../features/memory-and-sessions.md), [Skills](../features/skills.md), and [Context Compilation](../features/context-compilation.md) — using VikingBot with OpenViking context
 - [Server Configuration](../reference/config/server.md) — `bot` and `vlm` config fields
 - [Full VikingBot Documentation](https://github.com/volcengine/OpenViking/blob/main/bot/README.md) — detailed architecture, channels, and tools

@@ -53,6 +53,30 @@ export const sections: DocSection[] = [
     ]
   },
   {
+    id: 'features', en: 'Features', zh: '核心功能',
+    enNote: 'Explore context modules, retrieval, compilation, snapshots, and migration.',
+    zhNote: '深入了解上下文模块、检索与定制、快照与版本迁移等核心功能。',
+    entry: 'features/resources', aliases: ['guides', 'build', 'context-compilation'],
+    groups: [
+      g('Context modules', '上下文模块', [
+        p('features/resources'),
+        p('features/memory-and-sessions'),
+        p('features/skills'),
+        p('features/live-context'),
+        p('features/rules')
+      ]),
+      g('Retrieval and customization', '检索与定制', [
+        p('features/retrieval'),
+        p('features/context-compilation'),
+        p('features/prompts')
+      ]),
+      g('Versions and migration', '版本与迁移', [
+        p('features/snapshots'),
+        p('features/ovpack')
+      ])
+    ]
+  },
+  {
     id: 'agents', en: 'Agents', zh: 'Agent 生态',
     enNote: 'Connect coding tools, agent frameworks, MCP clients, OpenViking Gateway, and VikingBot.',
     zhNote: '接入编程工具、Agent 框架、MCP 客户端、OpenViking 网关与 VikingBot。',
@@ -122,30 +146,6 @@ export const sections: DocSection[] = [
         p('superagent/message-gating'),
         p('superagent/prompts-and-cache')
       ], true)
-    ]
-  },
-  {
-    id: 'guides', en: 'Guides', zh: '使用指南',
-    enNote: 'Work with context modules, retrieval, compilation, snapshots, and migration.',
-    zhNote: '使用上下文模块、检索与定制、快照与版本迁移等核心能力。',
-    entry: 'guides/resources', aliases: ['build', 'context-compilation'],
-    groups: [
-      g('Context modules', '上下文模块', [
-        p('guides/resources'),
-        p('guides/memory-and-sessions'),
-        p('guides/skills'),
-        p('guides/live-context'),
-        p('guides/rules')
-      ]),
-      g('Retrieval and customization', '检索与定制', [
-        p('guides/retrieval'),
-        p('guides/context-compilation'),
-        p('guides/prompts')
-      ]),
-      g('Versions and migration', '版本与迁移', [
-        p('guides/snapshots'),
-        p('guides/ovpack')
-      ])
     ]
   },
   {

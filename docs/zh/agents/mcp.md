@@ -8,7 +8,7 @@ OpenViking Server 内置 [Model Context Protocol（MCP）](https://modelcontextp
 
 该端点通过 Python SDK v2 支持 MCP `2026-07-28`，并兼容 `2024-11-05`、`2025-03-26`、`2025-06-18` 和 `2025-11-25`。旧客户端继续使用初始化握手；`2026-07-28` 请求无状态，不需要初始化握手。
 
-> **需要把外部 MCP Server 接入 OpenViking？** 请参阅[实时上下文（Live Context）](../guides/live-context.md)了解 `ov mcps`、工具目录与 Context as Code。
+> **需要把外部 MCP Server 接入 OpenViking？** 请参阅[实时上下文（Live Context）](../features/live-context.md)了解 `ov mcps`、工具目录与 Context as Code。
 
 ## 前置条件与认证
 

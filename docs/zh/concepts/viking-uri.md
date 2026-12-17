@@ -137,4 +137,4 @@ viking://resources/reports/{calendar:ym}/summary.pdf  → viking://resources/rep
 - [上下文模型](context-model.md) — 四类上下文与 L0/L1/L2 目录伴随文件
 - [架构与存储](architecture.md) — VikingFS 到 RAGFS 与向量索引的映射
 - [多租户与访问控制](multi-tenant-and-access.md) — 账号（Account）、用户（User）、Peer 隔离与资源 ACL
-- [记忆与会话指南](../guides/memory-and-sessions.md) — 会话目录结构与记忆审计记录
+- [记忆与会话指南](../features/memory-and-sessions.md) — 会话目录结构与记忆审计记录

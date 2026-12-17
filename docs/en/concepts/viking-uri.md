@@ -137,4 +137,4 @@ By convention, use a trailing slash for directory URIs (`viking://resources/docs
 - [Context Model](context-model.md) — Context types and L0/L1/L2 sidecars
 - [Architecture & Storage](architecture.md) — How VikingFS maps URIs to RAGFS and vectors
 - [Multi-Tenant & Access](multi-tenant-and-access.md) — Account, user, peer isolation, and resource ACLs
-- [Memory and Sessions Guide](../guides/memory-and-sessions.md) — Session storage layout and memory audit records
+- [Memory and Sessions Guide](../features/memory-and-sessions.md) — Session storage layout and memory audit records

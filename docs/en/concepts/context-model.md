@@ -8,17 +8,17 @@ OpenViking models all agent context along two orthogonal dimensions: **context t
 
 ## Context Types
 
-| Type | Purpose | Write / Source | Extraction & Read Path | Guide |
+| Type | Purpose | Write / Source | Extraction & Read Path | Feature |
 | --- | --- | --- | --- | --- |
-| **Resource** | External knowledge and reference material | Import, Watch sync, FS write, compilation | Parser (when imported) → `SemanticQueue` → vectors | [Resources](../guides/resources.md) |
-| **Memory** | User preferences, facts, and task experience | Session commit, direct write, compilation | Two-phase archive + V3 extraction → `SemanticQueue` → vectors | [Memory and Sessions](../guides/memory-and-sessions.md) |
-| **Skill** | Reusable workflow instructions and supporting files | Skill install (`ov skills add`), FS write | Direct write → `SemanticQueue` (L1=`SKILL.md`) → vectors | [Skills](../guides/skills.md) |
-| **Rule (Beta)** | Durable, executable mandatory constraints | Explicit rule compilation | Compile to rule directory → vectors, recalled per task | [Rules (Beta)](../guides/rules.md) |
-| **Live Context** | Real-time external system state | Streamable HTTP MCP mount | Indexes tool/node descriptor only; L2 calls upstream tool live | [Live Context](../guides/live-context.md) |
+| **Resource** | External knowledge and reference material | Import, Watch sync, FS write, compilation | Parser (when imported) → `SemanticQueue` → vectors | [Resources](../features/resources.md) |
+| **Memory** | User preferences, facts, and task experience | Session commit, direct write, compilation | Two-phase archive + V3 extraction → `SemanticQueue` → vectors | [Memory and Sessions](../features/memory-and-sessions.md) |
+| **Skill** | Reusable workflow instructions and supporting files | Skill install (`ov skills add`), FS write | Direct write → `SemanticQueue` (L1=`SKILL.md`) → vectors | [Skills](../features/skills.md) |
+| **Rule (Beta)** | Durable, executable mandatory constraints | Explicit rule compilation | Compile to rule directory → vectors, recalled per task | [Rules (Beta)](../features/rules.md) |
+| **Live Context** | Real-time external system state | Streamable HTTP MCP mount | Indexes tool/node descriptor only; L2 calls upstream tool live | [Live Context](../features/live-context.md) |
 
 ### Resource
 
-Resources store external reference material—API docs, manuals, specs, papers, and code repositories—organized into directory hierarchies under shared `viking://resources/` or private `viking://~/resources/`. Content changes through explicit re-import or scheduled Watch sync (see [Resources Guide](../guides/resources.md)).
+Resources store external reference material—API docs, manuals, specs, papers, and code repositories—organized into directory hierarchies under shared `viking://resources/` or private `viking://~/resources/`. Content changes through explicit re-import or scheduled Watch sync (see [Resources Guide](../features/resources.md)).
 
 ### Memory
 
@@ -36,7 +36,7 @@ Memories capture durable knowledge learned across interactions and task runs. Th
 
 Important memory boundaries:
 
-- **Custom templates**: Applications can extend or customize built-in memory types via templates (see [Context Extraction](extraction.md) and [Prompts & Memory Schema](../guides/prompts.md)).
+- **Custom templates**: Applications can extend or customize built-in memory types via templates (see [Context Extraction](extraction.md) and [Prompts & Memory Schema](../features/prompts.md)).
 - **Disabled schema types**: Schema-defined `memories/tools/` and `memories/skills/` types are disabled. Standalone Skills under `viking://~/skills/` and `viking://agent/skills/` remain supported.
 - **Static `soul.md`**: `memories/soul.md` stores static agent instructions initialized with Soul defaults when a user workspace is created (or backfilled if missing on the next self-memory commit). It is editable via file APIs and is never extracted or merged during session commit; existing `soul.md` and `identity.md` files are left untouched.
 
@@ -48,15 +48,15 @@ A Skill combines `SKILL.md` with optional scripts or reference files to define a
 - **Account-shared**: `viking://agent/skills/{skill-name}/` (requires write permission)
 - **Subtypes**: `agent/skills/` holds workflow definitions; `agent/tools/` holds shared MCP tool definitions.
 
-Uploading a `SKILL.md` file as an ordinary resource under `viking://resources/` does not register it as a Skill; use the Skill API or `ov skills add` (see [Skills Guide](../guides/skills.md)).
+Uploading a `SKILL.md` file as an ordinary resource under `viking://resources/` does not register it as a Skill; use the Skill API or `ov skills add` (see [Skills Guide](../features/skills.md)).
 
 ### Rule (Beta)
 
-Rules represent mandatory obligations, prohibitions, and exceptions compiled from policies. OpenViking recalls applicable rules for a task so the agent can verify its evidence and actions against them (see [Rules Guide](../guides/rules.md)).
+Rules represent mandatory obligations, prohibitions, and exceptions compiled from policies. OpenViking recalls applicable rules for a task so the agent can verify its evidence and actions against them (see [Rules Guide](../features/rules.md)).
 
 ### Live Context
 
-Live Context binds a remote Streamable HTTP MCP tool and preset arguments to a searchable Markdown node under `viking://resources/...`, backed by managed tool catalogs in `viking://~/tools/` or `viking://agent/tools/`. Only the descriptor is indexed statically; reading the node in full (L2) resolves credentials and invokes the upstream tool on demand to append `## Live Result` (see [Live Context Guide](../guides/live-context.md)).
+Live Context binds a remote Streamable HTTP MCP tool and preset arguments to a searchable Markdown node under `viking://resources/...`, backed by managed tool catalogs in `viking://~/tools/` or `viking://agent/tools/`. Only the descriptor is indexed statically; reading the node in full (L2) resolves credentials and invokes the upstream tool on demand to append `## Live Result` (see [Live Context Guide](../features/live-context.md)).
 
 ### Unified Retrieval Scope
 

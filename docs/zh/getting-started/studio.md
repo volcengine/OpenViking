@@ -21,7 +21,7 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 
 ![首页：上下文数据量、Token 用量和检索次数](/quickstart/studio/home-zh.jpg)
 
-进入**文件系统**可展开 `resources`（共享与项目资料）、`user`（用户记忆）和 `agent`（共享技能与工具）。选中文件可切换**预览**或**源码**、从工具栏复制完整 `viking://` URI、点击**添加资源**导入新资料，或在工具栏使用[版本快照](../guides/snapshots.md)与 [OVPack](../guides/ovpack.md)：
+进入**文件系统**可展开 `resources`（共享与项目资料）、`user`（用户记忆）和 `agent`（共享技能与工具）。选中文件可切换**预览**或**源码**、从工具栏复制完整 `viking://` URI、点击**添加资源**导入新资料，或在工具栏使用[版本快照](../features/snapshots.md)与 [OVPack](../features/ovpack.md)：
 
 ![文件系统：展开灯塔项目目录并阅读资料原文](/quickstart/studio/files-zh.jpg)
 
@@ -52,10 +52,10 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 
 | 页面 | 功能 | 延伸阅读 |
 | --- | --- | --- |
-| **会话** | 浏览对话记录并查看会话提交带来的记忆更新 | [记忆与会话](../guides/memory-and-sessions.md) |
+| **会话** | 浏览对话记录并查看会话提交带来的记忆更新 | [记忆与会话](../features/memory-and-sessions.md) |
 | **VikingBot** | 与内置 Agent 对话并调用资料工具（需启用 `--with-bot`） | [VikingBot](../agents/vikingbot.md) |
-| **技能** | 浏览与管理可供 Agent 复用的技能（Skill） | [技能管理](../guides/skills.md) |
-| **编译** | 将资料整理为 Wiki 等产物（需配置 Compile Runtime） | [上下文编译](../guides/context-compilation.md) |
+| **技能** | 浏览与管理可供 Agent 复用的技能（Skill） | [技能管理](../features/skills.md) |
+| **编译** | 将资料整理为 Wiki 等产物（需配置 Compile Runtime） | [上下文编译](../features/context-compilation.md) |
 | **定时同步** | 管理周期性资源同步任务 | [资源与 Watch API](../reference/api/resources.md) |
 | **请求日志 / 监控** | 排查调用失败、查看队列、模型和存储状态 | [监控与观测](../operate/observability/monitoring.md) |
 | **网关** | 管理上游模型、上下文策略与网关密钥 | [在 Studio 中管理网关](../agents/gateway/studio-management.md) |
@@ -74,4 +74,4 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 
 - 在终端或 Agent Shell 中使用命令行客户端：[CLI 入门](cli.md)。
 - 一条提示词把 OpenViking 接入日常编程工具：[Agent 接入引导](../agents/onboarding.md)。
-- 在自己的语料上调优并评估召回效果：[检索指南](../guides/retrieval.md)。
+- 在自己的语料上调优并评估召回效果：[检索指南](../features/retrieval.md)。

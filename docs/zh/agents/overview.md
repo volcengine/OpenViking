@@ -60,7 +60,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 
 上述编程 Agent 以及 [OpenClaw](openclaw.md)、[Hermes](hermes.md)、[pi](pi.md) 与 [magpie](plugin-development.md#magpie) 共用同一套 OpenViking 插件流程，统一处理召回、会话初始上下文、捕获、提交和离线重试。各 Agent 客户端只负责桥接自身事件，并在工具 Hook 支持时启用共享的 `viking://` URI 防护。安装方式、身份归属、工具形态与可用生命周期事件仍因客户端而异，完整基线与差异见[插件架构与开发规范](plugin-development.md#capability-baseline)及[宿主差异](plugin-development.md#host-differences)。
 
-完成接入并验证后，可在[检索与召回调优](../guides/retrieval.md)中进一步配置查询扩展、结果压缩与超时策略。
+完成接入并验证后，可在[检索与召回调优](../features/retrieval.md)中进一步配置查询扩展、结果压缩与超时策略。
 
 ## 安装插件 {#install-the-plugins}
 

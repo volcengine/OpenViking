@@ -12,11 +12,11 @@ If you are trying OpenViking for the first time, run the [Quickstart](quickstart
 
 | Goal | What OpenViking Provides | Next Guide |
 | --- | --- | --- |
-| Answer questions over project docs or code | Ingest sources, retrieve relevant sections, and inspect original files | [Resources](../guides/resources.md) |
-| Carry user and task background across sessions | Record sessions, extract structured memory, and recall it in new sessions | [Memory and Sessions](../guides/memory-and-sessions.md) |
-| Reuse a repeatable workflow | Store and retrieve Skills so agents follow consistent procedures | [Skills](../guides/skills.md) |
-| Enforce mandatory constraints during tasks | Compile policies into Rules and recall applicable requirements | [Rules (Beta)](../guides/rules.md) |
-| Distill sources into readable knowledge | Compile sources into a wiki or other Skill-defined outputs | [Context Compilation](../guides/context-compilation.md) |
+| Answer questions over project docs or code | Ingest sources, retrieve relevant sections, and inspect original files | [Resources](../features/resources.md) |
+| Carry user and task background across sessions | Record sessions, extract structured memory, and recall it in new sessions | [Memory and Sessions](../features/memory-and-sessions.md) |
+| Reuse a repeatable workflow | Store and retrieve Skills so agents follow consistent procedures | [Skills](../features/skills.md) |
+| Enforce mandatory constraints during tasks | Compile policies into Rules and recall applicable requirements | [Rules (Beta)](../features/rules.md) |
+| Distill sources into readable knowledge | Compile sources into a wiki or other Skill-defined outputs | [Context Compilation](../features/context-compilation.md) |
 
 ## Context Types
 
@@ -72,4 +72,4 @@ For private delivery with deployment packages and official support, submit the [
 - Run your first local workflow in the [Quickstart](quickstart.md).
 - Already have an OpenViking endpoint? Configure `ov` in [CLI Setup](cli.md) or open [Web Studio](studio.md).
 - Connect your daily coding agent in [Agent Onboarding](../agents/onboarding.md).
-- Evaluate retrieval quality on your own corpus in [Retrieval Guide](../guides/retrieval.md).
+- Evaluate retrieval quality on your own corpus in [Retrieval Guide](../features/retrieval.md).

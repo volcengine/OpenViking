@@ -12,11 +12,11 @@ OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆�
 
 | 你的任务 | OpenViking 提供什么 | 延伸指南 |
 | --- | --- | --- |
-| 基于项目文档或代码回答问题 | 导入资料、检索相关片段并回溯原文 | [资料管理](../guides/resources.md) |
-| 让新会话延续已有背景 | 记录会话、抽取结构化记忆并在后续任务中召回 | [记忆与会话](../guides/memory-and-sessions.md) |
-| 复用成熟的工作方法 | 存储与检索技能（Skill），引导 Agent 按规范执行 | [技能管理](../guides/skills.md) |
-| 按规范约束检查任务与行动 | 将规范或策略编译为规则（Rule），按任务召回适用条款 | [规则（Beta）](../guides/rules.md) |
-| 将原始资料整理成结构化知识 | 按技能（Skill）将资料编译为 Wiki 等结构化产物 | [上下文编译](../guides/context-compilation.md) |
+| 基于项目文档或代码回答问题 | 导入资料、检索相关片段并回溯原文 | [资料管理](../features/resources.md) |
+| 让新会话延续已有背景 | 记录会话、抽取结构化记忆并在后续任务中召回 | [记忆与会话](../features/memory-and-sessions.md) |
+| 复用成熟的工作方法 | 存储与检索技能（Skill），引导 Agent 按规范执行 | [技能管理](../features/skills.md) |
+| 按规范约束检查任务与行动 | 将规范或策略编译为规则（Rule），按任务召回适用条款 | [规则（Beta）](../features/rules.md) |
+| 将原始资料整理成结构化知识 | 按技能（Skill）将资料编译为 Wiki 等结构化产物 | [上下文编译](../features/context-compilation.md) |
 
 ## 上下文类型
 
@@ -72,4 +72,4 @@ OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆�
 - 5 分钟跑通本地闭环：[快速开始](quickstart.md)。
 - 已有服务地址？直接配置命令行见 [CLI 入门](cli.md)，或打开 [Web Studio](studio.md)。
 - 为你的日常编程工具接入记忆：[Agent 接入引导](../agents/onboarding.md)。
-- 用自己的真实语料评估召回效果：[检索指南](../guides/retrieval.md)。
+- 用自己的真实语料评估召回效果：[检索指南](../features/retrieval.md)。

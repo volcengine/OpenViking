@@ -731,7 +731,7 @@ curl -X POST http://localhost:1933/api/v1/mcps/batch-unmount \
 
 ## Related Documentation
 
-- [Live Context Guide](../../guides/live-context.md)
+- [Live Context Guide](../../features/live-context.md)
 - [MCP Clients](../../agents/mcp.md)
 - [Privacy API](privacy.md)
 - [Resources & Content API](content.md)

@@ -65,12 +65,12 @@ OpenViking 在统一的双层存储（RAGFS + 向量索引）之上执行全局�
 - **纯分值排序**：重排可用时直接使用重排分数；未配置重排、调用失败或返回无效结果时回退为向量分数。系统不会将访问频次、更新时间或父目录分数混入排序。
 - **阈值生效时机**：在重排之后执行过滤。显式传入的请求参数 `score_threshold` 对任意分数生效；省略时，`rerank.threshold` 仅过滤模型重排分数，向量分数仅要求大于 `0`。
 
-HTTP 与 SDK 返回结构（`MatchedContext`、`FindResult`、`query_plan`）见[检索 API](../reference/api/retrieval.md)；效果评估与插件召回调优见[检索、效果评估与召回调优](../guides/retrieval.md)。
+HTTP 与 SDK 返回结构（`MatchedContext`、`FindResult`、`query_plan`）见[检索 API](../reference/api/retrieval.md)；效果评估与插件召回调优见[检索、效果评估与召回调优](../features/retrieval.md)。
 
 ## 相关文档
 
 - [上下文模型](context-model.md) — 五类上下文、统一检索范围与 L0/L1/L2 分层
 - [上下文提取](extraction.md) — 所有写入入口如何转化为可检索的 L0/L1/L2 与向量索引
-- [检索、效果评估与召回调优](../guides/retrieval.md) — 限定范围检索、任务评估与召回调优
+- [检索、效果评估与召回调优](../features/retrieval.md) — 限定范围检索、任务评估与召回调优
 - [检索 API](../reference/api/retrieval.md) — `find`、`search`、Item Search 与多模态检索契约
 - [服务端配置](../reference/config/server.md) — `query_planner`、`retrieval` 与 `rerank` 配置

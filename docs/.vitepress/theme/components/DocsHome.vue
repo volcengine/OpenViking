@@ -53,7 +53,7 @@ const shown = computed(() => atlas.value.reduce((n, section) => n + section.page
 const paths = computed(() => [
   { label: t('RETRIEVAL', '检索'), icon: '↗', title: t('Run your first retrieval', '完成第一次检索'), description: t('Connect to a service, import a document, and find what matters.', '连接服务，导入文档，找到所需的上下文。'), href: 'getting-started/quickstart', action: t('Start building', '开始使用'), primary: true },
   { label: 'AGENT', icon: '⌘', title: t('Connect your agent', '接入你的 Agent'), description: t('Add OpenViking context to the tools you already use.', '为正在使用的工具接入 OpenViking 上下文。'), href: 'agents/overview', action: t('Explore integrations', '查看接入指南') },
-  { label: t('BUILD', '开发'), icon: '{}', title: t('Build a context-aware application', '构建上下文感知应用'), description: t('Choose a workflow for retrieval, memory, skills, or compilation.', '从检索、记忆、技能或上下文编译开始。'), href: 'guides/resources', action: t('Explore guides', '查看使用指南') }
+  { label: t('FEATURES', '功能'), icon: '{}', title: t('Build a context-aware application', '构建上下文感知应用'), description: t('Choose a workflow for retrieval, memory, skills, or compilation.', '从检索、记忆、技能或上下文编译开始。'), href: 'features/resources', action: t('Explore features', '查看核心功能') }
 ])
 const agents = [
   ['Claude Code', 'claude-code'],
@@ -115,7 +115,7 @@ const agents = [
 
       <section class="integration-strip" :aria-label="t('After the quick start', '首次体验之后')">
         <div><p class="eyebrow">{{ t('YOUR NEXT STEP', '体验之后') }}</p><h2>{{ t('Try it on your own work.', '示例跑通了，换成你的任务。') }}</h2><p>{{ t('Check retrieval, cross-session memory, or a compiled output with sources you know.', '用熟悉的资料，验证检索、跨会话记忆或编译结果。') }}</p></div>
-        <div class="agent-links"><a :href="link('guides/retrieval')">{{ t('Evaluate OpenViking on your tasks', '用你的任务验证效果') }}<span aria-hidden="true">↗</span></a></div>
+        <div class="agent-links"><a :href="link('features/retrieval')">{{ t('Evaluate OpenViking on your tasks', '用你的任务验证效果') }}<span aria-hidden="true">↗</span></a></div>
       </section>
 
       <section class="concept-section" aria-labelledby="concept-title">

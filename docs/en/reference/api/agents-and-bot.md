@@ -1035,7 +1035,7 @@ curl -X POST http://localhost:1933/bot/v1/sessions/session-id/steer \
 
 ## Related Documentation
 
-- [Context Compilation Guide](../../guides/context-compilation.md)
+- [Context Compilation Guide](../../features/context-compilation.md)
 - [VikingBot Guide](../../agents/vikingbot.md)
 - [System, Tasks & Observability API](system-and-ops.md)
 - [Skills API](skills.md)

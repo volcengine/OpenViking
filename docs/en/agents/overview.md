@@ -60,7 +60,7 @@ Agents that support plugins can also connect through OpenViking Gateway instead;
 
 The coding agents above, plus [OpenClaw](openclaw.md), [Hermes](hermes.md), [pi](pi.md), and [magpie](plugin-development.md#magpie), share one OpenViking plugin flow for recall, session-start context, capture, commits, and offline retries. Each host connects its own events and uses the shared `viking://` URI guard when its tool hooks support it. Installation, identity, tools, and available lifecycle events still differ by host—see [Plugin Architecture & Development](plugin-development.md#capability-baseline) and [Host Differences](plugin-development.md#host-differences).
 
-After verifying your integration, tune query expansion, result compression, and timeouts in [Retrieval & Recall Tuning](../guides/retrieval.md).
+After verifying your integration, tune query expansion, result compression, and timeouts in [Retrieval & Recall Tuning](../features/retrieval.md).
 
 ## Install the Plugins {#install-the-plugins}
 

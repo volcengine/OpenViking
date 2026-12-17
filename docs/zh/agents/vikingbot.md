@@ -86,7 +86,7 @@ ov chat --session bot-review-v1 -m "以下是虚构任务清单：资料导入�
 ov chat --session bot-review-v1 -m "沿用刚才的清单，建议先完成哪一步，并用一句话说明理由。"
 ```
 
-第二轮追问应直接沿用上一轮待办项而无需重复清单。如需跨**不同会话**复用偏好与项目背景，继续阅读[记忆与会话](../guides/memory-and-sessions.md)（记忆提取在 commit 后异步执行）。
+第二轮追问应直接沿用上一轮待办项而无需重复清单。如需跨**不同会话**复用偏好与项目背景，继续阅读[记忆与会话](../features/memory-and-sessions.md)（记忆提取在 commit 后异步执行）。
 
 ### 模式 B：使用 `vikingbot chat` 本地调试
 
@@ -195,6 +195,6 @@ vikingbot chat --session my-session
 ## 相关文档
 
 - [Agent 与 Bot API](../reference/api/agents-and-bot.md) — `/bot/v1` HTTP 与 SSE 接口参考
-- [资源导入与组织](../guides/resources.md)、[记忆与会话](../guides/memory-and-sessions.md)、[技能管理](../guides/skills.md) 与 [上下文编译](../guides/context-compilation.md) — 结合 OpenViking 上下文使用 VikingBot
+- [资源导入与组织](../features/resources.md)、[记忆与会话](../features/memory-and-sessions.md)、[技能管理](../features/skills.md) 与 [上下文编译](../features/context-compilation.md) — 结合 OpenViking 上下文使用 VikingBot
 - [服务端配置](../reference/config/server.md) — `bot` 与 `vlm` 配置段参考
 - [VikingBot 完整中文文档](https://github.com/volcengine/OpenViking/blob/main/bot/README_CN.md) — 完整架构、渠道与工具说明

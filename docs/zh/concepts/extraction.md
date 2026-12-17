@@ -20,7 +20,7 @@ OpenViking 将所有静态上下文写入——**资源导入**、**会话提交
 | **FS 直接写入 / `mkdir`** | 路径锁下写入 RAGFS → `SemanticQueue` / 伴随文件刷新 | 任意可写命名空间 | 直接更新已有 `.abstract.md` / `.overview.md` 正文仅重建对应向量，不重跑语义生成 |
 | **上下文编译** | 编译任务产出衍生页面或规则 → 写入目标目录 → `SemanticQueue` | 目标资源/记忆/规则目录 | 增量编译，产物与普通上下文统一检索 |
 
-> **实时上下文（Live Context）例外**：挂载远程 MCP 工具时只索引工具与节点描述，不落盘静态内容；完整读取 L2 时实时调用上游 MCP 工具并返回 `## Live Result`（见[实时上下文](../guides/live-context.md)）。
+> **实时上下文（Live Context）例外**：挂载远程 MCP 工具时只索引工具与节点描述，不落盘静态内容；完整读取 L2 时实时调用上游 MCP 工具并返回 `## Live Result`（见[实时上下文](../features/live-context.md)）。
 
 解析与目录语义生成是两个独立阶段。部分解析器会调用模型或外部解析服务，因此解析阶段也可能产生 LLM 调用。导入与提交接口通常在后台处理完成前返回 `task_id`，执行依赖新内容的检索前应先确认任务已完成（见[系统与运维 API](../reference/api/system-and-ops.md)）。
 
@@ -77,7 +77,7 @@ Parser 将原始输入转换为临时目录（本地磁盘或 AGFS）中的结�
    - 将归档切片写入 `history/archive_NNN/messages.jsonl`，向持久化队列投递后台任务并更新活跃 `messages.jsonl`。
    - 返回 `status: "accepted"` 及追踪阶段 2 的 `task_id`；无可归档消息时返回 `status: "skipped"` 且 `task_id: null`。
 2. **阶段 2：摘要生成与记忆提取（后台异步）**
-   - 当开启 Working Memory（默认关闭，见[记忆与会话指南](../guides/memory-and-sessions.md)）时，生成结构化会话摘要并写入归档目录下的 `.abstract.md`（L0）和 `.overview.md`（L1）。
+   - 当开启 Working Memory（默认关闭，见[记忆与会话指南](../features/memory-and-sessions.md)）时，生成结构化会话摘要并写入归档目录下的 `.abstract.md`（L0）和 `.overview.md`（L1）。
    - 执行结构化记忆提取，并将变更合并写回用户（或 Peer）记忆空间，触发语义与向量刷新。
    - 在归档目录下写入审计日志 `memory_diff.json` 和 `.done` 完成标记。
 
@@ -88,11 +88,11 @@ Parser 将原始输入转换为临时目录（本地磁盘或 AGFS）中的结�
 在阶段 2 中，`SessionCompressorV3` 根据生效的记忆策略编排基于 Schema 的记忆提取（`ExtractLoop`）与增量补丁合并（`MemoryUpdater`）：
 
 - **命名空间路由**：提取结果写入当前用户记忆空间（`viking://~/memories/...`）；当对话涉及稳定 Peer 且记忆策略允许时，相关记忆写入 `viking://user/{user_id}/peers/{peer_id}/memories/...`。
-- **内置与自定义类型**：支持 `profile`、`preferences`、`entities`、`events`、`cases`、`trajectories`、`experiences` 以及自定义模板（见[上下文模型](context-model.md)与 [Prompt 自定义](../guides/prompts.md)）。
+- **内置与自定义类型**：支持 `profile`、`preferences`、`entities`、`events`、`cases`、`trajectories`、`experiences` 以及自定义模板（见[上下文模型](context-model.md)与 [Prompt 自定义](../features/prompts.md)）。
 - **基于已有记忆的合并更新**：提取过程参考当前已有记忆，按需执行新增、合并修改或删除；受 Schema、写入权限与输出校验约束，并非每次提交都会产生新记忆。
 - **Agent Evolution 触发条件**：在 `memory_policy.memory_types` 中包含 `experiences` 时，系统启用完整 Agent Evolution 流水线并自动激活 `cases` 与 `trajectories`（前提是生效的 `agent_evolution.enabled` 为开启）。若未包含 `experiences`，显式传入的 `cases` 和 `trajectories` 会被忽略（不报错）。仅当本次提取产出至少一个 `case` 时，后续才会生成 `trajectory`、`experience` 及可选的会话技能（session skill）。
 
-会话目录布局、`memory_diff.json` 完整结构、Working Memory 配置与端到端实操见[记忆与会话指南](../guides/memory-and-sessions.md)。
+会话目录布局、`memory_diff.json` 完整结构、Working Memory 配置与端到端实操见[记忆与会话指南](../features/memory-and-sessions.md)。
 
 ## 异步语义队列与向量化
 
@@ -112,5 +112,5 @@ Parser 将原始输入转换为临时目录（本地磁盘或 AGFS）中的结�
 - [上下文模型](context-model.md) — 五类上下文形态、L0/L1/L2 伴随文件、OKF 格式与新鲜度阈值
 - [检索机制](retrieval.md) — 意图分析、全局向量检索与重排
 - [可靠性与恢复](reliability.md) — 路径锁、队列状态、完成语义与崩溃恢复
-- [记忆与会话指南](../guides/memory-and-sessions.md) — 会话目录结构、`memory_diff.json` 审计、Working Memory 与实操流程
+- [记忆与会话指南](../features/memory-and-sessions.md) — 会话目录结构、`memory_diff.json` 审计、Working Memory 与实操流程
 - [服务端配置](../reference/config/server.md) — `vlm`、`semantic` 与记忆提取相关配置

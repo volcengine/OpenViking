@@ -4,7 +4,7 @@ description: HTTP and SDK API reference for semantic find, session-aware and con
 
 # Retrieval API
 
-HTTP and SDK contract for semantic vector search, BM25 keyword search, token-budgeted context assembly, Item aggregation, regex line search, and wildcard path matching. All endpoints use the [standard response envelope](overview.md). For tuning and progressive reading workflows, see the [Retrieval & Recall Guide](../../guides/retrieval.md).
+HTTP and SDK contract for semantic vector search, BM25 keyword search, token-budgeted context assembly, Item aggregation, regex line search, and wildcard path matching. All endpoints use the [standard response envelope](overview.md). For tuning and progressive reading workflows, see the [Retrieval & Recall Guide](../../features/retrieval.md).
 
 ## Endpoints
 
@@ -351,7 +351,7 @@ curl -X POST http://localhost:1933/api/v1/search/glob \
 
 ## Related Documentation
 
-- [Retrieval & Recall Guide](../../guides/retrieval.md)
+- [Retrieval & Recall Guide](../../features/retrieval.md)
 - [Retrieval Mechanism](../../concepts/retrieval.md)
 - [Resources & Content API](content.md)
 - [Sessions & Memory API](memory.md)

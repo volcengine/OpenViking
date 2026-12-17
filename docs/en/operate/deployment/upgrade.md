@@ -56,7 +56,7 @@ Follow this order before upgrading any self-hosted deployment:
 
 - Session commits still archive raw messages and extract long-term memories, but no longer generate Working Memory (WM) / checkpoint summaries by default.
 - Previously saved policies that omitted `WM=true` under the old serializer now resolve to `false`. Use the new per-commit `enable_working_memory` boolean to opt in selectively without replacing other policy fields.
-- **Action:** Upgrade installed agent plugins separately—automatic archive injection and takeover now default off so the host manages history/compaction (VikingBot continues explicitly requesting WM). See [Memory & Sessions](../../guides/memory-and-sessions.md).
+- **Action:** Upgrade installed agent plugins separately—automatic archive injection and takeover now default off so the host manages history/compaction (VikingBot continues explicitly requesting WM). See [Memory & Sessions](../../features/memory-and-sessions.md).
 
 #### Policy booleans and external peer identity
 

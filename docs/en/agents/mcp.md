@@ -8,7 +8,7 @@ OpenViking Server includes a built-in [Model Context Protocol (MCP)](https://mod
 
 The endpoint supports MCP `2026-07-28` and the legacy `2024-11-05`, `2025-03-26`, `2025-06-18`, and `2025-11-25` revisions through Python SDK v2. Legacy clients keep using the initialization handshake; `2026-07-28` requests are stateless and do not require it.
 
-> **Connecting an external MCP server into OpenViking?** See [Live Context](../guides/live-context.md) for `ov mcps`, the Tool Catalog, and Context as Code.
+> **Connecting an external MCP server into OpenViking?** See [Live Context](../features/live-context.md) for `ov mcps`, the Tool Catalog, and Context as Code.
 
 ## Prerequisites and Authentication
 

@@ -59,7 +59,7 @@ OpenViking 是面向 AI 智能体的开源上下文数据库——用一个文�
 - **一个文件系统，装下知识、记忆和技能。** 资源存放文档和代码，记忆保留用户偏好与经验，技能定义任务的执行方式——不只是抽取出来的"记忆条目"，而是完整上下文，每一项都有 `viking://` URI 供浏览和检索。→ [Viking URI](https://docs.openviking.ai/zh/concepts/viking-uri) · [上下文类型](https://docs.openviking.ai/zh/concepts/context-model)
 - **在目录里检索，而不是在整个索引里捞。** 把语义检索限定在某个项目或记忆子树内，而不是扫描一个扁平的向量池。`find` 直接执行查询，`search` 结合会话上下文规划检索。→ [检索机制](https://docs.openviking.ai/zh/concepts/retrieval)
 - **先看摘要，再读原文。** 自动生成的目录摘要（L0）和概览（L1）帮助 Agent 判断相关性，再决定是否读取全文（L2）。→ [上下文分层](https://docs.openviking.ai/zh/concepts/context-model)
-- **会话沉淀为可读的文件。** 提交会话后，对话被归档，记忆被提取为可查看、可编辑、可合并的 Markdown。启用 VikingBot 后，`ov compile` 还能把资料整理成 Wiki、知识图谱或报告。→ [上下文提取](https://docs.openviking.ai/zh/concepts/extraction) · [上下文编译](https://docs.openviking.ai/zh/guides/context-compilation)
+- **会话沉淀为可读的文件。** 提交会话后，对话被归档，记忆被提取为可查看、可编辑、可合并的 Markdown。启用 VikingBot 后，`ov compile` 还能把资料整理成 Wiki、知识图谱或报告。→ [上下文提取](https://docs.openviking.ai/zh/concepts/extraction) · [上下文编译](https://docs.openviking.ai/zh/features/context-compilation)
 
 [架构](https://docs.openviking.ai/zh/concepts/architecture) · [设计思路](https://blog.openviking.ai/post/openviking-context-database/)
 

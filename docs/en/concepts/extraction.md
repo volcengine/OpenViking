@@ -20,7 +20,7 @@ Each context source uses its own ingestion front end before converging on the sh
 | **Direct FS write / `mkdir`** | Path-locked RAGFS write → `SemanticQueue` / sidecar refresh | Any writable namespace | Updating an existing `.abstract.md` or `.overview.md` body rebuilds only its vector without re-running semantic generation |
 | **Context compilation** | Compile job writes derived pages or rules → target directory → `SemanticQueue` | Target resource, memory, or rule directory | Incremental compilation; outputs are retrieved alongside ordinary context |
 
-> **Live Context exception**: Mounting a remote MCP tool indexes only the tool and node descriptors without persisting static output; a full L2 read invokes the upstream MCP tool on demand and appends `## Live Result` (see [Live Context](../guides/live-context.md)).
+> **Live Context exception**: Mounting a remote MCP tool indexes only the tool and node descriptors without persisting static output; a full L2 read invokes the upstream MCP tool on demand and appends `## Live Result` (see [Live Context](../features/live-context.md)).
 
 Parsing and directory-summary generation are separate stages. Individual parsers may invoke models or external services, so parsing is not universally LLM-free. Import and commit APIs normally return a `task_id` before background processing finishes; poll the task before running dependent searches (see [System & Ops API](../reference/api/system-and-ops.md)).
 
@@ -77,7 +77,7 @@ Committing a session separates fast request-time archiving from slower asynchron
    - Persist the archived slice to `history/archive_NNN/messages.jsonl`, enqueue background processing in the durable queue, and update live `messages.jsonl`.
    - Return `status: "accepted"` and a `task_id` for Phase 2. If there are no archivable messages, commit returns `status: "skipped"` with `task_id: null`.
 2. **Phase 2: Summarization & Memory Extraction (Asynchronous)**
-   - When Working Memory is enabled (off by default; see [Memory and Sessions Guide](../guides/memory-and-sessions.md)), generate a structured LLM summary and write `.abstract.md` (L0) and `.overview.md` (L1) into the archive directory.
+   - When Working Memory is enabled (off by default; see [Memory and Sessions Guide](../features/memory-and-sessions.md)), generate a structured LLM summary and write `.abstract.md` (L0) and `.overview.md` (L1) into the archive directory.
    - Run structured memory extraction and merge updates into the user (or peer) memory namespace, triggering semantic and vector refresh.
    - Write the `memory_diff.json` audit record and `.done` completion marker into the archive directory.
 
@@ -88,11 +88,11 @@ Committing a session separates fast request-time archiving from slower asynchron
 During Phase 2, `SessionCompressorV3` orchestrates schema-driven extraction (`ExtractLoop`) and patch-based merging (`MemoryUpdater`) according to the active memory policy:
 
 - **Namespace routing**: Extracted memories go to the caller's memory space (`viking://~/memories/...`), or to `viking://user/{user_id}/peers/{peer_id}/memories/...` when the conversation involves a stable peer and the memory policy allows peer memory.
-- **Built-in & custom types**: Supports `profile`, `preferences`, `entities`, `events`, `cases`, `trajectories`, and `experiences`, plus custom templates (see [Context Model](context-model.md) and [Prompts & Memory Schema](../guides/prompts.md)).
+- **Built-in & custom types**: Supports `profile`, `preferences`, `entities`, `events`, `cases`, `trajectories`, and `experiences`, plus custom templates (see [Context Model](context-model.md) and [Prompts & Memory Schema](../features/prompts.md)).
 - **Merge-aware updates**: Existing memories inform extraction. Operations add, patch/merge, or delete memory files—constrained by memory schemas, permissions, and output validation. Not every commit adds a memory.
 - **Agent Evolution gating**: Including `experiences` in `memory_policy.memory_types` enables the full Agent Evolution pipeline and automatically activates `cases` and `trajectories` (subject to the effective `agent_evolution.enabled` switch). If `experiences` is omitted, explicit `cases` and `trajectories` entries are ignored without error. Trajectory, experience, and optional session-skill training run **only when extraction yields at least one `case`**.
 
-For session directory layout, the `memory_diff.json` audit schema, Working Memory settings, and an end-to-end walkthrough, see [Memory and Sessions Guide](../guides/memory-and-sessions.md).
+For session directory layout, the `memory_diff.json` audit schema, Working Memory settings, and an end-to-end walkthrough, see [Memory and Sessions Guide](../features/memory-and-sessions.md).
 
 ## Asynchronous Semantic Queue & Vectorization
 
@@ -112,5 +112,5 @@ Parent refresh propagation follows the freshness threshold rules described in [C
 - [Context Model](context-model.md) — Five context forms, L0/L1/L2 sidecars, OKF format, and freshness thresholds
 - [Retrieval Mechanism](retrieval.md) — Intent analysis, global vector search, and reranking
 - [Reliability & Recovery](reliability.md) — Path locks, queue states, completion semantics, and recovery
-- [Memory and Sessions Guide](../guides/memory-and-sessions.md) — Session layout, `memory_diff.json` audit schema, Working Memory, and walkthrough
+- [Memory and Sessions Guide](../features/memory-and-sessions.md) — Session layout, `memory_diff.json` audit schema, Working Memory, and walkthrough
 - [Server Configuration](../reference/config/server.md) — `vlm`, `semantic`, and memory extraction settings

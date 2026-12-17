@@ -21,7 +21,7 @@ Root/Admin keys are optional management credentials; everyday browsing and retri
 
 ![Home: context data volume, token usage, and retrieval calls](/quickstart/studio/home-en.jpg)
 
-Open **Filesystem** to expand `resources` (shared/project documents), `user` (user memories), and `agent` (shared skills and tools). Select any file to switch between **Preview** and **Source**, copy its full `viking://` URI from the toolbar, upload new files via **Add resource**, or open [Snapshots](../guides/snapshots.md) and [OVPack](../guides/ovpack.md) from the toolbar:
+Open **Filesystem** to expand `resources` (shared/project documents), `user` (user memories), and `agent` (shared skills and tools). Select any file to switch between **Preview** and **Source**, copy its full `viking://` URI from the toolbar, upload new files via **Add resource**, or open [Snapshots](../features/snapshots.md) and [OVPack](../features/ovpack.md) from the toolbar:
 
 ![Filesystem: reading the Lighthouse project resource](/quickstart/studio/files-en.jpg)
 
@@ -52,10 +52,10 @@ Once a task shows **Completed**, return to **Filesystem** and **Retrieval** to v
 
 | Page | Purpose | Learn More |
 | --- | --- | --- |
-| **Sessions** | Browse conversation records and memory changes from commits | [Memory and Sessions](../guides/memory-and-sessions.md) |
+| **Sessions** | Browse conversation records and memory changes from commits | [Memory and Sessions](../features/memory-and-sessions.md) |
 | **VikingBot** | Chat with the built-in agent (requires `--with-bot`) | [VikingBot](../agents/vikingbot.md) |
-| **Skills** | Browse and manage reusable Agent Skills | [Skills](../guides/skills.md) |
-| **Compile** | Compile sources into Wikis or other outputs (requires Compile Runtime) | [Context Compilation](../guides/context-compilation.md) |
+| **Skills** | Browse and manage reusable Agent Skills | [Skills](../features/skills.md) |
+| **Compile** | Compile sources into Wikis or other outputs (requires Compile Runtime) | [Context Compilation](../features/context-compilation.md) |
 | **Scheduled Sync** | Manage periodic resource watch jobs | [Resources & Watches API](../reference/api/resources.md) |
 | **Request Logs / Monitoring** | Inspect requests, queue health, models, and storage status | [Monitoring](../operate/observability/monitoring.md) |
 | **Gateway** | Manage model upstreams, context profiles, and gateway keys | [Studio Management](../agents/gateway/studio-management.md) |
@@ -74,4 +74,4 @@ Visible pages and data scopes depend on server configuration and your identity p
 
 - Operate OpenViking from your terminal or agent shell: [CLI Setup](cli.md).
 - Connect your coding agent in one prompt: [Agent Onboarding](../agents/onboarding.md).
-- Tune and evaluate retrieval quality on your own corpus: [Retrieval Guide](../guides/retrieval.md).
+- Tune and evaluate retrieval quality on your own corpus: [Retrieval Guide](../features/retrieval.md).

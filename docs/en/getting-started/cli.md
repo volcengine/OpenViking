@@ -72,7 +72,7 @@ ov config show
 ov health
 ```
 
-Sources stay on the service where they were imported; to copy data between instances, see [OVPack](../guides/ovpack.md).
+Sources stay on the service where they were imported; to copy data between instances, see [OVPack](../features/ovpack.md).
 
 Two separate files store client vs. server settings (see [Client Configuration](../reference/config/client.md)):
 
@@ -138,4 +138,4 @@ This task covers installation and connection; source imports will be specified i
 - Look up all subcommands, flags, and scripted profiles: [`ov` CLI Reference](../reference/cli/ov.md) · [CLI Configuration and Profiles](../reference/cli/cli-config.md).
 - Browse context, run queries, and monitor tasks visually in [Web Studio](studio.md).
 - Connect your coding agent in one prompt: [Agent Onboarding](../agents/onboarding.md).
-- Import and organize your own project corpus: [Resources](../guides/resources.md).
+- Import and organize your own project corpus: [Resources](../features/resources.md).

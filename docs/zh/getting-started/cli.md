@@ -72,7 +72,7 @@ ov config show
 ov health
 ```
 
-各环境导入的资料各自保存在对应服务端中；如需跨实例迁移数据，请参考 [OVPack](../guides/ovpack.md)。
+各环境导入的资料各自保存在对应服务端中；如需跨实例迁移数据，请参考 [OVPack](../features/ovpack.md)。
 
 客户端与服务端配置分别由两个文件维护（详见[客户端配置](../reference/config/client.md)）：
 
@@ -138,4 +138,4 @@ API Key 使用 --api-key-env 从已有环境变量读取，或通过 --api-key-s
 - 查阅全部子命令、选项与多环境脚本化配置：[`ov` CLI 参考](../reference/cli/ov.md) · [CLI 配置与多环境管理](../reference/cli/cli-config.md)。
 - 在浏览器中可视化浏览资料、验证检索与跟踪任务：[Web Studio](studio.md)。
 - 一条提示词把 OpenViking 接入日常编程工具：[Agent 接入引导](../agents/onboarding.md)。
-- 导入并组织自己的项目资料：[资料管理](../guides/resources.md)。
+- 导入并组织自己的项目资料：[资料管理](../features/resources.md)。

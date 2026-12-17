@@ -56,7 +56,7 @@ description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级
 
 - 会话 commit 仍保存原文并提取长期记忆，但默认不再生成 Working Memory（WM）/ checkpoint 摘要。
 - 旧版在序列化策略时会省略默认值 `WM=true`，因此这类历史策略在升级后将默认解析为 `false`；单次提交如需生成 WM，可通过新增的 `enable_working_memory` 布尔参数按需开启，无需修改其他策略字段。
-- **必做操作：** 需单独升级已安装的 Agent 插件——新版默认关闭归档摘要自动注入，也不再自动接管上下文历史与压缩，改由宿主自行管理（VikingBot 仍会显式请求 WM）。详见[记忆与会话](../../guides/memory-and-sessions.md)。
+- **必做操作：** 需单独升级已安装的 Agent 插件——新版默认关闭归档摘要自动注入，也不再自动接管上下文历史与压缩，改由宿主自行管理（VikingBot 仍会显式请求 WM）。详见[记忆与会话](../../features/memory-and-sessions.md)。
 
 #### 策略布尔值与外部 Peer 身份标识
 

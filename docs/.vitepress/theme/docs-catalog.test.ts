@@ -82,7 +82,7 @@ for (const locale of ['en', 'zh'] as Locale[]) {
     assert.equal(sectionForPage(`${locale}/agents/claude-code.md`)?.id, 'agents')
     assert.equal(sectionForPage(`${locale}/agents/gateway/overview.md`)?.id, 'agents')
     assert.equal(sectionForPage(`${locale}/superagent/overview.md`)?.id, 'superagent')
-    assert.equal(sectionForPage(`${locale}/guides/resources.md`)?.id, 'guides')
+    assert.equal(sectionForPage(`${locale}/features/resources.md`)?.id, 'features')
     assert.equal(sectionForPage(`${locale}/operate/deployment/upgrade.md`)?.id, 'operate')
     assert.equal(sectionForPage(`${locale}/reference/api/overview.md`)?.id, 'reference')
     assert.equal(sectionForPage(`${locale}/reference/cli/ov.md`)?.id, 'reference')
