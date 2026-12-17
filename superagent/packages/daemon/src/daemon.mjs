@@ -479,11 +479,6 @@ export class PersonalAgentDaemon {
         });
         // The onboarding scan nobody started, half an hour on.
         this.onboarding.watch((seq) => this.actions.startOnboardingScanAfterWait(seq));
-        // The example the onboarding's tip on what it runs on names: looked up
-        // now, while nothing waits on it (the tour's guide reads it).
-        if (this.onboarding.isOpen() && this.actions.choosesWorker()) {
-          void this.onboarding.findExample(() => this.actions.workerChoiceExample());
-        }
       }
       this.harness = new Harness({
         listen: new Listen({
@@ -575,6 +570,13 @@ export class PersonalAgentDaemon {
       });
       this.meeting.attachHarness({ runtime: this.agentRuntime });
       await this.agentRuntime.start();
+      // The example onboarding's tip on what it runs on names: looked up now
+      // that the router runs on its own runtime, which new work follows (until
+      // start it reports a placeholder), and while nothing waits on it (the
+      // tour's guide reads it).
+      if (this.onboarding.isOpen() && this.actions?.choosesWorker?.()) {
+        void this.onboarding.findExample(() => this.actions.workerChoiceExample());
+      }
       // Inputs the previous daemon accepted but never handed to the model,
       // and tasks whose worker it was running.
       this.inbox?.restore();

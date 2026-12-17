@@ -201,16 +201,21 @@ export class Onboarding {
     this.starting = false;
     // runtimeTip's example, null until findExample has looked.
     this.example = null;
+    this.exampleLookup = null;
   }
 
   // The example runtimeTip names (ActionService.workerChoiceExample), looked
-  // up once: the daemon asks at start while onboarding is open, so that the
-  // tour's guide, read on each owner line, can name it; '' when none is found.
-  async findExample(find) {
-    if (this.example === null) {
-      try { this.example = String((await find()) ?? ''); } catch { this.example = ''; }
-    }
-    return this.example;
+  // up once, by whoever asks first: the daemon once its router has started,
+  // so that the tour's guide, read on each owner line, can name it, or the
+  // reading's start; '' when none is found.
+  findExample(find) {
+    this.exampleLookup ??= (async () => {
+      try { return String((await find()) ?? ''); } catch { return ''; }
+    })().then((example) => {
+      this.example = example;
+      return example;
+    });
+    return this.exampleLookup;
   }
 
   // runtimeTip for this instance, in Chinese like the guides' lines.
