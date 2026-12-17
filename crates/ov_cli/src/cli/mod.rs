@@ -1245,11 +1245,14 @@ pub(crate) enum Commands {
         )]
         wait: bool,
     },
-    /// [Data] Restore a backup .ovpack file or multi-part bundle to original public scope roots
+    /// [Data] Restore public scopes, or all saved accounts with --full (ROOT only)
     Restore {
-        /// Input backup .ovpack file, bundle directory, or manifest.json path
+        /// Input .ovpack file, bundle directory, or manifest; --full also accepts full-dump.json
         #[arg(value_name = "path")]
         file_path: String,
+        /// Upload a full backup file or directory and submit a restore (ROOT only)
+        #[arg(long, conflicts_with_all = ["on_conflict", "vector_mode", "wait"], help_heading = "Common options")]
+        full: bool,
         /// Conflict policy: fail, overwrite, or skip
         #[arg(
             long,
@@ -1266,15 +1269,14 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         vector_mode: Option<String>,
-        /// Wait for OVPack processing to complete
+        /// Wait for ordinary restore to complete (default true)
         #[arg(
             long,
-            default_value_t = true,
             action = ArgAction::Set,
             value_name = "bool",
             help_heading = "Common options"
         )]
-        wait: bool,
+        wait: Option<bool>,
     },
     // --- Interactive Tools ---
     /// [Interactive] Interactive TUI file explorer
@@ -1461,7 +1463,7 @@ impl Commands {
     pub(crate) fn supports_sudo(&self) -> bool {
         match self {
             Self::Admin { .. } | Self::System { .. } | Self::Reindex { .. } => true,
-            Self::Backup { full, .. } => *full,
+            Self::Backup { full, .. } | Self::Restore { full, .. } => *full,
             Self::Task { action } => matches!(
                 action,
                 TaskCommands::Status { .. } | TaskCommands::List { .. }

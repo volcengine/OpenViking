@@ -11,6 +11,7 @@ from copy import deepcopy
 from unittest.mock import AsyncMock, create_autospec
 
 import pytest
+from starlette.requests import Request
 
 from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
@@ -1442,7 +1443,9 @@ async def test_persistent_store_survives_tracker_reset(monkeypatch, external_out
     assert loaded.result == final_result
     assert await tracker3.get_task_auth(task.task_id, **_owner_kwargs()) == {}
     monkeypatch.setattr(tasks_router, "get_task_tracker", lambda: tracker3)
-    response = await tasks_router.get_task(task.task_id, include_events=False, _ctx=_make_ctx())
+    response = await tasks_router.get_task(
+        task.task_id, request=Request({"type": "http"}), include_events=False, _ctx=_make_ctx()
+    )
     assert response.result["status"] == "failed"
     assert response.result["error"] == "COMPILE_INCOMPLETE: Incomplete output"
     assert response.result["result"] == final_result

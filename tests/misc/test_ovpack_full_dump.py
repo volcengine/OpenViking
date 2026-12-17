@@ -315,7 +315,18 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
     assert await target.pack._mount_store.snapshot(context("second")) == []
     assert {ctx.account_id for ctx in fs.write_contexts} == {"acct", "default", "second"}
     assert fs.written_files.count("viking://resources/README.md") == previous_writes + 3
-    await target.restore(path, context(), maintenance=True)
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    manifest_upload = uploads / "upload-0.json"
+    manifest_upload.write_bytes((tmp_path / "dump/full-dump.json").read_bytes())
+    file_paths = {}
+    for index, name in enumerate(saved["files"], 1):
+        local_path = uploads / f"upload-{index}"
+        local_path.write_bytes((tmp_path / "dump" / name).read_bytes())
+        file_paths[name] = local_path
+    assert await target.restore(
+        str(manifest_upload), context(), maintenance=True, file_paths=file_paths
+    ) == str(manifest_upload)
     assert await target.pack._mount_store.snapshot(context()) == [mount]
 
 

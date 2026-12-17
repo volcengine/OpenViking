@@ -518,8 +518,11 @@ This catalog follows the routes actually mounted by the server. Each group headi
 | DELETE | `/api/v1/snapshot/ignore` | Clear snapshot ignore rules |
 | POST | `/api/v1/pack/export` | Export an `.ovpack` |
 | POST | `/api/v1/pack/import` | Import an `.ovpack` |
-| POST | `/api/v1/pack/backup` | Back up public scopes; `full=true` submits a ROOT backup of all accounts |
-| POST | `/api/v1/pack/restore` | Restore a backup package |
+| POST | `/api/v1/pack/backup` | Back up public scopes |
+| POST | `/api/v1/pack/restore` | Restore an account backup package |
+| POST | `/api/v1/admin/full-backup` | ROOT only: back up all accounts asynchronously |
+| POST | `/api/v1/admin/full-restore` | ROOT only: restore all accounts from shared manifest and part upload IDs |
+| POST | `/api/v1/admin/full-restore/upload` | ROOT only: upload full restore inputs to shared storage |
 | GET | `/api/v1/pack/download/{task_id}` | Download a single `.ovpack`, or list files of a multipart or full backup |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | Download `manifest.json` or `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | Download one part archive from a multi-part export or backup |

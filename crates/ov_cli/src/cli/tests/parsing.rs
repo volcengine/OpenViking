@@ -10,9 +10,14 @@ fn download_commands_are_not_available() {
 }
 
 #[test]
-fn full_backup_supports_sudo() {
-    let cli = Cli::try_parse_from(["ov", "--sudo", "backup", "--full"]).unwrap();
-    assert!(cli.sudo && cli.command.supports_sudo());
+fn full_dump_commands_support_sudo() {
+    for args in [
+        vec!["ov", "--sudo", "backup", "--full"],
+        vec!["ov", "--sudo", "restore", "dump.ovpack", "--full"],
+    ] {
+        let cli = Cli::try_parse_from(args).unwrap();
+        assert!(cli.sudo && cli.command.supports_sudo());
+    }
     for command in ["backup", "restore"] {
         assert!(
             !Cli::try_parse_from(["ov", command, "dump.ovpack"])
@@ -22,8 +27,10 @@ fn full_backup_supports_sudo() {
         );
     }
     for args in [
+        vec!["ov", "restore", "dump", "--full", "--on-conflict=fail"],
         vec!["ov", "backup", "--full", "--include-vectors=false"],
         vec!["ov", "backup", "--full", "--wait=true"],
+        vec!["ov", "restore", "dump", "--full", "--wait=false"],
         vec!["ov", "backup", "dump", "--full"],
     ] {
         assert!(Cli::try_parse_from(args).is_err());

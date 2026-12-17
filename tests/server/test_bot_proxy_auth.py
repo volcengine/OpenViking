@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
 import openviking.server.routers.bot as bot_router_module
 import openviking.server.routers.compile as compile_router_module
@@ -674,6 +674,7 @@ async def test_compile_api_client_session_protocol_retry_and_cancellation(
     assert not archived
     queried = await tasks_router_module.get_task(
         first.task_id,
+        request=Request({"type": "http"}),
         include_events=False,
         _ctx=ctx,
     )

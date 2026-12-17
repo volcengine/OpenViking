@@ -1116,7 +1116,34 @@ impl<'a> FileUploader<'a> {
     }
 
     pub async fn upload_temp_file(&self, file_path: &Path) -> Result<String> {
-        let url = format!("{}/api/v1/resources/temp_upload", self.client.base_url);
+        let fields: Vec<_> = self
+            .upload_mode
+            .iter()
+            .map(|mode| ("upload_mode", mode.as_str()))
+            .collect();
+        let result = self
+            .upload_file(
+                file_path,
+                "/api/v1/resources/temp_upload",
+                &fields,
+                TimeoutConfig::for_upload().calculate(file_path)?,
+            )
+            .await?;
+        result
+            .get("temp_file_id")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .ok_or_else(|| Error::Parse("Missing temp_file_id in response".to_string()))
+    }
+
+    pub async fn upload_file(
+        &self,
+        file_path: &Path,
+        endpoint: &str,
+        fields: &[(&str, &str)],
+        timeout: std::time::Duration,
+    ) -> Result<Value> {
+        let url = format!("{}{}", self.client.base_url, endpoint);
         let file_name = file_path
             .file_name()
             .and_then(|n| n.to_str())
@@ -1125,17 +1152,16 @@ impl<'a> FileUploader<'a> {
         let (part, _) = Self::stream_file_part(file_path, file_name).await?;
 
         let mut form = reqwest::multipart::Form::new().part("file", part);
-        if let Some(upload_mode) = &self.upload_mode {
-            form = form.text("upload_mode", upload_mode.clone());
+        for (key, value) in fields {
+            form = form.text((*key).to_string(), (*value).to_string());
         }
 
         let mut headers = self.client.headers_for_uncloneable_request().await?;
         headers.remove(reqwest::header::CONTENT_TYPE);
 
-        let upload_timeout = TimeoutConfig::for_upload().calculate(file_path)?;
         let long_timeout_client = self.client.create_client_with_connect_timeout(
             std::time::Duration::from_secs(30),
-            upload_timeout,
+            timeout,
         )?;
 
         let response = long_timeout_client
@@ -1146,12 +1172,7 @@ impl<'a> FileUploader<'a> {
             .await
             .map_err(|e| Error::from_reqwest("File upload failed", e))?;
 
-        let result: Value = self.client.handle_response(response).await?;
-        result
-            .get("temp_file_id")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .ok_or_else(|| Error::Parse("Missing temp_file_id in response".to_string()))
+        self.client.handle_response(response).await
     }
 
     pub async fn upload_temp_file_with_progress(

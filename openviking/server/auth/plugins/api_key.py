@@ -44,17 +44,6 @@ def _api_key_root_can_access_path(path: str) -> bool:
     return False
 
 
-async def root_can_access_full_backup(request: Request) -> bool:
-    """Allow ROOT to submit full backups through the shared backup endpoint."""
-    if request.method != "POST" or request.url.path != "/api/v1/pack/backup":
-        return False
-    try:
-        body = await request.json()
-    except ValueError:
-        return False
-    return isinstance(body, dict) and body.get("full") is True
-
-
 def _remove_header(request: Request, name: bytes) -> None:
     """Remove a header from the underlying request scope.
 

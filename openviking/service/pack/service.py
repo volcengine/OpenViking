@@ -98,17 +98,14 @@ class PackService:
         async with self._mount_store.lock(ctx):
             return await self._mount_store.snapshot(ctx)
 
-    def prepare_full_dump_bundle(self, directory, bundle, verified_parts):
+    def prepare_full_dump_bundle(self, bundle, resolve_part, verified_parts):
         """Keep OVPack preparation and provider details inside the pack service."""
-        from openviking.storage.ovpack.operations import (
-            _local_dir_part_resolver,
-            _prepared_bundle_parts,
-        )
+        from openviking.storage.ovpack.operations import _prepared_bundle_parts
 
         return _prepared_bundle_parts(
             bundle,
             "viking://",
-            _local_dir_part_resolver(str(directory), bundle),
+            resolve_part,
             verified_parts=verified_parts,
         )
 

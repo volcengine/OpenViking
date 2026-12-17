@@ -921,11 +921,17 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["restore"],
-        purpose: "Restore a backup .ovpack to its original public scope roots.",
-        examples: &[HelpItem {
-            label: "ov restore ./openviking-backup.ovpack --on-conflict fail",
-            description: "Restore only if there are no conflicts.",
-        }],
+        purpose: "Restore public scopes, or all saved accounts with --full (ROOT only; stop writers first).",
+        examples: &[
+            HelpItem {
+                label: "ov restore ./openviking-backup.ovpack --on-conflict fail",
+                description: "Restore only if there are no conflicts.",
+            },
+            HelpItem {
+                label: "ov restore ./full-dump.ovpack --full --sudo",
+                description: "Keep writers stopped through success or retry; failures can partially apply.",
+            },
+        ],
         next_steps: &[
             HelpItem {
                 label: "ov status",
@@ -1766,7 +1772,7 @@ fn global_options_for(spec: &CommandHelpSpec) -> Vec<RenderedHelpItem> {
     );
     let include_sudo = matches!(
         spec.path,
-        ["admin"] | ["system"] | ["system", "backend"] | ["reindex"] | ["backup"]
+        ["admin"] | ["system"] | ["system", "backend"] | ["reindex"] | ["backup"] | ["restore"]
     );
 
     let mut root = Cli::command();
@@ -2334,7 +2340,7 @@ fn localized_global_option_description<'a>(
         "compact" => "紧凑输出",
         "account" => "覆盖账户",
         "user" => "覆盖用户",
-        "sudo" => "管理、全量备份和任务查询命令使用 root API Key",
+        "sudo" => "管理、全量备份恢复和任务查询命令使用 root API Key",
         _ => description,
     }
 }
@@ -2508,7 +2514,7 @@ fn localized_command_description<'a>(
         "import" => "导入 .ovpack",
         "export" => "导出为 .ovpack",
         "backup" => "备份公共范围；--full 全量备份所有账号（仅 ROOT，先停止写入）",
-        "restore" => "恢复备份",
+        "restore" => "恢复公共范围；--full 全量恢复所有账号（仅 ROOT，需先停止写入）",
         "snapshot" => "管理工作区快照",
         "tui" => "打开交互式浏览器",
         "chat" => "与 VikingBot 对话",

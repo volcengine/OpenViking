@@ -118,13 +118,7 @@ async def _build_request_context(
     api_key: Optional[str] = None,
 ) -> RequestContext:
     plugin = _get_plugin(request)
-    full_backup = False
-    if plugin.auth_mode == AuthMode.API_KEY.value and identity.role == Role.ROOT:
-        from openviking.server.auth.plugins.api_key import root_can_access_full_backup
-
-        full_backup = await root_can_access_full_backup(request)
-    if not full_backup:
-        plugin.get_request_context_checks(request.url.path, identity)
+    plugin.get_request_context_checks(request.url.path, identity)
     account_id = identity.account_id or "default"
     user_id = identity.user_id or "default"
     has_auth_groups = (
@@ -322,7 +316,11 @@ async def get_upload_request_context(
     identity = await resolve_identity(
         request, x_api_key, authorization, x_openviking_account, x_openviking_user
     )
-    return await get_request_context(request, identity, x_openviking_actor_peer)
+    return await _build_request_context(
+        request,
+        identity,
+        actor_peer_id=normalize_actor_peer_header(x_openviking_actor_peer),
+    )
 
 
 async def get_download_request_context(
