@@ -31,7 +31,8 @@ from openviking.service.external_task.service import (
 )
 from openviking.service.resource import service as resource_service_module
 from openviking.service.resource.service import ResourceService
-from openviking.service.task.store import PersistentTaskStore, StoreOperationResult
+from openviking.service.task.store_base import StoreOperationResult
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskRecord, TaskStatus, TaskTracker
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg, AddResourcePhase
 from openviking.storage.viking_fs import VikingFS
@@ -327,7 +328,7 @@ async def admission_watch_service(monkeypatch, tmp_path, ctx, service):
     vfs = VikingFS(agfs=agfs, encryptor=_FakeEncryptor())
     await vfs.mkdir("viking://resources", ctx=ctx, exist_ok=True)
     service._viking_fs = vfs
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     _use_tracker(monkeypatch, tracker)
     manager = WatchManager(
         FileWatchStore(vfs), viking_fs=vfs, tracker=tracker, resource_service=service

@@ -16,7 +16,8 @@ from uuid import uuid4
 import pytest
 
 from openviking.service.task.domain import TaskPatch, TaskRetentionPolicy, TaskStatus, WorkState
-from openviking.service.task.store import PersistentTaskStore, WorkRegistration
+from openviking.service.task.store_base import WorkRegistration
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
 from openviking_cli.exceptions import FailedPreconditionError
 from openviking_cli.utils.config.storage_config import StorageConfig
@@ -44,7 +45,7 @@ async def test_pack_partial_target_state_survives_persistence(
     from openviking.service.task.work_index import bind_task_context, prepare_task_payload
 
     agfs = _FakeAgfs()
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     await tracker.create(f"pack_{operation}", task_id="pack", **OWNER)
     await tracker.start("pack", **OWNER)
     monkeypatch.setattr("openviking.service.pack.tasks.get_task_tracker", lambda: tracker)
@@ -93,19 +94,19 @@ async def test_pack_partial_target_state_survives_persistence(
     if outcome == "cancel":
         with pytest.raises(asyncio.CancelledError):
             await handler.on_dequeue(payload)
-        interrupted = await TaskTracker(PersistentTaskStore(agfs)).get("pack", **OWNER)
+        interrupted = await TaskTracker(FileTaskWorkStore(agfs)).get("pack", **OWNER)
         assert interrupted.stage == "writing"
         assert interrupted.result["target_may_be_partial"] is True
         await tracker.fail("pack", "Delivery cancelled", result=interrupted.result, **OWNER)
     else:
         await handler.on_dequeue(payload)
     if outcome == "index_failure":
-        pending = await TaskTracker(PersistentTaskStore(agfs)).get("pack", **OWNER)
+        pending = await TaskTracker(FileTaskWorkStore(agfs)).get("pack", **OWNER)
         assert pending.result["files_written"] is True
         assert pending.result["target_may_be_partial"] is True
         await tracker.mark_work_failed("pack", "embedding", "indexing interrupted", **OWNER)
 
-    restored = await TaskTracker(PersistentTaskStore(agfs)).get("pack", **OWNER)
+    restored = await TaskTracker(FileTaskWorkStore(agfs)).get("pack", **OWNER)
     if outcome == "success":
         assert restored.status is TaskStatus.COMPLETED
         assert "target_may_be_partial" not in restored.result
@@ -200,7 +201,7 @@ async def _provision_task_schema(admin, params, schema_names):
 @pytest.fixture(params=["file", "mysql", "postgres", "sqlite"])
 async def task_stores(request, tmp_path):
     if request.param == "file":
-        store = PersistentTaskStore(_FakeAgfs())
+        store = FileTaskWorkStore(_FakeAgfs())
         yield store, store
         return
     if request.param == "sqlite":
@@ -399,7 +400,7 @@ async def test_duplicate_recovery_churn_has_bounded_retries(task_stores, monkeyp
 async def test_outcome_resource_conflict_preserves_task_and_work(task_stores, cancelled):
     from sqlalchemy import select
 
-    from openviking.service.task.store import TaskAlreadyActive
+    from openviking.service.task.store_base import TaskAlreadyActive
 
     first, second = task_stores
     writer, observer = TaskTracker(first), TaskTracker(second)
@@ -516,7 +517,7 @@ async def test_outcome_conflict_retries_if_destination_guard_is_released(task_st
 @pytest.mark.asyncio
 @pytest.mark.parametrize("task_stores", ["mysql", "postgres", "sqlite"], indirect=True)
 async def test_work_error_waits_for_task_lock_before_touching_work(task_stores, monkeypatch):
-    from openviking.service.task.store import StoreOperationCode
+    from openviking.service.task.store_base import StoreOperationCode
 
     first, second = task_stores
     writer = TaskTracker(first)
@@ -766,7 +767,7 @@ async def test_withdrawal_is_atomic_with_work_registration(task_stores):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("postcheck", ["query-error", "refused"])
 async def test_creator_postcheck_preserves_or_cancels_accepted_task(monkeypatch, postcheck):
-    store = PersistentTaskStore(_FakeAgfs())
+    store = FileTaskWorkStore(_FakeAgfs())
     creator, replay = TaskTracker(store), TaskTracker(store)
     inserted, release = asyncio.Event(), asyncio.Event()
     create = store.create
@@ -954,7 +955,7 @@ async def test_remote_inline_execution_observes_terminal_cancellation(
 
 @pytest.fixture
 async def tracker():
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     await tracker.create("content_write", task_id="task", **OWNER)
     await tracker.start("task", **OWNER)
     return tracker
@@ -1230,7 +1231,7 @@ async def test_relational_requeue_and_concurrent_completion_are_durable(
 @pytest.mark.asyncio
 async def test_terminal_work_result_is_monotonic_and_bounded():
     agfs = _FakeAgfs()
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     await tracker.create("content_write", task_id="task", **OWNER)
     await tracker.register_work("task", "work", "Embedding", **OWNER)
     await tracker.complete("task", {"done": True}, **OWNER)
@@ -1240,7 +1241,7 @@ async def test_terminal_work_result_is_monotonic_and_bounded():
     await tracker.mark_work_done("task", "work", context_count_delta=3, **OWNER)
     await tracker.mark_work_failed("task", "work", "later failure", **OWNER)
 
-    restored = await TaskTracker(PersistentTaskStore(agfs)).get("task", **OWNER)
+    restored = await TaskTracker(FileTaskWorkStore(agfs)).get("task", **OWNER)
     assert restored.status is TaskStatus.FAILED
     assert restored.error == errors[0]
     assert restored.result["queue_status"]["Embedding"] == {
@@ -1255,7 +1256,7 @@ async def test_terminal_work_result_is_monotonic_and_bounded():
 @pytest.mark.asyncio
 async def test_finalization_write_failure_keeps_work_retryable(monkeypatch):
     agfs = _FakeAgfs()
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     await tracker.create("content_write", task_id="task", **OWNER)
     await tracker.start("task", **OWNER)
     await tracker.register_work("task", "work", "Embedding", **OWNER)
@@ -1271,7 +1272,7 @@ async def test_finalization_write_failure_keeps_work_retryable(monkeypatch):
 
     assert (await tracker.get("task", **OWNER)).status is TaskStatus.RUNNING
     assert await tracker.get_work_state("task", "work", **OWNER) is WorkState.PENDING
-    restored = await TaskTracker(PersistentTaskStore(agfs)).get("task", **OWNER)
+    restored = await TaskTracker(FileTaskWorkStore(agfs)).get("task", **OWNER)
     assert restored.status is TaskStatus.RUNNING
 
     monkeypatch.setattr(agfs, "write", write)
@@ -1283,7 +1284,7 @@ async def test_finalization_write_failure_keeps_work_retryable(monkeypatch):
 @pytest.mark.asyncio
 async def test_deleting_task_releases_retained_work_status(monkeypatch):
     agfs = _FakeAgfs()
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     foreign = {"account_id": "other", "user_id": "user"}
     for task_id in ("first", "second"):
         await tracker.create("content_write", task_id=task_id, **OWNER)

@@ -23,7 +23,7 @@ from openviking.server.identity import AuthMode, RequestContext, Role
 from openviking.service.compile.service import CompileService
 from openviking.service.external_task.service import ExternalTaskService
 from openviking.service.task.domain import TaskPatch
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskRecord, TaskStatus, TaskTracker
 from openviking.storage.queuefs import QueueManager
 from openviking.storage.queuefs.external_task_processor import ExternalTaskProcessor
@@ -471,7 +471,7 @@ async def test_compile_api_client_session_protocol_retry_and_cancellation(
         }
     )
     monkeypatch.setattr(service, "_normalize_request", AsyncMock(return_value=request))
-    store = PersistentTaskStore(MockLocalAGFS(root_path=tmp_path))
+    store = FileTaskWorkStore(MockLocalAGFS(root_path=tmp_path))
     tracker = TaskTracker(store)
     monkeypatch.setattr(external_task_service_module, "get_task_tracker", lambda: tracker)
     monkeypatch.setattr(tasks_router_module, "get_task_tracker", lambda: tracker)
@@ -580,7 +580,7 @@ async def test_compile_api_client_session_protocol_retry_and_cancellation(
         dequeue_handler=ExternalTaskProcessor(tasks),
         allow_create=True,
     )
-    store = PersistentTaskStore(MockLocalAGFS(root_path=tmp_path))
+    store = FileTaskWorkStore(MockLocalAGFS(root_path=tmp_path))
     tracker = TaskTracker(store)
     monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     monkeypatch.setattr(external_task_service_module, "get_task_tracker", lambda: tracker)

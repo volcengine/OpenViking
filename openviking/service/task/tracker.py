@@ -52,7 +52,7 @@ from openviking.service.task.domain import (
     task_failure_to_error,
 )
 from openviking.service.task.events import PROCESS_EVENT_KINDS
-from openviking.service.task.store import (
+from openviking.service.task.store_base import (
     SYSTEM_TASK_ACCOUNT_ID,
     SYSTEM_TASK_USER_ID,
     QueueWorkCounts,

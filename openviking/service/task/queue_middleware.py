@@ -5,7 +5,7 @@
 import asyncio
 from typing import TYPE_CHECKING
 
-from openviking.service.task.store import (
+from openviking.service.task.store_base import (
     StoreOperationCode,
     StoreOperationResult,
     WorkRegistration,

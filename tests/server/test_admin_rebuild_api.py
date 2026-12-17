@@ -161,7 +161,7 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
 
     from openviking.server.routers.content import ReindexRequest, reindex
     from openviking.service.search.reindex import ReindexExecutor
-    from openviking.service.task.store import PersistentTaskStore
+    from openviking.service.task.store_file import FileTaskWorkStore
     from openviking.service.task.tracker import TaskStatus, TaskTracker
     from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
     from openviking.storage.queuefs.named_queue import DequeueHandlerBase
@@ -173,7 +173,7 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
     agfs.mount("localfs", "/local", {"local_dir": str(tmp_path)})
     agfs.mount("queuefs", "/queue", {"backend": "memory"})
     fs = VikingFS(agfs=agfs)
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     manager = QueueManager(agfs)
     queue = manager.get_queue("Reindex", ReindexProcessor(fs), allow_create=True)
