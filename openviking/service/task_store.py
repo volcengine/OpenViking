@@ -19,7 +19,11 @@ from typing import Any, Dict, List, Optional, Protocol
 
 from openviking.pyagfs import AsyncAGFSClient
 from openviking.pyagfs.async_client import fs_ctx_from_agfs_path
-from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
+from openviking.pyagfs.exceptions import (
+    AGFSAlreadyExistsError,
+    AGFSNotADirectoryError,
+    AGFSNotFoundError,
+)
 from openviking.service.task_domain import (
     ACTIVE_TASK_STATUSES,
     TERMINAL_TASK_STATUSES,
@@ -52,6 +56,12 @@ SYSTEM_TASK_ACCOUNT_ID = "_system"
 SYSTEM_TASK_USER_ID = "root"
 TaskStatsSnapshot = Dict[str, Dict[str, int]]
 QueueWorkCounts = Dict[str, Dict[str, int]]
+_ABSENT_LIST_ERRORS = (
+    AGFSNotFoundError,
+    AGFSNotADirectoryError,
+    FileNotFoundError,
+    NotADirectoryError,
+)
 
 
 class WorkRegistration(str, Enum):
@@ -1210,7 +1220,7 @@ class PersistentTaskStore(TaskWorkStore):
             directory = self._task_dir(account_id, user_id)
             try:
                 entries = await self._ls(directory)
-            except (AGFSNotFoundError, FileNotFoundError):
+            except _ABSENT_LIST_ERRORS:
                 continue
             for entry in entries:
                 name = str(entry.get("name") or "")
@@ -1242,7 +1252,7 @@ class PersistentTaskStore(TaskWorkStore):
 
         try:
             entries = await self._ls(self._task_dir(account_id, user_id))
-        except (AGFSNotFoundError, FileNotFoundError):
+        except _ABSENT_LIST_ERRORS:
             return []
         heap: list[tuple[float, str, TaskRecord]] = []
         for item in entries:
@@ -1768,18 +1778,19 @@ class PersistentTaskStore(TaskWorkStore):
 
     async def _owner_users(self, account_id: str) -> List[str]:
         try:
-            return [
-                str(item["name"])
-                for item in await self._ls(self._task_root_dir(account_id))
-                if item.get("name")
-            ]
-        except (AGFSNotFoundError, FileNotFoundError):
+            entries = await self._ls(self._task_root_dir(account_id))
+        except _ABSENT_LIST_ERRORS:
             return []
+        return [
+            str(item["name"])
+            for item in entries
+            if item.get("name") and item.get("isDir", item.get("is_dir", True))
+        ]
 
     async def _list_owner_payloads(self, account_id: str, user_id: str) -> List[Dict[str, Any]]:
         try:
             entries = await self._ls(self._task_dir(account_id, user_id))
-        except (AGFSNotFoundError, FileNotFoundError):
+        except _ABSENT_LIST_ERRORS:
             return []
         payloads = []
         for item in entries:
@@ -1805,17 +1816,21 @@ class PersistentTaskStore(TaskWorkStore):
             yield _task_to_payload(task)
         try:
             accounts = await self._ls(self.ROOT_PREFIX)
-        except (AGFSNotFoundError, FileNotFoundError):
+        except _ABSENT_LIST_ERRORS:
             return
         for account in accounts:
             raw_account_id = account.get("name")
-            if not raw_account_id:
+            if not raw_account_id or not account.get("isDir", account.get("is_dir", True)):
                 continue
             account_id = str(raw_account_id)
-            for user_id in await self._owner_users(account_id):
+            try:
+                users = await self._owner_users(account_id)
+            except _ABSENT_LIST_ERRORS:
+                continue
+            for user_id in users:
                 try:
                     entries = await self._ls(self._task_dir(account_id, user_id))
-                except (AGFSNotFoundError, FileNotFoundError):
+                except _ABSENT_LIST_ERRORS:
                     continue
                 for item in entries:
                     path = item.get("path") or (

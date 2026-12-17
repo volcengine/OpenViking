@@ -12,7 +12,11 @@ from unittest.mock import AsyncMock, create_autospec
 
 import pytest
 
-from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
+from openviking.pyagfs.exceptions import (
+    AGFSAlreadyExistsError,
+    AGFSNotADirectoryError,
+    AGFSNotFoundError,
+)
 from openviking.server.identity import RequestContext, Role
 from openviking.service.session_service import SessionService
 from openviking.service.task_domain import TaskPatch
@@ -869,6 +873,63 @@ async def test_delete_expired_retries_after_persistent_delete_fails():
 
     assert await tracker.get(task.task_id, **_owner_kwargs()) is None
     assert all(call["ctx"]["disable_auto_pathlock"] == "true" for call in agfs.rm_calls)
+
+
+async def test_cleanup_skips_stray_files_in_storage_roots():
+    agfs = _FakeAgfs()
+    writer = TaskTracker(store=PersistentTaskStore(agfs))
+    expired_paths = []
+    for account_id, user_id in (("acme", "alice"), ("zeta", "bob")):
+        task = await writer.create(
+            "session_commit",
+            account_id=account_id,
+            user_id=user_id,
+        )
+        await writer.start(task.task_id, account_id=account_id, user_id=user_id)
+        await writer.complete(task.task_id, {}, account_id=account_id, user_id=user_id)
+        path = f"/local/{account_id}/_system/tasks/{user_id}/{task.task_id}.json"
+        payload = json.loads(agfs.files[path])
+        payload["updated_at"] = time.time() - writer.TTL_COMPLETED - 1
+        agfs.files[path] = json.dumps(payload).encode()
+        expired_paths.append(path)
+
+    agfs.files["/local/backend_meta.json"] = b""
+    agfs.files["/local/stray-blob"] = b""
+    agfs.files["/local/acme/_system/tasks/stray-user"] = b""
+    original_ls = agfs.ls
+
+    def ls(path="/"):
+        normalized = path.rstrip("/") or "/"
+        if any(
+            normalized == file_path or normalized.startswith(file_path + "/")
+            for file_path in agfs.files
+        ):
+            raise AGFSNotADirectoryError(path)
+        entries = original_ls(path)
+        if normalized == "/local":
+            strays = [
+                {
+                    "name": "backend_meta.json",
+                    "path": "/local/backend_meta.json",
+                    "is_dir": False,
+                },
+                {"name": "stray-blob", "path": "/local/stray-blob"},
+            ]
+            names = {entry["name"] for entry in strays}
+            return strays + [entry for entry in entries if entry["name"] not in names]
+        if normalized == "/local/acme/_system/tasks":
+            strays = [{"name": "stray-user", "path": "/local/acme/_system/tasks/stray-user"}]
+            return strays + [entry for entry in entries if entry["name"] != "stray-user"]
+        return entries
+
+    agfs.ls = ls
+    tracker = TaskTracker(store=PersistentTaskStore(agfs))
+    result = await tracker.delete_expired()
+    assert len(result.deleted) == 2
+    assert {entry.task_id for entry in result.deleted} == {
+        path.rsplit("/", 1)[-1][:-5] for path in expired_paths
+    }
+    assert all(path not in agfs.files for path in expired_paths)
 
 
 async def test_evict_keeps_recent_completed_with_bounded_reads(monkeypatch):
