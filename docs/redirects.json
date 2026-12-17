@@ -21,7 +21,7 @@
   "agent-integrations/16-capability-reference": "agents/plugin-development",
   "agent-integrations/17-dsh": "agents/dsh",
   "agent-integrations/18-plugin-development": "agents/plugin-development",
-  "agent-integrations/19-recall-tuning": "features/retrieval",
+  "agent-integrations/19-recall-tuning": "features/context-assembly",
   "agent-integrations/20-codebuddy": "agents/codebuddy",
   "agent-integrations/21-qoder": "agents/qoder",
   "agent-integrations/22-copilot": "agents/copilot",

@@ -71,7 +71,9 @@ export const sections: DocSection[] = [
         p('features/ovpack')
       ]),
       g('Retrieval', '检索', [
-        p('features/retrieval')
+        p('features/retrieval'),
+        p('features/keyword-and-pattern-search'),
+        p('features/context-assembly')
       ]),
       g('Context compilation', '上下文编译', [
         p('features/context-compilation')
