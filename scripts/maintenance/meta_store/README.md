@@ -10,12 +10,17 @@
 - 单机、本地文件布局。支持工作目录下的 `viking/`、`local/` 和直接位于工作目录中的旧文件布局。
   目标目录须支持同一文件系统内的硬链接，且有足够空间容纳临时数据库。
 - Account 保留账号、角色、用户组、成员关系、冻结文件与删除状态。原明文 API Key 转成 SQLite
-  使用的不可逆摘要。仅有 Argon2 哈希的账号无法直接转换，预检查会失败。单纯轮换后仍为 Argon2 的密钥也无法转换。
-  这类部署应继续使用原后端，先完成凭据迁移或重发方案。
+  使用的不可逆摘要。旧 File 的 Argon2id 哈希原样导入，保留凭据指纹，无需提供原 Key 或重发 Key。
+  SQLite 按原结构化 Key 中的账号、用户定位活动凭据，再验证完整 Key。每用户仅有一个活动 Key，
+  登录不会转换哈希；新建或主动轮换的 Key 使用现有 SQLite 凭据格式。
+  预检查核对哈希结构、参数、归属和逐字读回；真正的认证需要在升级后用原 Key 验证。
+  损坏或超出验证预算的哈希会停止迁移，不发布数据库。预算支持 File 的历史参数：
+  Argon2id v19、内存至多 64 MiB、至多 3 次迭代、至多 4 个并行通道。
 - Watch 使用原调度恢复规则，主文件缺失时读取备份。用目标密钥加密私密状态并回读校验。
 - Compile 保留配置的创建时间、最后更新人和运行历史。Task/Work 复用
   [已有迁移工具](../task_store/migrate_file_to_sqlite.py)，导入任务、事件并从队列重建待执行 Work。
-  File 没有持久化的已完成 Work 历史无法恢复。若只有默认路径的 SQLite 任务库且没有旧任务目录，
+  File 没有持久化的已完成 Work 历史无法恢复，这是源存储的预期边界；已保存的任务、事件和队列中待执行 Work 仍会迁移。
+  若只有默认路径的 SQLite 任务库且没有旧任务目录，
   工具校验并保留这个库。
 - SQLite 仅适用于单实例。远程 AGFS、自定义 SQL 表名或路径、跨服务合库不在本工具范围内。
 
@@ -47,7 +52,10 @@ python -m scripts.maintenance.meta_store.migrate_file_to_sqlite --config sqlite.
 python -m scripts.maintenance.meta_store.migrate_file_to_sqlite --config sqlite.conf --execute
 ```
 
-7. 在恢复写流量前，验证已有 API Key、权限、任务事件、Watch 私密状态和 Compile 历史。记录各部署的配置来源、验证结果、负责人和回退点。保留原文件和备份直到验证结束。
+7. 在恢复写流量前，验证已有 API Key、错误 Key 拒绝、权限、任务事件、Watch 私密状态和 Compile 历史。
+   Argon2 部署还应核对凭据指纹及已有 OAuth token；OAuth 数据库沿用原工作目录，工具不迁移或重发 OAuth token。
+   用户主动轮换或撤销 Key 后，原 Key 及其派生 OAuth token 应失效。
+   记录各部署的配置来源、验证结果、负责人和回退点。保留原文件和备份直到验证结束。
 
 目标已存在时，工具会核对数据并标记 `reused`，不会覆盖目标。冲突时保留双方数据，
 先确认哪份是权威数据。新库逐文件发布，进程异常退出可能只发布部分库。保持停服并以相同输入重跑。

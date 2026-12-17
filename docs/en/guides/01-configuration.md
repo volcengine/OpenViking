@@ -2633,8 +2633,15 @@ python -m scripts.maintenance.meta_store.migrate_file_to_sqlite --config sqlite.
 
 Check the row counts for all four stores, then repeat the command with `--execute`.
 Enable the new configuration only after success. The tool keeps the source files and
-stops on conflicting data. Argon2-only API key hashes cannot be converted; preflight stops
-without publishing databases. See `scripts/maintenance/meta_store/README.md` in the repository.
+stops on conflicting data. Legacy File Argon2id credentials are imported unchanged,
+preserving their fingerprints. SQLite locates the user's single active credential using
+the account/user segments of the original API key and verifies the complete key; no
+original key is required during migration. Authentication does not rewrite the hash.
+Malformed or unsupported hashes stop preflight without publishing databases. Check the
+original keys and existing OAuth tokens after upgrading; OAuth storage stays in the
+original workspace. Completed Work history never persisted by File cannot be recovered;
+persisted tasks, events and queued Work are migrated.
+See `scripts/maintenance/meta_store/README.md` in the repository.
 
 Install the MySQL extra and configure the top-level `service_name`. Its value is
 stored in the `service_name` column on every account-store table and is the

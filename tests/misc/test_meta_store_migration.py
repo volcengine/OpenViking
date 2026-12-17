@@ -3,6 +3,7 @@
 """Offline migration tests using actual File layouts and SQLite backends."""
 
 import base64
+import hashlib
 import json
 import sqlite3
 import subprocess
@@ -11,9 +12,11 @@ from contextlib import AsyncExitStack, closing
 from pathlib import Path
 
 import pytest
+from argon2 import PasswordHasher
 
 from openviking.resource.watch_types import WatchTask
 from openviking.server.account_stores.sqlite import SQLiteAccountStore
+from openviking.server.api_keys.key_mgr import generate_api_key
 from openviking.server.config import load_server_config
 from openviking.service.compile.targets import CompileStateStore, new_record
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
@@ -124,7 +127,22 @@ def databases(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_preflight_execute_rerun_and_reopen(tmp_path, source):
+@pytest.mark.parametrize("argon2", [False, True])
+async def test_preflight_execute_rerun_and_reopen(tmp_path, source, argon2):
+    key = "original-user-token"
+    material = None
+    if argon2:
+        key = generate_api_key("acme", "alice")
+        material = PasswordHasher(time_cost=1, memory_cost=1024, parallelism=2).hash(key)
+        write(
+            tmp_path / "viking/acme/_system/users.json",
+            {
+                "users": {
+                    "alice": {"role": "admin", "key": material, "key_prefix": key[:8]},
+                    "bob": {"role": "user", "key": "bob-original-token"},
+                }
+            },
+        )
     originals = {p: p.read_bytes() for p in tmp_path.rglob("*.json")}
     before = databases(tmp_path)
     result = await migrate(source)
@@ -157,7 +175,23 @@ async def test_preflight_execute_rerun_and_reopen(tmp_path, source):
                 await store.initialize()
             else:
                 await store.load()
-        assert await accounts.verify_api_key("original-user-token") == ("acme", "alice")
+        assert await accounts.verify_api_key(key) == ("acme", "alice")
+        if argon2:
+            assert (
+                await accounts.verify_api_key(
+                    material, account_id_hint="acme", user_id_hint="alice"
+                )
+                is None
+            )
+            assert await accounts.verify_api_key("bob-original-token") == ("acme", "bob")
+            assert (
+                await accounts.get_user_key_fingerprint("acme", "alice")
+                == hashlib.sha256(material.encode()).hexdigest()
+            )
+            with sqlite3.connect(account.params["path"]) as db:
+                assert db.execute(
+                    "SELECT material FROM ov_accounts_credentials WHERE material LIKE '$argon2%'"
+                ).fetchall() == [(material,)]
         assert await accounts.get_group_members("acme", "team") == ["alice", "bob"]
         assert (await watch.get_task("watch-1")).auth_state == {"key": "watch-secret"}
         assert (await tasks.get_task_with_events("t1")).execution_events
@@ -197,10 +231,18 @@ async def test_corruption_blocks_all_publication(tmp_path, source, file):
 
 
 @pytest.mark.asyncio
-async def test_argon2_hash_is_never_treated_as_an_api_key(tmp_path, source):
+@pytest.mark.parametrize(
+    "material",
+    [
+        "$argon2id$unavailable",
+        "$argon2id$v=19$m=65537,t=3,p=2$c2FsdC1mb3ItdGVzdA$aGFzaC1mb3ItdGVzdC1vbmx5",
+        "$argon2id$v=19$m=65536,t=3,p=2$!!!!!!!!!!!!!!!!!!!!!!$!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!",
+    ],
+)
+async def test_invalid_argon2_prevents_publication(tmp_path, source, material):
     write(
         tmp_path / "viking/acme/_system/users.json",
-        {"users": {"alice": {"key": "$argon2id$unavailable"}}},
+        {"users": {"alice": {"key": material}}},
     )
     with pytest.raises(ValueError, match="Argon2"):
         await migrate(source, execute=True)

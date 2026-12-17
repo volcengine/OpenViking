@@ -7,8 +7,15 @@ from collections import Counter
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
+from uuid import uuid4
+
+from sqlalchemy import select
 
 from openviking.core.identifiers import validate_account_id
+from openviking.server.account_stores.credential_codec import (
+    legacy_credential_lookup,
+    validate_legacy_argon2,
+)
 from openviking.server.account_stores.models import (
     GroupCreate,
     UserCreate,
@@ -23,6 +30,7 @@ from openviking.server.account_stores.sql_schema import (
     User,
 )
 from openviking.server.account_stores.sqlite import SQLiteAccountStore
+from openviking_cli.exceptions import InvalidArgumentError
 from scripts.maintenance.meta_store import MigrationError
 from scripts.maintenance.task_store.migrate_file_to_sqlite import SourceReader
 
@@ -76,10 +84,31 @@ async def _insert_account(store, account_id, info, users, groups):
             if not key:
                 continue
             if key.startswith("$argon2"):
-                raise MigrationError("Cannot derive a SQLite lookup digest from an Argon2 hash")
-            session.add(
-                store._new_credential(account_id, user_id, identity.user_pk, key, sequence=1)
-            )
+                try:
+                    validate_legacy_argon2(key)
+                except InvalidArgumentError:
+                    raise MigrationError(
+                        "Invalid or unsupported legacy Argon2 credential"
+                    ) from None
+                prefix = users[user_id].get("key_prefix", "")
+                if not isinstance(prefix, str) or len(prefix) > 8 or not prefix.isascii():
+                    raise MigrationError("Invalid legacy credential prefix")
+                session.add(
+                    Credential(
+                        credential_id=uuid4().hex,
+                        service_name=service,
+                        user_pk=identity.user_pk,
+                        active_user_pk=identity.user_pk,
+                        material=key,
+                        lookup_digest=legacy_credential_lookup(account_id, user_id),
+                        prefix=prefix,
+                        sequence=1,
+                    )
+                )
+            else:
+                session.add(
+                    store._new_credential(account_id, user_id, identity.user_pk, key, sequence=1)
+                )
         for name, group in group_rows.items():
             for member in groups[name].get("members", []):
                 session.add(
@@ -120,6 +149,35 @@ async def migrate_accounts(
         counts[Credential.__tablename__] += sum(bool(u.get("key")) for u in users.values())
         counts[Group.__tablename__] += len(groups)
         counts[GroupMember.__tablename__] += sum(len(g.get("members", [])) for g in groups.values())
+
+        # No original key is available for hashes: verify material and its owner
+        # index by reading them back, rather than authenticating the hash as a key.
+        async def read_legacy_credentials(account_id=account_id):
+            async with store._session_factory() as session:
+                return (
+                    await session.execute(
+                        select(User.user_id, Credential.material, Credential.lookup_digest)
+                        .join(Credential, Credential.user_pk == User.user_pk)
+                        .join(Account, Account.account_pk == User.account_pk)
+                        .where(
+                            Account.service_name == store._service_name,
+                            Account.account_id == account_id,
+                            Credential.revoked.is_(False),
+                        )
+                    )
+                ).all()
+
+        legacy = {
+            uid: (user["key"], legacy_credential_lookup(account_id, uid))
+            for uid, user in users.items()
+            if isinstance(user.get("key"), str) and user["key"].startswith("$argon2")
+        }
+        if legacy:
+            rows = await store._sql_runtime.run(read_legacy_credentials)
+            if {
+                uid: (material, digest) for uid, material, digest in rows if uid in legacy
+            } != legacy:
+                raise MigrationError("Legacy account credential readback mismatch")
         state = await store.export_account_state(account_id)
         if info.get("deletion") is not None:
             if (
@@ -133,9 +191,14 @@ async def migrate_accounts(
             if user.get("deletion") is not None:
                 if await store.get_deletion(account_id, user_id) != user["deletion"]:
                     raise MigrationError("User deletion fence mismatch")
-            elif user.get("key") and await store.verify_api_key(
-                user["key"], account_id_hint=account_id, user_id_hint=user_id
-            ) != (account_id, user_id):
+            elif (
+                user.get("key")
+                and user_id not in legacy
+                and await store.verify_api_key(
+                    user["key"], account_id_hint=account_id, user_id_hint=user_id
+                )
+                != (account_id, user_id)
+            ):
                 raise MigrationError("Account credential verification failed")
         expected = {
             "status": "active",

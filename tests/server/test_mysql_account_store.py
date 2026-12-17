@@ -9,6 +9,7 @@ SQLite uses a temporary workspace and needs no external database.
 
 import asyncio
 import base64
+import hashlib
 import json
 import os
 import sqlite3
@@ -16,10 +17,12 @@ import threading
 from uuid import uuid4
 
 import pytest
+from argon2 import PasswordHasher
 from sqlalchemy import event, text
 
+from openviking.server.account_stores.credential_codec import legacy_credential_lookup
 from openviking.server.account_stores.models import GroupCreate, UserCreate, UserRoleChange
-from openviking.server.account_stores.sql_schema import Account
+from openviking.server.account_stores.sql_schema import Account, Credential
 from openviking.server.account_stores.sqlite import SQLiteAccountStore
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
@@ -32,6 +35,30 @@ from openviking_cli.exceptions import (
     UnauthenticatedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
+
+
+async def install_legacy_credential(manager, account_id, user_id, key):
+    material = PasswordHasher(time_cost=1, memory_cost=1024, parallelism=2).hash(key)
+    store = manager._store
+
+    async def install():
+        async with store._transaction() as session:
+            credential = await session.scalar(
+                text(
+                    "SELECT credential_id FROM ov_accounts_credentials "
+                    "WHERE service_name=:service_name AND lookup_digest=:digest AND revoked=0"
+                ),
+                {
+                    "service_name": store._service_name,
+                    "digest": store._credential_codec.lookup_digest(key),
+                },
+            )
+            record = await session.get(Credential, credential)
+            record.material = material
+            record.lookup_digest = legacy_credential_lookup(account_id, user_id)
+
+    await store._sql_runtime.run(install)
+    return material
 
 
 @pytest.fixture
@@ -232,7 +259,113 @@ async def test_mysql_credential_history_and_revocation_timestamps(mysql_accounts
     assert all(at is not None and active is None for revoked, at, active in rows if revoked)
 
 
-async def test_mysql_concurrent_role_changes_preserve_last_admin(mysql_accounts):
+@pytest.mark.parametrize("account_store_provider", ["sqlite"], indirect=True)
+@pytest.mark.parametrize("change", ["rotate", "revoke", "user-delete", "account-delete"])
+async def test_sqlite_legacy_argon2_authentication_and_lifetime(mysql_accounts, change):
+    manager = await mysql_accounts()
+    await manager.create_account("acme", "admin")
+    key = await manager.register_user("acme", "alice")
+    material = await install_legacy_credential(manager, "acme", "alice", key)
+    await manager.create_group("acme", "team")
+    await manager.add_group_members("acme", "team", ["alice"])
+    peer = await mysql_accounts()
+    other = await mysql_accounts(service_name="other-" + uuid4().hex)
+    store = peer._store
+    wrong = key[:-1] + ("A" if key[-1] != "A" else "B")
+    assert await store.verify_api_key(key) == ("acme", "alice")
+    assert (await peer.resolve_identity(key)).group_ids == ("team",)
+    assert await store.verify_api_key(wrong) is None
+    assert await store.get_auth_snapshot(wrong) is None
+    assert await store.verify_api_key(key, account_id_hint="other") is None
+    assert await store.get_auth_snapshot(key, user_id_hint="admin") is None
+    assert await other._store.verify_api_key(key) is None
+    assert await other._store.get_auth_snapshot(key) is None
+    fingerprint = hashlib.sha256(material.encode()).hexdigest()
+    assert await peer.get_user_key_fingerprint("acme", "alice") == fingerprint
+    with pytest.raises(UnauthenticatedError):
+        await manager.regenerate_key("acme", "alice", expected_api_key=wrong)
+    await peer.close()
+    await peer.load()
+    assert await peer.get_user_key_fingerprint("acme", "alice") == fingerprint
+    assert (await peer.resolve_identity(key)).user_id == "alice"
+
+    owner = {"owner_account_id": "acme", "owner_user_id": "admin"}
+    if change == "rotate":
+        new_key = await manager.regenerate_key("acme", "alice", expected_api_key=key)
+        assert (await peer.resolve_identity(new_key)).user_id == "alice"
+        assert await peer.get_user_key_fingerprint("acme", "alice") != fingerprint
+        with pytest.raises(UnauthenticatedError):
+            await manager.regenerate_key("acme", "alice", expected_api_key=key)
+    elif change == "revoke":
+        await manager._store.revoke_active_api_keys("acme", "alice")
+    else:
+        user_id = "alice" if change == "user-delete" else None
+        await manager.begin_deletion("acme", user_id, task_id="delete", **owner)
+        assert await store.verify_api_key(key) is None
+        assert await manager.finish_deletion("acme", user_id, "delete")
+        if user_id is None:
+            await manager.create_account("acme", "admin")
+        await manager.register_user("acme", "alice")
+    assert await store.verify_api_key(key) is None
+    with pytest.raises(UnauthenticatedError):
+        await peer.resolve_identity(key)
+
+
+@pytest.mark.parametrize("account_store_provider", ["sqlite"], indirect=True)
+@pytest.mark.parametrize("correct_key", [False, True])
+async def test_sqlite_argon2_cancellation_keeps_verification_bounded(
+    mysql_accounts, monkeypatch, correct_key
+):
+    from openviking.concurrency import AsyncSemaphore
+    from openviking.server.account_stores import sqlite
+
+    manager = await mysql_accounts()
+    key = await manager.create_account("acme", "admin")
+    await install_legacy_credential(manager, "acme", "admin", key)
+    started, release, queried_twice = threading.Event(), threading.Event(), threading.Event()
+    calls, queries = [], []
+    verify = PasswordHasher.verify
+
+    def blocked_verify(self, material, candidate):
+        calls.append(candidate)
+        started.set()
+        if not release.wait(10):
+            raise TimeoutError("Legacy verification was not released")
+        return verify(self, material, candidate)
+
+    def query_finished(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("SELECT ov_accounts_credentials.material"):
+            queries.append(statement)
+            if len(queries) == 2:
+                queried_twice.set()
+
+    monkeypatch.setattr(sqlite, "_LEGACY_ARGON2_SLOTS", AsyncSemaphore(1))
+    monkeypatch.setattr(PasswordHasher, "verify", blocked_verify)
+    engine = manager._store._engine.sync_engine
+    event.listen(engine, "after_cursor_execute", query_finished)
+    candidate = key if correct_key else key[:-1] + ("A" if key[-1] != "A" else "B")
+    first = asyncio.create_task(manager._store.verify_api_key(candidate))
+    second = None
+    try:
+        assert await asyncio.to_thread(started.wait, 5)
+        first.cancel()
+        second = asyncio.create_task(manager._store.verify_api_key(key))
+        assert await asyncio.to_thread(queried_twice.wait, 5)
+        assert len(calls) == 1
+        assert (await asyncio.wait_for(manager.get_account("acme"), 2))["user_count"] == 1
+    finally:
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        if second is not None:
+            assert await second == ("acme", "admin")
+        event.remove(engine, "after_cursor_execute", query_finished)
+    await manager.close()
+    await manager.load()
+    assert await manager._store.verify_api_key(key) == ("acme", "admin")
+
+
+async def test_mysql_account_deletion_fences_and_cascade(mysql_accounts):
     manager = await mysql_accounts()
     peer = await mysql_accounts()
     await manager.create_account("acme", "admin")

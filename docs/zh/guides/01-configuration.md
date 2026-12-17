@@ -2555,8 +2555,11 @@ python -m scripts.maintenance.meta_store.migrate_file_to_sqlite --config sqlite.
 ```
 
 核对四类记录数后，在同一命令后加 `--execute`。迁移成功后再启用新配置。
-迁移工具保留源文件，遇到目标数据冲突会停止。仅存有 Argon2 API Key 哈希时无法直接转换，
-预检查会停止且不发布数据库。详见仓库中的
+迁移工具保留源文件，遇到目标数据冲突会停止。旧 File 的 Argon2id 凭据原样导入并保持指纹，
+迁移时无需原 Key。SQLite 根据原 Key 中的账号、用户定位该用户唯一活动凭据，再验证完整 Key；
+登录不会改写哈希。损坏或不支持的哈希会使预检查停止，不发布数据库。
+升级后验证原 Key 和已有 OAuth token；OAuth 存储沿用原工作目录。
+File 从未持久化的已完成 Work 历史无法恢复，已保存的任务、事件和队列中的 Work 会迁移。详见仓库中的
 `scripts/maintenance/meta_store/README.md`。
 
 安装 MySQL extra 后，通过顶层 `service_name` 配置部署名称。该值会写入每张
