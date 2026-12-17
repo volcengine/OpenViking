@@ -312,7 +312,7 @@ curl -X POST http://localhost:1933/api/v1/tasks/uuid-xxx/cancel \
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
 | `task_type` | Query | string | 否 | `null` | 按任务类型过滤（如 `session_commit`、`add_resource`、`compile`） |
-| `status` | Query | string | 否 | `null` | 按状态过滤（`pending`、`running`、`cancelling`、`completed`、`failed`、`cancelled`） |
+| `status` | Query | string | 否 | `null` | 按状态过滤（`pending`、`running`、`cancelling`、`completed`、`failed`、`cancelled`）。传入 `active` 可同时匹配 `pending`、`running` 和 `cancelling`。 |
 | `resource_id` | Query | string | 否 | `null` | 按目标 URI 或会话 ID 过滤 |
 | `include_internal` | Query | boolean | 否 | `false` | 包含 Connector（`add_resource`）和 Compile（`compile_target_tag`）内部任务 |
 | `limit` | Query | integer | 否 | `50` | 每页最大条数（`1`–`200`） |
