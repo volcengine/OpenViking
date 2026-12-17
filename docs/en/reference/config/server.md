@@ -10,7 +10,7 @@ OpenViking Server reads its JSON configuration file `ov.conf` at startup. For fi
 
 ## Minimal Example
 
-The snippet below shows a minimal working `ov.conf` using Volcengine Ark; subsequent sections provide standalone fragments to merge into the same file. Unknown fields are ignored with a startup `WARNING`, **except under `gateway`** (where unknown keys fail validation).
+Minimal working `ov.conf` (activate models in the [Volcano Ark Model Console](https://console.volcengine.com/ark/region:ark+cn-beijing/model) and create a key in [API Key Management](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey), or run `openviking-server init` for browser sign-in — see [Cloud Providers](../../operate/deployment/cloud-providers.md)). Subsequent sections provide standalone fragments to merge into the same file; unknown fields are ignored with a startup `WARNING`, **except under `gateway`** (where unknown keys fail validation).
 
 ```json
 {
@@ -72,6 +72,8 @@ Dedicated sections below cover `embedding`, `vlm`, `query_planner`, `rerank`, `r
 ## Model Configuration
 
 ### Volcengine Ark / BytePlus ModelArk Endpoints and Default Models
+
+Before configuring, activate your models in the [Volcano Ark Model Console](https://console.volcengine.com/ark/region:ark+cn-beijing/model) and create a key in [API Key Management](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey) (or run `openviking-server init` for browser sign-in — see [Cloud Providers](../../operate/deployment/cloud-providers.md)). See [Ark Model Releases](https://docs.volcengine.com/docs/ark/model-release-announcement?lang=zh) and [Ark Vectorization Docs](https://docs.volcengine.com/docs/ark/vectorization?lang=zh) for available models and dimensions.
 
 | Plan / Mode | `api_base` | Default Embedding Model | Default VLM Model |
 |---|---|---|---|

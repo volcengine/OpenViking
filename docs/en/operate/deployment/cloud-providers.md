@@ -31,7 +31,7 @@ The installer updates the shared `~/.openviking/ovcli.conf`; run `ov config show
 
 ## Volcengine Ark Models (Self-Hosted)
 
-Self-hosted OpenViking requires a VLM (content understanding, summarization, memory extraction) and an embedding model (vector indexing and semantic search). Create an Ark API key and activate your models in the [Volcano Ark Console](https://console.volcengine.com/ark/region:ark+cn-beijing/model) before configuring OpenViking (see [Volcano Ark API Docs](https://www.volcengine.com/docs/82379) and [Ark Pricing](https://www.volcengine.com/product/ark)).
+Self-hosted OpenViking requires a VLM (content understanding, summarization, memory extraction) and an embedding model (vector indexing and semantic search). Activate your models in the [Volcano Ark Model Console](https://console.volcengine.com/ark/region:ark+cn-beijing/model) and create a key in [API Key Management](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey) before configuring OpenViking (see [Volcano Ark API Docs](https://www.volcengine.com/docs/82379) and [Ark Pricing](https://www.volcengine.com/product/ark)).
 
 ### Option 1: Browser Authorization via `openviking-server init`
 

@@ -47,7 +47,7 @@ Prepare credentials (model name, endpoint, and API key) for two models:
 - **Embedding model**: for indexing and semantic retrieval.
 - **VLM with tool-calling support**: for content understanding and VikingBot answers.
 
-See the [Cloud Providers Guide](../operate/deployment/cloud-providers.md) if you need to activate models on Volcengine or BytePlus. Model invocations are billed by your model provider.
+Activate models in the [Volcano Ark Model Console](https://console.volcengine.com/ark/region:ark+cn-beijing/model) and create a key in [API Key Management](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey); see the [Cloud Providers Guide](../operate/deployment/cloud-providers.md) for full steps. Model invocations are billed by your model provider.
 
 ## Set Up the Service
 

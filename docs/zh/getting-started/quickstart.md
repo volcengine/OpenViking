@@ -47,7 +47,7 @@ uv python install 3.13
 - **Embedding 模型**：用于资料向量化与语义检索。
 - **支持工具调用的 VLM**：用于内容理解与 VikingBot 问答。
 
-如需在火山引擎或 BytePlus 开通模型，参见[云服务接入指南](../operate/deployment/cloud-providers.md)。导入和问答触发的模型调用由对应模型服务商计费。
+可在[火山方舟模型管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/model)开通模型并在 [API Key 管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey)创建密钥，完整步骤参见[云服务接入指南](../operate/deployment/cloud-providers.md)。导入和问答触发的模型调用由对应模型服务商计费。
 
 ## 开通或启动服务
 

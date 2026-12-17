@@ -10,7 +10,7 @@ OpenViking 服务端启动时读取 JSON 配置文件 `ov.conf`。首次配置�
 
 ## 最小示例
 
-以下以火山方舟为例给出最小可运行 `ov.conf`；下文各节均为独立片段，按需合并到同一份配置中。未知字段会被忽略并打印启动 `WARNING`，**`gateway` 段除外**（未知字段直接校验失败）。
+以下为最小可运行 `ov.conf`（需先在[火山方舟控制台](https://console.volcengine.com/ark/region:ark+cn-beijing/model)开通模型并在 [API Key 管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey)创建密钥，或执行 `openviking-server init` 浏览器授权，详见[云服务接入](../../operate/deployment/cloud-providers.md)）。下文各节均为独立片段，按需合并到同一份配置中；未知字段会被忽略并打印启动 `WARNING`，**`gateway` 段除外**（未知字段直接校验失败）。
 
 ```json
 {
@@ -72,6 +72,8 @@ OpenViking 服务端启动时读取 JSON 配置文件 `ov.conf`。首次配置�
 ## 模型配置
 
 ### 火山方舟 / BytePlus ModelArk 端点与默认模型
+
+配置前请在[火山方舟模型管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/model)开通对应模型并在 [API Key 管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey)创建密钥（也可用 `openviking-server init` 一键授权，详见[云服务接入](../../operate/deployment/cloud-providers.md)）。最新模型与向量化说明见[方舟模型发布记录](https://docs.volcengine.com/docs/ark/model-release-announcement?lang=zh)与[向量化文档](https://docs.volcengine.com/docs/ark/vectorization?lang=zh)。
 
 | 接入方式 | `api_base` | 默认 Embedding 模型 | 默认 VLM 模型 |
 |---|---|---|---|

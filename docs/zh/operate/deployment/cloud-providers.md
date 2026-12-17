@@ -31,7 +31,7 @@ curl -fsSL https://openviking.ai/install | bash
 
 ## 火山方舟模型接入（自建服务）
 
-自建 OpenViking 需要 VLM（内容理解、摘要、记忆提取）与 Embedding 模型（向量化与语义检索）。配置前请在[火山方舟控制台](https://console.volcengine.com/ark/region:ark+cn-beijing/model)开通模型并创建 API Key（开通步骤与计费规则见[火山方舟 API 文档](https://www.volcengine.com/docs/82379)和[方舟价格说明](https://www.volcengine.com/product/ark)）。
+自建 OpenViking 需要 VLM（内容理解、摘要、记忆提取）与 Embedding 模型（向量化与语义检索）。配置前请在[火山方舟模型管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/model)开通模型，并在 [API Key 管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey)创建 API Key（开通步骤与计费规则见[火山方舟 API 文档](https://www.volcengine.com/docs/82379)和[方舟价格说明](https://www.volcengine.com/product/ark)）。
 
 ### 方式一：通过 `openviking-server init` 浏览器授权配置
 
