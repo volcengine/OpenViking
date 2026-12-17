@@ -79,7 +79,7 @@ export function workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip,
       h('div', { class: 'profile-options' }, field(t("模型"), model), field(t("推理档位"), effort)), models,
       field(profile.instructionsFile ? t("指令文件（只读）") : t("角色指令（可选）"), instructions),
       field(t("技能名称（每行一个，最多 12 个）"), skills),
-      h('p', { class: 'muted' }, t("仅使用可信指令和技能。新增本机文件路径请修改 config.json。保存会重启当前实例。")),
+      h('p', { class: 'muted' }, t("仅使用可信指令和技能。新增本机文件路径请修改 config.json。保存会重启当前实例。仅修改模型或推理档位时，任务下一轮可复用原会话。若职责描述、角色指令或技能路径等策略文本发生变化，任务会从记录重建会话。删除 Profile 后，引用它的任务将无法继续。")),
       h('div', { class: 'router-change-actions' }, submit, remove));
     const form = h('form', { class: 'section router-change', onsubmit: (event) => {
       event.preventDefault();

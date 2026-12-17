@@ -559,6 +559,80 @@ describe('TaskManager', () => {
     assert.equal(tasks.get('t1').status, 'done');
   });
 
+  it('a profile task takes its profile\'s model and effort as the profile stands now, round after round', async (t) => {
+    const { tasks, executor } = setup(t);
+    tasks.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude', model: 'opus', effort: 'high' }];
+    tasks.create({ rows: [row({ content: '实现 slugify' })], title: 'slugify', runtime: 'claude', model: 'opus', effort: 'high', workerProfile: 'dev' });
+    assert.deepEqual([executor.turns[0].task.model, executor.turns[0].task.effort], ['opus', 'high']);
+    tasks.report('t1', { state: 'done', draft: 'D1' });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    // The owner edits the profile in the console: the next round runs on the
+    // edited model and effort, in the session it already has.
+    tasks.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude', model: 'sonnet', effort: 'low' }];
+    tasks.route('t1', [row({ content: '改个名' })], 'owner');
+    const turn = executor.turns[1];
+    assert.deepEqual([turn.task.model, turn.task.effort, turn.task.asked_model, turn.task.asked_effort], ['sonnet', 'low', 'sonnet', 'low']);
+    assert.equal(turn.task.native_session, tasks.get('t1').session_id, 'the round still resumes its session');
+    tasks.report('t1', { state: 'done', draft: 'D2' });
+    turn.finish({ text: '' });
+    await settle();
+    assert.equal(tasks.get('t1').status, 'done');
+  });
+
+  it('leaves a profile task alone when the profile moves to another runtime', async (t) => {
+    const { tasks, executor } = setup(t);
+    tasks.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude', model: 'opus' }];
+    tasks.create({ rows: [row({ content: '实现 slugify' })], title: 'slugify', runtime: 'claude', model: 'opus', workerProfile: 'dev' });
+    tasks.report('t1', { state: 'done', draft: 'D1' });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    tasks.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'codex', model: 'gpt-5' }];
+    tasks.route('t1', [row({ content: '改个名' })], 'owner');
+    assert.deepEqual([executor.turns[1].task.runtime, executor.turns[1].task.model], ['claude', 'opus']);
+  });
+
+  it('does not re-ask a profile model its runtime refused, and tries a new one after an edit', async (t) => {
+    const { tasks, executor } = setup(t);
+    tasks.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude', model: 'claude-opus-9' }];
+    tasks.create({ rows: [row({ content: '实现 slugify' })], title: 'slugify', runtime: 'claude', model: 'claude-opus-9', workerProfile: 'dev' });
+    executor.turns[0].finish({ text: '', error: 'There\'s an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it.' });
+    await settle();
+    assert.equal(executor.turns.length, 2);
+    assert.notEqual(executor.turns[1].task.model, 'claude-opus-9', 'the retry runs on the workers\' own model');
+    tasks.report('t1', { state: 'done', draft: 'D1' });
+    executor.turns[1].finish({ text: '' });
+    await settle();
+    // A new round rebuilds the session and refreshes the profile: the refused
+    // model is not asked again while the profile still names it.
+    tasks.route('t1', [row({ content: '改个名' })], 'owner');
+    const next = executor.turns.at(-1);
+    assert.equal(next.task.asked_model, null);
+    assert.notEqual(next.task.model, 'claude-opus-9');
+    tasks.report('t1', { state: 'done', draft: 'D2' });
+    next.finish({ text: '' });
+    await settle();
+    // An edit to another model is taken up on the next turn.
+    tasks.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude', model: 'opus' }];
+    tasks.route('t1', [row({ content: '再改' })], 'owner');
+    assert.equal(executor.turns.at(-1).task.asked_model, 'opus');
+  });
+
+  it('does not reapply a profile effort rejected by the fallback runtime', async (t) => {
+    const { tasks, executor } = setup(t, { runtimes: {
+      forNewWork: () => 'codex',
+      modelFor: () => ({ model: 'gpt-6-astra', effort: 'medium' }),
+    } });
+    tasks.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude', model: 'opus', effort: 'max' }];
+    tasks.create({ rows: [row()], title: 'Code', askedRuntime: 'claude', model: 'opus', effort: 'max', workerProfile: 'dev' });
+    const first = executor.turns[0].task;
+    assert.deepEqual([first.runtime, first.model, first.effort], ['codex', 'gpt-6-astra', 'max']);
+    executor.turns[0].finish({ text: '', error: '{"error":{"param":"reasoning.effort","code":"unsupported_value"}}' });
+    await settle();
+    const retry = executor.turns[1].task;
+    assert.deepEqual([retry.runtime, retry.model, retry.effort, retry.asked_effort], ['codex', 'gpt-6-astra', 'medium', null]);
+  });
+
   it('lets a report of an earlier round go out while the task works on the next', async (t) => {
     const { tasks, executor } = setup(t);
     tasks.create({ rows: [row()], title: 'X', runtime: 'pi' });

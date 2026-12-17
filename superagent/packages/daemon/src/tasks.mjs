@@ -1437,12 +1437,50 @@ export class TaskManager {
     if (!task.parent_id || task.turns > 0) return null;
     const parent = this.get(task.parent_id);
     if (!parent || parent.runtime !== task.runtime || parent.runtime === 'agy') return null;
+    if ((parent.worker_profile ?? null) !== (task.worker_profile ?? null)) return null;
     const sessionId = parent.native_session ?? (parent.turns > 0 && parent.runtime !== 'codex' ? parent.session_id : null);
     return sessionId ? { taskId: parent.id, runtime: parent.runtime, sessionId } : null;
   }
 
+  // A profile task takes the model and effort of its profile as that
+  // definition stands now, the same way its next turn already takes a
+  // changed role and skill list (worker-executor): editing the profile in
+  // the console or config.json changes both together. Only while the profile
+  // still names the runtime the task was asked onto: a profile moved to
+  // another runtime leaves existing tasks on theirs. On quota fallback,
+  // settingsFor keeps the model local and can carry over a supported effort.
+  refreshProfile(task) {
+    if (!task.worker_profile) return task;
+    const profile = this.config.workerProfiles?.find((p) => p.id === task.worker_profile);
+    if (!profile) return task;
+    const runtime = task.asked_runtime ?? task.runtime;
+    if (profile.runtime !== runtime) return task;
+    // A model or effort this runtime already refused for the task stays
+    // refused: asking it again every turn would only fail it again. An edit
+    // that names another value is tried once more.
+    const refused = refusals(task);
+    // Effort can also be refused on the fallback runtime. Do not put it
+    // straight back after dropAsked cleared it for the retry.
+    const refusedHere = (what, value) => refused.some((entry) => entry.what === what && entry.value === value
+      && (entry.runtime === runtime || (what === 'effort' && entry.runtime === task.runtime)));
+    const model = profile.model && !refusedHere('model', profile.model) ? profile.model : null;
+    const effort = profile.effort && !refusedHere('effort', profile.effort) ? profile.effort : null;
+    const asked = { asked_model: model || null, asked_model_runtime: model ? runtime : null, asked_effort: effort || null };
+    if (asked.asked_model === (task.asked_model ?? null) && asked.asked_effort === (task.asked_effort ?? null)
+      && asked.asked_model_runtime === (task.asked_model_runtime ?? null)) return task;
+    const settings = this.settingsFor(task.runtime, { ...task, ...asked });
+    this.db.prepare('UPDATE tasks SET asked_model = ?, asked_model_runtime = ?, asked_effort = ?, model = ?, effort = ?, updated_at_ms = ? WHERE id = ?')
+      .run(asked.asked_model, asked.asked_model_runtime, asked.asked_effort, settings.model, settings.effort, this.now(), task.id);
+    this.recordActivity('task.profile_changed', {
+      summary: `${task.id} profile ${task.worker_profile}: model ${oneLine(profile.model ?? 'default')}, effort ${oneLine(profile.effort ?? 'default')}`,
+      metadata: { task: task.id, profile: task.worker_profile },
+    });
+    return this.get(task.id);
+  }
+
   async runTurn(task, { reserved = false } = {}) {
     task = this.leaveUnavailable(task);
+    task = this.refreshProfile(task);
     const token = randomUUID();
     const fork = this.forkSource(task);
     const inputs = this.undelivered(task.id);

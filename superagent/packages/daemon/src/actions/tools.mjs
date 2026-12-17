@@ -701,15 +701,19 @@ function typeOf(value) {
 }
 
 // The subset of JSON Schema the tool definitions use. Runtimes do not reliably
-// enforce schemas, so the Core checks every call.
-export function validateInput(definition, value, label = 'input') {
+// enforce schemas, so the Core checks every call. `notes` (the third argument
+// in place of a label) supplies advice for rejected enum values and fields
+// omitted from the schema.
+export function validateInput(definition, value, label = 'input', notes = null) {
+  if (label && typeof label === 'object') { notes = label; label = 'input'; }
+  const note = (key, item) => notes && Object.hasOwn(notes, key) ? notes[key](item) : null;
   const actual = typeOf(value);
   if (definition.type && actual !== definition.type
     && !(definition.type === 'number' && actual === 'integer')) {
     throw new Error(`${label} must be ${definition.type === 'integer' ? 'an integer' : `a ${definition.type}`}`);
   }
   if (definition.enum && !definition.enum.includes(value)) {
-    throw new Error(`${label} must be one of ${definition.enum.join(', ')}`);
+    throw new Error(note(label, value) ?? `${label} must be one of ${definition.enum.join(', ')}`);
   }
   if (actual === 'string') {
     if (definition.minLength !== undefined && value.length < definition.minLength) throw new Error(`${label} is too short`);
@@ -723,7 +727,7 @@ export function validateInput(definition, value, label = 'input') {
   if (actual === 'array') {
     if (definition.minItems !== undefined && value.length < definition.minItems) throw new Error(`${label} needs at least ${definition.minItems} items`);
     if (definition.maxItems !== undefined && value.length > definition.maxItems) throw new Error(`${label} allows at most ${definition.maxItems} items`);
-    if (definition.items) value.forEach((item, index) => validateInput(definition.items, item, `${label}[${index}]`));
+    if (definition.items) value.forEach((item, index) => validateInput(definition.items, item, `${label}[${index}]`, notes));
   }
   if (actual === 'object') {
     const count = Object.keys(value).length;
@@ -733,16 +737,16 @@ export function validateInput(definition, value, label = 'input') {
       if (value[key] === undefined) throw new Error(`${key} is required`);
     }
     for (const [key, item] of Object.entries(value)) {
-      if (definition.propertyNames) validateInput({ type: 'string', ...definition.propertyNames }, key, `${label} alias`);
+      if (definition.propertyNames) validateInput({ type: 'string', ...definition.propertyNames }, key, `${label} alias`, notes);
       const property = Object.hasOwn(definition.properties ?? {}, key) ? definition.properties[key] : null;
       if (!property) {
-        if (definition.additionalProperties === false) throw new Error(`unknown field: ${key}`);
+        if (definition.additionalProperties === false) throw new Error(note(key, item) ?? `unknown field: ${key}`);
         if (definition.additionalProperties && typeof definition.additionalProperties === 'object') {
-          validateInput(definition.additionalProperties, item, `${label}.${key}`);
+          validateInput(definition.additionalProperties, item, `${label}.${key}`, notes);
         }
         continue;
       }
-      validateInput(property, item, key);
+      validateInput(property, item, key, notes);
     }
   }
 }

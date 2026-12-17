@@ -14,7 +14,7 @@ export default {
   "指令文件（只读）": "Instructions file (read-only)",
   "角色指令（可选）": "Role instructions (optional)",
   "技能名称（每行一个，最多 12 个）": "Skill names (one per line, up to 12)",
-  "仅使用可信指令和技能。新增本机文件路径请修改 config.json。保存会重启当前实例。": "Use trusted instructions and skills only. Add local file paths in config.json. Saving restarts this instance.",
+  "仅使用可信指令和技能。新增本机文件路径请修改 config.json。保存会重启当前实例。仅修改模型或推理档位时，任务下一轮可复用原会话。若职责描述、角色指令或技能路径等策略文本发生变化，任务会从记录重建会话。删除 Profile 后，引用它的任务将无法继续。": "Use trusted instructions and skills only. Add local file paths in config.json. Saving restarts this instance. If only the model or effort changes, tasks can reuse their sessions on the next turn. Changes to the policy text, including the description, role instructions or skill paths, rebuild sessions from task records. Tasks using a deleted profile cannot continue.",
   "请检查 ID 是否重复、职责是否为空、模型和技能是否有效，以及配置总量是否超过 32 KiB。": "Check for duplicate IDs, empty descriptions, invalid models or skills, and the 32 KiB total size limit.",
   "无法加载指令文件或技能，请检查本机文件和技能名称。": "Could not load instructions or skills. Check local files and skill names.",
   "新增本机文件路径请修改 config.json。": "Add new local file paths in config.json.",

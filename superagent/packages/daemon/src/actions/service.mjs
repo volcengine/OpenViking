@@ -586,6 +586,15 @@ export class ActionService {
     return isWorkerTool(tool) && (tool.worker || this.offered(tool));
   }
 
+  // The schema hides worker_profile when no configured runtime can start.
+  // Give the same fallback advice as for a rejected enum value, but keep
+  // the normal unknown-field error on instances without profiles.
+  inputNotes(tool) {
+    if (!tool.workerChoiceInput || !this.config.workerProfiles?.length) return null;
+    return { worker_profile: (value) =>
+      `worker_profile "${oneLine(String(value))}" is not offered here. Create the task without worker_profile for the default worker. ${NO_ACTION}` };
+  }
+
   definition(tool) {
     return toolDefinition(tool, {
       larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
@@ -613,9 +622,14 @@ export class ActionService {
       const unchosen = tool.workerChoiceInput && !this.choosesWorker()
         ? Object.keys(tool.workerChoiceInput).filter((key) => input?.[key] !== undefined) : [];
       if (unchosen.length) {
+        // A profile picks one fixed combination; pairing it with a single
+        // setting is a mixed choice whatever this instance allows.
+        if (input?.worker_profile !== undefined && ['runtime', 'model', 'effort'].some((key) => input?.[key] !== undefined)) {
+          throw blocked('invalid_input', `Use worker_profile alone or pass explicit settings, never both. ${NO_ACTION}`);
+        }
         throw blocked('worker_choice_off', `Not created: this agent does not let a task choose its worker's ${unchosen.join(', ')}. Create the task without ${unchosen.length > 1 ? 'them' : 'it'}, and tell the person their choice is not applied here. ${NO_ACTION}`);
       }
-      try { validateInput(this.definition(tool).inputSchema, input); } catch (error) { throw blocked('invalid_input', error.message); }
+      try { validateInput(this.definition(tool).inputSchema, input, this.inputNotes(tool)); } catch (error) { throw blocked('invalid_input', error.message); }
       this.assertAuthority(authority);
       if (caller.task) trace.task = caller.task;
       trace.runtime = this.store.getCognitionState().runtime;

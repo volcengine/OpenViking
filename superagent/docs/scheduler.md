@@ -544,7 +544,10 @@ are needed in the request.
   and optional `model` and `effort`, and chooses one `worker_profile` on
   `task_create` by task fit. Its choice depends on the model. Omission
   selects the existing default worker. An empty list preserves the original
-  tool schema. Only locally available runtimes are offered.
+  tool schema. Only locally available runtimes are offered. If none of the
+  configured profiles can start here, the schema omits `worker_profile`.
+  Passing an unavailable profile creates no task. Retry without the field
+  to use the default worker.
 - Only owner requests can select a profile or resume one with new work.
   Other requests use the normal worker. Setting `taskWorkerChoice` separately
   enables individual overrides. The router should favor an explicit owner
@@ -563,14 +566,20 @@ are needed in the request.
   configuration. The launcher sets `OV_SUPERAGENT_WORKER_PROFILES_JSON`
   separately for each daemon. A standalone daemon accepts the same JSON array.
 - Check the selected ID in `/tasks`, `task_list` or the `task.created`
-  activity. The task retains that ID and its requested runtime settings
-  through new rounds and quota fallback. Runtime changes follow the
-  [per-task rules](#a-tasks-own-runtime-model-and-effort). A rejected
-  model or effort at creation can be retried without the profile.
-  On restart the role and skill paths come from the current definition.
-  A changed policy prevents resuming or forking an incompatible session.
-  Removing the profile stops its tasks from starting another worker turn.
-  Keep the ID until those tasks finish or start a new task.
+  activity. The task keeps that ID and its requested runtime through new
+  rounds and quota fallback. Moving a profile to another runtime does not
+  migrate existing tasks or apply the new runtime's model and effort to them.
+- Saving in the console restarts the instance. If the profile still names
+  the task's requested runtime, the next turn picks up the current model
+  and effort under the [per-task rules](#a-tasks-own-runtime-model-and-effort).
+  A model or effort change alone allows session reuse. The task skips
+  values the runtime already refused. If creation fails validation, retry
+  without the profile to use the default worker.
+- A change to the worker policy text (including the profile description,
+  role instructions or resolved skill paths) makes the next turn rebuild
+  the session from the task record. A follow-up cannot fork a session with
+  incompatible policy text. Deleting a profile prevents tasks using it
+  from starting another turn. Restore the profile ID or start a new task.
 
 ### Slots
 

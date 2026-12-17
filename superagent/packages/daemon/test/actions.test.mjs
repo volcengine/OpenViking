@@ -2840,6 +2840,8 @@ describe('workers scheduler', () => {
     assert.deepEqual(['runtime', 'model', 'effort'].filter((key) => key in definition.inputSchema.properties), []);
     assert.match(definition.description, /does not let a task choose its worker's runtime, model or effort: when the person asks for one, create the task without it and tell them/);
     store.ingest(chatEvent({ messageId: 'om_choiceOff12345', chatType: 'p2p', senderId: OWNER.id, content: '用 claude 的 opus 跑' }));
+    await assert.rejects(call('task_create', { trigger_ids: ['message:om_choiceOff12345'], title: '重构', worker_profile: 'dev' }),
+      { code: 'invalid_input', message: 'unknown field: worker_profile' });
     for (const [input, fields] of [
       [{ runtime: 'claude' }, 'runtime'],
       [{ model: 'opus', effort: 'max' }, 'model, effort'],
@@ -2923,10 +2925,14 @@ describe('workers scheduler', () => {
     }
     store.ingest(chatEvent({ messageId: 'om_profileOther01', chatType: 'group' }));
     for (const worker_profile of ['unknown', 'offline']) {
-      await assert.rejects(create('om_profileOwner01', { worker_profile }), { code: 'invalid_input' });
+      await assert.rejects(create('om_profileOwner01', { worker_profile }), (error) => error.code === 'invalid_input'
+        && /is not offered here\. Create the task without worker_profile for the default worker\./.test(error.message));
     }
     await assert.rejects(create('om_profileOther01', { worker_profile: 'dev' }), { code: 'not_owner' });
-    await assert.rejects(create('om_profileOwner01', { worker_profile: 'dev', runtime: 'pi' }), { code: 'worker_choice_off' });
+    await assert.rejects(create('om_profileOwner01', { worker_profile: 'dev', runtime: 'pi' }),
+      (error) => error.code === 'invalid_input' && /worker_profile alone or pass explicit settings, never both/.test(error.message));
+    await assert.rejects(create('om_profileOwner01', { worker_profile: 'dev', model: 'opus' }),
+      { code: 'invalid_input' }, 'a mixed choice is refused whatever taskWorkerChoice is');
     await assert.rejects(create('om_profileOwner01', { worker_profile: 'dev',
       trigger_ids: ['message:om_profileOwner01', 'message:om_profileOther01'] }), { code: 'not_owner' });
     assert.equal(tasks.get('t1'), null);
@@ -2941,6 +2947,25 @@ describe('workers scheduler', () => {
     assert.match(tasks.card(tasks.get('t1')), /profile dev/);
     assert.equal(tasks.get('t2').asked_runtime, 'codex');
     await assert.rejects(create('om_profileOwner01', { worker_profile: 'data' }), { code: 'task_exists' });
+  });
+
+  it('offers the default worker when the only configured profile is unavailable', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    service.config.workerProfiles = [{ id: 'offline', description: 'Offline role', runtime: 'traex' }];
+    const { tasks, turns } = attachTasks(service, store, workspace, 'pi', { available: (id) => id !== 'traex' });
+    const tool = service.tools().find((item) => item.name === 'task_create');
+    assert.equal(tool.inputSchema.properties.worker_profile, undefined);
+    assert.doesNotMatch(JSON.stringify(tool), /offline|Offline role/);
+    store.ingest(chatEvent({ messageId: 'om_profileOffline01', chatType: 'p2p', senderId: OWNER.id }));
+    const input = { trigger_ids: ['message:om_profileOffline01'], title: 'Work' };
+    await assert.rejects(call('task_create', { ...input, worker_profile: 'offline' }), {
+      code: 'invalid_input',
+      message: 'worker_profile "offline" is not offered here. Create the task without worker_profile for the default worker. No action was taken.',
+    });
+    assert.equal(tasks.get('t1'), null);
+    assert.equal(turns.length, 0);
+    await call('task_create', input);
+    assert.deepEqual(turns.map(({ task }) => [task.id, task.worker_profile, task.runtime]), [['t1', null, 'pi']]);
   });
 
   it('can retry on the default when a profile model or effort is missing from the live catalog', async (t) => {
