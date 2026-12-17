@@ -2523,6 +2523,42 @@ The lookup key must also remain stable until all credentials have been migrated
 or rotated. Converting legacy hash material changes its fingerprint and
 invalidates OAuth tokens authorized by that fingerprint.
 
+If Account, Task/Work, Watch and Compile all use File, replace their individual backend selectors
+with a single setting. Keep the same `storage.workspace`, `service_name` and encryption settings.
+
+```json
+{
+  "storage": {
+    "meta_store": {"provider": "file"}
+  }
+}
+```
+
+File uses the existing AGFS files, takes no provider parameters and performs no migration.
+Keep account policy in `server.account_store.bootstrap_default_account` and the
+`read_only`, `watch_enabled` and `watch_interval_seconds` fields of `server.account_store.params`.
+
+**Check the active Task backend before upgrading.** Without an explicit selector, Task still
+detects legacy task directories and chooses File or SQLite. Selecting `file` explicitly forces
+all four stores to use File, which would hide existing SQLite tasks. Mixed deployments can keep
+their current configuration during the transition.
+
+Separate backend settings in `server.account_store.provider`, `storage.task_store`,
+`storage.watch_store` and `storage.compile_store` still work and emit a startup warning.
+Removal is planned for the next release. Never combine them with `storage.meta_store`.
+
+To migrate local File data, stop all writers and back up the workspace. Prepare a separate
+`sqlite.conf` using the SQLite example below. Set `storage.workspace` explicitly and keep
+the original `service_name` and file decryption settings. Run preflight from the repository root.
+
+```bash
+python -m scripts.maintenance.meta_store.migrate_file_to_sqlite --config sqlite.conf
+```
+
+Check the row counts for all four stores, then repeat the command with `--execute`.
+Enable the new configuration only after success. The tool keeps the source files and
+stops on conflicting data. See `scripts/maintenance/meta_store/README.md` in the repository.
+
 Configure HTTP Task, Watch, Compile and Account storage together:
 
 ```json
