@@ -148,6 +148,10 @@ fields:
   - name: summary
     type: string
     description: |
+      For progress, pair each object with its own status before summarizing. In loosely
+      punctuated speech, an object followed by a negated action is still pending
+      (e.g. “材料已备好合同还没签” means the contract is unsigned). Do not attach the
+      preceding completion verb to that object. Omit uncertain details rather than guessing.
       Describe the event using its supporting messages. Refer to the speaker by a neutral
       role such as "the user" unless a name is essential to distinguish participants.
       Do not import a name or form of address from another message or the profile.
