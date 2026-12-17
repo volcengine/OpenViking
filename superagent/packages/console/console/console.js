@@ -41,6 +41,7 @@ const RUNTIME_BRANDS = new Map([
   ['agy', 'agy.svg'],
   ['copilot', 'copilot.svg'],
   ['droid', 'droid.svg'],
+  ['deerflow', 'deerflow.svg'],
 ]);
 const RUNTIME_LABELS = { codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode', traex: 'TraeX', pi: 'Pi', durable: 'Durable', agy: 'Antigravity', dsh: 'DSH', qoder: 'Qoder', copilot: 'GitHub Copilot', droid: 'Factory Droid', deerflow: 'DeerFlow', volc: 'Ark' };
 const CHANNEL_LABELS = localized(() => ({ lark: t("飞书"), weixin: t("微信"), telegram: 'Telegram', slack: 'Slack', qq: 'QQ', onebot: 'OneBot', dingtalk: t("钉钉"), email: t("邮件") }));
@@ -299,6 +300,11 @@ function effortInline(item, defaultLabel = t("默认"), { compactFollow = false 
 
 function runtimeChip(runtime) {
   return h('span', { class: 'chip chip-brand' }, runtimeIcon(runtime), runtimeLabel(runtime));
+}
+function schedulerChip(mode) {
+  const tone = mode === 'workers' ? ' info' : '';
+  const desc = SCHEDULER_TEXT[mode]?.[1] || null;
+  return h('span', { class: `chip${tone} conv-scheduler-chip`, title: desc }, schedulerLabel(mode));
 }
 
 function channelInline(id, text = CHANNEL_LABELS[id] ?? id) {
@@ -746,9 +752,7 @@ async function renderConversation(seq) {
         h('div', { class: 'conv-summary-item' }, h('span', {}, 'Router'), runtimeChip(snapshot.router?.runtime),
           snapshot.currentEpoch != null ? h('span', { class: 'num' }, `Epoch ${snapshot.currentEpoch}`) : null),
         h('div', { class: 'conv-summary-item' }, h('span', {}, t("调度")),
-          h(sourceState.id ? 'span' : 'a', { class: 'seg-pill', href: sourceState.id ? null : '#/settings', title: sourceState.id ? null : t("在实例设置中修改调度模式") },
-            h('span', { class: scheduler !== 'workers' ? 'active' : '' }, schedulerLabel(scheduler === 'workers' ? 'inbox' : scheduler)),
-            h('span', { class: scheduler === 'workers' ? 'active' : '' }, schedulerLabel('workers'))))));
+          schedulerChip(scheduler))));
   }
   drawSummary(data);
 
@@ -759,6 +763,7 @@ async function renderConversation(seq) {
   const notice = h('div', { class: 'banner bad', role: 'status', hidden: true });
   const olderLabel = t("加载更早的消息");
   const olderButton = h('button', { class: 'history-link', type: 'button', onclick: loadOlder }, olderLabel);
+  const olderWrap = h('div', { class: 'conv-more' }, olderButton);
 
   async function loadOlder() {
     if (!cursor || olderButton.disabled || seq !== state.seq) return;
@@ -773,11 +778,15 @@ async function renderConversation(seq) {
         loadedOlder = true;
       }
       cursor = page.nextBefore;
-      drawList();
+      preserveScrollDuring(drawList);
     } catch (error) {
       if (seq !== state.seq) return;
       if (error?.status === 401) showLogin();
-      else { notice.textContent = errorText(error); notice.hidden = false; }
+      else {
+        notice.textContent = errorText(error);
+        notice.hidden = false;
+        notice.scrollIntoView?.({ block: 'nearest' });
+      }
     } finally {
       olderButton.disabled = false;
       olderButton.textContent = olderLabel;
@@ -836,6 +845,7 @@ async function renderConversation(seq) {
     }, label, h('span', { class: 'tab-count num' }, n))));
     sortBtn.textContent = sortDesc ? t("最新在前 ↓") : t("最早在前 ↑");
     olderButton.hidden = !cursor;
+    olderButton.classList.toggle('is-down', sortDesc);
 
     const filtered = rounds.filter((round) => filter === 'all' || round.sourceType === filter);
     const ordered = sortDesc ? [...filtered].reverse() : filtered;
@@ -883,6 +893,10 @@ async function renderConversation(seq) {
       }));
     });
     if (!ordered.length) nodes.push(h('div', { class: 'empty' }, t("还没有收到消息。")));
+    if (cursor) {
+      if (sortDesc) nodes.push(olderWrap);
+      else nodes.unshift(olderWrap);
+    }
     listWrap.replaceChildren(...nodes);
   }
 
@@ -928,8 +942,7 @@ async function renderConversation(seq) {
     h('section', { class: 'panel' },
       h('div', { class: 'conv-toolbar' },
         tabs,
-        h('a', { class: 'link', href: '#/router-review' }, t("按群和话题查看 ›")),
-        h('div', { class: 'conv-toolbar-right' }, olderButton, sortBtn, h('span', { class: 'conv-dir-hint' }, t("左：入站消息 → 右：AI 决策与回复")))),
+        h('div', { class: 'conv-toolbar-right' }, sortBtn, h('span', { class: 'conv-dir-hint' }, t("左：入站消息 → 右：AI 决策与回复")))),
       notice, listWrap));
   if (focusSeq != null) {
     requestAnimationFrame(() => {
@@ -1277,8 +1290,11 @@ function roundView(round, {
     round.durationMs ? duration(round.durationMs) : '',
   ].filter(Boolean).join(' · ');
 
+  const hasAnswerBody = Boolean(round.tasks.length || responseStack);
+  const isCompactCard = !hasAnswerBody;
+
   const right = h('div', { class: 'decision' },
-    h('div', { class: `conv-answer-box ${answerTone}`.trim(), 'data-decision-state': presentation.kind },
+    h('div', { class: `conv-answer-box ${answerTone} ${isCompactCard ? 'is-compact' : ''}`.trim(), 'data-decision-state': presentation.kind },
       h('div', { class: 'decision-head' },
         h('div', { class: 'decision-head-left' },
           renderDecisionIcon(presentation),
@@ -1312,7 +1328,7 @@ function roundView(round, {
 
   const grouped = joinsPrev || joinsNext;
   return h('article', {
-    class: `conv-row ${isSilentCard ? 'is-silent' : ''} ${presentation.isRunning ? 'is-running' : ''} ${grouped ? 'grouped' : ''} ${joinsPrev ? 'join-prev' : ''} ${joinsNext ? 'join-next' : ''} ${focused ? 'focused' : ''} ${activeDrawer ? 'is-active' : ''}`.trim(),
+    class: `conv-row ${isSilentCard ? 'is-silent' : ''} ${isCompactCard ? 'is-compact' : ''} ${presentation.isRunning ? 'is-running' : ''} ${grouped ? 'grouped' : ''} ${joinsPrev ? 'join-prev' : ''} ${joinsNext ? 'join-next' : ''} ${focused ? 'focused' : ''} ${activeDrawer ? 'is-active' : ''}`.trim(),
     'data-seq': round.seq != null ? String(round.seq) : null,
     'aria-current': focused ? 'location' : null,
     tabindex: focused ? '-1' : null,
@@ -4163,6 +4179,9 @@ settingsDialog.addEventListener('close', () => {
 const PAGES = localized(() => ({
   status: [t("概览"), renderStatus],
   activity: [t("活动轨迹"), renderActivity],
+  tasks: [t("后台任务"), renderTasks],
+  'router-review': [t("会话"), renderRouterReview],
+  'task-history': [t("任务历程"), renderTaskHistory],
   quality: [t("质量分析"), async (seq) => {
     const query = new URLSearchParams(location.hash.split('?')[1]);
     const range = pageRange(query);
@@ -4178,9 +4197,6 @@ const PAGES = localized(() => ({
     show(qualityView({ h, pageHead, instanceName: instanceName(), reviewSelectionHref, time, duration,
       data, query, range }));
   }],
-  'router-review': [t("会话"), renderRouterReview],
-  'task-history': [t("任务历程"), renderTaskHistory],
-  tasks: [t("后台任务"), renderTasks],
   channels: [t("消息渠道"), renderChannels],
   timers: [t("定时任务"), renderTimers],
   openviking: [t("记忆"), renderOpenViking],
