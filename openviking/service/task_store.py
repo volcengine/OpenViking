@@ -34,6 +34,8 @@ from openviking.service.task_domain import (
     WorkState,
     WorkSummary,
     append_task_events,
+    compile_snapshot_auth,
+    compile_task_snapshots,
     finalize_task,
     processing_seconds,
     sanitize_error,
@@ -86,7 +88,7 @@ class StoreOperationResult:
     code: StoreOperationCode = StoreOperationCode.OK
     message: Optional[str] = None
     # Set only when this mutation persisted a transition to Task terminal state.
-    task_terminal_status: Optional[TaskStatus] = None
+    terminal_task: Optional[TaskRecord] = None
 
     @property
     def accepted(self) -> bool:
@@ -101,9 +103,9 @@ class StoreOperationResult:
         cls,
         code: StoreOperationCode = StoreOperationCode.OK,
         *,
-        task_terminal_status: Optional[TaskStatus] = None,
+        terminal_task: Optional[TaskRecord] = None,
     ) -> "StoreOperationResult":
-        return cls(StoreOperationOutcome.APPLIED, code, task_terminal_status=task_terminal_status)
+        return cls(StoreOperationOutcome.APPLIED, code, terminal_task=terminal_task)
 
     @classmethod
     def noop(
@@ -676,11 +678,13 @@ class PersistentTaskStore(TaskWorkStore):
                 self._cancel_pending_and_inline_work(work_set)
             if task.status is not TaskStatus.CANCELLING:
                 enqueue_markers = task.auth.get("enqueue_complete_work_ids")
+                snapshot_auth = compile_snapshot_auth(task.task_type, task.auth)
                 task.auth = (
                     {"enqueue_complete_work_ids": deepcopy(enqueue_markers)}
                     if enqueue_markers
                     else {}
                 )
+                task.auth.update(snapshot_auth)
             finalize_task(task, work_set.works.values())
             return StoreOperationResult.applied()
 
@@ -1475,7 +1479,15 @@ class PersistentTaskStore(TaskWorkStore):
                     except BaseException:
                         self._cleanup_scan = None
                         raise
-                    deleted.append(DeletedTask(task_id, account_id, user_id, task.task_type))
+                    deleted.append(
+                        DeletedTask(
+                            task_id,
+                            account_id,
+                            user_id,
+                            task.task_type,
+                            *compile_task_snapshots(task.auth),
+                        )
+                    )
         return DeleteExpiredResult(tuple(deleted), scanned, scan_complete)
 
     def snapshot_task_stats(self) -> TaskStatsSnapshot:
@@ -1539,7 +1551,7 @@ class PersistentTaskStore(TaskWorkStore):
                 previous.status not in TERMINAL_TASK_STATUSES
                 and candidate.status in TERMINAL_TASK_STATUSES
             ):
-                mutation = replace(mutation, task_terminal_status=candidate.status)
+                mutation = replace(mutation, terminal_task=snapshot)
             return mutation
 
     async def _mutate_work(
@@ -1621,8 +1633,8 @@ class PersistentTaskStore(TaskWorkStore):
             assert candidate_work_set is not None
             await self._write_task_and_publish(snapshot, owner, candidate_task, candidate_work_set)
             return StoreOperationResult.applied(
-                task_terminal_status=(
-                    candidate_task.status
+                terminal_task=(
+                    snapshot
                     if previous.status not in TERMINAL_TASK_STATUSES
                     and candidate_task.status in TERMINAL_TASK_STATUSES
                     else None

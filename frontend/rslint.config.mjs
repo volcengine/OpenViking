@@ -17,6 +17,7 @@ export default defineConfig([
     '**/doc_build/**',
     '**/.rspress/**',
     '**/.rspress-cache/**',
+    'packages/agentic-ui/**',
   ]),
   js.configs.recommended,
   ...ts.configs.recommendedTypeChecked,
@@ -73,6 +74,34 @@ export default defineConfig([
       // TypeScript props and the automatic JSX runtime replace these checks.
       'react/prop-types': 'off',
       'react/react-in-jsx-scope': 'off',
+    },
+  },
+  {
+    files: ['packages/react/src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@arco-design/web-react',
+              importNames: ['Notification'],
+              message:
+                '严禁使用 Arco Notification，请统一使用自研共享堆叠通知组件（StackedNotification / primitives/notification）。',
+            },
+          ],
+          patterns: [
+            {
+              group: [
+                '@arco-design/web-react/*/Notification*',
+                '@arco-design/web-react/Notification*',
+              ],
+              message:
+                '严禁使用 Arco Notification，请统一使用自研共享堆叠通知组件。',
+            },
+          ],
+        },
+      ],
     },
   },
 ]);

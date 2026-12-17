@@ -287,9 +287,7 @@ class StreamingMemoryUpdater:
                                     target.rsplit("/", 1)[-1]
                                 ):
                                     raise FileNotFoundError(source)
-                            stat = await fs.stat(
-                                source, ctx=ctx, skip_count=True, include_vector_fields=False
-                            )
+                            stat = await fs.stat_raw(source, ctx=ctx)
                             schema = registry.get(plan.memory_type)
                             entries = (
                                 await memory_directory_entries(fs, source, ctx)

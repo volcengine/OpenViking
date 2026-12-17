@@ -18,7 +18,8 @@ export function collectUris(parts: readonly VikingBotMessagePart[]): string[] {
       continue;
     }
     if (part.type === 'text') {
-      for (const match of part.text.match(URI_RE) ?? []) found.add(match);
+      for (const match of (part.displayText ?? part.text).match(URI_RE) ?? [])
+        found.add(match);
     }
   }
   return [...found];
@@ -76,7 +77,7 @@ export function messageText(message: VikingBotMessage): string {
       .join('\n');
   return message.parts
     .filter((part) => part.type === 'text')
-    .map((part) => part.text)
+    .map((part) => part.displayText ?? part.text)
     .join('\n')
     .trim();
 }

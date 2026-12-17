@@ -1,3 +1,5 @@
+import { i18next } from '../../i18n/instance.js';
+import type { SearchMode } from './search-types.js';
 import { getPreviewWorkflowCopy } from './preview-workflow-copy.js';
 import {
   getBuiltInLabels,
@@ -31,6 +33,7 @@ export type ShellLabels = Omit<
 
 /** 解析后的外壳文案，外加透传给两个组件的文案。 */
 export interface ResolvedLabels extends Required<ShellLabels> {
+  searchCurrentModeLabel: (mode: SearchMode) => string;
   vectorSummaryHints: Record<'find' | 'search', string>;
   workflow: Required<FileBrowserWorkflowLabels>;
   tree: FileTreeLabels | undefined;
@@ -46,6 +49,13 @@ export function resolveLabels(
   const text = mergeLabels(getBuiltInLabels(), labels);
   return {
     ...text,
+    searchCurrentModeLabel:
+      labels?.searchSwitchMode === undefined
+        ? (mode) =>
+            i18next.t('file_browser_search_current_mode', '搜索模式：{mode}', {
+              mode,
+            })
+        : (mode) => `${text.searchSwitchMode} (${mode})`,
     vectorSummaryHints: {
       find: labels?.searchModeHints?.find ?? text.searchVectorMode,
       search: labels?.searchModeHints?.search ?? text.searchVectorMode,
@@ -83,7 +93,7 @@ export function withDirectoryEmptyLabel(
   return labels;
 }
 
-export const DEFAULT_LABELS: Required<ShellLabels> = getBuiltInLabels();
+export const getDefaultLabels = getBuiltInLabels;
 
 export interface DirectorySummaryLabels {
   l0: string;

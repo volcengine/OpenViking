@@ -37,31 +37,6 @@ openclaw gateway restart
 
 The `setup` wizard writes configuration and activates the plugin. After install, start a conversation — OpenClaw will begin capturing and recalling context automatically.
 
-<details>
-<summary><b>Alternative: install via <code>ov-install</code></b></summary>
-
-If ClawHub is unavailable:
-
-```bash
-npm install -g openclaw-openviking-setup-helper
-ov-install --base-url https://openviking.example.com
-```
-
-Key parameters:
-
-| Parameter | Meaning |
-| --- | --- |
-| `--workdir PATH` | OpenClaw data directory (default `~/.openclaw`) |
-| `--plugin-version=VER` | Plugin version: npm version, dist-tag, or Git ref |
-| `--base-url URL` | OpenViking server URL |
-| `--api-key KEY` | OpenViking API key |
-| `--peer-role ROLE` | Context scope: `none`, `assistant`, or `sender` |
-| `--uninstall` | Uninstall the plugin |
-
-Full parameter list in the [install guide](https://github.com/volcengine/OpenViking/blob/main/examples/openclaw-plugin/INSTALL.md).
-
-</details>
-
 ## Choose the context scope
 
 `peer_role` selects whose context is associated with a conversation. Peers organize context within one authenticated OpenViking user; they are not an authorization boundary between users.

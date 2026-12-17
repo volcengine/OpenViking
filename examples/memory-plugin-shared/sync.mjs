@@ -48,9 +48,7 @@ export const TARGETS = [
     dir: join(ROOT, "examples", "pi-coding-agent-extension", "shared"),
     committed: false,
   },
-  // Published as a package. ov-install's GitHub source, which downloads the
-  // plugin file by file at a git ref, fills shared/ from lib/ at that same ref
-  // as install-manifest.json's files.sources says.
+  // Published as a package.
   {
     root: join(ROOT, "examples", "openclaw-plugin"),
     dir: join(ROOT, "examples", "openclaw-plugin", "shared"),

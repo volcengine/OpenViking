@@ -15,11 +15,10 @@ This package is the OpenClaw plugin `@openviking/openclaw-plugin`.
 | --- | --- |
 | Fresh install, latest | `openclaw plugins install clawhub:@openviking/openclaw-plugin` |
 | Upgrade plugin to latest | `openclaw plugins install clawhub:@openviking/openclaw-plugin` |
-| Install or upgrade a specific release | Use the published ClawHub package selector if available; otherwise ask before using backup `ov-install --plugin-version=<REF>` |
+| Install or upgrade a specific release | Use the published ClawHub package selector if available |
 | Upgrade only the plugin | `openclaw plugins install clawhub:@openviking/openclaw-plugin` |
 | Show installed plugins | `openclaw plugins list` |
-| Backup install when ClawHub is unavailable | `npx -y openclaw-openviking-setup-helper@latest --base-url <URL> [--api-key <KEY>]` |
-| Operate on a specific OpenClaw instance | add `--workdir <path>` |
+| Operate on a specific OpenClaw instance | set `OPENCLAW_STATE_DIR=<path>` |
 | Start missing OpenViking server | `openviking-server init && openviking-server doctor && openviking-server` |
 
 Do not install it with:
@@ -192,7 +191,6 @@ Version boundaries:
 - `2026.5.3` starts requiring compiled JavaScript runtime output during package install when a plugin package declares TypeScript entries.
 - `2026.5.4` and later no longer fall back to `.ts` source for installed/global plugin runtime loading when the compiled JavaScript output is missing; the plugin may be skipped.
 - Published ClawHub packages are built before release and include `dist/*.js`, so normal users do not need to build locally.
-- `ov-install` is the backup/source install path. Use it only after the OpenClaw plugin manager or ClawHub path is unavailable/rate-limited, or when the user explicitly asks to install a source ref. For OpenClaw `>= 2026.5.3`, it builds the plugin during installation.
 
 ### 3. Detect or start OpenViking server
 
@@ -331,6 +329,8 @@ Optional end-to-end health check from a repository checkout:
 python examples/openclaw-plugin/health_check_tools/ov-healthcheck.py
 ```
 
+With debug enabled, shared-flow diagnostics are written to `$OPENCLAW_STATE_DIR/openviking/debug.log` (default `~/.openclaw/openviking/debug.log`). Also inspect Gateway logs for plugin notices.
+
 ## Migrate From ov-install
 
 If ov-install was previously used, clean up before switching to `openclaw plugins install`:
@@ -363,28 +363,3 @@ Existing config fields are preserved during migration. The new plugin reads old 
 - `apiKey`
 - `peer_role`: optional; `none`, `assistant`, or `sender`; legacy `person` is accepted as `sender`
 - `peer_prefix`: optional only with `peer_role=assistant`; interactive setup accepts only letters, digits, `_`, and `-`
-
-## Backup Path: ov-install
-
-`ov-install` is the backup path, not the primary user install path. Use it when `openclaw plugins install clawhub:@openviking/openclaw-plugin` cannot reach ClawHub, is rate-limited, or when the user explicitly wants a source ref / Git branch install.
-
-Backup install:
-
-```bash
-npm install -g openclaw-openviking-setup-helper
-ov-install
-```
-
-Backup/source commands:
-
-| Intent | Command |
-| --- | --- |
-| Install from a source ref | `ov-install --plugin-version=<REF>` |
-| Non-interactive backup install | `ov-install --base-url <URL> --api-key <KEY>` |
-| Target a non-default OpenClaw state directory | `ov-install --workdir <PATH>` |
-| Show helper-tracked version | `ov-install --current-version` |
-| Update helper-managed install | `ov-install --update` |
-
-For user installs, always try `openclaw plugins install clawhub:@openviking/openclaw-plugin` first. Choose `ov-install` only as the backup path.
-
-With debug enabled, shared-flow diagnostics are written to `$OPENCLAW_STATE_DIR/openviking/debug.log` (default `~/.openclaw/openviking/debug.log`). Also inspect Gateway logs for plugin notices.

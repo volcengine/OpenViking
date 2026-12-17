@@ -28,7 +28,7 @@ Zero npm dependencies — the proxy and the tests run on the Node.js standard li
 2. Point your Agent-Plugins-conforming client at the `agent-plugins/` directory. Each client has its own install command or plugin directory — consult its docs. On load the client will:
    - register the `openviking` MCP server from `mcp.json`, running `node <plugin>/servers/mcp-proxy.mjs` over stdio;
    - discover the `openviking-memory`, `ov-experience-memory`, `ov-memory-troubleshoot`, and `openviking-skills` skills from `skills/`.
-3. Configure credentials (below) and start a session. The model gains `find` / `search` / `read` / `list` / `grep` / `glob` / `remember` / `add_resource` / `forget` / `health`, plus `tree` / `write` / `edit` / `add_skill` on recent servers.
+3. Configure credentials (below) and start a session. Check `tools/list` for the server's tools, such as `find`, `search`, `read`, `list`, `remember`, and `add_resource`. The current open-source server provides `rm` to delete ordinary resources and memories and `mv` to move or rename them. Some older or commercial deployments may offer only `forget` for deletion. See [MCP tools and protocol](../guides/06-mcp-integration.md).
 
 ## Why a stdio proxy instead of a `streamable-http` entry
 
@@ -84,10 +84,19 @@ For a managed connection, select **OpenViking Managed Service**, then:
 
 Older installers use **Custom URL** for BytePlus.
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
 
 | Harness | Dedicated integration |
 |---------|-----------------------|

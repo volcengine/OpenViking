@@ -28,13 +28,9 @@ openclaw plugins install clawhub:@openviking/openclaw-plugin
 openclaw openviking setup --base-url <URL> --api-key <API_KEY> --json
 ```
 
-`clawhub install openviking` installs a skill, not this plugin. If the plugin manager is unavailable, the backup source installer is:
+`clawhub install openviking` installs a skill, not this plugin.
 
-```bash
-npx -y openclaw-openviking-setup-helper@latest --base-url <URL> --api-key <API_KEY>
-```
-
-Read the installed [agent installation guide](../../INSTALL-AGENT.md) for source-ref and multi-instance flags. Do not change a different OpenClaw instance accidentally. Prefer supported env/file SecretRef configuration over storing plain keys when the deployment supports it.
+Read the installed [agent installation guide](../../INSTALL-AGENT.md) for multi-instance setup. Do not change a different OpenClaw instance accidentally. Prefer supported env/file SecretRef configuration over storing plain keys when the deployment supports it.
 
 Setup writes the plugin config, selects `plugins.slots.contextEngine=openviking`, and grants `plugins.entries.openviking.hooks.allowConversationAccess=true` unless explicitly denied. An explicit denial disables automatic recall; there is no fallback in history assembly.
 

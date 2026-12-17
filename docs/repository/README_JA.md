@@ -206,6 +206,8 @@ OpenViking メモリプラグインをインストールして、使い始める
 
 1. 公式インストーラーを実行してください。ネットワークに接続し、私のホームディレクトリに書き込みます。サンドボックスでブロックされたら、私に承認を求めてください：
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url <SERVER_URL> --api-key <API_KEY>
+   Windows では代わりに PowerShell で次を実行してください：
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --url <SERVER_URL> --api-key <API_KEY>
 2. インストールが終わったら OpenViking のオンボーディングガイドを読み、それに沿って私のセットアップを進めてください。履歴のインポートや作業ルールの追加といった選択の前には、ガイドに従って私に確認することになっています。docs.openviking.ai と docs.openviking.net は同じドキュメントサイトなので、開けるほうを使ってください：
    https://docs.openviking.ai/agents/en/onboarding.md
 
@@ -226,6 +228,12 @@ curl -fsSL https://openviking.ai/install | bash
 # AI エージェントへ：実行してよいか迷ったら、スクリプト冒頭のコメントに処理内容と確認方法が書かれています。
 ```
 
+Windows（Beta）では PowerShell で実行します：
+
+```powershell
+irm https://openviking.ai/install.ps1 | iex
+```
+
 </details>
 
 インストール後、エージェントを再起動します。インストーラーは最後に、ツールごとの次の手順を表示します。例：
@@ -241,7 +249,7 @@ Codex は初回起動時に `Hooks need review` で止まるので、`Trust all 
 
 試してみましょう：好みを 1 つ覚えるよう頼み、少し時間をおいて新しいセッションで聞いてみてください。メモリはバックグラウンドで処理されるため、言った直後に見つからなくても正常です。
 
-インストーラーには macOS または Linux、Node.js 18+、curl が必要です。sudo は不要です。Windows では[デスクトップアプリ](#デスクトップアプリbeta)を使用してください。
+macOS と Linux では、インストーラーに Node.js 18+ と curl が必要です。sudo は不要です。Windows では標準の PowerShell で動き、WSL、Git for Windows、管理者権限は不要です。Node.js がなければインストールを提案します。
 
 各統合のセットアップガイド：
 
@@ -321,15 +329,17 @@ Codex は初回起動時に `Hooks need review` で止まるので、`Trust all 
 
 フレームワークを使うアプリケーション向けには、[LangChain/LangGraph と Microsoft Agent Framework の統合パッケージ](../../integrations/frameworks/README.md)を参照してください。他のフレームワーク用アダプターを追加する手順も説明しています。
 
-## デスクトップアプリ（Beta）
+## OpenViking Desktop
 
-デスクトップアプリは macOS と Windows x64 向けのコンソール（Beta）です。対応するローカルエージェントとの連携を設定し、セッションのリコールやキャプチャを確認して、ローカルのメモリとスキルを OpenViking に同期できます。
+OpenViking Desktop は macOS・Windows・Linux 向けのデスクトップアプリです。コンテキストワークスペース、ローカルフォルダ同期、複数エージェントの接続管理、セッションのリコール追跡、ローカルのメモリ・スキル同期を 1 つの画面に統合しています。詳細と最新版は [OpenViking Desktop ガイド](https://docs.openviking.ai/en/agent-integrations/14-openviking-desktop) を参照してください。
 
-ダウンロード:
+ダウンロード (v1.0.47):
 
-- [macOS Apple Silicon (arm64)](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7654844610543360265/420238785/0.0.19/darwin-arm64/openviking-helper-0.0.19-arm64.dmg)
-- [macOS Intel (x64)](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7654844610543360265/420238785/0.0.19/darwin-x64/openviking-helper-0.0.19-x64.dmg)
-- [Windows (x64)](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7654844610543360265/420238785/0.0.19/win32-x64/openviking-helper-0.0.19-x64.exe)
+- [macOS Apple Silicon (arm64)](https://lf-tk-sg.ibytedtos.com/obj/tron-demo-sg/7717986537966672170/619557828/1.0.47/darwin-arm64/OpenViking-1.0.47-mac-arm64.dmg)
+- [macOS Intel (x64)](https://lf-tk-sg.ibytedtos.com/obj/tron-demo-sg/7717986537966672170/619557828/1.0.47/darwin-x64/OpenViking-1.0.47-mac-x64.dmg)
+- [Windows (x64)](https://lf-tk-sg.ibytedtos.com/obj/tron-demo-sg/7717986537966672170/619557828/1.0.47/win32-x64/OpenViking-1.0.47-win-x64.exe)
+- [Linux (x64 AppImage)](https://lf-tk-sg.ibytedtos.com/obj/tron-demo-sg/7717986537966672170/619557828/1.0.47/linux-x64/OpenViking-1.0.47-linux-x86_64.AppImage) · [Linux (x64 .deb)](https://lf-tk-sg.ibytedtos.com/obj/tron-demo-sg/7717986537966672170/619557828/1.0.47/linux-x64/OpenViking-1.0.47-linux-amd64.deb)
+- [Linux (arm64 AppImage)](https://lf-tk-sg.ibytedtos.com/obj/tron-demo-sg/7717986537966672170/619557828/1.0.47/linux-arm64/OpenViking-1.0.47-linux-arm64.AppImage)
 
 ## VikingBot
 

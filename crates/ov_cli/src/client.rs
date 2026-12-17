@@ -451,12 +451,21 @@ impl HttpClient {
         &self,
         compile_name: &str,
         args: Option<&serde_json::Map<String, Value>>,
+        idempotency_key: Option<&str>,
     ) -> Result<CompileAccepted> {
         let mut body = serde_json::json!({"compile_name": compile_name});
         if let Some(args) = args {
             body["args"] = serde_json::json!(args);
         }
-        self.post("/api/v1/compile", &body).await
+        let Some(key) = idempotency_key else {
+            return self.post("/api/v1/compile", &body).await;
+        };
+        // Override a configured header only for this submission, including gateway retries.
+        let mut client = self.base.clone();
+        let headers = client.extra_headers.get_or_insert_with(Default::default);
+        headers.retain(|name, _| !name.eq_ignore_ascii_case("Idempotency-Key"));
+        headers.insert("Idempotency-Key".into(), key.into());
+        client.post("/api/v1/compile", &body).await
     }
 
     pub async fn create_compile(
@@ -485,13 +494,33 @@ impl HttpClient {
 
     /// Read content and optional profiling data, propagating HTTP errors.
     /// `offset` is zero-based and nonnegative; `limit` is a line count or -1 for EOF.
-    pub async fn read_profiled(&self, uri: &str, offset: i64, limit: i64) -> Result<Value> {
-        let params = vec![
+    pub async fn read_profiled(
+        &self,
+        uri: &str,
+        offset: i64,
+        limit: i64,
+        with_meta: bool,
+    ) -> Result<Value> {
+        let mut params = vec![
             ("uri".to_string(), uri.to_string()),
             ("offset".to_string(), offset.to_string()),
             ("limit".to_string(), limit.to_string()),
         ];
-        self.get("/api/v1/content/read", &params).await
+        if with_meta {
+            params.push(("with_meta".to_string(), "true".to_string()));
+        }
+        let mut result: Value = self.get("/api/v1/content/read", &params).await?;
+        if with_meta {
+            if !result.is_object() {
+                result = json!({"result": result});
+            }
+            result
+                .as_object_mut()
+                .unwrap()
+                .entry("meta")
+                .or_insert_with(|| json!({"timestamp_version": null}));
+        }
+        Ok(result)
     }
 
     pub async fn abstract_content(&self, uri: &str) -> Result<String> {
@@ -526,6 +555,7 @@ impl HttpClient {
         tags: Vec<String>,
         tag_mode: &str,
         acl: Option<Value>,
+        expected_timestamp_version: Option<u64>,
     ) -> Result<serde_json::Value> {
         let mut body = Self::build_write_body(uri, content, mode, wait, processing_mode);
         if use_snapshot {
@@ -537,6 +567,9 @@ impl HttpClient {
         add_resource_tag_fields(&mut body, &tags, tag_mode);
         if let Some(acl) = acl {
             body["acl"] = acl;
+        }
+        if let Some(version) = expected_timestamp_version {
+            body["expected_timestamp_version"] = json!(version);
         }
         self.post("/api/v1/content/write", &body).await
     }
@@ -2091,6 +2124,14 @@ impl HttpClient {
         .await
     }
 
+    pub async fn backup_full_dump(&self, max_part_size: Option<u64>) -> Result<Value> {
+        let mut body = json!({"full": true, "wait": false});
+        if let Some(size) = max_part_size {
+            body["max_part_size"] = json!(size);
+        }
+        self.post("/api/v1/pack/backup", &body).await
+    }
+
     fn detect_pack_bundle(path: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
         if !path.exists() {
             return Err(Error::Client(format!(
@@ -2925,6 +2966,26 @@ mod tests {
     use tokio::sync::oneshot;
 
     #[tokio::test]
+    async fn full_backup_submits_without_polling() {
+        for max_part_size in [None, Some(2048)] {
+            let (base_url, request_rx) = spawn_request_capture_server().await;
+            let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+            client.backup_full_dump(max_part_size).await.unwrap();
+            let request = request_rx.await.unwrap();
+            assert!(request.starts_with("POST /api/v1/pack/backup HTTP/1.1\r\n"));
+            let (_, body) = request.split_once("\r\n\r\n").unwrap();
+            let mut expected = json!({"full": true, "wait": false});
+            if let Some(size) = max_part_size {
+                expected["max_part_size"] = json!(size);
+            }
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(body).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn admin_group_members_send_singleton_json_to_collection_route() {
         for method in ["PUT", "DELETE"] {
             let (base_url, request_rx) = spawn_request_capture_server().await;
@@ -3136,9 +3197,10 @@ mod tests {
     #[tokio::test]
     async fn write_omits_legacy_defaults_and_preserves_non_default_processing_mode() {
         let uri = "viking://resources/demo.md";
-        for (processing_mode, expected_mode) in [
-            ("semantic_and_vectors", None),
-            ("vectors_only", Some(json!("vectors_only"))),
+        for (processing_mode, expected_mode, version) in [
+            ("semantic_and_vectors", None, None),
+            ("vectors_only", Some(json!("vectors_only")), Some(0)),
+            ("semantic_and_vectors", None, Some(123)),
         ] {
             let (base_url, request_rx) = spawn_request_capture_server().await;
             let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
@@ -3154,6 +3216,7 @@ mod tests {
                     Vec::new(),
                     "replace",
                     None,
+                    version,
                 )
                 .await
                 .unwrap();
@@ -3170,6 +3233,9 @@ mod tests {
             });
             if let Some(mode) = expected_mode {
                 expected["processing_mode"] = mode;
+            }
+            if let Some(version) = version {
+                expected["expected_timestamp_version"] = json!(version);
             }
             assert_eq!(body, expected);
         }
@@ -3259,7 +3325,11 @@ mod tests {
             .unwrap();
         assert_eq!(config.compile_name, compile_name);
         assert_eq!(
-            client.run_compile(compile_name, None).await.unwrap().task_id,
+            client
+                .run_compile(compile_name, None, None)
+                .await
+                .unwrap()
+                .task_id,
             "cmp_2"
         );
         server.await.unwrap();

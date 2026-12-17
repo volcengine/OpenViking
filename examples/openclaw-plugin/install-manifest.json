@@ -6,51 +6,6 @@
     "kind": "context-engine",
     "slot": "contextEngine"
   },
-  "files": {
-    "required": [
-      "index.ts",
-      "config.ts",
-      "context-engine.ts",
-      "flow-runtime.ts",
-      "host.mjs",
-      "host.d.mts",
-      "decode.mjs",
-      "decode.d.mts",
-      "identity.mjs",
-      "mcp-connection.ts",
-      "runtime-utils.ts",
-      "request-headers.ts",
-      "shared/",
-      "plugin/",
-      "services/",
-      "commands/setup.ts",
-      "tsconfig.json",
-      "tsconfig.build.json",
-      "package.json",
-      "openclaw.plugin.json",
-      "install-manifest.json"
-    ],
-    "optional": [
-      "package-lock.json",
-      ".gitignore",
-      "skills/install-openviking-memory/SKILL.md",
-      "skills/openviking-context-database/SKILL.md",
-      "skills/ov-experience-memory/SKILL.md",
-      "skills/openviking-rule-search/SKILL.md",
-      "INSTALL-AGENT.md"
-    ],
-    "sources": {
-      "shared/": "examples/agent-hook-plugin/lib/"
-    }
-  },
-  "npm": {
-    "install": true,
-    "omitDev": true,
-    "build": true,
-    "buildMinOpenclawVersion": "2026.8.1",
-    "buildScript": "build",
-    "pruneAfterBuild": true
-  },
   "compatibility": {
     "minOpenclawVersion": "2026.8.1",
     "recommendedOpenclawVersion": "2026.8.1",

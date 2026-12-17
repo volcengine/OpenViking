@@ -128,6 +128,37 @@ async def test_reporting_routes_events_to_jsonl_from_ov_conf(reporting_ov_conf, 
         assert stat.S_IMODE(rotated_log.stat().st_mode) == 0o600
 
 
+@pytest.mark.parametrize(
+    ("usage", "expected"),
+    [
+        (None, None),
+        ({"status": "unavailable", "total_tokens": None}, None),
+        ({"status": "complete", "total_tokens": -1}, None),
+        ({"status": "complete", "total_tokens": True}, None),
+        ({"status": "complete", "total_tokens": 0}, 0),
+    ],
+)
+def test_understanding_usage_preserves_zero_and_skips_unknown(monkeypatch, usage, expected):
+    subscriber = Mock()
+    monkeypatch.setattr(runtime, "_reporting_subscriber", subscriber)
+    runtime.report_understanding_usage("response", {"usage": usage, "updated_at": 1796745600})
+    if expected is None:
+        subscriber.assert_not_called()
+    else:
+        subscriber.assert_called_once()
+        assert subscriber.call_args.args[0].payload["total_tokens"] == expected
+
+
+def test_understanding_usage_reporter_failure_stays_local(monkeypatch):
+    subscriber = Mock(side_effect=RuntimeError("writer unavailable"))
+    monkeypatch.setattr(runtime, "_reporting_subscriber", subscriber)
+    runtime.report_understanding_usage(
+        "response",
+        {"usage": {"status": "complete", "total_tokens": 6584}, "updated_at": 1796745600},
+    )
+    subscriber.assert_called_once()
+
+
 def test_dashboard_http_reports_only_accepted_phase_one_tasks():
     reporter = Mock()
     subscriber = runtime.make_subscriber(reporter, {})

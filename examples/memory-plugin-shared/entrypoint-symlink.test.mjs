@@ -9,13 +9,13 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import { ROOT, SKILL_TARGETS } from "./sync.mjs";
-import { stripJsonc } from "./lib/install/jsonc-edit.mjs";
+import { homeEnv } from "./test-home.mjs";
 
 function withTemp(fn) {
   const dir = mkdtempSync(join(tmpdir(), "openviking-entrypoint-"));
@@ -29,8 +29,9 @@ function withTemp(fn) {
 /** Run `<link>/<name>` where `link` is a symlink to `realDir`. */
 function runThroughLink(tmp, realDir, name, args = [], input = "") {
   const link = join(tmp, "link");
-  symlinkSync(realDir, link, "dir");
-  const env = { ...process.env, HOME: tmp };
+  // A junction needs no privilege on Windows; elsewhere it is a plain dir symlink.
+  symlinkSync(realDir, link, process.platform === "win32" ? "junction" : "dir");
+  const env = { ...process.env, ...homeEnv(tmp) };
   delete env.SOURCE_COMMIT;
   return spawnSync(process.execPath, [join(link, name), ...args], {
     input,
@@ -41,29 +42,6 @@ function runThroughLink(tmp, realDir, name, args = [], input = "") {
 }
 
 const output = (result) => `status=${result.status}\n${result.stdout}\n${result.stderr}`;
-
-test("host-json-config runs its CLI through a symlinked directory", () => {
-  withTemp((tmp) => {
-    const result = runThroughLink(tmp, join(ROOT, "examples/memory-plugin-shared/lib/install"), "host-json-config.mjs");
-    assert.equal(result.status, 2, output(result));
-    assert.match(result.stderr, /usage: host-json-config\.mjs/u);
-  });
-});
-
-test("jsonc-edit runs its CLI through a symlinked directory", () => {
-  withTemp((tmp) => {
-    const config = join(tmp, "opencode.jsonc");
-    const result = runThroughLink(
-      tmp,
-      join(ROOT, "examples/memory-plugin-shared/lib/install"),
-      "jsonc-edit.mjs",
-      [config, "", "/opt/openviking/servers/mcp-proxy.mjs"],
-    );
-    assert.equal(result.status, 0, output(result));
-    const written = JSON.parse(stripJsonc(readFileSync(config, "utf8")));
-    assert.deepEqual(written.mcp.openviking.command, ["node", "/opt/openviking/servers/mcp-proxy.mjs"]);
-  });
-});
 
 for (const pluginDir of [
   "agent-plugins",

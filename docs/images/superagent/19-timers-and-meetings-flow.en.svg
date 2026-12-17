@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="620" viewBox="0 0 1480 620" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="618.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Timer Execution Flow and Automatic Feishu Meeting Notes Collection</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Top: timers persist in OpenViking and wake the agent on schedule; Bottom: Feishu meeting notes archive silently in the background</text>
+<rect x="40" y="106" width="1400" height="232" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="68" y="136" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="start">1. Timers (Scheduled Reminders and Recurring Tasks)</text>
+<rect x="68" y="158" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="221.0" y="197.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Create &amp; Approve</text>
+<text x="221.0" y="218.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Owner creates directly</text>
+<text x="221.0" y="236.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Others need owner OK</text>
+<text x="221.0" y="255.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Once / interval / daily / weekly</text>
+<polyline points="374,223 408,223" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="408.0,223.0 399.0,227.7 399.0,218.3" fill="#3370FF"/>
+<rect x="410" y="158" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="563.0" y="197.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Store in OpenViking</text>
+<text x="563.0" y="218.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">timers-state.json</text>
+<text x="563.0" y="236.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Survives reinstall/move</text>
+<text x="563.0" y="255.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Conditions kept in task text</text>
+<polyline points="716,223 750,223" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="750.0,223.0 741.0,227.7 741.0,218.3" fill="#0A7C93"/>
+<rect x="752" y="158" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="905.0" y="197.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Wake on Schedule</text>
+<text x="905.0" y="218.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Receives saved task text</text>
+<text x="905.0" y="236.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Can send reminder directly</text>
+<text x="905.0" y="255.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">or research / spawn Worker</text>
+<polyline points="1058,223 1092,223" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1092.0,223.0 1083.0,227.7 1083.0,218.3" fill="#7F3BF5"/>
+<rect x="1094" y="158" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<text x="1247.0" y="197.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Deliver &amp; Record</text>
+<text x="1247.0" y="218.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Origin chat or owner DM</text>
+<text x="1247.0" y="236.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">DingTalk uses native ping</text>
+<text x="1247.0" y="255.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Marked done only after send</text>
+<text x="68" y="318" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">Note: Failed sends retry on next wake; because delivery and completion write are separate, rare crashes can deliver once more.</text>
+<rect x="40" y="362" width="1400" height="232" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="68" y="392" font-size="15.5" font-weight="700" fill="#0A7C93" text-anchor="start">2. Feishu Meeting Notes (Silent Background Archival, Zero Interruptions)</text>
+<rect x="68" y="414" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="221.0" y="453.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">15-Min Poll</text>
+<text x="221.0" y="474.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Queries recent meetings</text>
+<text x="221.0" y="492.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">First run looks back 30d</text>
+<text x="221.0" y="511.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Enable on 1 instance only</text>
+<polyline points="374,479 408,479" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="408.0,479.0 399.0,483.7 399.0,474.3" fill="#3370FF"/>
+<rect x="410" y="414" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.6"/>
+<text x="563.0" y="453.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Wait for Notes</text>
+<text x="563.0" y="474.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Generated 1–4m after end</text>
+<text x="563.0" y="492.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Archived ~15–20m later</text>
+<text x="563.0" y="511.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">2h cutoff if none appear</text>
+<polyline points="716,479 750,479" fill="none" stroke="#D97706" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="750.0,479.0 741.0,483.7 741.0,474.3" fill="#D97706"/>
+<rect x="752" y="414" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="905.0" y="453.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Silent OV Storage</text>
+<text x="905.0" y="474.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">resources/meetings/&lt;id&gt;/</text>
+<text x="905.0" y="492.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Smart notes + transcript</text>
+<text x="905.0" y="511.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Skips unreadable; links lazy</text>
+<polyline points="1058,479 1092,479" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1092.0,479.0 1083.0,483.7 1083.0,474.3" fill="#0A7C93"/>
+<rect x="1094" y="414" width="306" height="130" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<text x="1247.0" y="453.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">On-Demand Recall</text>
+<text x="1247.0" y="474.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Zero noise during ingest</text>
+<text x="1247.0" y="492.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Ask &#x27;what did we decide?&#x27;</text>
+<text x="1247.0" y="511.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Reads full text (owner DM)</text>
+<text x="68" y="574" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">Defaults: enabled on the first Feishu colleague instance and off on Q&amp;A instances; toggle under Other settings in ovsa setup.</text>
+</svg>

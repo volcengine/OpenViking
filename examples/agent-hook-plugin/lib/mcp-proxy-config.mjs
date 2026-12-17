@@ -8,10 +8,10 @@
  * timeout clamping, and the watch list.
  */
 
-import { homedir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 
 import { CONNECTION_ENV_VARS, CREDENTIAL_ENV_VARS } from "./credentials.mjs";
+import { expandHome, userOvDir } from "./home.mjs";
 
 export const DEFAULT_PROXY_TIMEOUT_MS = 15000;
 const MIN_PROXY_TIMEOUT_MS = 1000;
@@ -69,9 +69,8 @@ export function trimSlash(value) {
 export function normalizeConfigPath(value) {
   const raw = String(value || "").trim();
   if (!raw) return "";
-  if (raw === "~") return homedir();
-  if (raw.startsWith("~/")) return resolvePath(join(homedir(), raw.slice(2)));
-  return resolvePath(raw);
+  // `~`, `~/x`, and on Windows `~\x` too.
+  return resolvePath(expandHome(raw));
 }
 
 /**
@@ -82,8 +81,8 @@ export function defaultCredentialPaths(env = process.env) {
   return [
     normalizeConfigPath(env.OPENVIKING_CLI_CONFIG_FILE),
     normalizeConfigPath(env.OPENVIKING_CONFIG_FILE),
-    join(homedir(), ".openviking", "ovcli.conf"),
-    join(homedir(), ".openviking", "ov.conf"),
+    join(userOvDir(), "ovcli.conf"),
+    join(userOvDir(), "ov.conf"),
   ].filter(Boolean);
 }
 

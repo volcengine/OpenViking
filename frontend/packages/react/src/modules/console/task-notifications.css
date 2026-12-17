@@ -138,7 +138,7 @@
   display: inline;
   min-width: 0;
   white-space: normal;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* 折叠态触发条：浅灰底、下圆角与卡片一致，悬停文字转主色。 */

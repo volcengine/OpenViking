@@ -27,7 +27,7 @@ Item Search 仅商业版 VikingDB 支持，且需要配置 Item 字段。本地�
 
 Item Search 按声明的目录归并文件命中。字幕和镜头说明同时命中时，同一视频目录只出现一次。
 
-通过 [`mkdir`](03-filesystem.md#mkdir) 或 [`add_resource`](02-resources.md#add-resource) 的 `as_item=true` 声明目录。`item_attrs` 可附加根目录的字符串键值对。支持 Item 的后端会默认声明首次安装的 Skill。Item 重导或在可索引目录之间移动时保留 UUID，移入 `viking://system` 时清理源子树的声明。
+通过 [`mkdir`](03-filesystem.md#mkdir) 或 [`add_resource`](02-resources.md#add-resource) 的 `as_item=true` 声明目录。`item_attrs` 可附加根目录的字符串键值对。[首次安装 Skill](04-skills.md) 默认不声明为 Item，需显式传入 `as_item=true`。Item 重导或在可索引目录之间移动时保留 UUID，移入 `viking://system` 时清理源子树的声明。
 
 HTTP、SDK 和 MCP 的 `find` 或列表模式 `search` 传 `search_as_item=true`，CLI 用 `--search-as-item` 和 `--aggregation`。声明视频目录并索引字幕和镜头说明后，可向 `POST /api/v1/search/find` 发送以下请求体。
 
@@ -40,13 +40,9 @@ HTTP、SDK 和 MCP 的 `find` 或列表模式 `search` 传 `search_as_item=true`
 }
 ```
 
-`level: [2]` 匹配正文文件，结果返回 `level=0` 的 Item 根。`args.aggregation` 默认取最高成员分（`max`），也可以求和（`sum`）。文本和图片查询在聚合后应用 `score_threshold`，纯过滤结果为 0 分。Item 检索直接使用引擎分数，跳过会话上下文，`read_content`、`include_provenance` 和 `events_time_decay_protection` 使用默认值。
+`level: [2]` 匹配正文文件，结果返回 `level=0` 的 Item 根。`args.aggregation` 默认取最高成员分（`max`），也可以求和（`sum`）。`score_threshold` 在聚合后生效。Item 检索要求提供 `query` 或 `image_url`（暂不支持纯标量过滤），直接使用引擎分数，跳过会话上下文，`read_content`、`include_provenance` 和 `events_time_decay_protection` 使用默认值。
 
-Item 模式下，每个 tag 可以命中正文的检索标签或本组 Item 根上的属性，多个 tag 同时满足才返回该 Item。根属性用写入时的 `key=value` 原文匹配。VikingDB 的纯过滤已支持根属性，向量和 BM25 的根属性匹配依赖平台分组支持。
-
-VikingDB 集合需按 `account_id` 分片，`uri` 为 path 类型。两个 Item 字段均为 `list<string>`，`item_uuids` 按 `uri` 以 `union` 模式继承，`item_attrs` 仅存根。首次以 Item 导入需用 `semantic_and_vectors` 构建 L0。显式传 `filter` 的 `item_attrs` 条件时，值用 `key=value`。VikingDB 检查候选记录，按根属性筛选时可能漏掉命中的 L2 文件。
-
-VikingDB 纯过滤 Item 检索会分页扫描所有匹配成员，`limit` 只限制最终返回的 Item 数。即使 `limit=1`，匹配成员跨越更多页时，请求数也会增加。
+VikingDB 集合需按 `account_id` 分片，`uri` 为 path 类型。两个 Item 字段均为 `list<string>`，`item_uuids` 按 `uri` 以 `union` 模式继承，`item_attrs` 仅存根。首次以 Item 导入需用 `semantic_and_vectors` 构建 L0。显式传 `filter` 或 `tags` 匹配根属性时，值用 `key=value`；VikingDB 在候选记录级过滤，按根属性筛选时可能漏掉命中的 L2 文件。
 
 ## 检索流程
 
@@ -95,7 +91,7 @@ VikingDB 纯过滤 Item 检索会分页扫描所有匹配成员，`limit` 只限
 | args | object | 否 | null | Item 聚合参数，例如 `{"aggregation":"sum"}`。省略时取 `max`。 |
 | events_time_decay_protection | str \| null | 否 | null | 不传或传 `null` 关闭衰减；传 `"0"` 立即衰减；传 `"7d"` 等时长则在保护期内保持原分，之后衰减。支持非负整数 `Xm`/`Xh`/`Xd` |
 | context_type | str \| List[str] | 否 | None | 限定一个或多个 `ContextType` 取值：`memory`、`resource` 或 `skill` |
-| tags | List[str] | 否 | None | 显式检索标签，必须是严格的 `k=v` 格式。多个 tags 之间是 AND 关系，结果必须同时包含所有请求的标签 |
+| tags | List[str] | 否 | None | 显式检索标签，格式为 `key=value`；保留输入大小写。多个 tags 之间是 AND 关系 |
 | limit | int | 否 | 10 | 最大返回结果数 |
 | node_limit | int | 否 | None | 可选 HTTP 别名；如果提供，会覆盖 limit |
 | score_threshold | float | 否 | None | 最低相关性分数阈值 |
@@ -140,6 +136,7 @@ class MatchedContext:
     context_type: ContextType        # "resource"、"memory" 或 "skill"
     level: int                       # 层级 (0=L0, 1=L1, 2=L2)
     abstract: str                    # L0 内容
+    size: Optional[int]              # 命中文件的字节数；未知时为 null
     overview: Optional[str]          # L1 概览（非叶子节点时可选）
     category: str                    # 分类
     score: float                     # 相关性分数，尺度取决于检索流程
@@ -150,6 +147,8 @@ class MatchedContext:
 ```
 
 `score` 并非总在 `[0, 1]` 内，其尺度取决于后端、metric 和后处理。运行时 metric、纯 dense 尺度及其适用范围见 [observer.vikingdb](18-observer.md#observer-vikingdb)。
+
+list 模式的 `find`/`search` 从索引的 `description` 元数据（`{"file_info":{"size":123}}`）返回 `size`，检索时不读取文件。大小统一采用存储的 `stat.size`，启用加密时包含加密存储开销。L0/L1 对应 `.abstract.md`/`.overview.md` 的大小；Item 根返回 `null`。旧记录或无效元数据返回 `null`，零字节有效。reindex 复用扫描得到的 stat 大小，缺失时补查 stat，为内容未变化的记录补齐或纠正大小；仅更新元数据，不重新计算向量。检索标签独立处理。
 
 #### 3. 使用示例
 
@@ -219,7 +218,7 @@ curl -X POST http://localhost:1933/api/v1/search/find \
     }'
 ```
 
-Tags 必须使用严格的 `k=v` 字符串。传入多个 tags 时，`find()` 会要求全部命中；上面的例子只返回显式检索标签同时包含 `env=prod` 和 `team=search` 的上下文。
+Tags 使用 `key=value` 字符串并保留输入大小写。传入多个 tags 时，`find()` 会要求全部命中；上面的例子只返回显式检索标签同时包含 `env=prod` 和 `team=search` 的上下文。
 
 完整索引记录写回或显式标签字段更新时，会丢弃存储中的遗留非法标签。读取只过滤非法标签，不修改存储。如需修复已知受影响的文件或目录，同时保留合法标签且不重新生成向量，可调用 `POST /api/v1/content/set_tags`，请求体为 `{"uri": "<affected-uri>", "tags": [], "mode": "append"}`。仅在需要同时修复目录后代时添加 `"recursive": true`。`default` 等裸值会被移除，不会通过猜测键名进行转换。
 
@@ -444,7 +443,7 @@ ov find "红色海报风格" --image ./poster.png --uri "viking://resources/imag
 | events_time_decay_protection | str \| null | 否 | null | 不传或传 `null` 关闭衰减；传 `"0"` 立即衰减；传 `"7d"` 等时长则在保护期内保持原分，之后衰减。支持非负整数 `Xm`/`Xh`/`Xd` |
 | args | Dict | 否 | null | `search_type="keywords"` 且 `mode="list"` 时的高级引擎参数，以及 Item 模式下的 `aggregation`。关键词支持 `bm25_k1`（float，> 0）、`bm25_b`（float，`[0, 1]`）、`post_process_input_limit`（int，有效 `limit`/`node_limit` 到 `2000000`）。未知 key 会被拒绝 |
 | context_type | str \| List[str] | 否 | None | 限定一个或多个 `ContextType` 取值：`memory`、`resource` 或 `skill` |
-| tags | List[str] | 否 | None | 显式检索标签，必须是严格的 `k=v` 格式。多个 tags 之间是 AND 关系，结果必须同时包含所有请求的标签 |
+| tags | List[str] | 否 | None | 显式检索标签，格式为 `key=value`；保留输入大小写。多个 tags 之间是 AND 关系 |
 | limit | int | 否 | 10 | 普通 list 检索为每条规划查询的结果上限，总数可能超过此值；Item 模式为分类前的总 Item 数上限 |
 | node_limit | int | 否 | None | 可选 HTTP 别名；如果提供，会覆盖 limit |
 | score_threshold | float | 否 | None | 最低相关性分数阈值 |
@@ -744,7 +743,7 @@ Agent 插件每轮注入上下文时，过去需要按类型逐个检索、再�
 | `quotas` | object | None | 各桶首轮条数上限，总和即候选上限；某个桶用不满的名额会让给其他桶剩余的最佳命中，`0` 表示关闭该桶。键取 `events`/`entities`/`preferences`/`experiences`/`resources`/`skills`。显式传入后忽略 `limit` |
 | `purpose` | `chat` \| `coding` | None | 按下表的分类配额启用六域分桶采样；仅在未显式传 `quotas` 时生效 |
 | `detail` | `abstract` \| `overview` \| `full` \| object | None | 为每条结果请求同一个起始档和最高档；请求档不可用或装不进预算时仍逐档退档而不截断。省略时按类别取默认档（见下）。也可传按类别的对象，如 `{"events":"overview","preferences":"abstract"}`，未列出的类别仍取默认档。`"auto"` 是已废弃的写法，等价于省略 |
-| `dedup_turns` | int | 0 | 跨轮冷却轮数，需要 `session_id`；账本存在 `{session_uri}/.recall_log.json` |
+| `dedup_turns` | int | 0 | 冷却窗口，按该会话的召回次数计算（共享流程每次用户提问召回一次）：某次召回返回的 URI 在接下来 N 次召回中跳过；需要 `session_id`；账本存在 `{session_uri}/.recall_log.json` |
 | `exclude_uris` | string[] | [] | 无状态去重兜底，最多 200 条，与 `dedup_turns` 取并集。目录 URI 会排除整棵子树；只想排除已返回的目录节点本身时，回传它的 `.abstract.md` 和 `.overview.md` URI；`dedup_turns` 只冷却原样返回过的 URI |
 | `peer_scope` | `actor` \| `all` | `all` | `actor` 排除其他 peer，但仍保留全局、User 自有和当前 Actor Peer 内容 |
 | `other_peer_penalty` | number \| object | 按类型默认值 | 对其他 peer 结果施加的分数折损 |
@@ -888,6 +887,10 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 
 `grep()` 方法在文件系统中执行正则表达式匹配搜索，用于查找包含特定模式的文件和内容行。与语义搜索不同，grep 是精确的模式匹配。
 
+每条命中默认包含 `size`，表示完整文件内容的字节数，而非匹配行或已扫描部分的大小。加密文件使用解密后的字节数，内容过滤前计算；同一文件的多条命中携带相同大小。大小不可用时返回 `null`，旧版服务可能省略字段，不能将未知大小当作空文件。
+
+HTTP API、Python/TypeScript/Go SDK 和 CLI JSON 输出保留该字段。CLI 表格输出显示 `size: 16384 bytes`，MCP 在每个文件标题旁显示一次 `(size=16384 bytes)`；大小未知时，文本输出省略大小提示。Agent 可以据此选择全文读取或使用 `read` 的按行 `offset`/`limit` 局部读取。字节数不是 token 数，也不保证局部读取会减少底层存储 I/O。
+
 **处理流程**：
 1. 从指定 URI 开始遍历文件系统
 2. 对每个文件内容进行正则表达式匹配
@@ -976,6 +979,7 @@ results = client.grep(
 print(f"Found {results['count']} matches")
 for match in results['matches']:
     print(f"  {match['uri']}:{match['line']}")
+    print(f"    file size (bytes): {match.get('size')}")
     print(f"    {match['content']}")
 ```
 
@@ -1042,6 +1046,7 @@ HTTP `POST /api/v1/search/grep` 在不做过滤时可传 `include_tags: true` �
       {
         "uri": "viking://resources/docs/auth.md",
         "line": 15,
+        "size": 16384,
         "content": "User authentication is handled by...",
         "before_context": [
           {

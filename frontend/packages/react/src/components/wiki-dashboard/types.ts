@@ -109,6 +109,7 @@ export type WikiDashboardProps = WikiDashboardCommonProps &
         data?: WikiDirectoryData;
         onOpenUri?: (uri: string) => void;
         onOpenDashboard?: (uri: string) => void;
+        onRepairFile?: (uri: string) => void | Promise<void>;
         onEditConflict?: never;
         /** Omitted or empty actions hide the row's action area. */
         defineActions?: (uri: string) => readonly WikiDashboardAction[];
@@ -118,6 +119,7 @@ export type WikiDashboardProps = WikiDashboardCommonProps &
         data?: WikiFileData;
         onOpenUri?: () => void;
         onOpenDashboard?: never;
+        onRepairFile?: never;
         /** Edits pending conflicts. Pass null to disable editing, or omit for file navigation. */
         onEditConflict?: ((conflict: WikiConflict) => void) | null;
         /** Hosts choose actions, including how they vary by conflict state. */

@@ -27,6 +27,38 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it("submits a full backup without polling or downloading", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          status: "ok",
+          result: { task_id: "backup", status: "accepted" },
+        }),
+        {
+          status: 202,
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
+    );
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    expect(await client.backupFullOVPack({ maxPartSize: 2048 })).toEqual({
+      task_id: "backup",
+      status: "accepted",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(String(url)).toBe("https://example.com/api/v1/pack/backup");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      full: true,
+      wait: false,
+      max_part_size: 2048,
+    });
+  });
+
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
@@ -362,6 +394,7 @@ describe("OpenVikingClient", () => {
     await client.write("resources/demo.md", "", {
       resolveConflicts: true,
       useSnapshot: true,
+      expectedTimestampVersion: 0,
     });
 
     expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body))).toEqual({
@@ -369,6 +402,7 @@ describe("OpenVikingClient", () => {
       content: "",
       resolve_conflicts: true,
       use_snapshot: true,
+      expected_timestamp_version: 0,
     });
   });
 
@@ -396,6 +430,7 @@ describe("OpenVikingClient", () => {
           content: "hello",
           mode: "upsert",
           expectedSha256: "a".repeat(64),
+          expectedTimestampVersion: 0,
           tags: ["team=search"],
           tagMode: "append",
           acl: {
@@ -426,6 +461,7 @@ describe("OpenVikingClient", () => {
         content: "hello",
         mode: "upsert",
         expected_sha256: "a".repeat(64),
+        expected_timestamp_version: 0,
         tags: ["team=search"],
         tag_mode: "append",
         acl: {
@@ -905,6 +941,11 @@ describe("OpenVikingClient", () => {
       expect(JSON.parse(String(init?.body))).toEqual({
         uri: "viking://resources/docs",
         include_vectors: true,
+      });
+      fetcher.mockResolvedValueOnce(new Response("backup"));
+      await client.backupOVPack(output);
+      expect(JSON.parse(String(fetcher.mock.lastCall?.[1]?.body))).toEqual({
+        include_vectors: false,
       });
 
       // Multi-part bundle export + auto-detected bundle import.

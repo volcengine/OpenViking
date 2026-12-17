@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { TaskTrackingProvider } from '../../shared/task-tracking/context.js';
 import type { TaskService } from '../../shared/task-tracking/types.js';
 import type { Locale } from '../../shared/locale.js';
+import type { NotificationItem } from '../../shared/primitives/notification/types.js';
 import { ConsoleTaskNotifications } from './task-notifications.js';
 import { ConsoleTrackedTasks } from './tracked-tasks.js';
 import type {
@@ -48,6 +49,12 @@ export interface TaskNoticeCenterProps {
   service?: TaskService;
   /** Host-discovered tasks to poll across child routes. */
   trackedTasks?: readonly ConsoleTrackedTaskReference[];
+  /** 宿主注入的非任务通知（如全局请求报错），与任务通知共享同一堆叠容器。 */
+  extraNotices?: readonly NotificationItem[];
+  /** 关闭宿主注入通知时的回调。 */
+  onRemoveExtraNotice?: (_id: string) => void;
+  /** 宿主翻译刷新版本号；远端词条异步到达时递增以重放通知。 */
+  translationRevision?: number;
   /**
    * 子树。传函数时拿到登记句柄，功能据此把任务登记进来；未挂调度中心时句柄为空。
    * The subtree. Passing a function hands over the registration handle so features can register
@@ -73,6 +80,9 @@ export function TaskNoticeCenter({
   notificationStyle = 'native',
   service,
   trackedTasks,
+  extraNotices,
+  onRemoveExtraNotice,
+  translationRevision,
   children,
 }: TaskNoticeCenterProps) {
   const [handle, setHandle] = useState<ConsoleTaskTrackingHandle>();
@@ -98,6 +108,11 @@ export function TaskNoticeCenter({
             notificationStyle={notificationStyle}
             {...(onOpenUri ? { onOpenMemoryUri: onOpenUri } : {})}
             {...(notices ? { notices } : {})}
+            {...(extraNotices ? { extraNotices } : {})}
+            {...(onRemoveExtraNotice ? { onRemoveExtraNotice } : {})}
+            {...(translationRevision !== undefined
+              ? { translationRevision }
+              : {})}
             onTaskTrackingChange={register}
           />
           {/* 传函数时交出句柄；普通节点照常渲染，宿主可自行通过 children 函数取句柄。 */}

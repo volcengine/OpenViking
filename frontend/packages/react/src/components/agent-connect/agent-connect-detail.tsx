@@ -55,7 +55,9 @@ export function AgentConnectDetailView({
   const integration = i18next.t('access', '接入');
   const title = selected.name.endsWith(integration)
     ? selected.name
-    : `${selected.name} ${integration}`;
+    : i18next.t('agent_connect_setup_title', '{name} 接入', {
+        name: selected.name,
+      });
 
   return (
     <section className="ov-agent-connect__detail" aria-label={title}>

@@ -1275,7 +1275,7 @@ class ExtractLoop:
         inaccessible: set[str] = set()
         for uri in sorted(directories):
             try:
-                stat = await fs.stat(uri, ctx=ctx, skip_count=True, include_vector_fields=False)
+                stat = await fs.stat_raw(uri, ctx=ctx)
                 present.add(uri)
                 if stat.get("isDir"):
                     physical[uri] = await memory_directory_entries(fs, uri, ctx)

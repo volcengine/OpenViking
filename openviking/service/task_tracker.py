@@ -46,6 +46,7 @@ from openviking.service.task_domain import (
     WorkState,
     WorkSummary,
     project_work_error,
+    resolve_task_error_code,
     sanitize_error,
     sanitize_task_result,
     task_failure_to_error,
@@ -94,6 +95,7 @@ _CANCELLABLE_TASK_TYPES = {
     "session_commit",
     "admin_reindex",
     "snapshot_restore_reindex",
+    "compile_target_tag",
 }
 _IDENTITY_CLEANUP_TASK_TYPES = {"account_delete", "user_delete"}
 _CANCEL_POLL_INTERVAL = 30
@@ -341,6 +343,9 @@ class TaskTracker:
         self._cleanup_task: Optional[asyncio.Task[Any]] = None
         # Bound after Compile storage initialization; shares the cleanup clock and batch size.
         self.compile_history_cleanup: Optional[Callable[..., Awaitable[int]]] = None
+        self.compile_oneoff_cleanup: Optional[
+            Callable[[tuple[DeletedTask, ...]], Awaitable[None]]
+        ] = None
         self.pack_artifact_cleanup: Optional[Callable[[DeletedTask], Awaitable[None]]] = None
         self._cancel_poll_task: Optional[asyncio.Task[Any]] = None
         self._work_index = TaskWorkIndex()
@@ -556,6 +561,11 @@ class TaskTracker:
                 deleted.account_id,
                 deleted.user_id,
             )
+        if self.compile_oneoff_cleanup is not None and result.deleted:
+            try:
+                await self.compile_oneoff_cleanup(result.deleted)
+            except Exception:
+                logger.exception("[TaskTracker] Compile one-off snapshot cleanup error")
         return result
 
     async def create(
@@ -777,11 +787,23 @@ class TaskTracker:
         await self._emit_terminal(task_id, account_id, user_id, mutation)
 
     async def _emit_terminal(self, task_id, account_id, user_id, mutation):
-        # Store metadata describes a committed aggregate transition, without
-        # another status query. Waiters still confirm durable terminal state.
-        if mutation.task_terminal_status not in TERMINAL_TASK_STATUSES:
+        # Store metadata carries the committed terminal snapshot, avoiding an
+        # extra store read while waiters still confirm durable terminal state.
+        task = mutation.terminal_task
+        if task is None or task.status not in TERMINAL_TASK_STATUSES:
             return
         self._notify_waiters(task_id, account_id, user_id)
+        from openviking.observability.events import try_publish_event
+
+        payload: Dict[str, Any] = {
+            "task_type": task.task_type,
+            "status": task.status.value,
+            "end_to_end_duration_seconds": max(0.0, task.updated_at - task.created_at),
+        }
+        if task.status == TaskStatus.FAILED:
+            payload["error_code"] = resolve_task_error_code(task, default="UNKNOWN")
+        try_publish_event("task.terminal", payload)
+
         from openviking.observability.reporting.runtime import is_reporting_enabled
 
         if not is_reporting_enabled():
@@ -789,7 +811,7 @@ class TaskTracker:
         try:
             from openviking.observability.reporting.facts import emit_terminal
 
-            emit_terminal(await self.get(task_id, account_id=account_id, user_id=user_id))
+            emit_terminal(task)
         except Exception:
             logger.warning("Task terminal telemetry could not be projected")
 

@@ -1,6 +1,6 @@
 import { useRenderErrors } from './labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
-import { ChatMessageList } from '@ark-design/ui/message-list';
+import { ChatMessageList } from '@openviking/agentic-ui/message-list';
 import type { Locale } from '../../shared/locale.js';
 
 import { toRenderItems, type VikingBotRenderItem } from './ark-adapter.js';
@@ -24,7 +24,9 @@ const estimateSize = (item: VikingBotRenderItem) => {
   if (!message) return 96;
   if (message.role === 'system') return 56;
   const textLength = message.parts.reduce(
-    (total, part) => total + (part.type === 'text' ? part.text.length : 0),
+    (total, part) =>
+      total +
+      (part.type === 'text' ? (part.displayText ?? part.text).length : 0),
     0,
   );
   const activityCount = message.parts.filter(

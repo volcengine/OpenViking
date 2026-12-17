@@ -9,8 +9,8 @@ import type {
   FileViewerState,
   ViewerHandle,
   ViewerViewModeOption,
-} from '@ark-design/ui/file-viewer/core';
-import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
+} from '@openviking/agentic-ui/file-viewer/core';
+import type { MarkdownAdapterOptions } from '@openviking/agentic-ui/file-viewer/adapters/markdown';
 import type { DirectoryLinkMode } from './file-preview-adapters.js';
 
 import { FilePreviewMedia, mediaKind } from './file-preview-media.js';

@@ -51,14 +51,14 @@ class ReindexProcessor(DequeueHandlerBase):
         if msg.lock_handoff is not None:
 
             async def requests():
-                stat = await self._viking_fs.stat(msg.uri, ctx=ctx, skip_count=True)
+                stat = await self._viking_fs.stat_raw(msg.uri, ctx=ctx)
                 kind = "tree" if stat.get("isDir", stat.get("is_dir")) else "exact"
                 return [{"path": self._viking_fs._uri_to_path(msg.uri, ctx=ctx), "kind": kind}]
 
             return await adopt_or_reacquire(
                 agfs, msg.lock_handoff, ctx=ctx, fallback_requests=requests
             )
-        stat = await self._viking_fs.stat(msg.uri, ctx=ctx, skip_count=True)
+        stat = await self._viking_fs.stat_raw(msg.uri, ctx=ctx)
         acquire = (
             agfs.pathlock_acquire_tree
             if stat.get("isDir", stat.get("is_dir"))

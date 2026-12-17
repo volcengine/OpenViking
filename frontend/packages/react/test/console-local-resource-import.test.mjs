@@ -92,7 +92,7 @@ test('the add-resource quick action describes the local upload flow available in
     );
     assert.match(
       await actionTooltip(),
-      /Run the command by itself or with only a local path to open the Local upload page and choose files or folders/,
+      /Running the command directly or passing only a local path opens the "Local Upload" page, where you can select a file or folder/,
     );
     await host.execute('ov help');
     assert.match(

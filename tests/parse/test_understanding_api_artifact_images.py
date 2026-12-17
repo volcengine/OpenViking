@@ -1,3 +1,4 @@
+import asyncio
 import json
 import zipfile
 from pathlib import Path
@@ -17,6 +18,7 @@ from openviking.parse.image_rewrite import (
 from openviking.parse.output import LocalParseOutputStore, read_artifact_manifest
 from openviking.parse.parsers.markdown import MarkdownParser
 from openviking.parse.understanding_api import UnderstandingAPI
+from openviking_cli.exceptions import InvalidArgumentError
 
 
 class _FakeVikingFS:
@@ -125,7 +127,7 @@ async def test_unpack_artifact_writes_image_mapping_sidecar(tmp_path: Path):
         archive.writestr("artifact/Ov测试_1.md", "![image](Ov测试_1_img1.png)\n")
         archive.writestr("artifact/Ov测试_1_img1.png", b"png")
         archive.writestr(
-            f"artifact/{IMAGE_MAPPINGS_FILENAME}",
+            "artifact/.IMAGE_MAPPINGS.JSON",
             '{"untrusted.md":{"bad.png":"bad.png"}}',
         )
 
@@ -137,6 +139,7 @@ async def test_unpack_artifact_writes_image_mapping_sidecar(tmp_path: Path):
     assert artifact_ref.root == "viking://temp/artifact"
     assert artifact_ref.resource_rel == "resource"
     sidecar_uri = f"{artifact_ref.root}/resource/{IMAGE_MAPPINGS_FILENAME}"
+    assert f"{artifact_ref.root}/resource/.IMAGE_MAPPINGS.JSON" not in fake_fs.files
     assert json.loads(fake_fs.files[sidecar_uri]) == {
         "Ov测试_1.md": {"Ov测试_1_img1.png": "Ov测试_1_img1.png"}
     }
@@ -144,7 +147,9 @@ async def test_unpack_artifact_writes_image_mapping_sidecar(tmp_path: Path):
 
 
 @pytest.mark.asyncio
-async def test_unpack_artifact_cleans_temp_on_failure(tmp_path: Path):
+async def test_unpack_artifact_cleans_temp_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     invalid_zip = tmp_path / "invalid.zip"
     invalid_zip.write_bytes(b"not-a-zip")
     fake_fs = _FakeVikingFS()
@@ -155,8 +160,34 @@ async def test_unpack_artifact_cleans_temp_on_failure(tmp_path: Path):
         pytest.raises(zipfile.BadZipFile),
     ):
         await api._unpack_zip_to_temp_dir(invalid_zip, "resource")
-
     assert fake_fs.deleted_temps == ["viking://temp/artifact"]
+
+    # Cancellation during async writes still cleans up the temp artifact.
+    valid_zip = tmp_path / "valid.zip"
+    with zipfile.ZipFile(valid_zip, "w") as archive:
+        archive.writestr("content.md", "ok")
+
+    async def cancel_write(_uri, _content):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(fake_fs, "write_file_bytes", cancel_write)
+    with (
+        patch("openviking.parse.understanding_api.get_viking_fs", return_value=fake_fs),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await UnderstandingAPI.import_artifact(valid_zip)
+    assert len(fake_fs.deleted_temps) == 2
+
+    # Empty packages (only sidecar metadata) are rejected before creating output.
+    empty_zip = tmp_path / "empty.zip"
+    with zipfile.ZipFile(empty_zip, "w") as archive:
+        archive.writestr(IMAGE_MAPPINGS_FILENAME, "{}")
+    output = tmp_path / "output"
+    with pytest.raises(InvalidArgumentError, match="no non-empty content files"):
+        await UnderstandingAPI.import_artifact(
+            empty_zip, parse_output_store=LocalParseOutputStore(str(output))
+        )
+    assert not list(output.iterdir())
 
 
 @pytest.mark.asyncio

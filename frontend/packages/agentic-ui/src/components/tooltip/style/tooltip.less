@@ -1,0 +1,40 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) 'token.less';
+
+.@{agentic-prefix}-tooltip-tooltip-1 {
+  z-index: 10000;
+  width: fit-content;
+  transform-origin: --radix-tooltip-content-transform-origin;
+  border-radius: @agentic-tooltip-1-border-radius;
+  background-color: var(--color-bg-1);
+  padding-inline: calc(0.25rem * 3);
+  padding-block: calc(0.25rem * 1.5);
+  font-size: @agentic-tooltip-1-font-size;
+  line-height: var(--agentic-internal-leading, 1.333333);
+  text-wrap: balance;
+  --agentic-internal-drop-shadow-size: drop-shadow(
+    0 1px 2px
+      var(
+        --agentic-internal-drop-shadow-color,
+        color-mix(in srgb, var(--color-text-1) 15%, transparent)
+      )
+  );
+  --agentic-internal-drop-shadow: drop-shadow(
+    @agentic-tooltip-shadow-geometry-1
+      color-mix(in srgb, var(--color-black) 15%, transparent)
+  );
+  filter: ~"var(--agentic-internal-blur,)" ~"var(--agentic-internal-brightness,)"
+    ~"var(--agentic-internal-contrast,)" ~"var(--agentic-internal-grayscale,)"
+    ~"var(--agentic-internal-hue-rotate,)" ~"var(--agentic-internal-invert,)"
+    ~"var(--agentic-internal-saturate,)" ~"var(--agentic-internal-sepia,)"
+    ~"var(--agentic-internal-drop-shadow,)";
+}
+.@{agentic-prefix}-tooltip-tooltip-3 {
+  z-index: 10000;
+  width: calc(0.25rem * 2.5);
+  height: calc(0.25rem * 2.5);
+  fill: var(--color-bg-1);
+}

@@ -201,7 +201,7 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
 
     async def rebuild(_self, *, uri, mode, run):
         assert mode == "vectors_only"
-        assert run.ingest_options.search_tags == ["team=search", "env=prod"]
+        assert run.ingest_options.search_tags == ["Team=Search", "env=prod"]
         assert run.ingest_options.search_tag_mode == "append"
         await embedding.enqueue(
             EmbeddingMsg(message="source", context_data={"uri": uri, "account_id": ctx.account_id})
@@ -263,17 +263,24 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_reindex_rfv_skips_complete_file_without_enqueue_or_second_read(monkeypatch):
+@pytest.mark.parametrize(
+    "description", [None, "legacy skill description", '{"file_info":{"size":109}}']
+)
+async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypatch, description):
     from unittest.mock import AsyncMock
 
+    from openviking.core.index_metadata import file_size_from_metadata
     from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
     from openviking.utils.content_hash import content_md5
 
     uri = "viking://resources/demo.md"
     body = b"same body"
+    # Encrypted storage can report a size different from the decrypted body length.
+    stored_size = 109
 
     class FakeFS:
-        stat = AsyncMock(return_value={"isDir": False})
+        stat = AsyncMock(return_value={"isDir": False, "size": stored_size})
+        stat_raw = stat
         read_file_bytes = AsyncMock(return_value=body)
 
     class FakeDB:
@@ -289,6 +296,7 @@ async def test_reindex_rfv_skips_complete_file_without_enqueue_or_second_read(mo
                     "uri": uri,
                     "level": 2,
                     "md5": content_md5(body),
+                    "description": description,
                 }
             }
 
@@ -305,7 +313,9 @@ async def test_reindex_rfv_skips_complete_file_without_enqueue_or_second_read(mo
     )
     counters = _ReindexCounters()
 
-    await ReindexExecutor()._reindex_rfv(
+    executor = ReindexExecutor()
+    executor._enqueue_reindex_embedding = AsyncMock(return_value=True)
+    await executor._reindex_rfv(
         uri=uri,
         mode="vectors_only",
         context_type="resource",
@@ -316,7 +326,88 @@ async def test_reindex_rfv_skips_complete_file_without_enqueue_or_second_read(mo
     resource_processor._enqueue_index_actions.assert_not_awaited()
     service.viking_fs.read_file_bytes.assert_awaited_once_with(uri, ctx=ctx)
     assert counters.scanned_records == 1
-    assert counters.rebuilt_records == 0
+    if file_size_from_metadata(description) == stored_size:
+        executor._enqueue_reindex_embedding.assert_not_awaited()
+        assert counters.rebuilt_records == 0
+    else:
+        executor._enqueue_reindex_embedding.assert_awaited_once()
+        msg = executor._enqueue_reindex_embedding.await_args.args[0]
+        assert msg.action.value == "update_fields"
+        assert msg.record_ids == ["file-l2"]
+        assert msg.field_modes == {}
+        assert file_size_from_metadata(msg.update_fields["description"]) == stored_size
+        assert counters.rebuilt_records == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tag_mode", ["replace", "append", "clear"])
+async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag_mode):
+    from openviking.core.index_metadata import deserialize_index_metadata, file_size_from_metadata
+    from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
+    from openviking.storage.collection_schemas import TextEmbeddingHandler
+    from openviking.utils.content_hash import content_md5
+    from openviking.utils.ingest_options import IngestOptions
+    from openviking.utils.resource_processor import ResourceProcessor
+
+    uri, body = "viking://resources/demo.md", b"same body"
+    stored_size = 109
+    record = {
+        "id": "file-l2",
+        "uri": uri,
+        "level": 2,
+        "account_id": "test",
+        "context_type": "resource",
+        "md5": content_md5(body),
+        "description": '{"file_info":{"format":"md"},"other":{"version":1}}',
+        "search_tags": ["team=old", "env=prod"],
+        "vector": [0.1, 0.2],
+    }
+    queue = SimpleNamespace(enqueue=AsyncMock(return_value="queued"))
+    db = SimpleNamespace(
+        is_closing=False,
+        get_reindex_inventory_under_uri=AsyncMock(return_value={"file-l2": record}),
+        enqueue_embedding_msg=queue.enqueue,
+        get_strict=AsyncMock(return_value=[record]),
+        upsert=AsyncMock(return_value="file-l2"),
+    )
+    fs = SimpleNamespace(
+        stat_raw=AsyncMock(return_value={"isDir": False, "size": stored_size}),
+        read_file_bytes=AsyncMock(return_value=body),
+    )
+    service = SimpleNamespace(
+        viking_fs=fs, vikingdb_manager=db, _resource_processor=ResourceProcessor(db)
+    )
+    monkeypatch.setattr("openviking.service.reindex_executor.get_service", lambda: service)
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.get_queue_manager",
+        lambda: SimpleNamespace(EMBEDDING="embedding", get_queue=lambda *a, **kw: queue),
+    )
+    ctx = RequestContext(UserIdentifier(account_id="test", user_id="alice"), role=Role.ROOT)
+    counters = _ReindexCounters()
+    run = _make_reindex_run(ctx, counters)
+    run.ingest_options = IngestOptions.from_search_tags(["team=new"], mode=tag_mode)
+    await ReindexExecutor()._reindex_rfv(
+        uri=uri, mode="vectors_only", context_type="resource", recursive=False, run=run
+    )
+    queue.enqueue.assert_awaited_once()
+    msg = queue.enqueue.await_args.args[0]
+    assert set(msg.update_fields) == {"description", "search_tags"}
+    assert msg.initial_fields["uri"] == uri
+    await TextEmbeddingHandler(db).write_embedding(msg)
+    db.get_strict.assert_awaited_once()
+    db.upsert.assert_awaited_once()
+    written = db.upsert.await_args.args[0]
+    expected_tags = {
+        "clear": [],
+        "append": ["team=new", "env=prod"],
+        "replace": ["team=new"],
+    }
+    assert file_size_from_metadata(written["description"]) == stored_size
+    assert written["search_tags"] == expected_tags[tag_mode]
+    assert deserialize_index_metadata(written["description"])["other"] == {"version": 1}
+    assert written["id"] == record["id"] and written["vector"] == record["vector"]
+    assert counters.rebuilt_records == 1
+    fs.read_file_bytes.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -381,6 +472,7 @@ async def test_reindex_memory_semantic_request_survives_write_deduplication(monk
     )
     fs = SimpleNamespace(
         stat=AsyncMock(return_value={"isDir": True}),
+        stat_raw=AsyncMock(return_value={"isDir": True}),
         exists=AsyncMock(return_value=True),
         tree=AsyncMock(return_value=[{"uri": root + "/live.md", "isDir": False}]),
         read_file=AsyncMock(side_effect=NotFoundError(root)),
@@ -514,7 +606,11 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
         async def exists(self, uri, ctx=None):
             return True
 
-        async def stat(self, uri, ctx=None, skip_count=True):
+        async def stat(self, uri, ctx=None, *, extra_fields=None):
+            del extra_fields
+            return {"isDir": False}
+
+        async def stat_raw(self, uri, ctx=None):
             return {"isDir": False}
 
     seen = {}
@@ -616,6 +712,7 @@ async def test_reindex_memory_vectors_preserves_live_sources_and_cleans_orphans(
     fs = SimpleNamespace(
         exists=AsyncMock(side_effect=lambda uri, **kw: uri == root or uri in sources),
         stat=AsyncMock(return_value={"isDir": True}),
+        stat_raw=AsyncMock(return_value={"isDir": True}),
         tree=tree,
         read_file=read,
     )
@@ -709,7 +806,7 @@ async def test_reindex_user_namespace_partitions_memory_skill_and_resource(monke
             if recursive and record["uri"].startswith(uri + "/")
         }
 
-    fs = SimpleNamespace(stat=stat, ls=AsyncMock(side_effect=listing))
+    fs = SimpleNamespace(stat=stat, stat_raw=stat, ls=AsyncMock(side_effect=listing))
     db = SimpleNamespace(get_reindex_inventory_under_uri=AsyncMock(side_effect=inventory))
     monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
@@ -767,6 +864,7 @@ async def test_reindex_global_namespace_partitions_user_and_resources(monkeypatc
     }
     fs = SimpleNamespace(
         stat=AsyncMock(return_value={"isDir": True}),
+        stat_raw=AsyncMock(return_value={"isDir": True}),
         ls=AsyncMock(side_effect=lambda uri, **kw: children[uri]),
     )
     db = SimpleNamespace(get_reindex_inventory_under_uri=AsyncMock(return_value={}))

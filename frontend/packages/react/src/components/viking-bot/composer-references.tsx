@@ -4,7 +4,7 @@ import { Button } from '../../shared/primitives/button/button.js';
 import type { Locale } from '../../shared/locale.js';
 import { createContext, useContext } from 'react';
 import type { RefObject } from 'react';
-import type { SenderInstance } from '@ark-design/ui/sender';
+import type { SenderInstance } from '@openviking/agentic-ui/sender';
 
 import { useViewActive } from '../../shared/view-activity.js';
 import type {

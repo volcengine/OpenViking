@@ -313,7 +313,9 @@ test("a gateway's login page in place of the server's answer queues the turn unt
   });
 });
 
-test("a transcript that cannot be read acknowledges nothing", async (t) => {
+// chmod only toggles the read-only bit on Windows (libuv src/win/fs.c), so a
+// mode cannot make the transcript unreadable there.
+test("a transcript that cannot be read acknowledges nothing", { skip: process.platform === "win32" && "chmod cannot revoke read access on Windows" }, async (t) => {
   await withFlow(t, {}, async ({ run, say, calls, transcript, sentTexts }) => {
     say("user", "one");
     chmodSync(transcript, 0o000);

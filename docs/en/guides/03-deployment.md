@@ -435,7 +435,7 @@ curl http://localhost:1933/health
 
 # Readiness
 curl http://localhost:1933/ready
-# {"status":"ready","checks":{"agfs":{"status":"ok","checks":{"filesystem":"ok","multiwrite_sync":"not_supported"}},"vectordb":"ok","api_key_manager":"ok","embedding":"ok","ollama":"not_configured"}}
+# {"status":"ready","checks":{"agfs":{"status":"ok","checks":{"filesystem":"ok"}},"vectordb":"ok","api_key_manager":"ok","embedding":"ok","ollama":"not_configured"}}
 ```
 
 Use `/health` for Kubernetes liveness probes and `/ready` for readiness probes. See the [System API](../api/07-system.md) for the individual checks.

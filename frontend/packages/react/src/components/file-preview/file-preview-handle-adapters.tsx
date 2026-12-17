@@ -3,10 +3,10 @@ import type {
   FileViewerCoreProps,
   ViewerHandle,
   ViewerViewModeOption,
-} from '@ark-design/ui/file-viewer/core';
+} from '@openviking/agentic-ui/file-viewer/core';
 import { useCallback, useRef } from 'react';
 
-import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
+import type { MarkdownAdapterOptions } from '@openviking/agentic-ui/file-viewer/adapters/markdown';
 
 import { createFilePreviewAdapterList } from './file-preview-adapters.js';
 import type {

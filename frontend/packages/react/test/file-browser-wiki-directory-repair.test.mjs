@@ -1,85 +1,71 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRef, useState } from 'react';
+import { EditorView } from '@codemirror/view';
+import { initI18n } from '@openviking/react/i18n';
 import {
   act,
   button,
   click,
-  fixture,
-  h,
-  mount,
-  ok,
-  rootUri,
   settle,
   target,
-  tree,
 } from './helpers/preview-native-dom.mjs';
-import { waitForEditor } from './helpers/preview-editor-dom.mjs';
+import { setEditor, waitForEditor } from './helpers/preview-editor-dom.mjs';
 import {
   body,
   documentBody,
+  fixed,
+  fixedSentence,
   pending,
 } from './helpers/wiki-conflict-editor-dom.mjs';
+import { file, mountDirectory } from './helpers/wiki-directory-repair.mjs';
 
-const directory = `${target}/nested`;
-const file = `${directory}/approvals.md`;
+test.before(() => initI18n('en'));
 
-async function mountDirectory(fileAccess, openDashboard = true, previewSlots) {
-  const browserRef = createRef();
-  const fetch = fixture(
-    target,
-    true,
-    ({ body: search, path, uri }) => {
-      if (path.endsWith('/fs/ls')) {
-        if (uri === rootUri)
-          return ok([
-            { uri: target, isDir: true, tags: ['compile_target=true'] },
-          ]);
-        if (uri === target) return ok([{ uri: directory, isDir: true }]);
-        if (uri === directory)
-          return ok([{ uri: file, isDir: false, tags: ['has_conflict=true'] }]);
-      }
-      if (path.endsWith('/fs/stat') && uri === file)
-        return ok({ isDir: false, access: fileAccess });
-      if (path.endsWith('/search/find'))
-        return ok({
-          resources:
-            search.target_uri === target || search.target_uri === directory
-              ? [{ uri: file, level: 2 }]
-              : [],
-        });
-      if (path.endsWith('/content/read') && uri === file)
-        return ok(
-          `${documentBody}\n<!-- CONFLICTS_CONTENT\n${JSON.stringify(pending)}\n-->`,
-        );
-    },
-    [{ to: target }],
-  );
-  function Browser() {
-    const [uri, setUri] = useState(target);
-    return tree(fetch, uri, {
-      acl: true,
-      previewSlots,
-      ref: browserRef,
-      defaultExpandedUri: target,
-      onUriChange: setUri,
-    });
-  }
-  const view = await mount(h(Browser));
-  if (openDashboard) {
-    await click(
-      view.container.querySelector('[role="tab"][data-key^="dashboard:"]'),
+test('directory repair focuses the first pending conflict in the latest body', async () => {
+  const { view, fetch, directoryRepair, setContent } =
+    await mountDirectory('write');
+  try {
+    const repairFile = directoryRepair();
+    assert.ok(repairFile);
+    setContent(
+      `${fixedSentence}\n${body}\n<!-- CONFLICTS_CONTENT\n${JSON.stringify(fixed)},\n${JSON.stringify(pending)}\n-->`,
     );
-    await settle();
-  }
-  const repair = () =>
-    view.container.querySelector(
-      'button[aria-label="Edit conflict: Approval policy differs"]',
+    await click(repairFile);
+    const editor = await waitForEditor(view.container);
+    const { selection, doc } = EditorView.findFromDOM(editor).state;
+    assert.equal(document.activeElement, editor);
+    assert.equal(selection.main.head, doc.line(2).from);
+    assert.deepEqual(
+      [...editor.querySelectorAll('.ov-file-preview__annotation-line')].map(
+        (line) => line.textContent,
+      ),
+      [body],
     );
-  const fileLink = () =>
-    view.container.querySelector('.ov-wiki-dashboard__file-link');
-  return { view, fetch, repair, fileLink, browserRef };
-}
+    assert.equal(fetch.countOf('/api/v1/content/write'), 0);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('directory repair preserves a draft when the latest Wiki source has changed', async () => {
+  const { view, fetch, directoryRepair, setContent } =
+    await mountDirectory('write');
+  try {
+    await click(directoryRepair());
+    const editor = await waitForEditor(view.container);
+    const draft = 'New local draft.';
+    await setEditor(editor, draft);
+    setContent(
+      `Other user edit.\n${documentBody}\n<!-- CONFLICTS_CONTENT\n${JSON.stringify(pending)}\n-->`,
+    );
+    await click(button('Save', view.container));
+    assert.equal(fetch.countOf('/api/v1/content/write'), 0);
+    assert.equal(EditorView.findFromDOM(editor).state.doc.toString(), draft);
+    assert.ok(view.container.querySelector('.cm-content'));
+  } finally {
+    await view.unmount();
+  }
+});
 
 test('a Wiki directory file opens its dashboard and edits its pending text', async () => {
   const { view, fetch, repair, fileLink } = await mountDirectory('write');

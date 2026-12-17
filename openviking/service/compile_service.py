@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ from openviking.concurrency import bounded_map
 from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH, validate_user_id
 from openviking.core.namespace import classify_uri, uri_parts
 from openviking.core.path_variables import resolve_path_variables
-from openviking.core.uri_validation import validate_request_viking_uri
+from openviking.core.uri_validation import matches_content_kind, validate_request_viking_uri
 from openviking.observability.log_safety import short_hash
 from openviking.pyagfs.exceptions import AGFSInternalError
 from openviking.server.identity import RequestContext, Role
@@ -48,6 +49,7 @@ from openviking.service.task_tracker import TaskRecord
 from openviking.storage.acl import AclAction
 from openviking.utils.path_safety import normalize_storage_target_uri
 from openviking_cli.exceptions import (
+    ConflictError,
     FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
@@ -152,7 +154,7 @@ class CompileCreateRequest(CompileInputs):
     """Save complete inputs under a caller-supplied configuration name unique to its creator within the account."""
 
     compile_name: CompileName = Field(
-        description="Case-sensitive name using Han characters, ASCII letters, digits, underscores or hyphens, with no leading hyphen. Maximum length: 64 characters for ASCII-only names, 32 for names containing Han characters.",
+        description="Case-sensitive name using Han characters, ASCII letters, digits, underscores or hyphens, with no leading hyphen. Spaces and full-width spaces are converted to underscores. Maximum length: 64 characters for ASCII-only names, 32 for names containing Han characters.",
     )
 
 
@@ -243,6 +245,11 @@ class CompileRequest(BaseModel):
 class CompileConfigUpdate(CompileCreateRequest):
     """Replace a named configuration while keeping its execution timestamps."""
 
+    expected_revision: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Reject a stale configuration revision with HTTP 409.",
+    )
     to: str | None = Field(
         default=None,
         min_length=1,
@@ -457,6 +464,7 @@ class CompileAPIClient:
             code,
             message,
             transient=response.status_code in {408, 425, 429} or response.status_code >= 500,
+            http_status=status,
         )
 
     @staticmethod
@@ -469,6 +477,12 @@ class CompileAPIClient:
                 f"Compile API returned an invalid response: {exc}",
                 transient=False,
             ) from exc
+
+
+def _config_revision(record: Mapping[str, Any]) -> str:
+    """Cover execution inputs and scheduling settings, excluding run progress and timestamps."""
+    settings = (execution_signature(record), record["auto_update"], record["update_schedule"])
+    return hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
 
 
 def _require_global_owner(args: Mapping[str, Any] | None, ctx: RequestContext) -> None:
@@ -1001,14 +1015,17 @@ class CompileService:
             and isinstance(failure, ExternalTaskError)
             and not isinstance(failure, ExternalTaskRetryExhaustedError)
             and not failure.transient
-            and failure.code
-            in {
-                "INVALID_ARGUMENT",
-                "NOT_FOUND",
-                "PERMISSION_DENIED",
-                "UNAUTHENTICATED",
-                "OperationConflict",
-            }
+            and (
+                failure.http_status in {401, 403}
+                or failure.code
+                in {
+                    "INVALID_ARGUMENT",
+                    "NOT_FOUND",
+                    "PERMISSION_DENIED",
+                    "UNAUTHENTICATED",
+                    "OperationConflict",
+                }
+            )
         )
         if external_task_id is None and (task.stage in {None, "queued"} or rejected):
             return ExternalTaskCancellation(None, outcome)
@@ -1046,7 +1063,7 @@ class CompileService:
         owner_user_id: str | None = None,
     ) -> dict[str, Any]:
         """Load the selected owner's config. An action of None checks ownership scope only."""
-        validate_compile_name(compile_name)
+        compile_name = validate_compile_name(compile_name)
         lifecycle = self._require_lifecycle()
         record = await lifecycle.get_config(
             ctx.account_id,
@@ -1075,7 +1092,11 @@ class CompileService:
             "last_triggered_slot",
             "next_triggered_slot",
         )
-        return {"compile_name": compile_name, **{key: record[key] for key in fields}}
+        return {
+            "compile_name": compile_name,
+            "revision": _config_revision(record),
+            **{key: record[key] for key in fields},
+        }
 
     async def get_config(self, compile_name: str, ctx: RequestContext) -> dict[str, Any]:
         return self._config_view(
@@ -1111,6 +1132,10 @@ class CompileService:
                 raise PermissionDeniedError(
                     "Only the configuration owner or its saved executor can update it"
                 )
+            if body.expected_revision is not None and body.expected_revision != _config_revision(
+                record
+            ):
+                raise ConflictError("Compile configuration changed. Read it again before updating.")
 
             if body.to is None:
                 body = body.model_copy(update={"to": record["to"]})
@@ -1222,10 +1247,10 @@ class CompileService:
         if scope == "account" and ctx.role != Role.ADMIN:
             raise PermissionDeniedError("Account Compile listing requires ADMIN")
         if compile_name is not None:
-            validate_compile_name(compile_name)
+            compile_name = validate_compile_name(compile_name)
         if cursor is not None:
             if scope == "user":
-                validate_compile_name(cursor)
+                cursor = validate_compile_name(cursor)
             elif ":" not in cursor:
                 raise InvalidArgumentError("Account Compile cursor must include an owner")
         lifecycle = self._require_lifecycle()
@@ -1399,7 +1424,7 @@ class CompileService:
             if uri in reuse_sources:
                 continue
             try:
-                stat = await self._fs.stat(uri, ctx, skip_count=True)
+                stat = await self._fs.stat(uri, ctx)
             except NotFoundError as exc:
                 raise NotFoundError(
                     uri,
@@ -1412,16 +1437,16 @@ class CompileService:
             if not stat.get("isDir"):
                 raise InvalidArgumentError(f"Compile source must be a directory: {uri}")
         if not reuse_skill:
-            skill_stat = await self._fs.stat(request.skill, ctx, skip_count=True)
+            skill_stat = await self._fs.stat(request.skill, ctx)
             if not skill_stat.get("isDir"):
                 raise InvalidArgumentError("skill must resolve to a Skill directory or SKILL.md")
-            skill_file = await self._fs.stat(f"{request.skill}/SKILL.md", ctx, skip_count=True)
+            skill_file = await self._fs.stat(f"{request.skill}/SKILL.md", ctx)
             if skill_file.get("isDir"):
                 raise InvalidArgumentError("Skill directory must contain a SKILL.md file")
         if not reuse_target:
             await self._fs.ensure_write_access(request.to, ctx)
             try:
-                target_stat = await self._fs.stat(request.to, ctx, skip_count=True)
+                target_stat = await self._fs.stat(request.to, ctx)
             except NotFoundError:
                 pass
             else:
@@ -1445,17 +1470,18 @@ class CompileService:
                     "Compile Skill target must be a supported skills namespace"
                 )
             return
-        if classification.context_type not in {"resource", "memory"}:
-            raise InvalidArgumentError(
-                "Compile target must be a resource, memory, or skills directory"
-            )
         if classification.context_type == "memory":
             if (
                 classification.content_index is None
                 or len(parts) <= classification.content_index + 1
             ):
                 raise InvalidArgumentError("Compile target must be inside a memory type directory")
-        elif parts == ["resources"] or (
+            return
+        if not matches_content_kind(target, "resource"):
+            raise InvalidArgumentError(
+                "Compile target must be a resource, memory, or skills directory"
+            )
+        if parts == ["resources"] or (
             classification.content_index is not None
             and len(parts) <= classification.content_index + 1
         ):

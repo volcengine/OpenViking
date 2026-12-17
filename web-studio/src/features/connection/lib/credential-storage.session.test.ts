@@ -91,3 +91,55 @@ it('does not fall back when an existing encrypted record has lost its key', asyn
   )
   expect(localStorage.getItem('ov_console_connection_profiles')).toBe(previous)
 })
+
+it('reports an encrypted-slot conflict until plaintext storage can save again', async () => {
+  vi.stubGlobal('crypto', {
+    getRandomValues: crypto.getRandomValues.bind(crypto),
+  })
+  vi.resetModules()
+  const first = await import('#/features/connection/lib/credential-storage')
+  await first.initializeCredentialStorage()
+  vi.resetModules()
+  const second = await import('#/features/connection/lib/credential-storage')
+  await second.initializeCredentialStorage()
+  const failed = vi.fn()
+  const recovered = vi.fn()
+  window.addEventListener('ov-credential-storage-error', failed)
+  window.addEventListener('ov-credential-storage-saved', recovered)
+  try {
+    first.writeCredentialStorage(
+      'ov_console_connection_profiles',
+      'same-credentials',
+    )
+    second.writeCredentialStorage(
+      'ov_console_connection_profiles',
+      'same-credentials',
+    )
+    await second.flushCredentialStorage()
+    expect(failed).not.toHaveBeenCalled()
+    const encrypted =
+      '{"format":"ov-credentials-aes-gcm-v1","ciphertext":"other-tab"}'
+    localStorage.setItem('ov_console_connection_profiles', encrypted)
+    expect(() =>
+      second.writeCredentialStorage(
+        'ov_console_connection_profiles',
+        'stale-credentials',
+      ),
+    ).toThrow('Encrypted credentials already stored')
+    expect((failed.mock.calls[0][0] as CustomEvent).detail).toBe('conflict')
+    expect(recovered).not.toHaveBeenCalled()
+    expect(localStorage.getItem('ov_console_connection_profiles')).toBe(
+      encrypted,
+    )
+    localStorage.removeItem('ov_console_connection_profiles')
+    second.writeCredentialStorage(
+      'ov_console_connection_profiles',
+      'new-credentials',
+    )
+    await second.flushCredentialStorage()
+    expect(recovered).toHaveBeenCalledOnce()
+  } finally {
+    window.removeEventListener('ov-credential-storage-error', failed)
+    window.removeEventListener('ov-credential-storage-saved', recovered)
+  }
+})

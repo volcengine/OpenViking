@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="600" viewBox="0 0 1480 600" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="598.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">版本目录结构、无痛升级与启动失败自动回滚</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">ovsa upgrade / restart 由后台控制台进程接管执行，不跑 npm ci、不依赖 git，某个实例起不来自动切回上一版本</text>
+<rect x="40" y="108" width="420" height="452" rx="14" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.6"/>
+<text x="250" y="140" font-size="15.5" font-weight="700" fill="#1F2329" text-anchor="middle">~/.ov-superagent/ 目录布局</text>
+<rect x="64" y="162" width="372" height="62" rx="8" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.3"/>
+<text x="250.0" y="185.8" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">releases/&lt;version&gt;/</text>
+<text x="250.0" y="206.8" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">完整版本目录（含 Node / Pi / ovsa）</text>
+<rect x="64" y="236" width="372" height="62" rx="8" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.3"/>
+<text x="250.0" y="259.8" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">current -&gt; releases/vN</text>
+<text x="250.0" y="280.8" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">当前正在运行的版本软链</text>
+<rect x="64" y="310" width="372" height="62" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.3"/>
+<text x="250.0" y="333.8" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">rollback -&gt; releases/vN-1</text>
+<text x="250.0" y="354.8" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">上一版本记录，随时可手动或自动回滚</text>
+<rect x="64" y="384" width="372" height="62" rx="8" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.3"/>
+<text x="250.0" y="407.8" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">config.json</text>
+<text x="250.0" y="428.8" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">所有实例的共享配置文件</text>
+<rect x="64" y="458" width="372" height="62" rx="8" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.3"/>
+<text x="250.0" y="481.8" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">pm2/</text>
+<text x="250.0" y="502.8" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">随包自带 PM2 状态，与用户 PM2 隔离</text>
+<rect x="496" y="108" width="944" height="452" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="524" y="140" font-size="15.5" font-weight="700" fill="#3370FF" text-anchor="start">升级与回滚执行步骤（ovsa upgrade &lt;实例&gt;|all --wait）</text>
+<rect x="524" y="162" width="276" height="108" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="662.0" y="199.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">1. 下载与完整性校验</text>
+<text x="662.0" y="220.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">读取最新发布版本</text>
+<text x="662.0" y="238.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">校验 SHA-256 与文件大小</text>
+<polyline points="800,216 826,216" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="826.0,216.0 817.0,220.7 817.0,211.3" fill="#3370FF"/>
+<rect x="828" y="162" width="276" height="108" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="966.0" y="199.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">2. 预检自带组件</text>
+<text x="966.0" y="220.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">验证新包内 Node、Pi</text>
+<text x="966.0" y="238.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">与 ovsa 可正常启动</text>
+<polyline points="1104,216 1130,216" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1130.0,216.0 1121.0,220.7 1121.0,211.3" fill="#0A7C93"/>
+<rect x="1132" y="162" width="276" height="108" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="1270.0" y="199.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">3. 切换软链并逐个重启</text>
+<text x="1270.0" y="220.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">更新 current -&gt; 新版本</text>
+<text x="1270.0" y="238.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">保留 rollback，逐实例重启</text>
+<polyline points="1220,270 1220,312 734,312 734,344" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="734.0,344.0 729.3,335.0 738.7,335.0" fill="#1D9358"/>
+<polyline points="1310,270 1310,344" fill="none" stroke="#E53935" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1310.0,344.0 1305.3,335.0 1314.7,335.0" fill="#E53935"/>
+<rect x="524" y="346" width="420" height="128" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="734.0" y="384.5" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">启动成功</text>
+<text x="734.0" y="405.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">实例恢复在线，记录新版本号</text>
+<text x="734.0" y="424.0" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">在主渠道私聊通知主人当前版本</text>
+<text x="734.0" y="442.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">支持用 ovsa job &lt;job-id&gt; 查看任务记录</text>
+<rect x="988" y="346" width="424" height="128" rx="10" fill="#FEF2F2" stroke="#E53935" stroke-width="1.8"/>
+<text x="1200.0" y="384.5" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">任意实例启动失败 → 自动回滚</text>
+<text x="1200.0" y="405.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">自动将 current 切回 rollback 版本并重启</text>
+<text x="1200.0" y="424.0" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">聊天里通知主人失败原因与重试命令</text>
+<text x="1200.0" y="442.5" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">也可随时按 rollback 指针手动切回上一版</text>
+<rect x="524" y="496" width="888" height="46" rx="10" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.2"/>
+<text x="968" y="524" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">开机自启（ovsa autostart enable）：Linux 用用户级 systemd（服务器配合 loginctl enable-linger），macOS 用 LaunchAgent，Windows 用启动文件夹脚本。</text>
+</svg>

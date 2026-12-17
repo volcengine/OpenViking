@@ -16,7 +16,7 @@ for (const [name, component, props, selector] of [
     'VikingBot',
     VikingBotSessionActions,
     { sessions: { items: [], onSelect() {}, onNew() {} } },
-    '.ov-viking-bot__header-action[aria-haspopup="listbox"]',
+    '.ov-viking-bot__header-action[aria-haspopup="menu"]',
   ],
   ['Console', Console, { mode: 'command' }, '.ov-console__history'],
 ]) {
@@ -93,7 +93,7 @@ test('portaled controls inside a modal stay above its mask and release their inh
       ),
     );
     const anchor = container.querySelector(
-      '.ov-viking-bot__header-action[aria-haspopup="listbox"]',
+      '.ov-viking-bot__header-action[aria-haspopup="menu"]',
     );
     const button = anchor.matches('button')
       ? anchor

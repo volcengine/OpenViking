@@ -19,7 +19,9 @@ setup 会设置 `plugins.entries.openviking.hooks.allowConversationAccess=true`�
 
 默认 `peer_role=sender`；主人消息也按发送人归属，助手、工具消息不带发送人 peer。同一人的跨渠道 ID 不自动合并。显式 `none` 保持共享用户记忆。`assistant` 的采集与召回使用 agent peer，工具则没有 agent peer，因为 SDK 连接解析器拿不到 agent ID。
 
-工具直接来自 `/mcp`，名称为 `openviking__<服务端工具名>`。以宿主实时 schema 为准，不维护插件工具参数副本。常用工具为 `find`、`search`、`read`、`list`、`remember`、`rule_search`、`session_history`，均带上述前缀。
+工具直接来自 `/mcp`，名称为 `openviking__<服务端工具名>`。以宿主实时 schema 为准，不维护插件工具参数副本。常用工具为 `find`、`search`、`read`、`list`、`remember`、`session_history`，均带上述前缀。
+
+规则检查见 [`openviking-rule-search` 技能](../skills/openviking-rule-search/SKILL.md)。需要使用已获授权的 Python SDK 或可信 HTTP 客户端，以当前请求者的身份访问同一服务端。
 
 `openviking__remember` 只确认提交后台抽取，不保证已经新增记忆。`openviking__session_history` 要显式传入注入上下文中的 session。远端导入不再自动打包 OpenClaw 本机文件。
 
@@ -57,7 +59,7 @@ npm test
 npm run build
 ```
 
-共享 flow 由第一条命令生成到 `shared/`，该目录不提交（`npm run prepack` 和 `build.sh` 也会生成）。源码 ref 安装由 ov-install 按 `install-manifest.json` 的 `files.sources` 直接下载同一 ref 的 `examples/agent-hook-plugin/lib/`。发布包必须带 `dist/`、共享 `.mjs` 模块、清单和 skills；备份安装路径还需要完整源文件清单，见 [package contract](./openviking-install-package-contract.md)。
+共享 flow 由第一条命令生成到 `shared/`，该目录不提交（`npm run prepack` 和 `build.sh` 也会生成）。发布包必须带 `dist/`、共享 `.mjs` 模块、清单和 skills，见 [package contract](./openviking-install-package-contract.md)。
 
 升级插件与升级服务器是两次独立操作。回滚时安装经过验证的旧插件版本，恢复对应配置备份并重启；切换 peer 模式不会自动迁移已抽取记忆。
 

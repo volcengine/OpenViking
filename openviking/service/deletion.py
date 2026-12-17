@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from openviking.core.namespace import canonical_user_root
 from openviking.observability.log_safety import safe_uri_for_log
+from openviking.pyagfs.exceptions import AGFSNotSupportedError
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task_store import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
@@ -360,12 +361,6 @@ class DeletionService:
             if watches is not None:
                 await run_to_completion(lambda: watches.delete_tasks(account_id, user_id))
             await run_to_completion(lambda: self._cancel_tasks(account_id, user_id))
-            if user_id is None:
-                from openviking.ttl.wiring import get_ttl_adapter
-
-                ttl = get_ttl_adapter()
-                if ttl is not None:
-                    await run_to_completion(lambda: ttl.delete_account(account_id))
             await run_to_completion(
                 lambda: tracker.delete_tasks(
                     account_id,
@@ -402,10 +397,17 @@ class DeletionService:
                 if runtime_config is not None:
                     await run_to_completion(lambda: runtime_config.delete_account(account_id))
                 await run_to_completion(lambda: self._delete_account_files(account_id))
+                await run_to_completion(lambda: self._delete_account_snapshots(account_id))
             else:
                 await run_to_completion(lambda: self._delete_uploads(ctx))
                 await run_to_completion(lambda: self._delete_user_files(ctx, task_id))
 
+            compile_service = getattr(self._service, "compile", None)
+            lifecycle = getattr(compile_service, "lifecycle", None)
+            if lifecycle is not None and user_id is not None:
+                await run_to_completion(
+                    lambda: lifecycle.record_user_snapshot_gc(account_id, user_id)
+                )
             compile_cleanup = getattr(self._service, "compile_config_cleanup", None)
             if compile_cleanup is not None:
                 await run_to_completion(lambda: compile_cleanup(account_id, user_id))
@@ -446,6 +448,14 @@ class DeletionService:
                 return
             raise
         raise RuntimeError("Account directory still exists after deletion")
+
+    async def _delete_account_snapshots(self, account_id: str) -> None:
+        """Drop the account's snapshot history; no ref or run outlives the account."""
+        agfs = self._service.viking_fs._async_agfs
+        try:
+            await agfs.run("git_remove_account", account=account_id)
+        except AGFSNotSupportedError:
+            pass
 
     async def _cancel_tasks(self, account_id: str, user_id: str | None) -> None:
         tracker = get_task_tracker()

@@ -11,7 +11,7 @@ import {
   type ContextPickerEntry,
 } from '../../../components/context-picker/index.js';
 import { ContextPickerPanel } from '../../../components/context-picker/context-picker.js';
-import { getFileTypeIcon } from '../../../icons/index.js';
+import { renderFileTypeIcon } from '../../../shared/file-type-icon.js';
 import { useLocale } from '../../../shared/locale-context.js';
 import { isSystemUri } from '../../../shared/resource-uri.js';
 import { useConversationReferences } from '../use-conversation-references.js';
@@ -116,14 +116,7 @@ export function CompilePicker({
             ? 'ov-viking-bot__skill-picker'
             : 'ov-viking-bot__target-picker'
       }
-      renderRowIcon={
-        skill
-          ? (row) => {
-              const Icon = getFileTypeIcon(row.name);
-              return <Icon width={14} height={14} aria-hidden="true" />;
-            }
-          : undefined
-      }
+      renderRowIcon={(row) => renderFileTypeIcon(row.name)}
       renderRowTooltip={() => null}
       title={
         question ??
