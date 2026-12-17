@@ -93,31 +93,3 @@ class MetaStoreConfig(BaseModel):
 
     def sqlite_store_params(self, domain: str, workspace: str) -> dict[str, Any]:
         return SQLiteMetaStoreParams.model_validate(self.params).store_params(domain, workspace)
-
-    def resolve_account_store(self, account: dict[str, Any], workspace: str) -> dict[str, Any]:
-        """Keep server policy separate from the backend selected by storage.meta_store."""
-        if not isinstance(account, dict) or account.keys() - {
-            "bootstrap_default_account",
-            "params",
-        }:
-            raise ValueError(
-                "storage.meta_store allows only account policy in server.account_store"
-            )
-        params = account.get("params", {})
-        allowed = {"read_only"}
-        if self.provider == "file":
-            allowed.update({"watch_enabled", "watch_interval_seconds"})
-        if not isinstance(params, dict) or params.keys() - allowed:
-            raise ValueError(
-                f"storage.meta_store allows only {', '.join(sorted(allowed))} "
-                "in server.account_store.params"
-            )
-        if self.provider == "http":
-            connection = dict(self.params)
-            connection["credential_encryption_key"] = connection.pop("encryption_key")
-            params = {**params, **connection}
-        elif self.provider == "sqlite":
-            if params.get("read_only", False) is not False:
-                raise ValueError("SQLite meta storage does not support account read_only")
-            params = self.sqlite_store_params("account", workspace)
-        return {**account, "provider": self.provider, "params": params}

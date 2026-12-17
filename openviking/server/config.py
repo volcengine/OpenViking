@@ -42,6 +42,7 @@ from openviking_cli.utils.config.consts import (
     SYSTEM_CONFIG_DIR,
 )
 from openviking_cli.utils.config.meta_store_config import (
+    HTTPMetaStoreParams,
     MetaStoreConfig,
     warn_legacy_stores,
 )
@@ -673,9 +674,42 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
                     root_model=MetaStoreConfig, error=exc, path_prefix="storage.meta_store"
                 )
             ) from None
-        server_data["account_store"] = meta_store.resolve_account_store(
-            account_store, storage_data.get("workspace", "./data")
-        )
+        if not isinstance(account_store, dict) or account_store.keys() - {
+            "bootstrap_default_account",
+            "params",
+        }:
+            raise ValueError(
+                "storage.meta_store allows only account policy in server.account_store"
+            )
+        account_params = account_store.get("params", {})
+        allowed_params = {"read_only"}
+        if meta_store.provider == "file":
+            allowed_params.update({"watch_enabled", "watch_interval_seconds"})
+        if not isinstance(account_params, dict) or account_params.keys() - allowed_params:
+            raise ValueError(
+                f"storage.meta_store allows only {', '.join(sorted(allowed_params))} "
+                "in server.account_store.params"
+            )
+        if meta_store.provider == "http":
+            meta = HTTPMetaStoreParams.model_validate(meta_store.params)
+            params = {
+                **account_params,
+                **meta.model_dump(include={"base_url", "token", "http_timeout_seconds"}),
+                "credential_encryption_key": meta.encryption_key,
+            }
+        elif meta_store.provider == "sqlite":
+            if account_params.get("read_only", False) is not False:
+                raise ValueError("SQLite meta storage does not support account read_only")
+            params = meta_store.sqlite_store_params(
+                "account", storage_data.get("workspace", "./data")
+            )
+        else:
+            params = account_params
+        server_data["account_store"] = {
+            **account_store,
+            "provider": meta_store.provider,
+            "params": params,
+        }
     elif (
         isinstance(account_store, dict)
         and str(account_store.get("provider")).strip().lower() == "http"
