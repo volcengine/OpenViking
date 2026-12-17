@@ -476,7 +476,10 @@ export function createInstanceCreator({
       const soulAction = body.soulAction === 'replace' ? 'replace' : 'keep';
 
       const ovEntry = ovVerifiedCache.get(trimString(body.ovToken));
-      if (!ovEntry) fieldErrors.ovToken = 'ov_not_verified';
+      const previewedTarget = ovEntry?.soulExists && ovEntry.checkedSoulUri === instanceSoulUri(id);
+      if (!ovEntry || (soulAction === 'replace' && !previewedTarget)) {
+        fieldErrors.ovToken = 'ov_not_verified';
+      }
 
       const runtimes = await getRuntimes(manifest);
       const runtimeId = trimString(body.runtimeId);
@@ -647,26 +650,20 @@ export function createInstanceCreator({
               // Non-fatal fallback; daemon initializes default listen config on start.
             }
 
-            // Seed Soul if a role preset was selected and allowed.
-            const isNewIdentity = identityMode === 'register' || identityMode === 'instance';
-            let targetSoulExists = ovEntry.checkedSoulUri === finalAgent.soulUri ? ovEntry.soulExists : false;
-            if (!isNewIdentity && role && soulAction !== 'replace' && ovEntry.checkedSoulUri !== finalAgent.soulUri) {
+            // Replacement requires the preview validated above. For keep, check
+            // the final identity and path just before seeding, even after a failed preview.
+            let soulSeedFailed = false;
+            if (role) {
               try {
-                const existingSoul = await soul.read({ configPath: ownedOvConfig, uri: finalAgent.soulUri });
-                targetSoulExists = Boolean(existingSoul && existingSoul.trim());
+                const target = { configPath: ownedOvConfig, uri: finalAgent.soulUri };
+                if (soulAction === 'replace' || !(await soul.read(target)).trim()) {
+                  await soul.write({
+                    ...target,
+                    content: substitutePromptPlaceholders(rolePresetText(role), { agentName: displayName || id }),
+                  });
+                }
               } catch {
-                // Non-fatal: matches checkOv behavior.
-              }
-            }
-            if (role && (isNewIdentity || !targetSoulExists || soulAction === 'replace')) {
-              try {
-                await soul.write({
-                  configPath: ownedOvConfig,
-                  uri: finalAgent.soulUri,
-                  content: substitutePromptPlaceholders(rolePresetText(role), { agentName: displayName || id }),
-                });
-              } catch {
-                // Non-fatal: matches setup.mjs seedSoul behavior.
+                soulSeedFailed = true;
               }
             }
 
@@ -678,6 +675,7 @@ export function createInstanceCreator({
             const started = channelFlows.startServiceJob('start', id);
             return {
               instanceId: id,
+              ...(soulSeedFailed ? { soulSeedFailed } : {}),
               connectorId: channelType,
               displayName,
               primary: true,

@@ -14,7 +14,7 @@ import { loginWeixin } from '../../daemon/src/weixin/auth.mjs';
 import { WeixinState } from '../../daemon/src/weixin/state.mjs';
 import { bundledLarkCli } from '../../daemon/src/lark-cli-bin.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
-import { LEGACY_OV_SOUL_URI, instanceSoulUri, rolePresetText, substitutePromptPlaceholders } from '../../daemon/src/conversation-policy.mjs';
+import { instanceSoulUri, rolePresetText, substitutePromptPlaceholders } from '../../daemon/src/conversation-policy.mjs';
 import { LarkCli } from './lark-cli.mjs';
 import {
   COMMENT_EVENT, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, readApp,
@@ -2219,12 +2219,8 @@ async function setupFlow({
       workspace: state.workspace,
       model: manifestModel(state, current),
     };
-    // Setup pins the address: new instances take the per-instance root file
-    // (viking://~/<id>-SOUL.md), while an old manifest that omitted it keeps
-    // the lowercase address it used.
-    // TODO(2027-03-31): Remove this implicit legacy pin no later than this date;
-    // explicit soulUri values remain untouched as user configuration.
-    agent.soulUri = current?.soulUri ?? (current ? LEGACY_OV_SOUL_URI : instanceSoulUri(state.id));
+    // Leave an omitted URI unset on edits so runtime fallback stays intact.
+    if (!current) agent.soulUri = instanceSoulUri(state.id);
     // Setup only runs the dsh found on this machine (PATH or DSH_BIN). A
     // console-pinned managed copy is dropped once setup saves the instance.
     delete agent.dshVersion;

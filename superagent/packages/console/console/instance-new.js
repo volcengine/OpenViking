@@ -2,7 +2,7 @@ import { localized, t } from './i18n.js';
 import { channelErrorText, createChannelForm, renderAuthRequiredCard } from './channel-form.js';
 
 // Standalone 3-step "New instance" form page (#/instances/new):
-// Step 1: OpenViking memory connection
+// Step 1: Instance ID and OpenViking memory connection
 // Step 2: Bot basics & Agent runtime (with inline DSH route verification)
 // Step 3: Primary channel selection (dropdown) & in-page binding + start
 
@@ -229,6 +229,11 @@ export function createInstanceNewPage({
 
   async function verifyOv({ advance = false } = {}) {
     if (draft.ovChecking) return;
+    if (!/^[a-z][a-z0-9-]{0,31}$/.test(draft.id.trim())) {
+      draft.ovError = t("只能用小写字母、数字和 -，以字母开头，最多 32 个字符。");
+      draw();
+      return;
+    }
     draft.ovChecking = true;
     draft.ovError = '';
     draft.ovFieldErrors = {};
@@ -262,6 +267,7 @@ export function createInstanceNewPage({
         return;
       }
       draft.ovVerified = res;
+      draft.soulAction = 'keep';
       draft.identityMode = res.defaultIdentityMode || 'key';
       if (advance && (res.identityChoices?.length ?? 0) <= 1 && !res.hostedUserHint) {
         step = 2;
@@ -388,7 +394,7 @@ export function createInstanceNewPage({
             }
             return h('button', {
               type: 'button', class: 'setup-option', role: 'radio', 'aria-checked': String(draft.identityMode === choice.mode),
-              onclick: () => { draft.identityMode = choice.mode; draw(); },
+              onclick: () => { draft.identityMode = choice.mode; draft.soulAction = 'keep'; draw(); },
             }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' }, h('b', {}, label), h('small', {}, hint)));
           })),
         // The hosted service makes users only in its console: how to give the
@@ -433,6 +439,15 @@ export function createInstanceNewPage({
             if (alive) draw();
           },
         }, t("重新检测"))),
+      field(draft.ovFieldErrors, 'id', t("实例 ID"), textInput({
+        value: draft.id, placeholder: preflight.suggestedId || 'primary', mono: true, disabled: draft.ovChecking,
+        onInput: (val) => {
+          draft.id = val;
+          draft.ovVerified = null;
+          draft.soulAction = 'keep';
+          if (!draft.workspaceEdited) draft.workspace = `${preflight.workspaceBase}/${val.trim() || preflight.suggestedId}`;
+        },
+      }), { hint: t("用于命令与目录名（小写字母、数字和 -，首实例默认 primary）。") }),
       h('div', { class: 'setup-options', role: 'radiogroup', 'aria-label': t("选择 OpenViking 连接") }, options),
       modeInputs),
     verified ? h('div', { class: 'banner ok form-ov-ok' }, t("已验证连接：{0}", verified.url)) : null,
@@ -492,8 +507,6 @@ export function createInstanceNewPage({
 
   function validateStep2() {
     const errors = {};
-    const id = draft.id.trim();
-    if (!id || !/^[a-z][a-z0-9-]{0,31}$/.test(id)) errors.id = t("只能用小写字母、数字和 -，以字母开头，最多 32 个字符。");
     if (!draft.displayName.trim()) errors.displayName = 'required';
     else if (draft.displayName.trim().length > 40) errors.displayName = 'display_name_too_long';
     if (!draft.workspace.trim()) errors.workspace = 'required';
@@ -619,19 +632,13 @@ export function createInstanceNewPage({
     h('div', { class: 'form-section' },
       h('div', { class: 'form-section-head' },
         h('h2', {}, t("机器人基础信息")),
-        h('p', { class: 'muted' }, t("设置这个实例的名称、标识、角色预设和工作目录。"))),
+        h('p', { class: 'muted' }, t("设置名称、角色预设和工作目录。要修改实例 ID，请返回上一步。"))),
       h('div', { class: 'form-grid-2' },
         field(draft.step2FieldErrors, 'displayName', t("机器人名称"), textInput({
           value: draft.displayName, placeholder: 'Vika',
           onInput: (val) => { draft.displayName = val; },
         }), { hint: t("展示在管理台，新建飞书应用时也会默认使用该名称（最多 40 字）。") }),
-        field(draft.step2FieldErrors, 'id', t("实例 ID"), textInput({
-          value: draft.id, placeholder: preflight.suggestedId || 'primary', mono: true,
-          onInput: (val) => {
-            draft.id = val;
-            if (!draft.workspaceEdited) draft.workspace = `${preflight.workspaceBase}/${val.trim() || preflight.suggestedId}`;
-          },
-        }), { hint: t("用于命令与目录名（小写字母、数字和 -，首实例默认 primary）。") })),
+        field({}, 'id', t("实例 ID"), textInput({ value: draft.id.trim(), mono: true, disabled: true }))),
       field(draft.step2FieldErrors, 'workspace', t("工作目录"), textInput({
         value: draft.workspace, placeholder: `${preflight.workspaceBase}/${draft.id || 'primary'}`, mono: true,
         onInput: (val) => { draft.workspace = val; draft.workspaceEdited = true; },
@@ -781,6 +788,9 @@ export function createInstanceNewPage({
           h('div', { class: 'form-settle-row ok' }, badge('ok'), h('span', {}, t("验证 OpenViking 与主渠道绑定"))),
           h('div', { class: 'form-settle-row ok' }, badge('ok'), h('span', {}, t("写入实例配置与工作区"))),
           h('div', { class: `form-settle-row ${startStep[1]}` }, badge(startStep[1]), h('span', {}, startStep[0]))),
+        result.soulSeedFailed
+          ? h('div', { class: 'banner warn form-done-tip' }, t("无法读取或写入人设，请在记忆页确认人设内容。"))
+          : null,
         result.firstMessageHint
           ? h('div', { class: 'banner warn form-done-tip' }, t("最后一步：请用手机微信给该机器人发送一条消息，以建立会话连接。"))
           : null,

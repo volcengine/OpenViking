@@ -481,6 +481,58 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
 });
 
+test('Soul replacement is scoped to the preview and keep requires a successful final read', async (t) => {
+  for (const outcome of ['timeout', 'existing', 'empty']) {
+    await t.test(outcome, async (t) => {
+      const ctx = makeTempEnv(t);
+      const jobs = createFakeJobs();
+      const channelFlows = createChannelFlows({
+        env: ctx.env, jobs,
+        drivers: { async bindWeixin() { return {}; } },
+      });
+      const reads = [];
+      const writes = [];
+      const url = 'http://127.0.0.1:1933';
+      const creator = createInstanceCreator({
+        env: ctx.env, jobs, channelFlows,
+        allocate: async () => 19901,
+        detect: {
+          runtimes: async () => [{ id: 'codex', model: 'codex', available: true }],
+          discoverOV: async () => [],
+          openViking: async () => ({ usable: true, url, authMode: 'none', version: '0.5.8' }),
+        },
+        soulTools: {
+          async read({ uri }) {
+            reads.push(uri);
+            if (uri === 'viking://~/alpha-SOUL.md') return 'Alpha';
+            if (outcome === 'timeout') throw new Error('timeout');
+            return outcome === 'empty' ? '' : 'Work';
+          },
+          async write({ uri }) { writes.push(uri); },
+        },
+      });
+      const { revision } = await creator.preflight({ writable: true });
+      const ov = await creator.checkOv({ mode: 'manual', url, apiKey: 'test-key', instanceId: 'alpha' });
+      assert.equal(ov.soulExists, true);
+      const payload = {
+        revision, id: 'work', displayName: 'Work', role: 'qa', ovToken: ov.ovToken,
+        runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
+      };
+      await assert.rejects(() => creator.startCreateFlow({ ...payload, soulAction: 'replace' }),
+        (error) => error.status === 400 && error.details?.fieldErrors?.ovToken === 'ov_not_verified');
+      let flow = await creator.startCreateFlow({ ...payload, soulAction: 'keep' });
+      for (let i = 0; i < 30 && flow.state !== 'done'; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        flow = creator.readFlow(flow.id);
+      }
+      assert.equal(flow.state, 'done');
+      assert.equal(Boolean(flow.result.soulSeedFailed), outcome === 'timeout');
+      assert.deepEqual(reads, ['viking://~/alpha-SOUL.md', 'viking://~/work-SOUL.md']);
+      assert.deepEqual(writes, outcome === 'empty' ? ['viking://~/work-SOUL.md'] : []);
+    });
+  }
+});
+
 test('new-instance early binding error cleans up staging files and supports first-instance creation without existing manifest', async (t) => {
   const ctx = makeTempEnv(t);
   const jobs = createFakeJobs();

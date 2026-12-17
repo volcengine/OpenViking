@@ -767,11 +767,12 @@ function existing(h, agent) {
   return full;
 }
 
-test('saving an older instance pins its historical default soul URI', async (t) => {
+test('renaming an older instance preserves its implicit Soul lookup', async (t) => {
   const h = harness(t, ['2', '1', 'New name', '11']);
-  const before = existing(h, { soulUri: undefined });
+  existing(h, { soulUri: undefined });
+  const [before] = h.manifest().agents;
   assert.equal(await setupCommand(h.options), 0);
-  assert.deepEqual(h.manifest().agents, [{ ...before, displayName: 'New name', soulUri: LEGACY_OV_SOUL_URI }]);
+  assert.deepEqual(h.manifest().agents, [{ ...before, displayName: 'New name' }]);
 });
 
 test('setup saves the safe temporary directory for /root data without moving the data or workspace', async (t) => {
