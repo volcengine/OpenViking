@@ -18,7 +18,7 @@ from openviking.privacy.data_policy import UserDataPolicyService
 from openviking.pyagfs import get_binding_client
 from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
-from openviking.service.fs_service import FSService
+from openviking.service.filesystem.service import FSService
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.session.user_id import UserIdentifier

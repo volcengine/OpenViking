@@ -388,7 +388,7 @@ OpenAI 已于 2026 年 8 月 31 日[停止在 ChatGPT 登录的 Codex 中提供 
 | `encoding_format` | str | （仅 OpenAI / Azure）Embedding 值的传输格式：`"float"` 或 `"base64"`。留空时使用 OpenAI Python SDK 默认值；当上游网关无法正确处理 base64 embedding payload 时，可设置为 `"float"`。 |
 | `extra_body` | object | （仅 OpenAI / Azure）合并进每次 embedding 请求体的额外 JSON 字段。适用于接受厂商专有字段的 OpenAI 兼容网关，例如 OpenRouter 的 provider 路由 `{"provider": {"sort": "latency"}}`。发生冲突时，显式设置的 `query_param`/`document_param` 键优先。 |
 
-`embedding.max_retries` 仅对瞬时错误生效，例如 `429`、`5xx`、超时和连接错误；`400`、`401`、`403`、`AccountOverdue` 这类永久错误不会自动重试。退避策略为指数退避，初始延迟 `0.5s`，上限 `8s`，并带随机抖动。
+`embedding.max_retries` 仅对瞬时错误生效，例如 `429`、`5xx`、超时和连接错误；`400`、`401`、`403`、`AccountOverdue` 这类永久错误不会自动重试。`429` 限流错误采用专用指数退避，从 `5s` 起步、封顶 `120s`，并带随机抖动；其他瞬时错误的退避从 `0.5s` 起步、封顶 `8s`，并带随机抖动。
 
 #### Embedding 熔断（Circuit Breaker）
 
@@ -832,7 +832,7 @@ provider，并设置 `storage.vectordb.sparse_weight > 0`。自托管模型的�
 
 `vlm` 及单独配置的 `query_planner` 默认不指定温度；省略 `temperature` 或设置 `"temperature": null` 均使用服务端默认采样设置，适用于固定模型和自动路由模型。同一配置下的所有凭据共享此设置，VikingBot 的独立配置和调用接口也默认不指定温度。现有显式数字配置保留各后端原有处理逻辑；如需延续原 VLM 默认温度，可显式设置 `"temperature": 0.0`（需模型支持）。从原默认值改为服务端默认值后，输出随机性可能变化；具体接口需支持省略温度参数。思考模式及其支持的参数仍由具体模型决定。
 
-`vlm.max_retries` 仅对瞬时错误生效，例如 `429`、`5xx`、超时和连接错误；认证、鉴权、欠费等永久错误不会自动重试。退避策略为指数退避，初始延迟 `0.5s`，上限 `8s`，并带随机抖动。
+`vlm.max_retries` 仅对瞬时错误生效，例如 `429`、`5xx`、超时和连接错误；认证、鉴权、欠费等永久错误不会自动重试。`429` 限流错误采用专用指数退避，从 `5s` 起步、封顶 `120s`，并带随机抖动；其他瞬时错误的退避从 `0.5s` 起步、封顶 `8s`，并带随机抖动。
 
 **可用模型**
 
@@ -987,6 +987,7 @@ VLM 的 `model` 填写对应的方舟模型 endpoint ID。`video_fps` 仅用于�
 {
   "bot": {
     "compile": {
+      "worker_concurrency": 3,
       "map_concurrency": 8,
       "shuffle_concurrency": 4,
       "shuffle_batch_size": 4,
@@ -998,12 +999,13 @@ VLM 的 `model` 填写对应的方舟模型 endpoint ID。`video_fps` 仅用于�
 
 | 字段 | 默认值 | 说明 |
 |------|--------|------|
-| `map_concurrency` | 继承 `vlm.max_concurrent` | Map 提取工作并发数 |
-| `shuffle_concurrency` | 继承 `vlm.max_concurrent` | Shuffle 路由工作及 embedding 批次并发数 |
+| `worker_concurrency` | `3` | 单个 Compile 任务的并发工作数，与 `vlm.max_concurrent` 独立 |
+| `map_concurrency` | 继承 `worker_concurrency` | Map 提取工作并发数 |
+| `shuffle_concurrency` | 继承 `worker_concurrency` | Shuffle 路由工作及 embedding 批次并发数 |
 | `shuffle_batch_size` | `4` | 每次 Shuffle 路由请求的主记录数上限；与并发数、字符软预算独立 |
-| `reduce_concurrency` | 继承 `vlm.max_concurrent` | Reduce 工作并发数；同路径候选的最终 merge 复用此值 |
+| `reduce_concurrency` | 继承 `worker_concurrency` | Reduce 工作并发数；同路径候选的最终 merge 复用此值 |
 
-三个并发配置项必须为正整数；省略或设为 `null` 时继承默认值。`shuffle_batch_size` 必须为正整数，省略时为 `4`，不接受 `null`。路由逐条保存合法结果，仅失败记录重新组批重试，最后一次降为单条；每条记录最多尝试三轮。修改后需重启 VikingBot 服务。一个 VikingBot 服务内的所有 Compile 任务仍共享 `vlm.max_concurrent` 限制的模型请求容量，因此提高阶段并发不会突破这一总上限。Embedding 请求另受 embedding 服务的并发限制。恢复任务默认使用相同的 reduce 配置，显式 `--concurrency` 可覆盖恢复并发数。
+并发配置项必须为正整数；阶段配置省略或设为 `null` 时继承 `worker_concurrency`。`shuffle_batch_size` 必须为正整数，省略时为 `4`，不接受 `null`。路由逐条保存合法结果，仅失败记录重新组批重试，最后一次降为单条；每条记录最多尝试三轮。修改后需重启 VikingBot 服务。一个 VikingBot 服务内的所有 Compile 任务仍共享 `vlm.max_concurrent` 限制的模型请求容量，单任务并发与多任务叠加都不会突破这一总上限。Embedding 请求另受 embedding 服务的并发限制。恢复任务默认使用相同的 reduce 配置，显式 `--concurrency` 可覆盖恢复并发数。
 
 Compile 继承模型的 thinking 和 reasoning 配置。模型请求使用有效模型超时配置（`bot.agents.timeout` 或继承的 `vlm.timeout`）。
 
@@ -1191,8 +1193,8 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 远端 ID；权限错误直接失败，不重新提交或尝试其他凭证。
 
 上传、提交和轮询使用 `Authorization: Bearer <解析服务 key>` 鉴权。部署设置了
-`OV_RESOURCE_ID` 时，这些请求还会通过 `X-OpenViking-Resource-Id` 发送知识库 ID。
-环境变量为空时取 `server.ttl_adapter.config.resource_id`，两者都为空时省略该头。
+`OV_RESOURCE_ID` 时，这些请求还会通过 `X-OpenViking-Resource-Id` 发送知识库 ID；
+环境变量为空时省略该头。
 重定向后的请求也会携带资源 ID。结果 ZIP 下载不携带这两个头。
 
 内置文件配置源通过 AGFS 持久化 Account 配置，开启 `encryption.enabled=true`
@@ -1486,6 +1488,10 @@ PostgreSQL 最多 47 个字符。共享 Compile 数据的实例须使用相同�
 
 切换后端不会自动迁移已有配置或历史。已有部署切换前应先停止 Compile 写入并迁移数据。
 初始化脚本和 SQLite 自动建表均不会升级已有 SQL 表。
+
+旧版本创建的 MySQL 或 PostgreSQL 库，在启动新版本的 OpenViking 之前，需按编号顺序
+执行 `openviking/service/sql/changes/` 下该库尚未执行过的 Compile 脚本。文件名以
+`_postgres.sql` 结尾的脚本用于 PostgreSQL，其余 Compile 脚本用于 MySQL。
 
 #### watch_store
 
@@ -2434,7 +2440,7 @@ ov add-resource ./docs --exclude "*.tmp"
 | `port` | int | 绑定端口 | `1933` |
 | `auth_mode` | str / null | 内置模式：`"dev"`、`"api_key"`、`"trusted"`、`"oidc"`、`"ldap"`。省略或设为 null 时，有非空 `root_api_key` 则推导为 `api_key`，否则为 `dev`。 | `null` |
 | `root_api_key` | str | `api_key` 模式必填的 Root API Key；`trusted` 模式在所有部署中均必填，包括 localhost，不负责解析普通用户身份 | `null` |
-| `account_store.provider` | str | 完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
+| `account_store.provider` | str | 完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"`、`"sqlite"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"sqlite"` 使用本地持久化数据库。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
 | `account_store.params` | object | Provider 启动参数。不能通过这里覆盖框架注入的 VikingFS 和 File Provider API Key Hash 配置。 | `{}` |
 | `account_store.params.read_only` | bool | 仅 File Provider。只读取 writer 已创建的注册表，启动时不写锁、不初始化、不迁移凭据，并拒绝身份变更。副本数据盘仍保持只读挂载，设置 `reconcile_system_assets_on_startup=false`；开启 `api_key_watch_enabled` 感知 writer 的变更。注册表缺失时拒绝启动。[任务历史清理](#task-history-cleanup)需另行配置。 | `false` |
 | `enable_task_history_cleanup` | bool | 是否在本节点定期清理过期的 Task 和 Compile 历史。 | `true` |
@@ -2504,6 +2510,31 @@ Account 查询索引使用由账号密钥派生的 HMAC。
 记录仍可读取，HTTP 协议和数据库表结构保持不变。
 HTTP 存储不在共享客户端配置 account、user、peer 或请求 ID。每次调用通过
 `X-Request-ID` 透传当前日志上下文的请求 ID，没有上下文时生成新 ID，并保留服务鉴权。
+
+SQLite 模式也可统一配置四类元数据存储，安装 `pip install 'openviking[sqlite]'`：
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "sqlite",
+      "params": {
+        "encryption_key": "<Base64 编码的 32 字节密钥>",
+        "busy_timeout_ms": 5000
+      }
+    }
+  }
+}
+```
+
+`encryption_key` 必填，为 Base64 编码的 32 字节密钥，用于 Watch 私密状态；
+Account 保持默认哈希存储。`busy_timeout_ms` 可选，须为正整数，默认 5000。
+四个数据库均位于 `storage.workspace` 下，相对路径为 `_system/accounts.db`、
+`task_store/tasks.db`、`_system/watch/watch.db`、`compile_store/compile.db`。
+需要自定义数据库路径或账号凭据加密时，使用各 Store 的独立配置。切换统一入口时
+沿用原路径、Watch 密钥和 `service_name`。不要同时配置各 Store 后端；账号策略保留
+`server.account_store.bootstrap_default_account`，不支持 `read_only: true`。
+此模式用于单机单服务实例，数据库应放在本地磁盘。
 
 安装 MySQL extra 后，通过顶层 `service_name` 配置部署名称。该值会写入每张
 Account Store 表的 `service_name` 列，并在多个 OpenViking 集群共用一个数据库时
@@ -2578,6 +2609,32 @@ PG 凭证存储支持与 MySQL 相同的 `hash` 和 `encrypted` 模式及
 跨实例认证直接读取 PG 最新已提交状态；用户分页及统计使用同一 MVCC 快照。
 已有 File/MySQL 账号数据不会自动迁移。此设置仅替换 Account Store；
 Task、Work 和 Watch 的存储配置分别独立。
+
+SQLite Account Store 适用于单机单个 OpenViking 服务实例：
+
+```json
+{
+  "service_name": "production",
+  "server": {
+    "account_store": {
+      "provider": "sqlite"
+    }
+  }
+}
+```
+
+顶层 `service_name` 必填。可通过 `server.account_store.params` 设置以下参数：
+
+| 参数 | 说明 | 默认值 |
+|------|------|--------|
+| `path` | 本地持久化数据库路径；相对路径按服务启动工作目录解析 | `<storage.workspace>/_system/accounts.db` |
+| `busy_timeout_ms` | 等待数据库锁的超时时间，单位毫秒，必须为正整数 | `5000` |
+| `maxsize` | 数据库连接池上限，必须为正整数 | `10` |
+| `credential_storage` | 凭据存储模式：`hash` 或 `encrypted` | `hash` |
+| `credential_encryption_key` | `encrypted` 模式必填，Base64 编码的 32 字节密钥 | 无 |
+
+数据库文件应放在本地磁盘上。多实例部署使用 MySQL 或 PostgreSQL。
+已有账号数据不会自动迁移；此配置仅影响账号存储。
 
 `redis_mysql` 需要安装 `mysql` extra。`mysql` 部分使用与 MySQL provider
 相同的参数；`cache` 只能包含 `instance`，用于选择顶层
@@ -2876,7 +2933,7 @@ Runtime 默认值为 300 秒；Redis MySQL Account Store 要求该值为正整�
 
 任务跟踪器记录异步任务状态，适用于返回 `task_id` 的接口（任务类型包括 `session_commit`、`add_resource`、`add_skill`、`admin_reindex`）。Task 记录写入 AGFS，共享同一持久化存储的实例可以查询同一个 `task_id`，任务历史可在重启后访问，但仍受保留清理策略影响。使用 `memory` 文件存储后端时，记录不能跨进程重启保留。
 
-无需配置 `storage.task_tracker`。如果旧配置里仍包含 `storage.task_tracker`，OpenViking 会记录 warning 并忽略它。
+Task 存储后端通过 `storage.task_store` 或共享的 `storage.meta_store` 选择。
 
 Task 记录文件位于所属账号的系统目录：
 

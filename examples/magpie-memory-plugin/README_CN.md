@@ -159,11 +159,14 @@ token 阈值。Magpie 没有会话结束事件。提交只表示安排了抽取�
 发现过程受配置 timeout 和最多 15 秒总时限约束。失败时钩子和模型管理继续可用；
 服务端恢复后重载插件才会重新填充固定名单。
 
-`find`、`read`、`rule_search`、`remember` 基础名不变，参数遵循服务端；`status` 和
-`ls` 分别变为 `health` 和 `list`。其余服务端工具（含写入工具）自动出现。
+`find`、`read`、`remember` 基础名不变，参数遵循服务端。
+`ls` 改为 `list`。其余服务端工具（含写入工具）自动出现。
 Magpie 按安装方式加前缀。`session_history` 必须显式传 session。每次执行重新检查
 全局开关和 `mcpEnabled`，认证/会话恢复交给共享 proxy。媒体内容块通过 Magpie 的
 JSON/文本工具结果接口返回。
+
+仅靠内置 MCP 无法检查规则。请使用已获授权的 Python SDK 或可信 HTTP 客户端，
+以同一用户身份访问同一服务端的 `POST /api/v1/rules/search` 接口。
 
 启用 Library 服务器会把配置文件身份的访问权限授予 Magpie 允许的调用方，服务端
 ACL 仍生效，工具参数不能更改连接身份。不希望开放时关闭 `mcpEnabled` 或 Library

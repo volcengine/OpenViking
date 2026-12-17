@@ -54,24 +54,14 @@ ov task list --status pending
 ov task list --status running
 ov task list --status cancelling
 
-curl -fsS "$OV_BASE_URL/api/v1/observer/queue?scope=account&format=json" \
+curl -fsS "$OV_BASE_URL/api/v1/observer/queue?format=json" \
   -H "X-API-Key: $OV_API_KEY" \
   --output ./backup-evidence/queue-before.json
 
 jq '.result.status | {summary, queues}' ./backup-evidence/queue-before.json
 ```
 
-`ov system wait` 默认等待运行实例的队列，其他活跃账号可能延长等待。单账号维护时，
-可用下面的账号级 HTTP 请求替换该命令，其余检查仍需执行：
-
-```bash
-curl -fsS -X POST "$OV_BASE_URL/api/v1/system/wait" \
-  -H "X-API-Key: $OV_API_KEY" -H "Content-Type: application/json" \
-  -d '{"scope":"account"}' \
-  --output ./backup-evidence/wait-account.json
-
-jq '.result' ./backup-evidence/wait-account.json
-```
+使用账号密钥（非 `ROOT`）调用 `ov system wait` / `ov observer queue` 时，服务端会自动限定为当前账号范围；使用 `ROOT` 密钥则会等待整个运行实例的队列，其他活跃账号可能延长等待。
 
 两种等待方式都只覆盖处理队列，不覆盖所有异步操作。检查其错误和账号队列计数。
 任务列表受调用者可见范围及分页影响，一次列表不能证明全部用户的工作已完成。

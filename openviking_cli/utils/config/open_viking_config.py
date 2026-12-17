@@ -62,7 +62,6 @@ from .rules_config import RulesConfig
 from .runtime_field import RuntimeField
 from .storage_config import StorageConfig
 from .telemetry_config import TelemetryConfig
-from .ttl_config import TTLConfig
 from .vlm_config import VLMConfig
 
 
@@ -484,7 +483,7 @@ class OpenVikingConfig(BaseModel):
             self.watch_leader_provider is None
             and self.enable_watch_scheduler
             and (
-                self.storage.meta_store is not None
+                (self.storage.meta_store is not None and self.storage.meta_store.provider == "http")
                 or self.storage.watch_store.provider in {"mysql", "postgres"}
             )
         ):
@@ -578,13 +577,6 @@ class OpenVikingConfig(BaseModel):
     expiry: ExpiryConfig = Field(
         default_factory=ExpiryConfig,
         description="Distributed expiry scheduling configuration",
-    )
-
-    ttl: TTLConfig = RuntimeField(
-        default_factory=TTLConfig,
-        description=(
-            "Directory TTL recycling policy. Default-off; requires the enabled Redis TTL runtime."
-        ),
     )
 
     @model_validator(mode="after")

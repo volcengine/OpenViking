@@ -42,7 +42,7 @@ OpenViking 可以作为多种 Agent 运行时的上下文后端（记忆、资�
 | **聊天客户端 / SDK 与 API 应用 / 任何能填 Base URL 的客户端** | [OpenViking 网关](../guides/15-gateway.md) — 客户端里不用装任何东西，由网关召回上下文、保存对话、压缩长对话 |
 | **Manus / Claude Desktop / ChatGPT / 其他 MCP 客户端** | [MCP 客户端](./06-mcp-clients.md) — 直接对接内置 `/mcp` 端点，由模型自己调用工具 |
 | **任意支持 Agent Plugins 1.0 的客户端** | [Agent Plugins 1.0 插件包](./15-agent-plugins.md) — 一个可移植的包：OpenViking MCP 工具与 skill |
-| **多个本地开发 Agent / 希望使用桌面界面** | [OpenViking Helper](./14-openviking-helper.md) — 可视化完成 Agent 接入、会话分析和记忆管理 |
+| **多个本地开发 Agent / 希望使用桌面界面** | [OpenViking Desktop](./14-openviking-desktop.md) — 统一工作台、可视化 Agent 接入、会话召回追踪与本地资产同步 |
 
 能装插件的 Agent 也可以接入网关。两者怎么选，见[网关还是插件](../guides/15-gateway.md#gateway-or-plugin)。
 

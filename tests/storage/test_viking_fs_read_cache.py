@@ -11,7 +11,7 @@ import pytest
 from openviking.pyagfs import AsyncAGFSClient
 from openviking.pyagfs.exceptions import AGFSNotFoundError, GitRestoreWritebackPartialError
 from openviking.server.identity import RequestContext, Role
-from openviking.service.compile_targets import CompileStateStore
+from openviking.service.compile.targets import CompileStateStore
 from openviking.storage.read_result import ReadResult
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_fs._ops import (

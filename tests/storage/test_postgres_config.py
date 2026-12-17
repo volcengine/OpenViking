@@ -9,7 +9,7 @@ import pytest
 
 from openviking.resource.watch_store_postgres import PostgresWatchStore
 from openviking.server.account_stores.postgres import PostgresAccountStore
-from openviking.service.task_store_postgres import PostgresTaskWorkStore
+from openviking.service.task.store_postgres import PostgresTaskWorkStore
 from openviking.storage.postgres_config import postgres_connection_options
 from openviking_cli.exceptions import InvalidArgumentError
 

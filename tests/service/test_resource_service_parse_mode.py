@@ -13,8 +13,8 @@ from openviking.parse.mode import ParseMode
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_types import WatchRunResult
 from openviking.server.identity import RequestContext, Role
-from openviking.service import resource_service as resource_service_module
-from openviking.service.resource_service import ResourceService
+from openviking.service.resource import service as resource_service_module
+from openviking.service.resource.service import ResourceService
 from openviking.storage.queuefs import QueueManager
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
 from openviking_cli.exceptions import InvalidArgumentError

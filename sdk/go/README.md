@@ -1,5 +1,8 @@
 # OpenViking Go SDK
 
+ROOT clients submit full backup tasks with `BackupFullOVPack(ctx, 0)` and query
+them with `GetTask`.
+
 The Go SDK is an HTTP client for a running OpenViking server. It lives in the
 main OpenViking repository as an independent Go module.
 

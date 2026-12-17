@@ -713,7 +713,7 @@ class CompositeHybridEmbedder(HybridEmbedderBase):
         calls = asyncio.gather(*providers, return_exceptions=True)
         # Keep the parent borrow alive until every child has stopped. Shielding
         # also lets cancellation wait for providers with asynchronous cleanup.
-        from openviking.service.task_tracker_concurrency import run_to_completion
+        from openviking.service.task.tracker_concurrency import run_to_completion
 
         results = await run_to_completion(lambda: calls)
         errors = [result for result in results if isinstance(result, BaseException)]

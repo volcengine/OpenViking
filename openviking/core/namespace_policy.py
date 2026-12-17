@@ -16,6 +16,10 @@ SYSTEM_MEMORY_ROOT = _namespace_constants.SYSTEM_MEMORY_ROOT
 SYSTEM_MEMORY_TEMPLATES_ROOT = _namespace_constants.SYSTEM_MEMORY_TEMPLATES_ROOT
 SYSTEM_MEMORY_BUILTIN_ROOT = _namespace_constants.SYSTEM_MEMORY_BUILTIN_ROOT
 SYSTEM_MEMORY_CUSTOM_ROOT = _namespace_constants.SYSTEM_MEMORY_CUSTOM_ROOT
+SYSTEM_STRATEGY_ROOT = _namespace_constants.SYSTEM_STRATEGY_ROOT
+SYSTEM_STRATEGY_SEARCH_ROOT = _namespace_constants.SYSTEM_STRATEGY_SEARCH_ROOT
+CONTEXT_QUOTAS_FILENAME = _namespace_constants.CONTEXT_QUOTAS_FILENAME
+SYSTEM_CONTEXT_QUOTAS_URI = _namespace_constants.SYSTEM_CONTEXT_QUOTAS_URI
 SYSTEM_FIXED_DIRECTORIES = _namespace_constants.SYSTEM_FIXED_DIRECTORIES
 SYSTEM_OFFICIAL_ASSET_ROOTS = _namespace_constants.SYSTEM_OFFICIAL_ASSET_ROOTS
 
@@ -74,6 +78,18 @@ def is_system_custom_asset_uri(uri: str) -> bool:
     parts = uri_parts(uri)
     root_parts = uri_parts(SYSTEM_MEMORY_CUSTOM_ROOT)
     return len(parts) > len(root_parts) and parts[: len(root_parts)] == root_parts
+
+
+def is_system_strategy_asset_uri(uri: str) -> bool:
+    """Return whether uri is an asset strictly below the system strategy search root."""
+    parts = uri_parts(uri)
+    root_parts = uri_parts(SYSTEM_STRATEGY_SEARCH_ROOT)
+    return len(parts) > len(root_parts) and parts[: len(root_parts)] == root_parts
+
+
+def is_system_context_quotas_uri(uri: str) -> bool:
+    """Return whether uri is the account-level context search quotas config file."""
+    return tuple(uri_parts(uri)) == tuple(uri_parts(SYSTEM_CONTEXT_QUOTAS_URI))
 
 
 def namespace_policy_for_uri(uri: str) -> NamespacePolicy:

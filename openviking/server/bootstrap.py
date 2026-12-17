@@ -505,10 +505,7 @@ def _main(recovery):
     try:
         with _sigterm_runs_finally():
             expiry = getattr(ov_config, "expiry", None)
-            uses_expiry = (
-                (ov_config is not None and ov_config.uses_expiry())
-                or (config.ttl_adapter is not None and config.ttl_adapter.writer_enabled)
-            )
+            uses_expiry = ov_config is not None and ov_config.uses_expiry()
             if (
                 "scheduler" in config.roles
                 and uses_expiry

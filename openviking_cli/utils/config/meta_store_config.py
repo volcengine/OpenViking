@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Public configuration for the shared metadata store."""
 
+from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationInfo, field_validator
@@ -21,6 +22,36 @@ class HTTPMetaStoreParams(HTTPConnectionConfig):
         return value
 
 
+class SQLiteMetaStoreParams(BaseModel):
+    """Shared settings for the existing local SQLite stores."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    encryption_key: SecretStr
+    busy_timeout_ms: int = Field(default=5000, strict=True, gt=0)
+
+    @field_validator("encryption_key")
+    @classmethod
+    def validate_encryption_key(cls, value: SecretStr) -> SecretStr:
+        decode_store_key(value, "encryption_key", altchars=b"-_")
+        return value
+
+    def store_params(self, domain: str, workspace: str) -> dict[str, Any]:
+        defaults = {
+            "account": "_system/accounts.db",
+            "task": "task_store/tasks.db",
+            "watch": "_system/watch/watch.db",
+            "compile": "compile_store/compile.db",
+        }
+        params = {
+            "path": str(Path(workspace).expanduser().resolve() / defaults[domain]),
+            "busy_timeout_ms": self.busy_timeout_ms,
+        }
+        if domain == "watch":
+            params["credential_encryption_key"] = self.encryption_key.get_secret_value()
+        return params
+
+
 class MetaStoreConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
@@ -31,8 +62,8 @@ class MetaStoreConfig(BaseModel):
     @classmethod
     def validate_provider(cls, value: str) -> str:
         provider = value.strip().lower()
-        if provider != "http":
-            raise ValueError("meta_store.provider must be 'http'")
+        if provider not in {"http", "sqlite"}:
+            raise ValueError("meta_store.provider must be 'http' or 'sqlite'")
         return provider
 
     @field_validator("params")
@@ -41,4 +72,9 @@ class MetaStoreConfig(BaseModel):
         if info.data.get("provider") == "http":
             # Keep the provider-owned dict while preserving SecretStr in config dumps.
             return HTTPMetaStoreParams.model_validate(value).model_dump()
+        if info.data.get("provider") == "sqlite":
+            return SQLiteMetaStoreParams.model_validate(value).model_dump()
         return value
+
+    def sqlite_store_params(self, domain: str, workspace: str) -> dict[str, Any]:
+        return SQLiteMetaStoreParams.model_validate(self.params).store_params(domain, workspace)

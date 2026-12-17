@@ -144,7 +144,7 @@ class QueueManager:
         self._vlm_resolver: Optional["VLMResolver"] = None
         self._runtime_config_manager: Any = None
         # Import at composition time to avoid a service <-> queue package cycle.
-        from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
+        from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
 
         self._middlewares: tuple[QueueMiddleware, ...] = (
             TaskWorkQueueMiddleware(),
@@ -175,8 +175,8 @@ class QueueManager:
 
     async def prepare_task_tracking(self, tracker: Any) -> list[Any]:
         """Bootstrap Work only for stores that reconstruct it from QueueFS."""
-        from openviking.service.task_domain import WorkRecoveryMode
-        from openviking.service.task_work_index import extract_task_metadata
+        from openviking.service.task.domain import WorkRecoveryMode
+        from openviking.service.task.work_index import extract_task_metadata
 
         if tracker.work_recovery_mode is WorkRecoveryMode.DURABLE_STORE:
             return []
@@ -564,7 +564,7 @@ class QueueManager:
             queues = self._queues
         statuses = {name: await q.get_status(account_id) for name, q in queues.items()}
         if account_id is not None and statuses:
-            from openviking.service.task_tracker import get_task_tracker
+            from openviking.service.task.tracker import get_task_tracker
 
             counts = await get_task_tracker().get_queue_work_counts(account_id=account_id)
             for name, status in statuses.items():

@@ -21,8 +21,8 @@ import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service.pack_service import PackService
-from openviking.service.pack_tasks import build_store_part_resolver
+from openviking.service.pack.service import PackService
+from openviking.service.pack.tasks import build_store_part_resolver
 from openviking.storage.acl import AclManager, AclMode
 from openviking.storage.index_consistency import IndexConsistencyReport, IndexExpectation
 from openviking.storage.live_context_mount_store import (
@@ -360,6 +360,7 @@ class FakeRestoreVectorVikingFS(FakeVikingFS):
 class FakeVectorStore:
     def __init__(self, *, use_content_field: bool = False) -> None:
         self.upserts: list[dict[str, object]] = []
+        self.upsert_batches: list[int] = []
         self._use_content_field = use_content_field
 
     async def account_uses_content_field(self, account_id: str) -> bool:
@@ -417,6 +418,11 @@ class FakeVectorStore:
     async def upsert(self, data, ctx=None):
         self.upserts.append(dict(data))
         return data.get("id", "")
+
+    async def upsert_many(self, data_list, *, ctx=None):
+        self.upserts.extend(dict(data) for data in data_list)
+        self.upsert_batches.append(len(data_list))
+        return [str(data.get("id", "")) for data in data_list]
 
 
 class IncompleteVectorStore(FakeVectorStore):
@@ -1137,10 +1143,10 @@ async def test_backup_restore_contract(
         from openviking.server.auth.plugins import TrustedAuthPlugin
         from openviking.server.config import ServerConfig
         from openviking.server.routers import pack as router
-        from openviking.service.pack_tasks import PackTasks
-        from openviking.service.task_store import PersistentTaskStore
-        from openviking.service.task_tracker import TaskTracker
-        from openviking.service.task_work_index import bind_task_context, prepare_task_payload
+        from openviking.service.pack.tasks import PackTasks
+        from openviking.service.task.store_file import FileTaskWorkStore
+        from openviking.service.task.tracker import TaskTracker
+        from openviking.service.task.work_index import bind_task_context, prepare_task_payload
         from tests.test_task_tracker import _FakeAgfs
 
         app = create_app()
@@ -1171,8 +1177,8 @@ async def test_backup_restore_contract(
                     assert any("type" in i["loc"] for i in err["details"]["validation_errors"])
             store.resolve_for_consume.assert_not_awaited()
             owner = {"account_id": "acct", "user_id": "admin"}
-            tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-            monkeypatch.setattr("openviking.service.pack_tasks.get_task_tracker", lambda: tracker)
+            tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+            monkeypatch.setattr("openviking.service.pack.tasks.get_task_tracker", lambda: tracker)
             handler = PackTasks(acct_pack)
             handler.upload_store = store
             for bundle in (False, True):
@@ -1520,6 +1526,7 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
 
     assert result == "viking://resources/imported/demo"
     assert fake_fs.tree_calls == []
+    assert vector_store.upsert_batches == [3]
     assert len(vector_store.upserts) == 3
     note_record = next(
         record
@@ -1541,7 +1548,10 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
     assert dir_records[1]["content"] == "root overview"
 
     # Backends without a content field must skip materializing full text.
+    from openviking.storage.ovpack import vectors as ovpack_vectors
+
     local_store = FakeVectorStore(use_content_field=False)
+    monkeypatch.setattr(ovpack_vectors, "OVPACK_VECTOR_UPSERT_BATCH_SIZE", 2)
     await import_ovpack(
         FakeVikingFS(),
         str(temp_ovpack_path),
@@ -1551,6 +1561,7 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
         vector_store=local_store,
         vector_config_resolver=local_store,
     )
+    assert local_store.upsert_batches == [2, 1]
     local_note = next(
         record
         for record in local_store.upserts
@@ -1559,11 +1570,7 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
     assert "content" not in local_note
 
     # Non-text L2 files fall back to their abstract rather than raw binary bytes.
-    from openviking.storage.ovpack.vectors import _upsert_vector_snapshot_record
-
-    binary_store = FakeVectorStore(use_content_field=True)
-    await _upsert_vector_snapshot_record(
-        binary_store,
+    binary_payload = await ovpack_vectors._build_vector_snapshot_payload(
         "viking://resources/imported/demo/photo.png",
         {"level": 2, "scalars": {"abstract": "photo summary"}},
         [0.1, 0.2, 0.3],
@@ -1572,7 +1579,7 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
         use_content_field=True,
         read_raw=lambda: b"\x89PNG\r\n\x1a\nraw",
     )
-    assert binary_store.upserts[0]["content"] == "photo summary"
+    assert binary_payload["content"] == "photo summary"
 
 
 @pytest.mark.asyncio

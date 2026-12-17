@@ -2,9 +2,57 @@
 
 The OVPack API imports, exports, backs up, and restores OpenViking data.
 
+## Full dump (ROOT only)
+
+Full dump transfers all registered accounts, including identities and groups,
+account settings, content, ACLs, frozen-file policy, MCP documents and live-context
+bindings. It excludes deployment configuration, API keys, watch control files and
+derived relations. Protect dumps that contain secrets from settings or MCP connections.
+
+Full backup uses the same backup and download endpoints as account bundles, requires
+ROOT, and returns HTTP 202 with a task ID. Query the task for completion.
+
+With `full=true`, omitted `wait` and `include_vectors` select asynchronous
+execution with vectors. Explicit `wait=true` or `include_vectors=false` is
+rejected with HTTP 400; `wait=false` and `include_vectors=true` are accepted.
+
+| Method | Path | Input or result |
+|---|---|---|
+| POST | `/api/v1/pack/backup` | JSON `{"full":true,"wait":false,"max_part_size":268435456}`; always includes vectors |
+| GET | `/api/v1/tasks/{task_id}` | Status; a successful backup returns `result.download_path` |
+| GET | `/api/v1/pack/download/{task_id}` | For account bundles and full dumps, `result.files`: ordered entries with `path`, `size`, `sha256`, `download_path`; single-file account backups retain their byte response |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | The account `manifest.json` or full `full-dump.json` |
+| GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | One file after the manifest, numbered from 1 |
+
+Download each indexed file, verify its SHA-256, and preserve the relative paths.
+Artifacts are available to the submitter after completion and expire with the task.
+
+By default, full dumps have no total-size or file-count limit. Administrators
+can set positive `pack.full_dump_max_bytes` and `pack.full_dump_max_files` limits;
+omitted or `null` values mean unlimited, with no fixed file-count ceiling.
+The default limits remain 512 MiB per file (`temp_upload.shared_max_size_bytes`)
+and 32 MiB for `full-dump.json` (`pack.full_dump_manifest_max_bytes`).
+Storage and processing failures still fail the task. `max_part_size` is a target for inner
+OVPack parts. A file that exceeds the upload limit causes the backup task to
+fail before it publishes any files. Allow server disk space to stage the dump.
+Stop business, background, and external storage writers before submitting a full
+backup, and keep them stopped through queueing and execution.
+
+```bash
+ov backup --full --sudo --max-part-size 256MB
+ov task status <backup-task-id> --sudo
+```
+
+`--sudo` selects the configured `root_api_key`. This CLI command submits the
+backup asynchronously; query the task to check its outcome.
+
+SDKs expose asynchronous backup task submission. See the Python, Go,
+and TypeScript SDK READMEs for method names.
+
 ## Asynchronous operations
 
-By default, the four endpoints return the file or URI in the original response. Set
+This section applies to ordinary export, import, backup, and restore, not full dumps.
+By default, these four endpoints return the file or URI in the original response. Set
 `"wait": false` in the request JSON to receive `result.task_id` and query the outcome
 with `GET /api/v1/tasks/{task_id}`. For asynchronous import and restore, upload with
 `upload_mode=shared` on `POST /api/v1/resources/temp_upload`. The completed task
@@ -51,7 +99,7 @@ Packages all resources under the specified URI into a `.ovpack` file for backup 
 
 **Code Entry Points**:
 - `openviking/server/routers/pack.py:export_ovpack` - HTTP router
-- `openviking/service/pack_service.py` - Core service implementation
+- `openviking/service/pack/service.py` - Core service implementation
 - `crates/ov_cli/src/handlers.rs:handle_export` - CLI handler
 
 #### 2. Interface and Parameter Description
@@ -167,7 +215,7 @@ Imports a `.ovpack` file to a specified location for restoring or migrating data
 
 **Code Entry Points**:
 - `openviking/server/routers/pack.py:import_ovpack` - HTTP router
-- `openviking/service/pack_service.py` - Core service implementation
+- `openviking/service/pack/service.py` - Core service implementation
 - `crates/ov_cli/src/handlers.rs:handle_import` - CLI handler
 
 #### 2. Interface and Parameter Description

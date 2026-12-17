@@ -285,24 +285,7 @@ impl S3ObjectStore {
         &self,
         objects: Vec<aws_sdk_s3::types::ObjectIdentifier>,
     ) -> Result<(), ObjectStoreError> {
-        let batch = aws_sdk_s3::types::Delete::builder()
-            .set_objects(Some(objects))
-            .build()
-            .map_err(s3_error)?;
-        let result = self
-            .client
-            .delete_objects()
-            .bucket(&self.bucket)
-            .delete(batch)
-            .send()
-            .await
-            .map_err(s3_error)?;
-        for error in result.errors() {
-            if error.code() != Some("NoSuchKey") {
-                return Err(s3_error(error));
-            }
-        }
-        Ok(())
+        delete_objects(&self.client, &self.bucket, objects).await
     }
 
     /// Build the full S3 key for a Git object
@@ -618,6 +601,24 @@ impl ObjectStore for S3ObjectStore {
             .await?
             .is_some())
     }
+
+    async fn remove_account(&self, account: &str) -> Result<(), ObjectStoreError> {
+        let prefix = build_ref_key(&self.prefix, account, "objects/");
+        delete_prefix(&self.client, &self.bucket, prefix).await?;
+        // Best effort: the lease is released by overwrite, so its DELETE permission may be missing.
+        let key = build_ref_key(&self.prefix, account, "locks/sweep");
+        let removal = self
+            .client
+            .delete_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await;
+        if let Err(err) = removal {
+            tracing::warn!(error=?err, "snapshot sweep lease removal failed");
+        }
+        Ok(())
+    }
 }
 
 /// S3-based ref store implementation
@@ -895,6 +896,13 @@ impl RefStore for S3RefStore {
 
         Ok(result)
     }
+
+    async fn remove_account(&self, account: &str) -> Result<(), RefStoreError> {
+        let prefix = build_ref_key(&self.prefix, account, "refs/");
+        delete_prefix(&self.client, &self.bucket, prefix)
+            .await
+            .map_err(|err| RefStoreError::Backend(err.to_string()))
+    }
 }
 
 /// S3-backed implementation of [`IndexStore`].
@@ -1035,10 +1043,75 @@ impl IndexStore for S3IndexStore {
             .map_err(|e| IndexStoreError::Backend(format!("S3 put error: {:?}", e)))?;
         Ok(())
     }
+
+    async fn remove_account(&self, account: &str) -> Result<(), IndexStoreError> {
+        let prefix = build_ref_key(&self.prefix, account, "index/");
+        delete_prefix(&self.client, &self.bucket, prefix)
+            .await
+            .map_err(|err| IndexStoreError::Backend(err.to_string()))
+    }
 }
 
 fn s3_error(err: impl std::fmt::Debug) -> ObjectStoreError {
     ObjectStoreError::Backend(format!("S3: {err:?}"))
+}
+
+/// Delete up to a thousand keys. A key removed by a concurrent collector is ignored.
+async fn delete_objects(
+    client: &aws_sdk_s3::Client,
+    bucket: &str,
+    objects: Vec<aws_sdk_s3::types::ObjectIdentifier>,
+) -> Result<(), ObjectStoreError> {
+    let batch = aws_sdk_s3::types::Delete::builder()
+        .set_objects(Some(objects))
+        .build()
+        .map_err(s3_error)?;
+    let result = client
+        .delete_objects()
+        .bucket(bucket)
+        .delete(batch)
+        .send()
+        .await
+        .map_err(s3_error)?;
+    for error in result.errors() {
+        if error.code() != Some("NoSuchKey") {
+            return Err(s3_error(error));
+        }
+    }
+    Ok(())
+}
+
+/// Delete every key under `prefix`.
+async fn delete_prefix(
+    client: &aws_sdk_s3::Client,
+    bucket: &str,
+    prefix: String,
+) -> Result<(), ObjectStoreError> {
+    let mut pages = client
+        .list_objects_v2()
+        .bucket(bucket)
+        .prefix(prefix)
+        .into_paginator()
+        .send();
+    let mut batch = Vec::new();
+    while let Some(page) = pages.next().await {
+        for object in page.map_err(s3_error)?.contents() {
+            batch.push(
+                aws_sdk_s3::types::ObjectIdentifier::builder()
+                    .key(object.key().ok_or_else(|| s3_error("object missing key"))?)
+                    .build()
+                    .map_err(s3_error)?,
+            );
+            // DeleteObjects accepts at most a thousand keys per request.
+            if batch.len() == 1000 {
+                delete_objects(client, bucket, std::mem::take(&mut batch)).await?;
+            }
+        }
+    }
+    if !batch.is_empty() {
+        delete_objects(client, bucket, batch).await?;
+    }
+    Ok(())
 }
 fn s3_modified(
     date: Option<&aws_sdk_s3::primitives::DateTime>,
@@ -1213,6 +1286,24 @@ mod tests {
             .await
             .unwrap();
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn remove_account_removes_the_sweep_lease_without_requiring_permission() {
+        let (store, server) = scripted_store(vec![
+            (
+                "GET ",
+                "list-type=2",
+                "200 OK\n\n<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>",
+            ),
+            ("DELETE ", "account/locks/sweep", "403 Forbidden"),
+        ])
+        .await;
+        store.remove_account("account").await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), server)
+            .await
+            .unwrap()
+            .unwrap();
     }
 
     #[test]
