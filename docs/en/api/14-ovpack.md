@@ -27,10 +27,12 @@ rejected with HTTP 400; `wait=false` and `include_vectors=true` are accepted.
 Download each indexed file, verify its SHA-256, and preserve the relative paths.
 Artifacts are available to the submitter after completion and expire with the task.
 
-The default limits are 512 MiB per file (`temp_upload.shared_max_size_bytes`),
-32 GiB per dump (`pack.full_dump_max_bytes`), 10,000 files
-(`pack.full_dump_max_files`) and 32 MiB for `full-dump.json`
-(`pack.full_dump_manifest_max_bytes`). `max_part_size` is a target for inner
+By default, full dumps have no total-size or file-count limit. Administrators
+can set positive `pack.full_dump_max_bytes` and `pack.full_dump_max_files` limits;
+omitted or `null` values mean unlimited, with no fixed file-count ceiling.
+The default limits remain 512 MiB per file (`temp_upload.shared_max_size_bytes`)
+and 32 MiB for `full-dump.json` (`pack.full_dump_manifest_max_bytes`).
+Storage and processing failures still fail the task. `max_part_size` is a target for inner
 OVPack parts. A file that exceeds the upload limit causes the backup task to
 fail before it publishes any files. Allow server disk space to stage the dump.
 Stop business, background, and external storage writers before submitting a full

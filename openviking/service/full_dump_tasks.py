@@ -22,7 +22,11 @@ MANIFEST = "full-dump.json"
 
 
 def validate_paths(names, limit):
-    if len(names) > limit or MANIFEST not in names or len(set(names)) != len(names):
+    if (
+        (limit is not None and len(names) > limit)
+        or MANIFEST not in names
+        or len(set(names)) != len(names)
+    ):
         raise InvalidArgumentError("Invalid full dump file list")
     paths = set(names)
     for name in names:
@@ -53,7 +57,10 @@ class FullDumpTransfer:
         if (
             sizes[MANIFEST] > self.config.full_dump_manifest_max_bytes
             or max(sizes.values()) > self.store.temp_cfg.shared_max_size_bytes
-            or sum(sizes.values()) > self.config.full_dump_max_bytes
+            or (
+                self.config.full_dump_max_bytes is not None
+                and sum(sizes.values()) > self.config.full_dump_max_bytes
+            )
         ):
             raise InvalidArgumentError("Full dump exceeds its manifest, file or total size limit")
 
@@ -72,8 +79,14 @@ class FullDumpTransfer:
                 count += 1
                 if (
                     part["size"] > self.store.temp_cfg.shared_max_size_bytes
-                    or total > self.config.full_dump_max_bytes
-                    or count >= self.config.full_dump_max_files
+                    or (
+                        self.config.full_dump_max_bytes is not None
+                        and total > self.config.full_dump_max_bytes
+                    )
+                    or (
+                        self.config.full_dump_max_files is not None
+                        and count >= self.config.full_dump_max_files
+                    )
                 ):
                     raise InvalidArgumentError("Full dump parts exceed the file or total budget")
 

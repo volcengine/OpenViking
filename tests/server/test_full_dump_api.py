@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import errno
 import hashlib
 import json
 from pathlib import Path
@@ -11,6 +12,7 @@ from uuid import uuid4
 import anyio
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from openviking.server.config import PackConfig, ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, ResolvedIdentity, Role
@@ -22,7 +24,7 @@ from openviking.service.task_store import PersistentTaskStore
 from openviking.service.task_tracker import TaskTracker
 from openviking.service.task_work_index import prepare_task_payload
 from openviking.storage.viking_fs import VikingFS
-from openviking_cli.exceptions import NotInitializedError
+from openviking_cli.exceptions import InvalidArgumentError, NotInitializedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_auth import ROOT_KEY, _build_auth_http_test_app
 from tests.test_task_tracker import _FakeAgfs
@@ -64,6 +66,107 @@ def task_record(task_type="pack_backup_full", **kwargs):
     return TaskRecord(
         task_id=TASK_ID, account_id="acct", user_id="admin", task_type=task_type, **kwargs
     )
+
+
+@pytest.mark.parametrize(
+    "options", [{}, {"full_dump_max_bytes": None, "full_dump_max_files": None}]
+)
+def test_full_dump_defaults_accept_large_inventory(options):
+    transfer = full_dump_tasks.FullDumpTransfer(
+        None, SimpleNamespace(temp_cfg=TempUploadConfig()), PackConfig(**options)
+    )
+    # Validate metadata above the former 32 GiB / 100,000-file limits without
+    # allocating the corresponding payloads.
+    sizes = {MANIFEST: 1, **{f"part-{i}.ovpack": 512 * 1024**2 for i in range(65)}}
+    transfer.check_sizes(sizes)
+    full_dump_tasks.validate_paths(
+        [MANIFEST, *[f"part-{i}.ovpack" for i in range(100_001)]],
+        transfer.config.full_dump_max_files,
+    )
+    assert PackConfig(full_dump_max_files=100_001).full_dump_max_files == 100_001
+
+
+@pytest.mark.parametrize("field", ["full_dump_max_bytes", "full_dump_max_files"])
+@pytest.mark.parametrize("value", [0, -1])
+def test_full_dump_explicit_limits_must_be_positive(field, value):
+    with pytest.raises(ValidationError):
+        PackConfig(**{field: value})
+
+
+@pytest.mark.parametrize("budget", ["total", "manifest", "file", "count"])
+def test_full_dump_explicit_budgets_are_enforced(budget):
+    config = PackConfig(
+        full_dump_max_bytes=len(CONTENT) if budget == "total" else None,
+        full_dump_max_files=1 if budget == "count" else None,
+        full_dump_manifest_max_bytes=1,
+    )
+    temp_cfg = TempUploadConfig(
+        shared_max_size_bytes=len(CONTENT) - 1 if budget == "file" else 512 * 1024**2
+    )
+    transfer = full_dump_tasks.FullDumpTransfer(None, SimpleNamespace(temp_cfg=temp_cfg), config)
+    with pytest.raises(InvalidArgumentError):
+        if budget == "count":
+            full_dump_tasks.validate_paths([MANIFEST, PART], config.full_dump_max_files)
+        else:
+            transfer.check_sizes({MANIFEST: 2 if budget == "manifest" else 1, PART: len(CONTENT)})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget", [None, "total", "count"])
+async def test_full_backup_part_budgets_are_optional(budget):
+    async def backup(directory, ctx, **options):
+        write_dump(directory)
+        # Exercise the early part checks independently of final inventory checks.
+        count = 10_001 if budget is None else 1
+        size = 4 * 1024**2 if budget is None else len(CONTENT)
+        for _ in range(count):
+            await options["on_part_ready"]({"size": size}, PART)
+
+    config = PackConfig(
+        full_dump_max_bytes=len(CONTENT) - 1 if budget == "total" else None,
+        full_dump_max_files=1 if budget == "count" else None,
+    )
+    transfer = full_dump_tasks.FullDumpTransfer(
+        SimpleNamespace(backup=backup), SimpleNamespace(temp_cfg=TempUploadConfig()), config
+    )
+    vfs = SimpleNamespace(remove_files=AsyncMock(), write_file_bytes=AsyncMock())
+
+    async def write_chunks(vfs, path, prefix, ctx):
+        return path.stat().st_size
+
+    if budget is not None:
+        with pytest.raises(InvalidArgumentError, match="budget"):
+            await transfer.archive(TASK_ID, {}, ROOT, vfs, write_chunks)
+        vfs.write_file_bytes.assert_not_awaited()
+        assert vfs.remove_files.await_count == 2
+    else:
+        result = await transfer.archive(TASK_ID, {}, ROOT, vfs, write_chunks)
+        assert result["file_count"] == 2
+        vfs.write_file_bytes.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_full_backup_storage_failure_propagates_and_cleans(tmp_path, monkeypatch):
+    directory = tmp_path / "staging"
+    directory.mkdir()
+    monkeypatch.setattr(full_dump_tasks.tempfile, "mkdtemp", lambda **kwargs: str(directory))
+
+    async def backup(target, ctx, **options):
+        write_dump(target)
+
+    async def write_chunks(vfs, path, prefix, ctx):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    vfs = SimpleNamespace(remove_files=AsyncMock(), write_file_bytes=AsyncMock())
+    transfer = full_dump_tasks.FullDumpTransfer(
+        SimpleNamespace(backup=backup), SimpleNamespace(temp_cfg=TempUploadConfig()), PackConfig()
+    )
+    with pytest.raises(OSError) as error:
+        await transfer.archive(TASK_ID, {}, ROOT, vfs, write_chunks)
+    assert error.value.errno == errno.ENOSPC
+    assert not directory.exists()
+    assert vfs.remove_files.await_count == 2
+    vfs.write_file_bytes.assert_not_awaited()
 
 
 @pytest.mark.asyncio

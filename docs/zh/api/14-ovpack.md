@@ -24,9 +24,12 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 
 逐文件下载并校验 SHA-256，保留归档的相对路径。备份产物仅在任务完成后向提交者开放，并随任务过期。
 
-默认单个文件上限为 512 MiB（`temp_upload.shared_max_size_bytes`），整份归档上限
-32 GiB（`pack.full_dump_max_bytes`），最多 10,000 个文件（`pack.full_dump_max_files`），
-`full-dump.json` 上限 32 MiB（`pack.full_dump_manifest_max_bytes`）。
+全量备份默认不限制整份归档大小和文件数量。管理员仍可通过
+`pack.full_dump_max_bytes` 和 `pack.full_dump_max_files` 配置正数上限；
+省略或设为 `null` 表示不限，文件数量也没有固定的配置上限。
+单个文件默认上限仍为 512 MiB（`temp_upload.shared_max_size_bytes`），
+`full-dump.json` 默认上限仍为 32 MiB（`pack.full_dump_manifest_max_bytes`）。
+实际存储或处理失败仍会使任务失败。
 `max_part_size` 是内部 OVPack 分片的目标大小。如果实际产物有单件超过上传上限，
 备份任务会失败且不发布产物。服务端需要预留整份归档的暂存空间。
 
