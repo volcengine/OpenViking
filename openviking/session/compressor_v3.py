@@ -1606,6 +1606,10 @@ def _log_extraction_diagnostics(
     """Log content-free extraction diagnostics for empty or failed commits."""
     operation_count = _operation_count(operations)
     operation_types = _operation_types(operations)
+    operation_types_text = (
+        "/".join(f"{memory_type}:{count}" for memory_type, count in operation_types.items())
+        or "none"
+    )
     prompt_chars = int(getattr(orchestrator, "prompt_chars", 0) or 0)
     response_chars = int(getattr(orchestrator, "response_chars", 0) or 0)
     parse_error_kind = getattr(orchestrator, "parse_error_kind", None) or "none"
@@ -1617,7 +1621,7 @@ def _log_extraction_diagnostics(
         scope,
         outcome,
         operation_count,
-        operation_types,
+        operation_types_text,
         prompt_chars,
         response_chars,
         parse_error_kind,
@@ -1626,7 +1630,7 @@ def _log_extraction_diagnostics(
             "memory_scope": scope,
             "outcome": outcome,
             "operation_count": operation_count,
-            "operation_types": operation_types,
+            "operation_types": operation_types_text,
             "prompt_chars": prompt_chars,
             "response_chars": response_chars,
             "parse_error_kind": parse_error_kind,
