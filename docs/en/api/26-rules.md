@@ -17,15 +17,18 @@ Sources can be ingested resources or new files, directories, or URLs. New source
 #### 2. Interface and parameters
 
 ```text
-POST /api/v1/rules/compile
+POST /api/v1/compile
 ```
+
+Rules compilation is selected by `to`: set it to the current user's rules root, `viking://user/<user_id>/memories/rules` (or `viking://~/memories/rules`); rules mode does not use `skill`, `args`, or `compile_name`. `Idempotency-Key` is not supported; each request creates a new task.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `instruction` | string | At least one of this or `sources` | `null` | Rule text or explicit change instructions; at most 64,000 characters. Without sources, it must remain non-empty after trimming |
-| `sources` | array | At least one of this or `instruction` | `[]` | At most 16 sources; use `options["sources"]` in the Python SDK |
+| `to` | string | Yes | — | The current user's rules root |
+| `instruction` | string | At least one of this or `from` | `null` | Rule text or explicit change instructions; at most 64,000 characters. Without sources, it must remain non-empty after trimming |
+| `from` | array | At least one of this or `instruction` | `[]` | At most 16 sources; use `options["sources"]` in the Python SDK |
 
-Each HTTP source uses one of these forms:
+Each HTTP source in `from` uses one of these forms:
 
 | Source | Format | Description |
 | --- | --- | --- |
@@ -70,10 +73,11 @@ print(client.get_task(task["task_id"]))
 **HTTP API**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/rules/compile \
+curl -X POST http://localhost:1933/api/v1/compile \
   -H "X-API-Key: your-key" \
   -H "Content-Type: application/json" \
   -d '{
+    "to": "viking://~/memories/rules",
     "instruction": "When a repository declares itself open source, it must provide a complete project license text."
   }'
 ```

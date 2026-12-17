@@ -742,7 +742,7 @@ pub(super) async fn dispatch(
                 None => (
                     from_uris,
                     to,
-                    skill.expect("--skill is required without --compile-name"),
+                    skill.unwrap_or_default(),
                     instruction,
                     args,
                     None,

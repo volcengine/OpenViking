@@ -10,12 +10,27 @@ from tests.server.test_api_resources import _wait_task_terminal
 
 @pytest.mark.asyncio
 async def test_rule_routes_reject_empty_inputs(client):
-    compile_response = await client.post("/api/v1/rules/compile", json={})
+    legacy_response = await client.post("/api/v1/rules/compile", json={})
+    assert legacy_response.status_code == 404, legacy_response.text
+    compile_response = await client.post(
+        "/api/v1/compile", json={"to": "viking://~/memories/rules"}
+    )
     assert compile_response.status_code == 400, compile_response.text
     compile_error = compile_response.json()["error"]
     assert compile_error["code"] == "INVALID_ARGUMENT"
     assert "instruction" in compile_error["message"]
     assert "source" in compile_error["message"]
+    for body in (
+        {"to": "viking://~/memories/rules", "instruction": "x", "skill": "viking://agent/skills/wiki"},
+        {"to": "viking://~/memories/rules", "instruction": "x", "args": {"loop_turn": 1}},
+        {"to": "viking://~/memories/rules/team", "instruction": "x", "skill": "viking://agent/skills/wiki"},
+        {"to": "viking://resources/wiki", "from": ["viking://resources/a"]},
+        {"to": "viking://user/bad id/memories/rules"},
+        {"to": "viking://user/{calendar:bad}/memories/rules"},
+        {"to": "viking://user/memories/memories/rules"},
+    ):
+        rejected = await client.post("/api/v1/compile", json=body)
+        assert rejected.status_code == 400, rejected.text
 
     search_response = await client.post("/api/v1/rules/search", json={"task_context": " "})
     assert search_response.status_code == 400, search_response.text
@@ -72,10 +87,14 @@ async def test_rule_compile_route_runs_with_real_task_tracker(client, app, monke
     monkeypatch.setattr(VLMConfig, "get_completion_async", complete_rule_plan)
 
     response = await client.post(
-        "/api/v1/rules/compile",
-        json={"sources": [{"temp_file_id": upload_id, "wait": False, "internal_task": False}]},
+        "/api/v1/compile",
+        json={
+            "to": "viking://~/memories/rules",
+            "from": [{"temp_file_id": upload_id, "wait": False, "internal_task": False}],
+        },
     )
     assert response.status_code == 202, response.text
+    assert "deprecation" not in response.headers
     task_id = response.json()["result"]["task_id"]
     task = await _wait_task_terminal(client, task_id)
     assert task["status"] == "completed", task

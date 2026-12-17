@@ -22,6 +22,7 @@ from openviking.core.uri_validation import matches_content_kind, validate_reques
 from openviking.observability.log_safety import short_hash
 from openviking.pyagfs.exceptions import AGFSInternalError
 from openviking.server.identity import RequestContext, Role
+from openviking.server.resource_ingest import AddResourceRequest
 from openviking.service.compile.memory import MemoryCompileRunner
 from openviking.service.compile.targets import (
     CompileLifecycle,
@@ -44,6 +45,11 @@ from openviking.service.external_task.service import (
     ExternalTaskSnapshot,
 )
 from openviking.service.filesystem.service import FSService
+from openviking.service.rule.service import (
+    RuleCompileRequest,
+    RuleResourceReference,
+    rules_root,
+)
 from openviking.service.task.domain import sanitize_task_result
 from openviking.service.task.tracker import TaskRecord
 from openviking.storage.acl import AclAction
@@ -53,6 +59,7 @@ from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
+    OpenVikingError,
     PermissionDeniedError,
     UnauthenticatedError,
     UnavailableError,
@@ -93,6 +100,38 @@ def _lost_state_lease(error: AGFSInternalError | ValueError) -> bool:
         str(write),
     )
     return lost is not None and (release is None or release[1] == lost[1])
+
+
+def _is_rules_uri_parts(parts: list[str]) -> bool:
+    return len(parts) >= 4 and parts[:1] == ["user"] and parts[2:4] == ["memories", "rules"]
+
+
+def _has_rules_target_shape(to: Any) -> bool:
+    """Recognize the canonical rules root without request identity resolution."""
+    if not isinstance(to, str):
+        return False
+    try:
+        parts = uri_parts(to.strip().rstrip("/"))
+    except ValueError:
+        return False
+    return parts == ["~", "memories", "rules"] or _is_rules_uri_parts(parts)
+
+
+def _resolved_compile_target(to: str | None, ctx: RequestContext) -> str | None:
+    """Resolve a target URI for mode dispatch, or return None when it is invalid."""
+    if to is None:
+        return None
+    try:
+        return normalize_storage_target_uri(
+            validate_request_viking_uri(resolve_path_variables(to), ctx, field_name="to")
+        ).rstrip("/")
+    except (ValueError, OpenVikingError):
+        return None
+
+
+def is_rules_target(to: str | None, ctx: RequestContext) -> bool:
+    """Whether a request targets the caller's fixed rules root."""
+    return _resolved_compile_target(to, ctx) == rules_root(ctx)
 
 
 class CompileInputs(BaseModel):
@@ -157,7 +196,6 @@ class CompileCreateRequest(CompileInputs):
         description="Case-sensitive name using Han characters, ASCII letters, digits, underscores or hyphens, with no leading hyphen. Spaces and full-width spaces are converted to underscores. Maximum length: 64 characters for ASCII-only names, 32 for names containing Han characters.",
     )
 
-
 class CompileRequest(BaseModel):
     """Execute saved inputs for an optional owner, or full one-off inputs."""
 
@@ -167,7 +205,9 @@ class CompileRequest(BaseModel):
         default=None,
         description="Saved configuration name; omit for a one-off execution with complete inputs.",
     )
-    from_: list[str] = Field(default_factory=list, alias="from")
+    from_: list[str | RuleResourceReference | AddResourceRequest] = Field(
+        default_factory=list, alias="from"
+    )
     to: str | None = None
     skill: str | None = None
     instruction: str | None = None
@@ -213,6 +253,8 @@ class CompileRequest(BaseModel):
                 }
                 args = data["args"]
         else:
+            if _has_rules_target_shape(data.get("to")):
+                return data
             inputs = CompileInputs.model_validate(data)
             args = inputs.args
             if inputs.is_memory_mode and "owner_user_id" in (args or {}):
@@ -511,8 +553,13 @@ class CompileService:
         self._fs = fs
         self._local_endpoint: _CompileEndpoint | None = None
         self._memory_runner: MemoryCompileRunner | None = None
+        self._rules: Any = None
         self._lifecycle: CompileLifecycle | None = None
         self._scheduler: Any = None
+
+    def configure_rules(self, rules: Any) -> None:
+        """Install the in-process rule compilation service for rules-target requests."""
+        self._rules = rules
 
     def configure_lifecycle(self, lifecycle: CompileLifecycle) -> None:
         """Install persistent configurations and recoverable full/incremental execution."""
@@ -728,6 +775,28 @@ class CompileService:
         )
         return {"compile_name": compile_name}
 
+    async def _create_rules_compile(
+        self,
+        request: CompileRequest,
+        ctx: RequestContext,
+    ) -> TaskRecord:
+        """Route a rules-target request to the in-process rule compiler."""
+        if self._rules is None:
+            raise UnavailableError("rule compile", "rule compilation runner is not configured")
+        if request.args or request.skill:
+            raise InvalidArgumentError(
+                "Rule compilation does not accept --args or --skill; select it with --to"
+            )
+        sources = [
+            RuleResourceReference(resource_uri=source) if isinstance(source, str) else source
+            for source in request.from_
+        ]
+        try:
+            rule_request = RuleCompileRequest(instruction=request.instruction, sources=sources)
+        except ValidationError as exc:
+            raise InvalidArgumentError("; ".join(error["msg"] for error in exc.errors())) from exc
+        return await self._rules.create_compile(rule_request, ctx=ctx)
+
     async def create(
         self,
         request: CompileRequest,
@@ -747,6 +816,19 @@ class CompileService:
         _require_global_owner(request.args, ctx)
         if trigger not in {"manual", "scheduled"}:
             raise InvalidArgumentError("Invalid Compile trigger")
+        resolved_target = _resolved_compile_target(request.to, ctx)
+        if resolved_target is not None and _is_rules_uri_parts(uri_parts(resolved_target)):
+            current_rules_root = rules_root(ctx)
+            if resolved_target == current_rules_root:
+                return await self._create_rules_compile(request, ctx)
+            raise InvalidArgumentError(
+                "Compile target must not be inside the user rules directory; "
+                f"use {current_rules_root}"
+            )
+        if request.skill is None and request.compile_name is None:
+            raise InvalidArgumentError(
+                f"Compile target must resolve to {rules_root(ctx)}: {request.to}"
+            )
         if request.is_memory_mode:
             if self._memory_runner is None:
                 raise UnavailableError(
@@ -1460,6 +1542,8 @@ class CompileService:
         parts = uri_parts(target)
         if classification.is_system:
             raise InvalidArgumentError("Compile target must not be in the system namespace")
+        if _is_rules_uri_parts(parts):
+            raise InvalidArgumentError("Compile target must not be inside the user rules directory")
         if classification.context_type == "skill":
             if (
                 not classification.is_skill_namespace

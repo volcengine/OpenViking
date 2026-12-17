@@ -1333,14 +1333,16 @@ pub(crate) enum Commands {
         )]
         idempotency_key: Option<String>,
         /// Source file or directory; repeat the flag or separate entries with commas.
-        /// Omitted with `--skill memory`, which consolidates `--to` in place.
+        /// Omitted with `--skill memory`, which consolidates `--to` in place, or when the
+        /// rules target only needs an instruction.
         #[arg(long = "from", value_delimiter = ',', value_name = "uri")]
         from_uris: Vec<String>,
         /// Target directory; required unless --skill memory selects the current user's memories root
         #[arg(long, value_name = "uri")]
         to: Option<String>,
-        /// Skill directory or SKILL.md Viking URI; the literal `memory` runs memory consolidation
-        #[arg(long, value_name = "uri", required_unless_present_any = ["compile_name", "idempotency_key"])]
+        /// Skill directory or SKILL.md Viking URI; the literal `memory` runs memory consolidation.
+        /// Omit for the rules directory target.
+        #[arg(long, value_name = "uri")]
         skill: Option<String>,
         /// Additional instructions for this Compile task
         #[arg(long, value_name = "text")]

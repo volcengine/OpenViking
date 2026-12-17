@@ -1,13 +1,13 @@
 ---
 name: add-rules
-description: Compile durable constraints into OpenViking Rules with rules/compile. Use when the user asks to add rules or import a policy. Do not use for preferences, facts, or rule search.
+description: Compile durable constraints into OpenViking Rules with the compile API targeting the rules directory. Use when the user asks to add rules or import a policy. Do not use for preferences, facts, or rule search.
 ---
 
 # Add Rules
 
 ## Goal
 
-Use `POST /api/v1/rules/compile` to compile user-authorized durable constraints into
+Use `POST /api/v1/compile` with `to: viking://~/memories/rules` to compile user-authorized durable constraints into
 OpenViking Rules, then verify the task result and saved Rules.
 
 ## Workflow
@@ -20,7 +20,7 @@ OpenViking Rules, then verify the task result and saved Rules.
    - **HTTP mode**: use for other languages or general-purpose Agents. Use HTTP endpoints
      for source upload, compilation, task polling, and reading.
    Do not mix SDK calls and direct HTTP calls within one compilation workflow.
-3. Build a request with top-level `instruction` and `sources`; at least one must be non-empty.
+3. Build a request with `to`, `instruction`, and `from`; at least one of `instruction` and `from` must be non-empty. Rules mode does not use `skill`, `args`, or `compile_name`.
    Preserve the source's obligations, applicability conditions, exceptions, thresholds,
    and identifiers without inventing policy.
 4. Continue only with the selected mode and use its exact parameter shape:
@@ -50,14 +50,15 @@ OpenViking Rules, then verify the task result and saved Rules.
 
    **HTTP mode**
 
-   HTTP has no `options` wrapper. Put `instruction` and `sources` directly in the JSON
-   body. Use `resource_uri` for an existing Resource, `path` for a remote text source,
+   HTTP has no `options` wrapper. Put `to`, `instruction`, and `from` directly in the
+   JSON body. Use `resource_uri` for an existing Resource, `path` for a remote text source,
    or `temp_file_id` returned by `POST /api/v1/resources/temp_upload` for local content.
 
    ```json
    {
+     "to": "viking://~/memories/rules",
      "instruction": "Compile the supplied policy into durable Rules.",
-     "sources": [
+     "from": [
        {"resource_uri": "viking://resources/team-policy"},
        {"path": "https://example.org/policy.md"},
        {"temp_file_id": "tmp_xxx", "source_name": "policy.md"}
@@ -65,7 +66,7 @@ OpenViking Rules, then verify the task result and saved Rules.
    }
    ```
 
-   Submit this body to `POST /api/v1/rules/compile`. Never send a client-local path to
+   Submit this body to `POST /api/v1/compile`. Never send a client-local path to
    that endpoint. Poll `GET /api/v1/tasks/{task_id}` and read saved content through
    `GET /api/v1/content/read?uri=...&raw=true`.
 

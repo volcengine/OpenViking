@@ -17,15 +17,18 @@
 #### 2. 接口和参数说明
 
 ```text
-POST /api/v1/rules/compile
+POST /api/v1/compile
 ```
+
+规则编译通过 `to` 选择：将其设为当前用户的规则根目录 `viking://user/<user_id>/memories/rules`（或 `viking://~/memories/rules`）；规则模式不使用 `skill`、`args` 和 `compile_name`。不支持 `Idempotency-Key`，每次请求都会创建新任务。
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
-| `instruction` | string | 与 `sources` 至少提供一项 | `null` | 规则文本或明确的变更要求；最多 64,000 字符。没有来源时，去除首尾空白后必须非空 |
-| `sources` | array | 与 `instruction` 至少提供一项 | `[]` | 最多 16 个来源；Python SDK 放在 `options["sources"]` 中 |
+| `to` | string | 是 | — | 当前用户的规则根目录 |
+| `instruction` | string | 与 `from` 至少提供一项 | `null` | 规则文本或明确的变更要求；最多 64,000 字符。没有来源时，去除首尾空白后必须非空 |
+| `from` | array | 与 `instruction` 至少提供一项 | `[]` | 最多 16 个来源；Python SDK 放在 `options["sources"]` 中 |
 
-每个 HTTP 来源只能使用以下一种形式：
+`from` 中每个 HTTP 来源只能使用以下一种形式：
 
 | 来源 | 格式 | 说明 |
 | --- | --- | --- |
@@ -70,10 +73,11 @@ print(client.get_task(task["task_id"]))
 **HTTP API**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/rules/compile \
+curl -X POST http://localhost:1933/api/v1/compile \
   -H "X-API-Key: your-key" \
   -H "Content-Type: application/json" \
   -d '{
+    "to": "viking://~/memories/rules",
     "instruction": "仓库声明自己是开源项目时，必须提供完整的项目许可证文本。"
   }'
 ```

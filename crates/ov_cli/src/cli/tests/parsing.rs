@@ -313,17 +313,16 @@ fn cli_compile_requires_skill_and_expands_source_flags() {
         _ => panic!("expected compile command"),
     }
 
-    assert!(
-        Cli::try_parse_from([
-            "ov",
-            "compile",
-            "--from",
-            "viking://resources/a",
-            "--to",
-            "viking://resources/wiki",
-        ])
-        .is_err()
-    );
+    let parsed = Cli::try_parse_from([
+        "ov",
+        "compile",
+        "--from",
+        "viking://resources/a",
+        "--to",
+        "viking://resources/wiki",
+    ])
+    .expect("skill is validated after target dispatch");
+    assert!(matches!(parsed.command, Commands::Compile { skill: None, .. }));
 }
 
 #[test]
@@ -392,7 +391,6 @@ fn cli_compile_memory_modes_accept_optional_target_and_reject_conflicts() {
         }
     }
     for options in [
-        vec![],
         vec!["unknown"],
         vec!["memory", "--skill", "memory"],
         vec!["--skill", "memory", "memory"],

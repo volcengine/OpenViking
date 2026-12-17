@@ -182,6 +182,7 @@ class OpenVikingService:
             self._fs_service,
         )
         self._external_task_service.register(self._compile_service)
+        self._compile_service.configure_rules(self._rule_service)
 
         # State
         self._initialized = False

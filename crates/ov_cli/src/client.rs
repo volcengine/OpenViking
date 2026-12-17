@@ -170,7 +170,8 @@ struct CompileCreateRequest<'a> {
     #[serde(rename = "from")]
     from_uris: &'a [String],
     to: &'a str,
-    skill: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skill: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     instruction: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -438,7 +439,7 @@ impl HttpClient {
                 compile_name: Some(compile_name),
                 from_uris,
                 to,
-                skill,
+                skill: Some(skill),
                 instruction,
                 args,
             },
@@ -480,7 +481,7 @@ impl HttpClient {
             compile_name: None,
             from_uris,
             to,
-            skill,
+            skill: (!skill.is_empty()).then_some(skill),
             instruction,
             args,
         };

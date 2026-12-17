@@ -2295,10 +2295,14 @@ class AsyncHTTPClient:
             else:
                 sources.append({"path": value})
 
-        payload = {"instruction": instruction, "sources": sources}
+        payload = {
+            "to": "viking://~/memories/rules",
+            "instruction": instruction,
+            "from": sources,
+        }
         response = await self._request(
             "POST",
-            "/api/v1/rules/compile",
+            "/api/v1/compile",
             json=self._compact_request_body(payload),
         )
         return self._handle_response(response)

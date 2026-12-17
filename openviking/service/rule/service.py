@@ -97,7 +97,7 @@ def _validate_text_source(source: AddResourceRequest) -> None:
         extension = _media_extension(value)
         if extension:
             raise InvalidArgumentError(
-                "rules/compile only supports text sources that can be parsed into readable "
+                "Rule compilation only supports text sources that can be parsed into readable "
                 f"text; multimodal {extension} sources are not supported"
             )
 
@@ -119,8 +119,11 @@ def _slug(value: str, fallback: str) -> str:
     return (normalized[:64].rstrip("-") or fallback).strip("-")
 
 
-def _rules_root(ctx: RequestContext) -> str:
+def rules_root(ctx: RequestContext) -> str:
     return f"viking://user/{ctx.user.user_id}/memories/rules"
+
+
+_rules_root = rules_root
 
 
 def _parse_markdown(content: str) -> tuple[dict[str, Any], str]:
@@ -1274,7 +1277,7 @@ class RuleService:
             text = await self._read_source(uri, ctx, max(remaining, 1))
             if not text.strip():
                 raise InvalidArgumentError(
-                    "rules/compile only supports sources that contain readable text after "
+                    "Rule compilation only supports sources that contain readable text after "
                     f"resource parsing: {uri}"
                 )
             if remaining <= 0:

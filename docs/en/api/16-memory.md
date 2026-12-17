@@ -40,21 +40,23 @@ Rules are compiled behavioral constraints stored as Markdown under `viking://use
 ### Compile rules
 
 ```http
-POST /api/v1/rules/compile
+POST /api/v1/compile
 Content-Type: application/json
 ```
 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
+| to | string | Yes | — | The current user's rules root, `viking://~/memories/rules`; rules mode does not use `skill`, `args`, or `compile_name` |
 | instruction | string | No | null | Rule instructions, up to 64,000 characters; whitespace is trimmed |
-| sources | object[] | No | [] | Up to 16 sources, each either `{"resource_uri":"viking://resources/policy"}` for an ingested resource or a [resource import request](02-resources.md) |
+| from | object[] | No | [] | Up to 16 sources, each either `{"resource_uri":"viking://resources/policy"}` for an ingested resource or a [resource import request](02-resources.md) |
 
 Provide a non-empty `instruction` or at least one source. Sources must be parseable into readable text; multimodal sources are not supported. Unknown top-level fields are rejected.
 
 ```json
 {
+  "to": "viking://~/memories/rules",
   "instruction": "Ask for confirmation before deleting files.",
-  "sources": []
+  "from": []
 }
 ```
 
