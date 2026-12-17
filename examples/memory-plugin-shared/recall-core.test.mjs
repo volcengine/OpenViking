@@ -446,6 +446,48 @@ function fallbackFetch(memories) {
   };
 }
 
+test("empty context distinguishes failed retrieval from a clean miss", async () => {
+  const events = [];
+  const recall = (errors) => buildRecallBlockDetailed(async (path) => {
+    assert.equal(path, "/api/v1/search/search");
+    return { ok: true, result: { entries: [], rendered: "", stats: { retrieval_errors: errors } } };
+  }, {}, "hello", { log: (event, data) => events.push({ event, data }) });
+
+  const miss = await recall([]);
+  assert.equal(miss.stage, "no_results");
+  assert.equal(miss.error, undefined);
+
+  const failed = await recall(["TimeoutError: private backend details"]);
+  assert.equal(failed.stage, "retrieval_failed");
+  assert.equal(failed.block, "");
+  assert.match(failed.error, /retrieval/i);
+  assert.doesNotMatch(JSON.stringify({ failed, events }), /private backend details/);
+});
+
+test("partial retrieval keeps the server block and reports degradation", async () => {
+  const events = [];
+  const result = await buildRecallBlockDetailed(async () => ({
+    ok: true,
+    result: { rendered: "surviving memory", stats: { retrieval_errors: ["TimeoutError"] } },
+  }), {}, "hello", { log: (event, data) => events.push({ event, data }) });
+
+  assert.equal(result.stage, "server_assembled");
+  assert.match(result.block, /surviving memory/);
+  assert.ok(events.some(({ event }) => event === "recall_context_degraded"));
+});
+
+test("a legacy peer hit keeps the primary retrieval diagnostic", async () => {
+  const result = await buildRecallBlockDetailed(async (_path, _init, options) => ({
+    ok: true,
+    result: options.actorPeerId === "current"
+      ? { stats: { retrieval_errors: ["TimeoutError"] } }
+      : { rendered: "legacy memory" },
+  }), { recallPeerScope: "actor" }, "hello", { actorPeerId: "current", legacyPeerId: "old" });
+
+  assert.match(result.block, /legacy memory/);
+  assert.match(result.error, /retrieval/i);
+});
+
 test("a server-assembled block reports itself as one budgeted unit", async () => {
   const detailed = await buildRecallBlockDetailed(async () => ({
     ok: true,

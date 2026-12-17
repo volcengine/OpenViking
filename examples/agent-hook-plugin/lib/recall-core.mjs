@@ -482,7 +482,7 @@ function wrapContext(body) {
  * Server-assembled context: the context face when the deployment has it, else
  * the deprecated /recall preset. Returns the injection block, "" when there was
  * nothing relevant, or null when no server-side path was usable at all.
- * A validation error is returned as { error }.
+ * Validation errors and empty results with retrieval errors carry an error.
  */
 export async function buildServerAssembledBlock(fetchJSON, cfg, query, options = {}) {
   const actorPeerId = options.actorPeerId ?? cfg.peerId ?? "";
@@ -594,6 +594,16 @@ async function recallViaContextFace(fetchJSON, cfg, query, options, log) {
   const assembled = await fetchAssembledContext(fetchJSON, cfg, query, { ...options, log });
   if (assembled === null || assembled.error) return assembled;
   const text = await finalizeRecall(assembled, cfg, query, options, log);
+  const errors = assembled.stats.retrieval_errors;
+  if (Array.isArray(errors) && errors.length) {
+    log("recall_context_degraded", { retrievalErrors: errors.length });
+    if (!text && !assembled.entries.length) {
+      return {
+        stage: "retrieval_failed",
+        error: "OpenViking auto recall returned no context after retrieval errors",
+      };
+    }
+  }
   return text ? wrapContext(text) : "";
 }
 
@@ -687,6 +697,7 @@ export async function buildRecallBlockDetailed(fetchJSON, cfg, query, options = 
     hintCount: primary.hintCount + legacy.hintCount,
     budgetUsed: primary.budgetUsed + legacy.budgetUsed,
     stage: primary.block ? primary.stage : legacy.stage,
+    ...(primary.error ? { error: primary.error } : {}),
   };
 }
 
@@ -713,7 +724,9 @@ async function recallForPeer(fetchJSON, cfg, query, options = {}) {
     actorPeerId,
     log,
   });
-  if (serverBlock?.error) return { ...emptyRecall("request_rejected"), error: serverBlock.error };
+  if (serverBlock?.error) {
+    return { ...emptyRecall(serverBlock.stage ?? "request_rejected"), error: serverBlock.error };
+  }
   if (serverBlock !== null) {
     if (!serverBlock) return emptyRecall("no_results");
     // The server rendered one budgeted unit, so nothing here degraded to a
