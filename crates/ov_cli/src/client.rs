@@ -1705,6 +1705,19 @@ impl HttpClient {
         self.get("/api/v1/tasks", &params).await
     }
 
+    pub async fn emit_directory_task(
+        &self,
+        older_than: &str,
+        scope: &str,
+    ) -> Result<serde_json::Value> {
+        let body = serde_json::json!({
+            "task_type": "directory_expire",
+            "older_than": older_than,
+            "scope": scope,
+        });
+        self.post("/api/v1/tasks/emit", &body).await
+    }
+
     // ============ Pack Methods ============
 
     async fn stream_response_to_file(

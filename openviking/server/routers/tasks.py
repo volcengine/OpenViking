@@ -7,14 +7,16 @@ with ``wait=false``).  Callers receive a ``task_id`` and can poll these
 endpoints to check completion, results, or errors.
 """
 
-from typing import Optional
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, status
+from pydantic import BaseModel, Field
 
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
+from openviking.service.filesystem.directory_expire.scopes import DirectoryTaskScope
 from openviking.service.pack.full_dump import FULL_DUMP_TASK_TYPES
 from openviking.service.task.domain import TaskRecord, TaskStatus
 from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
@@ -55,6 +57,33 @@ def _list_item(task: TaskRecord) -> dict:
     if task.task_type == "compile":
         item["meta"].pop("rollback_lock_retries", None)
     return item
+
+
+class DirectoryExpireTaskRequest(BaseModel):
+    task_type: Literal["directory_expire"]
+    scope: DirectoryTaskScope = Field(
+        DirectoryTaskScope.ALL,
+        description="Data area to clean: events, sessions, or all",
+    )
+    older_than: str = Field(
+        ...,
+        description="Age threshold in whole days, for example 1d",
+    )
+
+
+@router.post("/tasks/emit", status_code=status.HTTP_202_ACCEPTED)
+async def emit_task(
+    body: DirectoryExpireTaskRequest,
+    _ctx: RequestContext = Depends(get_request_context),
+):
+    """Create a durable directory maintenance task for the current caller."""
+
+    task = await get_service().directory_task.emit(
+        _ctx,
+        scope=body.scope,
+        older_than=body.older_than,
+    )
+    return Response(status="ok", result=task.to_dict())
 
 
 @router.get("/tasks/{task_id}")

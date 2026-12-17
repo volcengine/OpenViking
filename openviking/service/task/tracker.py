@@ -96,6 +96,7 @@ _CANCELLABLE_TASK_TYPES = {
     "admin_reindex",
     "snapshot_restore_reindex",
     "compile_target_tag",
+    "directory_expire",
 }
 _IDENTITY_CLEANUP_TASK_TYPES = {"account_delete", "user_delete"}
 _CANCEL_POLL_INTERVAL = 30

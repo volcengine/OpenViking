@@ -26,10 +26,29 @@ pub(crate) enum TaskCommands {
         #[arg(long, value_name = "status")]
         status: Option<String>,
     },
+    /// Emit a durable task
+    Emit {
+        #[command(subcommand)]
+        action: TaskEmitCommands,
+    },
     /// Watch task management (auto-refresh subscriptions)
     Watch {
         #[command(subcommand)]
         action: WatchCommands,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum TaskEmitCommands {
+    /// Delete expired data from the caller's own directory
+    #[command(name = "directory_expire")]
+    DirectoryExpire {
+        /// Age threshold in whole days, for example 1d
+        #[arg(long = "older_than", value_name = "DURATION")]
+        older_than: String,
+        /// Data area to clean
+        #[arg(long, default_value = "all", value_parser = ["events", "sessions", "all"])]
+        scope: String,
     },
 }
 

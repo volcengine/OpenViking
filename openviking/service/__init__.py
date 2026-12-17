@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from openviking.service.core import OpenVikingService
     from openviking.service.debug.service import ComponentStatus, DebugService, SystemStatus
+    from openviking.service.filesystem.directory_expire.service import DirectoryTaskService
     from openviking.service.filesystem.service import FSService
     from openviking.service.pack.service import PackService
     from openviking.service.resource.service import ResourceService
@@ -23,6 +24,10 @@ _EXPORTS = {
     "OpenVikingService": ("openviking.service.core", "OpenVikingService"),
     "ComponentStatus": ("openviking.service.debug.service", "ComponentStatus"),
     "DebugService": ("openviking.service.debug.service", "DebugService"),
+    "DirectoryTaskService": (
+        "openviking.service.filesystem.directory_expire.service",
+        "DirectoryTaskService",
+    ),
     "SystemStatus": ("openviking.service.debug.service", "SystemStatus"),
     "FSService": ("openviking.service.filesystem.service", "FSService"),
     "PackService": ("openviking.service.pack.service", "PackService"),
@@ -51,6 +56,7 @@ __all__ = [
     "OpenVikingService",
     "ComponentStatus",
     "DebugService",
+    "DirectoryTaskService",
     "SystemStatus",
     "FSService",
     "PackService",

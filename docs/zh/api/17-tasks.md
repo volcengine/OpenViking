@@ -204,6 +204,54 @@ ov task status uuid-xxx
 
 ---
 
+### emit_task()
+
+#### 1. API 实现介绍
+
+任务管理族提供通用任务提交接口；当前支持的 `task_type` 为 `directory_expire`，用于创建单次目录清理任务。任务始终只作用于当前认证用户自己的目录，不接受目标账号或目标用户参数。`events` 清理本人及本人 peer 下按 `YYYY/MM/DD` 组织的事件 memory 目录；`sessions` 清理本人的整会话目录（包括 `history` 下的归档）；`all` 展开为当前可用的全部 scope。`scope` 默认 `all`。
+
+`older_than` 仅接受正整数天（如 `1d`）。提交任务时计算并固化 cutoff，worker 重试不会重新计算。任务不维护 TTL 索引，也不依赖内建定时器；由调用方通过此接口或 `ov task emit` 触发。任务进入队列后异步执行，进度查询和取消复用任务 API。
+
+任务完成时，`result.scopes.<scope>` 汇总 `scanned`、`deleted`、`skipped`、`failed`，有失败时包含最多 20 条 `errors`。单个目录或会话失败不会中断其余清理。
+
+**代码入口**：
+- `openviking/server/routers/tasks.py:emit_task()` - HTTP 路由
+- `openviking/service/filesystem/directory_expire/service.py:DirectoryTaskService.emit()` - 任务创建与入队
+- `openviking/service/filesystem/directory_expire/processor.py:DirectoryTaskProcessor.on_dequeue()` - 队列执行
+- `crates/ov_cli/src/commands/task.rs:emit_directory_expire()` - CLI 实现
+
+#### 2. 接口和参数说明
+
+**请求体**
+
+| 参数 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| task_type | str | 是 | - | 固定为 `directory_expire` |
+| scope | str | 否 | `all` | 清理范围：`events`、`sessions` 或 `all` |
+| older_than | str | 是 | - | 正整数天，格式为 `Nd`，例如 `1d` |
+
+**响应**：HTTP 202，返回任务记录；后续通过 `result.task_id` 查询或取消。
+
+#### 3. 使用示例
+
+**HTTP API**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/tasks/emit \
+  -H "X-API-Key: your-key" \
+  -H "Content-Type: application/json" \
+  -d '{"task_type":"directory_expire","scope":"all","older_than":"1d"}'
+```
+
+**CLI**
+
+```bash
+ov task emit directory_expire --older_than 1d --scope all
+ov task status <task_id>
+```
+
+`--scope` 省略时默认 `all`；`--older_than` 使用下划线拼写，因为命令契约按该名称定义。
+
 ### cancel_task()
 
 #### 1. API 实现介绍
@@ -219,6 +267,7 @@ ov task status uuid-xxx
 - `session_commit`
 - `admin_reindex`
 - `snapshot_restore_reindex`
+- `directory_expire`
 
 **代码入口**：
 - `openviking/server/routers/tasks.py:cancel_task()` - HTTP 路由

@@ -35,3 +35,15 @@ pub async fn list(
     output_success(&result, output_format, compact);
     Ok(())
 }
+
+pub async fn emit_directory_expire(
+    client: &HttpClient,
+    older_than: &str,
+    scope: &str,
+    output_format: OutputFormat,
+    compact: bool,
+) -> Result<()> {
+    let result = client.emit_directory_task(older_than, scope).await?;
+    output_success(&result, output_format, compact);
+    Ok(())
+}
