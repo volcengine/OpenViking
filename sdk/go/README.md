@@ -167,6 +167,26 @@ _ = session
 _ = commit
 ```
 
+## Remember Without Managing a Session
+
+```go
+result, err := client.Remember(ctx, []openviking.RememberMessage{
+        {Role: "user", Content: "I prefer short answers."},
+}, nil)
+if err != nil {
+        return err
+}
+fmt.Println("Memory extraction task:", result["task_id"])
+```
+
+This calls `POST /api/v1/sessions/remember`, sharing the service operation used
+by MCP `remember`. Roles are `user` or `assistant`; empty content is skipped.
+The result includes `session_id`, `message_count`, and the commit result. A task
+ID means submission was accepted, not that extraction completed; use `GetTask`
+to query progress. Nil or empty input returns a skipped commit with reason
+`no_messages`. Each call creates a new session; do not automatically retry an
+ambiguous network failure. Older servers without this endpoint return an error.
+
 ## Pagination Metadata
 
 `List` and `Tree` preserve their existing return types for compatibility. Use
@@ -198,7 +218,7 @@ Implemented:
 | Watch management | `ListWatches`, `GetWatch`, `UpdateWatch`, `DeleteWatch`, `TriggerWatch` |
 | Filesystem and content | `List`, `ListPage`, `Tree`, `TreePage`, `Stat`, `Attrs`, `Mkdir`, `Remove`, `Move`, `Read`, `Abstract`, `Overview`, `Write`, `SetTags`, `BatchSetTags`, `Reindex` |
 | Retrieval | `Find`, `Search`, `Grep`, `Glob` |
-| Sessions and tasks | `CreateSession`, `ListSessions`, `GetSession`, `UpdateSessionConfig`, `SessionExists`, `GetSessionContext`, `GetSessionArchive`, `DeleteSession`, `AddMessage`, `BatchAddMessages`, `CommitSession`, `GetTask`, `ListTasks` |
+| Sessions and tasks | `CreateSession`, `ListSessions`, `GetSession`, `UpdateSessionConfig`, `SessionExists`, `GetSessionContext`, `GetSessionArchive`, `DeleteSession`, `AddMessage`, `BatchAddMessages`, `Remember`, `CommitSession`, `GetTask`, `ListTasks` |
 | Packs | `ExportOVPack`, `BackupOVPack`, `ImportOVPack`, `RestoreOVPack` |
 | System and observer | `Health`, `CheckConsistency`, `GetStatus`, `IsHealthy`, `QueueStatus`, `VikingDBStatus`, `ModelsStatus` |
 | Admin | `AdminCreateAccount`, `AdminCreateAccountWithOptions`, `AdminListAccounts`, `AdminGetAccount`, `AdminDeleteAccount`, `AdminRegisterUser`, `AdminRegisterUserWithOptions`, `AdminListUsers`, `AdminGetUser`, `AdminRemoveUser`, `AdminSetRole`, `AdminRegenerateKey`, `AdminRegenerateKeyWithOptions` |

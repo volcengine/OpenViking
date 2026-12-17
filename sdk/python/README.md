@@ -206,6 +206,26 @@ asyncio.run(main())
 
 ## Common Operations
 
+### Remember Without Managing a Session
+
+With an initialized client, submit text messages directly:
+
+```python
+messages = [{"role": "user", "content": "I prefer short answers."}]
+result = client.remember(messages)  # SyncHTTPClient
+# result = await client.remember(messages)  # AsyncHTTPClient
+if result.get("task_id"):
+    print("Memory extraction task:", result["task_id"])
+```
+
+This uses `POST /api/v1/sessions/remember` and the same service operation as MCP
+`remember`. Roles are `user` or `assistant`; empty content is skipped. The result
+includes `session_id`, `message_count`, and the commit result. A task ID indicates
+submission, not completed extraction; query it with `get_task()`. Empty input
+returns a skipped commit with reason `no_messages`. Each call creates a new
+session, so do not automatically retry an ambiguous network failure. Requires a
+server that provides the remember REST endpoint; older servers return an error.
+
 ### Create a Session
 
 ```python

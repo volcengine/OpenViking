@@ -16,6 +16,47 @@ Session API 按认证用户作用域访问会话，并返回 canonical user sess
 
 ## API 参考
 
+### remember()
+
+`POST /api/v1/sessions/remember` 提交消息做长期记忆提取，无需调用方管理会话。
+该接口与 MCP `remember` 工具共用同一个服务层操作。
+
+```json
+{
+  "messages": [
+    {"role": "user", "content": "I prefer short answers."},
+    {"role": "assistant", "content": "Noted."}
+  ]
+}
+```
+
+每条消息必须提供 `role`（`user` 或 `assistant`）和字符串 `content`。
+可选的 `telemetry` 使用标准遥测请求格式。账户与用户身份来自鉴权，不从请求体读取。
+服务端在当前用户作用域内创建 `mcp-store-<id>` 会话，跳过空内容，归档消息并提交后台提取。
+
+标准响应的 `result` 包含提交结果，以及 `session_id`、`message_count`（非空消息数）。
+若返回 `task_id`，通过 `GET /api/v1/tasks/{task_id}` 查询进度。
+提交成功不代表提取完成，也不保证一定保留记忆。空列表或全为空内容时返回
+`status: "skipped"`、`reason: "no_messages"`，不产生任务 ID。
+一次性会话按正常会话生命周期保留，不在提交后自动删除。
+每次调用都会新建会话；网络失败且提交状态不明时不要自动重试。
+`X-Request-ID` 仅用于请求关联，不提供去重保证。
+
+已初始化的 Python 客户端：
+
+```python
+result = client.remember([{"role": "user", "content": "I prefer short answers."}])
+# AsyncHTTPClient: result = await client.remember(messages)
+```
+
+Go 客户端：
+
+```go
+result, err := client.Remember(ctx, []openviking.RememberMessage{
+    {Role: "user", Content: "I prefer short answers."},
+}, nil)
+```
+
 ### create_session()
 
 #### 1. API 实现介绍

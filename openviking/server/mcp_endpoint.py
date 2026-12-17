@@ -39,7 +39,7 @@ from mcp.types import (
     TextContent,
     ToolAnnotations,
 )
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BeforeValidator, Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -90,6 +90,7 @@ from openviking.server.skill_ingest import install_skills
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import download_token_store, upload_token_store
 from openviking.service.filesystem.service import binary_file_read_error, is_binary_read_error
+from openviking.service.session.service import RememberMessage
 from openviking.service.skill.sources import GIT_SKILL_SOURCE_PREFIXES
 from openviking.session import history as _history
 from openviking.storage.abstract_overview import ABSTRACT_OVERVIEW_FILENAMES
@@ -1569,39 +1570,24 @@ async def tree(
 # -- remember --------------------------------------------------------------
 
 
-class StoreMessage(BaseModel):
-    role: Literal["user", "assistant"] = Field(description="Message role")
-    content: str = Field(description="Message text content")
+class StoreMessage(RememberMessage):
+    """MCP message schema for one-shot memory extraction."""
 
 
 @_mcp_error_results()
 @mcp.tool(annotations=_DESTRUCTIVE_TOOL_ANNOTATIONS)
 async def remember(messages: list[StoreMessage]) -> str:
     """Submit information for OpenViking long-term memory extraction. Use when the user says 'remember this', shares preferences, important facts, or decisions worth persisting. Extraction runs in the background and decides which memories to create or update."""
-    import uuid
-
-    from openviking.message.part import TextPart
-
     service = get_service()
     ctx = _get_ctx()
-    session_id = f"mcp-store-{uuid.uuid4().hex[:12]}"
-    session = await service.sessions.open(session_id, ctx, auto_create=True)
-    added = 0
-    for msg in messages:
-        if msg.content:
-            add_async = getattr(session, "add_message_async", None)
-            if callable(add_async):
-                await add_async(msg.role, [TextPart(text=msg.content)])
-            else:
-                session.add_message(msg.role, [TextPart(text=msg.content)])
-            added += 1
-    result = await service.sessions.commit_async(session_id, ctx)
+    result = await service.sessions.remember_async(messages, ctx)
     task_id = result.get("task_id")
     if not task_id:
         reason = result.get("reason") or result.get("status") or "unknown"
         return f"Nothing was committed for memory extraction (reason: {reason})."
     return (
-        f"Submitted {added} message(s) for memory extraction (session {session_id}, "
+        f"Submitted {result['message_count']} message(s) for memory extraction "
+        f"(session {result['session_id']}, "
         f"task_id={task_id}). Extraction runs in the background and decides which memories "
         "to create or update."
     )

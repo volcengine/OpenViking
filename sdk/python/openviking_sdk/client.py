@@ -79,6 +79,8 @@ from .options import (
     Message,
     PreflightAssetOptions,
     ReindexOptions,
+    RememberMessage,
+    RememberOptions,
     ResolveAssetsOptions,
     RuleCompileOptions,
     RuleSearchOptions,
@@ -2337,6 +2339,18 @@ class AsyncHTTPClient:
         response = await self._request("GET", "/api/v1/tasks", params=params)
         return self._handle_response(response)
 
+    async def remember(
+        self,
+        messages: List[RememberMessage],
+        options: Optional[RememberOptions] = None,
+    ) -> Dict[str, Any]:
+        """Submit messages for background extraction; task_id signals acceptance."""
+        payload = self._build_options_payload(
+            options, RememberOptions, fixed={"messages": messages}
+        )
+        response = await self._request("POST", "/api/v1/sessions/remember", json=payload)
+        return self._handle_response(response)
+
     async def commit_session(
         self,
         session_id: str,
@@ -4060,6 +4074,14 @@ class SyncHTTPClient:
                 limit=limit,
             )
         )
+
+    def remember(
+        self,
+        messages: List[RememberMessage],
+        options: Optional[RememberOptions] = None,
+    ) -> Dict[str, Any]:
+        """Submit messages for background extraction; task_id signals acceptance."""
+        return run_async(self._async_client.remember(messages, options))
 
     def commit_session(
         self,

@@ -9,9 +9,13 @@ Provides session management operations: session, sessions, add_message, commit, 
 import asyncio
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional
+from uuid import uuid4
+
+from pydantic import BaseModel, Field
 
 from openviking.core.namespace import canonical_session_uri
+from openviking.message.part import TextPart
 from openviking.observability.log_safety import short_hash
 from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.privacy.service import UserPrivacyConfigService
@@ -64,6 +68,13 @@ if TYPE_CHECKING:
     from openviking.service.session.expiry import SessionExpiryAdapter
     from openviking.session.compressor_v3 import SessionCompressorV3
     from openviking.usage_reporter import UsageReporter
+
+
+class RememberMessage(BaseModel):
+    """Text submitted for one-shot long-term memory extraction."""
+
+    role: Literal["user", "assistant"] = Field(description="Message role")
+    content: str = Field(description="Message text content")
 
 
 class SessionService:
@@ -481,6 +492,24 @@ class SessionService:
             event_tags=event_tags,
             reset_context=reset_context,
         )
+
+    async def remember_async(
+        self, messages: List[RememberMessage], ctx: RequestContext
+    ) -> Dict[str, Any]:
+        """Archive a one-shot session and submit background memory extraction.
+
+        Empty content is skipped, as in the MCP remember tool. The commit result
+        reports acceptance or a skipped commit, not completed memory extraction.
+        """
+        session_id = f"mcp-store-{uuid4().hex[:12]}"
+        session = await self.open(session_id, ctx, auto_create=True)
+        added = 0
+        for message in messages:
+            if message.content:
+                await session.add_message_async(message.role, [TextPart(text=message.content)])
+                added += 1
+        result = await self.commit_async(session_id, ctx)
+        return {**result, "session_id": session_id, "message_count": added}
 
     async def commit_async(
         self,

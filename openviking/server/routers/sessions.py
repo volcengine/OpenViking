@@ -17,6 +17,7 @@ from openviking.server.identity import RequestContext
 from openviking.server.models import Response
 from openviking.server.responses import error_response
 from openviking.server.telemetry import run_operation
+from openviking.service.session.service import RememberMessage
 from openviking.session import history
 from openviking.session.auto_commit_policy import validate_idle_timeout_input
 from openviking.telemetry import TelemetryRequest
@@ -295,6 +296,30 @@ def _to_jsonable(value: Any) -> Any:
     if isinstance(value, dict):
         return {k: _to_jsonable(v) for k, v in value.items()}
     return value
+
+
+class RememberRequest(BaseModel):
+    """Messages for one-shot memory extraction under the authenticated user."""
+
+    messages: List[RememberMessage]
+    telemetry: TelemetryRequest = False
+
+    model_config = {"extra": "forbid"}
+
+
+@router.post("/remember")
+async def remember(
+    request: RememberRequest,
+    _ctx: RequestContext = Depends(get_session_request_context),
+):
+    """Submit messages for background extraction without managing a session."""
+    service = get_service()
+    execution = await run_operation(
+        operation="session.remember",
+        telemetry=request.telemetry,
+        fn=lambda: service.sessions.remember_async(request.messages, _ctx),
+    )
+    return Response(status="ok", result=execution.result, telemetry=execution.telemetry)
 
 
 @router.post("")

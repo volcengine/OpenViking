@@ -5,7 +5,7 @@
 
 import asyncio
 import json
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
@@ -21,6 +21,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.routers import sessions as sessions_router
 from openviking.session.auto_commit_policy import MAX_PENDING_TOKEN_THRESHOLD, AutoCommitPolicy
 from openviking.session.session import Session
+from openviking_cli.exceptions import UnavailableError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import OPENVIKING_CONFIG_ENV
 from openviking_cli.utils.config.memory_config import SessionAutoCommitConfig
@@ -131,6 +132,107 @@ async def test_create_session(client: httpx.AsyncClient, service):
     assert [(item["session_id"], item["uri"]) for item in listed.json()["result"]] == [
         (session_id, expected_uri)
     ]
+
+
+async def test_remember_archives_messages_and_returns_owned_task(app, client, service, monkeypatch):
+    from openviking.server.auth.plugins import TrustedAuthPlugin
+
+    monkeypatch.setattr(app.state, "auth_plugin", TrustedAuthPlugin())
+    monkeypatch.setattr(
+        app.state, "config", ServerConfig(auth_mode="trusted", root_api_key=TEST_ROOT_KEY)
+    )
+    headers = {
+        "X-API-Key": TEST_ROOT_KEY,
+        "X-OpenViking-Account": "remember-account",
+        "X-OpenViking-User": "alice",
+        "X-OpenViking-Actor-Peer": "peer-a",
+    }
+    messages = [
+        {"role": "user", "content": "My favorite color is blue"},
+        {"role": "user", "content": ""},
+        {"role": "assistant", "content": "Noted."},
+    ]
+    unauthenticated = await client.post("/api/v1/sessions/remember", json={"messages": messages})
+    assert unauthenticated.status_code == 401
+    listed = await client.get("/api/v1/sessions", headers=headers)
+    assert listed.json()["result"] == []
+    response = await client.post(
+        "/api/v1/sessions/remember", json={"messages": messages, "telemetry": True}, headers=headers
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "ok"
+    assert isinstance(body["telemetry"], dict)
+    result = body["result"]
+    assert result["message_count"] == 2
+    assert result["session_id"].startswith("mcp-store-")
+    assert result["archived"] is True
+    task = await client.get(f"/api/v1/tasks/{result['task_id']}", headers=headers)
+    assert task.status_code == 200, task.text
+    assert task.json()["result"]["resource_id"] == result["session_id"]
+    ctx = RequestContext(user=UserIdentifier("remember-account", "alice"), role=Role.ROOT)
+    archive = await service.viking_fs.read_file(f"{result['archive_uri']}/messages.jsonl", ctx=ctx)
+    archived = [json.loads(line) for line in archive.splitlines()]
+    assert [(msg["role"], msg["parts"][0]["text"]) for msg in archived] == [
+        ("user", "My favorite color is blue"),
+        ("assistant", "Noted."),
+    ]
+    assert all(msg.get("peer_id") is None for msg in archived)
+    for foreign_headers in [
+        {**headers, "X-OpenViking-User": "bob"},
+        {**headers, "X-OpenViking-Account": "other-account"},
+    ]:
+        foreign_task = await client.get(
+            f"/api/v1/tasks/{result['task_id']}", headers=foreign_headers
+        )
+        assert foreign_task.status_code == 404
+        foreign_session = await client.get(
+            f"/api/v1/sessions/{result['session_id']}", headers=foreign_headers
+        )
+        assert foreign_session.status_code == 404
+
+
+@pytest.mark.parametrize("messages", [[], [{"role": "user", "content": ""}]])
+async def test_remember_reports_skipped_commit(client, messages):
+    response = await client.post("/api/v1/sessions/remember", json={"messages": messages})
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert result["message_count"] == 0
+    assert result["status"] == "skipped"
+    assert result["reason"] == "no_messages"
+    assert not result.get("task_id")
+
+
+async def test_remember_preserves_commit_failure(client, service, monkeypatch):
+    monkeypatch.setattr(
+        service.sessions,
+        "commit_async",
+        AsyncMock(side_effect=UnavailableError("store unavailable")),
+    )
+    response = await client.post(
+        "/api/v1/sessions/remember", json={"messages": [{"role": "user", "content": "A fact"}]}
+    )
+    assert response.status_code == 503, response.text
+    assert response.json()["error"]["code"] == "UNAVAILABLE"
+    assert "result" not in response.json() or response.json()["result"] is None
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"messages": None},
+        {"messages": [{"role": "system", "content": "invalid role"}]},
+        {"messages": [{"role": "user"}]},
+        {"messages": [], "user": "someone-else"},
+    ],
+)
+async def test_remember_rejects_invalid_input_before_creating_session(client, payload):
+    response = await client.post("/api/v1/sessions/remember", json=payload)
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
+    listed = await client.get("/api/v1/sessions")
+    assert listed.json()["result"] == []
 
 
 @pytest.mark.parametrize("artifact", ["empty", "recall_ledger", "meta"])

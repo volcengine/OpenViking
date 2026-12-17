@@ -151,6 +151,24 @@ func (c *Client) BatchAddMessages(ctx context.Context, sessionID string, message
 	return result, err
 }
 
+// Remember submits a one-shot session for background memory extraction.
+// A task_id means submission was accepted, not that extraction has completed.
+func (c *Client) Remember(ctx context.Context, messages []RememberMessage, opts *RememberOptions) (map[string]any, error) {
+	if messages == nil {
+		messages = []RememberMessage{}
+	}
+	payload := map[string]any{"messages": messages}
+	if opts != nil {
+		setAny(payload, "telemetry", opts.Telemetry)
+		if err := mergeExtra(payload, opts.Extra); err != nil {
+			return nil, err
+		}
+	}
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/sessions/remember", nil, payload, &result)
+	return result, err
+}
+
 // CommitSession archives and extracts memories for a session.
 func (c *Client) CommitSession(ctx context.Context, sessionID string, opts *CommitSessionOptions) (map[string]any, error) {
 	if opts == nil {

@@ -13,11 +13,91 @@ from openviking_sdk import (
     ContextPart,
     ImagePart,
     Message,
+    RememberMessage,
     SyncHTTPClient,
     TextPart,
     ToolPart,
 )
-from openviking_sdk.errors import ConflictError, NotFoundError
+from openviking_sdk.errors import ConflictError, NotFoundError, UnavailableError
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
+@pytest.mark.parametrize("skipped", [False, True])
+async def test_remember_uses_one_request_and_preserves_commit_result(
+    client_type, skipped, sdk_transport
+):
+    messages = [] if skipped else [RememberMessage(role="user", content="Prefer short answers")]
+    expected = {"session_id": "mcp-store-test", "message_count": len(messages)}
+    expected.update(
+        {"status": "skipped", "reason": "no_messages"}
+        if skipped
+        else {"status": "accepted", "task_id": "task-test", "archived": True}
+    )
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        assert request.method == "POST"
+        assert request.url.path == "/api/v1/sessions/remember"
+        assert request.headers["X-API-Key"] == "user-key"
+        assert request.headers["X-OpenViking-Account"] == "acme"
+        assert request.headers["X-OpenViking-User"] == "alice"
+        assert request.headers["X-Request-ID"] == "remember-request"
+        assert json.loads(request.content) == {"messages": messages, "telemetry": False}
+        return httpx.Response(200, json={"status": "ok", "result": expected})
+
+    sdk_transport(handle)
+    client = client_type(
+        url="http://localhost:1933", api_key="user-key", account="acme", user="alice"
+    )
+    if client_type is AsyncHTTPClient:
+        await client.initialize()
+    else:
+        client.initialize()
+    client_view = client.with_options(request_id="remember-request")
+    try:
+        result = client_view.remember(messages, options={"telemetry": False})
+        if client_type is AsyncHTTPClient:
+            result = await result
+        assert result == expected
+        assert len(requests) == 1
+        with pytest.raises(ValueError, match="extra cannot override 'messages'"):
+            result = client_view.remember(messages, options={"extra": {"messages": []}})
+            if client_type is AsyncHTTPClient:
+                await result
+        assert len(requests) == 1
+    finally:
+        await (client if client_type is AsyncHTTPClient else client._async_client).close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
+async def test_remember_preserves_server_error_without_retry(client_type, sdk_transport):
+    requests = []
+
+    def handle(request):
+        requests.append(request)
+        return httpx.Response(
+            503,
+            json={
+                "status": "error",
+                "error": {"code": "UNAVAILABLE", "message": "store unavailable"},
+            },
+        )
+
+    sdk_transport(handle)
+    client = client_type(url="http://localhost:1933")
+    async_client = client if client_type is AsyncHTTPClient else client._async_client
+    await async_client.initialize()
+    try:
+        with pytest.raises(UnavailableError):
+            result = client.remember([RememberMessage(role="user", content="A fact")])
+            if client_type is AsyncHTTPClient:
+                await result
+        assert len(requests) == 1
+    finally:
+        await async_client.close()
 
 
 @pytest.mark.asyncio

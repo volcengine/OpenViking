@@ -17,6 +17,51 @@ home alias for the authenticated user.
 
 ## API Reference
 
+### remember()
+
+`POST /api/v1/sessions/remember` submits messages for long-term memory extraction
+without requiring the caller to manage a session. It shares the service operation
+used by the MCP `remember` tool.
+
+```json
+{
+  "messages": [
+    {"role": "user", "content": "I prefer short answers."},
+    {"role": "assistant", "content": "Noted."}
+  ]
+}
+```
+
+Each message requires `role` (`user` or `assistant`) and string `content`. Optional
+`telemetry` uses the standard telemetry request format. Account and user identity
+come from authentication, not the body. The server creates a `mcp-store-<id>`
+session in that user's namespace, skips empty content, archives the messages,
+and submits background extraction.
+
+The standard response envelope contains the commit result plus `session_id` and
+`message_count` (the number of non-empty messages). If `task_id` is present, poll
+`GET /api/v1/tasks/{task_id}` for progress. Acceptance does not mean extraction
+has completed or that any memory will be retained. An empty list or all-empty
+content returns `status: "skipped"`, `reason: "no_messages"`, and no task ID.
+The one-shot session is retained under the normal session lifecycle, not deleted
+after submission. Each call creates a new session; do not automatically retry an
+ambiguous network failure. `X-Request-ID` is for correlation, not deduplication.
+
+With an initialized Python client:
+
+```python
+result = client.remember([{"role": "user", "content": "I prefer short answers."}])
+# AsyncHTTPClient: result = await client.remember(messages)
+```
+
+With a Go client:
+
+```go
+result, err := client.Remember(ctx, []openviking.RememberMessage{
+    {Role: "user", Content: "I prefer short answers."},
+}, nil)
+```
+
 ### create_session()
 
 #### 1. API Implementation Introduction

@@ -239,6 +239,15 @@ class BatchAddMessagesOptions(_ExtraOptions, total=False):
     telemetry: Any
 
 
+class RememberMessage(TypedDict):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class RememberOptions(_ExtraOptions, total=False):
+    telemetry: Any
+
+
 class CommitSessionOptions(_ExtraOptions, total=False):
     enable_working_memory: Optional[bool]
     retention_mode: Literal["turn_budget"]

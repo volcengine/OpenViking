@@ -521,6 +521,18 @@ type BatchAddMessagesOptions struct {
 	Extra     map[string]any
 }
 
+// RememberMessage is text submitted for long-term memory extraction.
+type RememberMessage struct {
+	Role    string `json:"role"` // "user" or "assistant"
+	Content string `json:"content"`
+}
+
+// RememberOptions controls Remember.
+type RememberOptions struct {
+	Telemetry any
+	Extra     map[string]any
+}
+
 // CommitSessionOptions controls CommitSession.
 type CommitSessionOptions struct {
 	KeepRecentCount            *int

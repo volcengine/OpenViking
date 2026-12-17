@@ -84,6 +84,65 @@ func requireBodyKeysAbsent(t *testing.T, body map[string]any, keys ...string) {
 	}
 }
 
+func TestRememberRequestAndCommitResult(t *testing.T) {
+	for _, skipped := range []bool{false, true} {
+		t.Run(fmt.Sprintf("skipped=%t", skipped), func(t *testing.T) {
+			messages := []RememberMessage{{Role: "user", Content: "Prefer short answers"}}
+			result := map[string]any{"session_id": "mcp-store-test", "message_count": float64(1), "task_id": "task-test"}
+			if skipped {
+				messages = nil
+				result = map[string]any{"session_id": "mcp-store-test", "message_count": float64(0), "status": "skipped", "reason": "no_messages"}
+			}
+			requests := 0
+			client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				if r.Method+" "+r.URL.Path != "POST /api/v1/sessions/remember" {
+					t.Fatalf("unexpected request: %s %s", r.Method, r.URL)
+				}
+				for name, want := range map[string]string{
+					"X-API-Key": "key", "X-OpenViking-Account": "acct", "X-OpenViking-User": "alice", "X-Request-ID": "remember-request",
+				} {
+					if got := r.Header.Get(name); got != want {
+						t.Errorf("header %s = %q, want %q", name, got, want)
+					}
+				}
+				body := readJSONBody(t, r)
+				expectedMessages := []any{}
+				if !skipped {
+					expectedMessages = []any{map[string]any{"role": "user", "content": "Prefer short answers"}}
+				}
+				if !reflect.DeepEqual(body, map[string]any{"messages": expectedMessages, "telemetry": false}) {
+					t.Errorf("unexpected body: %#v", body)
+				}
+				writeOK(t, w, result)
+			}))
+			defer closeServer()
+			client = client.WithOptions(ClientOptions{RequestID: "remember-request"})
+			got, err := client.Remember(context.Background(), messages, &RememberOptions{Telemetry: false})
+			if err != nil || !reflect.DeepEqual(got, result) {
+				t.Fatalf("Remember = %#v, %v; want %#v", got, err, result)
+			}
+			_, err = client.Remember(context.Background(), messages, &RememberOptions{Extra: map[string]any{"messages": nil}})
+			if err == nil || requests != 1 {
+				t.Fatalf("messages override: err=%v, requests=%d", err, requests)
+			}
+		})
+	}
+}
+
+func TestRememberPreservesServerError(t *testing.T) {
+	requests := 0
+	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		writeAPIError(t, w, http.StatusServiceUnavailable, "UNAVAILABLE", nil)
+	}))
+	defer closeServer()
+	_, err := client.Remember(context.Background(), []RememberMessage{{Role: "user", Content: "A fact"}}, nil)
+	if !IsCode(err, "UNAVAILABLE") || requests != 1 {
+		t.Fatalf("Remember: err=%v, requests=%d", err, requests)
+	}
+}
+
 func TestFindSendsHeadersQueryAndBody(t *testing.T) {
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method+" "+r.URL.Path != "POST /api/v1/search/find" || r.URL.Query().Get("profile") != "1" {
