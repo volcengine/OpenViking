@@ -6,7 +6,7 @@ description: Enable at-rest encryption with Local, HashiCorp Vault, or Volcengin
 
 Before exposing OpenViking to shared networks or the public internet, protect stored data at rest and terminate TLS in front of port `1933`. For encryption internals and key hierarchy architecture, see [Security & Privacy](../../concepts/security-and-privacy.md).
 
-## Part 1: Encryption at Rest and API Key Hashing
+## Encryption at Rest and API Key Hashing
 
 OpenViking encrypts newly written files transparently in RAGFS using per-account AES-GCM keys while continuing to read legacy plaintext files.
 
@@ -132,7 +132,7 @@ Restart the server and read the same URI back via the API to verify the deployme
 
 ---
 
-## Part 2: Public Access, Reverse Proxy, and TLS
+## Public Access, Reverse Proxy, and TLS
 
 OpenViking serves REST API, MCP, OAuth, `.well-known/*`, Web Studio (`/studio`), and embedded Gateway (`/gateway`) on port `1933`. Public HTTPS is mandatory for OAuth 2.1 MCP clients (Claude.ai, Claude Desktop, ChatGPT, Cursor) and strongly recommended for all remote deployments.
 

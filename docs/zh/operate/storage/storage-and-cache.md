@@ -8,7 +8,7 @@ OpenViking 默认采用本地嵌入式存储与 SQLite QueueFS。当需要主备
 
 ---
 
-## 第一部分：V2 主备多写存储
+## V2 主备多写存储
 
 V2 多写以一个主后端作为唯一权威数据源，并在后台将文件变更异步复制到一个或多个备后端。
 
@@ -64,7 +64,7 @@ V2 多写以一个主后端作为唯一权威数据源，并在后台将文件�
 
 ---
 
-## 第二部分：RAGFS 查询缓存、CacheRuntime 与 PathLock
+## RAGFS 查询缓存、CacheRuntime 与 PathLock
 
 `CachedFileSystem` 是面向只读查询（`stat`、`read_dir`、`tree_directory`、`glob_directory`、`grep`）的可选加速层，底层文件系统仍是权威数据源。
 
@@ -148,7 +148,7 @@ OpenViking -> RAGFS / MountableFS
 
 ---
 
-## 第三部分：PostgreSQL QueueFS
+## PostgreSQL QueueFS
 
 PostgreSQL QueueFS 将队列、消息和消费者租约持久化到 PostgreSQL，支持连接同一可写主库且共享 `service_name` 的多实例竞争消费。
 

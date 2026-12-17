@@ -8,7 +8,7 @@ OpenViking runs on local embedded storage and SQLite QueueFS by default. Enable 
 
 ---
 
-## Part 1: V2 Multi-Write Storage
+## V2 Multi-Write Storage
 
 V2 multi-write designates one primary backend as the sole source of truth and asynchronously replicates mutations to one or more backup backends.
 
@@ -64,7 +64,7 @@ Each `items[]` entry requires a unique `name` (cannot be `"primary"`), `backend`
 
 ---
 
-## Part 2: RAGFS Query Cache, CacheRuntime, and PathLock
+## RAGFS Query Cache, CacheRuntime, and PathLock
 
 `CachedFileSystem` is an optional acceleration layer for read-only query results (`stat`, `read_dir`, `tree_directory`, `glob_directory`, and `grep`). The underlying storage backend remains authoritative.
 
@@ -148,7 +148,7 @@ Query results live in HASH buckets (`{<service_name>}:ov:cache:v1:<path_key>:<op
 
 ---
 
-## Part 3: PostgreSQL QueueFS
+## PostgreSQL QueueFS
 
 PostgreSQL QueueFS persists queues, messages, and consumer leases in PostgreSQL so multiple server/worker instances sharing a writable primary and `service_name` can compete to consume the same queue.
 

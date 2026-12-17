@@ -6,7 +6,7 @@ description: 配置 Local、HashiCorp Vault 或火山引擎 KMS 静态加密、A
 
 将 OpenViking 开放到共享网络或公网前，应同时落实存储静态加密与 1933 端口前的 HTTPS 反向代理。加密原理与密钥体系架构见[安全与隐私概念](../../concepts/security-and-privacy.md)。
 
-## 第一部分：静态数据加密与 API Key 哈希
+## 静态数据加密与 API Key 哈希
 
 OpenViking 在 RAGFS 层按账号使用独立 AES-GCM 密钥透明加密新写入文件，同时向后兼容读取历史明文文件。
 
@@ -132,7 +132,7 @@ hexdump -C ./data/agfs/your-file | head -1
 
 ---
 
-## 第二部分：公网访问、反向代理与 TLS
+## 公网访问、反向代理与 TLS
 
 OpenViking 在 1933 端口统一提供 REST API、MCP、OAuth、`.well-known/*`、Web Studio（`/studio`）以及内嵌网关（`/gateway`）。OAuth 2.1 MCP 客户端（Claude.ai、Claude Desktop、ChatGPT、Cursor）强制要求公网 HTTPS，生产环境亦应全程启用 TLS。
 

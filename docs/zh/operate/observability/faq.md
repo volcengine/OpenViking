@@ -128,7 +128,7 @@ OpenViking 已移除废弃的 AGFS HTTP 客户端模式。服务端文件系统�
 - **Embedding 提供方**（支持 Dense、Sparse、Hybrid 模式）：`volcengine`、`openai`、`vikingdb`、`jina`、`ollama`（本地 OpenAI 兼容服务，无需 API Key）。
 - **文件格式**：文本（`.txt`、`.md`、`.json`、`.yaml`）、代码（`.py`、`.js`、`.ts`、`.go`、`.java`、`.cpp` 等）、文档（`.pdf`、`.docx`）、图片（`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`）、视频（`.mp4`、`.mov`、`.avi`）与音频（`.mp3`、`.wav`、`.m4a`）。
 
-## 使用指南
+## 核心功能
 
 ### 如何初始化 Python SDK 并操作文件系统、资源与会话？
 

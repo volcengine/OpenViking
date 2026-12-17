@@ -76,7 +76,9 @@ export const sections: DocSection[] = [
         p('features/context-assembly')
       ]),
       g('Context compilation', '上下文编译', [
-        p('features/context-compilation')
+        p('features/context-compilation'),
+        p('features/compile-workflows'),
+        p('features/memory-consolidation')
       ]),
       g('Tenancy, access, and privacy', '多租户、权限与隐私', [
         p('features/tenancy-and-peers'),

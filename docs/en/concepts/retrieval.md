@@ -4,10 +4,10 @@ description: Understand OpenViking's session intent analysis, global vector retr
 
 # Retrieval Mechanism
 
-OpenViking runs global vector search over its dual-layer storage (RAGFS + vector index), with optional session intent analysis before recall and an optional single rerank pass after recall:
+OpenViking executes global retrieval over its dual-layer storage (RAGFS + vector/full-text indexes), combining optional session intent analysis before recall, unified path-prefix, tag, time-decay, and ACL filtering during recall, and an optional single rerank pass after recall:
 
 ```text
-Query → Intent Analysis (optional) → Global Vector Search → Optional Rerank → Ranked Results
+Query → Intent Analysis (optional) → Path/Tag/ACL Filter + Vector/BM25 Recall (w/ Event Decay) → Optional Rerank → Ranked / Assembled Results
 ```
 
 ## `find` vs. `search`
@@ -56,6 +56,12 @@ Additional mode rules:
 - **Independent of LLM reasoning**: `QUICK` / `THINKING` are internal retrieval modes, unrelated to LLM reasoning parameters or intent analysis.
 - **Context mode (`search(mode="context")`)**: Recalls via `find()` (vector scores by default). When the server enables `retrieval.apply_rerank_to_context`, merged candidates are reranked once per request against the original query and session expansions before quotas and token budgets apply.
 - **Image queries**: Skip text reranking, recall `limit` candidates, and default to `level=2` unless `level` is explicitly specified.
+
+## Filtering Boundaries, BM25 Recall, and Event Time Decay
+
+- **Path prefixes and multi-dimensional filters**: Every indexed record carries its canonical `viking://` URI, tenant/ACL ownership, context type, tier (`L0`/`L1`/`L2`), `k=v` tags, and timestamps. Candidate sets narrow inside the index by `target_uri` prefixes, `tags` (AND), `context_type`, `level`, time window, and `actor_peer_id` so searchable results always match readable permissions.
+- **Semantic vectors vs. BM25 keywords**: `search` defaults to dense vector recall; on remote VikingDB backends, `search_type="keywords"` switches to BM25 full-text recall for exact identifiers, error codes, and domain terms (`grep` likewise accelerates via full-text candidates by default or scans files directly with `strict=true`).
+- **Event time-decay stage**: `events_time_decay_protection` applies exponential decay to `memory_type=events` hits during **vector recall, before model reranking**, using indexed `updated_at` (holding scores constant inside the protection window) while exposing `origin_score` and `time_score` in `list` responses.
 
 ## Rerank & Score Thresholds
 

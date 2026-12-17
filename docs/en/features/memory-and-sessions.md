@@ -207,38 +207,22 @@ Every completed archive writes `memory_diff.json` into `history/archive_NNN/` (w
 
 ## Working Memory (Opt-In Default)
 
-OpenViking defaults to `working_memory.enabled=false`. A commit **still stores raw messages and runs long-term memory extraction** — this switch does **not** disable long-term memory, recall, profiles, or tools. Turning Working Memory (WM) off only skips generating archive overviews and retention checkpoint summaries unless explicitly opted in.
+OpenViking defaults to `working_memory.enabled=false`. Commits **still archive raw messages and extract long-term memories** — this switch does **not** affect long-term memory, recall, profiles, or tools; it only skips generating archive `overview` and retention checkpoint summaries.
 
-### How to enable Working Memory
+- **Enable per commit**: pass boolean `enable_working_memory: true` to `POST /api/v1/sessions/{id}/commit` (overrides only WM for that commit without altering other policy fields; response returns `effective_enable_working_memory`).
+- **Enable by policy**: turn on `working_memory.enabled` explicitly in Studio or via the session/user policy API.
 
-- **Per commit**: Send `enable_working_memory` (`true` or `false`; strings and numbers are rejected) in `POST /api/v1/sessions/{id}/commit`. Omitting it or passing `null` uses the resolved session/user/server policy. Setting it overrides **only WM for that commit** without altering `self`, `peer`, `memory_types`, or saved policies. The response reports `effective_enable_working_memory`.
-- **Saved policies**: Legacy serialization omitted `working_memory` when it was `true`. A selected persisted policy without that field now evaluates to **`false`** — re-enable WM explicitly in Studio or via the session/user policy API if needed. Policy precedence selects a whole policy and does not inherit missing fields from lower-priority layers.
-- **In-flight queue tasks during upgrades**: New queue snapshots carry `memory_policy_version: 1` and serialize the WM boolean explicitly. Legacy queue/recovery snapshots without a version preserve their submission-time `WM=true` behavior; drain old tasks before upgrading if zero post-upgrade summary generation is required.
-
-### Integration defaults and opt-in settings
-
-Upgrading the OpenViking Python package does **not** update plugins installed inside agent hosts. Update and restart each plugin before moving OV-history-dependent conversations to native host history. Legacy takeover plugins are unsupported with `working_memory.enabled=false`.
+Default behavior across integrations:
 
 | Integration | Default behavior | Explicit opt-in |
 | --- | --- | --- |
-| Claude Code, Codex / TraeCode CLI, OpenCode | Host history stays authoritative; no automatic archive injection on resume/compact | `resumeArchiveInject: true` enables supplemental archive injection (does not enable summary generation) |
-| Pi official extension | Native Pi compaction; no takeover or resume archive injection | `takeoverEnabled: true` (commits request WM explicitly) |
-| OpenClaw | `contextManagementMode: "native"` (host manages history and compaction) | `contextManagementMode: "openviking"` (commits request WM explicitly) |
-| VikingBot | `session_context_enabled: true` (exception: uses OV history/compaction and sends `enable_working_memory: true`) | Set `session_context_enabled: false` to use VikingBot's local mode |
-| LangChain / LangGraph | Middleware captures/recalls with `include_session_context=False` | Legacy OV history adapters require WM and an explicit application choice |
+| Claude Code, Codex / TraeCode CLI, OpenCode | Host history stays authoritative; no automatic archive injection | `resumeArchiveInject: true` (supplemental injection of existing archives; does not generate summaries) |
+| Pi official extension | Native Pi compaction | `takeoverEnabled: true` |
+| OpenClaw | `contextManagementMode: "native"` | `contextManagementMode: "openviking"` |
+| VikingBot | `session_context_enabled: true` (explicitly requests WM) | Set `false` for local mode |
+| LangChain / LangGraph | Middleware defaults to `include_session_context=False` (pair with `history_factory` for host history) | Legacy OV history adapters require explicit WM |
 
-Notes on specific hosts and applications:
-- Existing explicit plugin configs and env vars take precedence over defaults; installers do not overwrite them. Hermes, WorkBuddy, AstrBot, and other capture/recall integrations inherit the server default without changing host history. The Pi experimental context-management extension is not adapted for WM-off mode.
-- Updated takeover integrations (such as Pi and OpenClaw) require explicit `effective_enable_working_memory: true` confirmation before relying on a summary and otherwise fall back to native host history.
-- For **LangChain / LangGraph**, use `with_openviking_memory(..., history_factory=...)` with a host history provider, and place the middleware before native summarization middleware so raw messages are captured first (see the [native history example](https://github.com/volcengine/OpenViking/blob/main/integrations/frameworks/langchain/examples/langgraph/middleware/native_history.py)).
-- **VikingBot** explicitly sends `enable_working_memory: true` even for sessions whose saved policy disables WM; if the server does not confirm WM generation, the commit is treated as unsuccessful and local history is kept for retry.
-
-### History APIs, migration, and rollback
-
-- `GET /sessions/{id}/context` returns a bounded prompt view, not a full transcript. Existing eligible summaries remain readable after turning WM off, but once a newer WM-off archive completes, its boundary truncates the view to an empty overview plus retained/active and newer pending raw messages (normal WM-off completion is not an archive failure).
-- `GET /sessions/{id}/archives/{archive_id}` returns raw `messages` with `overview: ""` and `abstract: ""` for completed WM-off archives. Recall can still use older eligible summaries internally; disabling WM never deletes stored history.
-- For older OV-managed conversations whose host no longer has a full transcript, stop writes and use the [session history export tool](https://github.com/volcengine/OpenViking/blob/main/examples/session-history-export/README.md) to prepare a fresh host conversation (export does not edit host transcripts or delete source data).
-- Re-enabling WM affects **future commits only** and does not backfill summaries for earlier WM-off archives. Keep raw backups and updated plugins if rolling back server behavior.
+> For upgrade migration notes, draining in-flight queue snapshots, exporting legacy OV-managed histories, and rollback guidance, see [Upgrade and Migration Guide](../operate/deployment/upgrade.md#working-memory-migration).
 
 ## Related Documentation
 
