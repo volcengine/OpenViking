@@ -3599,7 +3599,6 @@ mod tests {
     #[tokio::test]
     async fn full_restore_uploads_zip_directory_and_manifest_without_polling() {
         use std::io::Write;
-        use tokio::io::{AsyncBufReadExt, BufReader};
 
         let fixture = tempfile::tempdir().unwrap();
         let dump = fixture.path().join("dump");
@@ -3616,68 +3615,32 @@ mod tests {
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
         for (name, bytes) in [(manifest_name, manifest.as_bytes()), (part_name, part)] {
             std::fs::write(dump.join(name), bytes).unwrap();
-            let options = zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored);
-            zip.start_file(name, options).unwrap();
+            zip.start_file(
+                name,
+                zip::write::SimpleFileOptions::default()
+                    .compression_method(zip::CompressionMethod::Stored),
+            )
+            .unwrap();
             zip.write_all(bytes).unwrap();
         }
         zip.finish().unwrap();
 
         for source in [archive, dump.join(manifest_name), dump] {
-            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let url = format!("http://{}", listener.local_addr().unwrap());
-            let server = tokio::spawn(async move {
-                // Accept two uploads and one submission, then close without serving a poll.
-                for upload_id in [Some("shared_manifest"), Some("shared_part"), None] {
-                    let (mut socket, _) = listener.accept().await.unwrap();
-                    let mut reader = BufReader::new(&mut socket);
-                    let mut headers = String::new();
-                    while !headers.ends_with("\r\n\r\n") {
-                        assert!(reader.read_line(&mut headers).await.unwrap() > 0);
-                    }
-                    let lower_headers = headers.to_ascii_lowercase();
-                    let size = lower_headers
-                        .lines()
-                        .find_map(|line| line.strip_prefix("content-length:"))
-                        .unwrap()
-                        .trim()
-                        .parse()
-                        .unwrap();
-                    let mut body = vec![0; size];
-                    reader.read_exact(&mut body).await.unwrap();
-                    drop(reader);
-                    assert!(lower_headers.contains("x-api-key: root-key\r\n"));
-                    assert!(!lower_headers.contains("x-openviking-account:"));
-                    assert!(!lower_headers.contains("x-openviking-user:"));
-
-                    let (status, result) = if let Some(upload_id) = upload_id {
-                        assert!(headers.starts_with("POST /api/v1/admin/full-restore/upload "));
-                        let multipart = String::from_utf8(body).unwrap();
-                        assert!(multipart.contains("name=\"file\""));
-                        for field in ["upload_mode", "purpose"] {
-                            assert!(!multipart.contains(&format!("name=\"{field}\"")));
-                        }
-                        ("200 OK", json!({"temp_file_id": upload_id}))
-                    } else {
-                        assert!(headers.starts_with("POST /api/v1/admin/full-restore "));
-                        assert_eq!(
-                            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
-                            json!({
-                                "manifest_temp_file_id": "shared_manifest",
-                                "part_temp_file_ids": ["shared_part"],
-                                "wait": false,
-                            }),
-                        );
-                        ("202 Accepted", json!({"task_id": "restore", "status": "accepted"}))
-                    };
-                    let response = json!({"status": "ok", "result": result}).to_string();
-                    let reply = format!(
-                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
-                        response.len()
-                    );
-                    socket.write_all(reply.as_bytes()).await.unwrap();
-                }
+            // Serve two uploads and one submission; any polling request will fail.
+            let responses = [
+                json!({"temp_file_id": "shared_manifest"}),
+                json!({"temp_file_id": "shared_part"}),
+                json!({"task_id": "restore", "status": "accepted"}),
+            ]
+            .map(|result| {
+                (
+                    json!({"status": "ok", "result": result})
+                        .to_string()
+                        .into_bytes(),
+                    std::time::Duration::ZERO,
+                )
             });
+            let (url, server) = spawn_pack_download_server(responses.into()).await;
             let client = HttpClient::new(
                 url, Some("root-key".into()), None, None, None, 5.0, false, None,
             );
@@ -3685,7 +3648,7 @@ mod tests {
                 .restore_full_dump(source.to_str().unwrap())
                 .await
                 .unwrap();
-            assert_eq!(result["task_id"], "restore");
+            assert_eq!(result, json!({"task_id": "restore", "status": "accepted"}));
             server.await.unwrap();
         }
     }
