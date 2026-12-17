@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+# ruff: noqa: E402
 """Offline File to SQLite migration. Use a candidate SQLite ov.conf, not a live server.
 
 Stop all writers. Run without --execute first. Both modes stage and verify all
@@ -19,11 +20,16 @@ import time
 from contextlib import AsyncExitStack, ExitStack, closing
 from pathlib import Path
 
+# The standalone CLI reserves stdout for the result, including during imports.
+_RESULT_STDOUT = sys.stdout if __name__ == "__main__" else None
+if _RESULT_STDOUT is not None:
+    sys.stdout = sys.stderr
+
 from openviking.resource.watch_store_sqlite import SQLiteWatchStore
 from openviking.server.account_stores.sql_schema import Account, Credential, Group, User
 from openviking.server.account_stores.sqlite import SQLiteAccountStore
-from openviking.service.compile_store_sqlite import SQLiteCompileStore
-from openviking.service.task_store_sql_schema import make_task_store_models
+from openviking.service.compile.store_sqlite import SQLiteCompileStore
+from openviking.service.task.store_sql_schema import make_task_store_models
 from openviking.utils.process_lock import acquire_data_dir_lock, release_data_dir_lock
 from openviking_cli.utils.config.config_loader import load_json_config
 from openviking_cli.utils.config.config_utils import DEFAULT_SERVICE_NAME, normalize_service_name
@@ -141,9 +147,14 @@ async def migrate(config: dict, *, execute: bool = False, skip_queue_works: bool
         raise MigrationError("Specify the destination SQLite config and source workspace")
     if {"task_store", "watch_store", "compile_store"} & storage.keys():
         raise MigrationError("Remove separate store selectors from the candidate config")
-    meta.resolve_account_store(
-        config.get("server", {}).get("account_store", {}), storage["workspace"]
-    )
+    account = config.get("server", {}).get("account_store", {})
+    if not isinstance(account, dict) or account.keys() - {"bootstrap_default_account", "params"}:
+        raise MigrationError("Keep only account policy in server.account_store")
+    account_params = account.get("params", {})
+    if not isinstance(account_params, dict) or account_params.keys() - {"read_only"}:
+        raise MigrationError("Keep only read_only in server.account_store.params")
+    if account_params.get("read_only", False) is not False:
+        raise MigrationError("SQLite meta storage does not support account read_only")
     if storage.get("agfs", {}).get("backend", "local") not in ("local", "local_to_nas"):
         raise MigrationError("Only local File sources are supported")
     layout = tasks.resolve_workspace_layout(Path(storage["workspace"]))
@@ -257,7 +268,9 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    print(json.dumps({"execute": args.execute, "stores": result}, sort_keys=True))
+    print(
+        json.dumps({"execute": args.execute, "stores": result}, sort_keys=True), file=_RESULT_STDOUT
+    )
     return 0
 
 

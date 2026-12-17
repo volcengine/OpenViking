@@ -5,6 +5,8 @@
 import base64
 import json
 import sqlite3
+import subprocess
+import sys
 from contextlib import AsyncExitStack, closing
 from pathlib import Path
 
@@ -13,7 +15,7 @@ import pytest
 from openviking.resource.watch_types import WatchTask
 from openviking.server.account_stores.sqlite import SQLiteAccountStore
 from openviking.server.config import load_server_config
-from openviking.service.compile_targets import CompileStateStore, new_record
+from openviking.service.compile.targets import CompileStateStore, new_record
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from scripts.maintenance.meta_store.migrate_file_to_sqlite import migrate
 
@@ -207,7 +209,7 @@ async def test_argon2_hash_is_never_treated_as_an_api_key(tmp_path, source):
 
 @pytest.mark.asyncio
 async def test_legacy_automatic_sqlite_tasks_are_preserved(tmp_path, source):
-    from openviking.service.task_domain import TaskRecord
+    from openviking.service.task.domain import TaskRecord
     from openviking_cli.utils.config.storage_config import StorageConfig
 
     task_folder = tmp_path / "viking/acme/_system/tasks"
@@ -294,23 +296,39 @@ async def test_account_deletion_and_watch_backup(tmp_path, source):
         await accounts.close()
 
 
-def test_cli_redacts_failure(tmp_path, source, monkeypatch, capsys):
-    from scripts.maintenance.meta_store.migrate_file_to_sqlite import main
-
-    write(
-        tmp_path / "viking/acme/_system/users.json",
-        {"users": {"alice": {"key": "$argon2id$secret-material"}}},
-    )
+@pytest.mark.parametrize("argon2", [False, True])
+def test_cli_result_and_redacted_failure(tmp_path, source, argon2):
+    if argon2:
+        write(
+            tmp_path / "viking/acme/_system/users.json",
+            {"users": {"alice": {"key": "$argon2id$secret-material"}}},
+        )
     path = tmp_path / "candidate.conf"
     write(path, source)
-    monkeypatch.setattr("sys.argv", ["migrate", "--config", str(path), "--execute"])
-    assert main() == 1
-    captured = capsys.readouterr()
-    assert "Argon2" in captured.err
-    assert "secret-material" not in captured.err + captured.out
+    before = databases(tmp_path)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.maintenance.meta_store.migrate_file_to_sqlite",
+            "--config",
+            str(path),
+        ],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == (1 if argon2 else 0)
+    if argon2:
+        assert result.stdout == "" and "Argon2" in result.stderr
+    else:
+        assert json.loads(result.stdout)["stores"]["task"]["counts"]["ov_tasks_works"] == 1
+    assert databases(tmp_path) == before
+    assert "secret-material" not in result.stderr + result.stdout
     assert (
         source["storage"]["meta_store"]["params"]["encryption_key"]
-        not in captured.err + captured.out
+        not in result.stderr + result.stdout
     )
 
 
@@ -325,8 +343,16 @@ async def test_wrong_empty_workspace_cannot_publish(tmp_path, source):
 
 
 @pytest.mark.asyncio
-async def test_candidate_rejects_independent_providers(tmp_path, source):
-    source["storage"]["task_store"] = {"provider": "file"}
-    with pytest.raises(ValueError, match="separate store"):
+@pytest.mark.parametrize(
+    ("section", "settings", "message"),
+    [
+        ("storage", {"task_store": {"provider": "file"}}, "separate store"),
+        ("server", {"account_store": {"provider": "file"}}, "account policy"),
+        ("server", {"account_store": {"params": {"read_only": True}}}, "read_only"),
+    ],
+)
+async def test_candidate_rejects_incompatible_stores(tmp_path, source, section, settings, message):
+    source.setdefault(section, {}).update(settings)
+    with pytest.raises(ValueError, match=message):
         await migrate(source, execute=True)
     assert len(databases(tmp_path)) == 1

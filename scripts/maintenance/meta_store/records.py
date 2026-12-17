@@ -8,9 +8,9 @@ from pathlib import Path
 from openviking.resource.watch_store_file import normalize_file_schedule
 from openviking.resource.watch_store_sqlite import SQLiteWatchStore
 from openviking.resource.watch_types import WatchTask
-from openviking.service.compile_store_sql import _config_values
-from openviking.service.compile_store_sqlite import SQLiteCompileStore
-from openviking.service.compile_targets import STATE_FIELDS, CompileStateStore
+from openviking.service.compile.store_sql import _config_values
+from openviking.service.compile.store_sqlite import SQLiteCompileStore
+from openviking.service.compile.targets import STATE_FIELDS, CompileStateStore
 from scripts.maintenance.meta_store import MigrationError
 from scripts.maintenance.task_store.migrate_file_to_sqlite import SourceReader
 
