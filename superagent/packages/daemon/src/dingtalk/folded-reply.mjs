@@ -69,8 +69,7 @@ export function groupPresentation(content, eligible) {
   ];
   const input = JSON.stringify(messages.map(message => JSON.stringify(message)));
   if (Buffer.byteLength(input) > MAX_CARD_BYTES) return fallback;
-  const summary = Array.from(reply.markdown.split('\n', 1)[0]).slice(0, 46).join('').trim();
-  return { text: markdown, card: { surfaceId, input, bodyIds, summary } };
+  return { text: markdown, card: { surfaceId, input, bodyIds } };
 }
 
 function validId(value) {
@@ -100,8 +99,9 @@ function receipt(result) {
 // failure must propagate as uncertain to the existing non-idempotent outbox.
 export async function sendCard(invoke, { group, quote, card, deadline }) {
   if (!validId(group) || (quote !== undefined && !validId(quote))) return null;
+  // The CLI summary is visible in process arguments; keep reply text in stdin.
   const args = ['chat', 'message', 'send-a2ui-card', '--conversation-id', group,
-    '--content', '-', '--summary', card.summary && !card.summary.startsWith('-') ? card.summary : 'Markdown', '--support-forward=false'];
+    '--content', '-', '--summary', 'Markdown', '--support-forward=false'];
   if (quote !== undefined) args.push('--reference-open-message-id', quote);
   const remaining = () => deadline - Date.now();
   // Reserve at least half of the original budget for the ordinary send.

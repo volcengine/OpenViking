@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupPresentation } from '../src/dingtalk/folded-reply.mjs';
+import { groupPresentation, sendCard } from '../src/dingtalk/folded-reply.mjs';
 
 const presentation = body => groupPresentation({ type: 'markdown', text: '<!-- dingtalk:card -->\n' + body }, true);
 
@@ -43,4 +43,34 @@ test('unsupported or invalid cards retain all Markdown without the control line'
     assert.deepEqual(presentation(text), { text });
   }
   assert.throws(() => presentation(' '), /requires a message body/);
+});
+
+test('card CLI arguments use a fixed summary and keep reply text in stdin', async () => {
+  const lead = 'Visible example lead';
+  const { card } = presentation(lead + '\n## Evidence\nExample detail');
+  const group = 'group-fixture';
+  const calls = [];
+  const messageId = await sendCard(async (args, input) => {
+    calls.push({ args, input });
+    if (args.includes('--dry-run')) {
+      return {
+        tool: 'create_and_send_a2ui_card', dry_run: true, executed: false,
+        arguments: { flowStatus: 'PROCESSING', supportForward: false, openConversationId: group },
+      };
+    }
+    if (args.includes('send-a2ui-card')) {
+      return { success: true, result: { bizId: 'card-fixture', openMessageId: 'message-fixture' } };
+    }
+    return { success: true, result: { bizId: 'card-fixture', flowStatus: 'FINISH' } };
+  }, { group, card, deadline: Date.now() + 5000 });
+
+  assert.equal(messageId, 'message-fixture');
+  assert.equal(calls.length, 3);
+  for (const { args, input } of calls.slice(0, 2)) {
+    assert.equal(args[args.indexOf('--summary') + 1], 'Markdown');
+    assert.equal(args[args.indexOf('--content') + 1], '-');
+    assert.ok(args.every(arg => !arg.includes(lead)));
+    const [surface] = JSON.parse(input).map(item => JSON.parse(item));
+    assert.equal(surface.createSurface.dataModel.reply.markdown, lead);
+  }
 });
