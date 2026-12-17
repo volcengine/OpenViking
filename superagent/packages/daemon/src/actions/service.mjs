@@ -783,10 +783,12 @@ export class ActionService {
     const inThread = Boolean(topic || event.threadId || event.threadRootId);
     if (!reply?.content?.includes('markdown') || (inThread && !reply.thread)) return { ok: false };
     const timeoutMs = Math.min(this.config.sendTimeoutMs ?? TASK_PROGRESS_SEND_TIMEOUT_MS, TASK_PROGRESS_SEND_TIMEOUT_MS);
+    const heading = '【任务中途进展】\n';
     if (!topic) {
-      if (text.length > Math.min(this.config.maxReplyChars, reply.max_text_chars ?? Infinity)) return { ok: false };
+      const body = heading + text;
+      if (body.length > Math.min(this.config.maxReplyChars, reply.max_text_chars ?? Infinity)) return { ok: false };
       return this.replyToEvent({ ...event, replyRoute: { ...route, input: { ...route.input, reply_in_thread: inThread } } },
-        text, purpose, { interim: true, plainText: true, timeoutMs });
+        body, purpose, { interim: true, plainText: true, timeoutMs });
     }
 
     // Open the progress topic in the verified origin group, never by replying
@@ -795,7 +797,7 @@ export class ActionService {
     const action = root ? 'message.reply' : 'message.send';
     const spec = root ? reply : this.actionSpec(connector, action, chatId);
     if (!spec?.content?.includes('markdown')) return { ok: false };
-    const prefix = root ? '' : `任务 ${topic.taskId} 进展：`;
+    const prefix = heading + (root ? '' : `任务 ${topic.taskId} 进展：`);
     const limit = Math.min(this.config.maxReplyChars, spec.max_text_chars ?? Infinity) - prefix.length;
     if (text.length > limit) return { ok: false };
     const body = prefix + text;

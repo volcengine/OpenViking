@@ -106,7 +106,7 @@ test('dispatch context permits approved progress in the original thread and pres
   assert.equal(checkpoint.input.message_id, s.accepted.messageId);
   assert.equal(checkpoint.input.reply_in_thread, true);
   assert.equal(checkpoint.input.content.plain_text, true);
-  assert.match(body(checkpoint), /^Verified one stage completed in payment_api/);
+  assert.match(body(checkpoint), /^【任务中途进展】\nVerified one stage completed in payment_api/);
   assert.match(s.reviews[0].text, /Verified one stage/);
   assert.doesNotMatch(s.reviews[0].text, /Router-only dispatch note|Private memory lead|private evidence|not public progress/);
   assert.doesNotMatch(body(checkpoint), /Router-only dispatch note|Private memory lead|private evidence|not public progress|<at/);
@@ -130,7 +130,7 @@ test('dispatch context permits approved progress in the original thread and pres
   await s.call('reply_message', { source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
     decision_id: s.accepted.eventId, markdown: 'Final answer', task_ids: [id] });
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
-  assert.match(body(s.connectors.calls[1]), /Final answer/);
+  assert.equal(body(s.connectors.calls[1]), 'Final answer');
 });
 
 test('the router can skip minor progress and approve a newer checkpoint exactly once', async (t) => {
@@ -201,6 +201,7 @@ for (const chatType of ['group', 'p2p']) {
     assert.equal(s.connectors.calls.length, 1);
     assert.equal(s.connectors.calls[0].input.message_id, s.accepted.messageId);
     assert.equal(s.connectors.calls[0].input.reply_in_thread, chatType === 'group');
+    assert.equal(body(s.connectors.calls[0]), '【任务中途进展】\nVerified the failing step; retrying it is now safe');
     await s.report({ state: 'progress', public_progress: 'A second verified result from the same tick' });
     assert.equal(s.reviews.length, 1, 'at most one admitted review per tick');
     await s.time.advance(295_000);
@@ -247,7 +248,7 @@ test('a candidate after a reminder waits for the next tick if the router is busy
   await s.time.advance(300_000);
   assert.equal(s.reviews.length, 1);
   assert.equal(s.connectors.calls.length, 1);
-  assert.equal(body(s.connectors.calls[0]), 'Verified a newer useful result');
+  assert.equal(body(s.connectors.calls[0]), '【任务中途进展】\nVerified a newer useful result');
 });
 
 test('new user inputs take priority over the check, and only those inputs can block Stop', async (t) => {
@@ -303,7 +304,7 @@ test('a newer owner input invalidates a queued check until the next tick', async
   assert.equal(s.reviews.length, 0, 'the old check cannot publish a result for the revised request');
   await s.time.advance(300_000);
   assert.equal(s.reviews.length, 1);
-  assert.equal(body(s.connectors.calls[0]), 'Verified the revised case');
+  assert.equal(body(s.connectors.calls[0]), '【任务中途进展】\nVerified the revised case');
 });
 
 test('an expired missed tick is not replayed as a reminder or immediately reviewed candidate', async (t) => {
@@ -392,7 +393,7 @@ test('a direct chat gets a five-minute update on its original route even in sepa
   assert.equal(update.action, 'message.reply');
   assert.equal(update.input.message_id, s.accepted.messageId);
   assert.equal(update.input.reply_in_thread, false);
-  assert.equal(body(update), 'One verified step');
+  assert.equal(body(update), '【任务中途进展】\nOne verified step');
   assert.doesNotMatch(body(update), /Private working notes/);
 });
 
@@ -412,11 +413,11 @@ test('separate-thread mode keeps group progress together and the final answer on
   assert.deepEqual(s.connectors.calls.map(({ action }) => action), ['message.send', 'message.reply']);
   assert.equal(root.input.chat_id, GROUP);
   assert.equal(root.input.message_id, undefined);
-  assert.match(body(root), new RegExp(`任务 ${id} 进展：.*Public checkpoint`));
+  assert.equal(body(root), `【任务中途进展】\n任务 ${id} 进展：Public checkpoint`);
   assert.equal(next.input.message_id, 'om_sent_1');
   assert.equal(next.input.reply_in_thread, true);
   assert.equal(next.input.content.plain_text, true);
-  assert.match(body(next), /Next checkpoint/);
+  assert.equal(body(next), '【任务中途进展】\nNext checkpoint');
   const rows = s.store.db.prepare('SELECT conv_key FROM outbox ORDER BY id').all();
   assert.deepEqual(rows.map(({ conv_key }) => JSON.parse(conv_key).at(-1)), [null, null]);
   assert.ok(s.store.cognitionJournal().filter(({ kind }) => kind === 'outbound').every(({ metadata }) => metadata.interim));
@@ -429,6 +430,7 @@ test('separate-thread mode keeps group progress together and the final answer on
     decision_id: s.accepted.eventId, markdown: 'Final answer', task_ids: [id] });
   assert.equal(s.connectors.calls[2].input.message_id, s.accepted.messageId);
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+  assert.equal(body(s.connectors.calls[2]), 'Final answer');
 });
 
 for (const [label, connectorSend, status] of [
@@ -500,7 +502,7 @@ for (const [scope, parentChat] of [
     assert.equal((await s.approve()).data.sent, true);
     assert.equal(s.connectors.calls.length, 1);
     assert.equal(s.connectors.calls[0].input.message_id, s.accepted.messageId);
-    assert.equal(body(s.connectors.calls[0]), 'Verified a new result about the current request');
+    assert.equal(body(s.connectors.calls[0]), '【任务中途进展】\nVerified a new result about the current request');
   });
 }
 
@@ -517,10 +519,10 @@ test('does not ask for a public checkpoint with inputs from multiple threads', a
   assert.equal(s.reviews.length, 0);
 });
 
-test('skips oversize approved text without a fallback or losing the chance to open a topic later', async (t) => {
+test('includes the progress heading in size checks without losing the chance to open a topic later', async (t) => {
   const s = setup(t, { maxReplyChars: 100, separateThread: true });
-  await s.start();
-  await s.report({ state: 'progress', public_progress: 'a*'.repeat(60) });
+  const id = await s.start();
+  await s.report({ state: 'progress', public_progress: 'a'.repeat(100 - `任务 ${id} 进展：`.length) });
   await s.time.advance(300_000);
   assert.equal(s.connectors.calls.length, 0);
   await s.report({ state: 'progress', public_progress: 'A shorter verified checkpoint' });
