@@ -1631,8 +1631,7 @@ def _mysql_watch_store_config(watch_params):
     }
 
 
-@pytest.mark.parametrize("provider", ["http", "file"])
-def test_meta_store_selects_backends_and_rejects_mixed_config(tmp_path, provider):
+def test_watch_store_defaults_to_file_and_rejects_unknown_providers(tmp_path):
     from openviking.server.config import load_server_config
 
     assert OpenVikingConfig.from_dict({}).storage.watch_store.provider == "file"
@@ -1640,16 +1639,16 @@ def test_meta_store_selects_backends_and_rejects_mixed_config(tmp_path, provider
         OpenVikingConfig.from_dict({"storage": {"watch_store": {"provider": "unknown"}}})
 
     key = "a" * 43 + "="
-    meta = {"provider": provider}
-    if provider == "http":
-        meta["params"] = {
-            "base_url": "https://store.internal",
-            "token": "service",
-            "encryption_key": key,
-        }
     data = {
         "storage": {
-            "meta_store": meta,
+            "meta_store": {
+                "provider": "http",
+                "params": {
+                    "base_url": "https://store.internal",
+                    "token": "service",
+                    "encryption_key": key,
+                },
+            },
             "agfs": {"coordination": {"provider": "memory"}},
         },
         "server": {
@@ -1660,18 +1659,13 @@ def test_meta_store_selects_backends_and_rejects_mixed_config(tmp_path, provider
     serialized = config.to_dict()
     assert not {"task_store", "watch_store", "compile_store"} & serialized["storage"].keys()
     storage = OpenVikingConfig.from_dict(serialized).storage
-    assert storage.build_watch_store(service_name="test", viking_fs=object()).provider == provider
-    if provider == "http":
-        assert storage.build_compile_store("test") is not None
-    else:
-        assert storage.build_compile_store("test") is None
-        storage.build_task_tracker(None)
+    assert storage.build_watch_store(service_name="test", viking_fs=None).provider == "http"
+    assert storage.build_compile_store("test") is not None
     path = tmp_path / "ov.conf"
     path.write_text(json.dumps(data))
     account = load_server_config(str(path)).account_store
-    assert account.provider == provider
-    if provider == "http":
-        assert account.params["credential_encryption_key"].get_secret_value() == key
+    assert account.provider == "http"
+    assert account.params["credential_encryption_key"].get_secret_value() == key
     assert account.params["read_only"] and not account.bootstrap_default_account
 
     data["server"]["account_store"]["provider"] = "file"
@@ -1681,6 +1675,29 @@ def test_meta_store_selects_backends_and_rejects_mixed_config(tmp_path, provider
     data["storage"]["task_store"] = {"provider": "file"}
     with pytest.raises(ValueError, match="cannot be combined"):
         OpenVikingConfig.from_dict(data)
+
+
+def test_file_meta_store_reuses_file_backends_and_account_policy(tmp_path):
+    from openviking.server.config import load_server_config
+
+    policy = {"read_only": True, "watch_enabled": True, "watch_interval_seconds": 10}
+    data = {
+        "storage": {"meta_store": {"provider": "file"}},
+        "server": {"account_store": {"bootstrap_default_account": False, "params": policy}},
+    }
+    config = OpenVikingConfig.from_dict(data)
+    serialized = config.to_dict()
+    assert not {"task_store", "watch_store", "compile_store"} & serialized["storage"].keys()
+    storage = OpenVikingConfig.from_dict(serialized).storage
+    storage.build_task_tracker(None)
+    assert storage.build_watch_store(service_name="test", viking_fs=object()).provider == "file"
+    assert storage.build_compile_store("test") is None
+
+    path = tmp_path / "ov.conf"
+    path.write_text(json.dumps(data))
+    account = load_server_config(str(path)).account_store
+    assert account.provider == "file" and not account.bootstrap_default_account
+    assert account.params == policy
 
 
 def _sqlite_meta_params():

@@ -14,7 +14,7 @@ from pydantic import (
 from openviking_cli.utils.logger import get_logger
 
 from .agfs_config import AGFSConfig
-from .meta_store_config import MetaStoreConfig, warn_legacy_stores
+from .meta_store_config import MetaStoreConfig
 from .parse_output_config import ParseOutputConfig
 from .transaction_config import TransactionConfig
 from .vectordb_config import VectorDBBackendConfig
@@ -153,10 +153,6 @@ class StorageConfig(BaseModel):
     def ignore_deprecated_task_tracker(cls, data: Any) -> Any:
         if isinstance(data, dict) and "task_service" in data:
             raise ValueError("Use storage.meta_store instead of storage.task_service")
-        if isinstance(data, dict) and data.get("meta_store") is None:
-            legacy = [f"storage.{name}" for name in _DOMAIN_STORES if name in data]
-            if legacy:
-                warn_legacy_stores(*legacy)
         if isinstance(data, dict) and "task_tracker" in data:
             data = dict(data)
             data.pop("task_tracker", None)
@@ -327,18 +323,4 @@ class StorageConfig(BaseModel):
         if self.meta_store is not None:
             for field in _DOMAIN_STORES:
                 data.pop(field, None)
-            return data
-
-        # Defaults are not explicit backend selections. Emitting them would
-        # disable Task auto-detection and trigger deprecation warnings on reload.
-        for field in _DOMAIN_STORES:
-            store = getattr(self, field)
-            if (
-                field not in self.model_fields_set
-                and not store.model_fields_set
-                and not store.params
-            ):
-                data.pop(field, None)
-        if "task_store" in data and "provider" not in self.task_store.model_fields_set:
-            data["task_store"].pop("provider", None)
         return data

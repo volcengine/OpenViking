@@ -2544,8 +2544,8 @@ all four stores to use File, which would hide existing SQLite tasks. Mixed deplo
 their current configuration during the transition.
 
 Separate backend settings in `server.account_store.provider`, `storage.task_store`,
-`storage.watch_store` and `storage.compile_store` still work and emit a startup warning.
-Removal is planned for the next release. Never combine them with `storage.meta_store`.
+`storage.watch_store` and `storage.compile_store` remain supported.
+Never combine them with `storage.meta_store`.
 
 Configure HTTP Task, Watch, Compile and Account storage together:
 

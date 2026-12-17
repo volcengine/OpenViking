@@ -2479,7 +2479,7 @@ File 使用原有 AGFS 文件，不需要 `params`，也不会迁移数据。账
 混合部署请暂时沿用原配置。
 
 `server.account_store.provider`、`storage.task_store`、`storage.watch_store` 和
-`storage.compile_store` 本版仍生效，启动时输出弃用告警，计划下一版本移除。
+`storage.compile_store` 继续可用。
 不要把独立后端选择与 `storage.meta_store` 同时配置。
 
 HTTP 模式下，Task、Watch、Compile 和 Account 统一配置：

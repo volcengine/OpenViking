@@ -10,7 +10,6 @@ from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.service.task.domain import TaskRecord
 from openviking.service.task.store import PersistentTaskStore
 from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
-from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from openviking_cli.utils.config.storage_config import StorageConfig, TaskStoreConfig
 
 
@@ -51,7 +50,6 @@ def test_default_backend_uses_task_directories(tmp_path, task_path, has_record):
             # Even malformed records identify an existing File store.
             (directory / "task.json").write_text("malformed")
     config = StorageConfig(workspace=str(tmp_path))
-    config = OpenVikingConfig.from_dict(OpenVikingConfig(storage=config).to_dict()).storage
     agfs = LocalListing(root)
     tracker = config.build_task_tracker(agfs)
     expected = PersistentTaskStore if task_path else SQLiteTaskWorkStore
@@ -83,7 +81,6 @@ def test_explicit_backend_skips_detection(tmp_path, monkeypatch, provider):
     )
     assert config.task_store.provider == provider
     assert config.task_store.model_fields_set == {"provider"}
-    config = OpenVikingConfig.from_dict(OpenVikingConfig(storage=config).to_dict()).storage
     store = config.build_task_tracker(None)._store
     expected = {
         "file": PersistentTaskStore,
@@ -180,7 +177,6 @@ async def test_sqlite_restart_stays_sqlite(tmp_path):
         )
     finally:
         await first.close()
-    config = OpenVikingConfig.from_dict(OpenVikingConfig(storage=config).to_dict()).storage
     second = config.build_task_tracker(agfs)._store
     assert isinstance(second, SQLiteTaskWorkStore)
     await second.load()

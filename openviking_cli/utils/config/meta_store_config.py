@@ -7,20 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationInfo, field_validator
 
-from openviking_cli.utils.logger import get_logger
-
 from .http_store_config import HTTPConnectionConfig, decode_store_key
-
-logger = get_logger(__name__)
-
-
-def warn_legacy_stores(*paths: str) -> None:
-    """Log field names only. Store parameters can contain credentials."""
-    logger.warning(
-        "Deprecated metadata store configuration (%s) will be removed in the next version. "
-        "Migrate to storage.meta_store before upgrading.",
-        ", ".join(paths),
-    )
 
 
 class HTTPMetaStoreParams(HTTPConnectionConfig):
@@ -75,20 +62,20 @@ class MetaStoreConfig(BaseModel):
     @classmethod
     def validate_provider(cls, value: str) -> str:
         provider = value.strip().lower()
-        if provider not in {"file", "http", "sqlite"}:
-            raise ValueError("meta_store.provider must be 'file', 'http' or 'sqlite'")
+        if provider not in {"http", "sqlite", "file"}:
+            raise ValueError("meta_store.provider must be 'http', 'sqlite' or 'file'")
         return provider
 
     @field_validator("params")
     @classmethod
     def validate_params(cls, value: dict[str, Any], info: ValidationInfo) -> dict[str, Any]:
-        if info.data.get("provider") == "file" and value:
-            raise ValueError("storage.meta_store.provider='file' does not accept params")
         if info.data.get("provider") == "http":
             # Keep the provider-owned dict while preserving SecretStr in config dumps.
             return HTTPMetaStoreParams.model_validate(value).model_dump()
         if info.data.get("provider") == "sqlite":
             return SQLiteMetaStoreParams.model_validate(value).model_dump()
+        if info.data.get("provider") == "file" and value:
+            raise ValueError("storage.meta_store.provider='file' does not accept params")
         return value
 
     def sqlite_store_params(self, domain: str, workspace: str) -> dict[str, Any]:
