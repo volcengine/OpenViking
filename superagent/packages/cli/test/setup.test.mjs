@@ -2334,6 +2334,14 @@ test('an instance whose app has everything but whose owner has to authorize agai
   assert.match(h.written(), /2\) 修改 ASD \(asd\)\s+飞书  ▲ 飞书需重新授权\n/);
 });
 
+test('settings this version ignores are not listed in setup', async (t) => {
+  //                   change asd  save (nothing changed)
+  const h = harness(t, ['2',        '11']);
+  existing(h, { stagedReplies: true });
+  assert.equal(await setupCommand(h.options), 0);
+  assert.doesNotMatch(h.written(), /已忽略|stagedReplies/);
+});
+
 test('what an instance lacks: the app\'s scopes, events and callback, and scopes the owner\'s login does not carry yet', async (t) => {
   const scopes = { tenant: ['im:message', 'im:chat:read'], user: ['search:message', 'vc:note:read'] };
   const larkCli = (login, tenant = scopes.tenant) => ({
