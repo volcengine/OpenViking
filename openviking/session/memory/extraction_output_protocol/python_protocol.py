@@ -380,11 +380,14 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
     def render_patch_repair(self, patch_errors: list[dict[str, Any]]) -> str:
         details = json.dumps(patch_errors, ensure_ascii=False, indent=2)
         return (
-            "An obj.field.edit()/drop() change could not be applied to the target memory object. "
+            "An update could not be applied to the target memory object. "
+            "Empty content keeps the old text. Do not create an empty replacement. "
+            "Keep surviving facts or, only if all facts are in scope for removal, "
+            "call delete() on the existing object without a replacement. "
             "The search= (and drop text=) must be copied verbatim from the current field value shown "
             "in that object's existing-memory context record, and must occur exactly once. "
-            "Decode JSON string escapes when copying the text. If it occurs "
-            "more than once, include enough contiguous surrounding context to make it unique. Do not "
+            "Decode JSON string escapes when copying the text. For drop(), copy only complete "
+            "lines without leading or trailing newlines. Never add unrelated lines to drop(). Do not "
             "use text from the conversation or the new facts you intend to add as a search anchor. "
             "If you copy from numbered read output, exclude the `line_number<TAB>` prefix. If the "
             "change is too broad for a clean snippet, use obj.field.update(complete_new_value) instead. "

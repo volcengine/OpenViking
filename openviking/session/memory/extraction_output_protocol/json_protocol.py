@@ -121,10 +121,14 @@ class JsonExtractionOutputProtocol(ExtractionOutputProtocol):
     def render_patch_repair(self, patch_errors: list[dict[str, Any]]) -> str:
         details = json.dumps(patch_errors, ensure_ascii=False, indent=2)
         return (
-            "The SEARCH/REPLACE or DELETE patch could not be applied to the target memory file. "
+            "The update could not be applied to the target memory file. "
+            "Empty content keeps the old text. Do not create an empty replacement. "
+            "Keep surviving facts or, only if all facts are in scope for removal, "
+            "use delete_ids with the original page_id and no replacement. "
             "The SEARCH or DELETE text must be copied exactly from the read result of the file bound to that operation's page_id. "
             "The matched text must occur exactly once in the target file. "
-            "If it occurs more than once, include enough contiguous surrounding context to make it unique. "
+            "DELETE must match complete lines without leading or trailing newlines. "
+            "Use SEARCH/REPLACE to preserve surrounding context when disambiguating repeated text. "
             "Do not use match text from the conversation or from another page. "
             "If you copy from numbered read output, exclude the `line_number<TAB>` prefix from SEARCH, REPLACE, and DELETE text. "
             "If found_in_other_uris is non-empty, diagnose this as a possible page_id mismatch and choose the correct target page_id or rewrite the patch for the current page_id; do not silently move the patch. "

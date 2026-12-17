@@ -98,9 +98,9 @@ PYTHON_UPSERT_PREAMBLE = (
 )
 PYTHON_PATCH_RULES = (
     "  - obj.content.edit(search=..., replace=...): replace one exact snippet in an editable string (merge_op=patch).",
-    "  - obj.content.drop(text=...): delete one exact snippet in an editable string (merge_op=patch).",
+    "  - obj.content.drop(text=...): delete only complete, unique lines in an editable string (merge_op=patch), without leading or trailing newlines.",
     "edit()/drop() may be chained, e.g. obj.content.edit(search='a', replace='b').drop(text='c'); do not mix them with .update() in one chain.",
-    "Each search= (and drop text=) MUST be copied verbatim from the current field value in the object's existing-memory context record, and must occur exactly once. Decode JSON string escapes when copying the text. If the snippet appears more than once, include an adjacent unique line just before or after it so the match is unique. Never use text from the conversation or the new facts you intend to add as a search anchor; that text is not in the current content and the edit will fail.",
+    "Each search= (and drop text=) MUST be copied verbatim from the current field value in the object's existing-memory context record, and must occur exactly once. Decode JSON string escapes when copying the text. For repeated text use edit() with unique context preserved in replace=; never expand drop() to remove unrelated lines. Never use text from the conversation or the new facts you intend to add as a search anchor; that text is not in the current content and the edit will fail.",
     "edit()/drop() only work on an existing memory's editable string field (merge_op=patch); new memories from create/set must be given complete field values.",
     "For existing editable strings (merge_op=patch), prefer the smallest unique edit()/drop(). Do not rewrite the entire field just to add or change a few facts; large full-content rewrites are more likely to be truncated or malformed. Use obj.content.update() only when most of such an editable string changes.",
     'Use triple-quoted strings ("""...""") for every search=/replace=/text= snippet too.',
@@ -167,7 +167,7 @@ PYTHON_UPSERT_REFERENCE_RULES = """
 - delete(replacement=canonical) discards the duplicate's content entirely and keeps only the canonical. Before deleting a duplicate, first fold every distinct valid fact it holds into the canonical using its schema-supported update methods; merging or compacting must never drop a unique fact that only the duplicate recorded.
 """
 PYTHON_PATCH_REMOVAL_RULE = (
-    "- delete() removes the whole object; use obj.content.drop(text=...) "
+    "- Empty content is not deletion. delete() removes the whole object; use obj.content.drop(text=...) "
     "(with the real field name) for partial removal only on [editable string] "
     "fields. For [replace] fields, update the complete remaining value, "
     "preserving every unaffected fact.\n"
@@ -194,7 +194,7 @@ JSON_UPSERT_REFERENCE_RULES = """
 - For canonical merges, set `replacement_page_id` to the surviving page that should inherit the deleted page's existing links/backlinks; for pure deletes, set `replacement_page_id` to null.
 """
 JSON_PATCH_REMOVAL_RULE = (
-    "- For partial removal on patch fields, use DELETE blocks for affected "
+    "- Empty content is not deletion. For partial removal on patch fields, use DELETE blocks for complete, unique "
     "lines, preserving the rest. For replace fields, rewrite the complete "
     "remaining field value, preserving every unaffected fact.\n"
 )

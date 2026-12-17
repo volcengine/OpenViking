@@ -223,7 +223,8 @@ class ExtractLoop:
         # Reset format retry counter for each run
         self._format_retry_count = 0
         patch_repair_count = 0
-        reviewed_deletions = False
+        repair_target: MemoryFile | None = None
+        reviewed_deletion = False
         resolution_repair_count = 0
         directory_candidates: list[DirectoryOperation] | None = None
         directory_inspection_base: Optional[Tuple[ResolvedOperations, List]] = None
@@ -387,6 +388,17 @@ class ExtractLoop:
                         ranges_only=resolution_repair_ranges_only,
                     )
                 candidate_operations, candidate_links = await self.resolve_operations(operations)
+                if repair_target is not None and (
+                    candidate_links
+                    or getattr(operations, "directory_merges", None)
+                    or not self._within_review_scope(candidate_operations, repair_target)
+                ):
+                    # Never fall back to the original whole-card delete on a bad review.
+                    return ResolvedOperations(
+                        upsert_operations=[],
+                        delete_file_contents=[],
+                        errors=["Single-card memory repair changed its target"],
+                    ), tools_used
                 if pending_resolution_repair is not None:
                     base_operations, base_links = pending_resolution_repair
                     final_operations = self._merge_event_resolution_repair(
@@ -417,6 +429,15 @@ class ExtractLoop:
                     continue
                 patch_errors = await self._validate_patch_operations(final_operations)
                 if patch_errors and patch_repair_count == 0:
+                    if (
+                        patch_errors[0]["reason"] == "empty_content"
+                        and len(final_operations.upsert_operations) == 1
+                        and not final_operations.delete_file_contents
+                        and not directory_candidates
+                        and not raw_links
+                    ):
+                        (edit,) = final_operations.upsert_operations
+                        repair_target = edit.old_memory_file_content
                     resolution_repair_ranges_only = False
                     patch_repair_count += 1
                     max_iterations += 1
@@ -431,24 +452,24 @@ class ExtractLoop:
                         f"Extended max_iterations to {max_iterations} for retry patch repair"
                     )
                     continue
+                if patch_errors:
+                    await self.finalize_operations(final_operations, raw_links)
+                    self._skip_invalid_patches(final_operations, patch_errors)
+                    return final_operations, tools_used
                 # Never regenerate unrelated writes, links or directory operations
                 # just to confirm the scope of a single deletion.
-                if (
-                    not reviewed_deletions
-                    and not directory_candidates
-                    and not raw_links
-                    and not patch_errors
-                ):
+                if not reviewed_deletion and not directory_candidates and not raw_links:
                     review = self._preference_deletion_review(final_operations)
                     if review:
-                        reviewed_deletions = True
+                        reviewed_deletion = True
+                        repair_target = final_operations.delete_file_contents[0]
                         max_iterations += 1
                         self._disable_tools_for_iteration = True
                         messages.append({"role": "user", "content": review})
                         continue
                 # Only cache a fallback after reads and patch validation have completed.
                 resolution_issues = self._retryable_resolution_issues(final_operations)
-                if not patch_errors and resolution_issues and resolution_repair_count == 0:
+                if resolution_issues and resolution_repair_count == 0:
                     resolution_repair_count += 1
                     pending_resolution_repair = (final_operations, raw_links)
                     resolution_repair_ranges_only = True
@@ -466,7 +487,7 @@ class ExtractLoop:
                         console=True,
                     )
                     continue
-                if directory_candidates and not patch_errors and not resolution_issues:
+                if directory_candidates and not resolution_issues:
                     inspection = self.context_provider.select_directory_operations(
                         directory_candidates
                     )
@@ -1885,12 +1906,36 @@ class ExtractLoop:
         patch_op = PatchOp(FieldType.STRING)
         read_files = self.context_provider.read_file_contents or {}
         for operation in operations.upsert_operations:
-            if operation.old_memory_file_content is None:
+            if operation.old_memory_file_content is None or operation.resolution_skip is not None:
                 continue
             target_uri = (
                 operation.uris[0] if operation.uris else operation.old_memory_file_content.uri
             )
             for field_name, patch_value in operation.memory_fields.items():
+                if (
+                    field_name == "content"
+                    and isinstance(patch_value, str)
+                    and not patch_value.strip()
+                    and operation.old_memory_file_content.plain_content().strip()
+                    and any(
+                        field.name == "content"
+                        and field.field_type == FieldType.STRING
+                        and field.merge_op == MergeOp.PATCH
+                        for schema in self._output_context.schemas
+                        if schema.memory_type == operation.memory_type
+                        for field in schema.fields
+                    )
+                ):
+                    # PatchOp treats an empty replacement as "keep", not a deletion.
+                    errors.append(
+                        {
+                            "uri": target_uri,
+                            "page_id": operation.page_id,
+                            "field": field_name,
+                            "reason": "empty_content",
+                        }
+                    )
+                    continue
                 blocks = []
                 if isinstance(patch_value, StrPatch):
                     blocks = patch_value.blocks
@@ -1950,6 +1995,56 @@ class ExtractLoop:
         if errors:
             tracer.info(f"String patch validation failed before apply: {errors}")
         return errors
+
+    @staticmethod
+    def _skip_invalid_patches(operations: ResolvedOperations, errors: list[dict]) -> None:
+        """Keep independent writes, but never apply a delete or link through a failed edit."""
+        failed = {error["page_id"] for error in errors}
+        blocked = set()
+        for op in operations.upsert_operations:
+            if op.page_id not in failed:
+                continue
+            blocked.update(op.uris)
+            if op.old_memory_file_content and op.old_memory_file_content.uri:
+                blocked.add(op.old_memory_file_content.uri)
+            op.uris = []
+            op.resolution_skip = MemoryOperationSkip(
+                reason_code=MemoryOperationSkipCode.INVALID_PATCH,
+                reason="Memory edit still invalid after patch repair",
+            )
+        # Streaming groups deletes separately from unresolved upserts.
+        operations.delete_file_contents = [
+            card
+            for card in operations.delete_file_contents
+            if card.uri not in blocked
+            and operations.delete_replacements.get(card.uri) not in blocked
+        ]
+        operations.delete_replacements = {
+            src: dst
+            for src, dst in operations.delete_replacements.items()
+            if src not in blocked and dst not in blocked
+        }
+        operations.resolved_links = [
+            link
+            for link in operations.resolved_links
+            if link.from_uri not in blocked and link.to_uri not in blocked
+        ]
+
+    @staticmethod
+    def _within_review_scope(operations: ResolvedOperations, card: MemoryFile) -> bool:
+        """A single-card deletion repair may keep, edit or delete only the original."""
+        if operations.delete_replacements or operations.errors:
+            return False
+        edits = operations.upsert_operations
+        deletes = operations.delete_file_contents
+        if not edits:
+            return not deletes or (len(deletes) == 1 and deletes[0].uri == card.uri)
+        return (
+            not deletes
+            and len(edits) == 1
+            and edits[0].uris == [card.uri]
+            and edits[0].memory_type == card.memory_type
+        )
 
     def _preference_deletion_review(self, operations: ResolvedOperations) -> str | None:
         """Only ordinary sessions can review a deletion against the original request."""

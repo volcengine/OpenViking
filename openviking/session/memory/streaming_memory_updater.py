@@ -1648,6 +1648,11 @@ def enforce_merge_group_peer_id(
     for op in operations or []:
         if op.memory_type != memory_type:
             continue
+        if (
+            op.resolution_skip
+            and op.resolution_skip.reason_code == MemoryOperationSkipCode.INVALID_PATCH
+        ):
+            continue
         if effective_peer_id:
             op.memory_fields["peer_id"] = effective_peer_id
         else:
