@@ -65,7 +65,14 @@ KNOWN_EXTENSIONS.update(IGNORE_EXTENSIONS)
 # NOTE: `[^)]+` stops at the first ")", so a target whose filename literally
 # contains ")" is captured truncated; it then fails the on-disk existence check
 # and is left unchanged (conservative). Such filenames are unsupported.
-_MD_LINK_RE = re.compile(r"(!?)\[([^\]]*)\]\(([^)]+)\)")
+# Capture a quoted title separately, including its spacing. The fallback keeps
+# accepting untitled paths with spaces, and images still use the entire target.
+_MD_LINK_RE = re.compile(
+    r"(!?)\[([^\]]*)\]\(("
+    r"[ \t]*(?:<[^<>\r\n]*>|[^\s)]+)"
+    r"""([ \t]+(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')[ \t]*)"""
+    r"|[^)]+)\)"
+)
 # Keep the original query and fragment spelling while resolving the local path.
 _MD_DESTINATION_RE = re.compile(r"([^#?\r\n]*)(\?[^#\r\n]*)?(#[^\r\n]*)?")
 # Extensions whose targets become directories on ingest (see _rewrite_single_link).
@@ -1227,17 +1234,19 @@ class MarkdownParser(BaseParser):
         last = 0
         protected = _protected_ranges(content)
         for match in _MD_LINK_RE.finditer(content):
-            bang, text, link = match.group(1), match.group(2), match.group(3)
+            bang, text, link, title = match.groups("")
             if not bang and any(start <= match.start() < end for start, end in protected):
                 continue
             out.append(content[last : match.start()])
+            if bang:
+                title = ""
             if bang and await self._ingest_will_handle_image(link, rewrite_ctx):
                 new_link = link
             else:
                 new_link = await self._rewrite_single_link(
-                    link, src_dir, import_root_abs, source_new_dir, rewrite_ctx
+                    link.removesuffix(title), src_dir, import_root_abs, source_new_dir, rewrite_ctx
                 )
-            out.append(f"{bang}[{text}]({new_link})")
+            out.append(f"{bang}[{text}]({new_link}{title})")
             last = match.end()
         out.append(content[last:])
         rewritten = "".join(out)
