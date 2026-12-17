@@ -498,8 +498,20 @@ tools after the restart, not its session. On:
 
 ### Worker profiles
 
-Add `workerProfiles` to an existing `agents[]` entry in `config.json` and
-restart the instance. This example lets the router send implementation
+In the console, open **Instance settings → Worker Profiles** on an
+instance using the workers scheduler. A read-only console shows a summary.
+With console API key authentication and restart control, you can create,
+edit or delete profiles. Give each profile a stable ID, a description
+that distinguishes it from other roles and a runtime. Optionally set a
+model, effort, inline instructions or installed skill names. Saving reserves
+a restart of this instance. If someone else changed the list, reopen the
+editor with the latest settings. Check the selected ID on task cards and
+in task details, or search the task board by ID.
+
+To introduce local file paths, edit `workerProfiles` in the existing
+`agents[]` entry in `config.json` and restart the instance. The console
+preserves configured paths and never returns the loaded file contents.
+This example lets the router send implementation
 work to Claude Code and experiment analysis to Codex. No model settings
 are needed in the request.
 

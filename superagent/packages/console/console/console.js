@@ -20,6 +20,7 @@ import { AVATAR_DECODE_WAIT_MS, AVATAR_WAIT_MS, createAvatarCache, waitBriefly }
 // Everything is built with DOM calls; no server text is ever parsed as HTML.
 
 import { ConsoleError, createConsoleClient } from './client.js';
+import { workerProfilePanel } from './worker-profiles.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
 import { createChannelAddPage } from './channel-add.js';
@@ -77,7 +78,7 @@ const PAGE_FOOT_HINTS = localized(() => ({
   tasks: [t("点击任意任务卡片展开右侧执行详情与产物"), t("每 60 秒静默刷新")],
   channels: [t("会话和消息数来自实例本地记录，只含机器人收到和发出的消息。"), t("点击渠道卡片查看会话目录")],
   openviking: [t("点击任意记录“查看详情”展开完整召回片段与输入证据"), t("OpenViking 实时同步")],
-  settings: [t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。"), t("行内修改即时生效")],
+  settings: [t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。"), t("修改 Worker Profile 需要重启实例")],
   activity: [t("点击卡片底栏“决策依据”或“执行轨迹”展开右侧审查抽屉"), t("实时同步")],
   'activity-events': [t("点击回合展开详细推理与工具调用步骤"), t("实时同步")],
 }));
@@ -1456,7 +1457,7 @@ async function renderTasks(seq) {
   const countNode = h('span', {}, t("{0} 项近期任务", currentData.tasks.length));
   const tabs = h('div', { class: 'pill-tabs', role: 'tablist' });
   const search = h('input', {
-    type: 'search', placeholder: t("搜索任务编号或标题…"), 'aria-label': t("搜索任务编号或标题…"),
+    type: 'search', placeholder: t("搜索任务或 Profile…"), 'aria-label': t("搜索任务或 Profile…"),
     oninput: () => { query = search.value.trim().toLowerCase(); drawBoard(); },
   });
   const boardWrap = h('div', {});
@@ -1510,7 +1511,7 @@ async function renderTasks(seq) {
       savedScroll.set(listEl.dataset.colKey, listEl.scrollTop);
     }
     const matched = query
-      ? currentData.tasks.filter((task) => `${task.id} ${task.title} ${task.requester ?? ''} ${runtimeLabel(task.runtime)} ${task.model ?? ''} ${task.question ?? ''} ${task.summary ?? ''}`.toLowerCase().includes(query))
+      ? currentData.tasks.filter((task) => `${task.id} ${task.title} ${task.workerProfile ?? ''} ${task.requester ?? ''} ${runtimeLabel(task.runtime)} ${task.model ?? ''} ${task.question ?? ''} ${task.summary ?? ''}`.toLowerCase().includes(query))
       : currentData.tasks;
     const allCounts = Object.fromEntries(BOARD.map(([key, , statuses]) => [key, bucketTasks(currentData.tasks, key, statuses).length]));
     if (filter !== 'all' && filter !== 'done' && !allCounts[filter]) filter = 'all';
@@ -1646,6 +1647,9 @@ function taskCard(task, key, { writable = false } = {}) {
     pills.push(h('span', { class: 'card-pill info' }, statusText));
   } else if (key === 'other') {
     pills.push(h('span', { class: `card-pill ${statusTone || ''}`.trim() }, statusText));
+  }
+  if (task.workerProfile) {
+    pills.push(h('span', { class: 'card-pill card-pill-model info', title: task.workerProfile }, 'Profile · ', task.workerProfile));
   }
   if (task.runtime) {
     pills.push(h('span', { class: 'card-pill card-pill-runtime' }, runtimeIcon(task.runtime), h('span', {}, runtimeLabel(task.runtime))));
@@ -1897,6 +1901,9 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
     if (task.requester) {
       metaItems.push(h('span', { class: 'task-meta-item' },
         svgIcon(ICON_USER, 'task-meta-ico'), h('span', {}, task.requester)));
+    }
+    if (task.workerProfile) {
+      metaItems.push(h('span', { class: 'chip info profile-chip' }, 'Profile · ', task.workerProfile));
     }
     if (task.runtime) {
       metaItems.push(runtimeChip(task.runtime));
@@ -2203,6 +2210,22 @@ function routerChoiceField(label, options, initial, onChange, note = '') {
   return field;
 }
 
+async function followRestart(client, id, form, feedback, refresh) {
+  for (let step = 0; step < 120 && form.isConnected; step++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (!form.isConnected) return;
+    let data;
+    try { data = await client.service.read(); } catch { continue; }
+    if (data.job?.id !== id || data.job.status === 'running') continue;
+    const succeeded = data.job.status === 'succeeded';
+    feedback.classList.add(succeeded ? 'ok' : 'bad');
+    feedback.textContent = succeeded ? t("实例已重启。") : t("配置已保存，但实例重启失败。请在概览查看任务结果和实例日志。");
+    if (succeeded && form.isConnected) void refresh?.();
+    return;
+  }
+  if (form.isConnected) feedback.textContent = t("配置已保存。请到概览查看重启进度。");
+}
+
 function routerSettingsPanel(data, initialRouter, client, onChange) {
   const fallback = { writable: false, restartAvailable: false, configuredScheduler: data.scheduler, live: null };
   let current = fallback;
@@ -2420,7 +2443,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
           current = { ...current, configuredScheduler: value };
           draw();
           feedback.textContent = t("配置已保存，正在重启实例…");
-          await followRestart(job.id, form, feedback);
+          await followRestart(client, job.id, form, feedback, refresh);
         } else {
           const live = current.live;
           const result = await client.updateRouter({ command: key, value, generation: live.generation, revision: live.revision });
@@ -2440,22 +2463,6 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
         if (form.isConnected) void refresh({ preserveStatus: true });
       }
     }
-  }
-
-  async function followRestart(id, form, feedback) {
-    for (let step = 0; step < 120 && form.isConnected; step++) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      if (!form.isConnected) return;
-      let data;
-      try { data = await client.service.read(); } catch { continue; }
-      if (data.job?.id !== id || data.job.status === 'running') continue;
-      const succeeded = data.job.status === 'succeeded';
-      feedback.classList.add(succeeded ? 'ok' : 'bad');
-      feedback.textContent = succeeded ? t("实例已重启。") : t("配置已保存，但实例重启失败。请在概览查看任务结果和实例日志。");
-      if (succeeded && form.isConnected) void refresh();
-      return;
-    }
-    if (form.isConnected) feedback.textContent = t("配置已保存。请到概览查看重启进度。");
   }
 
   draw();
@@ -2522,7 +2529,10 @@ async function renderSettings(seq) {
       effortSource,
     };
   }
+  const profiles = workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip, openDrawer, closeDrawer,
+    followRestart, errors: ROUTER_SETTING_ERRORS, errorText });
   function syncRelated(routerState, mode) {
+    profiles.sync(mode);
     const runtimeId = routerState.runtime;
     runtimeList.replaceChildren(...data.runtimes.map((runtime) => h('div', { class: `item ${runtime.id === runtimeId ? 'current' : ''}`.trim() },
       logo(runtime.id, 'xs'), h('b', {}, runtimeLabel(runtime.id)),
@@ -2574,7 +2584,7 @@ async function renderSettings(seq) {
     h('div', { class: 'settings-bento' },
       h('div', { class: 'settings-col' },
         routerSettingsPanel(data, initialRouter, api(), syncRelated),
-        workerPanel),
+        workerPanel, profiles.panel),
       h('div', { class: 'settings-col' },
         card(t("基本信息"), null,
           kvRow(t("显示名称"), basics.displayName),

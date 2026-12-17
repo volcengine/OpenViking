@@ -41,6 +41,7 @@ export function listInstances(env = process.env) {
     channel: agent.channel,
     connectors: [...agent.connectors],
     scheduler: agent.scheduler,
+    workerProfiles: agent.workerProfiles,
     dataDir: agent.dataDir,
     ovConfig: agent.ovConfig,
     profile: agent.profile ?? null,
