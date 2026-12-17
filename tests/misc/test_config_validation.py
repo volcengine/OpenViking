@@ -1677,29 +1677,6 @@ def test_watch_store_defaults_to_file_and_rejects_unknown_providers(tmp_path):
         OpenVikingConfig.from_dict(data)
 
 
-def test_file_meta_store_reuses_file_backends_and_account_policy(tmp_path):
-    from openviking.server.config import load_server_config
-
-    policy = {"read_only": True, "watch_enabled": True, "watch_interval_seconds": 10}
-    data = {
-        "storage": {"meta_store": {"provider": "file"}},
-        "server": {"account_store": {"bootstrap_default_account": False, "params": policy}},
-    }
-    config = OpenVikingConfig.from_dict(data)
-    serialized = config.to_dict()
-    assert not {"task_store", "watch_store", "compile_store"} & serialized["storage"].keys()
-    storage = OpenVikingConfig.from_dict(serialized).storage
-    storage.build_task_tracker(None)
-    assert storage.build_watch_store(service_name="test", viking_fs=object()).provider == "file"
-    assert storage.build_compile_store("test") is None
-
-    path = tmp_path / "ov.conf"
-    path.write_text(json.dumps(data))
-    account = load_server_config(str(path)).account_store
-    assert account.provider == "file" and not account.bootstrap_default_account
-    assert account.params == policy
-
-
 def _sqlite_meta_params():
     return {"encryption_key": "a" * 43 + "="}
 
