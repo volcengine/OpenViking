@@ -260,7 +260,8 @@ async def test_retrieve_falls_back_to_vector_scores_when_rerank_fails(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_rerank_threshold_filters_only_model_scores(monkeypatch):
+@pytest.mark.parametrize("empty_abstract", ["", None])
+async def test_rerank_threshold_filters_only_model_scores(monkeypatch, empty_abstract):
     fake_client = FakeRerankClient([0.05, 0.9, 0.95])
     monkeypatch.setattr(
         "openviking.retrieve.hierarchical_retriever.RerankClient.from_config",
@@ -270,7 +271,7 @@ async def test_rerank_threshold_filters_only_model_scores(monkeypatch):
         [
             _result("viking://resources/demoted", 0.9, abstract="demoted"),
             _result("viking://resources/relevant", 0.8, abstract="relevant"),
-            _result("viking://resources/no-abstract", 0.05, abstract=""),
+            {**_result("viking://resources/no-abstract", 0.05), "abstract": empty_abstract},
             _result("viking://resources/blank-abstract", 0.03, abstract="   "),
             _result("viking://resources/promoted", 0.01, abstract="promoted"),
         ]
@@ -280,6 +281,7 @@ async def test_rerank_threshold_filters_only_model_scores(monkeypatch):
     result = await retriever.retrieve(_query(), ctx=_ctx(), limit=5)
 
     assert fake_client.calls == [("hello", ["demoted", "relevant", "promoted"])]
+    assert result.matched_contexts[2].abstract == ""
     # Empty and whitespace-only abstracts keep their vector scores.
     assert [(ctx.uri, ctx.score) for ctx in result.matched_contexts] == [
         ("viking://resources/promoted", 0.95),
