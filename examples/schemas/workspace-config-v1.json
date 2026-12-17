@@ -60,7 +60,7 @@
           "description": "`all` also sweeps the other peers under this user, demoted in ranking; `actor` searches only this workspace's own peer."
         },
         "dedup_turns": { "type": "integer", "minimum": 0, "maximum": 20 },
-        "max_items": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "max_items": { "type": "integer", "minimum": 1, "maximum": 50 },
         "score_threshold": { "type": "number", "minimum": 0, "maximum": 1 }
       }
     },
@@ -82,6 +82,15 @@
           "description": "Matched against both the session id and the working directory. `*` does not cross `/`; use `**` for that. Lists union across layers — a leading \"!reset\" clears what lower layers contributed.",
           "examples": [["*-scratch", "**/tmp/**"], ["!reset"]]
         }
+      }
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Codex OV-Usage footer.",
+      "properties": {
+        "view": { "type": "string", "examples": ["summary", "expanded", "off"] },
+        "output": { "type": "string", "examples": ["auto", "terminal", "desktop"] }
       }
     },
     "labels": {

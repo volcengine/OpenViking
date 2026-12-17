@@ -1,78 +1,84 @@
-# Cursor Memory Integration
+# Cursor
 
-Give Cursor long-term memory across projects and sessions. After installation, OpenViking Hooks inject relevant context at session start and before each request, then capture new conversation turns after the response. MCP is available for explicit memory search, reading, and management.
+Give Cursor OpenViking context across projects and sessions. OpenViking hooks inject relevant context (memories, resources and skills) at session start and before each request, then capture new conversation turns after the response. MCP is available for explicit memory search, reading, and management.
+
+Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (Cursor files under [hosts/cursor](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin/hosts/cursor))
 
 ## Install
 
-Prerequisites: macOS or Linux, Node.js 18+, and preferably the latest stable Cursor release. The installer guides you through the OpenViking connection settings.
+Prerequisites: Node.js 18+ (22+ on Windows), and preferably the latest stable Cursor release.
 
-When prompted for the connection, Volcengine Cloud users should select **Volcengine OpenViking Cloud** and enter their API key. Select **Self-hosted / local** only when an OpenViking server is running locally.
+For a managed connection, select **OpenViking Managed Service**, then:
 
-```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/volcengine/OpenViking/main/examples/memory-plugin-shared/install.sh) \
-  --harness cursor
+- **Volcengine:** enter your service API key. The installer supplies the URL.
+- **BytePlus:** enter your API key. See [BytePlus setup](../guides/27-byteplus-setup.md).
+
+Older installers use **Custom URL** for BytePlus.
+
+Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
-If GitHub is unavailable, use the TOS mirror:
-
-```bash
-bash <(curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/memory-plugin-shared/install.sh) \
-  --harness cursor --dist tos
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
-Quit Cursor completely and restart it after installation.
+:::
 
-## What gets installed
+Quit Cursor completely and restart it after installation. The installer adds the hooks, the `openviking` MCP server, an always-on Rule, and the skills `openviking-memory`, `openviking-skills`, `ov-experience-memory`, `openviking-rule-search` and `ov-memory-doctor`.
 
-- Lifecycle Hooks for profile loading, prompt recall, conversation capture, session commit, and `viking://` URI protection.
-- The OpenViking MCP server with tools such as `search`, `read`, `remember`, and `add_skill`; `search` with `mode="context"` returns assembled context.
-- An always-on Rule and the `openviking-memory` Skill, which tell the Agent how to use injected context and memory tools, plus the `openviking-skills` Skill for finding, using, creating (`add_skill`), sharing, and migrating skills stored in OpenViking.
+Once installed, start a new Cursor session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](../getting-started/07-agent-onboarding.md).
 
 ## Verify
 
 1. Restart Cursor and create a new Agent session.
-2. Open **Cursor Settings → Hooks** and confirm that the OpenViking lifecycle Hooks execute `scripts/hook.mjs` and its URI protection Hook executes `scripts/uri-guard.mjs`.
-3. Check that the `beforeSubmitPrompt` output contains `additional_context`. This confirms that recall reaches the Agent without requiring an MCP call first.
-4. Open **Cursor Settings → Tools & MCPs** and confirm that `openviking` is connected.
-5. Tell Cursor a temporary preference, wait for the response to finish, then create a new session and ask for that preference to verify capture and cross-session recall.
+2. Open **Cursor Settings → Hooks** and confirm that the OpenViking hooks run `scripts/hook.mjs` and the URI protection hook runs `scripts/uri-guard.mjs`.
+3. Open **Cursor Settings → Tools & MCPs** and confirm that `openviking` is connected.
+4. Ask about an existing project or preference and confirm the answer uses stored memory. For diagnostics, start Cursor with `OPENVIKING_DEBUG=1` and inspect `~/.openviking/logs/cursor-hooks.log`.
 
-## How it works
+## What is different on Cursor
 
-- `sessionStart` loads your profile, the current project's memory index, and an `<available-skills>` catalog of your OpenViking skills.
-- `beforeSubmitPrompt` recalls context for the current request, including your own skills and those shared with your account under `viking://agent/skills`, and injects it through `additional_context`.
-- `beforeReadFile` denies reading a `viking://` path as a local file and points the Agent to OpenViking MCP tools. Shell commands are not checked.
-- `stop` incrementally captures new user and assistant messages.
-- `preCompact` and `sessionEnd` commit pending messages for memory extraction.
+- **No usable session end.** Cursor registers `sessionEnd`, but it fires only on window close after Cursor has stopped running hook commands, so it does not commit in practice. The plugin does not commit the last stretch of a session. Enable `memory.session_auto_commit.enabled` on the server so the idle commit covers it. The OpenViking managed service on Volcengine has it on by default. See [What happens at exit](./16-capability-reference.md#what-happens-at-exit).
+- **Tool results are captured with the turn.** Cursor's own tools report through `postToolUse` / `postToolUseFailure`, and MCP calls through `afterMCPExecution`; each result is captured as a tool part with its call ID, input, output and success or failure. A result without a call ID or tool name is skipped.
+- **`viking://` guard:** `beforeReadFile` denies reading a `viking://` path as a local file and points the Agent to the OpenViking MCP tools. Shell commands are not checked.
+- **`session_history`:** `preToolUse` matches only `MCP:session_history` and fills in the current conversation as its `session` when the Agent leaves it out.
+- **No subagent capture.**
 
-The skill catalog lists your own skills first, then those shared with your account, leaving out a shared skill whose name you also own; each description is cut to about 40 tokens. It has its own token budget, `skillCatalogTokenBudget` (default `1200`), separate from the profile budget. When not every description fits, the catalog lists names only (with a `... +N more` tail if even the names do not all fit), and when not even one name fits, it shrinks to a one-line skill count. Set `skillCatalog` to `false` or the budget to `0` to turn it off, either in the `plugin` or `plugin.cursor` section of `~/.openviking/ovcli.conf` ([Plugin Settings](../configuration/02-client.md#plugin-settings)) or through `OPENVIKING_SKILL_CATALOG` and `OPENVIKING_SKILL_CATALOG_TOKEN_BUDGET`. Without any skills, or on a server without `GET /api/v1/skills`, the catalog is left out.
-
-Project identity uses Cursor's `workspace_roots`, keeping workspace peers separate. Hooks and MCP share credentials from `~/.openviking/ovcli.conf`.
+Everything else is in the [Capability Reference](./16-capability-reference.md).
 
 ## Upgrade and uninstall
 
-Re-run the install command from the same distribution channel to upgrade. Use the same channel for uninstall:
+Re-run the install command to upgrade. To uninstall, run:
 
-```bash
-# GitHub
-bash <(curl -fsSL https://raw.githubusercontent.com/volcengine/OpenViking/main/examples/memory-plugin-shared/install.sh) \
-  --harness cursor --uninstall --yes
+::: code-group
 
-# TOS
-bash <(curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/memory-plugin-shared/install.sh) \
-  --harness cursor --uninstall --yes
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness cursor
 ```
 
-Uninstall removes only OpenViking-managed Cursor Hooks, MCP, Rule, Skills, and runtime files. Other configuration is preserved.
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness cursor
+```
+
+:::
+
+Uninstall removes only OpenViking-managed Cursor hooks, MCP, Rule, skills, and runtime files. Other configuration is preserved.
 
 ## Troubleshooting
 
 | Symptom | Cause and fix |
 |---------|---------------|
 | Hooks do not run | Quit Cursor completely, restart it, and create a new Agent session. |
-| Recall appears in Hook output but not in the answer | Upgrade to the latest stable Cursor; older releases may not support `beforeSubmitPrompt.additional_context`. |
-| The same event runs multiple OpenViking Hooks | Cursor may be importing an older Claude Code plugin. Upgrade or remove the legacy OpenViking plugin ids reported by the installer, then restart Cursor. |
+| Recall appears in hook output but not in the answer | Upgrade to the latest stable Cursor; older releases may not support `beforeSubmitPrompt.additional_context`. |
+| The same event runs multiple OpenViking hooks | Cursor may be importing an older Claude Code plugin. Remove the legacy OpenViking plugin ids reported by the installer, then restart Cursor. |
 | MCP does not connect | Check the URL/API key in `~/.openviking/ovcli.conf`, then restart Cursor. |
-| Detailed diagnostics are needed | Start Cursor with `OPENVIKING_DEBUG=1` and inspect `~/.openviking/logs/cursor-hooks.log`. |
+| Every hook is denied on Windows | Cursor ran the hooks through Git Bash, where they fail. In the editor, set the default terminal profile to PowerShell; start `cursor-agent` from PowerShell, not from Git Bash. |
 
 ## See also
 

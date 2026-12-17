@@ -1,0 +1,115 @@
+/**
+ * 操作栏：主色浅底的一行，两个操作等分宽度、居中。
+ *
+ * 主色浅底与透明按钮，颜色读取主题基线并跟随宿主覆盖。
+ *
+ * The action bar: one tinted strip with two equal-width, centred actions.
+ *
+ * Uses a primary tint and transparent actions, mapped to baseline tokens so
+ * hosts can override the palette.
+ */
+.ov-file-browser-action-bar {
+  --ov-file-browser-action-bar-height: 32px;
+  --ov-ui-action-bar-accent: var(
+    --ov-ui-color-primary,
+    var(--ov-ui-primary-default)
+  );
+
+  display: flex;
+  box-sizing: border-box;
+  height: var(--ov-file-browser-action-bar-height);
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(
+    --ov-ui-color-primary-light,
+    var(--ov-ui-primary-light-default)
+  );
+}
+
+.ov-file-browser-action-bar .ov-file-browser-action-bar__action {
+  --ov-ui-inline-button-gap: 6px;
+
+  flex: 1 0 0;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ov-file-browser-action-bar
+  .ov-file-browser-action-bar__action.arco-btn-text:enabled {
+  color: var(--ov-ui-action-bar-accent);
+}
+
+.ov-file-browser-action-bar
+  .ov-file-browser-action-bar__action.arco-btn-text:enabled:hover {
+  background-color: color-mix(
+    in srgb,
+    var(--ov-ui-action-bar-accent) 10%,
+    transparent
+  );
+}
+
+.ov-file-browser-action-bar
+  .ov-file-browser-action-bar__action.arco-btn-text:enabled:active {
+  background-color: color-mix(
+    in srgb,
+    var(--ov-ui-action-bar-accent) 16%,
+    transparent
+  );
+}
+
+.ov-file-browser-action-bar .ov-file-browser-action-bar__divider {
+  flex: none;
+  height: 12px;
+  margin: 0;
+  border: 0;
+  border-inline-start: 1px solid var(--ov-ui-action-bar-accent);
+  opacity: 0.5;
+}
+
+.ov-file-browser-action-bar__import-slot {
+  display: flex;
+  flex: 1 0 0;
+  min-width: 0;
+  height: 100%;
+}
+
+.ov-file-browser-action-bar__import-slot > :first-child {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.ov-file-browser-action-bar__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.ov-file-browser-action-bar__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov-file-browser-action-bar__drawer {
+  --ov-ui-drawer-width: 1000px;
+}
+
+.ov-file-browser-action-bar__drawer .ov-agent-connect {
+  height: 100%;
+}
+
+.ov-file-browser-action-bar__drawer .ov-agent-connect__canvas {
+  width: 100%;
+  min-height: 100%;
+  box-shadow: none;
+}

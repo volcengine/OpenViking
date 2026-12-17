@@ -85,8 +85,12 @@ class AlreadyExistsError(OpenVikingError):
 class ConflictError(OpenVikingError):
     """Resource conflict (e.g., locked by another operation)."""
 
-    def __init__(self, message: str, resource: Optional[str] = None):
-        details = {"resource": resource} if resource else {}
+    def __init__(
+        self, message: str, resource: Optional[str] = None, *, details: Optional[dict] = None
+    ):
+        details = dict(details or {})
+        if resource:
+            details["resource"] = resource
         super().__init__(message, code="CONFLICT", details=details)
 
 
@@ -159,19 +163,11 @@ class DeadlineExceededError(OpenVikingError):
         self,
         operation: str = "operation",
         timeout: Optional[float] = None,
-        *,
-        task_id: Optional[str] = None,
     ):
         message = f"{operation.capitalize()} timed out"
         if timeout:
             message += f" after {timeout}s"
         details = {"operation": operation, "timeout": timeout}
-        if task_id is not None:
-            message += (
-                ". This timeout only stops waiting; it does not cancel or fail the background task. "
-                f"Check its status with 'ov task status {task_id}'."
-            )
-            details["task_id"] = task_id
         super().__init__(message, code="DEADLINE_EXCEEDED", details=details)
 
 

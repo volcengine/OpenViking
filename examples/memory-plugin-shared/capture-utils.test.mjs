@@ -10,13 +10,37 @@ import {
   shapeCapturePayload,
   shapeCaptureParts,
   shouldCaptureText,
-} from "./lib/capture-utils.mjs"
+} from "../agent-hook-plugin/lib/capture-utils.mjs"
 
 const CAPTURE_CONFIG = {
   captureAssistantTurns: true,
   captureToolMaxChars: 1000000,
   captureMaxLength: 24000,
 }
+
+for (const text of [
+  "мой любимый редактор называется курсор",
+  "これからもこのせっていをおぼえてください",
+  "تذكر أن المحرر المفضل لدي هو هذا المحرر",
+  "앞으로도 이 설정을 꼭 기억해 주세요",
+]) {
+  test(`capture keeps substantive Unicode text: ${text}`, () => {
+    for (const role of ["user", "assistant"]) {
+      const decision = shouldCaptureText(text, role)
+      assert.equal(decision.shouldCapture, true)
+      assert.equal(decision.text, text)
+    }
+  })
+}
+
+test("Unicode punctuation detection preserves signal thresholds and noise filtering", () => {
+  for (const text of ["abcd", "αβγδεζ", "中文本abc", "……！？！？……", "😀😀😀😀😀😀😀😀😀😀😀😀", "\u0301".repeat(16), "thanks", "/remember project"]) {
+    assert.equal(shouldCaptureText(text, "user").shouldCapture, false, text)
+  }
+  for (const text of ["abcdef", "中文文字", "䷀䷁䷂䷃"]) {
+    assert.equal(shouldCaptureText(text, "user").shouldCapture, true, text)
+  }
+})
 
 function toolPart(parts) {
   return parts.find((part) => part?.type === "tool")
@@ -85,6 +109,42 @@ test("a tool result is labelled with the name of the call it answers", () => {
   assert.equal(toolPart(parts).tool_name, "Read")
 })
 
+test("an OpenAI chat message keeps its text and each of its tool_calls", () => {
+  const parts = extractPartsFromPayload({
+    role: "assistant",
+    content: "Checking both.",
+    tool_calls: [
+      { id: "call_1", type: "function", function: { name: "read_file", arguments: '{"path":"a"}' } },
+      { id: "call_2", type: "function", function: { name: "terminal", arguments: '{"command":"ls"}' } },
+    ],
+  })
+  assert.deepEqual(parts, [
+    { type: "text", text: "Checking both." },
+    { type: "tool", tool_id: "call_1", tool_name: "read_file", tool_status: "running", tool_input: { path: "a" } },
+    { type: "tool", tool_id: "call_2", tool_name: "terminal", tool_status: "running", tool_input: { command: "ls" } },
+  ])
+})
+
+test("a tool result given as content blocks keeps its text and line breaks", () => {
+  const result = {
+    role: "toolResult",
+    toolCallId: "call-1",
+    toolName: "read",
+    content: [
+      { type: "text", text: "line one\nline two" },
+      { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+      { type: "text", text: "line three" },
+    ],
+  }
+  assert.equal(toolPart(extractPartsFromPayload(result)).tool_output, "line one\nline two\n[image]\nline three")
+})
+
+test("a tool result with an unknown content block is kept as JSON", () => {
+  const content = [{ type: "text", text: "a" }, { type: "resource", uri: "file:///x" }]
+  const result = { role: "toolResult", toolCallId: "call-2", toolName: "read", content }
+  assert.equal(toolPart(extractPartsFromPayload(result)).tool_output, JSON.stringify(content))
+})
+
 test("a host system reminder is not part of the conversation", () => {
   assert.equal(
     sanitizeCapturedText("before\n<system-reminder>never store this</system-reminder>\nafter"),
@@ -140,53 +200,6 @@ test("findLastHumanTurnIndex reports -1 when no human turn survives", () => {
   assert.equal(findLastHumanTurnIndex([]), -1)
 })
 
-/**
- * Claude Code and Codex each wrap this module in an adapter that reads their
- * own transcript shape and exports it under the same name. `export *` beside a
- * same-named local export lets the local one win with no diagnostic, so a
- * reader of the import cannot tell which function they hold; these two are the
- * adapters, and the shared names beside them are the shared ones. Each adapter
- * re-exports from its own vendored copy of this module, so the comparison is
- * against that copy rather than against lib/.
- */
-test("the Claude Code adapter is the extractCaptureTurns its callers import", async () => {
-  const cc = await import("../claude-code-memory-plugin/scripts/cc-transcript.mjs")
-  const vendored = await import("../claude-code-memory-plugin/scripts/shared/capture-utils.mjs")
-
-  assert.notEqual(cc.extractCaptureTurns, vendored.extractCaptureTurns)
-  assert.equal(cc.sanitizeCapturedText, vendored.sanitizeCapturedText)
-
-  // Claude nests a tool result in a content array; only the adapter flattens it.
-  const anthropic = [{
-    type: "user",
-    message: {
-      role: "user",
-      content: [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "text", text: "tool output" }] }],
-    },
-  }]
-  assert.equal(cc.extractCaptureTurns(anthropic, CAPTURE_CONFIG)[0].parts[0].tool_output, "tool output")
-  assert.equal(
-    vendored.extractCaptureTurns(anthropic, CAPTURE_CONFIG)[0].parts[0].tool_output,
-    JSON.stringify([{ type: "text", text: "tool output" }]),
-  )
-})
-
-test("the Codex adapter is the extractCaptureTurns its callers import", async () => {
-  const codex = await import("../codex-memory-plugin/scripts/capture-utils.mjs")
-  const vendored = await import("../codex-memory-plugin/scripts/shared/capture-utils.mjs")
-
-  assert.notEqual(codex.extractCaptureTurns, vendored.extractCaptureTurns)
-  assert.equal(codex.findLastHumanTurnIndex, vendored.findLastHumanTurnIndex)
-
-  // Codex's newer tool events carry no role at all until the adapter maps them.
-  const rollout = [
-    { type: "response_item", payload: { type: "custom_tool_call", call_id: "c1", name: "shell", input: "ls" } },
-    { type: "response_item", payload: { type: "custom_tool_call_output", call_id: "c1", output: "file.txt" } },
-  ]
-  assert.equal(codex.extractCaptureTurns(rollout, CAPTURE_CONFIG).length, 2)
-  assert.deepEqual(extractCaptureTurns(rollout, CAPTURE_CONFIG), [])
-})
-
 const TOOL_PART = { type: "tool", tool_name: "bash", tool_input: "ls" }
 
 function userEntry(text) {
@@ -203,7 +216,7 @@ test("filterCaptureParts prunes blank text parts even with no rules configured",
   assert.deepEqual(shaped.parts, [{ type: "text", text: "kept" }, TOOL_PART])
 })
 
-test("filterCaptureParts substitutes in every text part and leaves tool parts alone", () => {
+test("filterCaptureParts substitutes in every text part", () => {
   const shaped = filterCaptureParts(
     [{ type: "text", text: "token sk_ABCDEF here" }, TOOL_PART, { type: "text", text: "and sk_ZZZ" }],
     "user",
@@ -215,6 +228,33 @@ test("filterCaptureParts substitutes in every text part and leaves tool parts al
     TOOL_PART,
     { type: "text", text: "and [redacted]" },
   ])
+})
+
+test("filterCaptureParts redacts tool inputs and outputs, with or without text parts", () => {
+  const cfg = { captureFilters: ["s/sk_[A-Za-z0-9]+/[redacted]/g"] }
+  const call = {
+    type: "tool",
+    tool_name: "bash",
+    tool_input: { command: "curl -H 'Authorization: sk_ABCDEF'", env: ["KEY=sk_XYZ"], timeout: 30 },
+  }
+  const result = { type: "tool", tool_name: "bash", tool_output: "echoed sk_ABCDEF" }
+
+  const toolOnly = filterCaptureParts([call, result], "user", cfg)
+  assert.equal(toolOnly.dropped, false)
+  assert.deepEqual(toolOnly.parts, [
+    {
+      ...call,
+      tool_input: { command: "curl -H 'Authorization: [redacted]'", env: ["KEY=[redacted]"], timeout: 30 },
+    },
+    { ...result, tool_output: "echoed [redacted]" },
+  ])
+
+  const mixed = filterCaptureParts([{ type: "text", text: "run it" }, call], "assistant", cfg)
+  assert.equal(mixed.parts[1].tool_input.command, "curl -H 'Authorization: [redacted]'")
+  assert.equal(call.tool_input.command.includes("sk_ABCDEF"), true)
+
+  const scoped = filterCaptureParts([result], "user", { captureFilters: ["assistant:s/sk_[A-Za-z0-9]+/x/g"] })
+  assert.equal(scoped.parts[0].tool_output, "echoed sk_ABCDEF")
 })
 
 test("filterCaptureParts takes one drop verdict on the aggregate, tool parts included", () => {

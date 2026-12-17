@@ -8,10 +8,24 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Mapping
 
-from openviking.utils.tags import merge_search_tags, normalize_search_tags
+from openviking.core.index_metadata import merge_index_metadata
+from openviking.utils.tags import (
+    merge_search_tags,
+    normalize_search_tags,
+    preserve_memory_type_tag,
+)
 
 PATCHABLE_INDEX_FIELDS = frozenset(
-    {"md5", "content", "abstract", "updated_at", "active_count", "tags", "search_tags"}
+    {
+        "md5",
+        "content",
+        "abstract",
+        "updated_at",
+        "active_count",
+        "tags",
+        "search_tags",
+        "description",
+    }
 )
 _FIELD_MODES = frozenset({"replace", "append"})
 
@@ -73,6 +87,13 @@ class FieldPatch:
                     if self.modes.get(name, "replace") == "append"
                     else incoming
                 )
+                if existing.get("context_type") == "memory":
+                    resolved[name] = preserve_memory_type_tag(
+                        existing.get(name),
+                        resolved[name],
+                    )
+            elif name == "description":
+                resolved[name] = merge_index_metadata(existing.get(name), value)
             else:
                 resolved[name] = value
         return resolved

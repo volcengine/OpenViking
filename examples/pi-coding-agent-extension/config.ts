@@ -38,8 +38,9 @@ export interface OVConfig {
   skillCatalog: boolean;
   skillCatalogTokenBudget: number;
   resumeContextBudget: number;
+  resumeArchiveInject: boolean;
+  sessionHistoryPointer: boolean;
   commitTokenThreshold: number;
-  commitKeepRecentCount: number;
   takeoverEnabled: boolean;
   takeoverTokenThreshold: number;
   takeoverKeepRecentTurns: number;

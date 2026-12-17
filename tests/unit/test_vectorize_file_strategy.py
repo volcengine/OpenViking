@@ -1,17 +1,20 @@
 import base64
 import io
 import types
+from unittest.mock import AsyncMock
 
 import pytest
 from PIL import Image
 
 from openviking.core.context import ResourceContentType
+from openviking.core.index_metadata import FileInfo, IndexMetadata, file_size_from_metadata
 from openviking.parse.parsers.media.utils import (
     MPEG_TS_PACKET_SIZE,
     MPEG_TS_PROBE_BYTES,
 )
 from openviking.storage.index_action import FieldPatch
 from openviking.utils import embedding_utils
+from openviking.utils.embedding_input import EMBEDDING_TRUNCATION_SUFFIX
 from openviking.utils.ingest_options import IngestOptions
 from openviking_cli.utils.config.parser_config import ImageConfig
 
@@ -53,11 +56,17 @@ class DummyFS:
         self.read_calls = []
         self.read_file_calls = 0
         self.read_file_bytes_calls = 0
+        self.stat_calls = 0
         self.vector_store = self
         self._vector_config_resolver = self
 
     async def resolve(self, account_id):
         return types.SimpleNamespace(embedding=embedding_utils.get_openviking_config().embedding)
+
+    async def stat_raw(self, _path, ctx=None):
+        self.stat_calls += 1
+        raw = self.content if isinstance(self.content, bytes) else str(self.content).encode("utf-8")
+        return {"size": len(raw)}
 
     async def read(self, _path, offset=0, size=-1, ctx=None):
         self.read_calls.append((offset, size))
@@ -326,79 +335,30 @@ async def test_vectorize_image_downsamples_large_embedding_input(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_vectorize_file_registers_request_wait_with_embedding_msg_id(monkeypatch):
-    queue = DummyQueueWithId()
-    registered = []
+async def test_vectorize_image_uses_supplied_bytes_without_second_read(monkeypatch):
+    queue = DummyQueue()
+    original = _jpeg_bytes(20, 20)
+    fs = DummyFS(b"must not be read")
     monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
-    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: DummyFS("hello"))
+    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
     monkeypatch.setattr(
         embedding_utils,
         "get_openviking_config",
         lambda: types.SimpleNamespace(
-            embedding=types.SimpleNamespace(text_source="content_only", max_input_tokens=1000)
-        ),
-    )
-    monkeypatch.setattr(
-        embedding_utils,
-        "get_request_wait_tracker",
-        lambda: types.SimpleNamespace(
-            register_embedding_root=lambda telemetry_id, root_id: registered.append(
-                (telemetry_id, root_id)
-            )
+            embedding=types.SimpleNamespace(text_source="content_only", max_input_tokens=1000),
+            image=ImageConfig(preview_max_dimension=64, max_file_size_mb=100.0),
         ),
     )
 
     await embedding_utils.vectorize_file(
-        file_path="viking://user/default/resources/test.md",
-        summary_dict={"name": "test.md", "summary": ""},
-        parent_uri="viking://user/default/resources",
+        file_path="viking://resources/docs/image.jpg",
+        summary_dict={"name": "image.jpg", "summary": "image"},
+        parent_uri="viking://resources/docs",
         ctx=DummyReq(),
+        file_content=original,
     )
 
-    assert len(queue.items) == 1
-    assert registered == [(queue.items[0].telemetry_id, queue.items[0].id)]
-    assert registered[0][1] != "queue-message-id"
-
-
-@pytest.mark.asyncio
-async def test_vectorize_file_marks_registered_wait_root_failed_when_enqueue_raises(monkeypatch):
-    queue = FailingQueue()
-    registered = []
-    failed = []
-    monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
-    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: DummyFS("hello"))
-    monkeypatch.setattr(
-        embedding_utils,
-        "get_openviking_config",
-        lambda: types.SimpleNamespace(
-            embedding=types.SimpleNamespace(text_source="content_only", max_input_tokens=1000)
-        ),
-    )
-    monkeypatch.setattr(
-        embedding_utils,
-        "get_request_wait_tracker",
-        lambda: types.SimpleNamespace(
-            register_embedding_root=lambda telemetry_id, root_id: registered.append(
-                (telemetry_id, root_id)
-            ),
-            mark_embedding_failed=lambda telemetry_id, root_id, message: failed.append(
-                (telemetry_id, root_id, message)
-            ),
-        ),
-    )
-
-    with pytest.raises(RuntimeError, match="queue unavailable"):
-        await embedding_utils.vectorize_file(
-            file_path="viking://user/default/resources/test.md",
-            summary_dict={"name": "test.md", "summary": ""},
-            parent_uri="viking://user/default/resources",
-            ctx=DummyReq(),
-        )
-
-    assert len(queue.items) == 1
-    assert registered == [(queue.items[0].telemetry_id, queue.items[0].id)]
-    assert failed
-    assert failed[0][0:2] == registered[0]
+    assert fs.read_file_bytes_calls == 0
 
 
 @pytest.mark.asyncio
@@ -676,6 +636,26 @@ async def test_vectorize_directory_meta_applies_merge_per_level(monkeypatch):
     assert "_upsert_options" not in queue.items[0].context_data
     assert queue.items[0].action.value == "merge"
     assert queue.items[1].action.value == "upsert"
+
+
+@pytest.mark.asyncio
+async def test_vectorize_directory_meta_writes_per_level_source_md5(monkeypatch):
+    queue = DummyQueue()
+    monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
+    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: DummyFS("ignored"))
+
+    await embedding_utils.vectorize_directory_meta(
+        uri="viking://user/default/resources/demo",
+        abstract="demo abstract",
+        overview="demo overview",
+        ctx=DummyReq(),
+        md5s={0: "abstract-md5", 1: "overview-md5"},
+    )
+
+    assert [item.context_data["md5"] for item in queue.items] == [
+        "abstract-md5",
+        "overview-md5",
+    ]
 
 
 @pytest.mark.asyncio
@@ -1022,9 +1002,17 @@ async def test_vectorize_content_only_reads_embedding_input(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_vectorize_file_bounds_content_before_enqueue(monkeypatch):
+@pytest.mark.parametrize(
+    "content, expected",
+    [
+        ("a1👍" * 100, "a1👍" * 26 + "a1" + EMBEDDING_TRUNCATION_SUFFIX),
+        ("中文あ가Ｌ、" * 100, "中文あ가Ｌ、" * 4 + "中文" + EMBEDDING_TRUNCATION_SUFFIX),
+        ("a1中👍" * 5, "a1中👍" * 5),
+    ],
+    ids=["ordinary-characters", "wide-text", "within-budget"],
+)
+async def test_vectorize_file_bounds_content_before_enqueue(monkeypatch, content, expected):
     queue = DummyQueue()
-    content = " ".join(f"token-{i}" for i in range(200))
     fs = DummyFS(content)
     monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
     monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
@@ -1043,9 +1031,39 @@ async def test_vectorize_file_bounds_content_before_enqueue(monkeypatch):
     )
 
     assert len(queue.items) == 1
-    assert queue.items[0].message != content
-    assert queue.items[0].message.endswith("...(truncated for embedding)")
+    message = queue.items[0].message
+    assert message == expected
     assert fs.read_file_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_fulltext_content_is_bounded_before_enqueue(monkeypatch):
+    from openviking.storage.viking_vector_index_backend import VIKINGDB_CONTENT_MAX_SIZE
+
+    bounded_content = "中文" * (VIKINGDB_CONTENT_MAX_SIZE // 2)
+    original = bounded_content + "尾部不应入队"
+    queue, fs = DummyQueue(), DummyFS(original)
+    monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
+    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="summary_first", max_input_tokens=1000)
+        ),
+    )
+    ctx = DummyReq()
+    assert await embedding_utils.vectorize_file(
+        file_path="viking://user/default/resources/test.md",
+        summary_dict={"name": "test.md", "summary": "short embedding summary"},
+        parent_uri="viking://user/default/resources",
+        ctx=ctx,
+        file_content=original.encode("utf-8"),
+        materialize_content=True,
+    )
+    msg = queue.items[0]
+    assert msg.message == "short embedding summary"
+    assert msg.context_data["_materialized_content"] == bounded_content
 
 
 @pytest.mark.asyncio
@@ -1061,7 +1079,7 @@ async def test_index_resource_skips_session_namespace(monkeypatch):
         ),
     )
     await embedding_utils.index_resource(
-        uri="viking://session/default/sess_001/history/archive_001",
+        uri="viking://user/default/sessions/sess_001/history/archive_001",
         ctx=DummyReq(),
     )
 
@@ -1279,14 +1297,18 @@ async def test_context_vectorization_defaults_to_merge_for_legacy_producers(monk
     )
 
     assert [message.action.value for message in queue.items] == ["merge", "merge", "merge"]
-    assert all(message.field_patch is None for message in queue.items)
+    assert all(message.field_patch.modes == {} for message in queue.items)
 
 
 @pytest.mark.asyncio
-async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch):
+@pytest.mark.parametrize("stat_available", [False, True])
+async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch, stat_available):
     queue = DummyQueue()
+    fs = DummyFS("body")
+    if not stat_available:
+        fs.stat_raw = AsyncMock(side_effect=RuntimeError("stat unavailable"))
     monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
-    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: DummyFS("body"))
+    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
     monkeypatch.setattr(
         embedding_utils,
         "get_openviking_config",
@@ -1309,10 +1331,18 @@ async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch):
 
     msg = queue.items[0]
     assert msg.context_data["abstract"] == "large summary"
-    assert msg.field_patch == FieldPatch(
-        {"search_tags": ["scope=new"]},
-        {"search_tags": "append"},
-    )
+    values, modes = {"search_tags": ["scope=new"]}, {"search_tags": "append"}
+    if stat_available:
+        values["description"] = IndexMetadata(
+            file_info=FileInfo(size=len(fs.content))
+        ).model_dump_json()
+        assert fs.stat_calls == 1
+        assert file_size_from_metadata(values["description"]) == len(fs.content)
+    else:
+        assert msg.context_data["_preserve_file_size"] is True
+        fs.stat_raw.assert_awaited_once()
+    assert "description" not in msg.context_data
+    assert msg.field_patch == FieldPatch(values, modes)
 
 
 def test_semantic_processor_uses_merge_for_unplanned_vectorization():

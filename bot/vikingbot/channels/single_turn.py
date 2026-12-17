@@ -46,12 +46,14 @@ class SingleTurnChannel(BaseChannel):
         markdown: bool = True,
         eval: bool = False,
         sender: str | None = None,
+        disabled_tools: list[str] | None = None,
     ):
         super().__init__(config, bus, workspace_path)
         self.message = message
         self.session_id = session_id
         self.markdown = markdown
         self.sender = sender
+        self.disabled_tools = disabled_tools or []
         self._response_received = asyncio.Event()
         self._last_response: str | None = None
         self._eval = eval
@@ -62,7 +64,7 @@ class SingleTurnChannel(BaseChannel):
 
         # Send the message
         sender_id = self.sender or "user"
-        metadata = {}
+        metadata = {"disabled_tools": self.disabled_tools}
         memory_peers = getattr(self.config, "memory_peer", None)
         if memory_peers:
             metadata["memory_peers"] = memory_peers
@@ -84,7 +86,10 @@ class SingleTurnChannel(BaseChannel):
         # Wait for response with timeout
         try:
             await asyncio.wait_for(self._response_received.wait(), timeout=3000.0)
-            if self._last_response:
+            if self._eval and self._last_response:
+                # Rich wraps and reformats the JSON consumed by evaluation scripts.
+                print(self._last_response)
+            elif self._last_response:
                 from rich.markdown import Markdown
                 from rich.text import Text
 
@@ -104,9 +109,8 @@ class SingleTurnChannel(BaseChannel):
         """Send a message - store final response for later retrieval."""
         if msg.is_normal_message:
             if self._eval:
-                content = msg.content.replace('"', "'") if msg.content else ""
                 output = {
-                    "text": content,
+                    "text": msg.content or "",
                     "token_usage": msg.token_usage,
                     "time_cost": msg.time_cost,
                     "iteration": msg.iteration,

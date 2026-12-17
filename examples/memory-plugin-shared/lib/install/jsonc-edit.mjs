@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * Comment-preserving edits to OpenCode's config file.
  *
@@ -12,10 +11,6 @@
  * Installer-only, and deliberately outside the runtime closure `sync.mjs`
  * vendors into the plugins: no hook imports it, so no plugin ships it.
  */
-
-import fs from "node:fs";
-import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 function stripJsonc(s) {
   let out = "";
@@ -239,7 +234,7 @@ function hasTopLevelProperty(s, objectRange) {
 
 function objectEndsWithComma(s, objectRange) {
   const body = s.slice(objectRange.start + 1, objectRange.end);
-  return body.trimEnd().endsWith(",");
+  return stripJsonc(body).trimEnd().endsWith(",");
 }
 
 function rangeHasValue(s, range) {
@@ -313,11 +308,24 @@ function appendStringToTopLevelArray(s, name, value) {
   return `${s.slice(0, arrayRange.end)}${insertion}${s.slice(arrayRange.end)}`;
 }
 
-/** The config text with the plugin registered and the MCP fallback pointed at `mcpProxy`. */
+const NPM_PACKAGE_SPEC = /^@openviking\/opencode-plugin(@.*)?$/;
+
+/**
+ * The config text with the plugin registered and the MCP fallback pointed at
+ * `mcpProxy`. Any other registration of the npm package is dropped, because
+ * OpenCode would load it next to the file plugin and run every hook twice.
+ */
 export function updateOpencodeConfig(raw, { pluginSpec = "", mcpProxy = "" } = {}) {
   let data = {};
   try { data = raw.trim() ? JSON.parse(stripJsonc(raw)) : {}; } catch { data = {}; }
   let nextRaw = raw.trim() ? raw : "{\n}\n";
+  if (Array.isArray(data.plugin)) {
+    const kept = data.plugin.filter((item) => item === pluginSpec || !NPM_PACKAGE_SPEC.test(item));
+    if (kept.length !== data.plugin.length) {
+      data.plugin = kept;
+      nextRaw = setTopLevelProperty(nextRaw, "plugin", kept);
+    }
+  }
   if (pluginSpec) {
     const next = Array.isArray(data.plugin) ? data.plugin.slice() : [];
     if (!next.includes(pluginSpec)) {
@@ -343,13 +351,3 @@ export function updateOpencodeConfig(raw, { pluginSpec = "", mcpProxy = "" } = {
 }
 
 export { stripJsonc };
-
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  const file = process.argv[2];
-  let raw = "";
-  try { raw = fs.readFileSync(file, "utf8"); } catch {}
-  fs.writeFileSync(file, updateOpencodeConfig(raw, {
-    pluginSpec: process.argv[3] || "",
-    mcpProxy: process.argv[4] || "",
-  }));
-}

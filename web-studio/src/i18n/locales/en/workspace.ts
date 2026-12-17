@@ -1,17 +1,162 @@
 const workspace = {
   appShell: {
+    adminNavigation: {
+      gateway: 'Gateway',
+      loadingUsers: 'Loading users…',
+      userScopeUnavailable:
+        'The selected User identity is unavailable. Check its API Key or select another User.',
+      userFilter: 'Filter by User',
+      allUsers: 'All users in this space',
+      currentTaskUser: 'Current management identity',
+      userKeyUnavailable: 'No usable User API Key is available',
+
+      spaces: 'Data spaces',
+      generalConfiguration: 'General configuration',
+      modelConfiguration: 'Model configuration',
+      accountAdminUnavailable:
+        'No usable Admin API Key was found for this space. Check the administrator credentials in User & API Keys.',
+      accountAdminLookupFailed:
+        'Unable to retrieve or verify the Admin API Key for this space. Check the connection and try again.',
+      scopeUnavailable:
+        'The current management credential cannot query this space.',
+      spaceScope: 'This page shows data for this space only.',
+      overview: 'Overview',
+      currentSpace: 'Current space: {{space}}',
+      dashboard: 'Dashboard',
+      members: 'Spaces and members',
+      users: 'User & API Keys',
+      usersTrusted: 'Users',
+      spaceConfiguration: 'Space configuration',
+      permissions: 'Directory permissions',
+      extraction: 'Memory extraction rules',
+      services: 'Service configuration',
+      operations: 'Operations',
+      monitoring: 'Monitoring',
+      tasks: 'Task monitoring',
+      extensions: 'Extensions',
+    },
+    userManagement: {
+      userId: 'User ID',
+      apiKeys: 'API Keys',
+      help: 'Manage members, API keys, and memory policies in this data space.',
+      keyNotice:
+        'API keys provide long-term access to OpenViking. Keep them private to prevent unauthorized access, security risks, or unexpected charges.',
+      agentNotice:
+        'An Agent configured with a member’s API key can access everything that member can see. Manage external sharing and cross-border access carefully.',
+      search: 'Search...',
+      addMember: 'Add member',
+      members: 'Members · {{total}}',
+      groups: 'Groups · {{total}}',
+      userActions: 'Actions for {{user}}',
+      makeAdmin: 'Make administrator',
+      makeMember: 'Make member',
+    },
+    spaces: {
+      createDescription:
+        'Create a data space with its initial administrator, then switch to it.',
+      title: 'Data spaces',
+      description: 'Manage data spaces and their members.',
+      count: '{{count}} spaces',
+      search: 'Search...',
+      create: 'Create space',
+      name: 'Space name',
+      members: 'Members',
+      createdAt: 'Created at',
+      actions: 'Actions',
+      memberCount: '{{count}} members',
+      empty: 'No data spaces yet',
+      noResults: 'No matching data spaces',
+      unavailable: 'Only Root administrators can manage data spaces.',
+      loading: 'Loading data spaces…',
+      retry: 'Retry',
+    },
+    apiKey: {
+      title: 'API Key',
+      trustedTitle: 'Root Key',
+      userId: 'User ID',
+      account: 'Account',
+      credentialType: 'Credential type',
+      root: 'Root API Key',
+      trusted: 'Trusted credential (Root API Key)',
+      management: 'Management API Key',
+      unset: 'Not selected',
+      empty: 'No API Key configured for this identity',
+      show: 'Show API Key',
+      hide: 'Hide API Key',
+      copy: 'Copy API Key',
+      copied: 'Copied',
+    },
+    studioSettings: {
+      switchAccount: 'Switch account',
+      apiKeySignIn: 'Signed in with API Key',
+      connections: 'Saved connections',
+      addConnection: 'Add connection',
+      manageConnections: 'Manage connections',
+      root: 'Root',
+      accountAdmin: 'Account Admin',
+      dualCredential: 'Management + User',
+      controlCredential: 'Management key',
+      brand: 'OpenViking',
+      open: 'Studio settings',
+      settings: 'Settings',
+      language: 'Language',
+      theme: 'Theme',
+      light: 'Light',
+      dark: 'Dark',
+      switchToLegacy: 'Classic UI',
+      switchToLegacyTitle: 'Switch back to the classic Web Studio UI',
+    },
+    modes: {
+      botManagement: 'VikingBot management',
+      agentEvolution: 'Agent experience settings',
+      management: 'Administration',
+      workbench: 'Workbench',
+      managementDescription:
+        'Manage accounts, users, permissions and service configuration. Select a user to open their workbench.',
+      back: 'Back',
+      enterWorkbench: 'Open workbench',
+      returnManagement: 'Manage team',
+      gatewayManagement: 'Gateway',
+      selectUser: 'Select a user',
+      selectUserDescription:
+        'Select a user with a valid data credential before opening the workbench.',
+      unavailable: 'Administration unavailable',
+      unavailableDescription:
+        'This connection does not provide administration access. Check your connection credentials.',
+      devUnavailable: 'Administration is unavailable in dev mode',
+      devUnavailableDescription:
+        'This service uses dev authentication. Enable api_key mode in ov.conf to manage accounts, users, and server configuration.',
+      checking: 'Checking permissions…',
+      makeDefault: 'Use as default',
+      isDefault: 'Default entry',
+      configuration: 'Configuration',
+      configurationDescription:
+        'Manage OpenViking features for the current Account.',
+      accountConfiguration: 'Account {{account}}',
+      serverConfiguration: 'Server configuration',
+      serverConfigurationHint:
+        'Manage models, storage, and runtime parameters. Only server administrators can change these settings.',
+      rootRequired: 'Service configuration requires a Root API Key.',
+    },
     footer: {
       agentIntegrations: 'Agent Integrations',
+      beta: 'Beta',
       connection: 'Connection Settings',
+      gateway: 'Gateway',
+      gatewayBeta: 'Gateway · Beta',
       docs: 'Documentation',
       github: 'GitHub',
       sdkApi: 'SDK & API',
       users: 'Users & Permissions',
+      version: 'v{{version}}',
+      versionTitle: 'OpenViking version',
     },
     header: {
+      backToConfig: 'Back to workspace setup',
+      chooseWorkspace: 'Choose workspace',
       currentUser: {
-        account: 'Account',
-        accountSummary: 'Account · {{account}}',
+        account: 'Space',
+        accountSummary: 'Space · {{account}}',
         keyUnavailable: 'User key unavailable',
         loadingUsers: 'Loading users',
         loadUsersFailed: 'Failed to load users',
@@ -30,12 +175,10 @@ const workspace = {
       defaultTitle: 'OpenViking Studio',
     },
     navigation: {
+      arranger: { title: 'Arrange' },
       compile: { title: 'Compile' },
       home: {
         title: 'Home',
-      },
-      crossDeviceVerify: {
-        title: 'OAuth verify',
       },
       operations: {
         title: 'Operations',
@@ -64,15 +207,17 @@ const workspace = {
       sessions: {
         title: 'Sessions',
       },
-      playground: {
-        title: 'Playground',
+      filesystem: {
+        title: 'Filesystem',
       },
     },
     sidebar: {
       groups: {
+        services: 'Service management',
         operations: 'Activity',
         resources: 'Resources',
         settings: 'Settings',
+        connections: 'Connections',
         workspace: 'Workspace',
       },
       loadingSessions: 'Loading...',
@@ -81,7 +226,7 @@ const workspace = {
     },
   },
   monitoringPage: {
-    title: 'Monitoring',
+    title: 'Component monitoring',
     description: 'View real-time health for OpenViking components.',
     version: 'v{{version}}',
     refresh: 'Refresh',
@@ -89,6 +234,7 @@ const workspace = {
     loading: 'Loading monitoring data...',
     loadFailed: 'Could not load monitoring data',
     health: {
+      unknown: 'No data',
       healthy: 'Healthy',
       unhealthy: 'Unhealthy',
     },
@@ -209,8 +355,6 @@ const workspace = {
     },
   },
   agentExperiencePage: {
-    pageCount: '{{count}} experiences on this page',
-    searchCount: '{{count}} search results shown',
     setup: {
       expand: 'Expand steps',
       collapse: 'Collapse',
@@ -228,44 +372,13 @@ const workspace = {
         'Ask an account administrator to enable Agent Evolution so future session commits can generate experiences.',
     },
     title: 'Agent Experience',
-    description:
-      'Track experiences distilled from committed sessions, along with the trajectories and outcomes produced after they are applied.',
     refresh: 'Refresh',
     searchPlaceholder: 'Search experiences',
-    searchClear: 'Clear',
     searchNoResults: 'No matching experiences',
-    searchNoResultsDescription: 'Clear the search to continue browsing.',
-    loading: 'Loading experiences...',
-    loadFailed: 'Could not load experiences',
-    networkError:
-      'Could not connect to the OpenViking service. Check the server URL and connection status.',
-    connectionSettings: 'Open connection settings',
-    empty: 'No Agent experiences yet',
-    emptyDescription:
-      'Experiences are distilled automatically from committed sessions. Once a session is committed, reusable experiences will appear here.',
-    emptyAction: 'Go to Sessions',
-    directoryHint: 'memories / experiences',
-    updated: 'Updated {{time}}',
-    updatedBadge: 'Updated',
-    columnFile: 'Experience file',
-    columnUpdated: 'Updated',
-    columnActions: 'Actions',
-    viewAnalysis: 'Impact',
-    openDetail: 'View impact for {{name}}',
-    pagination: {
-      summary: 'Page {{page}}',
-      pageSize: 'Rows per page',
-      pageSizeValue: '{{count}} / page',
-      previous: 'Previous',
-      next: 'Next',
-    },
-    help: {
-      title: 'No experiences yet? Check:',
-      reasonConnected: 'Whether the Agent is connected to OpenViking',
-      reasonSessions: 'Whether new sessions ran after connecting',
-      reasonCommit: 'Whether those sessions were committed to OpenViking',
-    },
     settings: {
+      toggleLabel: 'Experience extraction',
+      toggleHint:
+        'Account {{account}} · Extract experiences and trajectories from new session commits.',
       title: 'Experience settings',
       description:
         'Agent Evolution switch for the target account. When off, new session commits in that account stop extracting experiences and trajectories.',
@@ -286,66 +399,56 @@ const workspace = {
     },
     detail: {
       back: 'Back',
-      copyUri: 'Copy URI',
-      openPlayground: 'Open in Workbench',
-      copied: 'Copied',
-      copyFailed: 'Copy failed',
-      contentTitle: 'Experience content',
       contentLoading: 'Loading experience content...',
-      contentLoadFailed: 'Could not load experience content',
-      analysisTitle: 'Application impact',
-      analysisDescription:
-        'Trajectories and task outcomes produced by commits that read this experience.',
-      tabImpact: 'Impact',
-      tabSource: 'Source',
-      sourceTitle: 'Source trace',
-      sourceDescription:
-        'Trajectories that generated and evolved this experience, via experience relations.',
-      sourceLoading: 'Loading source relations...',
-      sourceLoadFailed: 'Could not load source relations',
-      sourceEmpty:
-        'No source relations yet. Links are established as later commits evolve this experience.',
-      rangeLabel: 'Time range',
-      rangeAll: 'All time',
-      range7d: 'Last 7 days',
-      range30d: 'Last 30 days',
-      rangeCustom: 'Custom',
-      rangeStart: 'Start date (UTC)',
-      rangeEnd: 'End date (UTC)',
-      rangeApply: 'Apply',
-      rangeCancel: 'Cancel',
-      rangeOrderError: 'Start date must not be after end date',
-      rangeInvalidError: 'Invalid date format, expected YYYY-MM-DD',
-      rangeUtcHint: 'Filtered by UTC date',
-      outcomeTitle: 'Outcome distribution',
-      outcomeTotal: '{{count}} trajectories',
-      outcomeEmpty: 'No applied trajectories in this time range',
-      outcomeEmptyDescription:
-        'This experience has not been applied yet, or its trajectories carry no outcome tags. Switch to “All time” to see historical trajectories.',
-      trajectoriesTitle: 'Applied trajectories',
-      trajectoriesLoadFailed: 'Could not load trajectories',
-      trajectoryView: 'View trajectory {{name}}',
-      loadMore: 'Load more',
-      loadingMore: 'Loading...',
-      noMore: 'All {{count}} trajectories shown',
-      previewTitle: 'Trajectory content',
-      previewLoading: 'Loading trajectory content...',
-      previewLoadFailed: 'Could not load trajectory content',
-      totalApplied: 'Applied {{count}} times',
-      successRate: '{{rate}}% success',
-    },
-    outcomes: {
-      success: 'Success',
-      failure: 'Failure',
-      partial: 'Partial',
-      unknown: 'Unknown',
-      unfinished: 'Unfinished',
     },
   },
   skillsPage: {
     title: 'Skills',
     description:
       'View Agent skills available to the current user and workspace.',
+    add: {
+      title: 'Import Skill',
+      scope: 'Save to directory',
+      targets: { user: 'Personal', agent: 'Shared' },
+      upload: 'Upload file',
+      uploadTab: 'Upload file',
+      githubTab: 'GitHub link',
+      dropzone: 'Click or drag a Skill file here to upload',
+      invalidFile: 'Choose one non-empty Markdown file.',
+      invalidGithub: 'Enter a GitHub repository or Skill directory URL.',
+      noSkills: 'No Skills found at this URL.',
+      selectSkill: 'Select a Skill to import',
+      ambiguousSkill:
+        'Use a direct link to the Skill directory to distinguish duplicate folder names.',
+      cancel: 'Cancel',
+      submit: 'Confirm',
+      processingButton: 'Processing…',
+      removeFile: 'Remove file {{fileName}}',
+      warnings: 'Validation notes',
+      validation: {
+        yaml_format: 'Check the YAML frontmatter in SKILL.md.',
+        yaml_format_detail:
+          'Check the YAML frontmatter in SKILL.md: {{detail}}',
+        name_required: 'Add a name to the YAML frontmatter.',
+        description_required: 'Add a description to the YAML frontmatter.',
+        name_matches_directory: 'The name must match the Skill directory name.',
+        name_max_length: 'The name must be 64 characters or fewer.',
+        name_allowed_characters:
+          'The name can only contain letters, numbers, underscores, and hyphens.',
+        description_max_length:
+          'The description must be 1,024 characters or fewer.',
+        body_max_lines: 'The body of SKILL.md exceeds 500 lines.',
+      },
+      failed: 'Could not add Skill',
+      processingFailed: 'Background processing failed',
+      processing: 'Submitted and processing in the background',
+      completed: 'Skill added and processing completed',
+      taskId: 'Task ID',
+      close: 'Close',
+      another: 'Add another',
+      validating: 'Validating…',
+      adding: 'Submitting…',
+    },
     refresh: 'Refresh',
     loading: 'Loading skills...',
     empty: 'No skills available',
@@ -359,7 +462,7 @@ const workspace = {
       'Could not connect to the OpenViking service. Check the server URL and connection status.',
     connectionSettings: 'Open connection settings',
     detail: 'Details',
-    openPlayground: 'Open in Playground',
+    openFilesystem: 'Open in Filesystem',
     viewDetail: 'View {{name}} details',
     detailLoading: 'Loading skill details...',
     detailLoadFailed: 'Could not load skill details',
@@ -388,12 +491,13 @@ const workspace = {
     },
   },
   tasksPage: {
+    backToWorkbench: 'Back to workbench',
     labels: {
       timing: 'Duration',
       totalDuration: 'Total Time',
       processingNotStarted: 'Not started',
       processingDurationHelp:
-        'Worker processing time, including model and I/O calls. Excludes queue and downstream waits; overlapping workers count once. Incomplete or legacy records are unavailable.',
+        'Processing time is wall-clock time after at least one Work is claimed by a worker, including model calls, I/O, downstream waits, and backoff; overlapping workers count once. Waiting time is total time minus processing time, mainly queue and scheduling gaps.',
       processingDuration: 'Processing Time',
       waitingDuration: 'Waiting Time',
       timingUnavailable: 'Not recorded',
@@ -554,8 +658,6 @@ const workspace = {
       connector_import: 'Connector import',
       admin_reindex: 'Reindex',
       snapshot_restore_reindex: 'Snapshot reindex',
-      legacy_migration: 'Legacy migration',
-      legacy_cleanup: 'Legacy cleanup',
     },
   },
   watchesPage: {
@@ -650,7 +752,77 @@ const workspace = {
     },
   },
   accountSwitcher: {
-    create: 'Create account',
+    scope: {
+      managementCredential: 'Current management credential',
+      managementAccount: 'Current managed Account',
+      rootManagement: 'Root API Key',
+      accountManagement: 'Account Admin API Key',
+      checkingManagement: 'Verifying management credential…',
+      trustedManagement: 'Trusted authentication (Root)',
+      devManagement: 'Development mode',
+      unverifiedManagement: 'Unverified management credential',
+      assertedIdentity:
+        'The current identity is supplied by the server authentication mode.',
+      savedAccounts: 'Saved Accounts',
+      devAccounts: 'Switch Account',
+      devAccountPlaceholder: 'Enter or select Account ID',
+      useDevAccount: 'Switch to {{account}}',
+      devIdentityHint:
+        'Development mode accepts any Account and User ID via request headers.',
+      savedAccountsHint: 'Accounts with API Keys saved on this device.',
+      savedUsersHint: 'Only User API Keys saved on this device are listed.',
+      noSavedUsers: 'No saved User API Key for this Account.',
+      addUserKey: 'Configure User API Key',
+      userKeyRejected: 'The saved User API Key for {{user}} is invalid.',
+      userCredential: 'User API Key',
+      createDescription:
+        'Create an Account and its first administrator, then switch to that Account for management.',
+      searchConnections: 'Search connection configurations',
+      noConnections: 'No matching connection configurations',
+      switchAccount: 'Switch Account',
+      switchUser: 'Switch User ID',
+      searchUsers: 'Search User IDs',
+      usersInAccount: 'Saved User API Keys · {{account}}',
+      trustedUsersInAccount: 'User IDs · {{account}}',
+      useTrustedUser: 'Switch to {{user}}',
+      loadingUsers: 'Loading users…',
+      noUsers: 'No matching users in this Account',
+      accountBound:
+        'This credential is restricted to the current Account. Use a Root connection to select another Account.',
+      userBound:
+        'This credential can only use the current User ID. Select a connection authorized to manage users to switch identities.',
+      loadFailed: 'Could not load the list.',
+      retry: 'Retry',
+    },
+    accountsConnectFirst:
+      'Select a saved identity to connect to this service before browsing its accounts.',
+    accountsChecking: 'Checking account management access…',
+    accountsRootRequired:
+      'Configure a Root API Key in Connection Settings to browse and switch server accounts. Saved identities remain available in the adjacent tab.',
+    servicesSearch: 'Search services',
+    identitiesSearch: 'Search saved identities',
+    identities: 'Saved Identities',
+    connected: 'Connected',
+    noConnections: 'No matching services',
+    noIdentities: 'No saved identities for this service',
+    backToServices: 'Back to services',
+    accountSettings: 'Account Settings',
+    manageConnections: 'Manage Connections',
+    create: 'Add Account',
+    connections: {
+      add: 'Add Connection',
+      savedOnly: 'Connections saved in Connection Settings',
+      switch: 'Switch connection',
+      title: 'Saved connections',
+    },
+    serverAccountsTitle: 'Accounts',
+    provider: {
+      hosted: 'VolcEngine Hosted',
+      opensource: 'Open source',
+    },
+    hosted: {
+      currentWorkspace: 'Current space',
+    },
     dialog: {
       accountLabel: 'Account',
       accountPlaceholder: 'team-account',
@@ -779,6 +951,202 @@ const workspace = {
     },
   },
   settings: {
+    gatewayConnection: {
+      title: 'Sign in to OpenViking Gateway',
+      openvikingUrl: 'This gateway uses OpenViking at {{url}}',
+      apiKey: 'OpenViking API key',
+      keyHint: 'A user, account admin or root API key all work.',
+      wrongKey:
+        "Gateway keys (ovgw_) and gateway management keys (ovgm_) can't be used to sign in. Enter an OpenViking API key.",
+      invalidKey:
+        'OpenViking rejected this API key. Check the key and try again.',
+      unreachable:
+        "The gateway can't reach OpenViking ({{url}}). Make sure OpenViking is running and the gateway's openviking_url (in gateway.conf or OPENVIKING_GATEWAY_OPENVIKING_URL) points to it, then try again.",
+      gatewayUnreachable:
+        "Can't reach this gateway. Make sure it is running, then try again.",
+      connect: 'Sign in',
+      connecting: 'Signing in…',
+    },
+    pageTitle: 'Settings',
+    tabs: { connection: 'Connection', configuration: 'Server configuration' },
+    models: {
+      vlmSection: 'VLM models',
+      embeddingSection: 'Embedding models',
+      editAction: 'Edit',
+      deleteAction: 'Delete',
+      categoryCount: '{{category}} ({{count}})',
+      designDescription:
+        'OpenViking uses VLM models to understand content and generate summaries, and Embedding models to build indexes. Models in each category are tried in order; drag to change priority.',
+      thinkingColumn: 'Thinking',
+      statusColumn: 'Status',
+      thinkingOn: 'On',
+      thinkingOff: 'Off',
+      rowUntested: 'Not tested',
+      rowTesting: 'Testing',
+      rowHealthy: 'Healthy',
+      rowFailed: 'Failed',
+      providerNames: {
+        volcengine: 'Volcengine Ark',
+        openai: 'OpenAI',
+        azure: 'Azure OpenAI',
+        kimi: 'Kimi',
+        glm: 'GLM',
+        litellm: 'LiteLLM',
+        'openai-codex': 'OpenAI Codex',
+      },
+
+      editMode: 'Editing mode',
+      formMode: 'Form editor',
+      fileMode: 'File editor',
+      fileContent: 'ov.conf JSON',
+      validateFailed: 'Configuration validation failed.',
+      validating: 'Validating...',
+      fileScope:
+        'Both editors share one configuration draft. Form edits cover VLM and Embedding; the file editor covers the full configuration as standard JSON. Web Studio does not support environment variable configuration. If your configuration uses environment variables, maintain ov.conf directly on the server. Saving updates ov.conf and requires a server restart. It does not restart the service or update runtime overrides.',
+      invalidJsonObject: 'Enter a valid JSON object',
+      copyModelId: 'Copy model ID',
+      copied: 'Model ID copied',
+      copyFailed: 'Copy failed',
+      hasOverrides: 'Runtime overrides present',
+      more: 'More actions',
+      fileLocation: 'File location',
+      readOnlyStatus: 'Read-only',
+      pendingRestart: 'Restart pending',
+      inSync: 'Matches running settings',
+      discardAll: 'Discard changes',
+      saveAll: 'Save configuration',
+      reloadFile: 'Reload file (discard unsaved edits first)',
+      restartRequired:
+        'File settings differ from running settings. Restart the server to apply them.',
+      fileReadOnly:
+        'The configuration file is read-only. Saving is unavailable.',
+      overrideWarning:
+        'Runtime overrides detected; these may still take precedence after restart:',
+      parameters: 'Model parameters',
+      advanced: 'Advanced settings',
+      environmentObject:
+        'This configuration contains environment references or escaped reference symbols. The form is read-only. Web Studio does not support environment variable configuration. If your configuration uses environment variables, maintain ov.conf directly on the server.',
+      embeddingContract:
+        'Model identity, dimensions and input type are fixed at account creation.',
+      fields: {
+        provider: 'Provider',
+        text_source: 'Embedding text source',
+        dimension: 'Dimensions',
+        input: 'Input type',
+        query_param: 'Query task',
+        document_param: 'Document task',
+        version: 'Model version',
+        model: 'Model ID',
+        api_key: 'API Key',
+        api_base: 'API URL',
+        api_version: 'API version',
+        ak: 'Access Key',
+        sk: 'Secret Key',
+        host: 'Host',
+        region: 'Region',
+        timeout: 'Request timeout (seconds)',
+        thinking: 'Thinking',
+        max_input_tokens: 'Input token limit',
+        extra_headers: 'Extra headers (JSON)',
+        max_retries: 'Retries',
+        max_concurrent: 'Concurrency limit',
+        circuit_breaker: 'Circuit breaker (JSON)',
+        failback_timeout_seconds: 'Failback interval (seconds)',
+        failback_request_count: 'Failback request count',
+      },
+      listModel: 'Model ID',
+      dimension: 'Dimensions',
+      dense: 'Dense',
+      sparse: 'Sparse',
+      hybrid: 'Hybrid',
+      connectionTest: {
+        action: 'Test connection',
+        testing: 'Testing…',
+        hint: 'Sends a small model request from the OpenViking server and may incur usage. Does not save the draft or switch running models.',
+        unsupported: 'Connection testing is unavailable for this provider.',
+        success: 'Connected: model returned a valid result ({{ms}} ms).',
+        network:
+          'The OpenViking server could not reach the model service. Check the URL, network or TLS.',
+        timeout:
+          'Test timed out after 25 seconds. Check the network and model response time.',
+        invalidResponse: 'The model service did not return a valid result.',
+        invalid_request: 'Invalid model configuration or request parameters.',
+        authentication_error:
+          'The model service rejected the API key. Check whether it is correct or expired.',
+        permission_denied: 'This key cannot access the selected model.',
+        rate_limit_error: 'Model service rate limit reached. Retry later.',
+        quota_exhausted:
+          'Model service quota exhausted. Check the plan or balance.',
+        model_not_found: 'Model or endpoint not found. Check the model ID.',
+        failed:
+          'Could not complete the test. Check the connection configuration and retry.',
+        input_too_large: 'The model service rejected the input size.',
+        content_safety:
+          'The model service content policy rejected the request.',
+      },
+      dragToReorder: 'Drag to reorder {{model}}',
+      dragHint: 'Drag to reorder, or use the up and down arrow keys.',
+      thinkingHint:
+        'Shared by all VLM models. Requires model/provider support; takes effect after saving and restarting.',
+      priority: 'Order',
+      preferred: 'Preferred',
+      backup: 'Backup',
+      priorityHint:
+        'The first entry is preferred; later entries are failover connections. This does not indicate the connection currently in use.',
+      actions: 'Actions',
+      moveUp: 'Move up',
+      moveDown: 'Move down',
+      view: 'View model',
+      edit: 'Edit model',
+      editorTitle: '{{action}} {{kind}} model',
+      addAction: 'Add',
+      vlmDescription:
+        'VLM models understand images and documents, and generate summaries and memories.',
+      embeddingDescription: 'Embedding models build content indexes.',
+      inputPlaceholder: 'Enter a value',
+      defaultAddressHint: 'Leave blank to use the provider’s default address',
+      addModel: 'Add model',
+      serverSource: 'ov.conf',
+      unsaved: 'Unsaved',
+      providerDefault: 'Provider default URL',
+      notSet: 'Not set',
+      empty: 'No model settings',
+      showKey: 'Show API key',
+      hideKey: 'Hide API key',
+      close: 'Close',
+      dismiss: 'Cancel',
+      apply: 'Confirm changes',
+      confirmRemove: 'Remove this model configuration?',
+      vlmType: 'VLM',
+      embeddingType: 'Embedding',
+      loading: 'Loading model settings...',
+      rootRequired:
+        'Connect with a ROOT management credential to configure models.',
+      loadFailed:
+        'Could not load model settings. Check the connection, permissions and server version.',
+      retry: 'Retry',
+      model: 'Default model ID',
+      provider: 'Provider',
+      selectProvider: 'Select a provider',
+      customProvider: 'Custom (OpenAI compatible)',
+      apiKey: 'API key',
+      apiBase: 'API URL',
+      remove: 'Remove credential',
+      saving: 'Saving...',
+      saved: 'Saved to ov.conf. Restart the server to apply changes.',
+      saveAndRestart: 'Save and restart',
+      restartService: 'Restart service',
+      restarting: 'Restarting the service, waiting for the connection…',
+      restarted: 'Service restarted and configuration reloaded.',
+      restartRolledBack:
+        'Startup with the new configuration failed. The previous running configuration was restored and the service restarted.',
+      restartFailed:
+        'Could not confirm the restart. Check the service status and current configuration. If the address, port or ROOT credential changed, update connection settings and retry.',
+      restartUnsupported:
+        'This launch mode does not support remote restart. Restart through your deployment platform.',
+      saveFailed:
+        'Could not save. Check the model parameters and permissions, then retry.',
+    },
     acl: {
       page: {
         advanced: 'Advanced settings',
@@ -793,6 +1161,13 @@ const workspace = {
           'Could not load permissions for the current directory. Changes to subdirectory permissions are unavailable until you retry.',
         emptyDirectory: 'No subdirectories here.',
         nameColumn: 'Name',
+        controlTitle: 'Directory access control',
+        inheritanceHint:
+          'Directories inherit their parent’s permissions unless configured separately. Space administrators always have access.',
+        directoryColumn: 'Shared directory',
+        accessColumn: 'Who can access',
+        permissionColumn: 'Permission',
+        groupName: '{{name}} group',
         ruleColumn: 'Permission rule',
         granteesColumn: 'Grants on this directory',
         actionsColumn: 'Actions',
@@ -874,6 +1249,9 @@ const workspace = {
       retryHint:
         'The request failed. Retry, or inspect the error details if it persists.',
       recovery: {
+        dataIdentityTitle: 'Select an account administrator identity',
+        dataIdentityDescription:
+          'The Root key manages accounts and users. Browsing resource permissions requires an account administrator data identity. Select an identity below to continue.',
         loadFailed: 'Failed to load account administrators.',
         switchFailed: 'Failed to switch user.',
         title: 'Switch to a user with permission',
@@ -964,6 +1342,10 @@ const workspace = {
       confirmEveryoneGrant: 'Grant {{level}} access to all users',
     },
     groups: {
+      userLabel: 'User ({{total}})',
+      groupLabel: 'Group ({{total}})',
+      memberColumn: 'Members',
+      total: '{{count}} groups',
       navigation: 'Users & Permissions',
       usersTab: 'Users',
       title: 'User groups',
@@ -971,17 +1353,16 @@ const workspace = {
       id: 'Group ID',
       count: 'Members',
       actions: 'Actions',
-      create: 'Create group',
+      create: 'Create Group',
       idHint:
         'A unique ID within this Account. It cannot be renamed after creation.',
       manage: 'Manage members',
       delete: 'Delete group',
-      deleteHint: 'Remove all members before deleting this group.',
       deleteDescription:
-        'Delete {{group}}? Existing resource ACL references are not removed. Recreating this ID may reactivate those grants.',
+        'Delete {{group}} and remove its memberships? User accounts are kept. Existing resource ACL references are not removed. Recreating this ID may reactivate those grants.',
       empty: 'No user groups yet.',
       notJoined: 'No groups',
-      search: 'Search groups',
+      search: 'Search Group ID',
       members: 'Members of {{group}}',
       memberHint:
         'Membership changes affect subsequent requests. Other grants may still allow access after removal.',
@@ -1030,14 +1411,14 @@ const workspace = {
       keyGuide: {
         control: {
           primary:
-            'Your User API Key already enables the Playground and data access. Regular users do not need a control credential.',
+            'Your User API Key already enables the Filesystem and data access. Regular users do not need a control credential.',
           secondary:
             'To switch Accounts or manage users, request a Root Key from the deployment admin or an Admin Key from the current Account admin. The Root Key is stored at server.root_api_key in the server-side ov.conf.',
           title: 'Need to manage Accounts or users?',
         },
         data: {
           primary:
-            'The Root/Admin API Key is mainly for management. The Playground and tenant data APIs require a User API Key bound to a user identity.',
+            'The Root/Admin API Key is mainly for management. The Filesystem and tenant data APIs require a User API Key bound to a user identity.',
           secondary:
             'Select or create a user in Users & Permissions, or regenerate its key, then use it as the User API Key.',
           title: 'A User API Key is still required',
@@ -1052,9 +1433,9 @@ const workspace = {
         learnMore: 'Learn how to get an API Key',
         trusted: {
           primary:
-            'This trusted server enforces Root Key validation. The browser needs the same Root API Key for management and tenant data requests.',
+            "Trusted mode requires a Root API Key, including on localhost. Enter the server's root key in the “Root or Admin API Key” field above.",
           secondary:
-            'Request the Root Key from the deployment admin; it is stored at server.root_api_key in the server-side ov.conf. Trusted-mode data identity comes from Account/User assertions and does not need a User API Key.',
+            'Request the key from the deployment admin. If the server has no key yet, set a non-empty server.root_api_key in its ov.conf, restart the server, and enter the same value here. No separate User API Key is needed.',
           title: 'This trusted server requires a Root API Key',
         },
       },
@@ -1066,7 +1447,11 @@ const workspace = {
         primary: 'This server is configured with {{mode}} authentication.',
         title: 'Unsupported authentication mode',
       },
-      userHint: 'Used by the Playground and tenant data APIs.',
+      trustedRootHint:
+        'Use server.root_api_key from the server-side ov.conf for both management and data access in trusted mode.',
+      trustedUserHint:
+        'Trusted mode needs no separate User API Key; Account and User identify whose data to access.',
+      userHint: 'Used by the Filesystem and tenant data APIs.',
     },
     connectionPage: {
       description:
@@ -1138,6 +1523,8 @@ const workspace = {
         dataKeyRequired: 'A user or account-admin API key is required',
         rootAvailable: 'Root admin control available',
         tenantDataAvailable: 'Tenant data access available',
+        trustedKeyRequired:
+          'A Root API Key is required. Use server.root_api_key from the server-side ov.conf',
         trustedIdentityRequired:
           'Trusted mode data access requires account and user',
       },
@@ -1178,9 +1565,9 @@ const workspace = {
       description:
         'Review users and credentials for selected accounts, then add users or rotate keys from the web UI.',
       memberListDescription:
-        '"Switch identity" uses that user for data pages such as Playground and Retrieval without changing the active Root/Admin management credential.',
+        '"Switch identity" uses that user for data pages such as Filesystem and Retrieval without changing the active Root/Admin management credential.',
       memberListDescriptionRoot:
-        'You can change member roles here. "Switch identity" only changes the user used by data pages such as Playground and Retrieval; it does not change the active Root management credential.',
+        'You can change member roles here. "Switch identity" only changes the user used by data pages such as Filesystem and Retrieval; it does not change the active Root management credential.',
       memberListTitle: 'Workspace members',
       cannotRemoveCurrentIdentity: 'The active identity cannot be deleted.',
       cannotRemoveLastManager:
@@ -1249,6 +1636,13 @@ const workspace = {
     },
   },
   home: {
+    myUsage: 'My usage',
+    workspaceUsage: 'Workspace usage',
+    personalUsageAccessRequired:
+      'The current connection has no verified User identity for personal usage.',
+    personalUsageManagementScope:
+      'The current user ({{userId}}) is connected with management permissions. The statistics API returns workspace usage for this role, so individual usage is unavailable.',
+    viewWorkspaceUsage: 'View workspace statistics',
     contextCommits: {
       description:
         'Groups resource, skill, session message, and session commit writes into 4-hour buckets. Hover a cell for details.',

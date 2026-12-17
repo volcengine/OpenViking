@@ -1,8 +1,7 @@
 name: openviking
-version: 2.0.1
-description: "OpenViking context database — session-managed memory with automatic extraction, tiered retrieval, and filesystem-style knowledge browsing."
+version: 3.0.4
+description: "Durable context for Hermes with shared capture, recall, native memory mirroring and server MCP tools."
 pip_dependencies:
   - httpx
 requires_env: []
-hooks:
-  - on_session_end
+hooks: []

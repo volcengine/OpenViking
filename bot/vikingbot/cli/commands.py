@@ -10,7 +10,7 @@ import sys
 import time
 import warnings
 from pathlib import Path
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
 
 # --- stdout-safety guard (must run before any openviking/vikingbot imports) ---
@@ -108,8 +108,16 @@ app = typer.Typer(
     help=f"{__logo__} vikingbot - Personal AI Assistant",
     no_args_is_help=True,
 )
+# Force UTF-8 stdio on Windows. rich's legacy Windows renderer writes through
+# sys.stdout/stderr; on Chinese Windows (code page 936/gbk) that stream cannot
+# encode "✓" (U+2713), raising UnicodeEncodeError when output is redirected.
+if sys.platform == "win32":
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8")
 
 console = Console()
+EVAL_SESSION_DIR_ENV = "VIKINGBOT_EVAL_SESSION_DIR"
 EXIT_COMMANDS = {"exit", "quit", "/exit", "/quit", ":q"}
 _CHAT_PROMPT_MESSAGE = FormattedText([("class:user-label", "You: ")])
 _CHAT_PROMPT_STYLE = PromptStyle.from_dict(
@@ -385,7 +393,7 @@ def _make_provider(config, langfuse_client: Any = None):
     """
     p = config.agents
     model = p.model if p else None
-    temperature = p.temperature if p else 0.7
+    temperature = p.temperature if p else None
     thinking = p.thinking if p else True
     api_key = p.api_key if p else None
     api_base = p.api_base if p else None
@@ -584,6 +592,7 @@ def gateway(
         enable_openapi=True,
         openapi_port=effective_port,
         compile_service=compile_service,
+        agent_loop=agent_loop,
     )
     heartbeat = prepare_heartbeat(config, agent_loop, session_manager)
 
@@ -668,6 +677,13 @@ def gateway(
 
 def prepare_agent_loop(config, bus, session_manager, cron, quiet: bool = False, eval: bool = False):
     sandbox_parent_path = config.sandbox_workspace_path
+    # Per-session local workspaces should expire with the temporary eval session.
+    if (
+        eval
+        and config.sandbox.backend in ("direct", "srt")
+        and config.sandbox.mode == "per-session"
+    ):
+        sandbox_parent_path = session_manager.workspace
     source_workspace_path = get_source_workspace_path()
     sandbox_manager = SandboxManager(config, sandbox_parent_path, source_workspace_path)
     if config.sandbox.backend == "direct":
@@ -699,7 +715,7 @@ def prepare_agent_loop(config, bus, session_manager, cron, quiet: bool = False, 
     agent = AgentLoop(
         bus=bus,
         provider=provider,
-        workspace=config.sandbox_workspace_path,
+        workspace=sandbox_parent_path,
         model=config.agents.model,
         temperature=config.agents.temperature,
         max_iterations=config.agents.max_tool_iterations,
@@ -793,6 +809,7 @@ def prepare_channel(
     enable_openapi: bool = False,
     openapi_port: int = 18790,
     compile_service=None,
+    agent_loop=None,
 ):
     """Prepare channels for the bot.
 
@@ -819,6 +836,7 @@ def prepare_channel(
             app=fastapi_app,  # Pass the external FastAPI app
             global_config=config,
             compile_service=compile_service,
+            agent_loop=agent_loop,
         )
         from vikingbot.studio.service import StudioService
 
@@ -882,6 +900,7 @@ def prepare_agent_channel(
     sender: str | None = None,
     memory_peer: list[str] | None = None,
     memory_user: list[str] | None = None,
+    disabled_tools: list[str] | None = None,
 ):
     """Prepare channel for agent command."""
     from vikingbot.channels.chat import ChatChannel, ChatChannelConfig
@@ -903,6 +922,7 @@ def prepare_agent_channel(
             markdown=markdown,
             eval=eval,
             sender=sender,
+            disabled_tools=disabled_tools,
         )
         channels.add_channel(channel)
     else:
@@ -919,10 +939,30 @@ def prepare_agent_channel(
             markdown=markdown,
             logs=logs,
             sender=sender,
+            disabled_tools=disabled_tools,
         )
         channels.add_channel(channel)
 
     return channels
+
+
+def _configure_chat_logging(log_file: Path, logs: bool) -> None:
+    logger.remove()
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    logger.add(
+        log_file,
+        level="DEBUG",
+        rotation="10 MB",
+        retention="7 days",
+        encoding="utf-8",
+        backtrace=True,
+        diagnose=True,
+    )
+
+    if logs:
+        logger.add(sys.stderr, level="DEBUG")
+    else:
+        logger.add(sys.stderr, level="ERROR")
 
 
 @app.command()
@@ -952,6 +992,9 @@ def chat(
         "--memory-user",
         help="Deprecated legacy OpenViking user ID for root-key memory fanout",
     ),
+    disabled_tools: Annotated[
+        list[str] | None, typer.Option("--disable-tool", help="Disable a tool (repeatable)")
+    ] = None,
 ):
     """Interact with the agent directly."""
     path = Path(config_path).expanduser() if config_path is not None else None
@@ -963,6 +1006,11 @@ def chat(
     # of the JSON result.
     _redirect_openviking_logs_to_stderr()
 
+    # Reused workers must switch files before config warnings can reach the previous log.
+    configured_log_file = os.environ.get("VIKINGBOT_LOG_FILE")
+    if configured_log_file:
+        _configure_chat_logging(Path(configured_log_file).expanduser(), logs)
+
     bus = MessageBus()
     config = ensure_config(path)
 
@@ -970,32 +1018,14 @@ def chat(
     _warn_deprecated_memory_user(memory_user)
     _init_bot_data(config)
 
-    logger.remove()
-    configured_log_file = os.environ.get("VIKINGBOT_LOG_FILE")
-    log_file = (
-        Path(configured_log_file).expanduser()
-        if configured_log_file
-        else get_data_dir() / "log" / f"vikingbot.debug.{os.getpid()}.log"
-    )
-    log_file.parent.mkdir(parents=True, exist_ok=True)
-    logger.add(
-        log_file,
-        level="DEBUG",
-        rotation="10 MB",
-        retention="7 days",
-        encoding="utf-8",
-        backtrace=True,
-        diagnose=True,
-    )
-
-    if logs:
-        logger.add(sys.stderr, level="DEBUG")
-    else:
-        logger.add(sys.stderr, level="ERROR")
-
-    session_manager = SessionManager(config.bot_data_path)
+    if not configured_log_file:
+        _configure_chat_logging(get_data_dir() / "log" / f"vikingbot.debug.{os.getpid()}.log", logs)
 
     is_single_turn = message is not None
+    # Evaluation workers supply a temporary directory for each question.
+    sessions_dir = os.environ.get(EVAL_SESSION_DIR_ENV) if eval and is_single_turn else None
+    session_manager = SessionManager(Path(sessions_dir) if sessions_dir else config.bot_data_path)
+
     # Use unified default session ID
     if session_id is None:
         session_id = get_or_create_machine_id()
@@ -1011,6 +1041,7 @@ def chat(
         sender,
         memory_peer,
         memory_user,
+        disabled_tools=disabled_tools,
     )
     agent_loop = prepare_agent_loop(
         config, bus, session_manager, cron, quiet=is_single_turn, eval=eval
@@ -1051,7 +1082,12 @@ def chat(
 
                 await asyncio.gather(*tasks)
         finally:
-            await agent_loop.close_mcp()
+            try:
+                await agent_loop.close_mcp()
+            finally:
+                # The eval worker outlives this event loop and its SRT subprocess.
+                if sessions_dir and config.sandbox.backend == "srt" and agent_loop.sandbox_manager:
+                    await agent_loop.sandbox_manager.cleanup_all()
 
     try:
         asyncio.run(run())

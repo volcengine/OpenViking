@@ -10,11 +10,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from openviking.core.path_variables import CalendarVariableProvider
+from openviking.observability.log_safety import safe_log_fields, safe_path_for_log, safe_uri_for_log
 from openviking.parse.parsers.constants import TYPESCRIPT_MPEG_TS_EXTENSION
+from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.prompts import render_prompt
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.utils.image_search import prepare_image_bytes_for_model
 from openviking.utils.media_limits import MAX_MEDIA_FILE_BYTES
+from openviking.utils.model_aimd import (
+    explicit_model_error_kind,
+    raise_semantic_model_errors,
+    record_summary_degradation,
+)
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.logger import get_logger
 
@@ -284,13 +291,12 @@ async def generate_image_summary(
         # SVG format is not supported by VolcEngine VLM API, skip VLM analysis
         if _is_svg(image_bytes):
             logger.info(
-                f"[MediaUtils.generate_image_summary] SVG format detected, skipping VLM analysis: {image_uri}"
+                "SVG unsupported; skipping VLM analysis target=%s degraded=true",
+                safe_uri_for_log(image_uri),
             )
             return {"name": file_name, "summary": "SVG image (format not supported by VLM)"}
 
-        logger.info(
-            f"[MediaUtils.generate_image_summary] Generating summary for image: {image_uri}"
-        )
+        logger.debug("Generating image summary target=%s", safe_uri_for_log(image_uri))
 
         # Render prompt
         prompt = render_prompt(
@@ -310,22 +316,27 @@ async def generate_image_summary(
                 ],
             )
 
-        logger.info(
-            f"[MediaUtils.generate_image_summary] VLM response received, length: {len(response)}"
-        )
+        logger.debug("Image summary received length=%d", len(response))
         return {"name": file_name, "summary": response.strip()}
 
     except ValueError as e:
         if "SVG format" in str(e) or "not supported" in str(e):
-            logger.warning(
-                f"[MediaUtils.generate_image_summary] Unsupported image format for {image_uri}: {e}"
+            logger.info(
+                "Image format unsupported; using default summary target=%s error_type=%s degraded=true",
+                safe_uri_for_log(image_uri),
+                type(e).__name__,
             )
             return {"name": file_name, "summary": f"Unsupported image format: {str(e)}"}
         raise
     except Exception as e:
-        logger.error(
-            f"[MediaUtils.generate_image_summary] Failed to generate image summary: {e}",
-            exc_info=True,
+        if raise_semantic_model_errors.get() and explicit_model_error_kind(e) is None:
+            raise
+        record_summary_degradation(
+            e, summary_type="image", account_id=ctx.account_id if ctx is not None else None
+        )
+        logger.info(
+            "Image summary generation failed; using default summary error_type=%s degraded=true",
+            type(e).__name__,
         )
         return {"name": file_name, "summary": "Image summary generation failed"}
 
@@ -337,6 +348,7 @@ async def generate_audio_summary(
     ctx: Optional["RequestContext"] = None,
     *,
     vlm: "VLMHandle",
+    output_language_override: str | None = None,
 ) -> Dict[str, Any]:
     """Generate a normalized semantic summary for an audio file.
 
@@ -356,6 +368,7 @@ async def generate_audio_summary(
         llm_sem=llm_sem,
         ctx=ctx,
         vlm=vlm,
+        output_language_override=output_language_override,
     )
 
 
@@ -366,6 +379,7 @@ async def generate_video_summary(
     ctx: Optional["RequestContext"] = None,
     *,
     vlm: "VLMHandle",
+    output_language_override: str | None = None,
 ) -> Dict[str, Any]:
     """Generate a normalized semantic summary for a video file.
 
@@ -385,6 +399,7 @@ async def generate_video_summary(
         llm_sem=llm_sem,
         ctx=ctx,
         vlm=vlm,
+        output_language_override=output_language_override,
     )
 
 
@@ -426,6 +441,7 @@ async def _generate_media_summary(
     ctx: Optional["RequestContext"] = None,
     *,
     vlm: "VLMHandle",
+    output_language_override: str | None = None,
 ) -> Dict[str, Any]:
     if vlm is None:
         raise ValueError(f"{media_type.title()} summary requires an explicitly resolved VLM")
@@ -433,7 +449,7 @@ async def _generate_media_summary(
     result = {"name": original_filename, "summary": ""}
 
     viking_fs = get_viking_fs()
-    stat = await viking_fs.stat(media_uri, ctx=ctx, skip_count=True)
+    stat = await viking_fs.stat_raw(media_uri, ctx=ctx)
     size_bytes = int((stat or {}).get("size", 0))
     supports_media = vlm.supports_media(
         media_type=media_type,
@@ -444,18 +460,23 @@ async def _generate_media_summary(
         supports_media = await supports_media
     if not supports_media:
         logger.info(
-            "Skipping unsupported or disabled %s understanding input: %s",
+            "Media unsupported or disabled; using empty summary media_type=%s path=%s degraded=true",
             media_type,
-            original_filename,
+            safe_path_for_log(str(original_filename)),
         )
         return result
 
     from openviking.session.memory.utils.language import resolve_output_language
 
-    fallback_language = resolve_output_language("", config=config)
+    fallback_language = resolve_output_language(
+        "", config=config, output_language_override=output_language_override
+    )
     prompt = render_prompt(
         f"parsing.{media_type}_summary",
-        {"filename": original_filename, "fallback_language": fallback_language},
+        {
+            "filename": original_filename,
+            "fallback_language": fallback_language,
+        },
     )
 
     temporary_path: Optional[Path] = None
@@ -463,6 +484,7 @@ async def _generate_media_summary(
         with tempfile.NamedTemporaryFile(
             suffix=Path(original_filename).suffix,
             delete=False,
+            dir=get_parser_download_temp_dir(),
         ) as temporary:
             temporary_path = Path(temporary.name)
 
@@ -486,19 +508,22 @@ async def _generate_media_summary(
     except (_InvalidMediaContentError, _MediaTooLargeError):
         return result
     except Exception as error:
-        error_type, status, code, request_id = _exception_metadata(error)
-        model = str(vlm.model).replace("\r", " ").replace("\n", " ")[:128]
-        logger.warning(
-            "Media understanding failed: stage=provider_call model=%s "
-            "media_type=%s error_type=%s status=%s code=%s request_id=%s. "
-            "Verify that the model supports this media type and that provider "
-            "access/configuration is valid.",
-            model,
+        if raise_semantic_model_errors.get() and explicit_model_error_kind(error) is None:
+            raise
+        record_summary_degradation(
+            error, summary_type=media_type, account_id=ctx.account_id if ctx is not None else None
+        )
+        error_type, status, code, _ = _exception_metadata(error)
+        logger.info(
+            "Media understanding failed; using empty summary media_type=%s degraded=true",
             media_type,
-            error_type,
-            status,
-            code,
-            request_id,
+            extra=safe_log_fields(
+                {
+                    "error_type": error_type,
+                    "http_status_code": int(status) if status.isdecimal() else None,
+                    "error_code": code,
+                }
+            ),
         )
         return result
     finally:
@@ -506,15 +531,11 @@ async def _generate_media_summary(
             try:
                 temporary_path.unlink(missing_ok=True)
             except OSError as cleanup_error:
-                error_type, status, code, request_id = _exception_metadata(cleanup_error)
-                logger.warning(
-                    "Media understanding cleanup failed: stage=local_cleanup "
-                    "media_type=%s error_type=%s status=%s code=%s request_id=%s",
+                error_type, _, code, _ = _exception_metadata(cleanup_error)
+                logger.info(
+                    "Media temporary file cleanup failed media_type=%s",
                     media_type,
-                    error_type,
-                    status,
-                    code,
-                    request_id,
+                    extra=safe_log_fields({"error_type": error_type, "error_code": code}),
                 )
 
     result["summary"] = _normalize_media_markdown(

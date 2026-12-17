@@ -1,129 +1,53 @@
-# Developing the Hermes memory provider
+# Developing the Hermes integration
 
-This directory imports the OpenViking provider from
-[`NousResearch/hermes-plugin-openviking`](https://github.com/NousResearch/hermes-plugin-openviking/tree/5dca75f4d3dcef9467ce2ff32e170d84c679de5f),
-commit `5dca75f4d3dcef9467ce2ff32e170d84c679de5f`.
+The provider translates Hermes callbacks into the shared flow:
 
-At the initial import, `__init__.py`, `_setup.py`, and `plugin.yaml` matched that
-handoff and `plugins/memory/openviking/` in Hermes Agent commit
-`d177b119e9c56c9ddc0b7379ffce52341ec06584`. The original MIT license is retained
-in this directory. Original contributor history is available in
-[Hermes Agent](https://github.com/NousResearch/hermes-agent/commits/d177b119e9c56c9ddc0b7379ffce52341ec06584/plugins/memory/openviking).
+| Hermes callback | Shared stage |
+| --- | --- |
+| `initialize` | background `start` |
+| `on_turn_start` | remember sender in a ContextVar |
+| `prefetch` | synchronous `prompt` |
+| `sync_turn` | synchronous `turnEnd`, already on Hermes's ordered worker |
+| `on_pre_compress` | `compactSoon` |
+| `on_session_end` | `end` |
+| compression switch | new `start` with `resumed: compact` |
+| reset/branch/resume switch | old `end`, new `start` |
 
-Contributions to this directory are provided under its [MIT license](LICENSE).
-Preserve the existing copyright and permission notice.
+`_flow.py` resolves Hermes's Node executable without installing, constructs a fixed environment, and invokes the bridge's `run.mjs <event>` from `node_modules/@openviking/hermes-plugin` with a JSON payload on stdin. The process returns context on stdout and is killed/reaped on timeout. `node/host.mjs` declares counterpart peers, no transcript, first-prompt profile injection, explicit session-history arguments, and no detached writes. `node/decode.mjs` carries canonical OpenAI messages into the shared capture formatter, preserving tool calls/results and stable transcript prefix hashes.
 
-The distribution name is `hermes-plugin-openviking`. The provider, plugin, and
-future Hermes catalog key remain `openviking`. Existing `memory.openviking`
-settings, environment variables, linked `ovcli.conf` files, data paths, and
-`viking_*` tools keep their current behavior.
+`__init__.py` retains profile and connection resolution, Quick Local startup, legacy pending-marker recovery and native memory mirroring. `get_tool_schemas()` is an empty implementation required by Hermes's abstract provider interface. Tools are discovered over HTTP MCP through the profile's configuration. Runtime never writes that configuration.
 
-The active-session commit lifecycle was ported from
-[KoNit-K's Hermes PR #112533](https://github.com/NousResearch/hermes-agent/pull/112533),
-with the original author retained. The OpenViking adaptation uses a configurable
-pending-token threshold instead of the original six-turn trigger.
+`quick_local.py`, `local_server.py`, `local_packages.py` and `cli.py` remain byte-identical through this migration. Their lifecycle tests stay intact.
 
-Native memory mirroring is adapted from
-[Hermes PR #100187](https://github.com/NousResearch/hermes-agent/pull/100187),
-commit `32f75a9e6728a9a3d2f50a870dab3715a1f34fd7`, which continues
-[austinlaw076's PR #85860](https://github.com/NousResearch/hermes-agent/pull/85860).
-The external plugin uses relative imports and Hermes's context-preserving worker
-helper. Its connection cache and session-commit lifecycle retain the later
-OpenViking fixes.
+## Node bridge
 
-Gateway sender attribution and recall scope adapt
-[Hermes PR #105812](https://github.com/NousResearch/hermes-agent/pull/105812),
-including liuhao1024's capture change from
-[PR #98506](https://github.com/NousResearch/hermes-agent/pull/98506), with the
-original author retained. The adaptation uses Hermes's existing per-turn author
-hooks and preserves the original sender-ID encoding and Personal/Shared setup
-presets. Shared Agent changes gateway session settings only after confirmation;
-Personal Agent preserves them. An upgrade with no recall scope set retains the
-previous recall requests. No Hermes core patch is required.
+`node/` is the source of the npm package `@openviking/hermes-plugin`: `run.mjs`, `host.mjs`, `decode.mjs` and the closure of `examples/agent-hook-plugin/lib` they import, copied into `node/shared/` by `examples/memory-plugin-shared/sync.mjs` at pack time and never committed. Hermes installs the plugin directory from git, so the bridge reaches users through `package.json`, which pins the package at the plugin's own version. One commit bumps `plugin.yaml`, `pyproject.toml`, that pin and `node/package.json` together; `.github/scripts/check-plugin-version-bumps.sh` fails when they differ, and `plugin-npm-release.yml` publishes the new version after merge.
 
-Profile-bound connection and recall settings adapt
-[starship-s's Hermes PR #83647](https://github.com/NousResearch/hermes-agent/pull/83647),
-with the original author retained. This port leaves memory URI handling as it
-is: the original PR's UID-less `viking://user/memories/...` rewrite is not
-accepted by current OpenViking servers.
-
-## Migration coordination
-
-After this directory is merged, submit a Hermes catalog entry with:
-
-- `name: openviking`
-- `repo: https://github.com/volcengine/OpenViking`
-- `subdir: examples/hermes-plugin`
-- `sha`: the full reviewed OpenViking commit SHA
-
-Publish the catalog entry and validate migration before Hermes removes its
-bundled provider. Hermes PR [#114569](https://github.com/NousResearch/hermes-agent/pull/114569)
-adds catalog recovery for configured providers that no longer resolve. The
-bundled provider takes precedence while it remains present.
-
-This plugin does not add a Desktop `config_schema.py`.
-The wizard uses private helpers from `hermes_cli.memory_setup`; changes to
-those helpers require compatibility checks. The plugin uses HTTP and does not
-install or package the OpenViking server.
-
-## Validation
-
-The `Hermes Plugin Tests` workflow runs this directory's complete external-provider
-suite on plugin changes, pushes to `main`/`develop`, and manual dispatch.
-It uses Python 3.14 and a reviewed Hermes commit, with test retries disabled.
-When updating the host SHA in `.github/workflows/hermes-plugin-tests.yml`, check
-the host dependency pins and run the suite before submitting the change.
-These regression tests use mock responses and local test servers; live-service
-validation remains part of release testing.
-
-CI also runs `scripts/check-hermes-plugin-install.py` through the real Hermes
-CLI in an isolated profile. It installs this repository's plugin subdirectory,
-enables it through Hermes's dependency manager, validates the installed directory,
-and checks that the external provider loads. The bundled OpenViking copy is
-temporarily removed from the test checkout. This catches dependency conflicts
-across supported platforms that runtime tests alone do not exercise.
-
-Use a Hermes checkout with its development dependencies installed.
-
-The complete mirror tests require the committed-entry event contract introduced
-in [Hermes PR #118903](https://github.com/NousResearch/hermes-agent/pull/118903)
-and merged through [#120003](https://github.com/NousResearch/hermes-agent/pull/120003)
-(commit `5908e1aaa83e82aaf12541d7a9d90762d0b46a64`):
-`MemoryManager` forwards `previous_content` for each successful replace/remove.
-The legacy compatibility tests verify that missing metadata skips these remote
-mutations. Do not substitute a guessed match in tests or production.
-
-From that checkout, run its canonical test runner against this directory:
+Local development and CI use this checkout's bridge instead of the registry. From the repository root:
 
 ```bash
-PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" HERMES_TEST_FILE_RETRIES=0 \
-  scripts/run_tests.sh /path/to/OpenViking/examples/hermes-plugin/tests \
-  --confcutdir=/path/to/OpenViking/examples/hermes-plugin/tests -q
+node examples/memory-plugin-shared/sync.mjs
+(cd examples/hermes-plugin && npm install --no-save ./node)
+node --test examples/hermes-plugin/node/*.test.mjs
 ```
 
-`--confcutdir` keeps pytest from importing the plugin as a test package before
-Hermes loads it under its own namespace. The tests use temporary profile homes
-and remove bundled-provider discovery.
-They cover external loading, profile isolation, setup, tools, session commits,
-and native memory mirroring. The mirror suite includes ordered writes, restart
-continuity, registry failures, connection isolation, and concurrent workers.
-Gateway tests use mock events through Hermes's turn hooks and memory manager.
-They cover sender changes, capture retries, commits, recall scopes, compression
-fallback, and missing sender metadata. Setup tests cover both presets,
-confirmation, cancellation, profile-local persistence, connection routes, and
-actual Hermes session keys.
-Provider-specific regression tests belong here and must use the shared external
-loader fixture. Generic Hermes framework tests remain in Hermes.
+`npm install --no-save` links `node_modules/@openviking/hermes-plugin` to `node/` and writes neither `package.json` nor a lock file. Rerun the sync after changing the library. The process entry lives in `flow/entry.mjs`; its `child_process` imports do not enter the in-process flow used by other hosts.
 
-For compatibility checks while Hermes still bundles OpenViking, also run its
-provider tests. These load the bundled copy unless explicitly routed through the
-external loader; they do not replace this directory's tests:
+## Python and host validation
+
+Use a real Hermes checkout and an interpreter with its test dependencies. Native mirror tests require the committed-entry `previous_content` contract from Hermes PRs #118903/#120003. From this repository:
 
 ```bash
-HERMES_TEST_FILE_RETRIES=0 scripts/run_tests.sh \
-  tests/plugins/memory/test_openviking_provider.py \
-  tests/plugins/memory/test_openviking_optional_peer.py \
-  tests/plugins/memory/test_openviking_shutdown.py \
-  tests/plugins/memory/test_openviking_endpoint_always_blocked.py \
-  tests/openviking_plugin/test_openviking.py -q
+PYTHONPATH=/path/to/hermes-agent /path/to/hermes-test-python -m pytest \
+  examples/hermes-plugin/tests --confcutdir=examples/hermes-plugin/tests -q
 ```
+
+The external-provider fixture installs into temporary profile directories and uses Hermes discovery. Tests cover bounded subprocesses, profile/environment isolation, callback translation, marker recovery, setup and MCP placeholders, native mirroring, and local-server lifecycle. Node fixtures cover peer attribution, unchanged session IDs, non-primary write exclusions, structured OpenAI tools and cursor behavior.
+
+The repository's `scripts/check-hermes-plugin-install.py` checks actual installation from git, including `package.json`; it does not install the bridge. `scripts/check-hermes-quick-local.py` copies the plugin with the linked bridge and exercises setup, server lifecycle, capture and host MCP calls in isolated profiles. Unit fixtures do not substitute for these checks or a real model-backed conversation.
+
+## Host facts verified during convergence
+
+The installed Hermes runtime wraps prefetch results in `<memory-context>`. Its delegate toolset resolver preserves configured MCP toolsets by default even when a child asks for a narrower terminal toolset. The public `tools.mcp_tool_loop.reconnect_mcp_server(name)` exists, and re-reads remote configuration when rebuilding an existing or parked connection. It returns false for a server that has never connected; `/reload-mcp` remains the documented recovery action. Python package metadata does not declare a Node dependency, so pip-only installations cannot assume one is available.
+
+A real OpenViking MCP application with trusted authentication accepts a root key plus account/user identity headers and lists `search`; a missing key or missing trusted identity is rejected. Complete conversational and Quick Local acceptance results belong in the rollout handoff, with unavailable external prerequisites stated explicitly.

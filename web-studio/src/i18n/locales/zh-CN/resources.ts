@@ -35,7 +35,7 @@ const resources = {
       description: '无法从服务端加载审计请求日志。',
       title: '请求失败',
     },
-    eyebrow: '工作台请求记录',
+    eyebrow: '服务端 API 请求记录',
     filters: {
       all: '所有日志',
       apiTypePlaceholder: 'API 类型',
@@ -328,6 +328,8 @@ const resources = {
       },
       status: {
         cancelled: '已取消',
+        pending: '排队中',
+        uploading: '上传中',
         processing: '处理中',
         success: '处理成功',
         failed: '处理失败',
@@ -399,6 +401,9 @@ const resources = {
       },
     },
     filePreview: {
+      viewMode: '查看模式',
+      editFailed: '无法读取完整文件用于编辑。',
+      saveFailed: '文件保存失败。',
       directoryLevels: {
         abstractLabel: '摘要',
         overviewLabel: '概览',
@@ -416,6 +421,7 @@ const resources = {
       jsonFormatFailed: 'JSON 格式化失败，已显示原始内容。',
       loadFile: '仍然加载',
       loadingContent: '正在读取内容...',
+      truncated: '当前只预览文件的部分内容。',
       loadingEditor: '加载编辑器...',
       markdownPreview: '预览',
       markdownSource: '源码',
@@ -457,6 +463,12 @@ const resources = {
     },
   },
   retrieval: {
+    modeDescriptions: {
+      find: '按语义查找相关上下文，适合单次问题。',
+      search: '按语义检索，可结合会话上下文查找相关内容。',
+      grep: '按文本或正则表达式匹配文件内容。',
+      glob: '按路径通配符查找文件，例如 **/*.md。',
+    },
     title: '检索',
     searchPlaceholder: '输入检索内容',
     placeholders: {
@@ -526,7 +538,7 @@ const resources = {
     detail: {
       score: '相关度',
       level: '层级',
-      openPlayground: '在工作台中打开',
+      openFilesystem: '在文件系统中打开',
       uri: 'URI',
       summary: '摘要',
       noSummary: '暂无可展示的摘要',
