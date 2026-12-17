@@ -209,13 +209,38 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 
 - 原生 HTTPS Git 导入和 Watch 可通过 `args.auth_config={"username":"oauth2","token":"..."}` 在 TLS 上传递 HTTP Basic 凭据；`username` 默认为 `oauth2`。Git 的 `branch` 或 `commit` 仍放在 `args` 顶层。
 - 通过 HTTP(S) URL 导入私有 TOS 对象时，二选一传入非空字符串：`args.tos_signature`（映射为 `X-Tos-Signature`）或 `args.tos_access`（映射为 `X-Tos-Access`）。TOS 凭证只用于当前 HEAD/GET 抓取；资源会先保存为快照，凭证不会写入资源元数据或队列任务。
-- `args.parse_mode` 支持 `default`（保持现有拆分行为）和 `no_split`（正常解析并将每个源文档正文保存为一个 Markdown 文件）。
+- `args.parse_mode` 支持 `default`（保持现有解析和拆分行为）、`no_split`（正常解析并将每个源文档正文保存为一个 Markdown 文件）和 `none`（直接导入已完成的 Understanding 结果 ZIP）。
+- `args.parse_mode="none"` 可使用 ZIP URL，或先上传 ZIP 再传 `temp_file_id`；CLI 和 SDK 通过现有 `args` 参数传入。该模式复用正常 Understanding 链路的解包和 `ParseResult` 构建，跳过 Understanding 上传、提交与轮询，不会用内置 Parser 再处理 Markdown 或图片。后续资源树、内容提交、摘要、向量、ACL、标签和任务等待沿用标准流程。
+- `none` 不能与 `args.site=true`、网页爬取参数（如 `args.depth`、`args.max_pages`）或 `parser_backend` 同用。
+- 结果 ZIP 的解压总量最多为 1 GiB（`1024³` 字节），文件与目录的总条目数最多为 1024（包括隐式父目录）；解压前检查声明大小，复制过程中检查实际字节数。没有非空内容文件的包会被拒绝。
+- 结果 ZIP 不能夹带 `.abstract.md`、`.overview.md`、`.relations.json`、`.artifact_manifest.json`、`.source.json` 或存储内部控制文件，包括嵌套路径中的同名条目。包内 `.image_mappings.json` 按大小写一致的规则忽略并重新生成；无有效文档名的 ZIP（如 `..zip`、`...zip`）会被拒绝。
+- 原始格式由文件名或已有的 `args.resource_name` 推断，例如 `report.pdf.zip`、`report.docx.zip` 或 `resource_name="report.docx"`；无法识别原始扩展名时按 PDF 处理。媒体产物会按对应媒体类别预留默认目标。此模式不支持 Connector 来源。
 - `args.site=true/false` 强制/禁用整站（sitemap/RSS）导入，`args.max_pages` 等可覆盖 `webfeed` 配置；递归网页爬虫支持 `args.depth`、`args.max_pages`、`args.include_paths`、`args.exclude_paths`、`args.allow_external_links`、`args.skip_download_links`。
 - 飞书用户 token 导入传 `args.feishu_access_token`。
 - 应用身份导入只传 `args.feishu_app_id`，需要宿主通过 `set_feishu_client_assertion_provider_factory` 注入可用的 Client Assertion Provider。独立 Core 未注入 Provider 时会报缺少应用凭据。显式 App ID 不会与 Account 默认 Secret 拼接。
 - 显式 tenant token 使用 `args.lark_file={"tenant_access_token":"..."}`，仅用于原生单文档抓取。用户 token 与 tenant token 不能同时提供；目录与自动刷新请使用应用凭据。
 - `feishu.oauth_base_url` 控制 OAuth Token 接口，未指定时公网域名沿用 SDK 默认 OAuth 地址；私有域名需要显式设置。应用身份与认证来源随异步任务和 Watch 私有状态保存，恢复时重新获取 Token。
 - `path`、`to`、`watch_interval`、`include` 等 `add_resource` 核心字段不能放入 `args`。原生导入也拒绝 `args.exclude`；TOS Connector 导入允许它与 `args.tos_prefix` 一起使用。
+
+`none` 是字符串取值，不是 `null` 或 Python 的 `None`。它仅跳过格式解析，仍接收解析结果 ZIP 并继续后续语义和向量处理。
+
+**跳过格式解析的产物导入示例**：
+
+`report.zip` 包含原有 Markdown、图片和章节目录。导入时通过 `args` 声明它已经完成 Understanding 解析：
+
+```bash
+ov add-resource ./report.zip --to 'viking://~/resources/report' \
+  --args '{"parse_mode":"none"}' --wait
+```
+
+```python
+result = await client.add_resource(
+    "./report.zip",
+    to="viking://~/resources/report",
+    wait=True,
+    options={"args": {"parse_mode": "none"}},
+)
+```
 
 **补充说明**：
 - `to` 和 `parent` 不能同时使用。`to` 是最终保存位置：目标不存在就创建，目标已存在就覆盖该目标；如果目标是目录，目录里本次导入没有生成的旧文件或子目录会被删除。`parent` 是保存目录，适合向已有目录追加新资源；父目录不存在时使用 `create_parent=true` 或 CLI 的 `--parent-auto-create`。当导入后的 `root_uri` 与 `to` 相同时，语义与向量处理会复用未变化内容，只处理变化部分。
