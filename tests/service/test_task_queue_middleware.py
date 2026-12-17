@@ -3,6 +3,7 @@
 """Task Store behavior through the QueueFS middleware boundary."""
 
 import asyncio
+import atexit
 import json
 import struct
 import threading
@@ -24,12 +25,15 @@ from openviking.service.task_work_index import (
     get_task_context,
 )
 from openviking.storage.errors import HandoffRecoveryBlocked
+from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
+from openviking.storage.queuefs.embedding_queue import EmbeddingQueue
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase, NamedQueue
 from openviking.storage.queuefs.process_result import (
     ProcessOutcome,
     ProcessResult,
 )
 from openviking.storage.queuefs.queue_manager import QueueManager
+from openviking.storage.queuefs.queue_middleware import ClearContext, ClearNext, QueueMiddleware
 from openviking.telemetry import OperationTelemetry, bind_telemetry
 from openviking.utils.log_correlation import log_correlation
 from tests.test_task_tracker import _FakeAgfs
@@ -500,6 +504,109 @@ async def test_clear_settles_committed_work(tracked_queue):
 
     transport.write.assert_awaited_once_with("/queue/Embedding/clear", b"")
     assert not await tracker.has_work("task-1", **OWNER)
+
+
+@pytest.mark.parametrize(
+    "cancel_at", ["before-clear-write", "clear-write", "failed-clear-write", "settlement"]
+)
+async def test_clear_settles_all_work_after_cancellation(
+    file_task_tracker, monkeypatch, request, cancel_at
+):
+    tracker = file_task_tracker
+    client = Mock(spec=AGFSSyncClientProtocol)
+    before_clear_write = cancel_at == "before-clear-write"
+    cancelling = asyncio.Event()
+    release_middleware = asyncio.Event()
+
+    class PausingClearMiddleware(QueueMiddleware):
+        async def clear(self, ctx: ClearContext, call_next: ClearNext) -> None:
+            cancelling.set()
+            await release_middleware.wait()
+            await call_next(ctx)
+
+    manager = QueueManager(
+        client, middlewares=(PausingClearMiddleware(),) if before_clear_write else ()
+    )
+    atexit.unregister(manager.stop)
+    request.addfinalizer(manager.stop)
+    queue = manager.get_queue(manager.EMBEDDING, allow_create=True)
+    assert isinstance(queue, EmbeddingQueue)
+    await create_task(tracker)
+    work_ids = ("first", "second")
+    messages: list[dict[str, str]] = []
+    loop = asyncio.get_running_loop()
+    release_write = threading.Event()
+    release_settlement = asyncio.Event()
+    write_fails = cancel_at == "failed-clear-write"
+    clear_writes = 0
+
+    def write(path, data, *, ctx):
+        nonlocal clear_writes
+        if path.endswith("/enqueue"):
+            message_id = str(len(messages) + 1)
+            messages.append({"id": message_id, "data": data.decode()})
+            return message_id
+        assert path == "/queue/Embedding/clear" and data == b""
+        clear_writes += 1
+        if cancel_at != "settlement":
+            loop.call_soon_threadsafe(cancelling.set)
+            assert release_write.wait(timeout=5), "test did not release the clear write"
+        if write_fails:
+            raise OSError("clear failed before removing messages")
+        messages.clear()
+        return ""
+
+    client.write.side_effect = write
+    client.read.side_effect = lambda path, *, ctx: json.dumps(messages).encode()
+    if cancel_at == "settlement":
+        settle_work = tracker.settle_work
+
+        async def pause_first_settlement(task_id, work_id, **owner):
+            if work_id == work_ids[0]:
+                cancelling.set()
+                await release_settlement.wait()
+            await settle_work(task_id, work_id, **owner)
+
+        monkeypatch.setattr(tracker, "settle_work", pause_first_settlement)
+
+    with bind_task_context("task-1", "account", "user"):
+        for work_id in work_ids:
+            await queue.enqueue(
+                EmbeddingMsg(
+                    message="synthetic memory",
+                    context_data={"account_id": "account"},
+                    _task_work_id=work_id,
+                )
+            )
+    queued_messages = await queue.snapshot()
+    assert len(queued_messages) == len(work_ids)
+    assert await tracker.has_work("task-1", **OWNER)
+
+    clearing = asyncio.create_task(manager.clear(queue.name))
+    cancelled_promptly = True
+    try:
+        await asyncio.wait_for(cancelling.wait(), timeout=5)
+        clearing.cancel()
+        if before_clear_write:
+            done, _ = await asyncio.wait({clearing}, timeout=1)
+            cancelled_promptly = clearing in done
+        release_middleware.set()
+        release_write.set()
+        release_settlement.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(clearing, timeout=5)
+    finally:
+        release_middleware.set()
+        release_write.set()
+        release_settlement.set()
+        await asyncio.wait_for(asyncio.gather(clearing, return_exceptions=True), timeout=5)
+
+    assert (cancelled_promptly, clear_writes) == (True, 0 if before_clear_write else 1)
+    preserve_work = before_clear_write or write_fails
+    assert await queue.snapshot() == (queued_messages if preserve_work else [])
+    expected_state = WorkState.PENDING if preserve_work else WorkState.DONE
+    for work_id in work_ids:
+        assert await tracker.get_work_state("task-1", work_id, **OWNER) is expected_state
 
 
 async def test_cancelled_task_uses_handler_cancellation_path(tracked_queue):
