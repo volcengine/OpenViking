@@ -32,11 +32,11 @@ Each HTTP source in `from` uses one of these forms:
 
 | Source | Format | Description |
 | --- | --- | --- |
-| Existing resource | `{"resource_uri": "viking://resources/standards"}` | Read resource content without importing it again |
+| Existing resource | `"viking://resources/standards"` or `{"resource_uri": "viking://resources/standards"}` | Both forms read the resource content without importing it again. |
 | New remote source | `{"path": "https://example.com/standards.md"}` | Reuse the resource ingestion request; see the [Resources API](./02-resources.md) for fields |
 | New local source | `{"temp_file_id": "upload-id", "source_name": "standards.md"}` | Upload through the resource temporary upload endpoint first; package directories as ZIP files |
 
-The Python SDK also accepts source strings: local file or directory paths, URLs, and `viking://` resource URIs. It uploads local sources and converts them into HTTP objects.
+In HTTP requests, string entries in `from` must be `viking://` URIs of existing resources. The Python SDK also accepts local file paths, directory paths, and URLs as strings. It uploads local sources and converts the strings to the corresponding HTTP source objects.
 
 The Compiler generates mutations; callers do not submit them directly:
 

@@ -48,7 +48,7 @@ Content-Type: application/json
 |------|------|------|--------|------|
 | to | string | 是 | — | 当前用户的规则根目录 `viking://~/memories/rules`；规则模式不使用 `skill`、`args`、`compile_name` |
 | instruction | string | 否 | null | 规则指令，最多 64,000 个字符；自动去除首尾空白 |
-| from | object[] | 否 | [] | 最多 16 个来源，每项为已导入资源的 `{"resource_uri":"viking://resources/policy"}`，或[资源导入请求](02-resources.md) |
+| from | array | 否 | [] | 最多 16 个来源，每项为已导入资源的 URI 字符串、`{"resource_uri":"viking://resources/policy"}` 或[资源导入请求](02-resources.md) |
 
 必须提供非空 `instruction` 或至少一个来源。来源必须能解析为可读文本，不支持多模态来源。不接受未知的顶层字段。
 

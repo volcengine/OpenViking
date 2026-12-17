@@ -32,11 +32,11 @@ POST /api/v1/compile
 
 | 来源 | 格式 | 说明 |
 | --- | --- | --- |
-| 已有资源 | `{"resource_uri": "viking://resources/standards"}` | 直接读取资源正文，不重复导入 |
+| 已有资源 | `"viking://resources/standards"` 或 `{"resource_uri": "viking://resources/standards"}` | 两种写法等价，直接读取资源正文，不重复导入 |
 | 新远程来源 | `{"path": "https://example.com/standards.md"}` | 复用资源导入请求；可用字段见[资源 API](./02-resources.md) |
 | 新本地来源 | `{"temp_file_id": "upload-id", "source_name": "standards.md"}` | 先通过资源临时上传接口上传；目录先打包为 ZIP |
 
-Python SDK 还支持来源字符串：本地文件或目录路径、URL、`viking://` 资源 URI；会自动上传本地来源并转换为 HTTP 对象。
+HTTP 请求中，`from` 的字符串项只能是已导入资源的 `viking://` URI。Python SDK 还接受本地文件路径、目录路径和 URL 字符串。SDK 会自动上传本地来源，并将这些字符串转换为对应的 HTTP 来源对象。
 
 编译器生成变更计划，调用者不直接提交 Mutation：
 
