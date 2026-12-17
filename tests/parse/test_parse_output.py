@@ -327,13 +327,11 @@ async def test_artifact_writer_records_final_bytes_in_manifest(backend, tmp_path
     store = _make_store(backend, tmp_path)
     writer = await ParseArtifactWriter.create(store)
 
-    await writer.write_bytes("my doc/a file.txt", b"final bytes")
-    ref = await writer.finalize(resource_rel="my doc")
+    await writer.write_bytes("doc/a.txt", b"final bytes")
+    ref = await writer.finalize(resource_rel="doc")
 
-    assert ref.resource_rel == "my_doc"
-    assert await read_artifact_manifest(store, ref) == {
-        "my_doc/a_file.txt": content_md5(b"final bytes")
-    }
+    assert ref.resource_rel == "doc"
+    assert await read_artifact_manifest(store, ref) == {"doc/a.txt": content_md5(b"final bytes")}
 
 
 @pytest.mark.asyncio

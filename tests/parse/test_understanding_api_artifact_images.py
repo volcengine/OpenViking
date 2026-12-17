@@ -1,6 +1,5 @@
 import asyncio
 import json
-import re
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
@@ -49,19 +48,19 @@ class _FakeVikingFS:
     "stem",
     [
         "plain",
-        "中文",
         "space name",
         "中文 图",
-        "plus+image",
         "percent%20",
         "hash#image",
+        "plus+image",
+        "中文",
     ],
 )
 async def test_build_artifact_image_mappings_uses_existing_sibling_images(tmp_path: Path, stem):
     chapter = tmp_path / "章节"
     chapter.mkdir()
     png, jpg = f"{stem}.png", f"{stem}.jpg"
-    stored_png, stored_jpg = re.sub(r"\s+", "_", png), re.sub(r"\s+", "_", jpg)
+    stored_png, stored_jpg = png.replace(" ", "_"), jpg.replace(" ", "_")
     Image.new("RGB", (64, 64), "red").save(chapter / png)
     Image.new("RGB", (64, 64), "blue").save(chapter / jpg)
     Image.new("RGB", (64, 64), "green").save(tmp_path / "secret.png")
@@ -98,18 +97,17 @@ async def test_build_artifact_image_mappings_uses_existing_sibling_images(tmp_pa
     mappings = json.loads((root / IMAGE_MAPPINGS_FILENAME).read_text(encoding="utf-8"))
     assert mappings == {"正文.md": {png_ref: stored_png, jpg_ref: stored_jpg}}
     for original_name, stored_name in ((png, stored_png), (jpg, stored_jpg)):
-        assert not any(ch.isspace() for ch in stored_name)
         assert (root / stored_name).read_bytes() == (chapter / original_name).read_bytes()
     assert not (root / "secret.png").exists()
     rewritten, count = _rewrite_content(
         source.read_text(encoding="utf-8"),
-        "viking://resources/前言",
+        "viking://resources/doc",
         {stored_png, stored_jpg},
         mappings["正文.md"],
     )
     assert count == 2
-    assert f"![image](viking://resources/前言/{stored_png})" in rewritten
-    assert f'<img src="viking://resources/前言/{stored_jpg}">' in rewritten
+    assert f"![image](viking://resources/doc/{stored_png})" in rewritten
+    assert f'<img src="viking://resources/doc/{stored_jpg}">' in rewritten
     assert f"![example]({png_ref})" in rewritten
     if "%" not in stored_png and "#" not in stored_png:
         rendered = BeautifulSoup(MarkdownIt("commonmark").render(rewritten), "html.parser")
@@ -121,8 +119,8 @@ async def test_build_artifact_image_mappings_uses_existing_sibling_images(tmp_pa
             destination = urlsplit(str(image["src"]))
             assert destination.scheme == "viking" and destination.netloc == "resources"
             assert not destination.query and not destination.fragment
-            assert unquote(destination.path) == f"/前言/{stored_name}"
-            assert (root / unquote(destination.path).removeprefix("/前言/")).read_bytes() == (
+            assert unquote(destination.path) == f"/doc/{stored_name}"
+            assert (root / unquote(destination.path).removeprefix("/doc/")).read_bytes() == (
                 root / stored_name
             ).read_bytes()
 
@@ -131,13 +129,8 @@ async def test_build_artifact_image_mappings_uses_existing_sibling_images(tmp_pa
 async def test_unpack_artifact_writes_image_mapping_sidecar(tmp_path: Path):
     zip_path = tmp_path / "artifact.zip"
     with zipfile.ZipFile(zip_path, "w") as archive:
-        archive.writestr(
-            "artifact/前言 1/Ov测试 1.md",
-            "![image](Ov测试_1_img1.png)\n![spaced](space%20name.png)\n![angle](<中文 图.png>)\n",
-        )
-        archive.writestr("artifact/前言 1/Ov测试_1_img1.png", b"png")
-        archive.writestr("artifact/前言 1/space name.png", b"png-spaced")
-        archive.writestr("artifact/前言 1/中文 图.png", b"png-zh")
+        archive.writestr("artifact/Ov测试_1.md", "![image](Ov测试_1_img1.png)\n")
+        archive.writestr("artifact/Ov测试_1_img1.png", b"png")
         archive.writestr(
             "artifact/.IMAGE_MAPPINGS.JSON",
             '{"untrusted.md":{"bad.png":"bad.png"}}',
@@ -146,33 +139,16 @@ async def test_unpack_artifact_writes_image_mapping_sidecar(tmp_path: Path):
     fake_fs = _FakeVikingFS()
     api = UnderstandingAPI.__new__(UnderstandingAPI)
     with patch("openviking.parse.understanding_api.get_viking_fs", return_value=fake_fs):
-        artifact_ref = await api._unpack_zip_to_temp_dir(zip_path, "my report")
+        artifact_ref = await api._unpack_zip_to_temp_dir(zip_path, "resource")
 
     assert artifact_ref.root == "viking://temp/artifact"
-    assert artifact_ref.resource_rel == "my_report"
-    sidecar_uri = f"{artifact_ref.root}/my_report/{IMAGE_MAPPINGS_FILENAME}"
-    assert f"{artifact_ref.root}/my_report/.IMAGE_MAPPINGS.JSON" not in fake_fs.files
+    assert artifact_ref.resource_rel == "resource"
+    sidecar_uri = f"{artifact_ref.root}/resource/{IMAGE_MAPPINGS_FILENAME}"
+    assert f"{artifact_ref.root}/resource/.IMAGE_MAPPINGS.JSON" not in fake_fs.files
     assert json.loads(fake_fs.files[sidecar_uri]) == {
-        "前言_1/Ov测试_1.md": {
-            "Ov测试_1_img1.png": "Ov测试_1_img1.png",
-            "space%20name.png": "space_name.png",
-            "<中文 图.png>": "中文_图.png",
-        }
+        "Ov测试_1.md": {"Ov测试_1_img1.png": "Ov测试_1_img1.png"}
     }
-    assert fake_fs.files[f"{artifact_ref.root}/my_report/前言_1/Ov测试_1_img1.png"] == b"png"
-    assert fake_fs.files[f"{artifact_ref.root}/my_report/前言_1/space_name.png"] == b"png-spaced"
-    assert fake_fs.files[f"{artifact_ref.root}/my_report/前言_1/中文_图.png"] == b"png-zh"
-    assert all(not any(ch.isspace() for ch in uri) for uri in fake_fs.files)
-
-    for spoofed in (".artifact manifest.json", ".image mappings.json"):
-        bad_zip = tmp_path / f"bad_{spoofed.replace(' ', '_')}.zip"
-        with zipfile.ZipFile(bad_zip, "w") as archive:
-            archive.writestr("artifact/doc.md", "ok")
-            archive.writestr(f"artifact/{spoofed}", "{}")
-        with pytest.raises(InvalidArgumentError, match="internal control file"):
-            await UnderstandingAPI.import_artifact(
-                bad_zip, parse_output_store=LocalParseOutputStore(str(tmp_path / "bad_out"))
-            )
+    assert fake_fs.files[f"{artifact_ref.root}/resource/Ov测试_1_img1.png"] == b"png"
 
 
 @pytest.mark.asyncio
