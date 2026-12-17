@@ -8,6 +8,7 @@ import { safeError, opaqueRef } from '../logger.mjs';
 import { chatId, normalizeDwsMessage, messageId, normalizeMessage, parseChatId, parseMessageTarget } from './events.mjs';
 import { requestDingTalk, sendGroup } from './api.mjs';
 import { checkDws, downloadDwsMedia, DwsSubscription, queryDws, sendDws } from './dws.mjs';
+import { groupPresentation } from './folded-reply.mjs';
 import { DWS_MEDIA_TIMEOUT_MS } from './limits.mjs';
 import { pruneDwsMedia } from './media.mjs';
 import { loadPolicy } from './policy.mjs';
@@ -415,12 +416,15 @@ export class DingTalkClient {
     const file = content.type === 'file' ? content.path : null;
     if (file && !useDwsUser) throw new Error('DingTalk file delivery requires a DWS group with sendAs=user');
     if (this.config.dryRun) return { dry_run: true, chat_id: chat };
+    const { text, card } = groupPresentation(content, useDwsUser && this.policy.dwsGroups.includes(group));
     if (useDwsUser) {
       const state = this.state;
       const sending = sendDws(this.registry, this.policy.dws, {
-        group, message: file ? undefined : message, text: content.text, file, key,
+        group, message: file ? undefined : message, text, card, file, key,
         cwd: this.config.projectDir, timeoutMs: this.config.sendTimeoutMs ?? 30_000,
       }).then((id) => {
+        // Some card receipts identify only the card, not an IM message.
+        if (card && id?.card_biz_id) return { chat_id: chat, card_biz_id: id.card_biz_id };
         const encoded = messageId(group, id);
         if (state && this.state === state) {
           try {
@@ -429,17 +433,17 @@ export class DingTalkClient {
             this.logger.warn('dingtalk_dws_record_send_failed', { error: safeError(error) });
           }
         }
-        return encoded;
+        return { chat_id: chat, message_id: encoded };
       });
       this.dwsSends.set(sending, group);
       try {
-        return { chat_id: chat, message_id: await sending };
+        return await sending;
       } finally {
         this.dwsSends.delete(sending);
       }
     }
     const processQueryKey = await sendGroup({ group, robotCode: this.#credentials.robotCode,
-      text: content.text, timeoutMs: this.timeoutMs, token: await this.#accessToken() });
+      text, timeoutMs: this.timeoutMs, token: await this.#accessToken() });
     return { chat_id: chat, process_query_key: processQueryKey };
   }
 

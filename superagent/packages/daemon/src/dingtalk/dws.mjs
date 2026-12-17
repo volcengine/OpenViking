@@ -11,6 +11,7 @@ import { sanitizeNonArkChildEnv, terminateProcessTree } from '../process-utils.m
 import { safeError } from '../logger.mjs';
 import { applyDwsEnv } from '../dws-env.mjs';
 import { preparePrivateDirectory } from '../private-temp.mjs';
+import { sendCard } from './folded-reply.mjs';
 
 export const DWS_EVENT = 'user_im_message_receive_group';
 export const DWS_ALL_GROUPS = 'user_im_message_receive_group_all';
@@ -34,7 +35,7 @@ async function runDwsJson(registry, config, args, { timeoutMs, cwd, input, opera
     { timeoutMs, cwd, input, env: dwsEnv(config) });
   if (result.timedOut) throw new Error(`DingTalk DWS ${operation} timed out`);
   if (result.code !== 0) {
-    const detail = operation === 'query' ? '' : safeError(result.stderr?.trim() ?? '');
+    const detail = operation === 'query' || operation === 'card' ? '' : safeError(result.stderr?.trim() ?? '');
     throw new Error(`DingTalk DWS ${operation} failed (exit ${result.code})${detail ? `: ${detail}` : ''}`);
   }
   try {
@@ -269,7 +270,16 @@ export function markdownForDws(text) {
 
 // Reuse the Core action's idempotency key and the CLI's delivery receipt.
 // A failed or uncertain send is handed back to the existing Core Outbox.
-export async function sendDws(registry, config, { group, message, text, file, key, cwd, timeoutMs }) {
+export async function sendDws(registry, config, { group, message, text, card, file, key, cwd, timeoutMs }) {
+  if (card && !file && config.sendAs === 'user' && typeof key === 'string' && key.trim()) {
+    const deadline = Date.now() + timeoutMs;
+    const invoke = (args, input, remaining) => runDwsJson(registry, config, args,
+      { cwd, input, timeoutMs: remaining, operation: 'card' });
+    const id = await sendCard(invoke, { group, quote: message, card, deadline });
+    if (id) return id;
+    timeoutMs = deadline - Date.now();
+    if (timeoutMs <= 0) throw new Error('DingTalk card preview timed out before sending');
+  }
   const command = message ? '+messages-reply' : '+messages-send';
   const bodyArgs = message ? ['--message-id', message, '--content', '-', '--body-stdin']
     : file ? ['--file', path.basename(file)] : ['--markdown', '-', '--body-stdin'];
