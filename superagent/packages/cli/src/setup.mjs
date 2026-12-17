@@ -714,11 +714,11 @@ async function askMailboxes(ctx, state) {
 
 // The instance's on/off settings, under 其他设置, and what each is when the
 // manifest does not say. OpenViking memory has no switch here: OpenViking SuperAgent always
-// owns it (agents[].ovAutoRecall stays a config-file-only option).
-const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false, taskWorkerChoice: false });
+// owns it (agents[].ovAutoRecall stays a config-file-only option), and nor does
+// the per-task worker choice (agents[].taskWorkerChoice, on unless config.json
+// turns it off): a value already saved stays as written.
+const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false });
 // Switching one of these changes the model's policy: a new session.
-// taskWorkerChoice changes only task_create's fields, which the model gets
-// with its tools after the restart on save; its session stays.
 const POLICY_SWITCHES = new Set(['meetingNotes']);
 
 // The default listen levels setup offers; `smart` needs a judge backend.
@@ -884,14 +884,11 @@ const SWITCHES = () => [
   { key: 'meetingNotes', label: t('会议纪要入库', 'Meeting notes'),
     hint: t('你参加的飞书会议，智能纪要和文字记录存进 OpenViking；一台机器上只有一个实例能开',
       'the Feishu/Lark AI notes and transcripts of your meetings go into OpenViking; one instance per machine') },
-  { key: 'taskWorkerChoice', label: t('按任务指定模型', 'Per-task model'), workers: true,
-    hint: t('开：任务可按你点名换 Runtime、模型和档位（只认你本人），活很重或很轻时也会自己调模型和档位；关：都按 /worker 的设置跑',
-      'on: a task runs on the runtime, model or effort you name (only yours), and on a stronger or lighter model or effort when the work clearly calls for it; off: every task runs on the /worker settings') },
 ];
 
-// The switches an instance has: the per-task worker choice only where it runs
-// the workers scheduler, as a saved instance says (workers when it does not)
-// or as build() sets it for a new one.
+// The switches an instance has: one marked `workers` only where it runs the
+// workers scheduler, as a saved instance says (workers when it does not) or
+// as build() sets it for a new one.
 function switchesOf(state, current) {
   const workers = current ? (current.scheduler ?? 'workers') === 'workers' : WORKER_RUNTIMES.includes(state.runtime?.id);
   return SWITCHES().filter((entry) => !entry.workers || workers);

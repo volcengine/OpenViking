@@ -29,7 +29,7 @@ import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
-import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntime } from '../runtime-catalog.mjs';
+import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelEntries, staticModelRuntime } from '../runtime-catalog.mjs';
 import { updateListenFile } from '../listen-config.mjs';
 
 const NO_ACTION = 'No action was taken.';
@@ -275,6 +275,20 @@ export class ActionService {
   // runtime, model and effort. Off, its schema has none of them.
   choosesWorker() {
     return this.config.taskWorkerChoice === true && Boolean(this.tasks);
+  }
+
+  // An example of naming a task's worker for the owner (onboarding.mjs
+  // runtimeTip): the runtime new work runs on, or else one that can start
+  // here, with the first model it lists here or in the catalogue, as
+  // "codex+gpt-6.3-astra"; the runtime alone without a model, '' without one.
+  async workerChoiceExample() {
+    const here = this.taskRuntimes();
+    const runtime = here.includes(this.taskRuntime()) ? this.taskRuntime() : here[0];
+    if (!runtime) return '';
+    let listed = null;
+    try { listed = await this.taskModels(runtime); } catch { listed = null; }
+    const model = listed?.[0]?.id ?? staticModelEntries(runtime)[0]?.id ?? '';
+    return model ? `${runtime}+${model}` : runtime;
   }
 
   // What task_create says of that choice where it is on: when to make it, the
@@ -1960,7 +1974,9 @@ export class ActionService {
     const task = tasks.create({ rows: [row], title: SCAN_TITLE, note: this.onboarding.scanNote(said, { subject }), requester: senderLabel(event), runtime });
     this.onboarding.scanStarted(task.id);
     const text = typeof event?.content === 'string' ? event.content : '';
-    const lines = scanStartLines(text, { variant: this.onboarding.variant(), subject, messages: this.onboarding.readsChats(), taskChoice: this.choosesWorker() });
+    const taskChoice = this.choosesWorker();
+    const example = taskChoice ? await this.onboarding.findExample(() => this.workerChoiceExample()) : '';
+    const lines = scanStartLines(text, { variant: this.onboarding.variant(), subject, messages: this.onboarding.readsChats(), taskChoice, example });
     for (const [index, line] of lines.entries()) {
       await this.notifyOwnerForEvent(event, line, `onboarding-scan-${index + 1}`);
     }

@@ -222,7 +222,7 @@ describe('configuration safety', { concurrency: false }, () => {
   });
   it('lets a task choose its own worker only on an instance that turns it on', () => {
     setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', undefined);
-    assert.equal(getConfig().taskWorkerChoice, false);
+    assert.equal(getConfig().taskWorkerChoice, true);
     setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', 'true');
     assert.equal(getConfig().taskWorkerChoice, true);
     setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', 'false');

@@ -479,6 +479,11 @@ export class PersonalAgentDaemon {
         });
         // The onboarding scan nobody started, half an hour on.
         this.onboarding.watch((seq) => this.actions.startOnboardingScanAfterWait(seq));
+        // The example the onboarding's tip on what it runs on names: looked up
+        // now, while nothing waits on it (the tour's guide reads it).
+        if (this.onboarding.isOpen() && this.actions.choosesWorker()) {
+          void this.onboarding.findExample(() => this.actions.workerChoiceExample());
+        }
       }
       this.harness = new Harness({
         listen: new Listen({

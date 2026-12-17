@@ -71,27 +71,32 @@ export const SUBJECT_END = '<!-- /onboarding:subject -->';
 
 // runtimeTip tells the owner how to choose what the agent runs on: /runtime
 // (on Lark a card) for the router and the workers, and a task's own in plain
-// words only where the instance lets a task choose its worker
-// (agents[].taskWorkerChoice); elsewhere the router could not apply that
-// choice (actions/tools.mjs WORKER_CHOICE_OFF), so it says where to turn it on.
-export function runtimeTip({ english = false, taskChoice = false } = {}) {
+// words where the instance lets a task choose its worker
+// (agents[].taskWorkerChoice; off, the router could not apply that choice,
+// actions/tools.mjs WORKER_CHOICE_OFF). `example` names what runs here, as
+// "codex+gpt-6.3-astra" (ActionService.workerChoiceExample); none, none is given.
+export function runtimeTip({ english = false, taskChoice = false, example = '' } = {}) {
   if (english) {
-    return taskChoice
-      ? 'You can choose the agent and model I use in the foreground and in the background with /runtime, or name them for one piece of work in plain words, like "use codex+gpt6astra to look at this MR".'
-      : 'You can choose the agent and model I use in the foreground and in the background with /runtime. To name them for one piece of work in plain words (like "use codex+gpt6astra to look at this MR"), first turn on "Per-task model" under Other settings in ovsa setup.';
+    const base = 'You can choose the agent and model I use in the foreground and in the background with /runtime';
+    if (!taskChoice) return `${base}.`;
+    return example
+      ? `${base}, or name them for one piece of work in plain words, like "use ${example} to look at this MR".`
+      : `${base}, or name them for one piece of work in plain words.`;
   }
-  return taskChoice
-    ? '你可以通过 /runtime 来指定前后台使用的 agent 和模型，也可以用自然语言给某个任务指定，比如「用 codex+gpt6astra 看下这个 MR」'
-    : '你可以通过 /runtime 来指定前后台使用的 agent 和模型；想用自然语言给某个任务单独指定（比如「用 codex+gpt6astra 看下这个 MR」），先在 ovsa setup 的「其他设置」里打开「按任务指定模型」';
+  const base = '你可以通过 /runtime 来指定前后台使用的 agent 和模型';
+  if (!taskChoice) return base;
+  return example
+    ? `${base}，也可以用自然语言给某个任务指定，比如「用 ${example} 看下这个 MR」`
+    : `${base}，也可以用自然语言给某个任务单独指定`;
 }
 
 // What the owner is told when the reading starts, in the language of their
 // line (Chinese unless it has none), one message each: that it started (a Q&A
 // assistant names the subject, and chats only where it may read them), that
 // the owner can go on talking meanwhile, and runtimeTip.
-export function scanStartLines(text = '', { variant = 'colleague-scan', subject = '', messages = false, taskChoice = false } = {}) {
+export function scanStartLines(text = '', { variant = 'colleague-scan', subject = '', messages = false, taskChoice = false, example = '' } = {}) {
   const english = Boolean(text) && !/[㐀-鿿]/.test(text);
-  const tip = runtimeTip({ english, taskChoice });
+  const tip = runtimeTip({ english, taskChoice, example });
   if (variant === 'qa') {
     return english
       ? [`OK, I'm looking for the documents on ${subject}${messages ? ' and what your chats say about it' : ''}. It takes a few minutes; I'll come back with what I understood 👌`,
@@ -194,6 +199,23 @@ export class Onboarding {
     this.guides = new Map();
     this.watcher = null;
     this.starting = false;
+    // runtimeTip's example, null until findExample has looked.
+    this.example = null;
+  }
+
+  // The example runtimeTip names (ActionService.workerChoiceExample), looked
+  // up once: the daemon asks at start while onboarding is open, so that the
+  // tour's guide, read on each owner line, can name it; '' when none is found.
+  async findExample(find) {
+    if (this.example === null) {
+      try { this.example = String((await find()) ?? ''); } catch { this.example = ''; }
+    }
+    return this.example;
+  }
+
+  // runtimeTip for this instance, in Chinese like the guides' lines.
+  tip() {
+    return runtimeTip({ taskChoice: this.config.taskWorkerChoice === true, example: this.example ?? '' });
   }
 
   state() {
@@ -384,7 +406,9 @@ export class Onboarding {
 
   guide() {
     const variant = this.variant();
-    if (this.guides.has(variant)) return this.guides.get(variant);
+    // The tour's tip on what it runs on goes in fresh: its example may be
+    // found after the guide is first read.
+    if (this.guides.has(variant)) return this.guides.get(variant).replaceAll('{{RUNTIME_TIP}}', this.tip());
     const dir = this.config.promptDir || DEFAULT_PROMPT_DIR;
     const text = normalizePolicyText(fs.readFileSync(path.join(dir, VARIANTS[variant].guide), 'utf8')).replace(/<!--[\s\S]*?-->\n?/g, '');
     const botOnly = this.config.larkMessageAccess === 'bot';
@@ -394,13 +418,11 @@ export class Onboarding {
         : '')
       // The tour's tip on letting it read their chats, for an owner who can.
       .replace(/^.*\{\{CHAT_READING\}\}.*(?:\n|$)/gm, (line) => (botOnly ? '' : line.replace('{{CHAT_READING}}', '')))
-      // The tour's tip on what it runs on, in Chinese like the guide's lines.
-      .replaceAll('{{RUNTIME_TIP}}', runtimeTip({ taskChoice: this.config.taskWorkerChoice === true }))
       .replaceAll('{{QA_CHATS}}', this.readsChats()
         ? 'and in their chats only the messages about it (they let you read their chats at setup)'
         : 'and no chat messages: they did not let you read their chats at setup')
       .trim();
     this.guides.set(variant, guide);
-    return guide;
+    return guide.replaceAll('{{RUNTIME_TIP}}', this.tip());
   }
 }

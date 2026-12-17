@@ -2552,14 +2552,34 @@ describe('workers scheduler', () => {
     assert.match((await call('task_list', {})).text, /t2 /, 'the router still sees every task');
   });
 
-  it('onboarding_scan\'s third line offers a task\'s own choice of what it runs on only where the instance lets a task choose', async (t) => {
+  it('gives an example of naming a task\'s worker from what runs here: the workers\' runtime and the first model it lists', async (t) => {
+    const { service, store, workspace } = setup(t, { scheduler: 'workers', taskWorkerChoice: true });
+    const codex = async (id) => (id === 'codex' ? [{ id: 'gpt-6.3-astra', efforts: [] }, { id: 'gpt-6.2-astra', efforts: [] }] : null);
+    attachTasks(service, store, workspace, 'codex', { models: codex });
+    assert.equal(await service.workerChoiceExample(), 'codex+gpt-6.3-astra');
+    // Claude Code lists no models here: the catalogue's own names.
+    attachTasks(service, store, workspace, 'claude');
+    assert.equal(await service.workerChoiceExample(), 'claude+sonnet');
+    // A list that cannot be read, and no catalogue names: the runtime alone.
+    attachTasks(service, store, workspace, 'codex', { models: async () => { throw new Error('unreadable'); } });
+    assert.equal(await service.workerChoiceExample(), 'codex');
+    // A runtime that cannot start here gives way to one that can.
+    attachTasks(service, store, workspace, 'qoder', { supports: (id) => ['pi', 'qoder'].includes(id), available: (id) => id !== 'qoder' });
+    assert.equal(await service.workerChoiceExample(), 'pi');
+    // Nothing runs here: no example.
+    attachTasks(service, store, workspace, 'pi', { supports: () => false });
+    assert.equal(await service.workerChoiceExample(), '');
+  });
+
+  it('onboarding_scan\'s third line offers a task\'s own choice where the instance lets a task choose, with an example of what runs here', async (t) => {
     const { service, store, workspace, call, connectors } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', taskWorkerChoice: true });
-    attachTasks(service, store, workspace);
+    attachTasks(service, store, workspace, 'codex', { models: async (id) => (id === 'codex' ? [{ id: 'gpt-6.3-astra', efforts: [] }] : null) });
     service.onboarding = new Onboarding({ store, config: service.config });
     store.setMetaJson('onboarding', { status: 'open', created_at: Date.now() });
     store.ingest(chatEvent({ messageId: 'om_ownerYes654321', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: '好' }));
     await call('onboarding_scan', { decision_id: 'message:om_ownerYes654321' });
-    assert.deepEqual(connectors.calls.map(({ input }) => input.content.text), [...scanStartLines('好').slice(0, 2), runtimeTip({ taskChoice: true })]);
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content.text),
+      [...scanStartLines('好').slice(0, 2), runtimeTip({ taskChoice: true, example: 'codex+gpt-6.3-astra' })]);
   });
 
   it('onboarding_scan starts the reading once, as a task on the owner\'s line, and the daemon tells the owner', async (t) => {
