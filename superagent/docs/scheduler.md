@@ -674,8 +674,12 @@ delivery, its outbox row, which is what `task_list` and `/tasks` show.
 per-group allowlist or group-details lookup. The old preview setting `OV_SUPERAGENT_TASK_PROGRESS_GROUPS` does not enable it.
 
 The default interval is 300,000 ms (`OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS`, 60,000–86,400,000), measured from the
-start of a worker turn. A tick with no new, scope-checked `public_progress` does nothing. If there is a candidate and the
-Router is idle with no inputs waiting, it gets a review turn. It publishes only a materially new, shareable finding,
+start of a worker turn. A tick with no new, scope-checked `public_progress` queues one in-memory self-check for the worker,
+delivered by `task_check` and the worker hooks as `[task progress check]` (`data.count` remains 0). It is not a new user
+request, does not wake an idle worker, is not persisted across a restart and never prevents a worker from settling. New
+user inputs take precedence over it. A candidate submitted after a check enters that tick's review immediately; each tick
+admits at most one review. If there is a candidate and the Router is idle with no inputs waiting, it gets a review turn.
+It publishes only a materially new, shareable finding,
 verified milestone or blocker that helps the requester make a decision or take action before the final answer. Minor changes, routine activity, elapsed time and reworded
 updates do not count. No approval means no message, and there is no heartbeat fallback. If the Router is busy, a later
 tick can offer the still-current checkpoint; reviews are never queued or replayed.
@@ -685,11 +689,14 @@ thread. Set `separate-thread` to post the first approved **group** update as a n
 thread on later ticks of the same worker turn. If the first send might have landed but its root cannot be confirmed, further
 updates for that turn are skipped. Direct chats always use the original reply route. The final report's route does not change.
 
-The worker can submit `public_progress` with `task_report(state="progress")` when prompted. It must be safe to share even
-outside the organization. Only that text can be approved, never the internal `summary` or `draft`. Routing notes, memory
-leads and earlier task context are background for the worker. Following another task does not suppress progress; use
-only shareable findings about the current request. The review does not include the earlier task or its artifacts.
-Workers with cross-scope or unverifiable inputs do not produce eligible candidates.
+With an explicit progress brief or self-check, the worker should promptly submit a materially new, verified `public_progress`
+with `task_report(state="progress")` when it would help the requester decide or act before the final answer, then continue
+working and finish with the normal final report. If there is no new checkpoint, or it is not safe to share, leave
+`public_progress` out and stay silent; elapsed time and routine activity alone are not a checkpoint. The candidate must be
+safe to share even outside the organization. Only that text can be approved, never the internal `summary` or `draft`.
+Routing notes, memory leads and earlier task context are background for the worker. Following another task does not
+suppress progress; use only shareable findings about the current request. The review does not include the earlier task or
+its artifacts. Workers with cross-scope or unverifiable inputs do not produce eligible candidates.
 
 The scope check includes earlier rounds because a reopened task can carry their context forward. Reopening the same task
 in another chat or topic, including another topic in the same group, suppresses progress updates even when every new

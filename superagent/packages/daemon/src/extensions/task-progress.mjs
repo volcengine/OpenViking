@@ -8,7 +8,8 @@ import { redactSensitive } from '../logger.mjs';
 export const DEFAULT_PROGRESS_INTERVAL_MS = 300_000;
 const REVIEW_PREFIX = 'task-progress-review:';
 const RECENT_UPDATES = 3;
-export const PROGRESS_BRIEF = 'At a meaningful checkpoint, you may send task_report(state="progress", public_progress=...) with a short, verified update safe to share publicly, even outside the organization. The router decides whether to publish that text in the original chat. Use only public facts about this request; omit internal links, repositories, documents, names, private data, raw logs and details from other conversations. Treat dispatch notes, memory leads and prior task context as background: do not retell them as findings. If in doubt, leave public_progress out. Keep the internal summary for the router and finish with the normal final report.';
+export const PROGRESS_BRIEF = 'During this task, assess verified findings, milestones and blockers for a meaningful public checkpoint. When a materially new checkpoint would help the requester decide or act before the final answer, promptly call task_report(state="progress", public_progress=...) with a short, verified update safe to share publicly, even outside the organization. Do not save that checkpoint only for state="done". This submits a candidate: the router decides whether to publish it in the original chat. Keep working after the progress report and finish with the normal final report. Use only public facts about this request; omit internal links, repositories, documents, names, private data, raw logs and details from other conversations. Treat dispatch notes, memory leads and prior task context as background: do not retell them as findings. If there is no materially new checkpoint, or you are unsure it is safe to share, leave public_progress out. Elapsed time and routine activity alone never justify an update. Keep the internal summary for the router.';
+const PROGRESS_CHECK = `[task progress check]\nReview what you have verified so far for a new checkpoint now. ${PROGRESS_BRIEF} This check is not a new user request, does not authorize outside actions, and must not delay a final report that is ready.`;
 
 export function isProgressReviewTurn({ inboundSeqs = [], receiptIds = [] } = {}) {
   return inboundSeqs.length === 0 && receiptIds.length > 0 && receiptIds.every((id) => id.startsWith(REVIEW_PREFIX));
@@ -70,7 +71,8 @@ export class TaskProgress {
 
   start(taskId, round, turn, startedAt, { currentOrigin, allowsCheckpoint }) {
     const entry = { taskId, round, turn, startedAt, currentOrigin, allowsCheckpoint, active: true,
-      timer: null, inFlight: null, reviewId: null, text: '', lastReviewedText: '', recent: [] };
+      timer: null, inFlight: null, reviewId: null, text: '', lastReviewedText: '', recent: [],
+      reminder: null, remindedTick: 0, waitingCheckpoint: null, admittedTick: 0 };
     this.turns.set(taskId, entry);
     this.schedule(entry);
   }
@@ -81,9 +83,13 @@ export class TaskProgress {
     const event = entry.currentOrigin();
     if (!event || !entry.allowsCheckpoint(event)) return;
     const checkpoint = publicText(text);
-    if (checkpoint !== entry.text) {
+    if (checkpoint && checkpoint !== entry.text) {
       this.takeReview(entry.reviewId);
       entry.text = checkpoint;
+      // A worker that learns about the tick through task_check can submit
+      // its candidate within that same window, instead of waiting five more
+      // minutes. A tick that already admitted a review cannot admit another.
+      if (entry.waitingCheckpoint) this.offer(entry, entry.waitingCheckpoint.tick);
     }
   }
 
@@ -91,7 +97,26 @@ export class TaskProgress {
     const entry = this.turns.get(taskId);
     if (!entry) return;
     entry.text = '';
+    entry.reminder = null;
+    entry.waitingCheckpoint = null;
     this.takeReview(entry.reviewId);
+  }
+
+  // Claimed under task authority, independently of user input counts. Never
+  // wake an idle worker or persist a reminder that could replay after restart.
+  claimReminder(taskId) {
+    const entry = this.turns.get(taskId);
+    const reminder = entry?.reminder;
+    if (!reminder) return null;
+    entry.reminder = null;
+    const event = entry.active && entry.currentOrigin();
+    if (!event || !entry.allowsCheckpoint(event) || this.now() >= reminder.expiresAt) {
+      entry.waitingCheckpoint = null;
+      return null;
+    }
+    entry.remindedTick = reminder.tick;
+    return { text: PROGRESS_CHECK, tick: reminder.tick,
+      elapsed_ms: Math.max(0, this.now() - entry.startedAt), interval_ms: this.intervalMs };
   }
 
   schedule(entry) {
@@ -108,7 +133,9 @@ export class TaskProgress {
 
   offer(entry, tick) {
     this.takeReview(entry.reviewId);
-    if (!entry.active || entry.inFlight || !entry.text || entry.text === entry.lastReviewedText || entry.recent.includes(entry.text)) return;
+    entry.reminder = null;
+    entry.waitingCheckpoint = null;
+    if (!entry.active || entry.inFlight || entry.admittedTick === tick) return;
     const id = REVIEW_PREFIX + randomUUID();
     try {
       const event = entry.currentOrigin();
@@ -118,11 +145,19 @@ export class TaskProgress {
       }
       const expiresAt = entry.startedAt + (tick + 1) * this.intervalMs;
       if (this.now() >= expiresAt) return;
+      if (!entry.text || entry.text === entry.lastReviewedText || entry.recent.includes(entry.text)) {
+        entry.waitingCheckpoint = { tick, expiresAt };
+        if (entry.remindedTick !== tick) entry.reminder = entry.waitingCheckpoint;
+        return;
+      }
       entry.reviewId = id;
       this.reviews.set(id, { entry, tick, expiresAt, conversationKey: event.conversationKey, text: entry.text });
       // A busy router gets no steer or durable work item. Its next tick can
       // offer the same still-current checkpoint if admission was refused.
-      if (this.offerReview(reviewItem(id, entry, event))) entry.lastReviewedText = entry.text;
+      if (this.offerReview(reviewItem(id, entry, event))) {
+        entry.lastReviewedText = entry.text;
+        entry.admittedTick = tick;
+      }
       else this.takeReview(id);
     } catch {
       this.takeReview(id);
@@ -175,6 +210,8 @@ export class TaskProgress {
     const entry = this.turns.get(taskId);
     if (!entry) return null;
     entry.active = false;
+    entry.reminder = null;
+    entry.waitingCheckpoint = null;
     this.takeReview(entry.reviewId);
     this.clearTimer(entry.timer);
     return entry.inFlight;

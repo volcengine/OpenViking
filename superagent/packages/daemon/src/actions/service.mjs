@@ -459,8 +459,16 @@ export class ActionService {
   }
 
   async taskCheck(_input, caller) {
-    const rows = this.requireTasks().check(caller.task);
-    if (rows.length === 0) return { text: 'No new inputs for your task.', data: { count: 0 } };
+    const tasks = this.requireTasks();
+    const rows = tasks.check(caller.task);
+    if (rows.length === 0) {
+      const reminder = tasks.progress?.claimReminder(caller.task);
+      if (reminder) {
+        const { text, ...check } = reminder;
+        return { text, data: { count: 0, progress_check: check } };
+      }
+      return { text: 'No new inputs for your task.', data: { count: 0 } };
+    }
     const text = rows.map((row) => (row.role === 'owner' ? row.text : `[context] ${row.text}`)).join('\n');
     return { text: `New inputs for your task, oldest first:\n${text}`, data: { count: rows.length } };
   }
