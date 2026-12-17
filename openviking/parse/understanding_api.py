@@ -54,7 +54,10 @@ from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.internal_names import WEBDAV_RESERVED_FILENAMES, is_storage_internal_name
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.utils.content_hash import content_md5
-from openviking.utils.path_safety import sanitize_relative_viking_path
+from openviking.utils.path_safety import (
+    normalize_storage_path_segments,
+    sanitize_relative_viking_path,
+)
 from openviking.utils.zip_safe import (
     iter_safe_zip_members,
     normalize_zip_filenames,
@@ -1009,11 +1012,14 @@ class UnderstandingAPI(BaseParser):
             has_content = False
             for rel_path, member in iter_safe_zip_members(zf):
                 for index, part in enumerate(rel_path.parts):
-                    name = part.strip().casefold()
-                    if (
+                    raw_name = part.strip().casefold()
+                    normalized_name = normalize_storage_path_segments(part).casefold()
+                    if any(
                         name in _ARTIFACT_CONTROL_NAMES
                         or is_storage_internal_name(name)
                         or (name == IMAGE_MAPPINGS_FILENAME and index < len(rel_path.parts) - 1)
+                        or (name == IMAGE_MAPPINGS_FILENAME and raw_name != IMAGE_MAPPINGS_FILENAME)
+                        for name in (raw_name, normalized_name)
                     ):
                         raise ValueError(f"ZIP contains an internal control file: {rel_path}")
                 if (
