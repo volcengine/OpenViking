@@ -805,8 +805,6 @@ For `semantic_and_vectors`, a memory directory removes records whose content is 
 
 For `resource` and `skill`, `semantic_and_vectors` refreshes directory/file semantic artifacts, including `.abstract.md` and `.overview.md`. For `memory`, it rebuilds the current persisted memory subtree semantics and vectors.
 
-Resource text files share summary failure handling with `add_resource`: if the summary model fails but the body is readable, decodable, and nonempty, the body is submitted for embedding. Terminal task `warnings` identify the URI and normalized error reason. This reports summary degradation, not successful vector persistence; embedding write errors still fail normally. Unavailable bodies and non-text files do not use this fallback. An existing summary is retained only when its MD5 matches the current body; otherwise the abstract stays empty. A later `semantic_and_vectors` reindex repairs empty abstracts without `force=true`. Skill and synchronous content-write failure behavior is unchanged.
-
 Both resource/skill modes share one persisted-content scan and one lightweight vector-record read. Each source is read once and reused during later processing. `force=true` bypasses fingerprint equality but still performs completeness and scope checks.
 
 For a resource/skill directory, `recursive=false` limits both modes to the target directory's own L0/L1 records. Direct children are used only to aggregate the target directory; they are not scanned or rebuilt. Namespace reindex requires `recursive=true` and uses stored descriptions to rebuild a namespace directory’s own L0/L1 records. Memory remains on the existing reindex path.

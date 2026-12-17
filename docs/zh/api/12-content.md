@@ -805,8 +805,6 @@ memory 目录 L0/L1 分别要求有效且非空的 `.abstract.md`/`.overview.md`
 
 对于 `resource` 和 `skill`，`semantic_and_vectors` 会刷新目录/文件语义产物，包括 `.abstract.md` 和 `.overview.md`。对于 `memory`，它会重建当前已持久化 memory 子树的语义和向量。
 
-resource 文本文件与 `add_resource` 共用摘要失败处理：摘要模型报错但正文可读取、解码且非空时，使用正文提交 embedding。任务终态的 `warnings` 会记录文件 URI 和标准化错误原因；这表示摘要降级，不保证后续 embedding 写入成功，写入失败仍按失败处理。正文不可用或非文本文件不采用此回退。已有摘要仅在与当前正文 MD5 一致时保留，否则摘要留空；后续 `semantic_and_vectors` reindex 会继续修复空摘要，无需 `force=true`。Skill 和同步 content write 保持原有失败语义。
-
 resource/skill 的两种模式共用一次正式内容扫描和一次轻量向量记录读取。每个来源只读取一次，并在后续处理中复用。`force=true` 会跳过指纹相等判断并重新处理范围内全部可用 level；完整性检查仍然执行。
 
 对 resource/skill 目录设置 `recursive=false` 时，两种模式都只处理目标目录自身的 L0/L1。直接子项只用于聚合目标目录，不会被扫描或重建。namespace 重建按子树执行，使用目录中已有的摘要和概览补建命名空间根目录的 L0/L1，并要求 `recursive=true`。memory 仍使用原有 reindex 链路。
