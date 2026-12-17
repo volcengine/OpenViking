@@ -75,19 +75,24 @@ export const SUBJECT_END = '<!-- /onboarding:subject -->';
 // (agents[].taskWorkerChoice; off, the router could not apply that choice,
 // actions/tools.mjs WORKER_CHOICE_OFF). `example` names what runs here, as
 // "codex+gpt-6.3-astra" (ActionService.workerChoiceExample); none, none is given.
+// With the choice it also says what the router does with it
+// (ActionService.workerChoiceNote): only the owner's request chooses, and on
+// the owner's work clearly heavy or light it picks the model and effort.
 export function runtimeTip({ english = false, taskChoice = false, example = '' } = {}) {
   if (english) {
     const base = 'You can choose the agent and model I use in the foreground and in the background with /runtime';
     if (!taskChoice) return `${base}.`;
-    return example
+    const named = example
       ? `${base}, or name them for one piece of work in plain words, like "use ${example} to look at this MR".`
       : `${base}, or name them for one piece of work in plain words.`;
+    return `${named} Only your own naming counts; when work you give me is clearly heavy or light, I also adjust its model and effort myself.`;
   }
   const base = '你可以通过 /runtime 来指定前后台使用的 agent 和模型';
   if (!taskChoice) return base;
-  return example
+  const named = example
     ? `${base}，也可以用自然语言给某个任务指定，比如「用 ${example} 看下这个 MR」`
     : `${base}，也可以用自然语言给某个任务单独指定`;
+  return `${named}。这种点名只认你本人；你交的活很重或很轻时，我也会自己调模型和档位`;
 }
 
 // What the owner is told when the reading starts, in the language of their

@@ -268,17 +268,21 @@ describe('onboarding', () => {
     assert.match(scanStartLines('负责 OpenViking', { variant: 'qa', subject: 'OpenViking' })[1], /\/tasks/);
     // A third message: how to choose what it runs on. A task's own choice in
     // plain words where the instance lets a task choose its worker, with an
-    // example of what runs here when one is found.
+    // example of what runs here when one is found, and what setup's switch
+    // used to say: only the owner's choice counts, and work clearly heavy or
+    // light gets its model and effort from the router (service.mjs
+    // workerChoiceNote).
     assert.equal(scanStartLines('好').length, 3);
     assert.equal(scanStartLines('好')[2], '你可以通过 /runtime 来指定前后台使用的 agent 和模型');
     assert.equal(scanStartLines('好', { taskChoice: true, example: 'codex+gpt-6.3-astra' })[2],
-      '你可以通过 /runtime 来指定前后台使用的 agent 和模型，也可以用自然语言给某个任务指定，比如「用 codex+gpt-6.3-astra 看下这个 MR」');
-    assert.equal(scanStartLines('好', { taskChoice: true })[2], '你可以通过 /runtime 来指定前后台使用的 agent 和模型，也可以用自然语言给某个任务单独指定');
+      '你可以通过 /runtime 来指定前后台使用的 agent 和模型，也可以用自然语言给某个任务指定，比如「用 codex+gpt-6.3-astra 看下这个 MR」。这种点名只认你本人；你交的活很重或很轻时，我也会自己调模型和档位');
+    assert.equal(scanStartLines('好', { taskChoice: true })[2],
+      '你可以通过 /runtime 来指定前后台使用的 agent 和模型，也可以用自然语言给某个任务单独指定。这种点名只认你本人；你交的活很重或很轻时，我也会自己调模型和档位');
     assert.equal(scanStartLines('负责 OpenViking', { variant: 'qa', subject: 'OpenViking' })[2], runtimeTip());
     assert.equal(scanStartLines('sure, go ahead', { taskChoice: true, example: 'claude+opus' })[2],
-      'You can choose the agent and model I use in the foreground and in the background with /runtime, or name them for one piece of work in plain words, like "use claude+opus to look at this MR".');
+      'You can choose the agent and model I use in the foreground and in the background with /runtime, or name them for one piece of work in plain words, like "use claude+opus to look at this MR". Only your own naming counts; when work you give me is clearly heavy or light, I also adjust its model and effort myself.');
     assert.equal(scanStartLines('sure, go ahead', { taskChoice: true })[2],
-      'You can choose the agent and model I use in the foreground and in the background with /runtime, or name them for one piece of work in plain words.');
+      'You can choose the agent and model I use in the foreground and in the background with /runtime, or name them for one piece of work in plain words. Only your own naming counts; when work you give me is clearly heavy or light, I also adjust its model and effort myself.');
     assert.equal(scanStartLines('sure, go ahead')[2], 'You can choose the agent and model I use in the foreground and in the background with /runtime.');
   });
 
