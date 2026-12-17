@@ -39,7 +39,7 @@ from openviking.service.task.domain import (
     TaskStatus,
     WorkState,
 )
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
@@ -558,7 +558,7 @@ async def test_legacy_task_work_settlement(
     store = (
         SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db")})
         if task_store == "sqlite"
-        else PersistentTaskStore(_FakeAgfs())
+        else FileTaskWorkStore(_FakeAgfs())
     )
     tracker = TaskTracker(store)
     await tracker.load()
@@ -1439,8 +1439,8 @@ async def test_duplicate_start_reuses_exact_snapshots_and_plan(setup, registered
 
 async def test_start_resumes_durable_checkpoint_despite_stale_cache(setup):
     files = _FakeAgfs()
-    reader = setup.tracker._store = PersistentTaskStore(files)
-    writer = PersistentTaskStore(files)
+    reader = setup.tracker._store = FileTaskWorkStore(files)
+    writer = FileTaskWorkStore(files)
     task = make_task(setup)
     owner = {"account_id": task.account_id, "user_id": task.user_id}
     task.auth = {"compile_execution": {"phase": "running"}}
@@ -1481,7 +1481,7 @@ async def test_cleanup_checks_owner_then_executor_task(setup, registered):
     setup.lifecycle.keep_success_runs = 0
     record, name, _ = registered
     task = make_task(setup, compile_name=name, record=record, user_id="bob")
-    tasks = setup.tracker._store = PersistentTaskStore(_FakeAgfs())
+    tasks = setup.tracker._store = FileTaskWorkStore(_FakeAgfs())
     task.status = TaskStatus.RUNNING
     await tasks.create(task)
     run = dict(new_run(task), status="completed", finished_at=100)
@@ -2197,7 +2197,7 @@ async def test_rollback_lock_exhaustion_fails_task(setup, registered, monkeypatc
     cancelled = conflict == "cancelled"
     template = make_task(setup) if cancelled else registered[2]
     owner = {"account_id": template.account_id, "user_id": template.user_id}
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     for module in ("task.tracker", "external_task.service"):
         monkeypatch.setattr(f"openviking.service.{module}.get_task_tracker", lambda: tracker)
     task = await tracker.create("compile", task_id=template.task_id, meta=template.meta, **owner)

@@ -44,7 +44,7 @@ from openviking.service.task.domain import (
     summarize_works,
 )
 from openviking.service.task.events import TaskEventHistory, append_task_event
-from openviking.service.task.store import (
+from openviking.service.task.store_base import (
     DeleteTasksResult,
     QueueWorkCounts,
     StoreOperationCode,

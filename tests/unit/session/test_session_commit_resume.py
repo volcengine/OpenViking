@@ -10,7 +10,7 @@ import pytest
 
 from openviking.message import Message, TextPart, ToolPart
 from openviking.pyagfs.exceptions import AGFSConnectionError
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskStatus, TaskTracker, set_task_tracker
 from openviking.session.memory_policy import MemoryPolicy
 from openviking.session.session import Session, SessionMeta
@@ -51,7 +51,7 @@ def test_legacy_queued_work_keeps_old_default_without_migrating_user_policy():
     assert message.memory_policy["memory_types"] == policy["memory_types"]
 
 
-class _TaskStore(PersistentTaskStore):
+class _TaskStore(FileTaskWorkStore):
     def __init__(self):
         super().__init__(_FakeAgfs())
 

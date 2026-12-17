@@ -2918,7 +2918,7 @@ Runtime 默认值为 300 秒；Redis MySQL Account Store 要求该值为正整�
 
 任务跟踪器记录异步任务状态，适用于返回 `task_id` 的接口（任务类型包括 `session_commit`、`add_resource`、`add_skill`、`admin_reindex`）。Task 记录写入 AGFS，共享同一持久化存储的实例可以查询同一个 `task_id`，任务历史可在重启后访问，但仍受保留清理策略影响。使用 `memory` 文件存储后端时，记录不能跨进程重启保留。
 
-无需配置 `storage.task_tracker`。如果旧配置里仍包含 `storage.task_tracker`，OpenViking 会记录 warning 并忽略它。
+Task 存储后端通过 `storage.task_store` 或共享的 `storage.meta_store` 选择。
 
 Task 记录文件位于所属账号的系统目录：
 

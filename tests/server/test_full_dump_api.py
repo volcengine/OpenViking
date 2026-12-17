@@ -19,7 +19,7 @@ from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.pack import full_dump as full_dump_tasks
 from openviking.service.pack import tasks as pack_tasks
 from openviking.service.task.domain import TaskRecord, TaskStatus
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
 from openviking.service.task.work_index import prepare_task_payload
 from openviking.storage.viking_fs import VikingFS
@@ -118,7 +118,7 @@ async def test_full_backup_requires_config():
 async def test_full_backup_task_download_and_expiry(tmp_path, monkeypatch):
     vfs = VikingFS(agfs=MockLocalAGFS(root_path=tmp_path / "store"))
     monkeypatch.setattr("openviking.server.temp_upload_store.get_viking_fs", lambda: vfs)
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     monkeypatch.setattr(pack_tasks, "get_task_tracker", lambda: tracker)
     queued = []
 

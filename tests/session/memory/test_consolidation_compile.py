@@ -16,7 +16,7 @@ from openviking.service.compile.memory import (
     _peer_id_from_memory_uri,
 )
 from openviking.service.compile.service import MEMORY_COMPILE_SKILL, CompileRequest
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskStatus, TaskTracker
 from openviking.service.task.work_index import get_task_context
 from openviking.session.memory.consolidation_context_provider import (
@@ -168,7 +168,7 @@ async def test_root_compile_creates_one_task_and_one_loop(monkeypatch, language_
     language_config.output_language_override = "en"
     vlm = SimpleNamespace(model="test", get_completion_async=AsyncMock(return_value="sdk.commit()"))
     language_config.vlm = SimpleNamespace(get_vlm_instance=lambda: vlm)
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     monkeypatch.setattr("openviking.service.compile.memory.get_task_tracker", lambda: tracker)
     uris = [
         f"{target}/entities/person/alice.md",
@@ -762,7 +762,7 @@ async def test_compile_task_apply_outcomes(
     language_config.output_language_override = "en"
     language_config.vlm = SimpleNamespace(get_vlm_instance=lambda: SimpleNamespace(model="test"))
     ctx = _ctx()
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     task = await tracker.create("compile", account_id=ctx.account_id, user_id=ctx.user.user_id)
     monkeypatch.setattr("openviking.service.compile.memory.get_task_tracker", lambda: tracker)
     monkeypatch.setattr(
@@ -883,7 +883,7 @@ async def test_compile_task_apply_outcomes(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("memory_type", [None, "entities"])
 async def test_cancel_running_compile_interrupts_before_memory_write(monkeypatch, memory_type):
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     ctx = _ctx()
     task = await tracker.create(
         "compile",
