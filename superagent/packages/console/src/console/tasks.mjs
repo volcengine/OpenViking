@@ -134,6 +134,13 @@ export function readTask(agent, taskId) {
         settledAt: report.settled_at_ms ?? null,
       })),
       finalReport: finalReport ? { state: finalReport.state, draft: clip(finalReport.draft, 6_000), at: finalReport.created_at_ms } : null,
+      origin: task.origin_instance && task.origin_chat ? {
+        connector: task.origin_instance,
+        chat: task.origin_chat,
+        thread: task.origin_thread || null,
+        seq: task.origin_seq ?? null,
+        at: task.created_at_ms ?? null,
+      } : null,
       timeline,
       hasSession: Boolean(taskSessionId(reader, task)),
     };

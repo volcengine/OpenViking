@@ -233,9 +233,9 @@ function summarizeCluster(items, nextBot) {
   };
 }
 
-export function flowFingerprint(entries) {
+export function flowFingerprint(entries, tasks = null) {
   if (!Array.isArray(entries)) return '';
-  return JSON.stringify(entries.map((item) => {
+  const entrySig = entries.map((item) => {
     if (item.source === 'outbox') {
       return [
         'out',
@@ -243,6 +243,7 @@ export function flowFingerprint(entries) {
         item.inboundSeq ?? null,
         item.status ?? null,
         item.at ?? null,
+        item.reportTasks ?? [],
         item.content?.text ?? '',
       ];
     }
@@ -257,9 +258,23 @@ export function flowFingerprint(entries) {
       Boolean(item.missingDecision),
       item.listen ?? null,
       item.workers ?? [],
+      item.workerLinks ?? [],
       item.content?.text ?? '',
     ];
-  }));
+  });
+  if (!tasks || typeof tasks !== 'object') return JSON.stringify(entrySig);
+  const taskEntries = (tasks instanceof Map ? [...tasks.entries()] : Object.entries(tasks))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, task]) => [
+      id,
+      task?.status ?? null,
+      task?.rounds ?? null,
+      task?.turns ?? null,
+      task?.endedAt ?? null,
+      task?.updatedAt ?? null,
+      task?.parentId ?? null,
+    ]);
+  return JSON.stringify([entrySig, taskEntries]);
 }
 
 export function scopesFingerprint(scopes) {
