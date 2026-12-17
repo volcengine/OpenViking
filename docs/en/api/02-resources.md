@@ -766,13 +766,11 @@ This endpoint uploads a local file into temporary server-managed storage and ret
 | telemetry | bool | No | False | Whether to return telemetry data |
 | upload_mode | string | No | `"local"` | Temporary upload mode. `local` keeps the existing single-node behavior. `shared` uploads to shared temporary storage for distributed deployments. |
 
-ROOT uploads require `upload_mode=shared` (or a shared server default).
-Only the ROOT uploader can consume them through full restore; ordinary callers
-cannot use ROOT uploads.
+ROOT identities, including the default dev identity, can use ordinary local or shared uploads.
 
 Notes:
 
-- Full restore uploads can only be consumed by the uploading ROOT identity for [full restore](14-ovpack.md#full-dump-root-only); ordinary imports cannot consume them.
+- For [full restore](14-ovpack.md#full-dump-root-only), upload through the dedicated ROOT endpoint `/api/v1/admin/full-restore/upload` instead.
 - The default is `local`, so existing clients keep the original behavior unless they explicitly opt into `shared`.
 - Use `upload_mode=shared` only when you explicitly want distributed shared temporary uploads.
 - `shared` mode returns a `temp_file_id` in the `shared_<upload_id>` form. The same account can consume it repeatedly while it remains available.

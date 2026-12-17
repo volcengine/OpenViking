@@ -11,8 +11,10 @@ derived relations. Existing target API keys and target-only identities survive;
 saved accounts' content scopes, settings and MCP documents are replaced. Dumps may
 contain secrets from settings and MCP connections; protect them like source storage.
 
-Full mode uses the same upload, download, backup and restore endpoints as account
-bundles, and requires ROOT. Both full submissions return HTTP 202 with
+Full backup uses `/api/v1/admin/full-backup`, and full restore uses
+`/api/v1/admin/full-restore`, with inputs uploaded through
+`/api/v1/admin/full-restore/upload`. These endpoints require ROOT. Full dumps share
+the download endpoints with account bundles. Both full submissions return HTTP 202 with
 `{"status":"ok","result":{"task_id":"…","status":"accepted"}}`. Query the task
 explicitly; full submission never waits for execution.
 
@@ -27,7 +29,7 @@ rejected with HTTP 400; `wait=false` and `include_vectors=true` are accepted.
 | GET | `/api/v1/pack/download/{task_id}` | For account bundles and full dumps, `result.files`: ordered entries with `path`, `size`, `sha256`, `download_path`; single-file account backups retain their byte response |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | The account `manifest.json` or full `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | One file after the manifest, numbered from 1 |
-| POST | `/api/v1/resources/temp_upload` | Multipart `file`, `upload_mode=shared`; keep `result.temp_file_id` |
+| POST | `/api/v1/admin/full-restore/upload` | Multipart `file`; always uses shared storage; keep `result.temp_file_id` |
 | POST | `/api/v1/admin/full-restore` | JSON `{"wait":false,"manifest_temp_file_id":"shared_…","part_temp_file_ids":["shared_…",…]}` |
 
 For full restore, upload `full-dump.json` as the manifest and order all other
@@ -35,6 +37,12 @@ upload IDs by their relative paths in ascending ASCII order. The server derives
 the paths from the manifest and checks the part count. All uploads must finish
 before submitting either account or full restore. Full restore rejects explicit
 `wait=true`, `on_conflict` and `vector_mode`; omit these fields or use `wait=false`.
+
+Upload every full restore input through `/api/v1/admin/full-restore/upload`.
+This endpoint ignores the ordinary upload default and rejects `upload_mode=local`.
+Ordinary resource uploads cannot be used for full restore. In trusted mode, a
+Root API Key alone authorizes both admin upload and full restore; tenant headers
+are optional and must identify the same uploader on both requests when supplied.
 
 When using HTTP directly, download each indexed file and check its SHA-256. Keep
 the relative paths when storing or restoring `full-dump.json` and its referenced account bundles. Backup

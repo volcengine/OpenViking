@@ -43,6 +43,19 @@ def _manifest_inventory(path):
     return files
 
 
+def _manifest_uploads(path, manifest_id, part_ids):
+    names = sorted(_manifest_inventory(path))
+    if len(names) != len(part_ids):
+        raise InvalidArgumentError("Full dump part_temp_file_ids count does not match manifest")
+    return [
+        {"path": MANIFEST, "temp_file_id": manifest_id},
+        *[
+            {"path": name, "temp_file_id": upload_id}
+            for name, upload_id in zip(names, part_ids, strict=True)
+        ],
+    ]
+
+
 class FullDumpTransfer:
     def __init__(self, dump, store, config):
         self.dump = dump
@@ -63,11 +76,11 @@ class FullDumpTransfer:
             raise InvalidArgumentError("Full dump upload IDs must be unique")
 
     async def uploaded_sizes(self, files, ctx, *, check_expiry=False, metadata=None):
-        self.validate_uploads(files)
+        await _disk(self.validate_uploads, files)
         sizes = {}
         for item in files:
             upload_id = item["temp_file_id"]
-            meta = await self.store.shared_upload_metadata(
+            meta = await self.store.full_restore_upload_metadata(
                 upload_id, ctx, check_expiry=check_expiry
             )
             sizes[item["path"]] = meta["size"]
@@ -77,24 +90,14 @@ class FullDumpTransfer:
         return sizes
 
     async def bundle_uploads(self, manifest_id, part_ids, ctx):
-        size = await self.store.shared_upload_size(manifest_id, ctx, check_expiry=True)
+        meta = await self.store.full_restore_upload_metadata(manifest_id, ctx, check_expiry=True)
+        size = meta["size"]
         self.check_sizes({MANIFEST: size})
-        resolved = await self.store.resolve_for_consume(manifest_id, ctx)
+        resolved = await self.store.resolve_for_consume(manifest_id, ctx, _shared_meta=meta)
         try:
-            inventory = await _disk(_manifest_inventory, resolved.local_path)
+            return await _disk(_manifest_uploads, resolved.local_path, manifest_id, part_ids)
         finally:
             await resolved.cleanup()
-        names = sorted(inventory)
-        validate_paths([MANIFEST, *names], self.config.full_dump_max_files)
-        if len(names) != len(part_ids):
-            raise InvalidArgumentError("Full dump part_temp_file_ids count does not match manifest")
-        return [
-            {"path": MANIFEST, "temp_file_id": manifest_id},
-            *[
-                {"path": name, "temp_file_id": upload_id}
-                for name, upload_id in zip(names, part_ids, strict=True)
-            ],
-        ]
 
     async def archive(self, task_id, args, ctx, vfs, write_chunks):
         root = f"{FULL_DUMP_ARTIFACT_DIR}/{task_id}"
@@ -127,7 +130,7 @@ class FullDumpTransfer:
             manifest_size = manifest.stat().st_size
             self.check_sizes({MANIFEST: manifest_size})
             inventory = await _disk(_manifest_inventory, manifest)
-            validate_paths([MANIFEST, *inventory], self.config.full_dump_max_files)
+            await _disk(validate_paths, [MANIFEST, *inventory], self.config.full_dump_max_files)
             _, digest = await _disk(sha256_file, str(manifest))
             files = {MANIFEST: {"size": manifest_size, "sha256": digest}, **inventory}
             self.check_sizes({name: entry["size"] for name, entry in files.items()})

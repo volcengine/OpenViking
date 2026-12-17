@@ -15,7 +15,7 @@ from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_content_target_uri, validate_request_viking_uri
 from openviking.server.auth import get_request_context, get_upload_request_context
 from openviking.server.dependencies import get_service
-from openviking.server.identity import RequestContext, Role
+from openviking.server.identity import RequestContext
 from openviking.server.resource_ingest import (
     AddResourceRequest,
     ingest_resource_request,
@@ -30,7 +30,7 @@ from openviking.server.skill_ingest import ingest_temp_upload_skill, install_ski
 from openviking.server.telemetry import run_operation
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.telemetry import TelemetryRequest
-from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
+from openviking_cli.exceptions import InvalidArgumentError
 
 router = APIRouter(prefix="/api/v1", tags=["resources"])
 
@@ -168,6 +168,10 @@ async def temp_upload(
     the upload as skills instead. The ``?token=`` query param is consumed by the auth
     dependency.
     """
+    return await _handle_temp_upload(request, _ctx)
+
+
+async def _handle_temp_upload(request: Request, ctx: RequestContext, *, full_restore=False):
     # Declaring File/Form parameters would make FastAPI parse before running auth.
     try:
         form = await request.form()
@@ -194,12 +198,14 @@ async def temp_upload(
                 )
             ]
             raise RequestValidationError(errors) from exc
-        return await _save_temp_upload(request, upload, _ctx)
+        return await _save_temp_upload(request, upload, ctx, full_restore=full_restore)
     finally:
         await form.close()
 
 
-async def _save_temp_upload(request: Request, upload: TempUploadForm, _ctx: RequestContext):
+async def _save_temp_upload(
+    request: Request, upload: TempUploadForm, _ctx: RequestContext, *, full_restore=False
+):
     file, telemetry, upload_mode = (
         upload.file,
         upload.telemetry,
@@ -207,12 +213,15 @@ async def _save_temp_upload(request: Request, upload: TempUploadForm, _ctx: Requ
     )
     signed = getattr(request.state, "signed_upload", None)
     effective_upload_mode = upload_mode or request.app.state.config.temp_upload.default_mode
-    if _ctx.role == Role.ROOT and (signed is not None or effective_upload_mode != "shared"):
-        raise PermissionDeniedError("ROOT uploads require authenticated shared storage")
+    if full_restore and upload_mode not in {None, "shared"}:
+        raise InvalidArgumentError("Full restore uploads require shared storage.")
 
     async def _upload() -> dict[str, Any]:
         store = TempUploadStore.build(request.app.state.config)
-        temp_file_id = await store.save_upload(file, effective_upload_mode, _ctx)
+        if full_restore:
+            temp_file_id = await store.save_full_restore_upload(file, _ctx)
+        else:
+            temp_file_id = await store.save_upload(file, effective_upload_mode, _ctx)
         if signed is None:
             return {"temp_file_id": temp_file_id}
         if signed.kind == "skill":

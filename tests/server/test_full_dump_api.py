@@ -1,9 +1,11 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import asyncio
 import hashlib
 import io
 import json
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -17,7 +19,7 @@ from openviking.server.config import PackConfig, ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, ResolvedIdentity, Role
 from openviking.server.routers import pack, resources, tasks
 from openviking.server.temp_upload_store import TempUploadStore
-from openviking.service import pack_tasks
+from openviking.service import full_dump_tasks, pack_tasks
 from openviking.service.task_domain import TaskRecord, TaskStatus
 from openviking.service.task_store import PersistentTaskStore
 from openviking.service.task_tracker import TaskTracker
@@ -130,8 +132,12 @@ async def test_ordinary_pack_rejects_full_parameter(monkeypatch, operation):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("credential", ["missing", "invalid_key", "invalid_token"])
-async def test_temp_upload_rejects_credentials_before_reading_multipart(credential):
+@pytest.mark.parametrize(
+    "endpoint", ["/api/v1/resources/temp_upload", "/api/v1/admin/full-restore/upload"]
+)
+async def test_temp_upload_rejects_credentials_before_reading_multipart(credential, endpoint):
     app = pack_app()
+    app.dependency_overrides.clear()
     app.state.api_key_manager.resolve_identity.side_effect = UnauthenticatedError("Invalid API key")
     body_read = False
 
@@ -147,7 +153,7 @@ async def test_temp_upload_rejects_credentials_before_reading_multipart(credenti
         transport=httpx.ASGITransport(app), base_url="http://test"
     ) as client:
         response = await client.post(
-            "/api/v1/resources/temp_upload",
+            endpoint,
             headers=headers,
             params={"token": "invalid"} if credential == "invalid_token" else None,
             content=body(),
@@ -199,8 +205,59 @@ class InterruptedRestore(BaseException):
 
 
 @pytest.mark.asyncio
+async def test_full_restore_validation_yields_to_event_loop(full_runtime, monkeypatch):
+    handler, store = full_runtime.handler, full_runtime.handler.upload_store
+    dump = SimpleNamespace(restore=AsyncMock())
+    handler.full_dump_factory = lambda: dump
+    uploads = []
+    for name, blob in (
+        (MANIFEST, json.dumps({"files": {PART: {"size": len(CONTENT)}}}).encode()),
+        (PART, CONTENT),
+    ):
+        uploads.append(
+            await store.save_full_restore_upload(UploadFile(io.BytesIO(blob), filename=name), ROOT)
+        )
+    metadata_reads = AsyncMock(wraps=store._read_shared_meta)
+    monkeypatch.setattr(store, "_read_shared_meta", metadata_reads)
+    transfer = handler._full_transfer("restore_full", ROOT)
+    files = await transfer.bundle_uploads(uploads[0], uploads[1:], ROOT)
+    metadata_reads.assert_awaited_once()
+
+    loop = asyncio.get_running_loop()
+    started, release = asyncio.Event(), threading.Event()
+    validate = full_dump_tasks.validate_paths
+    validations = []
+
+    def slow_validation(names, limit):
+        validations.append(names)
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(5), "Path validation blocked the event loop"
+        validate(names, limit)
+
+    monkeypatch.setattr(full_dump_tasks, "validate_paths", slow_validation)
+    for operation in (
+        lambda: handler.submit("restore_full", {"files": files}, ROOT),
+        lambda: handler.on_dequeue(full_runtime.queued.pop()),
+    ):
+        started.clear()
+        release.clear()
+        task = asyncio.create_task(operation())
+        try:
+            await asyncio.wait_for(started.wait(), timeout=2)
+            # The loop can run while path validation is deliberately blocked.
+            assert not task.done()
+            await asyncio.sleep(0)
+        finally:
+            release.set()
+            await task
+    assert len(validations) == 2  # Once at admission and once in the worker.
+    dump.restore.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("interrupted", [False, True])
-async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupted):
+@pytest.mark.parametrize("auth_mode", ["api_key", "trusted"])
+async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupted, auth_mode):
     handler, tracker, queued = full_runtime.handler, full_runtime.tracker, full_runtime.queued
     expected = {
         MANIFEST: json.dumps({"files": {PART: {"size": len(CONTENT)}}}).encode(),
@@ -218,28 +275,34 @@ async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupte
 
     dump = SimpleNamespace(restore=AsyncMock(side_effect=restore))
     handler.full_dump_factory = lambda: dump
-    app = pack_app()
-    app.state.config.temp_upload.default_mode = "shared"
+    if auth_mode == "trusted":
+        app = _build_auth_http_test_app(None, auth_mode="trusted", root_api_key=ROOT_KEY)
+        app.include_router(pack.full_router)
+        root = RequestContext(UserIdentifier("trusted", "trusted"), Role.ROOT)
+    else:
+        app = pack_app()
+        root = ROOT
+    # No tenant headers and the default upload mode is local.
     async with pack_client(app=app) as client:
         response = await client.post(
-            "/api/v1/resources/temp_upload",
+            "/api/v1/admin/full-restore/upload",
             files={"file": ("part", CONTENT)},
             data={"upload_mode": "local"},
         )
-        assert response.status_code == 403, response.text
+        assert response.status_code == 400, response.text
         uploads = {}
         for name, blob in expected.items():
             response = await client.post(
-                "/api/v1/resources/temp_upload",
+                "/api/v1/admin/full-restore/upload",
                 files={"file": ("part", blob)},
                 data={} if name == MANIFEST else {"upload_mode": "shared"},
             )
             assert response.status_code == 200, response.text
             uploads[name] = response.json()["result"]["temp_file_id"]
         for ctx in (
-            RequestContext(ROOT.user, Role.ADMIN),
-            RequestContext(UserIdentifier(ROOT.account_id, "other"), Role.ROOT),
-            RequestContext(UserIdentifier("other", ROOT.user.user_id), Role.ROOT),
+            RequestContext(root.user, Role.ADMIN),
+            RequestContext(UserIdentifier(root.account_id, "other"), Role.ROOT),
+            RequestContext(UserIdentifier("other", root.user.user_id), Role.ROOT),
         ):
             with pytest.raises(PermissionDeniedError):
                 await handler.upload_store.resolve_for_consume(uploads[PART], ctx)
@@ -248,10 +311,12 @@ async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupte
         ordinary = await handler.upload_store.save_upload(
             UploadFile(io.BytesIO(b"ordinary"), filename="part"),
             "shared",
-            RequestContext(ROOT.user, Role.ADMIN),
+            root,
         )
         with pytest.raises(PermissionDeniedError):
-            await handler.submit_full_restore(ordinary, [uploads[PART]], ROOT)
+            await handler.submit_full_restore(ordinary, [uploads[PART]], root)
+        with pytest.raises(PermissionDeniedError):
+            await handler.submit_full_restore(uploads[MANIFEST], [ordinary], root)
         response = await client.post(
             "/api/v1/admin/full-restore",
             json={
@@ -262,7 +327,7 @@ async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupte
         assert response.status_code == 202, response.text
         task_id = response.json()["result"]["task_id"]
         payload = queued.pop()
-        owner = {"account_id": ROOT.account_id, "user_id": ROOT.user.user_id}
+        owner = {"account_id": root.account_id, "user_id": root.user.user_id}
         if interrupted:
             with pytest.raises(InterruptedRestore):
                 await handler.on_dequeue(payload)
@@ -280,3 +345,66 @@ async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupte
             assert task.status == TaskStatus.COMPLETED and task.result == {"restored": True}
         dump.restore.assert_awaited_once()
         assert sources and not any(path.exists() for path in sources)
+
+
+@pytest.mark.asyncio
+async def test_dev_ordinary_local_upload_and_consume(tmp_path, monkeypatch):
+    from openviking.server import temp_upload_store
+
+    app = _build_auth_http_test_app(None, auth_enabled=False)
+    app.include_router(resources.router)
+    monkeypatch.setattr(
+        temp_upload_store,
+        "get_openviking_config",
+        lambda: SimpleNamespace(storage=SimpleNamespace(get_upload_temp_dir=lambda: tmp_path)),
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/v1/resources/temp_upload", files={"file": ("legacy.md", CONTENT)}
+        )
+    assert response.status_code == 200, response.text
+    upload_id = response.json()["result"]["temp_file_id"]
+    ctx = RequestContext(UserIdentifier.the_default_user(), Role.ROOT)
+    resolved = await TempUploadStore(app.state.config).resolve_for_consume(upload_id, ctx)
+    assert Path(resolved.local_path).read_bytes() == CONTENT
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", [None, Role.ROOT, Role.ADMIN])
+async def test_legacy_shared_upload_remains_consumable_by_root(full_runtime, role):
+    store = full_runtime.handler.upload_store
+    upload_id = await store.save_upload(
+        UploadFile(io.BytesIO(CONTENT), filename="part"), "shared", ROOT
+    )
+    meta = await store.shared_upload_metadata(upload_id, ROOT)
+    if role is not None:
+        meta["role"] = role
+    resolved = await store.resolve_for_consume(upload_id, ROOT, _shared_meta=meta)
+    try:
+        assert Path(resolved.local_path).read_bytes() == CONTENT
+    finally:
+        await resolved.cleanup()
+    with pytest.raises(PermissionDeniedError):
+        await store.full_restore_upload_metadata(upload_id, ROOT)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", [Role.ADMIN, Role.USER])
+async def test_full_restore_upload_rejects_non_root_before_multipart(role):
+    body_read = False
+
+    async def body():
+        nonlocal body_read
+        body_read = True
+        yield b"invalid multipart"
+
+    async with pack_client(role) as client:
+        response = await client.post(
+            "/api/v1/admin/full-restore/upload",
+            headers={"Content-Type": "multipart/form-data; boundary=test"},
+            content=body(),
+        )
+    assert response.status_code == 403, response.text
+    assert not body_read

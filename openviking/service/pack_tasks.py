@@ -32,6 +32,7 @@ from openviking.storage.ovpack.format import (
     normalize_max_part_size,
     sha256_hex,
 )
+from openviking.storage.ovpack.full_dump import _disk
 from openviking.storage.ovpack.policy import validate_export_source_uri, validate_public_scope
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
@@ -143,7 +144,7 @@ class PackTasks(DequeueHandlerBase):
             if operation == "backup_full":
                 normalize_max_part_size(args.get("max_part_size"))
             else:
-                transfer.validate_uploads(args["files"])
+                await _disk(transfer.validate_uploads, args["files"])
         elif operation in _UPLOAD_OPERATIONS:
             if operation == "import":
                 validate_public_scope(args["parent"], operation="import", allow_root=True)
@@ -203,7 +204,9 @@ class PackTasks(DequeueHandlerBase):
                     {item["path"]: sizes[item["temp_file_id"]] for item in args["files"]}
                 )
 
-            async with store.hold_pack_uploads(upload_ids, ctx, check_sizes=check_sizes) as leases:
+            async with store.hold_pack_uploads(
+                upload_ids, ctx, check_sizes=check_sizes, full_restore=True
+            ) as leases:
                 return await run_to_completion(lambda: dispatch(leases))
         if operation in _UPLOAD_OPERATIONS:
             if store is None:

@@ -756,12 +756,11 @@ task_id      uuid-xxx
 | telemetry | bool | 否 | False | 是否返回遥测数据 |
 | upload_mode | string | 否 | `"local"` | 临时上传模式。`local` 保持现有单机行为；`shared` 将文件上传到共享临时存储，适用于分布式部署。 |
 
-ROOT 上传要求 `upload_mode=shared`，或服务端默认使用 shared。
-ROOT 上传仅供原上传者进行全量恢复，普通调用者不能消费。
+ROOT 身份（包括默认 dev 身份）也支持普通 local 或 shared 上传。
 
 说明：
 
-- 全量恢复上传仅允许原上传 ROOT 身份用于[全量恢复](14-ovpack.md#全量备份-仅-root)，普通导入不能消费这些文件。
+- [全量恢复](14-ovpack.md#全量备份-仅-root)须通过独立 ROOT 接口 `/api/v1/admin/full-restore/upload` 上传文件。
 - 默认值是 `local`，所以现有客户端在不改动的情况下仍保持原有行为。
 - 只有在你明确需要分布式共享临时上传时，才应显式使用 `upload_mode=shared`。
 - `shared` 模式下返回的 `temp_file_id` 形如 `shared_<upload_id>`；同一 account 在文件保留期间可以重复消费。

@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use zip::{CompressionMethod, ZipArchive};
 
-use super::{Error, HttpClient, Result};
+use super::{Error, HttpClient, Result, TimeoutConfig};
 
 const MANIFEST: &str = "full-dump.json";
 
@@ -94,6 +94,23 @@ fn stored_entry<'a>(
 }
 
 impl HttpClient {
+    async fn upload_full_restore_file(&self, path: &Path) -> Result<String> {
+        let result = self
+            .create_uploader()
+            .upload_file(
+                path,
+                "/api/v1/admin/full-restore/upload",
+                &[],
+                TimeoutConfig::for_upload().calculate(path)?,
+            )
+            .await?;
+        result
+            .get("temp_file_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(|| Error::Parse("Missing temp_file_id in response".into()))
+    }
+
     pub async fn restore_full_dump(&self, source: &str) -> Result<Value> {
         let source_path = Path::new(source);
         let mut body = json!({});
@@ -103,7 +120,7 @@ impl HttpClient {
             let (manifest, parts) = Self::detect_full_pack_bundle(source_path)?;
             let mut uploads = Vec::with_capacity(parts.len() + 1);
             for path in std::iter::once(&manifest).chain(&parts) {
-                uploads.push(self.upload_pack_file(path, false, false).await?);
+                uploads.push(self.upload_full_restore_file(path).await?);
             }
             Self::set_pack_bundle_uploads(&mut body, uploads)?;
         } else {
@@ -122,10 +139,7 @@ impl HttpClient {
                         )));
                     }
                 }
-                uploads.push(
-                    self.upload_pack_file(&part, false, false)
-                        .await?,
-                );
+                uploads.push(self.upload_full_restore_file(&part).await?);
             }
             Self::set_pack_bundle_uploads(&mut body, uploads)?;
         }

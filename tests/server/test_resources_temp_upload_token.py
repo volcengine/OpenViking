@@ -222,18 +222,10 @@ async def test_apikey_temp_upload_returns_temp_file_id(
     client: httpx.AsyncClient, upload_temp_dir: Path, app
 ):
     """No token → legacy path: store the file and return its temp_file_id unchanged."""
-    from openviking.server.auth import get_upload_request_context
-    from openviking.server.identity import RequestContext
-    from openviking_cli.session.user_id import UserIdentifier
-
-    app.dependency_overrides[get_upload_request_context] = lambda: RequestContext(
-        UserIdentifier.the_default_user(), Role.ADMIN
-    )
     resp = await client.post(
         "/api/v1/resources/temp_upload",
         files={"file": ("legacy.md", b"legacy", "text/plain")},
     )
-    app.dependency_overrides.pop(get_upload_request_context)
     assert resp.status_code == 200, resp.text
     tfid = resp.json()["result"]["temp_file_id"]
     assert (upload_temp_dir / tfid).is_file()

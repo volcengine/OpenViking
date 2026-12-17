@@ -281,13 +281,16 @@ class TempUploadStore:
         upload_mode: str,
         ctx: RequestContext,
     ) -> str:
-        if ctx.role == Role.ROOT and upload_mode != "shared":
-            raise PermissionDeniedError("ROOT uploads require shared storage.")
         if upload_mode == "local":
             return await self._save_local(upload_file)
         if upload_mode == "shared":
             return await self._save_shared(upload_file, ctx)
         raise InvalidArgumentError("upload_mode must be 'local' or 'shared'.")
+
+    async def save_full_restore_upload(self, upload_file: Any, ctx: RequestContext) -> str:
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Full restore uploads require ROOT.")
+        return await self._save_shared(upload_file, ctx, full_restore=True)
 
     async def resolve_for_consume(
         self,
@@ -298,8 +301,6 @@ class TempUploadStore:
     ) -> ResolvedTempUpload:
         shared_id = _parse_shared_temp_file_id(temp_file_id)
         if shared_id is None:
-            if ctx.role == Role.ROOT:
-                raise PermissionDeniedError("ROOT consumption requires shared storage.")
             return await asyncio.to_thread(self._resolve_local, temp_file_id)
         return await self._resolve_shared(temp_file_id, shared_id, ctx, _shared_meta=_shared_meta)
 
@@ -346,6 +347,7 @@ class TempUploadStore:
         ctx: RequestContext,
         *,
         check_sizes: Callable[[dict[str, int]], None] | None = None,
+        full_restore: bool = False,
     ):
         """Serialize task admission with expiration for one or more shared uploads."""
         if not temp_file_ids:
@@ -384,9 +386,15 @@ class TempUploadStore:
                 for temp_file_id in temp_file_ids:
                     metadata_reads += 1
                     if check_sizes is not None:
-                        sizes[temp_file_id] = await self.shared_upload_size(
-                            temp_file_id, ctx, check_expiry=True
-                        )
+                        if full_restore:
+                            meta = await self.full_restore_upload_metadata(
+                                temp_file_id, ctx, check_expiry=True
+                            )
+                            sizes[temp_file_id] = meta["size"]
+                        else:
+                            sizes[temp_file_id] = await self.shared_upload_size(
+                                temp_file_id, ctx, check_expiry=True
+                            )
                     else:
                         await self.resolve_shared_reference(temp_file_id, ctx)
                 if check_sizes is not None:
@@ -500,7 +508,9 @@ class TempUploadStore:
 
         return temp_filename
 
-    async def _save_shared(self, upload_file: Any, ctx: RequestContext) -> str:
+    async def _save_shared(
+        self, upload_file: Any, ctx: RequestContext, *, full_restore: bool = False
+    ) -> str:
         temp_path, total_size = await _stream_upload_to_local_temp(
             upload_file, self.temp_cfg.shared_max_size_bytes
         )
@@ -522,7 +532,8 @@ class TempUploadStore:
             "size": total_size,
             "storage_uri": content_uri,
         }
-        meta["role"] = str(ctx.role)
+        if full_restore:
+            meta["full_restore"] = True
         meta["created_at"] = time.time()
 
         try:
@@ -785,11 +796,18 @@ class TempUploadStore:
             raise PermissionDeniedError("Invalid temp_file_id.")
         if meta.get("account") != ctx.account_id:
             raise PermissionDeniedError("Temporary upload does not belong to current account.")
-        root_upload = meta.get("role") == Role.ROOT
-        if root_upload != (ctx.role == Role.ROOT) or (
-            root_upload and meta.get("user") != ctx.user.user_id
+        if meta.get("full_restore") is True and (
+            ctx.role != Role.ROOT or meta.get("user") != ctx.user.user_id
         ):
             raise PermissionDeniedError("Temporary upload has the wrong owner or role.")
+
+    async def full_restore_upload_metadata(
+        self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
+    ) -> dict[str, Any]:
+        meta = await self.shared_upload_metadata(temp_file_id, ctx, check_expiry=check_expiry)
+        if meta.get("full_restore") is not True:
+            raise PermissionDeniedError("Full restore requires dedicated admin uploads.")
+        return meta
 
     async def _cleanup_shared_uploads(
         self, ctx: RequestContext

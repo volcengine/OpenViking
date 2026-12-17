@@ -3655,9 +3655,10 @@ mod tests {
                     reader.read_exact(&mut body).await.unwrap();
                     drop(reader);
                     if index < 2 {
-                        assert!(headers.starts_with("POST /api/v1/resources/temp_upload "));
+                        assert!(headers.starts_with("POST /api/v1/admin/full-restore/upload "));
                         let multipart = String::from_utf8(body).unwrap();
-                        assert!(multipart.contains("name=\"upload_mode\"\r\n\r\nshared"));
+                        assert!(multipart.contains("name=\"file\""));
+                        assert!(!multipart.contains("name=\"upload_mode\""));
                         assert!(!multipart.contains("name=\"purpose\""));
                     } else {
                         assert!(headers.starts_with("POST /api/v1/admin/full-restore "));
@@ -3666,6 +3667,9 @@ mod tests {
                         assert_eq!(body["part_temp_file_ids"], json!(["shared_part"]));
                         assert!(body.get("full").is_none());
                     }
+                    assert!(headers.to_ascii_lowercase().contains("x-api-key: root-key\r\n"));
+                    assert!(!headers.to_ascii_lowercase().contains("x-openviking-account:"));
+                    assert!(!headers.to_ascii_lowercase().contains("x-openviking-user:"));
                     let headers = format!(
                         "HTTP/1.1 202 Accepted\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                         response.len()
@@ -3674,7 +3678,7 @@ mod tests {
                     socket.write_all(&response).await.unwrap();
                 }
             });
-            let client = HttpClient::new(url, None, None, None, None, 5.0, false, None);
+            let client = HttpClient::new(url, Some("root-key".into()), None, None, None, 5.0, false, None);
             let result = client.restore_full_dump(source.to_str().unwrap()).await.unwrap();
             assert_eq!(result["task_id"], "restore");
             server.await.unwrap();

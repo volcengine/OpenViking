@@ -9,7 +9,9 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 恢复保留目标已有 API Key 和目标独有身份，替换已保存账号的内容范围、设置和 MCP 文档。
 设置和 MCP 连接信息可能包含秘密，应按源存储的要求保护备份。
 
-全量与普通分片复用备份、恢复、上传和下载接口；全量模式要求 ROOT。备份和恢复提交成功后都返回 HTTP 202：
+全量备份使用 `/api/v1/admin/full-backup`，全量恢复使用 `/api/v1/admin/full-restore`，
+恢复输入通过 `/api/v1/admin/full-restore/upload` 上传。这些接口要求 ROOT。
+全量与普通分片复用下载接口。备份和恢复提交成功后都返回 HTTP 202：
 `{"status":"ok","result":{"task_id":"…","status":"accepted"}}`。
 提交后用任务 ID 查询进度；全量始终异步执行。
 
@@ -24,12 +26,17 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 | GET | `/api/v1/pack/download/{task_id}` | 普通分片和全量备份均返回 `result.files`，包含 `path`、`size`、`sha256` 和 `download_path`；普通单文件备份仍返回文件内容 |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | 普通 `manifest.json` 或全量 `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载清单之外的一个文件，编号从 1 开始 |
-| POST | `/api/v1/resources/temp_upload` | Multipart `file`、`upload_mode=shared`，返回 `result.temp_file_id` |
+| POST | `/api/v1/admin/full-restore/upload` | Multipart `file`，固定使用 shared 存储，返回 `result.temp_file_id` |
 | POST | `/api/v1/admin/full-restore` | JSON `{"wait":false,"manifest_temp_file_id":"shared_…","part_temp_file_ids":["shared_…",…]}` |
 
 全量恢复以 `full-dump.json` 为清单，其余上传 ID 按文件相对路径的 ASCII 升序排列；
 服务端根据清单确定路径并检查文件数量。两种恢复均须先上传全部文件再提交。
 全量恢复拒绝显式 `wait=true`、`on_conflict` 和 `vector_mode`；省略这些字段或设置 `wait=false`。
+
+全量恢复的全部输入须经 `/api/v1/admin/full-restore/upload` 上传。
+该接口不受普通上传默认模式影响，拒绝 `upload_mode=local`；普通资源上传不能用于全量恢复。
+trusted 模式下，仅携带 Root API Key 即可完成 admin 上传和全量恢复，无需账号或用户头；
+如果显式传入身份头，上传和恢复必须使用同一身份。
 
 直接调用 HTTP 时，按索引逐文件下载并校验 SHA-256，保存或恢复 `full-dump.json`
 及其引用的账号分片时保留相对路径。备份完成后才允许提交者下载，产物随任务过期。恢复提交者必须是上传文件的

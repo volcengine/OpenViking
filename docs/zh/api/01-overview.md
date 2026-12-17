@@ -515,6 +515,7 @@ JSON 输出 - 错误：
 | POST | `/api/v1/pack/restore` | 恢复账号备份包 |
 | POST | `/api/v1/admin/full-backup` | 仅 ROOT：异步备份全部账号 |
 | POST | `/api/v1/admin/full-restore` | 仅 ROOT：使用 shared 清单和分片上传 ID 恢复全部账号 |
+| POST | `/api/v1/admin/full-restore/upload` | 仅 ROOT：将全量恢复输入上传至 shared 存储 |
 | GET | `/api/v1/pack/download/{task_id}` | 下载单文件 `.ovpack`，或查询普通分片及全量备份的文件清单 |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | 下载 `manifest.json` 或 `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载多文件分片导出或备份的单个分片 `.ovpack` |
