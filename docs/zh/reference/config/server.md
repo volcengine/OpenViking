@@ -8,9 +8,9 @@ OpenViking 服务端启动时读取 JSON 配置文件 `ov.conf`。首次配置�
 
 > **完整 JSON Schema**：[`ov.conf.schema.json`](/schemas/ov.conf.schema.json)（由 `OpenVikingConfig` 自动导出并受 CI 校验）。建议在编辑器中通过 `json.schemas` 关联该文件获取字段补全与校验。
 
-## 最小示例（火山方舟）
+## 最小示例
 
-下文各节均为独立片段，合并写入同一份 `ov.conf` 即可。未知字段会被忽略并打印启动 `WARNING`，**`gateway` 段除外**（未知字段直接校验失败）。
+以下以火山方舟为例给出最小可运行 `ov.conf`；下文各节均为独立片段，按需合并到同一份配置中。未知字段会被忽略并打印启动 `WARNING`，**`gateway` 段除外**（未知字段直接校验失败）。
 
 ```json
 {

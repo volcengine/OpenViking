@@ -8,9 +8,9 @@ OpenViking Server reads its JSON configuration file `ov.conf` at startup. For fi
 
 > **Complete JSON Schema**: [`ov.conf.schema.json`](/schemas/ov.conf.schema.json) (auto-exported from `OpenVikingConfig` and validated in CI). Associate it via `json.schemas` in your editor for autocomplete and validation.
 
-## Minimal Example (Volcengine Ark)
+## Minimal Example
 
-Every snippet below merges into the same `ov.conf` file. Unknown fields are ignored with a startup `WARNING`, **except under `gateway`** (where unknown keys fail validation).
+The snippet below shows a minimal working `ov.conf` using Volcengine Ark; subsequent sections provide standalone fragments to merge into the same file. Unknown fields are ignored with a startup `WARNING`, **except under `gateway`** (where unknown keys fail validation).
 
 ```json
 {
