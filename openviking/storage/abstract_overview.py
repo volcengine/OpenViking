@@ -431,6 +431,36 @@ def body_for_preview(raw: str | bytes) -> str:
     return document.body.rstrip("\r\n")
 
 
+def remove_overview_entry(body: str, entry_name: str) -> tuple[str, bool]:
+    """Remove one direct entry's navigation line from an overview body.
+
+    The freshness gate defers regeneration for wide directories, so a deleted
+    entry would stay retrievable from its navigation line in ``.overview.md``
+    and from the parent's L1 vector record until that refresh runs (#8050).
+    Drops the ``- [label](viking://dir/name): summary`` lines rendered by
+    directory overview generation, matching the percent-decoded link target.
+    Unmatched bodies come back verbatim so callers skip re-embedding; legacy
+    sidecars refresh immediately and never reach this path.
+    """
+
+    target = entry_name.strip().rstrip("/")
+    if not body or not target:
+        return body, False
+    kept: list[str] = []
+    removed = False
+    for line in body.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        link = re.match(r"^-\s+\[(.*?)\]\(([^)\s]+)\)", line)
+        if link:
+            entry = unquote(link.group(2).rsplit("/", 1)[-1]).strip().rstrip("/")
+            if entry == target:
+                removed = True
+                continue
+        kept.append(line)
+    if not removed:
+        return body, False
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip("\n"), True
+
+
 def body_for_embedding(
     raw: str | bytes,
     whitelist: Sequence[str] = EMBEDDING_METADATA_FIELDS,
