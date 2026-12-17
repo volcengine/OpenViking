@@ -967,3 +967,44 @@ class TestRewriteImageUris:
         assert not any(
             u.endswith(".image_mappings.json") and u.startswith(root) for u in fake.files
         ), fake.files
+
+    async def test_directory_ingest_normalizes_image_spaces_without_encoding_unicode(
+        self,
+        tmp_path: Path,
+    ):
+        from openviking.parse.image_rewrite import rewrite_image_uris
+
+        kb = tmp_path / "kb"
+        (kb / "assets").mkdir(parents=True)
+        _write_valid_png(kb / "assets" / "中文 图.png")
+        _write_valid_png(kb / "assets" / "前言_12_img3.png")
+        (kb / "index.md").write_text(
+            "![spaced](./assets/%E4%B8%AD%E6%96%87%20%E5%9B%BE.png)\n"
+            "![zh](./assets/前言_12_img3.png)\n",
+            encoding="utf-8",
+        )
+
+        fake = FakeVikingFS()
+        with patch.object(BaseParser, "_get_viking_fs", return_value=fake):
+            result = await DirectoryParser().parse(str(kb))
+
+            temp = result.temp_dir_path
+            entries = await fake.ls(temp)
+            doc_dirs = [e for e in entries if e["isDir"]]
+            assert len(doc_dirs) == 1, entries
+            root = f"viking://resources/{doc_dirs[0]['name']}"
+            src_prefix = doc_dirs[0]["uri"].rstrip("/") + "/"
+            for u in list(fake.files):
+                if u.startswith(src_prefix):
+                    fake.files[f"{root}/{u[len(src_prefix) :]}"] = fake.files[u]
+
+            with self._patched(fake):
+                stats = await rewrite_image_uris(root, lease_ref=None)
+
+        assert stats == {"files_processed": 1, "references_rewritten": 2}
+        assert f"{root}/index/中文_图.png" in fake.files
+        assert f"{root}/index/前言_12_img3.png" in fake.files
+        index_md = _decode(fake.files[f"{root}/index/index.md"])
+        assert f"![spaced]({root}/index/中文_图.png)" in index_md
+        assert f"![zh]({root}/index/前言_12_img3.png)" in index_md
+        assert "%E4" not in index_md and "%E5" not in index_md

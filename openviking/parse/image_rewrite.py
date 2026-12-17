@@ -10,10 +10,10 @@ images themselves are stored next to the markdown file referencing them).
 
 import json
 import re
-from collections.abc import Callable
-from pathlib import Path
+from collections.abc import Callable, Mapping
+from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Optional, Set
-from urllib.parse import quote, unquote
+from urllib.parse import unquote
 
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.server.identity import RequestContext
@@ -34,15 +34,49 @@ IMAGE_MAPPINGS_FILENAME = ".image_mappings.json"
 HTML_IMG_PATTERN = re.compile(r"""(<img\s[^>]*?src=["'])([^"']+)(["'][^>]*>)""", re.IGNORECASE)
 _FENCE_PATTERN = re.compile(r"^(\s{0,3})(`{3,}|~{3,})")
 _LIST_ITEM_PATTERN = re.compile(r"^(\s{0,3})([-*+]|\d{1,9}[.)])(\s+)")
+_WHITESPACE_RE = re.compile(r"\s+")
 
 
-def build_artifact_image_mappings(root_dir: Path) -> Dict[str, Dict[str, str]]:
+def normalize_image_filename(filename: str) -> str:
+    """Replace whitespace runs in an ingested filename or path segment with underscores.
+
+    Preserves non-ASCII characters (such as CJK) and the file extension without
+    length truncation so rewritten ``viking://`` URIs match the literal stored
+    filename and stay valid in Markdown image destinations.
+    """
+    return _WHITESPACE_RE.sub("_", filename)
+
+
+def deduplicate_filename(filename: str, used_names: Set[str]) -> str:
+    """Generate a unique filename by appending _1, _2, etc. when collision occurs."""
+    if filename not in used_names:
+        return filename
+
+    path_obj = Path(filename)
+    stem = path_obj.stem
+    suffix = path_obj.suffix
+    counter = 1
+
+    while True:
+        new_filename = f"{stem}_{counter}{suffix}"
+        if new_filename not in used_names:
+            return new_filename
+        counter += 1
+
+
+def build_artifact_image_mappings(
+    root_dir: Path,
+    *,
+    target_paths: Optional[Mapping[Path, str]] = None,
+) -> Dict[str, Dict[str, str]]:
     """Build the sidecar mapping for an already-materialized parser artifact.
 
     Understanding API artifacts already place each image next to the markdown
     file that references it. Keep this helper deliberately narrower than
     MarkdownParser's local-image ingestion: it records only existing sibling
-    files and never copies or renames artifact content.
+    files and never copies or renames artifact content. When ``target_paths``
+    is supplied, resolved source paths are translated to their normalized
+    artifact-relative target paths.
     """
     root = root_dir.resolve()
     mappings: Dict[str, Dict[str, str]] = {}
@@ -51,6 +85,13 @@ def build_artifact_image_mappings(root_dir: Path) -> Dict[str, Dict[str, str]]:
     for md_path in root.rglob("*.md"):
         if not md_path.is_file():
             continue
+        resolved_md = md_path.resolve()
+        if target_paths is not None:
+            md_rel = target_paths.get(resolved_md)
+            if not md_rel:
+                continue
+        else:
+            md_rel = md_path.relative_to(root).as_posix()
         try:
             content = md_path.read_text(encoding="utf-8")
         except (OSError, UnicodeError):
@@ -77,7 +118,7 @@ def build_artifact_image_mappings(root_dir: Path) -> Dict[str, Dict[str, str]]:
 
             # Queries/fragments are not part of the local filesystem path, but
             # the exact original reference remains the mapping key used later.
-            path_part = re.split(r"[?#]", ref, maxsplit=1)[0]
+            path_part = re.split(r"[?#]", unwrap_link_destination(ref), maxsplit=1)[0]
             try:
                 ref_path = Path(unquote(path_part, errors="strict"))
                 if not path_part or ref_path.is_absolute():
@@ -92,10 +133,18 @@ def build_artifact_image_mappings(root_dir: Path) -> Dict[str, Dict[str, str]]:
             if candidate.parent != md_dir or not candidate.is_file():
                 continue
 
-            file_mappings[original_ref] = candidate.name
+            if target_paths is not None:
+                candidate_rel = target_paths.get(candidate)
+                if not candidate_rel:
+                    continue
+                image_name = PurePosixPath(candidate_rel).name
+            else:
+                image_name = candidate.name
+
+            file_mappings[original_ref] = image_name
 
         if file_mappings:
-            mappings[md_path.relative_to(root).as_posix()] = file_mappings
+            mappings[md_rel] = file_mappings
 
     if failed_files:
         logger.info("Artifact image mapping incomplete failed=%d degraded=true", failed_files)
@@ -419,7 +468,7 @@ def _rewrite_content(
         """viking:// URI for *path* if the mapping covers it, else None."""
         image_name = mappings.get(path)
         if image_name and image_name in available_images:
-            return f"{image_dir}/{quote(image_name, safe='')}"
+            return f"{image_dir}/{image_name}"
         if log_stats is not None:
             log_stats["skipped"] = log_stats.get("skipped", 0) + 1
         logger.debug("Image missing; leaving reference unchanged target=%s", safe_uri_for_log(path))

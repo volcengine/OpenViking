@@ -33,7 +33,12 @@ import yaml
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.parse.accessors.mime_types import IANA_MEDIA_TYPE_TO_EXTENSION
 from openviking.parse.base import NodeType, ParseResult, ResourceNode, create_parse_result
-from openviking.parse.image_rewrite import is_remote_image_target, unwrap_link_destination
+from openviking.parse.image_rewrite import (
+    deduplicate_filename,
+    is_remote_image_target,
+    normalize_image_filename,
+    unwrap_link_destination,
+)
 from openviking.parse.image_validation import is_valid_image
 from openviking.parse.output import (
     ParseArtifactWriter,
@@ -888,8 +893,8 @@ class MarkdownParser(BaseParser):
                         skipped_images += 1
                         continue
 
-                    # Get filename and deduplicate
-                    filename = resolved_path.name
+                    # Normalize whitespace to underscores and deduplicate
+                    filename = normalize_image_filename(resolved_path.name)
                     unique_filename = self._deduplicate_filename(filename, used_names)
                     used_names.add(unique_filename)
 
@@ -1036,19 +1041,7 @@ class MarkdownParser(BaseParser):
         Returns:
             Unique filename
         """
-        if filename not in used_names:
-            return filename
-
-        path_obj = Path(filename)
-        stem = path_obj.stem
-        suffix = path_obj.suffix
-        counter = 1
-
-        while True:
-            new_filename = f"{stem}_{counter}{suffix}"
-            if new_filename not in used_names:
-                return new_filename
-            counter += 1
+        return deduplicate_filename(filename, used_names)
 
     def _sanitize_for_path(self, text: str, max_length: int = 50) -> str:
         safe = re.sub(

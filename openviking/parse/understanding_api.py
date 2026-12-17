@@ -31,6 +31,8 @@ from openviking.parse.base import NodeType, ParseResult, ResourceNode
 from openviking.parse.image_rewrite import (
     IMAGE_MAPPINGS_FILENAME,
     build_artifact_image_mappings,
+    deduplicate_filename,
+    normalize_image_filename,
 )
 from openviking.parse.output import (
     ARTIFACT_MANIFEST_NAME,
@@ -1009,13 +1011,19 @@ class UnderstandingAPI(BaseParser):
             has_content = False
             for rel_path, member in iter_safe_zip_members(zf):
                 for index, part in enumerate(rel_path.parts):
-                    name = part.strip().casefold()
-                    if (
-                        name in _ARTIFACT_CONTROL_NAMES
-                        or is_storage_internal_name(name)
-                        or (name == IMAGE_MAPPINGS_FILENAME and index < len(rel_path.parts) - 1)
-                    ):
-                        raise ValueError(f"ZIP contains an internal control file: {rel_path}")
+                    raw_name = part.strip().casefold()
+                    normalized_name = normalize_image_filename(part).casefold()
+                    for name in (raw_name, normalized_name):
+                        if (
+                            name in _ARTIFACT_CONTROL_NAMES
+                            or is_storage_internal_name(name)
+                            or (name == IMAGE_MAPPINGS_FILENAME and index < len(rel_path.parts) - 1)
+                            or (
+                                name == IMAGE_MAPPINGS_FILENAME
+                                and raw_name != IMAGE_MAPPINGS_FILENAME
+                            )
+                        ):
+                            raise ValueError(f"ZIP contains an internal control file: {rel_path}")
                 if (
                     not (member.is_dir() or member.filename.endswith(("/", "\\")))
                     and rel_path.name.strip().casefold() != IMAGE_MAPPINGS_FILENAME
@@ -1034,12 +1042,53 @@ class UnderstandingAPI(BaseParser):
 
         items = list(extract_path.iterdir())
         root_dir = items[0] if len(items) == 1 and items[0].is_dir() else extract_path
-        entries = [
-            (child, child.relative_to(root_dir).as_posix(), child.is_dir())
-            for child in root_dir.rglob("*")
-            if child.name.strip().casefold() != IMAGE_MAPPINGS_FILENAME
-        ]
-        mappings = build_artifact_image_mappings(root_dir)
+
+        raw_dirs: list[tuple[Path, str]] = []
+        raw_files: list[tuple[Path, str, str]] = []
+        for child in root_dir.rglob("*"):
+            if child.name.strip().casefold() == IMAGE_MAPPINGS_FILENAME:
+                continue
+            rel_parts = child.relative_to(root_dir).parts
+            raw_rel = PurePosixPath(*rel_parts).as_posix()
+            normalized_rel = PurePosixPath(
+                *(normalize_image_filename(part) for part in rel_parts)
+            ).as_posix()
+            if child.is_dir():
+                raw_dirs.append((child, normalized_rel))
+            else:
+                raw_files.append((child, raw_rel, normalized_rel))
+
+        entries: list[tuple[Path, str, bool]] = []
+        used_names_by_dir: dict[str, set[str]] = {}
+        seen_dirs: set[str] = set()
+        for child, dir_rel in sorted(raw_dirs, key=lambda item: (item[1].count("/"), item[1])):
+            if dir_rel in seen_dirs:
+                continue
+            seen_dirs.add(dir_rel)
+            dir_path = PurePosixPath(dir_rel)
+            parent_rel = "" if str(dir_path.parent) == "." else dir_path.parent.as_posix()
+            used_names_by_dir.setdefault(parent_rel, set()).add(dir_path.name)
+            entries.append((child, dir_rel, True))
+
+        target_paths: dict[Path, str] = {}
+        for child, _raw_rel, normalized_rel in sorted(
+            raw_files,
+            key=lambda item: (
+                PurePosixPath(item[2]).name != item[0].name,
+                item[2] != item[1],
+                item[1],
+            ),
+        ):
+            norm_path = PurePosixPath(normalized_rel)
+            parent_rel = "" if str(norm_path.parent) == "." else norm_path.parent.as_posix()
+            used_names = used_names_by_dir.setdefault(parent_rel, set())
+            final_name = deduplicate_filename(norm_path.name, used_names)
+            used_names.add(final_name)
+            final_rel = f"{parent_rel}/{final_name}" if parent_rel else final_name
+            target_paths[child.resolve()] = final_rel
+            entries.append((child, final_rel, False))
+
+        mappings = build_artifact_image_mappings(root_dir, target_paths=target_paths)
         return entries, json.dumps(mappings, ensure_ascii=False) if mappings else ""
 
     @staticmethod
@@ -1049,9 +1098,12 @@ class UnderstandingAPI(BaseParser):
         *,
         parse_output_store: Any = None,
     ) -> ParseArtifactRef:
-        resource_rel = str(resource_name).strip("/").strip() or "unnamed"
-        if resource_rel in {".", ".."}:
+        raw_resource_rel = str(resource_name).strip("/").strip() or "unnamed"
+        if raw_resource_rel in {".", ".."}:
             raise InvalidArgumentError("Parsed-result ZIP requires a valid document name.")
+        resource_rel = "/".join(
+            normalize_image_filename(part) for part in raw_resource_rel.split("/")
+        )
         writer = await create_parse_artifact_writer(
             parse_output_store,
             viking_fs=get_viking_fs() if parse_output_store is None else None,
