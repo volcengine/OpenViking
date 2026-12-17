@@ -274,7 +274,7 @@ pull request, a document), and it takes only what is about that result:
 
 | Tool | Does |
 |---|---|
-| `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one; with `agents[].taskWorkerChoice`, also the task's own `runtime`, `model` and `effort` (see A task's own runtime, model and effort). |
+| `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one; with [profiles](#worker-profiles), a `worker_profile` ID, or with `agents[].taskWorkerChoice`, the task's own `runtime`, `model` and `effort` (see A task's own runtime, model and effort). |
 | `task_route` | Lines for a task: `owner` (something on the result it works toward or delivered; for an ended task, a new round) or `context` (background for a task at work). Refused for a stopped task, and `context` for an ended one. |
 | `task_stop` | Stops a task and its worker; only when the requester or the owner asks. |
 | `task_list` | The working set (every live task but the dormant ones, named in one line, and the 32 most recently ended), one task in detail, the tasks one person asked for (`for_event`), or a search over titles, dormant tasks included. Each line says how long a task has been working and whether its latest result was sent (how long ago, as which message). |
@@ -495,6 +495,70 @@ tools after the restart, not its session. On:
   result and each `[task report]` carry a `worker:` line with what it runs on
   and why, for the router to tell the person. `/task` shows what was asked,
   what a CLI refused, and the moves.
+
+### Worker profiles
+
+Add `workerProfiles` to an existing `agents[]` entry in `config.json` and
+restart the instance. This example lets the router send implementation
+work to Claude Code and experiment analysis to Codex. No model settings
+are needed in the request.
+
+```json
+{
+  "scheduler": "workers",
+  "taskWorkerChoice": false,
+  "workerProfiles": [
+    {
+      "id": "backend",
+      "description": "Implement server changes and debug backend failures.",
+      "runtime": "claude",
+      "model": "sonnet",
+      "effort": "high",
+      "instructions": "Reproduce the failure first. Run the relevant regression tests."
+    },
+    {
+      "id": "data",
+      "description": "Analyze experiment metrics, SQL and data quality.",
+      "runtime": "codex",
+      "instructions": "State the cohort, time window and denominator for each rate."
+    }
+  ]
+}
+```
+
+- The owner defines the allowed profiles. Each needs a unique `id`, a
+  one-line `description` (up to 240 characters) and a worker `runtime`.
+  Give profiles distinct responsibilities. The router sees these fields
+  and optional `model` and `effort`, and chooses one `worker_profile` on
+  `task_create` by task fit. Its choice depends on the model. Omission
+  selects the existing default worker. An empty list preserves the original
+  tool schema. Only locally available runtimes are offered.
+- Only owner requests can select a profile or resume one with new work.
+  Other requests use the normal worker. Setting `taskWorkerChoice` separately
+  enables individual overrides. The router should favor an explicit owner
+  override in that mode. The Core rejects combining overrides with a profile.
+- Role guidance can be inline `instructions` or an `instructionsFile`
+  (UTF-8, up to 16 KiB and 4096 characters). The optional `skills` list
+  accepts up to 12 skill names or paths to `SKILL.md`. For example,
+  `"skills": ["sql-review", "~/team/metrics/SKILL.md"]` looks up
+  `sql-review/SKILL.md` under `~/.agents/skills` then `~/.codex/skills`
+  and uses the second path directly. Use absolute or `~/` paths for files.
+  Files must exist on the daemon host at startup. Only configure trusted
+  files. Each selected worker gets its role and the paths to consult on
+  demand. These are instructions, with no change to CLI or MCP permissions.
+  The fixed worker rules still apply. The router never needs the file contents.
+- Profiles are limited to 16 per instance and 32 KiB of serialized
+  configuration. The launcher sets `OV_SUPERAGENT_WORKER_PROFILES_JSON`
+  separately for each daemon. A standalone daemon accepts the same JSON array.
+- Check the selected ID in `/tasks`, `task_list` or the `task.created`
+  activity. The task retains that ID and its requested runtime settings
+  through new rounds and quota fallback. Runtime changes follow the
+  [per-task rules](#a-tasks-own-runtime-model-and-effort). A rejected
+  model or effort at creation can be retried without the profile.
+  On restart the role and skill paths come from the current definition.
+  A changed policy prevents resuming or forking an incompatible session.
+  Removing the profile stops its tasks from starting another worker turn.
+  Keep the ID until those tasks finish or start a new task.
 
 ### Slots
 

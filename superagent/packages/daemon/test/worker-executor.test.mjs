@@ -154,6 +154,32 @@ describe('WorkerExecutor', () => {
     assert.match(policy, /A shell command without a `timeout` of its own is stopped after 5 minutes, and none runs longer than 60/);
   });
 
+  it('applies only the selected role and skills, invalidating incompatible resumes and forks', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.piBin = fakeCli(dir, 'pi', [{ type: 'agent_settled' }]);
+    config.workerProfiles = [
+      { id: 'dev', description: 'Implementation', instructions: 'Private developer role' },
+      { id: 'data', description: 'Analyze data', instructions: 'Check denominators.', skills: ['/local/data/SKILL.md'] },
+    ];
+    const executor = new WorkerExecutor({ config });
+    const run = (fields, fork) => executor.start({ task: task(fields), prompt: 'Do work', authority: 'token', fork }).done;
+    const sessionId = 'aaaaaaaa-0000-4000-8000-000000000003';
+    cachePolicy(config, 't3', 'pi');
+    fs.writeFileSync(path.join(config.dataDir, 'workers', 't3', `2026-11-16T09-00-00-000Z_${sessionId}.jsonl`), '{}\n');
+    await run({ worker_profile: 'data' }, { taskId: 't3', runtime: 'pi', sessionId });
+    assert.ok(!calls(dir, 'pi')[0].argv.includes('--fork'));
+    const policy = fs.readFileSync(path.join(config.dataDir, 'workers/t1/worker-policy.md'), 'utf8');
+    assert.match(policy, /Worker profile: data/);
+    assert.ok(policy.includes('Check denominators.') && policy.includes('/local/data/SKILL.md'));
+    assert.doesNotMatch(policy, /Private developer role/);
+    assert.ok(policy.includes('task_report'));
+    config.workerProfiles[1].instructions = 'New instructions';
+    const changed = await run({ worker_profile: 'data', native_session: 'existing' });
+    assert.equal(changed.policyChanged, true);
+    assert.match((await run({ worker_profile: 'removed' })).error, /no longer configured/);
+    assert.equal(calls(dir, 'pi').length, 1);
+  });
+
   it('keeps Soul out of Worker and rebuilds a native session when the fixed local policy changes', async (t) => {
     const { dir, config, task } = setup(t);
     config.promptDir = path.join(dir, 'agent');

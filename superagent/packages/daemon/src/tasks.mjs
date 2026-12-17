@@ -284,6 +284,7 @@ const COLUMNS = [
   ['tasks', 'asked_effort', 'TEXT'],
   // The runtime task_create asked for this task. It stays for good: a round
   // that starts a fresh session goes back to it, unless it cannot serve then.
+  ['tasks', 'worker_profile', 'TEXT'],
   ['tasks', 'asked_runtime', 'TEXT'],
   ['tasks', 'asked_model_runtime', 'TEXT'],
   // What a worker's CLI refused of what was asked (JSON [{what, value,
@@ -528,7 +529,7 @@ export class TaskManager {
     const delivery = this.delivery(task);
     const rounds = task.round > 1 ? ` (${task.round} rounds)` : '';
     // What task_create asked its worker to run on, and what a CLI refused of it.
-    const asked = [task.asked_runtime && `runtime ${task.asked_runtime}`, task.asked_model && `model ${task.asked_model}`,
+    const asked = [task.worker_profile && `profile ${task.worker_profile}`, task.asked_runtime && `runtime ${task.asked_runtime}`, task.asked_model && `model ${task.asked_model}`,
       task.asked_effort && `effort ${task.asked_effort}`,
       ...refusals(task).map((entry) => `${entry.what} ${entry.value} refused by ${entry.runtime}`)].filter(Boolean);
     const from = this.movedFrom(task);
@@ -773,7 +774,7 @@ export class TaskManager {
 
   // rows: accepted connector_events rows (oldest first); the first one is the
   // origin the result answers.
-  create({ rows, title, note = '', leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null }) {
+  create({ rows, title, note = '', leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null }) {
     if (!rows.length) throw new Error('a task needs at least one input');
     if (parent && !this.get(parent)) throw new Error(`no task ${parent} to follow`);
     const [origin] = rows;
@@ -789,12 +790,12 @@ export class TaskManager {
     this.transaction(() => {
       this.db.prepare(`INSERT INTO tasks(id, title, status, origin_seq, origin_event, origin_instance, origin_scope, origin_chat,
         origin_thread, origin_message, origin_chat_type, origin_source, requester_id, requester_name, note, leads, runtime, model, effort,
-        asked_model, asked_effort, asked_runtime, asked_model_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
-        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        worker_profile, asked_model, asked_effort, asked_runtime, asked_model_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
+        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         id, clip(title, 120), origin.seq, origin.event_id, origin.connector_instance, origin.scope_key, origin.chat_id ?? null,
         origin.thread_id ?? null, origin.message_id ?? null, origin.chat_type ?? null, origin.source, origin.sender_id ?? null,
         requester, clip(note, 400), clip(String(leads ?? '').trim(), 3000), runtime, settings.model, settings.effort,
-        asked.asked_model, asked.asked_effort, askedRuntime || null, asked.asked_model_runtime, randomUUID(), workdir, parent, time, time,
+        workerProfile, asked.asked_model, asked.asked_effort, askedRuntime || null, asked.asked_model_runtime, randomUUID(), workdir, parent, time, time,
       );
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
       for (const row of rows) this.addInput(id, row, 'owner', 1);
@@ -805,7 +806,7 @@ export class TaskManager {
         this.handOver(this.get(id), start, { reason: 'exhausted', detail: this.runtimes?.unavailable?.(askedRuntime)?.reason ?? '' });
       }
     });
-    this.recordActivity('task.created', { summary: `${id} ${title}`, inboundSeq: origin.seq, metadata: { task: id, ...(parent ? { parent } : {}) } });
+    this.recordActivity('task.created', { summary: `${id} ${title}`, inboundSeq: origin.seq, metadata: { task: id, ...(workerProfile ? { workerProfile } : {}), ...(parent ? { parent } : {}) } });
     this.request(id);
     return this.get(id);
   }

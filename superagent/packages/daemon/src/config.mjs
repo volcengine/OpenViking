@@ -14,6 +14,7 @@ import { managedPiBin } from './pi-runtime.mjs';
 import { OV_SOUL_URI } from './conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
 import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
+import { loadWorkerProfiles } from './worker-profiles.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
 
 // A deployment manifest may name its storage directories with POSIX paths even
@@ -466,9 +467,9 @@ export function getConfig() {
     // the main session hands longer work to (tasks.mjs), and is the default.
     // Read at start only.
     scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'workers', ['legacy', 'inbox', 'workers']),
-    // agents[].taskWorkerChoice: with the workers scheduler, whether the router
-    // may ask a task's own runtime, model and effort (task_create). Off, they
-    // are not in the tool at all, and the workers' settings decide.
+    // Owner-approved profiles and free-form task_create settings are
+    // independent. Both are opt-in and only used by the workers scheduler.
+    workerProfiles: loadWorkerProfiles(process.env.OV_SUPERAGENT_WORKER_PROFILES_JSON),
     taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', false),
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /

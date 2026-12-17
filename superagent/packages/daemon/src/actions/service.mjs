@@ -28,7 +28,8 @@ import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from '
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
-import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntime } from '../runtime-catalog.mjs';
+import { getRuntimeDefinition } from '../runtime-catalog.mjs';
+import { workerModelProblem } from '../worker-profiles.mjs';
 import { updateListenFile } from '../listen-config.mjs';
 
 const NO_ACTION = 'No action was taken.';
@@ -86,31 +87,6 @@ const HANDLERS = {
 // What answers for a task's report (workers scheduler): a final delivery or a
 // silence that names the task (task_ids) or is made on its origin.
 const SETTLING = new Set(['send_message', 'notify_owner', 'reply_message', 'stay_silent']);
-
-// A model id goes to a worker's CLI as an argument (task_create): never one
-// that reads as an option, and no longer than the tool's schema allows.
-const WORKER_MODEL = /^[A-Za-z0-9].{0,99}$/;
-
-// Why `runtime` cannot take `model` for a task's worker, or null, with what
-// the router does instead: the id rule /model applies to that runtime, then
-// the runtime catalogue. A runtime with a fixed catalogue takes its listed
-// models only; the others take any id, except a name the catalogue lists for
-// another runtime. That one is never a reason to pass a runtime the person
-// did not name.
-function workerModelProblem(model, runtime) {
-  if (!WORKER_MODEL.test(model) || modelIdProblem(model, runtime)) {
-    return `model must be a model id (letters, digits and ${modelIdSymbols(runtime).join('')}, starting with a letter or digit, at most 100 characters). Pass a model ${runtime} takes, or omit model for the workers' own`;
-  }
-  const definition = getRuntimeDefinition(runtime);
-  const owner = staticModelRuntime(model);
-  if (owner === runtime) return null;
-  const names = definition?.models ?? [];
-  if (definition?.capabilities.modelCatalog === 'static') return `${runtime} runs only ${names.join(', ')}; got "${model}". Pass one of those, or omit model for the workers' own`;
-  if (owner) {
-    return `"${model}" is a ${owner} model, and this task's worker runs on ${runtime}${names.length ? `, which names ${names.join(', ')} or takes a full model id` : ''}. Do not pass runtime ${owner} for it unless the person named that runtime: ask them whether to run it on ${owner}, or create the task without model and tell them ${runtime} does not run "${model}"`;
-  }
-  return null;
-}
 
 // The entry of a runtime's model list that `name` names: its id, in any
 // case, or for a provider/model id (Pi) the model part when only one
@@ -266,6 +242,14 @@ export class ActionService {
     return WORKER_RUNTIMES.filter((id) => this.taskRuntimeSupported(id) && this.taskRuntimeAvailable(id));
   }
 
+  // A profile authorizes one fixed combination. Listing individual settings
+  // (taskWorkerChoice) remains a separate, explicit opt-in.
+  workerProfiles() {
+    if (!this.tasks || !this.config.workerProfiles?.length) return [];
+    const here = this.taskRuntimes();
+    return this.config.workerProfiles.filter((p) => here.includes(p.runtime));
+  }
+
   // agents[].taskWorkerChoice: whether task_create may choose a task's own
   // runtime, model and effort. Off, its schema has none of them.
   choosesWorker() {
@@ -288,6 +272,14 @@ export class ActionService {
       'Only the owner\'s request chooses them: when anyone else names one, create the task without it and tell them their choice is not applied. For the owner\'s request, pass the runtime, model or effort the owner names, and a model or effort on your own only when the work clearly needs more than the workers\' own (a hard problem) or far less (a trivial one); never pass a runtime the owner did not name, also not to make a model fit.',
       `Workers run on ${runtime ?? 'no runtime'}${own ? ` (model ${own.model || 'its CLI default'}, effort ${own.effort || 'its CLI default'})` : ''}. Runtimes here: ${runtimes.join('; ') || 'none'}.`,
     ].join(' ');
+  }
+
+  // A group message cannot start or reopen an owner-funded profile by
+  // being batched with an owner's request. Context alone starts no turn.
+  requireProfileOwner(rows) {
+    if (!rows.every((row) => this.isOwnerEvent(this.store.inboundBySeq(row.seq) ?? {}))) {
+      throw blocked('not_owner', `Only owner requests can use a worker profile. Create the task without worker_profile. ${NO_ACTION}`);
+    }
   }
 
   // The accepted inputs a router names by event=, oldest first.
@@ -326,14 +318,26 @@ export class ActionService {
     // workers' settings (agents[].taskWorkerChoice; call() refuses them where
     // it is off). They spend the owner's quota: only the owner's request
     // chooses them.
-    const askedRuntime = String(input.runtime ?? '').trim().toLowerCase();
-    let model = String(input.model ?? '').trim();
-    const effort = String(input.effort ?? '').trim();
-    if ((askedRuntime || model || effort) && !this.isOwnerEvent(this.store.inboundBySeq(rows[0].seq) ?? {})) {
+    const profile = input.worker_profile && this.config.workerProfiles?.find((p) => p.id === input.worker_profile);
+    if (input.worker_profile) {
+      if (!profile) throw blocked('invalid_input', `Unknown worker profile. ${NO_ACTION}`);
+      if (input.runtime !== undefined || input.model !== undefined || input.effort !== undefined) {
+        throw blocked('invalid_input', `Use worker_profile alone or pass explicit settings, never both. ${NO_ACTION}`);
+      }
+      this.requireProfileOwner(rows);
+    }
+    const unavailable = (what) => blocked('invalid_input',
+      `Worker profile ${input.worker_profile} has no usable ${what} here. Retry without worker_profile for the default. ${NO_ACTION}`);
+    const selection = profile ?? input;
+    const askedRuntime = String(selection.runtime ?? '').trim().toLowerCase();
+    let model = String(selection.model ?? '').trim();
+    const effort = String(selection.effort ?? '').trim();
+    if (!profile && (askedRuntime || model || effort) && !this.isOwnerEvent(this.store.inboundBySeq(rows[0].seq) ?? {})) {
       throw blocked('not_owner', `Not created: only the owner may choose a task's worker runtime, model or effort, and this request is not the owner's. Create the task without them, and tell the person their choice is not applied. ${NO_ACTION}`);
     }
     const here = this.taskRuntimes();
     if (askedRuntime && !here.includes(askedRuntime)) {
+      if (profile) throw unavailable('runtime');
       throw blocked('invalid_input', `Not created: workers cannot run on "${oneLine(askedRuntime)}" here. Pass one of ${here.join(', ') || 'none'}, or omit runtime for the workers' own, and tell the person if they named it. ${NO_ACTION}`);
     }
     const runtime = askedRuntime || this.taskRuntime();
@@ -353,6 +357,7 @@ export class ActionService {
     if (model && listed?.length) {
       entry = listedModel(listed, model);
       if (!entry) {
+        if (profile) throw unavailable('model');
         throw blocked('invalid_input', `Not created: ${runtime} here has no model "${oneLine(model)}"; it lists ${someOf(listed.map((item) => item.id))}. Pass one of those, or omit model for the workers' own, and tell the person if they named it. ${NO_ACTION}`);
       }
       model = entry.id;
@@ -362,6 +367,7 @@ export class ActionService {
     const levels = getRuntimeDefinition(runtime)?.efforts ?? [];
     const efforts = entry?.efforts?.length ? levels.filter((level) => entry.efforts.includes(level)) : levels;
     if (effort && !efforts.includes(effort)) {
+      if (profile) throw unavailable('effort');
       throw blocked('invalid_input', `Not created: ${entry ? `${entry.id} on ${runtime}` : runtime} ${efforts.length ? `has effort ${efforts.join(', ')}` : 'takes no effort'}; got "${oneLine(effort)}". ${efforts.length ? 'Pass one of those, or omit' : 'Omit'} effort for the workers' own. ${NO_ACTION}`);
     }
     // One request, one task: a line a live task already holds as its request
@@ -377,16 +383,16 @@ export class ActionService {
     }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
     const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
-      model: model || null, effort: effort || null, askedRuntime: askedRuntime || null });
+      model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
     this.routedDecisions(rows);
     // What was asked, and how the worker starts when that is not it: off a
     // runtime that cannot serve now, it starts where a task leaving it would.
-    const asked = [askedRuntime && `runtime ${askedRuntime}`, task.asked_model && `model ${task.asked_model}`,
+    const asked = [profile && `profile ${profile.id}`, askedRuntime && `runtime ${askedRuntime}`, task.asked_model && `model ${task.asked_model}`,
       task.asked_effort && `effort ${task.asked_effort}`].filter(Boolean);
     const unlike = tasks.workerLine(task);
     return {
       text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
-      data: { task_id: task.id, status: task.status },
+      data: { task_id: task.id, status: task.status, ...(profile ? { worker_profile: profile.id } : {}) },
     };
   }
 
@@ -394,6 +400,7 @@ export class ActionService {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     const target = tasks.get(input.task_id);
+    if (target?.worker_profile && input.role === 'owner') this.requireProfileOwner(rows);
     // A task's worker reports to the chat it was asked in: lines from another
     // chat join it only when the owner wrote them.
     const foreign = target ? rows.filter((row) => row.chat_id && target.origin_chat && row.chat_id !== target.origin_chat
@@ -582,6 +589,7 @@ export class ActionService {
   definition(tool) {
     return toolDefinition(tool, {
       larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
+      workerProfiles: tool.workerChoiceInput ? this.workerProfiles() : [],
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
     });
   }

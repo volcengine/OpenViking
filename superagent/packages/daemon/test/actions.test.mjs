@@ -2903,6 +2903,80 @@ describe('workers scheduler', () => {
     assert.deepEqual(['runtime', 'model', 'effort'].map((key) => tasks.get('t2')[key]), ['codex', 'gpt-6-astra', 'ultra']);
   });
 
+  it('routes concurrent owner tasks to distinct approved profiles with free-form choices disabled', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace, 'pi', { available: (id) => id !== 'traex' });
+    const tool = () => service.tools().find((item) => item.name === 'task_create');
+    assert.equal(tool().inputSchema.properties.worker_profile, undefined);
+    service.config.workerProfiles = [
+      { id: 'dev', description: 'Implement features', runtime: 'claude', model: 'opus', effort: 'high', instructions: 'Private role' },
+      { id: 'data', description: 'Analyze experiments', runtime: 'codex', effort: 'medium', skills: ['/private/skill/SKILL.md'] },
+      { id: 'offline', description: 'Offline role', runtime: 'traex' },
+    ];
+    assert.deepEqual(tool().inputSchema.properties.worker_profile.enum, ['dev', 'data']);
+    assert.equal(tool().inputSchema.properties.runtime, undefined);
+    assert.match(tool().description, /independently select.*Implement features.*Analyze experiments/);
+    assert.doesNotMatch(JSON.stringify(tool()), /Private role|private\/skill|Offline role/);
+    const create = (id, options) => call('task_create', { trigger_ids: ['message:' + id], title: 'Work', ...options });
+    for (const messageId of ['om_profileOwner01', 'om_profileOwner02']) {
+      store.ingest(chatEvent({ messageId, chatType: 'group', senderId: OWNER.id }));
+    }
+    store.ingest(chatEvent({ messageId: 'om_profileOther01', chatType: 'group' }));
+    for (const worker_profile of ['unknown', 'offline']) {
+      await assert.rejects(create('om_profileOwner01', { worker_profile }), { code: 'invalid_input' });
+    }
+    await assert.rejects(create('om_profileOther01', { worker_profile: 'dev' }), { code: 'not_owner' });
+    await assert.rejects(create('om_profileOwner01', { worker_profile: 'dev', runtime: 'pi' }), { code: 'worker_choice_off' });
+    await assert.rejects(create('om_profileOwner01', { worker_profile: 'dev',
+      trigger_ids: ['message:om_profileOwner01', 'message:om_profileOther01'] }), { code: 'not_owner' });
+    assert.equal(tasks.get('t1'), null);
+    const dev = await create('om_profileOwner01', { worker_profile: 'dev' });
+    assert.equal(dev.data.worker_profile, 'dev');
+    await create('om_profileOwner02', { worker_profile: 'data' });
+    await assert.rejects(call('task_route', { task_id: 't1', role: 'owner', trigger_ids: ['message:om_profileOther01'] }), { code: 'not_owner' });
+    await create('om_profileOther01', {});
+    assert.deepEqual(turns.map(({ task }) => [task.worker_profile, task.runtime, task.model, task.effort]), [
+      ['dev', 'claude', 'opus', 'high'], ['data', 'codex', null, 'medium'], [null, 'pi', null, null],
+    ]);
+    assert.match(tasks.card(tasks.get('t1')), /profile dev/);
+    assert.equal(tasks.get('t2').asked_runtime, 'codex');
+    await assert.rejects(create('om_profileOwner01', { worker_profile: 'data' }), { code: 'task_exists' });
+  });
+
+  it('can retry on the default when a profile model or effort is missing from the live catalog', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    service.config.workerProfiles = [
+      { id: 'absent', description: 'Investigate', runtime: 'codex', model: 'gone' },
+      { id: 'heavy', description: 'Plan', runtime: 'codex', model: 'here', effort: 'high' },
+    ];
+    const { tasks } = attachTasks(service, store, workspace, 'pi', { models: async () => [{ id: 'here', efforts: ['low'] }] });
+    store.ingest(chatEvent({ messageId: 'om_liveCatalog01', chatType: 'p2p', senderId: OWNER.id }));
+    const input = { trigger_ids: ['message:om_liveCatalog01'], title: 'Plan' };
+    for (const worker_profile of ['absent', 'heavy']) {
+      await assert.rejects(call('task_create', { ...input, worker_profile }), /Retry without worker_profile/);
+    }
+    await call('task_create', input);
+    assert.equal(tasks.get('t1').runtime, 'pi');
+    assert.equal(tasks.get('t1').worker_profile, null);
+  });
+
+  it('keeps a profile through quota fallback and rejects mixed choices even with taskWorkerChoice on', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', taskWorkerChoice: true });
+    service.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude', model: 'opus' }];
+    const settings = new WorkerSettings({ store, router: () => ({ runtime: 'pi', model: 'openai/gpt-6-luna' }) });
+    settings.markUnavailable('claude', 'Claude AI usage limit reached');
+    const { tasks } = attachTasks(service, store, workspace, 'pi', { runtimes: settings });
+    store.ingest(chatEvent({ messageId: 'om_profileQuota01', chatType: 'p2p', senderId: OWNER.id }));
+    const input = { trigger_ids: ['message:om_profileQuota01'], title: 'Code', worker_profile: 'dev' };
+    for (const override of [{ runtime: 'pi' }, { effort: 'low' }, { model: 'opus' }]) {
+      await assert.rejects(call('task_create', { ...input, ...override }), /never both/);
+    }
+    const created = await call('task_create', input);
+    assert.match(created.text, /profile dev.*starts on pi/);
+    const task = tasks.get(created.data.task_id);
+    assert.deepEqual([task.worker_profile, task.asked_runtime, task.runtime, task.model], ['dev', 'claude', 'pi', 'openai/gpt-6-luna']);
+  });
+
   it('task_create says where a task asked onto a runtime that cannot serve starts instead, for the person', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers', taskWorkerChoice: true });
     const settings = new WorkerSettings({ store, router: () => ({ runtime: 'pi', model: 'openai/gpt-6-luna', effort: 'high' }) });

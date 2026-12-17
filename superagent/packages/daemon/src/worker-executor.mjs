@@ -528,7 +528,11 @@ export class WorkerExecutor {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
       fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
       fs.mkdirSync(task.workdir, { recursive: true });
-      const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime });
+      const profile = task.worker_profile && this.config.workerProfiles?.find((p) => p.id === task.worker_profile);
+      if (task.worker_profile && !profile) {
+        return { text: '', error: `Worker profile ${task.worker_profile} is no longer configured. Restore it or start a new task.`, transient: false };
+      }
+      const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime, profile });
       const policyFile = path.join(scratch, 'worker-policy.md');
       const cachedPolicy = (taskId) => {
         try { return fs.readFileSync(path.join(this.config.dataDir, 'workers', taskId, 'worker-policy.md'), 'utf8'); }

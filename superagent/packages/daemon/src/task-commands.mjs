@@ -125,6 +125,7 @@ function extras(task) {
     ...(task.parent_id ? [`跟进 ${task.parent_id}`] : []),
     // What task_create asked its worker to run on, a runtime it had to leave,
     // and what a worker's CLI refused of it.
+    ...(task.worker_profile ? [`Worker 配置 ${task.worker_profile}`] : []),
     ...(task.movedFrom ? [moved(task)] : task.asked_runtime ? [`指定 ${task.asked_runtime}`] : []),
     ...(task.asked_model ? [`模型 ${task.asked_model}`] : []),
     ...(task.asked_effort ? [`档位 ${task.asked_effort}`] : []),
