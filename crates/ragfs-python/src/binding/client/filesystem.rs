@@ -457,6 +457,7 @@ impl RAGFSBindingClient {
     ///     exclude_path: Optional path prefix to exclude from search (default: None)
     ///     level_limit: Optional maximum depth relative to query root (default: None)
     ///     ctx: Optional FsContext dict (e.g. {"account_id": ...})
+    ///     files_with_matches: Return at most one match per file, without context
     ///     before_context: Number of lines to include before each match (default: 0)
     ///     after_context: Number of lines to include after each match (default: 0)
     ///     max_threads: Optional upper bound on parallel directory walk threads,
@@ -464,6 +465,7 @@ impl RAGFSBindingClient {
     ///
     /// Returns:
     ///     A dict with "matches" (list of match dicts) and "count" (total matches)
+    // New options follow the original positional arguments in the Python signature.
     #[pyo3(signature = (path, pattern, recursive=false, case_insensitive=false, stream=false, node_limit=None, exclude_path=None, level_limit=None, ctx=None, before_context=0, after_context=0, max_threads=None, files_with_matches=false))]
     #[allow(clippy::too_many_arguments)]
     fn grep(
@@ -505,13 +507,13 @@ impl RAGFSBindingClient {
                     GrepOptions {
                         recursive,
                         case_insensitive,
-                        node_limit: limit,
                         exclude_path: exclude_path.as_deref(),
-                        level_limit: level_limit_usize,
+                        files_with_matches,
                         before_context,
                         after_context,
+                        node_limit: limit,
+                        level_limit: level_limit_usize,
                         max_threads,
-                        files_with_matches,
                     },
                 )
                 .await

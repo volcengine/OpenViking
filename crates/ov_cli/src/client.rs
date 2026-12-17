@@ -1034,28 +1034,28 @@ impl HttpClient {
         exclude_uri: Option<String>,
         pattern: &str,
         ignore_case: bool,
-        after_context: i32,
+        tags: &[String],
+        files_with_matches: bool,
         before_context: i32,
+        after_context: i32,
+        include_tags: bool,
         node_limit: i32,
         level_limit: i32,
-        tags: &[String],
-        include_tags: bool,
         strict: bool,
-        files_with_matches: bool,
     ) -> Result<serde_json::Value> {
         let mut body = serde_json::json!({
             "uri": pattern_search_scope(uri),
             "exclude_uri": exclude_uri,
             "pattern": pattern,
             "case_insensitive": ignore_case,
-            "after_context": (after_context > 0).then_some(after_context),
+            "tags": (!tags.is_empty()).then(|| tags),
+            "files_with_matches": files_with_matches.then_some(true),
             "before_context": (before_context > 0).then_some(before_context),
+            "after_context": (after_context > 0).then_some(after_context),
+            "include_tags": include_tags.then_some(true),
             "node_limit": node_limit,
             "level_limit": level_limit,
-            "tags": (!tags.is_empty()).then(|| tags),
-            "include_tags": include_tags.then_some(true),
             "strict": strict.then_some(true),
-            "files_with_matches": files_with_matches.then_some(true),
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/grep", &body).await
@@ -3041,14 +3041,14 @@ mod tests {
                     None,
                     "needle",
                     false,
-                    0,
-                    0,
+                    &[],
+                    files_with_matches,
+                    3,
+                    4,
+                    true,
                     2,
                     10,
-                    &[],
                     false,
-                    false,
-                    files_with_matches,
                 )
                 .await
                 .unwrap();
@@ -3062,6 +3062,9 @@ mod tests {
             );
             assert!(body.get("strict").is_none());
             assert_eq!(body["node_limit"], 2);
+            assert_eq!(body["before_context"], 3);
+            assert_eq!(body["after_context"], 4);
+            assert_eq!(body["include_tags"], true);
         }
     }
 

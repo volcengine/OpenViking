@@ -2040,6 +2040,7 @@ class AsyncHTTPClient:
         include_tags: bool = False,
         level_limit: Optional[int] = None,
         strict: bool = False,
+        # New output options are keyword-only to preserve positional compatibility.
         *,
         files_with_matches: bool = False,
     ) -> Dict[str, Any]:
@@ -2048,20 +2049,20 @@ class AsyncHTTPClient:
             "uri": self._normalize_target_uri(uri),
             "pattern": pattern,
             "case_insensitive": case_insensitive,
-            "node_limit": node_limit,
         }
-        if strict:
-            request_json["strict"] = True
-        if files_with_matches:
-            request_json["files_with_matches"] = True
-        if level_limit is not None:
-            request_json["level_limit"] = level_limit
         if exclude_uri is not None:
             request_json["exclude_uri"] = VikingURI.normalize(exclude_uri)
         if tags is not None:
             request_json["tags"] = list(tags)
+        if files_with_matches:
+            request_json["files_with_matches"] = True
         if include_tags:
             request_json["include_tags"] = True
+        request_json["node_limit"] = node_limit
+        if level_limit is not None:
+            request_json["level_limit"] = level_limit
+        if strict:
+            request_json["strict"] = True
         response = await self._request("POST", "/api/v1/search/grep", json=request_json)
         return self._handle_response(response)
 
@@ -3931,6 +3932,7 @@ class SyncHTTPClient:
         include_tags: bool = False,
         level_limit: Optional[int] = None,
         strict: bool = False,
+        # New output options are keyword-only to preserve positional compatibility.
         *,
         files_with_matches: bool = False,
     ) -> Dict[str, Any]:
@@ -3939,14 +3941,14 @@ class SyncHTTPClient:
             self._async_client.grep(
                 uri=uri,
                 pattern=pattern,
-                case_insensitive=case_insensitive,
-                node_limit=node_limit,
                 exclude_uri=exclude_uri,
+                case_insensitive=case_insensitive,
                 tags=tags,
+                files_with_matches=files_with_matches,
                 include_tags=include_tags,
+                node_limit=node_limit,
                 level_limit=level_limit,
                 strict=strict,
-                files_with_matches=files_with_matches,
             )
         )
 

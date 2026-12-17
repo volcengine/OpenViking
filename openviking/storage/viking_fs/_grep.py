@@ -95,6 +95,7 @@ class _GrepMixin:
         before_context: int = 0,
         after_context: int = 0,
         force_fs: bool = False,
+        # Keep legacy positional arguments stable; new output options follow.
         files_with_matches: bool = False,
     ) -> Dict:
         """Content search by pattern or keywords.
@@ -215,17 +216,15 @@ class _GrepMixin:
                 ctx=ctx,
                 content_transform=content_transform,
                 allowed_uris=allowed_uris,
+                **({"files_with_matches": True} if files_with_matches else {}),
                 before_context=before_context,
                 after_context=after_context,
                 is_dir_by_uri=is_dir_by_uri,
-                **({"files_with_matches": True} if files_with_matches else {}),
             )
         else:  # BM25 candidates followed by precise filesystem matching.
             route_kwargs = (
                 {"engine": resolved_engine} if resolved_engine == "opengauss_then_fs" else {}
             )
-            if files_with_matches:
-                route_kwargs["files_with_matches"] = True
             result = await self._grep_vikingdb_then_fs(
                 uri=target_arg,
                 pattern=pattern,
@@ -236,9 +235,10 @@ class _GrepMixin:
                 ctx=ctx,
                 allowed_uris=allowed_uris,
                 tag_filter=tag_filter,
-                include_tags=include_tags,
+                **({"files_with_matches": True} if files_with_matches else {}),
                 before_context=before_context,
                 after_context=after_context,
+                include_tags=include_tags,
                 is_dir_by_uri=is_dir_by_uri,
                 **route_kwargs,
             )
@@ -401,10 +401,10 @@ class _GrepMixin:
         ctx,
         content_transform=None,
         allowed_uris=None,
+        files_with_matches: bool = False,
         before_context=0,
         after_context=0,
         is_dir_by_uri: Optional[Dict[str, bool]] = None,
-        files_with_matches: bool = False,
     ):
         """Filesystem grep path: prefer native agfs grep and fall back if unavailable."""
         data_access = self._ctx_or_default(ctx).data_access
@@ -439,9 +439,9 @@ class _GrepMixin:
                     node_limit=node_limit,
                     level_limit=native_level_limit,
                     ctx=ctx,
+                    **({"files_with_matches": True} if files_with_matches else {}),
                     before_context=before_context,
                     after_context=after_context,
-                    **({"files_with_matches": True} if files_with_matches else {}),
                 )
                 return dict(result, search_mode="filesystem")
             except (AttributeError, AGFSNotSupportedError, NotImplementedError) as e:
@@ -460,10 +460,10 @@ class _GrepMixin:
             ctx=ctx,
             content_transform=content_transform,
             allowed_uris=allowed_uris,
+            **({"files_with_matches": True} if files_with_matches else {}),
             before_context=before_context,
             after_context=after_context,
             is_dir_by_uri=is_dir_by_uri,
-            **({"files_with_matches": True} if files_with_matches else {}),
         )
         return dict(result, search_mode="filesystem")
 
@@ -478,12 +478,12 @@ class _GrepMixin:
         ctx,
         allowed_uris=None,
         tag_filter=None,
-        include_tags=False,
+        files_with_matches: bool = False,
         before_context=0,
         after_context=0,
+        include_tags=False,
         engine="vikingdb_then_fs",
         is_dir_by_uri: Optional[Dict[str, bool]] = None,
-        files_with_matches: bool = False,
     ):
         """VikingDB bm25 recall + local fs precise matching."""
         vector_store = self._get_vector_store()
@@ -590,6 +590,7 @@ class _GrepMixin:
                 "node_limit": node_limit,
                 "level_limit": level_limit,
                 "ctx": ctx,
+                **({"files_with_matches": True} if files_with_matches else {}),
                 "before_context": before_context,
                 "after_context": after_context,
             }
@@ -597,8 +598,6 @@ class _GrepMixin:
                 fallback_kwargs["is_dir_by_uri"] = is_dir_by_uri
             if allowed_uris is not None:
                 fallback_kwargs["allowed_uris"] = allowed_uris
-            if files_with_matches:
-                fallback_kwargs["files_with_matches"] = True
             return self._attach_grep_tags(await self._grep_fs(**fallback_kwargs), tags_by_uri)
 
         # The backend returns a page of candidates, so a full page may be incomplete.
@@ -623,12 +622,12 @@ class _GrepMixin:
             grep_result = await self._grep_in_files(
                 candidate_uris,
                 pattern,
-                case_insensitive,
-                node_limit,
-                ctx,
-                before_context,
-                after_context,
+                case_insensitive=case_insensitive,
+                node_limit=node_limit,
+                ctx=ctx,
                 **({"files_with_matches": True} if files_with_matches else {}),
+                before_context=before_context,
+                after_context=after_context,
             )
         else:
             grep_result = {"matches": [], "count": 0, "match_count": 0, "files_scanned": 0}
@@ -692,9 +691,9 @@ class _GrepMixin:
         case_insensitive: bool,
         node_limit: Optional[int],
         ctx: Optional[RequestContext],
+        files_with_matches: bool = False,
         before_context: int = 0,
         after_context: int = 0,
-        files_with_matches: bool = False,
     ) -> Dict:
         """Execute regex matching in specified file list (vikingdb_then_fs Step 2)."""
         compiled_pattern = await _compile_grep_pattern(pattern, case_insensitive)
@@ -742,9 +741,9 @@ class _GrepMixin:
         node_limit: Optional[int] = None,
         level_limit: int = 10,
         ctx: Optional[RequestContext] = None,
+        files_with_matches: bool = False,
         before_context: int = 0,
         after_context: int = 0,
-        files_with_matches: bool = False,
     ) -> Dict:
         """Grep using agfs native implementation.
 
@@ -946,10 +945,10 @@ class _GrepMixin:
         ctx: Optional[RequestContext] = None,
         content_transform: Optional[Callable[[str, str], str]] = None,
         allowed_uris: Optional[Set[str]] = None,
+        files_with_matches: bool = False,
         before_context: int = 0,
         after_context: int = 0,
         is_dir_by_uri: Optional[Dict[str, bool]] = None,
-        files_with_matches: bool = False,
     ) -> Dict:
         """Grep implementation for encrypted files.
 
@@ -988,10 +987,10 @@ class _GrepMixin:
             node_limit=node_limit,
             ctx=ctx,
             content_transform=content_transform,
+            **({"files_with_matches": True} if files_with_matches else {}),
             before_context=before_context,
             after_context=after_context,
             authorized=True,
-            **({"files_with_matches": True} if files_with_matches else {}),
         )
 
         return {
@@ -1142,11 +1141,11 @@ class _GrepMixin:
         node_limit: Optional[int],
         ctx: Optional[RequestContext] = None,
         content_transform: Optional[Callable[[str, str], str]] = None,
+        files_with_matches: bool = False,
         before_context: int = 0,
         after_context: int = 0,
         *,
         authorized: bool = False,
-        files_with_matches: bool = False,
     ) -> tuple[List[Dict[str, Any]], int]:
         results: List[Dict[str, Any]] = []
         files_scanned = 0

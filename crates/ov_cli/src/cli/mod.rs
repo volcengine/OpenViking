@@ -1019,27 +1019,22 @@ pub(crate) enum Commands {
         /// Case insensitive
         #[arg(short, long, help_heading = "Common options")]
         ignore_case: bool,
-        /// Search filesystem content directly, bypassing index candidates
-        #[arg(long, help_heading = "Common options")]
-        strict: bool,
+        /// Comma-separated k=v retrieval tags; all tags must match
+        #[arg(
+            long = "tags",
+            value_delimiter = ',',
+            value_name = "k=v",
+            help_heading = "Common options"
+        )]
+        tags: Vec<String>,
         /// Print only unique matching file URIs; context and tag display are ignored
         #[arg(
             short = 'l',
             long = "files-with-matches",
             alias = "files_with_matches",
-            help_heading = "Common options"
+            help_heading = "Output options"
         )]
         files_with_matches: bool,
-        /// Number of lines to show after each match
-        #[arg(
-            short = 'a',
-            long = "after-context",
-            default_value = "0",
-            value_parser = clap::value_parser!(i32).range(0..),
-            value_name = "n",
-            help_heading = "Common options"
-        )]
-        after_context: i32,
         /// Number of lines to show before each match
         #[arg(
             short = 'b',
@@ -1047,9 +1042,28 @@ pub(crate) enum Commands {
             default_value = "0",
             value_parser = clap::value_parser!(i32).range(0..),
             value_name = "n",
-            help_heading = "Common options"
+            help_heading = "Output options"
         )]
         before_context: i32,
+        /// Number of lines to show after each match
+        #[arg(
+            short = 'a',
+            long = "after-context",
+            default_value = "0",
+            value_parser = clap::value_parser!(i32).range(0..),
+            value_name = "n",
+            help_heading = "Output options"
+        )]
+        after_context: i32,
+        /// Fields to include in output (currently: tags)
+        #[arg(
+            short = 'f',
+            long = "fields",
+            value_delimiter = ',',
+            value_name = "FIELDS",
+            help_heading = "Output options"
+        )]
+        fields: Option<Vec<String>>,
         /// Maximum results (matching files with -l)
         #[arg(
             short = 'n',
@@ -1070,23 +1084,9 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         level_limit: i32,
-        /// Comma-separated k=v retrieval tags; all tags must match
-        #[arg(
-            long = "tags",
-            value_delimiter = ',',
-            value_name = "k=v",
-            help_heading = "Common options"
-        )]
-        tags: Vec<String>,
-        /// Fields to include in output (currently: tags)
-        #[arg(
-            short = 'f',
-            long = "fields",
-            value_delimiter = ',',
-            value_name = "FIELDS",
-            help_heading = "Output options"
-        )]
-        fields: Option<Vec<String>>,
+        /// Search filesystem content directly, bypassing index candidates
+        #[arg(long, help_heading = "Common options")]
+        strict: bool,
     },
     /// [Data] Run file glob pattern search
     Glob {

@@ -910,16 +910,16 @@ The HTTP API, Python/TypeScript/Go SDKs, and CLI JSON output preserve this field
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | uri | str \| list[str] | Yes | - | One Viking URI or a list of 1 to 10 URIs |
+| exclude_uri | str | No | None | URI prefix to exclude from search |
 | pattern | str | Yes | - | Search pattern in Rust `regex` syntax, matched against individual lines |
 | case_insensitive | bool | No | False | Ignore case |
-| exclude_uri | str | No | None | URI prefix to exclude from search |
-| node_limit | int | No | 256 | Maximum number of results. Omitted requests default to 256; pass a larger integer when you need more results |
-| level_limit | int | No | 10 | Maximum directory depth to traverse. HTTP SDKs use the server default when omitted. |
 | tags | string[] | No | Unset | Search only files matching every supplied `k=v` retrieval tag |
-| include_tags | bool | No | `false` | Include each matched file's retrieval tags without filtering |
 | files_with_matches | bool | No | `false` | Return unique matching file URIs instead of lines; `node_limit` counts files and context is ignored |
 | before_context | int | No | 0 | Number of context lines returned before each match; supported by the HTTP API and CLI |
 | after_context | int | No | 0 | Number of context lines returned after each match; supported by the HTTP API and CLI |
+| include_tags | bool | No | `false` | Include each matched file's retrieval tags without filtering |
+| node_limit | int | No | 256 | Maximum number of results. Omitted requests default to 256; pass a larger integer when you need more results |
+| level_limit | int | No | 10 | Maximum directory depth to traverse. HTTP SDKs use the server default when omitted. |
 | strict | bool | No | `false` | Bypass full-text candidate retrieval and search filesystem content. Supported by the HTTP API, Python SDK, CLI, and MCP grep tool; result, depth, and access limits still apply |
 
 Patterns that use unsupported syntax, such as lookaround or backreferences, are invalid.

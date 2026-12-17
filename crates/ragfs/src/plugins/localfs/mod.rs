@@ -1496,13 +1496,13 @@ impl FileSystem for LocalFileSystem {
             let options = GrepOptions {
                 recursive,
                 case_insensitive,
-                node_limit,
                 exclude_path: exclude_owned.as_deref(),
-                level_limit,
+                files_with_matches,
                 before_context,
                 after_context,
+                node_limit,
+                level_limit,
                 max_threads,
-                files_with_matches,
             };
             LocalFileSystem::grep_via_libs(
                 base_path.as_path(),

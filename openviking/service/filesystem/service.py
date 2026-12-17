@@ -1599,6 +1599,7 @@ class FSService:
         before_context: int = 0,
         after_context: int = 0,
         strict: bool = False,
+        # Keep legacy positional arguments stable; new output options follow.
         files_with_matches: bool = False,
     ) -> Dict:
         """Content search; strict bypasses full-text candidate retrieval."""
@@ -1612,15 +1613,17 @@ class FSService:
         kwargs = {
             "exclude_uri": exclude_uri,
             "case_insensitive": case_insensitive,
-            "node_limit": node_limit,
-            "level_limit": level_limit,
             "tag_filter": tag_filter,
-            "include_tags": include_tags or bool(normalized_tags),
-            "before_context": before_context,
-            "after_context": after_context,
         }
         if files_with_matches:
-            kwargs.update(files_with_matches=True, before_context=0, after_context=0)
+            kwargs["files_with_matches"] = True
+        kwargs.update(
+            before_context=0 if files_with_matches else before_context,
+            after_context=0 if files_with_matches else after_context,
+            include_tags=include_tags or bool(normalized_tags),
+            node_limit=node_limit,
+            level_limit=level_limit,
+        )
 
         async def grep_batch(scopes: list[str], scope_ctx: RequestContext) -> Dict | None:
             memory_flags = {_may_include_memory_content(s) for s in scopes}
