@@ -442,13 +442,9 @@ class ExtractLoop:
                 # authorize removal of another card. Only retry a standalone edit.
                 session = type(self.context_provider) is SessionExtractContextProvider
                 retry_patch = bool(patch_errors) and patch_repair_count == 0
-                cleared_preference = any(
-                    error["reason"] == "cleared_preference" for error in patch_errors
-                )
                 if session and any(error.get("removal") for error in patch_errors):
                     retry_patch = (
                         retry_patch
-                        and not (cleared_preference and reviewed_deletion)
                         and len(final_operations.upsert_operations) == 1
                         and not final_operations.delete_file_contents
                         and not final_operations.errors
@@ -463,14 +459,12 @@ class ExtractLoop:
                     patch_repair_count += 1
                     max_iterations += 1
                     self._disable_tools_for_iteration = True
-                    if cleared_preference and repair_target is not None:
-                        reviewed_deletion = True
-                        instruction = self._output_protocol.render_preference_deletion_review(
-                            {repair_target.uri: repair_target.plain_content().splitlines()}
-                        )
-                    else:
-                        instruction = self._build_patch_repair_instruction(patch_errors)
-                    messages.append({"role": "user", "content": instruction})
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": self._build_patch_repair_instruction(patch_errors),
+                        }
+                    )
                     tracer.info(
                         f"Extended max_iterations to {max_iterations} for retry patch repair"
                     )
@@ -2034,24 +2028,6 @@ class ExtractLoop:
                     if has_removal:
                         errors[-1]["removal"] = True
                     break
-                else:
-                    # Multiple individually valid drops can erase the entire card.
-                    if (
-                        field_name == "content"
-                        and operation.memory_type == "preferences"
-                        and type(self.context_provider) is SessionExtractContextProvider
-                        and original_content.strip()
-                        and not working_content.strip()
-                    ):
-                        errors.append(
-                            {
-                                "uri": target_uri,
-                                "page_id": operation.page_id,
-                                "field": field_name,
-                                "reason": "cleared_preference",
-                                "removal": True,
-                            }
-                        )
         if errors:
             tracer.info(f"String patch validation failed before apply: {errors}")
         return errors

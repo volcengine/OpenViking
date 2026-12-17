@@ -70,9 +70,8 @@ fields:
     type: string
     description: |
       Preference content in Markdown format describing "what the user prefers/is accustomed to".
-      Write one concise bullet per independently changeable preference, even on the same topic.
-      Separate independent likes and dislikes. Omit exact duplicates, events, dates, and plans.
-      Preserve the specific choice, list members, conditions,
+      Write one concise bullet per distinct, reusable preference; omit exact duplicates,
+      events, dates, and plans. Preserve the specific choice, list members, conditions,
       exceptions, and user-stated reason or emotional meaning when they make the preference
       answerable or distinguish it from nearby preferences.
       Example:
