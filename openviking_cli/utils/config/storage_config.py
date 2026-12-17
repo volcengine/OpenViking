@@ -153,6 +153,14 @@ class StorageConfig(BaseModel):
     def ignore_deprecated_task_tracker(cls, data: Any) -> Any:
         if isinstance(data, dict) and "task_service" in data:
             raise ValueError("Use storage.meta_store instead of storage.task_service")
+        if isinstance(data, dict) and data.get("meta_store") is None:
+            legacy = [f"storage.{name}" for name in _DOMAIN_STORES if name in data]
+            if legacy:
+                logger.warning(
+                    "legacy metadata store configuration (%s) is deprecated and will be "
+                    "removed in the next version; use storage.meta_store instead",
+                    ", ".join(legacy),
+                )
         if isinstance(data, dict) and "task_tracker" in data:
             data = dict(data)
             data.pop("task_tracker", None)

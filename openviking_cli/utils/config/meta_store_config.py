@@ -7,7 +7,11 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationInfo, field_validator
 
+from openviking_cli.utils.logger import get_logger
+
 from .http_store_config import HTTPConnectionConfig, decode_store_key
+
+logger = get_logger(__name__)
 
 
 class HTTPMetaStoreParams(HTTPConnectionConfig):
@@ -74,8 +78,13 @@ class MetaStoreConfig(BaseModel):
             return HTTPMetaStoreParams.model_validate(value).model_dump()
         if info.data.get("provider") == "sqlite":
             return SQLiteMetaStoreParams.model_validate(value).model_dump()
-        if info.data.get("provider") == "file" and value:
-            raise ValueError("storage.meta_store.provider='file' does not accept params")
+        if info.data.get("provider") == "file":
+            if value:
+                raise ValueError("storage.meta_store.provider='file' does not accept params")
+            logger.warning(
+                "storage.meta_store.provider='file' is deprecated and will be removed "
+                "in a future version; migrate File metadata and use SQLite or HTTP"
+            )
         return value
 
     def sqlite_store_params(self, domain: str, workspace: str) -> dict[str, Any]:

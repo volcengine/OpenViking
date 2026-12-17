@@ -708,6 +708,11 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
         and str(account_store.get("provider")).strip().lower() == "http"
     ):
         raise ValueError("HTTP account storage must be configured through storage.meta_store")
+    elif isinstance(account_store, dict) and "provider" in account_store:
+        logger.warning(
+            "server.account_store.provider is deprecated and will be removed "
+            "in the next version; use storage.meta_store instead"
+        )
     reporting = None
     if isinstance(server_data.get("observability"), dict):
         observability = dict(server_data["observability"])

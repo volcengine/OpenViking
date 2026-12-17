@@ -2474,12 +2474,15 @@ File 使用原有 AGFS 文件，不需要 `params`，也不会迁移数据。账
 `server.account_store.bootstrap_default_account` 和 `server.account_store.params`
 中的 `read_only`、`watch_enabled`、`watch_interval_seconds`。
 
+`meta_store.provider=file` 是过渡配置，本版启动时输出弃用告警，计划在后续版本移除。
+切换到 SQLite 或 HTTP 前，应先完成已有 File 数据的迁移。
+
 **升级前先确认 Task 的实际后端。** 未选择后端时，Task 仍根据历史任务目录自动选择 File 或 SQLite。
 显式选择 `file` 会固定四类存储为 File。如果 Task 已在使用 SQLite，直接切到 File 会看不到原任务。
 混合部署请暂时沿用原配置。
 
 `server.account_store.provider`、`storage.task_store`、`storage.watch_store` 和
-`storage.compile_store` 继续可用。
+`storage.compile_store` 本版继续可用，启动时输出弃用告警，计划在下一版本移除。
 不要把独立后端选择与 `storage.meta_store` 同时配置。
 
 HTTP 模式下，Task、Watch、Compile 和 Account 统一配置：
