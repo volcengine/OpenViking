@@ -33,14 +33,16 @@ export function toolTargets(source,activity,d) {
 
 // A call and its return bracket the actual change. Only use stable target
 // identifiers and successful returns. Never persist raw tool arguments.
-export function routerCalls(source,selected,add) {
+export function routerCalls(source,selected,add,reportQuery) {
   const pending=new Map(), success=new Map();
   function observe(a,d,base) {
     const id=d.toolId && JSON.stringify([a.turn_id,d.toolId]);
     if (a.kind!=='agent.tool_completed') {
       const {seqs,...tool}=toolTargets(source,a,d);
       if (id) pending.delete(id);
-      if (!seqs.some(s=>selected.has(s))) return;
+      // A task query may run on a report-only turn with no message. The
+      // returned summary, not the turn's last inbound, identifies its report.
+      if (tool.tool!=='task_list' && !seqs.some(s=>selected.has(s))) return;
       if (id && a.kind==='agent.tool_called') {
         const args=argumentsOf(d);
         const targets=Array.isArray(args.trigger_ids)?args.trigger_ids.map(key=>source.byEvent.get(key)?.seq):[];
@@ -51,6 +53,11 @@ export function routerCalls(source,selected,add) {
       return;
     }
     const call=id && pending.get(id);
+    if (call) pending.delete(id);
+    if (call && d.toolName && toolName(d.toolName)!==call.tool.tool) return;
+    if ((call?.tool.tool ?? toolName(d.toolName))==='task_list' && toolSucceeded(a.status)) {
+      reportQuery(d.output,{...base,recorded:a.recorded_at_ms??a.at},call);
+    }
     if (!call) {
       // A snapshot can start after the matching invocation.
       if (!d.input) return;
@@ -58,8 +65,6 @@ export function routerCalls(source,selected,add) {
       add({...base,...tool,type:'result',state:label(a.status)},seqs);
       return;
     }
-    pending.delete(id);
-    if (d.toolName && toolName(d.toolName)!==call.tool.tool) return;
     add({...base,...call.tool,call:call.call,decisionAt:call.at,decisionActivity:call.call,
       type:'result',state:label(a.status)},call.seqs);
     if (!toolSucceeded(a.status)) return;

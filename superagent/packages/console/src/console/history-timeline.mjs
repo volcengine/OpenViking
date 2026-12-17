@@ -168,7 +168,8 @@ export function decisionEvidence(rows,action) {
   }
   const records=[];
   for (const row of rows) {
-    if (row.at>=cutoff || row.type==='input' || action.decisionActivity && row.activity>=action.decisionActivity) continue;
+    if (row.at>=cutoff || row.recorded>=cutoff || row.type==='input' ||
+        action.decisionActivity && row.activity>=action.decisionActivity) continue;
     if (row.type!=='message') { records.push(row); continue; }
     const visible=read.get(row.seq);
     if (visible) records.push({...row,text:visible.text,owner:visible.owner,address:visible.address});
@@ -194,6 +195,9 @@ export function observation(index,row,base,allowed) {
   if (row.type==='input') return {...common,inputs:row.seqs.map(link).filter(Boolean),clipped:row.clipped,
     retained:row.retained.map(link).filter(Boolean),excerpts:row.excerpts.filter(m=>link(m.seq)).map(m=>({id:link(m.seq),text:m.text}))};
   return {...common,inputs:row.seqs.map(link).filter(Boolean),state:row.state,task:tasks.get(row.task),round:row.round,
+    workingSinceSeconds:row.workingSince==null ? undefined : Math.floor((row.workingSince-base)/1000),
+    via:row.via,query:row.type==='reportSeen' && row.call ? ref('A'+row.call) : undefined,
+    queryStartedSeconds:row.queryAt==null ? undefined : Math.floor((row.queryAt-base)/1000),
     tool:row.tool,role:row.role,target:link(row.target),covered:link(row.covered),shared:row.shared,
     title:row.task ? row.title : undefined,clipped:row.clipped,
     report:row.report ? ref('R'+row.report) : undefined,card:row.card,body:row.card ? row.body : undefined,

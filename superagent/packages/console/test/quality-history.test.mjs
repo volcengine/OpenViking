@@ -616,6 +616,166 @@ test('progress is retrospective evidence even before a Router receipt and does n
   }
 });
 
+test('a report-only input changes the Router evidence only once it is recorded',async t=>{
+  const {plan,db,activity}=fixture(t);
+  const run=async()=>{
+    let reply,final;
+    const {goals:[goal]}=await studyHistory(plan([1],{end:320}),{infer:async(_,i)=>{
+      if (i.action && i.records.at(-1).type==='send') reply=i;
+      if (i.goal) final=i;
+      return {raw:simulate(i),tokens:1};
+    }});
+    return {reply,final,goal};
+  };
+  const report=p=>p.records.find(r=>r.type==='report' && r.state==='done');
+  const receipt=p=>p.records.find(r=>r.type==='reportSeen');
+  const withPrompt=await run();
+  const event=receipt(withPrompt.reply);
+  assert.equal(event.via,'input');
+  assert.equal(event.report,report(withPrompt.reply).id);
+  assert.deepEqual(report(withPrompt.reply).routerEvidence,[event.id]);
+  assert.ok(!withPrompt.reply.confirmedRead.includes(event.id));
+  assert.equal(withPrompt.goal.rows.find(e=>e.id==='A7-1').at,293);
+  assert.doesNotMatch(JSON.stringify(withPrompt),/hidden_note|hidden_draft/);
+
+  db.exec('UPDATE activities SET recorded_at_ms=311 WHERE id=7');
+  const late=await run();
+  assert.equal(receipt(late.reply),undefined);
+  assert.equal(report(late.reply).routerEvidence,'unknown');
+  assert.ok(receipt(late.final));
+  db.exec('DELETE FROM activities WHERE id=7');
+  const absent=await run();
+  assert.equal(report(absent.reply).text,report(withPrompt.reply).text);
+  assert.equal(report(absent.final).routerEvidence,'unknown');
+  assert.equal(receipt(absent.reply),undefined);
+  assert.notDeepEqual(withPrompt.reply,absent.reply);
+
+  // A trusted ledger ID is independent of clipped text and the inbound
+  // seqs in the same batch. It must not import future or unrelated reports.
+  activity(20,'agent.turn_started',3,298,{inboundSeqs:[3],taskReportIds:[1,1,2,4],input:'hidden_note…'});
+  const mixed=await run();
+  const seen=mixed.goal.rows.filter(e=>e.type==='reportSeen');
+  assert.deepEqual(seen.map(r=>[r.id,r.report,r.seqs]),[['A20-1',1,[1,2]]]);
+  assert.equal(receipt(mixed.reply).clipped,true);
+  assert.doesNotMatch(JSON.stringify(mixed),/hidden_note|private_report|unrelated_round/);
+});
+
+test('task_list must return the scoped summary before a decision to prove it was available',async t=>{
+  const {plan,db,activity}=fixture(t);
+  db.exec(`
+    INSERT INTO task_reports VALUES(5,'t1',1,'progress','Checking the numbers',NULL,190);
+    INSERT INTO outbox VALUES(14,1,'message.reply','SENT',208,195,208,
+      '{"message_id":"msg1","content":{"text":"I will check."}}','lark','room','conv-red','out-ack');
+  `);
+  const tool={toolName:'mcp__personal_agent__task_list',toolId:'lookup',input:'{"task_id":"t1"}'};
+  activity(20,'agent.tool_called',null,191,tool);
+  activity(24,'agent.tool_called',1,194,{toolName:'reply_message',toolId:'ack',input:'{"message_id":"msg1"}'});
+  activity(25,'agent.tool_completed',1,209,{toolName:'reply_message',toolId:'ack'},'COMPLETED');
+  const run=async(output,status='COMPLETED',at=193)=>{
+    db.exec('DELETE FROM activities WHERE id=23');
+    activity(23,'agent.tool_completed',null,at,{toolName:tool.toolName,toolId:tool.toolId,output},status);
+    let reply,final;
+    const {goals:[goal]}=await studyHistory(plan([1],{end:210}),{infer:async(_,i)=>{
+      if (i.action && i.records.at(-1).type==='send') reply=i;
+      if (i.goal) final=i;
+      return {raw:simulate(i),tokens:1};
+    }});
+    return {reply,final,goal};
+  };
+  const card='t1 [running] "Guide" for Person in chat=room\norigin: message_id=msg1 event=evt1\n'+
+    'summary: Checking the numbers\ndraft never sent:\n| hidden_output';
+  const progress=p=>p.records.find(r=>r.type==='report' && r.state==='progress');
+  const yes=await run(card);
+  const receipt=yes.reply.records.find(r=>r.type==='reportSeen');
+  assert.equal(receipt.via,'task_list');
+  assert.equal(receipt.queryStartedSeconds,-1,'the decision packet uses the call at 194 as its time origin');
+  assert.equal(receipt.report,progress(yes.reply).id);
+  assert.deepEqual(progress(yes.reply).routerEvidence,[receipt.id]);
+  assert.equal(yes.goal.rows.find(e=>e.id==='A23-5').call,20);
+  assert.equal(yes.goal.rows.find(e=>e.id==='A23-5').queryAt,191);
+  assert.doesNotMatch(JSON.stringify(yes),/hidden_output|chat=room|evt1/);
+  const later=await run(card,'COMPLETED',198);
+  assert.equal(progress(later.reply).routerEvidence,'unknown');
+  assert.equal(progress(later.final).routerEvidence.length,1);
+
+  for (const [answer,status] of [[card,'FAILED'],['No tasks.'],[card.split('\nsummary:')[0]],
+      [card.replace('Checking the numbers','Work on something else')],[card.replace('evt1','evt8')],[card.replace('msg1','msg8')],
+      [card.replace('t1 ','t4 ')],[card.replace('numbers','numbers…')],[card.replace('chat=room','chat=room (2 rounds)')]]) {
+    const other=await run(answer,status);
+    assert.equal(progress(other.reply).routerEvidence,'unknown');
+    assert.equal(other.reply.records.some(r=>r.type==='reportSeen'),false);
+  }
+  db.exec("INSERT INTO task_reports VALUES(6,'t1',1,'progress','Checking the numbers',NULL,191)");
+  assert.equal(progress((await run(card)).reply).routerEvidence,'unknown','the summary cannot identify one of two reports');
+});
+
+test('old receipt headers require a unique report and matching origin, never just task proximity',t=>{
+  const {plan,db,activity}=fixture(t);
+  const header='[task report] task=t1 state=done title="Guide"\norigin: chat=room message_id=msg1 event=evt1';
+  const seen=()=>plan([1]).events.filter(e=>e.type==='reportSeen').map(e=>e.id);
+  db.exec('DELETE FROM activities WHERE id=7');
+  activity(24,'agent.turn_started',null,280,{input:header});
+  activity(25,'agent.steered',null,295,{input:header.replace('evt1','evt8')});
+  activity(26,'agent.steered',null,296,{input:'| '+header});
+  activity(27,'agent.steered',null,297,{input:header,taskReportIds:[]});
+  activity(28,'agent.steered',null,298,{input:header.replace('t1 state','t1 round=2 state')});
+  activity(29,'agent.turn_started',null,299,{input:header});
+  assert.deepEqual(seen(),['A29-1']);
+  db.exec("INSERT INTO task_reports VALUES(6,'t1',1,'done','Another answer',NULL,294)");
+  assert.deepEqual(seen(),[]);
+  activity(30,'agent.turn_started',null,302,{taskReportIds:[6]});
+  assert.deepEqual(seen(),['A30-6']);
+});
+
+test('an amendment read by an active Worker can be ongoing without a second start',async t=>{
+  const {plan,db,activity}=fixture(t);
+  db.exec("INSERT INTO task_reports VALUES(5,'t1',1,'progress','Adding the link',NULL,225)");
+  async function review(end=230,onlyAmendment=false) {
+    let packet;
+    const {goals:[goal]}=await studyHistory(plan([onlyAmendment?2:1],{end}),{infer:async(_,input)=>{
+      if (!input.goal) {
+        if (onlyAmendment && input.seeds) return {raw:group([requestStep(input.seeds[0])]),tokens:1};
+        return {raw:simulate(input),tokens:1};
+      }
+      packet=input;
+      return {raw:{status:'ongoing',outcome:statement('Adding the link',input.goal.steps.at(-1).id)},tokens:1};
+    }});
+    return {packet,goal};
+  }
+  assert.ok(!(await review(222)).packet.statusOptions.includes('ongoing'), 'routed but not yet read');
+  for (const only of [false,true]) {
+    const {packet,goal}=await review(230,only);
+    const latest=packet.goal.steps.at(-1).id;
+    const seen=packet.records.find(e=>e.type==='seen' && e.inputs.includes(latest));
+    assert.ok(seen);
+    assert.deepEqual(packet.milestones.running,[seen.id]);
+    assert.equal(goal.assessment.status,'ongoing');
+    assert.deepEqual(goal.assessment.outcome.evidence,['M2','V2']);
+    assert.equal(goal.rows.find(e=>e.id==='V2').workingSince,180);
+    assert.equal(packet.records.filter(e=>e.type==='work').length,only?0:1);
+  }
+  assert.ok(!(await review(300)).packet.statusOptions.includes('ongoing'), 'reported done');
+  db.exec("UPDATE task_inputs SET handed_back_at_ms=227 WHERE id=2");
+  assert.ok(!(await review()).packet.statusOptions.includes('ongoing'), 'returned');
+  db.exec("UPDATE task_inputs SET handed_back_at_ms=NULL WHERE id=2");
+  activity(18,'task.turn_completed',1,226,{task:'t1',round:1},'completed');
+  assert.ok(!(await review()).packet.statusOptions.includes('ongoing'), 'worker ended');
+  db.exec("UPDATE activities SET occurred_at_ms=205 WHERE id=18");
+  assert.ok(!(await review()).packet.statusOptions.includes('ongoing'), 'read after the retained turn ended');
+  db.exec("DELETE FROM activities WHERE id IN (4,18)");
+  activity(19,'task.turn_started',1,180,{task:'t1',round:2});
+  assert.ok(!(await review()).packet.statusOptions.includes('ongoing'), 'no matching start in this round');
+});
+
+test('round-qualified starts survive a rapid reopen without guessing between adjacent rounds',t=>{
+  const {plan,activity,db}=fixture(t);
+  activity(18,'task.turn_started',3,335,{task:'t1',round:2});
+  const events=()=>plan([1,3]).events;
+  assert.equal(events().find(e=>e.id==='A18').round,2);
+  db.prepare('UPDATE activities SET detail_json=? WHERE id=18').run(JSON.stringify({task:'t1'}));
+  assert.ok(!events().find(e=>e.id==='A18'));
+});
+
 test('an ongoing task needs a cited start and cannot already have ended',async t=>{
   const {plan}=fixture(t);
   // #2 adds a new requirement after the first Worker started.

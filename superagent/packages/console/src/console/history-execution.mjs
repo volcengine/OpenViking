@@ -4,6 +4,7 @@
 import { parseJson } from './instance.mjs';
 import { fields, toolName } from './quality-facts.mjs';
 import { routerCalls } from './history-actions.mjs';
+import { reportInputs, reportReceipts } from './history-reports.mjs';
 import { cleanText, retainedInput, visibleReply } from './history-text.mjs';
 
 const label = v => typeof v==='string' && /^[\w.-]{1,72}$/.test(v) ? v : 'unknown';
@@ -23,7 +24,8 @@ export function routerInputs(reader,source,{start,end}) {
     const d=parseJson(a.detail_json)??{};
     const ids=Array.isArray(d.inboundSeqs)?d.inboundSeqs:[a.seq];
     const seqs=ids.filter(s=>source.bySeq.get(s)?.at<=a.at);
-    if (!seqs.length && !d.input?.startsWith?.('[task handback]')) continue;
+    const reports=reportInputs(d);
+    if (!seqs.length && !reports.length && !d.input?.startsWith?.('[task handback]')) continue;
     const returned=(task,seq)=>source.inputs.get(seq)?.some(i=>i.task===task && i.handed_back_at_ms && i.handed_back_at_ms<=a.at);
     const batch=retainedInput(d.input,seqs,source,a.at,{returned});
     const messages=batch?.messages??[];
@@ -31,10 +33,10 @@ export function routerInputs(reader,source,{start,end}) {
       if (!seqs.includes(m.seq)) seqs.push(m.seq);
       source.bySeq.get(m.seq).address??=m.address;
     }
-    if (!seqs.length) continue;
+    if (!seqs.length && !reports.length) continue;
     const context=(batch?.context??[]).filter(m=>m.seq);
     const clipped=typeof d.input==='string' && d.input.endsWith('…');
-    batches.push({id:'A'+a.id,activity:a.id,traceInput:a.id,at:a.at,recorded:a.recorded,type:'input',seqs,messages,context,clipped});
+    batches.push({id:'A'+a.id,activity:a.id,traceInput:a.id,at:a.at,recorded:a.recorded,type:'input',seqs,messages,context,clipped,reports});
   }
   return batches;
 }
@@ -45,7 +47,7 @@ export function executionFacts(reader,source,selected,{start,end}) {
   const has = (table,...cols) => cols.every(c=>fields(reader,table).has(c));
   function add(e,seqs) {
     const owners = seqs.filter(s=>selected.has(s));
-    if (!owners.length || !(e.at>=start && e.at<end)) return;
+    if (!owners.length || !(e.at>=start && e.at<end) || e.recorded>=end) return;
     const previous = events.get(e.id);
     if (previous) previous.seqs = unique([...previous.seqs,...owners]);
     else events.set(e.id,{...e,seqs:unique(owners)});
@@ -113,7 +115,7 @@ export function executionFacts(reader,source,selected,{start,end}) {
       add({...meta,id:sourceId,type:i.role==='owner'?'assign':'context',at:i.at},[seq]);
       if (i.role!=='owner') continue;
       const id = roundKey(i.task,i.round);
-      if (!rounds.has(id)) rounds.set(id,{task:i.task,round:i.round,owners:[]});
+      if (!rounds.has(id)) rounds.set(id,{task:i.task,round:i.round,owners:[],turns:[]});
       rounds.get(id).owners.push(seq);
       if (i.seen_at_ms>=i.at) add({...meta,id:'V'+i.id,type:'seen',at:i.seen_at_ms},[seq]);
       if (i.handed_back_at_ms>=i.at) add({...meta,id:'H'+i.id,type:'handback',at:i.handed_back_at_ms},[seq]);
@@ -121,6 +123,7 @@ export function executionFacts(reader,source,selected,{start,end}) {
   }
 
   const byTask = new Map();
+  const receipts=reportReceipts(events,add);
   const column = c => has('task_rounds',c) ? c : 'NULL AS '+c;
   // Actions outside this input's ownership interval belong to its peers.
   // Keep the closing handback report, never a later unrelated success.
@@ -160,21 +163,23 @@ export function executionFacts(reader,source,selected,{start,end}) {
       const verified = o && events.get(o.id)?.reports?.some(x=>x.report===p.id);
       add({id:'R'+p.id,type:'report',report:p.id,at:p.at,state:label(p.state),text,
         outbox:verified ? o.outbox : undefined,...meta},affected);
+      if (scoped) receipts.track(p.id,bySeq.get(r.origin_seq),p.summary);
       if (!verified && p.state==='done') for (const s of affected) lack(s,'delivery');
     }
   }
 
   for (const batch of source.batches) {
-    const {messages,context,seqs,...base}=batch;
+    const {messages,context,seqs,reports,...base}=batch;
+    if (reports.length) receipts.input(reports,base);
     const direct=messages.filter(m=>selected.has(m.seq));
     const excerpts=context.filter(m=>selected.has(m.forSeq) && selected.has(m.seq));
     add({...base,retained:direct.map(m=>m.seq),direct,excerpts},seqs);
   }
 
-  const calls=routerCalls(source,selected,add);
+  const calls=routerCalls(source,selected,add,receipts.query);
   if (has('activities','id','kind','inbound_seq','occurred_at_ms','detail_json')) {
     const opt = c=>has('activities',c) ? c : 'NULL AS '+c;
-    const sql = 'SELECT id,kind,inbound_seq AS seq,occurred_at_ms AS at,'+
+    const sql = 'SELECT id,kind,inbound_seq AS seq,occurred_at_ms AS at,'+opt('recorded_at_ms')+','+
       "CASE WHEN kind NOT IN ('agent.turn_started','agent.turn_completed') THEN detail_json END AS detail_json,"+opt('status')+','+opt('summary')+','+opt('turn_id')+
       " FROM activities WHERE occurred_at_ms>=? AND occurred_at_ms<? AND +kind IN ('agent.turn_started','agent.turn_completed',"+
       "'agent.tool_called','agent.tool_completed','agent.tool','delivery.blocked','agent.decision_missing','task.handed_back',"+
@@ -203,6 +208,7 @@ export function executionFacts(reader,source,selected,{start,end}) {
         } else {
           const type = {'task.turn_started':'work','task.turn_completed':'workEnd','task.runtime_switched':'runtime',
             'task.asked_refused':'refused','task.tool_called':'workerTool','task.tool_completed':'workerResult'}[a.kind];
+          if (type==='work' || type==='workEnd') r.turns.push({type,at:a.at});
           // Use the title actually recorded for this turn, never the task's
           // current title. A running Worker may predate the new input.
           const title=type==='work' && r.scoped && a.summary?.startsWith(r.task+' ') ?
@@ -222,6 +228,17 @@ export function executionFacts(reader,source,selected,{start,end}) {
       } else if (selected.has(a.seq) && a.at>=bySeq.get(a.seq).at) {
         add({...base,type:a.kind==='delivery.blocked'?'blocked':'notice',state:label(d.code || a.status)},[a.seq]);
       }
+    }
+  }
+  // task_check can pick up a new owner input mid-turn. Keep the read at
+  // its own time, without backdating the input to the original start or
+  // exposing the original request when only the amendment is in scope.
+  for (const r of rounds.values()) {
+    for (const i of r.entries ?? []) {
+      const seen=events.get('V'+i.id);
+      if (!seen || r.end && r.end<=seen.at) continue;
+      const turn=r.turns.findLast(t=>t.at<=seen.at);
+      if (turn?.type==='work' && turn.at<i.at) seen.workingSince=turn.at;
     }
   }
   calls.link(events);

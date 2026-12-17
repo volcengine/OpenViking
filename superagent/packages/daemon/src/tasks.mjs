@@ -1455,7 +1455,7 @@ export class TaskManager {
     this.tokens.set(token, task.id);
     const slot = { handle: null, reserved, startedAt: this.now() };
     this.running.set(task.id, slot);
-    this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, turn: task.turns + 1, inputs: inputs.length } });
+    this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, round: task.round ?? 1, turn: task.turns + 1, inputs: inputs.length } });
     let result;
     try {
       slot.handle = this.executor.start({

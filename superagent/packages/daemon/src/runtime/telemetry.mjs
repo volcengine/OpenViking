@@ -66,7 +66,11 @@ export class Telemetry {
     });
   }
 
-  _promptMetadata({ body, input, seqs }) {
+  _promptMetadata({ body, input, seqs, items = [] }) {
+    // Reports have no inbound seq. Keep only their ledger IDs, separately
+    // from message text (which can be clipped or quote a report header).
+    const taskReportIds = items.map(item => /^task-report:([1-9]\d*)$/.exec(item.receiptId)?.[1])
+      .filter(Boolean).map(Number).filter(Number.isSafeInteger);
     return {
       runtime: this.runtime,
       model: this.turn.model || undefined,
@@ -75,6 +79,7 @@ export class Telemetry {
       // What the prompt carried besides the input: the catch-up and the notice.
       historyChars: body.length - input.length,
       inboundSeqs: seqs,
+      ...(taskReportIds.length || input.includes('[task report]') ? { taskReportIds } : {}),
     };
   }
 

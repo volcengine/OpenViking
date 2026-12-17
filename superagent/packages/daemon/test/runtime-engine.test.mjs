@@ -745,6 +745,27 @@ describe('[contract] SessionRuntime: input during a live turn', () => {
     await env.runtime.stop();
   });
 
+  it('records report IDs only on the prompt or accepted steer that carried them', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'system report', receiptId: 'task-report:17' },
+      { text: 'other', receiptId: 'another-kind:99' }]);
+    const { turn } = await env.script.next('prompt');
+    const first = rows(env, 'agent.turn_started')[0].metadata;
+    assert.deepEqual(first.inboundSeqs, []);
+    assert.deepEqual(first.taskReportIds, [17]);
+    env.runtime.submit([{ text: '[task report] task=t1 state=done', seq: 1 }]);
+    (await env.script.next('steer')).steer.taken();
+    assert.deepEqual(rows(env, 'agent.steered')[0].metadata.taskReportIds, []);
+    env.runtime.submit([{ text: 'next report', receiptId: 'task-report:18' }]);
+    const { steer } = await env.script.next('steer');
+    assert.equal(rows(env, 'agent.steered').length, 1);
+    steer.taken();
+    assert.deepEqual(rows(env, 'agent.steered')[1].metadata.taskReportIds, [18]);
+    turn.ended({});
+    await env.runtime.stop();
+  });
+
   it('a dropped steer goes to the head of the queue, and out of the turn\'s watermark', async () => {
     const env = newRuntime();
     await start(env);

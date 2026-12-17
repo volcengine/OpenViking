@@ -87,6 +87,7 @@ export function factLabel(r) {
   if (r.type==='tool' || r.type==='workerTool') return [r.type==='tool' ? t("Router 调用工具") : t("Worker 调用工具"),toolLabel(r)].join(' · ');
   if (r.type==='result' || r.type==='workerResult') return [toolLabel(r),r.state==='FAILED'?t("调用失败"):t("工具返回")].join(' · ');
   if (r.type==='input' && !r.retained.length) return t("这批输入只保留了消息编号");
+  if (r.type==='reportSeen') return r.via==='task_list' ? t("Router 查到了报告摘要") : t("Router 收到报告");
   if (r.type==='report' && r.state==='done') return t("Worker 报告完成");
   const label={report:r.text ? t("Worker 报告摘录") : t("Worker 报告"),blocked:t("操作被拦截"),
     decision:t("Router 记录"),handback:t("Worker 退回")}[r.type];
@@ -410,9 +411,11 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
   const checks=new Map((goal.checks ?? []).map(c=>[c.id,c]));
   const byId=new Map(goal.rows.map(e=>[e.id,e]));
   const receipts=callReceipts(goal.rows);
+  const firstReceipt=new Map();
   const excerptFor=new Map(), repeated=new Set(), observed=new Set();
   const assigned=new Set();
   for (const e of goal.rows) {
+    if (e.type==='reportSeen' && !firstReceipt.has(e.report)) firstReceipt.set(e.report,e);
     if (e.type==='assign' && !e.background) for (const s of e.seqs) assigned.add(s);
     if (e.type!=='input') continue;
     for (const seq of e.retained ?? []) {
@@ -503,6 +506,7 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
   function eventRecords(e) {
     const links=sourceLinks(e);
     const call=e.decisionActivity && byId.get('A'+e.decisionActivity);
+    const query=e.type==='reportSeen' && e.call && t("查询调用 #{0}",e.call);
     const group=links.length>1;
     return h('details',{class:group?'th-record th-origins':'th-record'},
       h('summary',{title:group?t("涉及 {0} 条消息",links.length):t("查看关联记录")},t("记录")),
@@ -511,6 +515,7 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
         e.inputs ? e.inputs.map(i=>h('span',{title:stamp(i.at)},t("任务输入 #{0}",i.id)+' ← #'+i.seq))
           : e.input && h('span',{},t("任务输入 #{0}",e.input)),
         call && button(t("查看决定时的调用 #{0}",call.activity),()=>jump(call.id),'th-ref'),
+        query && (byId.has('A'+e.call) ? button(query,()=>jump('A'+e.call),'th-ref') : h('span',{},query)),
         e.report && h('span',{},t("报告 #{0}",e.report)),
         e.activity && (e.traceInput ? h('a',{href:'#/activity?input='+e.traceInput},t("活动 #{0}",e.activity))
           : h('span',{},t("活动 #{0}",e.activity))),
@@ -519,6 +524,12 @@ export function drawTimeline({h,goal,sourceHref,evidenceHref,inspectDecision,mes
         m.quote && h('div',{class:'muted'},t("引用"),' · ',m.quote),m.text)));
   }
   function receiptLink(e) {
+    if (e.type==='reportSeen') return button(t("报告 #{0}",e.report),()=>jump('R'+e.report),'qa-reset th-receipt');
+    if (e.type==='report') {
+      const received=firstReceipt.get(e.report);
+      return received ? button(factLabel(received)+' · '+stamp(received.at).slice(-8),()=>jump(received.id),'qa-reset th-receipt')
+        : h('span',{class:'th-detail'},t("无法确认 Router 是否收到"));
+    }
     const receipt=e.type==='tool' && receipts.get(e.activity);
     if (!receipt || e.seqs.length!==1 || !receipt.seqs.includes(e.seqs[0])) return;
     const label=receipt.type==='assign' ? t("查看派发 {0}",receipt.task) :
