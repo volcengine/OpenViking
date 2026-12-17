@@ -147,7 +147,12 @@ async def migrate(config: dict, *, execute: bool = False, skip_queue_works: bool
         raise MigrationError("Specify the destination SQLite config and source workspace")
     if {"task_store", "watch_store", "compile_store"} & storage.keys():
         raise MigrationError("Remove separate store selectors from the candidate config")
-    account = config.get("server", {}).get("account_store", {})
+    server = config.get("server")
+    if server is None:
+        server = {}
+    if not isinstance(server, dict):
+        raise MigrationError("server must be an object")
+    account = server.get("account_store", {})
     if not isinstance(account, dict) or account.keys() - {"bootstrap_default_account", "params"}:
         raise MigrationError("Keep only account policy in server.account_store")
     account_params = account.get("params", {})

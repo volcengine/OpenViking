@@ -30,5 +30,6 @@ python -m scripts.maintenance.meta_store.migrate_file_to_sqlite --config sqlite.
 
 源文件和队列保留；相同目标标记 `reused`，冲突则停止。四库逐个发布，中断后保持停服并按相同输入重跑。
 旧 Argon2id 哈希和指纹原样保留，无需提供或重发 Key；损坏或不支持的哈希会阻止迁移。
+迁移后请尽快轮换旧 Argon2id Key。对外提供服务时，建议在网关限制认证请求速率，避免耗尽校验并发名额。
 已有默认 SQLite Task 库会校验并保留；File 从未保存的已完成 Work 历史无法恢复。
 没有 QueueFS 且确认无待执行 Work 时，可加 `--skip-queue-works`。切换后有新写入时，不要直接恢复旧配置。
