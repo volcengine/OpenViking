@@ -148,7 +148,7 @@ class _DirectoryCopyAGFS(_CopyAGFS):
         self.events.append(("cp", source, target, recursive, fs_ctx))
         self.files[target] = self.files[source]
 
-    async def _copy_file(self, source, target, *, fs_ctx=None):
+    async def copy_file(self, source, target, *, fs_ctx=None):
         await self.cp(source, target, fs_ctx=fs_ctx)
 
     async def cat(self, path, offset=0, size=-1, stream=False, fs_ctx=None):
@@ -335,7 +335,7 @@ async def test_cp_directory_preserves_entries_with_bounded_copy(monkeypatch):
     target_path = "/local/acct/resources/target"
     agfs.files.update({f"{source_path}/{i}.bin": bytes([i]) for i in range(8)})
     source_files = dict(agfs.files)
-    copy = agfs._copy_file
+    copy = agfs.copy_file
     active = peak = 0
 
     async def tracked_copy(source, target, *, fs_ctx):
@@ -348,7 +348,7 @@ async def test_cp_directory_preserves_entries_with_bounded_copy(monkeypatch):
         finally:
             active -= 1
 
-    monkeypatch.setattr(agfs, "_copy_file", tracked_copy)
+    monkeypatch.setattr(agfs, "copy_file", tracked_copy)
     fs = _viking_fs(monkeypatch, agfs)
 
     result = await fs.cp(

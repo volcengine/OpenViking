@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from threading import Lock
 from typing import Any, BinaryIO, Dict, List, Union
 
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.concurrency import run_to_completion
 from openviking.storage.errors import InvalidPathLockRequestError
 
 from .leader import LeaderCandidate, leader_candidate
@@ -346,7 +346,7 @@ class AsyncAGFSClient:
             )
         )
 
-    async def _copy_file(self, src_path: str, dst_path: str, *, fs_ctx: Dict[str, str]) -> None:
+    async def copy_file(self, src_path: str, dst_path: str, *, fs_ctx: Dict[str, str]) -> None:
         """Copy a prevalidated file under a lease after its parent is prepared."""
         from .helpers import _copy_file
 

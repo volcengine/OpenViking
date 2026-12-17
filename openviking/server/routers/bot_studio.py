@@ -81,7 +81,7 @@ async def dispatch(ctx, action, payload=None, connection_id=None, identity=None)
     if not token:
         raise HTTPException(503, "Managed Bot gateway authentication is unavailable")
     try:
-        async with bot._create_bot_proxy_client() as client:
+        async with bot.create_bot_proxy_client() as client:
             result = await client.post(
                 bot.get_bot_url() + "/bot/v1/studio/dispatch",
                 headers={"X-Gateway-Token": token},

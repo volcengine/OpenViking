@@ -8,7 +8,7 @@ import asyncio
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.server.routers import skills as skills_router
+from openviking.service import resource_service as resource_service_module
 from openviking.storage.errors import LockAcquisitionError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_api_skills import _add_skill, _skill_md
@@ -44,7 +44,7 @@ async def test_update_lock_blocks_same_package_until_failed_update_finishes(
     original_definition = await fs.read_file_bytes(f"{root}/SKILL.md", ctx=_ctx())
     paused = asyncio.Event()
     resume = asyncio.Event()
-    original_clear = skills_router.clear_skill_package_contents
+    original_clear = resource_service_module.clear_skill_package_contents
 
     async def fail_after_clear(*args, **kwargs):
         await original_clear(*args, **kwargs)
@@ -52,7 +52,7 @@ async def test_update_lock_blocks_same_package_until_failed_update_finishes(
         await resume.wait()
         raise RuntimeError("injected preparation failure after clearing the package")
 
-    monkeypatch.setattr(skills_router, "clear_skill_package_contents", fail_after_clear)
+    monkeypatch.setattr(resource_service_module, "clear_skill_package_contents", fail_after_clear)
     updating = asyncio.create_task(
         client.put(
             f"/api/v1/skills/{name}",

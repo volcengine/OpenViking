@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Awaitable, Callable, TypeVar
 
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.concurrency import run_to_completion
 
 _ResultT = TypeVar("_ResultT")
 
@@ -148,3 +148,9 @@ class PathLockGuard:
             self._lease = None
 
         await run_to_completion(settle)
+
+    async def __aenter__(self) -> Any:
+        return self._lease
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()

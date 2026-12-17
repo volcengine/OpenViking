@@ -123,7 +123,7 @@ async def test_async_client_rejects_cross_account_transfer() -> None:
     with pytest.raises(ValueError, match="cross-account"):
         await agfs.mv(source, target)
     with pytest.raises(ValueError, match="cross-account"):
-        await agfs._copy_file(source, target, fs_ctx={"account_id": "a", "lease_ref": "lease"})
+        await agfs.copy_file(source, target, fs_ctx={"account_id": "a", "lease_ref": "lease"})
 
 
 @pytest.mark.asyncio
@@ -252,7 +252,7 @@ async def test_async_cp_copies_bytes_using_the_supported_io(
         del files[target]
         operations.clear()
         metadata_reads.clear()
-        await agfs._copy_file(source, target, fs_ctx=fs_ctx)
+        await agfs.copy_file(source, target, fs_ctx=fs_ctx)
         assert files[target] == payload
         assert operations == expected_io
         assert not metadata_reads
