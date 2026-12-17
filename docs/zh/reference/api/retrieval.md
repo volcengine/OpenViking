@@ -352,7 +352,7 @@ curl -X POST http://localhost:1933/api/v1/search/glob \
 ## 相关文档
 
 - [检索与召回指南](../../guides/retrieval.md)
-- [提取与检索机制](../../concepts/extraction-and-retrieval.md)
+- [检索机制](../../concepts/retrieval.md)
 - [资源与内容 API](content.md)
 - [会话与记忆 API](memory.md)
 - [上下文模型](../../concepts/context-model.md)

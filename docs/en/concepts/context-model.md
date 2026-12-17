@@ -1,19 +1,20 @@
 ---
-description: Understand OpenViking's four context types (Resource, Memory, Skill, Rule) and the L0/L1/L2 progressive loading model.
+description: Understand OpenViking's five context forms (Resource, Memory, Skill, Rule, Live Context) and the L0/L1/L2 progressive loading model.
 ---
 
 # Context Model
 
-OpenViking models all agent context along two orthogonal dimensions: **context types** (what kind of knowledge is stored and how it evolves) and **context layers** (how much detail an agent loads at each step).
+OpenViking models all agent context along two orthogonal dimensions: **context types** (what kind of knowledge is stored, how it enters the system, and how it evolves) and **context layers** (how much detail an agent loads at each step).
 
 ## Context Types
 
-| Type | Purpose | Lifecycle | Initiative |
-| --- | --- | --- | --- |
-| **Resource** | External knowledge and reference material | Retained until updated or deleted | User-added or Watch-synced |
-| **Memory** | User preferences, facts, and task experience | Long-term, dynamically updated | Extracted from sessions or explicitly recorded |
-| **Skill** | Reusable workflow instructions and supporting files | Long-term, maintainable | User or system installed |
-| **Rule (Beta)** | Durable, executable mandatory constraints | `active` / `paused` / `archived` | Explicitly compiled, recalled on demand |
+| Type | Purpose | Write / Source | Extraction & Read Path | Guide |
+| --- | --- | --- | --- | --- |
+| **Resource** | External knowledge and reference material | Import, Watch sync, FS write, compilation | Parser (when imported) → `SemanticQueue` → vectors | [Resources](../guides/resources.md) |
+| **Memory** | User preferences, facts, and task experience | Session commit, direct write, compilation | Two-phase archive + V3 extraction → `SemanticQueue` → vectors | [Memory and Sessions](../guides/memory-and-sessions.md) |
+| **Skill** | Reusable workflow instructions and supporting files | Skill install (`ov skills add`), FS write | Direct write → `SemanticQueue` (L1=`SKILL.md`) → vectors | [Skills](../guides/skills.md) |
+| **Rule (Beta)** | Durable, executable mandatory constraints | Explicit rule compilation | Compile to rule directory → vectors, recalled per task | [Rules (Beta)](../guides/rules.md) |
+| **Live Context** | Real-time external system state | Streamable HTTP MCP mount | Indexes tool/node descriptor only; L2 calls upstream tool live | [Live Context](../guides/live-context.md) |
 
 ### Resource
 
@@ -35,7 +36,7 @@ Memories capture durable knowledge learned across interactions and task runs. Th
 
 Important memory boundaries:
 
-- **Custom templates**: Applications can extend or customize built-in memory types via templates (see [Sessions & Memory](sessions-and-memory.md)).
+- **Custom templates**: Applications can extend or customize built-in memory types via templates (see [Context Extraction](extraction.md) and [Prompts & Memory Schema](../guides/prompts.md)).
 - **Disabled schema types**: Schema-defined `memories/tools/` and `memories/skills/` types are disabled. Standalone Skills under `viking://~/skills/` and `viking://agent/skills/` remain supported.
 - **Static `soul.md`**: `memories/soul.md` stores static agent instructions initialized with Soul defaults when a user workspace is created (or backfilled if missing on the next self-memory commit). It is editable via file APIs and is never extracted or merged during session commit; existing `soul.md` and `identity.md` files are left untouched.
 
@@ -52,6 +53,10 @@ Uploading a `SKILL.md` file as an ordinary resource under `viking://resources/` 
 ### Rule (Beta)
 
 Rules represent mandatory obligations, prohibitions, and exceptions compiled from policies. OpenViking recalls applicable rules for a task so the agent can verify its evidence and actions against them (see [Rules Guide](../guides/rules.md)).
+
+### Live Context
+
+Live Context binds a remote Streamable HTTP MCP tool and preset arguments to a searchable Markdown node under `viking://resources/...`, backed by managed tool catalogs in `viking://~/tools/` or `viking://agent/tools/`. Only the descriptor is indexed statically; reading the node in full (L2) resolves credentials and invokes the upstream tool on demand to append `## Live Result` (see [Live Context Guide](../guides/live-context.md)).
 
 ### Unified Retrieval Scope
 
@@ -158,5 +163,5 @@ Public `write` / `batch_write` APIs allow updating the body of an existing `.abs
 ## Related Documents
 
 - [Viking URI](viking-uri.md) — Scopes, home alias `~`, and canonical directory paths
-- [Extraction & Retrieval](extraction-and-retrieval.md) — How documents become L0/L1/L2 and get retrieved
-- [Sessions & Memory](sessions-and-memory.md) — Memory extraction and deduplication lifecycle
+- [Context Extraction](extraction.md) — How all write paths become L0/L1/L2 records and vectors
+- [Retrieval Mechanism](retrieval.md) — Intent analysis, global vector search, and reranking

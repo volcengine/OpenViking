@@ -4,7 +4,7 @@ description: Install and configure the ov CLI, manage multiple service connectio
 
 # CLI Setup
 
-`ov` is OpenViking's command-line client. It communicates with OpenViking over HTTP and requires no local Python runtime or local model credentials — source processing uses the server's models.
+`ov` is OpenViking's command-line client. It communicates with OpenViking over HTTP and requires no local Python runtime or local model credentials — source processing uses the server's models. For the full command syntax and scripted multi-profile setup, see the [`ov` CLI Reference](../reference/cli/ov.md) and [CLI Configuration and Profiles](../reference/cli/cli-config.md).
 
 ## Install and Set Language
 
@@ -135,6 +135,7 @@ This task covers installation and connection; source imports will be specified i
 
 ## Next Steps
 
+- Look up all subcommands, flags, and scripted profiles: [`ov` CLI Reference](../reference/cli/ov.md) · [CLI Configuration and Profiles](../reference/cli/cli-config.md).
 - Browse context, run queries, and monitor tasks visually in [Web Studio](studio.md).
 - Connect your coding agent in one prompt: [Agent Onboarding](../agents/onboarding.md).
 - Import and organize your own project corpus: [Resources](../guides/resources.md).

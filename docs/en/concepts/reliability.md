@@ -122,6 +122,6 @@ For snapshot-specific concurrency rules on missing targets, see [Snapshots Guide
 ## Related Documents
 
 - [Architecture & Storage](architecture.md) — Dual-layer RAGFS and vector storage
-- [Sessions & Memory](sessions-and-memory.md) — Two-phase commit and memory audit logs
+- [Context Extraction](extraction.md) — Two-phase session commit, extraction queues, and memory extraction
 - [Storage & Cache](../operate/storage/storage-and-cache.md) — PostgreSQL/Redis pathlock and QueueFS setup
 - [Monitoring](../operate/observability/monitoring.md) — Recovery counters and Prometheus alert setup

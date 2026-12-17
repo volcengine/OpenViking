@@ -227,5 +227,5 @@ The core server, Web Studio frontend, and VikingBot are licensed under **AGPLv3*
 ## Related Documentation
 
 - [Overview](../../getting-started/overview.md) and [Quickstart](../../getting-started/quickstart.md)
-- [Architecture](../../concepts/architecture.md) and [Extraction & Retrieval](../../concepts/extraction-and-retrieval.md)
+- [Architecture](../../concepts/architecture.md), [Context Extraction](../../concepts/extraction.md), and [Retrieval Mechanism](../../concepts/retrieval.md)
 - [Monitoring & Diagnostics](monitoring.md) and [Server Configuration](../../reference/config/server.md)

@@ -123,7 +123,7 @@ const agents = [
         <div class="layer-grid">
           <a :href="link('concepts/context-model')" class="layer-item"><div class="layer-art abstract" aria-hidden="true"><span /><span /></div><div class="layer-heading"><code>L0</code><h3>{{ t('The abstract', '摘要') }}</h3></div><p>{{ t('A short description to decide whether a directory is relevant.', '用一段简述判断目录是否相关。') }}</p><span class="layer-file">.abstract.md <span>↗</span></span></a>
           <a :href="link('concepts/context-model')" class="layer-item"><div class="layer-art overview" aria-hidden="true"><span /><span /><span /><span /></div><div class="layer-heading"><code>L1</code><h3>{{ t('The overview', '概览') }}</h3></div><p>{{ t('Structure and key points to plan what to read next.', '了解结构和要点，决定接下来读什么。') }}</p><span class="layer-file">.overview.md <span>↗</span></span></a>
-          <a :href="link('concepts/extraction-and-retrieval')" class="layer-item"><div class="layer-art detail" aria-hidden="true"><span /><span /><span /><span /><span /><span /></div><div class="layer-heading"><code>L2</code><h3>{{ t('The source', '原文') }}</h3></div><p>{{ t('The full content, retrieved with its surrounding context.', '按需读取全文，保留内容所在的上下文。') }}</p><span class="layer-file">{{ t('Original content', '原始内容') }} <span>↗</span></span></a>
+          <a :href="link('concepts/extraction')" class="layer-item"><div class="layer-art detail" aria-hidden="true"><span /><span /><span /><span /><span /><span /></div><div class="layer-heading"><code>L2</code><h3>{{ t('The source', '原文') }}</h3></div><p>{{ t('The full content, retrieved with its surrounding context.', '按需读取全文，保留内容所在的上下文。') }}</p><span class="layer-file">{{ t('Original content', '原始内容') }} <span>↗</span></span></a>
         </div>
       </section>
 

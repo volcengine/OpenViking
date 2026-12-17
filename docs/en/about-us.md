@@ -15,7 +15,7 @@ OpenViking is an open-source context database for AI agents, initiated and maint
 
 The Viking team develops vector retrieval, knowledge base, and memory management products across distributed systems, machine learning, data engineering, and AI algorithms. OpenViking brings that production context-engineering experience to an open-source context database developed with the community.
 
-Our core work centers on three interconnected problems: extracting searchable structure from unstructured content, retrieving relevant context across large collections, and retaining interaction experience for later tasks. OpenViking addresses these through [extraction and retrieval](concepts/extraction-and-retrieval.md) and [sessions and memory](concepts/sessions-and-memory.md).
+Our core work centers on three interconnected problems: extracting searchable structure from unstructured content, retrieving relevant context across large collections, and retaining interaction experience for later tasks. OpenViking addresses these through [context extraction](concepts/extraction.md) and [retrieval](concepts/retrieval.md).
 
 ### Evolution and Milestones
 

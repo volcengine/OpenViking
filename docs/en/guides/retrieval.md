@@ -6,7 +6,7 @@ description: Choose between find and search, scope queries by directory and meta
 
 OpenViking separates fast vector lookup (`find`), session-aware retrieval (`search`), and exact pattern matching (`grep` / `glob`). This guide shows how to pick the right retrieval path, scope queries cleanly, evaluate quality on your own corpus, and tune automatic plugin recall latency.
 
-For full HTTP/SDK parameters, Item Search, and multimodal image queries, see [Retrieval API](../reference/api/retrieval.md). For how hierarchical indexing and vectorization work under the hood, see [Extraction and Retrieval](../concepts/extraction-and-retrieval.md).
+For full HTTP/SDK parameters, Item Search, and multimodal image queries, see [Retrieval API](../reference/api/retrieval.md). For how intent analysis, global vector search, and reranking work under the hood, see [Retrieval Mechanism](../concepts/retrieval.md).
 
 ## Choose a Retrieval Method
 
@@ -144,7 +144,8 @@ Set `OPENVIKING_RECALL_CONTEXT_TIMEOUT_MS` or `plugin.recallContextTimeoutMs` to
 ## Related Documentation
 
 - [Retrieval API](../reference/api/retrieval.md) — `find`, `search`, `grep`, `glob`, and Item Search
-- [Extraction and Retrieval Concepts](../concepts/extraction-and-retrieval.md) — L0/L1/L2 hierarchy and retrieval pipeline
+- [Retrieval Mechanism](../concepts/retrieval.md) — intent analysis, global vector search, and reranking
+- [Context Extraction](../concepts/extraction.md) — L0/L1/L2 extraction and semantic vectorization pipeline
 - [Client Configuration](../reference/config/client.md) — `ovcli.conf` and plugin settings
 - [Agent Integrations Overview](../agents/overview.md) — connecting coding agents and frameworks
 - [Plugin Development and Capabilities](../agents/plugin-development.md) — recall digest and hook capability details

@@ -1,0 +1,76 @@
+---
+description: 理解 OpenViking 的会话意图分析、全局向量检索、`find` 与 `search` 区别、内部检索模式及重排（Rerank）策略。
+---
+
+# 检索机制
+
+OpenViking 在统一的双层存储（RAGFS + 向量索引）之上执行全局向量检索，可在召回前按会话做意图分析，在召回后执行一次可选的重排（Rerank）：
+
+```text
+查询 → 意图分析（可选）→ 全局向量检索 → 可选重排（Rerank）→ 排序结果
+```
+
+## `find` 与 `search` 对比
+
+| 维度 | `find` | `search` |
+| --- | --- | --- |
+| 会话上下文 | 不使用 | 可选（传入 `session_id` 时使用） |
+| 意图分析 | 不使用 | `retrieval.enable_intent=true` 且会话有摘要或消息时调用 LLM |
+| 查询数量 | 单条直接查询 | 0–5 条规划后的 `TypedQuery` |
+| 内部检索模式 | 始终为 `QUICK` | 配置可用 Rerank 时自动启用 `THINKING`，否则 `QUICK` |
+| 延迟 | 较低 | 取决于意图分析、规划查询数与重排 |
+| 适用场景 | 简单直查 | 依赖上下文的复杂 Agent 任务 |
+
+在 `search` 中，`limit` 作用于**每一条规划查询**；因此多条查询合并后的总结果数可能超过 `limit`，且当前不保证跨查询去重。
+
+## 意图分析
+
+当 `retrieval.enable_intent=true` 且会话包含压缩摘要或消息时，`IntentAnalyzer` 调用 `query_planner` 模型（未配置时回退到 `vlm`，见[服务端配置](../reference/config/server.md)），输入三项内容：
+
+- 会话压缩摘要
+- 最近 5 条消息
+- 当前用户查询
+
+输出 0–5 条 `TypedQuery`（包含重写后的 `query`、`context_type`、`intent` 及 1–5 级 `priority`）：
+
+| 上下文类型 | 查询风格 | 示例 |
+| --- | --- | --- |
+| `skill` | 动词开头 | `"创建 RFC 文档"`、`"提取 PDF 表格"` |
+| `resource` | 名词短语 | `"RFC 文档模板"`、`"API 使用指南"` |
+| `memory` | 用户视角描述 | `"用户的代码规范偏好"` |
+
+闲聊或问候会产出 `0` 条查询以跳过无谓检索；复杂任务则可同时拆出技能、资源与记忆多路查询。
+
+## 全局检索与检索模式
+
+`HierarchicalRetriever` 对每条查询执行一次全局向量搜索，由目标目录、上下文类型、ACL 权限、元数据过滤与可选 `level` 共同限定范围。未指定 `level` 时，文本查询直接命中 L0/L1/L2 记录——系统已移除目录优先队列、逐层递归遍历、父子分数传播与多轮收敛逻辑。
+
+| 内部模式 | 向量召回候选数 | 重排（Rerank）行为 |
+| --- | --- | --- |
+| `QUICK` | `limit` | 不执行 |
+| `THINKING`（已配置可用 Rerank） | `2 × limit` | 对召回候选执行一次重排，返回最多 `limit` 条 |
+| `THINKING`（无可用 Rerank） | `limit` | 不执行 |
+
+补充规则：
+
+- **与 LLM 思考参数无关**：`QUICK` / `THINKING` 是检索层内部模式，不控制大模型的推理参数或意图分析。
+- **Context 模式（`search(mode="context")`）**：通过 `find()` 召回候选（默认按向量分数排序）；当服务端启用 `retrieval.apply_rerank_to_context` 时，会在按配额与 Token 上限裁剪之前，结合原始查询及会话扩展查询，对合并后的候选集统一重排一次。
+- **图像查询**：跳过文本重排，召回 `limit` 条候选；未显式指定 `level` 时默认搜索 `level=2`。
+
+## 重排与分数阈值
+
+重排仅作用于全局向量搜索已召回的候选集合，不会触发二次检索：
+
+- **输入文本**：读取每条候选向量记录中存储的 `abstract` 字段。
+- **纯分值排序**：重排可用时直接使用重排分数；未配置重排、调用失败或返回无效结果时回退为向量分数。系统不会将访问频次、更新时间或父目录分数混入排序。
+- **阈值生效时机**：在重排之后执行过滤。显式传入的请求参数 `score_threshold` 对任意分数生效；省略时，`rerank.threshold` 仅过滤模型重排分数，向量分数仅要求大于 `0`。
+
+HTTP 与 SDK 返回结构（`MatchedContext`、`FindResult`、`query_plan`）见[检索 API](../reference/api/retrieval.md)；效果评估与插件召回调优见[检索、效果评估与召回调优](../guides/retrieval.md)。
+
+## 相关文档
+
+- [上下文模型](context-model.md) — 五类上下文、统一检索范围与 L0/L1/L2 分层
+- [上下文提取](extraction.md) — 所有写入入口如何转化为可检索的 L0/L1/L2 与向量索引
+- [检索、效果评估与召回调优](../guides/retrieval.md) — 限定范围检索、任务评估与召回调优
+- [检索 API](../reference/api/retrieval.md) — `find`、`search`、Item Search 与多模态检索契约
+- [服务端配置](../reference/config/server.md) — `query_planner`、`retrieval` 与 `rerank` 配置

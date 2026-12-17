@@ -15,7 +15,7 @@ OpenViking 是面向 AI Agent 的开源上下文数据库，由字节跳动火�
 
 Viking 团队长期研发向量检索、知识库与记忆管理产品，覆盖分布式系统、机器学习、数据工程和 AI 算法等领域。OpenViking 将这些生产级上下文工程经验沉淀为开源上下文数据库，与社区共同演进。
 
-核心工作围绕三个相互关联的问题展开：从非结构化内容中提取可检索结构、在海量候选中精准定位上下文，以及沉淀交互经验服务后续任务。OpenViking 通过[提取与检索](concepts/extraction-and-retrieval.md)以及[会话与记忆](concepts/sessions-and-memory.md)解决这些问题。
+核心工作围绕三个相互关联的问题展开：从非结构化内容中提取可检索结构、在海量候选中精准定位上下文，以及沉淀交互经验服务后续任务。OpenViking 通过[上下文提取](concepts/extraction.md)与[检索机制](concepts/retrieval.md)解决这些问题。
 
 ### 发展历程与里程碑
 

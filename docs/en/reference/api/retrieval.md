@@ -352,7 +352,7 @@ curl -X POST http://localhost:1933/api/v1/search/glob \
 ## Related Documentation
 
 - [Retrieval & Recall Guide](../../guides/retrieval.md)
-- [Extraction & Retrieval Architecture](../../concepts/extraction-and-retrieval.md)
+- [Retrieval Mechanism](../../concepts/retrieval.md)
 - [Resources & Content API](content.md)
 - [Sessions & Memory API](memory.md)
 - [Context Model](../../concepts/context-model.md)

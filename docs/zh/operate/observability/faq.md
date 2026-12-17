@@ -228,5 +228,5 @@ session.commit()
 ## 相关文档
 
 - [产品概览](../../getting-started/overview.md) 与 [快速开始](../../getting-started/quickstart.md)
-- [架构设计](../../concepts/architecture.md) 与 [提取与检索](../../concepts/extraction-and-retrieval.md)
+- [架构与存储](../../concepts/architecture.md)、[上下文提取](../../concepts/extraction.md) 与 [检索机制](../../concepts/retrieval.md)
 - [监控与排障](monitoring.md) 与 [服务端配置参考](../../reference/config/server.md)

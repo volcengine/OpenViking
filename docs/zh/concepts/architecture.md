@@ -139,10 +139,10 @@ RAGFS 提供 POSIX 风格接口并支持多种底层存储：
 
 | 主题 | 核心内容 |
 | --- | --- |
-| [上下文模型](context-model.md) | 四类上下文（资源、记忆、技能、规则）与 L0/L1/L2 分层加载 |
+| [上下文模型](context-model.md) | 五类上下文形态（资源、记忆、技能、规则、实时上下文）与 L0/L1/L2 分层加载 |
 | [Viking URI](viking-uri.md) | URI 寻址规范、空间划分（`resources`、`user`、`agent` 及内部作用域）与解析规则 |
-| [提取与检索](extraction-and-retrieval.md) | 文档解析与异步语义流水线、`find` 与 `search` 区别及目录范围检索 |
-| [会话与记忆](sessions-and-memory.md) | 会话生命周期、归档边界与结构化记忆提取/去重机制 |
+| [上下文提取](extraction.md) | 覆盖资源、会话记忆、技能、FS 写入与编译的统一提取和异步语义流水线 |
+| [检索机制](retrieval.md) | `find` 与 `search` 区别、意图分析、全局向量检索与重排 |
 | [可靠性与恢复](reliability.md) | 路径锁、崩溃恢复、队列状态与任务完成语义 |
 | [多租户与访问控制](multi-tenant-and-access.md) | 账号（Account）、用户（User）、Peer 隔离模型与层次化资源 ACL |
 | [安全与隐私](security-and-privacy.md) | 基于信封加密的静态数据加密、密钥层次与隐私自动脱敏/还原 |

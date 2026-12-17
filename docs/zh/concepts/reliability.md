@@ -122,6 +122,6 @@ pending == 0 && processing == 0
 ## 相关文档
 
 - [架构与存储](architecture.md) — 双层 RAGFS 与向量索引架构
-- [会话与记忆](sessions-and-memory.md) — 两阶段提交与记忆审计记录
+- [上下文提取](extraction.md) — 会话两阶段提交、语义队列与记忆提取机制
 - [存储与缓存](../operate/storage/storage-and-cache.md) — PostgreSQL/Redis 路径锁与 QueueFS 配置
 - [监控与观测](../operate/observability/monitoring.md) — 恢复阻塞指标与 Prometheus 告警配置

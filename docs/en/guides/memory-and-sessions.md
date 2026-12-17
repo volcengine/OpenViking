@@ -12,7 +12,7 @@ OpenViking sessions capture conversation messages and, on commit, extract long-t
 | Project collaboration | Project background, prior decisions, file-naming conventions | Continue project work in a fresh session |
 | Reusing experience | Approaches and pitfalls learned from past tasks | Recall proven steps when similar issues appear |
 
-For the underlying memory schema and extraction pipeline, see [Sessions and Memory Concepts](../concepts/sessions-and-memory.md). For full Session and Memory endpoints (including updating or deleting memories directly), see [Sessions and Memory API](../reference/api/memory.md).
+For the underlying memory schema and extraction pipeline, see [Context Extraction](../concepts/extraction.md) and [Context Model](../concepts/context-model.md). For full Session and Memory endpoints (including updating or deleting memories directly), see [Sessions and Memory API](../reference/api/memory.md).
 
 ## Prerequisites
 
@@ -91,6 +91,82 @@ The answer should stay focused (`42`) without bringing in Cape review formatting
 
 To clean up demo data, inspect `memory_diff.json` to locate newly added URIs (and review any updated existing memories before editing or deleting them in Studio).
 
+## Storage Layout and Audit (`memory_diff.json`)
+
+Sessions are stored under the user namespace (use `viking://~/sessions/{session_id}` or the full canonical URI; legacy forms `viking://user/sessions/{session_id}` and `viking://session/{session_id}` are rejected):
+
+```text
+viking://user/{user_id}/sessions/{session_id}/
+├── messages.jsonl            # Live unarchived messages
+├── .abstract.md              # Session L0 abstract (when Working Memory is enabled)
+├── .overview.md              # Session L1 overview (when Working Memory is enabled)
+├── history/
+│   ├── archive_001/
+│   │   ├── messages.jsonl    # Written in Phase 1
+│   │   ├── .abstract.md      # Written in Phase 2 (when Working Memory is enabled)
+│   │   ├── .overview.md      # Written in Phase 2 (when Working Memory is enabled)
+│   │   ├── memory_diff.json  # Written in Phase 2 (memory audit record)
+│   │   └── .done             # Phase 2 completion marker
+│   └── archive_NNN/
+└── tools/
+    └── {tool_id}/tool.json
+```
+
+Every completed archive writes `memory_diff.json` into `history/archive_NNN/` (wait for the commit `task_id` to complete before reading it):
+
+```json
+{
+  "archive_uri": "viking://user/alice/sessions/chat_001/history/archive_001",
+  "extracted_at": "2026-04-21T10:00:00Z",
+  "operations": {
+    "adds": [
+      {
+        "uri": "viking://user/alice/memories/profile.md",
+        "memory_type": "profile",
+        "after": "Newly created file content"
+      }
+    ],
+    "updates": [
+      {
+        "uri": "viking://user/alice/memories/entities/project.md",
+        "memory_type": "entities",
+        "before": "Content before modification",
+        "after": "Content after modification"
+      }
+    ],
+    "deletes": [
+      {
+        "uri": "viking://user/alice/memories/entities/old.md",
+        "memory_type": "entities",
+        "deleted_content": "Deleted file content"
+      }
+    ]
+  },
+  "skipped_operations": [
+    {
+      "memory_type": "events",
+      "page_id": 101,
+      "reason_code": "invalid_ranges",
+      "reason": "No valid event range could be resolved"
+    }
+  ],
+  "summary": {
+    "total_adds": 1,
+    "total_updates": 1,
+    "total_deletes": 1,
+    "total_skipped": 1
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `operations.adds` | Newly created memory files (`after` only) |
+| `operations.updates` | Modified memory files (`before` and `after`); no-op updates are omitted, though metadata changes may record an update even when body text is unchanged |
+| `operations.deletes` | Removed memory files (`deleted_content`) |
+| `skipped_operations` | Proposed operations skipped by validation or policy, with stable `reason_code`; not file changes |
+| `summary` | Counts per category (all zero if neither changes nor skips occurred) |
+
 ## Working Memory (Opt-In Default)
 
 OpenViking defaults to `working_memory.enabled=false`. A commit **still stores raw messages and runs long-term memory extraction** — this switch does **not** disable long-term memory, recall, profiles, or tools. Turning Working Memory (WM) off only skips generating archive overviews and retention checkpoint summaries unless explicitly opted in.
@@ -128,7 +204,8 @@ Notes on specific hosts and applications:
 
 ## Related Documentation
 
-- [Sessions and Memory Concepts](../concepts/sessions-and-memory.md) — extraction flow, categories, and lifecycle
+- [Context Extraction](../concepts/extraction.md) — two-phase session commit, V3 memory extraction, and Agent Evolution
+- [Context Model](../concepts/context-model.md) — built-in memory types, `soul.md`, and L0/L1/L2 layers
 - [Sessions and Memory API](../reference/api/sessions.md) — commit, archive, context, and memory CRUD APIs
 - [Retrieval, Evaluation, and Recall Tuning](retrieval.md) — evaluating M1/M2 cross-session recall
 - [Plugin Development and Capabilities](../agents/plugin-development.md) — how each agent plugin handles capture, commit, and recall

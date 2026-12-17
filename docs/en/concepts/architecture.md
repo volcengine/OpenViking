@@ -139,10 +139,10 @@ Supported vector backends include `local` (local persistence), `http` (remote ve
 
 | Topic | What It Covers |
 | --- | --- |
-| [Context Model](context-model.md) | Context types (Resource, Memory, Skill, Rule) and L0/L1/L2 layers |
+| [Context Model](context-model.md) | Five context forms (Resource, Memory, Skill, Rule, Live Context) and L0/L1/L2 layers |
 | [Viking URI](viking-uri.md) | URI addressing, scopes (`resources`, `user`, `agent`, and internal scopes), and resolution |
-| [Extraction & Retrieval](extraction-and-retrieval.md) | Parsing pipeline, async semantic queue, `find` vs. `search`, and directory-scoped retrieval |
-| [Sessions & Memory](sessions-and-memory.md) | Session lifecycle, archiving, and structured memory extraction/deduplication |
+| [Context Extraction](extraction.md) | Unified write & extraction paths (resources, sessions/memory, skills, FS writes, compilation) and async semantic queue |
+| [Retrieval Mechanism](retrieval.md) | `find` vs. `search`, intent analysis, global vector search, and reranking |
 | [Reliability & Recovery](reliability.md) | Path locks, crash recovery, queue states, and task completion semantics |
 | [Multi-Tenant & Access](multi-tenant-and-access.md) | Accounts, users, peers, and hierarchical resource ACLs |
 | [Security & Privacy](security-and-privacy.md) | At-rest envelope encryption, key hierarchy, and privacy masking/restoration |

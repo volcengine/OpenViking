@@ -57,9 +57,9 @@ Most agent memory is a black box: text goes in, embeddings come out, and nobody 
 ## Why OpenViking
 
 - **One filesystem for knowledge, memory, and skills.** Resources hold documents and code; memories retain user preferences and experience; skills define how to perform tasks — not just extracted facts, but the full context, each with a `viking://` URI for browsing and retrieval. → [Viking URI](https://docs.openviking.ai/en/concepts/viking-uri) · [Context types](https://docs.openviking.ai/en/concepts/context-model)
-- **Search a directory, not the whole index.** Scope semantic search to a project or memory subtree instead of scanning a flat vector pool. `find` runs a query directly; `search` plans retrieval from session context. → [Retrieval](https://docs.openviking.ai/en/concepts/extraction-and-retrieval)
+- **Search a directory, not the whole index.** Scope semantic search to a project or memory subtree instead of scanning a flat vector pool. `find` runs a query directly; `search` plans retrieval from session context. → [Retrieval](https://docs.openviking.ai/en/concepts/retrieval)
 - **Read the summary before the source.** Generated directory abstracts (L0) and overviews (L1) let agents judge relevance before opening full content (L2). → [Context layers](https://docs.openviking.ai/en/concepts/context-model)
-- **Sessions become files you can read.** Committing a session archives the conversation and extracts memories as Markdown you can inspect, edit, and merge. With VikingBot enabled, `ov compile` organizes source material into a wiki, knowledge graph, or report. → [Sessions](https://docs.openviking.ai/en/concepts/sessions-and-memory) · [Context compilation](https://docs.openviking.ai/en/guides/context-compilation)
+- **Sessions become files you can read.** Committing a session archives the conversation and extracts memories as Markdown you can inspect, edit, and merge. With VikingBot enabled, `ov compile` organizes source material into a wiki, knowledge graph, or report. → [Context extraction](https://docs.openviking.ai/en/concepts/extraction) · [Context compilation](https://docs.openviking.ai/en/guides/context-compilation)
 
 [Architecture](https://docs.openviking.ai/en/concepts/architecture) · [Design rationale](https://blog.openviking.ai/post/openviking-context-database/)
 

@@ -30,21 +30,23 @@ export const sections: DocSection[] = [
   },
   {
     id: 'concepts', en: 'Concepts', zh: '核心概念',
-    enNote: 'Understand the context model, processing pipeline, reliability and governance.',
-    zhNote: '理解上下文模型、处理与检索流程、可靠性及权限模型。',
+    enNote: 'Understand the system architecture, context model, extraction and retrieval, and tenancy.',
+    zhNote: '理解系统架构、上下文模型、上下文提取与检索机制，以及多租户与安全模型。',
     entry: 'concepts/architecture', aliases: [],
     groups: [
-      g('Core model', '基础模型', [
+      g('Architecture', '系统架构', [
         p('concepts/architecture'),
+        p('concepts/reliability')
+      ]),
+      g('Context model', '上下文模型', [
         p('concepts/context-model'),
         p('concepts/viking-uri')
       ]),
-      g('Processing and reliability', '处理流程与可靠性', [
-        p('concepts/extraction-and-retrieval'),
-        p('concepts/sessions-and-memory'),
-        p('concepts/reliability')
+      g('Extraction and retrieval', '提取与检索', [
+        p('concepts/extraction'),
+        p('concepts/retrieval')
       ]),
-      g('Governance and security', '租户与安全', [
+      g('Tenancy and security', '租户与安全', [
         p('concepts/multi-tenant-and-access'),
         p('concepts/security-and-privacy')
       ])
@@ -124,21 +126,25 @@ export const sections: DocSection[] = [
   },
   {
     id: 'guides', en: 'Guides', zh: '使用指南',
-    enNote: 'Manage resources, retrieval, sessions, memory, skills, compilation, and snapshots.',
-    zhNote: '使用资源管理、检索、会话记忆、技能、上下文编译与版本迁移等核心能力。',
+    enNote: 'Work with context modules, retrieval, compilation, snapshots, and migration.',
+    zhNote: '使用上下文模块、检索与定制、快照与版本迁移等核心能力。',
     entry: 'guides/resources', aliases: ['build', 'context-compilation'],
     groups: [
-      g('Core features', '核心能力', [
+      g('Context modules', '上下文模块', [
         p('guides/resources'),
-        p('guides/retrieval'),
         p('guides/memory-and-sessions'),
         p('guides/skills'),
-        p('guides/context-compilation'),
-        p('guides/snapshots'),
-        p('guides/ovpack'),
         p('guides/live-context'),
-        p('guides/rules'),
+        p('guides/rules')
+      ]),
+      g('Retrieval and customization', '检索与定制', [
+        p('guides/retrieval'),
+        p('guides/context-compilation'),
         p('guides/prompts')
+      ]),
+      g('Versions and migration', '版本与迁移', [
+        p('guides/snapshots'),
+        p('guides/ovpack')
       ])
     ]
   },

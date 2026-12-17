@@ -6,7 +6,7 @@ description: 在 find、search 与 grep/glob 之间做出选择，按目录与�
 
 OpenViking 将快速向量检索（`find`）、会话感知检索（`search`）与精确匹配（`grep` / `glob`）分开设计。本指南介绍如何选用合适的检索路径、缩小查询范围、基于自己的任务评估效果，以及调整 Agent 插件的自动召回延迟。
 
-完整 HTTP/SDK 参数、Item Search 与多模态以图搜图见[检索 API](../reference/api/retrieval.md)；分层索引与检索机制见[提取与检索机制](../concepts/extraction-and-retrieval.md)。
+完整 HTTP/SDK 参数、Item Search 与多模态以图搜图见[检索 API](../reference/api/retrieval.md)；意图分析、全局向量检索与重排原理见[检索机制](../concepts/retrieval.md)。
 
 ## 选择检索方式
 
@@ -144,7 +144,8 @@ export OPENVIKING_RECALL_COMPRESS=off
 ## 相关文档
 
 - [检索 API](../reference/api/retrieval.md) — `find`、`search`、`grep`、`glob` 与 Item Search
-- [提取与检索机制](../concepts/extraction-and-retrieval.md) — L0/L1/L2 分层与检索管线
+- [检索机制](../concepts/retrieval.md) — 意图分析、全局向量检索与重排
+- [上下文提取](../concepts/extraction.md) — L0/L1/L2 分层提取与向量化流水线
 - [客户端配置](../reference/config/client.md) — `ovcli.conf` 与插件参数
 - [Agent 集成总览](../agents/overview.md) — 接入各类编码 Agent 与框架
 - [插件开发与能力对照](../agents/plugin-development.md) — 召回摘要与各集成能力说明

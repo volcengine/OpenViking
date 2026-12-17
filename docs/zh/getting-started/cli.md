@@ -4,7 +4,7 @@ description: 安装并配置 ov CLI、管理多环境连接、在终端或 Agent
 
 # CLI 入门
 
-`ov` 是 OpenViking 的命令行客户端。它通过 HTTP 访问服务端，单独安装时无需本地 Python 环境或模型配置，资料处理由服务端配置的模型完成。
+`ov` 是 OpenViking 的命令行客户端。它通过 HTTP 访问服务端，单独安装时无需本地 Python 环境或模型配置，资料处理由服务端配置的模型完成。完整子命令参数与多环境脚本化配置见[参考手册：`ov` CLI 参考](../reference/cli/ov.md)和 [CLI 配置与多环境管理](../reference/cli/cli-config.md)。
 
 ## 安装与设置语言
 
@@ -135,6 +135,7 @@ API Key 使用 --api-key-env 从已有环境变量读取，或通过 --api-key-s
 
 ## 下一步
 
+- 查阅全部子命令、选项与多环境脚本化配置：[`ov` CLI 参考](../reference/cli/ov.md) · [CLI 配置与多环境管理](../reference/cli/cli-config.md)。
 - 在浏览器中可视化浏览资料、验证检索与跟踪任务：[Web Studio](studio.md)。
 - 一条提示词把 OpenViking 接入日常编程工具：[Agent 接入引导](../agents/onboarding.md)。
 - 导入并组织自己的项目资料：[资料管理](../guides/resources.md)。

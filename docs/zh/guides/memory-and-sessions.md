@@ -12,7 +12,7 @@ OpenViking 会话用于记录对话消息，并在提交（commit）后提取值
 | 项目协作 | 项目背景、既有决定、文件命名规范 | 在新会话中无缝衔接项目工作 |
 | 经验复用 | 排障思路、有效做法与注意事项 | 遇到类似问题时自动召回历史经验 |
 
-记忆分类与提取机制见[会话与记忆机制](../concepts/sessions-and-memory.md)；完整会话管理与记忆增删改查接口见[会话与记忆 API](../reference/api/sessions.md)。
+记忆分类与提取机制见[上下文提取](../concepts/extraction.md)与[上下文模型](../concepts/context-model.md)；完整会话管理与记忆增删改查接口见[会话与记忆 API](../reference/api/sessions.md)。
 
 ## 前置条件
 
@@ -91,6 +91,82 @@ ov chat --session cape-docs-c -m "17 加 25 等于多少？"
 
 体验结束后，可根据 `memory_diff.json` 在 Studio 中定位并清理演示记忆（若本次更新了已有记忆，先确认内容再修改或删除）。
 
+## 存储结构与审计记录（`memory_diff.json`）
+
+会话数据按标准目录存放在用户空间下（访问本人会话请使用 `viking://~/sessions/{session_id}` 或完整规范 URI；旧写法 `viking://user/sessions/{session_id}` 与 `viking://session/{session_id}` 均已被拒绝）：
+
+```text
+viking://user/{user_id}/sessions/{session_id}/
+├── messages.jsonl            # 当前未归档消息
+├── .abstract.md              # 会话 L0 摘要（开启 Working Memory 时生成）
+├── .overview.md              # 会话 L1 概览（开启 Working Memory 时生成）
+├── history/
+│   ├── archive_001/
+│   │   ├── messages.jsonl    # 阶段 1 写入
+│   │   ├── .abstract.md      # 阶段 2 写入（开启 Working Memory 时）
+│   │   ├── .overview.md      # 阶段 2 写入（开启 Working Memory 时）
+│   │   ├── memory_diff.json  # 阶段 2 写入（记忆变更审计日志）
+│   │   └── .done             # 阶段 2 完成标记
+│   └── archive_NNN/
+└── tools/
+    └── {tool_id}/tool.json
+```
+
+每次归档后台处理完成后都会写入 `memory_diff.json`（读取前应确认对应 `task_id` 已完成）：
+
+```json
+{
+  "archive_uri": "viking://user/alice/sessions/chat_001/history/archive_001",
+  "extracted_at": "2026-04-21T10:00:00Z",
+  "operations": {
+    "adds": [
+      {
+        "uri": "viking://user/alice/memories/profile.md",
+        "memory_type": "profile",
+        "after": "新创建的文件内容"
+      }
+    ],
+    "updates": [
+      {
+        "uri": "viking://user/alice/memories/entities/project.md",
+        "memory_type": "entities",
+        "before": "修改前的文件内容",
+        "after": "修改后的文件内容"
+      }
+    ],
+    "deletes": [
+      {
+        "uri": "viking://user/alice/memories/entities/old.md",
+        "memory_type": "entities",
+        "deleted_content": "被删除的文件内容"
+      }
+    ]
+  },
+  "skipped_operations": [
+    {
+      "memory_type": "events",
+      "page_id": 101,
+      "reason_code": "invalid_ranges",
+      "reason": "无法解析出有效的事件范围"
+    }
+  ],
+  "summary": {
+    "total_adds": 1,
+    "total_updates": 1,
+    "total_deletes": 1,
+    "total_skipped": 1
+  }
+}
+```
+
+| 字段 | 含义 |
+| --- | --- |
+| `operations.adds` | 新增的记忆文件（仅含 `after`） |
+| `operations.updates` | 修改的记忆文件（含 `before` 和 `after`）；无实际变化的更新不计入，但正文未变而元数据变化时仍可能记录 |
+| `operations.deletes` | 删除的记忆文件（含 `deleted_content`） |
+| `skipped_operations` | 因校验或策略跳过的候选操作及固定的错误码 `reason_code`（不产生文件变更） |
+| `summary` | 各类操作计数（无变更且无跳过时仍写入全零结构） |
+
 ## Working Memory（默认关闭，按需开启）
 
 OpenViking 默认设置 `working_memory.enabled=false`。在此默认值下，commit **仍会保存原始消息并调度长期记忆抽取**——该开关**不影响**长期记忆、召回、用户画像或工具。关闭 Working Memory（WM）仅跳过生成归档 `overview` 和保留 checkpoint 摘要，除非显式开启。
@@ -128,7 +204,8 @@ Agent 客户端与应用注意事项：
 
 ## 相关文档
 
-- [会话与记忆机制](../concepts/sessions-and-memory.md) — 提取流程、分类与生命周期
+- [上下文提取](../concepts/extraction.md) — 会话两阶段提交、V3 记忆提取与 Agent Evolution 机制
+- [上下文模型](../concepts/context-model.md) — 内置记忆类型、`soul.md` 与 L0/L1/L2 分层
 - [会话与记忆 API](../reference/api/sessions.md) — commit、归档、上下文与记忆管理接口
 - [检索、效果评估与召回调优](retrieval.md) — M1/M2 跨会话记忆评估方法
 - [插件开发与能力对照](../agents/plugin-development.md) — 各集成插件的捕获、提交与召回能力

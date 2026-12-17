@@ -1,19 +1,20 @@
 ---
-description: 理解 OpenViking 的四类上下文（资源、记忆、技能、规则）与 L0/L1/L2 渐进式分层加载模型。
+description: 理解 OpenViking 的五类上下文形态（资源、记忆、技能、规则、实时上下文）与 L0/L1/L2 渐进式分层加载模型。
 ---
 
 # 上下文模型
 
-OpenViking 从两个正交维度刻画 Agent 上下文：**上下文类型**（存什么知识、由谁维护、如何演进）与**上下文层级**（在不同阶段加载多少信息量）。
+OpenViking 从两个正交维度刻画 Agent 上下文：**上下文类型**（存什么知识、如何进入系统与演进）与**上下文层级**（在不同阶段加载多少信息量）。
 
 ## 上下文类型
 
-| 类型 | 用途 | 生命周期 | 维护方式 |
-| --- | --- | --- | --- |
-| **资源（Resource）** | 外部参考知识与客观资料 | 保留至显式更新或删除 | 用户导入或 Watch 定时同步 |
-| **记忆（Memory）** | 用户偏好、事实与任务经验 | 长期，动态演进 | 从会话提取或主动记录 |
-| **技能（Skill）** | 可复用的任务流程与配套文件 | 长期，可维护更新 | 用户或系统安装 |
-| **规则（Rule，Beta）** | 持久、可执行的强约束 | `active` / `paused` / `archived` | 主动编译，按任务召回 |
+| 类型 | 用途 | 写入 / 来源 | 提取与读取链路 | 使用指南 |
+| --- | --- | --- | --- | --- |
+| **资源（Resource）** | 外部参考知识与客观资料 | 资源导入、Watch 同步、FS 写入、编译 | 解析（导入时）→ `SemanticQueue` → 向量化 | [资源导入与组织](../guides/resources.md) |
+| **记忆（Memory）** | 用户偏好、事实与任务经验 | 会话提交、直接写入、编译 | 两阶段归档 + V3 提取 → `SemanticQueue` → 向量化 | [记忆与会话](../guides/memory-and-sessions.md) |
+| **技能（Skill）** | 可复用的任务流程与配套文件 | Skill 安装（`ov skills add`）、FS 写入 | 直接写入 → `SemanticQueue`（L1=`SKILL.md`）→ 向量化 | [技能管理](../guides/skills.md) |
+| **规则（Rule，Beta）** | 持久、可执行的强约束 | 显式规则编译 | 编译落盘 → 向量化，按任务召回 | [规则（Beta）](../guides/rules.md) |
+| **实时上下文（Live Context）** | 外部系统的实时状态 | Streamable HTTP MCP 挂载 | 仅索引工具与节点描述，L2 实时调用上游工具 | [实时上下文](../guides/live-context.md) |
 
 ### 资源（Resource）
 
@@ -35,7 +36,7 @@ OpenViking 从两个正交维度刻画 Agent 上下文：**上下文类型**（�
 
 记忆模型的重要边界：
 
-- **模板可扩展**：应用可通过自定义模板扩展或调整内置记忆类型（见[会话与记忆](sessions-and-memory.md)）。
+- **模板可扩展**：应用可通过自定义模板扩展或调整内置记忆类型（见[上下文提取](extraction.md)与 [Prompt 自定义](../guides/prompts.md)）。
 - **已禁用的 Schema 类型**：Schema 定义的 `memories/tools/` 与 `memories/skills/` 类型已禁用，但这不影响存放在 `viking://~/skills/` 和 `viking://agent/skills/` 下的独立 Skill。
 - **静态指令 `soul.md`**：`memories/soul.md` 保存静态 Agent 指令，在创建用户工作区时以默认 Soul 模板初始化；已有用户若缺失该文件，会在初始化或下次提交用户自身记忆时自动补齐。该文件可通过文件 API 编辑，但绝不参与会话提交时的自动提取或合并；已存在的 `soul.md` 与 `identity.md` 均保持原样。
 
@@ -52,6 +53,10 @@ OpenViking 从两个正交维度刻画 Agent 上下文：**上下文类型**（�
 ### 规则（Rule，Beta）
 
 规则是从制度或规范中显式编译出的强约束，包含义务、禁止项与例外。OpenViking 按当前任务召回适用规则，由 Agent 结合当前任务上下文核验并调整行动（见[规则指南](../guides/rules.md)）。
+
+### 实时上下文（Live Context）
+
+实时上下文将远程 Streamable HTTP MCP 工具与预设参数绑定为 `viking://resources/...` 下可检索的 Markdown 节点，工具目录由 `viking://~/tools/` 或 `viking://agent/tools/` 托管。系统仅静态索引描述信息；完整读取（L2）时按需解析凭据并调用上游工具，在 `## Live Result` 下返回实时结果（见[实时上下文指南](../guides/live-context.md)）。
 
 ### 统一检索范围
 
@@ -158,5 +163,5 @@ API 认证指南，涵盖 OAuth 2.0、JWT 令牌和 API 密钥。
 ## 相关文档
 
 - [Viking URI](viking-uri.md) — 作用域划分、个人目录别名（`~`）与目录规范
-- [提取与检索](extraction-and-retrieval.md) — 资源如何解析为 L0/L1/L2 并被检索命中
-- [会话与记忆](sessions-and-memory.md) — 会话归档与记忆提取去重机制
+- [上下文提取](extraction.md) — 各类写入入口如何生成 L0/L1/L2 与向量索引
+- [检索机制](retrieval.md) — 意图分析、全局向量检索与重排
