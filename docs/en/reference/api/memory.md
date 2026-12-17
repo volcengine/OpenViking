@@ -16,6 +16,7 @@ For authentication, standard response envelopes, and error codes, see [HTTP API 
 | `POST` | `/api/v1/rules/search` | `USER / ADMIN` | Retrieve active rules applicable to task context ([Rules API](rules.md)) |
 | `GET` | `/api/v1/agent-evolution/experiences/trajectories?experience_uri={experience_uri}` | `USER / ADMIN` | List trajectories linked to explicit reads of an Experience |
 | `GET` | `/api/v1/agent-evolution/experiences/outcomes?experience_uri={experience_uri}` | `USER / ADMIN` | Count outcome distribution for linked trajectories |
+| `GET` | `/api/v1/agent-evolution/experiences/usage?experience_uri={experience_uri}` | `USER / ADMIN` | Count automatic recall and hook injection events for an Experience |
 
 ## Memory Storage & Extraction Diff
 
@@ -230,6 +231,44 @@ curl "http://localhost:1933/api/v1/agent-evolution/experiences/outcomes?experien
 ```
 
 **Response fields**: `outcome_distribution[]` always returns all five buckets (`success`, `failure`, `partial`, `unknown`, `unfinished`). Legacy trajectories created before outcome tagging and not yet re-indexed are excluded. Errors: `400 INVALID_URI` / `INVALID_ARGUMENT`, `403 PERMISSION_DENIED`.
+**SDK**: HTTP only (no Python, TypeScript, or Go wrapper)
+
+### Get Experience Usage Counts
+
+`GET /api/v1/agent-evolution/experiences/usage?experience_uri={experience_uri}` · Auth: `USER / ADMIN`
+
+Counts automatic recall and hook injection events for the specified Experience. These usage counts include Experiences served without an explicit `read` and are separate from the linked trajectory counts above.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `experience_uri` | Query | string | Yes | — | Experience file URI in the current user namespace |
+| `start_date` | Query | string | No | `null` | Earliest usage event date, inclusive (UTC `YYYY-MM-DD`) |
+| `end_date` | Query | string | No | `null` | Latest usage event date, inclusive (UTC `YYYY-MM-DD`) |
+
+**Request**
+
+```bash
+curl "http://localhost:1933/api/v1/agent-evolution/experiences/usage?experience_uri=viking://user/default/memories/experiences/exchange.md&start_date=2026-08-01&end_date=2026-08-10" \
+  -H "X-API-Key: your-key"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "experience_uri": "viking://user/default/memories/experiences/exchange.md",
+    "available": true,
+    "recall_count": 7,
+    "inject_count": 2
+  }
+}
+```
+
+**Response fields**: When no Usage/Audit store is configured, `available` is `false` and both `recall_count` and `inject_count` are `0` (indicating usage is not persisted on the server, not that the Experience had zero uses). Errors: `400 INVALID_URI` / `INVALID_ARGUMENT`, `403 PERMISSION_DENIED`.
 **SDK**: HTTP only (no Python, TypeScript, or Go wrapper)
 
 ## Related Documentation

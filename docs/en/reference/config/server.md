@@ -492,7 +492,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
     <tr>
       <td class="ov-key"><code>usage_reporter</code></td>
       <td class="ov-def"><code>enabled: "auto"</code></td>
-      <td>Experience recall/injection events (session commit + <code>search mode="context"</code> / <code>/recall</code>): <code>"auto"</code> reports for accounts with Agent Evolution on (<code>true</code>/<code>false</code> override); always persisted to <code>observability.usage_audit</code> (deduplicated by <code>event_id</code>), plus optional <code>file_log</code> (<code>path</code>, <code>resource_id_env</code>) or <code>custom</code> sinks</td>
+      <td>Experience recall/injection events (session commit + <code>search mode="context"</code>): <code>"auto"</code> reports for accounts with Agent Evolution on (<code>true</code>/<code>false</code> override); always persisted to <code>observability.usage_audit</code> (deduplicated by <code>event_id</code>), plus optional <code>file_log</code> (<code>path</code>, <code>resource_id_env</code>) or <code>custom</code> sinks</td>
     </tr>
     <tr>
       <td class="ov-key"><code>enable_task_history_cleanup</code> / <code>gc_freeze_on_startup</code></td>

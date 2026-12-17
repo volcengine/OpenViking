@@ -15,6 +15,7 @@ import { afterEach, it, expect, vi } from 'vitest'
 import { ExperienceDetailRoute } from './$experienceUri'
 
 const api = vi.hoisted(() => ({
+  fetchExperienceUsage: vi.fn(),
   fetchTrajectories: vi.fn(),
   fetchOutcomeDistribution: vi.fn(),
   fetchSourceTrajectories: vi.fn(),
@@ -55,6 +56,11 @@ it('loads all-time Studio data through the real detail route and resumes a short
     name,
     uri: 'viking://user/alice/memories/trajectories/' + name + '.md',
   })
+  api.fetchExperienceUsage.mockResolvedValue({
+    available: true,
+    recallCount: 4,
+    injectCount: 3,
+  })
   api.fetchOutcomeDistribution.mockResolvedValue({ distribution: [] })
   api.fetchTrajectories
     .mockResolvedValueOnce({
@@ -86,6 +92,13 @@ it('loads all-time Studio data through the real detail route and resumes a short
     expect.objectContaining({
       experienceUri: file,
       offset: 0,
+      timeRange: { startDate: undefined, endDate: undefined },
+      signal: expect.anything(),
+    }),
+  )
+  expect(api.fetchExperienceUsage).toHaveBeenCalledWith(
+    expect.objectContaining({
+      experienceUri: file,
       timeRange: { startDate: undefined, endDate: undefined },
       signal: expect.anything(),
     }),
