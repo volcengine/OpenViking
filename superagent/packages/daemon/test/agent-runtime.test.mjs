@@ -104,9 +104,9 @@ function autoAnsweringAgy(spawns, { defaultModel = 'gemini-3.8-flash-low' } = {}
           agentInfo: { name: 'Antigravity ACP Server', version: '1.5.3' },
           agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } },
         });
-      } else if (message.method === 'session/new') {
+      } else if (message.method === 'session/new' || message.method === 'session/load') {
         answer(message.id, {
-          sessionId: 'agy_switch',
+          sessionId: message.params?.sessionId ?? 'agy_switch',
           models: { availableModels: models.map((modelId) => ({ modelId, name: modelId })), currentModelId: defaultModel },
         });
       } else if (message.method === 'session/set_model') {
@@ -502,6 +502,92 @@ describe('global Codex/Claude hard switch', () => {
       assert.equal(store.getCognitionState().runtime, 'pi');
       assert.notEqual(store.getCognitionState().authorityToken, 'token-before-setup');
       assert.equal(store.getGlobalSession().runtime, 'pi');
+    } finally {
+      await runtime.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('applies a newly configured explicit agy model on a non-fresh restart and keeps later /model choices', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-agy-configured-model-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    // Existing database previously running agy without a persisted agy_model.
+    store.initializeCognition('agy', 'token-before-restart');
+    const spawns = [];
+    const startWith = async (initialModel) => {
+      const config = {
+        agyBin: 'agy', agyModel: '', initialModel, workspace: directory, dataDir: directory,
+        profile: 'test-profile', connectors: ['lark'], actionSocketPath: path.join(directory, 'actions.sock'),
+        actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs', sendTimeoutMs: 5_000, maxReplyChars: 1_000,
+      };
+      const runtime = new AgentRuntime(config, store, quietLogger, {
+        agyFactory: (options) => new SessionRuntime(config, store, quietLogger, {
+          ...options, spawn: autoAnsweringAgy(spawns, { defaultModel: 'gemini-3.8-flash-low' }), startStabilityMs: 1,
+        }, createAgyDriver),
+      });
+      await runtime.start();
+      return runtime;
+    };
+
+    let runtime = null;
+    try {
+      // 1. Explicit manifest/env model on non-fresh restart must take effect instead of falling back to CLI default.
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(runtime.model, 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('agy_configured_model'), 'agy:gemini-3.8-flash-high');
+      assert.deepEqual(
+        spawns.at(-1).requests.filter((m) => m.method === 'session/set_model').map((m) => m.params.modelId),
+        ['gemini-3.8-flash-high'],
+      );
+      await runtime.stop();
+
+      // 2. Ordinary restart without changing config keeps a later /model choice from SQLite.
+      store.setSetting('agy_model', 'gemini-3.8-flash-low');
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.model, 'gemini-3.8-flash-low');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-low');
+      await runtime.stop();
+
+      // 3. Switching config back to bare runtime clears the tracked selector so re-pinning applies again.
+      runtime = await startWith('agy');
+      assert.equal(store.getSetting('agy_configured_model'), '');
+      await runtime.stop();
+
+      runtime = await startWith('agy:gemini-3.8-flash-high');
+      assert.equal(runtime.model, 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('agy_model'), 'gemini-3.8-flash-high');
+      assert.equal(store.getSetting('agy_configured_model'), 'agy:gemini-3.8-flash-high');
+    } finally {
+      await runtime?.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('applies a newly configured explicit model when reconciling a runtime change into an existing database', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-reconcile-explicit-model-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    store.initializeCognition('codex', 'token-before-setup');
+    store.setSetting('agy_model', 'gemini-old');
+    let startedModel;
+    const runtime = new AgentRuntime({
+      initialModel: 'agy:gemini-4-hydrogen-low',
+    }, store, quietLogger, {
+      codexFactory: (options) => fakeRuntime('codex', options),
+      agyFactory: (options) => {
+        startedModel = options.model;
+        return fakeRuntime('agy', options);
+      },
+    });
+    try {
+      await runtime.start();
+      assert.equal(runtime.runtime, 'agy');
+      assert.equal(startedModel, 'gemini-4-hydrogen-low');
+      assert.equal(store.getSetting('agy_model'), 'gemini-4-hydrogen-low');
+      assert.equal(store.getSetting('agy_configured_model'), 'agy:gemini-4-hydrogen-low');
     } finally {
       await runtime.stop();
       store.close();

@@ -189,16 +189,24 @@ export class AgentRuntime {
       && resolveRuntimeModelTarget(initialSelector).runtime !== this.config.primaryRuntime
       ? `${this.config.primaryRuntime}:` : initialSelector || (this.config.primaryRuntime ? `${this.config.primaryRuntime}:` : '');
     const freshTarget = resolveRuntimeModelTarget(configuredSelector);
-    // Apply an explicitly changed managed DSH model once, after setup/console
-    // saved it. Ordinary restarts keep later /model choices from SQLite.
-    const changedDshModel = this.config.dshVersion && freshTarget.runtime === 'dsh'
-      && selectorNamesModel(configuredSelector)
-      && this.store.getSetting('dsh_configured_model') !== configuredSelector;
-    const commitDshModel = () => {
-      if (changedDshModel) this.store.transaction(() => {
-        this.store.setSetting('dsh_model', freshTarget.model);
-        this.store.setSetting('dsh_configured_model', configuredSelector);
-      });
+    // Apply an explicitly changed configured model once for any runtime, after
+    // setup/console or the manifest saved it. Ordinary restarts keep later
+    // /model choices from SQLite.
+    const configuredModelKey = `${freshTarget.runtime}_configured_model`;
+    const explicitConfiguredModel = selectorNamesModel(configuredSelector);
+    const changedConfiguredModel = explicitConfiguredModel
+      && this.store.getSetting?.(configuredModelKey) !== configuredSelector;
+    const commitConfiguredModel = () => {
+      if (changedConfiguredModel) {
+        const write = () => {
+          this.store.setSetting?.(`${freshTarget.runtime}_model`, freshTarget.model);
+          this.store.setSetting?.(configuredModelKey, configuredSelector);
+        };
+        if (this.store.transaction) this.store.transaction(write);
+        else write();
+      } else if (configuredSelector && !explicitConfiguredModel && this.store.getSetting?.(configuredModelKey)) {
+        this.store.setSetting?.(configuredModelKey, '');
+      }
     };
     const freshCognition = this.store.hasCognitionRuntime?.() === false;
     this.runtime = freshCognition ? freshTarget.runtime : persistedRuntime;
@@ -211,8 +219,8 @@ export class AgentRuntime {
       // Reuse the same staged handoff as /runtime. There is no old backend in
       // this daemon generation, and the fresh token above has already fenced a
       // sidecar that may have survived the previous process.
-      await this._selectRuntime(freshTarget.runtime, changedDshModel ? freshTarget.model : undefined, { persistPreference: false });
-      commitDshModel();
+      await this._selectRuntime(freshTarget.runtime, changedConfiguredModel ? freshTarget.model : undefined, { persistPreference: false });
+      commitConfiguredModel();
       return;
     }
     this.backend = this._instantiate(this.runtime, {
@@ -220,12 +228,12 @@ export class AgentRuntime {
       // route to that runtime's own default, so startup may adopt a servable one
       // when the default serves nothing. A manifest that names a model keeps it:
       // start then fails loudly instead of running something else.
-      allowModelFallback: !selectorNamesModel(configuredSelector),
+      allowModelFallback: !explicitConfiguredModel,
       ...(freshCognition ? { initialModel: freshTarget.model } : {}),
-      ...(changedDshModel ? { model: freshTarget.model } : {}),
+      ...(changedConfiguredModel ? { model: freshTarget.model } : {}),
     });
     await this.backend.start();
-    commitDshModel();
+    commitConfiguredModel();
     this._authorityChanged(cognition);
   }
 
