@@ -111,6 +111,12 @@
   --conv-accent: light-dark(#2563eb, #5e8bff);
   --conv-accent-soft: light-dark(rgb(37 99 235 / 10%), rgb(94 139 255 / 13%));
   --conv-accent-text: light-dark(#1d4ed8, #89adff);
+  --review-btn-bg: light-dark(#e8f0fe, rgb(94 139 255 / 20%));
+  --review-btn-border: light-dark(#93bbfd, rgb(110 154 255 / 52%));
+  --review-btn-text: light-dark(#1d4ed8, #bfd5ff);
+  --review-btn-hover-bg: light-dark(#d8e7fe, rgb(94 139 255 / 30%));
+  --review-btn-hover-border: light-dark(#3b82f6, rgb(140 176 255 / 76%));
+  --review-btn-hover-text: light-dark(#1e40af, #edf4ff);
   --conv-canvas-shadow: 0 8px 26px light-dark(rgb(15 23 42 / 7%), rgb(0 0 0 / 32%));
   --type-page: 1.5rem;
   --type-section: 1rem;
@@ -415,7 +421,6 @@ details.fold > summary .muted { font-weight: 400; }
 .state.uncertain, .state.blocked { color: var(--amber); }
 .state.failed { color: var(--red); }
 .state.silent { color: var(--muted); }
-.reaction { display: inline-flex; margin-top: 6px; }
 .exec { margin-top: 10px; border: 0; border-radius: 0; background: transparent; }
 .exec summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: var(--type-meta); color: var(--muted); }
 .exec summary::-webkit-details-marker { display: none; }
@@ -850,9 +855,10 @@ tr.clickable:hover .row-link { color: var(--text); }
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 10px;
+  padding-top: 11px;
 }
-.conv-row.is-silent .conv-bridge { align-items: center; padding-top: 0; }
+.conv-row.is-silent .conv-bridge,
+.conv-row.is-compact .conv-bridge { align-items: center; padding-top: 0; }
 .conv-bridge::before {
   content: '';
   position: absolute;
@@ -995,12 +1001,14 @@ tr.clickable:hover .row-link { color: var(--text); }
   border-color: var(--answer-queued-border);
   border-style: dashed;
 }
+.conv-answer-box.is-compact {
+  justify-content: center;
+}
 .conv-answer-box.tone-reaction {
-  padding: 9px 13px;
+  padding: 9px 14px;
   background: var(--answer-reaction-bg);
   border-color: var(--answer-reaction-border);
   box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--teal) 65%, transparent);
-  justify-content: center;
 }
 .conv-answer-box.tone-info {
   background: var(--conv-bubble-agent);
@@ -1018,17 +1026,15 @@ tr.clickable:hover .row-link { color: var(--text); }
   box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--red) 82%, transparent);
 }
 .conv-answer-box.tone-silent {
-  padding: 9px 13px;
+  padding: 9px 14px;
   background: var(--answer-silent-bg);
   border-color: var(--conv-border-hairline);
-  justify-content: center;
 }
 .conv-answer-box.tone-covered {
-  padding: 9px 13px;
+  padding: 9px 14px;
   background: var(--answer-silent-bg);
   border-color: var(--conv-border-subtle);
   border-style: dashed;
-  justify-content: center;
 }
 
 .decision-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
@@ -3558,23 +3564,24 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   min-width: 82px;
   padding: 0 10px;
   border-radius: var(--control-radius);
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--muted);
+  border: 1px solid var(--review-btn-border);
+  background: var(--review-btn-bg);
+  color: var(--review-btn-text);
   font-size: var(--type-meta);
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, filter 120ms ease;
+  box-shadow: 0 1px 2px light-dark(rgb(37 99 235 / 10%), rgb(0 0 0 / 22%));
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease, filter 120ms ease;
 }
 .review-action-btn.compact { min-width: auto; padding: 0 11px; }
 .review-action-ico { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.review-action-btn:hover { background: var(--panel-2); border-color: var(--line-2); color: var(--text); }
-.review-action-btn.verdict-reasonable { background: var(--green-bg); border-color: var(--green-border); color: var(--green); font-weight: 600; }
+.review-action-btn:hover { background: var(--review-btn-hover-bg); border-color: var(--review-btn-hover-border); color: var(--review-btn-hover-text); }
+.review-action-btn.verdict-reasonable { background: var(--green-bg); border-color: var(--green-border); color: var(--green); font-weight: 600; box-shadow: none; }
 .review-action-btn.verdict-reasonable:hover { filter: brightness(1.06); }
-.review-action-btn.verdict-unreasonable { background: var(--red-bg); border-color: var(--red-border); color: var(--red); font-weight: 600; }
+.review-action-btn.verdict-unreasonable { background: var(--red-bg); border-color: var(--red-border); color: var(--red); font-weight: 600; box-shadow: none; }
 .review-action-btn.verdict-unreasonable:hover { filter: brightness(1.06); }
-.review-action-btn.verdict-insufficient { background: var(--amber-bg); border-color: var(--amber-border); color: var(--amber); font-weight: 600; }
+.review-action-btn.verdict-insufficient { background: var(--amber-bg); border-color: var(--amber-border); color: var(--amber); font-weight: 600; box-shadow: none; }
 .review-action-btn.verdict-insufficient:hover { filter: brightness(1.06); }
 
 /* Inline Human Correction Caption */
@@ -5050,13 +5057,15 @@ html, body {
 }
 
 :where(.page-workspace[data-view-page="activity"]) .review-action-btn:not(.verdict-reasonable, .verdict-unreasonable, .verdict-insufficient) {
-  border-color: var(--conv-border-subtle);
-  background: var(--conv-input);
+  border-color: var(--review-btn-border);
+  background: var(--review-btn-bg);
+  color: var(--review-btn-text);
 }
 
 :where(.page-workspace[data-view-page="activity"]) .review-action-btn:not(.verdict-reasonable, .verdict-unreasonable, .verdict-insufficient):hover {
-  background: var(--conv-shell-hover);
-  border-color: var(--conv-border-canvas);
+  background: var(--review-btn-hover-bg);
+  border-color: var(--review-btn-hover-border);
+  color: var(--review-btn-hover-text);
 }
 
 .page-workspace[data-view-page="activity"] .trace-debug-strip {

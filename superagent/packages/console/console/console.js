@@ -1309,8 +1309,11 @@ function roundView(round, {
     round.durationMs ? duration(round.durationMs) : '',
   ].filter(Boolean).join(' · ');
 
+  const hasAnswerBody = Boolean(round.tasks.length || responseStack || correctionStrip);
+  const isCompactCard = !hasAnswerBody;
+
   const right = h('div', { class: 'decision' },
-    h('div', { class: `conv-answer-box ${answerTone}`.trim(), 'data-decision-state': presentation.kind },
+    h('div', { class: `conv-answer-box ${answerTone} ${isCompactCard ? 'is-compact' : ''}`.trim(), 'data-decision-state': presentation.kind },
       h('div', { class: 'decision-head' },
         h('div', { class: 'decision-head-left' },
           renderDecisionIcon(presentation),
@@ -1344,7 +1347,7 @@ function roundView(round, {
 
   const grouped = joinsPrev || joinsNext;
   return h('article', {
-    class: `conv-row ${isSilentCard ? 'is-silent' : ''} ${presentation.isRunning ? 'is-running' : ''} ${grouped ? 'grouped' : ''} ${joinsPrev ? 'join-prev' : ''} ${joinsNext ? 'join-next' : ''} ${focused ? 'focused' : ''} ${activeDrawer ? 'is-active' : ''}`.trim(),
+    class: `conv-row ${isSilentCard ? 'is-silent' : ''} ${isCompactCard ? 'is-compact' : ''} ${presentation.isRunning ? 'is-running' : ''} ${grouped ? 'grouped' : ''} ${joinsPrev ? 'join-prev' : ''} ${joinsNext ? 'join-next' : ''} ${focused ? 'focused' : ''} ${activeDrawer ? 'is-active' : ''}`.trim(),
     'data-seq': round.seq != null ? String(round.seq) : null,
     'aria-current': focused ? 'location' : null,
     tabindex: focused ? '-1' : null,
@@ -3947,8 +3950,8 @@ settingsDialog.addEventListener('close', () => {
 const PAGES = localized(() => ({
   status: [t("概览"), renderStatus],
   activity: [t("活动轨迹"), renderActivity],
-  'router-review': [t("会话"), renderRouterReview],
   tasks: [t("后台任务"), renderTasks],
+  'router-review': [t("会话"), renderRouterReview],
   channels: [t("消息渠道"), renderChannels],
   timers: [t("定时任务"), renderTimers],
   openviking: [t("记忆"), renderOpenViking],
