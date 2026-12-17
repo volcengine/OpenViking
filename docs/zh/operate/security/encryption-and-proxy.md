@@ -1,5 +1,5 @@
 ---
-description: 配置 Local、HashiCorp Vault 或火山引擎 KMS 静态加密、Argon2id API Key 哈希，以及通过 Caddy 或 nginx 开放公网 HTTPS 访问。
+description: 配置火山引擎 KMS、Local 或 HashiCorp Vault 静态加密、Argon2id API Key 哈希，以及通过 Caddy 或 nginx 开放公网 HTTPS 访问。
 ---
 
 # 加密与公网访问
@@ -27,74 +27,11 @@ OpenViking 在 RAGFS 层按账号使用独立 AES-GCM 密钥透明加密新写�
 
 | 提供方 | 适用场景 | 说明 |
 | --- | --- | --- |
+| `volcengine_kms` | 火山引擎生产部署（推荐） | 云托管 AES-256 密钥 + 本地密文根密钥缓存 |
 | `local` | 开发环境 / 单节点 | 简单直接；需自行管理 `0600` 权限与异地备份 |
-| `vault` | 生产环境 / 多云 | HashiCorp Vault Transit + KV（服务端需安装 Python 包 `hvac`） |
-| `volcengine_kms` | 火山引擎部署 | 云托管 AES-256 密钥 + 本地密文根密钥缓存 |
+| `vault` | 其他多云 / 自建 KMS | HashiCorp Vault Transit + KV（服务端需安装 `hvac`） |
 
-#### Local 模式
-
-生成根密钥文件（设置 `chmod 600` 并在代码仓库之外妥善备份）：
-
-```bash
-ov system crypto init-key --output-file ~/.openviking/master.key
-```
-
-```json
-{
-  "encryption": {
-    "enabled": true,
-    "provider": "local",
-    "local": {
-      "key_file": "~/.openviking/master.key"
-    },
-    "api_key_hashing": {
-      "enabled": true
-    }
-  }
-}
-```
-
-也可以将 32 字节密钥以 64 位十六进制字符串（`openssl rand -hex 32`）直接写入 `encryption.local.root_key`（不要与 `key_file` 同时配置，且须将 `ov.conf` 按密钥文件同等保护）。
-
-#### HashiCorp Vault 模式
-
-在服务端环境安装 `hvac`，启用 Transit 和 KV 引擎并预建 Transit 密钥：
-
-```bash
-vault secrets enable transit
-vault secrets enable -path=secret -version=2 kv
-vault write -f transit/keys/openviking-root-key type=aes256-gcm96
-```
-
-```json
-{
-  "encryption": {
-    "enabled": true,
-    "provider": "vault",
-    "vault": {
-      "address": "https://vault.example.com:8200",
-      "token": "hvs.xxxxxxxxxxxxxxxxxxxxx",
-      "mount_point": "transit",
-      "kv_mount_point": "secret",
-      "kv_version": 2,
-      "root_key_name": "openviking-root-key",
-      "encrypted_root_key_key": "openviking-encrypted-root-key"
-    }
-  }
-}
-```
-
-最小 Vault 权限策略（KV v1 将 `secret/data/...` 改为 `secret/...`）：
-
-```hcl
-path "auth/token/lookup-self" { capabilities = ["read"] }
-path "transit/keys/openviking-root-key" { capabilities = ["read"] }
-path "secret/data/openviking-encrypted-root-key" { capabilities = ["read", "create", "update"] }
-path "transit/encrypt/openviking-root-key" { capabilities = ["update"] }
-path "transit/decrypt/openviking-root-key" { capabilities = ["update"] }
-```
-
-#### 火山引擎 KMS 模式
+#### 火山引擎 KMS 模式（推荐）
 
 在[火山引擎 KMS 控制台](https://console.volcengine.com/kms)创建 `AES_256` 对称密钥，并为 Access Key 仅授予该密钥的 `kms:Encrypt` 与 `kms:Decrypt` 权限：
 
@@ -106,10 +43,54 @@ path "transit/decrypt/openviking-root-key" { capabilities = ["update"] }
     "volcengine_kms": {
       "key_id": "d926aa0d-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
       "region": "cn-beijing",
-      "access_key": "AKLTxxxxxxxxxxxxxxxxxx",
-      "secret_key": "Tmpxxxxxxxxxxxxxxxxxxxxxx",
+      "access_key": "${VOLCENGINE_ACCESS_KEY}",
+      "secret_key": "${VOLCENGINE_SECRET_KEY}",
       "endpoint": null,
       "key_file": "~/.openviking/openviking-volcengine-root-key.enc"
+    },
+    "api_key_hashing": {
+      "enabled": true
+    }
+  }
+}
+```
+
+#### Local 模式
+
+生成根密钥文件（设置 `chmod 600` 并在代码仓库外妥善备份；也可用 64 位十六进制 `local.root_key` 替代 `key_file`，二者互斥）：
+
+```bash
+ov system crypto init-key --output-file ~/.openviking/master.key
+```
+
+```json
+{
+  "encryption": {
+    "enabled": true,
+    "provider": "local",
+    "local": { "key_file": "~/.openviking/master.key" },
+    "api_key_hashing": { "enabled": true }
+  }
+}
+```
+
+#### HashiCorp Vault 模式
+
+安装 `hvac` 并预建 Transit 密钥（`aes256-gcm96`）与 KV 引擎，授予 token 对目标 Transit 密钥的 `read`/`encrypt`/`decrypt` 及 KV 路径的读写权限：
+
+```json
+{
+  "encryption": {
+    "enabled": true,
+    "provider": "vault",
+    "vault": {
+      "address": "https://vault.example.com:8200",
+      "token": "${VAULT_TOKEN}",
+      "mount_point": "transit",
+      "kv_mount_point": "secret",
+      "kv_version": 2,
+      "root_key_name": "openviking-root-key",
+      "encrypted_root_key_key": "openviking-encrypted-root-key"
     }
   }
 }

@@ -31,9 +31,9 @@ OpenViking 采用三层信封加密（Envelope Encryption）体系：
 
 | 密钥提供方 | 适用场景 | Root Key 存储方式 |
 | --- | --- | --- |
+| `volcengine_kms` | 火山引擎云部署（生产推荐） | 经火山引擎 KMS 加密后存入本地 `key_file` |
 | `local` | 开发环境、单节点部署 | 本地密钥文件（如 `~/.openviking/master.key`） |
-| `vault` | 生产环境、多云部署 | 经 HashiCorp Vault Transit 加密后存入 Vault KV |
-| `volcengine_kms` | 火山引擎云部署 | 经 KMS 加密后存入本地 `key_file` |
+| `vault` | 其他多云 / 自建 KMS | 经 HashiCorp Vault Transit 加密后存入 Vault KV |
 
 密钥初始化命令与完整配置见[加密与公网代理指南](../operate/security/encryption-and-proxy.md)及[服务端配置](../reference/config/server.md)。
 
@@ -107,7 +107,7 @@ viking://user/{user_id}/privacy/{category}/{target_key}/
 
 ## 相关文档
 
-- [加密与公网代理指南](../operate/security/encryption-and-proxy.md) — Local、Vault 与火山引擎 KMS 配置步骤
+- [加密与公网代理指南](../operate/security/encryption-and-proxy.md) — 火山引擎 KMS、Local 与 Vault 配置步骤
 - [多租户与访问控制](multi-tenant-and-access.md) — 账号、用户与 ACL 隔离模型
 - [管理与 ACL API](../reference/api/privacy.md) — 隐私配置与用户设置接口
 - [架构与存储](architecture.md) — 双层 RAGFS 与向量存储边界

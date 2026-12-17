@@ -1,5 +1,5 @@
 ---
-description: Configure and tune OpenViking vector backends, including VikingDB (Volcengine and BytePlus), PostgreSQL + pgvector (with directory-filtering index), and NVIDIA cuVS GPU acceleration.
+description: Configure OpenViking vector backends, featuring Volcengine / BytePlus VikingDB plus concise PostgreSQL pgvector and NVIDIA cuVS examples.
 ---
 
 # Vector Backends
@@ -55,9 +55,11 @@ For BytePlus VikingDB, keep `backend: "volcengine"` and set **both** `console_ho
 | Control plane (`volcengine.console_host`) | `vikingdb.ap-southeast-1.byteplusapi.com` |
 | Data plane (`volcengine.data_host`) & `embedding.dense.host` | `api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com` |
 
-## PostgreSQL + pgvector
+## Other Vector Backend Examples
 
-Install `pip install 'openviking[pgvector]'` and enable **pgvector 0.8.0+** in `public` (`CREATE EXTENSION IF NOT EXISTS vector;`). Split-field mode is recommended (mutually exclusive with `dsn_env`; `password` preserves special chars and expands `${ENV_VAR}`; cluster-level only):
+### PostgreSQL + pgvector
+
+Install `pip install 'openviking[pgvector]'` and enable **pgvector 0.8.0+** in `public` (`CREATE EXTENSION IF NOT EXISTS vector;`). Cluster-level only (no native BM25 or TTL):
 
 ```json
 {
@@ -65,7 +67,7 @@ Install `pip install 'openviking[pgvector]'` and enable **pgvector 0.8.0+** in `
     "vectordb": {
       "backend": "pgvector",
       "name": "context",
-      "dimension": 4096,
+      "dimension": 1024,
       "distance_metric": "cosine",
       "pgvector": {
         "host": "${OV_PG_HOST}",
@@ -74,7 +76,7 @@ Install `pip install 'openviking[pgvector]'` and enable **pgvector 0.8.0+** in `
         "password": "${OV_PG_PASSWORD}",
         "db_name": "openviking",
         "sslmode": "require",
-        "index_type": "flat",
+        "index_type": "hnsw",
         "connection_pool_max_size": 10,
         "connection_pool_write_size": 2
       }
@@ -83,37 +85,11 @@ Install `pip install 'openviking[pgvector]'` and enable **pgvector 0.8.0+** in `
 }
 ```
 
-| Key Field (`pgvector.*`) | Default | Notes |
-| --- | --- | --- |
-| `dsn_env` | `OV_POSTGRES_DSN` | Env var holding DSN (mutually exclusive with split fields) |
-| `index_type` | `flat` | `flat` (1–16000 dim) or `hnsw` (≤ **2000 dim**; keep `flat` for 4096-dim models) |
-| `connection_pool_min_size` / `max_size` / `write_size` | `1` / `10` / `0` | Dedicated write pool when `write_size > 0` (must be `< max_size`) |
-| `m` / `ef_construction` / `ef_search` | `16` / `64` / `100` | HNSW build & search knobs (`ef_search` applies on reconnect) |
-| `search_implementation` | `native` | `native` (community SQL) or `enhanced` (`bd-pgvector` `ov_filtered_knn`, PG 17, ≤2000-dim HNSW, no auto-fallback) |
+- `index_type`: `hnsw` supports ≤ **2000 dims** (use `flat` for 4096-dim models); `dsn_env` is an alternative to split fields; `search_implementation: "enhanced"` enables `bd-pgvector` (PG 17, ≤ 2000-dim HNSW). For narrow-directory queries on large tables, add a composite index on `(account_id, rtrim(btrim(uri), '/') text_pattern_ops)`.
 
-- **Limits**: supports `cosine`/`l2`/`ip`/`l1` and transactional batch upsert; no TTL or native BM25 (`grep` falls back to filesystem).
-- **Narrow-directory index tuning**: for large multi-tenant tables with frequent L2 directory-filtered queries, add this composite expression index (`CREATE INDEX CONCURRENTLY` + `ANALYZE`):
+### NVIDIA cuVS (Single-Host GPU Dense Search)
 
-```sql
-CREATE INDEX CONCURRENTLY context_account_uri_scope_idx
-ON public."context" (
-    account_id,
-    (CASE WHEN uri IS NULL THEN NULL
-          WHEN btrim(uri) = '' OR rtrim(btrim(uri), '/') = '' THEN '/'
-          ELSE rtrim(btrim(uri), '/') END) text_pattern_ops
-);
-```
-
-## NVIDIA cuVS (GPU Dense Retrieval)
-
-Keeps local persistence and scalar/sparse filtering while offloading dense vector search to GPU (requires Linux, NVIDIA GPU, CUDA driver, Python 3.11+):
-
-```bash
-pip install cuvs-cu12 'cupy-cuda12x[ctk]' --extra-index-url=https://pypi.nvidia.com  # cu13 for CUDA 13
-```
-
-- **Explicit mode (`backend: "cuvs"`)**: fails fast if GPU/cuVS is unavailable; start with `algorithm: "brute_force"`, switch to `cagra` at larger scale; `brute_force` + `max_concurrent_gpu_searches: 1` supports `micro_batching_enabled`.
-- **VRAM-aware auto mode (`backend: "local"` + `cuvs.auto_enable: true`)**: activates GPU when free VRAM fits and falls back smoothly to CPU on low VRAM or small filtered sets (defaults `2000` / path `200`), with debounced background rebuilds:
+Install `cuvs-cu12` and `cupy-cuda12x[ctk]` (`cu13` for CUDA 13; Linux + NVIDIA GPU + Python 3.11+). With `backend: "local"` and `cuvs.auto_enable: true`, queries use GPU when VRAM fits and fall back to CPU automatically (`backend: "cuvs"` fails fast without GPU; GPU indexes are non-persistent; smoke-test via `python examples/cuvs_smoke.py`):
 
 ```json
 {
@@ -124,15 +100,12 @@ pip install cuvs-cu12 'cupy-cuda12x[ctk]' --extra-index-url=https://pypi.nvidia.
         "auto_enable": true,
         "algorithm": "brute_force",
         "auto_memory_reserve_mb": 1024,
-        "auto_memory_safety_factor": 2.0,
         "auto_background_rebuild": true
       }
     }
   }
 }
 ```
-
-> Notes: GPU indexes are **not persisted** (rebuild on restart/writes); 1M × 1024-dim `float32` uses ~3.9 GiB VRAM; smoke-test with `python examples/cuvs_smoke.py`.
 
 ## Related Documentation
 

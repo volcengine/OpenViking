@@ -256,7 +256,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 | Studio 名称 | API 名称 | 默认值 | 可选值 | 含义 |
 | --- | --- | --- | --- | --- |
 | 名称 | `name` | —（必填） | string | 显示名称 |
-| 服务商 | `vendor` | `"generic"` | `generic`、`anthropic`、`openai`、`deepseek`、`ark`、`byteplus` | 服务商标识 |
+| 服务商 | `vendor` | `"generic"` | `ark`、`byteplus`、`openai`、`anthropic`、`deepseek`、`generic` | 服务商标识 |
 | 协议 | `protocol` | —（必填） | `anthropic`、`chat`、`responses` | 上游接口协议 |
 | Base URL | `base_url` | —（必填） | HTTP(S) URL | 服务商端点地址 |
 | 拼接协议接口路径 | `append_endpoint_path` | `true` | boolean | 自动拼接协议路径；关闭时直接请求 `base_url` |
@@ -306,7 +306,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 | 失败时切换下一上游 | `failover` | `false` | boolean | 客户端开始接收响应前遇可重试故障时，自动切换到下一上游 |
 | 启用 | `enabled` | `true` | boolean | 停用后不接收流量 |
 | 允许 OpenViking 工具 | `allow_gateway_tools` | `true` | boolean | 是否允许经此上游提供 OpenViking 工具 |
-| 补全推理内容回传 | `replay_reasoning` | `null`（跟随服务商） | `null`、`true`、`false` | `null` 时对 `deepseek`、`ark`、`byteplus` 开启，其余关闭 |
+| 补全推理内容回传 | `replay_reasoning` | `null`（跟随服务商） | `null`、`true`、`false` | `null` 时对 `ark`、`byteplus`、`deepseek` 开启，其余关闭 |
 | 最小可缓存长度 | `cache_min_tokens` | `1024` | `>= 0` | 火山方舟与 BytePlus ModelArk 触发缓存的最小 token 数 |
 
 ## 相关文档 {#next-steps}

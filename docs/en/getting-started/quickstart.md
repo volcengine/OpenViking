@@ -4,7 +4,7 @@ description: Import a sample project document, retrieve sources, and verify an a
 
 # Quickstart
 
-In this walkthrough, you import sample Lighthouse project notes into OpenViking, retrieve relevant sections, ask an agent about feedback collection, and verify every claim against its cited source. You can use a managed service on BytePlus or Volcengine, or run OpenViking locally with VikingBot.
+In this walkthrough, you import sample Lighthouse project notes into OpenViking, retrieve relevant sections, ask an agent about feedback collection, and verify every claim against its cited source. You can use a managed service on Volcengine or BytePlus, or run OpenViking locally with VikingBot.
 
 ## Prerequisites
 
@@ -12,8 +12,8 @@ Choose how you want to run OpenViking and prepare the required tools:
 
 | Path | When to Choose | Requirements |
 | --- | --- | --- |
-| **BytePlus Managed Service** | Managed service in Asia Pacific (Johor) | Node.js/npm, BytePlus OpenViking API key, and an agent that can run terminal commands |
 | **Volcengine Managed Service** | Managed service in China with an existing agent | Node.js/npm, Volcengine account, and an agent that can run terminal commands |
+| **BytePlus Managed Service** | Managed service in Asia Pacific (Johor) | Node.js/npm, BytePlus OpenViking API key, and an agent that can run terminal commands |
 | **Local Service** | Run OpenViking locally with built-in VikingBot | Node.js/npm, `uv`, Python 3.13, and model credentials |
 
 ### Install Node.js
@@ -53,15 +53,15 @@ See the [Cloud Providers Guide](../operate/deployment/cloud-providers.md) if you
 
 Complete one path below, then continue to [Connect the CLI](#connect-the-cli).
 
-### BytePlus Managed Service
-
-Have your BytePlus OpenViking instance API key ready (see [Cloud Providers Guide](../operate/deployment/cloud-providers.md)) and an agent capable of running terminal commands.
-
 ### Volcengine Managed Service
 
 1. Open the [Volcengine OpenViking console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing), sign in, and activate the service. See the [Volcengine service docs](https://docs.volcengine.com/docs/84313/2374478) for plans and quotas.
 2. Copy an **OpenViking API key** from the console.
 3. Have an agent that can run terminal commands ready to invoke `ov` during the verification step.
+
+### BytePlus Managed Service
+
+Have your BytePlus OpenViking instance API key ready (see [Cloud Providers Guide](../operate/deployment/cloud-providers.md)) and an agent capable of running terminal commands.
 
 ### Local Service
 
@@ -117,8 +117,8 @@ Add, save, and activate a connection matching your setup:
 
 | Path | Connection Type | Settings |
 | --- | --- | --- |
-| BytePlus Managed Service | OpenViking Managed Service → BytePlus | Enter your API key |
 | Volcengine Managed Service | OpenViking Managed Service → Volcengine | Keep the wizard's service URL and enter your console API key |
+| BytePlus Managed Service | OpenViking Managed Service → BytePlus | Enter your API key |
 | Local Service | **Custom** | URL: `http://127.0.0.1:1933`; leave API key empty in default local mode |
 
 If authentication is enabled on your local server, provide a User or Admin key (see [Authentication](../operate/security/authentication.md)). Verify the active connection:

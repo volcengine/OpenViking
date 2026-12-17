@@ -30,8 +30,8 @@ ov config
 | --- | --- | --- |
 | 本机默认服务 | 自定义（Custom） | URL 填 `http://127.0.0.1:1933`；未开认证时密钥留空 |
 | 远程自建服务 | 自定义（Custom） | 填写管理员提供的服务 URL 与 User/Admin Key |
-| BytePlus 托管服务 | OpenViking 托管服务 → BytePlus | 输入 API Key（见[云服务接入指南](../operate/deployment/cloud-providers.md)） |
-| 火山引擎托管服务 | OpenViking 托管服务 → Volcengine | 使用向导地址并输入控制台获取的 API Key |
+| 火山引擎托管服务 | OpenViking 托管服务 → Volcengine | 使用向导地址并输入控制台获取的 API Key（见[云服务接入指南](../operate/deployment/cloud-providers.md)） |
+| BytePlus 托管服务 | OpenViking 托管服务 → BytePlus | 输入实例 API Key |
 
 通过向导输入密钥可避免明文落入终端历史。开启 API Key 认证后，日常读写使用 User/Admin Key，服务管理使用 Root Key（见[身份认证](../operate/security/authentication.md)）。
 

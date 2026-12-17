@@ -1,5 +1,5 @@
 ---
-description: Enable at-rest encryption with Local, HashiCorp Vault, or Volcengine KMS, configure Argon2id API key hashing, and expose OpenViking over HTTPS with Caddy or nginx.
+description: Enable at-rest encryption with Volcengine KMS, Local, or HashiCorp Vault, configure Argon2id API key hashing, and expose OpenViking over HTTPS with Caddy or nginx.
 ---
 
 # Encryption and Public Access
@@ -27,74 +27,11 @@ When `encryption.api_key_hashing.enabled` is `true`, plaintext keys are never pe
 
 | Provider | Best for | Notes |
 | --- | --- | --- |
+| `volcengine_kms` | Volcengine production (recommended) | Cloud-managed AES-256 KMS key + local encrypted root-key cache |
 | `local` | Dev / single-node | Simple; manage `0600` permissions and key backups yourself |
-| `vault` | Production / multi-cloud | HashiCorp Vault Transit + KV (`hvac` Python package required) |
-| `volcengine_kms` | Volcengine deployments | Cloud-managed AES-256 KMS key + local encrypted root-key cache |
+| `vault` | Other multi-cloud / self-managed KMS | HashiCorp Vault Transit + KV (`hvac` Python package required) |
 
-#### Local Key Provider
-
-Generate a root key file (`chmod 600` and back up outside the repo):
-
-```bash
-ov system crypto init-key --output-file ~/.openviking/master.key
-```
-
-```json
-{
-  "encryption": {
-    "enabled": true,
-    "provider": "local",
-    "local": {
-      "key_file": "~/.openviking/master.key"
-    },
-    "api_key_hashing": {
-      "enabled": true
-    }
-  }
-}
-```
-
-Alternatively, pass the 32-byte key inline as 64 hex characters (`openssl rand -hex 32`) via `encryption.local.root_key` instead of `key_file` (do not set both; treat `ov.conf` as a secret key file).
-
-#### HashiCorp Vault Provider
-
-Install `hvac` in the server environment, enable Transit and KV, and pre-create the Transit key:
-
-```bash
-vault secrets enable transit
-vault secrets enable -path=secret -version=2 kv
-vault write -f transit/keys/openviking-root-key type=aes256-gcm96
-```
-
-```json
-{
-  "encryption": {
-    "enabled": true,
-    "provider": "vault",
-    "vault": {
-      "address": "https://vault.example.com:8200",
-      "token": "hvs.xxxxxxxxxxxxxxxxxxxxx",
-      "mount_point": "transit",
-      "kv_mount_point": "secret",
-      "kv_version": 2,
-      "root_key_name": "openviking-root-key",
-      "encrypted_root_key_key": "openviking-encrypted-root-key"
-    }
-  }
-}
-```
-
-Minimal Vault policy (for KV v1, change `secret/data/...` to `secret/...`):
-
-```hcl
-path "auth/token/lookup-self" { capabilities = ["read"] }
-path "transit/keys/openviking-root-key" { capabilities = ["read"] }
-path "secret/data/openviking-encrypted-root-key" { capabilities = ["read", "create", "update"] }
-path "transit/encrypt/openviking-root-key" { capabilities = ["update"] }
-path "transit/decrypt/openviking-root-key" { capabilities = ["update"] }
-```
-
-#### Volcengine KMS Provider
+#### Volcengine KMS Provider (Recommended)
 
 Create a symmetric `AES_256` key in the [Volcengine KMS Console](https://console.volcengine.com/kms) and grant only `kms:Encrypt` and `kms:Decrypt` on that key ARN:
 
@@ -106,10 +43,54 @@ Create a symmetric `AES_256` key in the [Volcengine KMS Console](https://console
     "volcengine_kms": {
       "key_id": "d926aa0d-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
       "region": "cn-beijing",
-      "access_key": "AKLTxxxxxxxxxxxxxxxxxx",
-      "secret_key": "Tmpxxxxxxxxxxxxxxxxxxxxxx",
+      "access_key": "${VOLCENGINE_ACCESS_KEY}",
+      "secret_key": "${VOLCENGINE_SECRET_KEY}",
       "endpoint": null,
       "key_file": "~/.openviking/openviking-volcengine-root-key.enc"
+    },
+    "api_key_hashing": {
+      "enabled": true
+    }
+  }
+}
+```
+
+#### Local Key Provider
+
+Generate a root key file (`chmod 600` and back up outside the repo; or supply 64 hex chars inline via `local.root_key`, mutually exclusive with `key_file`):
+
+```bash
+ov system crypto init-key --output-file ~/.openviking/master.key
+```
+
+```json
+{
+  "encryption": {
+    "enabled": true,
+    "provider": "local",
+    "local": { "key_file": "~/.openviking/master.key" },
+    "api_key_hashing": { "enabled": true }
+  }
+}
+```
+
+#### HashiCorp Vault Provider
+
+Install `hvac`, enable Transit (pre-create an `aes256-gcm96` key) and KV engines, and grant the token `read`/`encrypt`/`decrypt` on the Transit key plus read/write on the KV secret path:
+
+```json
+{
+  "encryption": {
+    "enabled": true,
+    "provider": "vault",
+    "vault": {
+      "address": "https://vault.example.com:8200",
+      "token": "${VAULT_TOKEN}",
+      "mount_point": "transit",
+      "kv_mount_point": "secret",
+      "kv_version": 2,
+      "root_key_name": "openviking-root-key",
+      "encrypted_root_key_key": "openviking-encrypted-root-key"
     }
   }
 }

@@ -11,7 +11,7 @@ If you already have a service URL and API key, start with [CLI Setup](../../gett
 | Goal | Option | Start Here |
 | --- | --- | --- |
 | Local trial | Python / CLI | [Quickstart](../../getting-started/quickstart.md) |
-| Managed cloud | [BytePlus](cloud-providers.md) / [Volcengine OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) | [Quickstart](../../getting-started/quickstart.md#set-up-the-service) → [CLI Setup](../../getting-started/cli.md) |
+| Managed cloud | [Volcengine OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) / [BytePlus](cloud-providers.md) | [Quickstart](../../getting-started/quickstart.md#set-up-the-service) → [CLI Setup](../../getting-started/cli.md) |
 | Self-hosted team server | Python, systemd, Docker, or open-source Helm | This page → [Authentication](../security/authentication.md) → [Encryption & Proxy](../security/encryption-and-proxy.md) |
 | Enterprise private delivery | Kubernetes + Operator + `ovadmin` | [Enterprise Private Deployment](private-deployment.md) |
 
@@ -99,7 +99,7 @@ openviking-server --config ov.conf --roles scheduler
 | **OAuth / embedded Gateway** | Run all roles in one process so account/user deletions clean up state completely |
 | **Skill Compile (VikingBot)** | Co-locate `api` + `queue_worker`, or point both to a shared `compile_api.base_url` |
 | **Local vector backends (`local`/`cuvs`)** | Exclusive `.openviking.lock` on workspace — **single-replica only** (unsafe on NAS) |
-| **Multi-replica deployment** | Use a shared vector backend (`pgvector`/`vikingdb`/`http`), set `server.temp_upload.default_mode: "shared"`, use `agfs.backend: "local_to_nas"` on NAS mounts, and isolate per-replica `queuefs`/`usage_audit` SQLite paths or switch to [PostgreSQL QueueFS / PathLock](../storage/storage-and-cache.md) |
+| **Multi-replica deployment** | Use a shared vector backend (`volcengine`/`vikingdb`/`pgvector`/`http`), set `server.temp_upload.default_mode: "shared"`, use `agfs.backend: "local_to_nas"` on NAS mounts, and isolate per-replica `queuefs`/`usage_audit` SQLite paths or switch to [PostgreSQL QueueFS / PathLock](../storage/storage-and-cache.md) |
 
 ## Health Checks and Verification
 

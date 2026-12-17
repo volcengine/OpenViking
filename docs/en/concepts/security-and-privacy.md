@@ -31,9 +31,9 @@ Supported key providers manage how the Root Key is stored and unwrapped at start
 
 | Provider | Best For | Root Key Storage |
 | --- | --- | --- |
+| `volcengine_kms` | Volcengine production deployments | KMS-encrypted value stored in a local `key_file` |
 | `local` | Development, single-node deployments | Local key file (e.g., `~/.openviking/master.key`) |
-| `vault` | Production, multi-cloud | Transit-encrypted value stored in HashiCorp Vault KV |
-| `volcengine_kms` | Volcengine deployments | KMS-encrypted value stored in a local `key_file` |
+| `vault` | Other multi-cloud / self-managed KMS | Transit-encrypted value stored in HashiCorp Vault KV |
 
 For setup commands and provider configuration, see [Encryption & Proxy](../operate/security/encryption-and-proxy.md) and [Server Configuration](../reference/config/server.md).
 
@@ -107,7 +107,7 @@ Restoration affects only the read response without modifying stored files. Becau
 
 ## Related Documents
 
-- [Encryption & Proxy Guide](../operate/security/encryption-and-proxy.md) — Setting up Local, Vault, and Volcengine KMS providers
+- [Encryption & Proxy Guide](../operate/security/encryption-and-proxy.md) — Setting up Volcengine KMS, Local, and Vault providers
 - [Multi-Tenant & Access Control](multi-tenant-and-access.md) — Account, user, and ACL isolation
 - [Admin & ACL API](../reference/api/privacy.md) — Privacy config and user settings APIs
 - [Architecture & Storage](architecture.md) — Dual-layer RAGFS and vector storage boundaries

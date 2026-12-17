@@ -4,7 +4,7 @@ description: 导入样例项目资料、检索原文并验证带来源引用的 
 
 # 快速开始
 
-本指南带你导入一份虚构的“灯塔项目”说明，完成 **导入资料 → 检索与读取 → 生成回答 → 核对来源** 全流程。你可以连接 BytePlus 或火山引擎的托管云服务，也可以在本机运行 OpenViking 与内置的 VikingBot。
+本指南带你导入一份虚构的“灯塔项目”说明，完成 **导入资料 → 检索与读取 → 生成回答 → 核对来源** 全流程。你可以连接火山引擎或 BytePlus 的托管云服务，也可以在本机运行 OpenViking 与内置的 VikingBot。
 
 ## 准备工作
 
@@ -12,8 +12,8 @@ description: 导入样例项目资料、检索原文并验证带来源引用的 
 
 | 运行方式 | 适用情况 | 准备项 |
 | --- | --- | --- |
-| **BytePlus 云服务** | 使用亚太（柔佛）托管服务 | Node.js/npm、BytePlus OpenViking API Key，以及能执行本机终端命令的 Agent |
 | **火山引擎云服务** | 使用托管服务，并通过已有 Agent 提问 | Node.js/npm、火山引擎账号，以及能执行本机终端命令的 Agent |
+| **BytePlus 云服务** | 使用亚太（柔佛）托管服务 | Node.js/npm、BytePlus OpenViking API Key，以及能执行本机终端命令的 Agent |
 | **本地服务** | 在本机运行服务并使用内置 VikingBot | Node.js/npm、`uv`、Python 3.13，以及模型访问凭据 |
 
 ### 安装 Node.js
@@ -53,15 +53,15 @@ uv python install 3.13
 
 按所选路径完成一项，再继续[连接 CLI](#连接-cli)。
 
-### BytePlus 云服务
-
-准备 BytePlus OpenViking 实例的 API Key（见[云服务接入指南](../operate/deployment/cloud-providers.md)），以及一个能执行本机终端命令的 Agent。
-
 ### 火山引擎云服务
 
 1. 打开[火山引擎 OpenViking 控制台](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing)，登录并按提示开通服务。套餐与额度见[官方服务说明](https://docs.volcengine.com/docs/84313/2374478)。
 2. 在控制台获取 **OpenViking API Key**。
 3. 准备一个能执行本机终端命令的 Agent，在后续问答步骤中调用 `ov`。
+
+### BytePlus 云服务
+
+准备 BytePlus OpenViking 实例的 API Key（见[云服务接入指南](../operate/deployment/cloud-providers.md)），以及一个能执行本机终端命令的 Agent。
 
 ### 本地服务
 
@@ -117,8 +117,8 @@ ov config
 
 | 运行方式 | 连接类型 | 填写内容 |
 | --- | --- | --- |
-| BytePlus 云服务 | OpenViking 托管服务 → BytePlus | 输入 API Key |
 | 火山引擎云服务 | OpenViking 托管服务 → Volcengine | 保留向导提供的服务地址，输入控制台 API Key |
+| BytePlus 云服务 | OpenViking 托管服务 → BytePlus | 输入 API Key |
 | 本地服务 | 自定义（Custom） | URL 填 `http://127.0.0.1:1933`；默认无鉴权模式下密钥留空 |
 
 若本地服务已启用认证，填入对应的 User/Admin Key（见[身份认证](../operate/security/authentication.md)）。测试当前连接：

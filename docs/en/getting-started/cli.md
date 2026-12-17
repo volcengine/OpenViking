@@ -30,8 +30,8 @@ ov config
 | --- | --- | --- |
 | Local server (default) | Custom | URL: `http://127.0.0.1:1933`; leave API key empty when auth is disabled |
 | Remote self-hosted server | Custom | Service URL and User/Admin key from your administrator |
-| BytePlus managed service | OpenViking Managed Service → BytePlus | Enter your API key (see [Cloud Providers](../operate/deployment/cloud-providers.md)) |
-| Volcengine managed service | OpenViking Managed Service → Volcengine | Keep the wizard's URL and enter your console API key |
+| Volcengine managed service | OpenViking Managed Service → Volcengine | Keep the wizard's URL and enter your console API key (see [Cloud Providers](../operate/deployment/cloud-providers.md)) |
+| BytePlus managed service | OpenViking Managed Service → BytePlus | Enter your instance API key |
 
 Using the wizard keeps keys out of shell history. With API-key authentication enabled, use a User or Admin key for normal data access and a Root key for administration (see [Authentication](../operate/security/authentication.md)).
 

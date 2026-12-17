@@ -256,7 +256,7 @@ In Studio: **Upstreams** → select an upstream. See [Studio Management](../../a
 | Studio Label | API Name | Default | Accepted Values | Meaning |
 | --- | --- | --- | --- | --- |
 | Name | `name` | — (required) | string | Display name |
-| Provider | `vendor` | `"generic"` | `generic`, `anthropic`, `openai`, `deepseek`, `ark`, `byteplus` | Provider type |
+| Provider | `vendor` | `"generic"` | `ark`, `byteplus`, `openai`, `anthropic`, `deepseek`, `generic` | Provider type |
 | Protocol | `protocol` | — (required) | `anthropic`, `chat`, `responses` | Upstream API protocol |
 | Base URL | `base_url` | — (required) | HTTP(S) URL | Provider endpoint base |
 | Append protocol endpoint path | `append_endpoint_path` | `true` | boolean | Append protocol path; `false` sends requests directly to `base_url` |
@@ -306,7 +306,7 @@ Accepted by both the upstream API and `default_upstreams`. All values are per mi
 | Use the next upstream on failure | `failover` | `false` | boolean | Allow failing over before the client response starts |
 | Enabled | `enabled` | `true` | boolean | Disabled upstreams receive no traffic |
 | Allow OpenViking tools | `allow_gateway_tools` | `true` | boolean | Allow OpenViking tools through this upstream |
-| Restore reasoning dropped by client | `replay_reasoning` | `null` (provider default) | `null`, `true`, `false` | `null` enables on `deepseek`, `ark`, `byteplus` and disables elsewhere |
+| Restore reasoning dropped by client | `replay_reasoning` | `null` (provider default) | `null`, `true`, `false` | `null` enables on `ark`, `byteplus`, `deepseek` and disables elsewhere |
 | Minimum cacheable prompt | `cache_min_tokens` | `1024` | `>= 0` | Ark and BytePlus ModelArk cache eligibility threshold |
 
 ## Next Steps {#next-steps}

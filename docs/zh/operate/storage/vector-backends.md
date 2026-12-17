@@ -1,5 +1,5 @@
 ---
-description: 配置和调优 OpenViking 向量后端，涵盖 VikingDB（火山引擎与 BytePlus）、PostgreSQL + pgvector（含目录过滤索引优化）与 NVIDIA cuVS GPU 加速。
+description: 配置 OpenViking 向量后端，优先推荐火山引擎 / BytePlus VikingDB，并提供 PostgreSQL pgvector 与 NVIDIA cuVS 示例。
 ---
 
 # 向量后端
@@ -55,9 +55,11 @@ VikingDB 是生产多副本与全功能检索（**BM25 关键词检索**、**Hyb
 | 管理面（`volcengine.console_host`） | `vikingdb.ap-southeast-1.byteplusapi.com` |
 | 数据面（`volcengine.data_host`）与 `embedding.dense.host` | `api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com` |
 
-## PostgreSQL + pgvector
+## 其他向量后端示例
 
-安装 `pip install 'openviking[pgvector]'` 并在 PostgreSQL `public` schema 启用 **pgvector 0.8.0+**（`CREATE EXTENSION IF NOT EXISTS vector;`）。推荐使用**分字段模式**（与 `dsn_env` 互斥，`password` 原样传递并自动展开 `${ENV_VAR}`；仅支持集群级配置）：
+### PostgreSQL + pgvector
+
+安装 `pip install 'openviking[pgvector]'` 并在 PostgreSQL `public` schema 启用 **pgvector 0.8.0+**（`CREATE EXTENSION IF NOT EXISTS vector;`），仅支持集群级配置（不支持原生 BM25 与 TTL）：
 
 ```json
 {
@@ -65,7 +67,7 @@ VikingDB 是生产多副本与全功能检索（**BM25 关键词检索**、**Hyb
     "vectordb": {
       "backend": "pgvector",
       "name": "context",
-      "dimension": 4096,
+      "dimension": 1024,
       "distance_metric": "cosine",
       "pgvector": {
         "host": "${OV_PG_HOST}",
@@ -74,7 +76,7 @@ VikingDB 是生产多副本与全功能检索（**BM25 关键词检索**、**Hyb
         "password": "${OV_PG_PASSWORD}",
         "db_name": "openviking",
         "sslmode": "require",
-        "index_type": "flat",
+        "index_type": "hnsw",
         "connection_pool_max_size": 10,
         "connection_pool_write_size": 2
       }
@@ -83,37 +85,11 @@ VikingDB 是生产多副本与全功能检索（**BM25 关键词检索**、**Hyb
 }
 ```
 
-| 关键参数（`pgvector.*`） | 默认值 | 说明 |
-| --- | --- | --- |
-| `dsn_env` | `OV_POSTGRES_DSN` | DSN 模式环境变量名（与分字段互斥） |
-| `index_type` | `flat` | `flat`（1–16000 维）或 `hnsw`（≤ **2000 维**；4096 维须保持 `flat`） |
-| `connection_pool_min_size` / `max_size` / `write_size` | `1` / `10` / `0` | 读写连接池；`write_size > 0` 隔离高并发写等待（需 `< max_size`） |
-| `m` / `ef_construction` / `ef_search` | `16` / `64` / `100` | HNSW 构建与检索参数（`ef_search` 重连生效） |
-| `search_implementation` | `native` | `native`（社区 SQL）或 `enhanced`（`bd-pgvector` `ov_filtered_knn`，支持 PG 17 且 ≤2000 维 HNSW，不自动回退） |
+- `index_type`：`hnsw` 仅支持 ≤ **2000 维**（4096 维模型须用 `flat`）；也可用 `dsn_env` 替代分字段连接；`search_implementation: "enhanced"` 支持 `bd-pgvector`（PG 17 且 ≤ 2000 维 HNSW）。大表窄目录查询建议对 `(account_id, rtrim(btrim(uri), '/') text_pattern_ops)` 建复合索引。
 
-- **能力边界**：支持 `cosine`/`l2`/`ip`/`l1` 与事务批量 upsert；不支持 TTL 与原生 BM25（`grep` 走文件系统回退）。
-- **窄目录过滤索引调优**：多租户大表频繁执行 L2 窄目录查询时，可手动建复合表达式索引（线上建议 `CREATE INDEX CONCURRENTLY` 并 `ANALYZE`）：
+### NVIDIA cuVS（单机 GPU 稠密检索）
 
-```sql
-CREATE INDEX CONCURRENTLY context_account_uri_scope_idx
-ON public."context" (
-    account_id,
-    (CASE WHEN uri IS NULL THEN NULL
-          WHEN btrim(uri) = '' OR rtrim(btrim(uri), '/') = '' THEN '/'
-          ELSE rtrim(btrim(uri), '/') END) text_pattern_ops
-);
-```
-
-## NVIDIA cuVS（GPU 稠密检索）
-
-沿用本地持久化存储与标量/稀疏过滤，仅将纯稠密检索交由 GPU（需 Linux、NVIDIA GPU、CUDA 驱动与 Python 3.11+）：
-
-```bash
-pip install cuvs-cu12 'cupy-cuda12x[ctk]' --extra-index-url=https://pypi.nvidia.com  # CUDA 13 用 cu13
-```
-
-- **显式模式（`backend: "cuvs"`）**：GPU 不可用直接报错；先用 `algorithm: "brute_force"` 验证，大规模数据可切 `cagra`；`brute_force` + `max_concurrent_gpu_searches: 1` 支持开启 `micro_batching_enabled` 合批检索。
-- **显存感知自动模式（`backend: "local"` + `cuvs.auto_enable: true`）**：显存充足时自动走 GPU，不足或候选数低于阈值（默认 `2000` / 路径过滤 `200`）平滑回退 CPU，配合 `auto_background_rebuild: true` 防抖重建：
+安装 `cuvs-cu12` 与 `cupy-cuda12x[ctk]`（CUDA 13 用 `cu13`，Linux + NVIDIA GPU + Python 3.11+）。设为 `backend: "local"` 并开启 `cuvs.auto_enable: true` 时显存充足自动走 GPU、不足自动回退 CPU（显式 `backend: "cuvs"` 不可用时直接报错；GPU 索引不持久化，冒烟验证 `python examples/cuvs_smoke.py`）：
 
 ```json
 {
@@ -124,15 +100,12 @@ pip install cuvs-cu12 'cupy-cuda12x[ctk]' --extra-index-url=https://pypi.nvidia.
         "auto_enable": true,
         "algorithm": "brute_force",
         "auto_memory_reserve_mb": 1024,
-        "auto_memory_safety_factor": 2.0,
         "auto_background_rebuild": true
       }
     }
   }
 }
 ```
-
-> 注意：GPU 索引**不持久化**（重启或写入后需重建）；100 万 × 1024 维 `float32` 常驻显存约 3.9 GiB；最小冒烟验证 `python examples/cuvs_smoke.py`。
 
 ## 相关文档
 

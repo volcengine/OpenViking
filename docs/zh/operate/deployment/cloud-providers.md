@@ -1,5 +1,5 @@
 ---
-description: 接入 BytePlus 或火山引擎托管 OpenViking 服务，或在自建服务端中配置火山方舟模型。
+description: 接入火山引擎或 BytePlus 托管 OpenViking 服务，或在自建服务端中配置火山方舟模型。
 ---
 
 # 云服务接入
@@ -8,36 +8,26 @@ OpenViking 与云平台的配合方式分为两种：直接将客户端连接到
 
 ## 云托管 OpenViking 服务
 
-### BytePlus 托管 OpenViking
+### 火山引擎托管 OpenViking（中国大陆）
 
-[BytePlus](https://openviking.ai/byteplus?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_27-byteplus-setup) 在亚太（柔佛）提供托管 OpenViking 服务，客户端只需准备实例的 OpenViking API Key（不要混用火山引擎密钥）。
+[火山引擎托管 OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment) 无需本地服务端与模型配置，开箱即用：
 
-- **默认服务地址：** `https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking`（在 `ov config` 中选择 BytePlus 会自动填入；旧版客户端请选**自定义**并手填该地址）。
-
-**连接 `ov` CLI：**
-
-1. 按 [CLI 入门](../../getting-started/cli.md) 安装 `ov`。
-2. 运行 `ov config`，新增连接并依次选择 **OpenViking 托管服务** → **BytePlus**，填写 API Key 并设为当前生效配置。
-3. 运行 `ov health` 确认连通，随后按[快速开始](../../getting-started/quickstart.md)验证导入与检索。
-
-**连接编码 Agent：**
-
-Hermes 用户请参考 [Agent 框架集成](../../agents/overview.md)。其他受支持 Agent（Claude Code、Codex、Cursor 等，需 macOS/Linux、Node.js 18+ 和 `curl`）可运行通用安装器：
+1. 在[火山引擎 OpenViking 控制台](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment)创建实例并获取 **OpenViking API Key**（地域、套餐与配额见[火山引擎官方服务文档](https://docs.volcengine.com/docs/84313/2374478)）。
+2. **连接 `ov` CLI**：按 [CLI 入门](../../getting-started/cli.md) 安装 `ov`，运行 `ov config` 新增连接并选择 **OpenViking 托管服务** → **Volcengine**，保留向导端点、填写 API Key 并设为当前生效配置，随后执行 `ov health` 确认连通。
+3. **连接编码 Agent**：Hermes 用户见 [Agent 框架集成](../../agents/overview.md)；其他受支持 Agent（Claude Code、Codex、Cursor 等，需 macOS/Linux、Node.js 18+ 和 `curl`）运行通用安装器并选择 **OpenViking 托管服务** → **Volcengine** 填入 API Key：
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
 ```
 
-选择目标 Agent（切换连接时选**重新配置**），依次选择 **OpenViking 托管服务** → **BytePlus** 并输入 API Key。安装器会更新共享的 `~/.openviking/ovcli.conf`，重启 Agent 前可用 `ov config show` 核对当前生效地址。
+安装器会更新共享的 `~/.openviking/ovcli.conf`，重启 Agent 前可用 `ov config show` 核对当前生效地址。
 
-### 火山引擎托管 OpenViking
+### BytePlus 托管 OpenViking（全球 / 亚太柔佛）
 
-[火山引擎托管 OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment) 无需本地服务端与模型配置：
+[BytePlus](https://openviking.ai/byteplus?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_27-byteplus-setup) 在亚太（柔佛）提供托管服务，客户端只需准备 BytePlus 实例的 OpenViking API Key（勿混用火山引擎密钥）：
 
-1. 在[火山引擎 OpenViking 控制台](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment)创建实例并获取 API Key。
-2. 运行 `ov config` 配置端点与 API Key，并执行 `ov health` 验证。
-
-地域、套餐与配额说明见[火山引擎官方服务文档](https://docs.volcengine.com/docs/84313/2374478)。
+- **默认服务地址**：`https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking`（在 `ov config` 或安装器中选择 **OpenViking 托管服务** → **BytePlus** 自动填入；旧版客户端选**自定义**手填该地址）。
+- CLI 与编码 Agent 的连接步骤同上，只需将托管服务选为 **BytePlus** 并输入实例 API Key。
 
 ## 火山方舟模型接入（自建服务）
 
@@ -123,4 +113,4 @@ ov find "谁负责备份流程？" --uri viking://resources/model-check
 | `Model not activated` | 在[方舟控制台](https://console.volcengine.com/ark/region:ark+cn-beijing/model)确认模型已开通、套餐权益及账户余额 |
 | `Connection timeout` | 检查运行环境到 `api_base` 的外网连通性（尤其是海外主机），必要时在[服务端配置](../../reference/config/server.md)调整超时 |
 
-如需将 BytePlus VikingDB 用作向量存储后端，请见[向量后端](../storage/vector-backends.md)。
+如需将火山引擎或 BytePlus VikingDB 用作向量存储后端，请见[向量后端](../storage/vector-backends.md)。

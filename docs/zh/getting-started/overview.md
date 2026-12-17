@@ -51,7 +51,7 @@ OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆�
 | 方式 | 运行环境与数据 | 运维与支持 | 准备工作 |
 | --- | --- | --- | --- |
 | **开源自建** | 本机、自有服务器或云环境，存储自行配置 | 自行负责部署、升级、备份与访问控制；社区提供帮助 | 运行环境、模型凭据与存储 |
-| **托管云服务** | BytePlus 或火山引擎托管（区域与数据条款以服务说明为准） | 服务方维护基础设施；用户管理接入、数据与密钥 | 开通服务并获取 API Key |
+| **托管云服务** | 火山引擎或 BytePlus 托管（区域与数据条款以服务说明为准） | 服务方维护基础设施；用户管理接入、数据与密钥 | 开通服务并获取 API Key |
 | **企业私有化部署** | 按交付方案部署到自有云账号、VPC 或离线环境 | 运维分工、技术支持与验收范围按交付协议约定 | 申请部署物料、License 并完成环境检查 |
 
 ### 开源自建
@@ -63,8 +63,8 @@ OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆�
 
 ### 托管云服务
 
-- **BytePlus**：托管在亚太（柔佛）区域。按[云服务接入指南](../operate/deployment/cloud-providers.md)使用实例 API Key 连接，在 `ov config` 中选择 BytePlus 会自动填入服务地址。
 - **火山引擎**：OpenViking Context 是基于开源内核的托管服务。在[火山引擎 OpenViking 控制台](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing)获取 API Key 后，于 `ov config` 中选择 **OpenViking 托管服务 → Volcengine** 保存连接即可。套餐额度、可用区域及 VikingBot / Compile Runtime 支持范围见[官方服务文档](https://docs.volcengine.com/docs/84313/2374478)。
+- **BytePlus**：托管在亚太（柔佛）区域。按[云服务接入指南](../operate/deployment/cloud-providers.md)使用实例 API Key 连接，在 `ov config` 中选择 BytePlus 会自动填入服务地址。
 
 ### 企业私有化部署
 

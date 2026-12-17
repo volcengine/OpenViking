@@ -51,7 +51,7 @@ Choose how to run OpenViking based on where data lives, who operates the service
 | Option | Environment & Data | Operations & Support | Prerequisites |
 | --- | --- | --- | --- |
 | **Self-hosted (Open Source)** | Your laptop, servers, or cloud account with storage you configure | You handle deployment, upgrades, backups, and access control; community support | Runtime environment, model credentials, and storage |
-| **Managed Service** | Hosted on BytePlus or Volcengine (check provider terms for regions and data policies) | Provider operates infrastructure; you manage access, data, and API keys | Service activation and an API key |
+| **Managed Service** | Hosted on Volcengine or BytePlus (check provider terms for regions and data policies) | Provider operates infrastructure; you manage access, data, and API keys | Service activation and an API key |
 | **Enterprise Deployment** | Your cloud account, VPC, or air-gapped environment under a delivery plan | Operations, support, and acceptance scope follow the delivery agreement | Deployment package, license, and environment checks |
 
 ### Self-Hosted (Open Source)
@@ -63,8 +63,8 @@ Use self-hosting when you want full control over the environment, local debuggin
 
 ### Managed Service
 
-- **BytePlus**: Hosted in Asia Pacific (Johor). Connect with your instance API key via the [Cloud Providers Guide](../operate/deployment/cloud-providers.md). Selecting BytePlus in `ov config` configures the service URL automatically.
 - **Volcengine**: OpenViking Context is a managed service built on the open-source core. Obtain an API key from the [Volcengine OpenViking console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing), select **OpenViking Managed Service → Volcengine** in `ov config`, and save the connection. Check the [official Volcengine docs](https://docs.volcengine.com/docs/84313/2374478) for quotas, regions, and optional capabilities such as VikingBot and Compile Runtime.
+- **BytePlus**: Hosted in Asia Pacific (Johor). Connect with your instance API key via the [Cloud Providers Guide](../operate/deployment/cloud-providers.md). Selecting BytePlus in `ov config` configures the service URL automatically.
 
 ### Enterprise Deployment
 

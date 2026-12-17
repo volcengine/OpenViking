@@ -124,7 +124,7 @@ In Python, use `client.snapshot.set_gitignore(content=...)`, `get_gitignore()`, 
 ### Local vs S3 object storage
 
 - **Local backend**: When `git.local.base_dir` is empty, objects and refs are stored under `{storage.workspace}/.ovgit/{account_id}/`. `.ovgit` is internal and hidden from `viking://`. For physical backups, pause writes and copy the workspace and `.ovgit` together ([OVPack](ovpack.md) exports current files, not snapshot history).
-- **S3 backend**: Stores objects under `{prefix}/{account}/...` (default `prefix: ".ovgit"`, `cas_mode: "native"` using S3 `If-Match`). `bucket`, `region`, `endpoint`, `access_key`, and `secret_key` inherit `storage.agfs.s3.*` when omitted (`bucket` and `region` are required). Use `use_path_style: true` for MinIO and `false` for virtual-host endpoints like Volcengine TOS.
+- **S3 backend**: Stores objects under `{prefix}/{account}/...` (default `prefix: ".ovgit"`, `cas_mode: "native"` using S3 `If-Match`). `bucket`, `region`, `endpoint`, `access_key`, and `secret_key` inherit `storage.agfs.s3.*` when omitted (`bucket` and `region` are required). Use `use_path_style: false` for virtual-host endpoints like Volcengine TOS, and `true` for MinIO.
 
 Ready-to-use templates: [ov.conf.git-local.example](https://github.com/volcengine/OpenViking/blob/main/examples/snapshot/ov.conf.git-local.example) and [ov.conf.git-s3-tos.example](https://github.com/volcengine/OpenViking/blob/main/examples/snapshot/ov.conf.git-s3-tos.example).
 

@@ -124,7 +124,7 @@ Python SDK 对应方法为 `client.snapshot.set_gitignore(content=...)`、`get_g
 ### 本地与 S3 对象存储
 
 - **本地后端**：`git.local.base_dir` 留空时，对象与引用保存在 `{storage.workspace}/.ovgit/{account_id}/`。`.ovgit` 为内部目录，不通过 `viking://` 暴露。做物理备份时需先暂停写入并同时复制工作区与 `.ovgit`（[OVPack](ovpack.md) 只导出当前内容，不含快照历史）。
-- **S3 后端**：数据存放在 `{prefix}/{account}/...`（默认 `prefix: ".ovgit"`，`cas_mode: "native"` 使用 S3 `If-Match` 条件写）。未显式填写 `bucket`、`region`、`endpoint`、`access_key`、`secret_key` 时自动继承 `storage.agfs.s3.*`（`bucket` 与 `region` 必填）。MinIO 通常设 `use_path_style: true`，火山引擎 TOS 等虚拟主机风格设 `false`。
+- **S3 后端**：数据存放在 `{prefix}/{account}/...`（默认 `prefix: ".ovgit"`，`cas_mode: "native"` 使用 S3 `If-Match` 条件写）。未显式填写 `bucket`、`region`、`endpoint`、`access_key`、`secret_key` 时自动继承 `storage.agfs.s3.*`（`bucket` 与 `region` 必填）。火山引擎 TOS 等虚拟主机风格设 `use_path_style: false`，MinIO 通常设 `true`。
 
 仓库配置示例：[ov.conf.git-local.example](https://github.com/volcengine/OpenViking/blob/main/examples/snapshot/ov.conf.git-local.example) 与 [ov.conf.git-s3-tos.example](https://github.com/volcengine/OpenViking/blob/main/examples/snapshot/ov.conf.git-s3-tos.example)。
 

@@ -11,7 +11,7 @@ description: 选择部署路径、核对部署前检查单，并通过 Python、
 | 部署目标 | 推荐方式 | 入口 |
 | --- | --- | --- |
 | 本机体验 | Python / CLI | [快速开始](../../getting-started/quickstart.md) |
-| 云托管服务 | [BytePlus](cloud-providers.md) / [火山引擎托管 OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) | [开通云服务](../../getting-started/quickstart.md#开通或启动服务) → [CLI 入门](../../getting-started/cli.md) |
+| 云托管服务 | [火山引擎托管 OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_00-overview) / [BytePlus](cloud-providers.md) | [开通云服务](../../getting-started/quickstart.md#开通或启动服务) → [CLI 入门](../../getting-started/cli.md) |
 | 自建共享服务 | Python / systemd / Docker / 开源 Helm | 本页 → [身份认证](../security/authentication.md) → [加密与反代](../security/encryption-and-proxy.md) |
 | 企业私有化 | Kubernetes + Operator + `ovadmin` | [企业私有化部署](private-deployment.md) |
 
@@ -99,7 +99,7 @@ openviking-server --config ov.conf --roles scheduler
 | **OAuth / 嵌入 Gateway** | 要求全部角色同进程运行，以保证删账号/用户时状态清理完整 |
 | **Skill Compile（VikingBot）** | 要求 `api` + `queue_worker` 同进程，或两侧配置共享 `compile_api.base_url` |
 | **本地向量后端（`local`/`cuvs`）** | 通过 `.openviking.lock` 独占 workspace，**不支持多副本**（放 NAS 也不安全） |
-| **多副本共享部署** | 须使用远程向量后端（`pgvector`/`vikingdb`/`http`），设 `server.temp_upload.default_mode: "shared"`；AGFS 放 NAS 设 `backend: "local_to_nas"`；各实例配独立本地 SQLite `queuefs`/`usage_audit` 路径或改用 [PostgreSQL QueueFS / PathLock](../storage/storage-and-cache.md) |
+| **多副本共享部署** | 须使用远程向量后端（`volcengine`/`vikingdb`/`pgvector`/`http`），设 `server.temp_upload.default_mode: "shared"`；AGFS 放 NAS 设 `backend: "local_to_nas"`；各实例配独立本地 SQLite `queuefs`/`usage_audit` 路径或改用 [PostgreSQL QueueFS / PathLock](../storage/storage-and-cache.md) |
 
 ## 健康检查与验证
 

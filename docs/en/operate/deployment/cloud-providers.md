@@ -1,5 +1,5 @@
 ---
-description: Connect to BytePlus or Volcengine managed OpenViking services, or configure Volcengine Ark models for a self-hosted OpenViking server.
+description: Connect to Volcengine or BytePlus managed OpenViking services, or configure Volcengine Ark models for a self-hosted OpenViking server.
 ---
 
 # Cloud Providers
@@ -8,36 +8,26 @@ OpenViking integrates with cloud platforms in two ways: connecting clients direc
 
 ## Managed OpenViking Services
 
-### BytePlus Managed OpenViking
+### Volcengine Managed OpenViking (Mainland China)
 
-[BytePlus](https://openviking.ai/byteplus?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_27-byteplus-setup) hosts OpenViking in Asia Pacific (Johor). You only need a BytePlus OpenViking instance and its API key (do not use a Volcengine key).
+[Volcengine Managed OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment) provides a fully hosted instance with no local server or model setup required:
 
-- **Default endpoint:** `https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking` (populated automatically when choosing BytePlus in `ov config`; enter manually under **Custom** on older clients).
-
-**Connect the `ov` CLI:**
-
-1. Install `ov` following [CLI Setup](../../getting-started/cli.md).
-2. Run `ov config`, add a connection, choose **OpenViking Managed Service** → **BytePlus**, enter your API key, and set it as active.
-3. Verify connectivity with `ov health`, then follow [Quickstart](../../getting-started/quickstart.md) to import and search sample data.
-
-**Connect a coding agent:**
-
-For Hermes, follow [Agent Frameworks](../../agents/overview.md). For supported agents (Claude Code, Codex, Cursor, and others on macOS/Linux with Node.js 18+ and `curl`), run:
+1. Provision an instance and obtain your **OpenViking API Key** in the [Volcengine OpenViking Console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment) (see [Volcengine Service Docs](https://docs.volcengine.com/docs/84313/2374478) for regions, plans, and quotas).
+2. **Connect `ov` CLI**: install `ov` per [CLI Setup](../../getting-started/cli.md), run `ov config`, add a connection via **OpenViking Managed Service** → **Volcengine**, keep the wizard endpoint, enter your API key, set it active, and verify with `ov health`.
+3. **Connect a coding agent**: for Hermes see [Agent Frameworks](../../agents/overview.md); for other supported agents (Claude Code, Codex, Cursor, etc., macOS/Linux with Node.js 18+ and `curl`), run the universal installer and pick **OpenViking Managed Service** → **Volcengine**:
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
 ```
 
-Select your agent (or **Reconfigure** to switch connections), choose **OpenViking Managed Service** → **BytePlus**, and enter your API key. The installer updates `~/.openviking/ovcli.conf`, which is shared by `ov` and hooks—run `ov config show` before restarting your agent.
+The installer updates the shared `~/.openviking/ovcli.conf`; run `ov config show` before restarting your agent.
 
-### Volcengine Managed OpenViking
+### BytePlus Managed OpenViking (Global / Asia Pacific Johor)
 
-[Volcengine Managed OpenViking](https://www.volcengine.com/product/openviking-service?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment) provides a fully hosted instance with no local server or model setup required:
+[BytePlus](https://openviking.ai/byteplus?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_27-byteplus-setup) hosts OpenViking in Asia Pacific (Johor). Prepare a BytePlus OpenViking instance API key (do not mix with a Volcengine key):
 
-1. Provision an instance and obtain an API key in the [Volcengine OpenViking Console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing?utm_source=opensource_docs&utm_medium=referral&utm_campaign=guides_03-deployment).
-2. Run `ov config` to save the endpoint and API key, then run `ov health`.
-
-See the [Volcengine OpenViking Service Documentation](https://docs.volcengine.com/docs/84313/2374478) for regions, plans, and quotas.
+- **Default endpoint**: `https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking` (auto-filled when selecting **OpenViking Managed Service** → **BytePlus** in `ov config` or the installer; on older clients choose **Custom** and enter it manually).
+- CLI and coding agent setup steps are identical to above — simply choose **BytePlus** and enter your instance API key.
 
 ## Volcengine Ark Models (Self-Hosted)
 
@@ -123,4 +113,4 @@ ov find "Who owns the backup process?" --uri viking://resources/model-check
 | `Model not activated` | Model activation status in the [Ark Console](https://console.volcengine.com/ark/region:ark+cn-beijing/model), plan entitlements, and account balance |
 | `Connection timeout` | Outbound connectivity to `api_base` (especially outside mainland China) and timeout settings in [Server Configuration](../../reference/config/server.md) |
 
-For BytePlus VikingDB as a vector storage backend, see [Vector Backends](../storage/vector-backends.md).
+For Volcengine or BytePlus VikingDB as a vector storage backend, see [Vector Backends](../storage/vector-backends.md).
