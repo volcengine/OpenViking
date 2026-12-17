@@ -1631,7 +1631,8 @@ def _mysql_watch_store_config(watch_params):
     }
 
 
-def test_watch_store_defaults_to_file_and_rejects_unknown_providers(tmp_path):
+@pytest.mark.parametrize("provider", ["http", "file"])
+def test_meta_store_selects_backends_and_rejects_mixed_config(tmp_path, provider):
     from openviking.server.config import load_server_config
 
     assert OpenVikingConfig.from_dict({}).storage.watch_store.provider == "file"
@@ -1639,16 +1640,16 @@ def test_watch_store_defaults_to_file_and_rejects_unknown_providers(tmp_path):
         OpenVikingConfig.from_dict({"storage": {"watch_store": {"provider": "unknown"}}})
 
     key = "a" * 43 + "="
+    meta = {"provider": provider}
+    if provider == "http":
+        meta["params"] = {
+            "base_url": "https://store.internal",
+            "token": "service",
+            "encryption_key": key,
+        }
     data = {
         "storage": {
-            "meta_store": {
-                "provider": "http",
-                "params": {
-                    "base_url": "https://store.internal",
-                    "token": "service",
-                    "encryption_key": key,
-                },
-            },
+            "meta_store": meta,
             "agfs": {"coordination": {"provider": "memory"}},
         },
         "server": {
@@ -1659,13 +1660,18 @@ def test_watch_store_defaults_to_file_and_rejects_unknown_providers(tmp_path):
     serialized = config.to_dict()
     assert not {"task_store", "watch_store", "compile_store"} & serialized["storage"].keys()
     storage = OpenVikingConfig.from_dict(serialized).storage
-    assert storage.build_watch_store(service_name="test", viking_fs=None).provider == "http"
-    assert storage.build_compile_store("test") is not None
+    assert storage.build_watch_store(service_name="test", viking_fs=object()).provider == provider
+    if provider == "http":
+        assert storage.build_compile_store("test") is not None
+    else:
+        assert storage.build_compile_store("test") is None
+        storage.build_task_tracker(None)
     path = tmp_path / "ov.conf"
     path.write_text(json.dumps(data))
     account = load_server_config(str(path)).account_store
-    assert account.provider == "http"
-    assert account.params["credential_encryption_key"].get_secret_value() == key
+    assert account.provider == provider
+    if provider == "http":
+        assert account.params["credential_encryption_key"].get_secret_value() == key
     assert account.params["read_only"] and not account.bootstrap_default_account
 
     data["server"]["account_store"]["provider"] = "file"
