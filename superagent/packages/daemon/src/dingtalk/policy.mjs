@@ -4,8 +4,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseUniqueJson } from '../unique-json.mjs';
-
-import { dingTalkIdValue } from './ids.mjs';
+import { validDirectRoute } from './direct.mjs';
 
 const DEFAULT = Object.freeze({ channel: 'stream' });
 const OFF = Object.freeze({ channel: 'off' });
@@ -55,15 +54,19 @@ export function parsePolicy(value, cliBin = 'dws', configDir) {
   }
   const directPeer = dws?.directPeerOpenId;
   const directConversation = dws?.directConversationId;
-  if (directPeer != null && (!enabled || sendAs !== 'user' ||
-      !dingTalkIdValue(directPeer) || directPeer === selfOpenId)) {
-    throw new Error('DingTalk private mode requires one explicit peer and a DWS user profile');
+  if (directPeer != null && (!enabled || sendAs !== 'user')) {
+    throw new Error('DingTalk private mode requires a DWS user profile');
   }
-  if (directConversation != null && (!directPeer || !dingTalkIdValue(directConversation) || routes.has(directConversation))) {
+  if (directConversation != null && (directPeer == null || routes.has(directConversation))) {
     throw new Error('DingTalk private conversation must be bound to a peer and absent from group routes');
   }
   if (directPeer != null && directConversation == null) {
     throw new Error('DingTalk private mode requires an explicit directConversationId');
+  }
+  if (directPeer != null && !validDirectRoute({
+    peerOpenId: directPeer, selfOpenId, tenantId: dws.tenantId, conversationId: directConversation,
+  })) {
+    throw new Error('DingTalk private mode requires valid route IDs and a peer distinct from the sender');
   }
   const fallback = allGroups ? { channel: 'dws' }
     : defaultChannel === 'off' ? { channel: 'off' } : DEFAULT;

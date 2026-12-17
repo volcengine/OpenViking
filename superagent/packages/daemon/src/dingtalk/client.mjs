@@ -295,10 +295,15 @@ export class DingTalkClient {
         return;
       }
       this.onLine(JSON.stringify(event));
-    }, (_exit, teardownFailed) => {
+    }, (exit, teardownFailed) => {
       if (this.directDws !== subscription || this.state !== state) return;
       this.directDws = null;
-      if (teardownFailed) { this.logger.warn('dingtalk_direct_cleanup_failed'); return; }
+      if (teardownFailed) {
+        // Let the worker supervisor tear down the process tree before restarting.
+        this.logger.warn('dingtalk_direct_cleanup_failed');
+        this.fail(exit);
+        return;
+      }
       this.directRetry = setTimeout(() => { if (this.state === state) this.startDirectDws(); }, DWS_RETRY_MS);
       this.directRetry.unref();
     });
@@ -318,7 +323,7 @@ export class DingTalkClient {
     const chat = directChatId(conversationId);
     if (this.config.dryRun) return { dry_run: true, chat_id: chat };
     const remote = await sendDwsDirect(this.registry, config, {
-      route, text: content.text, key, cwd: this.config.projectDir,
+      route, text: content.text.replace(/^<!-- dingtalk:card -->\r?\n/u, ''), key, cwd: this.config.projectDir,
       timeoutMs: this.config.sendTimeoutMs ?? 30_000,
     });
     return { chat_id: chat, message_id: directMessageId(conversationId, remote) };

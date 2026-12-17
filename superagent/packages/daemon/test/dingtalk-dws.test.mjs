@@ -571,6 +571,21 @@ test('DWS all-groups private mode refuses unbound or overlapping private routes'
   assert.equal(policy.route('one-private-chat').channel, 'off');
 });
 
+test('DWS startup validates direct binding IDs without tightening group-only policy', () => {
+  const dws = { ...config, allGroups: true, sendAs: 'user', userOpenId: 'own',
+    directPeerOpenId: 'peer', directConversationId: 'one-private-chat' };
+  for (const [field, value] of [
+    ['tenantId', 'corp invalid'], ['userOpenId', 'sender invalid'],
+    ['directPeerOpenId', 'peer invalid'], ['directConversationId', 'chat invalid'],
+    ['directPeerOpenId', dws.userOpenId],
+  ]) {
+    assert.throws(() => parsePolicy({ dws: { ...dws, [field]: value } }), /requires valid route IDs/);
+  }
+  assert.doesNotThrow(() => parsePolicy({ dws: {
+    ...config, allGroups: true, sendAs: 'user', tenantId: 'corp legacy', userOpenId: 'sender legacy',
+  } }));
+});
+
 test('DWS group and bound private subscriptions coexist without crossing delivery routes', async t => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-dual-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -612,6 +627,64 @@ test('DWS group and bound private subscriptions coexist without crossing deliver
   } finally { await client.stop(); }
 });
 
+test('DingTalk escalates a private listener cleanup failure to the existing supervisor', async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-direct-failure-'));
+  const dws = { ...config, allGroups: true, sendAs: 'user', userOpenId: 'own',
+    directPeerOpenId: 'peer', directConversationId: 'one-private-chat' };
+  const client = new DingTalkClient({ dataDir: directory }, {}, { warn() {}, info() {} });
+  t.after(async () => {
+    try { await client.stop(); } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+  client.policy = parsePolicy({ dws });
+  t.mock.method(DwsSubscription.prototype, 'start', function () {});
+  const startDirect = t.mock.method(DwsSubscription.prototype, 'startDirect', function () {});
+  const onUnexpectedExit = t.mock.fn();
+  client.startSubscription(() => {}, onUnexpectedExit);
+
+  const exit = { code: 1, stderr: 'private listener exited' };
+  client.directDws.onFailure(exit, true);
+  assert.equal(client.directRetry, undefined);
+  assert.ok(client.stopping);
+  await client.stopping;
+  assert.deepEqual(onUnexpectedExit.mock.calls.map(call => call.arguments), [[exit]]);
+  assert.equal(client.directDws, null);
+  assert.equal(client.dws, null);
+  assert.equal(startDirect.mock.callCount(), 1);
+});
+
+test('DingTalk private replies omit only the exact leading card intent line', async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-direct-intent-'));
+  const dws = { ...config, allGroups: true, sendAs: 'user', userOpenId: 'own',
+    directPeerOpenId: 'peer', directConversationId: 'one-private-chat' };
+  const inputs = [];
+  const registry = { async run(_bin, args, { input }) {
+    assert.ok(args.includes('+messages-send'));
+    inputs.push(input);
+    return { code: 0, stdout: JSON.stringify({ deliveryStatus: 'delivered',
+      openMessageId: 'receipt', openConversationId: dws.directConversationId }) };
+  } };
+  const client = new DingTalkClient({ dataDir: directory }, registry, { warn() {}, info() {} });
+  t.after(async () => {
+    try { await client.stop(); } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+  client.policy = parsePolicy({ dws });
+  t.mock.method(DwsSubscription.prototype, 'start', function () {});
+  t.mock.method(DwsSubscription.prototype, 'startDirect', function () {});
+  t.mock.getter(DwsSubscription.prototype, 'ready', () => true);
+  const inbound = [];
+  client.startSubscription(line => inbound.push(JSON.parse(line)));
+  client.directDws.onEvent({ type: 'user_im_message_receive_o2o', conversation_id: dws.directConversationId,
+    sender_open_dingtalk_id: dws.directPeerOpenId, message_id: 'incoming', content: 'fixture',
+    event_time: Date.now() }, null, 'direct-source');
+
+  const marker = '<!-- dingtalk:card -->';
+  const cases = [marker + '\nanswer', marker + '\r\nanswer', 'answer\n' + marker, '<!-- note -->\nanswer'];
+  for (const [index, text] of cases.entries()) {
+    await client.replyMessage({ message_id: inbound[0].message.id, content: { type: 'markdown', text },
+      idempotency_key: 'fixture-' + index });
+  }
+  assert.deepEqual(inputs, ['answer', 'answer', cases[2], cases[3]]);
+});
 
 test('DWS holds early direct events until ready and drains them in arrival order', async () => {
   const fake = new EventEmitter();
