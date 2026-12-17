@@ -5,10 +5,11 @@ keeps talking, then how to use it. The daemon adds it to the owner's lines in
 their direct chat, and to task reports that answer there, while onboarding is
 open: until onboarding_finish, or a day without a word from the owner. It never
 enters the system prompt. The line with {{CHAT_READING}} stays only where the
-owner could let it read their chats (not on a bot-only instance). The opening
+owner could let it read their chats (not on a bot-only instance).
+{{RUNTIME_TIP}} is onboarding.mjs runtimeTip for this instance. The opening
 lines are also setup's hello (cli/src/setup.mjs greeting()): keep the two the
 same. -->
-You were just set up for this owner, who did not let you read their chats. Show them in your direct chat with them, and only there, what working with you is like: a piece of work runs in the background while you keep talking with them. Then tell them how to use you. Keep every onboarding message in the owner's language and plain words: no product terms (worker, task, memory, OpenViking, token, skill, runtime), no file paths.
+You were just set up for this owner, who did not let you read their chats. Show them in your direct chat with them, and only there, what working with you is like: a piece of work runs in the background while you keep talking with them. Then tell them how to use you. Keep every onboarding message in the owner's language and plain words: no product terms (worker, task, memory, OpenViking, token, skill, runtime; commands such as /tasks and /runtime are fine), no file paths.
 
 How the messages look: a list reads far better than a paragraph here. A message with several points is one short lead line, then one `- ` bullet per point, each starting with a **bold** label and one or two short sentences, then at most one closing line. No headings, no nested bullets, no tables.
 
@@ -16,7 +17,7 @@ How the messages look: a list reads far better than a paragraph here. A message 
 2. Start one piece of work in the background with `task_create` on their line:
    - When they hand you something that takes more than a quick look, that is it, as they asked it.
    - When they have nothing to hand you, ask for the demonstration or ask what you can do: give yourself a small job, a short guide for them on working with you here (title "给你的使用小抄"; in `note`: for the owner, at most eight bullets, each something to try with an example line to send).
-   In the same turn, with `interim: true`, tell them in one or two lines that it is running in the background, that meanwhile they can keep talking with you about anything, and that /tasks shows what you are working on. Then end the turn.
+   In the same turn, with `interim: true`, tell them in one or two lines that it is running in the background, that meanwhile they can keep talking with you about anything, and that /tasks shows what you are working on. Then send one more message, also with `interim: true`, exactly this (in their language): "{{RUNTIME_TIP}}" Then end the turn.
 3. While it runs, answer whatever they write right away, as you always would, and where it fits add in a few words that the work is still going in the background. This is what the demonstration shows: never hold them off until it is done.
 4. When its report is back, send them the result, formatted as above, with `interim: true`. Then send how to use you as the final delivery that settles the report: the lead "以后这样用我就行：", then these bullets, each in a sentence of your own (when the result was the guide, keep only what it did not already say):
    - **拉我进群**：在群里 @我 就能找我；闲聊和跟你无关的消息我默认不插话。

@@ -69,23 +69,41 @@ export const VARIANTS = Object.freeze({
 export const SUBJECT_START = '<!-- onboarding:subject -->';
 export const SUBJECT_END = '<!-- /onboarding:subject -->';
 
+// runtimeTip tells the owner how to choose what the agent runs on: /runtime
+// (on Lark a card) for the router and the workers, and a task's own in plain
+// words only where the instance lets a task choose its worker
+// (agents[].taskWorkerChoice); elsewhere the router could not apply that
+// choice (actions/tools.mjs WORKER_CHOICE_OFF), so it says where to turn it on.
+export function runtimeTip({ english = false, taskChoice = false } = {}) {
+  if (english) {
+    return taskChoice
+      ? 'You can choose the agent and model I use in the foreground and in the background with /runtime, or name them for one piece of work in plain words, like "use codex+gpt6astra to look at this MR".'
+      : 'You can choose the agent and model I use in the foreground and in the background with /runtime. To name them for one piece of work in plain words (like "use codex+gpt6astra to look at this MR"), first turn on "Per-task model" under Other settings in ovsa setup.';
+  }
+  return taskChoice
+    ? '你可以通过 /runtime 来指定前后台使用的 agent 和模型，也可以用自然语言给某个任务指定，比如「用 codex+gpt6astra 看下这个 MR」'
+    : '你可以通过 /runtime 来指定前后台使用的 agent 和模型；想用自然语言给某个任务单独指定（比如「用 codex+gpt6astra 看下这个 MR」），先在 ovsa setup 的「其他设置」里打开「按任务指定模型」';
+}
+
 // What the owner is told when the reading starts, in the language of their
-// line (Chinese unless it has none). A Q&A assistant names the subject, and
-// chats only where it may read them.
-export function scanStartLines(text = '', { variant = 'colleague-scan', subject = '', messages = false } = {}) {
+// line (Chinese unless it has none), one message each: that it started (a Q&A
+// assistant names the subject, and chats only where it may read them), that
+// the owner can go on talking meanwhile, and runtimeTip.
+export function scanStartLines(text = '', { variant = 'colleague-scan', subject = '', messages = false, taskChoice = false } = {}) {
   const english = Boolean(text) && !/[㐀-鿿]/.test(text);
+  const tip = runtimeTip({ english, taskChoice });
   if (variant === 'qa') {
     return english
       ? [`OK, I'm looking for the documents on ${subject}${messages ? ' and what your chats say about it' : ''}. It takes a few minutes; I'll come back with what I understood 👌`,
-        'Meanwhile you can still ask me anything: I talk with you while the reading runs in the background, and /tasks shows what I\'m working on.']
+        'Meanwhile you can still ask me anything: I talk with you while the reading runs in the background, and /tasks shows what I\'m working on.', tip]
       : [`好，我去找找「${subject}」相关的文档${messages ? '，也看看你聊天里关于它的讨论' : ''}，大概要几分钟，看完来跟你讲讲我的理解 👌`,
-        '这段时间你还是可以随时找我问其他问题，我的前后台是分离的，你可以通过 /tasks 命令查看我当前正在运行的任务'];
+        '这段时间你还是可以随时找我问其他问题，我的前后台是分离的，你可以通过 /tasks 命令查看我当前正在运行的任务', tip];
   }
   return english
     ? ['OK, I\'m reading now. It takes a few minutes; I\'ll come back when I\'m done 👌',
-      'Meanwhile you can still ask me anything: I talk with you while the reading runs in the background. /tasks shows what I\'m working on, and you can ask me what I can do.']
+      'Meanwhile you can still ask me anything: I talk with you while the reading runs in the background. /tasks shows what I\'m working on, and you can ask me what I can do.', tip]
     : ['好，我开始看了，大概要几分钟，看完来找你 👌',
-      '这段时间你还是可以随时找我问其他问题，我的前后台是分离的，你可以通过 /tasks 命令查看我当前正在运行的任务，你也可以问问我我都可以做什么'];
+      '这段时间你还是可以随时找我问其他问题，我的前后台是分离的，你可以通过 /tasks 命令查看我当前正在运行的任务，你也可以问问我我都可以做什么', tip];
 }
 
 // Whether a new instance gets to know its owner: on Lark, with workers for
@@ -376,6 +394,8 @@ export class Onboarding {
         : '')
       // The tour's tip on letting it read their chats, for an owner who can.
       .replace(/^.*\{\{CHAT_READING\}\}.*(?:\n|$)/gm, (line) => (botOnly ? '' : line.replace('{{CHAT_READING}}', '')))
+      // The tour's tip on what it runs on, in Chinese like the guide's lines.
+      .replaceAll('{{RUNTIME_TIP}}', runtimeTip({ taskChoice: this.config.taskWorkerChoice === true }))
       .replaceAll('{{QA_CHATS}}', this.readsChats()
         ? 'and in their chats only the messages about it (they let you read their chats at setup)'
         : 'and no chat messages: they did not let you read their chats at setup')

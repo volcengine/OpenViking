@@ -27,7 +27,7 @@ import { personDirectory, personId } from '../src/ov-person.mjs';
 import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
 import { ListenFile } from '../src/listen-config.mjs';
-import { Onboarding, scanStartLines } from '../src/onboarding.mjs';
+import { Onboarding, runtimeTip, scanStartLines } from '../src/onboarding.mjs';
 import { rolePresetText } from '../src/conversation-policy.mjs';
 import { LarkClient } from '../src/lark.mjs';
 import { ChatRoster } from '../src/roster.mjs';
@@ -2552,6 +2552,16 @@ describe('workers scheduler', () => {
     assert.match((await call('task_list', {})).text, /t2 /, 'the router still sees every task');
   });
 
+  it('onboarding_scan\'s third line offers a task\'s own choice of what it runs on only where the instance lets a task choose', async (t) => {
+    const { service, store, workspace, call, connectors } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', taskWorkerChoice: true });
+    attachTasks(service, store, workspace);
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', created_at: Date.now() });
+    store.ingest(chatEvent({ messageId: 'om_ownerYes654321', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: '好' }));
+    await call('onboarding_scan', { decision_id: 'message:om_ownerYes654321' });
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content.text), [...scanStartLines('好').slice(0, 2), runtimeTip({ taskChoice: true })]);
+  });
+
   it('onboarding_scan starts the reading once, as a task on the owner\'s line, and the daemon tells the owner', async (t) => {
     const { service, store, workspace, call, connectors } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json' });
     const { tasks, turns } = attachTasks(service, store, workspace);
@@ -2562,17 +2572,17 @@ describe('workers scheduler', () => {
     store.ingest(chatEvent({ messageId: 'om_lisiYes1234567', chatId: 'oc_lidm123456789', senderId: 'ou_lisi' }));
     await assert.rejects(call('onboarding_scan', { decision_id: 'message:om_lisiYes1234567' }), { code: 'not_owner' });
     const started = await call('onboarding_scan', { decision_id: 'message:om_ownerYes123456', note: '别看家里群' });
-    assert.match(started.text, /^Started t1\. The daemon told the owner, in two lines/);
+    assert.match(started.text, /^Started t1\. The daemon told the owner, in three lines/);
     assert.equal(tasks.get('t1').title, 'Onboarding scan');
     assert.match(turns[0].prompt, /Follow the onboarding scan guide at .*onboarding-scan\.md\. What the owner said about it: 别看家里群/);
     assert.equal(service.onboarding.state().scan_task, 't1');
     assert.equal(store.decisionOutcome(yes.seq), 'silent');
     assert.deepEqual(connectors.calls.map(({ input }) => [input.user_id, input.content.text]),
-      [[OWNER.id, '好，我开始看了，大概要几分钟，看完来找你 👌'], [OWNER.id, scanStartLines('好')[1]]]);
+      [[OWNER.id, '好，我开始看了，大概要几分钟，看完来找你 👌'], [OWNER.id, scanStartLines('好')[1]], [OWNER.id, runtimeTip()]]);
     // Once only, and not again after half an hour.
     assert.match((await call('onboarding_scan', { decision_id: 'message:om_ownerYes123456' })).text, /^The reading already started as t1/);
     assert.equal(await service.startOnboardingScanAfterWait(yes.seq), null);
-    assert.equal(connectors.calls.length, 2);
+    assert.equal(connectors.calls.length, 3);
   });
 
   it('starts the reading on the owner\'s last line when half an hour went by without an answer, unless a task holds it', async (t) => {

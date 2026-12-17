@@ -9,7 +9,7 @@ import { describe, it } from 'node:test';
 import { DEFAULT_PROMPT_DIR, rolePresetText, rolePrompt } from '../src/conversation-policy.mjs';
 import {
   ONBOARDING_QUIET_MS, ONBOARDING_SCAN_WAIT_MS, ONBOARDING_SEED_FILE, ONBOARDING_START_MS, Onboarding, SUBJECT_END, SUBJECT_START,
-  cleanSubject, onboardingApplies, onboardingVariant, scanStartLines, soulWithSubject, writeOnboardingSeed, writeSoulSubject,
+  cleanSubject, onboardingApplies, onboardingVariant, runtimeTip, scanStartLines, soulWithSubject, writeOnboardingSeed, writeSoulSubject,
 } from '../src/onboarding.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 import { Store } from '../src/store.mjs';
@@ -113,6 +113,11 @@ describe('onboarding', () => {
     assert.match(hint, /`task_create`/);
     assert.match(hint, /\*\*更了解你\*\*：.*「其他设置 → 隐私授权」/, 'how to let it read their chats');
     assert.match(hint, /\*\*有人@你\*\*：在我所在的群里，有人@你的消息我也会帮你看/, 'what it does with a group line that @mentions the owner');
+    assert.ok(hint.includes(`"${runtimeTip()}"`), 'how to choose what it runs on, with where a task\'s own choice is turned on');
+    assert.ok(hint.includes('/runtime are fine'), 'the command is not a product term to leave out');
+    const choosing = setup(t, { role: 'colleague', config: { ...CONFIG, privacyConsent: ['ownerDocs'], taskWorkerChoice: true } });
+    choosing.onboarding.init();
+    assert.ok(choosing.onboarding.hint(ownerLine(), { owner: true }).includes(`"${runtimeTip({ taskChoice: true })}"`));
     assert.ok(!hint.includes('{{') && !hint.includes('<!--'));
     advance(ONBOARDING_SCAN_WAIT_MS);
     assert.equal(onboarding.dueScan(), null, 'nothing starts by itself');
@@ -253,6 +258,15 @@ describe('onboarding', () => {
     assert.equal(scanStartLines('负责 OpenViking', { variant: 'qa', subject: 'OpenViking', messages: true })[0],
       '好，我去找找「OpenViking」相关的文档，也看看你聊天里关于它的讨论，大概要几分钟，看完来跟你讲讲我的理解 👌');
     assert.match(scanStartLines('负责 OpenViking', { variant: 'qa', subject: 'OpenViking' })[1], /\/tasks/);
+    // A third message: how to choose what it runs on. A task's own choice in
+    // plain words only where the instance lets a task choose its worker.
+    assert.equal(scanStartLines('好').length, 3);
+    assert.equal(scanStartLines('好')[2], '你可以通过 /runtime 来指定前后台使用的 agent 和模型；想用自然语言给某个任务单独指定（比如「用 codex+gpt6astra 看下这个 MR」），先在 ovsa setup 的「其他设置」里打开「按任务指定模型」');
+    assert.equal(scanStartLines('好', { taskChoice: true })[2], '你可以通过 /runtime 来指定前后台使用的 agent 和模型，也可以用自然语言给某个任务指定，比如「用 codex+gpt6astra 看下这个 MR」');
+    assert.equal(scanStartLines('负责 OpenViking', { variant: 'qa', subject: 'OpenViking' })[2], runtimeTip());
+    assert.match(scanStartLines('sure, go ahead', { taskChoice: true })[2],
+      /^You can choose the agent and model I use in the foreground and in the background with \/runtime, or name them for one piece of work in plain words, like "use codex\+gpt6astra to look at this MR"\.$/);
+    assert.match(scanStartLines('sure, go ahead')[2], /first turn on "Per-task model" under Other settings in ovsa setup\.$/);
   });
 
   it('names the judge\'s focus only where a judge is set up', (t) => {

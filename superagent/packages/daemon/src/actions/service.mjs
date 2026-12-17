@@ -1960,7 +1960,7 @@ export class ActionService {
     const task = tasks.create({ rows: [row], title: SCAN_TITLE, note: this.onboarding.scanNote(said, { subject }), requester: senderLabel(event), runtime });
     this.onboarding.scanStarted(task.id);
     const text = typeof event?.content === 'string' ? event.content : '';
-    const lines = scanStartLines(text, { variant: this.onboarding.variant(), subject, messages: this.onboarding.readsChats() });
+    const lines = scanStartLines(text, { variant: this.onboarding.variant(), subject, messages: this.onboarding.readsChats(), taskChoice: this.choosesWorker() });
     for (const [index, line] of lines.entries()) {
       await this.notifyOwnerForEvent(event, line, `onboarding-scan-${index + 1}`);
     }
@@ -1990,7 +1990,7 @@ export class ActionService {
     this.routedDecisions([row]);
     return {
       text: [
-        `Started ${task.id}. The daemon told the owner, in two lines, that you are reading and that they can ask you anything meanwhile: send nothing more about it. The result comes back as a [task report] input.`,
+        `Started ${task.id}. The daemon told the owner, in three lines, that you are reading, that they can ask you anything meanwhile, and how they choose what you run on: send nothing more about it. The result comes back as a [task report] input.`,
         ...(soul ? [soul.text] : []),
       ].join(' '),
       data: { task_id: task.id, ...(soul ? { soul: soul.status } : {}) },
