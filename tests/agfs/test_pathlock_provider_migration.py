@@ -16,12 +16,12 @@ from types import SimpleNamespace
 import pytest
 
 from openviking.pyagfs.async_client import AsyncAGFSClient
-from openviking.service import task_tracker as tracker_module
-from openviking.service.reindex_executor import ReindexExecutor
-from openviking.service.task_domain import TaskStatus, WorkState
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
-from openviking.service.task_work_index import extract_task_metadata, get_task_context
+from openviking.service.search.reindex import ReindexExecutor
+from openviking.service.task import tracker as tracker_module
+from openviking.service.task.domain import TaskStatus, WorkState
+from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.tracker import TaskTracker
+from openviking.service.task.work_index import extract_task_metadata, get_task_context
 from openviking.storage.errors import (
     HandoffRecoveryBlocked,
     HandoffRecoveryRequired,
@@ -138,9 +138,9 @@ _BACKLOG_PRODUCER = """
 import asyncio, json, sys, time
 from pathlib import Path
 from openviking.pyagfs.async_client import AsyncAGFSClient
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker, set_task_tracker
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.tracker import TaskTracker, set_task_tracker
+from openviking.service.task.work_index import bind_task_context
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.queue_manager import QueueManager
 from openviking.storage.queuefs.reindex_msg import ReindexMsg

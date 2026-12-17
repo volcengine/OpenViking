@@ -99,7 +99,7 @@ Packages all resources under the specified URI into a `.ovpack` file for backup 
 
 **Code Entry Points**:
 - `openviking/server/routers/pack.py:export_ovpack` - HTTP router
-- `openviking/service/pack_service.py` - Core service implementation
+- `openviking/service/pack/service.py` - Core service implementation
 - `crates/ov_cli/src/handlers.rs:handle_export` - CLI handler
 
 #### 2. Interface and Parameter Description
@@ -215,7 +215,7 @@ Imports a `.ovpack` file to a specified location for restoring or migrating data
 
 **Code Entry Points**:
 - `openviking/server/routers/pack.py:import_ovpack` - HTTP router
-- `openviking/service/pack_service.py` - Core service implementation
+- `openviking/service/pack/service.py` - Core service implementation
 - `crates/ov_cli/src/handlers.rs:handle_import` - CLI handler
 
 #### 2. Interface and Parameter Description

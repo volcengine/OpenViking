@@ -35,13 +35,13 @@ from openviking.server.user_config import (
     user_config_uri,
 )
 from openviking.service.core import OpenVikingService
-from openviking.service.deletion import DeletionService, setup_deletion
-from openviking.service.task_store import (
+from openviking.service.deletion.service import DeletionService, setup_deletion
+from openviking.service.task.store import (
     SYSTEM_TASK_ACCOUNT_ID,
     SYSTEM_TASK_USER_ID,
 )
-from openviking.service.task_tracker import get_task_tracker
-from openviking.service.task_work_index import (
+from openviking.service.task.tracker import get_task_tracker
+from openviking.service.task.work_index import (
     TaskWorkRejected,
     bind_task_context,
 )
@@ -3438,10 +3438,10 @@ async def test_user_list_hides_other_prefixes_and_mismatched_keys():
 async def test_sqlite_identity_cleanup_with_tasks_exceeding_variable_limit(
     admin_client, admin_service, admin_app, monkeypatch, tmp_path, scope
 ):
-    from openviking.service.compile_store_sqlite import SQLiteCompileStore
-    from openviking.service.compile_targets import new_record
-    from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
-    from openviking.service.task_tracker import TaskTracker, set_task_tracker
+    from openviking.service.compile.store_sqlite import SQLiteCompileStore
+    from openviking.service.compile.targets import new_record
+    from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
+    from openviking.service.task.tracker import TaskTracker, set_task_tracker
     from tests.service.test_task_store_sql_deletion import _LimitedConnection, _seed, _snapshot
 
     original_tracker = get_task_tracker()
@@ -3574,7 +3574,7 @@ async def test_remove_user(
         account_id=acct,
         user_id="bob",
     )
-    from openviking.service.compile_targets import new_record
+    from openviking.service.compile.targets import new_record
 
     compile_store = admin_service.compile.lifecycle.store
     compile_inputs = {
@@ -4657,7 +4657,7 @@ async def acl_account_client(monkeypatch, tmp_path):
 async def test_acl_principals_are_account_scoped(acl_account_client, monkeypatch, operation):
     from openviking.server.auth.plugins import ApiKeyAuthPlugin
     from openviking.server.routers import acl as acl_router
-    from openviking.service.fs_service import FSService
+    from openviking.service.filesystem.service import FSService
     from openviking.storage.viking_fs import VikingFS
     from tests.storage.test_vector_transfer import _RealAclMemoryTransferBackend, _record
 

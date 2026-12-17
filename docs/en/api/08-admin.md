@@ -1516,7 +1516,7 @@ Account and user cleanup share one queue with a single consumer. Account tasks c
 
 **Code Entry Points:**
 - `openviking/server/routers/admin.py:delete_account` - HTTP route
-- `openviking/service/deletion.py:DeletionService.delete` - Core implementation
+- `openviking/service/deletion/service.py:DeletionService.delete` - Core implementation
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_delete_account` - Python SDK
 
 #### 2. Interface and Parameters
@@ -1884,7 +1884,7 @@ Remove a user from a workspace. The user's API key is revoked immediately, and o
 
 **Code Entry Points:**
 - `openviking/server/routers/admin.py:remove_user` - HTTP route
-- `openviking/service/deletion.py:DeletionService.delete` - Core implementation
+- `openviking/service/deletion/service.py:DeletionService.delete` - Core implementation
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_remove_user` - Python SDK
 
 #### 2. Interface and Parameters

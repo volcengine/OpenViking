@@ -14,17 +14,17 @@ from pydantic import ValidationError
 
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
-from openviking.service.compile_scheduler import CompileScheduler
-from openviking.service.compile_service import (
+from openviking.service.compile.scheduler import CompileScheduler
+from openviking.service.compile.service import (
     CompileConfigUpdate,
     CompileCreateRequest,
     CompileRequest,
     CompileSessionAccepted,
     CompileSessionStatus,
 )
-from openviking.service.compile_targets import new_record, parse_schedule
-from openviking.service.external_task_service import CompileDependencyFailure
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.compile.targets import new_record, parse_schedule
+from openviking.service.external_task.service import CompileDependencyFailure
+from openviking.service.task.tracker import get_task_tracker
 from openviking.storage.errors import ResourceBusyError
 from openviking.storage.queuefs import get_queue_manager
 from openviking.storage.queuefs.compile_target_tag_processor import CompileTargetTagProcessor

@@ -22,8 +22,8 @@ from openviking.pyagfs.exceptions import (
     AGFSNotSupportedError,
 )
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_work_index import get_task_context
+from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.work_index import get_task_context
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
@@ -587,7 +587,7 @@ class _SpyExecutor:
 
 
 def _patch_reindex_executor(monkeypatch, spy):
-    monkeypatch.setattr("openviking.service.reindex_executor.ReindexExecutor", lambda: spy)
+    monkeypatch.setattr("openviking.service.search.reindex.ReindexExecutor", lambda: spy)
 
 
 class _MemTaskStore(PersistentTaskStore):
@@ -613,7 +613,7 @@ async def restore_reindex_queue(vfs, monkeypatch):
     manager = QueueManager(agfs=vfs.agfs)
     queue = manager.get_queue("Reindex", ReindexProcessor(vfs), allow_create=True)
     service = SimpleNamespace(viking_fs=vfs, _vlm_resolver=None, _vector_config_resolver=None)
-    monkeypatch.setattr("openviking.service.reindex_executor.get_service", lambda: service)
+    monkeypatch.setattr("openviking.service.search.reindex.get_service", lambda: service)
     monkeypatch.setattr("openviking.server.dependencies.get_service", lambda: service)
     monkeypatch.setattr("openviking.storage.queuefs.get_queue_manager", lambda: manager)
 
@@ -703,8 +703,8 @@ async def test_restore_returns_pollable_task_id(vfs, monkeypatch, restore_reinde
     """An applied restore with vector side-effects returns a ``task_id`` that
     can be polled without leaving an orphaned admin reindex task.
     """
-    from openviking.service.reindex_executor import ReindexExecutor
-    from openviking.service.task_tracker import (
+    from openviking.service.search.reindex import ReindexExecutor
+    from openviking.service.task.tracker import (
         TaskTracker,
         get_task_tracker,
         set_task_tracker,
@@ -782,8 +782,8 @@ async def test_restore_task_registration_failure_falls_back_to_file_reindex(
     monkeypatch,
     restore_reindex_queue,
 ):
-    from openviking.service.reindex_executor import ReindexExecutor
-    from openviking.service.task_tracker import TaskStatus, TaskTracker, set_task_tracker
+    from openviking.service.search.reindex import ReindexExecutor
+    from openviking.service.task.tracker import TaskStatus, TaskTracker, set_task_tracker
 
     ctx = _make_ctx(account="acct_task_fallback")
     restored_contents = []
@@ -1205,7 +1205,7 @@ class TestDeleteSnapshotsRealGit:
             )
 
     async def test_cleanup_only_reclaims_own_compile_commits(self, vfs):
-        from openviking.service.compile_snapshot_cleanup import CompileSnapshotCleanup
+        from openviking.service.compile.snapshot_cleanup import CompileSnapshotCleanup
 
         ctx = _make_ctx(account="acct_cleanup_owned")
         path = "viking://resources/proj/a.md"

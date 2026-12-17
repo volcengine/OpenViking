@@ -22,7 +22,7 @@ admin_client = _admin_client_fixture
 
 
 def _make_reindex_run(ctx, counters):
-    from openviking.service.reindex_executor import _ReindexRunContext
+    from openviking.service.search.reindex import _ReindexRunContext
 
     return _ReindexRunContext(ctx=ctx, counters=counters)
 
@@ -38,7 +38,7 @@ async def test_reindex_requires_authentication(admin_client: httpx.AsyncClient):
 
 async def test_reindex_user_can_only_target_own_user_scope(monkeypatch):
     from openviking.server.routers.content import ReindexRequest, reindex
-    from openviking.service.reindex_executor import ReindexExecutor
+    from openviking.service.search.reindex import ReindexExecutor
 
     ctx = RequestContext(
         user=UserIdentifier(account_id="reindex_user_scope", user_id="bob"),
@@ -160,9 +160,9 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
     import ragfs_python
 
     from openviking.server.routers.content import ReindexRequest, reindex
-    from openviking.service.reindex_executor import ReindexExecutor
-    from openviking.service.task_store import PersistentTaskStore
-    from openviking.service.task_tracker import TaskStatus, TaskTracker
+    from openviking.service.search.reindex import ReindexExecutor
+    from openviking.service.task.store import PersistentTaskStore
+    from openviking.service.task.tracker import TaskStatus, TaskTracker
     from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
     from openviking.storage.queuefs.named_queue import DequeueHandlerBase
     from openviking.storage.queuefs.queue_manager import QueueManager
@@ -174,7 +174,7 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
     agfs.mount("queuefs", "/queue", {"backend": "memory"})
     fs = VikingFS(agfs=agfs)
     tracker = TaskTracker(PersistentTaskStore(agfs))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     manager = QueueManager(agfs)
     queue = manager.get_queue("Reindex", ReindexProcessor(fs), allow_create=True)
     child_enqueued, child_started, release_child = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -195,7 +195,7 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
         reindex=ReindexExecutor().execute,
     )
     monkeypatch.setattr("openviking.server.routers.content.get_service", lambda: service)
-    monkeypatch.setattr("openviking.service.reindex_executor.get_service", lambda: service)
+    monkeypatch.setattr("openviking.service.search.reindex.get_service", lambda: service)
     monkeypatch.setattr("openviking.server.dependencies.get_service", lambda: service)
     monkeypatch.setattr("openviking.storage.queuefs.get_queue_manager", lambda: manager)
 
@@ -270,7 +270,7 @@ async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypat
     from unittest.mock import AsyncMock
 
     from openviking.core.index_metadata import file_size_from_metadata
-    from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
+    from openviking.service.search.reindex import ReindexExecutor, _ReindexCounters
     from openviking.utils.content_hash import content_md5
 
     uri = "viking://resources/demo.md"
@@ -306,7 +306,7 @@ async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypat
         vikingdb_manager=FakeDB(),
         _resource_processor=resource_processor,
     )
-    monkeypatch.setattr("openviking.service.reindex_executor.get_service", lambda: service)
+    monkeypatch.setattr("openviking.service.search.reindex.get_service", lambda: service)
     ctx = RequestContext(
         user=UserIdentifier(account_id="test", user_id="alice"),
         role=Role.ROOT,
@@ -343,7 +343,7 @@ async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypat
 @pytest.mark.parametrize("tag_mode", ["replace", "append", "clear"])
 async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag_mode):
     from openviking.core.index_metadata import deserialize_index_metadata, file_size_from_metadata
-    from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
+    from openviking.service.search.reindex import ReindexExecutor, _ReindexCounters
     from openviking.storage.collection_schemas import TextEmbeddingHandler
     from openviking.utils.content_hash import content_md5
     from openviking.utils.ingest_options import IngestOptions
@@ -377,7 +377,7 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag
     service = SimpleNamespace(
         viking_fs=fs, vikingdb_manager=db, _resource_processor=ResourceProcessor(db)
     )
-    monkeypatch.setattr("openviking.service.reindex_executor.get_service", lambda: service)
+    monkeypatch.setattr("openviking.service.search.reindex.get_service", lambda: service)
     monkeypatch.setattr(
         "openviking.storage.queuefs.get_queue_manager",
         lambda: SimpleNamespace(EMBEDDING="embedding", get_queue=lambda *a, **kw: queue),
@@ -412,7 +412,7 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag
 
 @pytest.mark.asyncio
 async def test_reindex_rfv_deletes_missing_root_with_owner_context(monkeypatch):
-    from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
+    from openviking.service.search.reindex import ReindexExecutor, _ReindexCounters
 
     root = "viking://user/bob/resources/gone"
     inventory = {
@@ -422,7 +422,7 @@ async def test_reindex_rfv_deletes_missing_root_with_owner_context(monkeypatch):
     }
     db = SimpleNamespace(strict_delete=AsyncMock(return_value=3))
     service = SimpleNamespace(viking_fs=SimpleNamespace(), vikingdb_manager=db)
-    monkeypatch.setattr("openviking.service.reindex_executor.get_service", lambda: service)
+    monkeypatch.setattr("openviking.service.search.reindex.get_service", lambda: service)
     ctx = RequestContext(user=UserIdentifier("test", "admin"), role=Role.ADMIN)
     counters = _ReindexCounters()
 
@@ -446,7 +446,7 @@ async def test_reindex_rfv_deletes_missing_root_with_owner_context(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_reindex_memory_semantic_request_survives_write_deduplication(monkeypatch):
-    from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
+    from openviking.service.search.reindex import ReindexExecutor, _ReindexCounters
     from openviking.storage.queuefs.semantic_msg import SemanticMsg
     from openviking.storage.queuefs.semantic_queue import SemanticQueue
     from openviking.utils.ingest_options import IngestOptions
@@ -485,9 +485,9 @@ async def test_reindex_memory_semantic_request_survives_write_deduplication(monk
         ),
         strict_delete=AsyncMock(return_value=1),
     )
-    monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: fs)
+    monkeypatch.setattr("openviking.service.search.reindex.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
-        "openviking.service.reindex_executor.get_service",
+        "openviking.service.search.reindex.get_service",
         lambda: SimpleNamespace(vikingdb_manager=db),
     )
     counters = _ReindexCounters()
@@ -508,13 +508,13 @@ async def test_reindex_memory_semantic_request_survives_write_deduplication(monk
 
 @pytest.mark.asyncio
 async def test_reindex_rejects_non_recursive_namespace_before_starting_work(monkeypatch):
-    from openviking.service.reindex_executor import ReindexExecutor
+    from openviking.service.search.reindex import ReindexExecutor
     from openviking_cli.exceptions import InvalidArgumentError
 
     def unexpected_tracker():
         pytest.fail("unsupported non-recursive reindex must not start task tracking")
 
-    monkeypatch.setattr("openviking.service.reindex_executor.get_task_tracker", unexpected_tracker)
+    monkeypatch.setattr("openviking.service.search.reindex.get_task_tracker", unexpected_tracker)
     ctx = RequestContext(
         user=UserIdentifier(account_id="test", user_id="alice"),
         role=Role.ROOT,
@@ -533,7 +533,7 @@ async def test_reindex_rejects_non_recursive_namespace_before_starting_work(monk
 async def test_reindex_memory_cancellation_waits_for_inflight_reads(monkeypatch):
     import asyncio
 
-    from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
+    from openviking.service.search.reindex import ReindexExecutor, _ReindexCounters
 
     root = "viking://user/bob/memories/events"
     files = [root + "/a.md", root + "/b.md"]
@@ -552,15 +552,15 @@ async def test_reindex_memory_cancellation_waits_for_inflight_reads(monkeypatch)
 
     fs = SimpleNamespace()
     db = SimpleNamespace(strict_delete=AsyncMock(), enqueue_embedding_msg=AsyncMock())
-    monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: fs)
+    monkeypatch.setattr("openviking.service.search.reindex.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
-        "openviking.service.reindex_executor.get_service",
+        "openviking.service.search.reindex.get_service",
         lambda: SimpleNamespace(vikingdb_manager=db),
     )
     executor = ReindexExecutor()
     executor._read_memory_body = read
     executor._reindex_memory_directory_chain = AsyncMock(return_value={})
-    monkeypatch.setattr("openviking.service.reindex_executor.FILE_TASK_CONCURRENCY", 2)
+    monkeypatch.setattr("openviking.service.search.reindex.FILE_TASK_CONCURRENCY", 2)
     ctx = RequestContext(user=UserIdentifier("test", "bob"), role=Role.USER)
     operation = asyncio.create_task(
         executor._reindex_memory_vectors(
@@ -596,7 +596,7 @@ async def test_reindex_memory_cancellation_waits_for_inflight_reads(monkeypatch)
 
 @pytest.mark.asyncio
 async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch):
-    from openviking.service.reindex_executor import (
+    from openviking.service.search.reindex import (
         ReindexExecutor,
         _ReindexCounters,
         _SourceRead,
@@ -626,9 +626,9 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
         seen[msg.context_data["uri"]] = msg
         return True
 
-    monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: FakeVikingFS())
+    monkeypatch.setattr("openviking.service.search.reindex.get_viking_fs", lambda: FakeVikingFS())
     monkeypatch.setattr(
-        "openviking.service.reindex_executor.get_service",
+        "openviking.service.search.reindex.get_service",
         lambda: SimpleNamespace(
             vikingdb_manager=SimpleNamespace(enqueue_embedding_msg=capture_msg)
         ),
@@ -659,7 +659,7 @@ async def test_reindex_memory_l2_strips_memory_fields_from_abstract(monkeypatch)
 
 @pytest.mark.asyncio
 async def test_reindex_memory_vectors_preserves_live_sources_and_cleans_orphans(monkeypatch):
-    from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
+    from openviking.service.search.reindex import ReindexExecutor, _ReindexCounters
     from openviking_cli.exceptions import NotFoundError
 
     root = "viking://user/bob/memories/preferences"
@@ -721,13 +721,13 @@ async def test_reindex_memory_vectors_preserves_live_sources_and_cleans_orphans(
         strict_delete=AsyncMock(side_effect=delete),
         enqueue_embedding_msg=AsyncMock(return_value=True),
     )
-    monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: fs)
+    monkeypatch.setattr("openviking.service.search.reindex.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
-        "openviking.service.reindex_executor.get_service",
+        "openviking.service.search.reindex.get_service",
         lambda: SimpleNamespace(vikingdb_manager=db),
     )
     executor = ReindexExecutor()
-    monkeypatch.setattr("openviking.service.reindex_executor.FILE_TASK_CONCURRENCY", 2)
+    monkeypatch.setattr("openviking.service.search.reindex.FILE_TASK_CONCURRENCY", 2)
     counters = _ReindexCounters()
     ctx = RequestContext(user=UserIdentifier("test", "admin"), role=Role.ADMIN)
 
@@ -753,7 +753,7 @@ async def test_reindex_memory_vectors_preserves_live_sources_and_cleans_orphans(
 
 @pytest.mark.asyncio
 async def test_reindex_user_namespace_partitions_memory_skill_and_resource(monkeypatch):
-    from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
+    from openviking.service.search.reindex import ReindexExecutor, _ReindexCounters
     from openviking_cli.exceptions import NotFoundError
 
     root = "viking://user/bob"
@@ -808,9 +808,9 @@ async def test_reindex_user_namespace_partitions_memory_skill_and_resource(monke
 
     fs = SimpleNamespace(stat=stat, stat_raw=stat, ls=AsyncMock(side_effect=listing))
     db = SimpleNamespace(get_reindex_inventory_under_uri=AsyncMock(side_effect=inventory))
-    monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: fs)
+    monkeypatch.setattr("openviking.service.search.reindex.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
-        "openviking.service.reindex_executor.get_service",
+        "openviking.service.search.reindex.get_service",
         lambda: SimpleNamespace(vikingdb_manager=db),
     )
     executor = ReindexExecutor()
@@ -856,7 +856,7 @@ async def test_reindex_user_namespace_partitions_memory_skill_and_resource(monke
 
 @pytest.mark.asyncio
 async def test_reindex_global_namespace_partitions_user_and_resources(monkeypatch):
-    from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
+    from openviking.service.search.reindex import ReindexExecutor, _ReindexCounters
 
     children = {
         "viking://agent/skills": [{"uri": "viking://agent/skills/demo", "isDir": True}],
@@ -868,9 +868,9 @@ async def test_reindex_global_namespace_partitions_user_and_resources(monkeypatc
         ls=AsyncMock(side_effect=lambda uri, **kw: children[uri]),
     )
     db = SimpleNamespace(get_reindex_inventory_under_uri=AsyncMock(return_value={}))
-    monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: fs)
+    monkeypatch.setattr("openviking.service.search.reindex.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
-        "openviking.service.reindex_executor.get_service",
+        "openviking.service.search.reindex.get_service",
         lambda: SimpleNamespace(vikingdb_manager=db),
     )
     executor = ReindexExecutor()

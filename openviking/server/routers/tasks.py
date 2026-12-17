@@ -15,10 +15,10 @@ from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
-from openviking.service.full_dump_tasks import FULL_DUMP_TASK_TYPES
-from openviking.service.task_domain import TaskRecord, TaskStatus
-from openviking.service.task_store import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.pack.full_dump import FULL_DUMP_TASK_TYPES
+from openviking.service.task.domain import TaskRecord, TaskStatus
+from openviking.service.task.store import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
+from openviking.service.task.tracker import get_task_tracker
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     OpenVikingError,
@@ -150,7 +150,7 @@ async def list_tasks(
     """List background tasks with optional filters."""
     tracker = get_task_tracker()
     if pagination == "cursor":
-        from openviking.service.task_pagination import decode_cursor, encode_cursor, page_scope
+        from openviking.service.task.pagination import decode_cursor, encode_cursor, page_scope
 
         filters = {
             "task_type": task_type,

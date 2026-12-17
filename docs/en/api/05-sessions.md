@@ -416,7 +416,7 @@ the background without waiting for another write. Only the
 
 **Code Entry Points**:
 - `openviking/server/routers/sessions.py:update_session_config()` - HTTP route
-- `openviking/service/session_service.py:SessionService.update_config()` - Config validation and update
+- `openviking/service/session/service.py:SessionService.update_config()` - Config validation and update
 - `sdk/python/openviking_sdk/client.py:update_session_config()` - Python SDK
 - `sdk/typescript/src/client.ts:updateSessionConfig()` - TypeScript SDK
 - `sdk/go/sessions.go:UpdateSessionConfig()` - Go SDK

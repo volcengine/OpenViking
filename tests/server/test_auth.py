@@ -23,8 +23,8 @@ from openviking.server.dependencies import set_service
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking.server.models import ERROR_CODE_TO_HTTP_STATUS, ErrorInfo, Response
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import (
+from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.tracker import (
     TaskTracker,
     get_task_tracker,
     set_task_tracker,

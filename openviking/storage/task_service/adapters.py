@@ -20,7 +20,7 @@ from openviking.resource.watch_types import (
     WatchState,
     WatchTask,
 )
-from openviking.service.task_domain import (
+from openviking.service.task.domain import (
     DeleteExpiredResult,
     TaskPatch,
     TaskRecord,
@@ -31,7 +31,7 @@ from openviking.service.task_domain import (
     WorkState,
     WorkSummary,
 )
-from openviking.service.task_store import (
+from openviking.service.task.store import (
     DeleteTasksResult,
     QueueWorkCounts,
     StoreOperationResult,

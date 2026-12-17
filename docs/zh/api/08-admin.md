@@ -1352,7 +1352,7 @@ ov --sudo admin list-accounts --limit 50 --page 2
 
 **代码入口：**
 - `openviking/server/routers/admin.py:delete_account` - HTTP 路由
-- `openviking/service/deletion.py:DeletionService.delete` - 核心实现
+- `openviking/service/deletion/service.py:DeletionService.delete` - 核心实现
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_delete_account` - Python SDK
 
 #### 2. 接口和参数说明
@@ -1719,7 +1719,7 @@ ov admin list-users acme --limit 50 --page 2
 
 **代码入口：**
 - `openviking/server/routers/admin.py:remove_user` - HTTP 路由
-- `openviking/service/deletion.py:DeletionService.delete` - 核心实现
+- `openviking/service/deletion/service.py:DeletionService.delete` - 核心实现
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_remove_user` - Python SDK
 
 #### 2. 接口和参数说明

@@ -26,8 +26,8 @@ from openviking.observability.events import (
 from openviking.observability.reporting.runtime import make_subscriber
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.server.identity import RequestContext, Role, UserIdentifier
-from openviking.service.resource_service import ResourceService
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.resource.service import ResourceService
+from openviking.service.task.work_index import bind_task_context
 from openviking.storage.acl import ACL_CONTEXT_FIELDS, ACL_GRANT_FIELDS, EMPTY_ACL_GRANT
 from openviking.storage.collection_schemas import (
     CollectionSchemas,

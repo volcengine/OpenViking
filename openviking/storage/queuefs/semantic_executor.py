@@ -20,9 +20,9 @@ from openviking.observability.reporting.token_sources import (
 )
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
-from openviking.service.task_domain import make_work_error
-from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import (
+from openviking.service.task.domain import make_work_error
+from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.service.task.work_index import (
     bind_task_context,
     detach_task_context,
     get_task_context,

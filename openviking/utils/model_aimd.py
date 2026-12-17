@@ -482,7 +482,7 @@ class OfflineModelQueue:
             # Keep the caller's borrowed model resource alive until HTTP cleanup ends.
             task = job.task
             if task is not None:
-                from openviking.service.task_tracker_concurrency import run_to_completion
+                from openviking.service.task.tracker_concurrency import run_to_completion
 
                 await run_to_completion(lambda: asyncio.gather(task, return_exceptions=True))
             raise
