@@ -9,12 +9,17 @@ import threading
 import time
 from contextlib import contextmanager
 from itertools import zip_longest
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from openviking.observability.log_safety import safe_path_for_log, short_hash
 from openviking.storage.vectordb.collection.collection import Collection, ICollection
+from openviking.storage.vectordb.collection.local_keyword_index import (
+    KEYWORD_INDEX_FILENAME,
+    LocalKeywordIndex,
+    load_jieba,
+)
 from openviking.storage.vectordb.collection.result import (
     AggregateResult,
     DataItem,
@@ -24,7 +29,7 @@ from openviking.storage.vectordb.collection.result import (
     UpsertDataResult,
 )
 from openviking.storage.vectordb.index.index import IIndex
-from openviking.storage.vectordb.index.local_index import PersistentIndex, VolatileIndex
+from openviking.storage.vectordb.index.local_index import LocalIndex, PersistentIndex, VolatileIndex
 from openviking.storage.vectordb.meta.collection_meta import CollectionMeta, create_collection_meta
 from openviking.storage.vectordb.meta.index_meta import create_index_meta
 from openviking.storage.vectordb.store.data import CandidateData, DeltaRecord
@@ -51,6 +56,7 @@ from openviking.storage.vectordb.utils.path_safety import (
     safe_join_name,
 )
 from openviking.storage.vectordb.utils.str_to_uint64 import str_to_uint64
+from openviking_cli.exceptions import FailedPreconditionError
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -58,6 +64,13 @@ logger = get_logger(__name__)
 # Use imported constants, no longer defined here
 AUTO_ID_KEY = SpecialFields.AUTO_ID.value
 _RECOVERY_BATCH_SIZE = 1024
+_KEYWORD_SCHEMA_HINT = (
+    "Local keyword search requires a text 'content' field with a FullText configuration."
+)
+_KEYWORD_JIEBA_HINT = (
+    "Local keyword search requires the optional 'jieba' dependency. "
+    "Install it with: pip install 'openviking[local-bm25]'"
+)
 
 
 class _MutationMarker:
@@ -249,6 +262,9 @@ class LocalCollection(ICollection):
         self.data_processor = DataProcessor(
             self.meta.fields_dict, collection_name=self.meta.collection_name
         )
+        self._keyword_index: Optional[LocalKeywordIndex] = None
+        self._keyword_index_error: Optional[str] = None
+        self._init_keyword_index()
 
         self.ttl_cleanup_job_id: Optional[str] = None
         self.index_manage_job_id: Optional[str] = None
@@ -284,7 +300,72 @@ class LocalCollection(ICollection):
             for name, index in self.indexes.get_all().items():
                 index.close()
                 self.indexes.remove(name)
+            if self._keyword_index is not None:
+                self._keyword_index.close()
+                self._keyword_index = None
             self.store_mgr = None
+
+    def _keyword_index_supported(self) -> bool:
+        content = self.meta.fields_dict.get("content")
+        if not content or content.get("FieldType") != "text":
+            return False
+        fulltext = self.meta.inner_meta.get("FullText") or []
+        if isinstance(fulltext, str):
+            try:
+                fulltext = json.loads(fulltext)
+            except json.JSONDecodeError:
+                return False
+        return isinstance(fulltext, list) and any(
+            isinstance(item, dict) and item.get("Field") == "content" for item in fulltext
+        )
+
+    def _keyword_index_path(self) -> Optional[str]:
+        collection_dir = getattr(self, "collection_dir", None)
+        if not collection_dir:
+            return None
+        return str(safe_join(collection_dir, KEYWORD_INDEX_FILENAME))
+
+    def _iter_keyword_rows(self) -> Iterator[Tuple[int, str]]:
+        if not self.store_mgr:
+            return
+        for label, fields_payload in self.store_mgr.iter_all_cands_fields():
+            try:
+                fields = json.loads(fields_payload)
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if not isinstance(fields, dict):
+                continue
+            content = fields.get("content")
+            if isinstance(content, str) and content.strip():
+                yield label, content
+
+    def _init_keyword_index(self) -> None:
+        self._keyword_index = None
+        self._keyword_index_error = None
+        if not self._keyword_index_supported():
+            self._keyword_index_error = _KEYWORD_SCHEMA_HINT
+            return
+        path = self._keyword_index_path()
+        try:
+            jieba_module = load_jieba()
+        except ImportError:
+            if path and os.path.exists(path):
+                LocalKeywordIndex.mark_unclean(path)
+            self._keyword_index_error = _KEYWORD_JIEBA_HINT
+            return
+        keyword_index: Optional[LocalKeywordIndex] = None
+        try:
+            keyword_index = LocalKeywordIndex(path, jieba_module)
+            if keyword_index.needs_rebuild:
+                keyword_index.rebuild(self._iter_keyword_rows())
+            else:
+                keyword_index.mark_open()
+            self._keyword_index = keyword_index
+        except Exception as exc:
+            if keyword_index is not None:
+                keyword_index.close(mark_clean=False)
+            self._keyword_index_error = f"Local keyword search is unavailable: {exc}"
+            logger.info("Local keyword index unavailable error_type=%s", type(exc).__name__)
 
     def begin_bulk_ingest(self) -> None:
         """Defer optional derived-index rebuilds until the outer scope exits."""
@@ -546,6 +627,24 @@ class LocalCollection(ICollection):
             scores_list = scores_list[:limit]
 
         score_details = [details.get(str(label), {}) for label in label_list]
+        return self._search_result_from_labels(
+            label_list,
+            scores_list,
+            score_details,
+            output_fields,
+        )
+
+    def _search_result_from_labels(
+        self,
+        label_list: List[int],
+        scores_list: List[float],
+        score_details: Optional[List[Any]],
+        output_fields: Optional[List[str]],
+    ) -> SearchResult:
+        """Build a search result from ordered local labels and scores."""
+        search_result = SearchResult()
+        if score_details is None:
+            score_details = [None] * len(label_list)
         pk_list = label_list
         fields_list = []
         projected_fields = (
@@ -743,24 +842,62 @@ class LocalCollection(ICollection):
         bm25_b: Optional[float] = None,
         advance: Optional[Dict[str, Any]] = None,
     ) -> SearchResult:
-        """Local backend does not generate vectors from keywords.
+        """Search the local ``content`` field with SQLite FTS5 BM25.
 
-        Args:
-            index_name: Name of the index to search
-            keywords: List of keywords (optional)
-            query: Query string (optional)
-            limit: Number of results to return
-            offset: Number of results to skip
-            filters: Filter conditions
-            output_fields: List of fields to return
-
-        Returns:
-            SearchResult: Search results
+        The local backend requires the optional ``jieba`` tokenizer. Ties are
+        ordered by the collection's primary key so ``offset`` and ``limit``
+        paginate a stable order.
         """
-        raise NotImplementedError(
-            "LocalCollection.search_by_keywords no longer performs automatic vectorization; "
-            "call search_by_vector with caller-provided vectors"
+        if mode not in (None, "bm25"):
+            raise ValueError("Local keyword search mode must be bm25")
+        if fields is not None and fields != ["content"]:
+            raise ValueError("Local keyword search supports the content field only")
+        if bm25_k1 is not None or bm25_b is not None or advance is not None:
+            raise ValueError("Local keyword search does not support advanced args")
+        if query is not None and not isinstance(query, str):
+            raise TypeError("query must be text")
+        if keywords is not None and (
+            not isinstance(keywords, list) or not all(isinstance(term, str) for term in keywords)
+        ):
+            raise TypeError("keywords must be a list of strings")
+        text = query if query is not None else " ".join(keywords or [])
+        if not text.strip() or limit <= 0:
+            return SearchResult()
+        if self._keyword_index is None:
+            raise FailedPreconditionError(
+                self._keyword_index_error or "Local keyword search is unavailable"
+            )
+
+        hits = self._keyword_index.search(text)
+        if filters:
+            index = self.indexes.get(index_name)
+            if not isinstance(index, LocalIndex):
+                return SearchResult()
+            hit_labels = [label for label, _ in hits]
+            allowed = set(index.filter_labels(hit_labels, filters))
+            hits = [(label, score) for label, score in hits if label in allowed]
+        if not hits:
+            return SearchResult()
+
+        result = self._search_result_from_labels(
+            [label for label, _ in hits],
+            [score for _, score in hits],
+            None,
+            output_fields,
         )
+        result.data = sorted(
+            result.data,
+            key=lambda item: (-float(item.score or 0.0), self._keyword_id_sort_key(item.id)),
+        )
+        start = max(offset, 0)
+        result.data = result.data[start : start + limit]
+        return result
+
+    @staticmethod
+    def _keyword_id_sort_key(value: Any) -> Tuple[int, Any]:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return 0, value
+        return 1, "" if value is None else str(value)
 
     def search_by_scalar(
         self,
@@ -891,6 +1028,10 @@ class LocalCollection(ICollection):
                 index.upsert_data(delta_list)
 
             self.indexes.iterate(upsert_to_index)
+            if self._keyword_index is not None:
+                self._keyword_index.upsert(
+                    (cands_list[i].label, data.get("content")) for i, data in enumerate(data_list)
+                )
 
         for i, data in enumerate(data_list):
             data[vk] = list(cands_list[i].vector) if cands_list[i].vector else []
@@ -955,6 +1096,8 @@ class LocalCollection(ICollection):
                 index.delete_data(delta_list)
 
             self.indexes.iterate(delete_from_index)
+            if self._keyword_index is not None:
+                self._keyword_index.delete(labels_list)
 
     def delete_all_data(self):
         """Delete all data and rebuild indexes (thread-safe).
@@ -1011,6 +1154,9 @@ class LocalCollection(ICollection):
                     logger.error("Failed to clear storage: %s", type(e).__name__)
                     raise
 
+                if self._keyword_index is not None:
+                    self._keyword_index.clear()
+
                 # 4. Rebuild empty indexes using saved metadata
                 for index_name, meta_data in indexes_metadata:
                     try:
@@ -1057,6 +1203,8 @@ class LocalCollection(ICollection):
                 index.delete_data(delta_list)
 
             self.indexes.iterate(delete_from_index)
+            if self._keyword_index is not None and delta_list:
+                self._keyword_index.delete(record.label for record in delta_list)
 
     def _register_scheduler_job(self):
         if self.ttl_cleanup_seconds > 0:

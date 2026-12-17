@@ -12,13 +12,15 @@ from typing import Any, Dict, Optional
 from openviking.storage.vectordb.collection.collection import Collection
 from openviking.storage.vectordb.collection.local_collection import get_or_create_local_collection
 
-from .base import CollectionAdapter
+from .base import VIKINGDB_TEXT_FIELD_BYTE_LIMIT, CollectionAdapter
 
 
 class LocalCollectionAdapter(CollectionAdapter):
     """Adapter for local embedded vectordb backend."""
 
     DEFAULT_LOCAL_PROJECT_NAME = "vectordb"
+    USE_CONTENT_FIELD = True
+    _TEXT_FIELD_BYTE_LIMIT = VIKINGDB_TEXT_FIELD_BYTE_LIMIT
 
     def __init__(
         self,

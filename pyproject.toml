@@ -103,6 +103,9 @@ dependencies = [
 [project.optional-dependencies]
 # Keep the existing extra valid; the default TaskStore now requires SQLite.
 sqlite = []
+local-bm25 = [
+  "jieba>=0.42.1",
+]
 reporting = [
     "kafka-python>=3.0.12,<4",
 ]
@@ -137,6 +140,7 @@ test = [
   "pandas>=2.0.0",
   "diff-match-patch>=20200713",
   "hvac>=2.0.0",
+  "jieba>=0.42.1",
 ]
 auth = [
   "PyJWT[crypto]>=2.15.1,<3",
