@@ -783,24 +783,14 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             logger.info("memory operation failed stage=%s", "prefetch", extra={"degraded": True})
             return []
 
-        # Keep the evidence check next to the speaker-labelled conversation, not in
-        # the conversation builder shared with trajectory and skill extraction.
+        # Keep progress cues out of the conversation shared with trajectory and skill extraction.
         history = self._build_conversation_message()
         history["content"] += (
-            "\n\nFor each new user profile fact or preference, identify the [user] "
-            "message where that person states or confirms it about themselves. "
-            "Describing the assistant or asking for more details is not confirmation. "
-            "Do not turn the assistant's own plans into user events. "
-            "If the user is unsure about a trait, omit it rather than weakening the adjective. "
-            "For preferences, exclude one-time requests; keep stated habits and standing rules. "
-            "A user's report of concrete progress is an event even if mentioned only once. "
+            "\n\nA user's report of concrete progress is an event even if mentioned only once. "
             "For progress, state pending items first, then completed ones. In run-on speech, "
             "keep a noun with its explicitly negated action: “装好侧板还没有装” means "
             "“侧板还没有装”, NOT “侧板已装好”. Never infer the completed item if it is unclear. "
-            "Check each topic independently, including progress alongside an unrelated fact. "
-            "A form of address is a preference, not a name. Refer to the speaker by a "
-            "neutral role in unrelated memories, including summaries and entity descriptions. "
-            "If no enabled type qualifies and no maintenance is needed, return no changes."
+            "Check each topic independently, including progress alongside an unrelated fact."
         )
         pre_fetch_messages = [history]
 
