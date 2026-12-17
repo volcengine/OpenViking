@@ -13,7 +13,7 @@ from mcp.types import CallToolResult
 
 import openviking.server.mcp_endpoint as mcp_endpoint
 from openviking.server.identity import RequestContext, Role
-from openviking.service.mcp_service import MCPService
+from openviking.service.mcp.service import MCPService
 from openviking_cli.exceptions import PermissionDeniedError, UnavailableError
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -218,7 +218,7 @@ async def test_session_failure_preserves_underlying_errors(monkeypatch, error, e
         raise error
         yield
 
-    monkeypatch.setattr("openviking.service.mcp_service.streamable_http_client", failing_transport)
+    monkeypatch.setattr("openviking.service.mcp.service.streamable_http_client", failing_transport)
     service = MCPService(None)
     with pytest.raises(UnavailableError) as raised:
         async with service._session({"name": "weather", "url": "http://testserver/mcp"}, {}):

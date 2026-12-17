@@ -23,26 +23,26 @@ from openviking.privacy.service import UserPrivacyConfigService
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_runtime import WatchRuntime
 from openviking.server.identity import RequestContext, Role
-from openviking.service.agent_evolution_service import AgentEvolutionService
-from openviking.service.compile_scheduler import CompileScheduler, build_credential_encryptor
-from openviking.service.compile_service import CompileService
-from openviking.service.compile_targets import CompileLifecycle, CompileStateStore, CompileStore
-from openviking.service.debug_service import DebugService
-from openviking.service.external_task_service import ExternalTaskService, set_external_task_service
-from openviking.service.fs_service import FSService
-from openviking.service.mcp_service import MCPService
-from openviking.service.mineru_preflight import wait_for_mineru_ready
-from openviking.service.pack_service import PackService
-from openviking.service.pack_tasks import PackTasks
-from openviking.service.resource_memory_link_service import ResourceMemoryLinkService
-from openviking.service.resource_service import ResourceService
-from openviking.service.rule_cleanup import RuleCleanupScheduler
-from openviking.service.rule_service import RuleService
-from openviking.service.search_service import SearchService
-from openviking.service.session_auto_commit import SessionAutoCommitScheduler
-from openviking.service.session_service import SessionService
-from openviking.service.task_tracker import get_task_tracker, set_task_tracker
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.agent_evolution.evolution import AgentEvolutionService
+from openviking.service.compile.scheduler import CompileScheduler, build_credential_encryptor
+from openviking.service.compile.service import CompileService
+from openviking.service.compile.targets import CompileLifecycle, CompileStateStore, CompileStore
+from openviking.service.debug.service import DebugService
+from openviking.service.external_task.service import ExternalTaskService, set_external_task_service
+from openviking.service.filesystem.service import FSService
+from openviking.service.mcp.service import MCPService
+from openviking.service.pack.service import PackService
+from openviking.service.pack.tasks import PackTasks
+from openviking.service.resource.memory_link import ResourceMemoryLinkService
+from openviking.service.resource.mineru_preflight import wait_for_mineru_ready
+from openviking.service.resource.service import ResourceService
+from openviking.service.rule.cleanup import RuleCleanupScheduler
+from openviking.service.rule.service import RuleService
+from openviking.service.search.service import SearchService
+from openviking.service.session.auto_commit import SessionAutoCommitScheduler
+from openviking.service.session.service import SessionService
+from openviking.service.task.tracker import get_task_tracker, set_task_tracker
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.session import create_session_compressor
 from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import init_context_collection
@@ -1261,7 +1261,7 @@ class OpenVikingService:
             await self.initialize()
 
         effective_ctx = ctx or RequestContext(user=self.user, role=Role.ROOT)
-        from openviking.service.reindex_executor import ReindexExecutor
+        from openviking.service.search.reindex import ReindexExecutor
 
         executor = ReindexExecutor()
         execute_kwargs = {

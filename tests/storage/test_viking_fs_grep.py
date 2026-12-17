@@ -11,7 +11,7 @@ import pytest
 import openviking.storage.viking_fs as viking_fs_module
 from openviking.pyagfs import compile_grep_pattern
 from openviking.server.identity import RequestContext, Role
-from openviking.service.fs_service import FSService
+from openviking.service.filesystem.service import FSService
 from openviking.storage.acl import AclEntry, AclLevel, AclMode, DirectAcl, EffectiveAcl
 from openviking.storage.expr import And, PathScope, RawDSL
 from openviking.storage.vectordb_adapters.opengauss_adapter import OpenGaussCollectionAdapter

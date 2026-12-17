@@ -14,15 +14,15 @@ import pytest
 
 from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
-from openviking.service.session_service import SessionService
-from openviking.service.task_domain import TaskPatch
-from openviking.service.task_store import (
+from openviking.service.session.service import SessionService
+from openviking.service.task.domain import TaskPatch
+from openviking.service.task.store import (
     SYSTEM_TASK_ACCOUNT_ID,
     PersistentTaskStore,
     _task_from_payload,
     _task_to_payload,
 )
-from openviking.service.task_tracker import (
+from openviking.service.task.tracker import (
     TaskStatus,
     TaskTracker,
     get_task_tracker,
@@ -30,7 +30,7 @@ from openviking.service.task_tracker import (
     set_task_tracker,
     task_admission,
 )
-from openviking.service.task_work_index import get_task_context
+from openviking.service.task.work_index import get_task_context
 from openviking_cli.exceptions import DeadlineExceededError, FailedPreconditionError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.storage_config import StorageConfig
@@ -1401,8 +1401,8 @@ async def test_persistent_store_survives_tracker_reset(monkeypatch, external_out
     from types import SimpleNamespace
 
     import openviking.server.routers.tasks as tasks_router
-    import openviking.service.external_task_service as external_tasks
-    from openviking.service.compile_service import (
+    import openviking.service.external_task.service as external_tasks
+    from openviking.service.compile.service import (
         CompileErrorInfo,
         CompileService,
         CompileSessionStatus,
@@ -1632,7 +1632,7 @@ async def test_legacy_tasks_do_not_get_invented_history():
 
 @pytest.mark.parametrize("stage_prefix", ["stage", "阶段" * 64])
 async def test_event_history_is_bounded_and_reports_truncation(tracker, stage_prefix):
-    from openviking.service.task_events import MAX_TASK_EVENT_BYTES, MAX_TASK_EVENTS
+    from openviking.service.task.events import MAX_TASK_EVENT_BYTES, MAX_TASK_EVENTS
 
     task = await tracker.create("add_resource", **_owner_kwargs())
     for index in range(80):
@@ -1679,7 +1679,7 @@ async def test_process_events_respect_owner_and_terminal_boundaries(tracker):
 
 async def test_processing_time_persists_and_restored_active_tasks_are_unknown(monkeypatch):
     now = [0.0]
-    monkeypatch.setattr("openviking.service.task_store.time.time", lambda: now[0])
+    monkeypatch.setattr("openviking.service.task.store.time.time", lambda: now[0])
     agfs = _FakeAgfs()
     tracker = TaskTracker(PersistentTaskStore(agfs))
     task = await tracker.create("add_resource", **_owner_kwargs())

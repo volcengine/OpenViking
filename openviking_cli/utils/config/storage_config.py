@@ -219,8 +219,8 @@ class StorageConfig(BaseModel):
 
     def build_task_tracker(self, agfs: Any, *, service_name: str | None = None):
         """Build the persistent TaskTracker from storage config."""
-        from openviking.service.task_store import PersistentTaskStore, TaskWorkStore
-        from openviking.service.task_tracker import TaskTracker
+        from openviking.service.task.store import PersistentTaskStore, TaskWorkStore
+        from openviking.service.task.tracker import TaskTracker
 
         if self.meta_store is not None and self.meta_store.provider == "http":
             return TaskTracker(store=self._build_task_service(self.meta_store).tasks)
@@ -230,15 +230,15 @@ class StorageConfig(BaseModel):
 
         store: TaskWorkStore
         if provider == "mysql":
-            from openviking.service.task_store_mysql import MySQLTaskWorkStore
+            from openviking.service.task.store_mysql import MySQLTaskWorkStore
 
             store = MySQLTaskWorkStore(params=self.task_store.params, service_name=service_name)
         elif provider == "postgres":
-            from openviking.service.task_store_postgres import PostgresTaskWorkStore
+            from openviking.service.task.store_postgres import PostgresTaskWorkStore
 
             store = PostgresTaskWorkStore(params=self.task_store.params, service_name=service_name)
         elif provider == "sqlite":
-            from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
+            from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 
             params = (
                 self.meta_store.sqlite_store_params("task", self.workspace)
@@ -295,14 +295,14 @@ class StorageConfig(BaseModel):
         )
         try:
             if provider == "mysql":
-                from openviking.service.compile_store_mysql import MySQLCompileStore
+                from openviking.service.compile.store_mysql import MySQLCompileStore
 
                 return MySQLCompileStore(params=params, service_name=service_name)
             if provider == "postgres":
-                from openviking.service.compile_store_postgres import PostgresCompileStore
+                from openviking.service.compile.store_postgres import PostgresCompileStore
 
                 return PostgresCompileStore(params=params, service_name=service_name)
-            from openviking.service.compile_store_sqlite import SQLiteCompileStore
+            from openviking.service.compile.store_sqlite import SQLiteCompileStore
 
             params.setdefault("path", str(Path(self.workspace) / "compile_store" / "compile.db"))
             return SQLiteCompileStore(params=params, service_name=service_name)

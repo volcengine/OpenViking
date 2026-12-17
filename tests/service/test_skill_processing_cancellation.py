@@ -8,10 +8,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.resource_service import ResourceService
-from openviking.service.task_store import PersistentTaskStore, WorkRegistration
-from openviking.service.task_tracker import TaskStatus, TaskTracker
-from openviking.service.task_work_index import get_task_context
+from openviking.service.resource.service import ResourceService
+from openviking.service.task.store import PersistentTaskStore, WorkRegistration
+from openviking.service.task.tracker import TaskStatus, TaskTracker
+from openviking.service.task.work_index import get_task_context
 from openviking.telemetry import (
     OperationTelemetry,
     bind_telemetry,
@@ -26,7 +26,7 @@ async def test_skill_update_cleanup_persists_cancellation_for_finished_work(monk
     agfs = _FakeAgfs()
     store = PersistentTaskStore(agfs)
     tracker = TaskTracker(store=store)
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
     task = await tracker.create("add_skill", **owner)
@@ -47,7 +47,7 @@ async def test_skill_update_cleanup_persists_cancellation_for_finished_work(monk
 @pytest.mark.asyncio
 async def test_skill_update_cleanup_prevents_late_ack_failure_from_replaying_index(monkeypatch):
     tracker = TaskTracker(store=PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
     task = await tracker.create("add_skill", **owner)
@@ -79,7 +79,7 @@ async def test_cancel_during_skill_task_creation_settles_persisted_record(monkey
 
     monkeypatch.setattr(store, "create", slow_create)
     tracker = TaskTracker(store=store)
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
     service = ResourceService.__new__(ResourceService)
@@ -111,7 +111,7 @@ async def test_cancel_during_skill_task_creation_settles_persisted_record(monkey
 @pytest.mark.asyncio
 async def test_skill_success_remains_completed_when_queue_work_finishes_first(monkeypatch):
     tracker = TaskTracker(store=PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
 
@@ -142,7 +142,7 @@ async def test_skill_success_remains_completed_when_queue_work_finishes_first(mo
 @pytest.mark.asyncio
 async def test_skill_failure_preserves_business_error_without_queue_work(monkeypatch):
     tracker = TaskTracker(store=PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
 

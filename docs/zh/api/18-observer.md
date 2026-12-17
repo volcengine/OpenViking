@@ -16,7 +16,7 @@ queue、lock、retrieval、system HTTP 接口按调用方角色自动隔离：`R
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_queue` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.queue` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.queue` - 核心实现
 - `openviking/storage/observers/queue_observer.py` - 队列观察者
 
 #### 2. 接口和参数说明
@@ -90,7 +90,7 @@ ov observer queue
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_vikingdb` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.account_vikingdb` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.account_vikingdb` - 核心实现
 - `crates/ov_cli/src/commands/observer.rs` - CLI 命令
 
 #### 2. 接口和参数说明
@@ -178,7 +178,7 @@ ov observer vikingdb
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_models` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.models` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.models` - 核心实现
 - `openviking/storage/observers/models_observer.py` - 模型观察者
 - `crates/ov_cli/src/commands/observer.rs` - CLI 命令
 
@@ -253,7 +253,7 @@ ov observer models
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_lock` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.lock` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.lock` - 核心实现
 - `crates/ov_cli/src/commands/observer.rs` - CLI 命令
 
 #### 2. 接口和参数说明
@@ -299,7 +299,7 @@ curl -X GET http://localhost:1933/api/v1/observer/lock \
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_retrieval` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.retrieval` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.retrieval` - 核心实现
 - `openviking/storage/observers/retrieval_observer.py` - 检索观察者
 - `crates/ov_cli/src/commands/observer.rs` - CLI 命令
 
@@ -350,7 +350,7 @@ ov observer retrieval
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_filesystem` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.filesystem` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.filesystem` - 核心实现
 - `openviking/storage/observers/filesystem_observer.py` - 文件系统观察者
 - `crates/ov_cli/src/commands/observer.rs` - CLI 命令
 
@@ -401,7 +401,7 @@ ov observer filesystem
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_system` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.system` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.system` - 核心实现
 - `crates/ov_cli/src/commands/observer.rs` - CLI 命令
 
 #### 2. 接口和参数说明

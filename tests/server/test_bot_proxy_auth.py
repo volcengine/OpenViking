@@ -15,16 +15,16 @@ from fastapi import FastAPI
 import openviking.server.routers.bot as bot_router_module
 import openviking.server.routers.compile as compile_router_module
 import openviking.server.routers.tasks as tasks_router_module
-import openviking.service.compile_service as compile_service_module
-import openviking.service.external_task_service as external_task_service_module
+import openviking.service.compile.service as compile_service_module
+import openviking.service.external_task.service as external_task_service_module
 from openviking.server.auth.plugins import DevAuthPlugin, TrustedAuthPlugin
 from openviking.server.config import ServerConfig
 from openviking.server.identity import AuthMode, RequestContext, Role
-from openviking.service.compile_service import CompileService
-from openviking.service.external_task_service import ExternalTaskService
-from openviking.service.task_domain import TaskPatch
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskRecord, TaskStatus, TaskTracker
+from openviking.service.compile.service import CompileService
+from openviking.service.external_task.service import ExternalTaskService
+from openviking.service.task.domain import TaskPatch
+from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.tracker import TaskRecord, TaskStatus, TaskTracker
 from openviking.storage.queuefs import QueueManager
 from openviking.storage.queuefs.external_task_processor import ExternalTaskProcessor
 from openviking_cli.session.user_id import UserIdentifier
@@ -582,7 +582,7 @@ async def test_compile_api_client_session_protocol_retry_and_cancellation(
     )
     store = PersistentTaskStore(MockLocalAGFS(root_path=tmp_path))
     tracker = TaskTracker(store)
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     monkeypatch.setattr(external_task_service_module, "get_task_tracker", lambda: tracker)
     monkeypatch.setattr("openviking.storage.queuefs.get_queue_manager", lambda: manager)
     await manager.prepare_task_tracking(tracker)
@@ -709,7 +709,7 @@ async def test_compile_api_client_session_protocol_retry_and_cancellation(
         with pytest.raises(asyncio.CancelledError):
             await worker
         tracker = TaskTracker(store)
-        monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+        monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
         tasks = ExternalTaskService()
         tasks.register(CompileService(service._config, tasks, SimpleNamespace()))
         queue.set_dequeue_handler(ExternalTaskProcessor(tasks))

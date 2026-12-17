@@ -168,7 +168,7 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 **代码入口**：
 - `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.add_resource` - Python SDK 入口
 - `openviking/server/routers/resources.py:add_resource` - HTTP 路由
-- `openviking/service/resource_service.py` - 核心服务实现
+- `openviking/service/resource/service.py` - 核心服务实现
 - `crates/ov_cli/src/handlers.rs:handle_add_resource` - CLI 处理
 
 #### 2. 接口和参数说明
@@ -744,7 +744,7 @@ task_id      uuid-xxx
 
 **代码入口**：
 - `openviking/server/routers/resources.py:temp_upload` - HTTP 路由
-- `openviking/service/resource_service.py` - 服务实现
+- `openviking/service/resource/service.py` - 服务实现
 
 #### 2. 接口和参数说明
 

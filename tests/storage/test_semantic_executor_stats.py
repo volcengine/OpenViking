@@ -9,8 +9,8 @@ import pytest
 
 from openviking.core.context import ContextLevel
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
-from openviking.service.task_work_index import (
+from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
+from openviking.service.task.work_index import (
     TaskWorkRejected,
     bind_task_context,
     get_task_context,

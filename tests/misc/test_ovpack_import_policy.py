@@ -21,8 +21,8 @@ import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service.pack_service import PackService
-from openviking.service.pack_tasks import build_store_part_resolver
+from openviking.service.pack.service import PackService
+from openviking.service.pack.tasks import build_store_part_resolver
 from openviking.storage.acl import AclManager, AclMode
 from openviking.storage.index_consistency import IndexConsistencyReport, IndexExpectation
 from openviking.storage.live_context_mount_store import (
@@ -1143,10 +1143,10 @@ async def test_backup_restore_contract(
         from openviking.server.auth.plugins import TrustedAuthPlugin
         from openviking.server.config import ServerConfig
         from openviking.server.routers import pack as router
-        from openviking.service.pack_tasks import PackTasks
-        from openviking.service.task_store import PersistentTaskStore
-        from openviking.service.task_tracker import TaskTracker
-        from openviking.service.task_work_index import bind_task_context, prepare_task_payload
+        from openviking.service.pack.tasks import PackTasks
+        from openviking.service.task.store import PersistentTaskStore
+        from openviking.service.task.tracker import TaskTracker
+        from openviking.service.task.work_index import bind_task_context, prepare_task_payload
         from tests.test_task_tracker import _FakeAgfs
 
         app = create_app()
@@ -1178,7 +1178,7 @@ async def test_backup_restore_contract(
             store.resolve_for_consume.assert_not_awaited()
             owner = {"account_id": "acct", "user_id": "admin"}
             tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-            monkeypatch.setattr("openviking.service.pack_tasks.get_task_tracker", lambda: tracker)
+            monkeypatch.setattr("openviking.service.pack.tasks.get_task_tracker", lambda: tracker)
             handler = PackTasks(acct_pack)
             handler.upload_store = store
             for bundle in (False, True):

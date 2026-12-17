@@ -15,8 +15,8 @@ import pytest
 from openviking.server import temp_upload_store
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
+from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.tracker import TaskTracker
 from openviking_cli.session.user_id import UserIdentifier
 from tests.utils.watch_fixtures import local_viking_fs
 
@@ -471,7 +471,7 @@ async def test_cleanup_reads_only_tasks_referenced_by_expired_buckets(
     writer = TaskTracker(PersistentTaskStore(vfs._async_agfs))
     reader_store = PersistentTaskStore(vfs._async_agfs)
     reader = TaskTracker(reader_store)
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: reader)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: reader)
     task_reads = AsyncMock(wraps=reader_store._read)
     monkeypatch.setattr(reader_store, "_read", task_reads)
 

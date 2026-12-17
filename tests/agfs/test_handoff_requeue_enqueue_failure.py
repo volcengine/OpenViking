@@ -9,12 +9,12 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.pyagfs.async_client import AsyncAGFSClient
-from openviking.service import task_tracker as tracker_module
-from openviking.service.reindex_executor import ReindexExecutor
-from openviking.service.task_domain import TaskStatus, WorkState
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
-from openviking.service.task_work_index import bind_task_context, extract_task_metadata
+from openviking.service.search.reindex import ReindexExecutor
+from openviking.service.task import tracker as tracker_module
+from openviking.service.task.domain import TaskStatus, WorkState
+from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.tracker import TaskTracker
+from openviking.service.task.work_index import bind_task_context, extract_task_metadata
 from openviking.storage.errors import HandoffRecoveryBlocked
 from openviking.storage.queuefs import queue_manager as manager_module
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg

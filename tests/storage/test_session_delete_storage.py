@@ -10,7 +10,7 @@ import pytest
 
 from openviking.core.namespace import resolve_request_uri
 from openviking.server.identity import RequestContext, Role
-from openviking.service.fs_service import FSService
+from openviking.service.filesystem.service import FSService
 from openviking.storage.collection_schemas import CollectionSchemas
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
@@ -271,7 +271,7 @@ async def test_resource_rm_authorizes_the_whole_subtree_at_its_root(storage, all
     storage.fs.acl_manager = backend.acl_manager
     service = FSService(viking_fs=storage.fs)
     monkeypatch.setattr(
-        "openviking.service.fs_service.enqueue_directory_refresh",
+        "openviking.service.filesystem.service.enqueue_directory_refresh",
         AsyncMock(return_value=(FreshnessAction.NOOP, None)),
     )
 

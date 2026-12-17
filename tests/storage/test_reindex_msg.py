@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from openviking.service.task_tracker import TaskStatus
+from openviking.service.task.tracker import TaskStatus
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.queuefs.reindex_msg import ReindexMsg
 
@@ -63,8 +63,8 @@ def test_reindex_msg_rejects_missing_descriptor_fields():
 
 @pytest.mark.asyncio
 async def test_reindex_processor_terminalizes_root_after_descendants(monkeypatch):
-    from openviking.service.task_store import PersistentTaskStore, WorkRegistration
-    from openviking.service.task_tracker import TaskTracker
+    from openviking.service.task.store import PersistentTaskStore, WorkRegistration
+    from openviking.service.task.tracker import TaskTracker
     from openviking.storage.queuefs.reindex_processor import ReindexProcessor
     from tests.test_task_tracker import _FakeAgfs
 
@@ -80,7 +80,7 @@ async def test_reindex_processor_terminalizes_root_after_descendants(monkeypatch
 
     result = {"status": "completed", "rebuilt_records": 3}
     monkeypatch.setattr(
-        "openviking.service.reindex_executor.ReindexExecutor._run", AsyncMock(return_value=result)
+        "openviking.service.search.reindex.ReindexExecutor._run", AsyncMock(return_value=result)
     )
     viking_fs = SimpleNamespace(_async_agfs=SimpleNamespace(pathlock_release=AsyncMock()))
     processor = ReindexProcessor(viking_fs)
@@ -166,7 +166,7 @@ async def test_reindex_processor_restores_root_telemetry_for_executor(monkeypatc
         return {"status": "completed"}
 
     monkeypatch.setattr(
-        "openviking.service.reindex_executor.ReindexExecutor._run",
+        "openviking.service.search.reindex.ReindexExecutor._run",
         capture_telemetry,
     )
     processor = ReindexProcessor(
@@ -212,7 +212,7 @@ async def test_reindex_processor_replay_of_completed_task_skips_force_rebuild(mo
         lambda: SimpleNamespace(_vlm_resolver=None, _vector_config_resolver=None),
     )
     monkeypatch.setattr(
-        "openviking.service.reindex_executor.ReindexExecutor._run",
+        "openviking.service.search.reindex.ReindexExecutor._run",
         AsyncMock(return_value={"status": "completed"}),
     )
     viking_fs = SimpleNamespace(_async_agfs=SimpleNamespace(pathlock_release=AsyncMock()))
@@ -367,7 +367,7 @@ async def test_reindex_processor_releases_adopted_lease_when_executor_startup_fa
     service = SimpleNamespace(
         viking_fs=fs, vikingdb_manager=SimpleNamespace(has_queue_manager=True)
     )
-    monkeypatch.setattr("openviking.service.reindex_executor.get_service", lambda: service)
+    monkeypatch.setattr("openviking.service.search.reindex.get_service", lambda: service)
     processor = ReindexProcessor(fs)
     lease = {"lease": "root"}
     processor._adopt_or_reacquire = AsyncMock(return_value=lease)

@@ -17,8 +17,8 @@ from openviking.config.vector import AccountVectorConfigResolver
 from openviking.server.account_stores.models import FrozenFileChange, _FrozenFilePolicy
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service.mcp_service import MCPService
-from openviking.service.pack_service import PackService
+from openviking.service.mcp.service import MCPService
+from openviking.service.pack.service import PackService
 from openviking.storage.acl import AclEntry, AclLevel, AclManager, AclMode, DirectAcl, EffectiveAcl
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,

@@ -176,7 +176,7 @@ This endpoint stores Skill instructions and supporting files, then generates sum
 - `openviking/server/routers/resources.py:add_skill` - HTTP router
 - `openviking/server/mcp_endpoint.py:add_skill` - MCP tool
 - `openviking/server/skill_ingest.py:install_skills` - Install implementation shared by the HTTP router, the MCP tool, and signed skill uploads
-- `openviking/service/resource_service.py:ResourceService.add_skill` - Core service implementation
+- `openviking/service/resource/service.py:ResourceService.add_skill` - Core service implementation
 - `openviking/server/routers/skills.py` - List, find, read, validate, update, and delete endpoints
 - `crates/ov_cli/src/commands/skills.rs` - CLI Skill command handlers
 

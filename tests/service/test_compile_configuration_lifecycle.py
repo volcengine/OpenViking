@@ -15,33 +15,33 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from openviking.pyagfs.exceptions import AGFSRefTipError
 from openviking.server.identity import Role
-from openviking.service.compile_service import CompileAPIClient, CompileService, _CompileEndpoint
-from openviking.service.compile_store_sql_schema import make_compile_tables
-from openviking.service.compile_store_sqlite import SQLiteCompileStore
-from openviking.service.compile_targets import (
+from openviking.service.compile.service import CompileAPIClient, CompileService, _CompileEndpoint
+from openviking.service.compile.store_sql_schema import make_compile_tables
+from openviking.service.compile.store_sqlite import SQLiteCompileStore
+from openviking.service.compile.targets import (
     CompileLifecycle,
     CompileStateStore,
     execution_signature,
     new_record,
     new_run,
 )
-from openviking.service.external_task_service import (
+from openviking.service.external_task.service import (
     SUBMIT_EXHAUSTED,
     ExternalTaskError,
     ExternalTaskResultSaveError,
     ExternalTaskService,
     ExternalTaskSnapshot,
 )
-from openviking.service.task_domain import (
+from openviking.service.task.domain import (
     DeletedTask,
     TaskPatch,
     TaskRecord,
     TaskStatus,
     WorkState,
 )
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
-from openviking.service.task_tracker import TaskTracker
+from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.utils.compile_recovery import source_set_digest
 from openviking_cli.exceptions import (
@@ -239,7 +239,7 @@ def setup(monkeypatch):
 
     store.put_run = put_run_with_messages
     finalize = AsyncMock(side_effect=AssertionError("Compile must not wait for target tagging"))
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     monkeypatch.setattr(
         "openviking.server.dependencies.get_service",
         lambda: SimpleNamespace(
@@ -562,7 +562,7 @@ async def test_legacy_task_work_settlement(
     )
     tracker = TaskTracker(store)
     await tracker.load()
-    for module in ("task_tracker", "external_task_service"):
+    for module in ("task.tracker", "external_task.service"):
         monkeypatch.setattr(f"openviking.service.{module}.get_task_tracker", lambda: tracker)
     external = ExternalTaskService()
     provider = CompileService(CompileApiConfig(), external, setup.fs)
@@ -642,7 +642,7 @@ async def test_deleted_history_settles_delegated_task(
     owner = {"account_id": "acme", "user_id": "bob"}
     tracker = TaskTracker(SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db")}))
     await tracker.load()
-    for module in ("task_tracker", "external_task_service"):
+    for module in ("task.tracker", "external_task.service"):
         monkeypatch.setattr(f"openviking.service.{module}.get_task_tracker", lambda: tracker)
     external = ExternalTaskService()
     provider = CompileService(CompileApiConfig(), external, setup.fs)
@@ -712,7 +712,7 @@ async def test_deleted_history_settles_delegated_task(
             setup.fs.output_changes = [{"uri": TARGET + "/page.md", "change_type": "added"}]
             with monkeypatch.context() as patch:
                 patch.setattr(tracker, "complete", AsyncMock(side_effect=OSError("Task outage")))
-                patch.setattr("openviking.service.external_task_service.asyncio.sleep", AsyncMock())
+                patch.setattr("openviking.service.external_task.service.asyncio.sleep", AsyncMock())
                 with pytest.raises(ExternalTaskResultSaveError):
                     await external._apply_snapshot(terminal, task_id=task.task_id, auth={}, **owner)
             assert await tracker.get_work_state(task.task_id, "work", **owner) is WorkState.RUNNING
@@ -824,7 +824,7 @@ async def test_output_metrics_preserve_identity_and_commit_time_on_recovery(
         await save_run(task, run)
 
     monkeypatch.setattr(setup.lifecycle, "_save_run", fail_terminal_save)
-    monkeypatch.setattr("openviking.service.compile_targets.time.time", lambda: 1000)
+    monkeypatch.setattr("openviking.service.compile.targets.time.time", lambda: 1000)
     with pytest.raises(OSError, match="run unavailable"):
         await setup.lifecycle.on_finish(task, ExternalTaskSnapshot(status="completed"))
     ((name, event),) = compile_metric_events
@@ -836,7 +836,7 @@ async def test_output_metrics_preserve_identity_and_commit_time_on_recovery(
     assert event["user_id"] == task.user_id
     assert event["updated_at"] == 1000000
 
-    monkeypatch.setattr("openviking.service.compile_targets.time.time", lambda: 2000)
+    monkeypatch.setattr("openviking.service.compile.targets.time.time", lambda: 2000)
     resumed = deepcopy(setup.tracker.tasks[task.task_id])
     resumed.auth = {}
     lifecycle = CompileLifecycle(setup.store, setup.fs)
@@ -1337,7 +1337,7 @@ async def test_runtime_auth_rejection_finishes_run_without_resubmission(
     params: dict[str, object] = {"path": str(tmp_path / "tasks.db")}
     tracker = TaskTracker(SQLiteTaskWorkStore(params=params))
     await tracker.load()
-    for module in ("task_tracker", "external_task_service"):
+    for module in ("task.tracker", "external_task.service"):
         monkeypatch.setattr(f"openviking.service.{module}.get_task_tracker", lambda: tracker)
     external = ExternalTaskService()
     provider = CompileService(CompileApiConfig(), external, setup.fs)
@@ -2198,7 +2198,7 @@ async def test_rollback_lock_exhaustion_fails_task(setup, registered, monkeypatc
     template = make_task(setup) if cancelled else registered[2]
     owner = {"account_id": template.account_id, "user_id": template.user_id}
     tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    for module in ("task_tracker", "external_task_service"):
+    for module in ("task.tracker", "external_task.service"):
         monkeypatch.setattr(f"openviking.service.{module}.get_task_tracker", lambda: tracker)
     task = await tracker.create("compile", task_id=template.task_id, meta=template.meta, **owner)
     await tracker.start(task.task_id, **owner)

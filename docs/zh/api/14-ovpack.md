@@ -88,7 +88,7 @@ CLI 的 `export`、`backup`、`import`、`restore` 默认等待。
 
 **代码入口**：
 - `openviking/server/routers/pack.py:export_ovpack` - HTTP 路由
-- `openviking/service/pack_service.py` - 核心服务实现
+- `openviking/service/pack/service.py` - 核心服务实现
 - `crates/ov_cli/src/handlers.rs:handle_export` - CLI 处理
 
 #### 2. 接口和参数说明
@@ -204,7 +204,7 @@ ov export viking://resources/my-project/ ./exports/my-project.ovpack --include-v
 
 **代码入口**：
 - `openviking/server/routers/pack.py:import_ovpack` - HTTP 路由
-- `openviking/service/pack_service.py` - 核心服务实现
+- `openviking/service/pack/service.py` - 核心服务实现
 - `crates/ov_cli/src/handlers.rs:handle_import` - CLI 处理
 
 #### 2. 接口和参数说明

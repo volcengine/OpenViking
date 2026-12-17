@@ -30,9 +30,9 @@ from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_f
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import make_work_error, resolve_work_errors_code
-from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import get_task_context
+from openviking.service.task.domain import make_work_error, resolve_work_errors_code
+from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.service.task.work_index import get_task_context
 from openviking.storage.acl import (
     ACL_GRANT_FIELDS,
     ACL_MODE_FIELD,

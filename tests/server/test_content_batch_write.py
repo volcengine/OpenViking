@@ -9,9 +9,9 @@ import pytest
 
 import openviking.storage.content_write as content_write_module
 from openviking.server.identity import RequestContext, Role
-from openviking.service.fs_service import FSService
-from openviking.service.task_store import PersistentTaskStore, TaskStatus
-from openviking.service.task_tracker import TaskTracker, get_task_tracker
+from openviking.service.filesystem.service import FSService
+from openviking.service.task.store import PersistentTaskStore, TaskStatus
+from openviking.service.task.tracker import TaskTracker, get_task_tracker
 from openviking.session.memory.dataclass import MemoryFile
 from openviking.session.memory.utils import MemoryFileUtils
 from openviking.storage.acl import AclSpec, AclUpdate
@@ -477,7 +477,7 @@ def _coordinator_queue_for_unit_tests(monkeypatch, request):
     )
     monkeypatch.setattr(content_write_module, "get_queue_manager", lambda: queue_manager)
     tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     yield SimpleNamespace(semantic=semantic_queue, content_write=content_write_queue)
 
 

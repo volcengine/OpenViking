@@ -315,7 +315,7 @@ class SQLWatchStore(WatchStore):
     target_prefix_index_chars = _TARGET_URI_KEY_INDEX_CHARS
 
     def __init__(self, *, service_name: str, params: Optional[dict[str, Any]] = None) -> None:
-        from openviking.service.task_store_mysql_schema import validate_table_prefix
+        from openviking.service.task.store_mysql_schema import validate_table_prefix
 
         values = dict(params or {})
         self._service_name = normalize_service_name(service_name)
