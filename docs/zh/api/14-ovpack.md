@@ -58,17 +58,7 @@ ov task status <恢复任务ID> --sudo
 `full-dump.json`，或包含该清单和账号分片的无压缩 ZIP/ZIP64 `.ovpack` 文件。
 CLI 校验清单并逐项上传。全量目录用 `ov restore ./backup-directory --full --sudo` 恢复。
 
-SDK 备份方法返回任务。恢复方法接收「归档相对路径 → 专用上传 ID」的映射，返回恢复任务。
-两类任务均使用已有的任务查询方法。
-
-| SDK | 提交备份／恢复 | 文件传输 |
-|---|---|---|
-| Python | `backup_full_ovpack(max_part_size=…)`、`restore_full_ovpack(uploads)` | `upload_full_ovpack_file` |
-| Go | `BackupFullOVPack(ctx, maxPartSize)`、`RestoreFullOVPack(ctx, uploads)` | `UploadFullOVPackFile` |
-| TypeScript | `backupFullOVPack({maxPartSize})`、`restoreFullOVPack(uploads)` | `uploadFullOVPackFile` |
-
-Go 的 `maxPartSize=0` 使用服务端默认分片大小。TypeScript 文件上传使用
-`fs.openAsBlob`（Node.js 20+）。
+全量备份和恢复使用 HTTP API 或 CLI。语言 SDK 提供账号级备份和恢复。
 
 ## 异步执行
 

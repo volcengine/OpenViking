@@ -1,11 +1,5 @@
 # OpenViking Go SDK
 
-ROOT clients submit full backup tasks with `BackupFullOVPack(ctx, 0)` and query
-them with `GetTask`. Restore with `RestoreFullOVPack(ctx, uploads)` after uploading each file with
-`UploadFullOVPackFile`. Both submissions return a task ID.
-Stop writers before backup and restore; keep them stopped until restore succeeds, including retries.
-See the [full dump API contract](../../docs/en/api/14-ovpack.md#full-dump-root-only).
-
 The Go SDK is an HTTP client for a running OpenViking server. It lives in the
 main OpenViking repository as an independent Go module.
 

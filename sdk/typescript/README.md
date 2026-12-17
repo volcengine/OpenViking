@@ -2,13 +2,6 @@
 
 Lightweight JavaScript and TypeScript HTTP client for an existing OpenViking server. It targets Node.js 18+ and has no runtime dependencies.
 
-ROOT clients submit a full backup with `backupFullOVPack()` and query its task.
-Upload
-each restore input with `uploadFullOVPackFile` (Node.js 20+ with `fs.openAsBlob`),
-then call `restoreFullOVPack(uploads)` to submit a restore task.
-Stop writers before backup and restore; keep them stopped until restore succeeds, including retries.
-See the [full dump API contract](../../docs/en/api/14-ovpack.md#full-dump-root-only).
-
 ```bash
 npm install @openviking/sdk
 ```

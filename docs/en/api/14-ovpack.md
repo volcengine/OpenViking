@@ -71,18 +71,8 @@ its `full-dump.json`, or a stored ZIP/ZIP64 `.ovpack` containing that manifest a
 the account bundles. The CLI validates the inventory and uploads entries individually.
 For a directory, use `ov restore ./backup-directory --full --sudo`.
 
-SDK backup methods return the task; restore methods take a map of relative paths
-to IDs from the dedicated upload method and return the restore task. Query either
-task with the existing task status method.
-
-| SDK | Backup / restore | File transfer |
-|---|---|---|
-| Python | `backup_full_ovpack(max_part_size=…)`, `restore_full_ovpack(uploads)` | `upload_full_ovpack_file` |
-| Go | `BackupFullOVPack(ctx, maxPartSize)`, `RestoreFullOVPack(ctx, uploads)` | `UploadFullOVPackFile` |
-| TypeScript | `backupFullOVPack({maxPartSize})`, `restoreFullOVPack(uploads)` | `uploadFullOVPackFile` |
-
-Go uses the server default part size when `maxPartSize` is zero.
-TypeScript file upload uses `fs.openAsBlob` (Node.js 20+).
+Use the HTTP API or CLI for full backup and restore. The language SDKs expose
+account-level backup and restore.
 
 ## Asynchronous operations
 

@@ -20,18 +20,11 @@ const nodeFsSync = () => import(NODE_FS_SYNC_SPECIFIER);
 const nodePath = () => import(NODE_PATH_SPECIFIER);
 const nodeCrypto = () => import(NODE_CRYPTO_SPECIFIER);
 
-async function fileAsStreamBlob(
-  path: string,
-  requireFileBackedBlob = false,
-): Promise<Blob> {
+async function fileAsStreamBlob(path: string): Promise<Blob> {
   const fsSync = await nodeFsSync();
   if (typeof fsSync.openAsBlob === "function") {
     return fsSync.openAsBlob(path);
   }
-  if (requireFileBackedBlob)
-    throw new TypeError(
-      "OpenViking: full dump restore requires fs.openAsBlob (Node.js 20+); refusing to buffer the ZIP in memory",
-    );
   return new Blob([await (await nodeFs()).readFile(path)]);
 }
 
@@ -85,11 +78,7 @@ export async function nodeImagePathToDataURI(
 /** Read a Node.js file or zip a directory for temporary upload. */
 export async function nodePathToBlob(
   path: string,
-  options: {
-    allowDirectory?: boolean;
-    allowInlineContent?: boolean;
-    requireFileBackedBlob?: boolean;
-  } = {},
+  options: { allowDirectory?: boolean; allowInlineContent?: boolean } = {},
 ): Promise<{ blob: Blob; filename: string; sourceName?: string } | undefined> {
   // Keep built-in specifiers dynamic so bundled ESM and CommonJS outputs share
   // this implementation without eager filesystem initialization.
@@ -106,7 +95,7 @@ export async function nodePathToBlob(
   if (!stat) return undefined;
   if (stat.isFile())
     return {
-      blob: await fileAsStreamBlob(path, options.requireFileBackedBlob),
+      blob: await fileAsStreamBlob(path),
       filename: paths.basename(path),
       sourceName: paths.basename(path),
     };

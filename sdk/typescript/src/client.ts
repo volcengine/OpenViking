@@ -1263,9 +1263,7 @@ export class OpenVikingClient {
         if (error instanceof OpenVikingError && error.statusCode) throw error;
         lastError = error;
         if (attempt < 2)
-          await new Promise((resolve) =>
-            setTimeout(resolve, 200 * (attempt + 1)),
-          );
+          await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
       }
     }
     throw lastError;
@@ -1286,9 +1284,7 @@ export class OpenVikingClient {
           typeof task.error === "string" ? task.error : "OVPack task failed",
           {
             code: typeof result.code === "string" ? result.code : "INTERNAL",
-            ...(result.details &&
-            typeof result.details === "object" &&
-            !Array.isArray(result.details)
+            ...(result.details && typeof result.details === "object" && !Array.isArray(result.details)
               ? { details: result.details as JsonObject }
               : {}),
           },
@@ -1396,55 +1392,6 @@ export class OpenVikingClient {
       options.signal,
     );
   }
-  /** Submit a ROOT backup and return the accepted task. */
-  backupFullOVPack(options: ExportPackOptions = {}): Promise<JsonObject> {
-    return this.request("POST", "/api/v1/pack/backup", {
-      body: compact({
-        full: true,
-        wait: false,
-        max_part_size: options.maxPartSize,
-      }),
-      ...(options.signal ? { signal: options.signal } : {}),
-    });
-  }
-
-  /** Upload one local file for a subsequent ROOT restore. */
-  async uploadFullOVPackFile(source: string): Promise<string> {
-    const file = await nodePathToBlob(source, {
-      allowDirectory: false,
-      requireFileBackedBlob: true,
-    });
-    if (!file)
-      throw new Error("Full dump entry must be an existing Node.js local file");
-    const form = new FormData();
-    form.set("file", file.blob, file.filename);
-    form.set("upload_mode", "shared");
-    form.set("purpose", "full_dump");
-    const result = await this.request<{ temp_file_id: string }>(
-      "POST",
-      "/api/v1/resources/temp_upload",
-      { form },
-    );
-    return result.temp_file_id;
-  }
-
-  /** Submit a ROOT restore from relative path to upload ID mappings. */
-  restoreFullOVPack(uploads: Record<string, string>): Promise<JsonObject> {
-    if (!uploads["full-dump.json"])
-      throw new TypeError("full-dump.json upload is required");
-    return this.request("POST", "/api/v1/pack/restore", {
-      body: {
-        full: true,
-        wait: false,
-        manifest_temp_file_id: uploads["full-dump.json"],
-        part_temp_file_ids: Object.keys(uploads)
-          .filter((path) => path !== "full-dump.json")
-          .sort()
-          .map((path) => uploads[path]),
-      },
-    });
-  }
-
   /** Import a local OVPack file or multi-part bundle under a parent URI. */
   async importOVPack(
     source: string,

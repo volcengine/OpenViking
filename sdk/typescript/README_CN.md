@@ -2,11 +2,6 @@
 
 OpenViking 的轻量级 JavaScript/TypeScript HTTP SDK，面向 Node.js 18+，没有运行时依赖。
 
-ROOT 使用 `backupFullOVPack()` 提交全量备份并查询任务。恢复前通过
-`uploadFullOVPackFile`（Node.js 20+，需要 `fs.openAsBlob`）逐文件上传，
-再调用 `restoreFullOVPack(uploads)` 提交恢复任务。
-备份和恢复前停止写入，保持停写直到恢复成功，包括失败后的重试期间。
-
 ```bash
 npm install @openviking/sdk
 ```
