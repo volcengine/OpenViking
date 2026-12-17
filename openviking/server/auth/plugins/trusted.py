@@ -74,22 +74,6 @@ def _is_trusted_admin_path(path: str) -> bool:
     return path == "/api/v1/admin" or path.startswith("/api/v1/admin/")
 
 
-def _is_trusted_task_read(request: Request) -> bool:
-    """Task status and archive reads complete the ROOT full-dump workflow."""
-    if request.scope.get("method") != "GET":
-        return False
-    parts = request.url.path.strip("/").split("/")
-    if parts[:3] == ["api", "v1", "tasks"]:
-        return len(parts) == 4 and bool(parts[3])
-    if parts[:4] != ["api", "v1", "pack", "download"]:
-        return False
-    return (
-        len(parts) == 5
-        or (len(parts) == 6 and parts[5] == "manifest")
-        or (len(parts) == 7 and parts[5] == "parts")
-    ) and bool(parts[4])
-
-
 def _asserted_role_from_header(request: Request, *, allow_assertion: bool) -> Optional[Role]:
     raw_role = request.headers.get(_TRUSTED_ROLE_HEADER)
     normalized_role = _normalize_request_value(raw_role)
@@ -188,22 +172,20 @@ class TrustedAuthPlugin(AuthPlugin):
         # parameters such as ``account_id`` identify the managed resource, so
         # they must not be mistaken for a partial caller identity.
         is_admin_path = _is_trusted_admin_path(request.url.path)
-        is_task_read = _is_trusted_task_read(request)
-        # A key-only health probe reports control-plane identity. Probes with
+        # Key-only probes and full-dump reads use control-plane identity. Requests with
         # tenant identity keep reporting the asserted/resolved data-plane role.
         is_control_probe = (
-            request.url.path == "/health"
+            (
+                request.url.path == "/health"
+                or request.url.path == "/api/v1/tasks"
+                or request.url.path.startswith("/api/v1/tasks/")
+                or request.url.path.startswith("/api/v1/pack/download/")
+            )
             and not effective_account_id
             and not effective_user_id
             and asserted_role is None
         )
-        if is_admin_path or is_task_read or is_control_probe:
-            if is_task_read:
-                # Use exactly the same owner defaults as full-dump submission.
-                # The read handlers must retain this owner scope.
-                _validate_trusted_identity(
-                    effective_account_id or "trusted", effective_user_id or "trusted"
-                )
+        if is_admin_path or is_control_probe:
             return ResolvedIdentity(
                 role=Role.ROOT,
                 account_id=effective_account_id or "trusted",

@@ -546,6 +546,10 @@ class PackTasks(DequeueHandlerBase):
     async def _load_completed_archive_task(self, task_id: str, ctx: RequestContext):
         tracker = get_task_tracker()
         task = await tracker.get(task_id, account_id=ctx.account_id, user_id=ctx.user.user_id)
+        if task is None and ctx.role == Role.ROOT:
+            candidate = await tracker.get(task_id)
+            if candidate is not None and candidate.task_type == "pack_backup_full":
+                task = candidate
         if task is None or task.task_type not in {*_ARCHIVE_TASK_TYPES, "pack_backup_full"}:
             raise NotFoundError(task_id, "OVPack task")
         if task.task_type == "pack_backup_full" and ctx.role != Role.ROOT:
@@ -572,6 +576,7 @@ class PackTasks(DequeueHandlerBase):
         return stream()
 
     async def _read_full_index(self, task, ctx: RequestContext):
+        ctx = RequestContext(UserIdentifier(task.account_id, task.user_id), Role.ROOT)
         root = f"{FULL_DUMP_ARTIFACT_DIR}/{task.task_id}"
         vfs = self._pack._ensure_initialized()
         return json.loads(await vfs.read_file_bytes(f"{root}/index.json", ctx=ctx))
@@ -593,6 +598,7 @@ class PackTasks(DequeueHandlerBase):
         }
 
     async def _download_full_file(self, task, index, position: int, ctx: RequestContext):
+        ctx = RequestContext(UserIdentifier(task.account_id, task.user_id), Role.ROOT)
         if not 0 <= position < min(task.result["file_count"], len(index["files"])):
             raise NotFoundError(str(position), "Full dump file")
         prefix = f"{FULL_DUMP_ARTIFACT_DIR}/{task.task_id}/{position}"

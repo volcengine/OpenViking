@@ -207,12 +207,19 @@ async def test_full_backup_task_download(full_runtime, auth_mode, monkeypatch):
         task_path = f"/api/v1/tasks/{task_id}"
         path = f"/api/v1/pack/download/{task_id}"
         response = await client.get(task_path)
+        if auth_mode == "trusted_tenant":
+            assert response.status_code == 404, response.text
+            assert (await client.get(path)).status_code == 403
+            for header in ("X-OpenViking-Account", "X-OpenViking-User", "X-OpenViking-Role"):
+                del client.headers[header]
+            response = await client.get(task_path)
         assert response.status_code == 200, response.text
         await handler.on_dequeue(queued.pop())
-        # A fresh HTTP worker must load by owner without the submitter's cache.
-        reader = TaskTracker(FileTaskWorkStore(full_runtime.agfs))
-        monkeypatch.setattr(tasks, "get_task_tracker", lambda: reader)
-        monkeypatch.setattr(pack_tasks, "get_task_tracker", lambda: reader)
+        if auth_mode != "trusted_tenant":
+            # Same-owner reads load persisted records without the submitter's cache.
+            reader = TaskTracker(FileTaskWorkStore(full_runtime.agfs))
+            monkeypatch.setattr(tasks, "get_task_tracker", lambda: reader)
+            monkeypatch.setattr(pack_tasks, "get_task_tracker", lambda: reader)
         response = await client.get(task_path, params={"include_events": True})
         assert response.status_code == 200, response.text
         assert response.json()["result"]["status"] == "completed"
@@ -238,9 +245,24 @@ async def test_full_backup_task_download(full_runtime, auth_mode, monkeypatch):
                 for endpoint in (task_path, path, *(item["download_path"] for item in files)):
                     response = await client.get(endpoint, headers=headers)
                     assert response.status_code == 404, response.text
-            assert (await client.post(f"{task_path}/cancel")).status_code in (400, 404)
-            if auth_mode == "trusted":
-                assert (await client.get("/api/v1/tasks")).status_code == 400
+            assert (await client.post(f"{task_path}/cancel")).status_code == 403
+            assert (await client.get("/api/v1/tasks")).status_code == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("task_type", ["pack_export", "pack_backup", "session_commit"])
+async def test_trusted_root_fallback_does_not_expose_ordinary_tasks(full_runtime, task_type):
+    task = await full_runtime.tracker.create(task_type, account_id="acct", user_id="admin")
+    async with pack_client(app=pack_app(auth_mode="trusted")) as client:
+        for endpoint in (
+            f"/api/v1/tasks/{task.task_id}",
+            f"/api/v1/tasks/{task.task_id}?include_events=true",
+            f"/api/v1/pack/download/{task.task_id}",
+            f"/api/v1/pack/download/{task.task_id}/manifest",
+            f"/api/v1/pack/download/{task.task_id}/parts/1",
+        ):
+            response = await client.get(endpoint)
+            assert response.status_code == 404, response.text
 
 
 class InterruptedRestore(BaseException):
@@ -419,6 +441,11 @@ async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupte
         )
         assert response.status_code == 202, response.text
         task_id = response.json()["result"]["task_id"]
+        if auth_mode == "trusted_tenant":
+            response = await client.get(f"/api/v1/tasks/{task_id}")
+            assert response.status_code == 404, response.text
+            for header in ("X-OpenViking-Account", "X-OpenViking-User", "X-OpenViking-Role"):
+                del client.headers[header]
         response = await client.get(f"/api/v1/tasks/{task_id}")
         assert response.status_code == 200, response.text
         payload = queued.pop()

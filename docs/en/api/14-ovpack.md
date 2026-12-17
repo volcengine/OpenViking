@@ -42,11 +42,16 @@ Upload every full restore input through `/api/v1/admin/full-restore/upload`.
 This endpoint ignores the ordinary upload default and rejects `upload_mode=local`.
 Ordinary resource uploads cannot be used for full restore. In trusted mode, a
 Root API Key alone authorizes admin upload, full backup/restore, task status reads
-and all indexed archive downloads. These GET endpoints use ROOT authorization in
-trusted mode. Tenant headers are optional; omitted account/user values default to
-`trusted`/`trusted`. Use the same account/user on upload, submission, status and
-download requests. A different owner receives HTTP 404, including when the task is
-cached. Task listing and cancellation retain their ordinary trusted authentication.
+and all indexed archive downloads. Omit account, user and role headers when reading
+tasks or downloading full dumps: these key-only requests use ROOT with
+`trusted`/`trusted` identity. Requests with tenant headers retain their USER/ADMIN
+role and cannot read full-dump tasks or artifacts. ROOT reads first look up the
+current owner, then allow an unscoped lookup only for full-dump tasks (downloads
+only for full backups); artifacts are read under the task's recorded owner.
+The file task store's unscoped lookup depends on cached records, so use key-only
+submission as well for reliable reads after a restart. Restore uploads and
+submission must use the same owner. Key-only task listing uses ROOT; ROOT cannot
+cancel tasks.
 
 When using HTTP directly, download each indexed file and check its SHA-256. Keep
 the relative paths when storing or restoring `full-dump.json` and its referenced account bundles. Backup

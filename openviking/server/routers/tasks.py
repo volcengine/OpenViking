@@ -80,14 +80,15 @@ async def get_task(
                 user_id=SYSTEM_TASK_USER_ID,
             )
     else:
-        # Trusted ROOT reads use the same owner as admin full-dump submission;
-        # a global cache lookup would expose another owner's task and hide
-        # failures to load the owner's persisted record after a restart.
         task = await get_task_record(
             task_id,
             account_id=_ctx.account_id,
             user_id=_ctx.user.user_id,
         )
+        if task is None and _ctx.role == Role.ROOT:
+            candidate = await get_task_record(task_id)
+            if candidate is not None and candidate.task_type in FULL_DUMP_TASK_TYPES:
+                task = candidate
     if not task or (_ctx.role != Role.ROOT and task.task_type in FULL_DUMP_TASK_TYPES):
         raise OpenVikingError(
             "Task not found or expired",

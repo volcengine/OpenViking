@@ -907,6 +907,62 @@ async def test_trusted_mode_rejects_root_role_header():
         )
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/health",
+        "/api/v1/tasks",
+        "/api/v1/tasks/task-id",
+        "/api/v1/tasks/task-id/cancel",
+        "/api/v1/pack/download/task-id",
+        "/api/v1/pack/download/task-id/manifest",
+        "/api/v1/pack/download/task-id/parts/1",
+    ],
+)
+@pytest.mark.parametrize("role", [None, "user", "admin", "resolved"])
+async def test_trusted_control_paths_preserve_tenant_identity(path, role):
+    headers = {}
+    if role is not None:
+        headers = {
+            "X-OpenViking-Account": "acme",
+            "X-OpenViking-User": "alice",
+            "X-OpenViking-Role": role,
+        }
+        if role == "resolved":
+            del headers["X-OpenViking-Role"]
+    request = _make_request(path, headers=headers, auth_mode="trusted")
+    identity = await resolve_identity(
+        request,
+        x_api_key=ROOT_KEY,
+        x_openviking_account=headers.get("X-OpenViking-Account"),
+        x_openviking_user=headers.get("X-OpenViking-User"),
+    )
+    expected_role = Role.USER if role == "resolved" else Role.parse(role) if role else Role.ROOT
+    assert identity.role == expected_role
+    assert (identity.account_id, identity.user_id) == (
+        ("acme", "alice") if role else ("trusted", "trusted")
+    )
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"X-OpenViking-Account": "acme"},
+        {"X-OpenViking-User": "alice"},
+        {"X-OpenViking-Role": "admin"},
+    ],
+)
+async def test_trusted_control_paths_reject_partial_tenant_identity(headers):
+    request = _make_request("/api/v1/tasks/task-id", headers=headers, auth_mode="trusted")
+    with pytest.raises(InvalidArgumentError, match="must include"):
+        await resolve_identity(
+            request,
+            x_api_key=ROOT_KEY,
+            x_openviking_account=headers.get("X-OpenViking-Account"),
+            x_openviking_user=headers.get("X-OpenViking-User"),
+        )
+
+
 async def test_trusted_mode_http_routes_authenticate_the_gateway():
     app = _build_auth_http_test_app(
         identity=None, auth_enabled=False, auth_mode="trusted", root_api_key=ROOT_KEY

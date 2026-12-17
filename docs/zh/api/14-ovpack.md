@@ -36,9 +36,12 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 全量恢复的全部输入须经 `/api/v1/admin/full-restore/upload` 上传。
 该接口不受普通上传默认模式影响，拒绝 `upload_mode=local`；普通资源上传不能用于全量恢复。
 trusted 模式下，仅携带 Root API Key 即可完成 admin 上传、全量备份/恢复、任务状态查询
-及索引中全部文件的下载。这些 GET 接口按 ROOT 授权。账号和用户头可省略，省略值分别
-默认为 `trusted`/`trusted`；上传、提交、查询和下载必须使用相同的 account/user。
-错误 owner 返回 HTTP 404，包括任务已缓存的情况。任务列表和取消仍使用普通 trusted 鉴权。
+及索引中全部文件的下载。查询任务和下载全量产物时须省略账号、用户和角色头，
+此时身份为 ROOT（`trusted`/`trusted`）。携带租户头仍按 USER/ADMIN 授权，无法读取
+全量任务和产物。ROOT 先按当前 owner 查询，查不到时仅全量任务允许无 scope 查询
+（下载仅限全量备份），产物按任务记录的 owner 读取。文件任务存储的无 scope 查询
+依赖缓存；要保证重启后可读取，提交时也应仅携带 Root API Key。恢复上传与提交须使用
+相同 owner。仅带 key 的任务列表按 ROOT 授权；ROOT 不允许取消任务。
 
 直接调用 HTTP 时，按索引逐文件下载并校验 SHA-256，保存或恢复 `full-dump.json`
 及其引用的账号分片时保留相对路径。备份完成后才允许提交者下载，产物随任务过期。恢复提交者必须是上传文件的
