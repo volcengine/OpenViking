@@ -52,7 +52,7 @@ class _FakeVikingFS:
         "中文 图",
         "percent%20",
         "hash#image",
-        "plus+image",
+        "plus+closing)paren",
         "中文",
     ],
 )
@@ -106,23 +106,21 @@ async def test_build_artifact_image_mappings_uses_existing_sibling_images(tmp_pa
         mappings["正文.md"],
     )
     assert count == 2
-    assert f"![image](viking://resources/doc/{stored_png})" in rewritten
-    assert f'<img src="viking://resources/doc/{stored_jpg}">' in rewritten
+    if stem in {"plain", "space name", "中文 图", "中文"}:
+        assert f"![image](viking://resources/doc/{stored_png})" in rewritten
+        assert f'<img src="viking://resources/doc/{stored_jpg}">' in rewritten
     assert f"![example]({png_ref})" in rewritten
-    if "%" not in stored_png and "#" not in stored_png:
-        rendered = BeautifulSoup(MarkdownIt("commonmark").render(rewritten), "html.parser")
-        images = rendered.find_all("img")
-        assert (
-            len(images) == 6
-        )  # Two rewritten and four unchanged refs; the fenced example is text.
-        for image, stored_name in zip(images[:2], (stored_png, stored_jpg), strict=True):
-            destination = urlsplit(str(image["src"]))
-            assert destination.scheme == "viking" and destination.netloc == "resources"
-            assert not destination.query and not destination.fragment
-            assert unquote(destination.path) == f"/doc/{stored_name}"
-            assert (root / unquote(destination.path).removeprefix("/doc/")).read_bytes() == (
-                root / stored_name
-            ).read_bytes()
+    rendered = BeautifulSoup(MarkdownIt("commonmark").render(rewritten), "html.parser")
+    images = rendered.find_all("img")
+    assert len(images) == 6  # Two rewritten and four unchanged refs; the fenced example is text.
+    for image, stored_name in zip(images[:2], (stored_png, stored_jpg), strict=True):
+        destination = urlsplit(str(image["src"]))
+        assert destination.scheme == "viking" and destination.netloc == "resources"
+        assert not destination.query and not destination.fragment
+        assert unquote(destination.path) == f"/doc/{stored_name}"
+        assert (root / unquote(destination.path).removeprefix("/doc/")).read_bytes() == (
+            root / stored_name
+        ).read_bytes()
 
 
 @pytest.mark.asyncio
