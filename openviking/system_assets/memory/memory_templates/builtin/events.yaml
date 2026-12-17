@@ -2,6 +2,9 @@ memory_type: events
 description: |
   # Guidelines
   - Each event must be atomic: capture exactly one real-world occurrence, decision, commitment, arrangement, proposal, progress update, or result.
+  - Record user-reported progress even without a date or a finished result. Keep the task,
+    completed steps, outstanding steps and overall status as stated. Never turn a pending
+    step or a plan into a completed action, or partial progress into overall completion.
   - Prefer precise, small events over comprehensive narratives. Do not merge independent sub-events just because they appear in the same chat.
   - The summary must include the key fact that makes the event worth remembering, especially commitments, agreements, proposals, confirmations, schedule changes, ownership assignments, and outcomes that may be referenced later.
   - If there is a time expression (such as "yesterday"), convert it to a specific year-month-day date based on when the event occurred.

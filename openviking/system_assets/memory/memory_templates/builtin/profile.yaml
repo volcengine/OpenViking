@@ -35,7 +35,8 @@ description: |
     from profile; do not infer personality from behavior.
   - A fact primarily about a pet, place, organization, work, product, or non-participant
     person -> ENTITIES.
-  - A temporary mood/state, current task, speculative inference, role-play, assistant-only
+  - Concrete progress on a current task, including unfinished steps -> EVENTS.
+  - A temporary mood/state, speculative inference, role-play, assistant-only
     claim, or trivial detail -> discard.
 
   A date is only supporting evidence; it does not automatically make a fact an event:
