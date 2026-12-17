@@ -53,7 +53,7 @@ export function relatedMessages(index,seqs) {
 }
 
 function actualChoices(index,m) {
-  const records=(index.actions.get(m.seq) ?? []).filter(r=>!r.contextOnly && r.at>=m.at);
+  const records=(index.actions.get(m.seq) ?? []).filter(r=>!r.contextOnly && r.role!=='daemon' && r.at>=m.at);
   const choices=records.filter(e=>['assign','context','handback','blocked','send','reaction'].includes(e.type) ||
     (e.type==='result' || e.type==='tool') && e.state==='FAILED');
   if (!choices.length) return records.filter(r=>r.type==='decision');
@@ -142,7 +142,7 @@ export function historyTimeline(index,steps,{draft=false}={}) {
     const m=messages.get(s);
     const actions=index.actions.get(s) ?? [];
     if (!actions.some(e=>e.type==='input' && e.retained.includes(s))) gaps.push({id:m.id,need:'input'});
-    if (!actions.some(e=>!e.contextOnly && ['assign','send','reaction'].includes(e.type))) gaps.push({id:m.id,need:'response'});
+    if (!actions.some(e=>!e.contextOnly && e.role!=='daemon' && ['assign','send','reaction'].includes(e.type))) gaps.push({id:m.id,need:'response'});
     if (m.missingQuote) gaps.push({id:m.id,need:'quote'});
     const reply=events.get(m.previous);
     if ([reply,...m.quotes.map(id=>events.get(id))].some(e=>e?.card && !e.body)) gaps.push({id:m.id,need:'card'});

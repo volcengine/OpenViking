@@ -4,6 +4,7 @@
 import { deliveriesFor, isSearch, promptSignals, sameDestination, scopeOf, timedOut, toolName } from './quality-facts.mjs';
 import { createHash } from 'node:crypto';
 import { parseJson } from './instance.mjs';
+import { BOT_SENDERS } from '../../../daemon/src/runtime-input.mjs';
 
 const minute = 60000;
 const digest = (text) => createHash('sha256').update(text).digest('hex');
@@ -253,7 +254,7 @@ export function deliverySignals({db,columns,start,end,flag,messages,decisions,ta
   for (const m of messages.values()) {
     const decision = decisions.get(m.seq);
     if (sent.has(m.seq) && (decision === 'missing' || flags.get(m.seq)?.missing)) flag(m.seq,'sentMissing',sent.get(m.seq));
-    if (m.sender_type === 'bot' && m.botDepth >= 3 && sent.has(m.seq)) flag(m.seq,'bots',m.botDepth);
+    if (BOT_SENDERS.has(m.sender_type) && m.botDepth >= 3 && sent.has(m.seq)) flag(m.seq,'bots',m.botDepth);
     if (m.sender_type !== 'user') continue;
     if (m.mention && m.chat_type === 'group' && end-m.received >= 10*minute && !m.covered
         && !responded.has(m.seq) && !tasks.has(m.seq) && decision !== 'delivered') {

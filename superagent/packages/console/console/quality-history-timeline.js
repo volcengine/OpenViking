@@ -21,7 +21,7 @@ export function assessmentStatus(status) {
 // progress update. Do not infer goal completion from it or a Worker state.
 export function recordedProgress(rows) {
   const actual=rows.filter(row=>!row.background);
-  const lastSend=actual.findLast(row=>row.type==='send');
+  const lastSend=actual.findLast(row=>row.type==='send' && row.role!=='daemon');
   if (lastSend?.state==='SENT') return t("已发送回复，是否完成待核实");
   if (lastSend?.state==='FAILED') return t("最近一次发送失败");
   if (lastSend?.state==='UNCERTAIN') return t("最近一次回复是否送达还不确定");
@@ -34,7 +34,7 @@ export function recordedProgress(rows) {
 // A reply to a known send can be shown before a review. Only the model
 // may determine its relevance and tone after reading the conversation.
 export function latestResponse(rows) {
-  const sent=new Set(rows.filter(e=>!e.background && e.type==='send' && e.state==='SENT').map(e=>e.id));
+  const sent=new Set(rows.filter(e=>!e.background && e.type==='send' && e.state==='SENT' && e.role!=='daemon').map(e=>e.id));
   return rows.findLast(e=>e.type==='message' && /^u\d+$/.test(e.actor) && e.quotes?.some(id=>sent.has(id)));
 }
 
@@ -44,7 +44,8 @@ export function conversationLabel(source,room) {
 
 function changeLabel(kind) {
   return {request:t("提出要求"),add:t("补充要求"),change:t("修改要求"),withdraw:t("撤回部分要求"),stop:t("叫停整个任务"),
-    resume:t("重新开始"),feedback:t("用户反馈"),takeover:t("用户补做"),accept:t("用户确认"),conflict:t("要求有冲突"),context:t("同时发生的对话")}[kind];
+    resume:t("重新开始"),feedback:t("用户反馈"),takeover:t("用户补做"),accept:t("用户确认"),revoke:t("撤销验收"),
+    conflict:t("要求有冲突"),context:t("同时发生的对话")}[kind];
 }
 
 export function toolLabel({tool,role}) {
@@ -55,6 +56,7 @@ export function toolLabel({tool,role}) {
 }
 
 function deliveryLabel(r) {
+  if (r.role==='daemon') return t("系统通知");
   return r.type==='reaction' ? t("表情回应") : r.file ? t("文件") : r.card ? t("卡片") : t("助手回复");
 }
 function eventState(e) {

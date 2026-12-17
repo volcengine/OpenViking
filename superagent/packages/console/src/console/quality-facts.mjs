@@ -114,15 +114,22 @@ export function routerInputUsage(d) {
   return {scope, fresh:input-cached};
 }
 
-// Extract only the addressing tags for this event, including batched inputs.
+// formatInboundLine puts mention after reply_to and its optional quote.
+// Only the daemon's escaped, single-token quote can be skipped safely.
+function headerAddress(header) {
+  const [tags,quote] = header.split(' quote=',2);
+  const reply = / reply_to=me(?: |$)/.test(tags);
+  const mention = / mention=(me|other|mixed)(?: |$)/.exec(tags)?.[1] ??
+    (quote && / reply_to=\S+$/.test(tags) ? /^[^\s=]+ mention=(me|other|mixed)(?: |$)/.exec(quote)?.[1] : undefined);
+  return {event:/ event=(\S+)/.exec(tags)?.[1],mention,reply,depth:/ bots_since_human=(\d+)/.exec(tags)?.[1]};
+}
+
 // A nearby message, even in the same turn, can address someone else.
 export function addressedTo(input, event) {
   if (!event || typeof input !== 'string') return null;
   for (const [,header] of input.matchAll(/^\[chat=([^\]\n]+)\]/gm)) {
-    const tags = header.split(' quote=')[0];
-    if (/ event=(\S+)/.exec(tags)?.[1] !== event) continue;
-    return / mention=(me|other|mixed)(?: |$)/.exec(tags)?.[1]
-      ?? (/ reply_to=me(?: |$)/.test(tags) ? 'reply' : 'unspecified');
+    const address = headerAddress(header);
+    if (address.event === event) return address.mention ?? (address.reply ? 'reply' : 'unspecified');
   }
   return null;
 }
@@ -147,21 +154,17 @@ export function promptSignals(messages,a,d) {
   if (typeof d.input !== 'string') return;
   const seqs = Array.isArray(d.inboundSeqs) ? d.inboundSeqs : [a.seq];
   const inputs = new Map(seqs.map(seq => messages.get(seq)).filter(Boolean).map(m => [m.event,m]));
-  for (const [line,header] of d.input.matchAll(/^\[chat=([^\]\n]+)\]/gm)) {
-    const tags = header.split(' quote=')[0];
-    const event = / event=(\S+)/.exec(tags)?.[1];
+  for (const [,header] of d.input.matchAll(/^\[chat=([^\]\n]+)\]/gm)) {
+    const {event,mention,reply,depth} = headerAddress(header);
     const m = inputs.get(event);
     if (!event || !m) continue;
     inputs.delete(event);
     if (m.addressSource !== 'recorded') {
       m.addressSource = 'legacy';
-      // The current formatter writes a one-token, escaped quote before
-      // mention. Keep the strict legacy replay parser for stored fingerprints.
-      if (addressedTo(line,event) === 'me' ||
-          / reply_to=\S+ quote=\S* mention=me(?: |$)/.test(header)) m.mention = a.id;
-      if (/ reply_to=me(?: |$)/.test(tags)) m.repliesToBot = true;
+      if (mention === 'me') m.mention = a.id;
+      if (reply) m.repliesToBot = true;
     }
-    if (m.repliesToBot) m.botDepth = Number(/ bots_since_human=(\d+)/.exec(tags)?.[1]);
+    if (m.repliesToBot) m.botDepth = Number(depth);
     if (seqs.length === 1 && m.connector === 'lark') {
       for (const [,body] of d.input.matchAll(/^<memory who="(?:owner|sender)" type="preferences">\r?\n([\s\S]*?)<\/memory>/gm)) {
         if (/(?:不要|不得|不用|不以|禁止)[^。\n]{0,18}Markdown\s*表格/i.test(body)) m.noTable = a.id;

@@ -8,6 +8,7 @@ import { fields, taskFacts } from './quality-facts.mjs';
 import { messageText } from './text.mjs';
 import { ordered, cleanText, omit } from './history-text.mjs';
 import { executionFacts, routerInputs } from './history-execution.mjs';
+import { BOT_SENDERS } from '../../../daemon/src/runtime-input.mjs';
 
 const key = (...values) => JSON.stringify(values);
 const roomKey = m => key(m.connector_instance,m.tenant_key,m.chat_id);
@@ -115,7 +116,7 @@ function readMessages(reader,{seqs,start,end}) {
     m.room = room;
     m.scope = scope(m);
     m.thread = m.thread_id ? idFor(threads,m.scope) : 0;
-    m.actor = m.sender_type === 'bot' ? 'bot' : m.sender_type === 'user' && m.sender_id ?
+    m.actor = BOT_SENDERS.has(m.sender_type) ? 'bot' : m.sender_type === 'user' && m.sender_id ?
       'u'+idFor(actors,key(m.connector_instance,m.tenant_key,m.sender_id)) : 'unknown';
     m.id = 'M'+m.seq;
     m.text = reviewText(m,names,seqs.includes(m.seq));
@@ -145,7 +146,8 @@ function readRelations(reader,source,{start,end}) {
   if (['id','action','payload_json','connector','chat_id','inbound_seq','status','conv_key','created_at_ms','sent_at_ms'].every(k=>cols.has(k))) {
     const remoteId = cols.has('remote_message_id') ? 'remote_message_id' : 'NULL AS remote_message_id';
     const updated = cols.has('updated_at_ms') ? 'updated_at_ms' : 'created_at_ms';
-    const sql = 'SELECT id,connector,chat_id,conv_key,inbound_seq,status,payload_json,created_at_ms,action,'+remoteId+
+    const caller = cols.has('caller') ? 'caller' : 'NULL AS caller';
+    const sql = 'SELECT id,connector,chat_id,conv_key,inbound_seq,status,payload_json,created_at_ms,action,'+caller+','+remoteId+
       ",CASE WHEN status='SENT' THEN sent_at_ms ELSE "+updated+" END AS at FROM outbox "+
       "WHERE created_at_ms>=? AND created_at_ms<? AND action IN ('message.send','message.reply','message.react') ORDER BY created_at_ms,id";
     for (const o of reader.statement(sql).iterate(start,end)) {
@@ -162,7 +164,7 @@ function readRelations(reader,source,{start,end}) {
       // Discovering such a room must not discard replies in the main chat.
       if (!target && (source.groups[room-1].chatType==='p2p' || source.groups[room-1].linkedOnly)) continue;
       const entry = {id:'S'+o.id,at:o.at,created:o.created_at_ms,outbox:o.id,room,state:o.status,
-        type:o.action==='message.react' ? 'reaction' : 'send',target:target?.seq,conv:o.conv_key,
+        type:o.action==='message.react' ? 'reaction' : 'send',target:target?.seq,conv:o.conv_key,system:o.caller==='daemon',
         remote:o.remote_message_id,payload};
       sends.set(o.id,entry);
       if (target) {

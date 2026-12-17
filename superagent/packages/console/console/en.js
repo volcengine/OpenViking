@@ -172,6 +172,8 @@ export default {
   "撤回要求": "Withdrawal",
   "重新开始": "Resumed",
   "用户确认": "User confirmation",
+  "系统通知": "System notice",
+  "撤销验收": "Acceptance withdrawn",
   "要求有冲突": "Conflicting requirements",
   "同时发生的对话": "Concurrent conversation",
   "同轮关联消息": "Same Worker round",

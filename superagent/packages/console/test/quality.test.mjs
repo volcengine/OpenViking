@@ -228,6 +228,15 @@ test('rules sort by unique hits within each branch, retaining ties and putting u
 test('address markers must belong to the exact input and cannot come from a quote', () => {
   assert.equal(addressedTo('[chat=a event=one quote=hello mention=me]','one'),'unspecified');
   assert.equal(addressedTo('[chat=a event=one mention=me]','two'),null);
+  const header='[chat=a event=one reply_to=Alice quote=quoted_words';
+  for (const mention of ['me','other','mixed']) {
+    assert.equal(addressedTo(header+' mention='+mention+' idle=3s] hi','one'),mention);
+  }
+  assert.equal(addressedTo(header+' mention=me] hi\n[chat=a event=two reply_to=me quote=hello]','two'),'reply');
+  assert.equal(addressedTo(header+'] mention=me','one'),'unspecified');
+  assert.equal(addressedTo(header+'_mention_me] hello','one'),'unspecified');
+  assert.equal(addressedTo(header+' from a legacy quote mention=me] hi','one'),'unspecified');
+  assert.equal(addressedTo('[chat=a event=one reply_to=me quote=hi mention=me]','one'),'me');
 });
 
 test('a refused Worker setting reaches the original round without exposing the setting',async t=>{
@@ -363,6 +372,20 @@ test('only unresolved report rows count, and task returns are grouped by input a
   assert.deepEqual(hits('unrelayed'),[4,1]);
   assert.deepEqual(hits('repeatReturn'),[1]);
   assert.deepEqual(hits('sameTitle'),[2]);
+});
+
+test('the bot conversation rule recognises both daemon bot types and still requires a reply and a send',async t=>{
+  const {db,agent}=fixture(t);
+  db.exec("UPDATE connector_events SET sender_type='app' WHERE seq IN (1,3,4,5);"+
+    "UPDATE connector_events SET sender_type='bot' WHERE seq=2");
+  const add=activities(db);
+  for (const seq of [1,2,3,4,5,6]) {
+    const tags=' bots_since_human='+(seq===3?2:3)+(seq===4?'':' reply_to=me');
+    add(seq,'agent.turn_started',null,{input:'[chat=c event=event'+seq+tags+'] hi'});
+    if (seq!==5) db.prepare("INSERT INTO outbox VALUES(?,?,'message.reply','SENT',300)").run(seq,seq);
+  }
+  const hits=await check(db,agent);
+  assert.deepEqual(hits('bots').sort(),[1,2]);
 });
 
 test('distinguishes uncertain sends, repeated sends, explicit decision blocks and turn costs', async (t) => {

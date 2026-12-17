@@ -23,6 +23,7 @@ import { arkEndpoint, arkJudge, inferStep } from '../src/console/history-ark.mjs
 import { maskText } from '../src/console/history-text.mjs';
 import { arkSession } from '../console/quality-settings.js';
 import { browserStorage } from '../console/storage.js';
+import { formatInboundLine } from '../../daemon/src/runtime-input.mjs';
 
 // Cross-topic follow-ups, a quoted card, a neighbouring input which is NOT
 // the actual reply target, and multiple assignments of the same message.
@@ -487,23 +488,131 @@ test('a sent card with only a title cannot establish a usable delivery',async t=
   assert.equal(goal.assessment.status,'insufficient');
 });
 
-test('a user finishing an omitted requirement is distinct from ordinary sign-off and must be cited',async t=>{
+test('a closing message is a candidate, not a predetermined correction by the user',async t=>{
   const {plan,message}=fixture(t);
+  message(60,720,'验收通过，已上线');
+  const {goals:[g]}=await studyHistory(plan(),{infer:async(prompt,i)=>{
+    if (i.proposals) {
+      const signoff=i.records.find(r=>r.text==='验收通过，已上线');
+      assert.equal(i.followups[0].after,signoff.id);
+      assert.doesNotMatch(prompt,/末条说用户亲自修正|选 takeover/);
+      return {raw:group([requestStep(i.seeds[0]),requestStep(signoff.id,'accept')]),tokens:1};
+    }
+    if (!i.goal) return {raw:simulate(i),tokens:1};
+    assert.ok(i.statusOptions.includes('accepted'));
+    return {raw:{status:'accepted',outcome:statement('验收通过',i.milestones.sent[0],i.milestones.accept)},tokens:1};
+  }});
+  assert.equal(g.assessment.status,'accepted');
+  assert.deepEqual(g.assessment.outcome.evidence,['S10','M60']);
+});
+
+test('feedback preserves the last effective decision until requirements or acceptance change',async t=>{
+  const {plan,message}=fixture(t);
+  message(60,720,'验收通过');
+  message(61,730,'排版很漂亮',{sender:'peer'});
+  message(62,740,'需要重新核对');
+  const run=async kinds=>{
+    let options;
+    const {goals:[g]}=await studyHistory(plan([1,60,61,62].slice(0,kinds.length)),{infer:async(_,i)=>{
+      if (i.seeds) return {raw:group(i.seeds.map((id,k)=>requestStep(id,kinds[k]))),tokens:1};
+      if (!i.goal) return {raw:simulate(i),tokens:1};
+      options=i.statusOptions;
+      return {raw:{status:'accepted',outcome:statement('Confirmed',i.records.find(r=>r.type==='send').id,
+        i.goal.steps[1].id)},tokens:1};
+    }});
+    return {options,status:g.assessment.status};
+  };
+  const accepted=['request','accept','feedback'];
+  assert.equal((await run(accepted)).status,'accepted');
+  for (const kind of ['revoke','change','add','withdraw','stop','resume','conflict']) {
+    const {options,status}=await run([...accepted,kind]);
+    assert.ok(!options.includes('accepted'),kind);
+    assert.equal(status,'insufficient',kind);
+  }
+  assert.deepEqual((await run(['request','conflict','feedback'])).options,['insufficient']);
+  assert.deepEqual((await run(['request','takeover','feedback'])).options,['unmet','insufficient']);
+});
+
+test('a user finishing an omitted requirement must cite both the earlier assistant promise and the correction',async t=>{
+  const {plan,message,db}=fixture(t);
+  db.prepare('UPDATE outbox SET payload_json=? WHERE id=10').run(JSON.stringify({
+    message_id:'msg1',content:{text:'I will include the public link in the guide.'},
+  }));
   message(60,720,'Merged after I fixed the link myself.',{sender:'reviewer'});
-  const run=(status,cite=true)=>studyHistory(plan([1,60]),{infer:async(_,i)=>{
+  const run=(status,skip)=>studyHistory(plan([1,60]),{infer:async(_,i)=>{
     if (i.seeds) return {raw:group([requestStep(i.seeds[0]),requestStep(i.seeds[1],'takeover')]),tokens:1};
     if (!i.goal) return {raw:simulate(i),tokens:1};
     const [request,fix]=i.goal.steps;
     assert.equal(i.milestones.takeover,fix.id);
     assert.deepEqual(historyFormat(i).schema.properties.status.enum,['unmet','insufficient']);
-    const refs=[request.id,...i.milestones.sent];
-    if (cite) refs.push(fix.id);
+    const refs=[request.id];
+    if (skip!=='promise') refs.push(...i.milestones.sent);
+    if (skip!=='correction') refs.push(fix.id);
     return {raw:{status,outcome:statement('The reviewer fixed it',...refs)},tokens:1};
   }});
   assert.equal((await run('unmet')).goals[0].assessment.status,'unmet');
-  assert.equal((await run('unmet',false)).goals[0].assessment.status,'insufficient');
+  for (const skip of ['promise','correction']) {
+    assert.equal((await run('unmet',skip)).goals[0].assessment.status,'insufficient');
+  }
   for (const status of ['sent','accepted']) {
     assert.equal((await run(status)).goals[0].assessment.status,'insufficient');
+  }
+});
+
+test('a system notice or a later assistant reply cannot establish an earlier promise',async t=>{
+  const {plan,message,db}=fixture(t);
+  message(60,720,'I had to finish it myself.');
+  db.exec(`
+    ALTER TABLE outbox ADD COLUMN caller;
+    UPDATE outbox SET caller='daemon',payload_json='{"message_id":"msg1","content":{"text":"Service notice"}}' WHERE id=10;
+    INSERT INTO outbox VALUES(14,1,'message.reply','SENT',800,780,800,
+      '{"message_id":"msg1","content":{"text":"I will check."}}','lark','room','conv-red','out-ack','agent');
+  `);
+  const {goals:[goal]}=await studyHistory(plan([1,60]),{infer:async(_,i)=>{
+    if (i.seeds) return {raw:group([requestStep(i.seeds[0]),requestStep(i.seeds[1],'takeover')]),tokens:1};
+    if (!i.goal) return {raw:simulate(i),tokens:1};
+    assert.deepEqual(i.statusOptions,['insufficient']);
+    const notice=i.records.find(r=>r.role==='daemon');
+    assert.equal(notice.text,'Service notice');
+    assert.ok(!i.milestones.sent.includes(notice.id));
+    return {raw:{status:'unmet',outcome:statement('Unsupported claim',notice.id,i.milestones.takeover)},tokens:1};
+  }});
+  assert.equal(goal.assessment.status,'insufficient');
+  assert.ok(!goal.checks.some(c=>c.id==='S10'));
+  assert.match(factLabel(goal.rows.find(r=>r.id==='S10')),new RegExp(translate('系统通知')));
+});
+
+test('progress is retrospective evidence even before a Router receipt and does not end execution',async t=>{
+  const {plan,db}=fixture(t);
+  db.exec(`
+    INSERT INTO task_reports VALUES(5,'t1',1,'progress','Reviewing the document',NULL,190);
+    INSERT INTO outbox VALUES(14,1,'message.reply','SENT',196,195,196,
+      '{"message_id":"msg1","content":{"text":"I will check."}}','lark','room','conv-red','out-ack');
+  `);
+  const run=async end=>{
+    let reply,options;
+    const {goals:[g]}=await studyHistory(plan([1],{end}),{infer:async(prompt,i)=>{
+      if (i.action && i.records.at(-1).type==='send') {
+        reply=i;
+        assert.match(prompt,/不能.*Router 已/);
+      }
+      if (!i.goal) return {raw:simulate(i),tokens:1};
+      options=i.statusOptions;
+      const work=i.records.find(r=>r.type==='work');
+      return {raw:{status:'ongoing',outcome:statement('Working on it',work.id)},tokens:1};
+    }});
+    return {reply,options,status:g.assessment.status};
+  };
+  assert.equal((await run(190)).status,'ongoing');
+  const {reply,options,status}=await run(200);
+  assert.ok(options.includes('ongoing'));
+  assert.equal(status,'ongoing');
+  const progress=reply.records.find(r=>r.type==='report' && r.state==='progress');
+  assert.equal(progress.text,'Reviewing the document');
+  assert.ok(!reply.confirmedRead.includes(progress.id));
+  for (const state of ['done','failed','dropped','blocked','needs_user']) {
+    db.prepare("UPDATE task_reports SET state=? WHERE id=5").run(state);
+    assert.ok(!(await run(200)).options.includes('ongoing'),state);
   }
 });
 
@@ -963,9 +1072,31 @@ test('reject invented references, a bot signing off and references to a later ev
   const bad=async(p,wrong)=>assert.rejects(studyHistory(p,{infer:async(_,input)=>({raw:wrong(input),tokens:1})}),/invalid_assessment/);
   await bad(plan(),()=>group([requestStep('M99999')]));
   await bad(plan([7]),i=>group([requestStep(i.seeds[0],'accept')]));
+  await bad(plan([7]),i=>group([requestStep(i.seeds[0],'revoke')]));
   await bad(plan([7]),i=>group([requestStep(i.seeds[0],'takeover')]));
   await bad(plan(),i=>i.action?vote(i,'E99999'):simulate(i));
   await bad(plan(),i=>i.goal?{status:'insufficient',outcome:statement('Invalid','E99999')}:simulate(i));
+});
+
+test('task history preserves a mention after a quoted reply and recognises Lark app senders',async t=>{
+  const {plan,activity,message}=fixture(t);
+  message(61,710,'Please check',{parent:'msg1',sender:'peer'});
+  message(62,730,'Bot reply',{kind:'app',sender:'app-id'});
+  const input=formatInboundLine({chatId:'room',threadId:'red',source:'lark',chatType:'group',
+    messageId:'msg61',eventId:'evt61',senderId:'peer',createTimeMs:710,content:'Please check'},
+    null,{replyTo:{kind:'user',senderId:'author',text:'Original request'},mention:'me'});
+  activity(16,'agent.turn_started',61,715,{inboundSeqs:[61],input});
+  const p=plan([61]);
+  assert.equal(p.messages.find(m=>m.seq===61).address,'me');
+  assert.equal(p.events.find(e=>e.activity===16).direct[0].address,'me');
+  assert.equal(p.messages.find(m=>m.seq===62).actor,'bot');
+  await studyHistory(p,{infer:async(_,i)=>{
+    if (i.dialogue) {
+      assert.equal(i.dialogue.find(r=>r.id===i.seeds[0]).address,'me');
+      assert.equal(i.dialogue.find(r=>r.text==='Bot reply').actor,'bot');
+    }
+    return {raw:simulate(i),tokens:1};
+  }});
 });
 
 // The omitted requirement never reaches a Worker. It must already be in

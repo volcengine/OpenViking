@@ -62,7 +62,8 @@ export function executionFacts(reader,source,selected,{start,end}) {
     const {text,card,body,file,title} = visibleReply(o.payload);
     const content = o.type==='send' && o.state==='SENT' ?
       {text:cleanText(text,names,card ? 2600 : 1000),card,body,file,title:title && cleanText(title,names,100)} : {};
-    const event={id:o.id,type:o.type,outbox:o.outbox,at:o.at,state:label(o.state),target:o.target,...task,...content};
+    const event={id:o.id,type:o.type,outbox:o.outbox,at:o.at,state:label(o.state),target:o.target,
+      ...(o.system && {role:'daemon'}),...task,...content};
     // A quoted reply may supply context for several later messages. Do not
     // turn those references into extra recipients when merging the event.
     if (contextOnly) {
