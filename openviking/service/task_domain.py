@@ -116,12 +116,36 @@ class TaskRetentionPolicy:
         return status == "failed" and now - updated_at > self.failed_seconds
 
 
+def compile_snapshot_auth(task_type: str, auth: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Return the Compile snapshot auth retained after private-context cleanup."""
+    if task_type != "compile":
+        return {}
+    checkpoint = (auth or {}).get("compile_execution") or {}
+    snapshots = {
+        key: oid
+        for key, oid in (checkpoint.get("snapshots") or {}).items()
+        if key in ("start_snapshot", "finish_snapshot") and oid
+    }
+    return {"compile_execution": {"snapshots": snapshots}} if snapshots else {}
+
+
+def compile_task_snapshots(
+    auth: Optional[Dict[str, Any]],
+) -> tuple[Optional[str], Optional[str]]:
+    """Return the one-off Compile start and finish snapshots from a task checkpoint."""
+    checkpoint = (auth or {}).get("compile_execution") or {}
+    snapshots = checkpoint.get("snapshots") or {}
+    return snapshots.get("start_snapshot"), snapshots.get("finish_snapshot")
+
+
 @dataclass(frozen=True)
 class DeletedTask:
     task_id: str
     account_id: str
     user_id: str
     task_type: str = ""
+    start_snapshot: Optional[str] = None
+    finish_snapshot: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -591,6 +615,7 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
     # for recovery and cleanup. Both expire with the Task record.
     if task.status != TaskStatus.CANCELLED:
         task.stage = task.status.value
-        task.auth = {}
+        # One-off Compile snapshots outlive auth cleanup; task expiry reclaims them by task id.
+        task.auth = compile_snapshot_auth(task.task_type, task.auth)
     task.processing_seconds = processing_seconds(works)
     return True

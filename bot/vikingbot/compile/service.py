@@ -743,12 +743,6 @@ class BotCompileService:
         request: SanitizedCompileRequest,
         connection: dict[str, Any],
     ) -> None:
-        snapshot = (request.changes or {}).get("skill_snapshot")
-        if snapshot is not None:
-            if not isinstance(snapshot, dict) or snapshot.get("uri") != request.skill:
-                raise CompileFailure(
-                    "SKILL_INVALID", "Invalid Compile Skill snapshot", stage="agent"
-                )
         target_type = classify_uri(request.to).context_type
         session_key = SessionKey(type="compile", channel_id=task_id, chat_id=task_id)
         task_config = self.config.model_copy(

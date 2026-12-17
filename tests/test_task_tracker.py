@@ -557,6 +557,16 @@ async def test_fail_task(tracker: TaskTracker, message, public_error):
     assert not await tracker.has_running("session_commit", "s1", **owner)
 
 
+async def test_cancel_compile_target_tag_settles_queued_work(tracker: TaskTracker):
+    """Identity deletion must not wait for a tag delivery that is still queued."""
+    task = await tracker.create("compile_target_tag", **_owner_kwargs())
+    await tracker.register_work(task.task_id, "work", "CompileTargetTag", **_owner_kwargs())
+
+    cancelled = await tracker.cancel(task.task_id, **_owner_kwargs())
+
+    assert cancelled.status is TaskStatus.CANCELLED
+
+
 async def test_mark_externally_cancelled_task_without_enabling_active_cancel(
     tracker: TaskTracker,
 ):
@@ -798,6 +808,43 @@ async def test_evict_expired_completed(already_missing, monkeypatch):
     assert (await tracker.delete_expired()).deleted_count == 1
     assert await tracker.get(task.task_id, **_owner_kwargs()) is None
     assert path not in agfs.files
+
+
+async def test_completed_compile_task_keeps_oneoff_snapshots_for_expiry():
+    agfs = _FakeAgfs()
+    tracker = TaskTracker(store=PersistentTaskStore(agfs))
+    task = await tracker.create(
+        "compile",
+        auth={
+            "external_request_private": {"api_key": "secret"},
+            "compile_execution": {
+                "phase": "finished",
+                "snapshots": {
+                    "start_snapshot": "a" * 40,
+                    "finish_snapshot": "b" * 40,
+                    "skill_snapshot_id": None,
+                },
+            },
+        },
+        **_owner_kwargs(),
+    )
+    await tracker.complete(task.task_id, {"ok": True}, **_owner_kwargs())
+
+    assert await tracker.get_task_auth(task.task_id, **_owner_kwargs()) == {
+        "compile_execution": {
+            "snapshots": {"start_snapshot": "a" * 40, "finish_snapshot": "b" * 40}
+        }
+    }
+
+    path = f"/local/acme/_system/tasks/alice/{task.task_id}.json"
+    payload = json.loads(agfs.files[path])
+    payload["updated_at"] = time.time() - tracker.TTL_COMPLETED - 1
+    agfs.files[path] = json.dumps(payload).encode()
+
+    deleted = await TaskTracker(store=PersistentTaskStore(agfs)).delete_expired()
+    assert [
+        (item.start_snapshot, item.finish_snapshot) for item in deleted.deleted
+    ] == [("a" * 40, "b" * 40)]
 
 
 async def test_delete_expired_retries_after_persistent_delete_fails():

@@ -1493,6 +1493,11 @@ Changing providers does not migrate existing configurations or history. Stop
 Compile writes and migrate existing data before switching a deployment. The
 initialization scripts and SQLite startup do not upgrade pre-existing SQL tables.
 
+Before starting a newer OpenViking against a MySQL or PostgreSQL store that an
+earlier release created, apply the Compile scripts the store has not received
+yet under `openviking/service/sql/changes/`, in numeric order. Names ending in
+`_postgres.sql` are for PostgreSQL; the other Compile scripts are for MySQL.
+
 #### watch_store
 
 For durable local Watch metadata, install `openviking[sqlite]` and select

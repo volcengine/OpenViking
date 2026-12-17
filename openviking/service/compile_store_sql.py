@@ -48,6 +48,7 @@ _RUN_META = (
     "start_snapshot",
     "finish_snapshot",
     "skill_snapshot_id",
+    "noop_reason",
 )
 _CONFIG_COLUMNS = {key: (key,) for key in sorted(STATE_FIELDS)}
 _CONFIG_COLUMNS.update(
@@ -178,10 +179,11 @@ class SQLCompileStore:
     dialect: str
     dependency: str
     init_sql: str | None = None
+    snapshot_gc_table = True
 
     def __init__(self, params: dict[str, object], service_name: str) -> None:
         options = dict(params)
-        self._configs, self._runs = make_compile_tables(
+        self._configs, self._runs, self._snapshot_gc = make_compile_tables(
             options.pop("table", "ov_compile"), self.dialect
         )
         self._service_name = normalize_service_name(service_name)
@@ -225,7 +227,7 @@ class SQLCompileStore:
             await self._prepare_schema(engine)
             sessions = async_sessionmaker(engine, class_=SQLAsyncSession, expire_on_commit=False)
             async with sessions() as session:
-                for table in (self._configs, self._runs):
+                for table in (self._configs, self._runs, self._snapshot_gc):
                     await session.execute(select(*table.c).limit(0))
         except ImportError:
             await wait_sql_cleanup(cleanup())
@@ -236,7 +238,11 @@ class SQLCompileStore:
             await wait_sql_cleanup(cleanup())
             if self._is_schema_error(exc):
                 raise RuntimeError(
-                    f"Compile {self.dialect} schema is missing or incompatible; provision {self.init_sql}"
+                    f"Compile {self.dialect} schema is missing or incompatible. For a new store, "
+                    f"provision openviking/service/sql/{self.init_sql}. For a store created by an "
+                    "earlier release, apply the scripts it has not received yet under "
+                    "openviking/service/sql/changes/ in numeric order before starting this "
+                    "version; the init script does not upgrade existing tables."
                 ) from exc
             raise
         except BaseException:
@@ -357,7 +363,7 @@ class SQLCompileStore:
         return True
 
     async def delete_config(self, account_id: str, owner_user_id: str | None = None) -> None:
-        """Delete an account's configs, optionally limited to one owner, in this service."""
+        """Delete an account's configs and tombstones in this service, or one owner's configs."""
         if not account_id:
             raise ValueError("Compile account cleanup requires a non-empty account_id")
         configs, runs = self._configs, self._runs
@@ -375,6 +381,15 @@ class SQLCompileStore:
                 batch = config_ids[start : start + _PAGE_SIZE]
                 await session.execute(delete(runs).where(runs.c.config_id.in_(batch)))
                 await session.execute(delete(configs).where(configs.c.config_id.in_(batch)))
+            if owner_user_id is None:
+                # A removed account has no snapshots to reclaim; a deleted user's tombstone may.
+                tombstones = self._snapshot_gc
+                await session.execute(
+                    delete(tombstones).where(
+                        tombstones.c.service_name == self._service_name,
+                        tombstones.c.account_id == account_id,
+                    )
+                )
 
     async def list_configs(
         self,
@@ -614,6 +629,93 @@ class SQLCompileStore:
             if where is None:
                 return False
             return (await session.execute(delete(table).where(*where))).rowcount > 0
+
+    async def get_snapshot_gc(self, account_id: str, user_id: str) -> dict | None:
+        table = self._snapshot_gc
+        async with self._session() as session:
+            row = await session.execute(
+                select(table.c.payload).where(
+                    table.c.service_name == self._service_name,
+                    table.c.account_id == account_id,
+                    table.c.user_id == user_id,
+                )
+            )
+            return row.scalar_one_or_none()
+
+    async def save_snapshot_gc(self, account_id: str, user_id: str, payload: dict) -> None:
+        table = self._snapshot_gc
+        values = {
+            "service_name": self._service_name,
+            "account_id": account_id,
+            "user_id": user_id,
+            "payload": payload,
+            "updated_at": time.time(),
+        }
+        async with self._write() as session:
+            if self.dialect == "mysql":
+                from sqlalchemy.dialects.mysql import insert as dialect_insert
+
+                statement = dialect_insert(table).values(**values)
+                statement = statement.on_duplicate_key_update(
+                    payload=statement.inserted.payload,
+                    updated_at=statement.inserted.updated_at,
+                )
+            elif self.dialect == "postgresql":
+                from sqlalchemy.dialects.postgresql import insert as dialect_insert
+
+                statement = dialect_insert(table).values(**values)
+                statement = statement.on_conflict_do_update(
+                    index_elements=[
+                        table.c.service_name,
+                        table.c.account_id,
+                        table.c.user_id,
+                    ],
+                    set_={
+                        "payload": statement.excluded.payload,
+                        "updated_at": statement.excluded.updated_at,
+                    },
+                )
+            else:
+                from sqlalchemy.dialects.sqlite import insert as dialect_insert
+
+                statement = dialect_insert(table).values(**values)
+                statement = statement.on_conflict_do_update(
+                    index_elements=[
+                        table.c.service_name,
+                        table.c.account_id,
+                        table.c.user_id,
+                    ],
+                    set_={
+                        "payload": statement.excluded.payload,
+                        "updated_at": statement.excluded.updated_at,
+                    },
+                )
+            await session.execute(statement)
+
+    async def delete_snapshot_gc(self, account_id: str, user_id: str) -> None:
+        table = self._snapshot_gc
+        async with self._write() as session:
+            await session.execute(
+                delete(table).where(
+                    table.c.service_name == self._service_name,
+                    table.c.account_id == account_id,
+                    table.c.user_id == user_id,
+                )
+            )
+
+    async def iter_snapshot_gc(self, limit: int) -> list[tuple[str, str, dict]]:
+        table = self._snapshot_gc
+        async with self._session() as session:
+            rows = await session.execute(
+                select(table.c.account_id, table.c.user_id, table.c.payload)
+                .where(table.c.service_name == self._service_name)
+                .order_by(table.c.updated_at, table.c.account_id, table.c.user_id)
+                .limit(limit)
+            )
+            return [
+                (account_id, user_id, payload)
+                for account_id, user_id, payload in rows
+            ]
 
     async def _matching_run_key(self, session, key, task_id, expected):
         table = self._runs
