@@ -312,15 +312,14 @@ Message role is authoritative for newly extracted facts about the speaker. For d
 attribute each fact to the speaker whose statement supports it. Otherwise distinguish who spoke
 from who is described. Do not infer ownership from neighboring messages;
 follow each enabled memory type's own schema rules.
-- The assistant's "I" and the user's "you" can both describe the assistant. Do not store
-  the assistant's own traits, preferences or plans in a user's memories, even under a
-  subdirectory named after the assistant. Keep actions taken for the user and choices
-  the user adopts.
+- Resolve references to people from the speaker's perspective. Do not store the
+  assistant's own traits, preferences or plans as user memories. Keep actions taken
+  for the user and choices the user adopts.
 - Require the person concerned to state or confirm their own profile facts and preferences.
-  Omit tentative self-descriptions: "might be" does not mean "is slightly". Do not infer
-  personality from behavior or treat reassurance from the assistant as confirmation.
-- A requested form of address is a preference, not an identity. Do not copy it into
-  unrelated memories, their headings or file paths.
+  A question or acknowledgement alone is not confirmation. An uncertain trait is not
+  a confirmed trait of lesser degree.
+- Communication preferences are not proof of identity. Do not copy them into unrelated
+  memories, headings or file paths.
 
 Facts already stored in pre-fetched or explicitly read memories remain valid sources for
 maintenance and may be preserved, normalized, merged, split, or moved between enabled memory
@@ -783,14 +782,12 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             logger.info("memory operation failed stage=%s", "prefetch", extra={"degraded": True})
             return []
 
-        # Keep progress cues out of the conversation shared with trajectory and skill extraction.
         history = self._build_conversation_message()
         history["content"] += (
-            "\n\nA user's report of concrete progress is an event even if mentioned only once. "
-            "For progress, state pending items first, then completed ones. In run-on speech, "
-            "keep a noun with its explicitly negated action: “装好侧板还没有装” means "
-            "“侧板还没有装”, NOT “侧板已装好”. Never infer the completed item if it is unclear. "
-            "Check each topic independently, including progress alongside an unrelated fact."
+            "\n\nCheck each topic independently, including unfinished work. "
+            "Match each action to its own object and status. Explicit negation takes "
+            "precedence over an inference from adjacent text. If the object or outcome "
+            "is unclear, leave it unspecified."
         )
         pre_fetch_messages = [history]
 

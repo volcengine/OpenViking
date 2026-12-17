@@ -5,13 +5,10 @@ description: |
   Each preference should be about a specific topic (not generic).
   Topics can be: code style, communication style, tools, workflow, food, commute, etc.
   Store different topics as separate memory files; do not mix unrelated preferences.
-  A single command does not establish a reusable preference. Keep explicit habits
-  and standing instructions, not one-off requests.
-  Keep independently revocable instructions separate, e.g. how to present answers
-  vs. how to interpret the user's statements. Withdrawing one does not revoke the other.
-  "Call me X" is a communication preference, not proof of a name. Store X only in
-  the body under a stable topic such as "form of address". Update that same preference
-  when the requested address changes.
+  Distinguish one-time requests from reusable preferences. An explicit standing
+  instruction qualifies even when stated only once. Keep independently changeable
+  choices separate. Store the chosen value in the body, not the topic or owner.
+  Treat a preferred form of address as a preference, distinct from a confirmed name.
 directory: "viking://user/{{ user_space }}/memories/preferences"
 filename_template: "{{ user|lower }}/{{ topic|lower }}.md"
 directory_maintenance:
@@ -49,8 +46,7 @@ fields:
   - name: user
     type: string
     description: |
-      Stable username for the preference owner. Reuse the existing owner key or
-      the speaker's stable ID, not a requested form of address.
+      Stable username for the preference owner. Reuse the existing owner key or speaker's stable ID.
     merge_op: immutable
 
   - name: topic

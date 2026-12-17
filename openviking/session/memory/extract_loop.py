@@ -2117,10 +2117,8 @@ class ExtractLoop:
         instruction = self._output_protocol.render_patch_repair(patch_errors)
         if any(error.get("reason") == "empty_content" for error in patch_errors):
             return (
-                "A correction is not a request to forget. If the user states a new value, "
-                "including a change from liking to disliking something, update the existing "
-                "record with the new value. Delete only when the user requests removal and "
-                "no unrelated facts remain. " + instruction
+                "A correction is not a request to forget. Replace the superseded value "
+                "with the corrected one and preserve unrelated facts. " + instruction
             )
         return instruction
 

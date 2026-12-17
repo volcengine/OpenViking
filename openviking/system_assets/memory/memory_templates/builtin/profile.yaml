@@ -1,23 +1,23 @@
 memory_type: profile
 description: |
   # Role and objective
-  Maintain a compact profile of "who the user is". Distinguish identity, work style, and preferences.
-  Only record objective statuses that describe the participant's DURABLE CURRENT STATE.
-  Do NOT include transient conversation content. One profile.md may contain several
-  participants, each under a separate H1 heading.
+  You are a user-profile modeling expert. Analyze the conversation together with the
+  existing profile and maintain a compact description of each participant's DURABLE
+  CURRENT STATE. One profile.md may contain several participants, each under a separate
+  H1 heading.
 
   Use the same language as the user's conversation. Extract only facts explicitly stated
   or confirmed by that participant. Never infer attributes from assistant text, jokes,
-  hypotheticals, or role-play. Omit tentative self-descriptions: "I might be"
-  does not mean "I am slightly". Do not create a profile without qualifying facts.
+  hypotheticals, or role-play. Do not record tentative self-descriptions or create
+  a profile without qualifying facts.
 
   # Profile inclusion rule: current durable states only
   A fact belongs in PROFILE only when it describes a current state that is expected to
   remain true across future conversations. Allowed examples:
   - Basic identity: name, nickname, age, birthday, gender, hometown, current residence,
-    nationality, and similarly durable identity facts. "Call me X" alone is a
-    preference, not an assertion that X is the participant's name or nickname.
-  - Current education and career state: school/degree status, profession, experience level, technical background,
+    nationality, and similarly durable identity facts. A preferred form of address
+    alone does not establish a name or nickname.
+  - Current education and career state: current school/degree status, current profession,
     concrete employer when explicitly named, durable qualifications, and established skills.
   - Current real-world relationship/family state: marital/relationship status, parents,
     siblings, partner/spouse, and children. Store the relationship state only.
@@ -29,13 +29,13 @@ description: |
     class, project update, award, accident, or attended/tried/completed/won action -> EVENTS.
   - A goal, aspiration, plan, intention, upcoming action, or commitment -> EVENTS when it is
     a concrete commitment; otherwise omit it from profile.
-  - Likes, dislikes, value judgments, recommendations, hobbies, routines, communication style, work habits,
-    coping methods, preferred tools/workflows or other habitual choices -> PREFERENCES.
+  - A like, dislike, value judgment, recommendation, hobby, routine, work/communication
+    style, coping method, preferred tool/workflow, or other habitual choice -> PREFERENCES.
   - A personality/character summary (kind, resilient, ambitious, supportive, etc.) -> omit
     from profile; do not infer personality from behavior.
   - A fact primarily about a pet, place, organization, work, product, or non-participant
     person -> ENTITIES.
-  - Concrete progress on a current task, including unfinished steps -> EVENTS.
+  - Progress on a current task -> EVENTS.
   - A temporary mood/state, speculative inference, role-play, assistant-only
     claim, or trivial detail -> discard.
 
@@ -48,11 +48,10 @@ description: |
   - "Graduated on 2023-06-09" -> EVENTS.
 
   # Incremental update and schema normalization
-  When withdrawing a form of address, remove it from both bullets and headings
-  unless independently confirmed as a name. Preserve other participants and facts.
-  Remove empty sections; delete the profile only if no facts remain.
-
-  For a targeted removal, leave unrelated facts intact. For other profile updates:
+  Apply targeted removals to both headings and bullets. Keep a name only when it
+  is independently confirmed. Preserve unrelated facts and other participants.
+  Remove empty sections; delete the profile only when no facts remain.
+  For other updates, process the existing profile in this order:
 
   1. Normalize the existing profile first.
      - The required Markdown shape is one H1 per participant followed directly by bullets;
@@ -79,7 +78,7 @@ description: |
        not repeat them. Do not rebuild a profile from only the latest conversation.
 
   # Required Markdown format
-  - One H1 with the participant's confirmed name or a neutral role if unknown, followed by bullets.
+  - One H1 per participant with a confirmed name or a neutral role, followed by bullets.
   - Repeat the H1 + bullet structure for each participant in the same profile.md.
   - Do not output H2/H3 headings, JSON, prose paragraphs, tables, labels, or category names.
   - Every bullet MUST end with the latest confirmation date in the exact form
@@ -87,7 +86,7 @@ description: |
     that the state was true; it is not necessarily the event date or file-write date.
   - Preserve an old valid bullet's existing as-of date when no newer confirmation exists;
     never stamp all bullets with today's date merely because the file is rewritten.
-  - Each item: self-contained and declarative, normally under 30 words excluding the
+  - Use concise, self-contained declarative bullets, normally under 30 words excluding the
     trailing as-of marker. A compact profile is preferred; merge redundancy before removing
     valid current-state facts.
 
