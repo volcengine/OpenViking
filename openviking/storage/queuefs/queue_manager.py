@@ -92,7 +92,13 @@ class QueueManager:
 
     # Standard queue names
     EMBEDDING = "Embedding"
+    # Session-commit memory vectorization gets its own worker for the same
+    # reason as Semantic-Interactive.
+    EMBEDDING_INTERACTIVE = "Embedding-Interactive"
     SEMANTIC = "Semantic"
+    # Session-commit memory semantics get a dedicated worker so bulk ingestion
+    # cannot hold interactive commits behind a large resource backlog.
+    SEMANTIC_INTERACTIVE = "Semantic-Interactive"
     # Keep the on-disk name stable so pre-upgrade jobs remain recoverable.
     EXTERNAL_PARSE = "ExternalParse"
     ADD_RESOURCE = "AddResource"
@@ -141,6 +147,7 @@ class QueueManager:
         self._embedding_worker_stopped = threading.Event()
         self._poll_interval = 0.2
         self.semantic_processor: Optional[SemanticProcessor] = None
+        self.semantic_interactive_processor: Optional[SemanticProcessor] = None
         self._vlm_resolver: Optional["VLMResolver"] = None
         self._runtime_config_manager: Any = None
         # Import at composition time to avoid a service <-> queue package cycle.
@@ -162,7 +169,9 @@ class QueueManager:
         """Start QueueManager workers."""
         if self._started:
             return
-        if self.SEMANTIC in self._queues and self._vlm_resolver is None:
+        if (
+            self.SEMANTIC in self._queues or self.SEMANTIC_INTERACTIVE in self._queues
+        ) and self._vlm_resolver is None:
             raise RuntimeError("QueueManager requires a VLM resolver before semantic workers start")
 
         self._started = True
@@ -208,6 +217,10 @@ class QueueManager:
         """
         Setup standard queues (Embedding and Semantic) with their handlers.
 
+        Session-commit memory refreshes are routed to Semantic-Interactive by
+        their message metadata, so they get a dedicated worker without changing
+        the persisted names of existing queues.
+
         Args:
             vector_store: Vector store instance for handlers to write results.
             start: Whether to start worker threads immediately (default True).
@@ -228,6 +241,13 @@ class QueueManager:
         )
         logger.info("Embedding queue initialized with TextEmbeddingHandler")
 
+        self.get_queue(
+            self.EMBEDDING_INTERACTIVE,
+            dequeue_handler=embedding_handler,
+            allow_create=True,
+        )
+        logger.info("Interactive embedding queue initialized with TextEmbeddingHandler")
+
         # Semantic Queue
         semantic_processor = SemanticProcessor(
             write_embedding=embedding_handler.write_embedding,
@@ -243,7 +263,22 @@ class QueueManager:
         )
         logger.info("Semantic queue initialized with SemanticProcessor")
 
+        semantic_interactive_processor = SemanticProcessor(
+            write_embedding=embedding_handler.write_embedding,
+            max_concurrent_llm=self._max_concurrent_semantic,
+            embedding_worker_stopped=self._embedding_worker_stopped.is_set,
+            vlm_resolver=self._vlm_resolver,
+            runtime_config_manager=self._runtime_config_manager,
+        )
+        self.get_queue(
+            self.SEMANTIC_INTERACTIVE,
+            dequeue_handler=semantic_interactive_processor,
+            allow_create=True,
+        )
+        logger.info("Interactive semantic queue initialized with SemanticProcessor")
+
         self.semantic_processor = semantic_processor
+        self.semantic_interactive_processor = semantic_interactive_processor
         if start:
             self.start()
 
@@ -252,6 +287,10 @@ class QueueManager:
         if self._started:
             raise RuntimeError("Cannot replace configuration after queue workers start")
         self._runtime_config_manager = manager
+        if self.semantic_processor is not None:
+            self.semantic_processor.set_runtime_config_manager(manager)
+        if self.semantic_interactive_processor is not None:
+            self.semantic_interactive_processor.set_runtime_config_manager(manager)
 
     def set_vlm_resolver(self, resolver: "VLMResolver") -> None:
         """Bind the owning service's resolver before queue workers start."""
@@ -260,6 +299,8 @@ class QueueManager:
         self._vlm_resolver = resolver
         if self.semantic_processor is not None:
             self.semantic_processor.set_vlm_resolver(resolver)
+        if self.semantic_interactive_processor is not None:
+            self.semantic_interactive_processor.set_vlm_resolver(resolver)
 
     def _start_queue_worker(self, queue: NamedQueue) -> None:
         """Start a dedicated worker thread for a queue if not already running."""
@@ -287,7 +328,7 @@ class QueueManager:
             return 1
         if queue_name == self.COMPILE_TARGET_TAG:
             return 2
-        if queue_name == self.EMBEDDING:
+        if queue_name in {self.EMBEDDING, self.EMBEDDING_INTERACTIVE}:
             return self._max_concurrent_embedding
         if queue_name == self.EXTERNAL_PARSE:
             return self._max_concurrent_external_parse
@@ -483,7 +524,7 @@ class QueueManager:
         if name not in self._queues:
             if not allow_create:
                 raise RuntimeError(f"Queue {name} does not exist and allow_create is False")
-            if name == self.EMBEDDING:
+            if name in {self.EMBEDDING, self.EMBEDDING_INTERACTIVE}:
                 self._queues[name] = EmbeddingQueue(
                     self._agfs,
                     self.mount_point,
@@ -491,7 +532,7 @@ class QueueManager:
                     dequeue_handler=dequeue_handler,
                     middlewares=self._middlewares,
                 )
-            elif name == self.SEMANTIC:
+            elif name in {self.SEMANTIC, self.SEMANTIC_INTERACTIVE}:
                 self._queues[name] = SemanticQueue(
                     self._agfs,
                     self.mount_point,

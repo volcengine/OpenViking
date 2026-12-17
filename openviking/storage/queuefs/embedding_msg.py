@@ -106,6 +106,7 @@ class EmbeddingMsg:
     failure_requeue_count: int = 0
     source_type: str = ""
     dashboard_source_type: str = ""
+    interactive: bool = False
 
     def __init__(
         self,
@@ -125,6 +126,7 @@ class EmbeddingMsg:
         *,
         payload: EmbeddingPayload | None = None,
         dashboard_source_type: str = "",
+        interactive: bool = False,
     ) -> None:
         self.id = str(uuid4())
         self.telemetry_id = telemetry_id
@@ -134,6 +136,7 @@ class EmbeddingMsg:
         self.failure_requeue_count = max(int(failure_requeue_count or 0), 0)
         self.source_type = str(source_type or "")
         self.dashboard_source_type = str(dashboard_source_type or "")
+        self.interactive = bool(interactive)
         self.action = IndexAction(action)
         if payload is not None:
             if any(
@@ -352,6 +355,8 @@ class EmbeddingMsg:
             data["source_type"] = self.source_type
         if self.dashboard_source_type:
             data["dashboard_source_type"] = self.dashboard_source_type
+        if self.interactive:
+            data["interactive"] = True
         return data
 
     def to_json(self) -> str:
@@ -438,6 +443,7 @@ class EmbeddingMsg:
             )
         obj.id = str(data.get("id") or obj.id)
         obj.dashboard_source_type = str(data.get("dashboard_source_type") or "")
+        obj.interactive = bool(data.get("interactive", False))
         return obj
 
     @classmethod

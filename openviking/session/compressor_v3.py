@@ -321,10 +321,13 @@ class SessionCompressorV3:
             isolation_handler=isolation_handler,
         )
 
-    def _get_or_create_updater(self, registry, transaction_handle=None) -> MemoryUpdater:
+    def _get_or_create_updater(
+        self, registry, transaction_handle=None, *, interactive: bool = False
+    ) -> MemoryUpdater:
         return MemoryUpdater(
             registry=registry,
             vikingdb=self.vikingdb,
+            interactive=interactive,
         )
 
     async def _build_memory_diff(
@@ -696,7 +699,7 @@ class SessionCompressorV3:
             delete_file_contents=[],
             errors=[],
         )
-        updater = self._get_or_create_updater(registry, transaction_handle=None)
+        updater = self._get_or_create_updater(registry, transaction_handle=None, interactive=True)
         result = await updater.apply_operations(
             operations,
             ctx,

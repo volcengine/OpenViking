@@ -26,6 +26,7 @@ from openviking.message import Message
 from openviking.message.part import ImagePart, Part, TextPart
 from openviking.pyagfs.exceptions import AGFSConnectionError, AGFSIoError, AGFSTimeoutError
 from openviking.server.identity import RequestContext
+from openviking.service.task_work_index import is_session_commit_task_context
 from openviking.session.memory.agent_file import is_static_agent_memory
 from openviking.session.memory.dataclass import (
     MemoryFile,
@@ -931,12 +932,15 @@ class MemoryUpdater:
         registry: Optional[MemoryTypeRegistry] = None,
         vikingdb=None,
         transaction_handle: Any = None,
+        *,
+        interactive: bool = False,
     ):
         """Create a memory updater with an optional pathlock transaction handle."""
         self._viking_fs = None
         self._registry = registry
         self._vikingdb = vikingdb
         self._transaction_handle = transaction_handle
+        self._interactive = bool(interactive or is_session_commit_task_context())
 
     def _get_viking_fs(self):
         """Get or create VikingFS instance."""
@@ -1417,7 +1421,12 @@ class MemoryUpdater:
             directory = uri.rsplit("/", 1)[0]
             directories[directory] = directories.get(directory, 0) + 1
         for directory, count in directories.items():
-            await enqueue_directory_refresh(directory, count, ctx=ctx)
+            await enqueue_directory_refresh(
+                directory,
+                count,
+                ctx=ctx,
+                **({"interactive": True} if self._interactive else {}),
+            )
 
     async def _invalid_replacement_sources(
         self,
@@ -2512,6 +2521,7 @@ class MemoryUpdater:
                 # Convert to embedding msg and enqueue
                 embedding_msg = EmbeddingMsgConverter.from_context(memory_context)
                 if embedding_msg:
+                    embedding_msg.interactive = self._interactive
                     from openviking.utils.embedding_utils import _apply_file_info, _stat_source
 
                     source_stat = await _stat_source(uri, viking_fs, ctx)

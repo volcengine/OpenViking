@@ -161,7 +161,7 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
                     await self._persist_result(metadata, result)
                     return result
                 if started.code is StoreOperationCode.ALREADY_TERMINAL:
-                    if ctx.queue in ("Semantic", "ContentWrite"):
+                    if ctx.queue in ("Semantic", "Semantic-Interactive", "ContentWrite"):
                         result = await ctx.cancel()
                         if result.outcome is ProcessOutcome.RETRY:
                             return result

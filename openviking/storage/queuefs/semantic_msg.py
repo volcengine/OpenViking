@@ -41,6 +41,10 @@ class SemanticMsg:
                    When False, only the specified directory will be processed.
         propagate_to_parent: Whether a completed directory refresh may enqueue
                    a freshness refresh for its parent.
+        interactive: Whether this work came from an interactive session commit.
+                   Interactive messages are routed to the dedicated
+                   Semantic-Interactive queue and keep that lane through parent
+                   refreshes and retries.
     """
 
     id: str  # UUID
@@ -87,6 +91,9 @@ class SemanticMsg:
     file_ingest_options: Dict[str, IngestOptions] = field(default_factory=dict)
     plan: Optional[SemanticPlan] = None
     dashboard_source_type: str = ""
+    # Session-commit memory work must not queue behind bulk ingestion. Keep the
+    # flag on the message so parent refreshes and retries stay in the same lane.
+    interactive: bool = False
 
     def __init__(
         self,
@@ -125,6 +132,7 @@ class SemanticMsg:
         failure_requeue_count: int = 0,
         lock_handoff_retry: int = 0,
         dashboard_source_type: str = "",
+        interactive: bool = False,
     ):
         self.id = str(uuid4())
         self.timestamp = int(datetime.now().timestamp())
@@ -156,6 +164,7 @@ class SemanticMsg:
         self.source = dict(source) if source else None
         self.generation_trigger = generation_trigger
         self.dashboard_source_type = str(dashboard_source_type or "")
+        self.interactive = bool(interactive)
         self.aggregate_directory = bool(aggregate_directory)
         self.propagate_to_parent = bool(propagate_to_parent)
         self.copy_source_uri = copy_source_uri
@@ -234,6 +243,7 @@ class SemanticMsg:
             target_uri=data.get("target_uri", ""),
             lock_handoff=data.get("lock_handoff"),
             lock_handoff_retry=data.get("lock_handoff_retry", 0),
+            interactive=bool(data.get("interactive", False)),
             is_code_repo=data.get("is_code_repo", False),
             ingest_options=(
                 data.get("ingest_options")

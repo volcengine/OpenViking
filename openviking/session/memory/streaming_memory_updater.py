@@ -321,7 +321,7 @@ class StreamingMemoryUpdater:
                         )
                         errors += 1
                 if pruned:
-                    await enqueue_directory_refresh(root, 1, ctx=ctx)
+                    await enqueue_directory_refresh(root, 1, ctx=ctx, interactive=True)
                 status = ("renamed" if rename else "merged") if pruned else "partial"
             reports.append(
                 {
@@ -692,6 +692,7 @@ class StreamingMemoryUpdater:
                     registry=request.memory_registry or self.registry,
                     vikingdb=self.vikingdb,
                     transaction_handle=lease,
+                    interactive=True,
                 )
                 return await updater.apply_operations(
                     operations,
