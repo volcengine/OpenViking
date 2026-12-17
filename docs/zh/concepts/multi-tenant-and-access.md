@@ -115,6 +115,7 @@ effective(node) = direct(node) + (acl_mode(node) == "restricted" ? empty : inher
 
 - [Viking URI](viking-uri.md) — 账号、用户、Peer 与共享区规范路径
 - [身份认证指南](../operate/security/authentication.md) — 配置 `api_key`、`trusted` 模式、账号与密钥管理
-- [访问控制指南](../operate/security/access-control.md) — 管理用户组、目录授权与受限边界
+- [租户、用户与 Peer 隔离](../features/tenancy-and-peers.md) — 管理账号、用户、角色与 Peer 作用域
+- [访问控制指南](../features/access-control.md) — 管理用户组、目录授权与受限边界
 - [管理与 ACL API](../reference/api/acl.md) — HTTP、SDK 与 CLI 完整接口
 - [安全与隐私](security-and-privacy.md) — 多租户下的静态加密与隐私脱敏机制

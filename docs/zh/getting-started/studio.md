@@ -60,7 +60,7 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 | **请求日志 / 监控** | 排查调用失败、查看队列、模型和存储状态 | [监控与观测](../operate/observability/monitoring.md) |
 | **网关** | 管理上游模型、上下文策略与网关密钥 | [在 Studio 中管理网关](../agents/gateway/studio-management.md) |
 
-页面可见功能与数据范围受服务端配置和身份权限控制，详见[访问控制](../operate/security/access-control.md)。
+页面可见功能与数据范围受服务端配置和身份权限控制，详见[访问控制](../features/access-control.md)。
 
 ## 常见问题
 

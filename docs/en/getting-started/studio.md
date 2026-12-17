@@ -60,7 +60,7 @@ Once a task shows **Completed**, return to **Filesystem** and **Retrieval** to v
 | **Request Logs / Monitoring** | Inspect requests, queue health, models, and storage status | [Monitoring](../operate/observability/monitoring.md) |
 | **Gateway** | Manage model upstreams, context profiles, and gateway keys | [Studio Management](../agents/gateway/studio-management.md) |
 
-Visible pages and data scopes depend on server configuration and your identity permissions (see [Access Control](../operate/security/access-control.md)).
+Visible pages and data scopes depend on server configuration and your identity permissions (see [Access Control](../features/access-control.md)).
 
 ## Troubleshooting
 

@@ -1,5 +1,5 @@
 ---
-description: 记录并提交会话、查看提取出的记忆、在新会话中跨对话复用背景，以及了解 Working Memory 默认关闭后的行为与显式开启方式。
+description: 记录并提交会话、管理 User 与 Peer 记忆作用域、通过 Agent Evolution 追踪经验复用、检查 memory_diff.json 审计记录，以及按需开启 Working Memory。
 ---
 
 # 记忆与会话
@@ -90,6 +90,44 @@ ov chat --session cape-docs-c -m "17 加 25 等于多少？"
 | 已召回但回答未使用 | 检查工具返回与提示词，要求 Agent 依据召回记忆修订回答 |
 
 体验结束后，可根据 `memory_diff.json` 在 Studio 中定位并清理演示记忆（若本次更新了已有记忆，先确认内容再修改或删除）。
+
+## User 与 Peer 记忆作用域
+
+OpenViking 的记忆按两级作用域隔离（账号与用户隔离模型详见[租户、用户与 Peer 隔离](tenancy-and-peers.md)）：
+
+| 作用域 | 存储路径 | 用途 |
+| --- | --- | --- |
+| **用户记忆（Self）** | `viking://~/memories/...`（展开为 `viking://user/{user_id}/memories/...`） | 当前认证用户自身的画像、偏好、实体、事件与经验 |
+| **Peer 记忆** | `viking://~/peers/{peer_id}/memories/...` | 同一用户下针对特定稳定协作对象（如外部联系人、评审 Agent、子项目角色）的独立记忆 |
+
+为特定 Peer 记录并提取记忆时，在会话策略中启用 `peer` 提取，并在消息上携带 `--peer-id`：
+
+```bash
+curl -sS -X POST "$OV_URL/api/v1/sessions" \
+  -H "X-API-Key: $ALICE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"session_id":"peer-review-a","auto_commit_policy":null,"memory_policy":{"self":{"enabled":false},"peer":{"enabled":true},"memory_types":["preferences"]}}'
+
+ov session add-message peer-review-a --role user --peer-id review-agent \
+  --content "评审建议请按问题、影响、建议三列表格整理。"
+ov session commit peer-review-a
+```
+
+后续检索或浏览时，可通过 `--actor-peer-id <peer_id>` 将该请求的 Peer 视图限定到单个对象（访问其他 Peer 将被拒绝；用户自身记忆与共享资料仍按原权限可见）。
+
+## 通过 Agent Evolution 追踪经验复用
+
+当会话策略启用 `experiences`（且 `agent_evolution.enabled` 开启）并产出至少一个任务案例（`case`）时，系统会自动沉淀可复用的**经验记忆（Experience）**（`viking://~/memories/experiences/...`）与任务**轨迹（Trajectory）**。
+
+通过 HTTP Agent Evolution 接口（参数详见[记忆与 Agent 进化 API](../reference/api/memory.md)）可追踪某条经验被显式读取后的应用轨迹与结果分布：
+
+- `GET /api/v1/agent-evolution/experiences/trajectories?experience_uri=...`：分页列出当前用户空间中成功读取该经验的轨迹（支持 UTC `start_date` / `end_date` 过滤）。
+- `GET /api/v1/agent-evolution/experiences/outcomes?experience_uri=...`：按 `success`、`failure`、`partial`、`unknown`、`unfinished` 五类统计结果分布。
+
+关键边界：
+- 仅当插件通过会话 `add-message` 记录了一次成功的 OpenViking `read`，且该次 `session commit` 产出轨迹时才会建立关联；Hook 自动召回**不计入**显式读取。
+- 读取关联只表示轨迹曾读过该经验，并不证明 Agent 一定遵循了它或结果由它导致。
+- 旧版本创建且尚未重建索引的轨迹不含结果标签，不会计入结果分布统计。
 
 ## 存储结构与审计记录（`memory_diff.json`）
 

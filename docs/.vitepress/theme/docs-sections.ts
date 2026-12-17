@@ -54,25 +54,35 @@ export const sections: DocSection[] = [
   },
   {
     id: 'features', en: 'Features', zh: '核心功能',
-    enNote: 'Explore context modules, retrieval, compilation, snapshots, and migration.',
-    zhNote: '深入了解上下文模块、检索与定制、快照与版本迁移等核心功能。',
+    enNote: 'Explore context types, filesystem, retrieval, compilation, tenancy, access control, and privacy.',
+    zhNote: '深入了解五类上下文、文件系统、检索、上下文编译、多租户权限与隐私管理等核心功能。',
     entry: 'features/resources', aliases: ['guides', 'build', 'context-compilation'],
     groups: [
-      g('Context modules', '上下文模块', [
+      g('Context types', '上下文类型', [
         p('features/resources'),
         p('features/memory-and-sessions'),
         p('features/skills'),
         p('features/live-context'),
         p('features/rules')
       ]),
-      g('Retrieval and customization', '检索与定制', [
-        p('features/retrieval'),
-        p('features/context-compilation'),
-        p('features/prompts')
-      ]),
-      g('Versions and migration', '版本与迁移', [
+      g('Filesystem and data', '文件系统与数据', [
+        p('features/filesystem'),
         p('features/snapshots'),
         p('features/ovpack')
+      ]),
+      g('Retrieval and evaluation', '检索与评估', [
+        p('features/retrieval')
+      ]),
+      g('Context compilation', '上下文编译', [
+        p('features/context-compilation')
+      ]),
+      g('Tenancy, access, and privacy', '多租户、权限与隐私', [
+        p('features/tenancy-and-peers'),
+        p('features/access-control'),
+        p('features/privacy')
+      ]),
+      g('Templates', '模板自定义', [
+        p('features/prompts')
       ])
     ]
   },
@@ -160,11 +170,12 @@ export const sections: DocSection[] = [
         p('operate/deployment/cloud-providers'),
         p('operate/deployment/upgrade')
       ]),
-      g('Security and access', '安全与权限', [
+      g('Security and authentication', '安全与认证', [
         p('operate/security/authentication'),
-        p('operate/security/access-control'),
         p('operate/security/oauth'),
-        p('operate/security/encryption-and-proxy')
+        p('operate/security/encryption-and-proxy'),
+        reference('features/tenancy-and-peers', 'Tenants, users, and peers', '租户、用户与 Peer 隔离'),
+        reference('features/access-control', 'Access control and sharing', '访问控制与知识共享')
       ]),
       g('Storage and backup', '存储与备份', [
         p('operate/storage/vector-backends'),

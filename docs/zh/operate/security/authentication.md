@@ -1,10 +1,10 @@
 ---
-description: 配置 OpenViking 认证模式（API Key、OIDC、LDAP、Trusted、Dev），管理账号、用户、角色与 Peer 作用域，或注册自定义认证插件。
+description: 配置 OpenViking 服务端认证模式（API Key、OIDC、LDAP、Trusted、Dev）或注册自定义认证插件。
 ---
 
-# 身份认证与租户管理
+# 身份认证配置
 
-OpenViking Server 负责验证调用方凭据，并将每个请求解析为租户身份（`account_id`、`user_id`、`role`）。大多数自建部署推荐使用 API Key 模式；已有企业 SSO 或目录服务时可选 OIDC / LDAP；位于可信网关之后时可选 Trusted 模式。
+OpenViking Server 负责验证调用方凭据，并将每个请求解析为租户身份（`account_id`、`user_id`、`role`）。大多数自建部署推荐使用 API Key 模式；已有企业 SSO 或目录服务时可选 OIDC / LDAP；位于可信网关之后时可选 Trusted 模式。账号、用户、角色与 Peer 隔离用法见[租户、用户与 Peer 隔离](../../features/tenancy-and-peers.md)。
 
 ## 认证模式总览
 
@@ -113,30 +113,7 @@ ov ls viking://~/                         # 解析到 viking://user/alice/
 ov --sudo admin list-accounts             # 使用 root_api_key（仅支持 admin、system、reindex）
 ```
 
-Alice 无法读取 `viking://user/bob/...`，其他账号（如 `beta`）也无法访问 `acme` 的 `viking://resources/...`。
-
-## 用户下的 Peer 作用域隔离
-
-Peer 用于在同一用户空间内组织特定协作对象（如 `review-agent`）的资料与记忆（`viking://user/alice/peers/review-agent/`）。`peer_id` 应保持为不含 `/` 的稳定单段标识。
-
-- **请求级视图限定（`actor_peer_id`）：** 将本次请求可访问的 Peer 集合限制到指定对象（访问其他 Peer 将被拒绝；用户自身记忆与共享资料仍按原权限可见）：
-  ```bash
-  ov --actor-peer-id review-agent ls viking://~/peers
-  ov --actor-peer-id review-agent find "评审建议使用什么格式？" --uri viking://~/peers/review-agent/resources
-  ```
-- **消息级 Peer 记忆（`peer_id`）：** 创建启用 Peer 提取策略的会话，并在写入消息时附带 `--peer-id`：
-  ```bash
-  curl -sS -X POST "$OV_URL/api/v1/sessions" \
-    -H "X-API-Key: $ALICE_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{"session_id":"peer-review-a","auto_commit_policy":null,"memory_policy":{"self":{"enabled":false},"peer":{"enabled":true},"memory_types":["preferences"]}}'
-
-  ov session add-message peer-review-a --role user --peer-id review-agent \
-    --content "评审建议请按问题、影响、建议三列表格整理。"
-  ov session commit peer-review-a
-  ```
-
-面向外部参与者时，应由可信入口强制注入 `actor_peer_id`——持有 Alice 完整 User Key 的客户端可以省略或改写该参数；需要严格的权限隔离时应使用独立用户。
+Alice 无法读取 `viking://user/bob/...`，其他账号（如 `beta`）也无法访问 `acme` 的 `viking://resources/...`。关于角色矩阵、用户组以及用户下的 Peer 作用域隔离（`actor_peer_id` / `peer_id`），见[租户、用户与 Peer 隔离](../../features/tenancy-and-peers.md)。
 
 ## OIDC 认证
 
@@ -339,7 +316,8 @@ Role.register("operator", allowed_token_roles={Role.ADMIN, Role.USER})
 
 ## 相关文档
 
-- [访问控制与知识共享](access-control.md)
+- [租户、用户与 Peer 隔离](../../features/tenancy-and-peers.md)
+- [访问控制与知识共享](../../features/access-control.md)
 - [MCP 客户端 OAuth 2.1](oauth.md)
 - [加密与公网访问](encryption-and-proxy.md)
 - [多租户与访问控制概念](../../concepts/multi-tenant-and-access.md)

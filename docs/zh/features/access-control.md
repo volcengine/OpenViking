@@ -6,7 +6,7 @@ description: 为账号启用资源 ACL、管理用户与用户组对 viking://re
 
 访问控制列表（ACL）用于控制同一账号内哪些用户或用户组可以读取、写入或管理共享资料（`viking://resources/...`）。个人记忆、私有资料与 Peer 目录始终保持用户隔离边界，不支持配置共享资料 ACL；如需分享其中经验，由所有者整理后发布到已授权的共享目录。
 
-权限继承与目录移动语义见[多租户与访问控制概念](../../concepts/multi-tenant-and-access.md)，完整 HTTP/SDK 接口见[管理与 ACL API](../../reference/api/acl.md)。
+权限继承与目录移动语义见[多租户与访问控制概念](../concepts/multi-tenant-and-access.md)，完整 HTTP/SDK 接口见[管理与 ACL API](../reference/api/acl.md)。
 
 ## 共享方式选择
 
@@ -19,7 +19,7 @@ description: 为账号启用资源 ACL、管理用户与用户组对 viking://re
 
 ## 前置条件
 
-先完成[身份认证与租户管理](authentication.md)，准备好团队管理员（`acme-admin`）和普通用户（`acme-alice`、`acme-bob`）的 CLI 连接。账号管理员对共享资料保留隐式 `manage` 权限，验证 ACL 限制时请使用普通 `USER` 身份。
+先完成[租户、用户与 Peer 隔离](tenancy-and-peers.md)（需先启用[身份认证配置](../operate/security/authentication.md)），准备好团队管理员（`acme-admin`）和普通用户（`acme-alice`、`acme-bob`）的 CLI 连接。账号管理员对共享资料保留隐式 `manage` 权限，验证 ACL 限制时请使用普通 `USER` 身份。
 
 ## 1. 开启账号 ACL
 
@@ -81,7 +81,7 @@ ov acl revoke viking://resources/team-knowledge --principal user:bob
 
 - 权限索引更新可能存在数秒延迟；撤销后若立即验证仍可读，可间隔 2 秒重查。
 - `ov acl revoke` 仅移除当前节点上的直接授权条目；来自父目录或用户组的权限仍会生效，且不会删除用户已下载的副本。
-- **用户组授权：** 协作规模较大时，管理员可通过[管理与 ACL API](../../reference/api/admin.md)创建账号内用户组，并将目录授权给 `group:<group_id>`。成员变更从下一次请求生效，无需重签 API Key 或修改目录 ACL。
+- **用户组授权：** 协作规模较大时，管理员可通过[管理与 ACL API](../reference/api/admin.md)创建账号内用户组，并将目录授权给 `group:<group_id>`。成员变更从下一次请求生效，无需重签 API Key 或修改目录 ACL。
 
 ## 4. 账号内发布与共享知识
 
@@ -104,7 +104,7 @@ ov cp -r viking://~/resources/cape-review \
   viking://resources/team-knowledge/cape-review -o json
 ```
 
-服务端复制会连同已有向量记录一起复制，并异步刷新目标父目录摘要（响应中的 `semantic_status` 为 `queued` 或 `failed` 并附 `semantic_error`）。复制生成独立副本，后续修改互不同步；单文件复制会覆盖同名目标，目录复制会合并并保留目标独有文件，详见[文件系统 API](../../reference/api/filesystem.md)。
+服务端复制会连同已有向量记录一起复制，并异步刷新目标父目录摘要（响应中的 `semantic_status` 为 `queued` 或 `failed` 并附 `semantic_error`）。复制生成独立副本，后续修改互不同步；单文件复制会覆盖同名目标，目录复制会合并并保留目标独有文件，详见[文件系统 API](../reference/api/filesystem.md)。
 
 ### 方式 B：整理个人记忆并导入本地草稿
 
@@ -140,7 +140,7 @@ ov cp -r viking://~/resources/cape-review \
 
 ACL 严格限定在单个账号内，`acme` 无法直接授权 `beta` 的用户。跨团队交付步骤：
 
-1. 通过团队约定渠道将确认后的文件（或通过 [OVPack 导入导出](../../features/ovpack.md) 生成的导出包）交给目标团队维护人。
+1. 通过团队约定渠道将确认后的文件（或通过 [OVPack 导入导出](ovpack.md) 生成的导出包）交给目标团队维护人。
 2. 在 `beta` 中开启 ACL、创建受限目录，并由 `beta` 成员以自己的凭据导入：
    ```bash
    ov config switch beta-admin
@@ -152,7 +152,8 @@ ACL 严格限定在单个账号内，`acme` 无法直接授权 `beta` 的用户�
 
 ## 相关文档
 
-- [身份认证与租户管理](authentication.md)
-- [多租户与访问控制概念](../../concepts/multi-tenant-and-access.md)
-- [管理与 ACL API 参考](../../reference/api/acl.md)
-- [OVPack 导入导出](../../features/ovpack.md)
+- [身份认证配置](../operate/security/authentication.md)
+- [租户、用户与 Peer 隔离](tenancy-and-peers.md)
+- [多租户与访问控制概念](../concepts/multi-tenant-and-access.md)
+- [管理与 ACL API 参考](../reference/api/acl.md)
+- [OVPack 导入导出](ovpack.md)

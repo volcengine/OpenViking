@@ -1,10 +1,10 @@
 ---
-description: Configure OpenViking authentication modes (API Key, OIDC, LDAP, Trusted, Dev), manage Accounts, Users, Roles, and Peer scoping, or register custom auth plugins.
+description: Configure OpenViking server authentication modes (API Key, OIDC, LDAP, Trusted, Dev) or register custom auth plugins.
 ---
 
-# Authentication and Tenants
+# Authentication Setup
 
-OpenViking Server authenticates callers and maps each request to a tenant identity (`account_id`, `user_id`, and `role`). API Key mode is recommended for most self-hosted deployments; use OIDC or LDAP for existing enterprise identity providers, and Trusted mode behind an identity-injecting gateway.
+OpenViking Server authenticates callers and maps each request to a tenant identity (`account_id`, `user_id`, and `role`). API Key mode is recommended for most self-hosted deployments; use OIDC or LDAP for existing enterprise identity providers, and Trusted mode behind an identity-injecting gateway. For Account, User, Role, and Peer isolation workflows, see [Tenants, Users, and Peer Isolation](../../features/tenancy-and-peers.md).
 
 ## Authentication Modes
 
@@ -113,30 +113,7 @@ ov ls viking://~/                         # Resolves to viking://user/alice/
 ov --sudo admin list-accounts             # Uses root_api_key (only valid for admin, system, reindex)
 ```
 
-Alice cannot read `viking://user/bob/...`, and users in another account (for example `beta`) cannot see `acme`'s `viking://resources/...` paths.
-
-## Peer Scoping Under a User
-
-A Peer organizes resources and memories for a stable counterpart (such as `review-agent`) inside a user's space (`viking://user/alice/peers/review-agent/`). Keep `peer_id` as a single path segment without `/`.
-
-- **Request-level access scope (`actor_peer_id`):** restricts the request's Peer view to one Peer (other Peers under `viking://~/peers/` are denied; user-level memories and shared resources remain visible):
-  ```bash
-  ov --actor-peer-id review-agent ls viking://~/peers
-  ov --actor-peer-id review-agent find "review format" --uri viking://~/peers/review-agent/resources
-  ```
-- **Message-level Peer memory (`peer_id`):** tag messages with `--peer-id` inside a session whose `memory_policy` enables Peer extraction:
-  ```bash
-  curl -sS -X POST "$OV_URL/api/v1/sessions" \
-    -H "X-API-Key: $ALICE_KEY" \
-    -H "Content-Type: application/json" \
-    -d '{"session_id":"peer-review-a","auto_commit_policy":null,"memory_policy":{"self":{"enabled":false},"peer":{"enabled":true},"memory_types":["preferences"]}}'
-
-  ov session add-message peer-review-a --role user --peer-id review-agent \
-    --content "Prefer review recommendations in Issue, Impact, and Recommendation columns."
-  ov session commit peer-review-a
-  ```
-
-For external participants, a trusted gateway or backend must enforce `actor_peer_id`—a client holding Alice's raw User key can omit or change it. Use distinct Users for hard isolation.
+Alice cannot read `viking://user/bob/...`, and users in another account (for example `beta`) cannot see `acme`'s `viking://resources/...` paths. For role boundaries, groups, and Peer scoping under a user (`actor_peer_id` / `peer_id`), see [Tenants, Users, and Peer Isolation](../../features/tenancy-and-peers.md).
 
 ## OIDC Authentication
 
@@ -339,7 +316,8 @@ Role.register("operator", allowed_token_roles={Role.ADMIN, Role.USER})
 
 ## Related Documentation
 
-- [Access Control & Knowledge Sharing](access-control.md)
+- [Tenants, Users, and Peer Isolation](../../features/tenancy-and-peers.md)
+- [Access Control & Knowledge Sharing](../../features/access-control.md)
 - [OAuth 2.1 for MCP Clients](oauth.md)
 - [Encryption & Public Access](encryption-and-proxy.md)
 - [Multi-Tenant & Access Control Concepts](../../concepts/multi-tenant-and-access.md)
