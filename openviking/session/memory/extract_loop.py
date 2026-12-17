@@ -2105,7 +2105,15 @@ class ExtractLoop:
         return self._output_protocol.render_preference_deletion_review({card.uri: lines})
 
     def _build_patch_repair_instruction(self, patch_errors: List[Dict[str, Any]]) -> str:
-        return self._output_protocol.render_patch_repair(patch_errors)
+        instruction = self._output_protocol.render_patch_repair(patch_errors)
+        if any(error.get("reason") == "empty_content" for error in patch_errors):
+            return (
+                "A correction is not a request to forget. If the user states a new value, "
+                "including a change from liking to disliking something, update the existing "
+                "record with the new value. Delete only when the user requests removal and "
+                "no unrelated facts remain. " + instruction
+            )
+        return instruction
 
     async def _add_refetch_results_to_messages(
         self,
