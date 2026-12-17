@@ -1833,7 +1833,7 @@ class MCPService:
         return result
 
     @staticmethod
-    def _parse_live_context_node(content: str) -> tuple[str, dict[str, Any], int] | None:
+    def _parse_live_context_metadata(content: str) -> dict[str, Any] | None:
         lines = content.splitlines()
         if not lines or lines[0] != "---":
             return None
@@ -1844,6 +1844,12 @@ class MCPService:
             return None
         if not isinstance(metadata, dict) or metadata.get("type") != "OpenViking Live Context":
             return None
+        return metadata
+
+    @staticmethod
+    def _parse_live_context_invocation(
+        metadata: dict[str, Any],
+    ) -> tuple[str, dict[str, Any], int] | None:
         extension = metadata.get("x-openviking")
         if not isinstance(extension, dict) or extension.get("type") != "mcp":
             return None
@@ -1863,6 +1869,13 @@ class MCPService:
                 "x-openviking.timeout_seconds"
             )
         return tool_uri, arguments, timeout_seconds
+
+    @staticmethod
+    def _parse_live_context_node(content: str) -> tuple[str, dict[str, Any], int] | None:
+        metadata = MCPService._parse_live_context_metadata(content)
+        if metadata is None:
+            return None
+        return MCPService._parse_live_context_invocation(metadata)
 
     async def invoke_live_context(
         self,

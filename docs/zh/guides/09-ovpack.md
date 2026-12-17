@@ -70,6 +70,19 @@ viking://resources/imported/my-project
 ov import ./exports/my-project.ovpack viking://resources/imported/ --on-conflict overwrite
 ```
 
+### 迁移实时上下文节点
+
+`export` 原样保存实时上下文节点的文件头和正文，不执行 MCP 工具，也不导出挂载记录数据库。
+`import` 在写入任何文件前，校验包内所有节点引用的 MCP 注册、tool 定义和 `args` schema；
+目标环境应提前注册相应 MCP，并保留节点引用的 tool URI。缺少依赖或参数不匹配时，导入报错并指出节点和工具。
+
+导入成功后，节点正文保持原样，挂载记录使用实际目标路径和目标 tool 的当前输入版本重新建立，
+可通过 `ov mcps mounts` 查看并进行后续管理。不会自动迁移 MCP 注册或凭据，也不会重写 tool URI。
+单文件和多分片导入规则相同；`--on-conflict skip` 跳过已有目标，不补建记录。
+
+覆盖导入时，普通文件替换实时节点会移除原挂载记录，删除的节点也会清理记录。
+某个文件写入失败时恢复该文件的原记录；已完成写入的文件和记录保留，修复原因后可重新覆盖导入。
+
 ### 导出向量快照
 
 默认导出不保存 dense 向量，导入后由目标环境重新向量化：
