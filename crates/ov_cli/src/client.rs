@@ -3599,87 +3599,92 @@ mod tests {
     #[tokio::test]
     async fn full_restore_uploads_zip_directory_and_manifest_without_polling() {
         use std::io::Write;
-        use std::time::Duration;
         use tokio::io::{AsyncBufReadExt, BufReader};
-        for mode in ["zip", "directory", "manifest"] {
-            let directory = tempfile::tempdir().unwrap();
-            let name = "accounts/acme/data/part-0001.ovpack";
-            let part = b"account data";
-            let manifest = serde_json::to_vec(&json!({
-                "kind": "openviking.full-dump", "version": 1,
-                "files": { (name): {"size": part.len()} }
-            })).unwrap();
-            let dump = directory.path().join("dump");
-            std::fs::create_dir_all(dump.join("accounts/acme/data")).unwrap();
-            std::fs::write(dump.join("full-dump.json"), &manifest).unwrap();
-            std::fs::write(dump.join(name), part).unwrap();
-            let source = match mode {
-                "zip" => {
-                    let path = directory.path().join("dump.ovpack");
-                    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-                    for (name, bytes) in [("full-dump.json", manifest.as_slice()), (name, part.as_slice())] {
-                        zip.start_file(name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).unwrap();
-                        zip.write_all(bytes).unwrap();
-                    }
-                    zip.finish().unwrap();
-                    path
-                }
-                "manifest" => dump.join("full-dump.json"),
-                _ => dump,
-            };
-            let responses = vec![
-                (br#"{"status":"ok","result":{"temp_file_id":"shared_manifest"}}"#.to_vec(), Duration::ZERO),
-                (br#"{"status":"ok","result":{"temp_file_id":"shared_part"}}"#.to_vec(), Duration::ZERO),
-                (br#"{"status":"ok","result":{"task_id":"restore","status":"accepted"}}"#.to_vec(), Duration::ZERO),
-            ];
+
+        let fixture = tempfile::tempdir().unwrap();
+        let dump = fixture.path().join("dump");
+        let archive = fixture.path().join("dump.ovpack");
+        let manifest_name = "full-dump.json";
+        let part_name = "accounts/acme/data/part-0001.ovpack";
+        let part = b"account data";
+        let manifest = json!({
+            "kind": "openviking.full-dump", "version": 1,
+            "files": { (part_name): {"size": part.len()} }
+        })
+        .to_string();
+        std::fs::create_dir_all(dump.join("accounts/acme/data")).unwrap();
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+        for (name, bytes) in [(manifest_name, manifest.as_bytes()), (part_name, part)] {
+            std::fs::write(dump.join(name), bytes).unwrap();
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored);
+            zip.start_file(name, options).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+
+        for source in [archive, dump.join(manifest_name), dump] {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let url = format!("http://{}", listener.local_addr().unwrap());
             let server = tokio::spawn(async move {
-                for (index, (response, _)) in responses.into_iter().enumerate() {
+                // Accept two uploads and one submission, then close without serving a poll.
+                for upload_id in [Some("shared_manifest"), Some("shared_part"), None] {
                     let (mut socket, _) = listener.accept().await.unwrap();
                     let mut reader = BufReader::new(&mut socket);
                     let mut headers = String::new();
-                    let mut size = 0;
-                    loop {
-                        let mut line = String::new();
-                        assert!(reader.read_line(&mut line).await.unwrap() > 0);
-                        if line == "\r\n" {
-                            break;
-                        }
-                        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                            size = value.trim().parse::<usize>().unwrap();
-                        }
-                        headers.push_str(&line);
+                    while !headers.ends_with("\r\n\r\n") {
+                        assert!(reader.read_line(&mut headers).await.unwrap() > 0);
                     }
+                    let lower_headers = headers.to_ascii_lowercase();
+                    let size = lower_headers
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:"))
+                        .unwrap()
+                        .trim()
+                        .parse()
+                        .unwrap();
                     let mut body = vec![0; size];
                     reader.read_exact(&mut body).await.unwrap();
                     drop(reader);
-                    if index < 2 {
+                    assert!(lower_headers.contains("x-api-key: root-key\r\n"));
+                    assert!(!lower_headers.contains("x-openviking-account:"));
+                    assert!(!lower_headers.contains("x-openviking-user:"));
+
+                    let (status, result) = if let Some(upload_id) = upload_id {
                         assert!(headers.starts_with("POST /api/v1/admin/full-restore/upload "));
                         let multipart = String::from_utf8(body).unwrap();
                         assert!(multipart.contains("name=\"file\""));
-                        assert!(!multipart.contains("name=\"upload_mode\""));
-                        assert!(!multipart.contains("name=\"purpose\""));
+                        for field in ["upload_mode", "purpose"] {
+                            assert!(!multipart.contains(&format!("name=\"{field}\"")));
+                        }
+                        ("200 OK", json!({"temp_file_id": upload_id}))
                     } else {
                         assert!(headers.starts_with("POST /api/v1/admin/full-restore "));
-                        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                        assert_eq!(body["manifest_temp_file_id"], "shared_manifest");
-                        assert_eq!(body["part_temp_file_ids"], json!(["shared_part"]));
-                        assert!(body.get("full").is_none());
-                    }
-                    assert!(headers.to_ascii_lowercase().contains("x-api-key: root-key\r\n"));
-                    assert!(!headers.to_ascii_lowercase().contains("x-openviking-account:"));
-                    assert!(!headers.to_ascii_lowercase().contains("x-openviking-user:"));
-                    let headers = format!(
-                        "HTTP/1.1 202 Accepted\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        assert_eq!(
+                            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+                            json!({
+                                "manifest_temp_file_id": "shared_manifest",
+                                "part_temp_file_ids": ["shared_part"],
+                                "wait": false,
+                            }),
+                        );
+                        ("202 Accepted", json!({"task_id": "restore", "status": "accepted"}))
+                    };
+                    let response = json!({"status": "ok", "result": result}).to_string();
+                    let reply = format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
                         response.len()
                     );
-                    socket.write_all(headers.as_bytes()).await.unwrap();
-                    socket.write_all(&response).await.unwrap();
+                    socket.write_all(reply.as_bytes()).await.unwrap();
                 }
             });
-            let client = HttpClient::new(url, Some("root-key".into()), None, None, None, 5.0, false, None);
-            let result = client.restore_full_dump(source.to_str().unwrap()).await.unwrap();
+            let client = HttpClient::new(
+                url, Some("root-key".into()), None, None, None, 5.0, false, None,
+            );
+            let result = client
+                .restore_full_dump(source.to_str().unwrap())
+                .await
+                .unwrap();
             assert_eq!(result["task_id"], "restore");
             server.await.unwrap();
         }
