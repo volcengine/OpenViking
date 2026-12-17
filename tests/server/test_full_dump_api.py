@@ -19,11 +19,12 @@ from openviking.server.config import PackConfig, ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, ResolvedIdentity, Role
 from openviking.server.routers import pack, resources, tasks
 from openviking.server.temp_upload_store import TempUploadStore
-from openviking.service import full_dump_tasks, pack_tasks
-from openviking.service.task_domain import TaskRecord, TaskStatus
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
-from openviking.service.task_work_index import prepare_task_payload
+from openviking.service.pack import full_dump as full_dump_tasks
+from openviking.service.pack import tasks as pack_tasks
+from openviking.service.task.domain import TaskRecord, TaskStatus
+from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.tracker import TaskTracker
+from openviking.service.task.work_index import prepare_task_payload
 from openviking_cli.exceptions import PermissionDeniedError, UnauthenticatedError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_auth import ROOT_KEY, _build_auth_http_test_app

@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 from openviking.pyagfs.exceptions import AGFSNotFoundError
-from openviking.service.task_domain import TaskRecord
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
+from openviking.service.task.domain import TaskRecord
+from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 from openviking_cli.utils.config.storage_config import StorageConfig, TaskStoreConfig
 
 
@@ -63,7 +63,8 @@ def test_default_backend_uses_task_directories(tmp_path, task_path, has_record):
 
 @pytest.mark.parametrize("provider", ["file", "sqlite", "mysql", "postgres"])
 def test_explicit_backend_skips_detection(tmp_path, monkeypatch, provider):
-    from openviking.service import task_store_mysql, task_store_postgres
+    from openviking.service.task import store_mysql as task_store_mysql
+    from openviking.service.task import store_postgres as task_store_postgres
 
     def unexpected_detection(*args):
         pytest.fail("Explicit provider must not probe File task storage")

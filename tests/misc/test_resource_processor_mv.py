@@ -510,7 +510,7 @@ async def test_partial_pipeline_rejects_updates_before_writing_old_data(
 
     from openviking.parse.output import LocalParseOutputStore
     from openviking.server.identity import RequestContext, Role
-    from openviking.service.resource_service import ResourceService
+    from openviking.service.resource.service import ResourceService
     from openviking.utils.resource_processor import ResourceProcessor
     from openviking_cli.exceptions import FailedPreconditionError
     from openviking_cli.session.user_id import UserIdentifier

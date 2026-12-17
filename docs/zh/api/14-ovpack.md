@@ -42,9 +42,12 @@ trusted 模式下，仅携带 Root API Key 即可完成 admin 上传和全量恢
 及其引用的账号分片时保留相对路径。备份完成后才允许提交者下载，产物随任务过期。恢复提交者必须是上传文件的
 ROOT 身份；修改数据前会校验完整清单、文件校验和及账号包。
 
-默认单个文件上限为 512 MiB（`temp_upload.shared_max_size_bytes`），整份归档上限
-32 GiB（`pack.full_dump_max_bytes`），最多 10,000 个文件（`pack.full_dump_max_files`），
-`full-dump.json` 上限 32 MiB（`pack.full_dump_manifest_max_bytes`）。
+全量备份默认不限制整份归档大小和文件数量。管理员仍可通过
+`pack.full_dump_max_bytes` 和 `pack.full_dump_max_files` 配置正数上限；
+省略或设为 `null` 表示不限，文件数量也没有固定的配置上限。
+单个文件默认上限仍为 512 MiB（`temp_upload.shared_max_size_bytes`），
+`full-dump.json` 默认上限仍为 32 MiB（`pack.full_dump_manifest_max_bytes`）。
+实际存储或处理失败仍会使任务失败。
 `max_part_size` 是内部 OVPack 分片的目标大小。如果实际产物有单件超过上传上限，
 备份任务会失败且不发布产物。服务端需要预留整份归档的暂存空间。全量恢复目前仅支持
 启用了独占工作区进程锁的本地 VikingFS 部署。
@@ -112,7 +115,7 @@ CLI 的 `export`、`backup`、`import`、`restore` 默认等待。
 
 **代码入口**：
 - `openviking/server/routers/pack.py:export_ovpack` - HTTP 路由
-- `openviking/service/pack_service.py` - 核心服务实现
+- `openviking/service/pack/service.py` - 核心服务实现
 - `crates/ov_cli/src/handlers.rs:handle_export` - CLI 处理
 
 #### 2. 接口和参数说明
@@ -228,7 +231,7 @@ ov export viking://resources/my-project/ ./exports/my-project.ovpack --include-v
 
 **代码入口**：
 - `openviking/server/routers/pack.py:import_ovpack` - HTTP 路由
-- `openviking/service/pack_service.py` - 核心服务实现
+- `openviking/service/pack/service.py` - 核心服务实现
 - `crates/ov_cli/src/handlers.rs:handle_import` - CLI 处理
 
 #### 2. 接口和参数说明

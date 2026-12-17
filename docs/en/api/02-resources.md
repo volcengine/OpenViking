@@ -168,7 +168,7 @@ This endpoint is the core entry point for resource management. It supports vario
 **Code Entry Points**:
 - `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.add_resource` - Python SDK entry
 - `openviking/server/routers/resources.py:add_resource` - HTTP router
-- `openviking/service/resource_service.py` - Core service implementation
+- `openviking/service/resource/service.py` - Core service implementation
 - `crates/ov_cli/src/handlers.rs:handle_add_resource` - CLI handler
 
 #### 2. Interface and Parameter Description
@@ -754,7 +754,7 @@ This endpoint uploads a local file into temporary server-managed storage and ret
 
 **Code Entry Points**:
 - `openviking/server/routers/resources.py:temp_upload` - HTTP router
-- `openviking/service/resource_service.py` - Service implementation
+- `openviking/service/resource/service.py` - Service implementation
 
 #### 2. Interface and Parameter Description
 

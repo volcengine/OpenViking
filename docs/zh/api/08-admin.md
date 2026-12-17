@@ -977,7 +977,7 @@ Account 路由，ROOT 代表某个 Account 执行业务时也遵守这一规则�
 
 ROOT 可读写任意 User 的配置，ADMIN 可读写所属 account 内非 GLOBAL User 的配置，
 USER 仅可读写自己的配置：URL 中的 `account_id` 和 `user_id` 必须同时匹配认证身份。
-User 配置接口支持 `add_targets`、`memory_policy`、`ttl` 和 `privacy`。顶层统一的 `memory_types` 控制允许抽取的记忆类型。
+User 配置接口支持 `add_targets`、`memory_policy` 和 `privacy`。顶层统一的 `memory_types` 控制允许抽取的记忆类型。
 用户记忆根据每条 Message 的 `peer_id` 自动写入 Self 或 Peer；Agent 记忆始终只写入
 Self。
 
@@ -1025,7 +1025,6 @@ PATCH /api/v1/user-settings/add-locations
 DELETE /api/v1/user-settings/add-locations
 ```
 
-`ttl` 仍返回用户显式设置的值，不在此接口补全其他层级的 TTL。
 
 `privacy` 在 GET/PATCH 响应中返回生效配置：
 
@@ -1353,7 +1352,7 @@ ov --sudo admin list-accounts --limit 50 --page 2
 
 **代码入口：**
 - `openviking/server/routers/admin.py:delete_account` - HTTP 路由
-- `openviking/service/deletion.py:DeletionService.delete` - 核心实现
+- `openviking/service/deletion/service.py:DeletionService.delete` - 核心实现
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_delete_account` - Python SDK
 
 #### 2. 接口和参数说明
@@ -1720,7 +1719,7 @@ ov admin list-users acme --limit 50 --page 2
 
 **代码入口：**
 - `openviking/server/routers/admin.py:remove_user` - HTTP 路由
-- `openviking/service/deletion.py:DeletionService.delete` - 核心实现
+- `openviking/service/deletion/service.py:DeletionService.delete` - 核心实现
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_remove_user` - Python SDK
 
 #### 2. 接口和参数说明

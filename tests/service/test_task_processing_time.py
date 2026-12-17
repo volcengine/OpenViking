@@ -7,10 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from openviking.service.task_domain import WorkRecord, processing_seconds
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.task.domain import WorkRecord, processing_seconds
+from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.tracker import TaskTracker
+from openviking.service.task.work_index import bind_task_context
 from openviking.storage.queuefs.process_result import ProcessOutcome
 from openviking.storage.queuefs.semantic_executor import (
     SemanticTreeExecutor,
@@ -64,7 +64,7 @@ async def _create_work(
 @pytest.mark.asyncio
 async def test_saturated_dag_scheduler_counts_claimed_handler_time(monkeypatch):
     now = [0.0]
-    monkeypatch.setattr("openviking.service.task_store.time.time", lambda: now[0])
+    monkeypatch.setattr("openviking.service.task.store.time.time", lambda: now[0])
     tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
     scheduler = SemanticTreeScheduler(max_workers=1)
     monkeypatch.setattr(
@@ -130,7 +130,7 @@ async def test_saturated_dag_scheduler_counts_claimed_handler_time(monkeypatch):
 @pytest.mark.asyncio
 async def test_downstream_work_wait_remains_worker_occupied_time(monkeypatch):
     now = [0.0]
-    monkeypatch.setattr("openviking.service.task_store.time.time", lambda: now[0])
+    monkeypatch.setattr("openviking.service.task.store.time.time", lambda: now[0])
     tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
     await _create_work(tracker, "task", "coordinator")
     await tracker.register_work("task", "embedding", "Embedding", **OWNER)
@@ -166,7 +166,7 @@ async def test_semantic_retry_cooldown_counts_full_worker_occupied_time(monkeypa
     from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 
     now = [0.0]
-    monkeypatch.setattr("openviking.service.task_store.time.time", lambda: now[0])
+    monkeypatch.setattr("openviking.service.task.store.time.time", lambda: now[0])
     tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
     await _create_work(tracker, "task")
     message = SemanticMsg(

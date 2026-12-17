@@ -13,7 +13,7 @@ Agent Evolution API 用于查询与某条 Experience 成功读取记录关联的
 **代码入口**：
 
 - `openviking/server/routers/agent_evolution.py:list_experience_trajectories` - HTTP 路由
-- `openviking/service/agent_evolution_service.py:AgentEvolutionService.list_trajectories_by_experience` - 核心实现
+- `openviking/service/agent_evolution/evolution.py:AgentEvolutionService.list_trajectories_by_experience` - 核心实现
 
 **参数**
 
@@ -71,7 +71,7 @@ curl -X GET "http://localhost:1933/api/v1/agent-evolution/experiences/trajectori
 **代码入口**：
 
 - `openviking/server/routers/agent_evolution.py:get_experience_outcome_distribution` - HTTP 路由
-- `openviking/service/agent_evolution_service.py:AgentEvolutionService.get_experience_outcome_distribution` - 核心实现
+- `openviking/service/agent_evolution/evolution.py:AgentEvolutionService.get_experience_outcome_distribution` - 核心实现
 
 **参数**
 

@@ -27,7 +27,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.server.routers.resources import TempUploadForm, _handle_temp_upload
 from openviking.server.temp_upload_store import TempUploadStore
-from openviking.service.pack_tasks import build_store_part_resolver
+from openviking.service.pack.tasks import build_store_part_resolver
 from openviking.storage.ovpack.format import normalize_max_part_size
 from openviking_cli.exceptions import (
     InvalidArgumentError,

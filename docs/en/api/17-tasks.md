@@ -158,7 +158,7 @@ History retains at most 64 events and 32 KiB of serialized event data. Older ent
 
 ::: details Extending events and downgrade compatibility
 
-To instrument another execution point, register its kind in `openviking/service/task_events.py`, add Studio translations, and call `await tracker.record_event(task_id, kind, account_id=..., user_id=..., operation=...)`. This internal API records a fact without changing status or stage; it accepts bounded operation identifiers, not arbitrary log payloads. Existing lifecycle methods automatically record their accepted transitions.
+To instrument another execution point, register its kind in `openviking/service/task/events.py`, add Studio translations, and call `await tracker.record_event(task_id, kind, account_id=..., user_id=..., operation=...)`. This internal API records a fact without changing status or stage; it accepts bounded operation identifiers, not arbitrary log payloads. Existing lifecycle methods automatically record their accepted transitions.
 
 Persisted task files now contain `execution_events`. Rolling back requires a version that preserves unknown task fields (commit `a5166386` or later); older readers may reject these files. Rolling back also stops event reporting, so history for tasks active during a downgrade may be incomplete.
 
@@ -225,7 +225,7 @@ Repeated cancellation of a task in `cancelling` or `cancelled` is idempotent.
 
 **Code Entries:**
 - `openviking/server/routers/tasks.py:cancel_task()` - HTTP route
-- `openviking/service/task_tracker.py:TaskTracker.cancel()` - task lifecycle
+- `openviking/service/task/tracker.py:TaskTracker.cancel()` - task lifecycle
 - `crates/ov_cli/src/commands/task.rs:cancel()` - CLI command
 
 #### 2. Interface and Parameter Description

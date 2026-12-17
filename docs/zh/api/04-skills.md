@@ -176,7 +176,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
 - `openviking/server/routers/resources.py:add_skill` - HTTP 路由
 - `openviking/server/mcp_endpoint.py:add_skill` - MCP 工具
 - `openviking/server/skill_ingest.py:install_skills` - HTTP 路由、MCP 工具与 skill 签名上传共用的安装实现
-- `openviking/service/resource_service.py:ResourceService.add_skill` - 核心服务实现
+- `openviking/service/resource/service.py:ResourceService.add_skill` - 核心服务实现
 - `openviking/server/routers/skills.py` - 列表、检索、读取、校验、更新和删除
 - `crates/ov_cli/src/commands/skills.rs` - CLI Skill 命令处理
 

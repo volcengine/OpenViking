@@ -10,7 +10,7 @@ import httpx
 
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
-from openviking.service.debug_service import ComponentStatus
+from openviking.service.debug.service import ComponentStatus
 from openviking.storage.queuefs import get_queue_manager
 from openviking.storage.queuefs.named_queue import QueueStatus
 from openviking_cli.session.user_id import UserIdentifier

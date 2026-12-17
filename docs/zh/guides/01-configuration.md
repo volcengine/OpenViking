@@ -388,7 +388,7 @@ OpenAI 已于 2026 年 8 月 31 日[停止在 ChatGPT 登录的 Codex 中提供 
 | `encoding_format` | str | （仅 OpenAI / Azure）Embedding 值的传输格式：`"float"` 或 `"base64"`。留空时使用 OpenAI Python SDK 默认值；当上游网关无法正确处理 base64 embedding payload 时，可设置为 `"float"`。 |
 | `extra_body` | object | （仅 OpenAI / Azure）合并进每次 embedding 请求体的额外 JSON 字段。适用于接受厂商专有字段的 OpenAI 兼容网关，例如 OpenRouter 的 provider 路由 `{"provider": {"sort": "latency"}}`。发生冲突时，显式设置的 `query_param`/`document_param` 键优先。 |
 
-`embedding.max_retries` 仅对瞬时错误生效，例如 `429`、`5xx`、超时和连接错误；`400`、`401`、`403`、`AccountOverdue` 这类永久错误不会自动重试。退避策略为指数退避，初始延迟 `0.5s`，上限 `8s`，并带随机抖动。
+`embedding.max_retries` 仅对瞬时错误生效，例如 `429`、`5xx`、超时和连接错误；`400`、`401`、`403`、`AccountOverdue` 这类永久错误不会自动重试。`429` 限流错误采用专用指数退避，从 `5s` 起步、封顶 `120s`，并带随机抖动；其他瞬时错误的退避从 `0.5s` 起步、封顶 `8s`，并带随机抖动。
 
 #### Embedding 熔断（Circuit Breaker）
 
@@ -832,7 +832,7 @@ provider，并设置 `storage.vectordb.sparse_weight > 0`。自托管模型的�
 
 `vlm` 及单独配置的 `query_planner` 默认不指定温度；省略 `temperature` 或设置 `"temperature": null` 均使用服务端默认采样设置，适用于固定模型和自动路由模型。同一配置下的所有凭据共享此设置，VikingBot 的独立配置和调用接口也默认不指定温度。现有显式数字配置保留各后端原有处理逻辑；如需延续原 VLM 默认温度，可显式设置 `"temperature": 0.0`（需模型支持）。从原默认值改为服务端默认值后，输出随机性可能变化；具体接口需支持省略温度参数。思考模式及其支持的参数仍由具体模型决定。
 
-`vlm.max_retries` 仅对瞬时错误生效，例如 `429`、`5xx`、超时和连接错误；认证、鉴权、欠费等永久错误不会自动重试。退避策略为指数退避，初始延迟 `0.5s`，上限 `8s`，并带随机抖动。
+`vlm.max_retries` 仅对瞬时错误生效，例如 `429`、`5xx`、超时和连接错误；认证、鉴权、欠费等永久错误不会自动重试。`429` 限流错误采用专用指数退避，从 `5s` 起步、封顶 `120s`，并带随机抖动；其他瞬时错误的退避从 `0.5s` 起步、封顶 `8s`，并带随机抖动。
 
 **可用模型**
 
@@ -1193,8 +1193,8 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 远端 ID；权限错误直接失败，不重新提交或尝试其他凭证。
 
 上传、提交和轮询使用 `Authorization: Bearer <解析服务 key>` 鉴权。部署设置了
-`OV_RESOURCE_ID` 时，这些请求还会通过 `X-OpenViking-Resource-Id` 发送知识库 ID。
-环境变量为空时取 `server.ttl_adapter.config.resource_id`，两者都为空时省略该头。
+`OV_RESOURCE_ID` 时，这些请求还会通过 `X-OpenViking-Resource-Id` 发送知识库 ID；
+环境变量为空时省略该头。
 重定向后的请求也会携带资源 ID。结果 ZIP 下载不携带这两个头。
 
 内置文件配置源通过 AGFS 持久化 Account 配置，开启 `encryption.enabled=true`
@@ -1488,6 +1488,10 @@ PostgreSQL 最多 47 个字符。共享 Compile 数据的实例须使用相同�
 
 切换后端不会自动迁移已有配置或历史。已有部署切换前应先停止 Compile 写入并迁移数据。
 初始化脚本和 SQLite 自动建表均不会升级已有 SQL 表。
+
+旧版本创建的 MySQL 或 PostgreSQL 库，在启动新版本的 OpenViking 之前，需按编号顺序
+执行 `openviking/service/sql/changes/` 下该库尚未执行过的 Compile 脚本。文件名以
+`_postgres.sql` 结尾的脚本用于 PostgreSQL，其余 Compile 脚本用于 MySQL。
 
 #### watch_store
 

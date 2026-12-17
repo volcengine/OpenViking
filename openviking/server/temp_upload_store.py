@@ -991,7 +991,7 @@ class TempUploadStore:
 
     @staticmethod
     async def _task_uses_shared_dir(vfs: Any, uri: str, ctx: RequestContext) -> bool:
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
 
         try:
             references = await vfs.ls(

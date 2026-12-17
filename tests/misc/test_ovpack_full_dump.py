@@ -17,8 +17,8 @@ from openviking.config.vector import AccountVectorConfigResolver
 from openviking.server.account_stores.models import FrozenFileChange, _FrozenFilePolicy
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service.mcp_service import MCPService
-from openviking.service.pack_service import PackService
+from openviking.service.mcp.service import MCPService
+from openviking.service.pack.service import PackService
 from openviking.storage.acl import AclEntry, AclLevel, AclManager, AclMode, DirectAcl, EffectiveAcl
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
@@ -198,7 +198,6 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
     settings = {
         "memory": {"extraction_enabled": False},
         "acl": {"enabled": True},
-        "ttl": {"sessions": 30},
     }
     for account in ("acct", "second"):
         await source_manager.create_account(account, "admin")
@@ -233,7 +232,6 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
     await target_manager.create_account("acct", "admin")
     await target_manager.register_user("acct", "extra")
     before = await target_manager.export_account_state("acct")
-    await target.config.patch_account("acct", {"ttl": {"sessions": 1, "global": 10}})
 
     # Check provider ordering while retaining the real multipart application.
     apply = target.pack.restore_full_dump_bundle

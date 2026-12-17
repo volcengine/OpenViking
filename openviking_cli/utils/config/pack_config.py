@@ -10,6 +10,6 @@ class PackConfig(BaseModel):
 
     max_single_file_bytes: int = Field(256 * 1024 * 1024, gt=0)
     default_part_size_bytes: int = Field(256 * 1024 * 1024, gt=0)
-    full_dump_max_bytes: int = Field(32 * 1024**3, gt=0)
-    full_dump_max_files: int = Field(10_000, gt=0, le=100_000)
+    full_dump_max_bytes: int | None = Field(None, gt=0, description="None means unlimited")
+    full_dump_max_files: int | None = Field(None, gt=0, description="None means unlimited")
     full_dump_manifest_max_bytes: int = Field(32 * 1024**2, gt=0)

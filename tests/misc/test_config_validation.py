@@ -30,7 +30,11 @@ from openviking_cli.utils.config.open_viking_config import (
     is_valid_openviking_config,
 )
 from openviking_cli.utils.config.storage_config import StorageConfig
-from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig, VolcengineConfig
+from openviking_cli.utils.config.vectordb_config import (
+    PgvectorConfig,
+    VectorDBBackendConfig,
+    VolcengineConfig,
+)
 from openviking_cli.utils.config.vlm_config import VLMConfig
 
 
@@ -1380,6 +1384,52 @@ def test_opengauss_l1_requires_hnsw():
         )
 
 
+def test_pgvector_split_field_defaults_prefer_sslmode():
+    config = PgvectorConfig(dsn_env="OV_POSTGRES_DSN")
+    assert config.host == "127.0.0.1"
+    assert config.port == 5432
+    assert config.user == "postgres"
+    assert config.password == ""
+    assert config.db_name == "openviking"
+    assert config.sslmode == "prefer"
+
+
+def test_pgvector_split_fields_with_default_dsn_env_succeeds():
+    config = PgvectorConfig(host="pg.example.com", password="p@ss:w/rd")
+    assert config.host == "pg.example.com"
+    assert config.dsn_env == "OV_POSTGRES_DSN"
+    assert "dsn_env" not in config.model_fields_set
+    assert "host" in config.model_fields_set
+
+
+def test_pgvector_dsn_env_only_succeeds():
+    config = PgvectorConfig(dsn_env="MY_PG_DSN")
+    assert config.dsn_env == "MY_PG_DSN"
+
+
+@pytest.mark.parametrize(
+    "mode", ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"]
+)
+def test_pgvector_sslmode_is_accepted(mode):
+    config = PgvectorConfig(host="pg.example.com", sslmode=mode)
+    assert config.sslmode == mode
+
+
+def test_pgvector_sslmode_rejects_unknown_value():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match="Invalid PostgreSQL sslmode"):
+        PgvectorConfig(host="pg.example.com", sslmode="reqire-typo")
+
+
+def test_pgvector_split_fields_and_explicit_dsn_env_are_mutually_exclusive():
+    with pytest.raises(ValueError, match="'host'.*cannot both be configured") as caught:
+        PgvectorConfig(dsn_env="MY_PG_DSN", host="pg.example.com")
+    assert "dsn_env" in str(caught.value)
+    with pytest.raises(ValueError, match="'host'.*'sslmode'.*cannot both be configured"):
+        PgvectorConfig(dsn_env="MY_PG_DSN", host="pg.example.com", sslmode="require")
+
+
 def test_vectordb_volcengine_api_key_auth_requires_host_or_region():
     try:
         VectorDBBackendConfig(
@@ -1709,7 +1759,7 @@ def test_sqlite_meta_store_rejects_separate_backends(tmp_path):
 async def test_sqlite_meta_store_reuses_independent_data_after_reopen(tmp_path, initial_unified):
     from openviking.server.config import load_server_config
     from openviking.server.store_assembly import build_api_key_manager
-    from openviking.service.compile_targets import CompileLifecycle, new_record
+    from openviking.service.compile.targets import CompileLifecycle, new_record
     from tests.resource.test_watch_store import create
 
     @asynccontextmanager
@@ -2143,54 +2193,6 @@ def test_expiry_uses_named_redis_runtime_without_cachefs(tmp_path):
     assert binding.to_binding_dict()["cache"]["runtime_enabled"] is True
 
 
-def test_directory_ttl_required_runtime_enables_binding_without_cachefs(tmp_path):
-    """Enable CacheRuntime when Directory TTL is the only cache consumer."""
-    config = OpenVikingConfig.from_dict(
-        {
-            "storage": {"workspace": str(tmp_path), "agfs": {}},
-            "cache": {
-                "instances": {
-                    "default": {"provider": "redis", "params": {}},
-                    "ttl": {"provider": "redis", "params": {}},
-                }
-            },
-        }
-    )
-
-    binding, _ = build_runtime_ragfs_binding_config(
-        config,
-        required_cache_instances={"Directory TTL": "ttl"},
-    )
-
-    assert binding.to_binding_dict()["cache"]["runtime_enabled"] is True
-
-
-def test_directory_ttl_rejects_non_redis_required_runtime(tmp_path):
-    """Reject a dynamic Runtime selected for Redis-scripted Directory TTL."""
-    config = OpenVikingConfig.from_dict(
-        {
-            "storage": {"workspace": str(tmp_path), "agfs": {}},
-            "cache": {
-                "instances": {
-                    "default": {"provider": "redis", "params": {}},
-                    "ttl": {
-                        "provider": "dynamic",
-                        "params": {"library": "/tmp/openviking-cache-provider.dylib"},
-                    },
-                }
-            },
-        }
-    )
-
-    binding, _ = build_runtime_ragfs_binding_config(
-        config,
-        required_cache_instances={"Directory TTL": "ttl"},
-    )
-
-    with pytest.raises(ValueError, match="Directory TTL requires cache instance 'ttl'"):
-        binding.to_binding_dict()
-
-
 def test_expiry_rejects_legacy_redis_configuration():
     with pytest.raises(ValueError, match="redis"):
         OpenVikingConfig.from_dict({"expiry": {"redis": {"endpoints": ["redis://localhost:6379"]}}})
@@ -2225,7 +2227,7 @@ def test_expiry_sqlite_configuration_and_backend_selection(tmp_path):
     assert not config.uses_redis_expiry()
 
 
-def test_compile_and_ttl_only_sqlite_expiry_defaults_are_resolved(tmp_path):
+def test_compile_only_and_explicit_sqlite_expiry_defaults_are_resolved(tmp_path):
     compile_config = OpenVikingConfig.from_dict(
         {
             "service_name": "compile",
@@ -2241,16 +2243,16 @@ def test_compile_and_ttl_only_sqlite_expiry_defaults_are_resolved(tmp_path):
         tmp_path / "compile" / "_system" / "expiry" / "expiry.db"
     )
 
-    ttl_config = OpenVikingConfig.from_dict(
+    expiry_config = OpenVikingConfig.from_dict(
         {
-            "service_name": "ttl",
-            "storage": {"workspace": str(tmp_path / "ttl")},
+            "service_name": "expiry",
+            "storage": {"workspace": str(tmp_path / "expiry")},
             "expiry": {"sqlite": {}},
         }
     )
-    assert ttl_config.expiry.service_name == "ttl"
-    assert ttl_config.expiry.sqlite.path == str(
-        tmp_path / "ttl" / "_system" / "expiry" / "expiry.db"
+    assert expiry_config.expiry.service_name == "expiry"
+    assert expiry_config.expiry.sqlite.path == str(
+        tmp_path / "expiry" / "_system" / "expiry" / "expiry.db"
     )
 
 

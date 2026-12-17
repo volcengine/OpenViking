@@ -14,15 +14,15 @@ import pytest
 
 from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
-from openviking.service.session_service import SessionService
-from openviking.service.task_domain import TaskPatch
-from openviking.service.task_store import (
+from openviking.service.session.service import SessionService
+from openviking.service.task.domain import TaskPatch
+from openviking.service.task.store import (
     SYSTEM_TASK_ACCOUNT_ID,
     PersistentTaskStore,
     _task_from_payload,
     _task_to_payload,
 )
-from openviking.service.task_tracker import (
+from openviking.service.task.tracker import (
     TaskStatus,
     TaskTracker,
     get_task_tracker,
@@ -30,7 +30,7 @@ from openviking.service.task_tracker import (
     set_task_tracker,
     task_admission,
 )
-from openviking.service.task_work_index import get_task_context
+from openviking.service.task.work_index import get_task_context
 from openviking_cli.exceptions import DeadlineExceededError, FailedPreconditionError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.storage_config import StorageConfig
@@ -557,6 +557,16 @@ async def test_fail_task(tracker: TaskTracker, message, public_error):
     assert not await tracker.has_running("session_commit", "s1", **owner)
 
 
+async def test_cancel_compile_target_tag_settles_queued_work(tracker: TaskTracker):
+    """Identity deletion must not wait for a tag delivery that is still queued."""
+    task = await tracker.create("compile_target_tag", **_owner_kwargs())
+    await tracker.register_work(task.task_id, "work", "CompileTargetTag", **_owner_kwargs())
+
+    cancelled = await tracker.cancel(task.task_id, **_owner_kwargs())
+
+    assert cancelled.status is TaskStatus.CANCELLED
+
+
 async def test_mark_externally_cancelled_task_without_enabling_active_cancel(
     tracker: TaskTracker,
 ):
@@ -798,6 +808,43 @@ async def test_evict_expired_completed(already_missing, monkeypatch):
     assert (await tracker.delete_expired()).deleted_count == 1
     assert await tracker.get(task.task_id, **_owner_kwargs()) is None
     assert path not in agfs.files
+
+
+async def test_completed_compile_task_keeps_oneoff_snapshots_for_expiry():
+    agfs = _FakeAgfs()
+    tracker = TaskTracker(store=PersistentTaskStore(agfs))
+    task = await tracker.create(
+        "compile",
+        auth={
+            "external_request_private": {"api_key": "secret"},
+            "compile_execution": {
+                "phase": "finished",
+                "snapshots": {
+                    "start_snapshot": "a" * 40,
+                    "finish_snapshot": "b" * 40,
+                    "skill_snapshot_id": None,
+                },
+            },
+        },
+        **_owner_kwargs(),
+    )
+    await tracker.complete(task.task_id, {"ok": True}, **_owner_kwargs())
+
+    assert await tracker.get_task_auth(task.task_id, **_owner_kwargs()) == {
+        "compile_execution": {
+            "snapshots": {"start_snapshot": "a" * 40, "finish_snapshot": "b" * 40}
+        }
+    }
+
+    path = f"/local/acme/_system/tasks/alice/{task.task_id}.json"
+    payload = json.loads(agfs.files[path])
+    payload["updated_at"] = time.time() - tracker.TTL_COMPLETED - 1
+    agfs.files[path] = json.dumps(payload).encode()
+
+    deleted = await TaskTracker(store=PersistentTaskStore(agfs)).delete_expired()
+    assert [
+        (item.start_snapshot, item.finish_snapshot) for item in deleted.deleted
+    ] == [("a" * 40, "b" * 40)]
 
 
 async def test_delete_expired_retries_after_persistent_delete_fails():
@@ -1354,8 +1401,8 @@ async def test_persistent_store_survives_tracker_reset(monkeypatch, external_out
     from types import SimpleNamespace
 
     import openviking.server.routers.tasks as tasks_router
-    import openviking.service.external_task_service as external_tasks
-    from openviking.service.compile_service import (
+    import openviking.service.external_task.service as external_tasks
+    from openviking.service.compile.service import (
         CompileErrorInfo,
         CompileService,
         CompileSessionStatus,
@@ -1585,7 +1632,7 @@ async def test_legacy_tasks_do_not_get_invented_history():
 
 @pytest.mark.parametrize("stage_prefix", ["stage", "阶段" * 64])
 async def test_event_history_is_bounded_and_reports_truncation(tracker, stage_prefix):
-    from openviking.service.task_events import MAX_TASK_EVENT_BYTES, MAX_TASK_EVENTS
+    from openviking.service.task.events import MAX_TASK_EVENT_BYTES, MAX_TASK_EVENTS
 
     task = await tracker.create("add_resource", **_owner_kwargs())
     for index in range(80):
@@ -1632,7 +1679,7 @@ async def test_process_events_respect_owner_and_terminal_boundaries(tracker):
 
 async def test_processing_time_persists_and_restored_active_tasks_are_unknown(monkeypatch):
     now = [0.0]
-    monkeypatch.setattr("openviking.service.task_store.time.time", lambda: now[0])
+    monkeypatch.setattr("openviking.service.task.store.time.time", lambda: now[0])
     agfs = _FakeAgfs()
     tracker = TaskTracker(PersistentTaskStore(agfs))
     task = await tracker.create("add_resource", **_owner_kwargs())

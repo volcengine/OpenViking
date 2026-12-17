@@ -12,23 +12,23 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from openviking.service.core import OpenVikingService
-    from openviking.service.debug_service import ComponentStatus, DebugService, SystemStatus
-    from openviking.service.fs_service import FSService
-    from openviking.service.pack_service import PackService
-    from openviking.service.resource_service import ResourceService
-    from openviking.service.search_service import SearchService
-    from openviking.service.session_service import SessionService
+    from openviking.service.debug.service import ComponentStatus, DebugService, SystemStatus
+    from openviking.service.filesystem.service import FSService
+    from openviking.service.pack.service import PackService
+    from openviking.service.resource.service import ResourceService
+    from openviking.service.search.service import SearchService
+    from openviking.service.session.service import SessionService
 
 _EXPORTS = {
     "OpenVikingService": ("openviking.service.core", "OpenVikingService"),
-    "ComponentStatus": ("openviking.service.debug_service", "ComponentStatus"),
-    "DebugService": ("openviking.service.debug_service", "DebugService"),
-    "SystemStatus": ("openviking.service.debug_service", "SystemStatus"),
-    "FSService": ("openviking.service.fs_service", "FSService"),
-    "PackService": ("openviking.service.pack_service", "PackService"),
-    "ResourceService": ("openviking.service.resource_service", "ResourceService"),
-    "SearchService": ("openviking.service.search_service", "SearchService"),
-    "SessionService": ("openviking.service.session_service", "SessionService"),
+    "ComponentStatus": ("openviking.service.debug.service", "ComponentStatus"),
+    "DebugService": ("openviking.service.debug.service", "DebugService"),
+    "SystemStatus": ("openviking.service.debug.service", "SystemStatus"),
+    "FSService": ("openviking.service.filesystem.service", "FSService"),
+    "PackService": ("openviking.service.pack.service", "PackService"),
+    "ResourceService": ("openviking.service.resource.service", "ResourceService"),
+    "SearchService": ("openviking.service.search.service", "SearchService"),
+    "SessionService": ("openviking.service.session.service", "SessionService"),
 }
 
 

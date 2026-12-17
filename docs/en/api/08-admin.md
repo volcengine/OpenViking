@@ -1132,7 +1132,7 @@ compatibility.
 ROOT can read and update any User's settings. ADMIN can read and update non-GLOBAL
 Users in its own account. USER callers can read and update only their own settings:
 both `account_id` and `user_id` in the URL must match the authenticated identity.
-The endpoint accepts `add_targets`, `memory_policy`, `ttl`, and `privacy`. The shared top-level
+The endpoint accepts `add_targets`, `memory_policy`, and `privacy`. The shared top-level
 `memory_types` filter controls which memory schemas may be extracted.
 User memories are routed to Self or Peer according to each message's `peer_id`;
 Agent memory types remain Self-only.
@@ -1187,7 +1187,6 @@ PATCH /api/v1/user-settings/add-locations
 DELETE /api/v1/user-settings/add-locations
 ```
 
-`ttl` still returns explicit User values without filling defaults from other layers.
 
 GET/PATCH responses return the effective `privacy` settings:
 
@@ -1517,7 +1516,7 @@ Account and user cleanup share one queue with a single consumer. Account tasks c
 
 **Code Entry Points:**
 - `openviking/server/routers/admin.py:delete_account` - HTTP route
-- `openviking/service/deletion.py:DeletionService.delete` - Core implementation
+- `openviking/service/deletion/service.py:DeletionService.delete` - Core implementation
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_delete_account` - Python SDK
 
 #### 2. Interface and Parameters
@@ -1885,7 +1884,7 @@ Remove a user from a workspace. The user's API key is revoked immediately, and o
 
 **Code Entry Points:**
 - `openviking/server/routers/admin.py:remove_user` - HTTP route
-- `openviking/service/deletion.py:DeletionService.delete` - Core implementation
+- `openviking/service/deletion/service.py:DeletionService.delete` - Core implementation
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_remove_user` - Python SDK
 
 #### 2. Interface and Parameters

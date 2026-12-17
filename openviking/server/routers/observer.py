@@ -18,7 +18,7 @@ from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
-from openviking.service.debug_service import ComponentStatus, SystemStatus
+from openviking.service.debug.service import ComponentStatus, SystemStatus
 
 router = APIRouter(prefix="/api/v1/observer", tags=["observer"])
 
