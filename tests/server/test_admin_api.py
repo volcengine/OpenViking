@@ -430,6 +430,23 @@ async def test_delete_account_files_disables_automatic_pathlock(monkeypatch):
     agfs.rm.assert_awaited_once_with(path, recursive=True, auto_pathlock=False)
 
 
+async def test_delete_account_snapshots_removes_git_storage():
+    """Account cleanup drops the account's snapshot storage through the git layer."""
+    agfs = Mock()
+    agfs.run = AsyncMock()
+    service = Mock()
+    service.viking_fs._async_agfs = agfs
+    deletion = DeletionService(
+        service=service,
+        manager=Mock(),
+        service_loop=asyncio.get_running_loop(),
+    )
+
+    await deletion._delete_account_snapshots("account-to-delete")
+
+    agfs.run.assert_awaited_once_with("git_remove_account", account="account-to-delete")
+
+
 async def test_creation_guard_reads_account_store_on_service_loop():
     """Queue workers call the guard from their own loops; store reads stay on the service loop."""
     service_loop = asyncio.get_running_loop()
