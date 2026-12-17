@@ -221,7 +221,11 @@ async def test_token_upload_oversize_rejected(
 async def test_apikey_temp_upload_returns_temp_file_id(
     client: httpx.AsyncClient, upload_temp_dir: Path, app
 ):
-    """No token → legacy path: store the file and return its temp_file_id unchanged."""
+    """No token → legacy path: store local/shared files and keep them consumable in dev mode."""
+    from openviking.server.identity import RequestContext
+    from openviking.server.temp_upload_store import TempUploadStore
+    from openviking_cli.session.user_id import UserIdentifier
+
     resp = await client.post(
         "/api/v1/resources/temp_upload",
         files={"file": ("legacy.md", b"legacy", "text/plain")},
@@ -231,6 +235,20 @@ async def test_apikey_temp_upload_returns_temp_file_id(
     assert resp.json()["telemetry"]["summary"]["operation"] == "resources.temp_upload"
     tfid = resp.json()["result"]["temp_file_id"]
     assert (upload_temp_dir / tfid).is_file()
+
+    shared_resp = await client.post(
+        "/api/v1/resources/temp_upload",
+        files={"file": ("shared.md", b"shared-body", "text/plain")},
+        data={"upload_mode": "shared"},
+    )
+    assert shared_resp.status_code == 200, shared_resp.text
+    store = TempUploadStore(app.state.config)
+    ctx = RequestContext(UserIdentifier.the_default_user(), Role.ROOT)
+    resolved = await store.resolve_for_consume(shared_resp.json()["result"]["temp_file_id"], ctx)
+    try:
+        assert Path(resolved.local_path).read_bytes() == b"shared-body"
+    finally:
+        await resolved.cleanup()
 
 
 def _skill_zip(name: str) -> bytes:

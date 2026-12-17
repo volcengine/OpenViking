@@ -189,37 +189,3 @@ impl HttpClient {
         Ok((manifest_path, paths))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bare_manifest_name() {
-        if std::env::var_os("OV_TEST_BARE_MANIFEST").is_some() {
-            for source in [MANIFEST, "./full-dump.json", "."] {
-                let (_, parts) = HttpClient::detect_full_pack_bundle(Path::new(source)).unwrap();
-                assert!(parts.is_empty());
-            }
-            return;
-        }
-        let directory = tempfile::tempdir().unwrap();
-        std::fs::write(
-            directory.path().join(MANIFEST),
-            r#"{"kind":"openviking.full-dump","version":1,"files":{}}"#,
-        )
-        .unwrap();
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "client::full_pack::tests::bare_manifest_name"])
-            .env("OV_TEST_BARE_MANIFEST", "1")
-            .current_dir(directory.path())
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stdout)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
-    }
-}

@@ -18,12 +18,6 @@ fn full_dump_commands_support_sudo() {
         let cli = Cli::try_parse_from(args).unwrap();
         assert!(cli.sudo && cli.command.supports_sudo());
     }
-}
-
-#[test]
-fn full_backup_supports_sudo() {
-    let cli = Cli::try_parse_from(["ov", "--sudo", "backup", "--full"]).unwrap();
-    assert!(cli.sudo && cli.command.supports_sudo());
     for command in ["backup", "restore"] {
         assert!(
             !Cli::try_parse_from(["ov", command, "dump.ovpack"])

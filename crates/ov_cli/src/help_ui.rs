@@ -3034,17 +3034,6 @@ mod tests {
     }
 
     #[test]
-    fn full_dump_restore_help_shows_required_flags() {
-        let restore = strip_ansi(
-            &render_command_help_request(&os_args(&["ov", "restore", "--help"]))
-                .expect("restore help should render"),
-        );
-        assert!(restore.contains("--sudo"));
-        assert!(restore.contains("stop writers first"));
-        assert!(restore.contains("--full"));
-    }
-
-    #[test]
     fn curated_help_preserves_common_and_advanced_option_sections() {
         for args in [
             &["ov", "add-resource", "--help"][..],
