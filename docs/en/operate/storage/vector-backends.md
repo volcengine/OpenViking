@@ -33,7 +33,29 @@ Stores collection metadata, dense vectors, scalar fields, and sparse postings in
    SELECT extversion FROM pg_extension WHERE extname = 'vector';
    ```
    The database role needs `public` schema access and table/index DDL permissions (concurrent initialization uses advisory locks and shared `_ov_collection_meta` / `_ov_index_<collection>` catalogs). Use separate databases or collection names for independent deployments, and never share collection names with openGauss.
-2. Export the PostgreSQL DSN (supports `sslmode`, `sslrootcert`, etc.):
+2. Configure the PostgreSQL connection using either **split-field mode (recommended)** or **DSN mode** (mutually exclusive — configuring `dsn_env` explicitly conflicts with split fields; split fields pass `password` verbatim without URL escaping and expand `${ENV_VAR}` at load time):
+   ```json
+   {
+     "storage": {
+       "vectordb": {
+         "backend": "pgvector",
+         "name": "context",
+         "dimension": 4096,
+         "distance_metric": "cosine",
+         "pgvector": {
+           "host": "${OV_PG_HOST}",
+           "port": 5432,
+           "user": "${OV_PG_USER}",
+           "password": "${OV_PG_PASSWORD}",
+           "db_name": "openviking",
+           "sslmode": "require",
+           "index_type": "flat"
+         }
+       }
+     }
+   }
+   ```
+   For DSN mode instead, omit all split fields and export `OV_POSTGRES_DSN` (supports `sslmode`, `sslrootcert`, etc.):
    ```bash
    export OV_POSTGRES_DSN='host=127.0.0.1 port=5432 dbname=openviking user=ov password=CHANGE_ME'
    ```
@@ -63,7 +85,8 @@ Stores collection metadata, dense vectors, scalar fields, and sparse postings in
 
 | Setting (`pgvector.*`) | Default | Description |
 | --- | --- | --- |
-| `dsn_env` | `OV_POSTGRES_DSN` | Environment variable holding the DSN |
+| `dsn_env` | `OV_POSTGRES_DSN` | Environment variable holding the DSN (DSN mode; mutually exclusive with split fields) |
+| `host`, `port`, `user`, `password`, `db_name`, `sslmode` | `127.0.0.1`, `5432`, `postgres`, `""`, `openviking`, `prefer` | Split-field mode parameters (`password` passed verbatim with `${ENV_VAR}` expansion; `sslmode`: `disable`/`allow`/`prefer`/`require`/`verify-ca`/`verify-full`) |
 | `index_type` | `flat` | Exact `flat` search or native `hnsw` ANN |
 | `connection_pool_min_size` | `1` | Aggregate minimum connections per adapter |
 | `connection_pool_max_size` | `10` | Aggregate maximum connections per adapter |

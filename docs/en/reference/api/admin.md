@@ -57,7 +57,7 @@ Create a new account workspace and its first `admin` user. Initial `settings` ar
 | `account_id` | Body | string | Yes | - | Unique account ID (`<= 255` UTF-8 bytes on file-backed stores) |
 | `admin_user_id` | Body | string | Yes | - | First `admin` user ID (`<= 255` chars) |
 | `seed` | Body | string | No | `null` | Deterministic API key seed (`sha256(user_id + "\0" + seed)`); omit for random key; unused in `trusted` mode |
-| `user_config` | Body | object | No | `null` | Initial settings for the first admin (`add_targets`, `memory_policy`, `privacy`, `ttl`, `team_compile_status`) |
+| `user_config` | Body | object | No | `null` | Initial settings for the first admin (`add_targets`, `memory_policy`, `privacy`, `team_compile_status`) |
 | `settings` | Body | object | No | `null` | Initial account runtime configuration (`ROOT`-only); create-only `vectordb` and `embedding` model identity fields can only be set here |
 
 **Request**
@@ -222,7 +222,7 @@ Register a new user in an account, initialize its personal directory, and option
 | `user_id` | Body | string | Yes | - | Unique user ID within the account (`<= 255` chars) |
 | `role` | Body | string | No | `"user"` | `"user"` or `"admin"` (`ROOT`/`ADMIN`); `"global"` is `ROOT`-only; `"root"` is rejected |
 | `seed` | Body | string | No | `null` | Deterministic API key seed (`sha256(user_id + "\0" + seed)`); unused in `trusted` mode |
-| `user_config` | Body | object | No | `null` | Initial settings (`add_targets`, `memory_policy`, `privacy`, `ttl`, `team_compile_status`) |
+| `user_config` | Body | object | No | `null` | Initial settings (`add_targets`, `memory_policy`, `privacy`, `team_compile_status`) |
 
 **Request**
 
@@ -448,7 +448,7 @@ curl -X POST http://localhost:1933/api/v1/admin/accounts/acme/users/bob/key \
 
 `GET /api/v1/admin/accounts/{account_id}/users/{user_id}/settings` · Auth: `ROOT`, `ADMIN`, `USER` (self)
 
-Read a user's effective `add_targets`, expanded `memory_policy`, effective `privacy`, `team_compile_status`, and explicit `ttl` override.
+Read a user's effective `add_targets`, expanded `memory_policy`, effective `privacy`, and `team_compile_status`.
 
 **Parameters**
 
@@ -483,7 +483,6 @@ curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/users/bob/settings 
       "working_memory": {"enabled": false},
       "memory_types": ["cases", "entities", "events", "experiences", "preferences", "profile", "trajectories"]
     },
-    "ttl": null,
     "privacy": {
       "mode": "auto",
       "restore": true,
@@ -494,7 +493,7 @@ curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/users/bob/settings 
 }
 ```
 
-**Response fields**: Effective `add_targets` (with `viking://~` resolved; `null` when unset in both user and server defaults), expanded `memory_policy`, explicit-only `ttl` (no layer fallback), effective `privacy`, and `team_compile_status`.
+**Response fields**: Effective `add_targets` (with `viking://~` resolved; `null` when unset in both user and server defaults), expanded `memory_policy`, effective `privacy`, and `team_compile_status`.
 **SDK**: HTTP API only.
 
 ### Patch User Settings
@@ -511,7 +510,6 @@ Apply a three-state sparse update to a user's settings without restarting. Omitt
 | `user_id` | Path | string | Yes | - | Target user ID (`USER` self only; `GLOBAL` is `ROOT`-only) |
 | `add_targets` | Body | object \| null | No | - | `resource_uri` (`viking://resources`, `viking://~/resources`, or `viking://~/peers/{peer_id}/resources` and descendants); `skill_uri` (`viking://~/skills` or `viking://agent/skills`); `null` clears override |
 | `memory_policy` | Body | object \| null | No | - | Controls `memory_types` (`experiences` expands to `cases`, `trajectories`, `experiences`); `null` clears override; `{}` is an explicit policy |
-| `ttl` | Body | object \| null | No | - | Explicit user TTL overrides; `null` clears |
 | `privacy` | Body | object \| null | No | - | `mode` (`off`\|`registered`\|`auto`\|`auto_strict`, default `off`), `restore` (bool, default `true`), `custom_rules` (unique `id` + `prefix`/`min_length` or Rust `regex`), `never_mask` (exact strings); arrays replace wholesale; `null` clears override |
 | `team_compile_status` | Body | string | No | `"closed"` | `"open"`, `"closed"`, or `"suspend"` |
 

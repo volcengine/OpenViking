@@ -35,7 +35,7 @@ from openviking.parse.parsers.media.utils import (
 )
 from openviking.parse.parsers.upload_utils import is_text_file
 from openviking.server.identity import RequestContext
-from openviking.service.task_work_index import TaskWorkRejected
+from openviking.service.task.work_index import TaskWorkRejected
 from openviking.storage.abstract_overview import body_for_preview, embedding_text_for_body
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.queuefs import get_queue_manager

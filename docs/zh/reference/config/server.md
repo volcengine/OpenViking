@@ -115,7 +115,7 @@ API 型 `embedding`、`vlm`、`query_planner` 和 `rerank` 共用部分字段（
 | 字段 | 类型 / 可选值 | 默认值 | 作用 |
 |---|---|---|---|
 | `max_concurrent` | integer（`>= 1`） | `10` | 文档向量化最大并发（查询向量化不受此限） |
-| `max_retries` | integer（`>= 0`） | `3` | 瞬态错误最大重试次数 |
+| `max_retries` | integer（`>= 0`） | `3` | 瞬态错误最大重试次数（`429` 限流使用专用指数退避 `5s`–`120s` 加抖动；其他瞬态错误为 `0.5s`–`8s` 加抖动） |
 | `text_source` | `"content_only"`、`"summary_first"` | `"content_only"` | 文本向量化来源（`summary_only` 已弃用，归一化为 `summary_first`） |
 | `max_input_tokens` | integer | `4096` | `content_only` 或回退原文时的最大估算 token 数 |
 | `circuit_breaker.{failure_threshold, reset_timeout, max_reset_timeout}` | int / float / float | `5` / `60` / `600` | 触发熔断并重新入队的连续失败次数；半开探测基础与最大退避间隔（秒） |
@@ -413,10 +413,10 @@ AGFS 通过进程内 Rust 绑定（`RAGFSBindingClient`）运行，旧版 AGFS H
 | 存储 | 建表 SQL（MySQL / PostgreSQL） | 必填与关键 `params` |
 |---|---|---|
 | `task_store` | `openviking/service/sql/task_store_init.sql` + `changes/` / `task_store_postgres_init.sql` | `host`、`port`（`3306`/`5432`）、`user`、`password`、`database`、`table` 前缀（默认 `ov_tasks`，MySQL 最长 38 / PG 37），PG `maxsize`/`connect_timeout`/`sslmode`/`sslrootcert`/`sslcert`/`sslkey` |
-| `compile_store` | `openviking/service/sql/compile_store_init.sql` / `compile_store_postgres_init.sql` | 同上连接参数；`table` 默认 `ov_compile`（MySQL 最长 51 / PG 47）；SQLite `path` 默认 `<workspace>/compile_store/compile.db` |
+| `compile_store` | `openviking/service/sql/compile_store_init.sql` + `changes/` / `compile_store_postgres_init.sql`（`*_postgres.sql`） | 同上连接参数；`table` 默认 `ov_compile`（MySQL 最长 51 / PG 47）；SQLite `path` 默认 `<workspace>/compile_store/compile.db` |
 | `watch_store` | `openviking/service/sql/001_watch_tasks.sql` / `001_watch_tasks_postgres.sql`（PG 14+） | `sqlite`/`mysql`/`postgres` 必填 `credential_encryption_key`（base64 32 字节密钥，全节点一致）；`table` 默认 `ov_watch_tasks`；SQLite `path` `{workspace}/_system/watch/watch.db`、`busy_timeout_ms: 5000` |
 
-> 异步任务状态（`add_resource`、`add_skill`、`session_commit`、`admin_reindex`）写入 AGFS `/local/{account_id}/_system/tasks/{user_id}/{task_id}.json`。旧 `storage.task_tracker` 警告忽略。
+> 异步任务状态（`add_resource`、`add_skill`、`session_commit`、`admin_reindex`）通过 `storage.task_store` 或统一的 `storage.meta_store` 选择存储后端（默认文件后端写入 AGFS `/local/{account_id}/_system/tasks/{user_id}/{task_id}.json`）。
 
 ## HTTP 服务、角色与生命周期（`server`）
 
@@ -451,8 +451,11 @@ openviking-server --config ov.conf --roles scheduler
 - **`server.account_store`**：
   - `file`（默认）：AGFS JSON + 进程内索引；只读副本支持 `params.read_only: true`（配合只读挂载、`reconcile_system_assets_on_startup: false`、`api_key_watch_enabled`）。
   - `mysql` / `postgres`：需 `openviking[mysql]` 或 `openviking[postgres]`、顶层 `service_name` 及预建 SQL（MySQL：`openviking/server/account_stores/sql/init.sql` + `changes/`；PG：`sql/postgres/init.sql` + `changes/0002_user_frozen_files.sql`，支持 `maxsize: 10`、`connect_timeout: 10`、`sslmode: "prefer"`、`sslrootcert`、`sslcert`、`sslkey`）。默认 `credential_storage: "hash"` 未配密钥时保留 `sha256:v1`，配置 32 字节 base64 `credential_lookup_key` 或 `credential_encryption_key` 后通过 HKDF 派生 HMAC-SHA256 索引（双候选查询 + 条件轮转；转换旧哈希材料会使绑定该指纹的 OAuth Token 失效）；`"encrypted"` 用 AES-GCM，须配 `credential_encryption_key`。
+  - `sqlite`：单机持久化本地库（需 `openviking[sqlite]` 与顶层 `service_name`）；`params` 含 `path`（`<storage.workspace>/_system/accounts.db`）、`busy_timeout_ms`（`5000`）、`maxsize`（`10`）、`credential_storage`（`"hash"`/`"encrypted"`）、`credential_encryption_key`。
   - `redis_mysql`：权威 `params.mysql` + Redis `params.cache.instance`（正整数 `default_ttl_seconds`，固定前缀 `ov:account-cache`）。
-- **`storage.meta_store`（`provider: "http"`）**：统一配置 HTTP 版 Task、Watch、Compile 与 Account 存储（`params` 含 `base_url`、`token`、32 字节 base64 `encryption_key` [用于 AES-GCM 凭据、派生的 Task/Watch 字段密钥与带旧 SHA-256 回退的 HMAC 索引]、可选 `http_timeout_seconds: 30`），需搭配显式 `storage.agfs.coordination`（如 `{"provider": "cache", "instance": "default"}`）。可选账号策略仍保留在 `server.account_store.bootstrap_default_account` 与 `server.account_store.params.read_only`。
+- **`storage.meta_store`**：统一配置四类元数据存储（Task、Watch、Compile、Account）：
+  - `provider: "http"`：`params` 含 `base_url`、`token`、32 字节 base64 `encryption_key`（用于 AES-GCM 凭据、派生的 Task/Watch 字段密钥与带旧 SHA-256 回退的 HMAC 索引）、可选 `http_timeout_seconds: 30`，需搭配显式 `storage.agfs.coordination`（如 `{"provider": "cache", "instance": "default"}`）。
+  - `provider: "sqlite"`：单机本地库（需 `openviking[sqlite]`；`params` 必填 32 字节 base64 `encryption_key` 保护 Watch 私有状态，可选 `busy_timeout_ms: 5000`），四库位于 `storage.workspace` 下（`_system/accounts.db`、`task_store/tasks.db`、`_system/watch/watch.db`、`compile_store/compile.db`），不支持 `read_only: true`。可选账号策略保留在 `server.account_store.bootstrap_default_account`。
 - **`server.tool_output_externalization`**：超长会话工具输出外置到 `tool-results/` 并保留预览与 `tool_output_ref`。默认：`enabled: true`、`threshold_chars: 20000`、`preview_chars: 2000`、`assistant_turn_inline_budget_chars: 100000`、`assistant_turn_preview_budget_chars: 10000`、`min_preview_chars: 1000`、`aggregate_selection_strategy: "largest_first"`、`failure_mode: "preserve_raw"`（`"preserve_raw"` / `"reject"` / `"preview_only"`）。
 - **`server.observability.usage_audit`**：`backend` 支持 `"sqlite"`（默认）与 `"postgres"`（需 `openviking[postgres]` 及 `openviking/observability/usage_audit/sql/001_usage_audit_postgres.sql`，v1 升级执行 `002_usage_audit_deletion_fence.sql`；参数含 `host`、`port`、`user`、`password`、`database`、`schema`、`maxsize: 10`、`connect_timeout: 10`、`lock_timeout_ms: 1000` `1..60000`、SSL 字段）。
 - **`server.usage_reporter`**：从已提交会话提取 `experience.recall.count` / `experience.inject.count`，输出到 `file_log`（`path`、`resource_id_env`、`rotation_interval_hours: 1`、`backup_count: 168`）或 `custom`（`class_path`、`config`，实现 `async def write(self, *, events)`）；消费端按 `(tenant_id, object_id)` 去重。
@@ -491,9 +494,9 @@ openviking-server --config ov.conf --roles scheduler
   - `directory`：`preserve_structure`（`true`）、`max_files`（`null`）、`max_depth`（`10`）、`max_concurrent`（`4`，事件循环全局共享；`max_files`/`max_depth` 仅 Understanding 目录路由生效）
   - `feishu`：`app_id`（`FEISHU_APP_ID`）、`app_secret`（`FEISHU_APP_SECRET`）、`domain`（`"https://open.feishu.cn"` 或 `"https://open.larksuite.com"`）、`max_rows_per_sheet`（`1000`）、`max_records_per_table`（`1000`）、`download_images`（`true`）
   - `anydoc`：`enabled`（`true`；`false` 拒绝 Office/EPUB）；内置解析器：`image`、`audio`、`video`、`markdown`、`html`、`text`、`webfeed`
-- **`parser_api`**（外部 Understanding 解析 API）：`enable`（`false`）、`extensions`（`[]`，小写无前导点）、`host`（启用必填）、`api_key`（集群回退；多租户请按账号配 `settings.parser_api.api_key`）、`enable_feishu_url`（`false`）、`enable_resumable_upload`（`false`）、`upload_simple_max_bytes`（`536870912`）、`upload_part_size_bytes`（`8388608`）、`http_timeout_seconds`（`10.0`）、`response_timeout_seconds`（`1800`）、`poll_interval_ms`（`3000`）；设 `OV_RESOURCE_ID`（或 `server.ttl_adapter.config.resource_id`）时附带 `X-OpenViking-Resource-Id`。
+- **`parser_api`**（外部 Understanding 解析 API）：`enable`（`false`）、`extensions`（`[]`，小写无前导点）、`host`（启用必填）、`api_key`（集群回退；多租户请按账号配 `settings.parser_api.api_key`）、`enable_feishu_url`（`false`）、`enable_resumable_upload`（`false`）、`upload_simple_max_bytes`（`536870912`）、`upload_part_size_bytes`（`8388608`）、`http_timeout_seconds`（`10.0`）、`response_timeout_seconds`（`1800`）、`poll_interval_ms`（`3000`）；设 `OV_RESOURCE_ID` 时附带 `X-OpenViking-Resource-Id`。
 - **`compile_api`**：`base_url`（`""`，非空启用外部 Compile）、`gateway_token`（`""`，发送 `X-Gateway-Token`）、`http_timeout_seconds`（`10`）、`poll_interval_ms`（`30000`）。
-- **`bot.compile`**：`map_concurrency`、`shuffle_concurrency`、`reduce_concurrency`（默认 `vlm.max_concurrent`，正整数）、`shuffle_batch_size`（`4`，正整数且不可为 `null`）；全部编译任务共享 `vlm.max_concurrent`。
+- **`bot.compile`**：`worker_concurrency`（`3`，独立于 `vlm.max_concurrent`）、`map_concurrency`、`shuffle_concurrency`、`reduce_concurrency`（默认继承 `worker_concurrency`，正整数）、`shuffle_batch_size`（`4`，正整数且不可为 `null`）；全部编译任务总并发仍受 `vlm.max_concurrent` 约束。
 
 ## 加密与日志
 

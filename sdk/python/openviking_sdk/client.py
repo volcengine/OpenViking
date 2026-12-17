@@ -2608,6 +2608,13 @@ class AsyncHTTPClient:
         )
         return str(to_path)
 
+    async def backup_full_ovpack(self, *, max_part_size: Optional[int] = None) -> Dict[str, Any]:
+        """ROOT only. Submit a full backup and return the accepted task."""
+        body: Dict[str, Any] = {"full": True, "wait": False}
+        if max_part_size is not None:
+            body["max_part_size"] = max_part_size
+        return self._handle_response(await self._request("POST", "/api/v1/pack/backup", json=body))
+
     async def import_ovpack(
         self,
         file_path: str,
@@ -4114,6 +4121,9 @@ class SyncHTTPClient:
                 max_part_size=max_part_size,
             )
         )
+
+    def backup_full_ovpack(self, *, max_part_size: Optional[int] = None) -> Dict[str, Any]:
+        return run_async(self._async_client.backup_full_ovpack(max_part_size=max_part_size))
 
     def import_ovpack(
         self,

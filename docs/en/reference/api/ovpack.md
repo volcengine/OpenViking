@@ -97,19 +97,28 @@ curl -X POST http://localhost:1933/api/v1/pack/import \
 
 ## Account Backup & Restore
 
+### Full Dump (ROOT Only)
+
+Full dump (`full=true` on `POST /api/v1/pack/backup`) backs up **all registered accounts** asynchronously (identities, groups, account settings, content, ACLs, frozen-file policy, MCP documents, and Live Context bindings; excludes deployment config, API keys, watch control files, and derived relations — protect dumps containing secrets). Requires `ROOT` and returns HTTP `202` with `task_id`:
+
+- With `full=true`, omitted `wait` and `include_vectors` default to `wait=false` and `include_vectors=true`; explicit `wait=true` or `include_vectors=false` returns `400`.
+- `GET /api/v1/pack/download/{task_id}` returns `result.files[]` (`path`, `size`, `sha256`, `download_path`) for multipart and full dumps (single-file account backups still stream raw ZIP bytes); `/manifest` returns `full-dump.json`; `/parts/{part_index}` downloads indexed files (1-based) — verify SHA-256 and preserve relative paths.
+- Unlimited total size and file count by default (`pack.full_dump_max_bytes` and `pack.full_dump_max_files` optional positive limits); per-file limit remains 512 MiB (`temp_upload.shared_max_size_bytes`) and `full-dump.json` max 32 MiB (`pack.full_dump_manifest_max_bytes`). Stop all business, background, and external storage writers before submitting and through completion. CLI: `ov backup --full --sudo --max-part-size 256MB` then `ov task status <task-id> --sudo`.
+
 ### Backup Account
 
-`POST /api/v1/pack/backup` · Auth: `ADMIN / ROOT`
+`POST /api/v1/pack/backup` · Auth: `ADMIN / ROOT` (`full=true` requires `ROOT`)
 
-Exports a restore-only `.ovpack` archive containing `viking://resources`, all `viking://user/{user_id}` trees (including `sessions` and privacy-config directories that may hold external-service secrets), and `viking://agent`. Excludes `temp`, `queue`, user accounts, and OpenViking API keys. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected. Public backup does not capture path ACL or expose ACL/mount options; Live Context mount handling is internal default-off preparation for future full orchestration (ordinary data backup does not read the mount index, and ordinary data restore preserves the target index). Archives are unencrypted ZIPs read live without guaranteeing transactional consistency with concurrent writes; pause writes if strict consistency is required.
+Exports a restore-only `.ovpack` archive containing `viking://resources`, all `viking://user/{user_id}` trees (including `sessions` and privacy-config directories that may hold external-service secrets), and `viking://agent`. Excludes `temp`, `queue`, user accounts, and OpenViking API keys. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected (use `full=true` as `ROOT` for all-account dumps). Public single-account backup does not capture path ACL or expose ACL/mount options. Archives are unencrypted ZIPs read live without guaranteeing transactional consistency with concurrent writes; pause writes if strict consistency is required.
 
 **Parameters**
 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
-| `include_vectors` | Body | `boolean` | No | `false` | Export pure-dense float32 vector snapshot; rejected on hybrid indexes |
-| `max_part_size` | Body | `integer` | No | `null` | Max bytes per part for multi-part mode; omitted = single-file mode |
-| `wait` | Body | `boolean` | No | `true` | Wait for completion; set `false` to run asynchronously and return `task_id` |
+| `full` | Body | `boolean` | No | `false` | `ROOT`-only asynchronous full dump across all accounts (always includes vectors; rejects `wait=true` or `include_vectors=false`) |
+| `include_vectors` | Body | `boolean` | No | `false` (`true` when `full=true`) | Export pure-dense float32 vector snapshot; rejected on hybrid indexes |
+| `max_part_size` | Body | `integer` | No | `null` | Max bytes per part for multi-part mode (or inner parts of a full dump); omitted = single-file mode |
+| `wait` | Body | `boolean` | No | `true` (`false` when `full=true`) | Wait for completion; set `false` to run asynchronously and return `task_id` |
 
 **Request**
 

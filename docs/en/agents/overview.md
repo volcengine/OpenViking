@@ -52,7 +52,7 @@ These coding agents share one OpenViking plugin flow and [unified installer](#in
 | **Claude Desktop / ChatGPT / Manus / MCP clients** | [MCP Integration](mcp.md) | Direct Streamable HTTP connection to `/mcp` (API key or OAuth 2.1); model calls tools itself |
 | **Any Agent Plugins 1.0 client** | [Agent Plugins 1.0](plugin-development.md#agent-plugins) | Portable `plugin.json` + stdio MCP proxy + skills (no lifecycle hooks) |
 | **Offline or read-only local agent logs** | [Log Ingestion](log-ingestion.md) | `openviking-server ingest` imports historical or live local logs without touching the agent |
-| **Multiple local coding agents with a desktop UI** | [OpenViking Helper](#openviking-helper) | Desktop console for visual setup, session trace inspection, and memory/skill sync |
+| **Multiple local coding agents with a desktop UI** | [OpenViking Desktop](openviking-desktop.md) | Unified context workspace, visual agent setup, live recall tracing, and local asset sync |
 
 Agents that support plugins can also connect through OpenViking Gateway instead; see [OpenViking Gateway](gateway/overview.md) to choose between the two.
 
@@ -78,38 +78,4 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
-On Windows (Beta), it runs in the PowerShell that ships with Windows—without WSL or Git for Windows—and offers to install Node.js 22+ if missing. See [Coding Agents](overview.md#install-the-plugins) for installer flags, uninstall commands, and Windows notes.
-
-## OpenViking Helper {#openviking-helper}
-
-OpenViking Helper (Beta) is a desktop console for managing local coding agents on macOS and Windows x64. It does not replace the Claude Code, Codex, Cursor, TRAE, or OpenCode integrations—it uses the same `~/.openviking/ovcli.conf` configuration to install them, verify status, inspect session timelines, and sync local memories and skills. To set up the same integrations from a terminal on macOS, Linux, or Windows instead, use the [unified installer](#install-the-plugins).
-
-Switch the UI between English and Chinese anytime under **Settings → General → Display Language**.
-
-### Download
-
-| Platform | Architecture | Download |
-|---|---|---|
-| macOS | Apple Silicon (`arm64`) | [Download DMG](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7654844610543360265/420238785/0.0.19/darwin-arm64/openviking-helper-0.0.19-arm64.dmg) |
-| macOS | Intel (`x64`) | [Download DMG](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7654844610543360265/420238785/0.0.19/darwin-x64/openviking-helper-0.0.19-x64.dmg) |
-| Windows | `x64` | [Download installer](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7654844610543360265/420238785/0.0.19/win32-x64/openviking-helper-0.0.19-x64.exe) |
-
-### Quick Setup
-
-1. Launch Helper and open **Settings → Configuration**. Select Volcengine Cloud or a self-hosted OpenViking service, enter your credentials, and test the connection.
-2. Open **Settings → Agent Integration**. Helper detects the OpenViking CLI, Claude Code, Codex, Cursor, TRAE, and OpenCode on your machine.
-3. Install or repair the plugin, MCP server, hook, or CLI integration for each agent, then restart the agent when prompted.
-
-![Agent setup in OpenViking Helper](/openviking-helper/agent-access.webp)
-
-### Inspect Sessions and Sync Local Memories
-
-- **Sessions**: Helper parses local Claude Code, Codex, and TRAE timelines grouped by agent and project, showing whether recall injected context before a prompt, which MCP tools ran, whether turns were captured, and when commits or lifecycle hooks fired.
-
-![Session timeline in OpenViking Helper](/openviking-helper/session-timeline.webp)
-
-- **Memory & Skills**: Helper lists local memory files, rule files, and `SKILL.md` directories by agent and project so you can review and sync selected items to your active OpenViking service, then browse server-side memory categories.
-
-![Local memory management in OpenViking Helper](/openviking-helper/memory-overview.webp)
-
-> **Privacy note:** Helper reads local agent configuration and session data on your machine to display status and timelines. Content is sent to the active OpenViking service only when you explicitly sync it or invoke a service-backed feature. Confirm the target server URL and review files for sensitive data before syncing.
+On Windows (Beta), it runs in the PowerShell that ships with Windows—without WSL or Git for Windows—and offers to install Node.js 22+ if missing. Prefer a desktop UI for managing workspaces, agents, and live recall traces? See [OpenViking Desktop](openviking-desktop.md).

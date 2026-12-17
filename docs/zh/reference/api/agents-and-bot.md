@@ -401,14 +401,14 @@ curl "http://localhost:1933/api/v1/compile/runs/cmp_0123456789abcdef?compile_nam
       "base_snapshot": "snap_002",
       "start_snapshot": "snap_002",
       "finish_snapshot": "snap_002",
-      "skill_snapshot_id": "snap_skill_01",
+      "skill_snapshot_id": null,
       "noop_reason": "no_changes"
     }
   }
 }
 ```
 
-**返回字段**：`meta.trigger`（`initial` / `manual` / `scheduled`）、`meta.mode`（`full` / `incremental`）、`base_snapshot`、`start_snapshot`、`finish_snapshot`、`skill_snapshot_id` 及可选 `noop_reason`（`empty_sources` / `no_changes`，同时 `result.completion_status` 为 `"noop"`）。失败或取消会将 `to` 回滚至 `start_snapshot` 且不推进基线。不存在返回 `404 NOT_FOUND`。
+**返回字段**：`meta.trigger`（`initial` / `manual` / `scheduled`）、`meta.mode`（`full` / `incremental`）、`base_snapshot`、`start_snapshot`、`finish_snapshot`、`skill_snapshot_id`（`null`，Compile 不再对 Skill 建快照，历史运行保留原值；编辑或切换 Skill 现保留增量基线，仅修改 `to`、`instruction` 或 `model_name` 需全量运行）及可选 `noop_reason`（`empty_sources` / `no_changes`，同时 `result.completion_status` 为 `"noop"`）。失败或取消会将 `to` 回滚至 `start_snapshot` 且不推进基线。保留策略：按 `compile_name` 保留最近 15 天或最近 15 次完整成功运行（始终保留最新增量基线与进行中运行）；每 5 分钟清理未被引用的 Compile 自动快照（一次性任务仅回收自身创建的快照；用户手动快照永不删除）。不存在或已清理返回 `404 NOT_FOUND`。
 **SDK**：仅 HTTP。
 
 ### 列出运行产物文件

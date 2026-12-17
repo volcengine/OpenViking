@@ -16,7 +16,7 @@ export type ApiDateZone = 'local' | 'utc';
  * 服务端契约的日期串：`YYYY-MM-DD`。名字里的 `Api` 指的就是这个用途——凡是发给
  * 接口的日期都走它，别处拿到 `YYYY-MM-DD` 也应当能追溯到同一个来源。
  *
- * 固定格式来自服务端的校验：`agent_evolution_service.py` 的 `parse_date` 比对
+ * 固定格式来自服务端的校验：`agent_evolution/evolution.py` 的 `parse_date` 比对
  * `isoformat()`，形状不符即拒绝。给人看的月份名、周名走 `Intl`（见 `calendar.ts` 的
  * `weekdayNames` / `monthTitle`），两者用途不同。
  *
@@ -30,7 +30,7 @@ export type ApiDateZone = 'local' | 'utc';
  * trace back to the same source.
  *
  * The fixed shape comes from the server's validation: `parse_date` in
- * `agent_evolution_service.py` compares against `isoformat()` and rejects anything else.
+ * `agent_evolution/evolution.py` compares against `isoformat()` and rejects anything else.
  * Human-facing month and weekday names go through `Intl` (see `weekdayNames` /
  * `monthTitle` in `calendar.ts`); the two serve different purposes.
  *

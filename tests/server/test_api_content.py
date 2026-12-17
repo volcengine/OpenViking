@@ -17,7 +17,7 @@ from openviking.server.routers.content import (
     BatchWriteRequest,
     batch_write,
 )
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.task.tracker import get_task_tracker
 from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier

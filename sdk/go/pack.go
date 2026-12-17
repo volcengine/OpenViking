@@ -52,6 +52,17 @@ func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions)
 	return outPath, err
 }
 
+// BackupFullOVPack submits a ROOT backup and returns without waiting for it.
+func (c *Client) BackupFullOVPack(ctx context.Context, maxPartSize int64) (map[string]any, error) {
+	body := map[string]any{"full": true, "wait": false}
+	if maxPartSize > 0 {
+		body["max_part_size"] = maxPartSize
+	}
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/pack/backup", nil, body, &result)
+	return result, err
+}
+
 func packOutputPath(to, uri, fallback string) string {
 	if to == "" {
 		to = "."

@@ -1392,6 +1392,14 @@ export class OpenVikingClient {
       options.signal,
     );
   }
+  /** Submit a ROOT backup and return the accepted task. */
+  backupFullOVPack(options: ExportPackOptions = {}): Promise<JsonObject> {
+    return this.request("POST", "/api/v1/pack/backup", {
+      body: compact({ full: true, wait: false, max_part_size: options.maxPartSize }),
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+  }
+
   /** Import a local OVPack file or multi-part bundle under a parent URI. */
   async importOVPack(
     source: string,

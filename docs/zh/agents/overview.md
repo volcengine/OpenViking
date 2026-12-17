@@ -52,7 +52,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 | **Claude Desktop / ChatGPT / Manus 等 MCP 客户端** | [MCP 集成](mcp.md) | 通过 Streamable HTTP 直连 `/mcp`（API Key 或 OAuth 2.1），由模型主动调工具 |
 | **任意 Agent Plugins 1.0 客户端** | [Agent Plugins 1.0](plugin-development.md#agent-plugins) | 可移植 `plugin.json` + stdio MCP 代理 + skills（不含生命周期 Hook） |
 | **离线或只读导入本地 Agent 日志** | [本地日志导入](log-ingestion.md) | 使用 `openviking-server ingest` 回填历史或增量监听日志，不改动原 Agent |
-| **多本地编程 Agent 的桌面可视化管理** | [OpenViking Helper](#openviking-helper) | 桌面控制台，一站式完成接入配置、会话轨迹排查与记忆/技能同步 |
+| **多本地编程 Agent 的桌面可视化管理** | [OpenViking Desktop](openviking-desktop.md) | 桌面端应用，整合上下文工作台、可视化 Agent 接入、实时召回追踪与本地资产同步 |
 
 支持安装插件的 Agent 同样可以通过网关接入，两种方式的取舍见 [OpenViking 网关](gateway/overview.md)。
 
@@ -78,38 +78,4 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
-Windows（Beta）上直接使用系统自带的 PowerShell 即可运行，无需 WSL 或 Git for Windows；缺少 Node.js 22+ 时会主动提示安装。参数选项、卸载命令与 Windows 注意事项见[编程 Agent 集成](overview.md#install-the-plugins)。
-
-## OpenViking Helper {#openviking-helper}
-
-OpenViking Helper（Beta）是面向本地编程 Agent 的桌面控制台，支持 macOS 与 Windows x64。它不会替代 Claude Code、Codex、Cursor、TRAE 或 OpenCode 的原生集成，而是复用同一份 `~/.openviking/ovcli.conf` 配置，提供可视化接入、状态诊断、会话轨迹回放以及本地记忆与技能同步。如果更习惯在终端操作，也可以在 macOS、Linux 或 Windows 上使用[统一安装器](#install-the-plugins)完成同样的接入。
-
-应用界面支持中文与英文，可在 **设置 → 通用 → 界面语言** 随时切换。
-
-### 下载安装
-
-| 平台 | 架构 | 下载链接 |
-|---|---|---|
-| macOS | Apple Silicon（`arm64`） | [下载 DMG](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7654844610543360265/420238785/0.0.19/darwin-arm64/openviking-helper-0.0.19-arm64.dmg) |
-| macOS | Intel（`x64`） | [下载 DMG](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7654844610543360265/420238785/0.0.19/darwin-x64/openviking-helper-0.0.19-x64.dmg) |
-| Windows | `x64` | [下载安装程序](https://lf3-cdn-tos.bytegoofy.com/obj/tron-demo/7654844610543360265/420238785/0.0.19/win32-x64/openviking-helper-0.0.19-x64.exe) |
-
-### 快速上手
-
-1. 启动 Helper 后打开 **设置 → 配置**，选择火山引擎托管服务或自建 OpenViking 服务，填写连接信息并测试连通性。
-2. 打开 **设置 → Agent 接入**，Helper 会自动检测本机的 OpenViking CLI、Claude Code、Codex、Cursor、TRAE 和 OpenCode。
-3. 按需为各 Agent 安装或修复对应的插件、MCP、Hook 或 CLI 集成，并按提示重启 Agent。
-
-![OpenViking Helper 的 Agent 接入页面](/openviking-helper/agent-access.webp)
-
-### 查看会话轨迹与同步记忆
-
-- **会话轨迹**：Helper 可解析 Claude Code、Codex 与 TRAE 的本地会话并按 Agent 和项目展示时间线，用于确认提示词前是否发生召回注入、本轮调用了哪些 MCP 工具、是否完成轮次捕获以及压缩/会话结束提交是否触发。
-
-![OpenViking Helper 的会话时间线](/openviking-helper/session-timeline.webp)
-
-- **记忆与技能管理**：按 Agent 和项目汇总本地 memory、rule 文件与 `SKILL.md` 技能，支持查看路径与同步状态、按需同步到当前 OpenViking 服务，并直接浏览服务端的记忆分类。
-
-![OpenViking Helper 的本地记忆管理页面](/openviking-helper/memory-overview.webp)
-
-> **隐私提示**：Helper 仅在本地读取相关 Agent 配置与会话数据以展示状态和轨迹；只有执行同步或使用服务端能力时，选中内容才会发送到当前激活的 OpenViking 服务。同步前请确认服务地址并检查是否包含敏感信息。
+Windows（Beta）上直接使用系统自带的 PowerShell 即可运行，无需 WSL 或 Git for Windows；缺少 Node.js 22+ 时会主动提示安装。如果希望通过桌面界面统一管理工作台、多个编程 Agent 与实时召回轨迹，请查看 [OpenViking Desktop](openviking-desktop.md)。

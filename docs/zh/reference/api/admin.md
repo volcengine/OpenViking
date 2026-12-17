@@ -57,7 +57,7 @@ description: 多租户账号、用户、用户组、冻结文件、运行时配�
 | `account_id` | Body | string | 是 | - | 唯一账号 ID（文件存储后端 `<= 255` UTF-8 字节） |
 | `admin_user_id` | Body | string | 是 | - | 首个 `admin` 用户 ID（`<= 255` 字符） |
 | `seed` | Body | string | 否 | `null` | 确定性 API Key 种子（`sha256(user_id + "\0" + seed)`）；省略时随机生成；`trusted` 模式下不使用 |
-| `user_config` | Body | object | 否 | `null` | 首个管理员初始配置（`add_targets`、`memory_policy`、`privacy`、`ttl`、`team_compile_status`） |
+| `user_config` | Body | object | 否 | `null` | 首个管理员初始配置（`add_targets`、`memory_policy`、`privacy`、`team_compile_status`） |
 | `settings` | Body | object | 否 | `null` | 账号初始运行时配置（仅 `ROOT`）；创建期 `vectordb` 与 `embedding` 模型身份字段只能在此提交 |
 
 **请求示例**
@@ -222,7 +222,7 @@ curl -X DELETE http://localhost:1933/api/v1/admin/accounts/acme \
 | `user_id` | Body | string | 是 | - | 账号内唯一用户 ID（`<= 255` 字符） |
 | `role` | Body | string | 否 | `"user"` | `"user"` 或 `"admin"`（`ROOT`/`ADMIN`）；`"global"` 仅限 `ROOT`；禁止 `"root"` |
 | `seed` | Body | string | 否 | `null` | 确定性 API Key 种子（`sha256(user_id + "\0" + seed)`）；`trusted` 模式不使用 |
-| `user_config` | Body | object | 否 | `null` | 初始配置（`add_targets`、`memory_policy`、`privacy`、`ttl`、`team_compile_status`） |
+| `user_config` | Body | object | 否 | `null` | 初始配置（`add_targets`、`memory_policy`、`privacy`、`team_compile_status`） |
 
 **请求示例**
 
@@ -448,7 +448,7 @@ curl -X POST http://localhost:1933/api/v1/admin/accounts/acme/users/bob/key \
 
 `GET /api/v1/admin/accounts/{account_id}/users/{user_id}/settings` · 权限：`ROOT`、`ADMIN`、`USER`（自身）
 
-读取用户生效的 `add_targets`、展开后的 `memory_policy`、生效的 `privacy`、`team_compile_status` 与显式 `ttl` 覆盖。
+读取用户生效的 `add_targets`、展开后的 `memory_policy`、生效的 `privacy` 与 `team_compile_status`。
 
 **请求参数**
 
@@ -483,7 +483,6 @@ curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/users/bob/settings 
       "working_memory": {"enabled": false},
       "memory_types": ["cases", "entities", "events", "experiences", "preferences", "profile", "trajectories"]
     },
-    "ttl": null,
     "privacy": {
       "mode": "auto",
       "restore": true,
@@ -494,7 +493,7 @@ curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/users/bob/settings 
 }
 ```
 
-**返回字段**：解析 `viking://~` 后的生效 `add_targets`（用户与服务端默认均未设置时为 `null`）、展开后的 `memory_policy`、仅显式设置的 `ttl`（不回退其他层）、生效 `privacy` 及 `team_compile_status`。
+**返回字段**：解析 `viking://~` 后的生效 `add_targets`（用户与服务端默认均未设置时为 `null`）、展开后的 `memory_policy`、生效 `privacy` 及 `team_compile_status`。
 **SDK**：仅 HTTP API。
 
 ### 更新用户配置
@@ -511,7 +510,6 @@ curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/users/bob/settings 
 | `user_id` | Path | string | 是 | - | 目标用户 ID（`USER` 仅限自身；`GLOBAL` 仅限 `ROOT`） |
 | `add_targets` | Body | object \| null | 否 | - | `resource_uri` 须位于 `viking://resources`、`viking://~/resources` 或 `viking://~/peers/{peer_id}/resources` 下；`skill_uri` 须为 `viking://~/skills` 或 `viking://agent/skills`；`null` 清除覆盖 |
 | `memory_policy` | Body | object \| null | 否 | - | 控制 `memory_types`（`experiences` 自动展开为 `cases`、`trajectories`、`experiences`）；`null` 清除覆盖；`{}` 表示显式空策略 |
-| `ttl` | Body | object \| null | 否 | - | 用户显式 TTL 覆盖；`null` 清除 |
 | `privacy` | Body | object \| null | 否 | - | `mode`（`off`\|`registered`\|`auto`\|`auto_strict`，默认 `off`）、`restore`（bool，默认 `true`）、`custom_rules`（唯一 `id` + `prefix`/`min_length` 或 Rust `regex`）、`never_mask`（精确字符串列表）；数组整体替换；`null` 清除覆盖 |
 | `team_compile_status` | Body | string | 否 | `"closed"` | `"open"`、`"closed"` 或 `"suspend"` |
 

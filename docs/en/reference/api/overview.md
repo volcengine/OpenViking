@@ -240,10 +240,10 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 |---|---|---|
 | POST | `/api/v1/pack/export` | Export an `.ovpack` |
 | POST | `/api/v1/pack/import` | Import an `.ovpack` |
-| POST | `/api/v1/pack/backup` | Back up public scopes |
+| POST | `/api/v1/pack/backup` | Back up public scopes; `full=true` submits a ROOT full dump of all accounts |
 | POST | `/api/v1/pack/restore` | Restore a backup package |
-| GET | `/api/v1/pack/download/{task_id}` | Download the `.ovpack` from an async export or backup |
-| GET | `/api/v1/pack/download/{task_id}/manifest` | Download `manifest.json` from a multi-part export or backup |
+| GET | `/api/v1/pack/download/{task_id}` | Download a single `.ovpack`, or list files of a multipart or full backup |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | Download `manifest.json` or `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | Download one part archive from a multi-part export or backup |
 | POST | `/api/v1/openviking-assets/resolve` | Parse and validate a Catalog and Manifest into a normalized asset plan |
 | POST | `/api/v1/openviking-assets/preflight` | Read-only access check for a Git repository and ref |
@@ -267,7 +267,7 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 | GET / DELETE | `/api/v1/admin/accounts/{account_id}` | Get credential-free account metadata or delete an account |
 | POST / GET | `/api/v1/admin/accounts/{account_id}/users` | Register a user or list users |
 | GET / DELETE | `/api/v1/admin/accounts/{account_id}/users/{user_id}` | Get user membership metadata or remove a user |
-| GET / PATCH | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | Get or update user add locations, memory policy, and TTL |
+| GET / PATCH | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | Get or update user add locations, memory policy, and privacy |
 | GET | `/api/v1/user-settings/add-locations` | Get current-user add locations (deprecated) |
 | PATCH / DELETE | `/api/v1/user-settings/add-locations` | Update or clear current-user add locations (deprecated) |
 | GET / PUT | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | Query (`path`) or freeze/unfreeze a USER file |

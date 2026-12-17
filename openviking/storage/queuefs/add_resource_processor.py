@@ -12,9 +12,9 @@ from openviking.observability.context import bind_execution_context
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
 from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import TaskPatch
-from openviking.service.task_tracker import TaskStatus, get_task_tracker
-from openviking.service.task_work_index import (
+from openviking.service.task.domain import TaskPatch
+from openviking.service.task.tracker import TaskStatus, get_task_tracker
+from openviking.service.task.work_index import (
     bind_task_context_from_message,
     extract_task_metadata,
 )

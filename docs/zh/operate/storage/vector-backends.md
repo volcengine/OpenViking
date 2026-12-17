@@ -33,7 +33,29 @@ OpenViking 默认使用本地嵌入式向量存储（`storage.vectordb.backend: 
    SELECT extversion FROM pg_extension WHERE extname = 'vector';
    ```
    连接账号需具备 `public` schema 访问权限及建表/建索引权限（并发初始化由 advisory lock 串行化，元数据保存在 `_ov_collection_meta` 与 `_ov_index_<collection>`）。独立部署请使用不同数据库或集合名，切勿与 openGauss 共用集合名。
-2. 在服务端环境变量中配置 DSN（支持 `sslmode`、`sslrootcert` 等参数）：
+2. 选择**分字段模式（推荐）**或 **DSN 模式**配置 PostgreSQL 连接（两者互斥，显式配置 `dsn_env` 与分字段冲突；分字段模式原样传递含特殊字符的 `password` 且加载时自动展开 `${ENV_VAR}`）：
+   ```json
+   {
+     "storage": {
+       "vectordb": {
+         "backend": "pgvector",
+         "name": "context",
+         "dimension": 4096,
+         "distance_metric": "cosine",
+         "pgvector": {
+           "host": "${OV_PG_HOST}",
+           "port": 5432,
+           "user": "${OV_PG_USER}",
+           "password": "${OV_PG_PASSWORD}",
+           "db_name": "openviking",
+           "sslmode": "require",
+           "index_type": "flat"
+         }
+       }
+     }
+   }
+   ```
+   若使用 DSN 模式，省略所有分字段并在环境变量中配置 `OV_POSTGRES_DSN`（支持 `sslmode`、`sslrootcert` 等参数）：
    ```bash
    export OV_POSTGRES_DSN='host=127.0.0.1 port=5432 dbname=openviking user=ov password=CHANGE_ME'
    ```
@@ -63,7 +85,8 @@ OpenViking 默认使用本地嵌入式向量存储（`storage.vectordb.backend: 
 
 | 参数（`pgvector.*`） | 默认值 | 说明 |
 | --- | --- | --- |
-| `dsn_env` | `OV_POSTGRES_DSN` | 保存 DSN 的环境变量名 |
+| `dsn_env` | `OV_POSTGRES_DSN` | 保存 DSN 的环境变量名（DSN 模式，与分字段互斥） |
+| `host`、`port`、`user`、`password`、`db_name`、`sslmode` | `127.0.0.1`、`5432`、`postgres`、`""`、`openviking`、`prefer` | 分字段模式参数（`password` 原样传递并支持 `${ENV_VAR}` 展开；`sslmode` 可选 `disable`/`allow`/`prefer`/`require`/`verify-ca`/`verify-full`） |
 | `index_type` | `flat` | 精确 `flat` 检索或原生 `hnsw` 近似检索 |
 | `connection_pool_min_size` | `1` | 每个 adapter 的最小总连接数 |
 | `connection_pool_max_size` | `10` | 每个 adapter 的最大总连接数 |

@@ -21,7 +21,7 @@ from starlette.routing import Route
 from openviking.server import mcp_endpoint
 from openviking.server.auth.plugins import DevAuthPlugin
 from openviking.server.identity import AuthMode
-from openviking.service.mcp_service import MCPService
+from openviking.service.mcp.service import MCPService
 from openviking_cli.exceptions import PermissionDeniedError
 
 
@@ -55,7 +55,7 @@ async def test_proxy_negotiates_http_protocol_and_preserves_credentials(monkeypa
 
     async_client = httpx2.AsyncClient
     monkeypatch.setattr(
-        "openviking.service.mcp_service.httpx2.AsyncClient",
+        "openviking.service.mcp.service.httpx2.AsyncClient",
         lambda **kwargs: async_client(
             **kwargs,
             transport=httpx2.ASGITransport(app=legacy_app if legacy else app),

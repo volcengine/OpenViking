@@ -401,14 +401,14 @@ curl "http://localhost:1933/api/v1/compile/runs/cmp_0123456789abcdef?compile_nam
       "base_snapshot": "snap_002",
       "start_snapshot": "snap_002",
       "finish_snapshot": "snap_002",
-      "skill_snapshot_id": "snap_skill_01",
+      "skill_snapshot_id": null,
       "noop_reason": "no_changes"
     }
   }
 }
 ```
 
-**Response fields**: `meta.trigger` (`initial` / `manual` / `scheduled`), `meta.mode` (`full` / `incremental`), `base_snapshot`, `start_snapshot`, `finish_snapshot`, `skill_snapshot_id`, and optional `noop_reason` (`empty_sources` / `no_changes`, paired with `result.completion_status: "noop"`). Failures and cancellations roll back `to` to `start_snapshot` without advancing the baseline. Returns `404 NOT_FOUND` if missing.
+**Response fields**: `meta.trigger` (`initial` / `manual` / `scheduled`), `meta.mode` (`full` / `incremental`), `base_snapshot`, `start_snapshot`, `finish_snapshot`, `skill_snapshot_id` (`null` — Compile no longer snapshots Skills; older runs keep their saved value; editing/switching Skills now keeps the incremental baseline, while changing `to`, `instruction`, or `model_name` requires a full run), and optional `noop_reason` (`empty_sources` / `no_changes`, paired with `result.completion_status: "noop"`). Failures and cancellations roll back `to` to `start_snapshot` without advancing the baseline. Retention: Compile keeps runs from the last 15 days or the latest 15 full-success runs per `compile_name` (plus the latest incremental baseline and in-progress runs); 5-minute cleanup reclaims only unreferenced Compile-created snapshots (one-off tasks reclaim only snapshots they created; manual user snapshots are never removed). Returns `404 NOT_FOUND` if missing or expired.
 **SDK**: HTTP only.
 
 ### List Compile Run Outputs

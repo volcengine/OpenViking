@@ -23,16 +23,17 @@ from openviking.resource.watch_runtime import WatchRuntime
 from openviking.resource.watch_store_file import FileWatchStore
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service import resource_service as resource_service_module
-from openviking.service.deletion import DeletionService
-from openviking.service.external_task_service import (
+from openviking.service.deletion.service import DeletionService
+from openviking.service.external_task.service import (
     ExternalTaskError,
     ExternalTaskService,
     ExternalTaskSnapshot,
 )
-from openviking.service.resource_service import ResourceService
-from openviking.service.task_store import PersistentTaskStore, StoreOperationResult
-from openviking.service.task_tracker import TaskRecord, TaskStatus, TaskTracker
+from openviking.service.resource import service as resource_service_module
+from openviking.service.resource.service import ResourceService
+from openviking.service.task.store_base import StoreOperationResult
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskRecord, TaskStatus, TaskTracker
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg, AddResourcePhase
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import (
@@ -217,8 +218,8 @@ def _task_tracker():
 
 def _use_tracker(monkeypatch, tracker):
     for target in (
-        "openviking.service.task_tracker.get_task_tracker",
-        "openviking.service.external_task_service.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
+        "openviking.service.external_task.service.get_task_tracker",
         "openviking.connector.delegate.get_task_tracker",
         "openviking.resource.watch_manager.get_task_tracker",
     ):
@@ -327,7 +328,7 @@ async def admission_watch_service(monkeypatch, tmp_path, ctx, service):
     vfs = VikingFS(agfs=agfs, encryptor=_FakeEncryptor())
     await vfs.mkdir("viking://resources", ctx=ctx, exist_ok=True)
     service._viking_fs = vfs
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     _use_tracker(monkeypatch, tracker)
     manager = WatchManager(
         FileWatchStore(vfs), viking_fs=vfs, tracker=tracker, resource_service=service
@@ -384,7 +385,7 @@ async def test_first_connector_submission_rejects_a_revoked_watch(
     owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
     client = SimpleNamespace(submit_doc_add=AsyncMock())
     _install_connector_dependencies(monkeypatch, tracker, client, discard_monitor=False)
-    monkeypatch.setattr("openviking.service.deletion.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.deletion.service.get_task_tracker", lambda: tracker)
     manager = build_api_key_manager("root", VikingFS(agfs=InMemoryAGFS()))
     await manager.load()
     await manager.create_account(ctx.account_id, "admin")
@@ -447,7 +448,7 @@ async def test_trusted_submission_allows_an_identity_pending_registration(
         iter_deletions=AsyncMock(return_value=[]),
     )
     queue = SimpleNamespace(snapshot=AsyncMock(return_value=[]), set_dequeue_handler=Mock())
-    monkeypatch.setattr("openviking.service.deletion.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.deletion.service.get_task_tracker", lambda: tracker)
     await DeletionService(
         service=SimpleNamespace(
             viking_fs=service._viking_fs,

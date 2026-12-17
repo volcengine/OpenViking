@@ -203,7 +203,7 @@ pub(crate) struct Cli {
     #[arg(long = "actor-peer-id", global = true, hide = true)]
     pub(crate) actor_peer_id: Option<String>,
 
-    /// Use root API key for admin, system, reindex, and task status/list commands
+    /// Use root API key for admin, system, reindex, full-dump and task status/list commands
     #[arg(long, global = true, hide = true)]
     pub(crate) sudo: bool,
 
@@ -1178,14 +1178,17 @@ pub(crate) enum Commands {
         )]
         wait: bool,
     },
-    /// [Data] Back up public OpenViking scopes as a restore-only .ovpack
+    /// [Data] Back up public scopes, or all accounts with --full (ROOT only)
     Backup {
-        /// Output .ovpack file path (or bundle directory when --max-part-size is set)
-        #[arg(value_name = "output", required_if_eq("wait", "true"))]
+        /// Output .ovpack path or bundle directory for ordinary backup
+        #[arg(value_name = "output", required_if_eq("wait", "true"), required_unless_present_any(["full", "wait"]), conflicts_with = "full")]
         to: Option<String>,
-        /// Include dense vector snapshot when compatible metadata is available
-        #[arg(long, default_value_t = false, help_heading = "Common options")]
-        include_vectors: bool,
+        /// Submit a full backup of every account and its vectors (ROOT only; stop writers first)
+        #[arg(long, conflicts_with_all = ["include_vectors", "wait", "max_download_mbps"], help_heading = "Common options")]
+        full: bool,
+        /// Include compatible vectors in ordinary backup (default false)
+        #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help_heading = "Common options")]
+        include_vectors: Option<bool>,
         /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
         #[arg(
             long,
@@ -1199,15 +1202,14 @@ pub(crate) enum Commands {
         /// Maximum download MB/s (default: 20; 1 MB = 1,000,000 bytes; 0 = unlimited)
         #[arg(long, default_value_t = 20.0, value_parser = crate::client::parse_download_mbps, value_name = "MB/s", help_heading = "Common options")]
         max_download_mbps: f64,
-        /// Wait for OVPack processing to complete
+        /// Wait for ordinary backup to complete (default true)
         #[arg(
             long,
-            default_value_t = true,
             action = ArgAction::Set,
             value_name = "bool",
             help_heading = "Common options"
         )]
-        wait: bool,
+        wait: Option<bool>,
     },
     /// [Data] Import .ovpack file or multi-part bundle into target URI
     Import {
@@ -1459,6 +1461,7 @@ impl Commands {
     pub(crate) fn supports_sudo(&self) -> bool {
         match self {
             Self::Admin { .. } | Self::System { .. } | Self::Reindex { .. } => true,
+            Self::Backup { full, .. } => *full,
             Self::Task { action } => matches!(
                 action,
                 TaskCommands::Status { .. } | TaskCommands::List { .. }

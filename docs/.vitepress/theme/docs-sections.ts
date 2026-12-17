@@ -59,6 +59,7 @@ export const sections: DocSection[] = [
       g('Agent integrations', 'Agent 接入', [
         p('agents/overview'),
         p('agents/onboarding'),
+        p('agents/openviking-desktop'),
         p('agents/mcp'),
         p('agents/log-ingestion'),
         p('agents/plugin-development')

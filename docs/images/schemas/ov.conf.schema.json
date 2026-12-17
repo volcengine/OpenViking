@@ -1695,6 +1695,16 @@
           "description": "Region for VikingDB API",
           "title": "Region"
         },
+        "request_format": {
+          "default": "input",
+          "description": "Request body format for OpenAI dense embeddings: 'input' or 'messages'",
+          "enum": [
+            "input",
+            "messages"
+          ],
+          "title": "Request Format",
+          "type": "string"
+        },
         "res_level": {
           "anyOf": [
             {
@@ -3434,7 +3444,7 @@
     },
     "PgvectorConfig": {
       "additionalProperties": false,
-      "description": "PostgreSQL + pgvector. Credentials are resolved from a DSN environment variable.",
+      "description": "PostgreSQL + pgvector. Supports split-field connection parameters or a DSN environment variable.",
       "properties": {
         "candidate_limit": {
           "default": 1000,
@@ -3462,6 +3472,12 @@
           "title": "Connection Pool Write Size",
           "type": "integer"
         },
+        "db_name": {
+          "default": "openviking",
+          "description": "Database name",
+          "title": "Db Name",
+          "type": "string"
+        },
         "dsn_env": {
           "default": "OV_POSTGRES_DSN",
           "minLength": 1,
@@ -3485,6 +3501,12 @@
         "filtered_knn_options": {
           "$ref": "#/$defs/FilteredKnnOptions"
         },
+        "host": {
+          "default": "127.0.0.1",
+          "description": "PostgreSQL host address",
+          "title": "Host",
+          "type": "string"
+        },
         "index_type": {
           "default": "flat",
           "enum": [
@@ -3501,6 +3523,20 @@
           "title": "M",
           "type": "integer"
         },
+        "password": {
+          "default": "",
+          "description": "Database password",
+          "title": "Password",
+          "type": "string"
+        },
+        "port": {
+          "default": 5432,
+          "description": "PostgreSQL port",
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        },
         "search_implementation": {
           "default": "native",
           "description": "Dense search implementation: community pgvector SQL or ByteDance enhanced search, independent of filters. Enhanced requires envelope v1 and a supported HNSW index; unavailable capabilities raise an error.",
@@ -3509,6 +3545,18 @@
             "enhanced"
           ],
           "title": "Search Implementation",
+          "type": "string"
+        },
+        "sslmode": {
+          "default": "prefer",
+          "description": "libpq SSL mode (disable/allow/prefer/require/verify-ca/verify-full)",
+          "title": "Sslmode",
+          "type": "string"
+        },
+        "user": {
+          "default": "postgres",
+          "description": "Database user",
+          "title": "User",
           "type": "string"
         }
       },
@@ -4466,106 +4514,6 @@
         }
       },
       "title": "SessionAutoCommitConfig",
-      "type": "object"
-    },
-    "TTLConfig": {
-      "additionalProperties": false,
-      "description": "Declarative TTL policy shared by cluster, account and user configs.\n\nEvery field is a :func:`RuntimeField` so the config API can PATCH it, and\nevery field defaults to ``None`` (unset / inherit) so an untouched document\nkeeps TTL fully disabled. ``global_`` is exposed to the API and persisted\nunder its ``global`` alias because ``global`` is a reserved word in Python.",
-      "properties": {
-        "global": {
-          "anyOf": [
-            {
-              "maximum": 365000,
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "const": "disabled",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Global",
-          "x-runtime-config": {
-            "dynamic": true,
-            "fallback": null,
-            "fallback_deprecated": false
-          }
-        },
-        "peer_events": {
-          "anyOf": [
-            {
-              "maximum": 365000,
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "const": "disabled",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Peer Events",
-          "x-runtime-config": {
-            "dynamic": true,
-            "fallback": null,
-            "fallback_deprecated": false
-          }
-        },
-        "sessions": {
-          "anyOf": [
-            {
-              "maximum": 365000,
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "const": "disabled",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Sessions",
-          "x-runtime-config": {
-            "dynamic": true,
-            "fallback": null,
-            "fallback_deprecated": false
-          }
-        },
-        "user_events": {
-          "anyOf": [
-            {
-              "maximum": 365000,
-              "minimum": 1,
-              "type": "integer"
-            },
-            {
-              "const": "disabled",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "User Events",
-          "x-runtime-config": {
-            "dynamic": true,
-            "fallback": null,
-            "fallback_deprecated": false
-          }
-        }
-      },
-      "title": "TTLConfig",
       "type": "object"
     },
     "TaskStoreConfig": {
@@ -6446,15 +6394,6 @@
     "text": {
       "$ref": "#/$defs/TextConfig",
       "description": "Text parsing configuration"
-    },
-    "ttl": {
-      "$ref": "#/$defs/TTLConfig",
-      "description": "Directory TTL recycling policy. Default-off; requires the enabled Redis TTL runtime.",
-      "x-runtime-config": {
-        "dynamic": true,
-        "fallback": null,
-        "fallback_deprecated": false
-      }
     },
     "video": {
       "$ref": "#/$defs/VideoConfig",

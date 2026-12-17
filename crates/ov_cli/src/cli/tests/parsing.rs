@@ -3,6 +3,34 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
+fn download_commands_are_not_available() {
+    for command in ["download", "download-full"] {
+        assert!(Cli::try_parse_from(["ov", command, "task", "dump.ovpack"]).is_err());
+    }
+}
+
+#[test]
+fn full_backup_supports_sudo() {
+    let cli = Cli::try_parse_from(["ov", "--sudo", "backup", "--full"]).unwrap();
+    assert!(cli.sudo && cli.command.supports_sudo());
+    for command in ["backup", "restore"] {
+        assert!(
+            !Cli::try_parse_from(["ov", command, "dump.ovpack"])
+                .unwrap()
+                .command
+                .supports_sudo()
+        );
+    }
+    for args in [
+        vec!["ov", "backup", "--full", "--include-vectors=false"],
+        vec!["ov", "backup", "--full", "--wait=true"],
+        vec!["ov", "backup", "dump", "--full"],
+    ] {
+        assert!(Cli::try_parse_from(args).is_err());
+    }
+}
+
+#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",
@@ -715,7 +743,7 @@ fn cli_import_rejects_removed_force_flag() {
         } => {
             assert_eq!(max_part_size, Some(268_435_456));
             assert_eq!(max_download_mbps, 0.0);
-            assert!(!include_vectors);
+            assert_eq!(include_vectors, None);
         }
         _ => panic!("expected backup command"),
     }
@@ -762,7 +790,10 @@ fn cli_import_rejects_removed_force_flag() {
         vec!["ov", "backup", "./out"],
         vec!["ov", "export", "viking://resources/demo", "./out"],
     ] {
-        match Cli::try_parse_from(command.iter().copied()).unwrap().command {
+        match Cli::try_parse_from(command.iter().copied())
+            .unwrap()
+            .command
+        {
             Commands::Backup {
                 max_download_mbps, ..
             }

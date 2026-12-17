@@ -240,10 +240,10 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 |---|---|---|
 | POST | `/api/v1/pack/export` | 导出 `.ovpack` |
 | POST | `/api/v1/pack/import` | 导入 `.ovpack` |
-| POST | `/api/v1/pack/backup` | 备份公开作用域 |
+| POST | `/api/v1/pack/backup` | 备份公开作用域；`full=true` 提交 ROOT 全账号完整备份 |
 | POST | `/api/v1/pack/restore` | 恢复备份包 |
-| GET | `/api/v1/pack/download/{task_id}` | 下载异步导出或备份生成的 `.ovpack` |
-| GET | `/api/v1/pack/download/{task_id}/manifest` | 下载多文件分片导出/备份的 `manifest.json` |
+| GET | `/api/v1/pack/download/{task_id}` | 下载单文件 `.ovpack`，或列出分片/全量备份的文件清单 |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | 下载 `manifest.json` 或 `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载多文件分片导出/备份的单个分片 |
 | POST | `/api/v1/openviking-assets/resolve` | 解析校验 Catalog 与 Manifest，返回标准化资产计划 |
 | POST | `/api/v1/openviking-assets/preflight` | 只读校验 Git 仓库与 ref 访问权限 |
@@ -267,7 +267,7 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 | GET / DELETE | `/api/v1/admin/accounts/{account_id}` | 获取单个账号的无凭据元数据或删除账号 |
 | POST / GET | `/api/v1/admin/accounts/{account_id}/users` | 注册用户或列出用户 |
 | GET / DELETE | `/api/v1/admin/accounts/{account_id}/users/{user_id}` | 获取用户成员信息或移除用户 |
-| GET / PATCH | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | 获取或更新用户添加位置、记忆策略与 TTL |
+| GET / PATCH | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | 获取或更新用户添加位置、记忆策略与隐私设置 |
 | GET | `/api/v1/user-settings/add-locations` | 读取当前用户添加位置（deprecated） |
 | PATCH / DELETE | `/api/v1/user-settings/add-locations` | 更新或清除当前用户添加位置（deprecated） |
 | GET / PUT | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | 查询（`path`）或冻结/解冻 USER 文件 |

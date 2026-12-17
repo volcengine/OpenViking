@@ -97,19 +97,28 @@ curl -X POST http://localhost:1933/api/v1/pack/import \
 
 ## 账号备份与恢复
 
+### 全量备份（仅 ROOT）
+
+全量备份（向 `POST /api/v1/pack/backup` 传 `full=true`）异步备份**全部已注册账号**（含身份与用户组、账号配置、内容、ACL、冻结文件策略、MCP 文档与 Live Context 挂载绑定；不含部署配置、API Key、Watch 控制文件与派生关系——请妥善保护可能含凭据的备份包）。仅允许 `ROOT` 调用，返回 HTTP `202` 与 `task_id`：
+
+- `full=true` 时省略 `wait` 与 `include_vectors` 默认等价于异步且携带向量；显式传 `wait=true` 或 `include_vectors=false` 返回 `400`。
+- `GET /api/v1/pack/download/{task_id}` 对分片与全量备份返回 `result.files[]`（含 `path`、`size`、`sha256`、`download_path`；单文件账号备份仍直接流式返回 ZIP）；`/manifest` 返回 `full-dump.json`；`/parts/{part_index}` 按从 1 开始的序号下载各文件，下载后需核验 SHA-256 并保留相对路径。
+- 默认不限制总大小与文件总数（可选正整数上限 `pack.full_dump_max_bytes` 与 `pack.full_dump_max_files`）；单文件上限仍为 512 MiB（`temp_upload.shared_max_size_bytes`），`full-dump.json` 上限 32 MiB（`pack.full_dump_manifest_max_bytes`）。提交前及排队执行全程须暂停所有业务、后台与外部存储写入。CLI：`ov backup --full --sudo --max-part-size 256MB`，随后 `ov task status <task-id> --sudo`。
+
 ### 备份账号
 
-`POST /api/v1/pack/backup` · 权限：`ADMIN / ROOT`
+`POST /api/v1/pack/backup` · 权限：`ADMIN / ROOT`（`full=true` 仅 `ROOT`）
 
-将当前账号导出为仅用于恢复的 `.ovpack` 备份包，包含 `viking://resources`、所有 `viking://user/{user_id}`（含 `sessions` 及可能保存外部服务凭据的 privacy 配置目录）和 `viking://agent`，不含 `temp`、`queue`、用户账号及 OpenViking API Key。仅允许 `ROOT` 或 `ADMIN` 对只有一个管理员用户的账号调用，多用户账号会被拒绝。公开备份不采集路径 ACL，也不开放 ACL 或 Live Context 挂载参数（挂载处理为默认关闭的内部能力，普通 data 备份不读取挂载索引，普通恢复保留目标索引，全量编排仍未实现）。ZIP 包不加密且逐文件读取在线数据，不保证并发写入期间的事务一致性，强一致场景请在备份窗口暂停写入。
+将当前账号导出为仅用于恢复的 `.ovpack` 备份包，包含 `viking://resources`、所有 `viking://user/{user_id}`（含 `sessions` 及可能保存外部服务凭据的 privacy 配置目录）和 `viking://agent`，不含 `temp`、`queue`、用户账号及 OpenViking API Key。单账号备份仅允许 `ROOT` 或 `ADMIN` 对只有一个管理员用户的账号调用，多用户账号会被拒绝（全账号备份请由 `ROOT` 使用 `full=true`）。公开单账号备份不采集路径 ACL，也不开放 ACL 或挂载参数。ZIP 包不加密且逐文件读取在线数据，不保证并发写入期间的事务一致性，强一致场景请在备份窗口暂停写入。
 
 **请求参数**
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
-| `include_vectors` | Body | `boolean` | 否 | `false` | 导出纯 dense float32 向量快照；hybrid 索引拒绝导出向量 |
-| `max_part_size` | Body | `integer` | 否 | `null` | 多分片模式单片最大字节数；省略为单文件模式 |
-| `wait` | Body | `boolean` | 否 | `true` | 是否等待完成；传 `false` 转为异步并返回 `task_id` |
+| `full` | Body | `boolean` | 否 | `false` | 仅 `ROOT`：异步执行全账号完整备份（始终含向量，拒绝 `wait=true` 或 `include_vectors=false`） |
+| `include_vectors` | Body | `boolean` | 否 | `false`（`full=true` 时为 `true`） | 导出纯 dense float32 向量快照；hybrid 索引拒绝导出向量 |
+| `max_part_size` | Body | `integer` | 否 | `null` | 多分片模式单片最大字节数（或全量备份内部子包目标大小）；省略为单文件模式 |
+| `wait` | Body | `boolean` | 否 | `true`（`full=true` 时为 `false`） | 是否等待完成；传 `false` 转为异步并返回 `task_id` |
 
 **请求示例**
 

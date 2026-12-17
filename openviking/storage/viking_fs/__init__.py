@@ -161,7 +161,6 @@ class VikingFS(
         self._deletion_guard: Optional[Callable[[str, str], bool]] = None
         self._privacy_sanitizer: Optional[Any] = None
         self._data_policy_service: Optional[Any] = None
-        self._post_write_hook: Optional[Callable[[str, Optional[RequestContext], int], Any]] = None
 
     def set_vlm_resolver(self, resolver: "VLMResolver") -> None:
         """Set the VLM resolver supplied by the owning service."""
@@ -174,13 +173,6 @@ class VikingFS(
     def set_data_policy_service(self, service: Any) -> None:
         """Install the owner policy registry supplied by the account service."""
         self._data_policy_service = service
-
-    def set_post_write_hook(
-        self,
-        hook: Optional[Callable[[str, Optional[RequestContext], int], Any]],
-    ) -> None:
-        """Install an optional observer called after a file write succeeds."""
-        self._post_write_hook = hook
 
 
 VikingFS.__module__ = __name__
