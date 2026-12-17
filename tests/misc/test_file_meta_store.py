@@ -9,7 +9,7 @@ import pytest
 
 from openviking.resource.watch_store_file import FileWatchStore
 from openviking.server.config import load_server_config
-from openviking.service.task_store import PersistentTaskStore
+from openviking.service.task.store import PersistentTaskStore
 from openviking_cli.utils.config import meta_store_config
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from openviking_cli.utils.config.storage_config import StorageConfig
@@ -114,7 +114,7 @@ def test_deprecations_are_for_explicit_backends_only(tmp_path, warning):
 
 
 def test_default_config_round_trip_preserves_task_detection(tmp_path, warning, monkeypatch):
-    from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
+    from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 
     config = OpenVikingConfig.from_dict({"storage": {"workspace": str(tmp_path)}})
     restored = OpenVikingConfig.from_dict(config.to_dict()).storage
