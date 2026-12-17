@@ -45,7 +45,7 @@ def _api_key_root_can_access_path(path: str) -> bool:
 
 
 async def root_can_access_full_pack(request: Request) -> bool:
-    """Allow ROOT full backup, restore and purpose-scoped uploads."""
+    """Allow ROOT full backup and restore."""
     path = request.url.path
     if request.method != "POST":
         return False
@@ -56,10 +56,6 @@ async def root_can_access_full_pack(request: Request) -> bool:
             return False
         if isinstance(body, dict) and body.get("full") is True:
             return True
-    elif path == "/api/v1/resources/temp_upload":
-        form = await request.form()
-        if form.get("purpose") == "full_dump":
-            return form.get("upload_mode") == "shared"
     return False
 
 

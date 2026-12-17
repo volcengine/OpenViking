@@ -116,14 +116,19 @@ async def _build_request_context(
     *,
     actor_peer_id: Optional[str] = None,
     api_key: Optional[str] = None,
+    defer_root_upload_check: bool = False,
 ) -> RequestContext:
     plugin = _get_plugin(request)
     full_pack = False
-    if plugin.auth_mode == AuthMode.API_KEY.value and identity.role == Role.ROOT:
+    if (
+        not defer_root_upload_check
+        and plugin.auth_mode == AuthMode.API_KEY.value
+        and identity.role == Role.ROOT
+    ):
         from openviking.server.auth.plugins.api_key import root_can_access_full_pack
 
         full_pack = await root_can_access_full_pack(request)
-    if not full_pack:
+    if not (full_pack or defer_root_upload_check):
         plugin.get_request_context_checks(request.url.path, identity)
     account_id = identity.account_id or "default"
     user_id = identity.user_id or "default"
@@ -322,7 +327,21 @@ async def get_upload_request_context(
     identity = await resolve_identity(
         request, x_api_key, authorization, x_openviking_account, x_openviking_user
     )
-    return await get_request_context(request, identity, x_openviking_actor_peer)
+    # Only this upload handler may finish ROOT authorization using multipart fields.
+    require_full_dump = (
+        request.method == "POST"
+        and request.url.path == "/api/v1/resources/temp_upload"
+        and _get_plugin(request).auth_mode == AuthMode.API_KEY.value
+        and identity.role == Role.ROOT
+        and not identity.from_oauth
+    )
+    request.state.require_full_dump_upload = require_full_dump
+    return await _build_request_context(
+        request,
+        identity,
+        actor_peer_id=normalize_actor_peer_header(x_openviking_actor_peer),
+        defer_root_upload_check=require_full_dump,
+    )
 
 
 async def get_download_request_context(

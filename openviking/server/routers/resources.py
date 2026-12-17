@@ -5,8 +5,11 @@
 from typing import Any, Dict, Literal, Optional
 from urllib.parse import unquote
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
+from starlette.datastructures import UploadFile as StarletteUploadFile
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_content_target_uri, validate_request_viking_uri
@@ -135,13 +138,24 @@ class AddSkillRequest(BaseModel):
         return self
 
 
-@router.post("/resources/temp_upload")
+class TempUploadForm(BaseModel):
+    file: UploadFile
+    telemetry: bool = False
+    upload_mode: Optional[Literal["local", "shared"]] = None
+    purpose: Optional[Literal["full_dump"]] = None
+
+
+@router.post(
+    "/resources/temp_upload",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"multipart/form-data": {"schema": TempUploadForm.model_json_schema()}},
+        }
+    },
+)
 async def temp_upload(
     request: Request,
-    file: UploadFile = File(...),
-    telemetry: bool = Form(False),
-    upload_mode: Optional[Literal["local", "shared"]] = Form(None),
-    purpose: Optional[Literal["full_dump"]] = Form(None),
     _ctx: RequestContext = Depends(get_upload_request_context),
 ):
     """Upload a temporary file for add_resource or import_ovpack.
@@ -155,6 +169,48 @@ async def temp_upload(
     the upload as skills instead. The ``?token=`` query param is consumed by the auth
     dependency.
     """
+    # Declaring File/Form parameters would make FastAPI parse before running auth.
+    try:
+        form = await request.form()
+    except StarletteHTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="There was an error parsing the body") from exc
+    try:
+        if getattr(request.state, "require_full_dump_upload", False) and (
+            form.get("purpose") != "full_dump" or form.get("upload_mode") != "shared"
+        ):
+            raise PermissionDeniedError("ROOT API keys require an explicit shared full dump upload")
+        values = {}
+        for name in TempUploadForm.model_fields:
+            value = form.get(name)
+            if value is None or value == "":
+                continue
+            if isinstance(value, StarletteUploadFile) and value.filename == "" and value.size == 0:
+                continue
+            values[name] = value
+        try:
+            upload = TempUploadForm.model_validate(values)
+        except ValidationError as exc:
+            errors = [
+                {**error, "loc": ("body", *error["loc"])}
+                for error in exc.errors(
+                    include_url=False, include_input=False, include_context=False
+                )
+            ]
+            raise RequestValidationError(errors) from exc
+        return await _save_temp_upload(request, upload, _ctx)
+    finally:
+        await form.close()
+
+
+async def _save_temp_upload(request: Request, upload: TempUploadForm, _ctx: RequestContext):
+    file, telemetry, upload_mode, purpose = (
+        upload.file,
+        upload.telemetry,
+        upload.upload_mode,
+        upload.purpose,
+    )
     signed = getattr(request.state, "signed_upload", None)
     effective_upload_mode = upload_mode or request.app.state.config.temp_upload.default_mode
 

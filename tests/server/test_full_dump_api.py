@@ -31,6 +31,7 @@ from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotInitializedError,
     PermissionDeniedError,
+    UnauthenticatedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_auth import ROOT_KEY, _build_auth_http_test_app
@@ -56,7 +57,7 @@ def write_dump(directory):
     )
 
 
-def pack_client(role=Role.ROOT, *, include_tasks=False, include_resources=False):
+def pack_app(role=Role.ROOT, *, include_tasks=False, include_resources=False):
     app = _build_auth_http_test_app(
         ResolvedIdentity(role, account_id="acct", user_id="admin", group_ids=()),
         root_api_key=ROOT_KEY,
@@ -73,6 +74,11 @@ def pack_client(role=Role.ROOT, *, include_tasks=False, include_resources=False)
                 )
             )
         )
+    return app
+
+
+def pack_client(role=Role.ROOT, **kwargs):
+    app = pack_app(role, **kwargs)
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app), base_url="http://test", headers={"X-API-Key": ROOT_KEY}
     )
@@ -347,6 +353,32 @@ async def test_full_restore_cancellation_removes_staging(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("credential", ["missing", "invalid_key", "invalid_token"])
+async def test_temp_upload_rejects_credentials_before_reading_multipart(credential):
+    app = pack_app(include_resources=True)
+    app.state.api_key_manager.resolve_identity.side_effect = UnauthenticatedError("Invalid API key")
+    body_read = False
+
+    async def body():
+        nonlocal body_read
+        body_read = True
+        yield b"malformed multipart data"
+
+    headers = {"Content-Type": "multipart/form-data; boundary=upload"}
+    if credential == "invalid_key":
+        headers["X-API-Key"] = "invalid"
+    params = {"token": "invalid"} if credential == "invalid_token" else None
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/v1/resources/temp_upload", headers=headers, params=params, content=body()
+        )
+    assert response.status_code == 401, response.text
+    assert not body_read
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("bad", [None, "missing", "size", "duplicate-id", "budget"])
 async def test_full_restore_task_and_upload_isolation(tmp_path, monkeypatch, bad):
     vfs = VikingFS(agfs=MockLocalAGFS(root_path=tmp_path / "store"))
@@ -394,9 +426,18 @@ async def test_full_restore_task_and_upload_isolation(tmp_path, monkeypatch, bad
     )
     monkeypatch.setattr(pack, "get_service", lambda: SimpleNamespace(pack_tasks=handler))
     monkeypatch.setattr(resources, "get_service", lambda: SimpleNamespace(pack_tasks=handler))
-    client = pack_client(include_resources=True)
+    app = pack_app(include_resources=True)
+    app.state.config.temp_upload.default_mode = "shared"
+    client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app), base_url="http://test", headers={"X-API-Key": ROOT_KEY}
+    )
     if bad is None:
-        for options in ({}, {"upload_mode": "local", "purpose": "full_dump"}):
+        for options in (
+            {},
+            {"upload_mode": "shared"},
+            {"purpose": "full_dump"},
+            {"upload_mode": "local", "purpose": "full_dump"},
+        ):
             response = await client.post(
                 "/api/v1/resources/temp_upload", files={"file": ("part", CONTENT)}, data=options
             )
