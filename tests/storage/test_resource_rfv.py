@@ -405,7 +405,11 @@ def test_rfv_semantic_file_is_noop_when_fingerprint_and_scalars_are_complete():
         RequestIntent(uri, "semantic_and_vectors"),
         RFVFormalSnapshot({"": RFVEntry(uri, "", False, {2: "same"})}),
         VectorIndexSnapshot(
-            {"file-l2": _record("file-l2", uri, "", 2, "same")},
+            {
+                "file-l2": VectorRecordSnapshot(
+                    "file-l2", uri, "", 2, {"md5": "same", "abstract": "generated summary"}
+                )
+            },
             frozenset({"id", "uri", "level", "md5", "abstract"}),
         ),
     )
@@ -431,7 +435,11 @@ def test_rfv_semantic_file_applies_scalar_only_update_without_refresh():
         ),
         RFVFormalSnapshot({"": RFVEntry(uri, "", False, {2: "same"})}),
         VectorIndexSnapshot(
-            {"file-l2": _record("file-l2", uri, "", 2, "same")},
+            {
+                "file-l2": VectorRecordSnapshot(
+                    "file-l2", uri, "", 2, {"md5": "same", "abstract": "generated summary"}
+                )
+            },
             frozenset({"id", "uri", "level", "md5", "abstract", "search_tags"}),
         ),
     )

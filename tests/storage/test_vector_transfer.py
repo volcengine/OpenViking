@@ -776,8 +776,7 @@ async def test_reindex_inventory_deduplicates_timestamp_boundary_records(monkeyp
 async def test_reindex_inventory_reads_sql_null_timestamp_tail(monkeypatch):
     root = "viking://resources/docs"
     records = [
-        _record(f"file-{index}", f"{root}/{index}.md", updated_at=11)
-        for index in range(100)
+        _record(f"file-{index}", f"{root}/{index}.md", updated_at=11) for index in range(100)
     ]
     legacy = _record("legacy-orphan", f"{root}/gone.md", updated_at=None)
     backend = _MemoryTransferBackend([*records, legacy])
@@ -787,9 +786,7 @@ async def test_reindex_inventory_reads_sql_null_timestamp_tail(monkeypatch):
     ):
         del output_fields
         page = [
-            dict(record)
-            for record in backend.records.values()
-            if _matches_filter(filter, record)
+            dict(record) for record in backend.records.values() if _matches_filter(filter, record)
         ]
         if order_by == "updated_at":
             if order_desc:

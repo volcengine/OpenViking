@@ -2929,9 +2929,7 @@ class VikingVectorIndexBackend:
                         order_by="updated_at",
                         order_desc=True,
                     )
-                    null_records = [
-                        record for record in page if record.get("updated_at") is None
-                    ]
+                    null_records = [record for record in page if record.get("updated_at") is None]
                     for record in null_records:
                         remember(record)
                     if len(page) < batch_size or len(null_records) < len(page):

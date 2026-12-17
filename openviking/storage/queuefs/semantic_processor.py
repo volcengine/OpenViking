@@ -1671,6 +1671,7 @@ class SemanticProcessor(DequeueHandlerBase):
         action: str = "merge",
         telemetry_id: str | None = None,
         write_embedding: EmbeddingWriter | None = None,
+        use_content: bool = False,
     ) -> bool:
         """Vectorize a single file using its content or summary."""
         from openviking.utils.embedding_utils import vectorize_file
@@ -1693,4 +1694,5 @@ class SemanticProcessor(DequeueHandlerBase):
             action=action,
             write_embedding=write_embedding,
             telemetry_id=telemetry_id,
+            use_content=use_content,
         )
