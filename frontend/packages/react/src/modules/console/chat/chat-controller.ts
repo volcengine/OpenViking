@@ -99,6 +99,7 @@ export function createChatController(
           backendPersistsMessages: !persistence.enabled,
         })
       : undefined;
+  state = { ...state, memoryCommit: autoMemoryCommit?.submission() };
   const leaveConversation = (pageExit = false) => {
     if (!active || !autoMemoryCommit) {
       return;
@@ -152,9 +153,7 @@ export function createChatController(
         autoMemoryCommit?.start(() => {
           void leaveConversation(true);
         });
-      if (active) {
-        update({});
-      }
+      if (active) autoMemoryCommit?.updateIdleTimer();
       if (loadOnStart) {
         void reload();
       }
