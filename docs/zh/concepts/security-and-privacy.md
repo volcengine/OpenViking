@@ -9,7 +9,7 @@ import EncryptionFlowDiagram from '../../.vitepress/theme/components/EncryptionF
 import KeyHierarchyDiagram from '../../.vitepress/theme/components/KeyHierarchyDiagram.vue'
 </script>
 
-OpenViking 提供两层互补的数据保护机制：**静态数据加密（信封加密）**负责在存储层按租户隔离并加密文件；**隐私配置与自动脱敏**负责将敏感凭据从 Skill 与 Session 正文中剥离为占位符，并按需在读取时还原。
+OpenViking 提供两层互补的数据保护机制：**静态数据加密（信封加密）** 负责在存储层按租户隔离并加密文件；**隐私配置与自动脱敏**负责将敏感凭据从 Skill 与 Session 正文中剥离为占位符，并按需在读取时还原。
 
 ## 静态数据加密
 

@@ -4,7 +4,7 @@ description: 使用 OpenViking 隐私配置管理版本化敏感凭据、在 Ski
 
 # 隐私脱敏与凭据管理
 
-**隐私配置（Privacy）**将 API Key、Token 等敏感值从 Skill、Session 与上下文正文中剥离出来：凭据按版本存放在用户私有的 `viking://~/privacy/{category}/{target_key}/` 空间，正文只保留规范占位符，需要时按权限还原或安全注入子进程。
+**隐私配置（Privacy）** 将 API Key、Token 等敏感值从 Skill、Session 与上下文正文中剥离出来：凭据按版本存放在用户私有的 `viking://~/privacy/{category}/{target_key}/` 空间，正文只保留规范占位符，需要时按权限还原或安全注入子进程。
 
 底层匹配引擎与信封加密边界见[安全与隐私](../concepts/security-and-privacy.md)；完整 HTTP 接口见[隐私配置 API](../reference/api/privacy.md)。
 

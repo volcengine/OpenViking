@@ -33,7 +33,7 @@ OpenViking 默认使用本地嵌入式向量存储（`storage.vectordb.backend: 
    SELECT extversion FROM pg_extension WHERE extname = 'vector';
    ```
    连接账号需具备 `public` schema 访问权限及建表/建索引权限（并发初始化由 advisory lock 串行化，元数据保存在 `_ov_collection_meta` 与 `_ov_index_<collection>`）。独立部署请使用不同数据库或集合名，切勿与 openGauss 共用集合名。
-2. 选择**分字段模式（推荐）**或 **DSN 模式**配置 PostgreSQL 连接（两者互斥，显式配置 `dsn_env` 与分字段冲突；分字段模式原样传递含特殊字符的 `password` 且加载时自动展开 `${ENV_VAR}`）：
+2. 选择 **分字段模式（推荐）** 或 **DSN 模式**配置 PostgreSQL 连接（两者互斥，显式配置 `dsn_env` 与分字段冲突；分字段模式原样传递含特殊字符的 `password` 且加载时自动展开 `${ENV_VAR}`）：
    ```json
    {
      "storage": {

@@ -4,7 +4,7 @@ description: 接入 BytePlus 或火山引擎托管 OpenViking 服务，或在自
 
 # 云服务接入
 
-OpenViking 与云平台的配合方式分为两种：直接将客户端连接到**云托管 OpenViking 服务**（无需运行本地服务端），或在自建服务端中接入**火山方舟（Volcengine Ark）**作为 VLM 与 Embedding 模型提供方。
+OpenViking 与云平台的配合方式分为两种：直接将客户端连接到**云托管 OpenViking 服务**（无需运行本地服务端），或在自建服务端中接入 **火山方舟（Volcengine Ark）** 作为 VLM 与 Embedding 模型提供方。
 
 ## 云托管 OpenViking 服务
 

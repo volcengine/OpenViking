@@ -4,7 +4,7 @@ description: 注册 Streamable HTTP MCP Server、将远程工具挂载为 viking
 
 # 实时上下文
 
-**实时上下文（Live Context）**将远程 MCP Tool 与固定参数绑定为 `viking://resources/...` 下可检索的 Markdown 节点。Agent 像查找普通资料一样检索并完整读取该节点时，OpenViking 会自动解析凭据、调用上游 MCP Tool，并返回节点定义及 `## Live Result` 下的实时结果。
+**实时上下文（Live Context）** 将远程 MCP Tool 与固定参数绑定为 `viking://resources/...` 下可检索的 Markdown 节点。Agent 像查找普通资料一样检索并完整读取该节点时，OpenViking 会自动解析凭据、调用上游 MCP Tool，并返回节点定义及 `## Live Result` 下的实时结果。
 
 - **高频、参数稳定的查询**（项目进度、待处理队列、服务指标）适合预先挂载为实时节点，Agent 无需关心上游地址、凭据和参数格式。
 - **低频、参数随问题变化的查询**或写操作工具，适合通过 `find_mcp_tools` 和 `invoke_mcp_tool` 动态发现并调用。

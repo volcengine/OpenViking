@@ -261,7 +261,7 @@ OpenViking 密钥记录在使用期间剩余时间不足 `session_ttl_seconds` �
 
 ### 异常拦截（Fail-Closed）与覆盖边界 {#sealing-errors}
 
-密钥封存遵循**异常拦截（Fail-Closed，宁可阻断请求、绝不明文外发）**原则：
+密钥封存遵循 **异常拦截（Fail-Closed，宁可阻断请求、绝不明文外发）** 原则：
 
 | 错误 | 原因与处理 |
 | --- | --- |

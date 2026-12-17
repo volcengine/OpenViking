@@ -53,7 +53,7 @@ description: 理解 OpenViking 的多租户身份模型（账号、用户、Peer
 | 共享技能（`viking://agent/skills`） | 否 | 是（受权限约束） | 账号 |
 | 会话（`viking://user/{user_id}/sessions`） | 否 | 否 | 用户 / 会话 |
 
-文件系统操作与语义检索共享同一套租户、属主、Actor Peer 与 ACL 过滤规则，保证**“能搜到什么”与“能读到什么”始终一致**。
+文件系统操作与语义检索共享同一套租户、属主、Actor Peer 与 ACL 过滤规则，保证 **“能搜到什么”与“能读到什么”始终一致**。
 
 ## 资源访问控制（ACL）
 
