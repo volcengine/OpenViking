@@ -41,7 +41,10 @@ from openviking_cli.utils.config.consts import (
     OPENVIKING_CONFIG_ENV,
     SYSTEM_CONFIG_DIR,
 )
-from openviking_cli.utils.config.meta_store_config import HTTPMetaStoreParams, MetaStoreConfig
+from openviking_cli.utils.config.meta_store_config import (
+    MetaStoreConfig,
+    warn_legacy_stores,
+)
 from openviking_cli.utils.config.pack_config import PackConfig as PackConfig
 
 logger = get_logger(__name__)
@@ -670,36 +673,16 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
                     root_model=MetaStoreConfig, error=exc, path_prefix="storage.meta_store"
                 )
             ) from None
-        if not isinstance(account_store, dict) or account_store.keys() - {
-            "bootstrap_default_account", "params"
-        }:
-            raise ValueError("storage.meta_store allows only account policy in server.account_store")
-        account_params = account_store.get("params", {})
-        if not isinstance(account_params, dict) or account_params.keys() - {"read_only"}:
-            raise ValueError("storage.meta_store allows only read_only in server.account_store.params")
-        if meta_store.provider == "http":
-            meta = HTTPMetaStoreParams.model_validate(meta_store.params)
-            params = {
-                **account_params,
-                **meta.model_dump(include={"base_url", "token", "http_timeout_seconds"}),
-                "credential_encryption_key": meta.encryption_key,
-            }
-        else:
-            if account_params.get("read_only", False) is not False:
-                raise ValueError("SQLite meta storage does not support account read_only")
-            params = meta_store.sqlite_store_params(
-                "account", storage_data.get("workspace", "./data")
-            )
-        server_data["account_store"] = {
-            **account_store,
-            "provider": meta_store.provider,
-            "params": params,
-        }
+        server_data["account_store"] = meta_store.resolve_account_store(
+            account_store, storage_data.get("workspace", "./data")
+        )
     elif (
         isinstance(account_store, dict)
         and str(account_store.get("provider")).strip().lower() == "http"
     ):
         raise ValueError("HTTP account storage must be configured through storage.meta_store")
+    elif isinstance(account_store, dict) and "provider" in account_store:
+        warn_legacy_stores("server.account_store")
     reporting = None
     if isinstance(server_data.get("observability"), dict):
         observability = dict(server_data["observability"])

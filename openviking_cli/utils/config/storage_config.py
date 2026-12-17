@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, ClassVar, Dict
 
 from pydantic import (
     BaseModel,
@@ -14,19 +14,18 @@ from pydantic import (
 from openviking_cli.utils.logger import get_logger
 
 from .agfs_config import AGFSConfig
-from .meta_store_config import MetaStoreConfig
+from .meta_store_config import MetaStoreConfig, warn_legacy_stores
 from .parse_output_config import ParseOutputConfig
 from .transaction_config import TransactionConfig
 from .vectordb_config import VectorDBBackendConfig
 
 logger = get_logger(__name__)
 
-_DOMAIN_STORES = ("task_store", "watch_store", "compile_store")
 
+class _DomainStoreConfig(BaseModel):
+    """Legacy per-store selectors retain the same backend choices and defaults."""
 
-class TaskStoreConfig(BaseModel):
-    """Durable Task/Work backend selection."""
-
+    field_name: ClassVar[str]
     provider: str = "file"
     params: Dict[str, Any] = Field(default_factory=dict)
 
@@ -36,26 +35,25 @@ class TaskStoreConfig(BaseModel):
         provider = provider.strip().lower()
         if provider not in {"file", "mysql", "postgres", "sqlite"}:
             raise ValueError(
-                "storage.task_store.provider must be 'file', 'mysql', 'postgres' or 'sqlite', "
+                f"storage.{cls.field_name}.provider must be 'file', 'mysql', 'postgres' or 'sqlite', "
                 f"got {provider!r}"
             )
         return provider
 
 
-class WatchStoreConfig(BaseModel):
-    """Watch store: a single-process control file or shared relational metadata."""
+class TaskStoreConfig(_DomainStoreConfig):
+    """Durable Task/Work backend selection."""
 
-    provider: str = "file"
-    params: Dict[str, Any] = Field(default_factory=dict)
+    field_name = "task_store"
+
+
+class WatchStoreConfig(_DomainStoreConfig):
+    """Watch task and scheduling storage backend."""
+
+    field_name = "watch_store"
 
     @model_validator(mode="after")
-    def normalize_provider(self):
-        self.provider = self.provider.strip().lower()
-        if self.provider not in {"file", "mysql", "postgres", "sqlite"}:
-            raise ValueError(
-                "storage.watch_store.provider must be 'file', 'mysql', 'postgres' or 'sqlite', "
-                f"got {self.provider!r}"
-            )
+    def validate_sqlite_params(self):
         if self.provider == "sqlite":
             unknown = self.params.keys() - {
                 "path",
@@ -80,20 +78,17 @@ class WatchStoreConfig(BaseModel):
         return self
 
 
-class CompileStoreConfig(BaseModel):
+class CompileStoreConfig(_DomainStoreConfig):
     """Persistent Compile configuration and run history backend."""
 
-    provider: str = "file"
-    params: Dict[str, Any] = Field(default_factory=dict)
+    field_name = "compile_store"
 
-    @model_validator(mode="after")
-    def normalize_provider(self):
-        self.provider = self.provider.strip().lower()
-        if self.provider not in {"file", "mysql", "postgres", "sqlite"}:
-            raise ValueError(
-                "storage.compile_store.provider must be 'file', 'mysql', 'postgres' or 'sqlite'"
-            )
-        return self
+
+_DOMAIN_STORES = (
+    TaskStoreConfig.field_name,
+    WatchStoreConfig.field_name,
+    CompileStoreConfig.field_name,
+)
 
 
 class StorageConfig(BaseModel):
@@ -150,10 +145,16 @@ class StorageConfig(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def ignore_deprecated_task_tracker(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "task_service" in data:
+    def check_legacy_stores(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        if "task_service" in data:
             raise ValueError("Use storage.meta_store instead of storage.task_service")
-        if isinstance(data, dict) and "task_tracker" in data:
+        if data.get("meta_store") is None:
+            legacy = [f"storage.{name}" for name in _DOMAIN_STORES if name in data]
+            if legacy:
+                warn_legacy_stores(*legacy)
+        if "task_tracker" in data:
             data = dict(data)
             data.pop("task_tracker", None)
             logger.info(
@@ -320,7 +321,16 @@ class StorageConfig(BaseModel):
     @model_serializer(mode="wrap")
     def _serialize_storage(self, handler):
         data = handler(self)
-        if self.meta_store is not None:
-            for field in _DOMAIN_STORES:
+        # Defaults are not explicit backend selections. Emitting them would
+        # disable Task auto-detection and trigger deprecation warnings on reload.
+        for field in _DOMAIN_STORES:
+            store = getattr(self, field)
+            if self.meta_store is not None or (
+                field not in self.model_fields_set
+                and not store.model_fields_set
+                and not store.params
+            ):
                 data.pop(field, None)
+        if "task_store" in data and "provider" not in self.task_store.model_fields_set:
+            data["task_store"].pop("provider", None)
         return data
