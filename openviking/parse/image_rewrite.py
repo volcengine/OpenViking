@@ -17,6 +17,7 @@ from urllib.parse import unquote
 
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
 from openviking.server.identity import RequestContext
+from openviking.storage.abstract_overview import markdown_safe_viking_uri
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.utils.path_safety import normalize_storage_path_segments
 from openviking_cli.utils import get_logger
@@ -422,7 +423,7 @@ def _rewrite_content(
         """viking:// URI for *path* if the mapping covers it, else None."""
         image_name = mappings.get(path)
         if image_name and image_name in available_images:
-            return f"{image_dir}/{image_name}"
+            return markdown_safe_viking_uri(f"{image_dir}/{image_name}")
         if log_stats is not None:
             log_stats["skipped"] = log_stats.get("skipped", 0) + 1
         logger.debug("Image missing; leaving reference unchanged target=%s", safe_uri_for_log(path))
