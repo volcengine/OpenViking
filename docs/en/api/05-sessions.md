@@ -410,7 +410,9 @@ Partially update the mutable configuration of an existing session. Changes take
 effect on subsequent message writes, idle scans, and commits. Saving an
 `auto_commit_policy` also checks the session's uncommitted messages against its
 thresholds right away, so a backlog already over a threshold is committed in
-the background without waiting for another write. Only the
+the background without waiting for another write; with the distributed idle
+scheduler, updating a positive `idle_timeout_seconds` also syncs the deadline
+from the last saved message time. Only the
 `/api/v1/sessions/{session_id}/config` subpath accepts `PATCH`; the base
 `/api/v1/sessions/{session_id}` endpoint does not.
 
