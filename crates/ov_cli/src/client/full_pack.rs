@@ -100,7 +100,8 @@ impl HttpClient {
         if source_path.is_dir()
             || source_path.file_name().and_then(|name| name.to_str()) == Some(MANIFEST)
         {
-            self.upload_pack_input(source_path, false, false, &mut body).await?;
+            self.upload_pack_input(source_path, false, false, &mut body)
+                .await?;
         } else {
             let mut archive = ZipArchive::new(File::open(source)?)?;
             let entries = archive_inventory(&mut archive)?;
@@ -117,13 +118,21 @@ impl HttpClient {
                         )));
                     }
                 }
-                uploads.push(self.upload_pack_file(&part, false, false, Some("full_dump")).await?);
+                uploads.push(
+                    self.upload_pack_file(&part, false, false, Some("full_dump"))
+                        .await?,
+                );
             }
             Self::set_pack_bundle_uploads(&mut body, uploads)?;
         }
         self.post_pack_operation(
-            "/api/v1/pack/restore", body, false, false, "Restoring full OVPack on server",
-        ).await
+            "/api/v1/pack/restore",
+            body,
+            false,
+            false,
+            "Restoring full OVPack on server",
+        )
+        .await
     }
 
     pub(super) fn detect_full_pack_bundle(source: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
@@ -145,6 +154,7 @@ impl HttpClient {
         }
         let directory = manifest_path
             .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or(Path::new("."))
             .to_path_buf();
         let canonical = std::fs::canonicalize(&directory)?;
@@ -162,5 +172,39 @@ impl HttpClient {
             paths.push(path);
         }
         Ok((manifest_path, paths))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bare_manifest_name() {
+        if std::env::var_os("OV_TEST_BARE_MANIFEST").is_some() {
+            for source in [MANIFEST, "./full-dump.json", "."] {
+                let (_, parts) = HttpClient::detect_full_pack_bundle(Path::new(source)).unwrap();
+                assert!(parts.is_empty());
+            }
+            return;
+        }
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(
+            directory.path().join(MANIFEST),
+            r#"{"kind":"openviking.full-dump","version":1,"files":{}}"#,
+        )
+        .unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "client::full_pack::tests::bare_manifest_name"])
+            .env("OV_TEST_BARE_MANIFEST", "1")
+            .current_dir(directory.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
     }
 }

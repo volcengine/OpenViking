@@ -322,6 +322,7 @@ async def test_full_restore_cancellation_cleans_up_resolved_uploads(tmp_path, mo
                 return SimpleNamespace(local_path=str(manifest), cleanup=cleanup)
             scope.cancel()
             await anyio.lowlevel.checkpoint()
+            raise AssertionError("Cancelled resolver resumed unexpectedly")
 
         transfer.store = SimpleNamespace(resolve_for_consume=resolve)
         await transfer.restore(
@@ -587,21 +588,21 @@ async def test_full_restore_task_and_upload_isolation(tmp_path, monkeypatch, bad
             {"files": [{**uploads[0], "temp_file_id": ordinary_id}, *uploads[1:]]},
             ROOT,
         )
-    with monkeypatch.context() as patch:
+    with monkeypatch.context() as patches:
         read_meta = handler.upload_store._read_shared_meta
 
         async def read_expired(*args):
             return {**await read_meta(*args), "created_at": time.time() - 60}
 
-        patch.setattr(handler.upload_store, "_read_shared_meta", read_expired)
-        patch.setattr(handler.upload_store.temp_cfg, "ttl_seconds", 30)
+        patches.setattr(handler.upload_store, "_read_shared_meta", read_expired)
+        patches.setattr(handler.upload_store.temp_cfg, "ttl_seconds", 30)
         with pytest.raises(PermissionDeniedError, match="expired"):
             await handler.submit("restore_full", {"files": uploads}, ROOT)
 
     manifest_id = uploads[0]["temp_file_id"]
     part_ids = [item["temp_file_id"] for item in sorted(uploads[1:], key=lambda item: item["path"])]
-    with monkeypatch.context() as patch:
-        patch.setattr(handler, "full_restore_exclusive", lambda: False)
+    with monkeypatch.context() as patches:
+        patches.setattr(handler, "full_restore_exclusive", lambda: False)
         with pytest.raises(FailedPreconditionError, match="exclusive"):
             await handler.submit_full_restore(manifest_id, part_ids, ROOT)
     with pytest.raises(InvalidArgumentError, match="count"):
@@ -619,12 +620,54 @@ async def test_full_restore_task_and_upload_isolation(tmp_path, monkeypatch, bad
     restored = response.json()["result"]
     owner = {"account_id": ROOT.account_id, "user_id": ROOT.user.user_id}
     assert (await tracker.get(restored["task_id"], **owner)).status == TaskStatus.PENDING
-    await handler.on_dequeue(queued.pop())
+    with (
+        patch.object(
+            handler.upload_store, "_read_shared_meta", wraps=handler.upload_store._read_shared_meta
+        ) as read_meta,
+        patch.object(vfs, "exists", wraps=vfs.exists) as exists,
+    ):
+        await handler.on_dequeue(queued.pop())
+    assert read_meta.await_count == len(uploads)
+    assert not any("/content" in call.args[0] for call in exists.await_args_list)
     assert (await tracker.get(restored["task_id"], **owner)).result == {"restored": True}
     assert not Path(dump.restore.call_args.args[0]).exists()
     assert not any(path.exists() for path in dump.restore.call_args.kwargs["file_paths"].values())
 
     await client.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["missing-content", "wrong-owner"])
+async def test_full_restore_cached_metadata_still_rejects_invalid_uploads(
+    tmp_path, monkeypatch, bad
+):
+    vfs = SimpleNamespace(
+        exists=AsyncMock(), read_file_bytes=AsyncMock(side_effect=FileNotFoundError())
+    )
+    monkeypatch.setattr("openviking.server.temp_upload_store.get_viking_fs", lambda: vfs)
+    download = tmp_path / "download"
+    download.touch()
+    monkeypatch.setattr(
+        "openviking.server.temp_upload_store._create_temp_file", lambda **_: str(download)
+    )
+    store = TempUploadStore(ServerConfig())
+    reader = AsyncMock()
+    monkeypatch.setattr(store, "_read_shared_meta", reader)
+    meta = {
+        "temp_file_id": "shared_part",
+        "account": ROOT.account_id,
+        "user": "other" if bad == "wrong-owner" else ROOT.user.user_id,
+        "purpose": "full_dump",
+        "storage_uri": "viking://upload/part/content",
+    }
+    with pytest.raises(PermissionDeniedError):
+        await store.resolve_for_consume("shared_part", ROOT, purpose="full_dump", _shared_meta=meta)
+    reader.assert_not_awaited()
+    vfs.exists.assert_not_awaited()
+    if bad == "missing-content":
+        assert not download.exists()
+    else:
+        vfs.read_file_bytes.assert_not_awaited()
 
 
 @pytest.mark.asyncio

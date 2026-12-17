@@ -64,6 +64,7 @@ def build_store_part_resolver(
     ctx: RequestContext,
     *,
     purpose: str | None = None,
+    shared_metadata: dict[str, dict[str, Any]] | None = None,
 ):
     """Build a lazy per-part temp-upload resolver that materializes at most one part at a time."""
 
@@ -75,9 +76,10 @@ def build_store_part_resolver(
                 details={"part_index": part_index, "provided": len(part_temp_file_ids)},
             )
         options = {"purpose": purpose} if purpose else {}
-        resolved = await store.resolve_for_consume(
-            part_temp_file_ids[part_index - 1], ctx, **options
-        )
+        upload_id = part_temp_file_ids[part_index - 1]
+        if shared_metadata and upload_id in shared_metadata:
+            options["_shared_meta"] = shared_metadata[upload_id]
+        resolved = await store.resolve_for_consume(upload_id, ctx, **options)
         try:
             yield resolved.local_path
         finally:

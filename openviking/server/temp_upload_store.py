@@ -297,6 +297,7 @@ class TempUploadStore:
         ctx: RequestContext,
         *,
         purpose: str | None = None,
+        _shared_meta: dict[str, Any] | None = None,
     ) -> ResolvedTempUpload:
         shared_id = _parse_shared_temp_file_id(temp_file_id)
         if shared_id is None:
@@ -304,7 +305,9 @@ class TempUploadStore:
                 raise PermissionDeniedError("A dedicated shared upload is required.")
             return await asyncio.to_thread(self._resolve_local, temp_file_id)
         if purpose:
-            return await self._resolve_shared(temp_file_id, shared_id, ctx, purpose=purpose)
+            return await self._resolve_shared(
+                temp_file_id, shared_id, ctx, purpose=purpose, _shared_meta=_shared_meta
+            )
         return await self._resolve_shared(temp_file_id, shared_id, ctx)
 
     async def resolve_shared_reference(
@@ -417,6 +420,13 @@ class TempUploadStore:
     async def full_dump_upload_size(
         self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
     ) -> int:
+        meta = await self.full_dump_upload_metadata(temp_file_id, ctx, check_expiry=check_expiry)
+        return meta["size"]
+
+    async def full_dump_upload_metadata(
+        self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
+    ) -> dict[str, Any]:
+        """读取并校验元信息，仅供本次消费复用，不跨任务缓存。"""
         upload_id = _parse_shared_temp_file_id(temp_file_id)
         if upload_id is None:
             raise PermissionDeniedError("A dedicated shared upload is required.")
@@ -431,7 +441,7 @@ class TempUploadStore:
         size = meta.get("size")
         if type(size) is not int or not 0 <= size <= self.temp_cfg.shared_max_size_bytes:
             raise InvalidArgumentError("Invalid full dump upload size.")
-        return size
+        return meta
 
     @asynccontextmanager
     async def hold_pack_upload(self, temp_file_id: str, ctx: RequestContext):
@@ -703,8 +713,13 @@ class TempUploadStore:
         ctx: RequestContext,
         *,
         purpose: str | None = None,
+        _shared_meta: dict[str, Any] | None = None,
     ) -> ResolvedTempUpload:
-        meta = await self._read_shared_meta(upload_id, ctx)
+        meta = (
+            _shared_meta
+            if _shared_meta is not None
+            else await self._read_shared_meta(upload_id, ctx)
+        )
         self._validate_shared_meta(meta, temp_file_id, ctx, purpose=purpose)
 
         content_uri = meta["storage_uri"]
@@ -712,7 +727,8 @@ class TempUploadStore:
         vfs = get_viking_fs()
         internal_ctx = self._internal_ctx(ctx)
         probe_uri = f"{content_uri}/0" if chunk_count > 0 else content_uri
-        if not await vfs.exists(probe_uri, ctx=internal_ctx):
+        # 已校验的快照直接读取内容，缺失由下方实际读取处理。
+        if _shared_meta is None and not await vfs.exists(probe_uri, ctx=internal_ctx):
             raise PermissionDeniedError("Temporary upload is invalid: content missing.")
 
         file_ext = meta.get("file_ext") or ".tmp"
@@ -727,9 +743,13 @@ class TempUploadStore:
                 internal_ctx,
                 chunk_count=chunk_count,
             )
-        except BaseException:
+        except BaseException as exc:
             with suppress(FileNotFoundError):
                 await asyncio.to_thread(os.unlink, temp_path)
+            if is_not_found_error(exc):
+                raise PermissionDeniedError(
+                    "Temporary upload is invalid: content missing."
+                ) from exc
             raise
         return ResolvedTempUpload(
             mode="shared",

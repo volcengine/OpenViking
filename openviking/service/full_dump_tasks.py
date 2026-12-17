@@ -62,13 +62,17 @@ class FullDumpTransfer:
         if len({item["temp_file_id"] for item in files}) != len(files):
             raise InvalidArgumentError("Full dump upload IDs must be unique")
 
-    async def uploaded_sizes(self, files, ctx, *, check_expiry=False):
+    async def uploaded_sizes(self, files, ctx, *, check_expiry=False, metadata=None):
         self.validate_uploads(files)
         sizes = {}
         for item in files:
-            sizes[item["path"]] = await self.store.full_dump_upload_size(
-                item["temp_file_id"], ctx, check_expiry=check_expiry
+            upload_id = item["temp_file_id"]
+            meta = await self.store.full_dump_upload_metadata(
+                upload_id, ctx, check_expiry=check_expiry
             )
+            sizes[item["path"]] = meta["size"]
+            if metadata is not None:
+                metadata[upload_id] = meta
         self.check_sizes(sizes)
         return sizes
 
@@ -148,11 +152,12 @@ class FullDumpTransfer:
                 await _disk(shutil.rmtree, directory)
 
     async def restore(self, files, ctx, before_write, *, resolver_factory):
-        sizes = await self.uploaded_sizes(files, ctx)
+        metadata = {}
+        sizes = await self.uploaded_sizes(files, ctx, metadata=metadata)
         uploads = {item["path"]: item["temp_file_id"] for item in files}
         positions = {name: pos for pos, name in enumerate(uploads, 1)}
         resolve_part = resolver_factory(
-            self.store, list(uploads.values()), ctx, purpose="full_dump"
+            self.store, list(uploads.values()), ctx, purpose="full_dump", shared_metadata=metadata
         )
         sources = AsyncExitStack()
 
