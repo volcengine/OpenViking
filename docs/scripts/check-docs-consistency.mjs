@@ -9,6 +9,14 @@ const ALLOWED_TOP_DIRS = new Set(['getting-started', 'concepts', 'features', 'ag
 const ALLOWED_ROOT_FILES = new Set(['index.md', 'about-us.md'])
 const KEBAB_MD = /^[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
 const MAX_GETTING_STARTED = 5
+const MAX_LINES_BY_SECTION = {
+  'getting-started': 220,
+  concepts: 220,
+  superagent: 220,
+  features: 250,
+  agents: 250,
+  operate: 250,
+}
 
 function pages(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -64,9 +72,15 @@ for (const [index, files] of localized.entries()) {
         errors.push(`${label}: missing frontmatter 'description' field`)
       }
       if (parts[0] !== 'reference' && relative !== 'about-us.md') {
-        const lineCount = source.split('\n').length
-        if (lineCount > 500) warnings.push(`${label}: ${lineCount} lines (> 500 advisory limit for non-reference doc)`)
-        else if (lineCount < 60) warnings.push(`${label}: ${lineCount} lines (< 60 advisory minimum; consider merging)`)
+        const lineCount = source.trimEnd().split('\n').length
+        const maxLines = MAX_LINES_BY_SECTION[parts[0]] ?? 250
+        if (lineCount > maxLines) {
+          const msg = `${label}: ${lineCount} lines (> ${maxLines} max for ${parts[0]}/)`
+          if (parts[0] === 'agents') warnings.push(msg)
+          else errors.push(msg)
+        } else if (lineCount < 60) {
+          warnings.push(`${label}: ${lineCount} lines (< 60 advisory minimum; consider merging)`)
+        }
       }
     }
 

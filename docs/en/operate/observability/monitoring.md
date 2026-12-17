@@ -245,6 +245,4 @@ python tests/upload_offline_trace.py \
 
 ## Related Documentation
 
-- [System & Operations API](../../reference/api/system-and-ops.md)
-- [Server Configuration Reference](../../reference/config/server.md)
-- [FAQ](faq.md)
+- [System & Operations API](../../reference/api/system-and-ops.md) · [Server Configuration Reference](../../reference/config/server.md) · [FAQ](faq.md)

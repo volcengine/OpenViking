@@ -245,6 +245,4 @@ python tests/upload_offline_trace.py \
 
 ## 相关文档
 
-- [系统与运维 API](../../reference/api/system-and-ops.md)
-- [服务端配置参考](../../reference/config/server.md)
-- [常见问题](faq.md)
+- [系统与运维 API](../../reference/api/system-and-ops.md) · [服务端配置参考](../../reference/config/server.md) · [常见问题](faq.md)

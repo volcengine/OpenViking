@@ -1,127 +1,86 @@
 ---
-description: "Router and Worker scheduling in OpenViking SuperAgent: why background tasks are built via MCP tool definitions rather than native subagents, Router vs. Worker tool permissions, the 8-state machine, candidate recall scoring, and three-stage directory cleanup."
+description: "SuperAgent's Router and Worker scheduler: MCP tool boundaries, 8-state machine with Task Rounds, candidate task scoring, and 3-tier directory cleanup."
 ---
 
-# Router and Worker Scheduling
+# Router and Worker Scheduling Architecture
 
-> **Applies to**: OpenViking SuperAgent `v0.5.8-final-preview` (`superagent/`).
+SuperAgent separates conversational response (**Router**, lightweight single egress) from long-running execution (**Workers**, isolated per-task directories and CLI sessions) behind a uniform MCP tool protocol and Core scheduler.
 
-Funneling every chat channel into one global Router session preserves cross-platform context, but a single session executes serially. If the Router clones repositories, runs test suites, or parses multi-megabyte logs inline, every other group stalls until that turn finishes. Conversely, spawning disconnected background sessions loses task state, blocks mid-flight follow-ups, and lets multiple agents speak into the same chat concurrently.
+## Why Not Built-In Runtime Subagents {#why-not-builtin-subagent}
 
-SuperAgent splits foreground interaction from heavy execution into **Router** and **Worker** layers. The Router stays responsive, handles quick replies directly, and delegates multi-step work to isolated background Workers through standard MCP tools. Workers report exclusively back to the Router, which delivers results through the single egress path.
-
-## Why Not Reuse Native Runtime Subagents {#why-not-builtin-subagent}
-
-Modern coding CLIs such as Claude Code, Codex, and Antigravity ship with built-in subagents, but using them for long-running group chat tasks runs into six architectural limits:
-
-| Dimension | Native Runtime Subagent | SuperAgent MCP Tools + Core Scheduler |
+| Aspect | Runtime Built-In Subagent | SuperAgent MCP Tools + Core Scheduler |
 | --- | --- | --- |
-| **Lifecycle and blocking** | Bound to the parent session's single turn; interrupted turns, `/runtime` switches, or restarts discard subagent state | Task state persists in SQLite independently of Router turns; the Router dispatches and immediately serves other chats |
-| **Cross-runtime compatibility** | Subagent APIs, events, and availability vary across CLIs | Any CLI with non-interactive execution works as a Worker; foreground and background can mix runtimes and override models per task |
-| **Quota exhaustion handover** | Hitting a 5-hour limit or quota cap fails the subagent outright | Core cools down the exhausted runtime for 30 minutes and hands the same task directory plus trailing context to a fallback runtime |
-| **Single egress and policy** | Subagents with outbound tools bypass Freshness Fence, Outbox idempotency, and `SOUL.md` tone | Only the Router can message users; Workers have zero outbound write tools and route all results through Core verification |
-| **Mid-flight follow-ups and handback** | Safely injecting new constraints from chat or returning a misrouted request is unsupported | Core delivers follow-ups via `task_route` + runtime hooks and accepts misroutes back via `task_handback` |
-| **Multi-round and multi-day reuse** | Destroyed on completion; next-day PR feedback starts from scratch | `task_rounds` reopens a new round on the same deliverable, reusing the workdir, clone, and native session |
+| **Lifecycle** | Bound to parent turn; lost on Runtime switch or restart | Persisted in SQLite; Router dispatches and keeps chatting |
+| **Cross-runtime** | Divergent CLI APIs; missing on some runtimes | Any non-interactive CLI works; per-task model/runtime overrides |
+| **Quota handover** | Fails immediately on rate limits | 30-min cooldown + seamless handover with same workdir and tail context |
+| **Single egress** | Can bypass Freshness Fence and `outbox` | Workers have no send tools; all delivery passes Router checks |
+| **Live follow-ups** | Hard to inject mid-run updates or bounce misroutes | Live hooks pull `task_route` inputs; `task_handback` returns misroutes |
+| **Multi-round reuse** | Destroyed on exit; same PR re-clones repo | `task_rounds` reuses workdir and session per deliverable |
 
-Native subagents decompose computation inside one inference turn; a group chat background task is a persistent domain object spanning minutes, hours, or days. Expressing dispatch, follow-up, reporting, and handback as MCP tools lets one Core scheduler drive every external CLI uniformly.
+## Router vs. Worker Tool Permissions {#tool-protocol}
 
-## Which Tools Router and Worker Can Call {#tool-protocol}
+Core filters one tool catalog by `router` / `worker` / `workerShared` flags and issues per-round authority tokens verified over `actions.sock`.
 
-`packages/daemon/src/actions/tools.mjs` defines a single tool catalog filtered by role flags (`router: true`, `worker: true`, `workerShared: true`). For each Worker turn, Core mints a turn-scoped authority token validated over a local Unix socket (`actions.sock`) during both tool discovery and invocation.
+![Router and Worker tool boundaries](/superagent/07-router-worker-tools.en.svg)
 
-![Router and Worker tool permissions: Router holds outbound delivery, task orchestration, timers, and memory writes under a PreToolUse work-tool budget; Core manages SQLite task tables, 3+1 slots, and runtime handover; Workers receive task_check/handback/report plus read-only tools and pull live inputs via hooks](/superagent/07-router-worker-tools.en.svg)
-
-This split enforces three boundaries:
-
-1. **Router work-tool budget (`RouterToolBudget`)**: To keep the Router from stalling foreground chats with long local inspection, Core installs a `PreToolUse` hook (and `tool_call` interception in the Pi extension) capping Router local work tools (`bash`, `read`, `edit`, `grep`, `websearch`, etc.) at **6 calls per turn** and shell commands at **30 seconds** with `sleep` disallowed. Exceeding 6 calls blocks the tool and instructs the Router to delegate via `task_create`. Core MCP tools (messaging, memory lookup, task orchestration) do not count against this budget.
-2. **Full local execution for Workers, external writes via handoff files**: Inside `<workspace>/tasks/tN`, Workers have no 6-call cap (shell timeouts extend up to 1 hour on Pi and TRAE CLI) and can call shared read-only tools (`openviking_find`, `openviking_read`, `list_chat_messages`, and requester-scoped `task_list`). Workers never see `send_message`, `reply_message`, `notify_owner`, `create_timer`, or `openviking_write`. When a task requires opening a PR, posting a doc comment, or uploading a file, the Worker stages the full payload, target IDs, and preconditions in a task-local handoff file (a file handed off to the Router to publish) referenced in `task_report`, and the authorized Router executes the external write.
-3. **Live input hooks**: Suppose a Worker is 2 minutes into a 10-minute build investigation when the requester adds "only look at commits after 0.5.8". Earlier builds waited until the entire turn ended (median wait ~4 minutes, p90 > 2 hours). Core now uses runtime hooks so Workers pull `task_check` mid-turn:
-   - **Claude Code / Codex / TraeX**: Core dynamically injects temporary `PostToolUse` (attaching new inputs via `additionalContext`) and `Stop` (returning `decision: block` when unread inputs exist) hooks at launch without modifying the user's global `~/.claude` or `~/.codex`.
-   - **Pi**: The bundled extension pulls `[task input]` at `turn_end` and `agent_before_settle`.
-   - **Hookless runtimes (such as Antigravity)**: Workers call `task_check` at checkpoints, and Core runs up to 3 automatic catch-up turns if requester-side inputs remain unread at turn end.
+Three runtime guardrails:
+- **Router tool budget (`RouterToolBudget`)**: `PreToolUse` / `tool_call` hooks cap local work tools (`bash`/`read`/`edit`/`grep`/`websearch`) at **6 calls/turn** and **30 s/shell** (no `sleep`), prompting dispatch via `task_create` (Core MCP tools excluded).
+- **No external writes from Workers**: Workers run unrestricted in `<workspace>/tasks/tN` (1 h shell cap on Pi/TRAE) with read-only shared tools plus `task_check`/`task_handback`/`task_report`. External publishes write handoff files for Router to verify and post.
+- **Live input hooks**: Claude Code, Codex, and TraeX inject ephemeral `PostToolUse` + `Stop` hooks; Pi polls at `turn_end`; hookless runtimes use `task_check` plus up to 3 catch-up turns.
 
 ## 8-State Machine, Task Rounds, and Slot Scheduling {#state-machine}
 
-Tasks persist across SQLite tables (`tasks`, `task_rounds`, `task_inputs`, `task_input_claims`, `task_reports`, `task_report_deliveries`, `task_handovers`, `task_workdirs`) following an 8-state lifecycle:
+![Worker state machine and 3-tier directory cleanup](/superagent/08-worker-lifecycle-and-dirs.en.svg)
 
-![Worker 8-state lifecycle and three-stage directory cleanup: top shows live states (queued, running, waiting -> dormant after 5d), stopped, and reopenable ended states (done/blocked/dropped/failed); bottom shows 3-day dependency pruning, 14-day clean removal with Git checks, 20 GB budget eviction, and atomic renameSync into .trash](/superagent/08-worker-lifecycle-and-dirs.en.svg)
+### Eight States {#eight-states}
 
-### States {#eight-states}
+| Group | States | Semantics |
+| --- | --- | --- |
+| **Live** | `queued` / `running` / `waiting` | Waiting for slot / running / awaiting user reply (holds no slot; turns `dormant` after 5 days) |
+| **Ended** | `done` / `blocked` / `dropped` / `failed` / `stopped` | First four reopen on follow-ups; `stopped` permanently rejects routing (use new task + `follows`) |
 
-- **Live states**:
-  - `queued`: Created or given new input, waiting for a Worker slot.
-  - `running`: A non-interactive CLI subprocess is actively executing the round.
-  - `waiting`: Entered when a Worker calls `task_report(state="needs_user")` with a concrete question requiring human input or approval. `waiting` **occupies zero concurrency slots** and resumes the same round once answered. After **5 days** with no response (`OV_SUPERAGENT_TASK_DORMANT_DAYS=5`), the task transitions to `dormant`—retaining its directory and resumability while leaving the active working set (the pool of recent tasks checked on incoming messages).
-- **Ended states**:
-  - `done`: Deliverable completed.
-  - `blocked`: Missing external prerequisite or access that nobody can clear immediately. Earlier versions treated `blocked` as live, causing stale tasks (such as a completed PR lacking permission to edit the description) to sit in the working set and hold directories for weeks; moving `blocked` to ended frees slots and working-set space while still allowing a new round once unblocked.
-  - `dropped`: Nothing to do (not reproducible, already done, or entire round handed back).
-  - `failed`: Execution failed.
-  - `stopped`: Explicitly halted by requester or owner; **permanently rejects follow-up routing**—subsequent work must start a new task with `follows`.
+### Task Rounds: Reopen vs. New Task {#task-rounds}
 
-### Task Rounds: When to Continue an Existing Task vs. Start a New One {#task-rounds}
+Single boundary: **same deliverable vs. new deliverable** (derived from 221-task / 398-follow-up replay):
+- **Same deliverable** (e.g. review fixes or CI on the same PR): `task_route(role="owner")` opens **Round N+1**, reusing workdir and native session (≤ 4 MB).
+- **New deliverable**: `task_create` starts a fresh task; pass `follows=tN` to inherit conclusions, directory context, and fork session on the same runtime.
+- **Misroute rollback**: `task_handback` restores the previous terminal state and returns inputs to Router's inbox.
 
-Replaying a week of real traffic (221 tasks, 398 follow-ups) exposed both extremes of task scoping. Loose thread reuse reopened ended tasks on 307 of 398 follow-ups, roughly one-fifth of which were unrelated new requests. Conversely, forbidding reopens split a single 12-round PR review cycle into 10 chained tasks and 17 redundant repo clones.
+### Slots, Cross-Runtime Handover, and Delivery Transactions {#slots-and-handover}
 
-SuperAgent draws the boundary at **whether the request advances the same deliverable**:
-
-- **Same deliverable**: Addressing review comments on the same PR, fixing its CI, or implementing a fix directly from an investigation reopens **Round N+1** via `task_route(role="owner")`, reusing the existing directory and native session (when present and <= 4 MB).
-- **Separate deliverable**: Filing a new bug in the same thread or writing a separate document after research calls `task_create`; when dependent on prior output, passing `follows=tN` injects the parent task's conclusions, artifacts, and directory into the brief and forks its session under the same runtime.
-- **Reverting misroutes**: If a Router mistakenly reopens an ended task for an unrelated message and the Worker returns every input of that round via `task_handback`, Core rolls the task back to its previous ended state and re-queues the returned message in the Router inbox.
-
-### Concurrency Slots, Runtime Handover, and Atomic Delivery {#slots-and-handover}
-
-By default Core allocates **3 regular Worker slots** (`OV_SUPERAGENT_WORKER_SLOTS=3`) plus **1 reserved slot** (`OV_SUPERAGENT_WORKER_RESERVED_SLOTS=1`) dedicated to follow-ups and new rounds on existing tasks, keeping active iterations from queuing behind sudden bursts of brand-new requests in other chats.
-
-When a Worker hits quota exhaustion (Claude Code 5-hour cap, Codex usage cap, HTTP 402) or fails 2 transient retries, Core places that runtime on a **30-minute cooldown**, writes a `task_handovers` record, preserves `tasks/tN`, extracts up to the last **8 transcript turns (6,000 chars max, excluding bulky tool output)**, and resumes on a fallback runtime with an instruction to inspect directory state and avoid duplicating external actions.
-
-Input claims (`task_input_claims`) are acknowledged only after the Worker turn succeeds; crashes release claims automatically for replay. Transitioning a task to an ended state and writing `task_report_deliveries` commit in the same SQLite transaction, and delivery receipts settle only when the Router actually replies or logs silence referencing `task_ids`.
+- **3 + 1 slots**: 3 regular slots (`OV_SUPERAGENT_WORKER_SLOTS`) + 1 reserved slot (`OV_SUPERAGENT_WORKER_RESERVED_SLOTS`) for follow-ups so active iterations are never starved by new requests.
+- **Quota handover**: on rate limits / HTTP 402 or two transient failures, Core cools that runtime for 30 min, keeps `tasks/tN`, and passes up to 8 tail messages (≤ 6,000 chars) to a fallback runtime.
+- **Atomic ledger**: `task_input_claims` ack only on round completion (replayed on crash); terminal state + `task_report_deliveries` commit in one SQLite transaction and clear only once Router replies or silences with `task_ids`.
 
 ## Candidate Task Recall and Scoring: `[daemon tasks]` {#recall-and-scoring}
 
-Because SuperAgent does not blindly bypass the Router on thread matches, Core injects a compact `[daemon tasks]` hint before each inbound message enters the Router:
-
 ```text
-[daemon tasks] near this input: t42 [done 2h ago, 2 rounds] "Fix Python 3.13 import error" last asked: "CI failed, check logs" (replies to its message, same thread)
+[daemon tasks] near this input: t42 [done 2h ago, 2 rounds] "Fix Python 3.13 import error" last asked: "CI failed, please check" (replies to its message, same thread)
 ```
 
-Recall and scoring live in `candidatesFor()` inside `packages/daemon/src/tasks.mjs` and run in two indexed steps.
+### Fast Candidate Selection Across 100k Tasks {#candidate-pool}
 
-### Finding Candidate Tasks Fast Across 100k Historical Tasks {#candidate-pool}
+`candidatesFor()` stays fully indexed (~**1.5 ms** across 100k historical tasks): non-dormant live tasks + latest **32** ended tasks, plus reply matches (`task_inputs`/`outbox`) and latest **10** same-thread tasks.
 
-Scanning all tasks by status degraded to 89 ms at 100,000 historical tasks. Core now builds the candidate pool strictly through SQLite indexes:
+### Four Scoring Weights {#scoring-weights}
 
-- **Working set (`workingSet()`)**: All non-dormant live tasks (`queued`, `running`, and `waiting` within 5 days) plus the **32 most recently ended** tasks ordered by `ended_at_ms`.
-- **Pulling back older tasks via replies and threads**: Even if a task ended weeks ago outside the latest 32, Core still finds it whenever the incoming message directly replies to an input or outbound message belonging to that task (`task_inputs` and `outbox` indexes) or lands in the same thread as its latest **10 tasks**.
+Non-owner inputs filter to same chat or reply hit first (owner can recall cross-chat), then take the top **3** with a 40-char latest-round snippet:
 
-At 100,000 historical tasks, `candidatesFor()` stays around **1.5 ms** per lookup.
-
-### Four Scoring Signals {#scoring-weights}
-
-Non-owner messages are first restricted to same-chat or reply matches (only the owner can recall cross-chat), then scored additively:
-
-| Signal | Weight | Match Rule |
+| Signal | Weight | Rule |
 | --- | --- | --- |
-| `replies to its message` | **+5** | Replies to a routed input of the task or an outbound receipt/result sent by the Router for it; for thread root replies, counts only when the root message was sent by the agent |
-| `same thread` | **+4** | Matches `(chat_id, thread_id)` from any round of the task |
-| `waiting for this person` | **+4** | Task is `waiting` on this sender within the same scope |
-| `similar words` | **+1** | Character-bigram cosine similarity (`> 0.25`, works for both CJK and English) between message text and task `title + summary`. **Constraint**: never recalls a task on its own for non-owners—only breaks ties once an exact signal hits; standalone lexical recall is enabled only for owner cross-chat follow-ups |
+| `replies to its message` | **+5** | Replies to task input or receipt/result (thread root counts only if sent by Agent) |
+| `same thread` | **+4** | Matching `(chat_id, thread_id)` on any round |
+| `waiting for this person` | **+4** | Task is `waiting` on the current speaker in the same scope |
+| `similar words` | **+1** | Character-bigram cosine `> 0.25` (ranking tie-breaker only for non-owners; standalone for owner cross-chat) |
 
-Candidates sort by score descending, then `updated_at_ms` descending, keeping the top **3**. Because a task's original `title` can drift after multiple rounds, the hint also includes the first 40 characters of the active (`now on:`) or final (`last asked:`) round request.
+## Three-Tier Directory Cleanup and Unsaved Git Checks {#directory-management}
 
-## Three-Stage Directory Cleanup and Unsaved Git Protection {#directory-management}
+Runs hourly over `<workspace>/tasks/tN/`:
 
-Each task runs inside `<workspace>/tasks/tN/`, frequently cloning repositories and installing `node_modules` or Python virtual environments. Cleanup must bound disk usage without silently destroying unpushed local branches.
+| Tier | Trigger | Action |
+| --- | --- | --- |
+| **Tier 1** | Ended ≥ **3 days** (`PRUNE_DAYS=3`) | Prune rebuildable deps (`node_modules`, venvs, `__pycache__`, `.next`, Cargo/Maven `target`); keep source & `.git` |
+| **Tier 2** | Ended ≥ **14 days** (`REMOVE_DAYS=14`) | Run read-only `git status --porcelain` + `git log --all --not --remotes`; delete dir only if clean (errors fail safe and keep dir) |
+| **Tier 3** | Total > **20 GB** (`BUDGET_GB=20`) | Oldest-first: prune all idle deps → delete clean dirs → last resort delete oldest unsaved dir with `task_dir_removed_unsaved` warning |
 
-`task-dirs.mjs` and `tasks.mjs` run a first sweep 1 minute after startup and hourly thereafter across three stages:
-
-1. **Stage 1 · Ended 3 days (`OV_SUPERAGENT_TASK_DIR_PRUNE_DAYS=3`): prune rebuildable dependencies.** Removes `node_modules`, Python venvs containing `pyvenv.cfg`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.nox`, `.gradle`, `.next`, `.nuxt`, `.turbo`, `.parcel-cache`, and `target` adjacent to `Cargo.toml` or `pom.xml`. Source files, `.git`, and artifacts remain intact; if the task reopens later, the brief notes that dependency folders were pruned.
-2. **Stage 2 · Ended 14 days (`OV_SUPERAGENT_TASK_DIR_REMOVE_DAYS=14`): remove directory and Worker session after read-only Git check.** SQLite task records stay permanently, while the workdir and private session are removed only if Git checks pass. For each candidate directory, Core runs `git status --porcelain` (uncommitted/untracked files) and `git log --all --not --remotes --format=%H -1` (local commits on any branch, tag, detached HEAD, or stash not on a remote), always passing `GIT_CEILING_DIRECTORIES`, `GIT_OPTIONAL_LOCKS=0`, and `-c core.fsmonitor=false`. Any unsaved work—or any Git error or timeout—conservatively flags the directory as unsaved and skips age-based removal (pruning dependencies only).
-3. **Stage 3 · Total usage over 20 GB (`OV_SUPERAGENT_TASK_DIR_BUDGET_GB=20`): oldest-ended-first eviction.** Prunes dependencies across all idle directories first; if still over budget, deletes oldest clean directories; if still over budget, removes oldest unsaved directories last and logs a `task_dir_removed_unsaved` warning.
-
-Two filesystem safeguards prevent race conditions with concurrent task reopens:
-
-- **Synchronous `renameSync` into `.trash`, asynchronous deletion**: Size scans are async, but choosing targets and moving them via `fs.renameSync` into a same-filesystem `.trash` folder execute synchronously with zero `await` in between. A concurrent reopen sees either the intact directory or a cleanly removed state, never a half-deleted tree; recursive deletion (`emptyTrash`) runs asynchronously afterward.
-- **Active reference protection and symlink containment**: Directories owned by live tasks, referenced via `follows` by a live task, or belonging to `stopped` tasks whose process has not exited are skipped. Every target path is verified via `lstat` and `realpath` to stay within `<workspace>/tasks/tN`.
-
-Next: [Group Message Gating](./message-gating.md).
+Safety guards: skips active/`follows` dirs, verifies `lstat`/`realpath` against symlink escapes, and moves dirs into `.trash` via **synchronous atomic `renameSync`** before async deletion so concurrent reopens never see half-deleted trees.

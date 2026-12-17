@@ -160,7 +160,7 @@ export const sections: DocSection[] = [
         p('superagent/router-and-workers'),
         p('superagent/message-gating'),
         p('superagent/prompts-and-cache')
-      ], true)
+      ])
     ]
   },
   {
