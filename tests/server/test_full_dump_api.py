@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -37,6 +38,7 @@ from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_auth import ROOT_KEY, _build_auth_http_test_app
 from tests.test_task_tracker import _FakeAgfs
 from tests.utils.mock_agfs import MockLocalAGFS
+from tests.utils.watch_fixtures import local_viking_fs
 
 TASK_ID = str(uuid4())
 ROOT = RequestContext(UserIdentifier("acct", "admin"), Role.ROOT)
@@ -331,16 +333,27 @@ async def test_full_restore_rejects_conflicting_options(monkeypatch, options):
 
 
 @pytest.mark.asyncio
-async def test_full_restore_cancellation_removes_staging(tmp_path, monkeypatch):
-    directory = tmp_path / "staging"
-    directory.mkdir()
-    monkeypatch.setattr(full_dump_tasks.tempfile, "mkdtemp", lambda **kwargs: str(directory))
-    files = [{"path": MANIFEST, "temp_file_id": "manifest"}]
-    transfer = FullDumpTransfer(None, None, PackConfig())
-    monkeypatch.setattr(transfer, "uploaded_sizes", AsyncMock(return_value={MANIFEST: 1}))
+async def test_full_restore_cancellation_cleans_up_resolved_uploads(tmp_path, monkeypatch):
+    manifest = tmp_path / "uploaded-manifest"
+    manifest.write_text(json.dumps({"files": {PART: {"size": len(CONTENT)}}}))
+    files = [{"path": MANIFEST, "temp_file_id": "manifest"}, {"path": PART, "temp_file_id": "part"}]
+    dump = SimpleNamespace(restore=AsyncMock())
+    transfer = FullDumpTransfer(dump, None, PackConfig())
+    monkeypatch.setattr(
+        transfer,
+        "uploaded_sizes",
+        AsyncMock(return_value={MANIFEST: manifest.stat().st_size, PART: len(CONTENT)}),
+    )
+
+    async def cleanup():
+        await anyio.lowlevel.checkpoint()
+        manifest.unlink()
+
     with anyio.CancelScope() as scope:
 
-        async def resolve(*args, **kwargs):
+        async def resolve(upload_id, *args, **kwargs):
+            if upload_id == "manifest":
+                return SimpleNamespace(local_path=str(manifest), cleanup=cleanup)
             scope.cancel()
             await anyio.lowlevel.checkpoint()
 
@@ -349,7 +362,8 @@ async def test_full_restore_cancellation_removes_staging(tmp_path, monkeypatch):
             files, ROOT, AsyncMock(), resolver_factory=pack_tasks.build_store_part_resolver
         )
     assert scope.cancelled_caught
-    assert not directory.exists()
+    assert not manifest.exists()
+    dump.restore.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -376,6 +390,122 @@ async def test_temp_upload_rejects_credentials_before_reading_multipart(credenti
         )
     assert response.status_code == 401, response.text
     assert not body_read
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid", ["path", "count", "duplicate"])
+async def test_full_restore_rejects_invalid_upload_list_without_storage_reads(monkeypatch, invalid):
+    store = SimpleNamespace(_read_shared_meta=AsyncMock(), hold_pack_uploads=AsyncMock())
+    handler = pack_tasks.PackTasks(SimpleNamespace())
+    handler.upload_store = store
+    handler.full_dump_factory = lambda: None
+    handler.full_dump_config = PackConfig(full_dump_max_files=1 if invalid == "count" else 10)
+    handler.full_restore_exclusive = lambda: True
+    files = [
+        {"path": MANIFEST, "temp_file_id": "shared-manifest"},
+        {"path": "../bad" if invalid == "path" else PART, "temp_file_id": "shared-part"},
+    ]
+    if invalid == "duplicate":
+        files[1]["temp_file_id"] = files[0]["temp_file_id"]
+    with pytest.raises(InvalidArgumentError):
+        await handler.submit("restore_full", {"files": files}, ROOT)
+    store._read_shared_meta.assert_not_awaited()
+    store.hold_pack_uploads.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("directory_count", [1, 24])
+@pytest.mark.parametrize("budget", [None, "total", "manifest"])
+async def test_full_restore_admission_reads_metadata_once_under_locks(
+    tmp_path, monkeypatch, caplog, record_property, directory_count, budget
+):
+    vfs = local_viking_fs(tmp_path / "store")
+    monkeypatch.setattr("openviking.server.temp_upload_store.get_viking_fs", lambda: vfs)
+    tracker = SimpleNamespace(create=AsyncMock(return_value=task_record()))
+    queue = SimpleNamespace(enqueue=AsyncMock())
+    monkeypatch.setattr(pack_tasks, "get_task_tracker", lambda: tracker)
+    monkeypatch.setattr(pack_tasks, "get_queue_manager", lambda: queue)
+    handler = pack_tasks.PackTasks(SimpleNamespace(_ensure_initialized=lambda: vfs))
+    handler.full_dump_factory = lambda: None
+    file_count = 1000 if budget is None else 3
+    handler.full_dump_config = PackConfig(
+        full_dump_max_bytes=file_count - 1 if budget == "total" else 1024,
+        full_dump_manifest_max_bytes=1 if budget == "manifest" else 1024,
+    )
+    handler.full_restore_exclusive = lambda: True
+    store = TempUploadStore(ServerConfig(temp_upload=TempUploadConfig(ttl_seconds=0)))
+    handler.upload_store = store
+    files = []
+    for index in range(file_count):
+        bucket = f"202612{16 + (index % directory_count) // 24:02d}{index % directory_count:02d}"
+        leaf = f"{index:032x}"
+        upload_id = f"{bucket}-{leaf}"
+        temp_file_id = f"shared_{upload_id}"
+        files.append(
+            {
+                "path": MANIFEST if index == 0 else f"part-{index}.ovpack",
+                "temp_file_id": temp_file_id,
+            }
+        )
+        await vfs.write_file(
+            f"viking://upload/{bucket}/{leaf}/meta",
+            json.dumps(
+                {
+                    "temp_file_id": temp_file_id,
+                    "account": ROOT.account_id,
+                    "user": ROOT.user.user_id,
+                    "purpose": "full_dump",
+                    "created_at": time.time(),
+                    "size": 2 if budget == "manifest" and index == 0 else 1,
+                }
+            ),
+            ctx=ROOT,
+        )
+    expected_directories = min(directory_count, file_count)
+    active = set()
+    lock_dir = store._lock_shared_upload_dir
+    release = AsyncMock(wraps=vfs._async_agfs.pathlock_release)
+    monkeypatch.setattr(vfs._async_agfs, "pathlock_release", release)
+
+    @asynccontextmanager
+    async def tracked_lock(uri, ctx):
+        async with lock_dir(uri, ctx) as lease:
+            assert lease is not None
+            active.add(uri)
+            try:
+                yield lease
+            finally:
+                active.remove(uri)
+
+    monkeypatch.setattr(store, "_lock_shared_upload_dir", tracked_lock)
+    read_meta = store._read_shared_meta
+
+    async def read_under_locks(upload_id, ctx):
+        assert len(active) == expected_directories
+        tracker.create.assert_not_awaited()
+        return await read_meta(upload_id, ctx)
+
+    reader = AsyncMock(side_effect=read_under_locks)
+    monkeypatch.setattr(store, "_read_shared_meta", reader)
+    caplog.set_level("INFO", logger="openviking.server.temp_upload_store")
+    if budget:
+        with pytest.raises(InvalidArgumentError, match="size limit"):
+            await handler.submit("restore_full", {"files": files}, ROOT)
+        tracker.create.assert_not_awaited()
+        queue.enqueue.assert_not_awaited()
+    else:
+        assert (await handler.submit("restore_full", {"files": files}, ROOT))[
+            "status"
+        ] == "accepted"
+        tracker.create.assert_awaited_once()
+        queue.enqueue.assert_awaited_once()
+    assert reader.await_count == len(files)
+    assert not active
+    assert release.await_count == expected_directories
+    assert f"file_count={file_count} directory_count={expected_directories}" in caplog.text
+    assert f"metadata_reads={file_count}" in caplog.text
+    assert "acquire_ms=" in caplog.text and "hold_ms=" in caplog.text
+    record_property("admission_metrics", caplog.records[-1].getMessage())
 
 
 @pytest.mark.asyncio
@@ -406,11 +536,11 @@ async def test_full_restore_task_and_upload_isolation(tmp_path, monkeypatch, bad
         payload, _ = prepare_task_payload(data)
         queued.append(payload)
 
-    async def restore(directory, ctx, *, maintenance, before_write):
+    async def restore(manifest_path, ctx, *, maintenance, before_write, file_paths):
         assert ctx.role == Role.ROOT and maintenance
-        assert {
-            name: (Path(directory) / name).read_bytes() for name in expected_files
-        } == expected_files
+        paths = {MANIFEST: Path(manifest_path), **file_paths}
+        assert {name: path.read_bytes() for name, path in paths.items()} == expected_files
+        assert all(path.name.startswith("ov_shared_upload_") for path in paths.values())
         await before_write()
 
     monkeypatch.setattr(pack_tasks, "get_queue_manager", lambda: SimpleNamespace(enqueue=enqueue))
@@ -519,6 +649,7 @@ async def test_full_restore_task_and_upload_isolation(tmp_path, monkeypatch, bad
     await handler.on_dequeue(queued.pop())
     assert (await tracker.get(restored["task_id"], **owner)).result == {"restored": True}
     assert not Path(dump.restore.call_args.args[0]).exists()
+    assert not any(path.exists() for path in dump.restore.call_args.kwargs["file_paths"].values())
 
     await client.aclose()
 

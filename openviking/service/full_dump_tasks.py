@@ -6,7 +6,7 @@ import json
 import re
 import shutil
 import tempfile
-from contextlib import suppress
+from contextlib import AsyncExitStack, suppress
 from pathlib import Path
 
 import anyio
@@ -57,10 +57,13 @@ class FullDumpTransfer:
         ):
             raise InvalidArgumentError("Full dump exceeds its manifest, file or total size limit")
 
-    async def uploaded_sizes(self, files, ctx, *, check_expiry=False):
+    def validate_uploads(self, files):
         validate_paths([item["path"] for item in files], self.config.full_dump_max_files)
         if len({item["temp_file_id"] for item in files}) != len(files):
             raise InvalidArgumentError("Full dump upload IDs must be unique")
+
+    async def uploaded_sizes(self, files, ctx, *, check_expiry=False):
+        self.validate_uploads(files)
         sizes = {}
         for item in files:
             sizes[item["path"]] = await self.store.full_dump_upload_size(
@@ -151,30 +154,32 @@ class FullDumpTransfer:
         resolve_part = resolver_factory(
             self.store, list(uploads.values()), ctx, purpose="full_dump"
         )
-        directory = Path(tempfile.mkdtemp(prefix="ov-full-restore-"))
+        sources = AsyncExitStack()
 
-        async def materialize(name):
-            async with resolve_part(positions[name]) as local_path:
-                target = directory / name
-                if Path(local_path).stat().st_size != sizes[name]:
-                    raise InvalidArgumentError("Full dump upload length changed")
-                await _disk(target.parent.mkdir, parents=True, exist_ok=True)
-                # The upload store and this staging directory share the temp filesystem.
-                await _disk(Path(local_path).replace, target)
+        async def open_source(name):
+            local_path = Path(await sources.enter_async_context(resolve_part(positions[name])))
+            if (await _disk(local_path.stat)).st_size != sizes[name]:
+                raise InvalidArgumentError("Full dump upload length changed")
+            return local_path
 
         try:
-            await materialize(MANIFEST)
-            inventory = await _disk(_manifest_inventory, directory / MANIFEST)
+            manifest_path = await open_source(MANIFEST)
+            inventory = await _disk(_manifest_inventory, manifest_path)
             if set(inventory) != sizes.keys() - {MANIFEST}:
                 raise InvalidArgumentError("Full dump uploads do not match manifest inventory")
+            paths = {}
             for name, entry in inventory.items():
                 if not isinstance(entry, dict) or entry.get("size") != sizes[name]:
                     raise InvalidArgumentError("Full dump upload length does not match manifest")
-                await materialize(name)
-            # FullDump verifies the inventory SHA-256 and all account bundles before before_write.
+                paths[name] = await open_source(name)
+            # Keep the exact files that FullDump validates available through all writes.
             await self.dump.restore(
-                str(directory), ctx, maintenance=True, before_write=before_write
+                str(manifest_path),
+                ctx,
+                maintenance=True,
+                before_write=before_write,
+                file_paths=paths,
             )
         finally:
             with anyio.CancelScope(shield=True):
-                await _disk(shutil.rmtree, directory)
+                await sources.aclose()

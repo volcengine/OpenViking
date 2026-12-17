@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from queue import Full, Queue
 from threading import Lock, Thread
-from typing import TYPE_CHECKING, Any, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence
 
 from openviking.resource.shared_source import copy_shared_upload_to_file
 from openviking.server.config import ServerConfig, TempUploadConfig
@@ -345,7 +345,12 @@ class TempUploadStore:
 
     @asynccontextmanager
     async def hold_pack_uploads(
-        self, temp_file_ids: Sequence[str], ctx: RequestContext, *, purpose: str | None = None
+        self,
+        temp_file_ids: Sequence[str],
+        ctx: RequestContext,
+        *,
+        purpose: str | None = None,
+        check_sizes: Callable[[dict[str, int]], None] | None = None,
     ):
         """Serialize task admission with expiration for one or more shared uploads."""
         if not temp_file_ids:
@@ -364,19 +369,50 @@ class TempUploadStore:
 
         internal_ctx = self._internal_ctx(ctx)
         sorted_uris = sorted(bucket_uris)
-        async with AsyncExitStack() as stack:
-            leases: list[tuple[str, dict | None]] = []
-            for uri in sorted_uris:
-                lease = await stack.enter_async_context(
-                    self._lock_shared_upload_dir(uri, internal_ctx)
-                )
-                leases.append((uri, lease))
-            for temp_file_id in temp_file_ids:
-                if purpose:
-                    await self.full_dump_upload_size(temp_file_id, ctx, check_expiry=True)
-                else:
-                    await self.resolve_shared_reference(temp_file_id, ctx)
-            yield leases
+        started = time.monotonic()
+        first_locked = None
+        acquired_at = None
+        metadata_reads = 0
+        outcome = "failed"
+        leases: list[tuple[str, dict | None]] = []
+        try:
+            async with AsyncExitStack() as stack:
+                for uri in sorted_uris:
+                    lease = await stack.enter_async_context(
+                        self._lock_shared_upload_dir(uri, internal_ctx)
+                    )
+                    if first_locked is None:
+                        first_locked = time.monotonic()
+                    leases.append((uri, lease))
+                acquired_at = time.monotonic()
+                sizes = {}
+                for temp_file_id in temp_file_ids:
+                    metadata_reads += 1
+                    if purpose:
+                        sizes[temp_file_id] = await self.full_dump_upload_size(
+                            temp_file_id, ctx, check_expiry=True
+                        )
+                    else:
+                        await self.resolve_shared_reference(temp_file_id, ctx)
+                if check_sizes is not None:
+                    check_sizes(sizes)
+                yield leases
+            outcome = "completed"
+        finally:
+            finished = time.monotonic()
+            logger.info(
+                "Pack upload admission account=%s purpose=%s file_count=%d directory_count=%d "
+                "acquired_count=%d metadata_reads=%d acquire_ms=%.1f hold_ms=%.1f outcome=%s",
+                ctx.account_id,
+                purpose or "ordinary",
+                len(temp_file_ids),
+                len(sorted_uris),
+                len(leases),
+                metadata_reads,
+                ((acquired_at or finished) - started) * 1000,
+                (finished - first_locked) * 1000 if first_locked is not None else 0.0,
+                outcome,
+            )
 
     async def full_dump_upload_size(
         self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
@@ -934,7 +970,9 @@ class TempUploadStore:
         from openviking.service.task_tracker import get_task_tracker
 
         try:
-            references = await vfs.ls(f"{uri}/{_OVPACK_TASK_REFS}", node_limit=LS_ALL_NODES, ctx=ctx)
+            references = await vfs.ls(
+                f"{uri}/{_OVPACK_TASK_REFS}", node_limit=LS_ALL_NODES, ctx=ctx
+            )
         except Exception as exc:
             if is_not_found_error(exc):
                 return False
@@ -947,11 +985,7 @@ class TempUploadStore:
             task = await get_task_tracker()._store.get_durable_task(
                 reference["name"], account_id=ctx.account_id, user_id=user_id
             )
-            if (
-                task is not None
-                and task.is_active()
-                and uri in (task.resource_id or "").split(",")
-            ):
+            if task is not None and task.is_active() and uri in (task.resource_id or "").split(","):
                 return True
         return False
 

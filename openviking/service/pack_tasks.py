@@ -153,7 +153,7 @@ class PackTasks(DequeueHandlerBase):
             if operation == "backup_full":
                 normalize_max_part_size(args.get("max_part_size"))
             else:
-                await transfer.uploaded_sizes(args["files"], ctx, check_expiry=True)
+                transfer.validate_uploads(args["files"])
         elif operation in _UPLOAD_OPERATIONS:
             if operation == "import":
                 validate_public_scope(args["parent"], operation="import", allow_root=True)
@@ -207,7 +207,15 @@ class PackTasks(DequeueHandlerBase):
 
         if operation == "restore_full":
             upload_ids = [item["temp_file_id"] for item in args["files"]]
-            async with store.hold_pack_uploads(upload_ids, ctx, purpose="full_dump") as leases:
+
+            def check_sizes(sizes):
+                transfer.check_sizes(
+                    {item["path"]: sizes[item["temp_file_id"]] for item in args["files"]}
+                )
+
+            async with store.hold_pack_uploads(
+                upload_ids, ctx, purpose="full_dump", check_sizes=check_sizes
+            ) as leases:
                 return await run_to_completion(lambda: dispatch(leases))
         if operation in _UPLOAD_OPERATIONS:
             if store is None:
