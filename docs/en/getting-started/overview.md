@@ -4,28 +4,31 @@ description: Understand OpenViking's context types, entry points, and deployment
 
 # Overview
 
-OpenViking is an open-source context database for AI agents. It organizes resources, memories, skills, and rules as browsable, searchable files under `viking://` URIs. OpenViking stores and supplies context; agents read that context on demand to answer questions or execute tasks.
+OpenViking is an open-source context database for AI agents. It organizes resources, memories, skills, rules, and live context inside a `viking://` virtual filesystem—combining path-prefix indexing, explicit tag filters, progressive L0/L1/L2 loading, and multi-tenant access boundaries to supply accurate context on demand.
 
 If you are trying OpenViking for the first time, run the [Quickstart](quickstart.md) to get a source-backed answer locally. Then choose a workflow or deployment path below.
 
 ## Start with a Task
 
-| Goal | What OpenViking Provides | Next Guide |
+| Goal | What OpenViking Provides | Feature Guide |
 | --- | --- | --- |
-| Answer questions over project docs or code | Ingest sources, retrieve relevant sections, and inspect original files | [Resources](../features/resources.md) |
-| Carry user and task background across sessions | Record sessions, extract structured memory, and recall it in new sessions | [Memory and Sessions](../features/memory-and-sessions.md) |
+| Answer questions over project docs or code | Ingest sources, retrieve with path & tag filters, and trace back to source files | [Resources](../features/resources.md) · [Retrieval](../features/retrieval.md) |
+| Carry user and task background across sessions | Record sessions, extract User/Peer long-term memory, and track experience reuse | [Memory and Sessions](../features/memory-and-sessions.md) |
 | Reuse a repeatable workflow | Store and retrieve Skills so agents follow consistent procedures | [Skills](../features/skills.md) |
+| Query live external system state | Mount remote MCP tools as searchable Live Context nodes | [Live Context](../features/live-context.md) |
 | Enforce mandatory constraints during tasks | Compile policies into Rules and recall applicable requirements | [Rules (Beta)](../features/rules.md) |
-| Distill sources into readable knowledge | Compile sources into a wiki or other Skill-defined outputs | [Context Compilation](../features/context-compilation.md) |
+| Distill sources into readable knowledge | Incrementally compile sources into a wiki, knowledge graph, or report | [Context Compilation](../features/context-compilation.md) |
+| Isolate teams, share directories, and protect secrets | Account/User/Peer boundaries, directory ACLs, and versioned Privacy masking | [Tenants, Users, and Peer Isolation](../features/tenancy-and-peers.md) · [Access Control](../features/access-control.md) |
 
 ## Context Types
 
 | Type | What It Stores | How You Verify Value |
 | --- | --- | --- |
 | **Resource** | External documents, web pages, and code repositories | Key claims trace directly back to source files |
-| **Memory** | User preferences, background, and task experience extracted from sessions | A new session applies prior background without re-prompting |
+| **Memory** | User and Peer preferences, facts, and task experience extracted from sessions | A new session applies prior background without re-prompting |
 | **Skill** | Workflow instructions and supporting files | An agent reads the Skill and produces compliant output |
 | **Rule (Beta)** | Mandatory obligations, prohibitions, and exceptions under defined conditions | An agent checks task evidence against recalled rules and adjusts its output or actions |
+| **Live Context** | Searchable nodes bound to remote Streamable HTTP MCP tools | Reading L2 invokes the upstream tool on demand and returns fresh output |
 
 Every item is addressed by a `viking://` URI. Read directly when you know the path, or search first and drill down from directory abstracts and overviews into full files. See [Context Model](../concepts/context-model.md) and [Viking URI](../concepts/viking-uri.md) for the underlying design.
 
@@ -72,4 +75,4 @@ For private delivery with deployment packages and official support, submit the [
 - Run your first local workflow in the [Quickstart](quickstart.md).
 - Already have an OpenViking endpoint? Configure `ov` in [CLI Setup](cli.md) or open [Web Studio](studio.md).
 - Connect your daily coding agent in [Agent Onboarding](../agents/onboarding.md).
-- Evaluate retrieval quality on your own corpus in [Retrieval Guide](../features/retrieval.md).
+- Explore path-prefix indexing, tag filters, BM25 keywords, and context assembly in [Retrieval](../features/retrieval.md).

@@ -10,6 +10,8 @@ For server authentication setup (API Key, OIDC, LDAP, Trusted), see [Authenticat
 
 ## Three-Layer Isolation and Roles
 
+<TenantHierarchyDiagram />
+
 | Concept | Scope | Isolation & Typical Paths |
 | --- | --- | --- |
 | **Account** | Team or business tenant | Hard logical isolation; identical URIs such as `viking://resources/...` stay separate per account |

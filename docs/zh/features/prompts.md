@@ -227,4 +227,4 @@ overview_template: |-
 - [服务端配置](../reference/config/server.md) — `prompts` 与 `memory` 配置段
 - [上下文提取](../concepts/extraction.md) — 会话提交与 V3 记忆提取流程
 - [管理与 ACL API](../reference/api/admin.md) — 账号级记忆模板覆盖
-- [检索、效果评估与召回调优](retrieval.md) — 验证改动前后的检索表现
+- [检索](retrieval.md) — 验证改动前后的语义与关键词检索表现

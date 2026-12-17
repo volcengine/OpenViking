@@ -244,6 +244,6 @@ credentials:
 
 - [资源与内容 API](../reference/api/resources.md) — 支持格式、`add_resource` 与 Watch 接口
 - [快照、OVPack 与 Assets API](../reference/api/ovpack.md) — `/api/v1/openviking-assets/resolve` 契约
-- [检索与召回调优](retrieval.md) — `find` 与 `search`、效果评估与延迟/召回调优
+- [检索](retrieval.md) — 路径前缀索引、Tag 过滤、BM25 关键词检索与上下文组装
 - [上下文编译](context-compilation.md) — 将已导入资源编译为 Wiki、知识图谱或日报
 - [OVPack 导入导出](ovpack.md) — 跨环境迁移现有上下文快照

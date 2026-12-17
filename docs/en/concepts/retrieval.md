@@ -65,12 +65,12 @@ Rerank runs strictly on candidates already recalled by the global vector search�
 - **Pure ranking**: Final scores use rerank scores when available, falling back to vector scores if reranking is disabled, fails, or returns invalid results. Access frequency, update timestamp, and parent directory scores are not blended into ranking.
 - **Threshold application**: Applied after reranking. An explicit request `score_threshold` filters any score; when omitted, `rerank.threshold` filters only model rerank scores, while vector scores only need to exceed `0`.
 
-For HTTP/SDK response shapes (`MatchedContext`, `FindResult`, `query_plan`), see [Retrieval API](../reference/api/retrieval.md). For scoped queries, task evaluation, and plugin recall tuning, see [Retrieval, Evaluation, and Recall Tuning](../features/retrieval.md).
+For HTTP/SDK response shapes (`MatchedContext`, `FindResult`, `query_plan`), see [Retrieval API](../reference/api/retrieval.md). For path-prefix indexing, tag filters, BM25 keyword search, and context assembly workflows, see [Retrieval](../features/retrieval.md).
 
 ## Related Documents
 
 - [Context Model](context-model.md) — Five context forms, unified retrieval scope, and L0/L1/L2 layers
 - [Context Extraction](extraction.md) — How all write paths produce searchable L0/L1/L2 records and vectors
-- [Retrieval, Evaluation, and Recall Tuning](../features/retrieval.md) — Scoped queries, evaluation, and recall tuning
+- [Retrieval](../features/retrieval.md) — Path-prefix indexing, tags, BM25 keywords, context assembly, and `grep`/`glob`
 - [Retrieval API](../reference/api/retrieval.md) — `find`, `search`, Item Search, and multimodal query contracts
 - [Server Configuration](../reference/config/server.md) — `query_planner`, `retrieval`, and `rerank` settings

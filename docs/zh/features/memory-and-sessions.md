@@ -245,6 +245,6 @@ Agent 客户端与应用注意事项：
 - [上下文提取](../concepts/extraction.md) — 会话两阶段提交、V3 记忆提取与 Agent Evolution 机制
 - [上下文模型](../concepts/context-model.md) — 内置记忆类型、`soul.md` 与 L0/L1/L2 分层
 - [会话与记忆 API](../reference/api/sessions.md) — commit、归档、上下文与记忆管理接口
-- [检索、效果评估与召回调优](retrieval.md) — M1/M2 跨会话记忆评估方法
+- [检索](retrieval.md) — 路径范围限定、标签过滤、时间衰减与上下文组装检索
 - [插件开发与能力对照](../agents/plugin-development.md) — 各集成插件的捕获、提交与召回能力
 - [VikingBot](../agents/vikingbot.md) — 会话上下文模式与 CLI 对话配置

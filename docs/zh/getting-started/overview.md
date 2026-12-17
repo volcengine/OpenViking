@@ -4,28 +4,31 @@ description: 了解 OpenViking 的上下文类型、使用入口与部署模式�
 
 # 产品概览
 
-OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆、技能和规则统一组织为 `viking://` URI 下的可浏览、可检索文件。OpenViking 负责存储与供给上下文，Agent 按需读取后生成回答或执行任务。
+OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆、技能、规则与实时上下文统一组织在 `viking://` 虚拟文件系统中，结合路径前缀索引、标签过滤、L0/L1/L2 分层加载与多租户权限边界，向 Agent 按需供给精准上下文。
 
 首次使用建议先完成[快速开始](quickstart.md)，在本地跑通一次可核对来源的问答，再按下面的任务和部署方式选择后续路径。
 
 ## 从任务出发
 
-| 你的任务 | OpenViking 提供什么 | 延伸指南 |
+| 你的任务 | OpenViking 提供什么 | 核心功能 |
 | --- | --- | --- |
-| 基于项目文档或代码回答问题 | 导入资料、检索相关片段并回溯原文 | [资料管理](../features/resources.md) |
-| 让新会话延续已有背景 | 记录会话、抽取结构化记忆并在后续任务中召回 | [记忆与会话](../features/memory-and-sessions.md) |
+| 基于项目文档或代码回答问题 | 导入资料、按路径与标签过滤检索并回溯原文 | [资源导入与组织](../features/resources.md) · [检索](../features/retrieval.md) |
+| 让新会话延续已有背景与经验 | 记录会话、抽取 User / Peer 长期记忆并追踪经验复用 | [记忆与会话](../features/memory-and-sessions.md) |
 | 复用成熟的工作方法 | 存储与检索技能（Skill），引导 Agent 按规范执行 | [技能管理](../features/skills.md) |
+| 接入实时外部系统状态 | 将远程 MCP 工具挂载为可检索的实时上下文节点 | [实时上下文](../features/live-context.md) |
 | 按规范约束检查任务与行动 | 将规范或策略编译为规则（Rule），按任务召回适用条款 | [规则（Beta）](../features/rules.md) |
-| 将原始资料整理成结构化知识 | 按技能（Skill）将资料编译为 Wiki 等结构化产物 | [上下文编译](../features/context-compilation.md) |
+| 将原始资料整理成结构化知识 | 按技能将资料增量编译为 Wiki、知识图谱或报告 | [上下文编译](../features/context-compilation.md) |
+| 多团队隔离、目录共享与凭据脱敏 | Account / User / Peer 隔离、目录 ACL 与版本化隐私脱敏 | [租户、用户与 Peer 隔离](../features/tenancy-and-peers.md) · [访问控制](../features/access-control.md) |
 
 ## 上下文类型
 
 | 类型 | 保存内容 | 如何验证效果 |
 | --- | --- | --- |
 | **资料（Resource）** | 文档、网页、代码仓库等外部资料 | 回答中的关键结论能够直接回到原文核对 |
-| **记忆（Memory）** | 从会话提取的用户偏好、背景与任务经验 | 新会话无需重复交代即可应用历史背景 |
+| **记忆（Memory）** | 从会话提取的 User / Peer 偏好、事实与任务经验 | 新会话无需重复交代即可应用历史背景 |
 | **技能（Skill）** | 工作流指令与配套文件 | Agent 读取 Skill 后输出符合要求的产物 |
 | **规则（Rule，Beta）** | 特定条件下必须遵守的义务、禁止项和例外 | Agent 结合当前任务上下文核对召回规则，并调整行动或回答 |
+| **实时上下文（Live Context）** | 绑定远程 Streamable HTTP MCP 工具的实时节点 | 读取节点 L2 时按需调用上游工具并返回实时结果 |
 
 所有内容均通过 `viking://` URI 定位。已知路径时可直接读取；未知位置时先检索，再按目录摘要、概览到正文的顺序按需展开。底层设计见[上下文模型](../concepts/context-model.md)与 [Viking URI](../concepts/viking-uri.md)。
 
@@ -72,4 +75,4 @@ OpenViking 是面向 AI Agent 的开源上下文数据库，将资料、记忆�
 - 5 分钟跑通本地闭环：[快速开始](quickstart.md)。
 - 已有服务地址？直接配置命令行见 [CLI 入门](cli.md)，或打开 [Web Studio](studio.md)。
 - 为你的日常编程工具接入记忆：[Agent 接入引导](../agents/onboarding.md)。
-- 用自己的真实语料评估召回效果：[检索指南](../features/retrieval.md)。
+- 深入了解路径前缀索引、Tag 过滤、BM25 与上下文组装：[检索](../features/retrieval.md)。

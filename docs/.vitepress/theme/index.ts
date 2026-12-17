@@ -6,10 +6,13 @@ import DocBreadcrumb from './components/DocBreadcrumb.vue'
 import AgentPrompt from './components/AgentPrompt.vue'
 import DesktopDownloads from './components/DesktopDownloads.vue'
 import ArchitectureDiagram from './components/ArchitectureDiagram.vue'
+import ContextLayersDiagram from './components/ContextLayersDiagram.vue'
 import IngestionPipelineDiagram from './components/IngestionPipelineDiagram.vue'
 import MemoryExtractionDiagram from './components/MemoryExtractionDiagram.vue'
 import PathLockDiagram from './components/PathLockDiagram.vue'
+import RetrievalOverviewDiagram from './components/RetrievalOverviewDiagram.vue'
 import StorageLayersDiagram from './components/StorageLayersDiagram.vue'
+import TenantHierarchyDiagram from './components/TenantHierarchyDiagram.vue'
 import VikingBotOverviewDiagram from './components/VikingBotOverviewDiagram.vue'
 import SidebarFooter from './components/SidebarFooter.vue'
 import SidebarSectionSwitcher from './components/SidebarSectionSwitcher.vue'
@@ -278,10 +281,13 @@ export default {
     app.component('AgentPrompt', AgentPrompt)
     app.component('DesktopDownloads', DesktopDownloads)
     app.component('ArchitectureDiagram', ArchitectureDiagram)
+    app.component('ContextLayersDiagram', ContextLayersDiagram)
     app.component('IngestionPipelineDiagram', IngestionPipelineDiagram)
     app.component('MemoryExtractionDiagram', MemoryExtractionDiagram)
     app.component('PathLockDiagram', PathLockDiagram)
+    app.component('RetrievalOverviewDiagram', RetrievalOverviewDiagram)
     app.component('StorageLayersDiagram', StorageLayersDiagram)
+    app.component('TenantHierarchyDiagram', TenantHierarchyDiagram)
     app.component('VikingBotOverviewDiagram', VikingBotOverviewDiagram)
     app.component('DocsHome', defineAsyncComponent(() => import('./components/DocsHome.vue')))
     if (import.meta.env.SSR || typeof window === 'undefined') return

@@ -245,6 +245,6 @@ Notes on specific hosts and applications:
 - [Context Extraction](../concepts/extraction.md) — two-phase session commit, V3 memory extraction, and Agent Evolution
 - [Context Model](../concepts/context-model.md) — built-in memory types, `soul.md`, and L0/L1/L2 layers
 - [Sessions and Memory API](../reference/api/sessions.md) — commit, archive, context, and memory CRUD APIs
-- [Retrieval, Evaluation, and Recall Tuning](retrieval.md) — evaluating M1/M2 cross-session recall
+- [Retrieval](retrieval.md) — Path scoping, tag filters, event time decay, and context assembly
 - [Plugin Development and Capabilities](../agents/plugin-development.md) — how each agent plugin handles capture, commit, and recall
 - [VikingBot](../agents/vikingbot.md) — session context mode and CLI chat setup

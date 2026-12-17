@@ -70,7 +70,7 @@ export const sections: DocSection[] = [
         p('features/snapshots'),
         p('features/ovpack')
       ]),
-      g('Retrieval and evaluation', '检索与评估', [
+      g('Retrieval', '检索', [
         p('features/retrieval')
       ]),
       g('Context compilation', '上下文编译', [

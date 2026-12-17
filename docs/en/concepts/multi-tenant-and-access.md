@@ -43,6 +43,8 @@ Note that multiple chat participants sharing a single user key remain inside one
 
 ## Sharing & Isolation Boundaries
 
+<TenantHierarchyDiagram />
+
 | Data Space | Shared Across Accounts | Shared Within Account | Default Isolation |
 | --- | --- | --- | --- |
 | Shared resources (`viking://resources`) | No | Yes by default; refinable via ACL | Account / ACL |

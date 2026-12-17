@@ -43,6 +43,8 @@ description: 理解 OpenViking 的多租户身份模型（账号、用户、Peer
 
 ## 共享与隔离边界
 
+<TenantHierarchyDiagram />
+
 | 数据空间 | 跨账号共享 | 账号内共享 | 默认隔离边界 |
 | --- | --- | --- | --- |
 | 共享资源（`viking://resources`） | 否 | 默认共享，可通过 ACL 收紧 | 账号 / ACL |

@@ -227,4 +227,4 @@ Validation checklist:
 - [Server Configuration](../reference/config/server.md) — `prompts` and `memory` config sections
 - [Context Extraction](../concepts/extraction.md) — session commit and V3 memory extraction pipeline
 - [Admin and ACL API](../reference/api/admin.md) — account memory template overrides
-- [Retrieval, Evaluation, and Recall Tuning](retrieval.md) — testing before/after retrieval impact
+- [Retrieval](retrieval.md) — testing before/after semantic and keyword retrieval impact

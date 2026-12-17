@@ -10,6 +10,8 @@ OpenViking 原生按 **账号（Account）→ 用户（User）→ Peer** 三层�
 
 ## 三层隔离与角色模型
 
+<TenantHierarchyDiagram />
+
 | 概念 | 作用域 | 隔离方式与典型路径 |
 | --- | --- | --- |
 | **账号（Account）** | 团队或业务租户 | 严格逻辑隔离；不同账号可使用相同 `viking://resources/...` 路径而互不可见 |

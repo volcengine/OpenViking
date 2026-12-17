@@ -6,6 +6,8 @@ description: Understand OpenViking's five context forms (Resource, Memory, Skill
 
 OpenViking models all agent context along two orthogonal dimensions: **context types** (what kind of knowledge is stored, how it enters the system, and how it evolves) and **context layers** (how much detail an agent loads at each step).
 
+<ContextLayersDiagram />
+
 ## Context Types
 
 | Type | Purpose | Write / Source | Extraction & Read Path | Feature |
