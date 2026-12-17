@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Transfer FullDump v1 directories without a server-side outer ZIP."""
+"""Transfer FullDump v2 directories without a server-side outer ZIP."""
 
 import json
 import re

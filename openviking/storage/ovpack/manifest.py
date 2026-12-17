@@ -86,22 +86,7 @@ def _validate_manifest_header(
             expected=expected_kinds[0] if len(expected_kinds) == 1 else list(expected_kinds),
             actual=actual_kind,
         )
-    business_type = normalize_backup_type(manifest.get("type", "data"))
-    if actual_kind == OVPACK_BUNDLE_KIND:
-        if business_type == "account":
-            metadata = manifest.get("account")
-            if (
-                not isinstance(metadata, dict)
-                or set(metadata) != {"size", "sha256"}
-                or type(metadata["size"]) is not int
-                or metadata["size"] <= 0
-            ):
-                raise invalid_manifest("Missing or invalid bundle account metadata", manifest_path)
-            metadata["sha256"] = normalize_sha256(
-                metadata["sha256"], field="account.sha256", path=manifest_path
-            )
-        elif "account" in manifest:
-            raise invalid_manifest("Data bundles cannot contain account metadata", manifest_path)
+    normalize_backup_type(manifest.get("type", "data"))
     return manifest
 
 

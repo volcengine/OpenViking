@@ -62,8 +62,6 @@ class BackupRequest(BaseModel):
 class FullBackupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     max_part_size: Optional[int] = None
-    wait: bool = False
-    include_vectors: bool = True
 
 
 class FullRestoreRequest(BaseModel):
@@ -143,7 +141,7 @@ async def _require_single_admin_account(request: Request, ctx: RequestContext) -
         user = await manager.get_user_membership(ctx.account_id, ctx.user.user_id)
         if user is None or user.get("role") != Role.ADMIN:
             raise PermissionDeniedError(
-                "OVPack backup and restore are not supported for multi-user accounts"
+                "OVPack backup and restore require ROOT or the administrator of a single-user account"
             )
 
 
@@ -341,7 +339,6 @@ async def restore_ovpack(
     is_bundle = _validate_pack_upload_input(body)
     if not body.wait:
         args = body.model_dump(exclude={"wait"}, exclude_none=True)
-        args["backup_type"] = "data"
         result = await service.pack_tasks.submit("restore", args, ctx)
         return Response(status="ok", result=result)
 
@@ -359,7 +356,6 @@ async def restore_ovpack(
                 expected_part_count=len(body.part_temp_file_ids),
                 on_conflict=body.on_conflict,
                 vector_mode=body.vector_mode,
-                backup_type="data",
             )
         finally:
             await manifest_resolved.cleanup()
@@ -373,7 +369,6 @@ async def restore_ovpack(
             ctx=ctx,
             on_conflict=body.on_conflict,
             vector_mode=body.vector_mode,
-            backup_type="data",
         )
     finally:
         await resolved.cleanup()
@@ -444,12 +439,6 @@ async def backup_full_dump(
     ctx: RequestContext = Depends(get_request_context),
 ):
     service = get_service()
-    if body.wait:
-        raise InvalidArgumentError("Full backup is asynchronous; wait must be false.")
-    if not body.include_vectors:
-        raise InvalidArgumentError(
-            "Full backup always includes vectors; include_vectors must be true."
-        )
     result = await service.pack_tasks.submit(
         "backup_full", {"max_part_size": body.max_part_size}, ctx
     )

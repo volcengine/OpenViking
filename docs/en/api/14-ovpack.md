@@ -18,13 +18,13 @@ the download endpoints with account bundles. Both full submissions return HTTP 2
 `{"status":"ok","result":{"task_id":"…","status":"accepted"}}`. Query the task
 explicitly; full submission never waits for execution.
 
-For full backup, omitted `wait` and `include_vectors` select asynchronous
-execution with vectors. Explicit `wait=true` or `include_vectors=false` is
-rejected with HTTP 400; `wait=false` and `include_vectors=true` are accepted.
+Full backup is always asynchronous and always includes vectors. Its request accepts
+only the optional `max_part_size`; other fields such as `wait` and `include_vectors`
+are rejected with HTTP 400.
 
 | Method | Path | Input or result |
 |---|---|---|
-| POST | `/api/v1/admin/full-backup` | JSON `{"wait":false,"max_part_size":268435456}`; always includes vectors |
+| POST | `/api/v1/admin/full-backup` | JSON `{"max_part_size":268435456}`; asynchronous and always includes vectors |
 | GET | `/api/v1/tasks/{task_id}` | Status; a successful backup returns `result.download_path`, and a successful restore returns `result.restored=true` |
 | GET | `/api/v1/pack/download/{task_id}` | For account bundles and full dumps, `result.files`: ordered entries with `path`, `size`, `sha256`, `download_path`; single-file account backups retain their byte response |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | The account `manifest.json` or full `full-dump.json` |
@@ -54,10 +54,10 @@ submission must use the same owner. Key-only task listing uses ROOT; ROOT cannot
 cancel tasks.
 
 When using HTTP directly, download each indexed file and check its SHA-256. Keep
-the relative paths when storing or restoring `full-dump.json` and its referenced account bundles. Backup
+the relative paths when storing or restoring `full-dump.json` and its referenced account data bundles. Backup
 files are available to the submitter after completion and expire with the task.
 Restore uploads must belong to the submitting ROOT identity. The server validates
-the complete inventory, file checksums and account bundles before changing data.
+the complete inventory, file checksums and account data before changing data.
 
 By default, full dumps have no total-size or file-count limit. Administrators
 can set positive `pack.full_dump_max_bytes` and `pack.full_dump_max_files` limits;
@@ -87,7 +87,7 @@ ov task status <restore-task-id> --sudo
 
 `--sudo` selects the configured `root_api_key`. Full restore accepts a directory,
 its `full-dump.json`, or a stored ZIP/ZIP64 `.ovpack` containing that manifest and
-the account bundles. The CLI validates the inventory and uploads entries individually.
+the account data bundles. The CLI validates the inventory and uploads entries individually.
 For a directory, use `ov restore ./backup-directory --full --sudo`.
 
 Use the HTTP API or CLI for full backup and restore. The language SDKs expose

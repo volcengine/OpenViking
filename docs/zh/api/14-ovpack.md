@@ -15,13 +15,12 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 `{"status":"ok","result":{"task_id":"…","status":"accepted"}}`。
 提交后用任务 ID 查询进度；全量始终异步执行。
 
-全量备份省略 `wait` 和 `include_vectors` 表示异步执行且包含向量。
-显式传入 `wait=true` 或 `include_vectors=false` 会返回 HTTP 400；
-允许传入 `wait=false` 和 `include_vectors=true`。
+全量备份固定异步执行并包含向量，请求只接受可选的 `max_part_size`；
+`wait`、`include_vectors` 等其他字段会返回 HTTP 400。
 
 | 方法 | 路径 | 输入或返回 |
 |---|---|---|
-| POST | `/api/v1/admin/full-backup` | JSON `{"wait":false,"max_part_size":268435456}`；固定包含向量 |
+| POST | `/api/v1/admin/full-backup` | JSON `{"max_part_size":268435456}`；固定异步并包含向量 |
 | GET | `/api/v1/tasks/{task_id}` | 任务状态；备份成功返回 `result.download_path`，恢复成功返回 `result.restored=true` |
 | GET | `/api/v1/pack/download/{task_id}` | 普通分片和全量备份均返回 `result.files`，包含 `path`、`size`、`sha256` 和 `download_path`；普通单文件备份仍返回文件内容 |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | 普通 `manifest.json` 或全量 `full-dump.json` |
@@ -44,8 +43,8 @@ trusted 模式下，仅携带 Root API Key 即可完成 admin 上传、全量备
 相同 owner。仅带 key 的任务列表按 ROOT 授权；ROOT 不允许取消任务。
 
 直接调用 HTTP 时，按索引逐文件下载并校验 SHA-256，保存或恢复 `full-dump.json`
-及其引用的账号分片时保留相对路径。备份完成后才允许提交者下载，产物随任务过期。恢复提交者必须是上传文件的
-ROOT 身份；修改数据前会校验完整清单、文件校验和及账号包。
+及其引用的账号数据分片时保留相对路径。备份完成后才允许提交者下载，产物随任务过期。恢复提交者必须是上传文件的
+ROOT 身份；修改数据前会校验完整清单、文件校验和及账号数据。
 
 全量备份默认不限制整份归档大小和文件数量。管理员仍可通过
 `pack.full_dump_max_bytes` 和 `pack.full_dump_max_files` 配置正数上限；
@@ -70,7 +69,7 @@ ov task status <恢复任务ID> --sudo
 ```
 
 `--sudo` 使用配置中的 `root_api_key`。全量恢复接受目录、目录内的
-`full-dump.json`，或包含该清单和账号分片的无压缩 ZIP/ZIP64 `.ovpack` 文件。
+`full-dump.json`，或包含该清单和账号数据分片的无压缩 ZIP/ZIP64 `.ovpack` 文件。
 CLI 校验清单并逐项上传。全量目录用 `ov restore ./backup-directory --full --sudo` 恢复。
 
 全量备份和恢复使用 HTTP API 或 CLI。语言 SDK 提供账号级备份和恢复。
