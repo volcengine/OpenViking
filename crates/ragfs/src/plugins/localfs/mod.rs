@@ -1078,11 +1078,14 @@ impl FileSystem for LocalFileSystem {
         // The entry can disappear after the metadata lookup. Keep the deletion's
         // original error so callers can distinguish a missing entry from bad paths.
         if is_dir {
-            fs::remove_dir(&local_path)
+            // POSIX permits EEXIST as well as ENOTEMPTY for a non-empty directory.
+            fs::remove_dir(&local_path).map_err(|error| match error.kind() {
+                ErrorKind::AlreadyExists => Error::DirectoryNotEmpty(path.to_string()),
+                _ => map_remove_error(error),
+            })
         } else {
-            fs::remove_file(&local_path)
+            fs::remove_file(&local_path).map_err(map_remove_error)
         }
-        .map_err(map_remove_error)
     }
 
     async fn remove_all(&self, path: &str) -> Result<()> {
@@ -1556,18 +1559,96 @@ mod tests {
         std::fs::write(path, content).unwrap();
     }
 
-    #[cfg(unix)]
     #[tokio::test]
-    async fn test_remove_distinguishes_missing_entry_from_non_directory_parent() {
+    async fn test_remove_preserves_file_and_directory_errors() {
         let (dir, fs) = localfs();
         write_file(dir.path(), "file", "content");
 
+        #[cfg(unix)]
         assert!(matches!(
             fs.remove("/file/child").await,
             Err(Error::NotADirectory(_))
         ));
         fs.remove("/file").await.unwrap();
         assert!(matches!(fs.remove("/file").await, Err(Error::NotFound(_))));
+
+        fs::create_dir(dir.path().join("nonempty")).unwrap();
+        write_file(dir.path(), "nonempty/child", "keep");
+        assert!(matches!(
+            fs.remove("/nonempty").await,
+            Err(Error::DirectoryNotEmpty(_))
+        ));
+        assert!(dir.path().join("nonempty/child").exists());
+        fs.remove("/nonempty/child").await.unwrap();
+        fs.remove("/nonempty").await.unwrap();
+        assert!(matches!(
+            fs.remove("/nonempty").await,
+            Err(Error::NotFound(_))
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_remove_handles_concurrent_deletion() {
+        let (dir, fs) = localfs();
+        for _ in 0..8 {
+            write_file(dir.path(), "race", "content");
+            let barrier = std::sync::Barrier::new(2);
+            let results = std::thread::scope(|scope| {
+                let remove = || {
+                    barrier.wait();
+                    futures::executor::block_on(fs.remove("/race"))
+                };
+                let first = scope.spawn(remove);
+                let second = scope.spawn(remove);
+                [first.join().unwrap(), second.join().unwrap()]
+            });
+            assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+            assert_eq!(
+                results
+                    .iter()
+                    .filter(|result| matches!(result, Err(Error::NotFound(_))))
+                    .count(),
+                1
+            );
+            assert!(!dir.path().join("race").exists());
+        }
+    }
+
+    #[cfg(any(unix, windows))]
+    #[tokio::test]
+    async fn test_remove_symlinks_preserves_target() {
+        let (dir, fs) = localfs();
+        fs::create_dir(dir.path().join("target")).unwrap();
+        write_file(dir.path(), "target/file", "keep");
+        #[cfg(unix)]
+        let link = |target, path| std::os::unix::fs::symlink(target, path);
+        #[cfg(windows)]
+        let link = |target, path| std::os::windows::fs::symlink_dir(target, path);
+        if let Err(error) = link("target", dir.path().join("link")) {
+            #[cfg(windows)]
+            if error.raw_os_error() == Some(1314) {
+                eprintln!("Skipping symlink test: Windows symlink privilege is unavailable");
+                return;
+            }
+            panic!("failed to create symlink: {error}");
+        }
+        fs.remove("/link").await.unwrap();
+        assert_eq!(fs::read(dir.path().join("target/file")).unwrap(), b"keep");
+        link("missing", dir.path().join("broken")).unwrap();
+        fs.remove("/broken").await.unwrap();
+        assert_eq!(
+            fs::symlink_metadata(dir.path().join("broken"))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::NotFound
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("target/file", dir.path().join("file-link")).unwrap();
+            fs.remove("/file-link").await.unwrap();
+            assert_eq!(fs::read(dir.path().join("target/file")).unwrap(), b"keep");
+        }
     }
 
     #[cfg(unix)]
