@@ -294,13 +294,23 @@ export function createSetupPage({ h, client, show, pageHead, errorText, onInstan
             h('button', { class: 'btn', onclick: () => { session = null; draw(); } }, t("再运行一次"))));
       }
     }
-    const scrolled = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
+    const prevBody = document.querySelector('#main .page-workspace-body');
+    const usesBodyScroll = Boolean(prevBody && typeof getComputedStyle === 'function' && getComputedStyle(prevBody).overflowY !== 'visible');
+    const prevTop = usesBodyScroll ? prevBody.scrollTop : 0;
+    const scrolled = usesBodyScroll
+      ? prevBody.scrollTop + prevBody.clientHeight >= prevBody.scrollHeight - 80
+      : window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
     const focused = document.activeElement;
     show(head(cancel), banner, record, active);
     // A form that stays was taken out and put back: give it its focus again.
     if (focused && active?.contains?.(focused)) focused.focus();
     // Follow the flow down, unless the reader went back up to read.
-    if (scrolled) window.scrollTo(0, document.body.scrollHeight);
+    const nextBody = document.querySelector('#main .page-workspace-body');
+    if (nextBody && typeof getComputedStyle === 'function' && getComputedStyle(nextBody).overflowY !== 'visible') {
+      nextBody.scrollTop = scrolled ? nextBody.scrollHeight : prevTop;
+    } else if (scrolled) {
+      window.scrollTo(0, document.body.scrollHeight);
+    }
     if (ended !== session.state && !running && session.state !== 'cancelling') {
       ended = session.state;
       onInstancesChanged();

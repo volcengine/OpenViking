@@ -24,8 +24,9 @@ import {
   ROLE_PRESETS, WEB_PORT, allocatePort, availableInstanceOvConfig, detectionEnv, instanceIdProblem, readManifest, suggestInstanceId, validateManifest, superagentCommand,
   superagentHome, withChangedInstance, withDefaultTempDir, withInstance, writeManifest,
 } from './manifest.mjs';
-import { OVRegistrations, detectOpenViking, instanceOvConfig, writeInstanceOvConfig } from './ov.mjs';
+import { OVRegistrationError, OVRegistrations, detectOpenViking, instanceOvConfig, writeInstanceOvConfig } from './ov.mjs';
 import { configureOpenViking, prepareInstanceOpenViking, readOVSoul, saveOVConnection, takenIdentities, writeOVSoul } from './ov-setup.mjs';
+import { askOVSwitch, ovSwitchCost, saveOVSwitch } from './ov-switch.mjs';
 import { detectDsh, detectRuntimes, which } from './runtimes.mjs';
 import {
   collectDshModelDraft, dshSettingsDocument, validateDshModelDraft, writeDshModelDraft,
@@ -717,11 +718,10 @@ const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false, taskWorkerChoice: f
 // with its tools after the restart on save; its session stays.
 const POLICY_SWITCHES = new Set(['meetingNotes']);
 
-// The default listen levels setup offers, in the order 其他设置 cycles them;
-// `smart` needs a judge backend.
-const listenChoices = (state) => (state.judge ? ['mention', 'smart', 'all'] : ['mention', 'all']);
-const listenLabel = (level) => ({ all: t('每条消息', 'every line'), smart: t('判断相关时', 'when judged relevant') })[level]
-  ?? t('被找时', 'when addressed');
+// The default listen levels setup offers; `smart` needs a judge backend.
+const LISTEN_LEVELS = ['mention', 'smart', 'all'];
+const listenLabel = (level) => ({ all: t('每条消息', 'every message'), smart: t('AI 判断相关时', 'when AI finds it relevant') })[level]
+  ?? t('有人找它时', 'when someone asks for it');
 const listenPath = (dataDir) => path.join(dataDir, 'listen.json');
 // An AI colleague is woken in groups when addressed; a Q&A assistant answers
 // questions nobody @mentions it for, so every line wakes it. A new instance
@@ -739,15 +739,15 @@ const savedListenLevel = (agent) => (fs.existsSync(listenPath(agent.dataDir))
 
 // The judge backends setup offers, each with a model to start from.
 const JUDGE_CHOICES = () => [
-  { value: 'none', label: t('不用', 'None'), hint: t('「判断相关时」不可选', '"when judged relevant" is not offered') },
+  { value: 'none', label: t('不用', 'None'), hint: t('不配的话，「AI 判断相关时」用不了', 'without one, "when AI finds it relevant" cannot be used') },
   { value: 'systemone', label: 'System One', model: 'doubao-seed-2-1-lite-260915',
-    hint: t('推荐。火山方舟的判定模型；阿里云百炼也是这个协议，填它的地址', 'recommended. Volcengine Ark\'s decision model; Alibaba Bailian speaks it too, at its own address') },
-  { value: 'decisions', label: 'OpenAI Decisions', model: 'gpt-6-luna', hint: t('OpenAI 的判定接口', 'OpenAI\'s decision API') },
+    hint: t('推荐。火山方舟专门做判断的模型；阿里云百炼也兼容，填它的地址就行', 'recommended. Volcengine Ark\'s decision model; Alibaba Bailian speaks it too, at its own address') },
+  { value: 'decisions', label: 'OpenAI Decisions', model: 'gpt-6-luna', hint: t('OpenAI 专门做判断的接口', 'OpenAI\'s decision API') },
   { value: 'chat', label: t('OpenAI 兼容 chat', 'OpenAI-compatible chat'), model: 'doubao-seed-2-1-lite-260915',
-    hint: t('普通小模型，回答叫醒或不叫醒；默认火山方舟，地址和 model 可改成任何 chat completions 接口',
+    hint: t('任意普通小模型，让它回答要不要处理；默认用火山方舟，也能换成任何兼容 OpenAI chat 接口的服务',
       'an ordinary small model, answering wake or not; Volcengine Ark to start with, or any chat completions endpoint and model') },
 ];
-const judgeShown = (judge) => (judge ? `${judge.api} · ${judge.model}` : t('不用', 'none'));
+const judgeShown = (judge) => (judge ? `${judge.api} · ${judge.model}` : t('没配', 'none'));
 
 // Whether listen.json, with `listen` as its "*", would still be valid without
 // a judge: an error message, or null.
@@ -768,16 +768,16 @@ function smartLeft(dataDir, listen) {
 // provider keys are kept. Returns why nothing changed, or null.
 async function askJudge({ prompter, env }, state) {
   const choices = JUDGE_CHOICES();
-  const api = await prompter.select(t('判定后端', 'Judge backend'), choices.map(({ model: _model, ...choice }) => choice), {
+  const api = await prompter.select(t('选一个判断用的小模型', 'Pick the small model that judges'), choices.map(({ model: _model, ...choice }) => choice), {
     // With none set yet the cursor starts on the recommended one.
-    initial: choices.findIndex(({ value }) => value === (state.judge?.api ?? 'systemone')), label: t('判定后端', 'Judge backend'),
+    initial: choices.findIndex(({ value }) => value === (state.judge?.api ?? 'systemone')), label: t('判断用的小模型', 'Judging model'),
   });
   if (api === 'none') {
     if (!state.judge) return null;
     const listen = state.listen === 'smart' ? 'mention' : state.listen;
     const problem = smartLeft(state.dataDir, listen);
     if (problem) {
-      return t(`listen.json 还要用判定后端（${problem}），先把那里的 smart 改掉`,
+      return t(`listen.json 里还有群在用「AI 判断相关时」（${problem}），先把那里的 smart 改掉`,
         `listen.json still needs the judge (${problem}); change its smart entries first`);
     }
     Object.assign(state, { judge: null, judgeKey: null, listen });
@@ -785,8 +785,8 @@ async function askJudge({ prompter, env }, state) {
   }
   const same = state.judge?.api === api ? state.judge : null;
   const defaults = LISTEN_JUDGE_APIS[api];
-  const model = (await prompter.text(t('判定用的 model', 'Judge model'), {
-    label: t('判定 model', 'Judge model'), initial: same?.model ?? choices.find(({ value }) => value === api).model,
+  const model = (await prompter.text(t('小模型的 model 名', 'The small model\'s model name'), {
+    label: t('model', 'Model'), initial: same?.model ?? choices.find(({ value }) => value === api).model,
     validate: (value) => (value.trim() ? null : t('必填', 'Required')),
   })).trim();
   const baseUrl = (await prompter.text(t(`接口地址（不含结尾的 ${defaults.path}）`, `API base URL (without the ${defaults.path} at the end)`), {
@@ -805,7 +805,7 @@ async function askJudge({ prompter, env }, state) {
   if (!saved || await prompter.confirm(t(`已经有 ${keyEnv}，换一个？`, `${keyEnv} is set already; replace it?`), false)) {
     key = String(await prompter.secret(t(`粘贴 ${keyEnv}（不回显，保存时写入 secrets.env）`,
       `Paste ${keyEnv} (hidden; saved to secrets.env with the instance)`)) || '').trim();
-    if (!key && !saved) return t(`没有 ${keyEnv}，判定后端没有改`, `No ${keyEnv}, so the judge backend is unchanged`);
+    if (!key && !saved) return t(`没有 ${keyEnv}，判断用的小模型没有改`, `No ${keyEnv}, so the judging model is unchanged`);
   }
   // Only what differs from the API's defaults is written; a threshold or a
   // request body set by hand stays while the API does.
@@ -848,11 +848,33 @@ function meetingNotesRefusal(ctx, state) {
     `${instanceName(holder)} stores the meeting notes already: only one instance on a machine can; switch it off there first`) : null;
 }
 
-const LISTEN_SETTING = () => ({ label: t('群里叫醒它', 'Woken in groups by'),
-  hint: t('被找时：被 @、被引用回复、被叫到名字或接着跟它聊；判断相关时：另外由判定后端看安静下来的消息值不值得叫醒它；每条消息：群里安静几秒后都叫醒它。没叫醒它的消息照样读到，回不回由它决定',
-    'when addressed: @mentioned, quote-replied to, called by name or talked to in a follow-up; when judged relevant: also when the judge backend finds the lines of a quiet chat worth it; every line: any line, after a few quiet seconds. It still reads the lines that do not wake it, and decides itself whether to reply') });
-const JUDGE_SETTING = () => ({ label: t('判定后端', 'Judge backend'),
-  hint: t('「判断相关时」用的小模型：每批没叫醒它的群消息问它一次', 'the small model "when judged relevant" asks, once per batch of group lines nothing else woke it for') });
+const LISTEN_SETTING = () => ({ label: t('群聊回应', 'Group chats'),
+  hint: t('什么样的群消息会让它处理；其他消息它也看得到，但不会因此发言',
+    'which group messages it acts on; it still sees the others, but does not speak up because of them') });
+const JUDGE_SETTING = () => ({ label: t('判断用的小模型', 'Judging model'),
+  hint: t('「AI 判断相关时」靠它判断群里的讨论和它有没有关系', '"when AI finds it relevant" asks it whether a group discussion concerns the agent') });
+
+const listenHint = (level, state) => ({
+  mention: t('被 @、被回复、被叫名字，或接着跟它聊', '@mentioned, replied to, called by name, or talked to in a follow-up'),
+  smart: t('有人找它时之外，再用一个小模型判断群里的讨论和它有没有关系，有关也会处理', 'also when a small model finds a group discussion concerns it')
+    + (state.judge ? '' : t(' · 需要先配一个小模型，选它后接着配', ' · needs a small model first: choosing this sets one up next')),
+  all: t('群里每句话都会处理（等群里安静几秒后一起看）', 'every message (read together once the chat goes quiet for a few seconds)'),
+})[level];
+
+// The default level, picked from all three. `smart` without a judge backend
+// sets one up first, and is kept only if one was set. Returns why nothing
+// changed, or null.
+async function askListen(ctx, state) {
+  const level = await ctx.prompter.select(t('群聊里，什么情况下处理消息（三选一）', 'In group chats, act on messages (pick one)'),
+    LISTEN_LEVELS.map((value) => ({ value, label: listenLabel(value), hint: listenHint(value, state) })),
+    { initial: Math.max(0, LISTEN_LEVELS.indexOf(state.listen)), label: LISTEN_SETTING().label });
+  if (level === 'smart' && !state.judge) {
+    const notice = await askJudge(ctx, state);
+    if (!state.judge) return notice;
+  }
+  state.listen = level;
+  return null;
+}
 
 // `workers`: a switch only an instance on the workers scheduler has.
 const SWITCHES = () => [
@@ -902,18 +924,17 @@ async function askSwitches(ctx, state) {
       const listen = LISTEN_SETTING();
       const judge = JUDGE_SETTING();
       const labelWidth = Math.max(width(listen.label), width(judge.label), ...switches.map(({ label }) => width(label))) + 2;
-      const choice = await prompter.select(t('其他设置（选一项就切换开关）', 'Other settings (pick one to switch it)'), [
+      const choice = await prompter.select(t('其他设置（选一项修改）', 'Other settings (pick one to change it)'), [
         ...switches.map(({ key, label, hint }, index) => ({ label: padEnd(label, labelWidth), hint: `${onOff(state.switches[key])} · ${hint}`, value: index })),
         { label: padEnd(listen.label, labelWidth), hint: `${listenLabel(state.listen)} · ${listen.hint}`, value: 'listen' },
-        { label: padEnd(judge.label, labelWidth), hint: `${judgeShown(state.judge)} · ${judge.hint}`, value: 'judge' },
+        ...(state.judge ? [{ label: padEnd(judge.label, labelWidth), hint: `${judgeShown(state.judge)} · ${judge.hint}`, value: 'judge' }] : []),
         ...(privacy ? [{ label: padEnd(t('隐私授权', 'Privacy consent'), labelWidth), hint: privacyShown(state, ctx), value: 'privacy' }] : []),
         { label: t('完成', 'Done'), value: 'done' },
       ], { initial: cursor, label: t('其他设置', 'Other settings') });
       if (choice === 'done') return;
       if (choice === 'listen') {
         cursor = switches.length;
-        const choices = listenChoices(state);
-        state.listen = choices[(choices.indexOf(state.listen) + 1) % choices.length];
+        try { notice = await askListen(ctx, state); } catch (error) { if (!(error instanceof GoBack)) throw error; }
         continue;
       }
       if (choice === 'judge') {
@@ -922,7 +943,7 @@ async function askSwitches(ctx, state) {
         continue;
       }
       if (choice === 'privacy') {
-        cursor = switches.length + 2;
+        cursor = switches.length + (state.judge ? 2 : 1);
         try { await askConsent(ctx, state); } catch (error) { if (!(error instanceof GoBack)) throw error; }
         continue;
       }
@@ -1201,6 +1222,11 @@ export async function registerApp({
   } finally {
     scan?.stop();
   }
+}
+
+// Why OV did not make the instance's user, and what to do instead.
+function warnRegistration(prompter, error) {
+  prompter.warn(t(`${error.message}。请换一个连接或 Key。`, `${error.message}. Choose another connection or key.`));
 }
 
 // A step with a spinner: it ends in a tick, or a cross and the error.
@@ -2092,16 +2118,27 @@ async function setupFlow({
   const state = initialState({ id: current?.id ?? suggestInstanceId(manifest), env, homeDir, current, runtimes, kept });
   const port = current ? current.port : await allocate(manifest);
   ctx.editOV = async () => {
-    const detected = await configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking,
-      preferredConfigPath: state.ovConfig, title: `OpenViking · ${current.id}`, canGoBack: true,
-      leaveTo: t('返回实例设置', 'Back to instance settings'),
-      taken: takenIdentities({ agents: manifest.agents, exclude: current.id, homeDir }), instanceId: current.id });
     const pending = new Set();
     try {
-      const target = await prepareInstanceOpenViking({
-        agent: { ...current, ovConfig: state.ovConfig }, detected, pending, env, homeDir, fetchImpl, registrations,
-        detect: detect.openViking, reserved: new Set(manifest.agents.map(({ ovConfig }) => ovConfig)),
-      });
+      let detected;
+      let target;
+      // A user OV would not make sends the owner back to the connections.
+      for (;;) {
+        detected = await configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking,
+          preferredConfigPath: state.ovConfig, title: `OpenViking · ${current.id}`, canGoBack: true,
+          leaveTo: t('返回实例设置', 'Back to instance settings'),
+          taken: takenIdentities({ agents: manifest.agents, exclude: current.id, homeDir }), instanceId: current.id });
+        try {
+          target = await prepareInstanceOpenViking({
+            agent: { ...current, ovConfig: state.ovConfig }, detected, pending, env, homeDir, fetchImpl, registrations,
+            detect: detect.openViking, reserved: new Set(manifest.agents.map(({ ovConfig }) => ovConfig)),
+          });
+          break;
+        } catch (error) {
+          if (!(error instanceof OVRegistrationError)) throw error;
+          warnRegistration(prompter, error);
+        }
+      }
       if (target !== state.ovConfig && pendingOV.has(state.ovConfig)) {
         fs.rmSync(state.ovConfig, { force: true });
         pendingOV.delete(state.ovConfig);
@@ -2110,6 +2147,10 @@ async function setupFlow({
       pending.clear();
       if (target !== state.ovConfig) ov = detected;
       state.ovConfig = target;
+      // Another OpenViking, not only another key: whether the conversation so
+      // far goes along is asked every time (ov-switch.mjs).
+      const cost = target === current.ovConfig ? null : await ovSwitchCost({ dataDir: current.dataDir, configPath: target, fetchImpl });
+      state.ovSwitch = cost ? { identity: cost.identity, history: await askOVSwitch(prompter, cost) } : null;
     } finally {
       for (const file of pending) fs.rmSync(file, { force: true });
     }
@@ -2127,7 +2168,20 @@ async function setupFlow({
   };
   ctx.checkOV = checkOV;
   // The instance is a user of its own in OV (instanceOvConfig), said once here.
-  const prepareOV = () => step(prompter, t('准备并验证实例的 OpenViking 配置', 'Preparing and checking this instance’s OpenViking config'), async () => {
+  const prepareOV = async () => {
+    // A user OV would not make sends the owner back to the connections, now
+    // with the instance's name to show who it would be.
+    for (;;) {
+      try {
+        return await prepareOVOnce();
+      } catch (error) {
+        if (!(error instanceof OVRegistrationError)) throw error;
+        warnRegistration(prompter, error);
+        ov = await pickOV(state.id);
+      }
+    }
+  };
+  const prepareOVOnce = () => step(prompter, t('准备并验证实例的 OpenViking 配置', 'Preparing and checking this instance’s OpenViking config'), async () => {
     if (prepared?.id !== state.id || prepared?.ov !== ov) {
       for (const file of pendingOV) fs.rmSync(file, { force: true });
       pendingOV.clear();
@@ -2145,10 +2199,12 @@ async function setupFlow({
       `OpenViking is ready; next, connect your IMs (this instance is the OpenViking user ${user})`)
     : t('OpenViking 已就绪，接下来接入 IM', 'OpenViking is ready; next, connect your IMs')));
   // The section heading comes from the wizard; ← goes back to 要做什么, if there was a choice.
+  // Until the instance is named (the name is asked after the connection), who
+  // it would be in OV is shown with the name still to come.
+  const pickOV = (instanceId = null) => configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking, title: null,
+    canGoBack: others, previous: ov, taken: takenIdentities({ agents: manifest?.agents ?? [], homeDir }), instanceId });
   const chooseOV = async () => {
-    ov = await configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking, title: null, canGoBack: others, previous: ov,
-      // Not named yet: the name is asked after the connection.
-      taken: takenIdentities({ agents: manifest?.agents ?? [], homeDir }) });
+    ov = await pickOV();
   };
 
   // The instance as the manifest will hold it.
@@ -2460,6 +2516,7 @@ async function setupFlow({
     }
   }
   writeManifest(configPath, manifestWith(agent), { expected: manifest });
+  if (current && agent.ovConfig !== current.ovConfig) saveOVSwitch(state.dataDir, state.ovSwitch);
   pendingOV.delete(agent.ovConfig);
   registrations?.keep(agent.ovConfig);
   if (ov && agent.ovConfig !== current?.ovConfig) saveOVConnection(ov, { env, homeDir });
@@ -2499,8 +2556,10 @@ async function setupFlow({
   if (!current) {
     // The instance is up. The console, which also runs upgrades (it reads
     // the manifest on every request, so it needs no restart), is a helper: report, go on.
-    for (const [action, target, label] of capabilities.upgrade
-      ? [['start', 'console', t(`控制台 http://127.0.0.1:${WEB_PORT} 和自动升级服务`, `Console http://127.0.0.1:${WEB_PORT} and auto-upgrade service`)]] : []) {
+    for (const [action, target, label] of capabilities.console
+      ? [['start', 'console', capabilities.upgrade
+        ? t(`控制台 http://127.0.0.1:${WEB_PORT} 和自动升级服务`, `Console http://127.0.0.1:${WEB_PORT} and auto-upgrade service`)
+        : t(`控制台 http://127.0.0.1:${WEB_PORT}`, `Console http://127.0.0.1:${WEB_PORT}`)]] : []) {
       const spinning = prompter.spin(t(`启动${label}`, `Starting the ${label.toLowerCase()}`));
       const errors = capture();
       let code = 0;
@@ -2578,8 +2637,8 @@ async function setupFlow({
           `Message the account in a private QQ chat; groups ${policy} does not name are "${kept}", and a group it names follows its own entry`)]);
   }
   if (!current) {
-    if (capabilities.upgrade) next.push([t('控制台', 'Console'), t(`http://127.0.0.1:${WEB_PORT}  每一轮在做什么都在这里`, `http://127.0.0.1:${WEB_PORT}  what every turn did`)]);
-    if (capabilities.upgrade && env.SSH_CONNECTION) {
+    if (capabilities.console) next.push([t('控制台', 'Console'), t(`http://127.0.0.1:${WEB_PORT}  每一轮在做什么都在这里`, `http://127.0.0.1:${WEB_PORT}  what every turn did`)]);
+    if (capabilities.console && env.SSH_CONNECTION) {
       next.push(['', t(`远程机器：本地 ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} 再打开，或 ovsa console auth 设 API key 后直接打开`,
         `Remote machine: ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} first, or ovsa console auth for an API key and open it directly`)]);
     }

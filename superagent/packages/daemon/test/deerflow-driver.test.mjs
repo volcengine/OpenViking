@@ -706,10 +706,7 @@ function fakeStore() {
     recordActivity: (activity) => store.activities.push(activity),
     cognitionJournalBeforeInbound: (seq) => (seq === null ? 0 : seq - 1),
     cognitionJournalSeqForInbound: (seq) => seq,
-    async prepareOVContext() {
-      store.context = { sessionId: 'ov-1', messages: [] };
-    },
-    getOVContext: () => store.context,
+    recentCognitionJournal: () => [],
   };
   return store;
 }

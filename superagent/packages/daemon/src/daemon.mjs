@@ -175,11 +175,17 @@ export class PersonalAgentDaemon {
   async start() {
     fs.mkdirSync(this.config.dataDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.config.workspace, { recursive: true, mode: 0o700 });
-    this.lock.acquire();
+    const replaced = this.lock.acquire();
+    if (replaced) {
+      this.logger.info('daemon_lock_reclaimed', {
+        reason: replaced.reason,
+        holder: replaced.record ? { pid: replaced.record.pid, startedAt: replaced.record.startedAt } : null,
+      });
+    }
     try {
       this.store = new Store(this.config.databasePath, this.logger.child({ component: 'store' }));
       const ovClient = this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath);
-      this.ovContext = new OVSessionContext(this.store, ovClient, this.logger);
+      this.ovContext = new OVSessionContext(this.store, ovClient, this.logger, { dataDir: this.config.dataDir });
       this.recordSystemActivity('system.starting', {
         summary: `本机 Personal Agent 正在启动（${this.connectorIds.join('、')}）`,
         status: 'STARTING',

@@ -132,7 +132,13 @@ export function modelIdProblem(value, runtimeOrAlias) {
 // - turnCancel: 'in-place' ends the live turn in the same process and session,
 //   'none' leaves the loop breaker a fresh session instead;
 // - usage: 'reported' when agent.turn_completed carries the turn's token counts;
-// - worker: whether workers run on this runtime's CLI (worker-executor.mjs).
+// - worker: whether workers run on this runtime's CLI (worker-executor.mjs);
+// - midTurnExit: 'resume' when the session outlives a process that was lost or
+//   stopped inside a turn, because the CLI repairs the turn it left open when
+//   the session is loaded again. Omitted ('lose') for a CLI whose transcript
+//   may or may not hold an input nobody saw it acknowledge: that session is
+//   never resumed, and a fresh one reads the journal from the start
+//   (engine.mjs, losing the process).
 // An instance may narrow its declaration once it knows the CLI's version.
 export const RUNTIME_CATALOG = Object.freeze({
   codex: runtimeDefinition({
@@ -237,6 +243,12 @@ export const RUNTIME_CATALOG = Object.freeze({
       scopePolicy: 'any',
       turnCancel: 'in-place', usage: 'reported', worker: true,
       agentTools: 'core',
+      // A resumed DSH session closes the turn its log left open: synthetic tool
+      // results for calls whose outcome was never recorded, then a turn/end of
+      // reason 'interrupted' (dsh-session repair.ts, applied by agents.resume).
+      // Dropping the session would throw away the transcript that repair is
+      // for, and with it everything the turn had already read or written.
+      midTurnExit: 'resume',
     },
   }),
   opencode: runtimeDefinition({

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
 import { terminateProcessTree } from './process-utils.mjs';
-import { agentToolEnv, agentToolServer } from './actions/api.mjs';
+import { agentToolEnv, agentToolServer, toolCallTimeoutMs } from './actions/api.mjs';
 import { assembleWorkerPolicy, workerPreferencesContext } from './conversation-policy.mjs';
 import { sanitizePiEnv } from './pi-runtime.mjs';
 import { sanitizeClaudeEnv } from './claude-runtime.mjs';
@@ -218,7 +218,7 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
         '-c', `mcp_servers.personal_agent.command=${JSON.stringify(tools.command)}`,
         '-c', `mcp_servers.personal_agent.args=${JSON.stringify(tools.args)}`,
         '-c', 'mcp_servers.personal_agent.startup_timeout_sec=10',
-        '-c', `mcp_servers.personal_agent.tool_timeout_sec=${Math.max(10, Math.ceil(config.sendTimeoutMs / 1_000) + 5)}`,
+        '-c', `mcp_servers.personal_agent.tool_timeout_sec=${Math.ceil(toolCallTimeoutMs(config.sendTimeoutMs) / 1_000)}`,
         ...(model ? ['-m', model] : []),
         ...(effort ? ['-c', `model_reasoning_effort=${JSON.stringify(effort)}`] : []),
         // The thread id is the CLI's own; the first turn reports it.
@@ -254,7 +254,7 @@ const RUNTIMES = {
       const env = sanitizePiEnv(process.env, config.profile, agentToolEnv(config, authority), config);
       env.PERSONAL_AGENT_MCP_CONFIG = JSON.stringify({
         ...agentToolServer(config, authority),
-        timeout: Math.max(10, Math.ceil(config.sendTimeoutMs / 1_000) + 5),
+        timeout: Math.ceil(toolCallTimeoutMs(config.sendTimeoutMs) / 1_000),
       });
       // New task inputs reach the running worker (pi-mcp-extension.mjs).
       env.PERSONAL_AGENT_TASK_INPUTS = '1';

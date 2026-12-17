@@ -761,6 +761,58 @@ test('concurrent new-instance creation rejects overlapping starts with busy and 
   assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
 });
 
+test('new-instance OV check: the hosted service offers no user creation and says how to make one in its console; a refused creation is reported', async (t) => {
+  const ctx = makeTempEnv(t);
+  writeTestManifest(ctx);
+  const jobs = createFakeJobs();
+  const posts = [];
+  const creator = createInstanceCreator({
+    env: ctx.env,
+    jobs,
+    channelFlows: createChannelFlows({ env: ctx.env, jobs }),
+    allocate: async () => 19962,
+    fetchImpl: async (url, init) => {
+      posts.push(url);
+      return Response.json({ status: 'error', message: 'forbidden' }, { status: 403 });
+    },
+    detect: {
+      runtimes: async () => [{ id: 'codex', label: 'Codex', model: 'codex', available: true, builtIn: false, note: 'ready' }],
+      discoverOV: async () => [],
+      openViking: async ({ config }) => ({
+        usable: true, url: config.url, authMode: 'api_key', version: '0.5.8',
+        ...(config.api_key === 'assistant-key' ? { user: 'alice-assistant', role: 'user', account: 'acct' } : { user: 'alice', role: 'admin', account: 'acct' }),
+      }),
+    },
+    soulTools: { read: async () => '', write: async () => {} },
+  });
+  const pre = await creator.preflight({ writable: true });
+
+  const hosted = await creator.checkOv({ mode: 'hosted', apiKey: 'owner-key', instanceId: 'work' });
+  assert.deepEqual(hosted.identityChoices, [{ mode: 'key', user: 'alice', admin: true }]);
+  assert.equal(hosted.hostedUserHint, true);
+  const assistant = await creator.checkOv({ mode: 'hosted', apiKey: 'assistant-key', instanceId: 'work' });
+  assert.deepEqual(assistant.identityChoices, [{ mode: 'key', user: 'alice-assistant', admin: false }]);
+  assert.equal(assistant.hostedUserHint, false, 'a key of its own needs no advice');
+
+  const payload = (ovToken) => ({
+    revision: pre.revision, id: 'work', displayName: 'Work', workspace: path.join(ctx.home, 'superagent-workspace', 'work'),
+    role: 'colleague', ovToken, identityMode: 'register', runtimeId: 'codex', channelType: 'weixin', channelPayload: {},
+  });
+  // A request naming the hidden choice anyway is refused before anything is made.
+  await assert.rejects(() => creator.startCreateFlow(payload(hosted.ovToken)), (e) => e.status === 400 && e.code === 'ov_register_unsupported');
+  assert.deepEqual(posts, []);
+
+  // A self-hosted administrator key may still be refused: reported, nothing left behind.
+  const own = await creator.checkOv({ mode: 'manual', url: 'https://ov.example', apiKey: 'admin-key', instanceId: 'work' });
+  assert.equal(own.identityChoices[0].mode, 'register');
+  assert.equal(own.hostedUserHint, false);
+  await assert.rejects(() => creator.startCreateFlow(payload(own.ovToken)),
+    (e) => e.status === 502 && e.code === 'ov_register_failed' && /HTTP 403/.test(e.details?.message));
+  assert.deepEqual(posts, ['https://ov.example/api/v1/admin/accounts/acct/users']);
+  assert.equal(fs.existsSync(path.join(ctx.superagentHome, 'ov', 'work.json')), false);
+  assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);
+});
+
 test('concurrent manual Lark bindings cannot bypass busy check or orphan the active flow', async (t) => {
   const ctx = makeTempEnv(t);
   writeTestManifest(ctx);

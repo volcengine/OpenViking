@@ -15,8 +15,9 @@
       "script": "<RELEASE>/packages/daemon/src/main.mjs",
       "cwd": "<RELEASE>/packages/daemon",
       "restart_delay": 2000,
+      "exp_backoff_restart_delay": 5000,
       "min_uptime": "30s",
-      "max_restarts": 10,
+      "max_restarts": 20,
       "kill_timeout": 30000,
       "listen_timeout": 30000,
       "env": {

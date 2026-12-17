@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { agentToolEnv, agentToolServer } from '../../actions/api.mjs';
+import { agentToolEnv, agentToolServer, toolCallTimeoutMs } from '../../actions/api.mjs';
 import { parseAppServerModels, turnErrorFailure, turnErrorText } from '../../codex-runtime.mjs';
 import { safeError as safe } from '../../logger.mjs';
 import { codexIsolationArgs } from '../../ov-isolation.mjs';
@@ -322,7 +322,7 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
           '-c', `mcp_servers.personal_agent.command=${tomlString(tools.command)}`,
           '-c', `mcp_servers.personal_agent.args=${JSON.stringify(tools.args)}`,
           '-c', 'mcp_servers.personal_agent.startup_timeout_sec=10',
-          '-c', `mcp_servers.personal_agent.tool_timeout_sec=${Math.max(10, Math.ceil(config.sendTimeoutMs / 1_000) + 5)}`,
+          '-c', `mcp_servers.personal_agent.tool_timeout_sec=${Math.ceil(toolCallTimeoutMs(config.sendTimeoutMs) / 1_000)}`,
         ],
         env: dialect.sanitizeEnv(process.env, config.profile, agentToolEnv(config, authorityToken), config),
       };

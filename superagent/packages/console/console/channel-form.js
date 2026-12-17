@@ -74,6 +74,7 @@ const ERROR_TEXT = localized(() => ({
   bind_timeout: t("等待绑定超时，请重新发起并在有效期内完成确认。"),
   channel_already_connected: t("当前实例已经接入这个渠道。"),
   manifest_conflict: t("实例配置刚被其他操作修改过，请刷新页面后重试。"),
+  ov_register_unsupported: t("这个 OpenViking 连接不能为实例新建用户，请回到第 1 步重新测试连接。"),
   busy: t("管理台正在执行另一个配置或启停任务，请等待完成后重试。"),
   api_key_required: t("请先为管理台配置 API key 后再执行写入操作。"),
   validation_failed: t("请检查标红字段后再提交。"),

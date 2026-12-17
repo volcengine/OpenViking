@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import fs from 'node:fs';
 import { readFile, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { safeError } from './logger.mjs';
@@ -25,6 +26,16 @@ async function readNotice(file) {
   } catch {
     return null;
   }
+}
+
+// The daemon's own notice for the owner, left the way the console leaves
+// one: written aside, then renamed in, so the inbox never reads half of it.
+export function leaveOwnerNotice(dataDir, { id, kind, text }) {
+  const dir = path.join(dataDir, OWNER_NOTICE_DIR);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const temp = path.join(dir, `.${id}.${process.pid}.tmp`);
+  fs.writeFileSync(temp, `${JSON.stringify({ version: 1, id, kind, text, createdAt: new Date().toISOString() })}\n`, { mode: 0o600 });
+  fs.renameSync(temp, path.join(dir, `${id}.json`));
 }
 
 export class OwnerNoticeInbox {

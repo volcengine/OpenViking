@@ -133,3 +133,27 @@ test('configured remote sources share one tunnel and allow scoped GETs only', { 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('refuses a new source where no tunnel can be opened, and still removes one', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vika-source-test-'));
+  const file = path.join(dir, 'sources.json');
+  fs.writeFileSync(file, JSON.stringify({ sources: [{ id: 'stale', label: 'Stale', sshHost: 'stale-host' }] }));
+  const remoteSources = createRemoteSources({
+    file, env: process.env, canTunnel: false,
+    spawnSsh() { assert.fail('a tunnel must not start where it cannot work'); },
+  });
+  const url = (route) => new URL('http://localhost' + route);
+  const post = (route, body) => remoteSources.handle(url(route), { method: 'POST', body });
+  try {
+    assert.deepEqual((await remoteSources.handle(url('/api/sources'))).body, { sources: [{ id: 'stale', label: 'Stale' }] });
+    const added = await post('/api/sources', { label: 'Second', sshHost: 'other-host' });
+    assert.equal(added.status, 501);
+    assert.deepEqual(added.body, { error: 'remote_ssh_platform' });
+    assert.deepEqual((await remoteSources.handle(url('/api/sources'))).body, { sources: [{ id: 'stale', label: 'Stale' }] });
+    assert.equal((await post('/api/sources/stale/delete', {})).status, 200);
+    assert.deepEqual((await remoteSources.handle(url('/api/sources'))).body, { sources: [] });
+  } finally {
+    remoteSources.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

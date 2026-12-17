@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { agentToolEnv, agentToolServer } from '../../actions/api.mjs';
+import { agentToolEnv, agentToolServer, toolCallTimeoutMs } from '../../actions/api.mjs';
 import { BoundedLineReader, lineTypeFromPrefix, stringFieldFromPrefix } from '../../line-reader.mjs';
 import { safeError as safe } from '../../logger.mjs';
 import { piIsolationArgs } from '../../ov-isolation.mjs';
@@ -308,7 +308,7 @@ export function createPiDriver({ config, logger, host, timeouts, probe, isolatio
       const env = childEnv(authorityToken);
       env.PERSONAL_AGENT_MCP_CONFIG = JSON.stringify({
         ...agentToolServer(config, authorityToken),
-        timeout: Math.max(10, Math.ceil(config.sendTimeoutMs / 1_000) + 5),
+        timeout: Math.ceil(toolCallTimeoutMs(config.sendTimeoutMs) / 1_000),
       });
       if (config.scheduler === 'workers') {
         // The router of the workers scheduler must not be held by its own
