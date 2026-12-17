@@ -112,7 +112,7 @@ async def _save_temp_upload(
 
     try:
         execution = await run_operation(
-            operation="resources.temp_upload",
+            operation="pack.full_restore.upload" if full_restore else "resources.temp_upload",
             telemetry=upload.telemetry,
             fn=_upload,
         )

@@ -10,7 +10,7 @@ import pytest
 from openviking.server.identity import RequestContext, Role
 from openviking.service.search import reindex as reindex_module
 from openviking.service.search.reindex import ReindexExecutor
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
 from openviking.storage.errors import LockAcquisitionError
 from openviking_cli.exceptions import NotFoundError, OpenVikingError
@@ -34,7 +34,7 @@ async def test_reindex_single_file_keeps_concurrent_chunk_named_file(monkeypatch
     owned = set()
     files = _FakeAgfs()
     files.ls = Mock(wraps=files.ls)
-    tracker = TaskTracker(PersistentTaskStore(files))
+    tracker = TaskTracker(FileTaskWorkStore(files))
 
     async def acquire_file(path):
         if path in owned:

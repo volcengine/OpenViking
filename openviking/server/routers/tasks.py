@@ -9,7 +9,7 @@ endpoints to check completion, results, or errors.
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
@@ -17,7 +17,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.service.pack.full_dump import FULL_DUMP_TASK_TYPES
 from openviking.service.task.domain import TaskRecord, TaskStatus
-from openviking.service.task.store import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
+from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task.tracker import get_task_tracker
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -60,13 +60,14 @@ def _list_item(task: TaskRecord) -> dict:
 @router.get("/tasks/{task_id}")
 async def get_task(
     task_id: str,
+    request: Request,
     include_events: bool = Query(False, description="Include recorded execution events"),
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """Get the status of a single background task."""
     tracker = get_task_tracker()
     get_task_record = tracker.get_with_events if include_events else tracker.get
-    if _ctx.role == Role.ROOT:
+    if _ctx.role == Role.ROOT and request.app.state.config.get_effective_auth_mode() != "trusted":
         task = await get_task_record(task_id)
         if task is None:
             task = await get_task_record(
@@ -79,6 +80,9 @@ async def get_task(
                 user_id=SYSTEM_TASK_USER_ID,
             )
     else:
+        # Trusted ROOT reads use the same owner as admin full-dump submission;
+        # a global cache lookup would expose another owner's task and hide
+        # failures to load the owner's persisted record after a restart.
         task = await get_task_record(
             task_id,
             account_id=_ctx.account_id,

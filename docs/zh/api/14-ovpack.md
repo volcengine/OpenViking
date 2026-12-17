@@ -35,8 +35,10 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 
 全量恢复的全部输入须经 `/api/v1/admin/full-restore/upload` 上传。
 该接口不受普通上传默认模式影响，拒绝 `upload_mode=local`；普通资源上传不能用于全量恢复。
-trusted 模式下，仅携带 Root API Key 即可完成 admin 上传和全量恢复，无需账号或用户头；
-如果显式传入身份头，上传和恢复必须使用同一身份。
+trusted 模式下，仅携带 Root API Key 即可完成 admin 上传、全量备份/恢复、任务状态查询
+及索引中全部文件的下载。这些 GET 接口按 ROOT 授权。账号和用户头可省略，省略值分别
+默认为 `trusted`/`trusted`；上传、提交、查询和下载必须使用相同的 account/user。
+错误 owner 返回 HTTP 404，包括任务已缓存的情况。任务列表和取消仍使用普通 trusted 鉴权。
 
 直接调用 HTTP 时，按索引逐文件下载并校验 SHA-256，保存或恢复 `full-dump.json`
 及其引用的账号分片时保留相对路径。备份完成后才允许提交者下载，产物随任务过期。恢复提交者必须是上传文件的
@@ -395,8 +397,8 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 ### backup_ovpack
 
-Live Context 挂载处理留待未来 `dump all data` / full 编排采用，不提供对外选项：普通 data
-备份不读取挂载索引，普通恢复保留目标索引。内部能力默认关闭，全量编排仍未实现。
+账号级 data 备份不读取 Live Context 挂载索引，普通恢复保留目标索引，不提供挂载选项。
+全量备份和恢复通过本页开头的 ROOT admin 接口处理 Live Context 挂载绑定及其节点内容。
 
 公开备份不采集路径 ACL，也不开放 ACL 参数。
 

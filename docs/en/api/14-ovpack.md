@@ -41,8 +41,12 @@ before submitting either account or full restore. Full restore rejects explicit
 Upload every full restore input through `/api/v1/admin/full-restore/upload`.
 This endpoint ignores the ordinary upload default and rejects `upload_mode=local`.
 Ordinary resource uploads cannot be used for full restore. In trusted mode, a
-Root API Key alone authorizes both admin upload and full restore; tenant headers
-are optional and must identify the same uploader on both requests when supplied.
+Root API Key alone authorizes admin upload, full backup/restore, task status reads
+and all indexed archive downloads. These GET endpoints use ROOT authorization in
+trusted mode. Tenant headers are optional; omitted account/user values default to
+`trusted`/`trusted`. Use the same account/user on upload, submission, status and
+download requests. A different owner receives HTTP 404, including when the task is
+cached. Task listing and cancellation retain their ordinary trusted authentication.
 
 When using HTTP directly, download each indexed file and check its SHA-256. Keep
 the relative paths when storing or restoring `full-dump.json` and its referenced account bundles. Backup
@@ -411,10 +415,10 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 ### backup_ovpack
 
-Live Context mount handling is reserved for future `dump all data` / full
-orchestration. This API exposes no mount options: ordinary data backup does not
-read the mount index, and ordinary data restore preserves the target index.
-The internal capability is default-off; full orchestration remains unimplemented.
+Account-level data backup does not read the Live Context mount index, and ordinary
+restore preserves the target index. This API exposes no mount options. Full backup
+and restore handle Live Context bindings and their node content through the ROOT
+admin endpoints described at the start of this page.
 
 Public backup does not capture path ACL or expose ACL options.
 

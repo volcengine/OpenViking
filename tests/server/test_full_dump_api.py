@@ -22,7 +22,7 @@ from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.pack import full_dump as full_dump_tasks
 from openviking.service.pack import tasks as pack_tasks
 from openviking.service.task.domain import TaskRecord, TaskStatus
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
 from openviking.service.task.work_index import prepare_task_payload
 from openviking_cli.exceptions import PermissionDeniedError, UnauthenticatedError
@@ -38,7 +38,12 @@ PART = "accounts/acct/data/part-0001.ovpack"
 CONTENT = b"portable data"
 
 
-def pack_app(role=Role.ROOT):
+def pack_app(role=Role.ROOT, *, auth_mode="api_key"):
+    if auth_mode == "trusted":
+        app = _build_auth_http_test_app(None, auth_mode="trusted", root_api_key=ROOT_KEY)
+        for router in (pack.router, pack.full_router, resources.router, tasks.router):
+            app.include_router(router)
+        return app
     identity = ResolvedIdentity(role, account_id="acct", user_id="admin", group_ids=())
     app = _build_auth_http_test_app(identity, root_api_key=ROOT_KEY)
     for router in (pack.router, pack.full_router, resources.router, tasks.router):
@@ -59,7 +64,8 @@ def pack_client(role=Role.ROOT, *, app=None):
 def full_runtime(tmp_path, monkeypatch):
     vfs = local_viking_fs(tmp_path / "store")
     monkeypatch.setattr("openviking.server.temp_upload_store.get_viking_fs", lambda: vfs)
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    agfs = _FakeAgfs()
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     queued = []
 
     async def enqueue(queue, data):
@@ -67,6 +73,7 @@ def full_runtime(tmp_path, monkeypatch):
         queued.append(payload)
 
     monkeypatch.setattr(pack_tasks, "get_task_tracker", lambda: tracker)
+    monkeypatch.setattr(tasks, "get_task_tracker", lambda: tracker)
     monkeypatch.setattr(pack_tasks, "get_queue_manager", lambda: SimpleNamespace(enqueue=enqueue))
     handler = pack_tasks.PackTasks(SimpleNamespace(_ensure_initialized=lambda: vfs))
     handler.full_dump_config = PackConfig()
@@ -75,7 +82,7 @@ def full_runtime(tmp_path, monkeypatch):
         ServerConfig(temp_upload=TempUploadConfig(ttl_seconds=0))
     )
     monkeypatch.setattr(pack, "get_service", lambda: SimpleNamespace(pack_tasks=handler))
-    return SimpleNamespace(handler=handler, tracker=tracker, queued=queued)
+    return SimpleNamespace(handler=handler, tracker=tracker, queued=queued, agfs=agfs)
 
 
 @pytest.mark.asyncio
@@ -164,7 +171,8 @@ async def test_temp_upload_rejects_credentials_before_reading_multipart(credenti
 
 
 @pytest.mark.asyncio
-async def test_full_backup_task_download(full_runtime):
+@pytest.mark.parametrize("auth_mode", ["api_key", "trusted", "trusted_tenant"])
+async def test_full_backup_task_download(full_runtime, auth_mode, monkeypatch):
     handler, queued = full_runtime.handler, full_runtime.queued
 
     async def backup(directory, ctx, **options):
@@ -183,11 +191,31 @@ async def test_full_backup_task_download(full_runtime):
         )
 
     handler.full_dump_factory = lambda: SimpleNamespace(backup=backup)
-    async with pack_client() as client:
+    app = pack_app(auth_mode="trusted" if auth_mode.startswith("trusted") else "api_key")
+    async with pack_client(app=app) as client:
+        if auth_mode == "trusted_tenant":
+            client.headers.update(
+                {
+                    "X-OpenViking-Account": "acct",
+                    "X-OpenViking-User": "admin",
+                    "X-OpenViking-Role": "admin",
+                }
+            )
         response = await client.post("/api/v1/admin/full-backup", json={})
         assert response.status_code == 202, response.text
-        path = f"/api/v1/pack/download/{response.json()['result']['task_id']}"
+        task_id = response.json()["result"]["task_id"]
+        task_path = f"/api/v1/tasks/{task_id}"
+        path = f"/api/v1/pack/download/{task_id}"
+        response = await client.get(task_path)
+        assert response.status_code == 200, response.text
         await handler.on_dequeue(queued.pop())
+        # A fresh HTTP worker must load by owner without the submitter's cache.
+        reader = TaskTracker(FileTaskWorkStore(full_runtime.agfs))
+        monkeypatch.setattr(tasks, "get_task_tracker", lambda: reader)
+        monkeypatch.setattr(pack_tasks, "get_task_tracker", lambda: reader)
+        response = await client.get(task_path, params={"include_events": True})
+        assert response.status_code == 200, response.text
+        assert response.json()["result"]["status"] == "completed"
         response = await client.get(path)
         assert response.status_code == 200, response.text
         files = response.json()["result"]["files"]
@@ -199,10 +227,58 @@ async def test_full_backup_task_download(full_runtime):
             assert hashlib.sha256(response.content).hexdigest() == item["sha256"]
             if item["path"] == PART:
                 assert response.content == CONTENT
+        if auth_mode.startswith("trusted"):
+            for endpoint in (task_path, path, *(item["download_path"] for item in files)):
+                response = await client.get(endpoint, headers={"X-API-Key": "wrong"})
+                assert response.status_code == 401, response.text
+            for headers in (
+                {"X-OpenViking-Account": "other", "X-OpenViking-User": "admin"},
+                {"X-OpenViking-Account": "acct", "X-OpenViking-User": "other"},
+            ):
+                for endpoint in (task_path, path, *(item["download_path"] for item in files)):
+                    response = await client.get(endpoint, headers=headers)
+                    assert response.status_code == 404, response.text
+            assert (await client.post(f"{task_path}/cancel")).status_code in (400, 404)
+            if auth_mode == "trusted":
+                assert (await client.get("/api/v1/tasks")).status_code == 400
 
 
 class InterruptedRestore(BaseException):
     """Simulate a worker stopping after its write state has been persisted."""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tenant_headers", [False, True])
+@pytest.mark.parametrize("upload_mode", ["local", "shared"])
+async def test_root_cannot_upload_tenant_data(
+    full_runtime, tenant_headers, upload_mode, monkeypatch
+):
+    app = pack_app()
+    app.dependency_overrides.clear()
+    app.state.api_key_manager.resolve_identity.return_value = ResolvedIdentity(Role.ROOT)
+    body_read = False
+    build_store = AsyncMock()
+    monkeypatch.setattr(TempUploadStore, "build", build_store)
+
+    async def body():
+        nonlocal body_read
+        body_read = True
+        yield (
+            f'--upload\r\nContent-Disposition: form-data; name="upload_mode"\r\n\r\n'
+            f"{upload_mode}\r\n--upload--\r\n"
+        ).encode()
+
+    headers = {"Content-Type": "multipart/form-data; boundary=upload"}
+    if tenant_headers:
+        headers.update({"X-OpenViking-Account": "default", "X-OpenViking-User": "default"})
+    async with pack_client(app=app) as client:
+        response = await client.post(
+            "/api/v1/resources/temp_upload", headers=headers, content=body()
+        )
+    assert response.status_code == 403, response.text
+    assert response.json()["error"]["code"] == "PERMISSION_DENIED"
+    assert not body_read
+    build_store.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -257,7 +333,7 @@ async def test_full_restore_validation_yields_to_event_loop(full_runtime, monkey
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("interrupted", [False, True])
-@pytest.mark.parametrize("auth_mode", ["api_key", "trusted"])
+@pytest.mark.parametrize("auth_mode", ["api_key", "trusted", "trusted_tenant"])
 async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupted, auth_mode):
     handler, tracker, queued = full_runtime.handler, full_runtime.tracker, full_runtime.queued
     expected = {
@@ -276,15 +352,26 @@ async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupte
 
     dump = SimpleNamespace(restore=AsyncMock(side_effect=restore))
     handler.full_dump_factory = lambda: dump
-    if auth_mode == "trusted":
-        app = _build_auth_http_test_app(None, auth_mode="trusted", root_api_key=ROOT_KEY)
-        app.include_router(pack.full_router)
-        root = RequestContext(UserIdentifier("trusted", "trusted"), Role.ROOT)
+    if auth_mode.startswith("trusted"):
+        app = pack_app(auth_mode="trusted")
+        root = (
+            ROOT
+            if auth_mode == "trusted_tenant"
+            else RequestContext(UserIdentifier("trusted", "trusted"), Role.ROOT)
+        )
     else:
         app = pack_app()
         root = ROOT
     # No tenant headers and the default upload mode is local.
     async with pack_client(app=app) as client:
+        if auth_mode == "trusted_tenant":
+            client.headers.update(
+                {
+                    "X-OpenViking-Account": root.account_id,
+                    "X-OpenViking-User": root.user.user_id,
+                    "X-OpenViking-Role": "admin",
+                }
+            )
         response = await client.post(
             "/api/v1/admin/full-restore/upload",
             files={"file": ("part", CONTENT)},
@@ -296,9 +383,14 @@ async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupte
             response = await client.post(
                 "/api/v1/admin/full-restore/upload",
                 files={"file": ("part", blob)},
-                data={} if name == MANIFEST else {"upload_mode": "shared"},
+                data={"telemetry": "true"} if name == MANIFEST else {"upload_mode": "shared"},
             )
             assert response.status_code == 200, response.text
+            if name == MANIFEST:
+                assert (
+                    response.json()["telemetry"]["summary"]["operation"]
+                    == "pack.full_restore.upload"
+                )
             uploads[name] = response.json()["result"]["temp_file_id"]
         for ctx in (
             RequestContext(root.user, Role.ADMIN),
@@ -327,6 +419,8 @@ async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupte
         )
         assert response.status_code == 202, response.text
         task_id = response.json()["result"]["task_id"]
+        response = await client.get(f"/api/v1/tasks/{task_id}")
+        assert response.status_code == 200, response.text
         payload = queued.pop()
         owner = {"account_id": root.account_id, "user_id": root.user.user_id}
         if interrupted:
@@ -344,12 +438,16 @@ async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupte
             assert "interrupted" in task.error.lower()
         else:
             assert task.status == TaskStatus.COMPLETED and task.result == {"restored": True}
+        response = await client.get(f"/api/v1/tasks/{task_id}", params={"include_events": True})
+        assert response.status_code == 200, response.text
+        assert response.json()["result"]["status"] == task.status
         dump.restore.assert_awaited_once()
         assert sources and not any(path.exists() for path in sources)
 
 
 @pytest.mark.asyncio
-async def test_dev_ordinary_local_upload_and_consume(tmp_path, monkeypatch):
+@pytest.mark.parametrize("upload_mode", ["local", "shared"])
+async def test_dev_ordinary_upload_and_consume(full_runtime, tmp_path, monkeypatch, upload_mode):
     from openviking.server import temp_upload_store
 
     app = _build_auth_http_test_app(None, auth_enabled=False)
@@ -363,13 +461,18 @@ async def test_dev_ordinary_local_upload_and_consume(tmp_path, monkeypatch):
         transport=httpx.ASGITransport(app), base_url="http://test"
     ) as client:
         response = await client.post(
-            "/api/v1/resources/temp_upload", files={"file": ("legacy.md", CONTENT)}
+            "/api/v1/resources/temp_upload",
+            files={"file": ("legacy.md", CONTENT)},
+            data={"upload_mode": upload_mode},
         )
     assert response.status_code == 200, response.text
     upload_id = response.json()["result"]["temp_file_id"]
     ctx = RequestContext(UserIdentifier.the_default_user(), Role.ROOT)
     resolved = await TempUploadStore(app.state.config).resolve_for_consume(upload_id, ctx)
-    assert Path(resolved.local_path).read_bytes() == CONTENT
+    try:
+        assert Path(resolved.local_path).read_bytes() == CONTENT
+    finally:
+        await resolved.cleanup()
 
 
 @pytest.mark.asyncio

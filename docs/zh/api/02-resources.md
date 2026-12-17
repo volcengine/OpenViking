@@ -756,7 +756,8 @@ task_id      uuid-xxx
 | telemetry | bool | 否 | False | 是否返回遥测数据 |
 | upload_mode | string | 否 | `"local"` | 临时上传模式。`local` 保持现有单机行为；`shared` 将文件上传到共享临时存储，适用于分布式部署。 |
 
-ROOT 身份（包括默认 dev 身份）也支持普通 local 或 shared 上传。
+`api_key` 模式下，该租户数据接口须使用 user/admin API Key；ROOT API Key 在解析
+上传正文前即返回 HTTP 403。`dev` 模式下，默认 ROOT 身份仍支持普通 local 或 shared 上传。
 
 说明：
 

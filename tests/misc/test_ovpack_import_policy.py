@@ -1144,7 +1144,7 @@ async def test_backup_restore_contract(
         from openviking.server.config import ServerConfig
         from openviking.server.routers import pack as router
         from openviking.service.pack.tasks import PackTasks
-        from openviking.service.task.store import PersistentTaskStore
+        from openviking.service.task.store_file import FileTaskWorkStore
         from openviking.service.task.tracker import TaskTracker
         from openviking.service.task.work_index import bind_task_context, prepare_task_payload
         from tests.test_task_tracker import _FakeAgfs
@@ -1177,7 +1177,7 @@ async def test_backup_restore_contract(
                     assert any("type" in i["loc"] for i in err["details"]["validation_errors"])
             store.resolve_for_consume.assert_not_awaited()
             owner = {"account_id": "acct", "user_id": "admin"}
-            tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+            tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
             monkeypatch.setattr("openviking.service.pack.tasks.get_task_tracker", lambda: tracker)
             handler = PackTasks(acct_pack)
             handler.upload_store = store

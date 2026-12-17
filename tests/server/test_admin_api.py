@@ -36,10 +36,7 @@ from openviking.server.user_config import (
 )
 from openviking.service.core import OpenVikingService
 from openviking.service.deletion.service import DeletionService, setup_deletion
-from openviking.service.task.store import (
-    SYSTEM_TASK_ACCOUNT_ID,
-    SYSTEM_TASK_USER_ID,
-)
+from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task.tracker import get_task_tracker
 from openviking.service.task.work_index import (
     TaskWorkRejected,

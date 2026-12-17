@@ -20,7 +20,7 @@ from openviking.resource.watch_types import WatchRunResult
 from openviking.server.identity import RequestContext, Role
 from openviking.service.resource import service as resource_service_module
 from openviking.service.resource.service import ResourceService
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskStatus, TaskTracker
 from openviking.service.task.work_index import TASK_WORK_ID_FIELD
 from openviking.storage.content_write import ContentWriteCoordinator
@@ -100,7 +100,7 @@ class NoopTaskTracker:
 
 async def run_watch_now(monkeypatch, resource_service, watch_vfs, task):
     """Release the first run, then submit a refresh with a real Task."""
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     monkeypatch.setattr("openviking.resource.watch_manager.get_task_tracker", lambda: tracker)
 
@@ -916,7 +916,7 @@ async def test_record_watch_execution_redacts_error_in_log(caplog):
 @pytest_asyncio.fixture
 async def native_watch_submission(monkeypatch, resource_service, watch_store, watch_vfs):
     """Real Task creation, queue consumer and Watch settlement with a stub parser."""
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     manager = WatchManager(
         watch_store, viking_fs=watch_vfs, tracker=tracker, resource_service=resource_service
     )

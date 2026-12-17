@@ -225,8 +225,10 @@ async def test_apikey_temp_upload_returns_temp_file_id(
     resp = await client.post(
         "/api/v1/resources/temp_upload",
         files={"file": ("legacy.md", b"legacy", "text/plain")},
+        data={"telemetry": "true"},
     )
     assert resp.status_code == 200, resp.text
+    assert resp.json()["telemetry"]["summary"]["operation"] == "resources.temp_upload"
     tfid = resp.json()["result"]["temp_file_id"]
     assert (upload_temp_dir / tfid).is_file()
 

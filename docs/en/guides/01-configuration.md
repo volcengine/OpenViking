@@ -2905,7 +2905,7 @@ For details on the lock mechanism, see [Path Locks and Crash Recovery](../concep
 
 The task tracker records async task state for endpoints that return a `task_id` (task types include `session_commit`, `add_resource`, `add_skill`, and `admin_reindex`). Task records are written to AGFS. Instances sharing the same persistent storage can query the same `task_id`, and task history survives a restart subject to retention cleanup. Records on the `memory` filesystem backend do not survive a process restart.
 
-No `storage.task_tracker` configuration is required. If an older configuration still includes `storage.task_tracker`, OpenViking logs a warning and ignores it.
+The Task store backend is selected through `storage.task_store` or the shared `storage.meta_store`.
 
 Task record files are stored under the owning account's system directory:
 

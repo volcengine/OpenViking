@@ -15,7 +15,7 @@ from openviking.observability.log_safety import safe_uri_for_log
 from openviking.pyagfs.exceptions import AGFSNotSupportedError
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task.store import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
+from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task.tracker import TaskStatus, get_task_tracker
 from openviking.service.task.tracker_concurrency import OwnerLoopDispatcher, run_to_completion
 from openviking.service.task.work_index import bind_task_context, extract_task_metadata

@@ -766,7 +766,9 @@ This endpoint uploads a local file into temporary server-managed storage and ret
 | telemetry | bool | No | False | Whether to return telemetry data |
 | upload_mode | string | No | `"local"` | Temporary upload mode. `local` keeps the existing single-node behavior. `shared` uploads to shared temporary storage for distributed deployments. |
 
-ROOT identities, including the default dev identity, can use ordinary local or shared uploads.
+In `api_key` mode, this tenant data endpoint requires a user/admin API key; ROOT
+API keys receive HTTP 403 before the upload body is parsed. In `dev` mode, the
+default ROOT identity can still use ordinary local or shared uploads.
 
 Notes:
 

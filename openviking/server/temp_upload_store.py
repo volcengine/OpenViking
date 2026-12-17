@@ -439,7 +439,7 @@ class TempUploadStore:
             raise PermissionDeniedError("Temporary upload has expired.")
         size = meta.get("size")
         if type(size) is not int or not 0 <= size <= self.temp_cfg.shared_max_size_bytes:
-            raise InvalidArgumentError("Invalid full dump upload size.")
+            raise InvalidArgumentError("Invalid shared upload size.")
         return meta
 
     @asynccontextmanager

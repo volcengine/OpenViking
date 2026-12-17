@@ -63,13 +63,14 @@ def test_reindex_msg_rejects_missing_descriptor_fields():
 
 @pytest.mark.asyncio
 async def test_reindex_processor_terminalizes_root_after_descendants(monkeypatch):
-    from openviking.service.task.store import PersistentTaskStore, WorkRegistration
+    from openviking.service.task.store_base import WorkRegistration
+    from openviking.service.task.store_file import FileTaskWorkStore
     from openviking.service.task.tracker import TaskTracker
     from openviking.storage.queuefs.reindex_processor import ReindexProcessor
     from tests.test_task_tracker import _FakeAgfs
 
     owner = {"account_id": "account-1", "user_id": "user-1"}
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     monkeypatch.setattr(
         "openviking.storage.queuefs.reindex_processor.get_task_tracker", Mock(return_value=tracker)
     )

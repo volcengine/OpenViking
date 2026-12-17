@@ -12,7 +12,7 @@ from openviking.pyagfs.async_client import AsyncAGFSClient
 from openviking.service.search.reindex import ReindexExecutor
 from openviking.service.task import tracker as tracker_module
 from openviking.service.task.domain import TaskStatus, WorkState
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
 from openviking.service.task.work_index import bind_task_context, extract_task_metadata
 from openviking.storage.errors import HandoffRecoveryBlocked
@@ -104,7 +104,7 @@ async def test_handoff_retry_publication_and_failure_survive_restart(
         client = create_agfs_client(config)
         clients.append(client)
         agfs = AsyncAGFSClient(client)
-        tracker = TaskTracker(PersistentTaskStore(client))
+        tracker = TaskTracker(FileTaskWorkStore(client))
         manager = QueueManager(client)
         monkeypatch.setattr(tracker_module, "_instance", tracker)
         monkeypatch.setattr(manager_module, "_instance", manager)
