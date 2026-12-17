@@ -25,7 +25,7 @@ from openviking.server.dependencies import get_service
 from openviking.server.error_mapping import map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
-from openviking.server.routers.resources import TempUploadForm, _handle_temp_upload
+from openviking.server.temp_upload import TEMP_UPLOAD_OPENAPI, handle_temp_upload
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.pack.tasks import build_store_part_resolver
 from openviking.storage.ovpack.format import normalize_max_part_size
@@ -460,19 +460,11 @@ async def backup_full_dump(
     )
 
 
-@full_router.post(
-    "/full-restore/upload",
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {"multipart/form-data": {"schema": TempUploadForm.model_json_schema()}},
-        }
-    },
-)
+@full_router.post("/full-restore/upload", openapi_extra=TEMP_UPLOAD_OPENAPI)
 @require_auth_role(Role.ROOT)
 async def upload_full_restore(request: Request, ctx: RequestContext = Depends(get_request_context)):
     """Upload full restore inputs in the ROOT authority domain, always to shared storage."""
-    return await _handle_temp_upload(request, ctx, full_restore=True)
+    return await handle_temp_upload(request, ctx, full_restore=True)
 
 
 @full_router.post("/full-restore")
