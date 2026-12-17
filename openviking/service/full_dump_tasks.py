@@ -19,20 +19,28 @@ from openviking_cli.exceptions import InvalidArgumentError
 FULL_DUMP_TASK_TYPES = frozenset({"pack_backup_full"})
 FULL_DUMP_ARTIFACT_DIR = "viking://upload/.full-dump-artifacts"
 MANIFEST = "full-dump.json"
+_VALID_PATH_RE = re.compile(r"[A-Za-z0-9_.@/-]+")
+_INVALID_PATH_PARTS = frozenset({"", ".", ".."})
 
 
 def validate_paths(names, limit):
-    if len(names) > limit or MANIFEST not in names or len(set(names)) != len(names):
+    if limit is not None and len(names) > limit:
         raise InvalidArgumentError("Invalid full dump file list")
     paths = set(names)
+    if MANIFEST not in paths or len(paths) != len(names):
+        raise InvalidArgumentError("Invalid full dump file list")
     for name in names:
         if (
             len(name) > 1024
-            or not re.fullmatch(r"[A-Za-z0-9_.@/-]+", name)
-            or any(part in {"", ".", ".."} for part in name.split("/"))
-            or any(parent.as_posix() in paths for parent in Path(name).parents)
+            or _VALID_PATH_RE.fullmatch(name) is None
+            or any(part in _INVALID_PATH_PARTS for part in name.split("/"))
         ):
             raise InvalidArgumentError("Invalid or conflicting full dump file path")
+        idx = name.find("/")
+        while idx != -1:
+            if name[:idx] in paths:
+                raise InvalidArgumentError("Invalid or conflicting full dump file path")
+            idx = name.find("/", idx + 1)
 
 
 def _manifest_inventory(path):
@@ -53,7 +61,10 @@ class FullDumpTransfer:
         if (
             sizes[MANIFEST] > self.config.full_dump_manifest_max_bytes
             or max(sizes.values()) > self.store.temp_cfg.shared_max_size_bytes
-            or sum(sizes.values()) > self.config.full_dump_max_bytes
+            or (
+                self.config.full_dump_max_bytes is not None
+                and sum(sizes.values()) > self.config.full_dump_max_bytes
+            )
         ):
             raise InvalidArgumentError("Full dump exceeds its manifest, file or total size limit")
 
@@ -72,8 +83,14 @@ class FullDumpTransfer:
                 count += 1
                 if (
                     part["size"] > self.store.temp_cfg.shared_max_size_bytes
-                    or total > self.config.full_dump_max_bytes
-                    or count >= self.config.full_dump_max_files
+                    or (
+                        self.config.full_dump_max_bytes is not None
+                        and total > self.config.full_dump_max_bytes
+                    )
+                    or (
+                        self.config.full_dump_max_files is not None
+                        and count >= self.config.full_dump_max_files
+                    )
                 ):
                     raise InvalidArgumentError("Full dump parts exceed the file or total budget")
 
@@ -88,7 +105,7 @@ class FullDumpTransfer:
             manifest_size = manifest.stat().st_size
             self.check_sizes({MANIFEST: manifest_size})
             inventory = await _disk(_manifest_inventory, manifest)
-            validate_paths([MANIFEST, *inventory], self.config.full_dump_max_files)
+            await _disk(validate_paths, [MANIFEST, *inventory], self.config.full_dump_max_files)
             _, digest = await _disk(sha256_file, str(manifest))
             files = {MANIFEST: {"size": manifest_size, "sha256": digest}, **inventory}
             self.check_sizes({name: entry["size"] for name, entry in files.items()})
@@ -100,9 +117,8 @@ class FullDumpTransfer:
                     raise InvalidArgumentError("Full dump file changed while publishing")
                 suffix = "manifest" if pos == 0 else f"parts/{pos}"
                 index.append({"path": name, **entry, "download_path": f"{download}/{suffix}"})
-            await vfs.write_file_bytes(
-                f"{root}/index.json", json.dumps({"files": index}).encode(), ctx=ctx
-            )
+            index_bytes = await _disk(lambda: json.dumps({"files": index}).encode())
+            await vfs.write_file_bytes(f"{root}/index.json", index_bytes, ctx=ctx)
             return {"file_count": len(index), "download_path": download}
         except BaseException:
             with anyio.CancelScope(shield=True), suppress(AGFSNotFoundError):
