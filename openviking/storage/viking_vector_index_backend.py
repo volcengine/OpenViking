@@ -2829,7 +2829,7 @@ class VikingVectorIndexBackend:
         include_direct_children: bool = False,
         include_virtual_chunks: bool = False,
     ) -> Dict[str, Dict[str, Any]]:
-        """Load one complete lightweight reindex inventory without page-level planning."""
+        """Load reindex inventory with the timestamp/offset walk used by AddResource."""
         projection = list(
             dict.fromkeys(
                 [
@@ -2855,14 +2855,8 @@ class VikingVectorIndexBackend:
             ]
         )
         records: Dict[str, Dict[str, Any]] = {}
-        seen_ids: set[str] = set()
-        async for record in self._strict_scan(
-            ctx,
-            scope,
-            output_fields=projection,
-            batch_size=5000,
-            what=f"Reindex inventory under {canonical_uri}",
-        ):
+
+        def remember(record: Dict[str, Any]) -> None:
             record_id = str(record.get("id") or "")
             record_uri = str(record.get("uri") or "")
             try:
@@ -2889,11 +2883,10 @@ class VikingVectorIndexBackend:
                     f"Reindex inventory under {canonical_uri} returned an invalid record: "
                     f"id={record_id or '<missing>'} uri={record_uri or '<missing>'} level={level}"
                 )
-            if record_id in seen_ids:
-                raise RuntimeError(f"Reindex inventory returned duplicate record id: {record_id}")
-            seen_ids.add(record_id)
+            if record_id in records:
+                return
             if include_virtual_chunks and record_uri != canonical_uri and not is_chunk:
-                continue
+                return
             records[record_id] = {field: record[field] for field in projection if field in record}
             records[record_id].update(
                 {
@@ -2903,6 +2896,47 @@ class VikingVectorIndexBackend:
                     "md5": str(record.get("md5") or ""),
                 }
             )
+
+        batch_size = 100
+        had_full_page = False
+        async for page in self._timestamp_scan_pages(
+            ctx, scope, batch_size=batch_size, output_fields=projection
+        ):
+            had_full_page |= len(page) == batch_size
+            for record in page:
+                remember(record)
+
+        backend = await self._get_backend_for_context(ctx)
+        mode = getattr(backend, "_mode", None) or self._backend_type
+        if had_full_page and mode in {"pgvector", "opengauss"}:
+            # SQL ASC puts NULL timestamps last, beyond a timestamp lower bound.
+            probe = await backend.strict_query(
+                filter=scope,
+                limit=1,
+                offset=0,
+                output_fields=[*projection, "updated_at"],
+                order_by="updated_at",
+                order_desc=True,
+            )
+            if probe and probe[0].get("updated_at") is None:
+                offset = 0
+                while True:
+                    page = await backend.strict_query(
+                        filter=scope,
+                        limit=batch_size,
+                        offset=offset,
+                        output_fields=[*projection, "updated_at"],
+                        order_by="updated_at",
+                        order_desc=True,
+                    )
+                    null_records = [
+                        record for record in page if record.get("updated_at") is None
+                    ]
+                    for record in null_records:
+                        remember(record)
+                    if len(page) < batch_size or len(null_records) < len(page):
+                        break
+                    offset += len(page)
         return records
 
     async def get_incremental_inventory_by_uris(

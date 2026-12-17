@@ -895,3 +895,26 @@ async def test_reindex_global_namespace_partitions_user_and_resources(monkeypatc
     assert [call.kwargs["uri"] for call in executor._reindex_user_namespace.await_args_list] == [
         "viking://user/bob"
     ]
+
+
+@pytest.mark.asyncio
+async def test_reindex_inventory_failure_is_not_retried(monkeypatch):
+    from openviking.service.reindex_executor import ReindexExecutor
+
+    error = RuntimeError("rate limited")
+    error.retryable = True
+    inventory = AsyncMock(side_effect=error)
+    sleep = AsyncMock()
+    monkeypatch.setattr("openviking.service.reindex_executor.asyncio.sleep", sleep)
+    executor = ReindexExecutor()
+
+    with pytest.raises(RuntimeError, match="rate limited"):
+        await executor._read_reindex_inventory(
+            SimpleNamespace(get_reindex_inventory_under_uri=inventory),
+            uri="viking://resources/docs",
+            ctx=RequestContext(UserIdentifier("test", "alice"), role=Role.ADMIN),
+            recursive=True,
+        )
+
+    inventory.assert_awaited_once()
+    sleep.assert_not_awaited()

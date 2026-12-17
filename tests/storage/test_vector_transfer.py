@@ -714,7 +714,7 @@ async def test_l2_diff_scan_reads_every_page_under_target_directory():
 
 
 @pytest.mark.asyncio
-async def test_incremental_inventory_reads_all_semantic_levels_under_target():
+async def test_reindex_inventory_reads_all_semantic_levels_without_count():
     root = "viking://resources/docs"
     files = [_record(f"file-{i}", f"{root}/{i}.md", md5=f"md5-{i}") for i in range(5998)]
     backend = _RealAclMemoryTransferBackend(
@@ -726,33 +726,100 @@ async def test_incremental_inventory_reads_all_semantic_levels_under_target():
             _record("other-account", f"{root}/private.py", account_id="other"),
         ]
     )
-    original_page = backend._strict_transfer_page
-    original_filter = backend.filter
-
-    async def bounded_filter(*args, limit=10, **kwargs):
-        assert limit <= 5000, "VikingDB rejects oversized queries"
-        return await original_filter(*args, limit=limit, **kwargs)
-
-    async def bounded_page(ctx, filter, *, limit, cursor, output_fields):
-        assert limit <= 5000, "VikingDB rejects oversized pages"
-        return await original_page(
-            ctx, filter, limit=limit, cursor=cursor, output_fields=output_fields
-        )
-
-    backend.filter = bounded_filter
-    backend._strict_transfer_page = bounded_page
+    count = AsyncMock(side_effect=AssertionError("reindex inventory must not count"))
+    backend._strict_transfer_count = count
     incremental = await backend.get_incremental_inventory_under_uri(root, ctx=_ctx())
+    backend.query_calls.clear()
     reindex = await backend.get_reindex_inventory_under_uri(root, ctx=_ctx())
 
+    count.assert_not_awaited()
     assert reindex == incremental
     assert len(reindex) == 6000
     assert reindex["root-l0"]["level"] == 0
     assert reindex["root-l1"]["level"] == 1
     assert reindex["file-5997"]["md5"] == "md5-5997"
     assert "outside" not in reindex and "other-account" not in reindex
-    backend._strict_transfer_count = AsyncMock(return_value=6001)
-    with pytest.raises(RuntimeError, match="ended after 6000 of 6001"):
-        await backend.get_reindex_inventory_under_uri(root, ctx=_ctx())
+    assert len(backend.query_calls) == 61
+    first_filter, first_limit, first_offset, first_order = backend.query_calls[0]
+    assert first_limit == 100
+    assert first_offset == 0
+    assert first_order == "updated_at"
+    second_filter, second_limit, second_offset, second_order = backend.query_calls[1]
+    assert Range("updated_at", gte=11) in second_filter.conds
+    assert second_limit == 100
+    assert second_offset == 100
+    assert second_order == "updated_at"
+
+
+@pytest.mark.asyncio
+async def test_reindex_inventory_deduplicates_timestamp_boundary_records(monkeypatch):
+    root = "viking://resources/docs"
+    record = _record("a-l2", f"{root}/a.md")
+    backend = _MemoryTransferBackend([record])
+    count = AsyncMock(side_effect=AssertionError("reindex inventory must not count"))
+    monkeypatch.setattr(backend, "_strict_transfer_count", count)
+
+    async def timestamp_pages(*args, **kwargs):
+        del args, kwargs
+        yield [record]
+        yield [record]
+
+    monkeypatch.setattr(backend, "_timestamp_scan_pages", timestamp_pages)
+
+    inventory = await backend.get_reindex_inventory_under_uri(root, ctx=_ctx())
+
+    assert set(inventory) == {"a-l2"}
+    count.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_reindex_inventory_reads_sql_null_timestamp_tail(monkeypatch):
+    root = "viking://resources/docs"
+    records = [
+        _record(f"file-{index}", f"{root}/{index}.md", updated_at=11)
+        for index in range(100)
+    ]
+    legacy = _record("legacy-orphan", f"{root}/gone.md", updated_at=None)
+    backend = _MemoryTransferBackend([*records, legacy])
+
+    async def sql_query(
+        *, filter, limit=10, offset=0, output_fields=None, order_by=None, order_desc=False
+    ):
+        del output_fields
+        page = [
+            dict(record)
+            for record in backend.records.values()
+            if _matches_filter(filter, record)
+        ]
+        if order_by == "updated_at":
+            if order_desc:
+                page.sort(
+                    key=lambda record: (
+                        record[order_by] is not None,
+                        -(record[order_by] or 0),
+                        record["id"],
+                    )
+                )
+            else:
+                page.sort(
+                    key=lambda record: (
+                        record[order_by] is None,
+                        record[order_by] or 0,
+                        record["id"],
+                    )
+                )
+        return page[offset : offset + limit]
+
+    monkeypatch.setattr(
+        backend,
+        "_get_backend_for_context",
+        AsyncMock(return_value=SimpleNamespace(strict_query=sql_query, _mode="pgvector")),
+    )
+
+    inventory = await backend.get_reindex_inventory_under_uri(root, ctx=_ctx())
+
+    assert len(inventory) == 101
+    assert inventory["legacy-orphan"]["uri"] == f"{root}/gone.md"
 
 
 @pytest.mark.asyncio

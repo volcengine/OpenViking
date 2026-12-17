@@ -30,7 +30,6 @@ from openviking.core.namespace import (
     uri_parts,
 )
 from openviking.core.namespace_policy import namespace_policy_for_uri
-from openviking.metrics.datasources.vikingdb import VikingDBEventDataSource
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.service.task.domain import TaskPatch, task_failure_to_error
@@ -2003,59 +2002,24 @@ class ReindexExecutor:
         include_direct_children: bool = False,
         include_virtual_chunks: bool = False,
     ) -> dict[str, dict[str, Any]]:
-        retry_delays = (0.0, 0.25, 1.0)
-        for attempt, delay in enumerate(retry_delays, start=1):
-            if delay:
-                await asyncio.sleep(delay)
-            try:
-                kwargs = {"include_direct_children": True} if include_direct_children else {}
-                if include_virtual_chunks:
-                    kwargs["include_virtual_chunks"] = True
-                return await vikingdb.get_reindex_inventory_under_uri(
-                    uri,
-                    ctx=ctx,
-                    output_fields=[
-                        "abstract",
-                        "context_type",
-                        "owner_user_id",
-                        "name",
-                        "description",
-                        "tags",
-                        "search_tags",
-                    ],
-                    recursive=recursive,
-                    **kwargs,
-                )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                incomplete = isinstance(exc, RuntimeError) and any(
-                    marker in str(exc)
-                    for marker in (
-                        "cursor ended after",
-                        "ended after",
-                        "records but count was",
-                    )
-                )
-                if attempt == len(retry_delays) or not (
-                    bool(getattr(exc, "retryable", False)) or incomplete
-                ):
-                    raise
-                VikingDBEventDataSource.record_retry(
-                    backend=str(getattr(vikingdb, "_backend_type", None) or "unknown"),
-                    operation="reindex_inventory",
-                    error=exc,
-                    delay_seconds=retry_delays[attempt],
-                )
-                logger.warning(
-                    "Reindex vector inventory was rate limited; retrying uri=%s attempt=%d/%d "
-                    "error=%s",
-                    uri,
-                    attempt,
-                    len(retry_delays),
-                    exc,
-                )
-        raise AssertionError("unreachable")
+        kwargs = {"include_direct_children": True} if include_direct_children else {}
+        if include_virtual_chunks:
+            kwargs["include_virtual_chunks"] = True
+        return await vikingdb.get_reindex_inventory_under_uri(
+            uri,
+            ctx=ctx,
+            output_fields=[
+                "abstract",
+                "context_type",
+                "owner_user_id",
+                "name",
+                "description",
+                "tags",
+                "search_tags",
+            ],
+            recursive=recursive,
+            **kwargs,
+        )
 
     async def _reindex_memory_directory_chain(
         self,
