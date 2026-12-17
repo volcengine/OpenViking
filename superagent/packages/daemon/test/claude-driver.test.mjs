@@ -409,6 +409,18 @@ describe('Claude driver: steering and cancelling', () => {
     ]);
   });
 
+  it('distinguishes an absent cache count from a measured zero', async () => {
+    for (const cache of [undefined, null, 0]) {
+      const { driver, cli, seen, turn } = await openSession();
+      driver.prompt('first', turn);
+      await cli.init();
+      await cli.result({ usage: { input_tokens: 123, cache_read_input_tokens: cache, output_tokens: 4 } });
+      const usage = seen.find(([name]) => name === 'usage')[1];
+      assert.equal(usage.inputTokens, 123);
+      assert.equal(Object.hasOwn(usage, 'cachedInputTokens'), cache === 0);
+    }
+  });
+
   it('a CLI that reports no lifecycle is taken to have read every message by the first result', async () => {
     const { driver, cli, seen, turn, steer } = await openSession();
     driver.prompt('first', turn);

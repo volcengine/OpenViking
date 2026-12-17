@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { addInputUsage } from '../usage.mjs';
 import { agentToolEnv, agentToolServer } from '../../actions/api.mjs';
 import { CLAUDE_PREFLIGHT_FLAGS, parseClaudeModels, sanitizeClaudeEnv } from '../../claude-runtime.mjs';
 import { BoundedLineReader, lineTypeFromPrefix, stringFieldFromPrefix } from '../../line-reader.mjs';
@@ -199,8 +200,7 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
     if (Number.isFinite(usage.input_tokens)) {
       // Each run counts its own model calls; a steered message the CLI ran as
       // a run of its own adds to the turn's.
-      turn.usage.inputTokens += usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
-      turn.usage.cachedInputTokens += usage.cache_read_input_tokens ?? 0;
+      addInputUsage(turn.usage, usage.input_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens);
       turn.usage.outputTokens += usage.output_tokens ?? 0;
       host.usage({ inputScope: 'turn', ...turn.usage, costUsd: message.total_cost_usd });
     }
@@ -467,7 +467,7 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
         interrupted: false,
         error: null,
         refused: false,
-        usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
+        usage: { outputTokens: 0 },
         // cancel() calls waiting for the turn to be over.
         cancels: [],
       };
