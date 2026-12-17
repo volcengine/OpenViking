@@ -397,3 +397,73 @@ test('resolveDecisionPresentation differentiates reply, running, queued, task, s
   assert.equal(unrecorded.answerTone, 'tone-warn');
   assert.equal(unrecorded.tagKind, 'warn');
 });
+
+test('Activity summary renders scheduling mode as a single read-only status chip without a misleading settings-link seg-pill', async () => {
+  const [js, css] = await Promise.all([
+    readFile(new URL('../console/console.js', import.meta.url), 'utf8'),
+    readFile(new URL('../console/console.css', import.meta.url), 'utf8'),
+  ]);
+
+  const schedulerHelper = js.slice(js.indexOf('function schedulerChip('), js.indexOf('function schedulerChip(') + 320);
+  assert.match(schedulerHelper, /h\('span',\s*\{\s*class:\s*`chip\$\{tone\}\s+conv-scheduler-chip`,\s*title:\s*desc\s*\},\s*schedulerLabel\(mode\)\)/);
+  assert.doesNotMatch(schedulerHelper, /#\/settings/);
+  assert.doesNotMatch(schedulerHelper, /seg-pill/);
+
+  const summarySection = js.slice(js.indexOf('function drawSummary('), js.indexOf('drawSummary(data);'));
+  assert.match(summarySection, /schedulerChip\(scheduler\)/);
+  assert.doesNotMatch(summarySection, /class:\s*'seg-pill'/);
+  assert.doesNotMatch(summarySection, /#\/settings/);
+
+  // No segmented pill anywhere in console.js should disguise a jump to #/settings.
+  assert.doesNotMatch(js, /seg-pill[^;\n]*#\/settings|#\/settings[^;\n]*seg-pill/);
+  assert.match(css, /\.conv-scheduler-chip\s*\{\s*cursor:\s*default;\s*\}/);
+
+  // Activity toolbar drops the redundant #/router-review link and moves load-older to the feed edge matching sortDesc.
+  const toolbarSection = js.slice(js.indexOf("h('div', { class: 'conv-toolbar' }"), js.indexOf('if (focusSeq != null) {'));
+  assert.doesNotMatch(toolbarSection, /#\/router-review/);
+  assert.doesNotMatch(toolbarSection, /\bolderButton\b/);
+
+  const drawListSection = js.slice(js.indexOf('function drawList() {'), js.indexOf('function preserveScrollDuring('));
+  assert.match(drawListSection, /olderButton\.classList\.toggle\('is-down',\s*sortDesc\)/);
+  assert.match(drawListSection, /if \(cursor\)\s*\{\s*if \(sortDesc\) nodes\.push\(olderWrap\);\s*else nodes\.unshift\(olderWrap\);\s*\}/);
+  assert.match(css, /\.history-link\.is-down::before\s*\{/);
+  assert.match(css, /\.conv-more\s*\{/);
+});
+
+test('Activity decision cards center bodyless headers without legacy .reaction offset and style unreviewed review CTA prominently', async () => {
+  const [css, js] = await Promise.all([
+    readFile(new URL('../console/console.css', import.meta.url), 'utf8'),
+    readFile(new URL('../console/console.js', import.meta.url), 'utf8'),
+  ]);
+
+  // No standalone legacy .reaction rule should leak margin-top onto .decision-icon.reaction or .chip.reaction.
+  assert.doesNotMatch(css, /(?:^|\n)\.reaction\s*\{/);
+
+  // Bodyless single-line decision cards apply .is-compact to center both the answer box and bridge arrow,
+  // with consistent 14px horizontal padding across tones.
+  const roundViewSection = js.slice(js.indexOf('function roundView('), js.indexOf('function taskChip('));
+  assert.match(roundViewSection, /const hasAnswerBody = Boolean\(round\.tasks\.length \|\| responseStack \|\| correctionStrip\);/);
+  assert.match(roundViewSection, /const isCompactCard = !hasAnswerBody;/);
+  assert.match(roundViewSection, /conv-answer-box \$\{answerTone\} \$\{isCompactCard \? 'is-compact' : ''\}/);
+  assert.match(roundViewSection, /conv-row \$\{isSilentCard \? 'is-silent' : ''\} \$\{isCompactCard \? 'is-compact' : ''\}/);
+  assert.match(css, /\.conv-answer-box\.is-compact\s*\{[^}]*justify-content:\s*center;/);
+  assert.match(css, /\.conv-row\.is-compact\s+\.conv-bridge\s*\{[^}]*align-items:\s*center;[^}]*padding-top:\s*0;/);
+  assert.match(css, /\.conv-answer-box\.tone-reaction\s*\{[^}]*padding:\s*9px\s+14px;/);
+  assert.match(css, /\.conv-answer-box\.tone-silent\s*\{[^}]*padding:\s*9px\s+14px;/);
+  assert.match(css, /\.conv-answer-box\.tone-covered\s*\{[^}]*padding:\s*9px\s+14px;/);
+
+  // Unreviewed review action button uses dedicated dual-theme cobalt accent tokens while preserving verdict tones.
+  assert.match(css, /--review-btn-bg:\s*light-dark\(/);
+  assert.match(css, /--review-btn-border:\s*light-dark\(/);
+  assert.match(css, /--review-btn-text:\s*light-dark\(/);
+  assert.match(css, /--review-btn-hover-bg:\s*light-dark\(/);
+  assert.match(css, /:where\(\.page-workspace\[data-view-page="activity"\]\)\s*\.review-action-btn:not\(\.verdict-reasonable,\s*\.verdict-unreasonable,\s*\.verdict-insufficient\)\s*\{[^}]*background:\s*var\(--review-btn-bg\);[^}]*color:\s*var\(--review-btn-text\);/);
+
+  // Sidebar places Background tasks directly below Activity and above Sessions.
+  const html = await readFile(new URL('../console/index.html', import.meta.url), 'utf8');
+  const idxActivity = html.indexOf('data-page="activity"');
+  const idxTasks = html.indexOf('data-page="tasks"');
+  const idxSessions = html.indexOf('data-page="router-review"');
+  assert.ok(idxActivity !== -1 && idxTasks !== -1 && idxSessions !== -1);
+  assert.ok(idxActivity < idxTasks && idxTasks < idxSessions, 'Background tasks nav link should sit immediately below Activity and above Sessions');
+});
