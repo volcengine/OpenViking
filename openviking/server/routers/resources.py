@@ -15,7 +15,7 @@ from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_content_target_uri, validate_request_viking_uri
 from openviking.server.auth import get_request_context, get_upload_request_context
 from openviking.server.dependencies import get_service
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, Role
 from openviking.server.resource_ingest import (
     AddResourceRequest,
     ingest_resource_request,
@@ -142,7 +142,6 @@ class TempUploadForm(BaseModel):
     file: UploadFile
     telemetry: bool = False
     upload_mode: Optional[Literal["local", "shared"]] = None
-    purpose: Optional[Literal["full_dump"]] = None
 
 
 @router.post(
@@ -177,10 +176,6 @@ async def temp_upload(
     except Exception as exc:
         raise HTTPException(status_code=400, detail="There was an error parsing the body") from exc
     try:
-        if getattr(request.state, "require_full_dump_upload", False) and (
-            form.get("purpose") != "full_dump" or form.get("upload_mode") != "shared"
-        ):
-            raise PermissionDeniedError("ROOT API keys require an explicit shared full dump upload")
         values = {}
         for name in TempUploadForm.model_fields:
             value = form.get(name)
@@ -205,21 +200,17 @@ async def temp_upload(
 
 
 async def _save_temp_upload(request: Request, upload: TempUploadForm, _ctx: RequestContext):
-    file, telemetry, upload_mode, purpose = (
+    file, telemetry, upload_mode = (
         upload.file,
         upload.telemetry,
         upload.upload_mode,
-        upload.purpose,
     )
     signed = getattr(request.state, "signed_upload", None)
     effective_upload_mode = upload_mode or request.app.state.config.temp_upload.default_mode
+    if _ctx.role == Role.ROOT and (signed is not None or effective_upload_mode != "shared"):
+        raise PermissionDeniedError("ROOT uploads require authenticated shared storage")
 
     async def _upload() -> dict[str, Any]:
-        if purpose == "full_dump":
-            if signed is not None or effective_upload_mode != "shared":
-                raise PermissionDeniedError("Full dump requires an authenticated shared upload")
-            temp_file_id = await get_service().pack_tasks.upload_full_file(file, _ctx)
-            return {"temp_file_id": temp_file_id}
         store = TempUploadStore.build(request.app.state.config)
         temp_file_id = await store.save_upload(file, effective_upload_mode, _ctx)
         if signed is None:

@@ -67,7 +67,7 @@ class FullDumpTransfer:
         sizes = {}
         for item in files:
             upload_id = item["temp_file_id"]
-            meta = await self.store.full_dump_upload_metadata(
+            meta = await self.store.shared_upload_metadata(
                 upload_id, ctx, check_expiry=check_expiry
             )
             sizes[item["path"]] = meta["size"]
@@ -77,9 +77,9 @@ class FullDumpTransfer:
         return sizes
 
     async def bundle_uploads(self, manifest_id, part_ids, ctx):
-        size = await self.store.full_dump_upload_size(manifest_id, ctx, check_expiry=True)
+        size = await self.store.shared_upload_size(manifest_id, ctx, check_expiry=True)
         self.check_sizes({MANIFEST: size})
-        resolved = await self.store.resolve_for_consume(manifest_id, ctx, purpose="full_dump")
+        resolved = await self.store.resolve_for_consume(manifest_id, ctx)
         try:
             inventory = await _disk(_manifest_inventory, resolved.local_path)
         finally:
@@ -157,7 +157,7 @@ class FullDumpTransfer:
         uploads = {item["path"]: item["temp_file_id"] for item in files}
         positions = {name: pos for pos, name in enumerate(uploads, 1)}
         resolve_part = resolver_factory(
-            self.store, list(uploads.values()), ctx, purpose="full_dump", shared_metadata=metadata
+            self.store, list(uploads.values()), ctx, shared_metadata=metadata
         )
         sources = AsyncExitStack()
 

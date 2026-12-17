@@ -63,7 +63,6 @@ def build_store_part_resolver(
     part_temp_file_ids: list[str],
     ctx: RequestContext,
     *,
-    purpose: str | None = None,
     shared_metadata: dict[str, dict[str, Any]] | None = None,
 ):
     """Build a lazy per-part temp-upload resolver that materializes at most one part at a time."""
@@ -75,7 +74,7 @@ def build_store_part_resolver(
                 "ovpack bundle part_temp_file_ids is missing requested part",
                 details={"part_index": part_index, "provided": len(part_temp_file_ids)},
             )
-        options = {"purpose": purpose} if purpose else {}
+        options = {}
         upload_id = part_temp_file_ids[part_index - 1]
         if shared_metadata and upload_id in shared_metadata:
             options["_shared_meta"] = shared_metadata[upload_id]
@@ -119,17 +118,6 @@ class PackTasks(DequeueHandlerBase):
         self.full_dump_config: PackConfig | None = None
         self.full_restore_exclusive: Callable[[], bool] = lambda: False
         self._full_staging = asyncio.Lock()
-        self._full_upload = asyncio.Lock()
-
-    async def upload_full_file(self, file, ctx: RequestContext) -> str:
-        store = self._full_transfer("restore_full", ctx).store
-        limit = store.temp_cfg.shared_max_size_bytes
-        if file.size is not None and file.size > limit:
-            raise InvalidArgumentError(f"Upload exceeds size limit ({limit} bytes).")
-        async with self._full_upload:
-            return await run_to_completion(
-                lambda: store.save_upload(file, "shared", ctx, purpose="full_dump")
-            )
 
     def _full_transfer(self, operation: str, ctx: RequestContext) -> FullDumpTransfer:
         if ctx.role != Role.ROOT:
@@ -215,9 +203,7 @@ class PackTasks(DequeueHandlerBase):
                     {item["path"]: sizes[item["temp_file_id"]] for item in args["files"]}
                 )
 
-            async with store.hold_pack_uploads(
-                upload_ids, ctx, purpose="full_dump", check_sizes=check_sizes
-            ) as leases:
+            async with store.hold_pack_uploads(upload_ids, ctx, check_sizes=check_sizes) as leases:
                 return await run_to_completion(lambda: dispatch(leases))
         if operation in _UPLOAD_OPERATIONS:
             if store is None:

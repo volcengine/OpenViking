@@ -21,6 +21,7 @@ _API_KEY_ROOT_ALLOWED_PATHS = {
     "/api/v1/system/status",
     "/api/v1/system/wait",
     "/api/v1/debug/health",
+    "/api/v1/resources/temp_upload",
 }
 _API_KEY_ROOT_ALLOWED_PREFIXES = (
     "/api/v1/admin",
@@ -41,21 +42,6 @@ def _api_key_root_can_access_path(path: str) -> bool:
         return True
     if path.startswith(_API_KEY_ROOT_ALLOWED_PREFIXES):
         return True
-    return False
-
-
-async def root_can_access_full_pack(request: Request) -> bool:
-    """Allow ROOT full backup and restore."""
-    path = request.url.path
-    if request.method != "POST":
-        return False
-    if path in {"/api/v1/pack/backup", "/api/v1/pack/restore"}:
-        try:
-            body = await request.json()
-        except ValueError:
-            return False
-        if isinstance(body, dict) and body.get("full") is True:
-            return True
     return False
 
 

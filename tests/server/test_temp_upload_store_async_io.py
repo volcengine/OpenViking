@@ -94,7 +94,8 @@ async def test_save_local_offloads_cleanup_writes_and_metadata(
     monkeypatch.setattr(temp_upload_store.asyncio, "to_thread", recording_to_thread)
 
     store = temp_upload_store.TempUploadStore(config)
-    temp_file_id = await store.save_upload(_UploadFile([b"hello ", b"world"]), "local", object())
+    ctx = RequestContext(UserIdentifier("account-a", "alice"), Role.ADMIN)
+    temp_file_id = await store.save_upload(_UploadFile([b"hello ", b"world"]), "local", ctx)
 
     assert (tmp_path / temp_file_id).read_bytes() == b"hello world"
     assert (tmp_path / f"{temp_file_id}.ov_upload.meta").is_file()
@@ -123,7 +124,8 @@ async def test_resolve_local_offloads_filesystem_validation(
     monkeypatch.setattr(temp_upload_store.asyncio, "to_thread", recording_to_thread)
 
     store = temp_upload_store.TempUploadStore(SimpleNamespace(temp_upload=SimpleNamespace()))
-    resolved = await store.resolve_for_consume("upload.md", object())
+    ctx = RequestContext(UserIdentifier("account-a", "alice"), Role.ADMIN)
+    resolved = await store.resolve_for_consume("upload.md", ctx)
 
     assert resolved.local_path == str(uploaded)
     assert "_resolve_local" in calls
@@ -634,12 +636,13 @@ async def test_read_shared_meta_uses_bucket_path_for_new_id(monkeypatch, tmp_pat
 async def test_read_shared_meta_uses_flat_path_for_legacy_id(monkeypatch, tmp_path):
     viking_fs = local_viking_fs(tmp_path / "agfs")
     monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: viking_fs)
-    ctx = RequestContext(user=UserIdentifier("account-a", "alice"), role=Role.ROOT)
+    ctx = RequestContext(user=UserIdentifier("account-a", "alice"), role=Role.ADMIN)
+    internal_ctx = temp_upload_store.TempUploadStore._internal_ctx(ctx)
     stored_id = _make_upload_id(time.time())
     upload_id = f"shared_{stored_id}"
     directory = f"viking://upload/{stored_id}"
     content = b"legacy content"
-    await viking_fs.write_file_bytes(f"{directory}/content", content, ctx=ctx)
+    await viking_fs.write_file_bytes(f"{directory}/content", content, ctx=internal_ctx)
     await viking_fs.write_file(
         f"{directory}/meta",
         json.dumps(
@@ -653,7 +656,7 @@ async def test_read_shared_meta_uses_flat_path_for_legacy_id(monkeypatch, tmp_pa
                 "file_ext": ".md",
             }
         ),
-        ctx=ctx,
+        ctx=internal_ctx,
     )
     reader = AsyncMock(wraps=viking_fs.read_file)
     monkeypatch.setattr(viking_fs, "read_file", reader)
@@ -664,6 +667,6 @@ async def test_read_shared_meta_uses_flat_path_for_legacy_id(monkeypatch, tmp_pa
     try:
         assert resolved.original_filename == "legacy.md"
         assert Path(resolved.local_path).read_bytes() == content
-        reader.assert_awaited_once_with(f"{directory}/meta", ctx=ctx)
+        reader.assert_awaited_once_with(f"{directory}/meta", ctx=internal_ctx)
     finally:
         await resolved.cleanup()

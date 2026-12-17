@@ -96,12 +96,16 @@ fn stored_entry<'a>(
 impl HttpClient {
     pub async fn restore_full_dump(&self, source: &str) -> Result<Value> {
         let source_path = Path::new(source);
-        let mut body = json!({"full": true});
+        let mut body = json!({});
         if source_path.is_dir()
             || source_path.file_name().and_then(|name| name.to_str()) == Some(MANIFEST)
         {
-            self.upload_pack_input(source_path, false, false, &mut body)
-                .await?;
+            let (manifest, parts) = Self::detect_full_pack_bundle(source_path)?;
+            let mut uploads = Vec::with_capacity(parts.len() + 1);
+            for path in std::iter::once(&manifest).chain(&parts) {
+                uploads.push(self.upload_pack_file(path, false, false).await?);
+            }
+            Self::set_pack_bundle_uploads(&mut body, uploads)?;
         } else {
             let mut archive = ZipArchive::new(File::open(source)?)?;
             let entries = archive_inventory(&mut archive)?;
@@ -119,14 +123,14 @@ impl HttpClient {
                     }
                 }
                 uploads.push(
-                    self.upload_pack_file(&part, false, false, Some("full_dump"))
+                    self.upload_pack_file(&part, false, false)
                         .await?,
                 );
             }
             Self::set_pack_bundle_uploads(&mut body, uploads)?;
         }
         self.post_pack_operation(
-            "/api/v1/pack/restore",
+            "/api/v1/admin/full-restore",
             body,
             false,
             false,

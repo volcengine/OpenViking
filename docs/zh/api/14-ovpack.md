@@ -19,13 +19,13 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 
 | 方法 | 路径 | 输入或返回 |
 |---|---|---|
-| POST | `/api/v1/pack/backup` | JSON `{"full":true,"wait":false,"max_part_size":268435456}`；固定包含向量 |
+| POST | `/api/v1/admin/full-backup` | JSON `{"wait":false,"max_part_size":268435456}`；固定包含向量 |
 | GET | `/api/v1/tasks/{task_id}` | 任务状态；备份成功返回 `result.download_path`，恢复成功返回 `result.restored=true` |
 | GET | `/api/v1/pack/download/{task_id}` | 普通分片和全量备份均返回 `result.files`，包含 `path`、`size`、`sha256` 和 `download_path`；普通单文件备份仍返回文件内容 |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | 普通 `manifest.json` 或全量 `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载清单之外的一个文件，编号从 1 开始 |
-| POST | `/api/v1/resources/temp_upload` | Multipart `file`、`upload_mode=shared`、`purpose=full_dump`，返回 `result.temp_file_id` |
-| POST | `/api/v1/pack/restore` | JSON `{"full":true,"wait":false,"manifest_temp_file_id":"shared_…","part_temp_file_ids":["shared_…",…]}` |
+| POST | `/api/v1/resources/temp_upload` | Multipart `file`、`upload_mode=shared`，返回 `result.temp_file_id` |
+| POST | `/api/v1/admin/full-restore` | JSON `{"wait":false,"manifest_temp_file_id":"shared_…","part_temp_file_ids":["shared_…",…]}` |
 
 全量恢复以 `full-dump.json` 为清单，其余上传 ID 按文件相对路径的 ASCII 升序排列；
 服务端根据清单确定路径并检查文件数量。两种恢复均须先上传全部文件再提交。

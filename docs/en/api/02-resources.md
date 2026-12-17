@@ -765,7 +765,10 @@ This endpoint uploads a local file into temporary server-managed storage and ret
 | file | UploadFile | Yes | - | Uploaded file (multipart/form-data) |
 | telemetry | bool | No | False | Whether to return telemetry data |
 | upload_mode | string | No | `"local"` | Temporary upload mode. `local` keeps the existing single-node behavior. `shared` uploads to shared temporary storage for distributed deployments. |
-| purpose | string | No | - | `full_dump` reserves the upload for a full restore; requires ROOT and explicit `upload_mode=shared`. |
+
+ROOT uploads require `upload_mode=shared` (or a shared server default).
+Only the ROOT uploader can consume them through full restore; ordinary callers
+cannot use ROOT uploads.
 
 Notes:
 

@@ -22,13 +22,13 @@ rejected with HTTP 400; `wait=false` and `include_vectors=true` are accepted.
 
 | Method | Path | Input or result |
 |---|---|---|
-| POST | `/api/v1/pack/backup` | JSON `{"full":true,"wait":false,"max_part_size":268435456}`; always includes vectors |
+| POST | `/api/v1/admin/full-backup` | JSON `{"wait":false,"max_part_size":268435456}`; always includes vectors |
 | GET | `/api/v1/tasks/{task_id}` | Status; a successful backup returns `result.download_path`, and a successful restore returns `result.restored=true` |
 | GET | `/api/v1/pack/download/{task_id}` | For account bundles and full dumps, `result.files`: ordered entries with `path`, `size`, `sha256`, `download_path`; single-file account backups retain their byte response |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | The account `manifest.json` or full `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | One file after the manifest, numbered from 1 |
-| POST | `/api/v1/resources/temp_upload` | Multipart `file`, `upload_mode=shared`, `purpose=full_dump`; keep `result.temp_file_id` |
-| POST | `/api/v1/pack/restore` | JSON `{"full":true,"wait":false,"manifest_temp_file_id":"shared_…","part_temp_file_ids":["shared_…",…]}` |
+| POST | `/api/v1/resources/temp_upload` | Multipart `file`, `upload_mode=shared`; keep `result.temp_file_id` |
+| POST | `/api/v1/admin/full-restore` | JSON `{"wait":false,"manifest_temp_file_id":"shared_…","part_temp_file_ids":["shared_…",…]}` |
 
 For full restore, upload `full-dump.json` as the manifest and order all other
 upload IDs by their relative paths in ascending ASCII order. The server derives

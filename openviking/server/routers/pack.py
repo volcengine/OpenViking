@@ -34,6 +34,7 @@ from openviking_cli.exceptions import (
 )
 
 router = APIRouter(prefix="/api/v1/pack", tags=["pack"])
+full_router = APIRouter(prefix="/api/v1/admin", tags=["pack"])
 
 
 class ExportRequest(BaseModel):
@@ -52,10 +53,23 @@ class BackupRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    full: bool = False
     include_vectors: bool = False
     wait: bool = True
     max_part_size: Optional[int] = None
+
+
+class FullBackupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_part_size: Optional[int] = None
+    wait: bool = False
+    include_vectors: bool = True
+
+
+class FullRestoreRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    manifest_temp_file_id: str
+    part_temp_file_ids: list[str]
+    wait: bool = False
 
 
 class ImportRequest(BaseModel):
@@ -81,7 +95,6 @@ class RestoreRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    full: bool = False
     temp_file_id: Optional[str] = None
     manifest_temp_file_id: Optional[str] = None
     part_temp_file_ids: Optional[list[str]] = None
@@ -207,23 +220,6 @@ async def backup_ovpack(
 ):
     """Back up the current account as a single .ovpack stream or multi-part OVPack bundle."""
     service = get_service()
-    if body is not None and body.full:
-        if ctx.role != Role.ROOT:
-            raise PermissionDeniedError("Full dump requires ROOT")
-        if "wait" in body.model_fields_set and body.wait:
-            raise InvalidArgumentError("Full backup is asynchronous; wait must be false.")
-        if "include_vectors" in body.model_fields_set and not body.include_vectors:
-            raise InvalidArgumentError(
-                "Full backup always includes vectors; include_vectors must be true."
-            )
-        result = await service.pack_tasks.submit(
-            "backup_full", {"max_part_size": body.max_part_size}, ctx
-        )
-        return FastAPIResponse(
-            Response(status="ok", result=result).model_dump_json(),
-            status_code=202,
-            media_type="application/json",
-        )
     await _require_single_admin_account(request, ctx)
     include_vectors = bool(body.include_vectors) if body is not None else False
     wait = body.wait if body is not None else True
@@ -340,36 +336,10 @@ async def restore_ovpack(
 ):
     """Restore single backup .ovpack file or multi-part backup OVPack bundle."""
     service = get_service()
-    if body.full:
-        if ctx.role != Role.ROOT:
-            raise PermissionDeniedError("Full dump requires ROOT")
-        if "wait" in body.model_fields_set and body.wait:
-            raise InvalidArgumentError("Full restore is asynchronous; wait=true is not supported")
-        if body.on_conflict is not None or body.vector_mode is not None:
-            raise InvalidArgumentError("Full restore does not support on_conflict or vector_mode")
-        if (
-            body.temp_file_id is not None
-            or body.manifest_temp_file_id is None
-            or body.part_temp_file_ids is None
-            or not body.manifest_temp_file_id.strip()
-            or any(not item.strip() for item in body.part_temp_file_ids)
-        ):
-            raise InvalidArgumentError(
-                "Full restore requires manifest_temp_file_id and part_temp_file_ids"
-            )
-        result = await service.pack_tasks.submit_full_restore(
-            body.manifest_temp_file_id, body.part_temp_file_ids, ctx
-        )
-        return FastAPIResponse(
-            Response(status="ok", result=result).model_dump_json(),
-            status_code=202,
-            media_type="application/json",
-        )
     await _require_single_admin_account(request, ctx)
     is_bundle = _validate_pack_upload_input(body)
     if not body.wait:
         args = body.model_dump(exclude={"wait"}, exclude_none=True)
-        args.pop("full", None)
         args["backup_type"] = "data"
         result = await service.pack_tasks.submit("restore", args, ctx)
         return Response(status="ok", result=result)
@@ -462,4 +432,53 @@ async def download_ovpack_part(
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
             "Content-Length": str(size),
         },
+    )
+
+
+@full_router.post("/full-backup")
+@require_auth_role(Role.ROOT)
+async def backup_full_dump(
+    request: Request,
+    body: FullBackupRequest,
+    ctx: RequestContext = Depends(get_request_context),
+):
+    service = get_service()
+    if body.wait:
+        raise InvalidArgumentError("Full backup is asynchronous; wait must be false.")
+    if not body.include_vectors:
+        raise InvalidArgumentError(
+            "Full backup always includes vectors; include_vectors must be true."
+        )
+    result = await service.pack_tasks.submit(
+        "backup_full", {"max_part_size": body.max_part_size}, ctx
+    )
+    return FastAPIResponse(
+        Response(status="ok", result=result).model_dump_json(),
+        status_code=202,
+        media_type="application/json",
+    )
+
+
+@full_router.post("/full-restore")
+@require_auth_role(Role.ROOT)
+async def restore_full_dump(
+    request: Request,
+    body: FullRestoreRequest,
+    ctx: RequestContext = Depends(get_request_context),
+):
+    if body.wait:
+        raise InvalidArgumentError("Full restore is asynchronous; wait=true is not supported")
+    if not body.manifest_temp_file_id.strip() or any(
+        not item.strip() for item in body.part_temp_file_ids
+    ):
+        raise InvalidArgumentError(
+            "Full restore requires manifest_temp_file_id and part_temp_file_ids"
+        )
+    result = await get_service().pack_tasks.submit_full_restore(
+        body.manifest_temp_file_id, body.part_temp_file_ids, ctx
+    )
+    return FastAPIResponse(
+        Response(status="ok", result=result).model_dump_json(),
+        status_code=202,
+        media_type="application/json",
     )

@@ -2126,11 +2126,11 @@ impl HttpClient {
     }
 
     pub async fn backup_full_dump(&self, max_part_size: Option<u64>) -> Result<Value> {
-        let mut body = json!({"full": true, "wait": false});
+        let mut body = json!({"wait": false});
         if let Some(size) = max_part_size {
             body["max_part_size"] = json!(size);
         }
-        self.post("/api/v1/pack/backup", &body).await
+        self.post("/api/v1/admin/full-backup", &body).await
     }
 
     fn detect_pack_bundle(path: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
@@ -2189,20 +2189,15 @@ impl HttpClient {
         show_progress: bool,
         body: &mut Value,
     ) -> Result<()> {
-        let purpose = (body["full"] == true).then_some("full_dump");
-        let bundle = if purpose.is_some() {
-            Some(Self::detect_full_pack_bundle(path)?)
-        } else {
-            Self::detect_pack_bundle(path)?
-        };
+        let bundle = Self::detect_pack_bundle(path)?;
         if let Some((manifest_path, part_paths)) = bundle {
             let mut uploads = Vec::with_capacity(part_paths.len() + 1);
             for path in std::iter::once(&manifest_path).chain(&part_paths) {
-                uploads.push(self.upload_pack_file(path, wait, show_progress, purpose).await?);
+                uploads.push(self.upload_pack_file(path, wait, show_progress).await?);
             }
             return Self::set_pack_bundle_uploads(body, uploads);
         }
-        let temp_file_id = self.upload_pack_file(path, wait, show_progress, purpose).await?;
+        let temp_file_id = self.upload_pack_file(path, wait, show_progress).await?;
         body["temp_file_id"] = json!(temp_file_id);
         Ok(())
     }
@@ -2272,7 +2267,6 @@ impl HttpClient {
         path: &Path,
         wait: bool,
         show_progress: bool,
-        purpose: Option<&str>,
     ) -> Result<String> {
         if !path.exists() {
             return Err(Error::Client(format!(
@@ -2289,16 +2283,6 @@ impl HttpClient {
         } else {
             self.create_uploader().with_upload_mode(Some("shared".into()))
         };
-        if let Some(purpose) = purpose {
-            let result = uploader.upload_file(
-                path,
-                "/api/v1/resources/temp_upload",
-                &[("upload_mode", "shared"), ("purpose", purpose)],
-                self.timeout.max(TimeoutConfig::for_upload().calculate(path)?),
-            ).await?;
-            return result["temp_file_id"].as_str().map(str::to_owned)
-                .ok_or_else(|| Error::Parse("Missing temp_file_id in response".into()));
-        }
         if show_progress {
             uploader.upload_temp_file_with_progress(path, false).await
         } else {
@@ -2998,9 +2982,9 @@ mod tests {
             let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
             client.backup_full_dump(max_part_size).await.unwrap();
             let request = request_rx.await.unwrap();
-            assert!(request.starts_with("POST /api/v1/pack/backup HTTP/1.1\r\n"));
+            assert!(request.starts_with("POST /api/v1/admin/full-backup HTTP/1.1\r\n"));
             let (_, body) = request.split_once("\r\n\r\n").unwrap();
-            let mut expected = json!({"full": true, "wait": false});
+            let mut expected = json!({"wait": false});
             if let Some(size) = max_part_size {
                 expected["max_part_size"] = json!(size);
             }
@@ -3616,6 +3600,7 @@ mod tests {
     async fn full_restore_uploads_zip_directory_and_manifest_without_polling() {
         use std::io::Write;
         use std::time::Duration;
+        use tokio::io::{AsyncBufReadExt, BufReader};
         for mode in ["zip", "directory", "manifest"] {
             let directory = tempfile::tempdir().unwrap();
             let name = "accounts/acme/data/part-0001.ovpack";
@@ -3642,11 +3627,53 @@ mod tests {
                 "manifest" => dump.join("full-dump.json"),
                 _ => dump,
             };
-            let (url, server) = spawn_pack_download_server(vec![
+            let responses = vec![
                 (br#"{"status":"ok","result":{"temp_file_id":"shared_manifest"}}"#.to_vec(), Duration::ZERO),
                 (br#"{"status":"ok","result":{"temp_file_id":"shared_part"}}"#.to_vec(), Duration::ZERO),
                 (br#"{"status":"ok","result":{"task_id":"restore","status":"accepted"}}"#.to_vec(), Duration::ZERO),
-            ]).await;
+            ];
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move {
+                for (index, (response, _)) in responses.into_iter().enumerate() {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    let mut reader = BufReader::new(&mut socket);
+                    let mut headers = String::new();
+                    let mut size = 0;
+                    loop {
+                        let mut line = String::new();
+                        assert!(reader.read_line(&mut line).await.unwrap() > 0);
+                        if line == "\r\n" {
+                            break;
+                        }
+                        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                            size = value.trim().parse::<usize>().unwrap();
+                        }
+                        headers.push_str(&line);
+                    }
+                    let mut body = vec![0; size];
+                    reader.read_exact(&mut body).await.unwrap();
+                    drop(reader);
+                    if index < 2 {
+                        assert!(headers.starts_with("POST /api/v1/resources/temp_upload "));
+                        let multipart = String::from_utf8(body).unwrap();
+                        assert!(multipart.contains("name=\"upload_mode\"\r\n\r\nshared"));
+                        assert!(!multipart.contains("name=\"purpose\""));
+                    } else {
+                        assert!(headers.starts_with("POST /api/v1/admin/full-restore "));
+                        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                        assert_eq!(body["manifest_temp_file_id"], "shared_manifest");
+                        assert_eq!(body["part_temp_file_ids"], json!(["shared_part"]));
+                        assert!(body.get("full").is_none());
+                    }
+                    let headers = format!(
+                        "HTTP/1.1 202 Accepted\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        response.len()
+                    );
+                    socket.write_all(headers.as_bytes()).await.unwrap();
+                    socket.write_all(&response).await.unwrap();
+                }
+            });
             let client = HttpClient::new(url, None, None, None, None, 5.0, false, None);
             let result = client.restore_full_dump(source.to_str().unwrap()).await.unwrap();
             assert_eq!(result["task_id"], "restore");

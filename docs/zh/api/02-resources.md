@@ -755,7 +755,9 @@ task_id      uuid-xxx
 | file | UploadFile | 是 | - | 上传的文件（multipart/form-data） |
 | telemetry | bool | 否 | False | 是否返回遥测数据 |
 | upload_mode | string | 否 | `"local"` | 临时上传模式。`local` 保持现有单机行为；`shared` 将文件上传到共享临时存储，适用于分布式部署。 |
-| purpose | string | 否 | - | `full_dump` 将上传文件限定用于全量恢复；要求 ROOT 和显式 `upload_mode=shared`。 |
+
+ROOT 上传要求 `upload_mode=shared`，或服务端默认使用 shared。
+ROOT 上传仅供原上传者进行全量恢复，普通调用者不能消费。
 
 说明：
 

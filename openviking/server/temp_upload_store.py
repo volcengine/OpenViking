@@ -280,15 +280,13 @@ class TempUploadStore:
         upload_file: Any,
         upload_mode: str,
         ctx: RequestContext,
-        *,
-        purpose: str | None = None,
     ) -> str:
-        if purpose and (purpose != "full_dump" or upload_mode != "shared" or ctx.role != Role.ROOT):
-            raise PermissionDeniedError("A full dump upload requires ROOT and shared storage.")
+        if ctx.role == Role.ROOT and upload_mode != "shared":
+            raise PermissionDeniedError("ROOT uploads require shared storage.")
         if upload_mode == "local":
             return await self._save_local(upload_file)
         if upload_mode == "shared":
-            return await self._save_shared(upload_file, ctx, purpose=purpose)
+            return await self._save_shared(upload_file, ctx)
         raise InvalidArgumentError("upload_mode must be 'local' or 'shared'.")
 
     async def resolve_for_consume(
@@ -296,19 +294,14 @@ class TempUploadStore:
         temp_file_id: str,
         ctx: RequestContext,
         *,
-        purpose: str | None = None,
         _shared_meta: dict[str, Any] | None = None,
     ) -> ResolvedTempUpload:
         shared_id = _parse_shared_temp_file_id(temp_file_id)
         if shared_id is None:
-            if purpose:
-                raise PermissionDeniedError("A dedicated shared upload is required.")
+            if ctx.role == Role.ROOT:
+                raise PermissionDeniedError("ROOT consumption requires shared storage.")
             return await asyncio.to_thread(self._resolve_local, temp_file_id)
-        if purpose:
-            return await self._resolve_shared(
-                temp_file_id, shared_id, ctx, purpose=purpose, _shared_meta=_shared_meta
-            )
-        return await self._resolve_shared(temp_file_id, shared_id, ctx)
+        return await self._resolve_shared(temp_file_id, shared_id, ctx, _shared_meta=_shared_meta)
 
     async def resolve_shared_reference(
         self,
@@ -352,7 +345,6 @@ class TempUploadStore:
         temp_file_ids: Sequence[str],
         ctx: RequestContext,
         *,
-        purpose: str | None = None,
         check_sizes: Callable[[dict[str, int]], None] | None = None,
     ):
         """Serialize task admission with expiration for one or more shared uploads."""
@@ -391,8 +383,8 @@ class TempUploadStore:
                 sizes = {}
                 for temp_file_id in temp_file_ids:
                     metadata_reads += 1
-                    if purpose:
-                        sizes[temp_file_id] = await self.full_dump_upload_size(
+                    if check_sizes is not None:
+                        sizes[temp_file_id] = await self.shared_upload_size(
                             temp_file_id, ctx, check_expiry=True
                         )
                     else:
@@ -404,10 +396,9 @@ class TempUploadStore:
         finally:
             finished = time.monotonic()
             logger.info(
-                "Pack upload admission account=%s purpose=%s file_count=%d directory_count=%d "
+                "Pack upload admission account=%s file_count=%d directory_count=%d "
                 "acquired_count=%d metadata_reads=%d acquire_ms=%.1f hold_ms=%.1f outcome=%s",
                 ctx.account_id,
-                purpose or "ordinary",
                 len(temp_file_ids),
                 len(sorted_uris),
                 len(leases),
@@ -417,13 +408,13 @@ class TempUploadStore:
                 outcome,
             )
 
-    async def full_dump_upload_size(
+    async def shared_upload_size(
         self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
     ) -> int:
-        meta = await self.full_dump_upload_metadata(temp_file_id, ctx, check_expiry=check_expiry)
+        meta = await self.shared_upload_metadata(temp_file_id, ctx, check_expiry=check_expiry)
         return meta["size"]
 
-    async def full_dump_upload_metadata(
+    async def shared_upload_metadata(
         self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
     ) -> dict[str, Any]:
         """读取并校验元信息，仅供本次消费复用，不跨任务缓存。"""
@@ -431,7 +422,7 @@ class TempUploadStore:
         if upload_id is None:
             raise PermissionDeniedError("A dedicated shared upload is required.")
         meta = await self._read_shared_meta(upload_id, ctx)
-        self._validate_shared_meta(meta, temp_file_id, ctx, purpose="full_dump")
+        self._validate_shared_meta(meta, temp_file_id, ctx)
         created_at = meta.get("created_at")
         ttl = self.temp_cfg.ttl_seconds
         if check_expiry and (
@@ -509,9 +500,7 @@ class TempUploadStore:
 
         return temp_filename
 
-    async def _save_shared(
-        self, upload_file: Any, ctx: RequestContext, *, purpose: str | None = None
-    ) -> str:
+    async def _save_shared(self, upload_file: Any, ctx: RequestContext) -> str:
         temp_path, total_size = await _stream_upload_to_local_temp(
             upload_file, self.temp_cfg.shared_max_size_bytes
         )
@@ -533,9 +522,8 @@ class TempUploadStore:
             "size": total_size,
             "storage_uri": content_uri,
         }
-        if purpose:
-            meta["purpose"] = purpose
-            meta["created_at"] = time.time()
+        meta["role"] = str(ctx.role)
+        meta["created_at"] = time.time()
 
         try:
             chunk_count = await write_shared_upload_from_file(
@@ -712,7 +700,6 @@ class TempUploadStore:
         upload_id: str,
         ctx: RequestContext,
         *,
-        purpose: str | None = None,
         _shared_meta: dict[str, Any] | None = None,
     ) -> ResolvedTempUpload:
         meta = (
@@ -720,7 +707,7 @@ class TempUploadStore:
             if _shared_meta is not None
             else await self._read_shared_meta(upload_id, ctx)
         )
-        self._validate_shared_meta(meta, temp_file_id, ctx, purpose=purpose)
+        self._validate_shared_meta(meta, temp_file_id, ctx)
 
         content_uri = meta["storage_uri"]
         chunk_count = self._shared_chunk_count(meta)
@@ -793,17 +780,16 @@ class TempUploadStore:
         meta: dict[str, Any],
         temp_file_id: str,
         ctx: RequestContext,
-        *,
-        purpose: str | None = None,
     ) -> None:
         if meta.get("temp_file_id") != temp_file_id:
             raise PermissionDeniedError("Invalid temp_file_id.")
         if meta.get("account") != ctx.account_id:
             raise PermissionDeniedError("Temporary upload does not belong to current account.")
-        if meta.get("purpose") != purpose or (
-            purpose and (ctx.role != Role.ROOT or meta.get("user") != ctx.user.user_id)
+        root_upload = meta.get("role") == Role.ROOT
+        if root_upload != (ctx.role == Role.ROOT) or (
+            root_upload and meta.get("user") != ctx.user.user_id
         ):
-            raise PermissionDeniedError("Temporary upload has the wrong owner or purpose.")
+            raise PermissionDeniedError("Temporary upload has the wrong owner or role.")
 
     async def _cleanup_shared_uploads(
         self, ctx: RequestContext
