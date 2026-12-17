@@ -2460,40 +2460,6 @@ prefix；加密模式可为同一列表工作流解密展示 key。`credential_s
 查询密钥也应保持稳定，直到全部凭证完成迁移或轮换。转换旧哈希 material 会改变
 指纹，使由该指纹授权的 OAuth token 失效。
 
-如果 Account、Task/Work、Watch 和 Compile 目前都用 File，可以把四处后端配置合并为一个入口。保留原来的 `storage.workspace`、`service_name` 和加密设置。
-
-```json
-{
-  "storage": {
-    "meta_store": {"provider": "file"}
-  }
-}
-```
-
-File 使用原有 AGFS 文件，不需要 `params`，也不会迁移数据。账号策略仍可放在
-`server.account_store.bootstrap_default_account` 和 `server.account_store.params`
-中的 `read_only`、`watch_enabled`、`watch_interval_seconds`。
-
-**升级前先确认 Task 的实际后端。** 未选择后端时，Task 仍根据历史任务目录自动选择 File 或 SQLite。
-显式选择 `file` 会固定四类存储为 File。如果 Task 已在使用 SQLite，直接切到 File 会看不到原任务。
-混合部署请暂时沿用原配置。
-
-`server.account_store.provider`、`storage.task_store`、`storage.watch_store` 和
-`storage.compile_store` 本版仍生效，启动时输出弃用告警，计划下一版本移除。
-不要把独立后端选择与 `storage.meta_store` 同时配置。
-
-迁移本地 File 数据到 SQLite 时，先停止所有写入并备份工作目录。
-用下文的 SQLite 配置准备一份独立的 `sqlite.conf`，显式指定原 `storage.workspace`，
-保留原 `service_name` 和源文件解密设置。在仓库根目录执行预检查。
-
-```bash
-python -m scripts.maintenance.meta_store.migrate_file_to_sqlite --config sqlite.conf
-```
-
-核对四类记录数后，在同一命令后加 `--execute`。迁移成功后再启用新配置。
-迁移工具保留源文件，遇到目标数据冲突会停止。详见仓库中的
-`scripts/maintenance/meta_store/README.md`。
-
 HTTP 模式下，Task、Watch、Compile 和 Account 统一配置：
 
 ```json
@@ -2554,6 +2520,19 @@ Account 保持默认哈希存储。`busy_timeout_ms` 可选，须为正整数，
 沿用原路径、Watch 密钥和 `service_name`。不要同时配置各 Store 后端；账号策略保留
 `server.account_store.bootstrap_default_account`，不支持 `read_only: true`。
 此模式用于单机单服务实例，数据库应放在本地磁盘。
+
+迁移本地 File 数据到 SQLite 时，先停止所有写入并备份工作目录。
+用上文的 SQLite 配置准备一份独立的 `sqlite.conf`，显式指定原 `storage.workspace`，
+保留原 `service_name` 和源文件解密设置。在仓库根目录执行预检查。
+
+```bash
+python -m scripts.maintenance.meta_store.migrate_file_to_sqlite --config sqlite.conf
+```
+
+核对四类记录数后，在同一命令后加 `--execute`。迁移成功后再启用新配置。
+迁移工具保留源文件，遇到目标数据冲突会停止。仅存有 Argon2 API Key 哈希时无法直接转换，
+预检查会停止且不发布数据库。详见仓库中的
+`scripts/maintenance/meta_store/README.md`。
 
 安装 MySQL extra 后，通过顶层 `service_name` 配置部署名称。该值会写入每张
 Account Store 表的 `service_name` 列，并在多个 OpenViking 集群共用一个数据库时
