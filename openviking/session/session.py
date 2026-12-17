@@ -126,6 +126,10 @@ _AGENT_TRAINING_REQUIRED_MEMORY_TYPES = frozenset({"experiences"})
 _SESSION_PHASE1_LOCK_TIMEOUT_SECONDS = 30.0
 
 
+class _ArchiveFinalizationError(Exception):
+    """Phase 2 result is durable; only the archive completion marker is missing."""
+
+
 def _load_render_prompt() -> Callable[..., str]:
     from openviking.prompts import render_prompt
 
@@ -2391,7 +2395,7 @@ class Session:
 
     async def resume_queued_commit(self, msg: "SessionCommitMsg") -> bool:
         """Run one durable Phase 2 job from its archived messages."""
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task_tracker import TaskStatus, get_task_tracker
 
         tracker = get_task_tracker()
         task = await tracker.create(
@@ -2415,13 +2419,23 @@ class Session:
             )
             return True
 
+        result = task.result if isinstance(task.result, dict) else None
+        phase2_result_saved = (
+            task.status in (TaskStatus.RUNNING, TaskStatus.COMPLETED)
+            and not task.error
+            and result is not None
+            and result.get("archive_uri") == msg.archive_uri
+            and result.get("session_id", self.session_id) == self.session_id
+        )
+
         try:
             await self._viking_fs.read_file(f"{msg.archive_uri}/.done", ctx=self.ctx)
         except Exception as exc:
             if not _is_storage_not_found(exc):
                 raise
         else:
-            if task.status.value == "completed":
+            # The marker can survive an interruption before queue Work settles.
+            if task.status is TaskStatus.COMPLETED or phase2_result_saved:
                 return True
             await tracker.complete(
                 msg.task_id,
@@ -2445,6 +2459,29 @@ class Session:
                 account_id=self.ctx.account_id,
                 user_id=self.ctx.user.user_id,
             )
+            return True
+
+        if phase2_result_saved:
+            # The result is already durable. The task may still be running
+            # while QueueFS Work is open, so finish the missing marker from
+            # the saved result without re-running Phase 2 or overwriting it.
+            try:
+                archive_messages = await self._archives.read_messages(msg.archive_uri)
+                if not archive_messages:
+                    raise ValueError("session commit archive has no messages")
+                await self._finalize_completed_archive(
+                    archive_uri=msg.archive_uri,
+                    messages=archive_messages,
+                    memory_policy=msg.memory_policy,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "session commit archive finalization will retry session_hash=%s error_type=%s",
+                    short_hash(str(self.session_id)),
+                    type(exc).__name__,
+                    extra={"retryable": True, "error_type": type(exc).__name__},
+                )
+                return False
             return True
 
         if not await self._ensure_phase1_ready(msg.archive_uri):
@@ -2522,23 +2559,28 @@ class Session:
         if user_config_error is not None:
             user_config_error = str(user_config_error)
 
-        await self._run_memory_extraction(
-            task_id=msg.task_id,
-            archive_uri=msg.archive_uri,
-            messages=archive_messages,
-            first_message_id=archive_messages[0].id,
-            last_message_id=archive_messages[-1].id,
-            memory_policy=msg.memory_policy,
-            agent_evolution_enabled=agent_evolution_enabled,
-            agent_memory_skip_reason=agent_memory_skip_reason,
-            user_config_error=user_config_error,
-            record_auto_commit_success=msg.record_auto_commit_success,
-            event_search_tags=list(msg.event_search_tags or []),
-            auto_commit_policy=msg.auto_commit_policy,
-            session_window_context=msg.session_window_context,
-            summary_token_ratio=msg.summary_token_ratio,
-            reasoning_effort=msg.reasoning_effort,
-        )
+        try:
+            await self._run_memory_extraction(
+                task_id=msg.task_id,
+                archive_uri=msg.archive_uri,
+                messages=archive_messages,
+                first_message_id=archive_messages[0].id,
+                last_message_id=archive_messages[-1].id,
+                memory_policy=msg.memory_policy,
+                agent_evolution_enabled=agent_evolution_enabled,
+                agent_memory_skip_reason=agent_memory_skip_reason,
+                user_config_error=user_config_error,
+                record_auto_commit_success=msg.record_auto_commit_success,
+                event_search_tags=list(msg.event_search_tags or []),
+                auto_commit_policy=msg.auto_commit_policy,
+                session_window_context=msg.session_window_context,
+                summary_token_ratio=msg.summary_token_ratio,
+                reasoning_effort=msg.reasoning_effort,
+            )
+        except _ArchiveFinalizationError:
+            # The task result is durable; keep the delivery retryable so the
+            # next attempt writes only the missing completion marker.
+            return False
         return True
 
     async def _run_usage_reporting(
@@ -3149,24 +3191,40 @@ class Session:
                 account_id=self.ctx.account_id,
                 user_id=self.ctx.user.user_id,
             )
-            # Write .done last so a recovered queue item can skip completed work.
-            await self._write_done_file(
-                archive_uri,
-                first_message_id,
-                last_message_id,
-                enable_working_memory=enable_working_memory,
-                coverage_start_archive=coverage_start_archive,
-                coverage_end_archive=coverage_end_archive,
-                covered_failed_archives=covered_failed_archives,
-                completed_memory_steps=self._archives.serialize_completed_memory_steps(
-                    completed_memory_steps
-                ),
-            )
+            # Persist the task result before the archive marker (#6153/#6078).
+            # If the marker write fails, keep the delivery retryable: recovery
+            # writes only the missing marker and reuses the persisted result.
+            try:
+                await self._write_done_file(
+                    archive_uri,
+                    first_message_id,
+                    last_message_id,
+                    enable_working_memory=enable_working_memory,
+                    coverage_start_archive=coverage_start_archive,
+                    coverage_end_archive=coverage_end_archive,
+                    covered_failed_archives=covered_failed_archives,
+                    completed_memory_steps=self._archives.serialize_completed_memory_steps(
+                        completed_memory_steps
+                    ),
+                )
+            except Exception as exc:
+                logger.warning(
+                    "session commit archive completion marker write failed; "
+                    "finalization will retry session_hash=%s error_type=%s",
+                    short_hash(str(self.session_id)),
+                    type(exc).__name__,
+                    extra={"retryable": True, "error_type": type(exc).__name__},
+                )
+                raise _ArchiveFinalizationError(
+                    "session commit archive completion marker write failed"
+                ) from exc
 
             logger.debug(
                 "session memory extraction completed session_hash=%s",
                 short_hash(str(self.session_id)),
             )
+        except _ArchiveFinalizationError:
+            raise
         except asyncio.CancelledError:
             telemetry.set_error("session.commit.phase2", "CANCELLED", "session commit cancelled")
             snapshot = telemetry.finish("cancelled")
@@ -3207,6 +3265,37 @@ class Session:
                 type(e).__name__,
                 extra={"error_type": type(e).__name__},
             )
+
+    async def _finalize_completed_archive(
+        self,
+        *,
+        archive_uri: str,
+        messages: List[Message],
+        memory_policy: Optional[Dict[str, Any]],
+    ) -> None:
+        """Write the missing completion marker for a task whose Phase 2 is durable."""
+        (
+            prepared_messages,
+            coverage_start_archive,
+            coverage_end_archive,
+            covered_failed_archives,
+            completed_memory_steps,
+        ) = await self._prepare_phase2_archive_messages(archive_uri, messages)
+        if not prepared_messages:
+            raise ValueError("session commit archive has no messages")
+        effective_policy = MemoryPolicy.from_dict(memory_policy)
+        await self._write_done_file(
+            archive_uri,
+            prepared_messages[0].id,
+            prepared_messages[-1].id,
+            enable_working_memory=effective_policy.enable_working_memory,
+            coverage_start_archive=coverage_start_archive,
+            coverage_end_archive=coverage_end_archive,
+            covered_failed_archives=covered_failed_archives,
+            completed_memory_steps=self._archives.serialize_completed_memory_steps(
+                completed_memory_steps
+            ),
+        )
 
     async def _write_done_file(
         self,
