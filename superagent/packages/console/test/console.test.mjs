@@ -386,6 +386,26 @@ test('console refuses other hosts, other origins, writes and unknown instances',
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
     assert.equal((await fetch(`${server.url}brand/lark.svg`)).status, 200);
+    // Every runtime brand mark registered in console.js is shipped and served cleanly.
+    const consoleSource = fs.readFileSync(new URL('../console/console.js', import.meta.url), 'utf8');
+    const brandMapMatch = consoleSource.match(/const RUNTIME_BRANDS = new Map\(\[([\s\S]*?)\]\);/);
+    assert.ok(brandMapMatch, 'RUNTIME_BRANDS map should be defined in console.js');
+    const runtimeBrands = [...brandMapMatch[1].matchAll(/\['([^']+)',\s*'([^']+)'\]/g)]
+      .map(([, id, asset]) => ({ id, asset }));
+    assert.ok(runtimeBrands.some((entry) => entry.id === 'deerflow' && entry.asset === 'deerflow.svg'),
+      'RUNTIME_BRANDS should register deerflow.svg for deerflow');
+    for (const { id, asset } of runtimeBrands) {
+      const res = await fetch(`${server.url}brand/${asset}`);
+      assert.equal(res.status, 200, `brand/${asset} for runtime ${id} should return 200`);
+      if (asset.endsWith('.svg')) {
+        assert.match(res.headers.get('content-type') || '', /image\/svg\+xml/);
+        const svg = await res.text();
+        assert.ok(svg.includes('<svg'), `brand/${asset} should contain <svg`);
+      } else {
+        assert.match(res.headers.get('content-type') || '', /image\/png/);
+        assert.ok((await res.arrayBuffer()).byteLength > 0, `brand/${asset} should be non-empty`);
+      }
+    }
     // What `curl http://127.0.0.1:3737/ready` probes.
     assert.equal(DEFAULT_CONSOLE_PORT, 3737);
     assert.equal((await get('/ready')).status, 200);

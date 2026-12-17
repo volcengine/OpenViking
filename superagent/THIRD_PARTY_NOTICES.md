@@ -16,5 +16,6 @@ third-party software below. Each part stays under its own license.
 | Claude Code stream-json adapter derived from [ZaynJarvis/zouk-daemon](https://github.com/ZaynJarvis/zouk-daemon) 0.6.0 | source: `packages/daemon/src/runtime/drivers/claude.mjs` | MIT |
 | Listen judge rules adapted from the gate prompt of [ZaynJarvis/zouk-daemon](https://github.com/ZaynJarvis/zouk-daemon) 0.15.0 | source: `packages/daemon/src/listen-judge.mjs` | MIT |
 | Pi ([earendil-works/pi](https://github.com/earendil-works/pi), `@earendil-works/pi-coding-agent`, `pi-ai`) | release: `node_modules/@earendil-works/` | MIT |
+| DeerFlow brand mark derived from [bytedance/deer-flow](https://github.com/bytedance/deer-flow) (`frontend/public/images/deer.svg`) | source: `packages/console/console/brand/deerflow.svg` | MIT |
 
 `npm ls --omit=dev --all` lists the exact npm dependency tree of a checkout.
