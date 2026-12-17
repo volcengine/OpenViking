@@ -3205,6 +3205,14 @@ function openMemoryArchive(kind, title, button) {
 // Fewer pending lines are the few seconds before the next idle sync.
 const SYNC_BACKLOG_ROWS = 100;
 
+function formatOvIdentity(identity) {
+  if (!identity) return null;
+  const user = typeof identity.user === 'string' ? identity.user.trim() : '';
+  const host = typeof identity.host === 'string' ? identity.host.trim() : '';
+  if (user && host) return `${user} @ ${host}`;
+  return user || host || null;
+}
+
 async function renderOpenViking(seq) {
   const data = await api().openviking();
   if (seq !== state.seq) return;
@@ -3213,7 +3221,9 @@ async function renderOpenViking(seq) {
     unreachable: [t("连接失败"), 'bad', t("无法连接 OpenViking 服务，下面是本机留下的记录。")], error: [t("连接异常"), 'warn', t("OpenViking 服务可达，但状态检查失败。")],
     not_configured: [t("未配置"), '', t("这个实例没有可用的 OpenViking 配置。")],
   }[data.state] ?? [t("未知"), '', ''];
-  const { sync, stored, soul } = data;
+  const { sync, stored, soul, identity } = data;
+  const identityLabel = formatOvIdentity(identity);
+  const identityPill = () => (identityLabel ? h('code', { class: 'memory-identity-pill', title: identityLabel }, identityLabel) : null);
   const lastStored = stored ? Math.max(stored.mail?.lastAt ?? 0, stored.meetings?.lastAt ?? 0) : 0;
   const panel = (icon, tone, title, action, ...rows) => {
     const content = rows.flat().filter(Boolean);
@@ -3248,7 +3258,9 @@ async function renderOpenViking(seq) {
     const client = api();
     const content = h('div', { class: 'section' });
     openDrawer(t("人设"), h('div', {}, h('div', { class: 'section' },
-      kv(t("来源"), soulSource()), kv(t("修改生效"), t("新会话或重启后"))), content), button, 'medium');
+      kv(t("来源"), soulSource()),
+      soul.kind !== 'file' && identityLabel ? kv(t("OV 身份"), h('code', { class: 'version-pill' }, identityLabel)) : null,
+      kv(t("修改生效"), t("新会话或重启后"))), content), button, 'medium');
     void loadMemoryDetails(content, client.memorySoul, memoryPreview);
   };
   const archiveRow = (kind, title, unit) => kvRow(title, link(`${count(stored?.[kind]?.count, unit)} ›`,
@@ -3256,7 +3268,9 @@ async function renderOpenViking(seq) {
 
   show(
     pageHead(t("记忆"), [t("{0} 从 OpenViking 取了什么、存了什么", instanceName())],
-      h('span', { class: `chip ${conn[1]}` }, h('span', { class: `dot ${conn[1]}`.trim() }), conn[0])),
+      h('div', { class: 'memory-head-status' },
+        identityPill(),
+        h('span', { class: `chip ${conn[1]}` }, h('span', { class: `dot ${conn[1]}`.trim() }), conn[0]))),
     conn[2] ? h('div', { class: `banner ${conn[1] === 'bad' ? 'bad' : ''}` }, conn[2]) : null,
     backlog,
     h('div', { class: 'memory-cards' },
@@ -3265,8 +3279,11 @@ async function renderOpenViking(seq) {
         archiveRow('meetings', t("会议纪要"), t("篇")), archiveRow('mail', t("邮件"), t("封")),
         kvRow(t("最近归档"), h('span', { class: 'num' }, time(lastStored))),
       ] : h('div', { class: 'panel-body muted' }, t("没有可用的 OpenViking 配置"))),
-      panel(ICON_SPARK, 'orange', t("人设"), link(t("查看人设 ›"), showSoul), kvRow(t("来源"), soulSource()),
-        kvRow(t("状态"), h('span', { class: `chip ${soulStatus === t("可读取") ? 'ok' : ''}` }, soulStatus === t("可读取") ? h('span', { class: 'dot ok' }) : null, soulStatus)), kvRow(t("修改生效"), t("新会话或重启后")))),
+      panel(ICON_SPARK, 'orange', t("人设"), link(t("查看人设 ›"), showSoul),
+        kvRow(t("来源"), soulSource()),
+        soul.kind !== 'file' && identityLabel ? kvRow(t("OV 身份"), identityPill()) : null,
+        kvRow(t("状态"), h('span', { class: `chip ${soulStatus === t("可读取") ? 'ok' : ''}` }, soulStatus === t("可读取") ? h('span', { class: 'dot ok' }) : null, soulStatus)),
+        kvRow(t("修改生效"), t("新会话或重启后")))),
     h('section', { class: 'panel memory-attached', 'aria-labelledby': 'memory-attached-title' },
       h('div', { class: 'memory-attached-head' },
         h('div', { class: 'panel-head-title' },

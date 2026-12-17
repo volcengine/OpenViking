@@ -73,7 +73,7 @@
       "workspace": "/Users/you/Documents/work/research-workspace",
       "ovConfig": "/Users/you/.openviking/ovcli.conf.research",
       "ovAutoRecall": false,
-      "soulUri": "viking://~/memories/research-soul.md",
+      "soulUri": "viking://~/research-SOUL.md",
       "scheduler": "legacy",
       "model": "dsh:deepseek/deepseek-chat",
       "dshHomeMode": "shared",

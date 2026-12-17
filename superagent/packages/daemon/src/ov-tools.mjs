@@ -78,7 +78,8 @@ export function normalizeOVUri(uri) {
 }
 
 // Whether a normalized uri names a file directly under a user root, in either
-// spelling: viking://~/SOUL.md or viking://user/<id>/SOUL.md.
+// spelling: e.g. viking://~/primary-SOUL.md, viking://~/SOUL.md, or
+// viking://user/<id>/primary-SOUL.md.
 export function userRootFile(uri) {
   const parts = String(uri).slice('viking://'.length).split('/');
   return (parts[0] === '~' && parts.length === 2) || (parts[0] === 'user' && parts.length === 3);
@@ -347,9 +348,10 @@ export class OVToolClient {
 
   // One text file, written whole or appended to. A release that refuses
   // `replace` or `append` on a missing file (404) gets `create`. It waits for
-  // the file to be indexed, except a file right at the user root (the soul,
-  // viking://~/SOUL.md): OV summarizes the whole root for it, which outlasts
-  // the request timeout, and the file is readable at once anyway.
+  // the file to be indexed, except any file directly at the user root (such as
+  // viking://~/<instanceId>-SOUL.md or viking://~/SOUL.md): OV summarizes the
+  // whole root for it, which outlasts the request timeout, and the file is
+  // readable at once anyway.
   async write({ uri, content, mode = 'replace' } = {}) {
     const target = normalizeOVUri(uri);
     if (!['replace', 'append'].includes(mode)) throw ovError('invalid_input', 'mode must be replace or append');

@@ -310,6 +310,7 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   writeTestManifest(ctx);
   const jobs = createFakeJobs();
   let soulWritten = null;
+  const soulReads = [];
   let cancelGate = null;
 
   const channelFlows = createChannelFlows({
@@ -360,7 +361,7 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
       }),
     },
     soulTools: {
-      read: async () => '# Existing soul\nHello',
+      read: async (args) => { soulReads.push(args); return '# Existing soul\nHello'; },
       write: async (args) => { soulWritten = args; },
     },
     dshTools: {
@@ -382,11 +383,13 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   assert.equal(JSON.stringify(pre.ovCandidates).includes('secret-never-sent'), false);
   assert.equal(pre.channels.some((c) => c.id === 'email' || c.id === 'dingtalk'), false);
 
-  // Check OV detects legacy 0.5.4 version warning and existing soul
+  // Check OV detects legacy 0.5.4 version warning and existing per-instance soul
   const ov = await client.newInstance.checkOv({ mode: 'candidate', candidateId: pre.ovCandidates[0].id, instanceId: 'work' });
   assert.equal(ov.usable, true);
   assert.equal(ov.legacySoulWarning, true);
+  assert.equal(ov.soulUri, 'viking://~/work-SOUL.md');
   assert.equal(ov.soulExists, true);
+  assert.equal(soulReads.at(-1)?.uri, 'viking://~/work-SOUL.md');
   assert.ok(ov.ovToken);
 
   // Check DSH route verification
@@ -467,10 +470,12 @@ test('new-instance API preflight, check-ov, cancel cleanup, and atomic commit + 
   assert.equal(fs.readFileSync(path.join(workDataDir, 'telegram.sqlite3'), 'utf8'), 'staged-db');
   const listenDoc = JSON.parse(fs.readFileSync(path.join(workDataDir, 'listen.json'), 'utf8'));
   assert.equal(listenDoc['*'], 'all');
+  assert.equal(soulWritten?.uri, 'viking://~/work-SOUL.md');
   assert.ok(soulWritten?.content.includes('Work Bot'));
   const finalManifest = JSON.parse(fs.readFileSync(ctx.configPath, 'utf8'));
   assert.equal(finalManifest.agents.length, 2);
   assert.equal(finalManifest.agents[1].id, 'work');
+  assert.equal(finalManifest.agents[1].soulUri, 'viking://~/work-SOUL.md');
   assert.equal(finalManifest.agents[1].channel, 'telegram');
   assert.equal(finalManifest.agents[1].port, 19955);
   assert.equal(fs.readdirSync(ctx.superagentHome).some((f) => f.startsWith('.staging-')), false);

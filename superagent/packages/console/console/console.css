@@ -5383,6 +5383,8 @@ html, body {
 }
 
 .page-workspace[data-view-page="openviking"] .memory-cards > .panel {
+  display: flex;
+  flex-direction: column;
   border: 0;
   border-radius: 0;
   border-right: 1px solid var(--conv-border-hairline);
@@ -5399,6 +5401,7 @@ html, body {
 }
 
 .page-workspace[data-view-page="openviking"] .memory-card-box {
+  flex: 1;
   margin: 0 14px 14px;
   background: var(--conv-canvas);
   border: 1px solid var(--conv-border-hairline);
@@ -5409,6 +5412,40 @@ html, body {
   border-top-color: var(--conv-border-hairline);
   padding: 8px 12px;
   font-size: 12.5px;
+}
+
+.page-workspace[data-view-page="openviking"] .memory-card-box .list-row > :last-child {
+  min-width: 0;
+  max-width: 72%;
+}
+
+.memory-head-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.memory-identity-pill {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--conv-border-subtle);
+  background: var(--conv-canvas);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.memory-head-status .memory-identity-pill {
+  max-width: min(380px, 60vw);
 }
 
 .page-workspace[data-view-page="openviking"] .memory-link {

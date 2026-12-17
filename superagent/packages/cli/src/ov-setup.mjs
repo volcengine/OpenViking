@@ -392,9 +392,10 @@ export function saveOVConnection(detected, { env = process.env, homeDir = env.HO
 // The instance's soul in OpenViking, read and written with the instance's own
 // identity (its ovConfig). A missing soul reads as empty; a release that
 // refuses `replace` on a missing file (404) gets `create`. The write does not
-// wait for indexing: the file is readable at once, while a file at the user
-// root (viking://~/SOUL.md) makes OV summarize the whole root first, which
-// takes longer than the request timeout.
+// wait for indexing: the file is readable at once, while any file directly at
+// the user root (such as viking://~/<instanceId>-SOUL.md or viking://~/SOUL.md)
+// makes OV summarize the whole root first, which takes longer than the request
+// timeout.
 export async function readOVSoul({ configPath, uri, fetchImpl = globalThis.fetch }) {
   if (isLocalSoul(uri)) {
     try {

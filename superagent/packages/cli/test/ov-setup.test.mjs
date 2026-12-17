@@ -472,7 +472,7 @@ test('setup reads and seeds the soul in OpenViking with the instance identity; a
   const h = fixture(t, []);
   const configPath = path.join(h.home, 'instance.json');
   fs.writeFileSync(configPath, JSON.stringify({ url: remote, api_key: 'test-secret', user: 'bot' }));
-  const uri = 'viking://~/SOUL.md';
+  const uri = 'viking://~/primary-SOUL.md';
   const calls = [];
   const answers = [];
   const fetchImpl = async (url, init) => {

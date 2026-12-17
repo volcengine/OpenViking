@@ -25,6 +25,8 @@ import {
   normalizePolicyText,
   policyHashOf,
   OV_SOUL_URI,
+  defaultSoulCandidates,
+  instanceSoulUri,
   loadSoul,
   rolePresetText,
   rolePrompt,
@@ -479,6 +481,14 @@ describe('the instance role', () => {
     const custom = assembleConversationPolicy({ connectors: ['lark'], soulUri: 'viking://~/memories/team/soul.md' });
     assert.match(custom, /kept in OpenViking at `viking:\/\/~\/memories\/team\/soul\.md`/);
     assert.doesNotMatch(custom, /memories\/soul\.md/);
+    const perInstance = assembleConversationPolicy({ connectors: ['lark'], instanceId: 'wuqi' });
+    assert.match(perInstance, /kept in OpenViking at `viking:\/\/~\/wuqi-SOUL\.md`/);
+    assert.equal(instanceSoulUri('primary'), 'viking://~/primary-SOUL.md');
+    assert.equal(instanceSoulUri('wuqi'), 'viking://~/wuqi-SOUL.md');
+    assert.equal(instanceSoulUri(''), OV_SOUL_URI);
+    assert.equal(instanceSoulUri('../escape'), OV_SOUL_URI);
+    assert.deepEqual(defaultSoulCandidates('wuqi'), ['viking://~/wuqi-SOUL.md', OV_SOUL_URI, LEGACY_OV_SOUL_URI]);
+    assert.deepEqual(defaultSoulCandidates(''), [OV_SOUL_URI, LEGACY_OV_SOUL_URI]);
   });
 });
 
@@ -511,6 +521,53 @@ describe('loading the soul', () => {
     assert.deepEqual(reads, [[OV_SOUL_URI, 0, -1], [LEGACY_OV_SOUL_URI, 0, -1]]);
     assert.equal(config.soulUri, LEGACY_OV_SOUL_URI);
     assert.equal(config.soulText, 'the historical soul');
+  });
+
+  it('falls back in order <instanceId>-SOUL.md -> SOUL.md -> memories/soul.md only when soulUri is omitted', async () => {
+    const reads = [];
+    const files = new Map([
+      [OV_SOUL_URI, '  \n'],
+      [LEGACY_OV_SOUL_URI, 'legacy soul'],
+    ]);
+    const client = {
+      read: async (uri, ...args) => {
+        reads.push([uri, ...args]);
+        if (!files.has(uri)) throw failure(404);
+        return files.get(uri);
+      },
+    };
+    const legacy = { instanceId: 'wuqi', soulUri: 'viking://~/wuqi-SOUL.md', soulUriExplicit: false };
+    assert.equal(await loadSoul(legacy, client), true);
+    assert.deepEqual(reads.splice(0), [
+      ['viking://~/wuqi-SOUL.md', 0, -1],
+      [OV_SOUL_URI, 0, -1],
+      [LEGACY_OV_SOUL_URI, 0, -1],
+    ]);
+    assert.equal(legacy.soulUri, LEGACY_OV_SOUL_URI);
+    assert.equal(legacy.soulText, 'legacy soul');
+
+    // Once the per-instance file appears, a refresh (/new) prefers it over legacy fallbacks.
+    files.set('viking://~/wuqi-SOUL.md', 'wuqi soul');
+    assert.equal(await loadSoul(legacy, client), true);
+    assert.deepEqual(reads.splice(0), [['viking://~/wuqi-SOUL.md', 0, -1]]);
+    assert.equal(legacy.soulUri, 'viking://~/wuqi-SOUL.md');
+    assert.equal(legacy.soulText, 'wuqi soul');
+
+    // An explicitly pinned per-instance soulUri stays isolated and does not fall back to shared SOUL.md.
+    files.delete('viking://~/wuqi-SOUL.md');
+    files.set(OV_SOUL_URI, 'other instance soul');
+    const explicit = { instanceId: 'wuqi', soulUri: 'viking://~/wuqi-SOUL.md', soulUriExplicit: true };
+    assert.equal(await loadSoul(explicit, client), false);
+    assert.deepEqual(reads.splice(0), [['viking://~/wuqi-SOUL.md', 0, -1]]);
+    assert.equal(explicit.soulText, '');
+    assert.equal(explicit.soulMissing, true);
+
+    // Overriding soulUri on a spread config (with inherited soulUriExplicit: false) respects the custom URI.
+    files.set('viking://~/memories/custom-soul.md', 'custom soul');
+    const overridden = { instanceId: 'wuqi', soulUri: 'viking://~/memories/custom-soul.md', soulUriExplicit: false };
+    assert.equal(await loadSoul(overridden, client), true);
+    assert.deepEqual(reads.splice(0), [['viking://~/memories/custom-soul.md', 0, -1]]);
+    assert.equal(overridden.soulText, 'custom soul');
   });
 
   it('retries a failing read, then runs with the pointer alone and no local fallback', async () => {

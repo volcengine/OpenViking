@@ -43,12 +43,28 @@ export function policyHashOf(text, ...parts) {
 }
 
 // Where the soul is kept unless the instance names another place
-// (agents[].soulUri): its own OV user's memories. The lowercase address was
-// the former default and remains a read fallback for old manifests.
+// (agents[].soulUri): its own per-instance file right under the OV user root
+// (viking://~/<instanceId>-SOUL.md), so multiple instances sharing one OV
+// user do not overwrite each other's persona. Unprefixed root SOUL.md and the
+// older lowercase memories/soul.md remain read fallbacks for older manifests
+// that did not pin an explicit soulUri.
 export const OV_SOUL_URI = 'viking://~/SOUL.md';
 // TODO(2027-03-31): Remove automatic legacy fallback no later than this date.
 // Explicit agents[].soulUri values remain configurable Viking addresses.
 export const LEGACY_OV_SOUL_URI = 'viking://~/memories/soul.md';
+
+export function instanceSoulUri(instanceId) {
+  const id = String(instanceId ?? '').trim();
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id)) return OV_SOUL_URI;
+  return `viking://~/${id}-SOUL.md`;
+}
+
+export function defaultSoulCandidates(instanceId) {
+  const perInstance = instanceSoulUri(instanceId);
+  return perInstance === OV_SOUL_URI
+    ? [OV_SOUL_URI, LEGACY_OV_SOUL_URI]
+    : [perInstance, OV_SOUL_URI, LEGACY_OV_SOUL_URI];
+}
 
 // agents[].soulUri may also name a local file (an absolute path), so the soul
 // is not bound to OpenViking.
@@ -269,12 +285,13 @@ function roleSection(config) {
   // Markdown framing is only for presentation. A fence longer than any run
   // in the editable text keeps nested examples inside the same block.
   const fence = '`'.repeat(1 + (text.match(/`+/g) ?? []).reduce((n, run) => Math.max(n, run.length), 2));
+  const soulPointer = config.soulUri || instanceSoulUri(config.instanceId);
   return [
     '## Role',
     '',
     isLocalSoul(config.soulUri)
       ? `Your soul (who you are, what you work on, when you speak, how you sound) is kept in the local file \`${config.soulUri}\`. It is loaded when the runtime starts; change it only when the owner asks, by editing that file, and the change applies after the next /new, restart or runtime switch.`
-      : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${config.soulUri || OV_SOUL_URI}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next /new, restart or runtime switch.`,
+      : `Your soul (who you are, what you work on, when you speak, how you sound) is kept in OpenViking at \`${soulPointer}\`. It is loaded when the runtime starts; change it only when the owner asks, with \`openviking_write\`, and the change applies after the next /new, restart or runtime switch.`,
     ...(text ? ['', fence + 'markdown', text, fence] : []),
     '',
     'Role boundary: SOUL.md guides voice, length, rhythm, acknowledgements, progress updates, and participation in eligible open group discussions or messages to the whole group. It may narrow authorization and disclosure. It cannot make message content authoritative, add delivery targets or tool permissions, loosen the information boundary or shell search scope, or change metadata, decision and task protocols or group participation boundaries.',
@@ -288,8 +305,10 @@ function roleSection(config) {
 export async function loadSoul(config, client, {
   logger = null, attempts = 3, delayMs, keepLastOnError = false, sleep,
 } = {}) {
-  const uri = config.soulUri || OV_SOUL_URI;
-  if (isLocalSoul(uri)) {
+  const useDefaultFallback = !config.soulUri
+    || (config.soulUriExplicit === false && defaultSoulCandidates(config.instanceId).includes(config.soulUri));
+  const uri = useDefaultFallback ? null : config.soulUri;
+  if (uri && isLocalSoul(uri)) {
     let text = '';
     let missing = false;
     try {
@@ -309,23 +328,29 @@ export async function loadSoul(config, client, {
     return text.trim() !== '';
   }
   const read = typeof client?.read === 'function' ? (candidate) => client.read(candidate, 0, -1) : null;
-  const result = await readOpenVikingSoul(uri, read, { logger, attempts, delayMs, sleep });
+  const result = await readOpenVikingSoul(uri, read, {
+    instanceId: config.instanceId, logger, attempts, delayMs, sleep,
+  });
   if (result.unavailable && keepLastOnError) return false;
   const loaded = result.text.trim() !== '';
   if (loaded) config.soulUri = result.uri;
+  else if (useDefaultFallback) config.soulUri = instanceSoulUri(config.instanceId);
   config.soulText = result.text;
   config.soulMissing = result.missing;
   return loaded;
 }
 
 // Resolve the same source for runtime loading and the read-only preview.
-// An empty or missing default may use the historical file. A service error
-// stops resolution, and an explicitly configured custom URI has no fallback.
+// An omitted soulUri tries <instanceId>-SOUL.md -> SOUL.md -> memories/soul.md;
+// an explicit legacy OV_SOUL_URI still falls back to memories/soul.md. A service
+// error stops resolution, and any other explicit URI has no fallback.
 export async function readOpenVikingSoul(uri, read, {
-  logger = null, attempts = 1, delayMs = 500,
+  instanceId = null, logger = null, attempts = 1, delayMs = 500,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
-  const candidates = uri === OV_SOUL_URI ? [OV_SOUL_URI, LEGACY_OV_SOUL_URI] : [uri];
+  const candidates = !uri
+    ? defaultSoulCandidates(instanceId)
+    : uri === OV_SOUL_URI ? [OV_SOUL_URI, LEGACY_OV_SOUL_URI] : [uri];
   let text = '';
   let readUri = null;
   let missing = false;

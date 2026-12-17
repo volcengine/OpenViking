@@ -299,18 +299,25 @@ describe('OpenViking tool client', () => {
     ]);
     ov.state.errors.delete('POST /api/v1/content/write');
     await tools.write({ uri: 'viking://resources/team/soul.md', content: 'shared' });
-    // A file right at the user root, such as the soul, is not waited for: OV
-    // summarizes the whole root for it, which outlasts the request timeout.
+    // Any file right at the user root (such as <instanceId>-SOUL.md, SOUL.md, or
+    // GLOBAL_POLICY.md) is not waited for: OV summarizes the whole root for it,
+    // which outlasts the request timeout.
     await tools.write({ uri: 'viking://~/SOUL.md', content: 'You are calm.' });
+    await tools.write({ uri: 'viking://~/primary-SOUL.md', content: 'You are primary.' });
     await tools.write({ uri: 'viking://user/bot/SOUL.md', content: 'You are calm.' });
-    assert.deepEqual(requests(ov, 'POST /api/v1/content/write').slice(-3).map(({ body }) => [body.uri, body.wait]), [
-      ['viking://resources/team/soul.md', true], ['viking://~/SOUL.md', false], ['viking://user/bot/SOUL.md', false],
+    await tools.write({ uri: 'viking://user/bot/wuqi-SOUL.md', content: 'You are wuqi.' });
+    assert.deepEqual(requests(ov, 'POST /api/v1/content/write').slice(-5).map(({ body }) => [body.uri, body.wait]), [
+      ['viking://resources/team/soul.md', true],
+      ['viking://~/SOUL.md', false],
+      ['viking://~/primary-SOUL.md', false],
+      ['viking://user/bot/SOUL.md', false],
+      ['viking://user/bot/wuqi-SOUL.md', false],
     ]);
     for (const uri of ['viking://~/memories/../memories/preferences/owner/x.md', 'viking://~/./soul.md', 'viking://~/a%2e%2e/b.md']) {
       await assert.rejects(() => tools.write({ uri, content: 'x' }), (error) => error.code === 'invalid_input', uri);
     }
     await assert.rejects(() => tools.write({ uri: 'viking://~/x.md', content: 'x', mode: 'create' }), (error) => error.code === 'invalid_input');
-    assert.equal(requests(ov, 'POST /api/v1/content/write').length, 7);
+    assert.equal(requests(ov, 'POST /api/v1/content/write').length, 9);
   });
 
   it('keeps a preference in the directory the Core names, one file per topic, replaced on change', async (t) => {

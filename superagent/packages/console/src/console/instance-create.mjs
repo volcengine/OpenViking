@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import * as platform from '../../../daemon/src/platform/index.mjs';
-import { OV_SOUL_URI, rolePresetText, substitutePromptPlaceholders } from '../../../daemon/src/conversation-policy.mjs';
+import { instanceSoulUri, rolePresetText, substitutePromptPlaceholders } from '../../../daemon/src/conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillDirectories, dshSkillRootChoices } from '../../../daemon/src/dsh-config.mjs';
 import { updateListenFile } from '../../../daemon/src/listen-config.mjs';
 import { OVConnection, readOVConfig } from '../../../daemon/src/ov-connection.mjs';
@@ -348,6 +348,7 @@ export function createInstanceCreator({
     }
 
     // Best-effort check whether target soul already has content (relevant when not registering a new user).
+    const targetSoulUri = instanceSoulUri(trimString(body.instanceId));
     let soulExists = false;
     let soulExcerpt = '';
     if (!namesUser) {
@@ -355,7 +356,7 @@ export function createInstanceCreator({
         const tmpFile = path.join(os.tmpdir(), `ov-soul-check-${randomUUID()}.json`);
         fs.writeFileSync(tmpFile, `${JSON.stringify(normalizedConfig)}\n`, { mode: 0o600 });
         try {
-          const text = await soul.read({ configPath: tmpFile, uri: OV_SOUL_URI });
+          const text = await soul.read({ configPath: tmpFile, uri: targetSoulUri });
           if (text && text.trim()) {
             soulExists = true;
             soulExcerpt = text.trim().split('\n').slice(0, 6).join('\n').slice(0, 300);
@@ -372,6 +373,7 @@ export function createInstanceCreator({
     ovVerifiedCache.set(ovToken, {
       at: Date.now(),
       detected: { ...result, configPath, config: normalizedConfig, via },
+      checkedSoulUri: targetSoulUri,
       soulExists,
       canRegister,
     });
@@ -388,6 +390,7 @@ export function createInstanceCreator({
       identityChoices,
       defaultIdentityMode: identityChoices[0]?.mode ?? 'key',
       hostedUserHint,
+      soulUri: targetSoulUri,
       soulExists,
       soulExcerpt,
     };
@@ -535,7 +538,7 @@ export function createInstanceCreator({
           dataDir,
           workspace,
           model,
-          soulUri: OV_SOUL_URI,
+          soulUri: instanceSoulUri(id),
           ovConfig,
           scheduler: WORKER_RUNTIMES.includes(runtime.id) ? 'workers' : 'legacy',
         };
@@ -646,11 +649,20 @@ export function createInstanceCreator({
 
             // Seed Soul if a role preset was selected and allowed.
             const isNewIdentity = identityMode === 'register' || identityMode === 'instance';
-            if (role && (isNewIdentity || !ovEntry.soulExists || soulAction === 'replace')) {
+            let targetSoulExists = ovEntry.checkedSoulUri === finalAgent.soulUri ? ovEntry.soulExists : false;
+            if (!isNewIdentity && role && soulAction !== 'replace' && ovEntry.checkedSoulUri !== finalAgent.soulUri) {
+              try {
+                const existingSoul = await soul.read({ configPath: ownedOvConfig, uri: finalAgent.soulUri });
+                targetSoulExists = Boolean(existingSoul && existingSoul.trim());
+              } catch {
+                // Non-fatal: matches checkOv behavior.
+              }
+            }
+            if (role && (isNewIdentity || !targetSoulExists || soulAction === 'replace')) {
               try {
                 await soul.write({
                   configPath: ownedOvConfig,
-                  uri: OV_SOUL_URI,
+                  uri: finalAgent.soulUri,
                   content: substitutePromptPlaceholders(rolePresetText(role), { agentName: displayName || id }),
                 });
               } catch {

@@ -186,6 +186,7 @@ export class ConsoleError extends Error {
  *   chatName: string | null, ownerFiles: number, senderFiles: number, search: 'unknown' | 'off' | 'hits' | 'none' | 'timeout' | 'failed',
  *   hits: { uri: string, category: string, score: number }[] }} AttachedMemory  what the daemon attached to one line
  * @typedef {{ state: 'ok' | 'not_configured' | 'unreachable' | 'unauthorized' | 'error',
+ *   identity: { user: string | null, host: string | null, local: boolean } | null,
  *   sync: { synced: number, archived: number, archivedAt: number | null, pending: number } | null,
  *   stored: { mail: Archive | null, meetings: Archive | null } | null,
  *   soul: { kind: 'default' | 'file' | 'openviking', uri: string | null, readable: boolean | null },

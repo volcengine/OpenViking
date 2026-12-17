@@ -13,7 +13,7 @@ import { createLarkReader } from '../src/console/lark.mjs';
 import { createService } from '../src/console/service.mjs';
 import { createSetupSessions } from '../src/console/setup.mjs';
 import { WebPrompter } from '../../cli/src/web-prompter.mjs';
-import { DEFAULT_PROMPT_DIR, LEGACY_OV_SOUL_URI, OV_SOUL_URI } from '../../daemon/src/conversation-policy.mjs';
+import { DEFAULT_PROMPT_DIR, LEGACY_OV_SOUL_URI, OV_SOUL_URI, instanceSoulUri } from '../../daemon/src/conversation-policy.mjs';
 import { createConsoleRouter, CONSOLE_ROUTER_PATH } from '../../daemon/src/console-router.mjs';
 import { startHttpApi } from '../../daemon/src/http-api.mjs';
 
@@ -263,7 +263,7 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     const { body: ov } = await get('/api/instances/alpha/openviking');
     assert.equal(ov.inputMemory.matched, 0);
     const { inputMemory, ...memory } = ov;
-    assert.deepEqual(memory, { state: 'not_configured', sync: null, attached: [], stored: null, soul: { kind: 'default', uri: null, readable: true } });
+    assert.deepEqual(memory, { state: 'not_configured', identity: null, sync: null, attached: [], stored: null, soul: { kind: 'default', uri: null, readable: true } });
 
     assert.equal(fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs, before, 'the console never writes');
   });
@@ -1021,6 +1021,7 @@ test('the memory page: mirrored and archived lines, the archives in OpenViking, 
           { uri: '.abstract.md', isDir: false, modTime: '2026-12-03T00:00:00.000Z' }])
         : json(404, null);
     }
+    if (pathname === '/api/v1/system/status') return json(200, { user: 'wulv_wl', initialized: true });
     return json(200, {});
   };
   await withConsole(async ({ get, dataDir }) => {
@@ -1050,6 +1051,8 @@ test('the memory page: mirrored and archived lines, the archives in OpenViking, 
 
     const { body: ov } = await get('/api/instances/alpha/openviking');
     assert.equal(ov.state, 'ok');
+    assert.deepEqual(ov.identity, { user: 'wulv_wl', host: 'ov.test', local: false });
+    assert.equal(JSON.stringify(ov).includes('"k"'), false, 'never leaks api_key');
     assert.equal(ov.inputMemory.matched, 3);
     const owner = ov.inputMemory.records.find(({ seq }) => seq === 8);
     assert.equal(owner.preferences, true);
@@ -1112,6 +1115,7 @@ test('memory previews read scoped archive files and the instance soul', async ()
     }
     ovReads.push(target);
     if (target === uri) return result(searchParams.get('limit') === '1' ? '# Release review' : '# Release review\n' + 'x'.repeat(13000));
+    if (target === 'viking://~/alpha-SOUL.md') return result(null, 404);
     if (target === 'viking://~/SOUL.md') return result(null, 404);
     if (target === 'viking://~/memories/soul.md') return result('# Legacy persona');
     return result(null, 503);
@@ -1145,35 +1149,62 @@ test('memory previews read scoped archive files and the instance soul', async ()
   }, { fetchImpl });
 });
 
-test('the soul card and preview use the same legacy sources as the runtime', async () => {
+test('the soul card and preview use the same legacy sources as the runtime and expose bound OV identity', async () => {
+  let instanceText = null;
   let defaultText = ' \n\t';
   const reads = [];
   const fetchImpl = async (url) => {
     const { pathname, searchParams } = new URL(url);
+    if (pathname === '/api/v1/system/status') {
+      return Response.json({ status: 'ok', result: { user: 'default', initialized: true } });
+    }
     if (pathname === '/api/v1/content/read') {
       const uri = searchParams.get('uri');
       const limit = Number(searchParams.get('limit'));
       reads.push(uri);
-      const text = uri === OV_SOUL_URI ? defaultText : '# Legacy persona';
+      let text = null;
+      if (uri === instanceSoulUri('alpha')) text = instanceText;
+      else if (uri === OV_SOUL_URI) text = defaultText;
+      else if (uri === LEGACY_OV_SOUL_URI) text = '# Legacy persona';
+      if (text === null) return Response.json({ status: 'error', result: null }, { status: 404 });
       return Response.json({ status: 'ok', result: limit === -1 ? text : text.split('\n').slice(0, limit).join('\n') });
     }
     return Response.json({ status: 'ok', result: [] });
   };
   await withConsole(async ({ get, manifest, root }) => {
     const base = '/api/instances/alpha/openviking';
-    fs.writeFileSync(path.join(root, 'ov.json'), JSON.stringify({ url: 'http://ov.test', api_key: 'k' }));
+    fs.writeFileSync(path.join(root, 'ov.json'), JSON.stringify({ url: 'http://127.0.0.1:8020', user: 'default', api_key: 'secret-token' }));
+    const initialOverview = (await get(base)).body;
+    assert.deepEqual(initialOverview.identity, { user: 'default', host: '127.0.0.1:8020', local: true });
+    assert.equal(JSON.stringify(initialOverview).includes('secret-token'), false);
+
+    // Omitted soulUri falls back in order: <id>-SOUL.md -> SOUL.md -> memories/soul.md.
     assert.deepEqual((await get(base + '/soul')).body, {
       state: 'ok', uri: LEGACY_OV_SOUL_URI, text: '# Legacy persona', truncated: false,
     });
-    assert.deepEqual(reads.splice(0), [OV_SOUL_URI, LEGACY_OV_SOUL_URI]);
+    assert.deepEqual(reads.splice(0), [instanceSoulUri('alpha'), OV_SOUL_URI, LEGACY_OV_SOUL_URI]);
 
     defaultText = '\n'.repeat(130) + '# Default persona';
     const defaultPreview = (await get(base + '/soul')).body;
     assert.equal(defaultPreview.uri, OV_SOUL_URI);
     assert.equal(defaultPreview.truncated, true);
-    assert.deepEqual(reads.splice(0), [OV_SOUL_URI]);
+    assert.deepEqual(reads.splice(0), [instanceSoulUri('alpha'), OV_SOUL_URI]);
 
+    instanceText = '# Alpha persona';
+    const instancePreview = (await get(base + '/soul')).body;
+    assert.deepEqual(instancePreview, {
+      state: 'ok', uri: instanceSoulUri('alpha'), text: '# Alpha persona', truncated: false,
+    });
+    assert.deepEqual(reads.splice(0), [instanceSoulUri('alpha')]);
+
+    // Explicitly pinned per-instance soulUri does NOT fall back to shared SOUL.md when missing.
+    instanceText = null;
     const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    config.agents[0].soulUri = instanceSoulUri('alpha');
+    fs.writeFileSync(manifest, JSON.stringify(config));
+    assert.deepEqual((await get(base + '/soul')).body, { state: 'missing' });
+    assert.deepEqual(reads.splice(0), [instanceSoulUri('alpha')]);
+
     config.agents[0].soulUri = path.join(DEFAULT_PROMPT_DIR, 'roles', 'colleague.md');
     fs.writeFileSync(manifest, JSON.stringify(config));
     const overview = (await get(base)).body;

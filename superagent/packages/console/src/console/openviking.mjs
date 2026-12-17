@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { OV_SOUL_URI, isLocalSoul, readOpenVikingSoul, resolveLocalSoulPath } from '../../../daemon/src/conversation-policy.mjs';
+import { isLocalSoul, readOpenVikingSoul, resolveLocalSoulPath } from '../../../daemon/src/conversation-policy.mjs';
 import { mailArchiveRoot, readTarget } from '../../../daemon/src/email/archive.mjs';
 import { meetingNotesRoot, meetingReadTarget } from '../../../daemon/src/meeting/note-archive.mjs';
 import { OVConnection, readOVConfig } from '../../../daemon/src/ov-connection.mjs';
@@ -191,27 +191,49 @@ async function readSoul(agent, client, env) {
   }
 }
 
-async function connectionState(client) {
-  let reachable = false;
+function ovIdentity(client, { health = null, user = null } = {}) {
+  if (!client) return null;
+  let host = null;
+  let local = false;
   try {
-    await client.json('/health');
+    const parsed = new URL(client.url);
+    host = parsed.host || null;
+    local = ['127.0.0.1', 'localhost', '[::1]', '::1'].includes(parsed.hostname);
+  } catch {
+    // Ignore malformed URL; OVConnection validates URLs on construction.
+  }
+  const resolvedUser = String(user ?? health?.user_id ?? client.user ?? '').trim() || null;
+  if (!resolvedUser && !host) return null;
+  return { user: resolvedUser, host, local };
+}
+
+async function connectionInfo(client) {
+  let reachable = false;
+  let health = null;
+  try {
+    health = await client.json('/health');
     reachable = true;
-    await client.json('/api/v1/system/status');
-    return 'ok';
+    const status = await client.json('/api/v1/system/status');
+    return {
+      state: 'ok',
+      identity: ovIdentity(client, { health, user: status?.result?.user ?? null }),
+    };
   } catch (error) {
     const status = Number(error?.httpStatus ?? 0);
-    if (reachable && (status === 401 || status === 403)) return 'unauthorized';
-    return reachable ? 'error' : 'unreachable';
+    const state = reachable && (status === 401 || status === 403)
+      ? 'unauthorized'
+      : reachable ? 'error' : 'unreachable';
+    return { state, identity: ovIdentity(client, { health }) };
   }
 }
 
 export async function readOpenViking(agent, { fetchImpl = globalThis.fetch, env = process.env } = {}) {
   const local = withDatabase(agent, (reader) => ({ sync: readSync(reader), attached: readAttached(reader), inputMemory: readInputMemory(reader) }));
   const client = ovConnection(agent, fetchImpl);
-  if (!client) return { state: 'not_configured', ...local, stored: null, soul: await readSoul(agent, null, env) };
-  const [state, mail, meetings, soul] = await Promise.all([
-    connectionState(client), readArchive(client, ARCHIVES.mail.root), readArchive(client, ARCHIVES.meetings.root), readSoul(agent, client, env)]);
-  return { state, ...local, stored: { mail, meetings }, soul };
+  if (!client) return { state: 'not_configured', identity: null, ...local, stored: null, soul: await readSoul(agent, null, env) };
+  const [conn, mail, meetings, soul] = await Promise.all([
+    connectionInfo(client), readArchive(client, ARCHIVES.mail.root), readArchive(client, ARCHIVES.meetings.root), readSoul(agent, client, env)]);
+  return { state: conn.state, identity: conn.identity, ...local, stored: { mail, meetings }, soul };
 }
 
 function archiveTarget(archive, id) {
@@ -292,10 +314,11 @@ export async function readMemorySoul(agent, fetchImpl) {
   }
   const client = ovConnection(agent, fetchImpl);
   if (!client) return { state: 'not_configured' };
-  const uri = agent.soulUri || OV_SOUL_URI;
   // Determine which file is in use before clipping the response. A long
   // whitespace prefix may be followed by content outside the preview.
-  const result = await readOpenVikingSoul(uri, (candidate) => readOVText(client, candidate, -1));
+  const result = await readOpenVikingSoul(agent.soulUri, (candidate) => readOVText(client, candidate, -1), {
+    instanceId: agent.id,
+  });
   if (result.unavailable) return { state: 'unavailable' };
   return result.uri ? preview(result.uri, result.text) : { state: 'missing' };
 }

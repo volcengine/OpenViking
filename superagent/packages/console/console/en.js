@@ -451,6 +451,7 @@ export default {
   "未确认": "Unconfirmed",
   "可读取": "Readable",
   "人设": "Persona",
+  "OV 身份": "OV identity",
   "来源": "Source",
   "修改生效": "Changes apply",
   "新会话或重启后": "On a new session or after restart",

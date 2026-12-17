@@ -455,20 +455,27 @@ describe('release-owned prompts and the instance role', () => {
   it('reads every prompt from the release and has no mutable kernel paths', () => {
     const config = getConfig();
     assert.equal(config.promptDir, path.join(projectDir, 'packages', 'daemon', 'agent'));
-    assert.equal(config.soulUri, 'viking://~/SOUL.md');
+    assert.equal(config.soulUri, 'viking://~/default-SOUL.md');
+    assert.equal(config.soulUriExplicit, false);
     assert.equal('rolePromptPath' in config, false);
     assert.equal('kernelInnerPath' in config, false);
     assert.equal('kernelOuterPath' in config, false);
     assert.equal('kernelOuterDataPath' in config, false);
   });
 
-  it('keeps the soul at OV_SUPERAGENT_SOUL_URI (viking:// or a local file) when set, and ignores the retired role variable', () => {
+  it('keeps the soul at OV_SUPERAGENT_SOUL_URI (viking:// or a local file) when set, and derives <instanceId>-SOUL.md when unset', () => {
     setEnv('OV_SUPERAGENT_ROLE', '/srv/superagent/roles/beta.md');
     assert.equal('rolePromptPath' in getConfig(), false);
+    setEnv('OV_SUPERAGENT_INSTANCE_ID', 'wuqi');
+    setEnv('OV_SUPERAGENT_SOUL_URI', undefined);
+    assert.equal(getConfig().soulUri, 'viking://~/wuqi-SOUL.md');
+    assert.equal(getConfig().soulUriExplicit, false);
     setEnv('OV_SUPERAGENT_SOUL_URI', 'viking://~/memories/team-soul.md');
     assert.equal(getConfig().soulUri, 'viking://~/memories/team-soul.md');
+    assert.equal(getConfig().soulUriExplicit, true);
     setEnv('OV_SUPERAGENT_SOUL_URI', '/srv/soul.md');
     assert.equal(getConfig().soulUri, '/srv/soul.md');
+    assert.equal(getConfig().soulUriExplicit, true);
     for (const value of ['souls/mine.md', 'https://example.com/soul.md', 'viking://~/my soul.md']) {
       setEnv('OV_SUPERAGENT_SOUL_URI', value);
       assert.throws(() => getConfig(), /OV_SUPERAGENT_SOUL_URI must be a viking:\/\/ address or an absolute file path/);

@@ -19,7 +19,7 @@ import { TelegramState } from '../../daemon/src/telegram/state.mjs';
 import { configureOpenViking } from '../src/ov-setup.mjs';
 import { detectOpenViking, savedOVConfigPath } from '../src/ov.mjs';
 import { updateManifest } from '../../daemon/src/deployment-manifest.mjs';
-import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
+import { LEGACY_OV_SOUL_URI, instanceSoulUri, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
 import { capabilities } from '../../daemon/src/capabilities.mjs';
 import { Store } from '../../daemon/src/store.mjs';
 import { OVConnection, readOVConfig } from '../../daemon/src/ov-connection.mjs';
@@ -207,7 +207,7 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
     dataDir: path.join(h.home, '.ov-superagent', 'data', 'primary'),
     workspace: path.join(h.home, 'superagent-workspace', 'primary'),
     ovConfig: path.join(h.home, '.ov-superagent', 'ov', 'primary.json'),
-    soulUri: OV_SOUL_URI,
+    soulUri: instanceSoulUri('primary'),
     // The first AI colleague on Feishu stores the owner's meeting notes.
     meetingNotes: true,
     // Its tasks run on the workers' settings until the owner lets one choose.
@@ -220,11 +220,11 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
   // Under an API key the key is the instance's identity; the copy names no peer.
   assert.deepEqual(JSON.parse(fs.readFileSync(manifest.agents[0].ovConfig, 'utf8')), { url: 'https://ov.example', api_key: 'k' });
   // The empty soul in OpenViking is seeded with the role, as the instance's own OV user.
-  const soul = { configPath: manifest.agents[0].ovConfig, uri: OV_SOUL_URI };
+  const soul = { configPath: manifest.agents[0].ovConfig, uri: instanceSoulUri('primary') };
   assert.deepEqual(h.souls, [['read', soul], ['write', { ...soul, content: rolePresetText('colleague').replaceAll('{{AGENT_NAME}}', manifest.agents[0].displayName) }]]);
   assert.match(h.souls[1][1].content, /You are 小V, the owner's AI counterpart/);
   assert.doesNotMatch(h.souls[1][1].content, /<!--\s*\/?soul\b|\{\{[^}]+\}\}/);
-  assert.match(h.written(), /角色已写入 viking:\/\/~\/SOUL\.md/);
+  assert.match(h.written(), /角色已写入 viking:\/\/~\/primary-SOUL\.md/);
   assert.match(h.written(), /OpenViking 已就绪，接下来接入 IM（这个实例在 OpenViking 里是用户 amy）/);
   assert.ok(fs.statSync(manifest.agents[0].workspace).isDirectory());
   const dataDir = path.join(h.home, '.ov-superagent', 'data', 'primary');

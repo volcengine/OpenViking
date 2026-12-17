@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { bundledDwsCli } from './dws-cli-bin.mjs';
 import { bundledLarkCli } from './lark-cli-bin.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
-import { OV_SOUL_URI } from './conversation-policy.mjs';
+import { instanceSoulUri } from './conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
 import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
@@ -66,14 +66,15 @@ function boolEnv(name, fallback) {
 }
 
 // OV_SUPERAGENT_SOUL_URI (agents[].soulUri): where the instance's soul is kept
-// in OpenViking. Unset, it is the instance's own viking://~/SOUL.md.
-function soulUriEnv() {
+// in OpenViking. Unset, it defaults to viking://~/<instanceId>-SOUL.md (with
+// runtime fallback to SOUL.md and memories/soul.md for older manifests).
+function soulUriEnv(instanceId) {
   const uri = (process.env.OV_SUPERAGENT_SOUL_URI ?? '').trim();
-  if (!uri) return OV_SOUL_URI;
+  if (!uri) return { soulUri: instanceSoulUri(instanceId), soulUriExplicit: false };
   if (!/^viking:\/\/[^\s%\\?#]+$/.test(uri) && !path.isAbsolute(uri)) {
     throw new Error('OV_SUPERAGENT_SOUL_URI must be a viking:// address or an absolute file path');
   }
-  return uri;
+  return { soulUri: uri, soulUriExplicit: true };
 }
 
 function openIdEnv(name) {
@@ -308,6 +309,9 @@ export function getConfig() {
   const cliBin = (value) => (value?.includes('/') || value?.includes(path.sep))
     ? path.resolve(projectDir, value) : value;
 
+  const instanceId = process.env.OV_SUPERAGENT_INSTANCE_ID || 'default';
+  const { soulUri, soulUriExplicit } = soulUriEnv(instanceId);
+
   return {
     projectDir,
     dataDir,
@@ -316,7 +320,8 @@ export function getConfig() {
     tempDir: configuredTempDir ? manifestDirEnv('OV_SUPERAGENT_TEMP_DIR', configuredTempDir) : path.join(dataDir, 'tmp'),
     workspace,
     promptDir,
-    soulUri: soulUriEnv(),
+    soulUri,
+    soulUriExplicit,
     // Which group lines wake the agent, per chat (listen-config.mjs).
     listenFile: path.join(dataDir, 'listen.json'),
     // agents[].groupAddressedOnly, legacy: when on, the daemon writes
@@ -336,7 +341,7 @@ export function getConfig() {
     // faster read/list paths get half of it).
     openVikingToolTimeoutMs: intEnv('OV_SUPERAGENT_OV_TOOL_TIMEOUT_MS', 20_000, { min: 1_000, max: 120_000 }),
     agentName: process.env.OV_SUPERAGENT_AGENT_NAME || process.env.OV_SUPERAGENT_INSTANCE_ID || 'Agent',
-    instanceId: process.env.OV_SUPERAGENT_INSTANCE_ID || 'default',
+    instanceId,
     timerStorage: enumEnv('OV_SUPERAGENT_TIMER_STORAGE', 'ov', ['ov', 'sqlite']),
     upgradeTarget: process.env.OV_SUPERAGENT_UPGRADE_TARGET || process.env.OV_SUPERAGENT_INSTANCE_ID || '',
     channel,
