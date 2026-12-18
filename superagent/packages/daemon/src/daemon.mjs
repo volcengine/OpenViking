@@ -759,7 +759,7 @@ export class PersonalAgentDaemon {
         }),
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
         worker: (parsed) => executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, settings: this.workerSettings }),
-        skills: () => this.executeSkillsCommand(),
+        skills: () => this.executeSkillsCommand(event),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
         runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
@@ -992,7 +992,10 @@ export class PersonalAgentDaemon {
     }
   }
 
-  async executeSkillsCommand() {
+  async executeSkillsCommand(event) {
+    if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !this.connectors?.isOwner(event)) {
+      return { ok: false, text: '仅限已绑定的 owner 在私聊中使用 /skills。' };
+    }
     if (!this.recall) {
       return { ok: false, text: '当前实例未配置 OpenViking，无法查看 Skills。' };
     }

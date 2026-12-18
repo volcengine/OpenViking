@@ -150,10 +150,10 @@ function helpContent(snapshot, publicView) {
       ['会话', [
         ['/help', '查看命令与当前配置'],
         ['/status', '查看工作状态与耗时'],
-        ['/skills', '查看已安装的 OpenViking Skills'],
         ['/new', '清除上下文，开启新会话'],
       ]],
-      ['后台任务 · 仅限 owner 私聊', [
+      ['后台任务与 Skills · 仅限 owner 私聊', [
+        ['/skills', '查看已安装的 OpenViking Skills'],
         ['/worker', '查看 Worker 配置、槽位和排队情况'],
         ['/tasks [编号 | stop 编号]', '查看或停止后台任务'],
         ['/task <编号>', '查看后台任务详情'],
