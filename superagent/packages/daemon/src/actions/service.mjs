@@ -30,7 +30,7 @@ import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
-import { workerModelProblem } from '../worker-profiles.mjs';
+import { listedModel, workerModelProblem } from '../worker-profiles.mjs';
 import { updateListenFile } from '../listen-config.mjs';
 
 const NO_ACTION = 'No action was taken.';
@@ -90,18 +90,6 @@ const HANDLERS = {
 // What answers for a task's report (workers scheduler): a final delivery or a
 // silence that names the task (task_ids) or is made on its origin.
 const SETTLING = new Set(['send_message', 'notify_owner', 'reply_message', 'stay_silent']);
-
-// The entry of a runtime's model list that `name` names: its id, in any
-// case, or for a provider/model id (Pi) the model part when only one
-// provider lists it.
-function listedModel(list, name) {
-  const wanted = String(name ?? '').toLowerCase();
-  if (!wanted) return null;
-  const exact = list.find((entry) => String(entry.id).toLowerCase() === wanted);
-  if (exact) return exact;
-  const tails = list.filter((entry) => String(entry.id).includes('/') && String(entry.id).split('/').slice(1).join('/').toLowerCase() === wanted);
-  return tails.length === 1 ? tails[0] : null;
-}
 
 // At most `count` names of a list, and how many there are in all.
 function someOf(names, count = 20) {
@@ -295,8 +283,11 @@ export class ActionService {
 
   // A group message cannot start or reopen an owner-funded profile by
   // being batched with an owner's request. Context alone starts no turn.
-  requireProfileOwner(rows) {
+  requireProfileOwner(rows, reopening = false) {
     if (!rows.every((row) => this.isOwnerEvent(this.store.inboundBySeq(row.seq) ?? {}))) {
+      if (reopening) {
+        throw blocked('not_owner', `Cannot reopen a profiled task without an owner request. Ask the owner to request the next round. ${NO_ACTION}`);
+      }
       throw blocked('not_owner', `Only owner requests can use a worker profile. Create the task without worker_profile. ${NO_ACTION}`);
     }
   }
@@ -419,7 +410,11 @@ export class ActionService {
     const tasks = this.requireTasks();
     const rows = this.taskInputs(input.trigger_ids, input.decision_instance);
     const target = tasks.get(input.task_id);
-    if (target?.worker_profile && input.role === 'owner') this.requireProfileOwner(rows);
+    // The role describes the input, not its sender. Members can answer
+    // questions on live tasks. A new round needs the owner's authorization.
+    if (target?.worker_profile && input.role === 'owner' && !tasks.isLive(target) && target.status !== 'stopped') {
+      this.requireProfileOwner(rows, true);
+    }
     // A task's worker reports to the chat it was asked in: lines from another
     // chat join it only when the owner wrote them.
     const foreign = target ? rows.filter((row) => row.chat_id && target.origin_chat && row.chat_id !== target.origin_chat
@@ -620,6 +615,7 @@ export class ActionService {
     return toolDefinition(tool, {
       larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
       workerProfiles: tool.workerChoiceInput ? this.workerProfiles() : [],
+      hasProfiles: Boolean(this.config.workerProfiles?.length),
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
     });
   }

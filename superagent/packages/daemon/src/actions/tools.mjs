@@ -693,7 +693,7 @@ export const WORKER_CHOICE_OFF = 'This agent does not let a task choose its work
 // a task choose its worker, what task_create says of the choice (the
 // runtimes here and the workers' own settings), and its `workerChoiceInput`
 // fields join the schema; otherwise it says WORKER_CHOICE_OFF.
-export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false, workerChoice = null, workerProfiles = [] } = {}) {
+export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false, workerChoice = null, workerProfiles = [], hasProfiles = false } = {}) {
   const botOnly = larkMessageAccess === 'bot';
   const choice = Boolean(tool.workerChoiceInput && workerChoice);
   const profiles = tool.workerChoiceInput && workers && workerProfiles.length > 0;
@@ -709,12 +709,15 @@ export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = fa
   const base = (botOnly && tool.botOnlyDescription) || tool.description;
   const defaultChoice = profiles ? 'Individual runtime, model and effort overrides are disabled.' : WORKER_CHOICE_OFF;
   let description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : defaultChoice}` : base;
+  if (tool.name === 'task_route' && hasProfiles) {
+    description += ' For a task with a worker profile, members of the same chat can answer or correct live work as role owner, including while it waits. Only the owner can reopen an ended profile task.';
+  }
   if (profiles) {
     description += [
       ' For requests from the owner only, independently select the best matching worker_profile by purpose and difficulty, even when no runtime is named.',
-      ' Use the default (omit worker_profile) for other senders, uncertain matches or unavailable profiles.',
+      ' Omit worker_profile for other senders, uncertain matches or unavailable profiles.',
       ' Never combine worker_profile with runtime, model or effort.',
-      choice ? ' An explicit owner choice of runtime, model or effort takes precedence: omit worker_profile then.' : '',
+      choice ? ' An explicit owner choice of runtime, model or effort takes precedence: omit worker_profile then. Otherwise choose a matching profile first. Adjust model or effort on your own only when no profile matches the owner request.' : '',
       ' Profiles (id, purpose, runtime, model and effort when set): ',
       JSON.stringify(workerProfiles.map(({ id, description, runtime, model, effort }) => ({ id, description, runtime, model, effort }))),
     ].join('');

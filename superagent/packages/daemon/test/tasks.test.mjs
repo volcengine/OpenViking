@@ -602,8 +602,9 @@ describe('TaskManager', () => {
 
   it('does not re-ask a profile model its runtime refused, and tries a new one after an edit', async (t) => {
     const { tasks, executor } = setup(t);
-    tasks.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude', model: 'claude-opus-9' }];
+    tasks.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude', model: 'Claude-Opus-9' }];
     tasks.create({ rows: [row({ content: '实现 slugify' })], title: 'slugify', runtime: 'claude', model: 'claude-opus-9', workerProfile: 'dev' });
+    assert.equal(executor.turns[0].task.model, 'claude-opus-9');
     executor.turns[0].finish({ text: '', error: 'There\'s an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it.' });
     await settle();
     assert.equal(executor.turns.length, 2);

@@ -548,11 +548,16 @@ are needed in the request.
   configured profiles can start here, the schema omits `worker_profile`.
   Passing an unavailable profile creates no task. Retry without the field
   to use the default worker.
-- Only owner requests can select a profile or resume one with new work.
-  Other requests use the normal worker. Individual overrides are enabled by
-  default. Set `taskWorkerChoice` to `false` as above to allow only profiles
-  and the default worker. When overrides are enabled, the router should favor
-  an explicit owner override. The Core rejects combining overrides with a profile.
+- Only owner requests can select a profile or reopen an ended profile task.
+  During a live round, members of the same chat can answer a waiting worker
+  or correct ongoing work via `task_route` with role `owner`. Only the owner
+  can route inputs from another chat.
+- Individual overrides are enabled by default. An explicit owner choice of
+  runtime, model or effort takes priority. Otherwise the router chooses a
+  matching profile first and adjusts model or effort by difficulty only if
+  no profile fits. The Core rejects combining overrides with a profile.
+  Set `taskWorkerChoice` to `false` as above to allow only profiles and the
+  default worker.
 - Role guidance can be inline `instructions` or an `instructionsFile`
   (UTF-8, up to 16 KiB and 4096 characters). The optional `skills` list
   accepts up to 12 skill names or paths to `SKILL.md`. For example,

@@ -3090,7 +3090,6 @@ describe('workers scheduler', () => {
     const dev = await create('om_profileOwner01', { worker_profile: 'dev' });
     assert.equal(dev.data.worker_profile, 'dev');
     await create('om_profileOwner02', { worker_profile: 'data' });
-    await assert.rejects(call('task_route', { task_id: 't1', role: 'owner', trigger_ids: ['message:om_profileOther01'] }), { code: 'not_owner' });
     await create('om_profileOther01', {});
     assert.deepEqual(turns.map(({ task }) => [task.worker_profile, task.runtime, task.model, task.effort]), [
       ['dev', 'claude', 'opus', 'high'], ['data', 'codex', null, 'medium'], [null, 'pi', null, null],
@@ -3098,6 +3097,66 @@ describe('workers scheduler', () => {
     assert.match(tasks.card(tasks.get('t1')), /profile dev/);
     assert.equal(tasks.get('t2').asked_runtime, 'codex');
     await assert.rejects(create('om_profileOwner01', { worker_profile: 'data' }), { code: 'task_exists' });
+  });
+
+  it('keeps the catalog ID of a profile model through the first worker turn', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', taskWorkerChoice: true });
+    service.config.workerProfiles = [
+      { id: 'data', description: 'Analyze', runtime: 'pi', model: 'gpt-6-luna' },
+      { id: 'dev', description: 'Code', runtime: 'codex', model: 'GPT-6-Astra' },
+    ];
+    const { tasks, turns } = attachTasks(service, store, workspace, 'pi', {
+      models: async (runtime) => [{ id: runtime === 'pi' ? 'openai/gpt-6-luna' : 'gpt-6-astra' }],
+    });
+    tasks.config.workerProfiles = service.config.workerProfiles;
+    const changes = [];
+    tasks.recordActivity = (kind) => { if (kind === 'task.profile_changed') changes.push(kind); };
+    for (const { id } of service.config.workerProfiles) {
+      const messageId = 'om_profileCatalog_' + id;
+      store.ingest(chatEvent({ messageId, chatType: 'p2p', senderId: OWNER.id }));
+      await call('task_create', { trigger_ids: ['message:' + messageId], title: 'Work', worker_profile: id });
+    }
+    assert.deepEqual(turns.map(({ task }) => [task.asked_model, task.model]), [
+      ['openai/gpt-6-luna', 'openai/gpt-6-luna'], ['gpt-6-astra', 'gpt-6-astra'],
+    ]);
+    assert.deepEqual(changes, []);
+  });
+
+  it('accepts group replies on a live profile task but only the owner can reopen it', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    service.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude' }];
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const input = (messageId, senderId = 'ou_member1234567', chatId = 'oc_group12345678') => {
+      store.ingest(chatEvent({ messageId, chatType: 'group', senderId, chatId }));
+      return 'message:' + messageId;
+    };
+    const route = (...trigger_ids) => call('task_route', { task_id: 't1', role: 'owner', trigger_ids });
+    await call('task_create', { trigger_ids: [input('om_profileStart01', OWNER.id)], title: 'Code', worker_profile: 'dev' });
+    await assert.rejects(route(input('om_profileOther02', 'ou_member1234567', 'oc_other12345678')), { code: 'other_chat' });
+    tasks.report('t1', { state: 'needs_user', question: 'Which version?' });
+    turns[0].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(tasks.get('t1').status, 'waiting');
+    await route(input('om_profileAnswer01'));
+    assert.equal(turns[1].task.worker_profile, 'dev');
+    assert.equal(tasks.get('t1').status, 'running');
+    await route(input('om_profileEdit01'));
+    tasks.report('t1', { state: 'done', draft: 'Done' });
+    turns[1].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(turns.length, 3, 'the worker catches up with the correction before delivery');
+    tasks.report('t1', { state: 'done', draft: 'Corrected' });
+    turns[2].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(tasks.get('t1').status, 'done');
+    const member = input('om_profileRetry01');
+    const owner = input('om_profileRetry02', OWNER.id);
+    await assert.rejects(route(member), { code: 'not_owner', message: /reopen.*owner/i });
+    await assert.rejects(route(owner, member), { code: 'not_owner' });
+    assert.equal(tasks.get('t1').round, 1);
+    await route(owner);
+    assert.equal(tasks.get('t1').round, 2);
+    assert.match(service.tools().find((item) => item.name === 'task_route').description, /only the owner can reopen/i);
   });
 
   it('offers the default worker when the only configured profile is unavailable', async (t) => {
@@ -3142,6 +3201,8 @@ describe('workers scheduler', () => {
     const settings = new WorkerSettings({ store, router: () => ({ runtime: 'pi', model: 'openai/gpt-6-luna' }) });
     settings.markUnavailable('claude', 'Claude AI usage limit reached');
     const { tasks } = attachTasks(service, store, workspace, 'pi', { runtimes: settings });
+    const description = service.tools().find((item) => item.name === 'task_create').description;
+    assert.match(description, /explicit owner choice.*takes precedence.*only when no profile matches/i);
     store.ingest(chatEvent({ messageId: 'om_profileQuota01', chatType: 'p2p', senderId: OWNER.id }));
     const input = { trigger_ids: ['message:om_profileQuota01'], title: 'Code', worker_profile: 'dev' };
     for (const override of [{ runtime: 'pi' }, { effort: 'low' }, { model: 'opus' }]) {

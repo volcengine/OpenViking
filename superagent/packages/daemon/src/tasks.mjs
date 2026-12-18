@@ -9,6 +9,7 @@ import { chatTag, chatTypeTag, metadataTag, oneLine } from './runtime-input.mjs'
 import { safeError } from './logger.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
 import { classifyWorkerFailure, refusedSetting } from './worker-settings.mjs';
+import { listedModel } from './worker-profiles.mjs';
 import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
 
 // Workers (agents[].scheduler = workers). The main session is the router: it
@@ -1464,10 +1465,15 @@ export class TaskManager {
     const refused = refusals(task);
     // Effort can also be refused on the fallback runtime. Do not put it
     // straight back after dropAsked cleared it for the retry.
-    const refusedHere = (what, value) => refused.some((entry) => entry.what === what && entry.value === value
-      && (entry.runtime === runtime || (what === 'effort' && entry.runtime === task.runtime)));
-    const model = profile.model && !refusedHere('model', profile.model) ? profile.model : null;
-    const effort = profile.effort && !refusedHere('effort', profile.effort) ? profile.effort : null;
+    const effortRefused = refused.some((entry) => entry.what === 'effort' && entry.value === profile.effort
+      && (entry.runtime === runtime || entry.runtime === task.runtime));
+    // task_create resolved the profile against the live catalog. Preserve
+    // its spelling (including Pi's provider) for both accepted and refused IDs.
+    const matches = (id) => id && listedModel([{ id }], profile.model);
+    const modelRefused = refused.some((entry) => entry.what === 'model' && entry.runtime === runtime && matches(entry.value));
+    const resolved = matches(task.asked_model) ? task.asked_model : profile.model;
+    const model = modelRefused ? null : resolved;
+    const effort = effortRefused ? null : profile.effort;
     const asked = { asked_model: model || null, asked_model_runtime: model ? runtime : null, asked_effort: effort || null };
     if (asked.asked_model === (task.asked_model ?? null) && asked.asked_effort === (task.asked_effort ?? null)
       && asked.asked_model_runtime === (task.asked_model_runtime ?? null)) return task;

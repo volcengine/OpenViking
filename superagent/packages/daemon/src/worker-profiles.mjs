@@ -6,6 +6,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntime } from './runtime-catalog.mjs';
 
+// The entry of a runtime's model list that `name` names: its id, in any
+// case, or for a provider/model id (Pi) the model part when only one
+// provider lists it.
+export function listedModel(list, name) {
+  const wanted = String(name ?? '').toLowerCase();
+  if (!wanted) return null;
+  const exact = list.find((entry) => String(entry.id).toLowerCase() === wanted);
+  if (exact) return exact;
+  const tails = list.filter((entry) => String(entry.id).includes('/') && String(entry.id).split('/').slice(1).join('/').toLowerCase() === wanted);
+  return tails.length === 1 ? tails[0] : null;
+}
+
 // A model id goes to a worker's CLI as an argument (task_create): never one
 // that reads as an option, and no longer than the tool's schema allows.
 const WORKER_MODEL = /^[A-Za-z0-9].{0,99}$/;
