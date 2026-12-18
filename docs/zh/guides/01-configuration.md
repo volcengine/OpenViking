@@ -1358,9 +1358,10 @@ Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，
 | `skip_process_lock` | bool | 是否跳过本地向量后端（`local`、`cuvs`）对 `storage.workspace` 的 `.openviking.lock` 独占文件锁。其他后端不会获取此锁。跳过检查不代表本地向量存储支持多进程共享。 | `false` |
 | `agfs` | object | RAGFS（Rust 实现的 AGFS）配置 | {} |
 | `vectordb` | object | 向量库存储配置 | {} |
-| `task_store` | object | 持久化 Task/Work 后端配置 | `{"provider":"file"}` |
-| `watch_store` | object | Watch 存储：`file`（单进程）、`sqlite`（同机）或 `mysql` / `postgres`（多节点共享） | `{"provider":"file"}` |
-| `compile_store` | object | Compile 配置和运行历史的存储后端 | `{"provider":"file"}` |
+| `meta_store` | object | 统一 Account、Task/Work、Watch、Compile 后端，provider 和参数见 [storage.meta_store](#meta-store)。 | `null` |
+| `task_store` | object | Task/Work 后端，见 [task_store](#task-store)。 | `{"provider":"file"}` |
+| `watch_store` | object | Watch 后端，见 [watch_store](#watch-store)。 | `{"provider":"file"}` |
+| `compile_store` | object | Compile 后端，见 [Compile store](#compile-store)。 | `{"provider":"file"}` |
 
 
 ```json
@@ -1378,7 +1379,70 @@ Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，
 }
 ```
 
-#### task_store
+#### storage.meta_store {#meta-store}
+
+`storage.meta_store` 统一配置 Account、Task/Work、Watch 和 Compile 后端。
+`provider` 选择后端，参数放入 `params`：
+
+| `provider` | `params` | 说明 |
+|------------|----------|------|
+| `sqlite` | 必填 `encryption_key`；可选 `busy_timeout_ms`，默认 `5000`，正整数。 | 安装 `openviking[sqlite]`，自动建表，适用于单机单服务实例。 |
+| `http` | 必填 `base_url`、`token`、`encryption_key`；可选 `http_timeout_seconds`，默认 `30` 秒，须大于 0。 | 连接 HTTP 元数据服务。 |
+| `mysql` | 原 MySQL 连接参数、必填 `encryption_key`，以及下表中的各 Store 参数。 | 安装和建表要求沿用原 Store 说明。 |
+| `postgres` | 原 PostgreSQL 连接参数、必填 `encryption_key`，以及下表中的各 Store 参数。 | 安装和建表要求沿用原 Store 说明。 |
+| `file` | 省略或 `{}`。 | 使用 AGFS，无需单独配置 Watch 密钥。已弃用，将在后续版本移除，当前仍可用；推荐 SQLite、HTTP 等其他后端。 |
+
+启用后，不可同时配置 `storage.task_store`、`storage.watch_store`、
+`storage.compile_store` 或 `server.account_store.provider`。
+SQL 连接、TLS 和各 Store 参数的含义沿用 [Task](#task-store)、
+[Watch](#watch-store)、[Compile](#compile-store) 和 [Account](#account-store) 的已有说明，
+只调整配置位置：
+
+| 原参数 | `storage.meta_store` 下的位置 |
+|--------|-----------------------------|
+| SQL 连接、TLS 参数 | `params` |
+| Account 凭据、维护参数 | `params.account` |
+| Task 的 `table` | `params.task.table` |
+| Watch 的 `table` | `params.watch.table` |
+| Compile 的 `table` | `params.compile.table` |
+| Watch 的 `credential_encryption_key` | `params.encryption_key`，密钥值不变。 |
+
+`encryption_key` 必须为 Base64 编码的 32 字节密钥。SQLite/SQL 用它保护 Watch 私密状态，
+Account 默认仍为哈希存储；HTTP 还用它保存 Account 的 AES-GCM 凭据。
+HTTP 使用派生密钥加密 Task/Watch 新写入的指定敏感字段；回切旧版 MySQL 客户端时，
+后者可能无法读取这些密文字段。
+SQLite 四个数据库的路径固定在 `storage.workspace` 下：`_system/accounts.db`、
+`task_store/tasks.db`、`_system/watch/watch.db` 和 `compile_store/compile.db`。
+SQLite 不支持自定义路径或 Account 凭据参数，数据库须放在本地磁盘。
+
+账号策略保留在 `server.account_store`：`bootstrap_default_account` 和 `params.read_only`；
+SQLite/SQL 不支持 `read_only: true`。File 还支持 `params.watch_enabled` 和 `params.watch_interval_seconds`。
+HTTP、MySQL、PostgreSQL 启用 Watch 调度时，还须显式配置
+`storage.agfs.coordination.provider`，见 [AGFS 配置](#agfs-ragfs)。
+
+SQLite 示例：
+
+```json
+{
+  "storage": {
+    "workspace": "./data",
+    "meta_store": {
+      "provider": "sqlite",
+      "params": {
+        "encryption_key": "<Base64 编码的 32 字节密钥>",
+        "busy_timeout_ms": 5000
+      }
+    }
+  }
+}
+```
+
+切换入口时保持原数据库、表名、密钥和 `service_name`；切换后端不会自动迁移数据。
+File 数据迁移见 [迁移指南](https://github.com/volcengine/OpenViking/blob/main/scripts/maintenance/meta_store/README.md)。
+
+#### task_store {#task-store}
+
+该配置入口已弃用，将在下一版本移除；迁移至 [storage.meta_store](#meta-store)，参数位置见该节对照表。
 
 Task 记录默认使用本地 FileStore。需要多个 OpenViking 进程共享
 Task/Work 状态时，先在 MySQL 中执行
@@ -1463,7 +1527,9 @@ Task 表结构变更通过 `openviking/service/sql/changes/` 下的独立文件�
 已发布的 init 文件保持不变。运维根据后端和当前表结构选择增量脚本，在升级前执行。
 自定义表名前缀需替换脚本中的 `ov_tasks`。SQLite 在启动时自动建表。
 
-#### Compile store
+#### Compile store {#compile-store}
+
+该配置入口已弃用，将在下一版本移除；迁移至 [storage.meta_store](#meta-store)，参数位置见该节对照表。
 
 在 `ov.conf` 中设置 `storage.compile_store`。这项配置只影响已保存的 Compile
 配置和运行历史；Task/Work 存储独立配置。
@@ -1493,7 +1559,9 @@ PostgreSQL 最多 47 个字符。共享 Compile 数据的实例须使用相同�
 执行 `openviking/service/sql/changes/` 下该库尚未执行过的 Compile 脚本。文件名以
 `_postgres.sql` 结尾的脚本用于 PostgreSQL，其余 Compile 脚本用于 MySQL。
 
-#### watch_store
+#### watch_store {#watch-store}
+
+该配置入口已弃用，将在下一版本移除；迁移至 [storage.meta_store](#meta-store)，参数位置见该节对照表。
 
 需要本地持久化 Watch 元数据时，安装 `openviking[sqlite]` 并选择 `sqlite`。
 数据库和表会自动创建，默认路径为
@@ -2390,10 +2458,6 @@ ov add-resource ./docs --exclude "*.tmp"
     "port": 1933,
     "auth_mode": "api_key",
     "root_api_key": "your-secret-root-key",
-    "account_store": {
-      "provider": "file",
-      "params": {}
-    },
     "profile_enabled": false,
     "cors_origins": ["*"],
     "public_base_url": "https://ov.example.com",
@@ -2425,8 +2489,8 @@ ov add-resource ./docs --exclude "*.tmp"
 | `port` | int | 绑定端口 | `1933` |
 | `auth_mode` | str / null | 内置模式：`"dev"`、`"api_key"`、`"trusted"`、`"oidc"`、`"ldap"`。省略或设为 null 时，有非空 `root_api_key` 则推导为 `api_key`，否则为 `dev`。 | `null` |
 | `root_api_key` | str | `api_key` 模式必填的 Root API Key；`trusted` 模式在所有部署中均必填，包括 localhost，不负责解析普通用户身份 | `null` |
-| `account_store.provider` | str | 完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"`、`"sqlite"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"sqlite"` 使用本地持久化数据库。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
-| `account_store.params` | object | Provider 启动参数。不能通过这里覆盖框架注入的 VikingFS 和 File Provider API Key Hash 配置。 | `{}` |
+| `account_store.provider` | str | 完整 Account Store Provider，见 [Account Store](#account-store)。内置 `"file"`、`"mysql"`、`"postgres"`、`"sqlite"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"sqlite"` 使用本地持久化数据库。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
+| `account_store.params` | object | Provider 启动参数，见 [Account Store](#account-store)。不能通过这里覆盖框架注入的 VikingFS 和 File Provider API Key Hash 配置。 | `{}` |
 | `account_store.params.read_only` | bool | 仅 File Provider。只读取 writer 已创建的注册表，启动时不写锁、不初始化、不迁移凭据，并拒绝身份变更。副本数据盘仍保持只读挂载，设置 `reconcile_system_assets_on_startup=false`；开启 `api_key_watch_enabled` 感知 writer 的变更。注册表缺失时拒绝启动。[任务历史清理](#task-history-cleanup)需另行配置。 | `false` |
 | `enable_task_history_cleanup` | bool | 是否在本节点定期清理过期的 Task 和 Compile 历史。 | `true` |
 | `profile_enabled` | bool | 是否允许 HTTP 请求通过 `profile=1` 开启请求级 cProfile。关闭时服务端会忽略该请求参数；开启后，CLI 可以显示返回的 `profile`，而 Python HTTP client 默认只触发服务端 profile，不会把顶层 `profile` 字段自动附着到大多数 SDK 返回值上。 | `false` |
@@ -2442,6 +2506,10 @@ ov add-resource ./docs --exclude "*.tmp"
 | `user_config_defaults.auto_commit_policy` | object | 新建 Session 未显式指定策略时使用的部署级自动 Commit 默认策略。 | `null` |
 | `user_config_defaults.privacy` | object | 用户未显式配置时使用的部署级默认隐私处理策略。 | `mode=off`、`restore=true` |
 | `agent_evolution.enabled` | bool | Agent 进化的集群启动默认值，运行时可由 Account 或 Cluster Admin settings 覆盖。开启时，session commit 可按 session `memory_policy` 生成或更新 cases、trajectories 和 experiences；关闭后已有记忆仍可读取和检索。 | `false` |
+
+#### Account Store {#account-store}
+
+`server.account_store` 的后端配置入口已弃用，将在下一版本移除；迁移至 [storage.meta_store](#meta-store)，账号策略保留。
 
 MySQL 和 PostgreSQL Provider 默认使用无需密钥的 `credential_storage="hash"`。
 未配置凭证密钥时，新凭证继续保存 `sha256:v1` material 和 SHA256 查询索引，
@@ -2459,67 +2527,6 @@ prefix；加密模式可为同一列表工作流解密展示 key。`credential_s
 轮换。`aesgcm:v1` 记录不包含 key id，因此不支持直接替换该加密密钥。
 查询密钥也应保持稳定，直到全部凭证完成迁移或轮换。转换旧哈希 material 会改变
 指纹，使由该指纹授权的 OAuth token 失效。
-
-HTTP 模式下，Task、Watch、Compile 和 Account 统一配置：
-
-```json
-{
-  "storage": {
-    "meta_store": {
-      "provider": "http",
-      "params": {
-        "base_url": "https://kernel.example.internal",
-        "token": "<部署服务令牌>",
-        "encryption_key": "<原账号凭据密钥>",
-        "http_timeout_seconds": 30
-      }
-    },
-    "agfs": {"coordination": {"provider": "cache", "instance": "default"}}
-  }
-}
-```
-
-示例中的调度协调依赖名为 `default` 的共享缓存实例。HTTP 超时可选，默认 30 秒。
-`encryption_key` 为 Base64 编码的 32 字节密钥；从 SQL Account Store 切换时，
-沿用原账号凭据密钥、数据库和 `service_name`。启用 `meta_store` 后不要再分别选择
-后端；账号策略仍配置在 `server.account_store.bootstrap_default_account` 和
-`server.account_store.params.read_only`。
-
-Account 用配置的密钥读写 AES-GCM 凭据；Task/Watch 从同一个值派生独立的字段密钥。
-新写入的指定敏感字段加密；旧字段无密文标记时按旧格式读取，有标记却无法解密时
-直接报错。回切到旧版 MySQL 客户端时，后者可能无法读取新写入的密文字段。
-
-Account 查询索引使用由账号密钥派生的 HMAC。
-客户端沿用 AccountService 的单摘要协议：HMAC 查询未命中时再查询旧 SHA256 索引，
-条件轮换使用实际读到的摘要执行一次原子 CAS 写入。存量加密凭证和旧 SHA256 哈希
-记录仍可读取，HTTP 协议和数据库表结构保持不变。
-HTTP 存储不在共享客户端配置 account、user、peer 或请求 ID。每次调用通过
-`X-Request-ID` 透传当前日志上下文的请求 ID，没有上下文时生成新 ID，并保留服务鉴权。
-
-SQLite 模式也可统一配置四类元数据存储，安装 `pip install 'openviking[sqlite]'`：
-
-```json
-{
-  "storage": {
-    "meta_store": {
-      "provider": "sqlite",
-      "params": {
-        "encryption_key": "<Base64 编码的 32 字节密钥>",
-        "busy_timeout_ms": 5000
-      }
-    }
-  }
-}
-```
-
-`encryption_key` 必填，为 Base64 编码的 32 字节密钥，用于 Watch 私密状态；
-Account 保持默认哈希存储。`busy_timeout_ms` 可选，须为正整数，默认 5000。
-四个数据库均位于 `storage.workspace` 下，相对路径为 `_system/accounts.db`、
-`task_store/tasks.db`、`_system/watch/watch.db`、`compile_store/compile.db`。
-需要自定义数据库路径或账号凭据加密时，使用各 Store 的独立配置。切换统一入口时
-沿用原路径、Watch 密钥和 `service_name`。不要同时配置各 Store 后端；账号策略保留
-`server.account_store.bootstrap_default_account`，不支持 `read_only: true`。
-此模式用于单机单服务实例，数据库应放在本地磁盘。
 
 安装 MySQL extra 后，通过顶层 `service_name` 配置部署名称。该值会写入每张
 Account Store 表的 `service_name` 列，并在多个 OpenViking 集群共用一个数据库时

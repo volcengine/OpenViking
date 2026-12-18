@@ -249,7 +249,12 @@ class SQLAccountStore(AccountStore):
     def _decrypt_credential(self, account_id: str, user_id: str, material: str) -> str | None:
         return self._credential_codec.decrypt(account_id, user_id, material)
 
-    def _matches_credential(
+    def _credential_lookup_candidates(
+        self, api_key: str, account_id_hint: str | None, user_id_hint: str | None
+    ) -> tuple[str, ...]:
+        return self._credential_codec.lookup_candidates(api_key)
+
+    async def _matches_credential(
         self, account_id: str, user_id: str, material: str, api_key: str
     ) -> bool:
         return self._credential_codec.matches(account_id, user_id, material, api_key)
@@ -1549,27 +1554,36 @@ class SQLAccountStore(AccountStore):
         *,
         expected_api_key: str | None = None,
     ) -> None:
+        # Release the read session before waiting for a legacy Argon2 verification slot.
+        verified = None
+        if expected_api_key is not None:
+            verified = await self._active_credential(account_id, user_id)
+            if verified is not None and not await self._matches_credential(
+                account_id, user_id, verified.material, expected_api_key
+            ):
+                raise UnauthenticatedError("API key is no longer active")
+
         async with self._transaction() as session:
             account = await self._lock_account(session, account_id)
             self._require_active(account)
             user = await self._lock_user(session, account, user_id)
             self._require_active(user)
             if expected_api_key is not None:
-                # A locking read observes the current credential, even when a
-                # concurrent reset committed after request authentication.
+                if verified is None:
+                    raise UnauthenticatedError("API key is no longer active")
+                # A reset or revocation may have committed while verification was running.
                 current = await session.scalar(
-                    select(Credential.credential_id)
+                    select(Credential.material)
                     .where(
                         Credential.service_name == self._service_name,
                         Credential.user_pk == user.user_pk,
+                        Credential.active_user_pk == user.user_pk,
                         Credential.revoked.is_(False),
-                        Credential.lookup_digest.in_(
-                            self._credential_codec.lookup_candidates(expected_api_key)
-                        ),
+                        Credential.credential_id == verified.credential_id,
                     )
                     .with_for_update()
                 )
-                if current is None:
+                if current != verified.material:
                     raise UnauthenticatedError("API key is no longer active")
             sequence = await session.scalar(
                 select(func.coalesce(func.max(Credential.sequence), 0)).where(
@@ -1685,7 +1699,9 @@ class SQLAccountStore(AccountStore):
         statement = _auth_snapshot_statement(account_id_hint is not None, user_id_hint is not None)
         parameters = {
             "auth_service_name": self._service_name,
-            "auth_lookup_digests": self._credential_codec.lookup_candidates(api_key),
+            "auth_lookup_digests": self._credential_lookup_candidates(
+                api_key, account_id_hint, user_id_hint
+            ),
         }
         if account_id_hint is not None:
             parameters["auth_account_id"] = account_id_hint
@@ -1698,7 +1714,7 @@ class SQLAccountStore(AccountStore):
         groups: set[str] = set()
         for credential_id, material, account_id, user_id, role, group_id in candidates:
             if credential_id not in verified:
-                verified[credential_id] = self._matches_credential(
+                verified[credential_id] = await self._matches_credential(
                     account_id, user_id, material, api_key
                 )
             if not verified[credential_id]:
@@ -1724,7 +1740,9 @@ class SQLAccountStore(AccountStore):
     ) -> tuple[str, str] | None:
         predicates = [
             Credential.service_name == self._service_name,
-            Credential.lookup_digest.in_(self._credential_codec.lookup_candidates(api_key)),
+            Credential.lookup_digest.in_(
+                self._credential_lookup_candidates(api_key, account_id_hint, user_id_hint)
+            ),
             Credential.revoked.is_(False),
             Account.deletion_task_id.is_(None),
             User.deletion_task_id.is_(None),
@@ -1755,7 +1773,9 @@ class SQLAccountStore(AccountStore):
                 )
             ).all()
         for material, candidate_account_id, candidate_user_id in candidates:
-            if self._matches_credential(candidate_account_id, candidate_user_id, material, api_key):
+            if await self._matches_credential(
+                candidate_account_id, candidate_user_id, material, api_key
+            ):
                 return candidate_account_id, candidate_user_id
         return None
 
@@ -1791,10 +1811,10 @@ class SQLAccountStore(AccountStore):
                 )
             )
 
-    async def get_user_key_fingerprint(self, account_id: str, user_id: str) -> str | None:
+    async def _active_credential(self, account_id: str, user_id: str) -> Credential | None:
         async with self._session_factory() as session:
-            material = await session.scalar(
-                select(Credential.material)
+            return await session.scalar(
+                select(Credential)
                 .join(
                     User,
                     and_(
@@ -1818,4 +1838,8 @@ class SQLAccountStore(AccountStore):
                     User.deletion_task_id.is_(None),
                 )
             )
+
+    async def get_user_key_fingerprint(self, account_id: str, user_id: str) -> str | None:
+        current = await self._active_credential(account_id, user_id)
+        material = current.material if current else None
         return self._credential_codec.fingerprint(material) if material else None
