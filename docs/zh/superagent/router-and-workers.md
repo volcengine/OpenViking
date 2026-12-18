@@ -79,8 +79,8 @@ Core 按 `router` / `worker` / `workerShared` 标记裁剪工具集，每轮 Wor
 
 | 阶段 | 触发条件 | 清理动作 |
 | --- | --- | --- |
-| **阶段 1** | 结束满 **3 天**（`PRUNE_DAYS=3`） | 删除可重建依赖（`node_modules`、venv、`__pycache__`、`.next`、Rust/Maven `target` 等），保留源码与 `.git` |
-| **阶段 2** | 结束满 **14 天**（`REMOVE_DAYS=14`） | 只读 Git 检查（`git status --porcelain` + `git log --all --not --remotes`）确认无未提交/未推送改动后删整目录；有未保存或检查失败一律保守保留 |
-| **阶段 3** | 总占用超 **20 GB**（`BUDGET_GB=20`） | 按结束时间由旧到新依次清依赖 → 删干净目录 → 最后删未保存最旧目录并告警 `task_dir_removed_unsaved` |
+| **阶段 1** | 结束满 **3 天**（`OV_SUPERAGENT_TASK_DIR_PRUNE_DAYS=3`） | 删除可重建依赖（`node_modules`、venv、`__pycache__`、`.next`、Rust/Maven `target` 等），保留源码与 `.git` |
+| **阶段 2** | 结束满 **14 天**（`OV_SUPERAGENT_TASK_DIR_REMOVE_DAYS=14`） | 只读 Git 检查（`git status --porcelain` + `git log --all --not --remotes`）确认无未提交/未推送改动后删整目录；有未保存或检查失败一律保守保留 |
+| **阶段 3** | 总占用超 **20 GB**（`OV_SUPERAGENT_TASK_DIR_BUDGET_GB=20`） | 按结束时间由旧到新依次清依赖 → 删干净目录 → 最后删未保存最旧目录并告警 `task_dir_removed_unsaved` |
 
 文件系统保护：跳过活跃/`follows` 引用目录，校验 `lstat`/`realpath` 防软链接越界，通过**同步原子 `renameSync` 移入 `.trash` + 后台异步删除**避免并发重开踩进半删目录。

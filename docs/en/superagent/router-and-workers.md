@@ -79,8 +79,8 @@ Runs hourly over `<workspace>/tasks/tN/`:
 
 | Tier | Trigger | Action |
 | --- | --- | --- |
-| **Tier 1** | Ended ≥ **3 days** (`PRUNE_DAYS=3`) | Prune rebuildable deps (`node_modules`, venvs, `__pycache__`, `.next`, Cargo/Maven `target`); keep source & `.git` |
-| **Tier 2** | Ended ≥ **14 days** (`REMOVE_DAYS=14`) | Run read-only `git status --porcelain` + `git log --all --not --remotes`; delete dir only if clean (errors fail safe and keep dir) |
-| **Tier 3** | Total > **20 GB** (`BUDGET_GB=20`) | Oldest-first: prune all idle deps → delete clean dirs → last resort delete oldest unsaved dir with `task_dir_removed_unsaved` warning |
+| **Tier 1** | Ended ≥ **3 days** (`OV_SUPERAGENT_TASK_DIR_PRUNE_DAYS=3`) | Prune rebuildable deps (`node_modules`, venvs, `__pycache__`, `.next`, Cargo/Maven `target`); keep source & `.git` |
+| **Tier 2** | Ended ≥ **14 days** (`OV_SUPERAGENT_TASK_DIR_REMOVE_DAYS=14`) | Run read-only `git status --porcelain` + `git log --all --not --remotes`; delete dir only if clean (errors fail safe and keep dir) |
+| **Tier 3** | Total > **20 GB** (`OV_SUPERAGENT_TASK_DIR_BUDGET_GB=20`) | Oldest-first: prune all idle deps → delete clean dirs → last resort delete oldest unsaved dir with `task_dir_removed_unsaved` warning |
 
 Safety guards: skips active/`follows` dirs, verifies `lstat`/`realpath` against symlink escapes, and moves dirs into `.trash` via **synchronous atomic `renameSync`** before async deletion so concurrent reopens never see half-deleted trees.
