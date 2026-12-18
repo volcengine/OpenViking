@@ -910,7 +910,8 @@ class FeishuAccessor(DataAccessor):
                 token,
                 feishu_access_token=feishu_access_token,
             )
-            return f"Bitable ({len(tables)} tables)"
+            title = self._bitable_title(token, len(tables), feishu_access_token)
+            return _title_as_filename(title)
         if doc_type == "mindnote":
             nodes = self._fetch_mindnote_nodes(
                 token,
@@ -3642,7 +3643,7 @@ class FeishuAccessor(DataAccessor):
                 feishu_access_token=feishu_access_token,
             )
             tables = [(table.table_id, table.name or table.table_id) for table in table_models]
-            title = f"Bitable ({len(tables)} tables)"
+            title = self._bitable_title(app_token, len(tables), feishu_access_token)
             markdown_parts = [f"# {title}"]
             heading = "##"
 
@@ -3753,6 +3754,27 @@ class FeishuAccessor(DataAccessor):
             markdown_parts.append("\n\n".join(parts))
 
         return "\n\n".join(markdown_parts), title
+
+    def _bitable_title(
+        self, app_token: str, table_count: int, feishu_access_token: Optional[str]
+    ) -> str:
+        from lark_oapi.api.bitable.v1 import GetAppRequest
+
+        client = self._get_client(use_user_token=bool(feishu_access_token))
+        try:
+            response = self._call_api(
+                client.bitable.v1.app.get,
+                GetAppRequest.builder().app_token(app_token).build(),
+                feishu_access_token,
+            )
+            if response.success() and response.data and response.data.app:
+                name = (response.data.app.name or "").strip()
+                if name:
+                    return name
+        except Exception:
+            # App metadata is optional when the tables themselves are readable.
+            pass
+        return f"Bitable ({table_count} tables)"
 
     def _list_bitable_tables(
         self,

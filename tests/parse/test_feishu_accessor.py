@@ -275,6 +275,7 @@ def _install_fake_lark_modules(monkeypatch):
     wiki_v2 = ModuleType("lark_oapi.api.wiki.v2")
     wiki_v2.GetNodeSpaceRequest = _FakeTypedRequest
     bitable_v1 = ModuleType("lark_oapi.api.bitable.v1")
+    monkeypatch.setattr(bitable_v1, "GetAppRequest", _FakeTypedRequest, raising=False)
     bitable_v1.ListAppTableRequest = _FakeTypedRequest
     bitable_v1.ListAppTableFieldRequest = _FakeTypedRequest
     bitable_v1.ListAppTableRecordRequest = _FakeTypedRequest
@@ -1350,10 +1351,18 @@ def test_fetch_document_dispatches_all_supported_types(monkeypatch):
             )
         )
     )
-    _use_fake_client(monkeypatch, accessor, SimpleNamespace(
-        request=raw_request,
-        wiki=SimpleNamespace(v2=SimpleNamespace(space=SimpleNamespace(get_node=get_wiki_node))),
-    ))
+    get_app = MagicMock(
+        return_value=_SuccessResponse(SimpleNamespace(app=SimpleNamespace(name="Sales/CRM")))
+    )
+    _use_fake_client(
+        monkeypatch,
+        accessor,
+        SimpleNamespace(
+            request=raw_request,
+            wiki=SimpleNamespace(v2=SimpleNamespace(space=SimpleNamespace(get_node=get_wiki_node))),
+            bitable=SimpleNamespace(v1=SimpleNamespace(app=SimpleNamespace(get=get_app))),
+        ),
+    )
 
     assert accessor._resolve_wiki_node("wiki_token", "u-test") == (
         "doc",
@@ -1467,10 +1476,14 @@ def test_fetch_document_dispatches_all_supported_types(monkeypatch):
     assert legacy_identity.source_name == "Legacy_Title"
     assert docx_identity.source_name is None
     assert sheets_identity.source_name == "Sheet_Title"
-    assert base_identity.source_name == "Bitable (2 tables)"
+    assert base_identity.source_name == "Sales_CRM"
     assert table_identity.source_name == "tbl_one"
     assert folder_identity.source_name == "Docs_Root"
     assert wiki_identity.source_name == "Wiki Base"
+
+    get_app.side_effect = TimeoutError()
+    fallback = asyncio.run(accessor.preflight_source("https://example.feishu.cn/base/app"))
+    assert fallback.source_name == "Bitable (2 tables)"
 
 
 def test_fetch_document_honors_bitable_table_and_view(monkeypatch):
@@ -1717,6 +1730,9 @@ def test_bitable_media_context_collection_is_bounded():
 
 def test_parse_bitable_uses_user_token_and_formats_records(monkeypatch):
     _install_fake_lark_modules(monkeypatch)
+    get_app = MagicMock(
+        return_value=_SuccessResponse(SimpleNamespace(app=SimpleNamespace(name="Sales/CRM")))
+    )
     list_tables = MagicMock(
         side_effect=[
             _SuccessResponse(
@@ -1785,6 +1801,7 @@ def test_parse_bitable_uses_user_token_and_formats_records(monkeypatch):
         SimpleNamespace(
             bitable=SimpleNamespace(
                 v1=SimpleNamespace(
+                    app=SimpleNamespace(get=get_app),
                     app_table=SimpleNamespace(list=list_tables),
                     app_table_field=SimpleNamespace(list=list_fields),
                     app_table_record=SimpleNamespace(list=list_records),
@@ -1796,7 +1813,10 @@ def test_parse_bitable_uses_user_token_and_formats_records(monkeypatch):
 
     markdown, title = accessor._parse_bitable("app_token", "u-test")
 
-    assert title == "Bitable (2 tables)"
+    assert title == "Sales/CRM"
+    assert markdown.startswith("# Sales/CRM\n")
+    assert get_app.call_args.args[0].app_token == "app_token"
+    assert get_app.call_args.args[1].user_access_token == "u-test"
     assert "## Leads" in markdown
     assert "## Companies" in markdown
     assert "Alice" in markdown
