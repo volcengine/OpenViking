@@ -39,9 +39,9 @@ from tests.misc.test_ovpack_import_policy import (
     FakeBackupVikingFS,
     FakeVectorStore,
     _rewrite_ovpack_manifest,
+    fresh_restore_target,
 )
 from tests.server.account_store_fakes import InMemoryAGFS
-from tests.utils.ovpack_fakes import fresh_restore_target
 
 
 @pytest.fixture(autouse=True)
