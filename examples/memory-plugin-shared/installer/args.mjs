@@ -135,6 +135,7 @@ export function usage({ isWindows = false } = {}) {
     "  --harness LIST     Comma-separated harnesses: claude, codex, cursor, trae, trae-cn, trae-cli, zcode, kimicode, codebuddy, qoder, antigravity, copilot, mcode, opencode, pi, dsh, dsh-desktop, cli.",
     "                     Use trae-cli for TraeCode CLI 2.0 (installed through its Codex-compatible plugin format).",
     "                     dsh is the dsh CLI from npm; dsh-desktop is DeepSeek Harness Desktop (macOS and Windows).",
+    "                     mcode is MiniMax Code (macOS and Linux).",
     "                     cli is the OpenViking CLI (ov), installed from npm. Without --harness: the detected ones and cli.",
     "  --claude-bin LIST  Comma-separated Claude-format CLI commands (default: claude).",
     "  --codex-bin LIST   Comma-separated Codex-format CLI commands (default: codex).",
@@ -186,6 +187,9 @@ export function usage({ isWindows = false } = {}) {
   lines.push(
     "  DSH_HOME                              DeepSeek Harness home holding Desktop's profile (default: ~/.dsh).",
     "  COPILOT_HOME                          GitHub Copilot home for copilot (default: ~/.copilot).",
+  );
+  if (!isWindows) lines.push("  MINIMAX_DATA_DIR                      MiniMax Code data directory for mcode (default: ~/.minimax).");
+  lines.push(
     "  OPENVIKING_DOWNLOAD_BASE              Download locations, separated by spaces; the first to answer is used",
     "                                        (default: https://docs.openviking.net/dl https://docs.openviking.ai/dl).",
     "                                        OPENVIKING_TOS_BASE is read as well.",

@@ -377,7 +377,8 @@ const STRING_FORMS = {
   codebuddy: { posix: "sh", win32: "powershell" },
   qoder: { posix: "sh", win32: "sh" },
   copilot: { posix: "sh", win32: "sh" },
-  mcode: { posix: "sh", win32: "sh" },
+  // macOS and Linux only (installer/catalog.mjs).
+  mcode: { posix: "sh" },
   // ZCode's command runner goes through %ComSpec%; on win32 every hook uses the process form.
   zcode: { posix: "sh", win32: "cmd" },
 };
@@ -598,6 +599,8 @@ export function ownsHook(value) {
 // Events an earlier release installed and the templates no longer name; an install rewrites only template events.
 const RETIRED_HOOK_EVENTS = {
   cursor: ["beforeShellExecution"],
+  // Builds of the MiniMax Code adapter before its release registered SubagentStop.
+  mcode: ["SubagentStop"],
 };
 
 /** `existing` hooks file with our entries replaced by `rendered`; foreign entries kept first. */

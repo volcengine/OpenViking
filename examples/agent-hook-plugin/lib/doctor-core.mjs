@@ -1405,10 +1405,12 @@ export function reportToggles(report, cfg, { harness = "" } = {}, toggles = []) 
 
 /**
  * Where the hooks log, and what the environment does to them. `extra` adds the
- * host's own reading of the OPENVIKING_* vars it found.
+ * host's own reading of the OPENVIKING_* vars it found; `debugHint` replaces the
+ * OPENVIKING_DEBUG advice for a host whose hooks do not inherit its environment.
  */
-export function sweepEnv(report, cfg, { launcherHint = "the harness" } = {}, extra) {
-  report.info(`debug log ${cfg.debug ? "on" : "off"} → ${homeShort(cfg.debugLogPath)}${cfg.debug ? "" : ` (set OPENVIKING_DEBUG=1 in ${launcherHint}'s environment to record hook errors)`}`);
+export function sweepEnv(report, cfg, { launcherHint = "the harness", debugHint } = {}, extra) {
+  const turnOn = debugHint || `set OPENVIKING_DEBUG=1 in ${launcherHint}'s environment`;
+  report.info(`debug log ${cfg.debug ? "on" : "off"} → ${homeShort(cfg.debugLogPath)}${cfg.debug ? "" : ` (${turnOn} to record hook errors)`}`);
 
   const env = collectEnv();
   if (env.openviking.length) {

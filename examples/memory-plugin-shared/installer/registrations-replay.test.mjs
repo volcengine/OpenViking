@@ -29,12 +29,13 @@ import { hostInvocation, runRegistration } from "./host-shell.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN = path.resolve(HERE, "..", "..", "agent-hook-plugin");
-const HOSTS = ["claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "qoder", "codebuddy", "kimicode",
-  "antigravity", "opencode"];
 const IS_WINDOWS = process.platform === "win32";
 const RUN = IS_WINDOWS || process.env.OPENVIKING_REPLAY_ANY_OS === "1";
 const SKIP = RUN ? false : "win32 only: replays the Windows registrations through cmd.exe and PowerShell";
 const TARGET = IS_WINDOWS ? "win32" : process.platform === "darwin" ? "darwin" : "linux";
+// MiniMax Code is installed on macOS and Linux only, so it has no Windows registrations to replay.
+const HOSTS = ["claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "qoder", "codebuddy", "kimicode",
+  "antigravity", "opencode", ...(TARGET === "win32" ? [] : ["mcode"])];
 // Both PowerShells on Windows, since which one a host picks depends on the
 // user's machine; elsewhere the shell choice does not apply.
 const SHELLS = IS_WINDOWS ? ["powershell", "pwsh"] : ["powershell"];

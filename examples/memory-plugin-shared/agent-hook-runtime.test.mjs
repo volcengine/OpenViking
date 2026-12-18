@@ -261,6 +261,7 @@ test("the thin harnesses resolve the same layers as everyone else", () => {
         cursor: { captureMode: "keyword" },
         "trae-cn": { scoreThreshold: 0.8 },
         zcode: { autoRecall: false },
+        mcode: { debug: true },
       },
     }));
     process.env.OPENVIKING_CLI_CONFIG_FILE = join(dir, "ovcli.conf");
@@ -276,7 +277,9 @@ test("the thin harnesses resolve the same layers as everyone else", () => {
     // The hyphenated spelling of a harness finds the same override.
     assert.equal(loadAgentHookConfig("trae-cn", workspace).scoreThreshold, 0.8);
     assert.equal(loadAgentHookConfig("trae", workspace).scoreThreshold, 0.35);
-    for (const clientId of ["cursor", "trae", "trae-cn", "zcode", "kimicode"]) {
+    // MiniMax Code hooks never see OPENVIKING_DEBUG, so the doctor points at this file setting instead.
+    assert.equal(loadAgentHookConfig("mcode", workspace).debug, true);
+    for (const clientId of ["cursor", "trae", "trae-cn", "zcode", "kimicode", "mcode"]) {
       assert.deepEqual(loadAgentHookConfig(clientId, workspace).captureFilters, ["d/secret/"]);
     }
 
