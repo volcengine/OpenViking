@@ -92,7 +92,7 @@ examples/agent-hook-plugin/
 examples/memory-plugin-shared/ Installer (installer/, run by install.sh and install.ps1), sync.mjs, release tooling, and their tests
 ```
 
-Host directories: `claude-code`, `codex`, `cursor`, `trae` (also serves `trae-cn`), `antigravity`, `zcode`, `kimicode`, `codebuddy`, `qoder`, `copilot`. Claude Code's directory also holds its statusline state, compressor, doctor, seal, and skill-experience code; Codex's holds its compressor, usage, and doctor code.
+Host directories: `claude-code`, `codex`, `cursor`, `trae` (also serves `trae-cn`), `antigravity`, `zcode`, `kimicode`, `codebuddy`, `qoder`, `copilot`, `mcode`. Claude Code's directory also holds its statusline state, compressor, doctor, seal, and skill-experience code; Codex's holds its compressor, usage, and doctor code.
 
 `hook.mjs` loads a host and delegates process handling to `runHookProcess(host)` in `lib/flow/entry.mjs`: the event is `argv[2]`, the payload comes from stdin, and output uses `host.emit(...)`. Hermes calls this entry from its Node.js bridge without detached writes. The process entry is separate from `flow/index.mjs`, so in-process hosts do not import subprocess handling.
 

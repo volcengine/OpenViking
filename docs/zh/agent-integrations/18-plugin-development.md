@@ -92,7 +92,7 @@ examples/agent-hook-plugin/
 examples/memory-plugin-shared/ 安装器（installer/，由 install.sh 和 install.ps1 运行）、sync.mjs、发布工具及其测试
 ```
 
-宿主目录：`claude-code`、`codex`、`cursor`、`trae`（同时服务 `trae-cn`）、`antigravity`、`zcode`、`kimicode`、`codebuddy`、`qoder`、`copilot`。Claude Code 目录还包含 statusline 状态、压缩器、doctor、seal 和 skill-experience 代码；Codex 目录包含压缩器、usage 和 doctor 代码。
+宿主目录：`claude-code`、`codex`、`cursor`、`trae`（同时服务 `trae-cn`）、`antigravity`、`zcode`、`kimicode`、`codebuddy`、`qoder`、`copilot`、`mcode`。Claude Code 目录还包含 statusline 状态、压缩器、doctor、seal 和 skill-experience 代码；Codex 目录包含压缩器、usage 和 doctor 代码。
 
 `hook.mjs` 加载宿主后，将进程处理交给 `lib/flow/entry.mjs` 的 `runHookProcess(host)`：事件名位于 `argv[2]`，payload 来自 stdin，通过 `host.emit(...)` 输出。Hermes 的 Node.js 桥调用同一入口，不脱离写进程。进程入口与 `flow/index.mjs` 分开，进程内宿主不会导入子进程处理逻辑。
 

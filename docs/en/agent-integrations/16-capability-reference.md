@@ -10,7 +10,7 @@ On a shared-flow host such as Claude Code, Codex, or Cursor? Read the [baseline]
 
 ## Three ways to integrate
 
-**Shared-flow hosts.** One OpenViking flow handles recall, profiles, capture, commits, and offline delivery. Coding hosts include [Claude Code](./02-claude-code.md), [Codex and TraeCode CLI 2.0](./04-codex.md), [Cursor](./12-cursor.md), [TRAE and TRAE CN](./13-trae.md), [ZCode](./23-zcode.md), [Kimi Code](./24-kimicode.md), [CodeBuddy Code](./20-codebuddy.md), [Qoder CLI](./21-qoder.md), [GitHub Copilot](./22-copilot.md), [Antigravity](./25-antigravity.md), [OpenCode](./10-opencode.md), [DSH](./17-dsh.md), and [pi](./11-pi.md). [OpenClaw](./03-openclaw.md), the [Hermes catalog plugin](./05-hermes.md), and [magpie](#magpie) also run this flow, with their own installation, identity, and tool connections.
+**Shared-flow hosts.** One OpenViking flow handles recall, profiles, capture, commits, and offline delivery. Coding hosts include [Claude Code](./02-claude-code.md), [Codex and TraeCode CLI 2.0](./04-codex.md), [Cursor](./12-cursor.md), [TRAE and TRAE CN](./13-trae.md), [ZCode](./23-zcode.md), [Kimi Code](./24-kimicode.md), [CodeBuddy Code](./20-codebuddy.md), [Qoder CLI](./21-qoder.md), [GitHub Copilot](./22-copilot.md), [MiniMax Code](./26-minimax-code.md), [Antigravity](./25-antigravity.md), [OpenCode](./10-opencode.md), [DSH](./17-dsh.md), and [pi](./11-pi.md). [OpenClaw](./03-openclaw.md), the [Hermes catalog plugin](./05-hermes.md), and [magpie](#magpie) also run this flow, with their own installation, identity, and tool connections.
 
 **Integrations with their own implementation.** [VikingBot](../guides/17-vikingbot.md), [LangChain / LangGraph](./07-langchain-langgraph.md), and the OpenViking gateway have separate implementations. Older Hermes releases with a bundled provider retain their old behavior; this page describes the current catalog plugin.
 
@@ -63,7 +63,7 @@ A blank cell means the same as the baseline. This table is generated from the ho
 | CodeBuddy Code |  |  |  |  |  | no shell notice |
 | Qoder CLI |  |  |  |  |  |  |
 | GitHub Copilot |  |  |  | session required |  |  |
-| MiniMax Code |  |  |  |  |  | file reads only |
+| MiniMax Code |  |  |  | session required |  |  |
 | OpenCode |  |  | first prompt |  |  | no write guard |
 | DSH |  |  |  |  |  |  |
 | pi |  |  |  |  |  |  |
@@ -512,7 +512,7 @@ The session ID prefix tells you which integration wrote a session on the server.
 | OpenViking gateway | No client install: change the base URL and API key | One session per conversation the gateway detects | Context settings in Studio |
 | ov CLI | npm, `uv tool install`, cargo, or GitHub Releases | Not managed | `ovcli.conf` profiles |
 
-Session prefixes: `cc-` Claude Code, `cx-` Codex and TraeCode CLI, `cu-` Cursor, `tr-` TRAE, `trcn-` TRAE CN, `zc-` ZCode, `kc-` Kimi Code, `cb-` CodeBuddy Code, `qd-` Qoder CLI, `cp-` GitHub Copilot, `ag-` Antigravity, `oc-` OpenCode, `dsh-` DSH, `pi-` pi.
+Session prefixes: `cc-` Claude Code, `cx-` Codex and TraeCode CLI, `cu-` Cursor, `tr-` TRAE, `trcn-` TRAE CN, `zc-` ZCode, `kc-` Kimi Code, `cb-` CodeBuddy Code, `qd-` Qoder CLI, `cp-` GitHub Copilot, `mc-` MiniMax Code, `ag-` Antigravity, `oc-` OpenCode, `dsh-` DSH, `pi-` pi.
 
 "Shared settings" means the layered plugin settings in [Settings and workspace files](#settings-and-workspace-files).
 
@@ -520,7 +520,7 @@ Session prefixes: `cc-` Claude Code, `cx-` Codex and TraeCode CLI, `cu-` Cursor,
 
 ### Unified installer
 
-The installer (`examples/memory-plugin-shared/install.sh` on macOS and Linux, `install.ps1` on Windows) installs the coding shared-flow hosts: Claude Code, Codex, TraeCode CLI 2.0, Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, Antigravity, OpenCode, pi, and DSH. It can also install the ov CLI. OpenClaw, Hermes, and magpie retain their own channels.
+The installer (`examples/memory-plugin-shared/install.sh` on macOS and Linux, `install.ps1` on Windows) installs the coding shared-flow hosts: Claude Code, Codex, TraeCode CLI 2.0, Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code (macOS and Linux only), Antigravity, OpenCode, pi, and DSH. It can also install the ov CLI. OpenClaw, Hermes, and magpie retain their own channels.
 
 ::: code-group
 
@@ -544,10 +544,10 @@ Things worth knowing:
 - It downloads from the documentation site, or uses the local checkout when run from one.
 - Hook and MCP entries carry an `OPENVIKING_INTEGRATION_ID` marker, so a rerun replaces its own entries and leaves other tools' entries alone. Each changed file is backed up to `.bak` and replaced atomically with mode `0600`.
 - The credential step writes `~/.openviking/ovcli.conf` for a local server, OpenViking Service, or a custom URL. Existing values are shown, with the API key masked, before you choose to keep or change them.
-- `--uninstall` covers Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, and Antigravity. Remove the others through the host's own plugin manager; the installer prints the command at the end.
+- `--uninstall` covers Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code, and Antigravity. Remove the others through the host's own plugin manager; the installer prints the command at the end.
 - Node.js 18 or later is required.
 
-On Windows (Beta) the installer takes the same options and sets up the same agents as on macOS and Linux. It works in the PowerShell that ships with Windows and needs no WSL, Git for Windows, or administrator rights. A few things differ:
+On Windows (Beta) the installer takes the same options and sets up the same agents as on macOS and Linux, except MiniMax Code, which it does not install on Windows. It works in the PowerShell that ships with Windows and needs no WSL, Git for Windows, or administrator rights. A few things differ:
 
 - `~` on these pages means `%USERPROFILE%`, so the connection is saved in `%USERPROFILE%\.openviking\ovcli.conf`. In a PowerShell command, type `$HOME` where a page writes `~`, for example `node $HOME/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs`.
 - Windows files have no `0600` mode: the files the installer writes keep your user profile's permissions, which shut out other users.
@@ -636,6 +636,7 @@ Coding hook hosts ship from `examples/agent-hook-plugin/`, sharing a hook entry,
 | [CodeBuddy Code](./20-codebuddy.md) | Local marketplace plugin |
 | [Qoder CLI](./21-qoder.md) | Local marketplace plugin |
 | [GitHub Copilot](./22-copilot.md) | Hook and MCP configuration in `$COPILOT_HOME` |
+| [MiniMax Code](./26-minimax-code.md) | Hook and MCP configuration in `$MINIMAX_DATA_DIR` |
 | [Antigravity](./25-antigravity.md) | One plugin for the desktop app and the `agy` CLI |
 | [OpenCode](./10-opencode.md) | npm plugin, inside the OpenCode process |
 | [DSH](./17-dsh.md) | In-process Cordis plugin |
@@ -783,7 +784,7 @@ When you debug or build a host, you need to know which host event starts each st
 | codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | yes |
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | yes |
 | copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | workspace | yes |
-| mcode | `session-start` | `user-prompt-submit` | `stop`, `subagent-stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | yes |
+| mcode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | no |
 | opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | workspace | in-process |
 | dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | workspace | in-process |
 | pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | workspace | in-process |

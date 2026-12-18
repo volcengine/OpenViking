@@ -10,7 +10,7 @@
 
 ## 三种集成方式
 
-**共享流程的宿主**。一套 OpenViking flow 处理召回、profile、采集、提交和离线投递。编码宿主包括 [Claude Code](./02-claude-code.md)、[Codex 与 TraeCode CLI 2.0](./04-codex.md)、[Cursor](./12-cursor.md)、[TRAE 与 TRAE CN](./13-trae.md)、[ZCode](./23-zcode.md)、[Kimi Code](./24-kimicode.md)、[CodeBuddy Code](./20-codebuddy.md)、[Qoder CLI](./21-qoder.md)、[GitHub Copilot](./22-copilot.md)、[Antigravity](./25-antigravity.md)、[OpenCode](./10-opencode.md)、[DSH](./17-dsh.md) 和 [pi](./11-pi.md)。[OpenClaw](./03-openclaw.md)、[Hermes 目录插件](./05-hermes.md) 和 [magpie](#magpie) 也运行这套流程，保留各自的安装、身份和工具连接方式。
+**共享流程的宿主**。一套 OpenViking flow 处理召回、profile、采集、提交和离线投递。编码宿主包括 [Claude Code](./02-claude-code.md)、[Codex 与 TraeCode CLI 2.0](./04-codex.md)、[Cursor](./12-cursor.md)、[TRAE 与 TRAE CN](./13-trae.md)、[ZCode](./23-zcode.md)、[Kimi Code](./24-kimicode.md)、[CodeBuddy Code](./20-codebuddy.md)、[Qoder CLI](./21-qoder.md)、[GitHub Copilot](./22-copilot.md)、[MiniMax Code](./26-minimax-code.md)、[Antigravity](./25-antigravity.md)、[OpenCode](./10-opencode.md)、[DSH](./17-dsh.md) 和 [pi](./11-pi.md)。[OpenClaw](./03-openclaw.md)、[Hermes 目录插件](./05-hermes.md) 和 [magpie](#magpie) 也运行这套流程，保留各自的安装、身份和工具连接方式。
 
 **自带实现的集成**。[VikingBot](../guides/17-vikingbot.md)、[LangChain / LangGraph](./07-langchain-langgraph.md) 和 OpenViking 网关使用独立实现。旧版 Hermes 内置 provider 保留旧行为；本页描述当前目录插件。
 
@@ -63,7 +63,7 @@
 | CodeBuddy Code |  |  |  |  |  | 无 shell 提示 |
 | Qoder CLI |  |  |  |  |  |  |
 | GitHub Copilot |  |  |  | 需指定会话 |  |  |
-| MiniMax Code |  |  |  |  |  | 仅拦读取 |
+| MiniMax Code |  |  |  | 需指定会话 |  |  |
 | OpenCode |  |  | 首次提问时 |  |  | 不拦写入 |
 | DSH |  |  |  |  |  |  |
 | pi |  |  |  |  |  |  |
@@ -512,7 +512,7 @@ pi 保留可选的归档接管功能。OpenClaw 将历史和压缩交给宿主�
 | OpenViking 网关 | 不装客户端：改 Base URL 和 API Key | 网关识别出的每段对话一个会话 | Studio 中的上下文配置 |
 | ov CLI | npm、`uv tool install`、cargo 或 GitHub Releases | 不管理 | `ovcli.conf` profile |
 
-会话前缀：`cc-` Claude Code、`cx-` Codex 与 TraeCode CLI、`cu-` Cursor、`tr-` TRAE、`trcn-` TRAE CN、`zc-` ZCode、`kc-` Kimi Code、`cb-` CodeBuddy Code、`qd-` Qoder CLI、`cp-` GitHub Copilot、`ag-` Antigravity、`oc-` OpenCode、`dsh-` DSH、`pi-` pi。
+会话前缀：`cc-` Claude Code、`cx-` Codex 与 TraeCode CLI、`cu-` Cursor、`tr-` TRAE、`trcn-` TRAE CN、`zc-` ZCode、`kc-` Kimi Code、`cb-` CodeBuddy Code、`qd-` Qoder CLI、`cp-` GitHub Copilot、`mc-` MiniMax Code、`ag-` Antigravity、`oc-` OpenCode、`dsh-` DSH、`pi-` pi。
 
 “共享配置”指[配置与工作区文件](#配置与工作区文件)中分层的插件配置。
 
@@ -520,7 +520,7 @@ pi 保留可选的归档接管功能。OpenClaw 将历史和压缩交给宿主�
 
 ### 统一安装器
 
-安装器（macOS 和 Linux 上是 `examples/memory-plugin-shared/install.sh`，Windows 上是 `install.ps1`）安装共享流程的编码宿主：Claude Code、Codex、TraeCode CLI 2.0、Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、Antigravity、OpenCode、pi 和 DSH，也可以安装 ov CLI。OpenClaw、Hermes 和 magpie 保留各自的安装渠道。
+安装器（macOS 和 Linux 上是 `examples/memory-plugin-shared/install.sh`，Windows 上是 `install.ps1`）安装共享流程的编码宿主：Claude Code、Codex、TraeCode CLI 2.0、Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、MiniMax Code（仅 macOS 和 Linux）、Antigravity、OpenCode、pi 和 DSH，也可以安装 ov CLI。OpenClaw、Hermes 和 magpie 保留各自的安装渠道。
 
 ::: code-group
 
@@ -544,10 +544,10 @@ irm https://openviking.ai/install.ps1 | iex
 - 从文档站下载；在仓库 checkout 中运行时，使用本地 checkout。
 - hook 和 MCP 条目带有 `OPENVIKING_INTEGRATION_ID` 标记，重新运行只替换自己的条目，不动其他工具的条目。每个被修改的文件先备份为 `.bak`，再以 `0600` 权限原子替换。
 - 凭据步骤为本地服务端、OpenViking Service 或自定义 URL 写入 `~/.openviking/ovcli.conf`。已有配置会先显示当前值（API key 打码），再让你选择保留或修改。
-- `--uninstall` 支持 Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot 和 Antigravity。其他集成通过宿主自己的插件管理卸载，安装结束时会打印对应命令。
+- `--uninstall` 支持 Cursor、TRAE、TRAE CN、ZCode、Kimi Code、CodeBuddy Code、Qoder CLI、GitHub Copilot、MiniMax Code 和 Antigravity。其他集成通过宿主自己的插件管理卸载，安装结束时会打印对应命令。
 - 需要 Node.js 18 或更高版本。
 
-Windows 上（Beta）安装器接受同样的选项，支持的 Agent 也和 macOS、Linux 上一样。Windows 自带的 PowerShell 即可运行，不需要 WSL、Git for Windows 或管理员权限。有几处不同：
+Windows 上（Beta）安装器接受同样的选项，支持的 Agent 也和 macOS、Linux 上一样，只有 MiniMax Code 除外：Windows 上不安装它。Windows 自带的 PowerShell 即可运行，不需要 WSL、Git for Windows 或管理员权限。有几处不同：
 
 - 本文档中的 `~` 指 `%USERPROFILE%`，连接信息保存在 `%USERPROFILE%\.openviking\ovcli.conf`。在 PowerShell 命令中，把页面上的 `~` 换成 `$HOME`，例如 `node $HOME/.config/opencode/plugins/openviking/scripts/ov-memory-doctor.mjs`。
 - Windows 文件没有 `0600` 权限位：安装器写入的文件沿用用户目录的权限，其他用户无法访问。
@@ -636,6 +636,7 @@ OpenClaw 保留 `openclaw.json` 及自身环境变量，不读取 `ovcli.conf` �
 | [CodeBuddy Code](./20-codebuddy.md) | 本地 marketplace 插件 |
 | [Qoder CLI](./21-qoder.md) | 本地 marketplace 插件 |
 | [GitHub Copilot](./22-copilot.md) | 写入 `$COPILOT_HOME` 的 hook 与 MCP 配置 |
+| [MiniMax Code](./26-minimax-code.md) | 写入 `$MINIMAX_DATA_DIR` 的 hook 与 MCP 配置 |
 | [Antigravity](./25-antigravity.md) | 桌面应用与 `agy` CLI 共用的插件 |
 | [OpenCode](./10-opencode.md) | npm 插件，在 OpenCode 进程内运行 |
 | [DSH](./17-dsh.md) | 同进程 Cordis 插件 |
@@ -783,7 +784,7 @@ CLI 提供而插件没有的能力：多个 `ovcli.conf` profile、账户与用�
 | codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
 | copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | 工作区 | 是 |
-| mcode | `session-start` | `user-prompt-submit` | `stop`, `subagent-stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
+| mcode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 否 |
 | opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | 工作区 | 进程内 |
 | dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | 工作区 | 进程内 |
 | pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | 工作区 | 进程内 |

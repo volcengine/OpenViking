@@ -53,7 +53,7 @@ OpenViking 可以作为多种 Agent 运行时的上下文后端（记忆、资�
 
 ## 安装插件 {#install-the-plugins}
 
-一个安装器即可接入 Claude Code、Codex、Cursor、TRAE、CodeBuddy Code、Qoder CLI、GitHub Copilot、DeepSeek Harness、OpenCode、pi、ZCode、Kimi Code 和 Antigravity。它会找出本机已有的 Agent，询问 OpenViking 连接信息，并在动手前列出每一项改动：
+一个安装器即可接入 Claude Code、Codex、Cursor、TRAE、CodeBuddy Code、Qoder CLI、GitHub Copilot、MiniMax Code（macOS 和 Linux）、DeepSeek Harness、OpenCode、pi、ZCode、Kimi Code 和 Antigravity。它会找出本机已有的 Agent，询问 OpenViking 连接信息，并在动手前列出每一项改动：
 
 ::: code-group
 
