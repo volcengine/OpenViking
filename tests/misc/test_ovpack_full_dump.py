@@ -443,12 +443,11 @@ async def test_full_dump_empty_config_embedding_contract(tmp_path, monkeypatch, 
             "create_restore_account",
             fail_after_write(target_manager.create_restore_account),
         )
-        with pytest.raises(OSError, match="after write"):
-            await target.restore(path, context(), maintenance=True)
     elif state == "config_retry":
         target.config.add_update_consumer(
             scope=ScopeKind.ACCOUNT, sections={"embedding"}, consumer=fail_after_write(AsyncMock())
         )
+    if state in {"retry", "config_retry"}:
         with pytest.raises(OSError, match="after write"):
             await target.restore(path, context(), maintenance=True)
     if state in {"new", "config_retry"}:
