@@ -126,30 +126,41 @@ openviking-server --config /path/to/ov.conf
 
 ## 存储与缓存（`storage` / `cache`）
 
-默认全部使用本地存储（`backend: "local"`）：
+默认全部使用本地存储（文件、向量库为 `local`，任务/编译/监听元数据为 `file`）：
 
 ```json
 {
   "storage": {
     "workspace": "./data",
-    "agfs": {
-      "backend": "local"
-    },
-    "vectordb": {
-      "backend": "local",
-      "name": "context"
-    },
-    "parse_output": {
-      "mode": "agfs"
+    "agfs": { "backend": "local" },
+    "vectordb": { "backend": "local", "name": "context" },
+    "task_store": { "provider": "file" },
+    "compile_store": { "provider": "file" },
+    "watch_store": { "provider": "file" }
+  }
+}
+```
+
+**统一元数据存储（`storage.meta_store`）** — 一次托管 Account / Task / Watch / Compile 四类元数据（支持 `"sqlite"` 单机本地库或 `"http"` 外部元数据服务；配置后不要再分别配置各独立 Store）：
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "sqlite",
+      "params": {
+        "encryption_key": "${OV_META_ENCRYPTION_KEY}",
+        "busy_timeout_ms": 5000
+      }
     }
   }
 }
 ```
 
+- **独立关系型存储**：`task_store`、`compile_store`、`watch_store` 均支持 `file`、`sqlite`、`mysql`、`postgres`（多实例须共用同库与 `service_name`，建表 SQL 见 `openviking/service/sql/`；`watch_store` 非 `file` 后端必填 32 字节 base64 `credential_encryption_key`）。
 - **对象存储 / NAS**：`agfs.backend` 另支持 `"s3"`（火山引擎 TOS 设 `use_path_style: false`、`directory_marker_mode: "nonempty"`；MinIO / AWS S3 保持 `use_path_style: true`）与 `"local_to_nas"`（本地挂载 NAS）。
 - **云上 / 远程向量后端**：生产推荐火山引擎 VikingDB（`backend: "volcengine"`），BytePlus VikingDB、`pgvector`、NVIDIA `cuVS` 示例见[向量后端](../../operate/storage/vector-backends.md)。
 - **缓存、多写、锁与队列**：共享 Redis `cache`、V2 主备多写、PostgreSQL PathLock 与 QueueFS 详见[存储、缓存与队列](../../operate/storage/storage-and-cache.md)（SQLite 锁/队列禁放 NFS）。
-- **元数据与任务存储**：可用 `storage.meta_store`（`sqlite` 或 `http`）统一托管 Account / Task / Watch / Compile，或分别配置 `task_store`、`compile_store`、`watch_store`（支持 `file`/`sqlite`/`mysql`/`postgres`，建表 SQL 见 `openviking/service/sql/`）。
 
 ## HTTP 服务、角色与默认策略（`server`）
 

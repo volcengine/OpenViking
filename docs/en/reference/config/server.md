@@ -126,30 +126,41 @@ Other compatible providers (`dashscope`, `minimax`, `cohere`, `litellm`) take `p
 
 ## Storage and Cache (`storage` / `cache`)
 
-Defaults to local storage for both files and vectors (`backend: "local"`):
+Defaults to local storage for files and vectors (`local`) and file-backed stores for task, compile, and watch metadata (`file`):
 
 ```json
 {
   "storage": {
     "workspace": "./data",
-    "agfs": {
-      "backend": "local"
-    },
-    "vectordb": {
-      "backend": "local",
-      "name": "context"
-    },
-    "parse_output": {
-      "mode": "agfs"
+    "agfs": { "backend": "local" },
+    "vectordb": { "backend": "local", "name": "context" },
+    "task_store": { "provider": "file" },
+    "compile_store": { "provider": "file" },
+    "watch_store": { "provider": "file" }
+  }
+}
+```
+
+**Unified Metadata Store (`storage.meta_store`)** — manages Account, Task, Watch, and Compile metadata together (supports `"sqlite"` for single-host local DB or `"http"` for an external metadata service; do not mix with individual store blocks):
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "sqlite",
+      "params": {
+        "encryption_key": "${OV_META_ENCRYPTION_KEY}",
+        "busy_timeout_ms": 5000
+      }
     }
   }
 }
 ```
 
+- **Individual relational stores**: `task_store`, `compile_store`, and `watch_store` each support `file`, `sqlite`, `mysql`, and `postgres` (multi-instance deployments must share the DB and `service_name`; init SQL under `openviking/service/sql/`; non-`file` `watch_store` requires a 32-byte base64 `credential_encryption_key`).
 - **Object storage / NAS**: `agfs.backend` also supports `"s3"` (Volcengine TOS uses `use_path_style: false` and `directory_marker_mode: "nonempty"`; MinIO / AWS S3 keep `use_path_style: true`) and `"local_to_nas"` (mounted NAS).
 - **Cloud / remote vector backends**: Volcengine VikingDB (`backend: "volcengine"`) is recommended for production; see [Vector Backends](../../operate/storage/vector-backends.md) for BytePlus VikingDB, `pgvector`, and NVIDIA `cuVS`.
 - **Cache, multi-write, locks, and queues**: see [Storage, Cache, and Queues](../../operate/storage/storage-and-cache.md) for shared Redis `cache`, V2 backups, and PostgreSQL PathLock / QueueFS (never put SQLite locks/queues on NFS).
-- **Metadata and task stores**: configure `storage.meta_store` (`sqlite` or `http`) to manage Account / Task / Watch / Compile together, or configure `task_store`, `compile_store`, and `watch_store` individually (`file`/`sqlite`/`mysql`/`postgres`; SQL schemas under `openviking/service/sql/`).
 
 ## HTTP Server, Roles, and Defaults (`server`)
 
