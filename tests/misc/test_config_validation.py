@@ -1584,8 +1584,8 @@ def test_vlm_validation():
 
     embedding = {"dense": {"provider": "local", "model": "bge-small-zh-v1.5-f16"}}
     config = OpenVikingConfig.from_dict({"embedding": embedding})
-    with pytest.raises(ValueError, match="A VLM is required"):
-        is_valid_openviking_config(config)
+    # Cluster config can omit VLM; account creation validates the effective VLM.
+    assert is_valid_openviking_config(config)
 
     with pytest.raises(ValueError, match="api_key"):
         VLMConfig(model="gpt-4")

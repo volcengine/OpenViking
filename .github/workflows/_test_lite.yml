@@ -148,6 +148,14 @@ jobs:
       with:
         artifact: ${{ inputs.native_artifact || '' }}
 
+    - name: Provide isolated configuration for storage tests
+      if: inputs.qdrant_integration
+      shell: bash
+      run: |
+        config=$(mktemp)
+        printf '{}\n' > "$config"
+        echo "OPENVIKING_CONFIG_FILE=$config" >> "$GITHUB_ENV"
+
     - name: Run configured regression tests
       env:
         QDRANT_URL: ${{ inputs.qdrant_integration && 'http://qdrant:6333' || '' }}
