@@ -47,7 +47,7 @@ Before launching, activate models in the [Volcano Ark Model Console](https://con
 }
 ```
 
-```json [Volcengine Cloud (Single Node)]
+```json [Volcengine Cloud]
 {
   "service_name": "openviking-prod",
   "embedding": {
@@ -121,82 +121,6 @@ Before launching, activate models in the [Volcano Ark Model Console](https://con
     "auth_mode": "api_key",
     "root_api_key": "${OV_ROOT_API_KEY}",
     "public_base_url": "https://ov.your-domain.com"
-  }
-}
-```
-
-```json [Multi-Replica Shared (HA)]
-{
-  "service_name": "openviking-ha",
-  "cache": {
-    "instances": {
-      "default": {
-        "provider": "redis",
-        "params": {
-          "mode": "sentinel",
-          "endpoints": ["redis://sentinel-1:26379", "redis://sentinel-2:26379"],
-          "master_name": "mymaster",
-          "password_env": "OPENVIKING_REDIS_PASSWORD",
-          "default_ttl_seconds": 0
-        }
-      }
-    }
-  },
-  "storage": {
-    "agfs": {
-      "backend": "s3",
-      "s3": {
-        "bucket": "my-openviking-bucket",
-        "region": "cn-beijing",
-        "endpoint": "https://tos-s3-cn-beijing.volces.com",
-        "access_key": "${TOS_ACCESS_KEY}",
-        "secret_key": "${TOS_SECRET_KEY}",
-        "use_path_style": false,
-        "directory_marker_mode": "nonempty",
-        "cache_enabled": false
-      },
-      "coordination": { "provider": "cache", "instance": "default" },
-      "pathlock": { "provider": "postgres", "postgres_dsn_env": "OV_PATHLOCK_PG_DSN", "lock_expire_secs": 30.0 },
-      "queuefs": { "mode": "shared", "backend": "postgres", "postgres_dsn_env": "OV_QUEUE_PG_DSN", "postgres_lease_seconds": 60 }
-    },
-    "vectordb": {
-      "backend": "volcengine",
-      "name": "openviking_context",
-      "project": "default",
-      "volcengine": { "region": "cn-beijing", "ak": "${VOLCENGINE_AK}", "sk": "${VOLCENGINE_SK}" }
-    },
-    "task_store": {
-      "provider": "postgres",
-      "params": { "host": "${OV_PG_HOST}", "port": 5432, "user": "${OV_PG_USER}", "password": "${OV_PG_PASSWORD}", "database": "openviking", "sslmode": "require" }
-    }
-  },
-  "memory": {
-    "session_auto_commit": { "enabled": true, "idle_backend": "redis" }
-  },
-  "expiry": {
-    "service_name": "openviking-ha",
-    "cache": { "instance": "default" },
-    "shard_count": 128
-  },
-  "server": {
-    "host": "0.0.0.0",
-    "port": 1933,
-    "workers": 2,
-    "auth_mode": "api_key",
-    "root_api_key": "${OV_ROOT_API_KEY}",
-    "temp_upload": { "default_mode": "shared" },
-    "account_store": {
-      "provider": "postgres",
-      "params": {
-        "host": "${OV_PG_HOST}",
-        "port": 5432,
-        "user": "${OV_PG_USER}",
-        "password": "${OV_PG_PASSWORD}",
-        "database": "openviking",
-        "credential_storage": "hash",
-        "credential_lookup_key": "${OV_CREDENTIAL_KEY}"
-      }
-    }
   }
 }
 ```
