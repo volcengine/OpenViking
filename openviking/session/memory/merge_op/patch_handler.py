@@ -24,7 +24,7 @@ from typing import Any, Dict, List
 
 from rapidfuzz.distance import Levenshtein
 
-from openviking.session.memory.merge_op.base import DeleteBlock, StrPatch
+from openviking.session.memory.merge_op.base import DeleteBlock, SearchReplaceBlock, StrPatch
 from openviking.session.memory.utils.line_numbers import (
     add_line_numbers,
     every_line_has_line_numbers,
@@ -226,6 +226,16 @@ def unescape_markers(content: str) -> str:
 # ============================================================================
 
 
+def _search_text(block: DeleteBlock | SearchReplaceBlock) -> str:
+    text = block.search
+    if isinstance(block, DeleteBlock):
+        # The line remover already consumes one adjacent line ending.
+        text = text.strip("\r\n")
+        if not text:
+            raise PatchParseError("DELETE must contain more than line endings")
+    return text
+
+
 def _delete_complete_lines(content: str, delete_content: str) -> str:
     """Delete a unique block of complete lines, including one adjacent line ending."""
     start = content.index(delete_content)
@@ -270,7 +280,7 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
     all_applied = True
 
     for block in patch.blocks:
-        search_content = unescape_markers(block.search)
+        search_content = unescape_markers(_search_text(block))
         replace_content = unescape_markers(block.replace)
 
         if search_content == replace_content:
@@ -311,7 +321,7 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
         matches.append(
             {
                 "startLine": start_line,
-                "searchContent": block.search,
+                "searchContent": _search_text(block),
                 "replaceContent": block.replace,
             }
         )
