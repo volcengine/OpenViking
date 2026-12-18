@@ -695,16 +695,11 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
             }
         elif meta_store.provider == "file":
             params = account_params
-        elif meta_store.provider in {"mysql", "postgres"}:
-            if account_params.get("read_only", False) is not False:
-                raise ValueError("SQL meta storage does not support account read_only")
-            params = meta_store.store_params("account", storage_data.get("workspace", "./data"))
         else:
             if account_params.get("read_only", False) is not False:
-                raise ValueError("SQLite meta storage does not support account read_only")
-            params = meta_store.sqlite_store_params(
-                "account", storage_data.get("workspace", "./data")
-            )
+                backend = "SQL" if meta_store.provider in {"mysql", "postgres"} else "SQLite"
+                raise ValueError(f"{backend} meta storage does not support account read_only")
+            params = meta_store.store_params("account", storage_data.get("workspace", "./data"))
         server_data["account_store"] = {
             **account_store,
             "provider": meta_store.provider,

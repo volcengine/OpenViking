@@ -175,7 +175,7 @@ async def migrate(config: dict, *, execute: bool = False, skip_queue_works: bool
         results = {}
         for domain in ("account", "watch", "compile", "task"):
             started = time.monotonic()
-            params = meta.sqlite_store_params(domain, str(layout.workspace))
+            params = meta.store_params(domain, str(layout.workspace))
             target = Path(params["path"])
             if not target.resolve().is_relative_to(layout.workspace) or target.is_symlink():
                 raise MigrationError("SQLite destination must be local to the workspace")

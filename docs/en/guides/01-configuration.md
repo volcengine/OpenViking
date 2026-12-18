@@ -1382,7 +1382,7 @@ Choose it with `provider` and put its settings in `params`:
 | `http` | Required `base_url`, `token`, `encryption_key`; optional positive `http_timeout_seconds`, default `30` seconds. | Connects to an HTTP metadata service. |
 | `mysql` | Existing MySQL connection settings, required `encryption_key`, and per-Store settings below. | Follow the existing Store instructions for installation and table setup. |
 | `postgres` | Existing PostgreSQL connection settings, required `encryption_key`, and per-Store settings below. | Follow the existing Store instructions for installation and table setup. |
-| `file` | Omitted or `{}`. | Uses AGFS; no separate Watch key. Still supported; will be deprecated in a future version. Use another backend such as SQLite or HTTP. |
+| `file` | Omitted or `{}`. | Uses AGFS; no separate Watch key. Deprecated; will be removed in a future version. Still supported. Use another backend such as SQLite or HTTP. |
 
 Do not also configure `storage.task_store`, `storage.watch_store`,
 `storage.compile_store`, or `server.account_store.provider`.
@@ -1397,11 +1397,14 @@ SQL connection, TLS, and Store parameters retain their meanings from the existin
 | Task `table` | `params.task.table` |
 | Watch `table` | `params.watch.table` |
 | Compile `table` | `params.compile.table` |
-| Watch `credential_encryption_key` | `params.encryption_key`, with the same key value; SQL can override it with `params.watch.credential_encryption_key`. |
+| Watch `credential_encryption_key` | `params.encryption_key`, with the same key value. |
 
 `encryption_key` must be a Base64-encoded 32-byte key. SQLite/SQL use it for Watch
 private state; Account retains default hash storage. HTTP also uses it for
-Account AES-GCM credentials. SQLite fixes its four database paths under
+Account AES-GCM credentials.
+HTTP uses a derived key to encrypt newly written protected Task/Watch fields;
+older MySQL clients may not read these encrypted fields after switching back.
+SQLite fixes its four database paths under
 `storage.workspace`: `_system/accounts.db`,
 `task_store/tasks.db`, `_system/watch/watch.db`, and `compile_store/compile.db`.
 Custom paths and Account credential parameters are unsupported for SQLite.
@@ -1436,7 +1439,7 @@ see the [migration guide](https://github.com/volcengine/OpenViking/blob/main/scr
 
 #### task_store {#task-store}
 
-This entrypoint will be deprecated in the next version; migrate to [storage.meta_store](#meta-store) using its parameter location table.
+This entrypoint is deprecated and will be removed in the next version; migrate to [storage.meta_store](#meta-store) using its parameter location table.
 
 Task records use the local FileStore by default. To share Task/Work state across
 OpenViking processes, provision `openviking/service/sql/task_store_init.sql` in
@@ -1530,7 +1533,7 @@ SQLite creates its tables automatically at startup.
 
 #### Compile store {#compile-store}
 
-This entrypoint will be deprecated in the next version; migrate to [storage.meta_store](#meta-store) using its parameter location table.
+This entrypoint is deprecated and will be removed in the next version; migrate to [storage.meta_store](#meta-store) using its parameter location table.
 
 Configure `storage.compile_store` in `ov.conf`. This setting controls saved
 Compile configurations and their run history; Task/Work storage is configured separately.
@@ -1568,7 +1571,7 @@ yet under `openviking/service/sql/changes/`, in numeric order. Names ending in
 
 #### watch_store {#watch-store}
 
-This entrypoint will be deprecated in the next version; migrate to [storage.meta_store](#meta-store) using its parameter location table.
+This entrypoint is deprecated and will be removed in the next version; migrate to [storage.meta_store](#meta-store) using its parameter location table.
 
 For durable local Watch metadata, install `openviking[sqlite]` and select
 `sqlite`. The database and tables are created automatically. By default the
@@ -2569,7 +2572,7 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 
 #### Account Store {#account-store}
 
-The backend entrypoint in `server.account_store` will be deprecated in the next version; migrate to [storage.meta_store](#meta-store). Account policies remain here.
+The backend entrypoint in `server.account_store` is deprecated and will be removed in the next version; migrate to [storage.meta_store](#meta-store). Account policies remain here.
 
 The MySQL and PostgreSQL providers default to `credential_storage="hash"` without
 requiring a key. With neither credential key configured, new credentials retain

@@ -90,10 +90,9 @@ class SQLMetaStoreParams(BaseModel):
                 "credential_lookup_key",
                 "maintenance_batch_size",
                 "maintenance_concurrency",
-                "minsize",
             },
             "task": {"table"},
-            "watch": {"table", "credential_encryption_key"},
+            "watch": {"table"},
             "compile": {"table"},
         }
         unknown = value.keys() - allowed[info.field_name]
@@ -123,9 +122,9 @@ class SQLMetaStoreParams(BaseModel):
 
     def store_params(self, domain: str) -> dict[str, Any]:
         params = self.connection_params()
+        params.update(getattr(self, domain))
         if domain == "watch":
             params["credential_encryption_key"] = self.encryption_key.get_secret_value()
-        params.update(getattr(self, domain))
         return {
             name: value.get_secret_value() if isinstance(value, SecretStr) else value
             for name, value in params.items()
@@ -176,10 +175,7 @@ class MetaStoreConfig(BaseModel):
             )
         return value
 
-    def sqlite_store_params(self, domain: str, workspace: str) -> dict[str, Any]:
-        return SQLiteMetaStoreParams.model_validate(self.params).store_params(domain, workspace)
-
     def store_params(self, domain: str, workspace: str) -> dict[str, Any]:
         if self.provider in {"mysql", "postgres"}:
             return SQLMetaStoreParams.model_validate(self.params).store_params(domain)
-        return self.sqlite_store_params(domain, workspace)
+        return SQLiteMetaStoreParams.model_validate(self.params).store_params(domain, workspace)

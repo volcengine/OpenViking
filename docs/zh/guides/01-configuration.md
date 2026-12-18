@@ -1390,7 +1390,7 @@ Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，
 | `http` | 必填 `base_url`、`token`、`encryption_key`；可选 `http_timeout_seconds`，默认 `30` 秒，须大于 0。 | 连接 HTTP 元数据服务。 |
 | `mysql` | 原 MySQL 连接参数、必填 `encryption_key`，以及下表中的各 Store 参数。 | 安装和建表要求沿用原 Store 说明。 |
 | `postgres` | 原 PostgreSQL 连接参数、必填 `encryption_key`，以及下表中的各 Store 参数。 | 安装和建表要求沿用原 Store 说明。 |
-| `file` | 省略或 `{}`。 | 使用 AGFS，无需单独配置 Watch 密钥。后续版本将弃用，当前仍可用；推荐 SQLite、HTTP 等其他后端。 |
+| `file` | 省略或 `{}`。 | 使用 AGFS，无需单独配置 Watch 密钥。已弃用，将在后续版本移除，当前仍可用；推荐 SQLite、HTTP 等其他后端。 |
 
 启用后，不可同时配置 `storage.task_store`、`storage.watch_store`、
 `storage.compile_store` 或 `server.account_store.provider`。
@@ -1405,10 +1405,12 @@ SQL 连接、TLS 和各 Store 参数的含义沿用 [Task](#task-store)、
 | Task 的 `table` | `params.task.table` |
 | Watch 的 `table` | `params.watch.table` |
 | Compile 的 `table` | `params.compile.table` |
-| Watch 的 `credential_encryption_key` | `params.encryption_key`，密钥值不变；SQL 可通过 `params.watch.credential_encryption_key` 覆盖。 |
+| Watch 的 `credential_encryption_key` | `params.encryption_key`，密钥值不变。 |
 
 `encryption_key` 必须为 Base64 编码的 32 字节密钥。SQLite/SQL 用它保护 Watch 私密状态，
 Account 默认仍为哈希存储；HTTP 还用它保存 Account 的 AES-GCM 凭据。
+HTTP 使用派生密钥加密 Task/Watch 新写入的指定敏感字段；回切旧版 MySQL 客户端时，
+后者可能无法读取这些密文字段。
 SQLite 四个数据库的路径固定在 `storage.workspace` 下：`_system/accounts.db`、
 `task_store/tasks.db`、`_system/watch/watch.db` 和 `compile_store/compile.db`。
 SQLite 不支持自定义路径或 Account 凭据参数，数据库须放在本地磁盘。
@@ -1440,7 +1442,7 @@ File 数据迁移见 [迁移指南](https://github.com/volcengine/OpenViking/blo
 
 #### task_store {#task-store}
 
-下一版本该配置入口将弃用，迁移至 [storage.meta_store](#meta-store)，参数位置见该节对照表。
+该配置入口已弃用，将在下一版本移除；迁移至 [storage.meta_store](#meta-store)，参数位置见该节对照表。
 
 Task 记录默认使用本地 FileStore。需要多个 OpenViking 进程共享
 Task/Work 状态时，先在 MySQL 中执行
@@ -1527,7 +1529,7 @@ Task 表结构变更通过 `openviking/service/sql/changes/` 下的独立文件�
 
 #### Compile store {#compile-store}
 
-下一版本该配置入口将弃用，迁移至 [storage.meta_store](#meta-store)，参数位置见该节对照表。
+该配置入口已弃用，将在下一版本移除；迁移至 [storage.meta_store](#meta-store)，参数位置见该节对照表。
 
 在 `ov.conf` 中设置 `storage.compile_store`。这项配置只影响已保存的 Compile
 配置和运行历史；Task/Work 存储独立配置。
@@ -1559,7 +1561,7 @@ PostgreSQL 最多 47 个字符。共享 Compile 数据的实例须使用相同�
 
 #### watch_store {#watch-store}
 
-下一版本该配置入口将弃用，迁移至 [storage.meta_store](#meta-store)，参数位置见该节对照表。
+该配置入口已弃用，将在下一版本移除；迁移至 [storage.meta_store](#meta-store)，参数位置见该节对照表。
 
 需要本地持久化 Watch 元数据时，安装 `openviking[sqlite]` 并选择 `sqlite`。
 数据库和表会自动创建，默认路径为
@@ -2507,7 +2509,7 @@ ov add-resource ./docs --exclude "*.tmp"
 
 #### Account Store {#account-store}
 
-下一版本 `server.account_store` 的后端配置入口将弃用，迁移至 [storage.meta_store](#meta-store)，账号策略保留。
+`server.account_store` 的后端配置入口已弃用，将在下一版本移除；迁移至 [storage.meta_store](#meta-store)，账号策略保留。
 
 MySQL 和 PostgreSQL Provider 默认使用无需密钥的 `credential_storage="hash"`。
 未配置凭证密钥时，新凭证继续保存 `sha256:v1` material 和 SHA256 查询索引，
