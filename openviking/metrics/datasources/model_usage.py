@@ -158,6 +158,23 @@ def _execution_fields(provider, api_base, response_model):
     return fields
 
 
+def record_missing_usage(kind, provider, model, response, api_base, duration_seconds):
+    """Missing usage is a coverage fact only. Do not increment legacy call trackers."""
+    from openviking.telemetry import get_ingestion_source_type
+
+    EventMetricDataSource._emit(
+        kind + ".usage_missing",
+        {
+            "model_name": str(model),
+            "provider": str(provider),
+            "duration_seconds": duration_seconds,
+            "source_type": get_ingestion_source_type(),
+            "usage_missing": True,
+            **_execution_fields(provider, api_base, getattr(response, "model", None)),
+        },
+    )
+
+
 class VLMEventDataSource(EventMetricDataSource):
     """
     Event datasource for per-call VLM usage events.
@@ -232,11 +249,13 @@ class EmbeddingEventDataSource(EventMetricDataSource):
         cost_bearer: str | None = None,
         response_model: str | None = None,
         api_base: str | None = None,
+        usage_missing: bool = False,
     ) -> None:
         """Emit one embedding provider call with tokens, latency, and optional account context."""
         EventMetricDataSource._emit(
             "embedding.call",
             {
+                **({"usage_missing": True} if usage_missing else {}),
                 "provider": str(provider),
                 "model_name": str(model_name),
                 "duration_seconds": float(duration_seconds),

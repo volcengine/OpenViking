@@ -586,8 +586,14 @@ Allow a graceful shutdown to drain the queue before stopping the service.
 
 For `space_change` and `membership_change`, `change_type=deleted` marks the first
 recorded deletion. Background cleanup and its retries reuse this deletion state,
-so the event is generated once. A VLM call that returns a result without usage
-still reports `call_count=1` and leaves the unknown token fields as `null`.
+so the event is generated once.
+
+Configure per-call model usage under `server.observability.reporting.telemetry.execution`.
+Set `enabled` to `true` and provide a separate JSONL file in `path`. This writer is
+off by default and has an independent queue with a default `queue_capacity` of 1024.
+Route the file to a dedicated downstream topic and exclude it from legacy collector globs.
+The writer emits only `model_execution_usage`. Successful chat completions without
+usage report `usage_status=missing` and `call_count=1` here. They add no legacy `vlm_call`.
 Sum known usage values and keep the aggregate `null` when all values are unknown.
 New files in the `resources` and `agent` scopes record the creating user as
 `first_contributor_user_id`.

@@ -576,8 +576,15 @@ OpenViking 仓库里已经提供了可直接导入的 dashboard JSON：
 等待队列处理完成。
 
 `space_change` 和 `membership_change` 的 `change_type=deleted` 对应首次保存删除标记。
-后台清理及其重试沿用该标记，删除事件只生成一次。VLM 返回结果但缺少用量时，
-`call_count` 仍为 `1`，缺失的 Token 字段为 `null`。Token 汇总只累加已知用量，全部未知时
+后台清理及其重试沿用该标记，删除事件只生成一次。
+
+逐次模型用量单独设置 `server.observability.reporting.telemetry.execution`。
+将 `enabled` 设为 `true` 并为 `path` 指定独立的 JSONL 文件。
+该写入器默认关闭，独立队列的 `queue_capacity` 默认为 1024。
+请把文件采集到独立的下游主题，并从旧采集器的文件匹配范围中排除。
+它只输出 `model_execution_usage`。聊天调用成功但缺少用量时，记录
+`usage_status=missing` 和 `call_count=1`，旧文件不会新增 `vlm_call`。
+Token 汇总只累加已知用量，全部未知时
 保留 `null`。`resources` 和 `agent` 范围内的新文件通过 `first_contributor_user_id`
 记录创建文件的用户。
 

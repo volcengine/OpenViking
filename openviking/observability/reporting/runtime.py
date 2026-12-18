@@ -7,6 +7,7 @@ import hashlib
 import logging
 import os
 import uuid
+from pathlib import Path
 
 from openviking.observability.events import (
     build_event,
@@ -21,6 +22,8 @@ from .token_sources import get_dashboard_token_source_type
 
 logger = logging.getLogger(__name__)
 _reporter = None
+_execution_reporter = None
+_EXECUTION_SUBSCRIBER = "execution_reporting"
 _reporting_subscriber = None
 _SUBSCRIBER = "remote_event_reporting"
 _NAMES = {
@@ -34,6 +37,15 @@ _FIELDS = frozenset(
 
 _REGISTRY_EVENTS = {"space_change", "membership_change"}
 _HTTP_TASK_TYPES = {"add_resource", "content_write", "add_skill", "session_commit", "compile"}
+
+
+def needs_execution_id(name):
+    return _execution_reporter is not None and name in {
+        "vlm.call",
+        "embedding.call",
+        "vlm.usage_missing",
+        "embedding.usage_missing",
+    }
 
 
 def is_reporting_enabled():
@@ -82,12 +94,19 @@ def _is_dashboard_http_task(fields):
     )
 
 
-def make_subscriber(reporter, config):
+def make_subscriber(reporter, config, *, execution=False):
     deployment = config.get("telemetry", {}).get("deployment", {})
     collection_version = deployment.get("collection_version")
 
     def subscriber(event):
         name = _NAMES.get(event.event_name, event.event_name)
+        if execution:
+            name = {
+                "vlm.usage_missing": "vlm_call",
+                "embedding.usage_missing": "embedding_call",
+            }.get(name, name)
+            if name not in {"vlm_call", "embedding_call"}:
+                return
         if name not in _REGISTRY_EVENTS and name not in {
             "http_request",
             "vlm_call",
@@ -181,8 +200,12 @@ def make_subscriber(reporter, config):
                 )
             payload["usage_purpose"] = _usage_purpose(name, payload)
             payload["call_count"] = 1
-        if name in {"vlm_call", "embedding_call"}:
+        if execution:
+            if source.get("usage_missing"):
+                payload["prompt_tokens"] = payload["completion_tokens"] = None
             _execution_usage(payload, source)
+            payload["schema_version"] = "2.0"
+            payload["event_name"] = "model_execution_usage"
         if name in {"vlm_call", "embedding_call"} and payload.get("cost_bearer") not in (
             "ov",
             "customer",
@@ -258,8 +281,50 @@ def _usage_purpose(name, payload):
     return "unknown"
 
 
+async def _start_execution_reporting(settings):
+    """Use a distinct bounded writer. Legacy files and their collectors remain unchanged."""
+    global _execution_reporter
+    section = settings.telemetry.get("execution", {})
+    if not isinstance(section, dict) or section.get("enabled") is not True:
+        return
+    path = section.get("path")
+    legacy = settings.file_log.get("path")
+
+    def resolved(value):
+        return Path(os.path.expandvars(value.strip())).expanduser().resolve()
+
+    if not isinstance(path, str) or not path.strip():
+        raise ValueError("execution reporting requires a path")
+    if legacy:
+        target, original = resolved(path), resolved(legacy)
+        if target == original or (
+            target.exists() and original.exists() and target.samefile(original)
+        ):
+            raise ValueError("execution reporting requires a separate file")
+    config = {
+        "file_log": {"path": path},
+        "telemetry": {
+            "queue_capacity": section.get("queue_capacity", 1024),
+            "deployment": settings.telemetry.get("deployment", {}),
+        },
+    }
+    reporter = await asyncio.to_thread(FileEventReporter, config)
+    try:
+        register_event_subscriber(
+            _EXECUTION_SUBSCRIBER, make_subscriber(reporter, config, execution=True)
+        )
+    except Exception:
+        await asyncio.to_thread(reporter.close)
+        raise
+    _execution_reporter = reporter
+
+
 async def start_reporting(settings):
     global _reporter, _reporting_subscriber
+    try:
+        await _start_execution_reporting(settings)
+    except Exception:
+        logger.error("Execution reporting disabled: check file isolation and queue settings")
     if not settings.enabled:
         return None
     path = settings.file_log.get("path")
@@ -281,7 +346,14 @@ async def start_reporting(settings):
 
 
 async def stop_reporting():
-    global _reporter, _reporting_subscriber
+    global _reporter, _reporting_subscriber, _execution_reporter
+    if _execution_reporter is not None:
+        unregister_event_subscriber(_EXECUTION_SUBSCRIBER)
+        execution, _execution_reporter = _execution_reporter, None
+        try:
+            await asyncio.to_thread(execution.close)
+        except Exception:
+            logger.error("Execution reporting shutdown did not finish flushing")
     _reporting_subscriber = None
     unregister_event_subscriber(_SUBSCRIBER)
     reporter, _reporter = _reporter, None

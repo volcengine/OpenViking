@@ -39,23 +39,34 @@ def _record_embedding_usage(embedder, response, duration_seconds: float) -> None
     """Report the provider result once for dense, sparse and hybrid calls."""
     usage = getattr(response, "usage", None)
 
+    if not usage:
+        from openviking.metrics.datasources.model_usage import record_missing_usage
+
+        record_missing_usage(
+            "embedding",
+            "volcengine",
+            embedder.model_name,
+            response,
+            getattr(embedder, "api_base", None),
+            duration_seconds,
+        )
+        return
+
     def value(name):
         amount = usage.get(name) if isinstance(usage, dict) else getattr(usage, name, None)
         return int(amount) if amount not in (None, "") else None
 
     prompt = value("prompt_tokens")
     total = value("total_tokens")
-    completion = max(total - prompt, 0) if total is not None and prompt is not None else None
-    if usage:
-        get_current_telemetry().add_token_usage_by_source("embedding", prompt or 0, completion or 0)
+    completion = max((total or 0) - (prompt or 0), 0)
+    get_current_telemetry().add_token_usage_by_source("embedding", prompt or 0, completion)
     embedder.update_token_usage(
         model_name=embedder.model_name,
         provider="volcengine",
         response_model=getattr(response, "model", None),
-        prompt_tokens=prompt,
-        completion_tokens=completion
-        if completion is not None
-        else (0 if prompt is not None else None),
+        prompt_tokens=prompt or 0,
+        usage_missing=prompt is None,
+        completion_tokens=completion,
         duration_seconds=duration_seconds,
     )
 
@@ -68,8 +79,9 @@ def _record_failed_embedding_call(embedder, *, duration_seconds: float, error: E
             provider="volcengine",
             model_name=str(embedder.model_name),
             duration_seconds=max(float(duration_seconds), 0.0),
-            prompt_tokens=None,
-            completion_tokens=None,
+            prompt_tokens=0,
+            completion_tokens=0,
+            usage_missing=True,
             api_base=getattr(embedder, "api_base", None),
             error_code=extract_metric_error_code(error),
             cost_bearer=getattr(embedder, "cost_bearer", None),

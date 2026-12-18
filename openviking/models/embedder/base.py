@@ -484,6 +484,7 @@ class EmbedderBase(ABC):
         completion_tokens: int | None,
         duration_seconds: float = 0.0,
         response_model: str | None = None,
+        usage_missing: bool = False,
     ) -> None:
         """Update token usage
 
@@ -509,6 +510,7 @@ class EmbedderBase(ABC):
 
             EmbeddingEventDataSource.record_call(
                 response_model=response_model,
+                **({"usage_missing": True} if usage_missing else {}),
                 api_base=getattr(self, "api_base", None),
                 provider=str(provider),
                 model_name=str(model_name),

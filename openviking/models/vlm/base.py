@@ -420,14 +420,15 @@ class VLMBase(ABC):
         elif error:
             self.record_failed_call(duration_seconds=duration_seconds, error=error)
         else:
-            # Keep the coverage gap visible without manufacturing zero usage.
-            self.update_token_usage(
-                model_name=self.model or self._default_usage_model,
-                provider=self.provider,
-                response_model=getattr(response, "model", None),
-                prompt_tokens=None,
-                completion_tokens=None,
-                duration_seconds=duration_seconds,
+            from openviking.metrics.datasources.model_usage import record_missing_usage
+
+            record_missing_usage(
+                "vlm",
+                self.provider,
+                self.model or self._default_usage_model,
+                response,
+                getattr(self, "api_base", None),
+                duration_seconds,
             )
         if error:
             raise error

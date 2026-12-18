@@ -5,7 +5,9 @@
 import base64
 import hmac
 import os
+import time
 
+import aiohttp
 import orjson
 
 HEADER = "X-OpenViking-Request-Metrics"
@@ -19,7 +21,7 @@ def encode(record):
     if protocol := m.get("protocol"):
         out["protocol"] = protocol
     if record.main_forwarded:
-        out["added_ms"] = m["added_ms"]
+        out["added_ms"] = getattr(record, "main_send_ms", m["added_ms"])
         out["summary_ms"] = m["pre_forward_summary_ms"]
     if "recall_reason" in m:
         reason = m["recall_reason"]
@@ -49,3 +51,18 @@ def encode(record):
         out["session_key"] = hmac.digest(key, orjson.dumps(scope), "sha256").hex()
         out["session_source"] = m.get("session_source")
     return base64.urlsafe_b64encode(orjson.dumps(out)).decode("ascii")
+
+
+def forwarding_trace():
+    """Only the main upstream call supplies a record. Connect errors never send headers."""
+    trace = aiohttp.TraceConfig()
+
+    async def sent(session, ctx, params):
+        record = ctx.trace_request_ctx
+        if record is not None and not record.main_forwarded:
+            record.main_forwarded = True
+            record.main_send_ms = round((time.monotonic() - record.started) * 1000, 2)
+            record.metrics["pre_forward_summary_ms"] = round(record.summary_seconds * 1000, 2)
+
+    trace.on_request_headers_sent.append(sent)
+    return trace

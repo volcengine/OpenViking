@@ -492,12 +492,12 @@ class ProxyRequest:
             self.response, failure, retry = None, None, False
             rest = self.fallbacks(self.upstream)
             try:
-                self.record.main_forwarded = True
                 self.response = await open_upstream(
                     self.app.state.http,
                     self.request.method,
                     self.target,
                     self.config.upstream_timeout_seconds,
+                    trace_request_ctx=self.record,
                     data=self.raw or None,
                     headers=self.headers,
                     allow_redirects=False,

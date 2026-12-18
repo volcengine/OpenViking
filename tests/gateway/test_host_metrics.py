@@ -60,3 +60,43 @@ def test_main_attempt_and_session_isolation(monkeypatch):
     assert decode(r)["session_key"] == facts["session_key"]
     r.user_id = "another"
     assert decode(r)["session_key"] != facts["session_key"]
+
+
+async def test_main_send_boundaries():
+    import asyncio
+    import socket
+
+    import aiohttp
+    import pytest
+
+    from openviking_gateway.host_metrics import forwarding_trace
+
+    async def run():
+        r = record()
+        r.metrics.update(added_ms=0, pre_forward_summary_ms=0)
+        async with aiohttp.ClientSession(trace_configs=[forwarding_trace()]) as client:
+            with socket.socket() as refused:
+                refused.bind(("127.0.0.1", 0))
+                with pytest.raises(aiohttp.ClientConnectorError):
+                    await client.post(
+                        f"http://127.0.0.1:{refused.getsockname()[1]}", trace_request_ctx=r
+                    )
+            assert not decode(r)["forwarded"] and "added_ms" not in decode(r)
+
+            async def reply(reader, writer):
+                await reader.readuntil(b"\r\n\r\n")
+                writer.write(b"HTTP/1.1 503 Busy\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                await writer.drain()
+                writer.close()
+
+            async with await asyncio.start_server(reply, "127.0.0.1", 0) as server:
+                url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+                await client.post(url)
+                assert not r.main_forwarded
+                await client.post(url, trace_request_ctx=r)
+                first = decode(r)
+                assert first["forwarded"] and first["added_ms"] >= 0
+                await client.post(url, trace_request_ctx=r)
+                assert decode(r) == first
+
+    await run()

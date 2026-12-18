@@ -263,7 +263,8 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
             model_name=self.model_name,
             response_model=getattr(response, "model", None),
             provider=self.provider,
-            prompt_tokens=prompt_tokens if reported is not None else None,
+            prompt_tokens=prompt_tokens,
+            usage_missing=reported is None,
             completion_tokens=completion_tokens,
         )
 
