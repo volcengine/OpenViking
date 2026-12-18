@@ -87,6 +87,7 @@ class Flow:
     def __init__(self, provider):
         self.provider = provider
         self._warned = False
+        self._bridge_warned = False
 
     def run(self, event, payload, *, deadline=None):
         provider = self.provider
@@ -113,6 +114,15 @@ class Flow:
                 # drains its turn writes on that signal; a child in the group would die first.
                 start_new_session=True,
             )
+            diagnostic = result.stderr.strip()
+            if (diagnostic or result.returncode != 0) and not self._bridge_warned:
+                # The bridge can exit 0 with profile context while auto-recall failed
+                # (e.g. an older server rejecting a newer request field); without this
+                # warning the caller sees plausible context and loses the diagnostic.
+                detail = diagnostic.splitlines()[0][:300] if diagnostic else f"exit code {result.returncode}"
+                logger.warning("OpenViking bridge reported a problem during %s; automatic context "
+                               "may be incomplete: %s", event, detail)
+                self._bridge_warned = True
             return result.stdout.strip() if result.returncode == 0 else ""
         except (OSError, subprocess.TimeoutExpired):
             # subprocess.run kills and waits for the child before returning.
