@@ -454,8 +454,8 @@ runtime is only marked out.
 
 ### A task's own runtime, model and effort
 
-With `agents[].taskWorkerChoice` on (off by default; setup's Other settings →
-按任务指定模型), `task_create` takes a task's own `runtime`, `model` and
+With `agents[].taskWorkerChoice` on (the default; `false` in `config.json`
+turns it off, and setup does not ask it), `task_create` takes a task's own `runtime`, `model` and
 `effort` over the workers' settings. Off, the tool has no such fields: the
 Core refuses them in any call, so a runtime or model a person names takes no
 effect, and the tool tells the router to create the task without it and say
@@ -549,9 +549,10 @@ are needed in the request.
   Passing an unavailable profile creates no task. Retry without the field
   to use the default worker.
 - Only owner requests can select a profile or resume one with new work.
-  Other requests use the normal worker. Setting `taskWorkerChoice` separately
-  enables individual overrides. The router should favor an explicit owner
-  override in that mode. The Core rejects combining overrides with a profile.
+  Other requests use the normal worker. Individual overrides are enabled by
+  default. Set `taskWorkerChoice` to `false` as above to allow only profiles
+  and the default worker. When overrides are enabled, the router should favor
+  an explicit owner override. The Core rejects combining overrides with a profile.
 - Role guidance can be inline `instructions` or an `instructionsFile`
   (UTF-8, up to 16 KiB and 4096 characters). The optional `skills` list
   accepts up to 12 skill names or paths to `SKILL.md`. For example,

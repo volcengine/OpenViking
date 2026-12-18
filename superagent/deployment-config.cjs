@@ -49,6 +49,7 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_TASK_DORMANT_DAYS',
   'OV_SUPERAGENT_WORKER_SLOTS',
   'OV_SUPERAGENT_WORKER_RESERVED_SLOTS',
+  'OV_SUPERAGENT_ONBOARDING',
   'OV_SUPERAGENT_CODEX_EFFORT',
   'OV_SUPERAGENT_TRAEX_EFFORT',
   'OV_SUPERAGENT_CLAUDE_EFFORT',
@@ -552,8 +553,9 @@ function parseAgent(value, index, ignored) {
     soulUri: value.soulUri ?? null,
     scheduler: value.scheduler ?? 'workers',
     // Whether the router may ask a task's own worker runtime, model and
-    // effort (workers scheduler). Off unless the owner turns it on.
-    taskWorkerChoice: value.taskWorkerChoice ?? false,
+    // effort (workers scheduler), when the owner names one. On unless the
+    // manifest turns it off; setup does not ask it.
+    taskWorkerChoice: value.taskWorkerChoice ?? true,
     workerProfiles: validateWorkerProfiles(value.workerProfiles, `${label}.workerProfiles`),
     // Legacy: when on, the daemon writes "*": "mention" into a listen.json
     // without "*" at start. Setup moves it into listen.json and drops it.

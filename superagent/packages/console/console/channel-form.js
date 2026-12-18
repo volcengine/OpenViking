@@ -199,7 +199,8 @@ export function createChannelForm({
       appSecret: '',
       brand: 'feishu',
       consentAccepted: false,
-      consentCaps: new Set((catalog.privacyConsent?.capabilities ?? []).filter((c) => c.initial).map((c) => c.value)),
+      consentCaps: new Set((catalog.privacyConsent?.capabilities ?? [])
+        .filter((c) => c.initial || (catalog.role && c.initialRoles?.includes(catalog.role))).map((c) => c.value)),
     },
     email: { address: '', password: '', customServers: false, imapHost: '', imapPort: '993', smtpHost: '', smtpPort: '465' },
     slack: { botToken: '', appToken: '' },
