@@ -1350,10 +1350,10 @@ Storage configuration for context data, including file storage (RAGFS) and vecto
 | `skip_process_lock` | bool | Skip the exclusive `.openviking.lock` file lock on `storage.workspace` for embedded vector backends (`local`, `cuvs`). Other backends do not acquire this lock. Skipping it does not make embedded vector storage safe for multiple processes. | `false` |
 | `agfs` | object | RAGFS (Rust-based AGFS) configuration | {} |
 | `vectordb` | object | Vector database storage configuration | {} |
-| `meta_store` | object | Unified Account, Task/Work, Watch, and Compile backend. `provider` supports `http`, `sqlite`, `mysql`, `postgres`, and `file` (deprecated). Put existing MySQL/PostgreSQL connection parameters in `params`. Cannot be combined with separate backend configurations. | `null` |
-| `task_store` | object | **Deprecated**. For MySQL/PostgreSQL, use `meta_store` and move the existing `table` to `meta_store.params.task.table`. Other parameter descriptions remain below. | `{"provider":"file"}` |
-| `watch_store` | object | **Deprecated**. For MySQL/PostgreSQL, use `meta_store`, move `table` to `meta_store.params.watch.table`, and move `credential_encryption_key` to required `meta_store.params.encryption_key`. Key requirements stay unchanged. | `{"provider":"file"}` |
-| `compile_store` | object | **Deprecated**. For MySQL/PostgreSQL, use `meta_store` and move the existing `table` to `meta_store.params.compile.table`. Other parameter descriptions remain below. | `{"provider":"file"}` |
+| `meta_store` | object | Unified Account, Task/Work, Watch, and Compile backend. `provider` supports `http`, `sqlite`, `mysql`, `postgres`, and `file` (scheduled for removal; still supported). Put existing MySQL/PostgreSQL connection parameters in `params`. Cannot be combined with separate backend configurations. | `null` |
+| `task_store` | object | **Scheduled for removal; still supported**. For MySQL/PostgreSQL, use `meta_store` and move the existing `table` to `meta_store.params.task.table`. Other parameter descriptions remain below. | `{"provider":"file"}` |
+| `watch_store` | object | **Scheduled for removal; still supported**. For MySQL/PostgreSQL, use `meta_store`, move `table` to `meta_store.params.watch.table`, and move `credential_encryption_key` to required `meta_store.params.encryption_key`. Key requirements stay unchanged. | `{"provider":"file"}` |
+| `compile_store` | object | **Scheduled for removal; still supported**. For MySQL/PostgreSQL, use `meta_store` and move the existing `table` to `meta_store.params.compile.table`. Other parameter descriptions remain below. | `{"provider":"file"}` |
 
 
 ```json
@@ -2480,7 +2480,7 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 | `port` | int | Bind port | `1933` |
 | `auth_mode` | str / null | Built-in modes: `"dev"`, `"api_key"`, `"trusted"`, `"oidc"`, `"ldap"`. When omitted/null, infer `api_key` from a non-empty `root_api_key`; otherwise infer `dev`. | `null` |
 | `root_api_key` | str | Root API key for multi-tenant auth in `api_key` mode. In `trusted` mode it is required on every deployment, including localhost; it does not become the source of user identity | `null` |
-| `account_store.provider` | str | **Deprecated**. For MySQL/PostgreSQL, use `storage.meta_store.provider`. Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, `"sqlite"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"sqlite"` uses a local durable database. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
+| `account_store.provider` | str | **Scheduled for removal; still supported**. For MySQL/PostgreSQL, use `storage.meta_store.provider`. Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, `"sqlite"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"sqlite"` uses a local durable database. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
 | `account_store.params` | object | Provider-specific startup parameters. For MySQL/PostgreSQL, move connection parameters to `storage.meta_store.params` and move credential and maintenance parameters unchanged to `storage.meta_store.params.account`. Framework-owned filesystem and File-provider API-key hashing dependencies cannot be overridden here. | `{}` |
 | `account_store.params.read_only` | bool | File provider only. Load an existing writer-created registry without locks, bootstrap, or credential migrations, and reject identity mutations. Keep the replica's data mount read-only and set `reconcile_system_assets_on_startup=false`; enable `api_key_watch_enabled` to observe writer changes. A missing registry prevents startup. Configure [task history cleanup](#task-history-cleanup) separately. | `false` |
 | `enable_task_history_cleanup` | bool | Periodically delete expired Task and Compile history on this node. | `true` |
@@ -2535,7 +2535,7 @@ File mode uses AGFS file storage and rejects non-empty `params`. Configure accou
 the latter supports `read_only`, `watch_enabled` and `watch_interval_seconds`.
 
 Do not combine `storage.meta_store` with separate Store backend configurations.
-File storage is deprecated; choose another backend.
+File storage is scheduled for removal and remains supported; choose another backend.
 
 Configure HTTP Task, Watch, Compile and Account storage together:
 

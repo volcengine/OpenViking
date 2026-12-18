@@ -1358,10 +1358,10 @@ Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，
 | `skip_process_lock` | bool | 是否跳过本地向量后端（`local`、`cuvs`）对 `storage.workspace` 的 `.openviking.lock` 独占文件锁。其他后端不会获取此锁。跳过检查不代表本地向量存储支持多进程共享。 | `false` |
 | `agfs` | object | RAGFS（Rust 实现的 AGFS）配置 | {} |
 | `vectordb` | object | 向量库存储配置 | {} |
-| `meta_store` | object | 统一 Account、Task/Work、Watch、Compile 后端。`provider` 支持 `http`、`sqlite`、`mysql`、`postgres`、`file`（已弃用）；MySQL/PostgreSQL 的原连接参数放入 `params`。不可与独立后端配置混用。 | `null` |
-| `task_store` | object | **已弃用**。MySQL/PostgreSQL 改用 `meta_store`，原 `table` 放入 `meta_store.params.task.table`。其余参数说明见下文。 | `{"provider":"file"}` |
-| `watch_store` | object | **已弃用**。MySQL/PostgreSQL 改用 `meta_store`，原 `table` 放入 `meta_store.params.watch.table`，`credential_encryption_key` 放入必填的 `meta_store.params.encryption_key`，密钥取值要求不变。 | `{"provider":"file"}` |
-| `compile_store` | object | **已弃用**。MySQL/PostgreSQL 改用 `meta_store`，原 `table` 放入 `meta_store.params.compile.table`。其余参数说明见下文。 | `{"provider":"file"}` |
+| `meta_store` | object | 统一 Account、Task/Work、Watch、Compile 后端。`provider` 支持 `http`、`sqlite`、`mysql`、`postgres`、`file`（即将废弃，当前仍可用）；MySQL/PostgreSQL 的原连接参数放入 `params`。不可与独立后端配置混用。 | `null` |
+| `task_store` | object | **即将废弃，当前仍可用**。MySQL/PostgreSQL 改用 `meta_store`，原 `table` 放入 `meta_store.params.task.table`。其余参数说明见下文。 | `{"provider":"file"}` |
+| `watch_store` | object | **即将废弃，当前仍可用**。MySQL/PostgreSQL 改用 `meta_store`，原 `table` 放入 `meta_store.params.watch.table`，`credential_encryption_key` 放入必填的 `meta_store.params.encryption_key`，密钥取值要求不变。 | `{"provider":"file"}` |
+| `compile_store` | object | **即将废弃，当前仍可用**。MySQL/PostgreSQL 改用 `meta_store`，原 `table` 放入 `meta_store.params.compile.table`。其余参数说明见下文。 | `{"provider":"file"}` |
 
 
 ```json
@@ -2422,7 +2422,7 @@ ov add-resource ./docs --exclude "*.tmp"
 | `port` | int | 绑定端口 | `1933` |
 | `auth_mode` | str / null | 内置模式：`"dev"`、`"api_key"`、`"trusted"`、`"oidc"`、`"ldap"`。省略或设为 null 时，有非空 `root_api_key` 则推导为 `api_key`，否则为 `dev`。 | `null` |
 | `root_api_key` | str | `api_key` 模式必填的 Root API Key；`trusted` 模式在所有部署中均必填，包括 localhost，不负责解析普通用户身份 | `null` |
-| `account_store.provider` | str | **已弃用**。MySQL/PostgreSQL 改用 `storage.meta_store.provider`。完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"`、`"sqlite"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"sqlite"` 使用本地持久化数据库。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
+| `account_store.provider` | str | **即将废弃，当前仍可用**。MySQL/PostgreSQL 改用 `storage.meta_store.provider`。完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"`、`"sqlite"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"sqlite"` 使用本地持久化数据库。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
 | `account_store.params` | object | Provider 启动参数。MySQL/PostgreSQL 的连接参数移到 `storage.meta_store.params`，凭据和维护参数原样移到 `storage.meta_store.params.account`。不能通过这里覆盖框架注入的 VikingFS 和 File Provider API Key Hash 配置。 | `{}` |
 | `account_store.params.read_only` | bool | 仅 File Provider。只读取 writer 已创建的注册表，启动时不写锁、不初始化、不迁移凭据，并拒绝身份变更。副本数据盘仍保持只读挂载，设置 `reconcile_system_assets_on_startup=false`；开启 `api_key_watch_enabled` 感知 writer 的变更。注册表缺失时拒绝启动。[任务历史清理](#task-history-cleanup)需另行配置。 | `false` |
 | `enable_task_history_cleanup` | bool | 是否在本节点定期清理过期的 Task 和 Compile 历史。 | `true` |
@@ -2472,7 +2472,7 @@ File 模式使用 AGFS 文件存储，不接受非空 `params`。账号策略通
 后者支持 `read_only`、`watch_enabled` 和 `watch_interval_seconds`。
 
 `storage.meta_store` 不可与各 Store 的独立后端配置同时使用。
-File 后端已弃用，推荐使用其他后端。
+File 后端即将废弃，当前仍可用；推荐使用其他后端。
 
 HTTP 模式下，Task、Watch、Compile 和 Account 统一配置：
 
