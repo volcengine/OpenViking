@@ -112,7 +112,7 @@ async def capture_account_snapshot(manager, ctx: RequestContext) -> dict[str, An
 
 
 class AccountRestore:
-    """Preflight and replay registry changes through the configured account provider.
+    """Replay registry changes as ROOT through the configured account provider.
 
     Target-only users/groups and existing credentials survive. Groups present in
     the snapshot regain exactly their saved membership. New users have no API key.
@@ -120,9 +120,13 @@ class AccountRestore:
     """
 
     def __init__(self, manager, ctx: RequestContext, snapshot: dict[str, Any]):
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Account restore requires ROOT")
         self.manager = manager
-        self.ctx = ctx
+        self.account_id = ctx.account_id
         self.snapshot = validate_account_snapshot(snapshot)
+        if self.snapshot["account_id"] != self.account_id:
+            raise InvalidArgumentError("Account restore requires the same account_id")
 
     async def restore(self) -> None:
         """Replay serially; retries recompute changes from authoritative state."""
@@ -130,17 +134,12 @@ class AccountRestore:
         await self.restore_frozen_files(users)
 
     async def preflight(self):
-        manager, ctx = self.manager, self.ctx
-        if ctx.role not in {Role.ADMIN, Role.ROOT}:
-            raise PermissionDeniedError("Account restore requires ROOT or ADMIN")
-        if self.snapshot["account_id"] != ctx.account_id:
-            raise InvalidArgumentError("Account restore requires the same account_id")
+        manager = self.manager
         manager.require_writable()
-        state = await manager.export_account_state(ctx.account_id)
+        state = await manager.export_account_state(self.account_id)
         if state is None or state["status"] != "active":
             raise FailedPreconditionError("Restore requires an active registered target account")
         current_users = state["users"]
-        roles = {}
         for user in self.snapshot["users"]:
             user_id, role = user["user_id"], user["role"]
             current = current_users.get(user_id)
@@ -149,7 +148,6 @@ class AccountRestore:
             if current and current["deleting"]:
                 raise FailedPreconditionError("Cannot restore a user pending deletion")
             current_role = current["role"] if current else None
-            roles[user_id] = current_role or role
             if (
                 current_role is not None
                 and current_role != role
@@ -158,21 +156,6 @@ class AccountRestore:
                 raise FailedPreconditionError(
                     "GLOBAL identities cannot change roles; delete and recreate first"
                 )
-            current_frozen = set(current["frozen_files"]) if current else set()
-            if (
-                ctx.role != Role.ROOT
-                and role == Role.GLOBAL
-                and (current is None or current_frozen != set(user["frozen_files"]))
-            ):
-                raise PermissionDeniedError("Only ROOT can restore GLOBAL identities")
-            # Gateway authority can be ADMIN even if the stored user is not.
-            if (
-                ctx.role != Role.ROOT
-                and user_id == ctx.user.user_id
-                and current_role == Role.ADMIN
-                and role != Role.ADMIN
-            ):
-                raise FailedPreconditionError("Restore cannot demote the executing administrator")
         active_admins = {
             user_id
             for user_id, state in current_users.items()
@@ -182,17 +165,7 @@ class AccountRestore:
             final_roles = {user["user_id"]: user["role"] for user in self.snapshot["users"]}
             if active_admins <= final_roles.keys() and Role.ADMIN not in final_roles.values():
                 raise FailedPreconditionError("Cannot demote the last active account admin")
-        current_groups = state["groups"]
-        for group in self.snapshot["groups"]:
-            current = set(current_groups.get(group["group_id"], []))
-            for member in current.symmetric_difference(group["members"]):
-                role = roles.get(member)
-                if role is None:
-                    user = current_users.get(member)
-                    role = user["role"] if user else None
-                if ctx.role != Role.ROOT and role == Role.GLOBAL:
-                    raise PermissionDeniedError("Only ROOT can restore GLOBAL group memberships")
-        return current_users, current_groups
+        return current_users, state["groups"]
 
     async def restore_identities(self) -> dict[str, AccountUserState]:
         # Read authoritative target state once, immediately before registry mutation.
@@ -208,7 +181,7 @@ class AccountRestore:
                 (promotions if user["role"] == Role.ADMIN else demotions).append(change)
 
         # Finish every creation and promotion before demoting any administrator.
-        account_id = self.ctx.account_id
+        account_id = self.account_id
         await self._write_batches(
             lambda batch: self.manager._create_user_identities(account_id, batch), creations
         )
@@ -271,7 +244,7 @@ class AccountRestore:
         for changes in (removals, additions):
             await self._write_batches(
                 lambda batch: self.manager.set_frozen_files(
-                    self.ctx.account_id, batch, _policy=_FrozenFilePolicy.RESTORE
+                    self.account_id, batch, _policy=_FrozenFilePolicy.RESTORE
                 ),
                 changes,
             )

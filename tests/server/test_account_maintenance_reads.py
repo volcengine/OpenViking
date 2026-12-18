@@ -385,6 +385,13 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend, mo
             await store.close()
 
 
+def test_account_restore_rejects_account_admin():
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ADMIN)
+    snapshot = {"version": 1, "account_id": "acme", "users": [], "groups": []}
+    with pytest.raises(PermissionDeniedError, match="Account restore requires ROOT"):
+        AccountRestore(None, ctx, snapshot)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("batch_size", [2, 3])
 async def test_group_memberships_keyset_pagination_and_empty_groups(authority, batch_size):
