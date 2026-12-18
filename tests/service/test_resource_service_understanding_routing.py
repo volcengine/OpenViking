@@ -119,7 +119,7 @@ async def test_extensionless_remote_url_queues_frozen_understanding_route(
     assert queued.understanding_response_id == "response-1"
     assert queued.source_name == "manual.pdf"
     assert not downloaded.exists()
-    processor.submit_understanding.assert_awaited_once_with(prepared, ctx=ctx)
+    processor.submit_understanding.assert_awaited_once_with(prepared, ctx=ctx, as_item=False)
     processor.process_resource.assert_not_awaited()
     agfs.pathlock_to_handoff.assert_awaited_once_with(lock)
     agfs.pathlock_handoff.assert_awaited_once_with(lock)
@@ -212,7 +212,7 @@ async def test_remote_mpeg_ts_url_queues_understanding_after_prepare(
     }
     processor.prepare_durable_source.assert_awaited_once()
     processor.process_resource.assert_not_awaited()
-    processor.submit_understanding.assert_awaited_once_with(prepared, ctx=ctx)
+    processor.submit_understanding.assert_awaited_once_with(prepared, ctx=ctx, as_item=False)
     resolve_target_uri.assert_awaited_once()
     assert resolve_target_uri.await_args.kwargs["source_format"] == "video"
     _, message = queue_manager.enqueue.await_args.args
