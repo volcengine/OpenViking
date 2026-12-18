@@ -19,6 +19,7 @@
     "auto-capture"
   ],
   "files": [
+    "assets/icon.png",
     "dist/",
     "*.ts",
     "*.mjs",
