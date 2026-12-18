@@ -13,6 +13,8 @@ A **Rule** is a durable mandatory constraint — an obligation, prohibition, or 
 
 In the current Beta, compilation and recall are **explicitly invoked**. Ordinary session commits do not auto-compile Rules, and OpenViking does not forcibly inject Rules into every message.
 
+To compile rules, send `POST /api/v1/compile` with `to` set to `viking://~/memories/rules` and omit `skill`. Use `POST /api/v1/rules/search` to retrieve applicable rules.
+
 For full HTTP/SDK schemas and error codes, see [Rules API](../reference/api/rules.md). For compiler and cleanup settings, see [Server Configuration](../reference/config/server.md).
 
 ## How Rules Differ from Other Context Types

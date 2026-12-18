@@ -13,7 +13,7 @@ For authentication, standard response envelopes, and error codes, see [HTTP API 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `POST` | `/api/v1/search/recall` | `USER / ADMIN` | Deprecated preset over `POST /api/v1/search/search` (`mode="context"`) |
-| `POST` | `/api/v1/rules/compile` | `USER / ADMIN` | Submit a background rule compilation task ([Rules API](rules.md)) |
+| `POST` | `/api/v1/compile` | `USER / ADMIN` | Submit a background rule compilation task ([Rules API](rules.md)) |
 | `POST` | `/api/v1/rules/search` | `USER / ADMIN` | Retrieve active rules applicable to task context ([Rules API](rules.md)) |
 | `GET` | `/api/v1/agent-evolution/experiences/trajectories?experience_uri={experience_uri}` | `USER / ADMIN` | List trajectories linked to explicit reads of an Experience |
 | `GET` | `/api/v1/agent-evolution/experiences/outcomes?experience_uri={experience_uri}` | `USER / ADMIN` | Count outcome distribution for linked trajectories |
@@ -121,7 +121,7 @@ Compiled behavioral constraints live under `viking://user/{user_id}/memories/rul
 
 ### Compile Rules
 
-`POST /api/v1/rules/compile` · Auth: `USER / ADMIN`
+`POST /api/v1/compile` · Auth: `USER / ADMIN`
 
 Submits rule instructions or text-parseable sources for background compilation into Markdown rules. Ordinary session commits do not trigger compilation.
 
@@ -129,15 +129,16 @@ Submits rule instructions or text-parseable sources for background compilation i
 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
-| `instruction` | Body | string | Conditional | `null` | Rule text or explicit lifecycle instruction (≤ 64,000 chars; non-empty after trimming when `sources` is empty) |
-| `sources` | Body | object[] | Conditional | `[]` | Up to 16 text-parseable sources (`{"resource_uri": ...}`, `{"path": ...}`, or `{"temp_file_id": ..., "source_name": ...}`); provide `instruction` or `sources` |
+| `to` | Body | string | Yes | — | Current user's rules root, `viking://~/memories/rules` |
+| `instruction` | Body | string | Conditional | `null` | Rule text or explicit lifecycle instruction (≤ 64,000 chars; non-empty after trimming when `from` is empty) |
+| `from` | Body | array | Conditional | `[]` | Up to 16 text-parseable sources (`"viking://resources/standards"`, `{"resource_uri": ...}`, `{"path": ...}`, or `{"temp_file_id": ..., "source_name": ...}`); provide `instruction` or `from` |
 
 **Request**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/rules/compile \
+curl -X POST http://localhost:1933/api/v1/compile \
   -H "Content-Type: application/json" -H "X-API-Key: your-key" \
-  -d '{"instruction": "Ask for confirmation before deleting files.", "sources": []}'
+  -d '{"to":"viking://~/memories/rules","instruction": "Ask for confirmation before deleting files.", "from": []}'
 ```
 
 **Response**
@@ -156,7 +157,7 @@ curl -X POST http://localhost:1933/api/v1/rules/compile \
 }
 ```
 
-**Response fields**: Returns HTTP `202 Accepted` with a `rul_` task record. Poll `GET /api/v1/tasks/{task_id}` ([Tasks API](system-and-ops.md)) until `completed` (handling `failed`/`cancelled`), then wait for `result.write_result.task_id` (if present) before searching. Errors: `422` on schema/length violations or unknown fields; background errors appear in `task.error` (`RULE_COMPILE_FAILED`).
+**Response fields**: Returns HTTP `202 Accepted` with a `rul_` task record. Poll `GET /api/v1/tasks/{task_id}` ([Tasks API](system-and-ops.md)) until `completed` (handling `failed`/`cancelled`), then wait for `result.write_result.task_id` (if present) before searching. Errors: `400 INVALID_ARGUMENT` on schema/length violations or unknown fields; background errors appear in `task.error` (`RULE_COMPILE_FAILED`).
 **SDK**: Python `client.rule_compile(instruction=..., options=...)` · TypeScript — · Go —
 
 ### Search Rules
@@ -197,7 +198,7 @@ curl -X POST http://localhost:1933/api/v1/rules/search \
 }
 ```
 
-**Response fields**: `rules[]` (`atomic_id`, `revision`, `scenario_id`, `probability`, `uri`, full `content`), `scenarios[]`, `rendered`, `delivery` (`complete`, `rule_count`, `rendered_chars`), `scenario_selection`, and optional `judge`/`warning`. Errors: `422` on blank/overlong `task_context`, out-of-range threshold, or unknown fields.
+**Response fields**: `rules[]` (`atomic_id`, `revision`, `scenario_id`, `probability`, `uri`, full `content`), `scenarios[]`, `rendered`, `delivery` (`complete`, `rule_count`, `rendered_chars`), `scenario_selection`, and optional `judge`/`warning`. Errors: `400 INVALID_ARGUMENT` on blank/overlong `task_context`, out-of-range threshold, or unknown fields.
 **SDK**: Python `client.rule_search(task_context, options=...)` · TypeScript — · Go —
 
 ## Agent Evolution

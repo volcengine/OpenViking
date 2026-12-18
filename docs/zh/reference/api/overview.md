@@ -216,7 +216,6 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/api/v1/rules/compile` | 提交规则编译后台任务 |
 | POST | `/api/v1/rules/search` | 按任务上下文召回适用的 active 规则 |
 
 ### [快照](snapshots.md)
@@ -380,6 +379,16 @@ curl "http://localhost:1933/api/v1/fs/ls?uri=viking://" -H "Authorization: Beare
 | POST | `/bot/v1/compile` | 已停用；返回新 Compile 接口迁移提示 |
 | GET | `/bot/v1/compile/{task_id}` | 已停用；返回 Task 接口迁移提示 |
 | POST | `/bot/v1/compile/{task_id}/cancel` | 已停用；返回 Task 取消接口迁移提示 |
+
+调用 `POST /api/v1/compile` 时，未指定 `compile_name` 的请求由 `to` 和 `skill` 决定编译模式。
+
+| 目标目录（`to`） | `skill` | 模式 |
+|---|---|---|
+| `viking://~/memories/rules` | 不传 | [规则编译](rules.md) |
+| `viking://~/memories` 或其下的记忆类型目录 | `memory` | [记忆整理](../../features/memory-consolidation.md) |
+| 支持的资源、记忆类型或技能目录 | Skill URI | [按指定 Skill 编译](agents-and-bot.md) |
+
+规则编译的目标只能是当前用户的规则根目录。其他模式不能写入该目录或其子目录。
 
 ## 相关文档
 

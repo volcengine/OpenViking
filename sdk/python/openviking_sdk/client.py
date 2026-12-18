@@ -2280,10 +2280,14 @@ class AsyncHTTPClient:
             else:
                 sources.append({"path": value})
 
-        payload = {"instruction": instruction, "sources": sources}
+        payload = {
+            "to": "viking://~/memories/rules",
+            "instruction": instruction,
+            "from": sources,
+        }
         response = await self._request(
             "POST",
-            "/api/v1/rules/compile",
+            "/api/v1/compile",
             json=self._compact_request_body(payload),
         )
         return self._handle_response(response)
@@ -2469,7 +2473,11 @@ class AsyncHTTPClient:
         to: str,
         max_part_size: int,
     ) -> str:
-        if isinstance(max_part_size, bool) or not isinstance(max_part_size, int) or max_part_size <= 0:
+        if (
+            isinstance(max_part_size, bool)
+            or not isinstance(max_part_size, int)
+            or max_part_size <= 0
+        ):
             raise ValueError("max_part_size must be a positive integer")
         out_dir = Path(to)
         if out_dir.is_file():

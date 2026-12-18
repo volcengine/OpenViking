@@ -356,17 +356,15 @@ fn cli_compile_requires_skill_and_expands_source_flags() {
         _ => panic!("expected compile command"),
     }
 
-    assert!(
-        Cli::try_parse_from([
-            "ov",
-            "compile",
-            "--from",
-            "viking://resources/a",
-            "--to",
-            "viking://resources/wiki",
-        ])
-        .is_err()
+    let parse = |to| {
+        let args = crate::cli::tests::os_args(&["ov", "compile", "--to", to]);
+        crate::cli::preprocess::CliInvocation::parse(args).cli
+    };
+    assert_eq!(
+        parse("viking://resources/wiki").err().unwrap().exit_code(),
+        2
     );
+    assert!(parse("viking://~/memories/rules").is_ok());
 }
 
 #[test]
@@ -435,7 +433,6 @@ fn cli_compile_memory_modes_accept_optional_target_and_reject_conflicts() {
         }
     }
     for options in [
-        vec![],
         vec!["unknown"],
         vec!["memory", "--skill", "memory"],
         vec!["--skill", "memory", "memory"],
