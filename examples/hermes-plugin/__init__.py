@@ -157,6 +157,8 @@ _CONFIG_SCHEMA = [
     _cfg_field("commit_token_threshold", "Pending session tokens that trigger a background memory commit",
                type="integer", minimum=1000, maximum=1000000, default=20000),
     _cfg_field("recall_limit", "Maximum memories injected by automatic recall", type="integer", minimum=1, maximum=100, default=6),
+    _cfg_field("recall_max_tokens", "Token budget for automatic recall (unset uses the server default)",
+               type="integer", minimum=64, maximum=32000, default=None),
     _cfg_field("recall_score_threshold", "Minimum relevance score for automatic recall", type="number", minimum=0.0, maximum=1.0, step=0.01, default=0.15),
     _cfg_field("profile_token_budget", "Maximum session-start memory tokens injected", type="integer", minimum=500, maximum=50000, default=6000),
     _cfg_field("recall_timeout_seconds", "Total timeout for recall (seconds)", **_NUM, default=4.0),
