@@ -304,7 +304,7 @@ def acl_ancestors(uri: str) -> list[str]:
 
 
 def has_implicit_manage(ctx: RequestContext, uri: str) -> bool:
-    return is_acl_uri(uri) and ctx.role == Role.ADMIN
+    return is_acl_uri(uri) and ctx.role in {Role.ADMIN, Role.ROOT}
 
 
 def acl_permission(acl: EffectiveAcl, ctx: RequestContext) -> AclLevel | None:
@@ -565,6 +565,19 @@ class AclManager:
             resource_uris.add(resource_uri)
         if not resource_uris:
             return list(records)
+
+        if (
+            update is None
+            and self._runtime_config is not None
+            and not await self.is_enabled(ctx.account_id)
+        ):
+            uncontrolled = EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl()).context_fields()
+            return [
+                {**record, **uncontrolled}
+                if str(record.get("uri") or "") in resource_uris
+                else dict(record)
+                for record in records
+            ]
 
         effective = await self.resolve_many(resource_uris, ctx, update=update)
         return [

@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from openviking.metrics.core.base import ReadEnvelope
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.task.tracker import get_task_tracker
 
 from .base import StateMetricDataSource
 

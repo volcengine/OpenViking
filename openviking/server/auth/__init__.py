@@ -316,7 +316,11 @@ async def get_upload_request_context(
     identity = await resolve_identity(
         request, x_api_key, authorization, x_openviking_account, x_openviking_user
     )
-    return await get_request_context(request, identity, x_openviking_actor_peer)
+    return await _build_request_context(
+        request,
+        identity,
+        actor_peer_id=normalize_actor_peer_header(x_openviking_actor_peer),
+    )
 
 
 async def get_download_request_context(

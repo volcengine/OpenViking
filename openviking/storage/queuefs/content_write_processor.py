@@ -12,14 +12,14 @@ from typing import Any, Dict, Optional
 from openviking.observability.log_safety import short_hash
 from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import (
+from openviking.service.task.domain import (
     TaskPatch,
     TaskStatus,
     collect_queue_work_errors,
     resolve_queue_status_error_code,
 )
-from openviking.service.task_tracker import get_task_tracker
-from openviking.service.task_work_index import (
+from openviking.service.task.tracker import get_task_tracker
+from openviking.service.task.work_index import (
     bind_task_context_from_message,
     extract_task_metadata,
 )

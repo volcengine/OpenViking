@@ -111,6 +111,8 @@ class Prepared:
     reply_lead: str = ""
     # The OpenViking peer this conversation is with; None leaves OpenViking unscoped.
     peer: str | None = None
+    # What a new OpenViking session of this conversation is named with instead of "gateway".
+    session_prefix: str | None = None
     # The current profile seals secrets, and the temporary references in this turn's user
     # text, which the turn's injection notes.
     sealed: bool = False
@@ -256,6 +258,7 @@ class MemoryKernel:
         budget=None,
         sealed=False,
         temporary=(),
+        session_prefix=None,
     ):
         """Build the upstream body; ``summarize(prepared, body)`` sends a summary request.
 
@@ -284,7 +287,9 @@ class MemoryKernel:
             scope, sid, list(dict.fromkeys(["", *chain, *body_chain])), ancestors
         )
         plugin = plugin_present(body, headers)
-        root = await self.session_root(records, scope, sid, body, upstream, policy, credential)
+        root = await self.session_root(
+            records, scope, sid, body, upstream, policy, credential, counting
+        )
         upstream = next((u for u in upstreams if u["id"] == root["upstream_id"]), upstream)
         policy = Policy.model_validate(root["policy"])
         kind, anchor = classify(body, headers, messages)
@@ -306,7 +311,10 @@ class MemoryKernel:
                 kind = "auxiliary"
         disabled = (K.DISABLED, "") in records
         if plugin and not disabled:
-            await self.store.replay.put(scope, sid, K.DISABLED, "", {"reason": "plugin_present"})
+            if not counting:
+                await self.store.replay.put(
+                    scope, sid, K.DISABLED, "", {"reason": "plugin_present"}
+                )
             disabled = True
         # A token count for a request with its own tools gets the gateway catalogue too.
         # Tool-less counts measure context sections separately; each would otherwise
@@ -355,6 +363,7 @@ class MemoryKernel:
             thinking=thinking,
             thinking_as_text=as_text,
             peer=peer,
+            session_prefix=session_prefix,
             sealed=sealed,
             temporary=list(temporary),
             metrics={
@@ -421,25 +430,24 @@ class MemoryKernel:
             result["input"] = body["input"]
         return prepared
 
-    async def session_root(self, records, scope, sid, body, upstream, policy, credential):
+    async def session_root(
+        self, records, scope, sid, body, upstream, policy, credential, counting=False
+    ):
         root = records.get((K.ROOT, ""))
         if root is None:
-            root = await self.store.replay.put(
-                scope,
-                sid,
-                K.ROOT,
-                "",
-                {
-                    "upstream_id": upstream["id"],
-                    "policy": policy,
-                    "credential_id": credential["id"],
-                    "vendor": {
-                        "prompt_cache_key": body.get("prompt_cache_key")
-                        or "ovgw-" + digest(scope + sid)[:40],
-                        "parameters": parameter_fingerprint(body),
-                    },
+            root = {
+                "upstream_id": upstream["id"],
+                "policy": policy,
+                "credential_id": credential["id"],
+                "vendor": {
+                    "prompt_cache_key": body.get("prompt_cache_key")
+                    or "ovgw-" + digest(scope + sid)[:40],
+                    "parameters": parameter_fingerprint(body),
                 },
-            )
+            }
+            # A count does not start the session: its first real request freezes the root.
+            if not counting:
+                root = await self.store.replay.put(scope, sid, K.ROOT, "", root)
         return root
 
     async def session_tools(
@@ -481,7 +489,10 @@ class MemoryKernel:
             # Tools that arrive after the first injection are announced on the next one.
             if any(kind == K.INJECTION for kind, _ in records):
                 value["late"] = True
-            decision = await self.store.replay.put(scope, sid, K.TOOLS, "", value)
+            # A count measures the tools without deciding them for the session.
+            decision = (
+                value if counting else await self.store.replay.put(scope, sid, K.TOOLS, "", value)
+            )
             records[K.TOOLS, ""] = decision
         tools, reason = decision["tools"], decision.get("tool_skip_reason", "")
         if sealed:

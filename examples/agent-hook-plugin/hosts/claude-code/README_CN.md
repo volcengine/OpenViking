@@ -217,7 +217,7 @@ Claude's own lookups
 
 打开 `sealSecrets` 后，Claude 读到的是 `{{ov_privacy:…}}` 引用而不是密钥，工具拿到的是真实值：
 
-- **你的提示。** 每条提示在 Claude Code 发出之前先发到 OpenViking（`POST /api/v1/privacy-configs/seal`）。已经存进 Privacy 的密钥会换成对应的引用。服务端探测器认得出的 token（内置规则加上你的 `custom_rules`，去掉 `never_mask`）会登记成 `auto` 类别下的新条目，比如 `auto/github-k3j2m8`，同样换成引用。提示里含有这类临时条目时，Claude 会收到一句提示：除非明显只用一次，先把条目存到正式名字下并写一句用途说明，之后使用保存时返回的引用（比如配合 `ov privacy run`），并告诉你存了什么。斜杠命令和空提示不处理。
+- **你的提示。** 每条提示在 Claude Code 发出之前先发到 OpenViking（`POST /api/v1/privacy-configs/seal`）。已经存进 Privacy 的密钥会换成对应的引用。服务端探测器认得出的 token（内置规则加上你的 `custom_rules`，去掉 `never_mask`）会登记成 `auto` 类别下的新条目，比如 `auto/github-k3j2m8`，同样换成引用。如果密钥会反复使用，且当前账号已配置 `ov` CLI，插件会提示 Claude 用 `ov privacy upsert` 将临时条目保存到正式名称下，之后使用返回的新引用。其他情况下继续使用原引用。斜杠命令和空提示不处理。
 - **工具结果。** 工具结果里的每个字符串（Bash 输出、Read 读到的文件、MCP 工具的回答、失败命令的报错）在 Claude 读到之前都会封存。已保存的密钥会被替换；新密钥只在打开 `enrollToolSecrets` 时登记。会话记录里存的是封存后的结果。
 - **工具参数。** Claude 在工具调用里写的引用，会在工具运行前换成真实值，所以命令或文件拿到的是真正的密钥，对话里保留的仍是 Claude 写的引用。只替换指向你自己 `credential` 或 `auto` 条目的完整引用，并且要服务端能解析出值、这个值再封存回来是同一个引用。含有 `ov privacy` 命令的字符串、OpenViking 自己的工具，以及把参数交给模型的工具（`Agent`、`Task`、`SendMessage`、`Workflow`、`Skill`）保留原样的引用。
 - **附加和 `@` 提及的文件，以及提醒。** Claude Code 为模型注入的文本（提及文件的内容、工作中发现的 `CLAUDE.md`、各种提醒、其他 hook 的上下文）封存时不登记。会话记录里保存的是 Claude Code 自己的记录，仍是原文。
@@ -228,7 +228,7 @@ Claude's own lookups
 - **无法封存时会拦下。** 包括：服务端版本低于 0.5.7；`/health` 失败（版本未知）；封存或解析请求失败（服务端连不上、返回错误或格式不对的回答、超时，每次请求 10 秒）；`OPENVIKING_SEAL_SECRETS` 打开了封存，但读取设置的辅助脚本没有给出结果。提示不会发出，Claude Code 会显示原因（版本问题会写出要求的版本和实际版本）和怎么办：升级服务端或恢复连接，或者关闭 `sealSecrets`。工具结果换成一句说明，告诉 Claude 结果被扣下了（工具已经运行过）；引用解析不了的工具调用会被拦下并给出原因；附件换成一句说明。对版本太旧或版本未知的服务端，根本不发封存请求。`OPENVIKING_SEAL_SECRETS=0` 不运行任何东西直接关闭封存，插件自己的辅助脚本坏了也能关掉。
 - **会话说明**（告诉 Claude 引用是怎么回事的那段文字）随 hooks 模块在一个会话里封存的第一条提示一起发出，压缩（compact）之后或模块重新加载之后的第一条提示再带一次。
 - **开销。** 每条提示、每个工具结果、每个注入的附件各一次服务端请求（Claude Code 对每个附件只问一次并记住结果），工具调用里的每个引用再加一次解析和一次校验。
-- **不覆盖的内容。** 系统提示、斜杠命令参数、skill 正文，以及打开封存之前写下的历史，会原样到达 Claude。OpenViking 自己的工具按名字里含 `openviking` 识别：把 OpenViking MCP 服务器注册成别的名字时，它的 `privacy_upsert`、`write` 或 `remember` 参数里的引用会在调用前换成真实值。
+- **不覆盖的内容。** 系统提示、斜杠命令参数、skill 正文，以及打开封存之前写下的历史，会原样到达 Claude。OpenViking 自己的工具按名字里含 `openviking` 识别：把 OpenViking MCP 服务器注册成别的名字时，它的 `write` 或 `remember` 参数里的引用会在调用前换成真实值。
 - **误报的撤销。** 删除这个条目（`ov privacy delete auto <target>`），再把这个值加进 `never_mask`，以后就不会再登记。
 - **前提。** 封存是插件 hooks 模块的一部分（`mods/seal/`），前提和[来源卡片](#来源卡片)相同。Claude Code 不加载这个模块时封存不会运行，所有内容原样发出。读取设置需要 Claude Code 的进程接口（CLI 有）。没有这个接口（或辅助脚本没有给出结果）时，不管 `ovcli.conf` 怎么写，封存都保持关闭，也不显示提示；在这类环境里设置 `OPENVIKING_SEAL_SECRETS=1`，提示会被拦下，并说明读不到设置。
 - 封存相关的设置都不是工作区设置，仓库里的 `.openviking/config.json` 改不了它们。

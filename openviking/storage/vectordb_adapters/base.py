@@ -500,22 +500,38 @@ class CollectionAdapter(ABC):
             updated_ids.extend(self._extract_update_ids(coll.update_data(batch), batch))
         return updated_ids
 
-    def get(self, ids: list[str]) -> list[Dict[str, Any]]:
+    def get(
+        self, ids: list[str], *, output_fields: Optional[list[str]] = None
+    ) -> list[Dict[str, Any]]:
         if not ids:
             return []
         coll = self.get_collection()
         batch_size = self._DATA_BATCH_SIZE
 
         if not batch_size or len(ids) <= batch_size:
-            return self._fetch_and_normalize(coll, ids)
+            return self._fetch_and_normalize(coll, ids, output_fields=output_fields)
 
         records: list[Dict[str, Any]] = []
         for i in range(0, len(ids), batch_size):
-            records.extend(self._fetch_and_normalize(coll, ids[i : i + batch_size]))
+            records.extend(
+                self._fetch_and_normalize(
+                    coll, ids[i : i + batch_size], output_fields=output_fields
+                )
+            )
         return records
 
-    def _fetch_and_normalize(self, coll: Collection, ids: list[str]) -> list[Dict[str, Any]]:
-        result = coll.fetch_data(ids)
+    def _fetch_and_normalize(
+        self,
+        coll: Collection,
+        ids: list[str],
+        *,
+        output_fields: Optional[list[str]] = None,
+    ) -> list[Dict[str, Any]]:
+        result = (
+            coll.fetch_data(ids, output_fields=output_fields)
+            if output_fields is not None
+            else coll.fetch_data(ids)
+        )
         records: list[Dict[str, Any]] = []
         if isinstance(result, FetchDataInCollectionResult):
             for item in result.items:
@@ -531,16 +547,9 @@ class CollectionAdapter(ABC):
                 records.append(self._normalize_record_for_read(record))
         return records
 
-    def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
-        """Translate URI encoding only; Catalog semantics belong to the backend."""
-        request = dict(request)
-        collection = self.get_collection()
-        for field in ("uri", "from_uri", "to_uri"):
-            if field in request:
-                request[field] = self._encode_uri_field_value(request[field])
-        if "uris" in request:
-            request["uris"] = [self._encode_uri_field_value(uri) for uri in request["uris"]]
-        return self._normalize_record_for_read(collection.catalog_execute(request))
+    def validate_item_support(self) -> None:
+        if not self.supports_item_search:
+            raise NotImplementedError("Item Search requires a commercial VikingDB backend")
 
     def search_item_groups(
         self,
@@ -549,21 +558,17 @@ class CollectionAdapter(ABC):
         sparse_query_vector: Optional[Dict[str, float]] = None,
         filter: Optional[Dict[str, Any] | FilterExpr] = None,
         **options: Any,
-    ) -> Dict[str, Any]:
-        result = self.get_collection().search_item_groups(
+    ) -> list[dict[str, Any]]:
+        groups = self.get_collection().search_item_groups(
             self._index_name,
             dense_vector=query_vector,
             sparse_vector=sparse_query_vector,
             filters=self._compile_filter(filter),
             **options,
         )
-        for group in result["groups"]:
-            group["entity_uri"] = self._decode_uri_field_value(group["entity_uri"])
-            if "candidate_members_uri" in group:
-                group["candidate_members_uri"] = [
-                    self._decode_uri_field_value(uri) for uri in group["candidate_members_uri"]
-                ]
-        return result
+        for group in groups:
+            group["item_uri"] = self._decode_uri_field_value(group["item_uri"])
+        return groups
 
     def query(
         self,
@@ -703,7 +708,6 @@ class CollectionAdapter(ABC):
         *,
         ids: Optional[list[str]] = None,
         filter: Optional[Dict[str, Any] | FilterExpr] = None,
-        preserve_item_root_id: str | None = None,
     ) -> int:
         """Submit IDs for deletion in batches, without waiting for index visibility."""
         coll = self.get_collection()
@@ -715,7 +719,6 @@ class CollectionAdapter(ABC):
         if filter is None:
             return 0
 
-        output_fields = ["id", "item_uuids"] if preserve_item_root_id is not None else ["id"]
         # Enumerate before deleting so our own deletes cannot shift offset pages.
         # Spool only IDs to disk to keep memory bounded for large accounts.
         with TemporaryFile(mode="w+t", encoding="utf-8") as pending_ids:
@@ -726,7 +729,7 @@ class CollectionAdapter(ABC):
                     filter=filter,
                     limit=batch_size,
                     offset=offset,
-                    output_fields=output_fields,
+                    output_fields=["id"],
                     order_by="updated_at",
                     order_desc=False,
                 )
@@ -734,17 +737,6 @@ class CollectionAdapter(ABC):
                     break
                 offset += len(matched)
                 batch_ids = [record["id"] for record in matched]
-                if preserve_item_root_id is not None and any(
-                    row["id"] == preserve_item_root_id and row.get("item_uuids") for row in matched
-                ):
-                    # The scalar index can return an inherited UUID. Check the stored root.
-                    root = self.get([preserve_item_root_id])
-                    if any(row.get("item_uuids") for row in root):
-                        batch_ids = [
-                            record_id
-                            for record_id in batch_ids
-                            if record_id != preserve_item_root_id
-                        ]
                 if batch_ids:
                     pending_ids.write(json.dumps(batch_ids) + "\n")
                     deleted_count += len(batch_ids)

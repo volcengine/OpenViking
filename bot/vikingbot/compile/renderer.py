@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -17,6 +19,7 @@ _FRONTMATTER_START_RE = re.compile(rb"\A---[ \t]*\r?\n")
 _FRONTMATTER_END_RE = re.compile(rb"\r?\n---[ \t]*(?:\r?\n|\Z)")
 _OKF_TYPE_DECLARATION_RE = re.compile(rb"""(?m)^[ \t]*(?:type|["']type["'])[ \t]*:""")
 _RESERVED_FILENAMES = frozenset({".abstract.md", ".overview.md", ".relations.json", ".source.json"})
+ROOT_INDEX_PATH = "index.md"
 
 
 @dataclass(slots=True)
@@ -120,9 +123,89 @@ def output_path_key(path: str) -> str:
     return unicodedata.normalize("NFC", validate_relative_file_path(path)).casefold()
 
 
+def is_root_index(path: str) -> bool:
+    """Whether an output path is the root index page, under case and Unicode aliases."""
+    return output_path_key(path) == ROOT_INDEX_PATH
+
+
+def declared_frontmatter(path: str, content: bytes) -> dict[str, Any] | None:
+    """Return the YAML frontmatter a Markdown file declares, or None when it declares none."""
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    match = _FRONTMATTER_RE.match(text)
+    if match is None:
+        return None
+    try:
+        frontmatter = yaml.safe_load(match.group(1))
+    except yaml.YAMLError:
+        return None
+    return frontmatter if isinstance(frontmatter, dict) else None
+
+
+def _one_line(value: Any) -> str:
+    """Collapse whitespace so a frontmatter value takes one line."""
+    return " ".join(str(value).split())
+
+
+def render_root_index(pages: dict[str, tuple[str, str, str]]) -> str:
+    """Return the Markdown of a Wiki's root index from its pages.
+
+    pages maps the output-relative path of every active page to its declared
+    (type, title, description). Each page appears once, under its type, with its
+    exact title and description, so the index depends on the pages alone.
+    """
+    count_pages = len(pages)
+    pages_word = "page" if count_pages == 1 else "pages"
+    first_words = Counter(
+        (_one_line(title).split() or [""])[0].strip(",:") for _, title, _ in pages.values()
+    )
+    label, count = first_words.most_common(1)[0]
+    subject = label if label and count >= 0.4 * count_pages else "Knowledge"
+    title = f"{subject} Wiki"
+    scope = f"every page of this Wiki ({count_pages} {pages_word}), grouped by page type"
+    lines = [
+        "---",
+        "type: index",
+        f"title: {json.dumps(title, ensure_ascii=False)}",
+        "description: " + json.dumps(f"Index of {scope}.", ensure_ascii=False),
+        "---",
+        f"# {title}",
+        "",
+        f"This index lists {scope}.",
+        "",
+    ]
+    for page_type in sorted(
+        {declared or "page" for declared, _, _ in pages.values()}, key=str.casefold
+    ):
+        members = sorted(
+            (
+                (path, page_title, description)
+                for path, (declared, page_title, description) in pages.items()
+                if (declared or "page") == page_type
+            ),
+            key=lambda member: (_one_line(member[1]).casefold(), member[0]),
+        )
+        lines += [f"## {page_type.capitalize()}", ""]
+        for path, page_title, description in members:
+            # Brackets would end the link text early.
+            link_text = re.sub(r"([\[\]])", r"\\\1", _one_line(page_title))
+            entry = f"- [{link_text}](<{path}>)"
+            if _one_line(description):
+                entry += f" — {_one_line(description)}"
+            lines.append(entry)
+        lines.append("")
+    return "\n".join(lines) + "\n<!-- CONFLICTS_CONTENT\n-->\n"
+
+
 __all__ = [
+    "ROOT_INDEX_PATH",
     "RenderedBundle",
+    "declared_frontmatter",
+    "is_root_index",
     "output_path_key",
+    "render_root_index",
     "validate_declared_okf_markdown",
     "validate_relative_file_path",
 ]

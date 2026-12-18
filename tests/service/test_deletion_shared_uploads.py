@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.deletion import DeletionService
+from openviking.service.deletion.service import DeletionService
 from openviking_cli.exceptions import NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -22,6 +22,7 @@ ROOT = "viking://upload"
 BUCKET = "2026110612"
 ALICE_LEAF = "a" * 32
 BOB_LEAF = "b" * 32
+OTHER_LEAF = "d" * 32
 LEGACY_ID = "1700000000000-" + "c" * 32
 
 
@@ -40,7 +41,9 @@ class _FakeFS:
         if uri == f"{ROOT}/{BUCKET}":
             return [
                 {"uri": f"{ROOT}/{BUCKET}/{ALICE_LEAF}", "isDir": True, "name": ALICE_LEAF},
-                {"uri": f"{ROOT}/{BUCKET}/{BOB_LEAF}", "isDir": True, "name": BOB_LEAF},
+                {"uri": f"{ROOT}/{BUCKET}/{BOB_LEAF}", "isDir": True},
+                {"uri": f"{ROOT}/{BUCKET}/{OTHER_LEAF}", "isDir": True},
+                {"uri": f"{ROOT}/{BUCKET}/unexpected/nested", "isDir": True},
             ]
         raise NotFoundError(uri)
 
@@ -63,25 +66,25 @@ def _service(fs):
 
 
 def _ctx():
-    return RequestContext(user=UserIdentifier("acct", "alice"), role=Role.ROOT)
+    return RequestContext(user=UserIdentifier("acct", "alice"), role=Role("root"))
 
 
 @pytest.mark.asyncio
 async def test_user_deletion_removes_bucketed_shared_upload():
     alice_uri = f"{ROOT}/{BUCKET}/{ALICE_LEAF}"
     bob_uri = f"{ROOT}/{BUCKET}/{BOB_LEAF}"
+    other_uri = f"{ROOT}/{BUCKET}/{OTHER_LEAF}"
     legacy_uri = f"{ROOT}/{LEGACY_ID}"
     fs = _FakeFS(
         {
             f"{alice_uri}/meta": {"account": "acct", "user": "alice"},
             f"{bob_uri}/meta": {"account": "acct", "user": "bob"},
+            f"{other_uri}/meta": {"account": "other", "user": "alice"},
             f"{legacy_uri}/meta": {"account": "acct", "user": "alice"},
         }
     )
 
     await _service(fs)._delete_uploads(_ctx())
 
-    assert f"{alice_uri}/meta" in fs.reads
-    assert alice_uri in fs.removed
-    assert legacy_uri in fs.removed
-    assert bob_uri not in fs.removed
+    assert set(fs.reads) == {f"{uri}/meta" for uri in (alice_uri, bob_uri, other_uri, legacy_uri)}
+    assert set(fs.removed) == {alice_uri, legacy_uri}
