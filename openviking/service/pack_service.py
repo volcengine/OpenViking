@@ -12,8 +12,6 @@ import zipfile
 from typing import Any, AsyncContextManager, Awaitable, Callable, Optional
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.live_context_import import LiveContextImport
-from openviking.service.mcp_service import MCPService
 from openviking.storage.ovpack.accounts import (
     capture_account_snapshot,
 )
@@ -22,7 +20,6 @@ from openviking.storage.ovpack.format import (
     OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
     OVPACK_DEFAULT_PART_SIZE_BYTES,
 )
-from openviking.storage.ovpack.import_files import ImportFiles
 from openviking.storage.ovpack.operations import (
     backup_ovpack as local_backup_ovpack,
 )
@@ -76,7 +73,6 @@ class PackService:
         self.max_single_file_bytes = max_single_file_bytes
         self.default_part_size_bytes = default_part_size_bytes
         self._account_manager = None
-        self._mcp_service = None
 
     def set_account_manager(self, manager) -> None:
         """Bind the configured registry; embedded/dev deployments may have none."""
@@ -104,13 +100,11 @@ class PackService:
         viking_fs: VikingFS,
         vector_store=None,
         vector_config_resolver=None,
-        mcp_service: MCPService | None = None,
     ) -> None:
         """Set pack service dependencies."""
         self._viking_fs = viking_fs
         self._vector_store = vector_store
         self._vector_config_resolver = vector_config_resolver
-        self._mcp_service = mcp_service
 
     def set_pack_config(self, pack_config: Any) -> None:
         """Apply PackConfig sizing thresholds."""
@@ -268,7 +262,6 @@ class PackService:
             vector_config_resolver=self._vector_config_resolver,
             ctx=ctx,
             on_write=on_write,
-            import_files=self._import_files(viking_fs, ctx),
         )
 
     async def import_ovpack_bundle(
@@ -297,11 +290,7 @@ class PackService:
             vector_store=self._vector_store,
             vector_config_resolver=self._vector_config_resolver,
             on_write=on_write,
-            import_files=self._import_files(viking_fs, ctx),
         )
-
-    def _import_files(self, viking_fs: VikingFS, ctx: RequestContext) -> ImportFiles:
-        return ImportFiles([LiveContextImport(self._mcp_service, viking_fs, ctx)])
 
     async def restore_ovpack(
         self,

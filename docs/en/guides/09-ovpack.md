@@ -79,24 +79,6 @@ To replace an existing root, first back up that target and confirm its entire su
 ov import ./exports/my-project.ovpack viking://resources/imported/ --on-conflict overwrite
 ```
 
-### Migrate Live Context Nodes
-
-`export` preserves live context frontmatter and body unchanged, without executing MCP tools
-or exporting the mount database. Before writing any files, `import` validates every node's
-MCP registration, local tool definition, and argument schema. Register the required MCPs in
-the target environment first, preserving the referenced tool URIs. Missing dependencies or
-invalid arguments fail the import with the node and tool identified.
-
-Import rebuilds mount records using the actual destination paths and the target tools'
-current input revisions, while preserving node content. Use `ov mcps mounts` to inspect and
-manage imported nodes. MCP registrations and credentials are not migrated automatically,
-and tool URIs are not rewritten. Single-file and multi-part imports follow the same rules.
-`--on-conflict skip` leaves existing targets and their records unchanged.
-
-Overwrite removes records for nodes replaced by ordinary files or deleted from the target.
-If a file write fails, its previous record is restored. Completed file writes and their
-records remain; retry with overwrite after resolving the failure.
-
 ### Export Vector Snapshots
 
 By default, export does not store dense vectors. Import recomputes vectors in

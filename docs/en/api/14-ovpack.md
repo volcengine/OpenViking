@@ -25,14 +25,6 @@ restore-time indexing skip dot-prefixed files and entire dot-prefixed
 directory trees. The `.abstract.md` and `.overview.md` files in regular
 directories still supply those directories' L0/L1 records.
 
-Live context files are exported unchanged, without invoking MCP tools or exporting the
-mount database. Single-file and multi-part `import` validate all referenced MCP registrations,
-local tool definitions, and argument schemas before writing. Dependency errors identify the
-node and tool URI. Import rebuilds mount records at their actual destination paths with the
-current tool input revisions, preserving content. MCP registrations and credentials are not
-migrated automatically, and tool URIs are not rewritten. Failed file writes restore their
-previous records; completed writes remain. See [live context migration](../guides/09-ovpack.md#migrate-live-context-nodes).
-
 ### export_ovpack
 
 Export a resource tree as a `.ovpack` file.
