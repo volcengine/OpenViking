@@ -198,9 +198,7 @@ class PackTasks(DequeueHandlerBase):
                     {item["path"]: sizes[item["temp_file_id"]] for item in args["files"]}
                 )
 
-            async with store.hold_pack_uploads(
-                upload_ids, ctx, check_sizes=check_sizes, full_restore=True
-            ) as leases:
+            async with store.hold_pack_uploads(upload_ids, ctx, check_sizes=check_sizes) as leases:
                 return await run_to_completion(lambda: dispatch(leases))
         if operation in _UPLOAD_OPERATIONS:
             if store is None:
