@@ -148,23 +148,18 @@ class SessionCleanup:
         if not callable(list_tasks):
             # Lightweight/legacy trackers expose only per-resource has_running().
             return None
-        active_ids: set[str] = set()
-        # list_tasks accepts one status per call; query only active statuses so
-        # completed/failed history is not part of the scan set.
-        for status in ACTIVE_TASK_STATUSES:
-            tasks = await list_tasks(
-                "session_commit",
-                status=status.value,
-                limit=None,
-                account_id=ctx.account_id,
-                user_id=ctx.user.user_id,
-            )
-            active_ids.update(
-                task.resource_id
-                for task in tasks
-                if task.resource_id and task.status in ACTIVE_TASK_STATUSES
-            )
-        return active_ids
+        tasks = await list_tasks(
+            "session_commit",
+            statuses=[status.value for status in ACTIVE_TASK_STATUSES],
+            limit=None,
+            account_id=ctx.account_id,
+            user_id=ctx.user.user_id,
+        )
+        return {
+            task.resource_id
+            for task in tasks
+            if task.resource_id and task.status in ACTIVE_TASK_STATUSES
+        }
 
     @staticmethod
     def _record_error(stats: ScopeStats, session_uri: str, exc: Exception) -> None:
