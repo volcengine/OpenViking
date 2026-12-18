@@ -2126,7 +2126,7 @@ impl HttpClient {
     }
 
     pub async fn backup_full_dump(&self, max_part_size: Option<u64>) -> Result<Value> {
-        let mut body = json!({"wait": false});
+        let mut body = json!({});
         if let Some(size) = max_part_size {
             body["max_part_size"] = json!(size);
         }
@@ -2986,7 +2986,7 @@ mod tests {
             let request = request_rx.await.unwrap();
             assert!(request.starts_with("POST /api/v1/admin/full-backup HTTP/1.1\r\n"));
             let (_, body) = request.split_once("\r\n\r\n").unwrap();
-            let mut expected = json!({"wait": false});
+            let mut expected = json!({});
             if let Some(size) = max_part_size {
                 expected["max_part_size"] = json!(size);
             }
@@ -2999,7 +2999,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (dump, archive) = (dir.path().join("dump"), dir.path().join("dump.ovpack"));
         let part_name = "accounts/acme/data/part-0001.ovpack";
-        let manifest = json!({"kind": "openviking.full-dump", "version": 1, "files": {(part_name): {"size": 12}}}).to_string();
+        let manifest = json!({"kind": "openviking.full-dump", "version": 2, "files": {(part_name): {"size": 12}}}).to_string();
         std::fs::create_dir_all(dump.join("accounts/acme/data")).unwrap();
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
         let stored = zip::write::SimpleFileOptions::default()

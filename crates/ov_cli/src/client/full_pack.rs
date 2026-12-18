@@ -26,7 +26,7 @@ struct Part {
 fn read_manifest(reader: impl io::Read) -> Result<Manifest> {
     let manifest: Manifest = serde_json::from_reader(BufReader::new(reader))?;
     if manifest.kind != "openviking.full-dump"
-        || manifest.version != 1
+        || manifest.version != 2
         || manifest.files.contains_key(MANIFEST)
     {
         return Err(Error::Parse("Invalid full OVPack inventory".into()));

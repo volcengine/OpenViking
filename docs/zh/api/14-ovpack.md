@@ -9,19 +9,21 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 恢复保留目标已有 API Key 和目标独有身份，替换已保存账号的内容范围、设置和 MCP 文档。
 设置和 MCP 连接信息可能包含秘密，应按源存储的要求保护备份。
 
+账号身份数据保存在全量清单 `full-dump.json`（版本 2）中。普通数据备份只包含账号内容，
+不包含账号注册信息。
+
 全量备份使用 `/api/v1/admin/full-backup`，全量恢复使用 `/api/v1/admin/full-restore`，
 恢复输入通过 `/api/v1/admin/full-restore/upload` 上传。这些接口要求 ROOT。
 全量与普通分片复用下载接口。备份和恢复提交成功后都返回 HTTP 202：
 `{"status":"ok","result":{"task_id":"…","status":"accepted"}}`。
 提交后用任务 ID 查询进度；全量始终异步执行。
 
-全量备份省略 `wait` 和 `include_vectors` 表示异步执行且包含向量。
-显式传入 `wait=true` 或 `include_vectors=false` 会返回 HTTP 400；
-允许传入 `wait=false` 和 `include_vectors=true`。
+全量备份固定异步执行并包含向量，请求只接受可选的 `max_part_size`；
+`wait`、`include_vectors` 等其他字段会返回 HTTP 400。
 
 | 方法 | 路径 | 输入或返回 |
 |---|---|---|
-| POST | `/api/v1/admin/full-backup` | JSON `{"wait":false,"max_part_size":268435456}`；固定包含向量 |
+| POST | `/api/v1/admin/full-backup` | JSON `{"max_part_size":268435456}`；固定异步并包含向量 |
 | GET | `/api/v1/tasks/{task_id}` | 任务状态；备份成功返回 `result.download_path`，恢复成功返回 `result.restored=true` |
 | GET | `/api/v1/pack/download/{task_id}` | 普通分片和全量备份均返回 `result.files`，包含 `path`、`size`、`sha256` 和 `download_path`；普通单文件备份仍返回文件内容 |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | 普通 `manifest.json` 或全量 `full-dump.json` |
@@ -30,7 +32,8 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 | POST | `/api/v1/admin/full-restore` | JSON `{"wait":false,"manifest_temp_file_id":"shared_…","part_temp_file_ids":["shared_…",…]}` |
 
 全量恢复以 `full-dump.json` 为清单，其余上传 ID 按文件相对路径的 ASCII 升序排列；
-服务端根据清单确定路径并检查文件数量。两种恢复均须先上传全部文件再提交。
+服务端在入队前校验清单类型和版本，并根据清单确定路径和检查文件数量。
+两种恢复均须先上传全部文件再提交。
 全量恢复拒绝显式 `wait=true`、`on_conflict` 和 `vector_mode`；省略这些字段或设置 `wait=false`。
 
 全量恢复的全部输入须经 `/api/v1/admin/full-restore/upload` 上传。
@@ -44,14 +47,15 @@ trusted 模式下，仅携带 Root API Key 即可完成 admin 上传、全量备
 相同 owner。仅带 key 的任务列表按 ROOT 授权；ROOT 不允许取消任务。
 
 直接调用 HTTP 时，按索引逐文件下载并校验 SHA-256，保存或恢复 `full-dump.json`
-及其引用的账号分片时保留相对路径。备份完成后才允许提交者下载，产物随任务过期。恢复提交者必须是上传文件的
-ROOT 身份；修改数据前会校验完整清单、文件校验和及账号包。
+及其引用的账号数据分片时保留相对路径。备份完成后才允许提交者下载，产物随任务过期。恢复提交者必须是上传文件的
+ROOT 身份；修改数据前会校验完整清单、文件校验和及账号数据。
 
 全量备份默认不限制整份归档大小和文件数量。管理员仍可通过
 `pack.full_dump_max_bytes` 和 `pack.full_dump_max_files` 配置正数上限；
 省略或设为 `null` 表示不限，文件数量也没有固定的配置上限。
 单个文件默认上限仍为 512 MiB（`temp_upload.shared_max_size_bytes`），
-`full-dump.json` 默认上限仍为 32 MiB（`pack.full_dump_manifest_max_bytes`）。
+`full-dump.json` 以紧凑 JSON 写出，默认上限为 256 MiB（`pack.full_dump_manifest_max_bytes`）。
+账号和用户规模较大时，可调高该上限。
 实际存储或处理失败仍会使任务失败。
 `max_part_size` 是内部 OVPack 分片的目标大小。如果实际产物有单件超过上传上限，
 备份任务会失败且不发布产物。服务端需要预留整份归档的暂存空间。全量恢复目前仅支持
@@ -70,7 +74,7 @@ ov task status <恢复任务ID> --sudo
 ```
 
 `--sudo` 使用配置中的 `root_api_key`。全量恢复接受目录、目录内的
-`full-dump.json`，或包含该清单和账号分片的无压缩 ZIP/ZIP64 `.ovpack` 文件。
+`full-dump.json`，或包含该清单和账号数据分片的无压缩 ZIP/ZIP64 `.ovpack` 文件。
 CLI 校验清单并逐项上传。全量目录用 `ov restore ./backup-directory --full --sudo` 恢复。
 
 全量备份和恢复使用 HTTP API 或 CLI。语言 SDK 提供账号级备份和恢复。

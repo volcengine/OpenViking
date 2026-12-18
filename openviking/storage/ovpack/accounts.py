@@ -5,11 +5,7 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import os
-import tempfile
-from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 from openviking.core.identifiers import (
     validate_account_id,
@@ -31,91 +27,6 @@ from openviking_cli.exceptions import (
     InvalidArgumentError,
     PermissionDeniedError,
 )
-
-ACCOUNT_SNAPSHOT_KIND = "openviking.account"
-
-
-def write_account_snapshot(to: str, snapshot: dict[str, Any]) -> str:
-    """Write JSONL atomically; never publish a partial snapshot."""
-    validate_account_snapshot(snapshot)
-    path = Path(to)
-    if path.is_dir():
-        path /= "openviking-account.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as stream:
-
-            def emit(record):
-                line = (
-                    json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
-                ).encode("utf-8")
-                stream.write(line)
-
-            emit(
-                {
-                    "kind": ACCOUNT_SNAPSHOT_KIND,
-                    "version": snapshot["version"],
-                    "account_id": snapshot["account_id"],
-                }
-            )
-            for user in snapshot["users"]:
-                emit({"type": "user", **user})
-            for group in snapshot["groups"]:
-                emit({"type": "group", "group_id": group["group_id"]})
-                for user_id in group["members"]:
-                    emit({"type": "membership", "group_id": group["group_id"], "user_id": user_id})
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-    return str(path)
-
-
-def read_account_snapshot(file_path: str) -> dict[str, Any]:
-    """Read JSONL records and validate all references before registry writes."""
-    users, groups = [], {}
-    snapshot = None
-    with open(file_path, "rb") as stream:
-        for line in stream:
-            try:
-                record = json.loads(line)
-            except (ValueError, UnicodeError) as exc:
-                raise InvalidArgumentError("Invalid account snapshot JSONL record") from exc
-            if not isinstance(record, dict):
-                raise InvalidArgumentError("Account snapshot records must be objects")
-            if snapshot is None:
-                if (
-                    set(record) != {"kind", "version", "account_id"}
-                    or record["kind"] != ACCOUNT_SNAPSHOT_KIND
-                ):
-                    raise InvalidArgumentError("Invalid account snapshot header")
-                snapshot = {
-                    "version": record["version"],
-                    "account_id": record["account_id"],
-                    "users": users,
-                    "groups": [],
-                }
-                continue
-            record_type = record.get("type")
-            if record_type == "user" and set(record) == {"type", "user_id", "role", "frozen_files"}:
-                users.append({key: value for key, value in record.items() if key != "type"})
-            elif record_type == "group" and set(record) == {"type", "group_id"}:
-                group_id = _identifier(record["group_id"], "group_id")
-                if group_id in groups:
-                    raise InvalidArgumentError("Duplicate account snapshot group")
-                groups[group_id] = []
-            elif record_type == "membership" and set(record) == {"type", "group_id", "user_id"}:
-                group_id = _identifier(record["group_id"], "group_id")
-                if group_id not in groups:
-                    raise InvalidArgumentError("Account snapshot membership precedes its group")
-                groups[group_id].append(record["user_id"])
-            else:
-                raise InvalidArgumentError("Invalid account snapshot record fields")
-    if snapshot is None:
-        raise InvalidArgumentError("Empty account snapshot")
-    snapshot["groups"] = [{"group_id": key, "members": value} for key, value in groups.items()]
-    return validate_account_snapshot(snapshot)
 
 
 def _identifier(value: object, name: str) -> str:
@@ -208,18 +119,10 @@ class AccountRestore:
     Frozen settings are restored after identities and memberships.
     """
 
-    def __init__(
-        self,
-        manager,
-        ctx: RequestContext,
-        snapshot: dict[str, Any],
-        *,
-        before_write: Callable[[], Awaitable[None]] | None = None,
-    ):
+    def __init__(self, manager, ctx: RequestContext, snapshot: dict[str, Any]):
         self.manager = manager
         self.ctx = ctx
         self.snapshot = validate_account_snapshot(snapshot)
-        self._before_write = before_write
 
     async def restore(self) -> None:
         """Replay serially; retries recompute changes from authoritative state."""
@@ -339,15 +242,9 @@ class AccountRestore:
             )
         return current_users
 
-    async def _before_mutation(self) -> None:
-        if self._before_write is not None:
-            callback, self._before_write = self._before_write, None
-            await callback()
-
     async def _write_batches(self, write, records) -> None:
         """Commit at most 100 records; pause outside transactions only between batches."""
         for offset in range(0, len(records), ACCOUNT_WRITE_BATCH_SIZE):
-            await self._before_mutation()
             await write(records[offset : offset + ACCOUNT_WRITE_BATCH_SIZE])
             if offset + ACCOUNT_WRITE_BATCH_SIZE < len(records):
                 await asyncio.sleep(0.1)

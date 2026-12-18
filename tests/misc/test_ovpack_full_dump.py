@@ -224,6 +224,11 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
     )
     saved = json.loads((tmp_path / "dump/full-dump.json").read_text())
     assert [record["account_id"] for record in saved["accounts"]] == ["acct", "default", "second"]
+    # Identities live in the manifest; each account directory holds only its data bundle.
+    assert {name.split("/")[2] for name in saved["files"]} == {"data"}
+    assert saved["accounts"][0]["account"]["groups"] == [
+        {"group_id": "team", "members": ["reader"]}
+    ]
     assert "root-secret" not in json.dumps(saved)
     assert (
         json.loads((tmp_path / "dump/accounts/acct/data/manifest.json").read_text())["total_parts"]
@@ -331,7 +336,7 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["checksum", "bundle checksum", "vector", "acl"])
+@pytest.mark.parametrize("failure", ["checksum", "bundle checksum", "identity", "vector", "acl"])
 async def test_later_account_preflight_never_mutates_target(tmp_path, dumps, failure):
     source, manager = await dumps("source", FakeBackupVikingFS())
     target, target_manager = await dumps("target", target_fs())
@@ -349,6 +354,12 @@ async def test_later_account_preflight_never_mutates_target(tmp_path, dumps, fai
     error, match = InvalidArgumentError, failure
     if failure == "checksum":
         (root / relative).write_bytes((root / relative).read_bytes()[:-1])
+    elif failure == "identity":
+        manifest = root / "full-dump.json"
+        full = json.loads(manifest.read_text())
+        full["accounts"][1]["account"]["account_id"] = "other"
+        manifest.write_text(json.dumps(full))
+        match = "identity mismatch"
     elif failure in {"acl", "bundle checksum"}:
         bundle = json.loads((root / bundle_relative).read_text())
         if failure == "acl":

@@ -40,6 +40,14 @@ TENANT_HEADERS = {
 }
 
 
+def full_dump_manifest(**overrides):
+    part = {"size": len(CONTENT), "sha256": hashlib.sha256(CONTENT).hexdigest()}
+    return json.dumps(
+        {"kind": "openviking.full-dump", "version": 2, "accounts": [], "files": {PART: part}}
+        | overrides
+    )
+
+
 def pack_app(role=Role.ROOT, *, auth_mode="api_key"):
     identity = (
         None
@@ -164,15 +172,7 @@ async def test_full_backup_task_download_and_trusted_isolation(full_runtime, mon
         part = Path(directory) / PART
         part.parent.mkdir(parents=True)
         part.write_bytes(CONTENT)
-        (Path(directory) / MANIFEST).write_text(
-            json.dumps(
-                {
-                    "files": {
-                        PART: {"size": len(CONTENT), "sha256": hashlib.sha256(CONTENT).hexdigest()}
-                    }
-                }
-            )
-        )
+        (Path(directory) / MANIFEST).write_text(full_dump_manifest())
 
     handler.full_dump_factory = lambda: SimpleNamespace(backup=backup)
     async with pack_client(app=pack_app(auth_mode="trusted")) as client:
@@ -225,13 +225,42 @@ class InterruptedRestore(BaseException):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"version": 1}, "Unsupported full dump version"),
+        ({"kind": "wrong-kind"}, "Invalid full dump manifest"),
+    ],
+)
+async def test_full_restore_rejects_invalid_manifest_before_queueing(
+    full_runtime, overrides, message
+):
+    full_runtime.handler.full_dump_factory = SimpleNamespace
+    async with pack_client() as client:
+        upload = await client.post(
+            "/api/v1/admin/full-restore/upload",
+            files={"file": (MANIFEST, full_dump_manifest(**overrides))},
+        )
+        assert upload.status_code == 200, upload.text
+        response = await client.post(
+            "/api/v1/admin/full-restore",
+            json={
+                "manifest_temp_file_id": upload.json()["result"]["temp_file_id"],
+                "part_temp_file_ids": ["unavailable-part"],
+            },
+        )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_ARGUMENT"
+    assert message in error["message"]
+    assert not full_runtime.queued
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("interrupted", [False, True])
 async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupted):
     handler, tracker, queued = full_runtime.handler, full_runtime.tracker, full_runtime.queued
-    expected = {
-        MANIFEST: json.dumps({"files": {PART: {"size": len(CONTENT)}}}).encode(),
-        PART: CONTENT,
-    }
+    expected = {MANIFEST: full_dump_manifest().encode(), PART: CONTENT}
     sources = []
 
     async def restore(manifest_path, ctx, *, maintenance, before_write, file_paths):

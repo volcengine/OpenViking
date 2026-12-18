@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Transfer FullDump v1 directories without a server-side outer ZIP."""
+"""Transfer FullDump v2 directories without a server-side outer ZIP."""
 
 import json
 import re
@@ -13,7 +13,7 @@ import anyio
 
 from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.storage.ovpack.format import sha256_file
-from openviking.storage.ovpack.full_dump import _disk, _read_json
+from openviking.storage.ovpack.full_dump import _disk, read_full_dump_manifest
 from openviking_cli.exceptions import InvalidArgumentError
 
 FULL_DUMP_TASK_TYPES = frozenset({"pack_backup_full", "pack_restore_full"})
@@ -44,8 +44,7 @@ def validate_paths(names, limit):
 
 
 def _manifest_inventory(path):
-    manifest = _read_json(path)
-    files = manifest.get("files") if isinstance(manifest, dict) else None
+    files = read_full_dump_manifest(path)["files"]
     if not isinstance(files, dict) or MANIFEST in files:
         raise InvalidArgumentError("Invalid full dump inventory")
     return files
