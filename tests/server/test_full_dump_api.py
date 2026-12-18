@@ -235,7 +235,7 @@ class InterruptedRestore(BaseException):
 async def test_full_restore_rejects_invalid_manifest_before_queueing(
     full_runtime, overrides, message
 ):
-    full_runtime.handler.full_dump_factory = lambda: SimpleNamespace()
+    full_runtime.handler.full_dump_factory = SimpleNamespace
     async with pack_client() as client:
         upload = await client.post(
             "/api/v1/admin/full-restore/upload",
