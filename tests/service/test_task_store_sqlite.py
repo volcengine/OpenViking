@@ -15,9 +15,9 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers import tasks as tasks_router
-from openviking.service.task_domain import TaskRecord, TaskStatus
-from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
-from openviking.service.task_tracker import TaskTracker
+from openviking.service.task.domain import TaskRecord, TaskStatus
+from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.storage_config import StorageConfig
 from tests.service.test_task_work_contract import OWNER
@@ -304,7 +304,7 @@ async def test_sqlite_local_writers_queue_without_blocking_reads_and_cancel_clea
 
 @pytest.mark.asyncio
 async def test_sqlite_unrelated_unique_violation_is_not_business_conflict(tmp_path):
-    from openviking.service.task_tracker import TaskTracker
+    from openviking.service.task.tracker import TaskTracker
 
     store = SQLiteTaskWorkStore(params={"path": str(tmp_path / "tasks.db")})
     tracker = TaskTracker(store)

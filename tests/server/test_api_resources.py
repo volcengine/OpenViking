@@ -585,7 +585,9 @@ async def test_add_resource_non_wait_same_name_preserves_both_files(
         assert response.json()["result"].strip() == content
 
 
-async def test_wait_processed_separates_account_work_from_runtime(client, monkeypatch):
+async def test_wait_processed_separates_account_work_from_runtime(client, app, monkeypatch):
+    from openviking.server.auth import get_request_context
+
     path = "/api/v1/system/wait"
     queue_status = {
         "Semantic": QueueStatus(
@@ -596,23 +598,29 @@ async def test_wait_processed_separates_account_work_from_runtime(client, monkey
     }
     manager = SimpleNamespace(
         check_status=AsyncMock(return_value=queue_status),
-        wait_complete=AsyncMock(return_value={}),
+        wait_complete=AsyncMock(return_value=queue_status),
     )
     has_work = AsyncMock(side_effect=[True, False, RuntimeError("private storage error")])
-    monkeypatch.setattr("openviking.service.resource_service.get_queue_manager", lambda: manager)
+    monkeypatch.setattr("openviking.service.resource.service.get_queue_manager", lambda: manager)
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
         lambda: SimpleNamespace(has_work=has_work),
     )
     monkeypatch.setattr(
-        "openviking.service.resource_service.asyncio", SimpleNamespace(sleep=AsyncMock())
+        "openviking.service.resource.service.asyncio", SimpleNamespace(sleep=AsyncMock())
     )
 
     runtime = await client.post(path, json={})
-    assert runtime.status_code == 200
-    assert runtime.json()["result"] == {}
+    assert runtime.status_code == 200, runtime.text
+    assert runtime.json()["result"]["Semantic"]["errors"] == [{"message": "private queue error"}]
+    manager.wait_complete.assert_awaited_once()
 
-    account = await client.post(path, json={"scope": "account"})
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_request_context,
+        lambda: RequestContext(user=UserIdentifier("default", "alice"), role=Role.USER),
+    )
+    account = await client.post(path, json={})
     assert account.status_code == 200, account.text
     assert account.json()["result"]["Semantic"] == {
         "processed": 4,
@@ -623,7 +631,7 @@ async def test_wait_processed_separates_account_work_from_runtime(client, monkey
     has_work.assert_awaited_with(account_id="default", exclude_inline=True)
     manager.check_status.assert_awaited_once_with(account_id="default")
 
-    failed = await client.post(path, json={"scope": "account"})
+    failed = await client.post(path, json={})
     assert failed.status_code == 503, failed.text
     assert "private storage error" not in failed.text
 

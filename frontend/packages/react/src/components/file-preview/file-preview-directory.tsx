@@ -1,13 +1,13 @@
 import { mediaKind } from './media-kind.js';
 import { hasPreviewSource, levelToFileTab } from './file-preview-source.js';
 import type { Locale } from '../../shared/locale.js';
-import type { MarkdownAdapterOptions } from '@ark-design/ui/file-viewer/adapters/markdown';
+import type { MarkdownAdapterOptions } from '@openviking/agentic-ui/file-viewer/adapters/markdown';
 import { useId, useState } from 'react';
 
 import type {
   ViewerHandle,
   ViewerViewModeOption,
-} from '@ark-design/ui/file-viewer/core';
+} from '@openviking/agentic-ui/file-viewer/core';
 
 import { FilePreviewBody } from './file-preview-body.js';
 import { FilePreviewHeader } from './file-preview-header.js';

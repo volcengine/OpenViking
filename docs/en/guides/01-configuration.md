@@ -394,7 +394,7 @@ Embedding model configuration for vector search, supporting dense, sparse, and h
 | `encoding_format` | str | (OpenAI / Azure only) Wire format for embedding values: `"float"` or `"base64"`. Leave unset to use the OpenAI Python SDK default. Set to `"float"` when the upstream gateway cannot deserialize base64 embedding payloads correctly. |
 | `extra_body` | object | (OpenAI / Azure only) Extra JSON body fields merged into every embeddings request. Useful for OpenAI-compatible gateways that accept vendor-specific fields, e.g. OpenRouter provider routing `{"provider": {"sort": "latency"}}`. Explicit `query_param`/`document_param` keys take precedence on conflict. |
 
-`embedding.max_retries` only applies to transient errors such as `429`, `5xx`, timeouts, and connection failures. Permanent errors such as `400`, `401`, `403`, and `AccountOverdue` are not retried automatically. The backoff strategy is exponential backoff with jitter, starting at `0.5s` and capped at `8s`.
+`embedding.max_retries` only applies to transient errors such as `429`, `5xx`, timeouts, and connection failures. Permanent errors such as `400`, `401`, `403`, and `AccountOverdue` are not retried automatically. `429` rate-limit errors use a dedicated exponential backoff starting at `5s` and capped at `120s` with jitter; other transient errors use the general backoff starting at `0.5s` and capped at `8s` with jitter.
 
 #### Embedding Circuit Breaker
 
@@ -842,7 +842,7 @@ Vision Language Model for semantic extraction (L0/L1 generation).
 
 The `vlm` and any dedicated `query_planner` configuration leave temperature unspecified by default. Omitting `temperature` or setting `"temperature": null` uses provider-default sampling for both fixed and routed models. The setting is shared by all credentials in that configuration; standalone VikingBot configuration and call interfaces also leave temperature unspecified by default. Explicit numeric settings retain each backend's existing behavior. To retain the previous VLM default, explicitly set `"temperature": 0.0` if the model supports it. Switching to provider defaults may change output randomness; the endpoint must support omitting temperature. Thinking mode and its supported settings remain model-specific.
 
-`vlm.max_retries` only applies to transient errors such as `429`, `5xx`, timeouts, and connection failures. Permanent authentication, authorization, and billing errors are not retried automatically. The backoff strategy is exponential backoff with jitter, starting at `0.5s` and capped at `8s`.
+`vlm.max_retries` only applies to transient errors such as `429`, `5xx`, timeouts, and connection failures. Permanent authentication, authorization, and billing errors are not retried automatically. `429` rate-limit errors use a dedicated exponential backoff starting at `5s` and capped at `120s` with jitter; other transient errors use the general backoff starting at `0.5s` and capped at `8s` with jitter.
 
 **Available Models**
 
@@ -999,6 +999,7 @@ Set the number of concurrent workers per Resource Compile task and stage, for bo
 {
   "bot": {
     "compile": {
+      "worker_concurrency": 3,
       "map_concurrency": 8,
       "shuffle_concurrency": 4,
       "shuffle_batch_size": 4,
@@ -1010,12 +1011,13 @@ Set the number of concurrent workers per Resource Compile task and stage, for bo
 
 | Field | Default | Description |
 |-------|---------|-------------|
-| `map_concurrency` | Inherits `vlm.max_concurrent` | Concurrent Map extraction jobs |
-| `shuffle_concurrency` | Inherits `vlm.max_concurrent` | Concurrent Shuffle routing jobs and embedding batches |
+| `worker_concurrency` | `3` | Concurrent workers per Compile task, independent of `vlm.max_concurrent` |
+| `map_concurrency` | Inherits `worker_concurrency` | Concurrent Map extraction jobs |
+| `shuffle_concurrency` | Inherits `worker_concurrency` | Concurrent Shuffle routing jobs and embedding batches |
 | `shuffle_batch_size` | `4` | Maximum primary records per routing request, independent of concurrency and the soft character budget |
-| `reduce_concurrency` | Inherits `vlm.max_concurrent` | Concurrent Reduce jobs; final same-path candidate merges reuse this value |
+| `reduce_concurrency` | Inherits `worker_concurrency` | Concurrent Reduce jobs; final same-path candidate merges reuse this value |
 
-Concurrency values must be positive integers; omitted or `null` values inherit the default. `shuffle_batch_size` must be a positive integer, defaults to `4`, and does not accept `null`. Routing saves valid decisions individually and re-batches only failed records; the final retry uses single-record requests, with at most three rounds per record. Restart VikingBot after changing these settings. All Compile tasks within one VikingBot service still share the model-request capacity set by `vlm.max_concurrent`, so raising stage concurrency cannot exceed that total limit. Embedding requests also obey the embedding service's own concurrency limit. Recovery uses the same reduce setting by default; an explicit `--concurrency` overrides recovery concurrency.
+Concurrency values must be positive integers; omitted or `null` stage values inherit `worker_concurrency`. `shuffle_batch_size` must be a positive integer, defaults to `4`, and does not accept `null`. Routing saves valid decisions individually and re-batches only failed records; the final retry uses single-record requests, with at most three rounds per record. Restart VikingBot after changing these settings. All Compile tasks within one VikingBot service still share the model-request capacity set by `vlm.max_concurrent`, so per-task concurrency and multiple tasks together cannot exceed that total limit. Embedding requests also obey the embedding service's own concurrency limit. Recovery uses the same reduce setting by default; an explicit `--concurrency` overrides recovery concurrency.
 
 Compile inherits the model's thinking and reasoning settings. Model requests use the effective model timeout (`bot.agents.timeout`, or inherited `vlm.timeout`).
 
@@ -1178,8 +1180,12 @@ Account. Queue messages store the owner and remote file/response IDs, without th
 parser key. A running parser call keeps the key it acquired; a later call or
 recovery reads the current key. Rotation must preserve access to previously
 created remote IDs under the same remote identity. Permission failures propagate
-without resubmission or another credential attempt. Result ZIP URLs are fetched
-without attaching the parser Authorization header.
+without resubmission or another credential attempt.
+
+Uploads, submissions and polls authenticate with `Authorization: Bearer <parser service key>`.
+When the deployment sets `OV_RESOURCE_ID`, these requests also send the knowledge base ID in
+`X-OpenViking-Resource-Id`. If the environment value is empty, the client omits the header.
+Redirected requests also carry the resource ID. Result ZIP downloads use neither header.
 
 The built-in file configuration source persists Account settings through AGFS.
 They use existing file encryption when `encryption.enabled=true`; encryption is
@@ -1294,8 +1300,18 @@ Grep engine configuration for content pattern search. These settings are server-
 
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
-| `engine` | str | Search engine mode: `"auto"` uses VikingDB BM25 recall when available and falls back to local filesystem search; `"fs"` forces local filesystem search only. | `"auto"` |
-| `switch_to_remote_threshold` | int | L2 record count threshold to switch to VikingDB BM25 recall. When the number of L2 files under the search scope reaches this threshold, VikingDB BM25 is used for phase-1 recall; otherwise local filesystem search is used. Set to `0` to always use VikingDB BM25. Must be ≥ 0. | `10000` |
+| `engine` | str | `"fs"` uses filesystem search. `"auto"` uses available full-text recall when the scoped record count reaches the threshold. `"fulltext"` tries available full-text recall without checking the record count. Both `"auto"` and `"fulltext"` fall back to filesystem search when full-text capability is unavailable or recall fails. | `"auto"` |
+| `switch_to_remote_threshold` | int | Record-count threshold for `"auto"`, scoped to the current account and search URI subtree, without restricting records to L2. A count at or above the threshold selects available full-text recall. Set to `0` to skip counting. Must be ≥ 0; ignored in `"fs"` and `"fulltext"`. | `10000` |
+
+To try full-text recall even for small search scopes, configure:
+
+```json
+{"grep": {"engine": "fulltext"}}
+```
+
+Session searches, projected content, and delegated data-access scopes still use filesystem search. Full-text recall only selects candidate files; grep matches the original file content with the regex.
+
+Custom `CollectionAdapter` implementations can enable this route with `supports_fulltext_grep = True`. Set `USE_CONTENT_FIELD = True` when the adapter should store `content` on writes; content storage and full-text read capability are independent. The optional `fulltext_available()` hook returns `True` or `False` for serving readiness; its default `None` uses the existing collection metadata checks and cache. `fulltext_candidate_limit` bounds candidate recall for the account-bound adapter (default `100000`), and reaching the effective budget sets `candidate_limit_reached` in the grep result. The existing `prepare_content_for_write()` hook prepares content at the vector-store write boundary while grep continues to match the original file.
 
 For VikingDB / Volcengine FullText grep, OpenViking writes a `content` text field for BM25 recall. The source context keeps the full content, while the vector-store write payload truncates this field to **1 MB** at the final adapter boundary to stay within backend payload limits. The SQL backends (`opengauss`, `pgvector`) also store `content`; pgvector grep uses the filesystem fallback. The field is not written on `local`, `cuvs` or `http`.
 
@@ -1334,9 +1350,10 @@ Storage configuration for context data, including file storage (RAGFS) and vecto
 | `skip_process_lock` | bool | Skip the exclusive `.openviking.lock` file lock on `storage.workspace` for embedded vector backends (`local`, `cuvs`). Other backends do not acquire this lock. Skipping it does not make embedded vector storage safe for multiple processes. | `false` |
 | `agfs` | object | RAGFS (Rust-based AGFS) configuration | {} |
 | `vectordb` | object | Vector database storage configuration | {} |
-| `task_store` | object | Durable Task/Work backend configuration | `{"provider":"file"}` |
-| `watch_store` | object | Watch store: `file` (single process), `sqlite` (one host), or `mysql` / `postgres` (shared) | `{"provider":"file"}` |
-| `compile_store` | object | Compile configuration and run history storage | `{"provider":"file"}` |
+| `meta_store` | object | Unified Account, Task/Work, Watch, and Compile backend. See [storage.meta_store](#meta-store) for providers and parameters. | `null` |
+| `task_store` | object | Task/Work backend; see [task_store](#task-store). | `{"provider":"file"}` |
+| `watch_store` | object | Watch backend; see [watch_store](#watch-store). | `{"provider":"file"}` |
+| `compile_store` | object | Compile backend; see [Compile store](#compile-store). | `{"provider":"file"}` |
 
 
 ```json
@@ -1354,7 +1371,75 @@ Storage configuration for context data, including file storage (RAGFS) and vecto
 }
 ```
 
-#### task_store
+#### storage.meta_store {#meta-store}
+
+`storage.meta_store` configures one backend for Account, Task/Work, Watch, and Compile.
+Choose it with `provider` and put its settings in `params`:
+
+| `provider` | `params` | Notes |
+|------------|----------|-------|
+| `sqlite` | Required `encryption_key`; optional positive integer `busy_timeout_ms`, default `5000`. | Install `openviking[sqlite]`. Tables are created automatically. Intended for one service instance on one host. |
+| `http` | Required `base_url`, `token`, `encryption_key`; optional positive `http_timeout_seconds`, default `30` seconds. | Connects to an HTTP metadata service. |
+| `mysql` | Existing MySQL connection settings, required `encryption_key`, and per-Store settings below. | Follow the existing Store instructions for installation and table setup. |
+| `postgres` | Existing PostgreSQL connection settings, required `encryption_key`, and per-Store settings below. | Follow the existing Store instructions for installation and table setup. |
+| `file` | Omitted or `{}`. | Uses AGFS; no separate Watch key. Deprecated; will be removed in a future version. Still supported. Use another backend such as SQLite or HTTP. |
+
+Do not also configure `storage.task_store`, `storage.watch_store`,
+`storage.compile_store`, or `server.account_store.provider`.
+SQL connection, TLS, and Store parameters retain their meanings from the existing
+[Task](#task-store), [Watch](#watch-store), [Compile](#compile-store), and
+[Account](#account-store) sections. Only their configuration locations change:
+
+| Existing parameter | Location under `storage.meta_store` |
+|--------------------|-------------------------------------|
+| SQL connection and TLS settings | `params` |
+| Account credential and maintenance settings | `params.account` |
+| Task `table` | `params.task.table` |
+| Watch `table` | `params.watch.table` |
+| Compile `table` | `params.compile.table` |
+| Watch `credential_encryption_key` | `params.encryption_key`, with the same key value. |
+
+`encryption_key` must be a Base64-encoded 32-byte key. SQLite/SQL use it for Watch
+private state; Account retains default hash storage. HTTP also uses it for
+Account AES-GCM credentials.
+HTTP uses a derived key to encrypt newly written protected Task/Watch fields;
+older MySQL clients may not read these encrypted fields after switching back.
+SQLite fixes its four database paths under
+`storage.workspace`: `_system/accounts.db`,
+`task_store/tasks.db`, `_system/watch/watch.db`, and `compile_store/compile.db`.
+Custom paths and Account credential parameters are unsupported for SQLite.
+Keep its databases on local disk.
+
+Account policies stay in `server.account_store`: `bootstrap_default_account` and
+`params.read_only`. SQLite/SQL do not support `read_only: true`. File also accepts
+`params.watch_enabled` and `params.watch_interval_seconds`. When scheduling Watches
+with HTTP, MySQL, or PostgreSQL, explicitly configure `storage.agfs.coordination.provider`;
+see [AGFS configuration](#agfs-ragfs).
+
+SQLite example:
+
+```json
+{
+  "storage": {
+    "workspace": "./data",
+    "meta_store": {
+      "provider": "sqlite",
+      "params": {
+        "encryption_key": "<Base64-encoded 32-byte key>",
+        "busy_timeout_ms": 5000
+      }
+    }
+  }
+}
+```
+
+Retain the database, table names, keys, and `service_name` when moving the entrypoint.
+Changing backends does not migrate data automatically. For File data migration,
+see the [migration guide](https://github.com/volcengine/OpenViking/blob/main/scripts/maintenance/meta_store/README.md).
+
+#### task_store {#task-store}
+
+This entrypoint is deprecated and will be removed in the next version; migrate to [storage.meta_store](#meta-store) using its parameter location table.
 
 Task records use the local FileStore by default. To share Task/Work state across
 OpenViking processes, provision `openviking/service/sql/task_store_init.sql` in
@@ -1446,7 +1531,9 @@ Operators select the scripts for their backend and current schema and execute
 them before upgrading. Replace `ov_tasks` when using a custom table prefix.
 SQLite creates its tables automatically at startup.
 
-#### Compile store
+#### Compile store {#compile-store}
+
+This entrypoint is deprecated and will be removed in the next version; migrate to [storage.meta_store](#meta-store) using its parameter location table.
 
 Configure `storage.compile_store` in `ov.conf`. This setting controls saved
 Compile configurations and their run history; Task/Work storage is configured separately.
@@ -1477,7 +1564,14 @@ Changing providers does not migrate existing configurations or history. Stop
 Compile writes and migrate existing data before switching a deployment. The
 initialization scripts and SQLite startup do not upgrade pre-existing SQL tables.
 
-#### watch_store
+Before starting a newer OpenViking against a MySQL or PostgreSQL store that an
+earlier release created, apply the Compile scripts the store has not received
+yet under `openviking/service/sql/changes/`, in numeric order. Names ending in
+`_postgres.sql` are for PostgreSQL; the other Compile scripts are for MySQL.
+
+#### watch_store {#watch-store}
+
+This entrypoint is deprecated and will be removed in the next version; migrate to [storage.meta_store](#meta-store) using its parameter location table.
 
 For durable local Watch metadata, install `openviking[sqlite]` and select
 `sqlite`. The database and tables are created automatically. By default the
@@ -1683,7 +1777,7 @@ wait up to 10 seconds and then fail with a retryable busy error.
 
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
-| `backend` | str | `"local"`, `"s3"`, or `"memory"` | `"local"` |
+| `backend` | str | `"local"`, `"local_to_nas"`, `"s3"`, or `"memory"`. `"local_to_nas"` mounts the same local directory as `"local"` and additionally enables a parallel directory walk for grep — intended for locally-mounted NAS volumes where per-file I/O latency dominates | `"local"` |
 | `timeout` | float | Request timeout in seconds | `10.0` |
 | `backups` | object | Multi-write storage configuration. When set, the top-level `backend` acts as the primary backend and `backups.items[]` defines backup backends | `null` |
 | `coordination` | object | Watch leadership and semantic task revisions | `{"provider":"memory"}` |
@@ -1709,10 +1803,11 @@ superseded semantic work. Participating nodes must share the backend and top-lev
 | `sqlite_path` | str / null | Required for `sqlite`: absolute path to a shared database on local disk, outside EFS/NFS | `null` |
 | `operation_timeout_ms` | int | Deadline per cache coordination operation in milliseconds; cache only, must be positive | `5000` |
 
-`watch_leader_provider` is deprecated and will be removed in the next version.
-Without an explicit coordination provider, `auto` (default) selects `memory` for File
-WatchStore and `cache` for MySQL; `local` maps to `memory`, and `cache` maps to `cache`.
-Migrate by setting `storage.agfs.coordination.provider` and removing the legacy field.
+`watch_leader_provider: auto` has been removed. When running the scheduler
+with MySQL, PostgreSQL, or HTTP Watch storage, set
+`storage.agfs.coordination.provider` explicitly. Use `cache` for multiple
+nodes and `memory` for a single process. The deprecated explicit
+`watch_leader_provider` values `local` and `cache` still map to `memory` and `cache`.
 
 ##### Multi-Write Storage Configuration
 
@@ -1902,7 +1997,7 @@ Move Provider settings to `cache.instances.<name>`, set top-level `service_name`
 
 Notes:
 
-- QueueFS defaults to `sqlite` even if the main AGFS storage backend is `local`, `s3`, or `memory`.
+- QueueFS defaults to `sqlite` even if the main AGFS storage backend is `local`, `local_to_nas`, `s3`, or `memory`.
 - `mode=shared` keeps the historical global queue namespace at `/queue`; `mode=worker` isolates each worker under `/queue/worker-<index|pid>`.
 - `db_path` is only used when QueueFS backend is `sqlite` or `sqlite3`.
 - `backend=cache` selects `queuefs.instance` from `cache.instances` and uses top-level `service_name` as the key prefix.
@@ -2108,10 +2203,12 @@ Default local mode
 
 <details>
 <summary><b>volcengine vikingDB</b></summary>
-Supports cloud-deployed VikingDB on Volcengine
+The `volcengine` backend supports two managed VikingDB services. Both use the same backend type and configuration fields.
 
-For BytePlus, set separate `console_host` and `data_host` overrides for AK/SK
-access. See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full example.
+- **Volcengine VikingDB** (Mainland China service)
+- **BytePlus VikingDB** (Global service). Set `console_host` and `data_host` to the BytePlus hosts.
+
+**BytePlus VikingDB (Global service)**
 
 ```json
 {
@@ -2121,7 +2218,9 @@ access. See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full exam
       "backend": "volcengine",
       "project": "default",
       "volcengine": {
-        "region": "cn-beijing",
+        "region": "ap-southeast-1",
+        "console_host": "vikingdb.ap-southeast-1.byteplusapi.com",
+        "data_host": "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com",
         "ak": "your-access-key",
         "sk": "your-secret-key"
       }
@@ -2129,6 +2228,8 @@ access. See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full exam
   }
 }
 ```
+
+See [BytePlus VikingDB setup](28-byteplus-vikingdb.md) for the full configuration, including embeddings.
 </details>
 
 ##### ACL schema
@@ -2420,10 +2521,6 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
     "port": 1933,
     "auth_mode": "api_key",
     "root_api_key": "your-secret-root-key",
-    "account_store": {
-      "provider": "file",
-      "params": {}
-    },
     "profile_enabled": false,
     "cors_origins": ["*"],
     "public_base_url": "https://ov.example.com",
@@ -2455,8 +2552,8 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 | `port` | int | Bind port | `1933` |
 | `auth_mode` | str / null | Built-in modes: `"dev"`, `"api_key"`, `"trusted"`, `"oidc"`, `"ldap"`. When omitted/null, infer `api_key` from a non-empty `root_api_key`; otherwise infer `dev`. | `null` |
 | `root_api_key` | str | Root API key for multi-tenant auth in `api_key` mode. In `trusted` mode it is required on every deployment, including localhost; it does not become the source of user identity | `null` |
-| `account_store.provider` | str | Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
-| `account_store.params` | object | Provider-specific startup parameters. Framework-owned filesystem and File-provider API-key hashing dependencies cannot be overridden here. | `{}` |
+| `account_store.provider` | str | Complete Account store provider; see [Account Store](#account-store). Built-in values are `"file"`, `"mysql"`, `"postgres"`, `"sqlite"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"sqlite"` uses a local durable database. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
+| `account_store.params` | object | Provider-specific startup parameters; see [Account Store](#account-store). Framework-owned filesystem and File-provider API-key hashing dependencies cannot be overridden here. | `{}` |
 | `account_store.params.read_only` | bool | File provider only. Load an existing writer-created registry without locks, bootstrap, or credential migrations, and reject identity mutations. Keep the replica's data mount read-only and set `reconcile_system_assets_on_startup=false`; enable `api_key_watch_enabled` to observe writer changes. A missing registry prevents startup. Configure [task history cleanup](#task-history-cleanup) separately. | `false` |
 | `enable_task_history_cleanup` | bool | Periodically delete expired Task and Compile history on this node. | `true` |
 | `profile_enabled` | bool | Whether to allow request-scoped cProfile via `profile=1` on HTTP requests. When disabled, the server ignores that query parameter. When enabled, the CLI can display the returned `profile`, while the Python HTTP client currently triggers profiling but does not automatically attach the top-level `profile` field to most SDK return values. | `false` |
@@ -2473,8 +2570,19 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 | `user_config_defaults.privacy` | object | Deployment default privacy settings used when the User has not explicitly configured `privacy`. | `mode=off`, `restore=true` |
 | `agent_evolution.enabled` | bool | Startup cluster default for Agent Evolution. Account and Cluster Admin settings may override it at runtime. When enabled, session commits may generate or update cases, trajectories, and experiences according to the session `memory_policy`. Existing memories remain readable and searchable when disabled. | `false` |
 
-The MySQL provider stores a versioned SHA-256 digest of each high-entropy API
-key by default and uses a separate digest index for constant-cost lookup. Set
+#### Account Store {#account-store}
+
+The backend entrypoint in `server.account_store` is deprecated and will be removed in the next version; migrate to [storage.meta_store](#meta-store). Account policies remain here.
+
+The MySQL and PostgreSQL providers default to `credential_storage="hash"` without
+requiring a key. With neither credential key configured, new credentials retain
+the `sha256:v1` material and SHA256 lookup index; startup, account creation, user
+registration and key rotation continue to work with existing configuration.
+Explicitly configure `credential_lookup_key` (base64-encoded 32 bytes), or
+`credential_encryption_key`, to derive an HMAC-SHA256 lookup key with HKDF. Keyed
+hash mode stores versioned HMAC material; old SHA256 records remain readable
+through dual-candidate lookup and conditional key rotation. All nodes must share
+the configured keys. No schema change is required. Set
 `credential_storage` to `"encrypted"` to retain keys in AES-GCM encrypted form
 instead; this requires `credential_encryption_key`, a base64-encoded 32-byte
 key. MySQL never persists API-key plaintext. Hash mode exposes only key prefixes
@@ -2484,6 +2592,9 @@ existing rows are decoded from their `material` prefix. When migrating from
 encrypted storage to hash storage, retain `credential_encryption_key` until all
 encrypted credentials have been rotated. Replacing that encryption key directly
 is not supported because `aesgcm:v1` records do not carry a key identifier.
+The lookup key must also remain stable until all credentials have been migrated
+or rotated. Converting legacy hash material changes its fingerprint and
+invalidates OAuth tokens authorized by that fingerprint.
 
 Install the MySQL extra and configure the top-level `service_name`. Its value is
 stored in the `service_name` column on every account-store table and is the
@@ -2564,6 +2675,33 @@ committed PG state across instances; user pages and their counts share one MVCC
 snapshot. Existing File/MySQL accounts are not migrated automatically. This
 setting replaces only Account Store; Task, Work, and Watch stores have independent
 configuration.
+
+SQLite Account Store is intended for a single OpenViking server instance on one host:
+
+```json
+{
+  "service_name": "production",
+  "server": {
+    "account_store": {
+      "provider": "sqlite"
+    }
+  }
+}
+```
+
+The top-level `service_name` is required. Configure optional parameters in
+`server.account_store.params`:
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `path` | Persistent local database path; relative paths resolve against the server's working directory | `<storage.workspace>/_system/accounts.db` |
+| `busy_timeout_ms` | Database lock wait timeout in milliseconds; a positive integer | `5000` |
+| `maxsize` | Database connection pool limit; a positive integer | `10` |
+| `credential_storage` | Credential storage mode: `hash` or `encrypted` | `hash` |
+| `credential_encryption_key` | Required for `encrypted` mode; a Base64-encoded 32-byte key | None |
+
+Keep the database file on a local disk. Use MySQL or PostgreSQL for multiple instances.
+Existing accounts are not migrated automatically; this setting only affects account storage.
 
 `redis_mysql` requires the `mysql` extra. Its `mysql` block uses the
 same parameters as the MySQL provider. Its `cache` block contains only
@@ -2769,7 +2907,7 @@ For details on the lock mechanism, see [Path Locks and Crash Recovery](../concep
 
 The task tracker records async task state for endpoints that return a `task_id` (task types include `session_commit`, `add_resource`, `add_skill`, and `admin_reindex`). Task records are written to AGFS. Instances sharing the same persistent storage can query the same `task_id`, and task history survives a restart subject to retention cleanup. Records on the `memory` filesystem backend do not survive a process restart.
 
-No `storage.task_tracker` configuration is required. If an older configuration still includes `storage.task_tracker`, OpenViking logs a warning and ignores it.
+The Task store backend is selected through `storage.task_store` or the shared `storage.meta_store`.
 
 Task record files are stored under the owning account's system directory:
 
@@ -2942,7 +3080,7 @@ This illustrates the main sections, not a complete runnable configuration or JSO
   "storage": {
     "workspace": "string",
     "agfs": {
-      "backend": "local|s3|memory",
+      "backend": "local|local_to_nas|s3|memory",
       "timeout": 10,
       "pathlock": {
         "provider": "filesystem",

@@ -1,0 +1,206 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../token.less';
+
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--container {
+  position: relative;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--text {
+  line-height: @agentic-sender-quote-reference-annotatable-text--text-line-height;
+  color: var(--color-text-2);
+  user-select: text;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--highlight-rect {
+  position: absolute;
+  background: color-mix(in srgb, rgb(var(--primary-6)) 24%, transparent);
+  border-radius: @agentic-sender-quote-reference-annotatable-text--highlight-rect-border-radius;
+  pointer-events: none;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--bubble {
+  position: absolute;
+  transform: translate(-2px, -100%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: @agentic-sender-quote-reference-annotatable-text--bubble-padding;
+  border: none;
+  border-radius: @agentic-sender-quote-reference-annotatable-text--bubble-border-radius;
+  background: rgb(var(--primary-6));
+  color: var(--color-white);
+  font-size: @agentic-sender-quote-reference-annotatable-text--bubble-font-size;
+  font-family: @agentic-font-family;
+  line-height: @agentic-sender-quote-reference-annotatable-text--bubble-line-height;
+  font-weight: @agentic-sender-quote-reference-annotatable-text--bubble-font-weight;
+  cursor: pointer;
+  user-select: none;
+  pointer-events: auto;
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--bubble:hover {
+  transform: translate(-2px, calc(-100% - 1px));
+  box-shadow: @agentic-sender-shadow-geometry-7
+    color-mix(in srgb, rgb(var(--primary-6)) 35%, transparent);
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--bubble-active {
+  box-shadow: @agentic-sender-shadow-geometry-8
+    color-mix(in srgb, rgb(var(--primary-6)) 45%, transparent);
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--float-anchor {
+  position: absolute;
+  width: 1px;
+  pointer-events: none;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--toolbar {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: @agentic-sender-quote-reference-annotatable-text--toolbar-gap;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  overflow-x: auto;
+  padding: @agentic-sender-quote-reference-annotatable-text--toolbar-padding;
+  border-radius: @agentic-sender-quote-reference-annotatable-text--toolbar-border-radius;
+  background: var(--color-bg-1);
+  border: @agentic-border-width solid var(--color-border-2);
+  box-shadow:
+    @agentic-sender-shadow-geometry-9
+      color-mix(in srgb, var(--color-black) 12%, transparent),
+    @agentic-sender-shadow-geometry-8
+      color-mix(in srgb, var(--color-black) 6%, transparent);
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 28px;
+  padding: @agentic-sender-quote-reference-annotatable-text--toolbar-btn-padding;
+  border: none;
+  background: transparent;
+  color: var(--color-text-1);
+  font-size: @agentic-sender-quote-reference-annotatable-text--toolbar-btn-font-size;
+  line-height: @agentic-sender-quote-reference-annotatable-text--toolbar-btn-line-height;
+  white-space: nowrap;
+  border-radius: @agentic-sender-quote-reference-annotatable-text--toolbar-btn-border-radius;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--toolbar-btn:hover {
+  background: color-mix(in srgb, var(--color-text-1) 8%, transparent);
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--toolbar-divider {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: @agentic-sender-quote-reference-annotatable-text--toolbar-divider-margin;
+  background: var(--color-border-2);
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--create-box {
+  display: flex;
+  align-items: center;
+  gap: @agentic-sender-quote-reference-annotatable-text--create-box-gap;
+  width: min(420px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: @agentic-sender-quote-reference-annotatable-text--create-box-padding;
+  border-radius: @agentic-sender-quote-reference-annotatable-text--create-box-border-radius;
+  background: var(--color-bg-1);
+  box-shadow:
+    @agentic-sender-shadow-geometry-10
+      color-mix(in srgb, var(--color-black) 14%, transparent),
+    @agentic-sender-shadow-geometry-8
+      color-mix(in srgb, var(--color-black) 6%, transparent);
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--create-box
+  .@{agentic-prefix}-sender-quote-reference-annotatable-text--create-input {
+  flex: 1;
+  min-width: 0;
+  font-size: @agentic-sender-quote-reference-annotatable-text--create-box-font-size;
+  border: none;
+  box-shadow: none;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--send-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--send-btn
+  .@{arco-prefix}-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  line-height: @agentic-sender-quote-reference-annotatable-text--send-btn-line-height;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: @agentic-sender-quote-reference-annotatable-text--edit-box-gap;
+  width: min(460px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: @agentic-sender-quote-reference-annotatable-text--edit-box-padding;
+  border-radius: @agentic-sender-quote-reference-annotatable-text--edit-box-border-radius;
+  background: var(--color-bg-1);
+  box-shadow:
+    @agentic-sender-shadow-geometry-11
+      color-mix(in srgb, var(--color-black) 16%, transparent),
+    @agentic-sender-shadow-geometry-8
+      color-mix(in srgb, var(--color-black) 6%, transparent);
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--edit-box
+  .@{agentic-prefix}-sender-quote-reference-annotatable-text--edit-area {
+  min-width: 0;
+  border: none;
+  box-shadow: none;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--edit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--edit-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: @agentic-sender-quote-reference-annotatable-text--edit-footer-right-gap;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: @agentic-sender-quote-reference-annotatable-text--icon-btn-border-radius;
+  background: transparent;
+  color: var(--color-text-3);
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--icon-btn:hover {
+  background: color-mix(in srgb, var(--color-text-1) 8%, transparent);
+  color: var(--color-text-1);
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--save-btn {
+  background: var(--color-text-1);
+  color: var(--color-bg-1);
+}
+.@{agentic-prefix}-sender-quote-reference-annotatable-text--save-btn:hover {
+  background: var(--color-text-2);
+}

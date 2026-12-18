@@ -10,7 +10,7 @@ happens to produce.
 
 import pytest
 
-from openviking.service.search_service import _validate_query
+from openviking.service.search.service import _validate_query
 from openviking.storage.viking_fs._base import (
     _ensure_filter_present,
     build_matched_context_from_record,

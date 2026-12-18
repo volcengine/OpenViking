@@ -491,8 +491,7 @@ the complete `content_template` string against its own deployment registry. An e
 match uses the existing deployment renderer, including its filters and helpers;
 there is no client-supplied trust flag. This includes description-only PUT, empty
 PUT, and GET `effective` → PUT when the body is unchanged. The override can still
-have `status=custom` even though its body is inherited. The bundled Events YAML and
-its existing date expression are unchanged.
+have `status=custom` even though its body is inherited.
 
 Equality is exact, including whitespace. A modified body must pass the restricted
 contract even if it was based on a deployment template. If deployment defaults
@@ -510,7 +509,11 @@ retrieval input. Paths, field definitions and merge rules remain locked.
 
 | Type | Content variables |
 | --- | --- |
-| events | event_name, goal, summary, ranges |
+| events | event_name, goal, summary, ranges, no_conversation_source |
+
+`no_conversation_source` is true for an event migrated from the user's existing
+profile without current conversation evidence. Its `ranges` is empty, and the
+built-in template renders only the summary in that case.
 
 `language` is a description variable, not a content variable. Only Events
 may call these read-only `extract_context` helpers with positional arguments:
@@ -1129,7 +1132,7 @@ compatibility.
 ROOT can read and update any User's settings. ADMIN can read and update non-GLOBAL
 Users in its own account. USER callers can read and update only their own settings:
 both `account_id` and `user_id` in the URL must match the authenticated identity.
-The endpoint accepts `add_targets`, `memory_policy`, `ttl`, and `privacy`. The shared top-level
+The endpoint accepts `add_targets`, `memory_policy`, and `privacy`. The shared top-level
 `memory_types` filter controls which memory schemas may be extracted.
 User memories are routed to Self or Peer according to each message's `peer_id`;
 Agent memory types remain Self-only.
@@ -1184,7 +1187,6 @@ PATCH /api/v1/user-settings/add-locations
 DELETE /api/v1/user-settings/add-locations
 ```
 
-`ttl` still returns explicit User values without filling defaults from other layers.
 
 GET/PATCH responses return the effective `privacy` settings:
 
@@ -1514,7 +1516,7 @@ Account and user cleanup share one queue with a single consumer. Account tasks c
 
 **Code Entry Points:**
 - `openviking/server/routers/admin.py:delete_account` - HTTP route
-- `openviking/service/deletion.py:DeletionService.delete` - Core implementation
+- `openviking/service/deletion/service.py:DeletionService.delete` - Core implementation
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_delete_account` - Python SDK
 
 #### 2. Interface and Parameters
@@ -1771,7 +1773,7 @@ List active users in a workspace. Users with deletion in progress are omitted.
 - ADMIN and USER can only list users in their own account.
 - ROOT receives every stored key as plaintext in `api_key`. ADMIN receives its own plaintext key and a masked `key_prefix` for every other user. USER authenticated with a personal API key receives only its own stored key; other rows omit both `api_key` and `key_prefix`. OAuth and other authentication methods do not grant USER access to stored credentials. Self-matching is strict: the listing account, the row's user ID, and the account/user segments embedded in the three-segment key must all equal the caller's authenticated identity. A mismatched key is masked for ADMIN and omitted for USER.
 - ADMIN masking retains the first two key segments and only the last four characters of the secret; every preceding secret character is replaced by `*`. Secrets of four characters or fewer and malformed keys are completely hidden. Hash-only credentials cannot be recovered as plaintext; their existing prefix is visible to ROOT/ADMIN and to the owning USER only.
-- Masking is enforced by the server for HTTP and MCP `list_users(include_credentials=true)`, so it also applies to CLI/SDK JSON output. Clients must treat `key_prefix` as display-only and require a supplied key to switch identities.
+- Masking is enforced by the server for HTTP `list_users(include_credentials=true)`, so it also applies to CLI/SDK JSON output. Clients must treat `key_prefix` as display-only and require a supplied key to switch identities.
 - `ov admin list-users` additionally masks the plaintext `api_key` rows client-side by default, in both table and JSON output, and prints a notice on stderr. Pass `--reveal-api-keys` to emit plaintext: ROOT then shows every key, while ADMIN/USER still sees only its own key. Other rows remain masked for ADMIN and contain no key or prefix for USER. The flag affects CLI rendering only and does not change the server response. In table output the server's `api_key` (plaintext or client-masked) and `key_prefix` fields are merged into a single `api_key` column; JSON output keeps the server field names.
 - Registration and key regeneration still return the newly issued key to ROOT or ADMIN. USER may regenerate only its own key using personal API key authentication.
 - In `trusted` mode, both `api_key` and `key_prefix` are omitted from the response
@@ -1882,7 +1884,7 @@ Remove a user from a workspace. The user's API key is revoked immediately, and o
 
 **Code Entry Points:**
 - `openviking/server/routers/admin.py:remove_user` - HTTP route
-- `openviking/service/deletion.py:DeletionService.delete` - Core implementation
+- `openviking/service/deletion/service.py:DeletionService.delete` - Core implementation
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_remove_user` - Python SDK
 
 #### 2. Interface and Parameters

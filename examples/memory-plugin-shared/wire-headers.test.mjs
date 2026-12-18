@@ -128,3 +128,32 @@ test("auth mode environment overrides file modes on the wire", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("host extra headers override the environment on both hooks and MCP requests", async (t) => {
+  const { toMcpProxyConfig } = await import("../agent-hook-plugin/lib/mcp-proxy-config.mjs");
+  const { createOpenVikingMcpProxy } = await import("../agent-hook-plugin/lib/mcp-proxy-core.mjs");
+  const before = process.env.OPENVIKING_EXTRA_HEADERS;
+  t.after(() => {
+    if (before === undefined) delete process.env.OPENVIKING_EXTRA_HEADERS;
+    else process.env.OPENVIKING_EXTRA_HEADERS = before;
+  });
+  process.env.OPENVIKING_EXTRA_HEADERS = JSON.stringify({ "X-Tenant": "environment" });
+  for (const extraHeaders of [undefined, { "X-Tenant": "host" }]) {
+    const cfg = { ...CFG, extraHeaders };
+    const expected = extraHeaders ? "host" : "environment";
+    const headers = await captureHeaders(STACKS[0], cfg);
+    assert.equal(headers["X-Tenant"], expected);
+    const sent = [];
+    const proxy = createOpenVikingMcpProxy({
+      readConfig: () => toMcpProxyConfig(cfg),
+      stdout: { write(_line, callback) { callback?.(); } },
+      loggerFactory: () => ({ log() {}, logError() {} }),
+      fetchImpl: async (_url, init) => {
+        sent.push(init.headers);
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }), { status: 200, headers: { "Content-Type": "application/json" } });
+      },
+    });
+    await proxy.handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    assert.equal(sent[0]["X-Tenant"], expected);
+  }
+});

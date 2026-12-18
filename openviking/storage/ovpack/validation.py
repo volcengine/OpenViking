@@ -392,6 +392,7 @@ def _validate_internal_members(
     base_name: str,
     manifest: dict[str, Any],
 ) -> None:
+    manifest_index_records_info(manifest)
     expected_files = {
         internal_zip_path(base_name, OVPACK_MANIFEST_ZIP_LEAF),
         internal_zip_path(base_name, OVPACK_INDEX_RECORDS_PATH),
@@ -404,6 +405,8 @@ def _validate_internal_members(
         safe_zip_path = validate_ovpack_member_path(info.filename, base_name)
         if not is_internal_zip_path(safe_zip_path, base_name) or safe_zip_path.endswith("/"):
             continue
+        if safe_zip_path in actual_files:
+            raise InvalidArgumentError("Duplicate ovpack internal entry")
         actual_files.add(safe_zip_path)
 
     missing = sorted(expected_files - actual_files)

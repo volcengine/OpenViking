@@ -61,9 +61,14 @@ description: 用 OpenViking 网关把用户已登记和新输入的密钥挡在�
 
 用户在最新一条消息里输入、OpenViking 探测器能识别、且尚未登记的 token，会以自动生成的名称（如 `github-k3j2m8`）存入 `auto` 分类，并一并替换成引用，引用形如 `…/privacy/auto/github-k3j2m8#/values/token`。
 
-模型会收到这个引用和一段说明，要求它除非 token 明显只用一次，否则用 `privacy_upsert` 改存到 `credential` 中的正式名称下；改存后，`auto` 中的条目随之删除。模型没有改存时，条目留在 `auto` 中，值仍以临时引用封存，不会自动清理。
+如果当前账号已配置 `ov` CLI，模型会收到提示，可用 `ov privacy upsert credential <target> --field <field>='<reference>'` 将需要重复使用的凭证改存到正式名称下。改存后，`auto` 中的条目随之删除。模型没有改存时，条目留在 `auto` 中，值仍以临时引用封存，不会自动清理。
 
-只有封存接口会写入 `auto`，以 `category=auto` 调用 `privacy_upsert` 等写入接口会被拒绝。
+没有 CLI 时，支持封存的工具仍可使用原引用。若要查找引用或给凭据命名，宿主可用同一用户身份直接调用 OpenViking API。仅连接 MCP 的客户端无法完成这两项操作。
+
+1. 用 `GET /api/v1/privacy-configs/tree?category=auto` 查看临时条目，取 `fields[].reference`，无需读取密钥明文。
+2. 用 `PATCH /api/v1/privacy-configs/credential/<target>` 合并目标字段，例如 `{"values":{"token":"<完整引用>"}}`。保存成功后使用响应中的新引用。
+
+只有封存接口会写入 `auto`，其他写入接口会拒绝 `category=auto`。
 
 打开**同时登记工具输出中的密钥**后，从工具输出登记的值同样存入 `auto`，但从不让模型收到说明。它们按每个值一个条目在 `auto` 中逐渐累积，直到有人删除。一次封存接口调用最多登记 1024 个新值；需要登记更多的调用会失败，请求按[无法封存时](#when-sealing-cannot-be-done)处理。
 
@@ -125,7 +130,7 @@ description: 用 OpenViking 网关把用户已登记和新输入的密钥挡在�
 - 工具结果里只以 JSON 转义形式出现的值。
 - 工具结果和附件里的新 token，除非打开**同时登记工具输出中的密钥**；其中已登记的值仍会替换。
 - 自动登记没有确认步骤。要撤销误报，删除该条目（`ov privacy delete auto <target> --yes`），并把这个值加进 `never_mask`（见[隐私配置](../concepts/13-privacy.md)）。
-- OpenViking 自己的工具按名称识别：如果客户端注册 OpenViking MCP 服务器时用的名称不含 `openviking`（比如 `ov`），调用其工具（比如 `privacy_upsert`、`write`）时，参数里的引用会被换成真值再交给工具。
+- OpenViking 自己的工具按名称识别：如果客户端注册 OpenViking MCP 服务器时用的名称不含 `openviking`（比如 `ov`），调用其工具（比如 `write`）时，参数里的引用会被换成真值再交给工具。
 - 客户端自己的对话记录里仍保留用户粘贴的内容和网关启封后的工具参数。
 
 ## 请求日志 {#request-log}

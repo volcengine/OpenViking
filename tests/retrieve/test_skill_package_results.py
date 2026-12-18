@@ -36,8 +36,8 @@ class Files:
         self.missing = set(missing)
         self.stat_calls = []
 
-    async def stat(self, uri, ctx=None, skip_count=False):
-        assert skip_count
+    async def stat(self, uri, ctx=None, *, extra_fields=None):
+        assert extra_fields is None
         self.stat_calls.append(uri)
         if uri in self.denied:
             raise PermissionDeniedError("root denied", resource=uri)

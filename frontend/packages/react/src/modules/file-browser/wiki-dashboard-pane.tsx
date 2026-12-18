@@ -44,7 +44,8 @@ export function WikiDashboardView({
 }: Omit<Props, 'requestOptions' | 'refreshGeneration'> & {
   query: DashboardQuery<WikiDashboardResult>;
 }) {
-  const { editFile: editConflict } = useContext(FilePreviewEditContext) ?? {};
+  const { editFile: editConflict, repairFile } =
+    useContext(FilePreviewEditContext) ?? {};
   const common = {
     ...props,
     loading: query.loading,
@@ -80,6 +81,7 @@ export function WikiDashboardView({
       data={query.data?.kind === 'directory' ? query.data.data : undefined}
       onOpenUri={onOpenUri}
       onOpenDashboard={onOpenDashboard}
+      onRepairFile={repairFile}
     />
   );
 }

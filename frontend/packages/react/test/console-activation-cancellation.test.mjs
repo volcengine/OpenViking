@@ -25,9 +25,7 @@ function assertBotActive(host) {
     false,
   );
   assert.equal(
-    host.container
-      .querySelector('.ov-command-console')
-      ?.closest('.ov-console__panel')?.hidden,
+    host.container.querySelector('.ov-console__panel[id$="-command"]')?.hidden,
     true,
   );
 }

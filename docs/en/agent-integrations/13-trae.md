@@ -6,7 +6,7 @@ Source: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tr
 
 ## Install
 
-Prerequisites: macOS or Linux, Node.js 18+, and a TRAE/TRAE CN release that supports the `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop`, and `PostCompact` hooks.
+Prerequisites: Node.js 18+ (22+ on Windows), and a TRAE/TRAE CN release that supports the `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop`, and `PostCompact` hooks.
 
 For a managed connection, select **OpenViking Managed Service**, then:
 
@@ -17,10 +17,19 @@ Older installers use **Custom URL** for BytePlus.
 
 Select **Self-hosted / local** for a server on this machine (`http://127.0.0.1:1933`). For a remote self-hosted server, select **Custom URL** and enter its URL. If a connection is already saved, this option is named **Custom URL / keep current**.
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
 
 When the installer asks which harnesses to install, select **TRAE**, **TRAE CN**, **TraeCode CLI 2.0**, or several of them. Quit and restart the corresponding client after installation. TRAE and TRAE CN use the installed `hooks.json` and need no hook approval.
 
@@ -53,9 +62,17 @@ Everything else is in the [Capability Reference](./16-capability-reference.md).
 
 Re-run the install command to upgrade. To uninstall TRAE CN:
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness trae-cn
 ```
+
+```powershell [Windows PowerShell (Beta)]
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness trae-cn
+```
+
+:::
 
 Replace `trae-cn` with `trae` for TRAE. Uninstall removes the OpenViking-managed hooks, MCP configuration, and skills; a skill you edited and an unmanaged directory of the same name are preserved. For TraeCode CLI 2.0, use `trae-cli plugin uninstall openviking-memory@openviking`; `--harness trae-cli --uninstall` removes a copy an old 1.0 plugin install left behind.
 

@@ -115,18 +115,18 @@ test('mixed groups keep order, skip empty arrays, and split only at nonempty exp
   }
 });
 
-test('hover opens and bridges to menu; keyboard skips disabled items and restores focus', async () => {
+test('hover does not toggle the menu closed on click; keyboard skips disabled items and restores focus', async () => {
   const view = await mount(
     tree([action('a'), [action('b', { disabled: true }), action('c')]]),
   );
   try {
     const trigger = button('More actions');
     await pointer(trigger, 'pointerover');
+    assert.equal(menu() === null, true);
+    await click(trigger);
     assert.ok(menu());
-    await pointer(trigger, 'pointerout');
-    await pointer(menu(), 'pointerover');
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 180)));
-    assert.ok(menu());
+    await click(trigger);
+    assert.equal(menu() === null, true);
     await key(trigger, 'ArrowDown');
     assert.equal(document.activeElement.textContent, 'a');
     await key(document.activeElement, 'ArrowDown');
@@ -147,7 +147,7 @@ test('hover opens and bridges to menu; keyboard skips disabled items and restore
   }
 });
 
-test('focus outside a pointer-open menu dismisses it without stealing focus', async () => {
+test('focus outside an open menu dismisses it without stealing focus', async () => {
   const view = await mount(
     h(
       'div',
@@ -157,7 +157,7 @@ test('focus outside a pointer-open menu dismisses it without stealing focus', as
     ),
   );
   try {
-    await pointer(button('More actions'), 'pointerover');
+    await click(button('More actions'));
     assert.ok(menu());
     const input = view.container.querySelector('input');
     await act(async () => input.focus());

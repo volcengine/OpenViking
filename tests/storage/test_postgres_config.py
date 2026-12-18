@@ -9,7 +9,7 @@ import pytest
 
 from openviking.resource.watch_store_postgres import PostgresWatchStore
 from openviking.server.account_stores.postgres import PostgresAccountStore
-from openviking.service.task_store_postgres import PostgresTaskWorkStore
+from openviking.service.task.store_postgres import PostgresTaskWorkStore
 from openviking.storage.postgres_config import postgres_connection_options
 from openviking_cli.exceptions import InvalidArgumentError
 
@@ -125,6 +125,6 @@ def test_postgres_stores_consume_their_own_parameters():
     account = PostgresAccountStore(service_name="account-service", params=account_params)
     assert watch._tasks.name == "custom_watch"
     assert task._service_name == "task-service"
-    assert account._credential_storage == "encrypted"
-    assert account._credential_cipher is not None
+    material = account._encode_credential("account", "user", "api-key")
+    assert account._decrypt_credential("account", "user", material) == "api-key"
     assert [watch_params, task_params, account_params] == originals

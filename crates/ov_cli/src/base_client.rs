@@ -60,16 +60,39 @@ pub(crate) fn take_test_progress() -> Option<ProgressBar> {
 }
 
 #[cfg(test)]
+pub(crate) async fn drain_test_request(connection: &mut tokio::net::TcpStream) {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+    let mut reader = BufReader::new(connection);
+    let mut content_length = 0;
+    loop {
+        let mut line = String::new();
+        assert!(reader.read_line(&mut line).await.unwrap() > 0);
+        if line == "\r\n" {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            content_length = value.trim().parse::<u64>().unwrap();
+        }
+    }
+    // Closing a socket with unread request bytes can reset the connection on
+    // Linux, hiding the HTTP error response from the upload client.
+    let copied = tokio::io::copy(&mut reader.take(content_length), &mut tokio::io::sink())
+        .await
+        .unwrap();
+    assert_eq!(copied, content_length);
+}
+
+#[cfg(test)]
 pub(crate) async fn spawn_test_response(status: &'static str, body: &'static str) -> String {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::AsyncWriteExt;
     use tokio::net::TcpListener;
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move {
         let (mut connection, _) = listener.accept().await.unwrap();
-        let mut request = vec![0; 8192];
-        let _ = connection.read(&mut request).await.unwrap();
+        drain_test_request(&mut connection).await;
         let response = format!(
             "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()
         );
@@ -188,7 +211,8 @@ pub fn unwrap_success_envelope(json: Value, preserve_profile: bool) -> Value {
 
     let profile = json.get("profile").filter(|profile| !profile.is_null());
     let has_more = json.get("has_more").filter(|has_more| !has_more.is_null());
-    if profile.is_none() && has_more.is_none() {
+    let meta = json.get("meta").filter(|value| !value.is_null());
+    if profile.is_none() && has_more.is_none() && meta.is_none() {
         return result.clone();
     }
 
@@ -200,6 +224,9 @@ pub fn unwrap_success_envelope(json: Value, preserve_profile: bool) -> Value {
         if let Some(has_more) = has_more {
             merged.insert("has_more".to_string(), has_more.clone());
         }
+        if let Some(meta) = meta {
+            merged.insert("meta".to_string(), meta.clone());
+        }
         return Value::Object(merged);
     }
 
@@ -210,6 +237,9 @@ pub fn unwrap_success_envelope(json: Value, preserve_profile: bool) -> Value {
     }
     if let Some(has_more) = has_more {
         wrapped.insert("has_more".to_string(), has_more.clone());
+    }
+    if let Some(meta) = meta {
+        wrapped.insert("meta".to_string(), meta.clone());
     }
     Value::Object(wrapped)
 }
@@ -854,7 +884,10 @@ mod tests {
             .expect_err("HTTP error should fail upload");
         let progress = take_test_progress().expect("upload progress should be recorded");
 
-        assert!(matches!(error, Error::Api { status: Some(400), .. }));
+        assert!(
+            matches!(error, Error::Api { status: Some(400), .. }),
+            "{error:?}"
+        );
         assert!(progress.is_finished());
         assert_eq!(progress.message(), "Upload failed");
     }
@@ -1083,7 +1116,34 @@ impl<'a> FileUploader<'a> {
     }
 
     pub async fn upload_temp_file(&self, file_path: &Path) -> Result<String> {
-        let url = format!("{}/api/v1/resources/temp_upload", self.client.base_url);
+        let fields: Vec<_> = self
+            .upload_mode
+            .iter()
+            .map(|mode| ("upload_mode", mode.as_str()))
+            .collect();
+        let result = self
+            .upload_file(
+                file_path,
+                "/api/v1/resources/temp_upload",
+                &fields,
+                TimeoutConfig::for_upload().calculate(file_path)?,
+            )
+            .await?;
+        result
+            .get("temp_file_id")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .ok_or_else(|| Error::Parse("Missing temp_file_id in response".to_string()))
+    }
+
+    pub async fn upload_file(
+        &self,
+        file_path: &Path,
+        endpoint: &str,
+        fields: &[(&str, &str)],
+        timeout: std::time::Duration,
+    ) -> Result<Value> {
+        let url = format!("{}{}", self.client.base_url, endpoint);
         let file_name = file_path
             .file_name()
             .and_then(|n| n.to_str())
@@ -1092,17 +1152,16 @@ impl<'a> FileUploader<'a> {
         let (part, _) = Self::stream_file_part(file_path, file_name).await?;
 
         let mut form = reqwest::multipart::Form::new().part("file", part);
-        if let Some(upload_mode) = &self.upload_mode {
-            form = form.text("upload_mode", upload_mode.clone());
+        for (key, value) in fields {
+            form = form.text((*key).to_string(), (*value).to_string());
         }
 
         let mut headers = self.client.headers_for_uncloneable_request().await?;
         headers.remove(reqwest::header::CONTENT_TYPE);
 
-        let upload_timeout = TimeoutConfig::for_upload().calculate(file_path)?;
         let long_timeout_client = self.client.create_client_with_connect_timeout(
             std::time::Duration::from_secs(30),
-            upload_timeout,
+            timeout,
         )?;
 
         let response = long_timeout_client
@@ -1113,12 +1172,7 @@ impl<'a> FileUploader<'a> {
             .await
             .map_err(|e| Error::from_reqwest("File upload failed", e))?;
 
-        let result: Value = self.client.handle_response(response).await?;
-        result
-            .get("temp_file_id")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .ok_or_else(|| Error::Parse("Missing temp_file_id in response".to_string()))
+        self.client.handle_response(response).await
     }
 
     pub async fn upload_temp_file_with_progress(

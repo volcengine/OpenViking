@@ -16,9 +16,9 @@ from fastapi import APIRouter, Depends, Query
 
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
-from openviking.service.debug_service import ComponentStatus, SystemStatus
+from openviking.service.debug.service import ComponentStatus, SystemStatus
 
 router = APIRouter(prefix="/api/v1/observer", tags=["observer"])
 
@@ -50,12 +50,12 @@ async def observer_queue(
     format: Literal["table", "json"] = Query(
         "table", description="Observer status representation format"
     ),
-    scope: Literal["account", "runtime"] | None = Query(None),
 ):
     """Get queue system status."""
     service = get_service()
     component = await service.debug.observer.get_queue_status_async(
-        format=format, **({"account_id": ctx.account_id} if scope == "account" else {})
+        format=format,
+        account_id=None if ctx.role == Role.ROOT else ctx.account_id,
     )
     return Response(status="ok", result=_component_to_dict(component))
 
@@ -92,12 +92,12 @@ async def observer_lock(
     format: Literal["table", "json"] = Query(
         "table", description="Observer status representation format"
     ),
-    scope: Literal["account", "runtime"] | None = Query(None),
 ):
     """Get lock system status."""
     service = get_service()
     component = await service.debug.observer.get_lock_status_async(
-        format=format, **({"account_id": ctx.account_id} if scope == "account" else {})
+        format=format,
+        account_id=None if ctx.role == Role.ROOT else ctx.account_id,
     )
     return Response(status="ok", result=_component_to_dict(component))
 
@@ -108,12 +108,12 @@ async def observer_retrieval(
     format: Literal["table", "json"] = Query(
         "table", description="Observer status representation format"
     ),
-    scope: Literal["account", "runtime"] | None = Query(None),
 ):
     """Get retrieval quality metrics."""
     service = get_service()
     component = service.debug.observer.get_retrieval_status(
-        format=format, **({"account_id": ctx.account_id} if scope == "account" else {})
+        format=format,
+        account_id=None if ctx.role == Role.ROOT else ctx.account_id,
     )
     return Response(status="ok", result=_component_to_dict(component))
 
@@ -137,11 +137,12 @@ async def observer_system(
     format: Literal["table", "json"] = Query(
         "table", description="Observer status representation format"
     ),
-    scope: Literal["account", "runtime"] | None = Query(None),
 ):
     """Get system overall status (includes all components)."""
     service = get_service()
     status = await service.debug.observer.account_system(
-        ctx, format=format, **({"account_scope": True} if scope == "account" else {})
+        ctx,
+        format=format,
+        account_scope=ctx.role != Role.ROOT,
     )
     return Response(status="ok", result=_system_to_dict(status))

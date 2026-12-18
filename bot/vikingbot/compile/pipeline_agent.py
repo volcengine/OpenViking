@@ -14,22 +14,22 @@ from vikingbot.compile.renderer import validate_relative_file_path
 from vikingbot.compile.simple import CompileReadTool
 from vikingbot.compile.skill_resources import EvidenceReader
 
+# Avoid repeating a tool schema across turns just to save a short write.
+_MIN_REUSE_CHARS = 1024
+
 
 class AssignedDraftReuse(Tool):
     """Copy only an assigned snapshot into the worker's own output directory."""
 
     name = "reuse_draft"
     description = (
-        "After comparing all assigned evidence, copy an unchanged draft to its assigned output "
-        "path. Use write_file or edit_file when the body needs changes."
+        "After checking all evidence, copy an unchanged assignment.json draft to its original "
+        "output path. Use write_file for changes."
     )
     parameters = {
         "type": "object",
         "properties": {
-            "content_file": {
-                "type": "string",
-                "description": "Exact content_file of an assigned document from assignment.json.",
-            },
+            "content_file": {"type": "string"},
         },
         "required": ["content_file"],
         "additionalProperties": False,
@@ -51,42 +51,30 @@ class AssignedDraftReuse(Tool):
         return await self.writer.execute(tool_context, path=path, content=content)
 
 
-async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
-    """Run the worker and return its output root, summary and observed target revisions."""
-    root = f"{COMPILE_DRAFT_ROOT}/{attempt_id}"
-    output_root = f"{root}/output"
-    sandbox = runtime.files.sandbox
-    assignment = dict(data)
-    assigned = {}
-    allow_draft_reuse = assignment.pop("allow_draft_reuse", False)
-    assignment["documents"] = []
-    readonly_paths = {"assignment.json": f"{root}/assignment.json"}
-    for index, document in enumerate(data.get("documents", [])):
-        path = f"inputs/{index}.md"
-        await sandbox.write_file(
-            f"{root}/{path}", await sandbox.read_file(document["workspace_path"])
-        )
-        assignment["documents"].append(
-            {
-                "path": document["path"],
-                "content_file": path,
-                "worker_summary": document["worker_summary"],
-            }
-        )
-        readonly_paths[path] = f"{root}/{path}"
-        if allow_draft_reuse:
-            assigned[path] = (document["path"], readonly_paths[path])
-    await sandbox.write_file(f"{root}/assignment.json", json.dumps(assignment, ensure_ascii=False))
+async def worker_tools(runtime, output_root, readonly_paths, data):
+    """Return the tools of one worker and its target reader.
+
+    The target reader is returned as well because it records the revisions of the target
+    files the worker saw, which the pipeline compares before it publishes.
+    """
+    if not runtime.skill_dir:
+        raise ValueError("The compile pipeline must prepare the Skill before it starts workers")
     registry = ToolRegistry(config=runtime.loop.config)
+    # The task prepared the Skill once, so every worker reads its attachments from that copy.
+    read_roots = (runtime.skill_dir,)
     for name in ("read_file", "write_file", "edit_file"):
         tool = runtime.loop.tools.get(name)
         if tool is None:
             raise ValueError(f"Compile requires {name}")
         registry.register(
-            CompileChildTool(tool, output_root, merge_only=True, readonly_paths=readonly_paths)
+            CompileChildTool(
+                tool,
+                output_root,
+                merge_only=True,
+                readonly_paths=readonly_paths,
+                read_roots=read_roots,
+            )
         )
-    if assigned:
-        registry.register(AssignedDraftReuse(sandbox, assigned, registry.get("write_file")))
     reader = EvidenceReader(
         runtime.files,
         data,
@@ -115,6 +103,37 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
         scoped = copy(search)
         scoped.execute = search_target
         registry.register(scoped)
+    return registry, target_reader
+
+
+async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
+    """Run the worker and return its output root, summary and observed target revisions."""
+    root = f"{COMPILE_DRAFT_ROOT}/{attempt_id}"
+    output_root = f"{root}/output"
+    sandbox = runtime.files.sandbox
+    assignment = dict(data)
+    allow_reuse = assignment.pop("allow_draft_reuse", False)
+    assigned = {}
+    assignment["documents"] = []
+    readonly_paths = {"assignment.json": f"{root}/assignment.json"}
+    for index, document in enumerate(data.get("documents", [])):
+        path = f"inputs/{index}.md"
+        body = await sandbox.read_file(document["workspace_path"])
+        await sandbox.write_file(f"{root}/{path}", body)
+        assignment["documents"].append(
+            {
+                "path": document["path"],
+                "content_file": path,
+                "worker_summary": document["worker_summary"],
+            }
+        )
+        readonly_paths[path] = f"{root}/{path}"
+        if allow_reuse and len(body) >= _MIN_REUSE_CHARS:
+            assigned[path] = (document["path"], readonly_paths[path])
+    await sandbox.write_file(f"{root}/assignment.json", json.dumps(assignment, ensure_ascii=False))
+    registry, target_reader = await worker_tools(runtime, output_root, readonly_paths, data)
+    if assigned:
+        registry.register(AssignedDraftReuse(sandbox, assigned, registry.get("write_file")))
     final = await runtime.run_agent(
         stage,
         registry,
@@ -130,7 +149,9 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
                 "are read-only. Use write_file and edit_file for deliverable Markdown, "
                 "with paths relative to the publication destination. Read and edit your "
                 "outputs using the same paths. Write only deliverables, without scratch files. "
-                "Finish with a brief completion message after all writes succeed. "
+                f"The current time is {runtime.timestamp}; do not run a command to read it. "
+                f"The Skill's files are under {runtime.skill_dir}. "
+                + "Finish with a brief completion message after all writes succeed. "
                 "A completion message alone does not produce files.",
             },
             {

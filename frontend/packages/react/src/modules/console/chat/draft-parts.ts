@@ -5,9 +5,8 @@ import type {
 import { buildVikingBotMessage } from './viking-bot-message.js';
 
 export function draftParts(draft: VikingBotDraft): VikingBotMessagePart[] {
-  // What is sent is what is shown: a draft with references is the prompt the model
-  // receives. That prompt is Markdown, so its headings render as in the Console;
-  // text the user typed alone stays literal.
+  // Keep the complete model prompt in the timeline. The chat hook supplies the
+  // user's query separately for display without changing references or storage.
   const withReferences = Boolean(draft.references?.length);
   const text = buildVikingBotMessage(draft.text, draft.references);
   const prompt: VikingBotMessagePart = {

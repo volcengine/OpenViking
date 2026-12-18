@@ -12,7 +12,7 @@ npm install @openviking/react @arco-design/web-react@2.66.15
 
 `react` and `react-dom` are peer dependencies, at `^18.2.0 || ^19.0.0`. The package ships ESM entries only.
 
-FilePreview and VikingBot render with the optional peer dependency `@ark-design/ui`, and so do FileBrowser and Console, which contain them. For the versions and companion packages, see the Import section of the [FilePreview](../components/file-preview) and [VikingBot](../components/viking-bot) pages.
+FilePreview and VikingBot bundle the built-in Agentic UI components and require no extra `@ark-design/ui` peer dependency.
 
 ## Import styles
 
@@ -89,7 +89,7 @@ Import rules:
 
 - Import a component and its types from `@openviking/react/components/<name>`, for example `file-tree`; the Import section of each component page gives its exact path.
 - The root entry `@openviking/react` also exports the component and its main Props type, such as `FileTree` and `FileTreeProps`; all other types come from the subpath only.
-- FilePreview is the exception: it depends on the optional peer `@ark-design/ui`, so it is exported only from the `@openviking/react/components/file-preview` subpath and not from the root entry.
+- FilePreview is exported only from the `@openviking/react/components/file-preview` subpath and not from the root entry.
 
 ## Use a block
 
@@ -113,7 +113,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 
 - `baseURL` is the service address without `/api/v1`.
 - FileBrowser is as tall as its parent, so give its wrapper a height.
-- FileBrowser previews file content with the optional peer dependency `@ark-design/ui`, so install it first; see Install above.
+- FileBrowser previews file content with [FilePreview](../components/file-preview), which is built in and requires no extra peer dependency.
 - Your app handles sign-in, account scope and routing.
 - For the other identity fields, `requestOptions` and the rules of each block, see [Blocks](../modules/).
 

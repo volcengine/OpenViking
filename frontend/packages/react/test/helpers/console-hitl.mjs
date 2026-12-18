@@ -1,13 +1,10 @@
-import { act, createElement as h } from 'react';
+import { act, createElement as h, Fragment } from 'react';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { mount, ok, recordingFetch, settle } from './module-dom.mjs';
-import * as publicI18n from '@openviking/react/i18n';
+export { changeHitlLanguage, initHitlI18n } from './console-hitl-i18n.mjs';
 const { VikingBotInteraction } =
   await import('@openviking/react/components/viking-bot/interaction');
-const internalI18n = await import(
-  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'ui-i18n.js'))
-);
 const { useConversation } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'console-conversation.js'))
 );
@@ -15,23 +12,6 @@ const { useConversation } = await import(
 const { OpenVikingProvider } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'provider.js'))
 );
-
-// The conversation hook and the public view come from separate bundles.
-export async function initHitlI18n(language) {
-  await Promise.all([
-    publicI18n.initI18n(language),
-    internalI18n.initI18n(language),
-  ]);
-}
-
-export async function changeHitlLanguage(language) {
-  await act(async () => {
-    await Promise.all([
-      publicI18n.getI18n().changeLanguage(language),
-      internalI18n.getI18n().changeLanguage(language),
-    ]);
-  });
-}
 
 export const card = (card_type, title, payload = {}) => ({
   card_type,
@@ -178,9 +158,14 @@ export async function mountHitl(
       },
       () => {},
     );
-    return props.interaction
-      ? h(VikingBotInteraction, { ...props.interaction, locale: language })
-      : null;
+    return h(
+      Fragment,
+      null,
+      props.feedback,
+      props.interaction
+        ? h(VikingBotInteraction, { ...props.interaction, locale: language })
+        : null,
+    );
   }
   const render = (props) =>
     fetch

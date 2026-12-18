@@ -14,10 +14,10 @@ from vikingbot.providers.base import LLMResponse, ToolCallRequest
 from bot.tests.test_compile_markdown import MERGE, contract, pipeline  # noqa: F401
 
 
-@pytest.mark.parametrize("index", range(5))
-async def test_reduce_reuses_assigned_unchanged_draft(pipeline, index):
+@pytest.mark.parametrize("lines", [1, 40])
+async def test_reduce_reuses_assigned_unchanged_draft(pipeline, lines):
     """Finish the real stage and compare publication with normal model writes."""
-    draft = "# Limits\r\n\r\n" + ("Scope, version, and exact evidence. 数据。\r\n" * (40 + index))
+    draft = "# Limits\r\n\r\n" + ("Scope, version, and exact evidence. 数据。\r\n" * lines)
     path = "topics/limits.md"
     refs = ["source-a"]
     await pipeline.files.sandbox.write_file("drafts/limits.md", draft)
@@ -61,6 +61,9 @@ async def test_reduce_reuses_assigned_unchanged_draft(pipeline, index):
     )
     assert before[0].source_refs == after[0].source_refs == refs
     assert len(calls) == 6
+    if lines == 1:
+        assert calls[4] == calls[1]
+        return
     assert calls[4] == ("reuse_draft", {"content_file": "inputs/0.md"})
     assert len(json.dumps(calls[4][1], ensure_ascii=False).encode()) < len(
         json.dumps(calls[1][1], ensure_ascii=False).encode()
@@ -69,7 +72,7 @@ async def test_reduce_reuses_assigned_unchanged_draft(pipeline, index):
 
 async def test_reduce_cannot_reuse_an_unassigned_path(pipeline):
     sandbox = pipeline.files.sandbox
-    await sandbox.write_file("drafts/assigned.md", "# Assigned")
+    await sandbox.write_file("drafts/assigned.md", "# Assigned\n" * 110)
     await sandbox.write_file("drafts/other.md", "# Other")
     group = Group("test", [Document("topic.md", "drafts/assigned.md", ["source-a"])])
     pipeline.contract = contract(True)
@@ -88,3 +91,5 @@ async def test_reduce_cannot_reuse_an_unassigned_path(pipeline):
     assert await reduce.run(pipeline, node, [group]) == []
     assert pipeline.status["source-a"] == "failed"
     assert await sandbox.read_file("drafts/other.md") == "# Other"
+    tools = pipeline.loop.provider.chat.await_args_list[0].kwargs["tools"]
+    assert "reuse_draft" in {tool["function"]["name"] for tool in tools}

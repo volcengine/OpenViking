@@ -61,7 +61,7 @@ export async function executeCommand(
       throw new ConsoleCommandError('unavailableCommand', command.name);
     }
     options.signal?.throwIfAborted();
-    const last = tokens[command.name.split(' ').length - 1]!;
+    const last = tokens[command.name.split(' ').length - 1];
     return {
       content: await command.execute(
         input.trim().slice(last.end).trim(),

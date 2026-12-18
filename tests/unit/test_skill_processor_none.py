@@ -22,12 +22,6 @@ from openviking_cli.session.user_id import UserIdentifier
 class TestParseSkillNoneData:
     """SkillProcessor._parse_skill should reject None with a clear message."""
 
-    def test_parse_skill_none_raises_value_error(self):
-        """None data should raise ValueError with explicit message."""
-        processor = SkillProcessor(vikingdb=None)
-        with pytest.raises(ValueError, match="Skill data cannot be None"):
-            processor._parse_skill(None)
-
     def test_parse_skill_normalizes_hyphenated_allowed_tools(self):
         processor = SkillProcessor(vikingdb=None)
         skill_dict, _, _, _ = processor._parse_skill(
@@ -94,49 +88,43 @@ class TestParseSkillNoneData:
 
         assert skill_dict["source_path"] == "hinted-skill.md"
 
-    @pytest.mark.parametrize("skill_dict", [{}, {"description": "missing name"}])
-    def test_validate_skill_dict_requires_name_field(self, skill_dict):
-        """Dict skill data should fail fast when required metadata is missing."""
-        processor = SkillProcessor(vikingdb=None)
-        with pytest.raises(InvalidArgumentError, match="Skill must have 'name' field"):
-            processor._validate_skill_dict(skill_dict)
+    @pytest.mark.parametrize(
+        ("skill_dict", "match"),
+        [
+            ({}, "Skill must have 'name' field"),
+            ({"description": "missing name"}, "Skill must have 'name' field"),
+            ({"name": ""}, "Skill 'name' must be a non-empty string"),
+            ({"name": "   "}, "Skill 'name' must be a non-empty string"),
+            ({"name": 123}, "Skill 'name' must be a non-empty string"),
+        ],
+    )
+    def test_validate_skill_dict_requires_name_field(self, skill_dict, match):
+        with pytest.raises(InvalidArgumentError, match=match):
+            SkillProcessor(vikingdb=None)._validate_skill_dict(skill_dict)
 
-    @pytest.mark.parametrize("skill_dict", [{"name": ""}, {"name": "   "}, {"name": 123}])
-    def test_validate_skill_dict_requires_non_empty_name_string(self, skill_dict):
-        """Dict skill data should reject empty or non-string skill names."""
-        processor = SkillProcessor(vikingdb=None)
-        with pytest.raises(InvalidArgumentError, match="Skill 'name' must be a non-empty string"):
-            processor._validate_skill_dict(skill_dict)
-
-    def test_parse_skill_unsupported_type_still_raises(self):
-        """Non-None unsupported types should still raise with type info."""
-        processor = SkillProcessor(vikingdb=None)
-        with pytest.raises(ValueError, match="Unsupported data type"):
-            processor._parse_skill(12345)
+    @pytest.mark.parametrize(
+        ("data", "match"),
+        [(None, "Skill data cannot be None"), (12345, "Unsupported data type")],
+    )
+    def test_parse_skill_unsupported_type_still_raises(self, data, match):
+        with pytest.raises(ValueError, match=match):
+            SkillProcessor(vikingdb=None)._parse_skill(data)
 
 
 @pytest.mark.asyncio
-async def test_process_skill_preserves_hyphenated_allowed_tools_in_meta():
-    vikingdb = MagicMock()
-    vikingdb.enqueue_embedding_msg = AsyncMock(return_value=False)
+@pytest.mark.parametrize("options", [{}, {"as_item": True}], ids=["default", "item"])
+async def test_process_skill_preserves_hyphenated_allowed_tools_in_meta(options):
     viking_fs = MagicMock()
-    viking_fs.write_context = AsyncMock()
     viking_fs.exists = AsyncMock(return_value=False)
     viking_fs.read = AsyncMock(side_effect=NotFoundError("history", "file"))
     viking_fs.tree = AsyncMock(return_value=[])
     viking_fs.write_file = AsyncMock()
     viking_fs._ensure_access = AsyncMock()
-    viking_fs._get_vector_store.return_value.catalog_execute = AsyncMock(
-        return_value={
-            "item_uuid": "uuid-skill",
-            "uri": "viking://agent/skills/dict-skill",
-            "item_attrs": [],
-        }
-    )
+    viking_fs._get_vector_store.return_value.get_item_roots = AsyncMock(return_value={})
     viking_fs._async_agfs.pathlock_acquire_tree = AsyncMock(return_value={"lease_ref": "test"})
     viking_fs._async_agfs.pathlock_release = AsyncMock()
 
-    processor = SkillProcessor(vikingdb=vikingdb)
+    processor = SkillProcessor(vikingdb=MagicMock())
     processor._write_skill_content = AsyncMock()
     processor._enqueue_skill_package = AsyncMock()
     result = await processor.process_skill(
@@ -150,16 +138,21 @@ async def test_process_skill_preserves_hyphenated_allowed_tools_in_meta():
         viking_fs=viking_fs,
         ctx=RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT),
         allow_local_path_resolution=False,
+        **options,
     )
-
+    get_roots = viking_fs._get_vector_store.return_value.get_item_roots
+    assert get_roots.await_count == (1 if options else 0)
     assert result["name"] == "dict-skill"
     from openviking.core.skill_loader import SkillLoader
 
     written = processor._write_skill_content.await_args.kwargs
     written_content = SkillLoader.to_skill_md(written["skill_dict"])
-    assert "allowed-tools: Read" in written_content
-    assert "tags:" in written_content
+    assert "allowed-tools: Read" in written_content and "tags:" in written_content
     assert written["skill_dict"]["allowed_tools"] == ["Read"]
     assert written["skill_dict"]["tags"] == ["dict"]
-    processor._enqueue_skill_package.assert_awaited_once()
+    ingest = processor._enqueue_skill_package.await_args.kwargs["ingest_options"]
+    if options:
+        assert len(ingest.item_root["item_uuids"]) == 1 and ingest.item_root["item_uuids"][0]
+    else:
+        assert ingest is None
     viking_fs._async_agfs.pathlock_release.assert_not_awaited()

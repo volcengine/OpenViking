@@ -36,7 +36,7 @@ export function VikingBotWelcome({
       <div className="ov-viking-bot__home-intro">
         <div className="ov-viking-bot__home-illustration" aria-hidden="true">
           <span className="ov-viking-bot__home-bulb">
-            <VikingBotIcon name="bulb" width={24} height={24} fill="none" />
+            <VikingBotIcon name="bulb" width={24} height={24} />
           </span>
           <span className="ov-viking-bot__home-book">
             <VikingBotIcon

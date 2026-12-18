@@ -304,7 +304,7 @@ def acl_ancestors(uri: str) -> list[str]:
 
 
 def has_implicit_manage(ctx: RequestContext, uri: str) -> bool:
-    return is_acl_uri(uri) and ctx.role == Role.ADMIN
+    return is_acl_uri(uri) and ctx.role in {Role.ADMIN, Role.ROOT}
 
 
 def acl_permission(acl: EffectiveAcl, ctx: RequestContext) -> AclLevel | None:
@@ -455,19 +455,24 @@ class AclManager:
         while True:
             records, cursor = await self._context_store.scroll(
                 filter=scope,
-                limit=1,
+                limit=100,
                 cursor=cursor,
                 output_fields=["uri"],
                 ctx=replace(ctx, bypass_acl=True, data_access=None),
             )
+            batch_candidates: list[str] = []
             for record in records:
                 candidate = record["uri"]
                 if candidate in checked:
                     continue
                 checked.add(candidate)
+                batch_candidates.append(candidate)
+            if batch_candidates:
                 # Index levels can carry older snapshots for the same path.
-                if not acl_allows(await self.resolve(candidate, ctx), ctx, action):
-                    yield candidate
+                resolved = await self.resolve_many(batch_candidates, ctx)
+                for candidate in batch_candidates:
+                    if not acl_allows(resolved[candidate], ctx, action):
+                        yield candidate
             if cursor is None:
                 return
 
@@ -488,51 +493,55 @@ class AclManager:
         self, uris: Iterable[str], ctx: RequestContext, *, update: AclUpdate | None = None
     ) -> dict[str, EffectiveAcl]:
         unique_uris = list(dict.fromkeys(uris))
+        if not unique_uris:
+            return {}
         ancestors_by_uri = {uri: acl_ancestors(uri) for uri in unique_uris}
-        exact_records = await self._records_for_uris(unique_uris, ctx)
-        exact_groups = self._group_by_uri(exact_records)
+        # Fetch targets together with their non-root ancestors in one batch so
+        # L0/L1 sidecars (e.g. /.abstract.md), unindexed paths, and inherited
+        # lookups do not trigger a second vector scroll.
+        lookup_uris = {
+            ancestor
+            for ancestors in ancestors_by_uri.values()
+            for ancestor in ancestors
+            if ancestor != "viking://resources"
+        }
+        records = await self._records_for_uris(lookup_uris, ctx) if lookup_uris else []
+        acl_map = {
+            uri: self._effective_from_records(items)
+            for uri, items in self._group_by_uri(records).items()
+        }
+        acl_map["viking://resources"] = _RESOURCES_ROOT_ACL
+
         result: dict[str, EffectiveAcl] = {}
-        for uri, records in exact_groups.items():
-            effective = self._effective_from_records(records)
-            if not effective.enabled:
+        for uri in unique_uris:
+            if uri == "viking://resources":
+                result[uri] = _RESOURCES_ROOT_ACL
                 continue
-            # An update to this node or an ancestor requires recalculating inheritance.
-            if update is not None and update.uri in ancestors_by_uri[uri]:
+            stored = acl_map.get(uri)
+            if (
+                stored is not None
+                and stored.enabled
+                and not (update is not None and update.uri in ancestors_by_uri[uri])
+            ):
+                result[uri] = stored
                 continue
+            effective = EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl())
+            for ancestor in ancestors_by_uri[uri]:
+                ancestor_stored = acl_map.get(ancestor)
+                direct = ancestor_stored.direct if ancestor_stored is not None else DirectAcl()
+                mode = ancestor_stored.mode if ancestor_stored is not None else AclMode.NONE
+                if update is not None and ancestor == update.uri:
+                    if update.acl.entries is not None:
+                        direct = DirectAcl.from_entries(update.acl.entries)
+                    if update.acl.acl_mode is not None:
+                        mode = update.acl.acl_mode
+                effective = EffectiveAcl.from_permissions(
+                    direct,
+                    effective.permissions,
+                    mode=mode,
+                    parent_mode=effective.mode,
+                )
             result[uri] = effective
-
-        if "viking://resources" in ancestors_by_uri:
-            result["viking://resources"] = _RESOURCES_ROOT_ACL
-
-        unresolved_uris = [uri for uri in unique_uris if uri not in result]
-        if unresolved_uris:
-            ancestor_records = await self._records_for_uris(
-                (ancestor for uri in unresolved_uris for ancestor in ancestors_by_uri[uri]), ctx
-            )
-            ancestor_groups = self._group_by_uri(ancestor_records)
-            acl_map = {
-                uri: self._effective_from_records(records)
-                for uri, records in ancestor_groups.items()
-            }
-            acl_map["viking://resources"] = _RESOURCES_ROOT_ACL
-            for uri in unresolved_uris:
-                effective = EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl())
-                for ancestor in ancestors_by_uri[uri]:
-                    stored = acl_map.get(ancestor)
-                    direct = stored.direct if stored is not None else DirectAcl()
-                    mode = stored.mode if stored is not None else AclMode.NONE
-                    if update is not None and ancestor == update.uri:
-                        if update.acl.entries is not None:
-                            direct = DirectAcl.from_entries(update.acl.entries)
-                        if update.acl.acl_mode is not None:
-                            mode = update.acl.acl_mode
-                    effective = EffectiveAcl.from_permissions(
-                        direct,
-                        effective.permissions,
-                        mode=mode,
-                        parent_mode=effective.mode,
-                    )
-                result[uri] = effective
         return result
 
     async def resolve(self, uri: str, ctx: RequestContext) -> EffectiveAcl:
@@ -556,6 +565,19 @@ class AclManager:
             resource_uris.add(resource_uri)
         if not resource_uris:
             return list(records)
+
+        if (
+            update is None
+            and self._runtime_config is not None
+            and not await self.is_enabled(ctx.account_id)
+        ):
+            uncontrolled = EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl()).context_fields()
+            return [
+                {**record, **uncontrolled}
+                if str(record.get("uri") or "") in resource_uris
+                else dict(record)
+                for record in records
+            ]
 
         effective = await self.resolve_many(resource_uris, ctx, update=update)
         return [

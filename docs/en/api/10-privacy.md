@@ -250,8 +250,7 @@ GET /api/v1/privacy-configs/tree
 The optional `category` query parameter limits the tree to one category. An invalid
 identifier returns `INVALID_ARGUMENT`. An empty store returns `categories: []`;
 a missing filtered category returns that category with `targets: []`.
-The HTTP route and `ov privacy tree` list every category. The MCP `privacy_tree` tool
-leaves the `auto` category out unless it is called with `category="auto"`.
+The HTTP route and `ov privacy tree` list every category, including `auto`.
 
 ```bash
 curl "http://localhost:1933/api/v1/privacy-configs/tree?category=credential" \
@@ -439,8 +438,8 @@ Write a new version and set it as active.
 - If `values` is identical to the current version, no new version is created
 - A top-level string value that is, as a whole, a reference to a field in the caller's own `credential` or `auto` category stores that field's current value instead of the reference text. Writing to a new target renames the credential; writing to an existing target rotates it to a new version. A source in `auto` is deleted after the write succeeds (if that cleanup fails, the write still stands); a source in `credential` is kept. The destination may not be in `auto`
 - When at least one value in the request was such a reference, the response's `values` holds each field's own canonical reference in place of every stored value, so the copied secret is never echoed (also by `ov privacy upsert`, in table and JSON output). Requests with only plain values get the stored values back as before
-- Any other top-level string value that contains a reference is rejected with `INVALID_ARGUMENT`: references to another category or user, to a missing target or field, and references inside a longer string. References nested inside object or array values are not inspected and are stored as written. This also applies to PATCH, the MCP `privacy_upsert` tool, and the CLI
-- A target can carry a short description in the label `description`. `list_privacy_tree()` returns it on each target that has one; other labels are not returned there. The MCP `privacy_upsert` tool takes an optional `description` (at most 500 characters) that sets this label and keeps the other labels; without it, labels stay as they are. From the CLI, pass `--labels-json '{"description":"..."}'`
+- Any other top-level string value that contains a reference is rejected with `INVALID_ARGUMENT`: references to another category or user, to a missing target or field, and references inside a longer string. References nested inside object or array values are not inspected and are stored as written. This also applies to PATCH and the CLI
+- A target can carry a short description in the label `description`. `list_privacy_tree()` returns it on each target that has one; other labels are not returned there. From the CLI, pass `--labels-json '{"description":"..."}'`
 
 **HTTP API**
 

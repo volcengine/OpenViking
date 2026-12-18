@@ -12,7 +12,7 @@ npm install @openviking/react @arco-design/web-react@2.66.15
 
 Standard controls use Arco Design from the host. Load one Arco stylesheet at the application entry. For AML, install `@ark-design/ui@0.0.0-beta.7` from npm and import `@ark-design/ui/styles/aml-theme.css`. For the default Arco theme, import `@arco-design/web-react/dist/css/arco.css`. Set `arco-theme="dark"` on `<body>` alongside `.dark` on `<html>` in dark mode. For React 19, import `@arco-design/web-react/es/_util/react-19-adapter` at the host entry.
 
-`react` and `react-dom` are peer dependencies (`^18.2.0 || ^19.0.0`). FilePreview, which FileBrowser uses to show file content, also needs the optional peer dependency `@ark-design/ui`. See the [FilePreview page](../../docs/docs/en/components/file-preview.mdx) for the versions and companion packages to install.
+`react` and `react-dom` are peer dependencies (`^18.2.0 || ^19.0.0`). FilePreview and VikingBot bundle the built-in Agentic UI components and no longer require `@ark-design/ui` as a peer dependency.
 
 ## Quick start
 

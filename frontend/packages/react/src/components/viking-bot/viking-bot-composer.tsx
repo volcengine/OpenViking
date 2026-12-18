@@ -5,8 +5,8 @@ import { useComposerFileLimit } from './use-composer-file-limit.js';
 import { submitComposerDraft } from './submit-composer-draft.js';
 import { useComposerShellHeight } from './use-composer-shell-height.js';
 import { useLocale } from '../../shared/locale-context.js';
-import { Sender } from '@ark-design/ui/sender';
-import type { SenderInstance } from '@ark-design/ui/sender';
+import { Sender } from '@openviking/agentic-ui/sender';
+import type { SenderInstance } from '@openviking/agentic-ui/sender';
 import { forwardRef, useCallback, useRef } from 'react';
 
 import { resolveVikingBotLabels } from './labels.js';
