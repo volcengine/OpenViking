@@ -12,7 +12,10 @@ OpenViking Server 内置 [MCP (Model Context Protocol)](https://modelcontextprot
 
 MCP 端点位于 `http://<server>:1933/mcp`，与 REST API 同进程、同端口。
 
-端点通过 Python SDK v2 支持 MCP `2026-07-28`，并兼容 `2024-11-05`、`2025-03-26`、`2025-06-18` 和 `2025-11-25`。旧客户端继续使用初始化握手；`2026-07-28` 请求无状态，不需要初始化握手。
+OpenViking 的 `/mcp` 端点通过 Python SDK v2 为所有支持的协议版本提供无状态 Streamable HTTP。响应成功但没有 `Mcp-Session-Id` 头是正常现象。后续请求直接省略该头即可，无需先用 `GET /mcp` 单独建立 SSE 连接来获取 ID。
+
+- **MCP `2026-07-28`** 使用 `server/discover` 发现服务能力，跳过初始化握手。
+- **旧版 MCP**（`2024-11-05`、`2025-03-26`、`2025-06-18`、`2025-11-25`）仍需依次发送 `initialize` 和 `notifications/initialized`。后续请求使用握手协商出的协议版本。
 
 ## 客户端接入
 
@@ -56,6 +59,26 @@ MCP 使用服务端认证配置。API Key 模式下，用 User/Admin key 传入�
   }
 }
 ```
+
+### 验证旧版客户端握手
+
+在本地 `dev` 服务上依次发送以下三个 POST 请求，验证 `2025-11-25` 客户端能否发现工具。若服务开启了鉴权，每次请求都要带上[所需凭证](#鉴权方式)。
+
+```bash
+mcp_post() {
+  curl -sSi http://127.0.0.1:1933/mcp \
+    -H 'Content-Type: application/json' \
+    -H 'Accept: application/json, text/event-stream' \
+    -H 'MCP-Protocol-Version: 2025-11-25' \
+    --data "$1"
+}
+
+mcp_post '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}'
+mcp_post '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+mcp_post '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+```
+
+首次响应应包含 `result.protocolVersion`，通知应返回空的 `202 Accepted` 响应，最后一次响应应包含 `result.tools`。其中的 `data:` 行是 POST 响应中的 SSE 消息。OpenViking 对话 ID（例如 `search` 的 `session_id` 参数）与 HTTP 传输层会话无关。
 
 ### Claude Code
 
