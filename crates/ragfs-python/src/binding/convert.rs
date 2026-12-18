@@ -147,6 +147,7 @@ fn grep_result_to_py_dict(py: Python<'_>, result: &GrepResult) -> PyResult<Py<Py
     for m in &result.matches {
         let match_dict = PyDict::new(py);
         match_dict.set_item("file", &m.file)?;
+        match_dict.set_item("size", m.size)?;
         match_dict.set_item("line", m.line)?;
         match_dict.set_item("content", &m.content)?;
         if let Some(lines) = &m.before_context {

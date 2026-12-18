@@ -102,7 +102,7 @@ export const sections: DocSection[] = [
       g('Choose an integration', '选择接入方式', [
         p('agent-integrations/01-overview'),
         p('agent-integrations/16-capability-reference'),
-        p('agent-integrations/14-openviking-helper')
+        p('agent-integrations/14-openviking-desktop')
       ]),
       g('Coding tools', '编程工具', [
         p('agent-integrations/02-claude-code'),
@@ -188,6 +188,43 @@ export const sections: DocSection[] = [
         p('guides/12-public-access'),
         p('guides/06-mcp-integration'),
         p('agent-integrations/01-overview')
+      ])
+    ]
+  },
+  {
+    id: 'superagent', en: 'SuperAgent', zh: 'SuperAgent',
+    enNote: 'A team agent on your own machine that remembers what the team said and knows when to speak.', zhNote: '跑在你自己机器上的团队 Agent：记得住团队的事，也懂得何时开口。',
+    entry: 'superagent/01-overview', aliases: [],
+    groups: [
+      g('Understand SuperAgent', '了解 SuperAgent', [
+        p('superagent/01-overview')
+      ]),
+      g('Get started', '上手与接入', [
+        p('superagent/02-install'),
+        p('superagent/03-channels')
+      ]),
+      g('In conversations', '在对话中', [
+        p('superagent/04-groups-and-boundaries'),
+        p('superagent/05-memory'),
+        p('superagent/06-timers-meetings-email')
+      ]),
+      g('Operate', '运维', [
+        p('superagent/07-operations')
+      ]),
+      g('Design and implementation', '设计与实现', [
+        p('superagent/08-deepseek-comparison'),
+        p('superagent/09-memory-continuity'),
+        p('superagent/10-freshness-and-decisions'),
+        p('superagent/11-router-and-workers'),
+        p('superagent/12-message-gating'),
+        p('superagent/13-prompts-and-cache')
+      ])
+    ],
+    nextSteps: [
+      g('Related docs', '相关文档', [
+        p('agent-integrations/01-overview'),
+        p('guides/15-gateway'),
+        p('getting-started/02-quickstart')
       ])
     ]
   },
@@ -332,9 +369,10 @@ export const sections: DocSection[] = [
   }
 ]
 
-// This retired page is kept for inbound links, but is not a second tutorial.
+// These retired pages are kept for inbound links, not listed in navigation.
 export const legacyPages: Record<string, string> = {
-  'getting-started/03-quickstart-server': 'getting-started'
+  'getting-started/03-quickstart-server': 'getting-started',
+  'agent-integrations/14-openviking-helper': 'agent-integrations'
 }
 
 export function sectionForPage(relativePath: string): DocSection | undefined {

@@ -6,7 +6,7 @@ The Watch API manages periodic resource checks, pausing, resuming, and manual tr
 
 ### Watch Management
 
-List, inspect, update, and trigger watch tasks created via [`add_resource`](02-resources.md#add-resource) with `watch_interval > 0`. Use REST (`/api/v1/watches`) or `ov task watch` for the full set of operations. MCP provides `list_watches` and `cancel_watch` for listing and removal.
+List, inspect, update, and trigger watch tasks created via [`add_resource`](02-resources.md#add-resource) with `watch_interval > 0`. Use REST (`/api/v1/watches`) or `ov task watch` for the full set of operations.
 
 #### 1. API Implementation Overview
 
@@ -36,7 +36,7 @@ to the destination submitted for that run.
 **Code Entry Points**:
 - `openviking/server/routers/watches.py` — REST router for `/api/v1/watches`
 - `crates/ov_cli/src/commands/watch.rs` — `ov task watch` CLI subcommand group
-- `openviking/server/mcp_endpoint.py` — MCP `list_watches` / `cancel_watch` tools and the `watch_interval` / `to` parameters on `add_resource`
+- `openviking/server/mcp_endpoint.py` — the `watch_interval` and `to` parameters on the `add_resource` MCP tool
 - `openviking/resource/watch_manager.py:WatchManager` — task persistence and scheduling primitives
 
 #### 2. Interface and Parameter Description
@@ -258,14 +258,10 @@ Getting one task and a successful update return the same task object directly in
 re-ingestion has completed; read the task again until `last_execution_time` changes, then inspect
 `last_status` and `last_error`.
 
-**MCP**
+**Migrating from MCP**
 
-```text
-list_watches()                                            # one line per task; URIs only, no task_ids surfaced
-cancel_watch(to_uri="viking://resources/guide.md")        # idempotent removal by URI
-```
-
-Removing a Watch removes its schedule, not the imported resource. MCP exposes listing and removal. To create a Watch, use [`add_resource`](02-resources.md#add-resource) with `watch_interval`. Use the CLI or REST API to pause, resume, trigger, or change the cadence of an existing Watch. Re-importing does not update an existing Watch.
+The open-source `add_resource` MCP tool still creates a watch when you set `watch_interval > 0`. Re-importing does not update an existing watch.
+Replace `list_watches` with `ov task watch ls` and `cancel_watch` with `ov task watch rm <task-or-uri>`. Removing the schedule keeps the imported resource intact.
 
 ---
 

@@ -12,12 +12,13 @@ from uuid import UUID
 import pytest
 
 from openviking.pyagfs import AGFSSyncClientProtocol, AsyncAGFSClient
-from openviking.service.task_domain import TaskStatus, WorkState
-from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
-from openviking.service.task_store import PersistentTaskStore, WorkRegistration
-from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
-from openviking.service.task_tracker import TaskTracker, set_task_tracker
-from openviking.service.task_work_index import (
+from openviking.service.task.domain import TaskStatus, WorkState
+from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
+from openviking.service.task.store_base import WorkRegistration
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
+from openviking.service.task.tracker import TaskTracker, set_task_tracker
+from openviking.service.task.work_index import (
     TaskWorkRejected,
     bind_task_context,
     extract_task_metadata,
@@ -39,7 +40,7 @@ OWNER = {"account_id": "account", "user_id": "user"}
 
 @pytest.fixture
 def file_task_tracker():
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     set_task_tracker(tracker)
     try:
         yield tracker

@@ -47,14 +47,14 @@ from openviking.parse.parsers.media.utils import (
 from openviking.prompts import render_prompt
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import make_work_error
-from openviking.service.task_tracker import (
+from openviking.service.task.domain import make_work_error
+from openviking.service.task.tracker import (
     get_task_tracker,
     run_tracked_operation,
     wait_for_enqueued_work,
 )
-from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import get_task_context
+from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.service.task.work_index import get_task_context
 from openviking.storage.abstract_overview import (
     AbstractOverviewWriteResult,
     body_for_preview,
@@ -86,6 +86,10 @@ from openviking.telemetry import (
 from openviking.telemetry.span_models import create_root_span_attributes
 from openviking.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
 from openviking.utils.ingest_options import IngestOptions
+from openviking.utils.model_aimd import (
+    ModelRateLimited,
+    offline_model_scope,
+)
 from openviking_cli.exceptions import OpenVikingError, UnavailableError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import VikingURI
@@ -494,7 +498,11 @@ class SemanticProcessor(DequeueHandlerBase):
         )
         return work_type(self, msg, lock)
 
-    async def on_dequeue(
+    async def on_dequeue(self, data, lock=None) -> ProcessResult:
+        with offline_model_scope():
+            return await self._on_dequeue(data, lock)
+
+    async def _on_dequeue(
         self,
         data: Optional[Dict[str, Any]],
         lock: Optional[Dict[str, Any]] = None,
@@ -928,6 +936,7 @@ class SemanticProcessor(DequeueHandlerBase):
                 breaker is not None
                 and kind is not None
                 and kind is not ModelErrorKind.INPUT_TOO_LARGE
+                and not isinstance(e, ModelRateLimited)
             ):
                 breaker.record_failure(e)
             if msg is not None:

@@ -2,8 +2,8 @@
 
 use crate::CliContext;
 use crate::cli::{
-    AttrsCommands, Commands, CompileCommands, McpCommands, SkillCommands, TaskCommands,
-    UploadCliOptions, WatchCommands,
+    AttrsCommands, Commands, CompileCommands, McpCommands, PrivacyCommands, SkillCommands,
+    SystemCommands, TaskCommands, UploadCliOptions, WatchCommands,
 };
 use crate::commands;
 use crate::config;
@@ -19,6 +19,16 @@ pub(super) async fn dispatch(
     ctx: CliContext,
     legacy_upload_options: UploadCliOptions,
 ) -> Result<()> {
+    // Config edits keep original references; local commands defer resolution until needed.
+    let ctx = match &command {
+        Commands::Config { .. } => ctx,
+        Commands::System {
+            action: SystemCommands::Crypto { .. },
+        } => ctx,
+        Commands::Privacy { action } if matches!(**action, PrivacyCommands::Run { .. }) => ctx,
+        _ if command.requires_cli_config_file() => ctx.resolve_connection()?,
+        _ => ctx,
+    };
     match command {
         Commands::AddResource {
             path,
@@ -386,17 +396,23 @@ pub(super) async fn dispatch(
         }
         Commands::Backup {
             to,
+            full,
             include_vectors,
             max_part_size,
             max_download_mbps,
             wait,
         } => {
+            if full {
+                let result = ctx.get_client().backup_full_dump(max_part_size).await?;
+                crate::output::output_success(&result, ctx.output_format, ctx.compact);
+                return Ok(());
+            }
             handlers::handle_backup(
                 to,
-                include_vectors,
+                include_vectors.unwrap_or(false),
                 max_part_size,
                 max_download_mbps,
-                wait,
+                wait.unwrap_or(true),
                 ctx,
             )
             .await
@@ -420,10 +436,25 @@ pub(super) async fn dispatch(
         }
         Commands::Restore {
             file_path,
+            full,
             on_conflict,
             vector_mode,
             wait,
-        } => handlers::handle_restore(file_path, on_conflict, vector_mode, wait, ctx).await,
+        } => {
+            if full {
+                let result = ctx.get_client().restore_full_dump(&file_path).await?;
+                crate::output::output_success(&result, ctx.output_format, ctx.compact);
+                return Ok(());
+            }
+            handlers::handle_restore(
+                file_path,
+                on_conflict,
+                vector_mode,
+                wait.unwrap_or(true),
+                ctx,
+            )
+            .await
+        }
         Commands::Wait => {
             let client = ctx.get_client();
             commands::system::wait(&client, ctx.output_format, ctx.compact).await
@@ -653,11 +684,12 @@ pub(super) async fn dispatch(
                 no_format,
                 no_history,
             };
-            cmd.run().await
+            cmd.run(ctx.config).await
         }
         Commands::Compile {
             command,
             compile_name,
+            idempotency_key,
             from_uris,
             to,
             skill,
@@ -669,6 +701,7 @@ pub(super) async fn dispatch(
                 return commands::compile::run_saved(
                     &client,
                     &compile_name,
+                    idempotency_key.as_deref(),
                     args,
                     ctx.output_format,
                     ctx.compact,
@@ -676,6 +709,24 @@ pub(super) async fn dispatch(
                 .await;
             }
             let (from_uris, to, skill, instruction, args, compile_name) = match command {
+                Some(CompileCommands::Config(action)) => {
+                    return commands::compile::config(
+                        &client,
+                        *action,
+                        ctx.output_format,
+                        ctx.compact,
+                    )
+                    .await;
+                }
+                Some(CompileCommands::Runs(action)) => {
+                    return commands::compile::runs(
+                        &client,
+                        action,
+                        ctx.output_format,
+                        ctx.compact,
+                    )
+                    .await;
+                }
                 Some(CompileCommands::Create {
                     compile_name,
                     from_uris,
@@ -735,6 +786,9 @@ pub(super) async fn dispatch(
             );
 
             // Try to get server version from /health endpoint with a short timeout (3 seconds)
+            let Ok(ctx) = ctx.resolve_connection() else {
+                return Ok(());
+            };
             let client = ctx.get_client_with_timeout(Some(3.0));
             match client.get::<serde_json::Value>("/health", &[]).await {
                 Ok(health) => {

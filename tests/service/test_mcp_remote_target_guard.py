@@ -2,23 +2,27 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
-from openviking.service.mcp_service import MCPService
+from openviking.service.mcp.service import MCPService
 from openviking_cli.exceptions import PermissionDeniedError
 
 
-async def test_session_rejects_a_loopback_mcp_endpoint():
+@pytest.mark.parametrize("validate", [True, False])
+async def test_mcp_rejects_loopback_before_opening_transport(monkeypatch, validate):
     service = MCPService(SimpleNamespace())
-
+    client = Mock(side_effect=AssertionError("Unexpected HTTP client"))
+    monkeypatch.setattr("openviking.service.mcp.service.httpx2.AsyncClient", client)
+    monkeypatch.setattr(
+        "openviking.utils.network_guard._resolve_host_addresses", lambda host: {"127.0.0.1"}
+    )
+    url = "https://mcp.example.test/mcp"
     with pytest.raises(PermissionDeniedError):
-        async with service._session({"url": "http://127.0.0.1:9/mcp"}, {}):
-            pytest.fail("A loopback MCP session must not open")
-
-
-async def test_validate_rejects_a_localhost_mcp_endpoint():
-    service = MCPService(SimpleNamespace())
-
-    with pytest.raises(PermissionDeniedError):
-        await service.validate("local", "http://localhost:9/mcp", {})
+        if validate:
+            await service.validate("weather", url, {})
+        else:
+            async with service._session({"url": url}, {}):
+                pytest.fail("The session must not open")
+    client.assert_not_called()

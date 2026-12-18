@@ -162,6 +162,63 @@ class PathlockedInMemoryVikingFS(InMemoryVikingFS):
         return await super().write_file(uri, content, ctx=ctx, lease_ref=lease_ref)
 
 
+async def test_migrated_events_do_not_persist_current_chatlog(monkeypatch):
+    current_text = "The incident assignment failed."
+    historical_facts = {
+        "records_retrieved": "Avery retrieved eight tagged expense records.",
+        "report_delivered": "Avery delivered the expense report.",
+    }
+    profile_uri = "viking://user/u/memories/profile.md"
+    fs = PathlockedInMemoryVikingFS(
+        {profile_uri: "# Avery\n- " + "\n- ".join(historical_facts.values())}
+    )
+    monkeypatch.setattr("openviking.storage.viking_fs._base._instance", fs)
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_yaml(str(builtin_memory_templates_dir() / "events.yaml"))
+    events = []
+    for name, summary in {**historical_facts, "incident_assignment": current_text}.items():
+        fields: dict = {"event_name": name, "summary": summary, "ranges": "0"}
+        if name in historical_facts:
+            fields["no_conversation_source"] = True
+        events.append(
+            ResolvedOperation(
+                memory_type="events",
+                uris=[f"viking://user/u/memories/events/2026/06/12/{name}.md"],
+                memory_fields=fields,
+            )
+        )
+
+    result = await StreamingMemoryUpdater(registry=registry).submit(
+        MemoryUpdateRequest(
+            ctx=_ctx(),
+            messages=[
+                Message(
+                    id="m1",
+                    role="user",
+                    parts=[TextPart(current_text)],
+                    created_at="2026-06-12T12:00:00+00:00",
+                )
+            ],
+            operations=ResolvedOperations(
+                upsert_operations=events, delete_file_contents=[], errors=[]
+            ),
+        )
+    )
+
+    assert not result.apply_result.errors
+    assert set(result.apply_result.written_uris) == {op.uris[0] for op in events}
+    for op in events[:-1]:
+        written = MemoryFileUtils.read(fs.files[op.uris[0]])
+        assert current_text not in written.content
+        assert written.content.strip() == f"# Summary\n{op.memory_fields['summary']}"
+        assert written.extra_fields["no_conversation_source"] is True
+        assert not written.extra_fields.get("ranges")
+        assert op.memory_fields["ranges"] == "0"
+    current = MemoryFileUtils.read(fs.files[events[-1].uris[0]])
+    assert f"**user**: {current_text}" in current.content
+    assert current.extra_fields["ranges"] == "0"
+
+
 def _canonical_user_uri(uri: str, ctx=None) -> str:
     if not uri.startswith("viking://user/memories/"):
         return uri

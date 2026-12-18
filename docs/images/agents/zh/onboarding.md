@@ -38,7 +38,7 @@
 
 ## 基本规则
 
-- **不打印、不复述 API key。** 安装器把 key 存进本机的 `~/.openviking/ovcli.conf`（更新时会先备份旧文件），这是连接必需的；除此之外，key 不能出现在规则、项目文件、续接消息或永久命令批准里。不要打开、打印或搜索 `ovcli.conf`。需要服务地址和身份时，运行 `ov health` 或调用 OpenViking 的 `health` 工具。
+- **不打印、不复述 API key。** 安装器把 key 存进本机的 `~/.openviking/ovcli.conf`（更新时会先备份旧文件），这是连接必需的；除此之外，key 不能出现在规则、项目文件、续接消息或永久命令批准里。不要打开、打印或搜索 `ovcli.conf`。需要服务地址和身份时，运行 `ov health`。
 - **只做本指南描述的改动。** 安装器会给本机检测到的每个受支持的 Agent 都装上插件，这是预期行为。你自己不要改其他 Agent 的配置，也不要改用户项目里的文件，除非用户明确要求。
 - **用本指南给出的命令。** 不要去 GitHub 读源码另找安装或配置的方法；参数不确定时看命令的 `--help`。安装命令原样运行就好，本机已有 `~/.openviking/ovcli.conf` 也一样：安装器每次写配置前，会先把旧文件备份成 `ovcli.conf.bak.<时间戳>`，再合并写入，命令里没给的字段（例如没带 `--api-key`）沿用原来的值。所以不需要跳过写配置这一步，也不用把脚本下载下来改了再跑。
 - **按事实说话。** 读回的内容必须来自 OpenViking 实际返回的结果。没有用户的真实内容时，不要编示例记忆来演示效果。
@@ -50,7 +50,7 @@
 - **用户说「已重启」，而这段对话里已经走过本指南前面的步骤**：用户退出后恢复了原来的会话。直接跳到[重启之后](#重启之后)，前面的选择都在对话里，不要重问。
 - **新会话里，用户发来一条「从……「重启之后」继续」的消息**：跳到[重启之后](#重启之后)，以消息里写的结果为准。
 - **用户只说了「已重启」，但这段对话里没有前面的接入过程**（例如 `codex resume --last` 回到了别的会话，或者他开了新会话）：同样跳到[重启之后](#重启之后)，在第 2 步先问清导入和协作约定做到了哪一步，缺的逐个补上。
-- **OpenViking 在这段对话之前就已安装**（能看到 `<openviking-context>` 块，或者有 `health` 等 OpenViking 工具）：先用 `ov health` 或 `health` 工具查连接，记下返回的用户名，告诉用户连的是哪个服务、哪个用户，问他沿用还是更换。
+- **OpenViking 在这段对话之前就已安装**（能看到 `<openviking-context>` 块，或者有 `list` 等 OpenViking 工具）：先用 `ov health` 查连接，记下返回的用户名，告诉用户连的是哪个服务、哪个用户，问他沿用还是更换。
   - 沿用：做步骤 2 到 4，然后直接进入[重启之后](#重启之后)。不需要重启。
   - 更换：插件正在保存这段对话，所以不要让用户把新 key 发到这里。请他在自己的终端里运行控制台给的安装命令（或下面那条），再开一个新会话，请 Agent 按 https://docs.openviking.net/agents/zh/onboarding.md 继续。如果控制台有一键提示词，也可以使用。旧配置会被备份，云端数据不会被清空。
 - **用户选择了 BytePlus，但还没有连接**：请让用户在自己的终端按照 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup#连接-agent) 操作，并勾选 CLI。不要让用户把 API Key 发到聊天中。用户确认安装完成且连接正常后，从步骤 1 开始。
@@ -332,7 +332,7 @@ ov add-resource ./docs/design.md --parent-auto-create viking://user/<user_id>/re
 
 **你来做**
 
-1. **确认插件在运行。** 当前对话里有 `<openviking-context>` 块，或者 OpenViking 工具可用。调用 `health` 工具（名字可能带前缀，例如 `mcp__openviking__health`、`openviking_health`）。都没有时，见故障排查的「重启后没有召回」。有注入块才说明自动召回在运行；没有相关记忆，可能只是库里还没有相关内容。Codex：再只读查看一次 `~/.codex/config.toml`，OpenViking 的 `[hooks.state]` 小节里没有 `trusted_hash` 时，提醒他再信任一次（做法同步骤 2）。不要修改这个文件。
+1. **确认插件在运行。** 查看当前对话里是否有 `<openviking-context>` 块或 OpenViking 工具。若工具可用，调用只读工具 `list` 验证连接（名字可能带前缀，例如 `mcp__openviking__list`、`openviking_list`）。两者都没有时，见故障排查的「重启后没有召回」。有注入块才说明自动召回在运行；没有相关记忆，可能只是库里还没有相关内容。Codex：再只读查看一次 `~/.codex/config.toml`，OpenViking 的 `[hooks.state]` 小节里没有 `trusted_hash` 时，提醒他再信任一次（做法同步骤 2）。不要修改这个文件。
 2. **补上缺的选择。** 从这段对话或续接消息里确认导入和协作约定是否已经做完。缺了就补做那一步，做过的不要重问。
 3. **取回背景。** 先用注入的上下文；不够再用 `search`（`mode="context"`）查，必要时 `read` 原文。记忆还在整理时，可以用 `read` 读导入的原对话（`viking://user/<user_id>/sessions/<会话 id>/history/archive_001/messages.jsonl`），但要说明这是读的原记录。
 

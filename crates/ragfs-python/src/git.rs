@@ -311,9 +311,9 @@ fn classify_git_error(e: &ragfs::git::GitError) -> GitErrorMapping {
 
     match e {
         GitError::CommitNotFound(_) => GitErrorMapping::PythonException("AGFSNotFoundError"),
-        GitError::InvalidCommitId(_) | GitError::CommitIsRefTip { .. } => {
-            GitErrorMapping::PythonException("AGFSInvalidOperationError")
-        }
+        GitError::InvalidCommitId(_) => GitErrorMapping::PythonException("AGFSInvalidOperationError"),
+        // A ref tip becomes deletable once a newer commit moves the ref.
+        GitError::CommitIsRefTip { .. } => GitErrorMapping::PythonException("AGFSRefTipError"),
         GitError::OverlayConflict | GitError::CommitIndexUnavailable { .. } => {
             GitErrorMapping::PythonException("GitConcurrentCommitError")
         }
@@ -1052,6 +1052,18 @@ mod tests {
             );
             assert!(err.to_string().to_lowercase().contains("concurrent"));
         });
+    }
+
+    #[test]
+    fn map_git_error_commit_is_ref_tip() {
+        let err = GitError::CommitIsRefTip {
+            oid: gix_hash::ObjectId::null(gix_hash::Kind::Sha1),
+            ref_name: "refs/heads/main".into(),
+        };
+        assert!(matches!(
+            classify_git_error(&err),
+            GitErrorMapping::PythonException("AGFSRefTipError")
+        ));
     }
 
     /// `RestoreWritebackPartial` must round-trip through `map_git_error`

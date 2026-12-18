@@ -125,6 +125,7 @@ async fn grep_stream(
     };
     let mut collector = GrepLineCollector::new(
         rel_file.to_string(),
+        file_size,
         before_context,
         after_context,
         remaining_limit,
@@ -2099,6 +2100,7 @@ mod tests {
             vec!["one", "two"]
         );
         assert_eq!(reader.reads, 3);
+        assert_eq!(matches[0].size, data.len() as u64);
     }
 
     #[tokio::test]

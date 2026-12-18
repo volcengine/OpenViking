@@ -910,6 +910,11 @@ describe("OpenVikingClient", () => {
         uri: "viking://resources/docs",
         include_vectors: true,
       });
+      fetcher.mockResolvedValueOnce(new Response("backup"));
+      await client.backupOVPack(output);
+      expect(JSON.parse(String(fetcher.mock.lastCall?.[1]?.body))).toEqual({
+        include_vectors: false,
+      });
 
       // Multi-part bundle export + auto-detected bundle import.
       const bundleDir = join(directory, "docs-bundle");

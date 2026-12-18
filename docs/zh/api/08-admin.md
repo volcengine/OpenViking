@@ -429,7 +429,7 @@ Registry；无关类型变更不会触发拆批。不同 Schema 分开合并、�
 服务器将完整 `content_template` 字符串与自己加载的部署默认值比较；完全相同时，
 沿用原部署渲染器及其过滤器、helper，不采信客户端或持久化文件中的“可信”标记。
 因此，仅改 description、空 PUT、正文未变的 GET `effective` → PUT 都不要求迁移默认正文。
-账户覆盖仍可显示 `status=custom`，但正文走继承路径。内置 Events YAML 及其原有日期表达式不变。
+账户覆盖仍可显示 `status=custom`，但正文走继承路径。
 
 比较是精确字符串比较，包含空白字符；修改过的正文即使以默认模板为基础，也必须通过受限校验。
 部署默认值后续变更时，下次抽取加载会重新比较，旧账户文件不会永久保留信任。
@@ -443,7 +443,10 @@ Events 的默认 embedding 模板引用正文，因此正文变化也可能影�
 
 | 类型 | 正文中可引用的字段 |
 | --- | --- |
-| events | event_name、goal、summary、ranges |
+| events | event_name、goal、summary、ranges、no_conversation_source |
+
+若事件从用户自己的现有档案迁出，且当前对话没有支持该事件的证据，`no_conversation_source` 为 true。
+此时 `ranges` 为空，内置模板只渲染摘要。
 
 `language` 属于说明模板的变量，不属于上述正文变量。
 正文不要引用其他 Account/User、请求上下文或任意 Python 对象。
@@ -974,7 +977,7 @@ Account 路由，ROOT 代表某个 Account 执行业务时也遵守这一规则�
 
 ROOT 可读写任意 User 的配置，ADMIN 可读写所属 account 内非 GLOBAL User 的配置，
 USER 仅可读写自己的配置：URL 中的 `account_id` 和 `user_id` 必须同时匹配认证身份。
-User 配置接口支持 `add_targets`、`memory_policy`、`ttl` 和 `privacy`。顶层统一的 `memory_types` 控制允许抽取的记忆类型。
+User 配置接口支持 `add_targets`、`memory_policy` 和 `privacy`。顶层统一的 `memory_types` 控制允许抽取的记忆类型。
 用户记忆根据每条 Message 的 `peer_id` 自动写入 Self 或 Peer；Agent 记忆始终只写入
 Self。
 
@@ -1022,7 +1025,6 @@ PATCH /api/v1/user-settings/add-locations
 DELETE /api/v1/user-settings/add-locations
 ```
 
-`ttl` 仍返回用户显式设置的值，不在此接口补全其他层级的 TTL。
 
 `privacy` 在 GET/PATCH 响应中返回生效配置：
 
@@ -1350,7 +1352,7 @@ ov --sudo admin list-accounts --limit 50 --page 2
 
 **代码入口：**
 - `openviking/server/routers/admin.py:delete_account` - HTTP 路由
-- `openviking/service/deletion.py:DeletionService.delete` - 核心实现
+- `openviking/service/deletion/service.py:DeletionService.delete` - 核心实现
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_delete_account` - Python SDK
 
 #### 2. 接口和参数说明
@@ -1607,7 +1609,7 @@ ov admin register-user acme bob-private --role user \
 - ADMIN 和 USER 只能列出自己所属 account 中的用户。
 - ROOT 可通过 `api_key` 获取全部已存储的明文密钥。ADMIN 获取自身明文及他人的打码 `key_prefix`；GLOBAL 身份的凭据只由 ROOT 可见，ADMIN 只能看到 `api_key_available`，不返回 `api_key` 或 `key_prefix`。使用个人 API Key 认证的 USER 仅获取自身已存储密钥，其他行不包含 `api_key` 或 `key_prefix`。OAuth 等其他认证方式不授予 USER 查看已存储凭据的权限。自身匹配是严格匹配：列表 account、行内 user ID 以及三段式 key 内嵌的 account/user 段必须全部等于调用方认证身份；不匹配的 key 对 ADMIN 打码，对 USER 隐藏。
 - ADMIN 打码保留密钥前两段和 secret 的最后 4 个字符，secret 中其余每个字符均替换为 `*`；secret 不超过 4 个字符或密钥格式无效时完全隐藏。仅存哈希的凭据无法恢复明文，其已有前缀仅 ROOT/ADMIN 及凭据所属 USER 可见。
-- 打码在服务端执行，同时覆盖 HTTP 和 MCP 的 `list_users(include_credentials=true)`，因此 CLI/SDK 的 JSON 输出也受保护。客户端只能将 `key_prefix` 用于展示，切换身份时需要另行提供可用密钥。
+- 打码在服务端执行，覆盖 HTTP 接口 `list_users(include_credentials=true)`，因此 CLI/SDK 的 JSON 输出也受保护。客户端只能将 `key_prefix` 用于展示，切换身份时需要另行提供可用密钥。
 - `ov admin list-users` 默认还会在 CLI 侧对明文 `api_key` 行使用相同格式打码，table 和 JSON 输出保持一致，并在 stderr 打印提示。传入 `--reveal-api-keys` 可输出明文：ROOT 会显示全部密钥，ADMIN/USER 仍只能看到自身密钥；其他行对 ADMIN 打码，对 USER 完全隐藏密钥和前缀。该 flag 只影响 CLI 渲染，不改变服务端响应。table 输出会把服务端的 `api_key`（明文或 CLI 打码值）与 `key_prefix` 合并为同一个 `api_key` 列；JSON 输出保留服务端的字段名。
 - 创建用户与重置密钥仍会向 ROOT 或 ADMIN 返回新密钥；USER 使用个人 API Key 认证时可以重新生成自身密钥。
 - 在 `trusted` 模式下，响应中不会包含 `api_key` 或 `key_prefix` 字段
@@ -1717,7 +1719,7 @@ ov admin list-users acme --limit 50 --page 2
 
 **代码入口：**
 - `openviking/server/routers/admin.py:remove_user` - HTTP 路由
-- `openviking/service/deletion.py:DeletionService.delete` - 核心实现
+- `openviking/service/deletion/service.py:DeletionService.delete` - 核心实现
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_remove_user` - Python SDK
 
 #### 2. 接口和参数说明

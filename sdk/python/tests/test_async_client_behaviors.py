@@ -753,6 +753,12 @@ async def test_import_ovpack_uploads_local_file_even_when_url_is_localhost(tmp_p
             "temp_file_id": "upload_pack.ovpack",
         },
     )
+    await client.restore_ovpack(str(pack_file), on_conflict="skip", vector_mode="auto")
+    assert fake_http.post.call_args.kwargs["json"] == {
+        "on_conflict": "skip",
+        "vector_mode": "auto",
+        "temp_file_id": "upload_pack.ovpack",
+    }
 
     # Multi-part bundle directory auto-detects manifest.json and uploads manifest + all parts.
     bundle_dir = tmp_path / "demo-bundle"
@@ -1145,6 +1151,7 @@ async def test_export_and_backup_ovpack_append_default_suffixes(tmp_path):
     assert Path(export_path).read_bytes() == b"exported"
     assert backup_path.endswith("backup-dir.ovpack")
     assert Path(backup_path).read_bytes() == b"backup"
+    assert fake_http.post.call_args.kwargs["json"] == {"include_vectors": False}
 
 
 @pytest.mark.asyncio

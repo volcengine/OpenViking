@@ -91,7 +91,7 @@ The `find()` method runs one global vector similarity search in QUICK mode for s
 | args | object | No | null | Optional Item score aggregation, e.g. `{"aggregation":"sum"}`. Defaults to `max`. |
 | events_time_decay_protection | str \| null | No | null | Omit or pass `null` to disable decay. Pass `"0"` to decay immediately, or a duration such as `"7d"` to preserve the original score during that period and decay afterward. Supports non-negative integer `Xm`/`Xh`/`Xd` |
 | context_type | str \| List[str] | No | None | Limit results to one or more `ContextType` values: `memory`, `resource`, or `skill` |
-| tags | List[str] | No | None | Explicit retrieval tags in strict `k=v` form. Multiple tags are combined with AND; a result must contain every requested tag |
+| tags | List[str] | No | None | Explicit retrieval tags in `key=value` form. Input case is preserved. Multiple tags are combined with AND |
 | limit | int | No | 10 | Maximum returned results |
 | node_limit | int | No | None | Optional HTTP alias; overrides `limit` when provided |
 | score_threshold | float | No | None | Minimum relevance score threshold |
@@ -136,6 +136,7 @@ class MatchedContext:
     context_type: ContextType        # "resource", "memory", or "skill"
     level: int                       # Tier (0=L0, 1=L1, 2=L2)
     abstract: str                    # L0 content
+    size: Optional[int]              # Matched file size in bytes; unknown is null
     overview: Optional[str]          # L1 overview (optional for non-leaf nodes)
     category: str                    # Category
     score: float                     # Relevance score; scale depends on the retrieval pipeline
@@ -146,6 +147,8 @@ class MatchedContext:
 ```
 
 `score` is not universally bounded to `[0, 1]`: its scale depends on the backend, metric and postprocessing. See [observer.vikingdb](18-observer.md#observer-vikingdb) for the runtime metric, pure-dense scale and its scope.
+
+List-mode `find`/`search` return `size` from indexed `description` metadata (`{"file_info":{"size":123}}`), without reading files during retrieval. Sizes consistently use storage `stat.size`, including encryption overhead when encryption is enabled. L0/L1 sizes refer to the corresponding `.abstract.md`/`.overview.md`; Item roots return `null`. Legacy or invalid metadata returns `null`; zero is a valid size. Reindex reuses stat sizes from the scanned inventory, falling back to stat when unavailable, to fill in missing sizes or correct mismatches for unchanged content. These repairs update metadata without recomputing vectors. Retrieval tags remain independent.
 
 #### 3. Usage Examples
 
@@ -215,7 +218,7 @@ curl -X POST http://localhost:1933/api/v1/search/find \
     }'
 ```
 
-Tags must use strict `k=v` strings. When multiple tags are provided, `find()` requires all of them; the example above only returns contexts whose explicit retrieval tags contain both `env=prod` and `team=search`.
+Tags use `key=value` strings. Case is preserved. When multiple tags are provided, `find()` requires all of them; the example above only returns contexts whose explicit retrieval tags contain both `env=prod` and `team=search`.
 
 Legacy invalid stored tags are discarded when a full index record is written or an explicit tag field is updated. Reads filter invalid tags without changing storage. To repair a known affected file or directory without re-embedding or replacing its valid tags, call `POST /api/v1/content/set_tags` with `{"uri": "<affected-uri>", "tags": [], "mode": "append"}`. For directories, add `"recursive": true` only when descendants should also be repaired. Bare values such as `default` are removed, not assigned an inferred key.
 
@@ -440,7 +443,7 @@ Semantic retrieval with optional session-aware query planning.
 | events_time_decay_protection | str \| null | No | null | Omit or pass `null` to disable decay. Pass `"0"` to decay immediately, or a duration such as `"7d"` to preserve the original score during that period and decay afterward. Supports non-negative integer `Xm`/`Xh`/`Xd` |
 | args | Dict | No | null | Item aggregation (`max` or `sum`) or advanced engine options for `search_type="keywords"` in `mode="list"`. Supported keys: `bm25_k1` (float > 0), `bm25_b` (float in `[0, 1]`), `post_process_input_limit` (int from the effective `limit`/`node_limit` up to `2000000`). Unknown keys are rejected |
 | context_type | str \| List[str] | No | None | Limit results to one or more `ContextType` values: `memory`, `resource`, or `skill` |
-| tags | List[str] | No | None | Explicit retrieval tags in strict `k=v` form. Multiple tags are combined with AND; a result must contain every requested tag |
+| tags | List[str] | No | None | Explicit retrieval tags in `key=value` form. Input case is preserved. Multiple tags are combined with AND |
 | limit | int | No | 10 | Ordinary list retrieval: maximum per planned query, so the total may exceed it. Item mode: maximum total Items before classification |
 | node_limit | int | No | None | Optional HTTP alias; overrides `limit` when provided |
 | score_threshold | float | No | None | Minimum relevance score threshold |
@@ -885,6 +888,10 @@ Search content by pattern (regex).
 
 The `grep()` method performs regex pattern matching search in the file system, used to find files and content lines containing specific patterns. Unlike semantic search, grep is exact pattern matching.
 
+Each match includes `size` by default: the complete file content size in bytes, not the matched line length or the number of bytes scanned. Encrypted files use the decrypted size, calculated before content filtering. Matches from the same file carry the same size. Unavailable sizes are `null`; older servers may omit the field. An unknown size must not be treated as an empty file.
+
+The HTTP API, Python/TypeScript/Go SDKs, and CLI JSON output preserve this field. CLI table output displays `size: 16384 bytes`; MCP displays `(size=16384 bytes)` once per file heading. Unknown sizes are omitted from text output. Agents can use this information to choose full reads or partial reads with the line-based `offset`/`limit` arguments to `read`. Bytes are not tokens, and partial reads do not necessarily reduce storage I/O.
+
 **Processing Pipeline**:
 1. Traverse file system starting from specified URI
 2. Perform regex matching on each file content
@@ -973,6 +980,7 @@ results = client.grep(
 print(f"Found {results['count']} matches")
 for match in results['matches']:
     print(f"  {match['uri']}:{match['line']}")
+    print(f"    file size (bytes): {match.get('size')}")
     print(f"    {match['content']}")
 ```
 
@@ -1039,6 +1047,7 @@ For HTTP `POST /api/v1/search/grep`, set `include_tags: true` to include tags wi
       {
         "uri": "viking://resources/docs/auth.md",
         "line": 15,
+        "size": 16384,
         "content": "User authentication is handled by...",
         "before_context": [
           {

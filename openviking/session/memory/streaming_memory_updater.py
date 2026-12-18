@@ -25,7 +25,7 @@ from openviking.message import Message
 from openviking.observability.log_safety import short_hash
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.session.memory.dataclass import (
     MemoryFile,
     MemoryOperationSkipCode,

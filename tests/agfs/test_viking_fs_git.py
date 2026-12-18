@@ -22,8 +22,8 @@ from openviking.pyagfs.exceptions import (
     AGFSNotSupportedError,
 )
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_work_index import get_task_context
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.work_index import get_task_context
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
@@ -383,6 +383,20 @@ async def test_account_isolation_show_misses_other_account(vfs):
         await vfs.show("main", ctx=ctx_b)
 
 
+@pytest.mark.asyncio
+async def test_remove_account_drops_only_its_snapshot_storage(vfs):
+    ctx_a, ctx_b = _make_ctx(account="acct_rm_a"), _make_ctx(account="acct_rm_b")
+    for ctx, name in ((ctx_a, "a"), (ctx_b, "b")):
+        await vfs.write_file(f"viking://resources/{name}.md", name.encode(), ctx=ctx)
+        await vfs.commit(message="m", paths=[f"viking://resources/{name}.md"], ctx=ctx)
+
+    await vfs._async_agfs.run("git_remove_account", account="acct_rm_a")
+
+    with pytest.raises(AGFSNotFoundError):
+        await vfs.show("main", ctx=ctx_a)
+    await vfs.show("main", ctx=ctx_b)
+
+
 # =========================================================================
 # 7. Double-encryption end-to-end (the §3.1 invariant)
 # =========================================================================
@@ -573,10 +587,10 @@ class _SpyExecutor:
 
 
 def _patch_reindex_executor(monkeypatch, spy):
-    monkeypatch.setattr("openviking.service.reindex_executor.ReindexExecutor", lambda: spy)
+    monkeypatch.setattr("openviking.service.search.reindex.ReindexExecutor", lambda: spy)
 
 
-class _MemTaskStore(PersistentTaskStore):
+class _MemTaskStore(FileTaskWorkStore):
     def __init__(self, *, fail_creates: int = 0):
         super().__init__(_FakeAgfs())
         self.fail_creates = fail_creates
@@ -599,7 +613,7 @@ async def restore_reindex_queue(vfs, monkeypatch):
     manager = QueueManager(agfs=vfs.agfs)
     queue = manager.get_queue("Reindex", ReindexProcessor(vfs), allow_create=True)
     service = SimpleNamespace(viking_fs=vfs, _vlm_resolver=None, _vector_config_resolver=None)
-    monkeypatch.setattr("openviking.service.reindex_executor.get_service", lambda: service)
+    monkeypatch.setattr("openviking.service.search.reindex.get_service", lambda: service)
     monkeypatch.setattr("openviking.server.dependencies.get_service", lambda: service)
     monkeypatch.setattr("openviking.storage.queuefs.get_queue_manager", lambda: manager)
 
@@ -689,8 +703,8 @@ async def test_restore_returns_pollable_task_id(vfs, monkeypatch, restore_reinde
     """An applied restore with vector side-effects returns a ``task_id`` that
     can be polled without leaving an orphaned admin reindex task.
     """
-    from openviking.service.reindex_executor import ReindexExecutor
-    from openviking.service.task_tracker import (
+    from openviking.service.search.reindex import ReindexExecutor
+    from openviking.service.task.tracker import (
         TaskTracker,
         get_task_tracker,
         set_task_tracker,
@@ -768,8 +782,8 @@ async def test_restore_task_registration_failure_falls_back_to_file_reindex(
     monkeypatch,
     restore_reindex_queue,
 ):
-    from openviking.service.reindex_executor import ReindexExecutor
-    from openviking.service.task_tracker import TaskStatus, TaskTracker, set_task_tracker
+    from openviking.service.search.reindex import ReindexExecutor
+    from openviking.service.task.tracker import TaskStatus, TaskTracker, set_task_tracker
 
     ctx = _make_ctx(account="acct_task_fallback")
     restored_contents = []
@@ -1157,3 +1171,83 @@ async def test_delete_delegates_gc_to_expiry(delete_vfs, delete_plan):
 
     assert binding.await_args.kwargs["external_gc"] is True
     reporter.assert_awaited_once_with(ctx.account_id, preview["reclaim_after"])
+
+
+@pytest.mark.asyncio
+class TestDeleteSnapshotsRealGit:
+    async def test_delete_non_tip_commit(self, vfs):
+        ctx = _make_ctx(account="acct_delete_real")
+        target = "viking://resources/proj/a.md"
+        await vfs.write_file(target, b"v1", ctx=ctx)
+        first = await vfs.commit(message="first", paths=[target], ctx=ctx)
+        await vfs.write_file(target, b"v2", ctx=ctx)
+        second = await vfs.commit(message="second", paths=[target], ctx=ctx)
+
+        result = await vfs.delete_snapshots(
+            commit_ids=[first["commit_oid"]], ctx=ctx
+        )
+
+        assert result["deleted"] == [first["commit_oid"]]
+        with pytest.raises(AGFSNotFoundError):
+            await vfs.show(first["commit_oid"], ctx=ctx)
+        head = await vfs.show("main", ctx=ctx)
+        assert head["oid"] == second["commit_oid"]
+
+    async def test_delete_ref_tip_is_rejected(self, vfs):
+        ctx = _make_ctx(account="acct_delete_tip")
+        target = "viking://resources/proj/a.md"
+        await vfs.write_file(target, b"v1", ctx=ctx)
+        tip = await vfs.commit(message="tip", paths=[target], ctx=ctx)
+
+        with pytest.raises(AGFSInvalidOperationError):
+            await vfs.delete_snapshots(
+                commit_ids=[tip["commit_oid"]], dry_run=True, ctx=ctx
+            )
+
+    async def test_cleanup_only_reclaims_own_compile_commits(self, vfs):
+        from openviking.service.compile.snapshot_cleanup import CompileSnapshotCleanup
+
+        ctx = _make_ctx(account="acct_cleanup_owned")
+        path = "viking://resources/proj/a.md"
+        await vfs.write_file(path, b"manual", ctx=ctx)
+        manual = await vfs.commit(message="manual version", paths=[path], ctx=ctx)
+        await vfs.write_file(path, b"compiled", ctx=ctx)
+        task_id = "cmp_" + "a" * 32
+        compiled = await vfs.commit(
+            message=f"compile {task_id} finish", paths=[path], ctx=ctx
+        )
+        await vfs.write_file(path, b"later", ctx=ctx)
+        await vfs.commit(message="later", paths=[path], ctx=ctx)
+        run = {
+            "task_id": task_id,
+            "meta": {
+                "start_snapshot": manual["commit_oid"],
+                "finish_snapshot": compiled["commit_oid"],
+                "base_snapshot": manual["commit_oid"],
+            },
+        }
+        assert await CompileSnapshotCleanup(None, vfs).delete_run_snapshots(
+            "acct_cleanup_owned", "user1", run, set()
+        )
+        with pytest.raises(AGFSNotFoundError):
+            await vfs.show(compiled["commit_oid"], ctx=ctx)
+        assert (await vfs.show(manual["commit_oid"], ctx=ctx))["oid"] == manual["commit_oid"]
+
+    async def test_delete_skill_path_is_rejected(self, vfs):
+        from openviking_cli.exceptions import InvalidArgumentError
+
+        ctx = _make_ctx(account="acct_delete_skill")
+        skill_path = "viking://user/user1/skills/demo/SKILL.md"
+        await vfs.write_file(skill_path, b"skill", ctx=ctx)
+        skill = await vfs.commit(message="skill", paths=[skill_path], ctx=ctx)
+        later_path = "viking://resources/proj/b.md"
+        await vfs.write_file(later_path, b"later", ctx=ctx)
+        await vfs.commit(message="later", paths=[later_path], ctx=ctx)
+
+        with pytest.raises(
+            InvalidArgumentError,
+            match="Generic snapshot delete cannot modify Skills",
+        ):
+            await vfs.delete_snapshots(
+                commit_ids=[skill["commit_oid"]], dry_run=True, ctx=ctx
+            )
