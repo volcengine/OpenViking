@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0
 from __future__ import annotations
 
+import asyncio
+import time
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -27,15 +29,18 @@ from openviking_cli.utils.config.agfs_config import AGFSConfig
 class FakeAsyncAGFS:
     """Small stateful backend covering read, mutation, and snapshot calls."""
 
-    def __init__(self) -> None:
+    def __init__(self, read_delay_seconds: float = 0.0) -> None:
         self.files: dict[str, bytes] = {}
         self.dirs: set[str] = set()
         self.read_calls = 0
         self.stat_calls = 0
         self.timestamp_version = 1
+        self.read_delay_seconds = read_delay_seconds
 
     async def read(self, path: str, *args, **kwargs) -> bytes:
         self.read_calls += 1
+        if self.read_delay_seconds:
+            await asyncio.sleep(self.read_delay_seconds)
         if path not in self.files:
             raise AGFSNotFoundError(path)
         return self.files[path]
@@ -123,6 +128,7 @@ def _make_fs(
     enabled: bool = True,
     max_entries: int = 8,
     max_entry_bytes: int = 256 * 1024,
+    read_delay_seconds: float = 0.0,
 ) -> tuple[VikingFS, FakeAsyncAGFS]:
     fs = VikingFS(
         agfs=object(),
@@ -133,7 +139,7 @@ def _make_fs(
             max_entry_bytes=max_entry_bytes,
         ),
     )
-    fake = FakeAsyncAGFS()
+    fake = FakeAsyncAGFS(read_delay_seconds=read_delay_seconds)
     fs._async_agfs = fake
     return fs, fake
 
@@ -235,6 +241,62 @@ async def test_explicit_cache_hits_after_authorization(monkeypatch):
     assert fake.read_calls == 1
     assert fs._read_cache.hits == 1
     assert ensure_access.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_end_to_end_read_cache_saves_repeated_backend_latency(monkeypatch):
+    """Public read_file path: measure storage I/O saved by the opt-in cache.
+
+    Each ``FakeAsyncAGFS.read()`` sleeps for a fixed synthetic round-trip so the
+    wall-clock comparison models real backend latency instead of local CPU noise.
+    Every read still goes through URI resolution, authorization, cache lookup,
+    and (on miss) backend fetch via the public ``VikingFS.read_file`` API.
+    """
+    reads = 10
+    backend_delay_s = 0.02
+    uri = "viking://resources/hot-guide.md"
+    payload = ("OpenViking content cache end-to-end benchmark. " * 100).strip()
+
+    disabled_fs, disabled_backend = _make_fs(enabled=False, read_delay_seconds=backend_delay_s)
+    enabled_fs, enabled_backend = _make_fs(enabled=True, read_delay_seconds=backend_delay_s)
+    for fs, backend in ((disabled_fs, disabled_backend), (enabled_fs, enabled_backend)):
+        backend.files[_path(fs, uri)] = payload.encode("utf-8")
+        monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    ctx = _ctx()
+    start = time.perf_counter()
+    for _ in range(reads):
+        assert await disabled_fs.read_file(uri, ctx=ctx) == payload
+    disabled_elapsed = time.perf_counter() - start
+
+    start = time.perf_counter()
+    for _ in range(reads):
+        assert await enabled_fs.read_file(uri, ctx=ctx) == payload
+    enabled_elapsed = time.perf_counter() - start
+
+    saved_elapsed = disabled_elapsed - enabled_elapsed
+    reduction = saved_elapsed / disabled_elapsed if disabled_elapsed else 0.0
+    speedup = disabled_elapsed / enabled_elapsed if enabled_elapsed else float("inf")
+    print(
+        "\n[perf] content_cache end-to-end read_file: "
+        f"reads={reads}, configured_backend_sleep={backend_delay_s * 1000:.0f} ms/read, "
+        f"cache_off={disabled_elapsed * 1000:.1f} ms "
+        f"({disabled_backend.read_calls} backend reads, "
+        f"{disabled_elapsed * 1000 / reads:.1f} ms/read), "
+        f"cache_on={enabled_elapsed * 1000:.1f} ms "
+        f"({enabled_backend.read_calls} backend read, "
+        f"{enabled_fs._read_cache.hits} cache hits, "
+        f"{enabled_elapsed * 1000 / reads:.1f} ms/read), "
+        f"saved={saved_elapsed * 1000:.1f} ms ({reduction:.1%}), "
+        f"speedup={speedup:.2f}x"
+    )
+
+    assert disabled_backend.read_calls == reads
+    assert enabled_backend.read_calls == 1
+    assert enabled_fs._read_cache.hits == reads - 1
+    assert disabled_backend.stat_calls == 0
+    assert enabled_backend.stat_calls == 0
+    assert enabled_elapsed < disabled_elapsed * 0.5
 
 
 @pytest.mark.asyncio
