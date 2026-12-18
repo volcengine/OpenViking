@@ -1412,7 +1412,7 @@ Commit a session. Message archiving (Phase 1) completes before the response retu
 The former standalone session `extract` endpoint has been removed. Use `commit` for memory extraction. This archives messages according to the retention policy; use the returned `task_id` to check the background extraction result. An `accepted` response does not mean extraction is complete.
 
 **Two-Phase Commit Flow:**
-- **Phase 1 (Synchronous)**: Split messages according to the retention policy, persist the archive and recovery records, enqueue Phase 2, and write retained messages back to the live session
+- **Phase 1 (Synchronous)**: Split messages according to the retention policy, persist the archive and recovery records, enqueue Phase 2, and write retained messages back to the live session. If a write to the session root's `.abstract.md` or `.overview.md` fails during an archived commit, that preview may be missing or stale while the raw archive and retained messages are published as usual.
 - **Phase 2 (Asynchronous)**: Extract long-term memories; generate WM/checkpoint summaries only when the effective WM policy is enabled (default: disabled)
 
 **Notes:**

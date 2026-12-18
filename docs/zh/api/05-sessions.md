@@ -1409,7 +1409,7 @@ ov add-memory '[{"role":"user","content":"Hello"},{"role":"assistant","content":
 原独立 session `extract` 接口已移除，记忆提取统一使用 `commit`。迁移后消息会按保留策略归档；请通过返回的 `task_id` 查询后台提取结果，不能将 `accepted` 当作提取完成。
 
 **两阶段提交流程**：
-- **Phase 1（同步）**: 按保留策略拆分消息，写入归档和恢复记录，入队 Phase 2，并将保留消息写回 live session
+- **Phase 1（同步）**: 按保留策略拆分消息，写入归档和恢复记录，入队 Phase 2，并将保留消息写回 live session。产生归档的提交中，若会话根目录的 `.abstract.md` 或 `.overview.md` 写入失败，对应预览可能缺失或暂未刷新，归档原文和保留消息仍按正常流程发布。
 - **Phase 2（异步）**: 生成摘要（L0/L1），提取长期记忆并更新关系
 
 **注意事项**：
