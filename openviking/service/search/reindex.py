@@ -30,7 +30,6 @@ from openviking.core.namespace import (
     uri_parts,
 )
 from openviking.core.namespace_policy import namespace_policy_for_uri
-from openviking.metrics.datasources.vikingdb import VikingDBEventDataSource
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.service.task.domain import TaskPatch, task_failure_to_error
@@ -78,6 +77,15 @@ _MEMORY_NON_SOURCE_FILENAMES = ABSTRACT_OVERVIEW_FILENAMES | {
     ".relations.json",
     ".ovgitignore",
 }
+_REINDEX_INVENTORY_OUTPUT_FIELDS = [
+    "abstract",
+    "context_type",
+    "owner_user_id",
+    "name",
+    "description",
+    "tags",
+    "search_tags",
+]
 
 
 # Trailing markers VikingFS appends when a directory has no generated .abstract.md/.overview.md
@@ -1758,6 +1766,28 @@ class ReindexExecutor:
         else:
             file_uris = [uri]
 
+        expected_levels: dict[str, set[int]] = {}
+        if root_is_dir:
+            if not recursive:
+                expected_levels[uri] = {0, 1}
+            else:
+                expected_levels = {directory_uri: set() for directory_uri in directory_uris}
+                for entry in entries:
+                    entry_uri = str(entry.get("uri") or "")
+                    if not entry_uri:
+                        continue
+                    name = entry_uri.rsplit("/", 1)[-1]
+                    parent = entry_uri.rsplit("/", 1)[0] if "/" in entry_uri else entry_uri
+                    if name == ".abstract.md" and parent in expected_levels:
+                        expected_levels[parent].add(0)
+                    elif name == ".overview.md" and parent in expected_levels:
+                        expected_levels[parent].add(1)
+                expected_levels = {key: levels for key, levels in expected_levels.items() if levels}
+            for file_uri in file_uris:
+                expected_levels[file_uri] = {2}
+        else:
+            expected_levels[uri] = {2}
+
         # Read the complete V inventory before mutating any directory or file so a
         # rate-limited or failed vector read never leaves partial directory writes.
         if vector_inventory is None:
@@ -1769,9 +1799,26 @@ class ReindexExecutor:
                 ctx=self._content_owner_ctx(uri, ctx),
                 recursive=root_is_dir and recursive,
                 include_virtual_chunks=not root_is_dir,
+                expected_levels=expected_levels,
             )
         else:
             inventory = dict(vector_inventory)
+            if len(inventory) >= 100:
+                service = get_service()
+                recover = getattr(
+                    getattr(service, "vikingdb_manager", None),
+                    "recover_missing_inventory_uris",
+                    None,
+                )
+                if callable(recover):
+                    recovered = await recover(
+                        inventory,
+                        expected_levels,
+                        ctx=self._content_owner_ctx(uri, ctx),
+                        output_fields=_REINDEX_INVENTORY_OUTPUT_FIELDS,
+                    )
+                    for record_id, record in recovered.items():
+                        inventory.setdefault(record_id, record)
 
         if not root_is_dir:
             for chunk_uri in sorted(
@@ -2002,60 +2049,20 @@ class ReindexExecutor:
         recursive: bool,
         include_direct_children: bool = False,
         include_virtual_chunks: bool = False,
+        expected_levels: Optional[Mapping[str, set[int]]] = None,
     ) -> dict[str, dict[str, Any]]:
-        retry_delays = (0.0, 0.25, 1.0)
-        for attempt, delay in enumerate(retry_delays, start=1):
-            if delay:
-                await asyncio.sleep(delay)
-            try:
-                kwargs = {"include_direct_children": True} if include_direct_children else {}
-                if include_virtual_chunks:
-                    kwargs["include_virtual_chunks"] = True
-                return await vikingdb.get_reindex_inventory_under_uri(
-                    uri,
-                    ctx=ctx,
-                    output_fields=[
-                        "abstract",
-                        "context_type",
-                        "owner_user_id",
-                        "name",
-                        "description",
-                        "tags",
-                        "search_tags",
-                    ],
-                    recursive=recursive,
-                    **kwargs,
-                )
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                incomplete = isinstance(exc, RuntimeError) and any(
-                    marker in str(exc)
-                    for marker in (
-                        "cursor ended after",
-                        "ended after",
-                        "records but count was",
-                    )
-                )
-                if attempt == len(retry_delays) or not (
-                    bool(getattr(exc, "retryable", False)) or incomplete
-                ):
-                    raise
-                VikingDBEventDataSource.record_retry(
-                    backend=str(getattr(vikingdb, "_backend_type", None) or "unknown"),
-                    operation="reindex_inventory",
-                    error=exc,
-                    delay_seconds=retry_delays[attempt],
-                )
-                logger.warning(
-                    "Reindex vector inventory was rate limited; retrying uri=%s attempt=%d/%d "
-                    "error=%s",
-                    uri,
-                    attempt,
-                    len(retry_delays),
-                    exc,
-                )
-        raise AssertionError("unreachable")
+        kwargs = {"include_direct_children": True} if include_direct_children else {}
+        if include_virtual_chunks:
+            kwargs["include_virtual_chunks"] = True
+        if expected_levels is not None:
+            kwargs["expected_levels"] = expected_levels
+        return await vikingdb.get_reindex_inventory_under_uri(
+            uri,
+            ctx=ctx,
+            output_fields=_REINDEX_INVENTORY_OUTPUT_FIELDS,
+            recursive=recursive,
+            **kwargs,
+        )
 
     async def _reindex_memory_directory_chain(
         self,

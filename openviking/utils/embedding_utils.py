@@ -633,6 +633,7 @@ async def vectorize_file(
     telemetry_id: str | None = None,
     write_embedding: EmbeddingWriter | None = None,
     viking_fs: Any = None,
+    use_content: bool = False,
 ) -> bool:
     """
     Vectorize a single file.
@@ -710,14 +711,16 @@ async def vectorize_file(
             effective_text_source = (
                 TEXT_SOURCE_SUMMARY_FIRST if use_summary else configured_text_source
             )
-            embed_summary = bool(summary and effective_text_source in SUMMARY_TEXT_SOURCES)
+            embed_summary = bool(
+                not use_content and summary and effective_text_source in SUMMARY_TEXT_SOURCES
+            )
 
             if content_type in (ResourceContentType.AUDIO, ResourceContentType.VIDEO):
                 effective_text = summary or file_name
                 context.abstract = effective_text
                 context.set_vectorize(Vectorize(text=effective_text))
             elif content_type is None:
-                if summary:
+                if summary and not use_content:
                     logger.info(
                         "unsupported file type; vectorizing summary uri=%s",
                         safe_uri_for_log(file_path),
