@@ -134,7 +134,7 @@ fn render_task_entry(rank: usize, task: &Value, text_width: usize, lines: &mut V
     if let Some(resource_id) = task_string(object, "resource_id") {
         push_task_field(
             lines,
-            "resource",
+            "resource_id",
             resource_id,
             text_width,
             TASK_FIELD_MAX_LINES,
@@ -345,7 +345,7 @@ mod tests {
         let rendered = strip_ansi(&render_task_list_for_table(&result).expect("task list"));
         assert!(rendered.contains("1. directory_expire · completed · 1.61s · "));
         assert!(rendered.contains("63806b0d-6eca-4f3e-b74a-7d6f5e26a811"));
-        assert!(rendered.contains("resource: directory_task"));
+        assert!(rendered.contains("resource_id: directory_task"));
         assert!(rendered.contains("meta: "));
         assert!(rendered.contains("result: "));
         assert!(rendered.contains("scanned"));
