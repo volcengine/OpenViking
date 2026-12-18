@@ -536,6 +536,7 @@ test("the docs download tree holds what the installer fetches, under the address
       qoder: readManifestVersion("agent-hook-plugin", "hosts", "qoder", "plugin.json"),
       antigravity: readManifestVersion("agent-hook-plugin", "plugin.json"),
       copilot: readManifestVersion("agent-hook-plugin", "hosts", "copilot", "openviking.integration.json"),
+      mcode: readManifestVersion("agent-hook-plugin", "hosts", "mcode", "openviking.integration.json"),
       opencode: readManifestVersion("opencode-plugin", "package.json"),
       pi: readManifestVersion("pi-coding-agent-extension", "package.json"),
       dsh: readManifestVersion("dsh-memory-plugin", "package.json"),

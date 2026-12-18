@@ -78,14 +78,16 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 
 按已保存的 `compile_name` 异步入队一次 Compile 运行（`202 Accepted`，推荐），或执行已弃用的一次性全量编译（`from`、`to`、`skill` 及可选 `instruction`/`args`，返回 RFC 9745 `Deprecation` 与 `Link` 响应头，不影响已有配置）。也支持不传 `from` 的 `skill="memory"` 就地整理模式。提交后通过 `GET /api/v1/tasks/{task_id}` 轮询状态。
 
+[规则编译](rules.md)要求 `to` 为 `viking://~/memories/rules`，至少提供 `instruction` 或 `from` 中的一项，不传 `skill`、`args` 和 `compile_name`。携带 `Idempotency-Key` 时返回 HTTP 400（`INVALID_ARGUMENT`），不创建任务。规则任务不支持通过 `/api/v1/compile/submissions/{key}` 找回。使用 `GET /api/v1/tasks/{task_id}` 查询状态，使用 `POST /api/v1/tasks/{task_id}/cancel` 申请取消。
+
 **请求参数**
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
-| `Idempotency-Key` | Header | string | 否 | `null` | 16–128 字符 `[A-Za-z0-9:._-]`，用于幂等重试及 `/submissions/{key}` 找回（参数不一致报 `409`） |
+| `Idempotency-Key` | Header | string | 否 | `null` | 规则编译不支持。其他模式使用 16–128 字符 `[A-Za-z0-9:._-]`，用于幂等重试及 `/submissions/{key}` 找回（参数不一致报 `409`） |
 | `X-Request-Id` | Header | string | 否 | `null` | 请求链路 ID，透传给 Runtime 的 `X-Tt-Logid` |
 | `compile_name` | Body | string | 条件必填 | `null` | 已保存配置名（仅可与可选 `args` 同传） |
-| `from` / `to` / `skill` / `instruction` | Body | array / string | 条件必填 | `null` | 已弃用的一次性全量输入（不可与 `compile_name` 混用） |
+| `from` / `to` / `skill` / `instruction` | Body | array / string | 条件必填 | `null` | [规则编译参数](rules.md)或已弃用的一次性全量输入（不可与 `compile_name` 混用） |
 | `args` | Body | object | 否 | `null` | 可选 `session-id`（续接本地会话）、`loop_turn`（Simple 模式最大轮数 `max(150, loop_turn)`）及 GLOBAL 专属 `owner_user_id`；拒绝调度字段与服务端内部键（`mode`、`last_compile_time`、`changes`） |
 
 **请求示例**

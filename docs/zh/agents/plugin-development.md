@@ -9,7 +9,7 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 <a id="shared-baseline"></a>
 ## 共享能力基线 {#capability-baseline}
 
-`examples/agent-hook-plugin/lib/flow/` 中的同一套 OpenViking 流水线统一处理召回、画像、捕获、提交与离线重试，覆盖全部编码宿主（Claude Code、Codex、Cursor、TRAE、OpenCode、DSH、CodeBuddy Code、Qoder CLI、GitHub Copilot、ZCode、Kimi Code、Antigravity 与 pi），以及 [OpenClaw](openclaw.md)、[Hermes 目录插件](hermes.md)与 [magpie](#magpie)（三者保留各自的安装方式、身份归属与工具连接；旧版 Hermes 内置提供方维持原有行为）：
+`examples/agent-hook-plugin/lib/flow/` 中的同一套 OpenViking 流水线统一处理召回、画像、捕获、提交与离线重试，覆盖全部编码宿主（Claude Code、Codex、Cursor、TRAE、OpenCode、DSH、CodeBuddy Code、Qoder CLI、GitHub Copilot、MiniMax Code、ZCode、Kimi Code、Antigravity 与 pi），以及 [OpenClaw](openclaw.md)、[Hermes 目录插件](hermes.md)与 [magpie](#magpie)（三者保留各自的安装方式、身份归属与工具连接；旧版 Hermes 内置提供方维持原有行为）：
 
 | 生命周期阶段 | 共享行为 | 默认值 |
 |---|---|---|
@@ -41,6 +41,7 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 | CodeBuddy Code |  |  |  |  |  | 无 shell 提示 |
 | Qoder CLI |  |  |  |  |  |  |
 | GitHub Copilot |  |  |  | 需指定会话 |  |  |
+| MiniMax Code |  |  |  | 需指定会话 |  |  |
 | OpenCode |  |  | 首次提问时 |  |  | 不拦写入 |
 | DSH |  |  |  |  |  |  |
 | pi |  |  |  |  |  |  |
@@ -191,6 +192,7 @@ examples/memory-plugin-shared/   # installer/（由 install.sh 与 install.ps1 �
 | codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 是 |
 | copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | 工作区 | 是 |
+| mcode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | 工作区 | 否 |
 | opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | 工作区 | 进程内 |
 | dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | 工作区 | 进程内 |
 | pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | 工作区 | 进程内 |

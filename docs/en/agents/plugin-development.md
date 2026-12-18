@@ -9,7 +9,7 @@ This guide defines the shared capability contract across OpenViking agent integr
 <a id="shared-baseline"></a>
 ## Shared Capability Baseline {#capability-baseline}
 
-One shared OpenViking pipeline in `examples/agent-hook-plugin/lib/flow/` handles recall, profiles, capture, commits, and offline retries across coding agents (Claude Code, Codex, Cursor, TRAE, OpenCode, DSH, CodeBuddy Code, Qoder CLI, GitHub Copilot, ZCode, Kimi Code, Antigravity, and pi) as well as [OpenClaw](openclaw.md), the [Hermes catalog plugin](hermes.md), and [magpie](#magpie) (which retain their own installation, identity, and tool connections; older Hermes releases with a bundled provider retain legacy behavior):
+One shared OpenViking pipeline in `examples/agent-hook-plugin/lib/flow/` handles recall, profiles, capture, commits, and offline retries across coding agents (Claude Code, Codex, Cursor, TRAE, OpenCode, DSH, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code, ZCode, Kimi Code, Antigravity, and pi) as well as [OpenClaw](openclaw.md), the [Hermes catalog plugin](hermes.md), and [magpie](#magpie) (which retain their own installation, identity, and tool connections; older Hermes releases with a bundled provider retain legacy behavior):
 
 | Lifecycle Event | Shared Behavior | Default |
 |---|---|---|
@@ -41,6 +41,7 @@ Blank cells match the baseline. Generated from host modules and hook manifests (
 | CodeBuddy Code |  |  |  |  |  | no shell notice |
 | Qoder CLI |  |  |  |  |  |  |
 | GitHub Copilot |  |  |  | session required |  |  |
+| MiniMax Code |  |  |  | session required |  |  |
 | OpenCode |  |  | first prompt |  |  | no write guard |
 | DSH |  |  |  |  |  |  |
 | pi |  |  |  |  |  |  |
@@ -194,6 +195,7 @@ Generated from host modules (`node examples/memory-plugin-shared/host-table.mjs 
 | codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | yes |
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | yes |
 | copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | workspace | yes |
+| mcode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | no |
 | opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | workspace | in-process |
 | dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | workspace | in-process |
 | pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | workspace | in-process |

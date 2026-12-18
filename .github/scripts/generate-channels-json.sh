@@ -30,7 +30,7 @@ jq -n \
   | {schema: 1, harnesses: (
       {codex: {version: $version, plugin_version: $plugin_versions.codex, git_url: $git_url}}
       + (["claude", "cursor", "trae", "trae-cn", "trae-cli", "zcode", "kimicode", "codebuddy",
-          "qoder", "antigravity", "copilot", "opencode", "pi", "dsh"]
+          "qoder", "antigravity", "copilot", "mcode", "opencode", "pi", "dsh"]
         | map({key: ., value: ($archive + {plugin_version: $plugin_versions[.]})})
         | from_entries)
     )}' > "${OUT}"

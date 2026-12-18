@@ -31,6 +31,7 @@ These coding agents share one OpenViking plugin flow and [unified installer](#in
 | **ZCode** | [ZCode](zcode.md) | Merged into `~/.zcode/cli/config.json` |
 | **Kimi Code** | [Kimi Code](kimicode.md) | Native managed plugin under `$KIMI_CODE_HOME` |
 | **Antigravity (`agy` / Desktop)** | [Antigravity](antigravity.md) | One plugin covers both Desktop app and `agy` CLI |
+| **MiniMax Code (`mcode`)** | [MiniMax Code](mcode.md) | Merged into MiniMax Code user hooks and MCP |
 
 ### Agent Frameworks & Standalone Agents
 
@@ -64,7 +65,7 @@ After verifying your integration, tune query expansion, result compression, and 
 
 ## Install the Plugins {#install-the-plugins}
 
-One installer sets up Claude Code, Codex, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, DeepSeek Harness, OpenCode, pi, ZCode, Kimi Code, and Antigravity. It detects installed agents on your machine, prompts for your OpenViking connection, and lists every change before making one:
+One installer sets up Claude Code, Codex, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code, DeepSeek Harness, OpenCode, pi, ZCode, Kimi Code, and Antigravity. It detects installed agents on your machine, prompts for your OpenViking connection, and lists every change before making one:
 
 ::: code-group
 
