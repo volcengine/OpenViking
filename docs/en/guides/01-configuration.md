@@ -1350,9 +1350,10 @@ Storage configuration for context data, including file storage (RAGFS) and vecto
 | `skip_process_lock` | bool | Skip the exclusive `.openviking.lock` file lock on `storage.workspace` for embedded vector backends (`local`, `cuvs`). Other backends do not acquire this lock. Skipping it does not make embedded vector storage safe for multiple processes. | `false` |
 | `agfs` | object | RAGFS (Rust-based AGFS) configuration | {} |
 | `vectordb` | object | Vector database storage configuration | {} |
-| `task_store` | object | **Deprecated**. Durable Task/Work backend configuration | `{"provider":"file"}` |
-| `watch_store` | object | **Deprecated**. Watch store: `file` (single process), `sqlite` (one host), or `mysql` / `postgres` (shared) | `{"provider":"file"}` |
-| `compile_store` | object | **Deprecated**. Compile configuration and run history storage | `{"provider":"file"}` |
+| `meta_store` | object | Unified Account, Task/Work, Watch, and Compile backend. `provider` supports `http`, `sqlite`, `mysql`, `postgres`, and `file` (deprecated). Put existing MySQL/PostgreSQL connection parameters in `params`. Cannot be combined with separate backend configurations. | `null` |
+| `task_store` | object | **Deprecated**. For MySQL/PostgreSQL, use `meta_store` and move the existing `table` to `meta_store.params.task.table`. Other parameter descriptions remain below. | `{"provider":"file"}` |
+| `watch_store` | object | **Deprecated**. For MySQL/PostgreSQL, use `meta_store`, move `table` to `meta_store.params.watch.table`, and move `credential_encryption_key` to required `meta_store.params.encryption_key`. Key requirements stay unchanged. | `{"provider":"file"}` |
+| `compile_store` | object | **Deprecated**. For MySQL/PostgreSQL, use `meta_store` and move the existing `table` to `meta_store.params.compile.table`. Other parameter descriptions remain below. | `{"provider":"file"}` |
 
 
 ```json
@@ -2479,8 +2480,8 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 | `port` | int | Bind port | `1933` |
 | `auth_mode` | str / null | Built-in modes: `"dev"`, `"api_key"`, `"trusted"`, `"oidc"`, `"ldap"`. When omitted/null, infer `api_key` from a non-empty `root_api_key`; otherwise infer `dev`. | `null` |
 | `root_api_key` | str | Root API key for multi-tenant auth in `api_key` mode. In `trusted` mode it is required on every deployment, including localhost; it does not become the source of user identity | `null` |
-| `account_store.provider` | str | **Deprecated**. Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, `"sqlite"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"sqlite"` uses a local durable database. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
-| `account_store.params` | object | Provider-specific startup parameters. Framework-owned filesystem and File-provider API-key hashing dependencies cannot be overridden here. | `{}` |
+| `account_store.provider` | str | **Deprecated**. For MySQL/PostgreSQL, use `storage.meta_store.provider`. Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, `"sqlite"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"sqlite"` uses a local durable database. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
+| `account_store.params` | object | Provider-specific startup parameters. For MySQL/PostgreSQL, move connection parameters to `storage.meta_store.params` and move credential and maintenance parameters unchanged to `storage.meta_store.params.account`. Framework-owned filesystem and File-provider API-key hashing dependencies cannot be overridden here. | `{}` |
 | `account_store.params.read_only` | bool | File provider only. Load an existing writer-created registry without locks, bootstrap, or credential migrations, and reject identity mutations. Keep the replica's data mount read-only and set `reconcile_system_assets_on_startup=false`; enable `api_key_watch_enabled` to observe writer changes. A missing registry prevents startup. Configure [task history cleanup](#task-history-cleanup) separately. | `false` |
 | `enable_task_history_cleanup` | bool | Periodically delete expired Task and Compile history on this node. | `true` |
 | `profile_enabled` | bool | Whether to allow request-scoped cProfile via `profile=1` on HTTP requests. When disabled, the server ignores that query parameter. When enabled, the CLI can display the returned `profile`, while the Python HTTP client currently triggers profiling but does not automatically attach the top-level `profile` field to most SDK return values. | `false` |
@@ -2606,41 +2607,6 @@ when switching to the unified entrypoint. Do not configure separate Store
 backends. The only account policy is `server.account_store.bootstrap_default_account`;
 `read_only: true` is unsupported. Use this mode for one service instance on one
 host, with databases on local disk.
-
-MySQL and PostgreSQL can select all four metadata stores using shared connection settings:
-
-```json
-{
-  "storage": {
-    "meta_store": {
-      "provider": "mysql",
-      "params": {
-        "host": "127.0.0.1", "port": 3306,
-        "user": "openviking", "password": "${OV_DB_PASSWORD}", "database": "openviking",
-        "encryption_key": "${OV_WATCH_KEY}"
-      }
-    },
-    "agfs": {"coordination": {"provider": "memory"}}
-  }
-}
-```
-
-For PostgreSQL, use `provider: "postgres"` and port 5432. Install the matching
-`openviking[mysql]` / `openviking[postgres]` extra and provision each Store's schema
-and unapplied SQL migrations before startup. Connection parameters (including TLS)
-follow the corresponding SQL backend. `maxsize` and `connect_timeout` default to
-10 and must be positive integers. Required `encryption_key` must decode to 32 bytes
-in Base64 and protects Watch private state; Account keeps default hash storage.
-
-`params.account` accepts existing credential and maintenance options, including
-`credential_storage`, `credential_encryption_key`, and `credential_lookup_key`.
-`params.task`, `params.watch`, and `params.compile` accept their own `table`;
-Watch also accepts `credential_encryption_key` to override the shared key.
-Keep existing databases, table names, keys, and `service_name`. Do not combine this
-with separate backend configurations; `server.account_store` allows only
-`bootstrap_default_account` and `params.read_only: false`. Watch scheduling requires
-explicit coordination: the example uses single-process `memory`; use shared
-coordination for multiple nodes.
 
 Install the MySQL extra and configure the top-level `service_name`. Its value is
 stored in the `service_name` column on every account-store table and is the
