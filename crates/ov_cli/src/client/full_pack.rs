@@ -27,7 +27,7 @@ fn read_manifest(reader: impl io::Read) -> Result<Manifest> {
     let manifest: Manifest = serde_json::from_reader(BufReader::new(reader))?;
     if manifest.kind != "openviking.full-dump"
         || manifest.version != 2
-        || manifest.files.contains_key(MANIFEST)
+        || !valid_names(std::iter::once(MANIFEST).chain(manifest.files.keys().map(String::as_str)))
     {
         return Err(Error::Parse("Invalid full OVPack inventory".into()));
     }
@@ -59,7 +59,8 @@ fn valid_names<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
 
 fn archive_inventory(archive: &mut ZipArchive<File>) -> Result<Vec<(String, u64)>> {
     let manifest = read_manifest(stored_entry(archive, MANIFEST)?)?;
-    if archive.len() != manifest.files.len() + 1 || !valid_names(archive.file_names()) {
+    // Every manifest entry is looked up below. Equal counts also exclude extra ZIP entries.
+    if archive.len() != manifest.files.len() + 1 {
         return Err(Error::Parse("Invalid full OVPack inventory".into()));
     }
     let mut entries = Vec::with_capacity(archive.len());
@@ -163,10 +164,6 @@ impl HttpClient {
             source.to_path_buf()
         };
         let manifest = read_manifest(File::open(&manifest_path)?)?;
-        if !valid_names(std::iter::once(MANIFEST).chain(manifest.files.keys().map(String::as_str)))
-        {
-            return Err(Error::Parse("Invalid full OVPack inventory".into()));
-        }
         let directory = manifest_path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
@@ -187,5 +184,71 @@ impl HttpClient {
             paths.push(path);
         }
         Ok((manifest_path, paths))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn full_dump_rejects_invalid_paths_and_zip_inventory() {
+        for names in [
+            vec!["../part"],
+            vec!["/part"],
+            vec!["a//part"],
+            vec!["a/./part"],
+            vec!["a/../part"],
+            vec![r"a\part"],
+            vec!["C:/part"],
+            vec!["part\0"],
+            vec![MANIFEST],
+            vec!["a", "a/part"],
+        ] {
+            let files: BTreeMap<_, _> = names
+                .into_iter()
+                .map(|name| (name, json!({"size": 0})))
+                .collect();
+            let manifest =
+                json!({"kind": "openviking.full-dump", "version": 2, "files": files}).to_string();
+            assert!(read_manifest(manifest.as_bytes()).is_err(), "{manifest}");
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        for parts in [vec!["other"], vec!["part", "extra"], vec![]] {
+            let path = dir.path().join("dump.zip");
+            let mut writer = zip::ZipWriter::new(File::create(&path).unwrap());
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(CompressionMethod::Stored);
+            writer.start_file(MANIFEST, options).unwrap();
+            writer
+                .write_all(
+                    br#"{"kind":"openviking.full-dump","version":2,"files":{"part":{"size":0}}}"#,
+                )
+                .unwrap();
+            for part in parts {
+                writer.start_file(part, options).unwrap();
+            }
+            writer.finish().unwrap();
+            assert!(
+                archive_inventory(&mut ZipArchive::new(File::open(path).unwrap()).unwrap())
+                    .is_err()
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn full_dump_rejects_directory_symlink_escape() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(
+            root.path().join(MANIFEST),
+            br#"{"kind":"openviking.full-dump","version":2,"files":{"part":{"size":0}}}"#,
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.path().join("part")).unwrap();
+        assert!(HttpClient::detect_full_pack_bundle(root.path()).is_err());
     }
 }
