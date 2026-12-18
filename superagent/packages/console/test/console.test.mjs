@@ -386,6 +386,26 @@ test('console refuses other hosts, other origins, writes and unknown instances',
     assert.equal(page.status, 200);
     assert.match(page.headers.get('content-security-policy'), /default-src 'self'/);
     assert.equal((await fetch(`${server.url}brand/lark.svg`)).status, 200);
+    // Every runtime brand mark registered in console.js is shipped and served cleanly.
+    const consoleSource = fs.readFileSync(new URL('../console/console.js', import.meta.url), 'utf8');
+    const brandMapMatch = consoleSource.match(/const RUNTIME_BRANDS = new Map\(\[([\s\S]*?)\]\);/);
+    assert.ok(brandMapMatch, 'RUNTIME_BRANDS map should be defined in console.js');
+    const runtimeBrands = [...brandMapMatch[1].matchAll(/\['([^']+)',\s*'([^']+)'\]/g)]
+      .map(([, id, asset]) => ({ id, asset }));
+    assert.ok(runtimeBrands.some((entry) => entry.id === 'deerflow' && entry.asset === 'deerflow.svg'),
+      'RUNTIME_BRANDS should register deerflow.svg for deerflow');
+    for (const { id, asset } of runtimeBrands) {
+      const res = await fetch(`${server.url}brand/${asset}`);
+      assert.equal(res.status, 200, `brand/${asset} for runtime ${id} should return 200`);
+      if (asset.endsWith('.svg')) {
+        assert.match(res.headers.get('content-type') || '', /image\/svg\+xml/);
+        const svg = await res.text();
+        assert.ok(svg.includes('<svg'), `brand/${asset} should contain <svg`);
+      } else {
+        assert.match(res.headers.get('content-type') || '', /image\/png/);
+        assert.ok((await res.arrayBuffer()).byteLength > 0, `brand/${asset} should be non-empty`);
+      }
+    }
     // What `curl http://127.0.0.1:3737/ready` probes.
     assert.equal(DEFAULT_CONSOLE_PORT, 3737);
     assert.equal((await get('/ready')).status, 200);
@@ -434,6 +454,8 @@ test('console reads the Lark bot and its groups with the instance profile, and t
     const avatar = await fetch(`${server.url}api/instances/alpha/channels/lark/avatar?chat=oc_1`);
     assert.equal(avatar.status, 200);
     assert.equal(avatar.headers.get('content-type'), 'image/png');
+    assert.equal(avatar.headers.get('cache-control'), 'private, max-age=300');
+    assert.match(avatar.headers.get('vary') ?? '', /\bauthorization\b/i);
     assert.equal((await fetch(`${server.url}api/instances/alpha/channels/lark/avatar?chat=oc_2`)).status, 404, 'only Lark CDN avatars are fetched');
     assert.deepEqual(fetched, ['https://s1-imfile.feishucdn.com/c.png']);
   }, { larkRunner: runner, fetchImpl });
@@ -750,6 +772,7 @@ function fakeJobs() {
     hold: null,
     records,
     start(action, target) {
+      if (action === 'upgrade' && jobs.upgradeAvailable === false) return { refused: 'upgrade_unavailable' };
       if (jobs.refuse) return { refused: jobs.refuse };
       jobs.asked.push([action, target]);
       const job = { id: `job-${records.length + 1}`, action, target, status: 'running', ...(action === 'upgrade' ? { phase: 'publishing' } : {}),
@@ -785,7 +808,7 @@ test('console shows an instance as a process: pm2\'s state, the release it runs 
   { name: 'superagent-other', pm2_env: { status: 'stopped' } }];
   await withConsole(async ({ get }) => {
     assert.deepEqual((await get('/api/instances/alpha/service')).body, {
-      writable: false, controllable: true,
+      writable: false, controllable: true, upgradeAvailable: true,
       process: { state: 'online', since: NOW - 60_000, restarts: 3, version: '0.5.6-preview' },
       installed: { version: '0.5.7-preview' }, job: null, busy: null,
     });
@@ -828,6 +851,20 @@ test('console shows an instance as a process: pm2\'s state, the release it runs 
     assert.equal((await get('/api/instances/alpha/service')).body.process.state, 'unknown');
     assert.equal((await get('/api/instances/beta/service')).status, 404);
   }, { service: fakeService({ apps: (base) => list(base), jobs }) });
+});
+
+test('a console without automatic upgrades keeps process controls and rejects web upgrades', async () => {
+  const jobs = fakeJobs();
+  jobs.upgradeAvailable = false;
+  await withConsole(async ({ get, post }) => {
+    const { body } = await get('/api/instances/alpha/service', { authorization: `Bearer ${'k'.repeat(24)}` });
+    assert.equal(body.controllable, true);
+    assert.equal(body.upgradeAvailable, false);
+    assert.deepEqual(await post('/api/instances/alpha/service/upgrade'), { status: 403, body: { error: 'upgrade_unavailable' } });
+    assert.deepEqual(await post('/api/instances/alpha/service/upgrade', { all: true }), { status: 403, body: { error: 'upgrade_unavailable' } });
+    assert.equal((await post('/api/instances/alpha/service/restart')).status, 200);
+    assert.deepEqual(jobs.asked, [['restart', 'alpha']]);
+  }, { apiKey: 'k'.repeat(24), service: fakeService({ apps: () => [], jobs }) });
 });
 
 test('start, stop, restart and upgrade need an API key and a console that runs jobs, and one runs at a time', async () => {
@@ -1030,7 +1067,7 @@ test('the memory page: mirrored and archived lines, the archives in OpenViking, 
       [{ kind: 'preferences', who: 'sender', uri: null, text: 'ARK_API_KEY=[REDACTED]\npartial line…', clipped: true }]);
     assert.equal((await memory('999999999')).status, 404);
     assert.equal((await memory('bad')).status, 400);
-    assert.deepEqual(ov.sync, { synced: 4, archived: 3, archivedAt: NOW - 1000, pending: 2 });
+    assert.deepEqual(ov.sync, { synced: 4, archived: 3, archivedAt: NOW - 1000, pending: 2, skipped: 0 });
     assert.deepEqual(ov.stored, { mail: { count: 2, lastAt: Date.parse('2026-12-02T00:00:00.000Z') }, meetings: { count: 0, lastAt: null } });
     assert.deepEqual(ov.soul, { kind: 'default', uri: null, readable: true });
     // Newest first, with the chat each line came from.
@@ -1582,7 +1619,14 @@ test('console reads active agy worker sessions via last_session before native_se
     assert.equal(session.body.runtime, 'agy');
     assert.deepEqual(session.body.entries, [
       { role: 'input', text: '[task t244] export frontend' },
-      { role: 'tool', text: 'run_command {"CommandLine":"npm test"}' },
+      {
+        role: 'tool',
+        text: 'run_command {"CommandLine":"npm test"}',
+        totalCalls: 1,
+        omittedCalls: 0,
+        toolCounts: { run_command: 1 },
+        calls: [{ name: 'run_command', args: { CommandLine: 'npm test' } }],
+      },
       { role: 'worker', text: 'Tests are passing.' },
     ]);
 
@@ -1698,5 +1742,14 @@ test('console exposes latest roundOpenedAt on tasks list and detail for duration
     assert.equal(list.tasks.find((item) => item.id === 't2').roundOpenedAt, null);
     const { body: detail } = await get('/api/instances/alpha/tasks/t1');
     assert.equal(detail.roundOpenedAt, NOW - 15_000);
+  });
+});
+
+test('console conversation rounds expose connector eventId for review correlation', async () => {
+  await withConsole(async ({ get }) => {
+    const { body: conversation } = await get('/api/instances/alpha/conversation');
+    const bySeq = new Map(conversation.rounds.map((item) => [item.seq, item]));
+    assert.equal(bySeq.get(7)?.eventId, 'e7');
+    assert.equal(bySeq.get(9)?.eventId, 'e9');
   });
 });

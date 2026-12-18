@@ -646,13 +646,18 @@ export class LarkClient {
     return { retracted: true };
   }
 
-  async listChats({ query = '', limit = 100 } = {}) {
+  // The groups the bot has joined; as the user, the user's own chats, their
+  // private chats too, most recently active first.
+  async listChats({ query = '', limit = 100, as = 'bot' } = {}) {
+    const user = as === 'user';
+    const needle = String(query).trim().toLocaleLowerCase();
     const chats = new Map();
     let pageToken = '';
     let hasMore = false;
     for (let page = 0; page < MAX_CHAT_PAGES; page += 1) {
       const data = await this.im([
-        '+chat-list', '--as', 'bot', '--types', 'group', '--sort', 'active_time', '--page-size', '100', '--format', 'json',
+        '+chat-list', '--as', user ? 'user' : 'bot', '--types', user ? 'p2p,group' : 'group',
+        '--sort', 'active_time', '--page-size', '100', '--format', 'json',
         ...(pageToken ? ['--page-token', pageToken] : []),
       ], 'list chats');
       for (const chat of Array.isArray(data.chats) ? data.chats : []) {
@@ -662,14 +667,17 @@ export class LarkClient {
           chat_id: chatId,
           name: oneLineLabel(chat?.name),
           chat_status: oneLineLabel(chat?.chat_status ?? 'unknown'),
+          chat_type: chat?.chat_mode === 'p2p' ? 'p2p' : 'group',
         });
       }
       hasMore = Boolean(data.has_more);
       const next = typeof data.page_token === 'string' ? data.page_token : '';
       if (!hasMore || !next || next === pageToken) break;
+      // The user's chats can run to thousands: most recent first, a page
+      // more only while the list is short of the limit.
+      if (user && !needle && chats.size >= limit) break;
       pageToken = next;
     }
-    const needle = String(query).trim().toLocaleLowerCase();
     const matched = [...chats.values()].filter((chat) => !needle || chat.name.toLocaleLowerCase().includes(needle));
     return { chats: matched.slice(0, limit), has_more: hasMore || matched.length > limit };
   }

@@ -298,10 +298,11 @@ test('deployment manifest forwards the configured task progress destination', ()
   });
 });
 
-test('deployment manifest passes the worker slot counts to every instance', () => {
+test('deployment manifest passes the worker slot counts and the onboarding switch to every instance', () => {
   const manifest = validManifest();
   manifest.env.OV_SUPERAGENT_WORKER_SLOTS = '8';
   manifest.env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS = '2';
+  manifest.env.OV_SUPERAGENT_ONBOARDING = 'off';
   withManifest(manifest, (manifestPath) => {
     const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
     assert.deepEqual(deployment.ignoredFields, []);
@@ -311,6 +312,7 @@ test('deployment manifest passes the worker slot counts to every instance', () =
       applyDeploymentAgentEnv(env, deployment, id);
       assert.equal(env.OV_SUPERAGENT_WORKER_SLOTS, '8');
       assert.equal(env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS, '2');
+      assert.equal(env.OV_SUPERAGENT_ONBOARDING, 'off');
     }
   });
 });
@@ -757,17 +759,17 @@ test('the scheduler is workers unless an instance picks legacy or the inbox, and
   });
 });
 
-test('a task chooses its own worker only on an instance that turns it on, always pinned in the daemon env', () => {
+test('a task chooses its own worker unless the instance turns it off, always pinned in the daemon env', () => {
   const manifest = validManifest();
-  manifest.agents[1].taskWorkerChoice = true;
+  manifest.agents[1].taskWorkerChoice = false;
   withManifest(manifest, (manifestPath) => {
-    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_TASK_WORKER_CHOICE: 'true' };
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_TASK_WORKER_CHOICE: 'false' };
     const deployment = loadDeploymentManifest(env);
-    assert.equal(selectDeploymentAgent(deployment, 'alpha').taskWorkerChoice, false);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').taskWorkerChoice, true);
     applyDeploymentAgentEnv(env, deployment, 'alpha');
-    assert.equal(env.OV_SUPERAGENT_TASK_WORKER_CHOICE, 'false', 'neither the shell nor another instance leaks in');
+    assert.equal(env.OV_SUPERAGENT_TASK_WORKER_CHOICE, 'true', 'neither the shell nor another instance leaks in');
     applyDeploymentAgentEnv(env, deployment, 'beta');
-    assert.equal(env.OV_SUPERAGENT_TASK_WORKER_CHOICE, 'true');
+    assert.equal(env.OV_SUPERAGENT_TASK_WORKER_CHOICE, 'false');
   });
   const broken = validManifest();
   broken.agents[0].taskWorkerChoice = 'on';

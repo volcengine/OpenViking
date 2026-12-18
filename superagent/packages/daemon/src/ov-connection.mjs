@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 
 // Transport metadata is not part of the server's business result.
@@ -129,5 +130,19 @@ export class OVConnection {
     const health = await this.json('/health');
     await this.authenticate();
     return health;
+  }
+
+  // Which memory this connection writes to: the server, and the account and
+  // user OV authenticated. An API key overrides configured headers, so a new
+  // key for the same user keeps the namespace; a server that does not report
+  // the account under a key is bound to the key itself. The daemon binds its
+  // session sync to it (ov-session-context.mjs), and `ovsa setup` compares
+  // it to tell a switch of OpenViking from a new key.
+  async identity() {
+    const health = await this.json('/health');
+    const user = await this.authenticate() ?? health.user_id ?? (this.user || null);
+    const account = health.account_id
+      ?? (health.auth_mode === 'api_key' ? this.headers['X-API-Key'] : this.headers['X-OpenViking-Account']) ?? null;
+    return { health, namespace: createHash('sha256').update(JSON.stringify([this.url, account, user])).digest('hex') };
   }
 }

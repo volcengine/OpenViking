@@ -20,7 +20,6 @@ import { ActionService } from '../src/actions/service.mjs';
 import { fakeConnectors } from './action-fixture.mjs';
 import { chatEvent } from './event-fixture.mjs';
 import { Store } from '../src/store.mjs';
-import { OVSessionContext } from '../src/ov-session-context.mjs';
 import { cognitionHistoryPrefix } from '../src/cognition.mjs';
 import { runClaudeRuntimeSimulation } from '../simulator/claude-runtime-simulator.mjs';
 
@@ -155,7 +154,6 @@ describe('global Codex/Claude hard switch', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-failback-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
     const config = { initialModel: 'codex:primary-model', connectors: ['lark'] };
-    store.getOVContext = () => ({ sessionId: 'test-ov-session', messages: [] });
     const saved = [];
     let active;
     const create = runtime => options => {
@@ -855,48 +853,30 @@ describe('global Codex/Claude hard switch', () => {
     }
   });
 
-  it('hands archived OV history without an overview to the target runtime', async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-ov-'));
+  it('hands the journal\'s recent history to the target runtime without OpenViking', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-history-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
-    // Latest OV with Working Memory off: archived messages leave /context and
-    // no overview replaces them.
-    const ov = new OVSessionContext(store, {
-      namespace: 'test-namespace',
-      messages: [],
-      async create(id) { return { session_id: id, uri: `viking://session/${id}` }; },
-      async request() { throw Object.assign(new Error('Session not found'), { httpStatus: 404 }); },
-      async append(id, message) { this.messages.push({ ...message, parts: [{ type: 'text', text: message.content }] }); },
-      async context() {
-        return { messages: this.messages.slice(-1), latest_archive_overview: '', stats: { totalArchives: 3, failedArchives: 0 } };
-      },
-    }, quietLogger);
     const runtime = new AgentRuntime({}, store, quietLogger, {
       codexFactory: (options) => fakeRuntime('codex', options),
       claudeFactory: (options) => {
         const instance = fakeRuntime('claude', options);
         instance.model = options.model;
-        // A fresh native session prepares OV history while it starts.
-        instance.start = async function start() {
-          await store.prepareOVContext(options.cognitionEpoch);
-          this.state.connected = true;
-        };
         return instance;
       },
     });
 
     try {
       await runtime.start();
-      store.appendCognitionJournal({ kind: 'inbound', actor: 'user', chatId: 'chat', messageId: 'm1', text: 'archived request' });
+      store.appendCognitionJournal({ kind: 'inbound', actor: 'user', chatId: 'chat', messageId: 'm1', text: 'earlier request' });
       store.appendCognitionJournal({ kind: 'inbound', actor: 'user', chatId: 'chat', messageId: 'm2', text: 'recent request' });
       store.setSetting('claude_model', 'sonnet');
       const result = await runtime.transition({ kind: 'select-runtime', runtime: 'claude' });
       assert.equal(result.runtimeChanged, true);
       assert.equal(runtime.runtime, 'claude');
+      // Nothing has reached OpenViking: the fresh session reads SQLite.
       const prefix = cognitionHistoryPrefix(store, store.getCognitionState().epoch, result.syncedThroughSeq).text;
-      assert.match(prefix, /recent request/);
-      assert.doesNotMatch(prefix, /archived request/);
+      assert.match(prefix, /earlier request[^]*recent request/);
     } finally {
-      ov.stop();
       await runtime.stop();
       store.close();
       fs.rmSync(directory, { recursive: true, force: true });
@@ -925,13 +905,10 @@ describe('global Codex/Claude hard switch', () => {
     try {
       await runtime.start();
       const before = store.getCognitionState();
-      let preparedEpoch;
-      store.prepareOVContext = async (epoch) => { preparedEpoch = epoch; };
       const result = await runtime.transition({ kind: 'select-model', selector: 'gpt-5.6-sol' });
       assert.deepEqual(instance.calls, []);
       assert.equal(instance.model, 'gpt-5.6-sol');
       assert.equal(instance.turnInProgress, true);
-      assert.equal(preparedEpoch, undefined);
       assert.equal(result.runtimeChanged, false);
       assert.equal(result.threadId, 'codex-session');
       // Both native and logical sessions are preserved.
@@ -1242,6 +1219,41 @@ describe('[contract] a new session: a second instance of the same runtime', () =
     assert.equal(replacement.submitted.length, 1);
     assert.match(replacement.submitted[0][0].text, /^\[daemon notice\] The daemon stopped your previous turn.* You are now in a new session/);
     assert.deepEqual(replacement.submitted[0].slice(1), unstarted);
+  });
+
+  it('a changed soul is reloaded only while idle, in a new session of the same epoch that keeps the history', async (t) => {
+    let soul = 'original soul';
+    const reads = [];
+    const { runtime, store, config, instances, seen } = sessionRuntime(t, {
+      refreshPolicy: async (candidate, options) => { reads.push(options); candidate.soulText = soul; },
+    });
+    await runtime.start();
+    const [original] = instances;
+    const before = store.getCognitionState();
+
+    // A live turn keeps it out: nothing is read, cut or replaced.
+    assert.deepEqual(await runtime.transition({ kind: 'reload-soul' }),
+      { ok: false, kind: 'reload-soul', reason: 'busy', runtime: 'codex' });
+    assert.deepEqual([reads.length, instances.length, original.turnInProgress], [0, 1, true]);
+
+    original.turnInProgress = false;
+    assert.deepEqual(await runtime.transition({ kind: 'reload-soul' }),
+      { ok: true, kind: 'reload-soul', runtime: 'codex', unchanged: true });
+    assert.equal(instances.length, 1, 'the same soul keeps the session');
+    assert.deepEqual(reads, [{ keepLastOnError: true }]);
+
+    soul = 'soul with the subject';
+    const result = await runtime.transition({ kind: 'reload-soul' });
+    const replacement = instances[1];
+    assert.equal(runtime.backend, replacement);
+    assert.equal(result.threadId, 'codex-session-1');
+    assert.equal(replacement.options.cognitionEpoch, before.epoch);
+    assert.deepEqual(replacement.activation, { catchUp: true });
+    assert.equal(replacement.soulText, 'soul with the subject');
+    assert.equal(config.soulText, 'soul with the subject');
+    assert.equal(original.state.connected, false);
+    assert.equal(store.getCognitionState().epoch, before.epoch);
+    assert.deepEqual([seen.abandoned, seen.stopped, replacement.submitted], [[], [], []]);
   });
 
   for (const [failure, arrange] of [
@@ -1629,7 +1641,6 @@ describe('[contract] a /runtime switch hands on what it cut off', () => {
   function ledgerSwitch(t, { target = 'claude', targetFails = false } = {}) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-ledger-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
-    store.getOVContext = () => ({ sessionId: 'test-ov-session', messages: [] });
     const harness = new Harness({ config: {}, store, logger: quietLogger, recordActivity() {},
       runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }), submit: () => ({ accepted: false }) } });
     const policy = new DecisionPolicy({ store, harness, logger: quietLogger, recordActivity() {} });

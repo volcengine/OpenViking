@@ -494,9 +494,9 @@ export function executeWorkerCommand(command, { event, connectors, tasks, settin
     ['备选 Runtime', fallback ?? '未设置'],
     ['模型', supported ? model.model ?? 'CLI 默认' : '—'],
     ['推理档位', supported ? model.effort ?? 'CLI 默认' : '—'],
-    // agents[].taskWorkerChoice (setup's 其他设置): whether the router may ask
-    // a task's own.
-    ['按任务指定模型', settings.taskChoice?.() ? '开：router 可为单个任务指定 Runtime、模型和档位' : '关（ovsa setup 的其他设置里可开）'],
+    // agents[].taskWorkerChoice (on unless config.json turns it off; setup
+    // does not ask it): whether the router may ask a task's own.
+    ['按任务指定模型', settings.taskChoice?.() ? '开：router 可为单个任务指定 Runtime、模型和档位' : '关（config.json 里该实例的 taskWorkerChoice 为 false）'],
   ];
   const counts = [
     ['常规槽位', `${slots.used} / ${slots.of}`],

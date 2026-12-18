@@ -27,6 +27,8 @@ import { personDirectory, personId } from '../src/ov-person.mjs';
 import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
 import { ListenFile } from '../src/listen-config.mjs';
+import { Onboarding, runtimeTip, scanStartLines } from '../src/onboarding.mjs';
+import { rolePresetText } from '../src/conversation-policy.mjs';
 import { LarkClient } from '../src/lark.mjs';
 import { ChatRoster } from '../src/roster.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
@@ -2550,6 +2552,131 @@ describe('workers scheduler', () => {
     assert.match((await call('task_list', {})).text, /t2 /, 'the router still sees every task');
   });
 
+  it('gives an example of naming a task\'s worker from what runs here: the workers\' runtime and the first model it lists', async (t) => {
+    const { service, store, workspace } = setup(t, { scheduler: 'workers', taskWorkerChoice: true });
+    const codex = async (id) => (id === 'codex' ? [{ id: 'gpt-6.3-astra', efforts: [] }, { id: 'gpt-6.2-astra', efforts: [] }] : null);
+    attachTasks(service, store, workspace, 'codex', { models: codex });
+    assert.equal(await service.workerChoiceExample(), 'codex+gpt-6.3-astra');
+    // Claude Code lists no models here: the catalogue's own names.
+    attachTasks(service, store, workspace, 'claude');
+    assert.equal(await service.workerChoiceExample(), 'claude+sonnet');
+    // A list that cannot be read, and no catalogue names: the runtime alone.
+    attachTasks(service, store, workspace, 'codex', { models: async () => { throw new Error('unreadable'); } });
+    assert.equal(await service.workerChoiceExample(), 'codex');
+    // A runtime that cannot start here gives way to one that can.
+    attachTasks(service, store, workspace, 'qoder', { supports: (id) => ['pi', 'qoder'].includes(id), available: (id) => id !== 'qoder' });
+    assert.equal(await service.workerChoiceExample(), 'pi');
+    // Nothing runs here: no example.
+    attachTasks(service, store, workspace, 'pi', { supports: () => false });
+    assert.equal(await service.workerChoiceExample(), '');
+  });
+
+  it('onboarding_scan\'s third line offers a task\'s own choice where the instance lets a task choose, with an example of what runs here', async (t) => {
+    const { service, store, workspace, call, connectors } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', taskWorkerChoice: true });
+    attachTasks(service, store, workspace, 'codex', { models: async (id) => (id === 'codex' ? [{ id: 'gpt-6.3-astra', efforts: [] }] : null) });
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', created_at: Date.now() });
+    store.ingest(chatEvent({ messageId: 'om_ownerYes654321', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: '好' }));
+    await call('onboarding_scan', { decision_id: 'message:om_ownerYes654321' });
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content.text),
+      [...scanStartLines('好').slice(0, 2), runtimeTip({ taskChoice: true, example: 'codex+gpt-6.3-astra' })]);
+  });
+
+  it('onboarding_scan starts the reading once, as a task on the owner\'s line, and the daemon tells the owner', async (t) => {
+    const { service, store, workspace, call, connectors } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', created_at: Date.now() });
+    assert.ok(service.tools().some((tool) => tool.name === 'onboarding_scan'));
+    const yes = store.ingest(chatEvent({ messageId: 'om_ownerYes123456', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: '好，看吧' })).inbound;
+    store.ingest(chatEvent({ messageId: 'om_lisiYes1234567', chatId: 'oc_lidm123456789', senderId: 'ou_lisi' }));
+    await assert.rejects(call('onboarding_scan', { decision_id: 'message:om_lisiYes1234567' }), { code: 'not_owner' });
+    const started = await call('onboarding_scan', { decision_id: 'message:om_ownerYes123456', note: '别看家里群' });
+    assert.match(started.text, /^Started t1\. The daemon told the owner, in three lines/);
+    assert.equal(tasks.get('t1').title, 'Onboarding scan');
+    assert.match(turns[0].prompt, /Follow the onboarding scan guide at .*onboarding-scan\.md\. What the owner said about it: 别看家里群/);
+    assert.equal(service.onboarding.state().scan_task, 't1');
+    assert.equal(store.decisionOutcome(yes.seq), 'silent');
+    assert.deepEqual(connectors.calls.map(({ input }) => [input.user_id, input.content.text]),
+      [[OWNER.id, '好，我开始看了，大概要几分钟，看完来找你 👌'], [OWNER.id, scanStartLines('好')[1]], [OWNER.id, runtimeTip()]]);
+    // Once only, and not again after half an hour.
+    assert.match((await call('onboarding_scan', { decision_id: 'message:om_ownerYes123456' })).text, /^The reading already started as t1/);
+    assert.equal(await service.startOnboardingScanAfterWait(yes.seq), null);
+    assert.equal(connectors.calls.length, 3);
+  });
+
+  it('starts the reading on the owner\'s last line when half an hour went by without an answer, unless a task holds it', async (t) => {
+    const { service, store, workspace, connectors } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json' });
+    const { tasks } = attachTasks(service, store, workspace);
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', created_at: Date.now() });
+    const held = store.ingest(chatEvent({ messageId: 'om_ownerAsk123456', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: 'look into X' })).inbound;
+    tasks.create({ rows: [store.acceptedRow(held.seq)], title: 'X', runtime: 'pi' });
+    assert.equal(await service.startOnboardingScanAfterWait(held.seq), null, 'that line is a live task\'s');
+    const quiet = store.ingest(chatEvent({ messageId: 'om_ownerHi1234567', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: 'hi there' })).inbound;
+    const task = await service.startOnboardingScanAfterWait(quiet.seq);
+    assert.equal(task.title, 'Onboarding scan');
+    assert.equal(service.onboarding.state().scan_task, task.id);
+    assert.match(connectors.calls[0].input.content.text, /^OK, I'm reading now/);
+  });
+
+  it('a Q&A assistant\'s reading needs the subject: it goes into the soul, the task note and the owner\'s lines', async (t) => {
+    const { service, store, workspace, call, connectors, directory } = setup(t, {
+      scheduler: 'workers', openVikingConfigPath: '/ov.json', privacyConsent: ['ownerDocs'],
+    });
+    const { turns } = attachTasks(service, store, workspace);
+    const soul = path.join(directory, 'SOUL.md');
+    fs.writeFileSync(soul, rolePresetText('qa'));
+    service.config.soulUri = soul;
+    const changes = [];
+    service.onSoulChanged = () => changes.push('soul');
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', variant: 'qa', created_at: Date.now() });
+    store.ingest(chatEvent({ messageId: 'om_ownerQa1234567', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: '负责 OpenViking 的答疑' }));
+    await assert.rejects(call('onboarding_scan', { decision_id: 'message:om_ownerQa1234567' }), { code: 'invalid_input', message: /pass `subject`/ });
+    assert.equal(turns.length, 0);
+    const started = await call('onboarding_scan', { decision_id: 'message:om_ownerQa1234567', subject: ' OpenViking\n', note: '文档在官网' });
+    assert.match(started.text, /^Started t1\. .* The subject is in your soul now: it applies from your next turn\.$/);
+    assert.equal(started.data.soul, 'written');
+    assert.deepEqual(changes, ['soul'], 'a new session takes it');
+    assert.ok(fs.readFileSync(soul, 'utf8').includes('You answer questions about: OpenViking\n'));
+    assert.equal(service.onboarding.state().subject, 'OpenViking');
+    assert.match(turns[0].prompt, /Follow the onboarding scan guide at .*onboarding-qa-scan\.md\. The subject: OpenViking\. Chats: not allowed; documents only\. What the owner said about it: 文档在官网/);
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content.text),
+      scanStartLines('负责 OpenViking 的答疑', { variant: 'qa', subject: 'OpenViking', messages: false }));
+    // A subject the owner corrects at the end is rewritten.
+    store.ingest(chatEvent({ messageId: 'om_ownerQaFix1234', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: '其实是火山版' }));
+    const fixed = await call('onboarding_finish', { decision_id: 'message:om_ownerQaFix1234', subject: 'OpenViking 火山版' });
+    assert.deepEqual([fixed.data.finished, fixed.data.soul], [true, 'written']);
+    assert.ok(fs.readFileSync(soul, 'utf8').includes('You answer questions about: OpenViking 火山版\n'));
+    assert.deepEqual(changes, ['soul', 'soul']);
+  });
+
+  it('starts a Q&A assistant\'s reading even when its soul cannot be written, and says so', async (t) => {
+    const down = { read: async () => { throw Object.assign(new Error('OpenViking is down'), { httpStatus: 503 }); } };
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', ovClient: down });
+    attachTasks(service, store, workspace);
+    const changes = [];
+    service.onSoulChanged = () => changes.push('soul');
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', variant: 'qa', created_at: Date.now() });
+    store.ingest(chatEvent({ messageId: 'om_ownerQa7654321', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: 'OpenViking' }));
+    const started = await call('onboarding_scan', { decision_id: 'message:om_ownerQa7654321', subject: 'OpenViking' });
+    assert.equal(started.data.task_id, 't1');
+    assert.equal(started.data.soul, 'failed');
+    assert.match(started.text, /The subject could not be written into your soul \(the soul could not be read\); onboarding_finish with `subject` tries again\./);
+    assert.deepEqual(changes, []);
+  });
+
+  it('offers no reading where onboarding shows the owner around instead', (t) => {
+    const { service, store } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', privacyConsent: ['ownerDocs'] });
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', variant: 'colleague-tour', created_at: Date.now() });
+    const names = service.tools().map((tool) => tool.name);
+    assert.ok(names.includes('onboarding_finish'));
+    assert.ok(!names.includes('onboarding_scan'));
+  });
+
   it('task_create hands the named inputs to a worker and counts as the decision on them', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     const { turns } = attachTasks(service, store, workspace);
@@ -2992,5 +3119,47 @@ describe('listen_set', () => {
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directory, 'listen.json'), 'utf8')),
       { chats: { oc_team123456789: { level: 'smart', focus: '发版' } } });
     assert.equal(listenFile.level('oc_team123456789'), 'smart');
+  });
+});
+
+describe('reads as the owner and onboarding', () => {
+  const CHATS = [
+    { chat_id: 'oc_team12345678', name: 'Team', chat_status: 'normal', chat_type: 'group' },
+    { chat_id: 'oc_lisi12345678', name: 'Li Si', chat_status: 'normal', chat_type: 'p2p' },
+  ];
+  const run = (connector, action) => (action === 'chat.list' ? { chats: CHATS, has_more: false } : {});
+  const owner = (state) => {
+    state.store.ingest(chatEvent({ messageId: 'om_ownerdm123456', chatId: 'oc_dm1234567890', senderId: OWNER.id }));
+    state.store.ingest(chatEvent({ messageId: 'om_lisidm1234567', chatId: 'oc_lidm123456789', senderId: 'ou_lisi' }));
+    return { decision_id: 'message:om_ownerdm123456' };
+  };
+
+  it('lists the owner\'s own chats as them, never taking their private chats as targets', async (t) => {
+    const { call, service, connectors } = setup(t, { run });
+    const listed = await call('list_chats', { as: 'user' });
+    assert.equal(connectors.calls[0].input.as, 'user');
+    assert.match(listed.text, /^The user's chats, most recently active first \(2\):\n.*\n- Li Si \| chat_id=oc_lisi12345678 \| normal \| private chat$/);
+    assert.equal(service.queryOwner('chat', 'oc_lisi12345678'), null, 'a private chat of the owner is never a target');
+    assert.equal(service.queryOwner('chat', 'oc_team12345678'), 'lark');
+    // Where the owner did not allow reads as them, there is no such list.
+    await assert.rejects(setup(t, { run, larkMessageAccess: 'bot' }).call('list_chats', { as: 'user' }), { code: 'invalid_input', message: /as must be one of bot/ });
+  });
+
+  it('offers onboarding_finish while onboarding is open, to the owner only', async (t) => {
+    const state = setup(t, { run, scheduler: 'workers', openVikingConfigPath: '/ov.json' });
+    const { call, service, store } = state;
+    assert.ok(!service.tools().some((tool) => tool.name === 'onboarding_finish'), 'no onboarding here');
+    // As a new instance's first start leaves it (this store has a runtime already).
+    store.setMetaJson('onboarding', { status: 'open', created_at: Date.now() });
+    service.onboarding = new Onboarding({ store, config: service.config });
+    assert.equal(service.onboarding.init().status, 'open');
+    assert.ok(service.tools().some((tool) => tool.name === 'onboarding_finish'));
+    const asOwner = owner(state);
+    await assert.rejects(call('onboarding_finish', { decision_id: 'message:om_lisidm1234567' }), { code: 'not_owner' });
+    assert.equal((await call('onboarding_finish', asOwner)).data.finished, true);
+    assert.equal(service.onboarding.state().reason, 'finished');
+    assert.ok(!service.tools().some((tool) => tool.name === 'onboarding_finish'));
+    // A session that still lists it is told it is done.
+    assert.equal((await call('onboarding_finish', asOwner)).text, 'Onboarding is already finished: nothing to do.');
   });
 });

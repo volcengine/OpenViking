@@ -106,7 +106,13 @@ const ROUTES = [
   ['channels', ({ agent, fetchImpl }) => readChannels(agent, { fetchImpl })],
   ['channels/lark', ({ agent, lark }) => lark.read(agent)],
   // The bot's avatar, or with ?chat= that group's.
-  ['channels/lark/avatar', async ({ agent, query, lark, fetchImpl }) => found(await lark.avatar(agent, query.get('chat'), fetchImpl))],
+  ['channels/lark/avatar', async ({ agent, query, lark, fetchImpl }) => {
+    const image = found(await lark.avatar(agent, query.get('chat'), fetchImpl));
+    return {
+      ...image,
+      headers: { 'cache-control': 'private, max-age=300', vary: 'authorization' },
+    };
+  }],
   ['chats', ({ agent }) => readChats(agent)],
   ['chats/:chat', ({ agent, params, query }) => {
     let chatId;

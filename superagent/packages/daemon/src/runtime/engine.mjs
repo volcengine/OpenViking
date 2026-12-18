@@ -320,8 +320,6 @@ export class SessionRuntime {
     let resume = this.ledger.resumeId;
     let opened;
     while (!opened) {
-      // A fresh session starts with the catch-up, and so does one that owes it.
-      if (!resume || this.ledger.catchUpOwed) await this.ledger.prepareContext();
       try {
         opened = await this._launch(resume);
       } catch (error) {
@@ -398,10 +396,6 @@ export class SessionRuntime {
     const { version, steer } = current(await this.driver.connect());
     let session = resumeId ? current(await this._resume(runtimeProcess, resumeId, params)) : null;
     const resumed = session !== null;
-    // The catch-up became owed just now (the transcript is gone, or empty), so
-    // nothing has fetched its context. One owed before was prepared ahead of
-    // the launch.
-    if (resumeId && (!resumed || session.empty) && !this.ledger.catchUpOwed) current(await this.ledger.prepareContext());
     session ??= current(await this.driver.open(params));
 
     // A new process knows nothing of what the last one was given.

@@ -1,11 +1,15 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { formatCognitionJournalLine } from './cognition.mjs';
 import { safeError } from './logger.mjs';
 import { OVConnection, OVUnavailableError, OV_HTTP_STATUS, readOVConfig } from './ov-connection.mjs';
+import { leaveOwnerNotice } from './owner-notices.mjs';
+import { estimateTokens } from './token-estimate.mjs';
 
 // A commit keeps the newest complete turns, up to RETAINED_TOKENS, live as raw
 // messages and runs once COMMIT_TOKENS more are pending, so the live session
@@ -18,6 +22,13 @@ const CONTEXT_TOKENS = RETAINED_TOKENS + COMMIT_TOKENS;
 // connection did not find as its own (bindIdentity).
 const FOREIGN = 'foreign';
 const TASK_OPERATIONS = { create_session: 'create_session', append: 'add_message', commit: 'session_commit' };
+// How often a sync that runs long says how far it is.
+const PROGRESS_MS = 30_000;
+
+// What the owner answered `ovsa setup` when the instance moved to another
+// OpenViking, left in the data directory until the daemon has acted on it:
+// { identity, history: 'from-now' | 'all' } (switchAnswer).
+export const OV_SWITCH_FILE = 'ov-switch.json';
 
 export class OVSessionTaskError extends Error {
   constructor(code, { terminal = false, alreadyExists = false } = {}) {
@@ -83,9 +94,9 @@ export const OV_MEMORY_TYPES = Object.freeze(['profile', 'entities', 'events']);
 // they are neither history worth recalling nor anyone's words.
 const syncsToOV = (row) => row.kind !== 'control';
 
-// OV owns archives and assembled context. SQLite retains only the transport
-// cursor/intent here; cognition_journal is the existing durable delivery ledger
-// and sync outbox, never a prompt source.
+// OV owns archives and memory. SQLite retains the transport cursor/intent
+// here; cognition_journal is the durable delivery ledger, the sync outbox and
+// the recent history a fresh session opens with (cognition.mjs).
 export class OVSessionClient extends OVConnection {
   constructor(configPath, options) {
     super(readOVConfig(configPath), options);
@@ -94,16 +105,11 @@ export class OVSessionClient extends OVConnection {
     this.taskPollMs = options?.taskPollMs ?? 200;
   }
 
-  // Also settles which namespace this connection writes to: the server, and
-  // the account and user OV authenticated (an API key overrides configured
-  // headers, so rotating a key keeps the namespace). A server that does not
-  // report the account under a key is bound to the key itself.
+  // Also settles which namespace this connection writes to (OVConnection
+  // identity()).
   async check() {
-    const health = await this.json('/health');
-    const user = await this.authenticate() ?? health.user_id ?? (this.user || null);
-    const account = health.account_id
-      ?? (health.auth_mode === 'api_key' ? this.headers['X-API-Key'] : this.headers['X-OpenViking-Account']) ?? null;
-    this.namespace = createHash('sha256').update(JSON.stringify([this.url, account, user])).digest('hex');
+    const { health, namespace } = await this.identity();
+    this.namespace = namespace;
     return health;
   }
 
@@ -224,19 +230,26 @@ export class OVSessionClient extends OVConnection {
 }
 
 export class OVSessionContext {
-  constructor(store, client, logger) {
+  // `dataDir`: where `ovsa setup` leaves the owner's answer for a switch of
+  // OpenViking (OV_SWITCH_FILE), and where notices for the owner go.
+  constructor(store, client, logger, { dataDir = null } = {}) {
     this.store = store;
     this.client = client;
     this.logger = logger;
+    this.dataDir = dataDir;
     this.barrier = Promise.resolve();
     // Retired epochs are finalized in a queue of their own (checkpoint).
     this.retiredBarrier = Promise.resolve();
-    this.contexts = new Map();
     this.stopped = false;
     this.checked = new Map();
+    // Per epoch, OV's pending tokens when last read plus those appended
+    // since (commitAlong).
+    this.unasked = new Map();
     // The namespace sync rows are bound to (bindIdentity), and the first epoch
     // seen under it: older epochs without a row are not this connection's.
+    // `switchedAt`: the journal head when it replaced another identity.
     this.identity = null;
+    this.switchedAt = null;
     this.firstEpoch = store.getCognitionState().epoch;
     store.db.exec(`CREATE TABLE IF NOT EXISTS ov_session_sync (
       epoch INTEGER PRIMARY KEY, session_id TEXT NOT NULL, uri TEXT,
@@ -249,6 +262,9 @@ export class OVSessionContext {
     // How far OV has archived this session and when it last did (the console shows it).
     if (!columns.has('archived_seq')) store.db.exec('ALTER TABLE ov_session_sync ADD COLUMN archived_seq INTEGER NOT NULL DEFAULT 0');
     if (!columns.has('archived_at_ms')) store.db.exec('ALTER TABLE ov_session_sync ADD COLUMN archived_at_ms INTEGER');
+    // The journal head when a switch of OpenViking started this session:
+    // rows through it were never sent here (the console counts from it).
+    if (!columns.has('skipped_seq')) store.db.exec('ALTER TABLE ov_session_sync ADD COLUMN skipped_seq INTEGER NOT NULL DEFAULT 0');
     // The epoch's session in the namespace this connection writes to, once
     // it exists there; null before binding and for another connection's.
     // Recall and the archive tool use nothing else, so neither reaches into
@@ -259,25 +275,6 @@ export class OVSessionContext {
         .get(epoch, this.identity);
       return state?.uri ? state : null;
     };
-    store.prepareOVContext = async (epoch) => {
-      try {
-        return await this.prepare(epoch);
-      } catch (error) {
-        if (this.stopped) throw error;
-        // History is best effort: a fresh session starts without it rather
-        // than blocking a runtime switch or an inbound message. Never reuse
-        // stale prefetched history after a failure. The local outbox/cursors
-        // remain intact, so the idle checkpoint can retry later.
-        const empty = { messages: [] };
-        this.contexts.set(epoch, empty);
-        // A JSON parse error can quote remote content.
-        this.logger.warn('ov_context_unavailable', {
-          error: error instanceof SyntaxError ? 'OV returned malformed data' : safeError(error),
-        });
-        return empty;
-      }
-    };
-    store.getOVContext = (epoch) => this.contexts.get(epoch);
   }
 
   run(fn) {
@@ -291,22 +288,27 @@ export class OVSessionContext {
 
   // The epoch's sync row in this connection's namespace, created as needed.
   // Another namespace's session stays where it is: the current epoch moves to
-  // a fresh session here (its journal is replayed), an older one is not ours.
+  // a fresh session here (switchAnswer decides from where), an older one is
+  // not ours.
   async session(epoch) {
     await this.bindIdentity();
     let state = this.store.db.prepare('SELECT * FROM ov_session_sync WHERE epoch=?').get(epoch);
+    let switched = null;
     if (state && state.identity !== this.identity) {
       if (epoch < this.store.getCognitionState().epoch) throw new Error('This epoch belongs to another OpenViking connection');
+      switched = this.switchAnswer();
       this.store.db.prepare('DELETE FROM ov_session_sync WHERE epoch=?').run(epoch);
       state = null;
       this.checked.delete(epoch);
-      this.contexts.delete(epoch);
+      this.unasked.delete(epoch);
     }
     if (!state && epoch < this.firstEpoch) throw new Error('This epoch belongs to another OpenViking connection');
     if (!state) {
-      this.store.db.prepare('INSERT INTO ov_session_sync(epoch,session_id,identity) VALUES (?,?,?)')
-        .run(epoch, `lark-${randomUUID()}`, this.identity);
+      const from = switched?.history === 'from-now' ? this.switchedAt ?? this.store.cognitionJournalHead(epoch) : 0;
+      this.store.db.prepare('INSERT INTO ov_session_sync(epoch,session_id,identity,synced_seq,skipped_seq) VALUES (?,?,?,?,?)')
+        .run(epoch, `lark-${randomUUID()}`, this.identity, from, from);
       state = this.store.db.prepare('SELECT * FROM ov_session_sync WHERE epoch=?').get(epoch);
+      if (switched) this.switchedTo(epoch, switched, from);
     }
     if (!state.uri) {
       let remote;
@@ -338,6 +340,51 @@ export class OVSessionContext {
       if (['commit', 'finalize'].includes(pending.operation)) await this.commit(state, pending.operation === 'finalize', pending.seq);
     }
     return state;
+  }
+
+  // How much of the current epoch a switch of OpenViking (another server,
+  // account or user) takes along. 'all' sends its whole journal to the new
+  // session, when the owner chose it in `ovsa setup` for this identity
+  // (cli/src/ov-switch.mjs); 'from-now' starts the new session at the switch,
+  // also when it was made anywhere else (a hand edit, the console). Either way
+  // the agent picks up from the journal, and nothing waits for OV.
+  switchAnswer() {
+    if (this.dataDir) {
+      try {
+        const saved = JSON.parse(fs.readFileSync(path.join(this.dataDir, OV_SWITCH_FILE), 'utf8'));
+        if (saved?.identity === this.identity && ['all', 'from-now'].includes(saved.history)) {
+          return { history: saved.history, answered: true };
+        }
+      } catch {}
+    }
+    return { history: 'from-now', answered: false };
+  }
+
+  // The answer has been acted on and goes. A switch nobody was asked about is
+  // told to the owner, who may not know the conversation stayed behind.
+  switchedTo(epoch, { history, answered }, from) {
+    const skipped = from > 0 ? this.syncRows(epoch, 0, from) : 0;
+    this.logger.info('ov_identity_switched', { epoch, history, answered, skipped });
+    if (!this.dataDir) return;
+    try { fs.rmSync(path.join(this.dataDir, OV_SWITCH_FILE), { force: true }); } catch {}
+    if (answered || skipped === 0) return;
+    try {
+      leaveOwnerNotice(this.dataDir, {
+        id: `ov-switch-${epoch}-${Date.now()}`, kind: 'ov-switch',
+        text: `OpenViking 换了库（服务器、账号或用户变了），新库只从现在开始同步：之前的 ${skipped} 条对话没有写进去。`
+          + '实例照常可用，接着聊用的是本机最近的对话，不受影响。'
+          + '以后换库用 ovsa setup 修改 OpenViking，会先问要不要把旧对话也补进新库。',
+      });
+    } catch (error) {
+      this.logger.warn('ov_switch_notice_failed', { error: safeError(error) });
+    }
+  }
+
+  // Rows of the epoch in (afterSeq, throughSeq] that go to OV.
+  syncRows(epoch, afterSeq, throughSeq) {
+    return this.store.db.prepare(`SELECT COUNT(*) AS n FROM cognition_journal
+      WHERE epoch=? AND seq>? AND seq<=? AND kind != 'control'
+        AND status IN ('PENDING', 'COMMITTED', 'UNCERTAIN')`).get(epoch, afterSeq, throughSeq).n;
   }
 
   // Intent lives beside the namespace-bound cursor; neither timeout nor restart
@@ -397,9 +444,20 @@ export class OVSessionContext {
     if (foreign.length) this.logger.warn('ov_epochs_left_behind', { epochs: foreign });
     const saved = this.store.db.prepare("SELECT value FROM meta WHERE key='ov_session_identity'").get();
     const previous = saved ? JSON.parse(saved.value) : null;
-    if (previous?.identity === identity) this.firstEpoch = previous.firstEpoch;
+    // A switch of OpenViking dates from the first binding to the new identity
+    // (at startup), not from when a sync gets to it: what arrives in between
+    // already counts as after the switch. Kept, so a restart before the
+    // switch is acted on keeps that point.
+    let switchedAt = null;
+    if (previous?.identity === identity) {
+      this.firstEpoch = previous.firstEpoch;
+      switchedAt = previous.switchedAt ?? null;
+    } else if (previous?.identity) {
+      switchedAt = this.store.cognitionJournalHead(this.store.getCognitionState().epoch);
+    }
     this.store.db.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES ('ov_session_identity',?)")
-      .run(JSON.stringify({ identity, firstEpoch: this.firstEpoch }));
+      .run(JSON.stringify({ identity, firstEpoch: this.firstEpoch, ...(switchedAt === null ? {} : { switchedAt }) }));
+    this.switchedAt = switchedAt;
     this.identity = identity;
   }
 
@@ -445,6 +503,7 @@ export class OVSessionContext {
       this.acknowledgeAppend(state, Math.max(state.synced_seq, pending.seq));
     }
     // Bounded DB reads; no epoch-sized array of bodies is materialized.
+    const progress = { at: Date.now(), told: false };
     while (state.synced_seq < throughSeq) {
       if (this.stopped) throw new Error('OV sync stopped');
       const row = this.store.db.prepare(`SELECT seq,status,kind FROM cognition_journal
@@ -460,22 +519,45 @@ export class OVSessionContext {
         continue;
       }
       const sourceId = `lark:${epoch}:${row.seq}`;
+      let tokens = 0;
       if (!(state.pending_seq === row.seq && await this.hasSource(state, sourceId))) {
         const item = this.store.cognitionJournal(epoch, row.seq, row.seq - 1)[0];
         if (!item) throw new Error('OV sync source record is unavailable');
         this.store.db.prepare('UPDATE ov_session_sync SET pending_seq=? WHERE epoch=?').run(row.seq, epoch);
         state.pending_seq = row.seq;
+        const content = formatCognitionJournalLine(item);
+        tokens = estimateTokens(content);
         await this.write(state, 'append', row.seq, (options) => this.client.append(state.session_id, {
           ...ovAttribution(item),
-          content: formatCognitionJournalLine(item),
+          content,
           created_at: new Date(item.atMs).toISOString(),
           source_message_ids: [sourceId],
         }, options));
       }
       if (this.stopped) throw new Error('OV sync stopped');
       this.acknowledgeAppend(state, row.seq);
+      await this.commitAlong(state, tokens);
+      if (Date.now() - progress.at >= PROGRESS_MS) {
+        progress.at = Date.now();
+        progress.told = true;
+        this.logger.info('ov_sync_progress', { epoch, syncedSeq: state.synced_seq, throughSeq,
+          remaining: this.syncRows(epoch, state.synced_seq, throughSeq) });
+      }
     }
+    if (progress.told) this.logger.info('ov_sync_caught_up', { epoch, syncedSeq: state.synced_seq });
     return true;
+  }
+
+  // A long backlog (a switch that takes the journal along, or the rows kept
+  // while OV was out of reach) is archived as it goes, about one archive per
+  // COMMIT_TOKENS, instead of in one commit at the end, which would hand OV's
+  // extraction the whole backlog at once: the daemon turns OV's own batching
+  // off (create). The local count only says when to ask; OV's pending tokens
+  // decide, as at every checkpoint. Every append before it is acknowledged,
+  // so no uncertain write can be archived.
+  async commitAlong(state, tokens) {
+    const unasked = (this.unasked.get(state.epoch) ?? 0) + tokens;
+    this.unasked.set(state.epoch, unasked < COMMIT_TOKENS ? unasked : await this.maybeCommit(state));
   }
 
   acknowledgeAppend(state, seq) {
@@ -486,24 +568,10 @@ export class OVSessionContext {
     state.pending_task = null;
   }
 
-  // OV's recent raw history for a fresh native session. Older history stays in
-  // OV archives, which the model reads on demand.
-  prepare(epoch) {
-    const throughSeq = this.store.cognitionJournalHead(epoch);
-    return this.run(async () => {
-      const state = await this.session(epoch);
-      await this.sync(state, epoch, throughSeq);
-      const context = await this.client.context(state.session_id);
-      if (this.stopped) throw new Error('OV sync stopped');
-      if (!context || !Array.isArray(context.messages)) throw new Error('OV session context is invalid');
-      const prepared = { ...withoutWorkingMemory(context), sessionId: state.session_id, throughSeq: state.synced_seq, epoch };
-      this.contexts.set(epoch, prepared);
-      return prepared;
-    });
-  }
-
-  // Run only after the local runtime and ingress buffers are idle, so a commit
-  // lands on a turn boundary.
+  // Run only after the local runtime and ingress buffers are idle. It syncs
+  // through the journal head of that moment, so every commit, those along a
+  // long backlog included, lands on a turn boundary, while the agent goes on
+  // with later turns: nothing the agent does waits for it.
   checkpoint(epoch) {
     const throughSeq = this.store.cognitionJournalHead(epoch);
     const current = this.run(async () => {
@@ -511,7 +579,7 @@ export class OVSessionContext {
       if (this.checked.get(epoch) === throughSeq) return;
       const state = await this.session(epoch);
       if (!await this.sync(state, epoch, throughSeq)) return;
-      await this.maybeCommit(state);
+      this.unasked.set(epoch, await this.maybeCommit(state));
       this.checked.set(epoch, throughSeq);
     });
     // Retired epochs are finalized in a queue of their own. A full commit is
@@ -584,11 +652,15 @@ export class OVSessionContext {
   }
 
   // Accepted commits remain durable until archiving completes. A synchronous
-  // lost response retains the existing no-op-on-empty retry behavior.
+  // lost response retains the existing no-op-on-empty retry behavior. Resolves
+  // with the tokens still pending.
   async maybeCommit(state) {
     const meta = await this.client.request(`/sessions/${encodeURIComponent(state.session_id)}`);
     if (this.stopped) throw new Error('OV sync stopped');
-    if ((meta.pending_tokens ?? 0) >= COMMIT_TOKENS) await this.commit(state, false, state.synced_seq);
+    const pending = meta.pending_tokens ?? 0;
+    if (pending < COMMIT_TOKENS) return pending;
+    await this.commit(state, false, state.synced_seq);
+    return 0;
   }
 
   stop() { this.stopped = true; }

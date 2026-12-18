@@ -19,6 +19,9 @@ import { t } from './i18n.mjs';
 
 export const JOB_ID = /^[0-9a-z]+-[0-9a-f]{8}$/;
 
+// A fresh connection for every request: a kept-alive one still reaches the
+// socket inode of a console that has restarted or lost the name, and answers
+// from a process nothing else can find.
 function consoleRequest({ socketPath, method = 'GET', path, body = null, token = '', timeoutMs = 10_000 }) {
   const payload = body === null ? null : JSON.stringify(body);
   return new Promise((resolve, reject) => {
@@ -26,6 +29,7 @@ function consoleRequest({ socketPath, method = 'GET', path, body = null, token =
       socketPath,
       path,
       method,
+      agent: false,
       headers: {
         ...(payload === null ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) }),
         // The Windows endpoint is a named pipe whose name cannot prove who answers.
@@ -49,6 +53,22 @@ function consoleRequest({ socketPath, method = 'GET', path, body = null, token =
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Every failure used to read "the console is not reachable", which is the same
+// sentence whether no socket exists, nothing answers on one, something holds it
+// without answering, or the request reached it and was refused. Name the one it
+// was, so the next thing to look at is obvious.
+function consoleFailure(error, socketPath) {
+  const code = error?.code;
+  const detail = code === 'ENOENT'
+    ? t('socket 不存在，升级服务没在跑', 'the socket does not exist, so the console is not running')
+    : code === 'ECONNREFUSED'
+      ? t('socket 在但没人接，进程可能刚退出', 'nothing answers on the socket; the process may have just exited')
+      : code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT' || /timed out/i.test(String(error?.message))
+        ? t('有进程占着 socket 但不响应', 'something holds the socket without answering')
+        : String(error?.message ?? error);
+  return t(`连不上升级服务（${socketPath}）：${detail}`, `The console is not reachable on ${socketPath}: ${detail}`);
+}
 const withEnv = (body, env) => (env ? { ...body, env } : body);
 
 async function consoleStatus(socketPath) {
@@ -81,11 +101,15 @@ export async function prepareConsole({
   readyOptions: { attempts = 120, intervalMs = 500 } = {},
 }) {
   const wait = { attempts, intervalMs };
+  let lastError = null;
   const ask = (body) => consoleRequest({
     socketPath, method: 'POST', path: '/v1/updater', body: withEnv(body, env), token,
     // Publishing downloads a whole release (or runs the Windows installer).
     timeoutMs: 1_800_000,
-  }).catch(() => null);
+  }).catch((error) => {
+    lastError = error;
+    return null;
+  });
   let directed = false;
   const startDirectly = async () => {
     if (directed) return false;
@@ -100,6 +124,7 @@ export async function prepareConsole({
   for (let round = 0; round < 5; round += 1) {
     const response = await ask(body);
     if (!response || response.status === 404) {
+      if (lastError) failure = consoleFailure(lastError, socketPath);
       if (!(await startDirectly())) break;
       // Just started from the installed release: it needs no second restart.
       body = { ...body, restart: false };
@@ -144,8 +169,12 @@ function succeeded(jobId, result) {
 // (without `wait`), 1 for one that failed.
 export async function followJob({ socketPath, token = '', jobId, wait = true, stdout, stderr, intervalMs = 1000, timeoutMs = 1_800_000 }) {
   const deadline = Date.now() + timeoutMs;
+  let lastError = null;
   for (;;) {
-    const poll = await consoleRequest({ socketPath, path: `/v1/jobs/${jobId}`, token }).catch(() => null);
+    const poll = await consoleRequest({ socketPath, path: `/v1/jobs/${jobId}`, token }).catch((error) => {
+      lastError = error;
+      return null;
+    });
     if (poll?.status === 404) throw new Error(t(`升级服务没有任务 ${jobId}（它可能重启过）`, `The console has no job ${jobId} (it may have restarted)`));
     if (poll && poll.status !== 200 && !wait) throw new Error(poll.body?.error || `console returned ${poll.status}`);
     const job = poll?.status === 200 ? poll.body : null;
@@ -158,7 +187,7 @@ export async function followJob({ socketPath, token = '', jobId, wait = true, st
       return 1;
     }
     if (!wait) {
-      if (!job) throw new Error(t(`连不上升级服务（${socketPath}）`, `The console is not reachable on ${socketPath}`));
+      if (!job) throw new Error(lastError ? consoleFailure(lastError, socketPath) : t(`连不上升级服务（${socketPath}）`, `The console is not reachable on ${socketPath}`));
       stdout.write(t(`任务 ${jobId}（${job.action} ${job.target}）仍在进行，开始于 ${job.createdAt}；加 --wait 等它结束\n`,
         `Job ${jobId} (${job.action} ${job.target}) is still running, since ${job.createdAt}; add --wait to follow it\n`));
       return 0;
@@ -172,7 +201,8 @@ export async function followJob({ socketPath, token = '', jobId, wait = true, st
 
 // Step 2 and, with `wait`, step 3. Returns the exit code.
 export async function runConsoleJob({ socketPath, token = '', env = null, body, wait = false, stdout, stderr, intervalMs = 1000, timeoutMs = 1_800_000 }) {
-  const response = await consoleRequest({ socketPath, method: 'POST', path: '/v1/jobs', body: withEnv(body, env), token });
+  const response = await consoleRequest({ socketPath, method: 'POST', path: '/v1/jobs', body: withEnv(body, env), token })
+    .catch((error) => { throw new Error(consoleFailure(error, socketPath)); });
   if (response.status !== 202) throw new Error(response.body?.error || `console returned ${response.status}`);
   const { jobId } = response.body;
   if (!wait) {

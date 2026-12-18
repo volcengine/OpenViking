@@ -304,10 +304,10 @@ describe('Store', () => {
     const emptyDelta = cognitionHistoryPrefix(store, epoch, 2, 1);
     assert.equal(emptyDelta.text, '');
     assert.equal(emptyDelta.throughSeq, 2);
-    // An unprepared context fails closed, never replaying the local ledger.
-    store.getOVContext = () => undefined;
-    assert.throws(() => cognitionHistoryPrefix(store, epoch, head), /OpenViking context is not prepared/);
-    // Even with a complete local ledger, an OV handoff is never reconstructed from it.
+    // A fresh session reads every sent line back, its own too, but no control row.
+    const fresh = cognitionHistoryPrefix(store, epoch, head).text;
+    assert.match(fresh, /question[^]*own committed answer[^]*own uncertain send[^]*other runtime send/);
+    assert.doesNotMatch(fresh, /effort changed/);
   });
 
   it('atomically advances cognition and publishes a prepared session', () => {

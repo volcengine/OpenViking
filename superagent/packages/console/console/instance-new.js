@@ -263,7 +263,7 @@ export function createInstanceNewPage({
       }
       draft.ovVerified = res;
       draft.identityMode = res.defaultIdentityMode || 'key';
-      if (advance && (res.identityChoices?.length ?? 0) <= 1) {
+      if (advance && (res.identityChoices?.length ?? 0) <= 1 && !res.hostedUserHint) {
         step = 2;
       }
       draw();
@@ -332,7 +332,8 @@ export function createInstanceNewPage({
           onInput: (val) => { draft.ovHostedKey = val; draft.ovVerified = null; },
         }), {
           hint: h('span', {}, t("还没有密钥？前往 "),
-            h('a', { class: 'link', href: preflight.hostedOvConsoleUrl, target: '_blank', rel: 'noopener noreferrer' }, t("OpenViking 火山引擎控制台 ↗"))),
+            h('a', { class: 'link', href: preflight.hostedOvConsoleUrl, target: '_blank', rel: 'noopener noreferrer' }, t("OpenViking 火山引擎控制台 ↗")),
+            t("。想让助手的记忆和你自己的分开，先在控制台 → 用户管理 给助手新建一个用户，这里填它的 API Key。")),
         }));
     } else if (draft.ovMode === 'manual') {
       modeInputs = h('div', { class: 'form-subcard' },
@@ -366,7 +367,7 @@ export function createInstanceNewPage({
     }
 
     const verified = draft.ovVerified;
-    const identityBlock = verified && (verified.identityChoices?.length ?? 0) > 1
+    const identityBlock = verified && ((verified.identityChoices?.length ?? 0) > 1 || verified.hostedUserHint)
       ? h('div', { class: 'form-subcard' },
         h('div', { class: 'form-label' }, t("这个实例在 OpenViking 中的身份")),
         h('div', { class: 'setup-options', role: 'radiogroup' },
@@ -381,13 +382,22 @@ export function createInstanceNewPage({
               hint = t("两个实例会共享同一份 OpenViking 记忆空间。");
             } else if (choice.mode === 'key') {
               label = t("直接以 {0} 运行", choice.user || t("当前 Key 身份"));
-              hint = choice.admin ? t("使用该管理员身份运行。") : t("使用该 API Key 对应的用户身份。");
+              hint = choice.admin
+                ? (verified.hostedUserHint ? t("使用该管理员身份运行，和用这把 Key 的其他地方共用记忆。") : t("使用该管理员身份运行。"))
+                : t("使用该 API Key 对应的用户身份。");
             }
             return h('button', {
               type: 'button', class: 'setup-option', role: 'radio', 'aria-checked': String(draft.identityMode === choice.mode),
               onclick: () => { draft.identityMode = choice.mode; draw(); },
             }, h('span', { class: 'setup-mark' }), h('span', { class: 'setup-option-text' }, h('b', {}, label), h('small', {}, hint)));
-          })))
+          })),
+        // The hosted service makes users only in its console: how to give the
+        // assistant one there, in place of creating it here.
+        verified.hostedUserHint
+          ? h('p', { class: 'muted' }, t("想让助手的记忆和你自己的分开：火山版不能在这里新建用户，请先在 "),
+            h('a', { class: 'link', href: preflight.hostedOvConsoleUrl, target: '_blank', rel: 'noopener noreferrer' }, t("OpenViking 火山引擎控制台 ↗")),
+            t(" → 用户管理 给助手新建一个用户，再选「火山引擎 OpenViking 托管服务」，填入它的 API Key 并测试连接。"))
+          : null)
       : null;
 
     return h('form', {
@@ -681,6 +691,8 @@ export function createInstanceNewPage({
     const catalogForCreate = {
       channels: preflight.channels ?? [],
       privacyConsent: preflight.privacyConsent,
+      // What the consent starts with depends on the role chosen in step 2.
+      role: draft.role,
       slack: preflight.slack,
       mailboxes: [],
       onebot: { savedUrl: '' },

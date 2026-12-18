@@ -3,7 +3,6 @@
 
 import { randomUUID } from 'node:crypto';
 import { activityPayload } from '../activity.mjs';
-import { CognitionLimitError } from '../cognition.mjs';
 import { safeError as safe } from '../logger.mjs';
 
 const USAGE_COUNTS = ['inputTokens', 'cachedInputTokens', 'outputTokens', 'reasoningTokens', 'contextWindow', 'costUsd'];
@@ -105,14 +104,13 @@ export class Telemetry {
     this.turn = null;
   }
 
-  // Inputs that never reached a turn. `terminal`: the journal can no longer be
-  // replayed into a session, so trying them again cannot help.
+  // Inputs that never reached a turn.
   inputsFailed(seqs, error) {
     this._record('agent.turn_completed', {
       inboundSeq: seqs.at(-1) ?? null,
       status: 'failed',
       summary: safe(error),
-      metadata: { runtime: this.runtime, inboundSeqs: seqs, terminal: error instanceof CognitionLimitError },
+      metadata: { runtime: this.runtime, inboundSeqs: seqs },
     });
   }
 

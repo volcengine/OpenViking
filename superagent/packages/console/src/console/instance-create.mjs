@@ -14,6 +14,7 @@ import * as platform from '../../../daemon/src/platform/index.mjs';
 import { OV_SOUL_URI, rolePresetText, substitutePromptPlaceholders } from '../../../daemon/src/conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillDirectories, dshSkillRootChoices } from '../../../daemon/src/dsh-config.mjs';
 import { updateListenFile } from '../../../daemon/src/listen-config.mjs';
+import { writeOnboardingSeed } from '../../../daemon/src/onboarding.mjs';
 import { OVConnection, readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { WORKER_RUNTIMES } from '../../../daemon/src/worker-executor.mjs';
 import { validateManifest, writeManifest } from '../../../daemon/src/deployment-manifest.mjs';
@@ -33,10 +34,13 @@ import {
   HOSTED_OV_CONSOLE_URL,
   HOSTED_OV_URL,
   LOCAL_OV_URL,
+  OVRegistrationError,
   OVRegistrations,
+  canRegisterUser,
   detectOpenViking,
   instanceOvConfig,
   instanceUserName,
+  isHostedOV,
   requestNamesUser,
   writeInstanceOvConfig,
 } from '../../../cli/src/ov.mjs';
@@ -248,7 +252,10 @@ export function createInstanceCreator({
       })),
       privacyConsent: {
         version: PRIVACY_CONSENT_VERSION,
-        capabilities: consentChoices({ botOnly: false }).map(({ value, owner, initial }) => ({ value, owner, initial })),
+        // initialRoles: the roles a capability starts ticked for (an AI colleague reads the owner's chats).
+        capabilities: consentChoices({ botOnly: false }).map(({ value, owner, initial, initialRoles }) => ({
+          value, owner, initial, ...(initialRoles ? { initialRoles } : {}),
+        })),
       },
       slack: {
         createUrl: createAppUrl('OpenViking SuperAgent'),
@@ -324,7 +331,12 @@ export function createInstanceCreator({
 
     const namesUser = requestNamesUser(result.authMode, normalizedConfig);
     const holder = holderOf(taken, { url: result.url || normalizedConfig.url, apiKey: normalizedConfig.api_key, user: result.user });
-    const canRegister = !namesUser && result.role === 'admin' && Boolean(result.account) && Boolean(result.user);
+    const canRegister = !namesUser && canRegisterUser(result, normalizedConfig);
+    // The hosted service makes users only in its console; there an
+    // administrator's key is the owner's own, so the page says how to give
+    // the assistant a user of its own instead of offering to create one.
+    const hostedUserHint = !namesUser && isHostedOV(result.url || normalizedConfig.url)
+      && (result.role === 'admin' || Boolean(holder));
     const identityChoices = [];
     if (namesUser) {
       identityChoices.push({ mode: 'instance', derivedUser: instanceUserName(result.user ?? normalizedConfig.user, trimString(body.instanceId) || '<id>') });
@@ -365,6 +377,7 @@ export function createInstanceCreator({
       at: Date.now(),
       detected: { ...result, configPath, config: normalizedConfig, via },
       soulExists,
+      canRegister,
     });
 
     return {
@@ -378,6 +391,7 @@ export function createInstanceCreator({
       legacySoulWarning: hasLegacySoulExtraction(result.version),
       identityChoices,
       defaultIdentityMode: identityChoices[0]?.mode ?? 'key',
+      hostedUserHint,
       soulExists,
       soulExcerpt,
     };
@@ -505,6 +519,8 @@ export function createInstanceCreator({
 
       const dataDir = path.join(superagentHome(env), 'data', id);
       const identityMode = trimString(body.identityMode) || 'key';
+      // Only a connection checked as able to create users is asked to.
+      if (identityMode === 'register' && !ovEntry.canRegister) throw new FlowError(400, 'ov_register_unsupported');
       const detectedOv = { ...ovEntry.detected, identity: { mode: identityMode } };
 
       // Build candidate manifest and validate BEFORE touching disk or showing QR.
@@ -577,6 +593,7 @@ export function createInstanceCreator({
         fs.rmSync(stagingDir, { recursive: true, force: true });
         if (ownedOvConfig) fs.rmSync(ownedOvConfig, { force: true });
         await registrations.discard({ fetchImpl }).catch(() => {});
+        if (error instanceof OVRegistrationError) throw new FlowError(502, 'ov_register_failed', { message: error.message });
         throw error;
       }
 
@@ -633,6 +650,7 @@ export function createInstanceCreator({
 
             // Seed Soul if a role preset was selected and allowed.
             const isNewIdentity = identityMode === 'register' || identityMode === 'instance';
+            let seededRole = null;
             if (role && (isNewIdentity || !ovEntry.soulExists || soulAction === 'replace')) {
               try {
                 await soul.write({
@@ -640,12 +658,15 @@ export function createInstanceCreator({
                   uri: OV_SOUL_URI,
                   content: substitutePromptPlaceholders(rolePresetText(role), { agentName: displayName || id }),
                 });
+                seededRole = role;
               } catch {
                 // Non-fatal: matches setup.mjs seedSoul behavior.
               }
             }
 
             writeManifest(configPath, withInstance(latestManifest, finalAgent, pinned), { expected: latestManifest });
+            // The role the first start's onboarding goes by, as setup leaves it.
+            try { writeOnboardingSeed(dataDir, { role: seededRole }); } catch {}
             registrations.keep(ownedOvConfig);
             ownedOvConfig = null; // Committed — do not delete in cleanup.
             try { saveOVConnection(detectedOv, { env, homeDir }); } catch {}

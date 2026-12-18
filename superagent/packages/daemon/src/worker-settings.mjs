@@ -264,7 +264,8 @@ export class WorkerSettings {
   }
 
   // agents[].taskWorkerChoice: whether task_create may ask a task's own
-  // runtime, model and effort (actions/service.mjs). Off by default.
+  // runtime, model and effort (actions/service.mjs). The daemon's config has
+  // it on unless the manifest turns it off (config.mjs).
   taskChoice() {
     return this.config.taskWorkerChoice === true;
   }
