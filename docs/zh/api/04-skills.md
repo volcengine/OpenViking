@@ -176,7 +176,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
 - `openviking/server/routers/resources.py:add_skill` - HTTP 路由
 - `openviking/server/mcp_endpoint.py:add_skill` - MCP 工具
 - `openviking/server/skill_ingest.py:install_skills` - HTTP 路由、MCP 工具与 skill 签名上传共用的安装实现
-- `openviking/service/resource_service.py:ResourceService.add_skill` - 核心服务实现
+- `openviking/service/resource/service.py:ResourceService.add_skill` - 核心服务实现
 - `openviking/server/routers/skills.py` - 列表、检索、读取、校验、更新和删除
 - `crates/ov_cli/src/commands/skills.rs` - CLI Skill 命令处理
 
@@ -188,6 +188,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
 |------|------|------|--------|------|
 | data | Any | 否 | - | 内联 SKILL.md、结构化/MCP 数据或 Git URL；与 `temp_file_id` 选择一个 |
 | temp_file_id | string | 否 | - | 临时上传文件 ID（通过 `temp_upload` 获取）；与 `data` 选择一个 |
+| as_item | bool | 否 | False | 首次安装时将 Skill 目录声明为 [Item](06-retrieval.md#item-search-preview)；默认不声明 |
 | wait | bool | 否 | False | 是否等待技能处理完成 |
 | timeout | float | 否 | None | 已废弃：仅为兼容旧请求保留，传入值会被忽略；HTTP 超时使用客户端配置 |
 | telemetry | TelemetryRequest | 否 | False | 是否返回遥测数据 |
@@ -928,7 +929,7 @@ ov skills remove old-skill -p viking://~/skills --yes
 }
 ```
 
-`estimated_deleted_count` 仅在底层文件系统提供删除数量估算时出现。
+响应包含 `estimated_deleted_count` 时，它表示已提交删除的向量记录数量，而非实际文件或目录数量；该数量不保证向量索引立即可见。
 
 ## 最佳实践
 

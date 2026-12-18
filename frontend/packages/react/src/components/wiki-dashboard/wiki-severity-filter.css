@@ -1,7 +1,14 @@
-.ov-wiki-dashboard .ov-wiki-dashboard__severity-filter {
+.ov-wiki-dashboard .ov-wiki-dashboard__severity-filter.arco-select {
+  width: auto;
+  min-width: 0;
+}
+
+.ov-wiki-dashboard__severity-filter.arco-select .arco-select-view {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  width: auto;
+  flex: none;
   min-height: 28px;
   padding: 0 8px;
   border: 0;
@@ -14,33 +21,68 @@
   font-size: 13px;
   line-height: 22px;
 }
-.ov-wiki-dashboard__severity-filter:hover,
-.ov-wiki-dashboard__severity-filter[aria-expanded='true'] {
+.ov-wiki-dashboard__severity-filter.arco-select .arco-select-view:hover,
+.ov-wiki-dashboard__severity-filter.arco-select-focused .arco-select-view {
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
 }
 .ov-wiki-dashboard__severity-filter svg {
   flex: none;
   width: 14px;
   height: 14px;
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
 }
 .ov-wiki-dashboard__filter-value {
   color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
 }
-.ov-wiki-dashboard__severity-filter .ov-select__value {
+.ov-wiki-dashboard__severity-filter .arco-select-view-value {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  color: var(
+    --ov-ui-color-dashboard-muted,
+    var(--ov-ui-dashboard-muted-default)
+  );
 }
-.ov-dropdown.ov-popover.ov-select__popover.ov-wiki-dashboard__severity-popover {
-  width: 160px;
+.ov-wiki-dashboard
+  .ov-wiki-dashboard__severity-filter.arco-select-no-border:not(
+    .arco-select-disabled
+  ):not(.arco-select-error):is(:hover, .arco-select-open, .arco-select-focused)
+  .arco-select-view
+  .arco-select-view-value {
+  color: var(
+    --ov-ui-color-dashboard-muted,
+    var(--ov-ui-dashboard-muted-default)
+  );
+}
+.ov-wiki-dashboard .ov-wiki-dashboard__severity-filter .arco-select-view {
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ov-wiki-dashboard__severity-filter .arco-select-suffix {
+  margin-inline-start: 4px;
+}
+.ov-wiki-dashboard__severity-filter .arco-select-arrow-icon {
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+}
+.ov-wiki-dashboard__severity-popover {
+  width: min(160px, calc(100vw - 16px));
+}
+.ov-wiki-dashboard__severity-popover .arco-select-popup {
+  box-sizing: border-box;
   padding: 4px;
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+  border-color: var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
 }
 .ov-wiki-dashboard__severity-menu {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding: 0;
 }
-.ov-wiki-dashboard__severity-menu button {
+.ov-wiki-dashboard__severity-menu .arco-select-option {
   min-height: 32px;
   padding: 4px 12px;
   border: 0;
@@ -53,17 +95,17 @@
   text-align: start;
   cursor: pointer;
 }
-.ov-wiki-dashboard__severity-menu button[aria-selected='true'] {
+.ov-wiki-dashboard__severity-menu .arco-select-option-selected {
   color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   background: var(
     --ov-ui-color-primary-light,
     var(--ov-ui-primary-light-default)
   );
 }
-.ov-wiki-dashboard__severity-menu button:hover {
+.ov-wiki-dashboard__severity-menu .arco-select-option-hover {
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
 }
-.ov-wiki-dashboard__severity-menu button:focus-visible {
+.ov-wiki-dashboard__severity-menu .arco-select-option:focus-visible {
   outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   outline-offset: -2px;
 }

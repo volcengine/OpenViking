@@ -72,8 +72,12 @@ as the issuer in OAuth metadata and `WWW-Authenticate` headers) and Caddy
 ```caddyfile
 {$OPENVIKING_PUBLIC_BASE_URL} {
     reverse_proxy openviking:{$OPENVIKING_SERVER_PORT:1933}
-    # Pin ACME registration email (optional):
-    # tls {$OV_ACME_EMAIL}
+    # ECDSA P-384 site key: avoids the P-256 keys being phased out of the
+    # web PKI (Chrome/Edge stop trusting P-256 CA chains on 2027-03-15).
+    # With an ACME email: tls {$OV_ACME_EMAIL} { key_type p384 }
+    tls {
+        key_type p384
+    }
 }
 ```
 
@@ -168,6 +172,40 @@ ov.your-domain.com {
 ### Cloudflare / CDN
 
 Configure an HTTPS origin with certificate validation, or a private origin tunnel. Keep direct origin access restricted to the proxy. Set `OPENVIKING_PUBLIC_BASE_URL=https://ov.your-domain.com`, forward the public host/protocol headers, and check that the proxy preserves streaming and allows your request duration and upload sizes.
+
+## TLS cryptography and post-quantum readiness
+
+The OpenViking server never terminates TLS itself; the cryptography of your public HTTPS entrypoint is decided entirely by the reverse proxy / CDN in front of it. The ecosystem began an accelerated post-quantum migration in December 2026 — two dates matter:
+
+- **Dec 2026**: Chrome 124+ already negotiates X25519MLKEM768 hybrid key agreement for TLS 1.3 and QUIC by default, and the enterprise opt-out is scheduled for removal in Chrome 146. The NSA recommends RSA-3072 or P-384 as minimum root-of-trust key sizes.
+- **2027-03-15**: Chrome and Edge will **stop trusting certificate chains that contain an ECDSA P-256 CA key** — any link of the chain counts, even if the site certificate itself is valid. Affected sites show a full-page warning. About 27.5% of newly issued certificates chain through a P-256 CA, so do not assume you are unaffected.
+
+Two checks:
+
+```bash
+# 1. Inspect the full served chain: any layer showing "id-ecPublicKey" with
+#    "prime256v1" must be replaced with a chain that has no P-256 CA key
+#    before 2027-03-15.
+openssl s_client -connect ov.your-domain.com:443 -showcerts </dev/null 2>/dev/null \
+  | awk '/BEGIN CERT/{i++} /BEGIN CERT/,/END CERT/{print > ("/tmp/ov-cert" i ".pem")}'
+for c in /tmp/ov-cert*.pem; do
+  echo "== $c $(openssl x509 -in "$c" -noout -subject)"
+  openssl x509 -in "$c" -noout -text | grep -A1 "Public Key Algorithm"
+done
+
+# 2. Confirm the entrypoint enables ML-KEM hybrid key agreement (mitigates
+#    harvest-now-decrypt-later). With the bundled Compose Caddy, pinning the
+#    image to caddy:2.10 or newer enables it by default.
+docker exec openviking-caddy caddy version
+#    From a browser, https://pq.cloudflareresearch.com/ shows the negotiated result.
+```
+
+Notes:
+
+- Prefer P-384 or RSA-3072 keys for the site (leaf) certificate — the `key_type p384` line inside the `tls` block of the Caddyfile example above (`key_type` must live inside a `tls` block or the global options block, not as a bare site-block directive) — and make sure automated renewal never falls back to a P-256 chain.
+- X25519MLKEM768 protects transport confidentiality only; it does **not** fix certificate-chain trust. Check both.
+- P-384 is an interim option, not post-quantum protection; post-quantum certificate schemes such as Merkle Tree Certificates are expected to become available in early 2027.
+- The agent memories and context OpenViking stores are long-lived sensitive data — exactly what harvest-now-decrypt-later attacks target. Enabling ML-KEM hybrid key agreement at the public entrypoint materially reduces that risk.
 
 ## Telling the server its public URL
 

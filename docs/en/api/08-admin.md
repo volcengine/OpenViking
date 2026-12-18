@@ -60,6 +60,35 @@ Configure `root_api_key` in `~/.openviking/ovcli.conf`:
 - `--sudo` only works with the commands above - using it with regular data commands will error
 - Must have `root_api_key` configured to use `--sudo`
 
+## Account frozen file list
+
+An ADMIN can maintain a separate persistent frozen file list for each ordinary USER identity (including agents) in its own account, with at most ten paths per user. Storage, updates and quota checks operate on the target user's list. Operations only access authorization metadata; they neither read the target file nor grant access to the user's data.
+
+```bash
+ov admin freeze-file acme agent-a skills/example/SKILL.md
+ov admin frozen-file-status acme agent-a skills/example/SKILL.md
+ov admin unfreeze-file acme agent-a skills/example/SKILL.md
+```
+
+All three CLI commands also accept a full user URI such as `viking://user/agent-a/skills/example/SKILL.md` and convert it to a relative path. The URI user must match the command's `user-id`, otherwise the CLI reports an error. Conversion preserves the literal path without decoding escapes or resolving `..`; the server still validates the relative path.
+
+ROOT can manage a specified account with `--sudo`. USER and GLOBAL cannot manage these rules; freezing requires a USER target. Server-side paths are relative to that user's root and use GLOBAL's strict literal path syntax: no globs, URIs, encoded escapes, traversal or storage-internal filenames, and at most 255 bytes per component. Matching, status and unfreezing are case-sensitive: `a.md` and `A.md` are separate entries.
+
+The file need not exist. Status only reports membership in the target user's frozen file list, without existence, content, size or summaries. Repeated freeze/unfreeze operations are idempotent; rules can still be removed after a role change, and user deletion also removes its frozen configuration.
+
+Protection applies to writes, appends, deletes, moves, replacements, background writes and version restore. Checks load the list for the user owning the target path, including administrator operations on another user. Recursive operations covering multiple user roots check all affected rules. Removing/moving an ancestor or copying into a target subtree intersecting a blocked path is denied. Reads retain existing permissions; unfreezing grants no permissions. Business leases, `bypass_acl` and disabling automatic PathLock do not bypass protection. Authorized identity deletion removes all user data, including frozen files, through its dedicated cleanup task.
+
+GLOBAL and frozen rules are loaded lazily and independently by `UserDataPolicyService`, with the same 600-second TTL and a shared FIFO budget of 10,000 policy snapshots. Frozen snapshots, including empty lists, are cached per `(account_id, user_id)`; ordinary reads and authentication do not load them. FileStore persists each user's `frozen_files` field in the existing `users.json`; SQL providers use the user row. Storage providers do not maintain separate frozen policy caches. Local freeze/unfreeze attempts invalidate the target user's frozen snapshot, and completed identity deletion invalidates its policies. Other instances may retain cached rules until expiry. Cache hits perform no backend reads, and hits do not extend expiry. Failed backend reads or invalid frozen metadata stop writes instead of being interpreted as an empty list.
+
+| Method | Path | Parameters |
+|--------|------|------------|
+| GET | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file?path={path}` | Required query: `path` |
+| PUT | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | JSON: `{"path":"skills/example/SKILL.md","frozen":true}` |
+
+The result contains `account_id`, `user_id`, `path`, and `frozen`. This is independent of the temporary lease reported by `stat.isLocked`. Rejected changes return `PERMISSION_DENIED` with `details.reason=admin_file_frozen`.
+
+MySQL/PostgreSQL deployments must apply `openviking/server/account_stores/sql/changes/0002_user_frozen_files.sql` once before starting the upgraded runtime. New MySQL databases execute `sql/init.sql` followed by the ordered `sql/changes/` migrations; new PostgreSQL databases execute `sql/postgres/init.sql` followed by `0002_user_frozen_files.sql` (the earlier list indexes are already in the PostgreSQL initial schema). Existing databases apply only unapplied migrations. Open-source and commercial deployments should record this migration in their existing DBA/deployment process; the runtime never adds columns. External account-store providers must implement this metadata capability to support the management commands.
+
 ## Groups
 
 A group belongs to one account and lets one ACL principal grant access to multiple users. Its caller-supplied `group_id` follows the same identifier rules as `user_id` and is the account-unique, stable identifier; there is no separate group name. Only existing users from the same account can be members, and groups cannot be nested.
@@ -462,8 +491,7 @@ the complete `content_template` string against its own deployment registry. An e
 match uses the existing deployment renderer, including its filters and helpers;
 there is no client-supplied trust flag. This includes description-only PUT, empty
 PUT, and GET `effective` → PUT when the body is unchanged. The override can still
-have `status=custom` even though its body is inherited. The bundled Events YAML and
-its existing date expression are unchanged.
+have `status=custom` even though its body is inherited.
 
 Equality is exact, including whitespace. A modified body must pass the restricted
 contract even if it was based on a deployment template. If deployment defaults
@@ -481,7 +509,11 @@ retrieval input. Paths, field definitions and merge rules remain locked.
 
 | Type | Content variables |
 | --- | --- |
-| events | event_name, goal, summary, ranges |
+| events | event_name, goal, summary, ranges, no_conversation_source |
+
+`no_conversation_source` is true for an event migrated from the user's existing
+profile without current conversation evidence. Its `ranges` is empty, and the
+built-in template renders only the summary in that case.
 
 `language` is a description variable, not a content variable. Only Events
 may call these read-only `extract_context` helpers with positional arguments:
@@ -617,8 +649,8 @@ version, text source and input token limit are create-only. Provider fields outs
 fusion/video settings and metadata override are not on the Account API surface.
 Every change validates the effective Embedding/VectorDB pair before persistence.
 
-An explicit `embedding: {}` is valid and declares no Account model mode or runtime
-policy. As a PATCH, `{}` merges with existing settings and does not clear them.
+An explicit `embedding: {}` declares no Account model mode or runtime policy.
+As a PATCH, `{}` merges with existing settings and does not clear them.
 When no Account model mode is configured, Cluster model bindings are used.
 An explicit Account VectorDB connection replaces Cluster connection and
 authentication fields even when the backend type is unchanged; only remote
@@ -645,6 +677,7 @@ Account section or their Feishu defaults; only `domain` remains Cluster-owned.
 GitHub and ACL have no Cluster fallback.
 
 VLM business resolution uses Cluster VLM when an Account has no VLM section.
+Removing the Account VLM section requires a valid Cluster VLM.
 Once the Account section exists, its model-service identity fields come
 exclusively from Account settings, while selected runtime behavior is composed
 with Cluster settings. Account `timeout` overrides Cluster `timeout` when set;
@@ -1110,7 +1143,7 @@ compatibility.
 ROOT can read and update any User's settings. ADMIN can read and update non-GLOBAL
 Users in its own account. USER callers can read and update only their own settings:
 both `account_id` and `user_id` in the URL must match the authenticated identity.
-The endpoint accepts `add_targets`, `memory_policy`, `ttl`, and `privacy`. The shared top-level
+The endpoint accepts `add_targets`, `memory_policy`, and `privacy`. The shared top-level
 `memory_types` filter controls which memory schemas may be extracted.
 User memories are routed to Self or Peer according to each message's `peer_id`;
 Agent memory types remain Self-only.
@@ -1165,7 +1198,6 @@ PATCH /api/v1/user-settings/add-locations
 DELETE /api/v1/user-settings/add-locations
 ```
 
-`ttl` still returns explicit User values without filling defaults from other layers.
 
 GET/PATCH responses return the effective `privacy` settings:
 
@@ -1215,7 +1247,7 @@ Create a new workspace with its first admin user.
 - File-backed account creation rejects an `account_id` over 255 UTF-8 bytes with `INVALID_ARGUMENT` before writing the account registry. Newly persisted user IDs are limited to 255 characters across account-store providers. Trusted mode rejects an oversized new user or a new oversized account before enqueueing auto-registration, so invalid identities cannot block other identities from registering. Existing oversized File users and accounts remain readable.
 - In `trusted` mode, only identity and role are created: no personal key, hash, or key index is generated. The response omits `user_key`, and `seed` is unused.
 - Omit `seed` for the default random API key. Set `OV_KEY_SEED` to a securely generated secret before running a deterministic example; the Go example also requires `import "os"`. Short or predictable seeds make the key guessable.
-- `settings` receives structural and effective Embedding/VectorDB pair validation before the Account and its directories are created. A failed validation leaves no Account, user, or configuration file.
+- Creation requires valid effective VLM, Embedding, and VectorDB settings, using Account values or Cluster fallback. Validation checks configuration without model requests or remote provisioning; failure leaves no Account, user, or configuration file.
 - Account `vlm`, `query_planner`, `embedding`, and `vectordb` are ROOT-only. See [Account Configuration Reference](#account-configuration-reference) above for their schema, lifecycle, and validation. The current Python SDK, CLI, and other SDK Account-creation wrappers do not expose a `settings` argument; use the HTTP API for this capability.
 - Account-level namespace isolation settings are no longer supported. User memory uses user-scoped namespaces, and one-to-many external participants are represented with `peer_id`.
 - `user_config.add_targets.resource_uri` must be a resource directory URI: `viking://resources` or `viking://resources/...`, `viking://~/resources` or `viking://~/resources/...`, `viking://~/peers/{peer_id}/resources` or `viking://~/peers/{peer_id}/resources/...`.
@@ -1495,7 +1527,7 @@ Account and user cleanup share one queue with a single consumer. Account tasks c
 
 **Code Entry Points:**
 - `openviking/server/routers/admin.py:delete_account` - HTTP route
-- `openviking/service/deletion.py:DeletionService.delete` - Core implementation
+- `openviking/service/deletion/service.py:DeletionService.delete` - Core implementation
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_delete_account` - Python SDK
 
 #### 2. Interface and Parameters
@@ -1752,7 +1784,7 @@ List active users in a workspace. Users with deletion in progress are omitted.
 - ADMIN and USER can only list users in their own account.
 - ROOT receives every stored key as plaintext in `api_key`. ADMIN receives its own plaintext key and a masked `key_prefix` for every other user. USER authenticated with a personal API key receives only its own stored key; other rows omit both `api_key` and `key_prefix`. OAuth and other authentication methods do not grant USER access to stored credentials. Self-matching is strict: the listing account, the row's user ID, and the account/user segments embedded in the three-segment key must all equal the caller's authenticated identity. A mismatched key is masked for ADMIN and omitted for USER.
 - ADMIN masking retains the first two key segments and only the last four characters of the secret; every preceding secret character is replaced by `*`. Secrets of four characters or fewer and malformed keys are completely hidden. Hash-only credentials cannot be recovered as plaintext; their existing prefix is visible to ROOT/ADMIN and to the owning USER only.
-- Masking is enforced by the server for HTTP and MCP `list_users(include_credentials=true)`, so it also applies to CLI/SDK JSON output. Clients must treat `key_prefix` as display-only and require a supplied key to switch identities.
+- Masking is enforced by the server for HTTP `list_users(include_credentials=true)`, so it also applies to CLI/SDK JSON output. Clients must treat `key_prefix` as display-only and require a supplied key to switch identities.
 - `ov admin list-users` additionally masks the plaintext `api_key` rows client-side by default, in both table and JSON output, and prints a notice on stderr. Pass `--reveal-api-keys` to emit plaintext: ROOT then shows every key, while ADMIN/USER still sees only its own key. Other rows remain masked for ADMIN and contain no key or prefix for USER. The flag affects CLI rendering only and does not change the server response. In table output the server's `api_key` (plaintext or client-masked) and `key_prefix` fields are merged into a single `api_key` column; JSON output keeps the server field names.
 - Registration and key regeneration still return the newly issued key to ROOT or ADMIN. USER may regenerate only its own key using personal API key authentication.
 - In `trusted` mode, both `api_key` and `key_prefix` are omitted from the response
@@ -1863,7 +1895,7 @@ Remove a user from a workspace. The user's API key is revoked immediately, and o
 
 **Code Entry Points:**
 - `openviking/server/routers/admin.py:remove_user` - HTTP route
-- `openviking/service/deletion.py:DeletionService.delete` - Core implementation
+- `openviking/service/deletion/service.py:DeletionService.delete` - Core implementation
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.admin_remove_user` - Python SDK
 
 #### 2. Interface and Parameters
@@ -1879,6 +1911,7 @@ Remove a user from a workspace. The user's API key is revoked immediately, and o
 - ADMIN can only remove users in their own account
 - Cannot delete the last admin user of an account
 - After deletion starts, the user key is invalid and list_users omits the user
+- Compile configurations and run history owned by the user are also removed for every `compile_store` provider
 - Vector deletion succeeds when the delete requests succeed, without waiting for remote index synchronization; counts and queries may briefly lag after the Task completes
 
 #### 3. Usage Examples

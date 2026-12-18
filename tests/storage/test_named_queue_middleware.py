@@ -10,12 +10,38 @@ from uuid import UUID
 import pytest
 
 from openviking.pyagfs import AsyncAGFSClient
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
+from openviking.service.task.work_index import bind_task_context
+from openviking.storage.observers.queue_observer import QueueObserver
 from openviking.storage.queuefs.named_queue import (
     DequeueHandlerBase,
     NamedQueue,
 )
 from openviking.storage.queuefs.process_result import ProcessOutcome, ProcessResult
+from openviking.storage.queuefs.queue_manager import QueueManager
 from openviking.storage.queuefs.queue_middleware import QueueMiddleware
+from tests.test_task_tracker import _FakeAgfs
+
+
+@pytest.fixture
+def queue_client(tmp_path):
+    import ragfs_python
+
+    client = ragfs_python.RAGFSBindingClient()
+    client.mount("queuefs", "/queue", {"backend": "sqlite", "db_path": str(tmp_path / "queue.db")})
+    yield client
+    client.close()
+
+
+@pytest.fixture
+async def account_manager(queue_client, monkeypatch):
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
+    try:
+        yield QueueManager(queue_client), tracker
+    finally:
+        await tracker.close()
 
 
 @pytest.fixture
@@ -214,11 +240,16 @@ async def test_process_dequeued_old_message_only_publishes_processing_duration(
 
 async def test_process_dequeued_exception_publishes_exception_outcome(transport, monkeypatch):
     events = []
-    perf_times = iter((30.0, 31.0))
+    perf_times = iter((30.0, 31.0, 40.0, 40.5))
 
     class FailingHandler(DequeueHandlerBase):
         async def on_dequeue(self, data):
-            raise RuntimeError("failed")
+            if data["id"] == "m":
+                raise RuntimeError("failed")
+            return ProcessResult.failed(
+                "rate limited",
+                errors=({"message": "rate limited", "code": "RESOURCE_EXHAUSTED"},),
+            )
 
     monkeypatch.setattr(
         "openviking.storage.queuefs.named_queue.time.perf_counter",
@@ -232,35 +263,57 @@ async def test_process_dequeued_exception_publishes_exception_outcome(transport,
 
     with pytest.raises(RuntimeError, match="failed"):
         await queue.process_dequeued({"id": "m", "data": "{}"})
+    assert (
+        await queue.process_dequeued({"id": "f", "data": "{}"})
+    ).outcome is ProcessOutcome.FAILED
 
-    assert events[0][0] == "queue.processed"
-    assert events[0][1] == {
-        "queue": "AddResource",
-        "outcome": "exception",
-        "process_duration_seconds": 1.0,
-    }
+    assert events == [
+        (
+            "queue.processed",
+            {
+                "queue": "AddResource",
+                "outcome": "exception",
+                "error_code": "UNKNOWN",
+                "process_duration_seconds": 1.0,
+            },
+        ),
+        (
+            "queue.processed",
+            {
+                "queue": "AddResource",
+                "outcome": "failed",
+                "error_code": "RESOURCE_EXHAUSTED",
+                "process_duration_seconds": 0.5,
+            },
+        ),
+    ]
 
 
 @pytest.mark.parametrize("failure", [RuntimeError("handler failed"), asyncio.CancelledError()])
-async def test_handler_exception_still_skips_ack(transport, failure):
+async def test_handler_exception_still_skips_ack(account_manager, failure):
+    manager, tracker = account_manager
+
     class FailingHandler(DequeueHandlerBase):
         async def on_dequeue(self, data):
             raise failure
 
-    transport.read.return_value = b'{"id":"message-1","data":"{}"}'
-    queue = NamedQueue(
-        object(),
-        "/queue",
-        "Test",
-        dequeue_handler=FailingHandler(),
-        middlewares=[QueueMiddleware()],
-    )
-    if isinstance(failure, asyncio.CancelledError):
+    queue = manager.get_queue("Jobs", dequeue_handler=FailingHandler(), allow_create=True)
+    await tracker.create("add_resource", task_id="task", account_id="A", user_id="u1")
+    with bind_task_context("task", "A", "u1"):
+        await queue.enqueue({"account_id": "A"})
+
+    cancelled = isinstance(failure, asyncio.CancelledError)
+    if cancelled:
         with pytest.raises(asyncio.CancelledError):
             await queue.dequeue()
     else:
         assert await queue.dequeue() is None
-    transport.write.assert_not_awaited()
+
+    status = (await manager.check_status(account_id="A"))["Jobs"]
+    assert (status.pending, status.in_progress) == ((1, 0) if cancelled else (0, 1))
+    assert (await queue.get_status()).in_progress == 1
+    assert await QueueObserver(manager, "A").has_active_errors_async() is not cancelled
+    assert not await QueueObserver(manager, "B").has_active_errors_async()
 
 
 async def test_empty_success_result_still_acks(transport):
@@ -365,13 +418,57 @@ async def test_invalid_process_result_does_not_ack(transport):
     transport.write.assert_not_awaited()
 
 
-async def test_ack_error_does_not_double_count_processing(transport):
-    transport.read.return_value = b'{"id":"m","data":"{}"}'
-    transport.write.side_effect = OSError("ack failed")
-    queue = NamedQueue(object(), "/queue", "Test", dequeue_handler=Handler())
-    await queue.dequeue()
-    assert queue._processed == 1
-    assert queue._error_count == 0
+async def test_queue_account_counts_survive_retry_and_ack_failures(account_manager, monkeypatch):
+    manager, tracker = account_manager
+    results = iter([ProcessResult.retry(), ProcessResult.success()])
+
+    class RetryingHandler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            return next(results)
+
+    queue = manager.get_queue("Jobs", dequeue_handler=RetryingHandler(), allow_create=True)
+    await tracker.create("add_resource", task_id="A", account_id="A", user_id="u1")
+    with bind_task_context("A", "A", "u1"):
+        await queue.enqueue({"account_id": "A"}, serial_key="A")
+    assert (await manager.check_status(account_id="A"))["Jobs"].pending == 1
+    delivery = await queue.dequeue_raw()
+    retry = await queue.process_dequeued(delivery)
+
+    write = queue._async_agfs.write
+
+    async def fail_settlement(path, data):
+        if path.endswith(("/ack", "/retry")):
+            raise OSError("settlement failed")
+        return await write(path, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(queue._async_agfs, "write", fail_settlement)
+        with pytest.raises(OSError, match="settlement failed"):
+            await queue.settle_dequeued(delivery, retry)
+    status = (await manager.check_status(account_id="A"))["Jobs"]
+    assert (status.pending, status.in_progress, status.requeue_count) == (1, 0, 1)
+    assert (await queue.get_status()).in_progress == 1
+
+    await queue.settle_dequeued(delivery, retry)
+    redelivery = await queue.dequeue_raw()
+    assert redelivery["id"] == delivery["id"]
+    await tracker.create("add_resource", task_id="B", account_id="B", user_id="u1")
+    with bind_task_context("B", "B", "u1"):
+        await queue.enqueue(
+            {"payload": {"context_data": {"account_id": "B", "owner_user_id": "u1"}}}
+        )
+    success = await queue.process_dequeued(redelivery)
+    with monkeypatch.context() as patch:
+        patch.setattr(queue._async_agfs, "write", fail_settlement)
+        await queue.settle_dequeued(redelivery, success)
+    status = (await manager.check_status(account_id="A"))["Jobs"]
+    assert status.is_complete
+    assert (status.processed, status.error_count) == (2, 0)
+    runtime = await queue.get_status()
+    assert (runtime.in_progress, runtime.processed, runtime.error_count) == (1, 2, 0)
+    assert (await manager.check_status(account_id="B"))["Jobs"].pending == 1
+    assert await queue.clear()
+    assert (await manager.check_status(account_id="B"))["Jobs"].is_complete
 
 
 async def test_clear_short_circuit_reports_no_commit(transport):

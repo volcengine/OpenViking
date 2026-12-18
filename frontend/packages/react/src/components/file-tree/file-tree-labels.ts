@@ -1,20 +1,10 @@
+import { getBuiltInLabels } from './built-in-labels.js';
 import type { FileTreeLabels } from './types.js';
 import type { ResolvedLabels } from './file-tree-row-context.js';
-import {
-  mergeLabels,
-  resolveLocale,
-  type Locale,
-} from '../../shared/locale.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
+import { mergeLabels } from '../../shared/locale.js';
 
-const LOCALES = { 'en-US': enUS, 'zh-CN': zhCN };
-
-export function resolveFileTreeLabels(
-  locale: Locale = 'en-US',
-  labels?: FileTreeLabels,
-): ResolvedLabels {
-  const defaults = resolveLocale(LOCALES, locale);
+export function resolveFileTreeLabels(labels?: FileTreeLabels): ResolvedLabels {
+  const defaults = getBuiltInLabels();
   return {
     ...mergeLabels<ResolvedLabels>(defaults, labels),
     info: {

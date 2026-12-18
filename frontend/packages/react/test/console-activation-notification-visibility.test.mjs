@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, click } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { mount } from './helpers/console-activation-dom.mjs';
 
 const tick = (delay = 10) =>
   act(() => new Promise((resolve) => setTimeout(resolve, delay)));
@@ -14,7 +14,6 @@ for (const dismissed of [false, true]) {
     let reads = 0;
     const error = new Error('Library permission lookup failed');
     const host = await mount(unexpected, {
-      locale: 'en-US',
       defaultMode: 'conversation',
       conversation: { messages: [], composer: false },
       chatOptions: {

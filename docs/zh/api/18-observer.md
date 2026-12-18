@@ -4,6 +4,8 @@ Observer API 提供队列、向量库、模型、锁、检索和文件系统等�
 
 ## Observer API
 
+queue、lock、retrieval、system HTTP 接口按调用方角色自动隔离：`ROOT` 角色返回运行时整体状态，非 `ROOT` 角色自动按当前鉴权账号返回数据。账号 queue 的 `pending` / `in_progress` 按该账号所有用户的非 Inline Work 的 pending / running 状态统计，包含尚未取出的工作。Work 完成后即退出计数，即使 ACK 失败；runtime 计数仍来自 QueueFS。账号 queue 累计计数、锁和检索统计来自本地内存。models/vikingdb 已按账号选择 provider；非 `ROOT` 调用 system 时，健康和错误汇总这五个账号组件，filesystem 保留在回包中但不参与健康和错误汇总。响应字段、格式、reset 和 metrics 导出保持不变。
+
 以下 Python 示例使用 `SyncHTTPClient`。Observer 接口是返回字典的属性，使用 `client.observer.queue`，不加括号。每次访问都会请求服务端；需要读取多个字段时，先保存返回值。
 
 ### observer.queue
@@ -14,7 +16,7 @@ Observer API 提供队列、向量库、模型、锁、检索和文件系统等�
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_queue` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.queue` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.queue` - 核心实现
 - `openviking/storage/observers/queue_observer.py` - 队列观察者
 
 #### 2. 接口和参数说明
@@ -88,7 +90,7 @@ ov observer queue
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_vikingdb` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.account_vikingdb` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.account_vikingdb` - 核心实现
 - `crates/ov_cli/src/commands/observer.rs` - CLI 命令
 
 #### 2. 接口和参数说明
@@ -176,7 +178,7 @@ ov observer vikingdb
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_models` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.models` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.models` - 核心实现
 - `openviking/storage/observers/models_observer.py` - 模型观察者
 - `crates/ov_cli/src/commands/observer.rs` - CLI 命令
 
@@ -251,7 +253,7 @@ ov observer models
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_lock` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.lock` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.lock` - 核心实现
 - `crates/ov_cli/src/commands/observer.rs` - CLI 命令
 
 #### 2. 接口和参数说明
@@ -297,7 +299,7 @@ curl -X GET http://localhost:1933/api/v1/observer/lock \
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_retrieval` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.retrieval` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.retrieval` - 核心实现
 - `openviking/storage/observers/retrieval_observer.py` - 检索观察者
 - `crates/ov_cli/src/commands/observer.rs` - CLI 命令
 
@@ -348,7 +350,7 @@ ov observer retrieval
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_filesystem` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.filesystem` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.filesystem` - 核心实现
 - `openviking/storage/observers/filesystem_observer.py` - 文件系统观察者
 - `crates/ov_cli/src/commands/observer.rs` - CLI 命令
 
@@ -399,7 +401,7 @@ ov observer filesystem
 
 **代码入口**:
 - `openviking/server/routers/observer.py:observer_system` - HTTP 路由
-- `openviking/service/debug_service.py:ObserverService.system` - 核心实现
+- `openviking/service/debug/service.py:ObserverService.system` - 核心实现
 - `crates/ov_cli/src/commands/observer.rs` - CLI 命令
 
 #### 2. 接口和参数说明

@@ -6,12 +6,14 @@ OpenViking provides Unix-like file system operations for managing context.
 
 For reading and writing file contents, see [Content](12-content.md). [WebDAV](20-webdav.md) provides file access through WebDAV clients.
 
-The file system and content APIs allow every role to read `viking://system`. ROOT and ADMIN
-may modify only concrete assets below `viking://system/memory/memory_templates/custom/`.
-Builtin templates and official examples below `viking://system/compile/example-skills/`
-are synchronized by the service. API writes, appends, deletes, moves, and overwrite copies
-cannot modify them or bypass the restriction through their parent directories.
-Custom templates can also be published through the [template management API](08-admin.md).
+The file system and content APIs allow every role to read `viking://system`.
+The service synchronizes builtin memory templates, the directory L0 and L1 templates in
+`viking://system/semantic/templates/builtin/`, and official examples in
+`viking://system/compile/example-skills/`. These assets are read-only to account roles,
+including ADMIN. The service ROOT role can manage the system namespace.
+Account administrators can publish custom memory templates under
+`viking://system/memory/memory_templates/custom/` or through the
+[template management API](08-admin.md).
 
 ## API Reference
 
@@ -65,7 +67,7 @@ container must be a directory.
 | recursive | bool | No | False | List all subdirectories recursively |
 | output | str | No | HTTP: `agent`; SDKs: `original` | Output format: `agent` or `original` |
 | abs_limit | int | No | 256 | Maximum returned abstract length |
-| include_abstract | bool | No | Unset | Include directory L0 abstracts. When unset, follows the legacy output behavior (`agent`: included; `original`: omitted) |
+| include_abstract | bool | No | Unset | Include directory L0 abstracts and file abstracts. When unset, follows the legacy output behavior (`agent`: included; `original`: omitted) |
 | include_overview | bool | No | Unset | Include directory L1 overviews. Unset means omitted |
 | overview_limit | int | No | 4000 | Maximum returned overview length |
 | show_all_hidden | bool | No | False | Include hidden files like `-a` |
@@ -78,7 +80,7 @@ container must be a directory.
 | include_tags | bool | No | False | Return tags without requiring a tag filter |
 | tags | string[] | No | Unset | Return only entries matching every supplied `k=v` retrieval tag |
 
-`tags` uses AND semantics and is applied before `offset` and `limit`. L0/L1 content is attached only to the selected page of directory entries and does not consume `node_limit`. An explicit `include_abstract=true|false` overrides the legacy behavior implied by `output`. Tags are included for filtered responses; for an unfiltered response, request `include_tags=true` (CLI: `-f tags`).
+`tags` uses AND semantics and is applied before `offset` and `limit`. Abstracts and overviews are attached only to the selected page of entries and do not consume `node_limit`. File abstracts come from the vector index's L2 `abstract` field; unindexed files or files without a stored abstract return an empty string. Listing does not generate missing abstracts. Directory abstracts come from `.abstract.md`; overviews remain directory-only and are empty for files. An explicit `include_abstract=true|false` overrides the legacy behavior implied by `output`. Tags are included for filtered responses; for an unfiltered response, request `include_tags=true` (CLI: `-f tags`).
 
 **Entry Structure**
 
@@ -201,6 +203,9 @@ curl -X GET "http://localhost:1933/api/v1/fs/ls?uri=viking://resources/&recursiv
 ov ls viking://resources/ [--simple] [--recursive] [--include-abstract[=true|false]] [--include-overview[=true|false]] [--tags team=search,env=prod] [-f FIELDS]
 ov tree viking://resources/my-project/ [--simple] [--tags team=search,env=prod] [-f FIELDS]
 ov glob "**/*.md" [--uri viking://resources/] [--simple] [--tags team=search,env=prod] [-f FIELDS]
+
+# Show file and directory abstracts
+ov list viking://resources/ --fields name,abstract
 ```
 
 `-f`/`--fields` accepts a comma-separated list of columns to display (ps `-o` style), producing a column-aligned table with a header row. Available fields: `name`, `uri`, `path`, `type`, `size`, `mode`, `mtime`, `locked`, `id`, `count`, `abstract`, `overview`, `tags`. Combining `--simple` with `-f` outputs comma-separated values (no header, no tree indentation), one entry per line — suitable for scripting pipelines. When `--simple` is used without `-f`, the previous behavior (bare URI per line) is preserved.
@@ -258,7 +263,7 @@ pagination, tags, metadata, and errors follow the `ls` rules above.
 | uri | str | Yes | - | File or directory Viking URI |
 | output | str | No | HTTP: `agent`; SDKs: `original` | Output format: `agent` or `original` |
 | abs_limit | int | No | HTTP: 256; SDKs: 128 | Maximum returned abstract length |
-| include_abstract | bool | No | Unset | Include directory L0 abstracts. When unset, follows the legacy output behavior (`agent`: included; `original`: omitted) |
+| include_abstract | bool | No | Unset | Include directory L0 abstracts and file abstracts. When unset, follows the legacy output behavior (`agent`: included; `original`: omitted) |
 | include_overview | bool | No | Unset | Include directory L1 overviews. Unset means omitted |
 | overview_limit | int | No | 4000 | Maximum returned overview length |
 | show_all_hidden | bool | No | False | Include hidden files like `-a` |
@@ -271,7 +276,7 @@ pagination, tags, metadata, and errors follow the `ls` rules above.
 | include_tags | bool | No | False | Return tags without requiring a tag filter |
 | tags | string[] | No | Unset | Retain only nodes matching every supplied `k=v` retrieval tag |
 
-Directory filtering and `tags` are applied before `offset` and `limit`. Abstracts and overviews are attached to the selected directory nodes and do not count toward `node_limit`. Explicit `include_abstract=true|false` overrides the legacy behavior implied by `output`. Tags are included for filtered responses; for an unfiltered response, request `include_tags=true` (CLI: `-f tags`).
+Directory filtering and `tags` are applied before `offset` and `limit`. Abstracts and overviews do not count toward `node_limit`. As with `ls`, file abstracts come from the vector index's L2 records and are empty when unavailable; overviews remain directory-only. Explicit `include_abstract=true|false` overrides the legacy behavior implied by `output`. Tags are included for filtered responses; for an unfiltered response, request `include_tags=true` (CLI: `-f tags`).
 
 
 **Python SDK (HTTP)**
@@ -603,7 +608,11 @@ Create a directory.
 |-----------|------|----------|---------|-------------|
 | uri | str | Yes | - | Viking URI for the new directory |
 | description | str | No | `null` | Initial directory description. When omitted, the directory name is used as the default L0; when provided, this description is used. Both forms write `.abstract.md` and queue L0 vectorization. |
+| as_item | bool | No | False | Declare a new directory as an [Item](06-retrieval.md#item-search-preview) or retry an existing declaration on commercial VikingDB |
+| item_attrs | object | No | omitted | String map on the Item root. Requires `as_item=true` |
 
+
+With `as_item=true`, HTTP returns `item_uuid` and `item_attrs`. Python SDK `mkdir()` returns `None`.
 
 **Python SDK (HTTP)**
 
@@ -667,7 +676,7 @@ On case-insensitive `localfs`, creating a directory that differs only by case ma
 
 ### rm()
 
-Remove file or directory. When removing directories recursively, returns the estimated number of items deleted.
+Remove a file or directory. Recursive removal cleans vector records by URI scope and sends one recursive delete request to the storage backend, without listing the filesystem subtree in Python.
 
 `rm` is idempotent: removing a valid URI that does not exist still succeeds.
 Invalid URI formats, unsupported schemes, and internal scopes such as `temp` or `queue` return `INVALID_URI`.
@@ -677,7 +686,7 @@ Invalid URI formats, unsupported schemes, and internal scopes such as `temp` or 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | uri | str | Yes | - | Viking URI to remove |
-| wait | bool | No | False | Wait for the semantic refresh after deletion |
+| wait | bool | No | False | Confirm that the deletion task has completed |
 | timeout | float | No | None | Deprecated: accepted for compatibility and ignored; configure HTTP timeouts on the client |
 | recursive | bool | No | False | Remove directory recursively |
 
@@ -755,9 +764,9 @@ ov rm viking://resources/old.md [--recursive]
 }
 ```
 
-The `estimated_deleted_count` field (for recursive deletes) contains the estimated number of items (files and directories) deleted (from vector index). The CLI will display this information in output.
+The `estimated_deleted_count` field reports the number of vector records submitted for deletion. A file or directory may have multiple records, and unindexed content contributes zero. The count does not guarantee immediate vector-index visibility. The CLI displays this count in its output.
 
-When deleting `viking://resources/...`, the response may include `memory_cleanup`, indicating that user memories referencing that resource URI were cleaned up before deletion.
+Deleting a resource leaves existing memory content and `resource_refs` in place. The HTTP response no longer includes `memory_cleanup`.
 
 On case-insensitive `localfs`, case-only aliases may affect the delete target. For example, if the real file is `viking://resources/bob-private/private.md`, `ov rm viking://resources/BOB-PRIVATE/private.md` may delete the same file; on case-sensitive systems, deleting the missing alias path still succeeds because `rm` is idempotent, but it does not delete the real file.
 

@@ -64,6 +64,39 @@ use tokio::sync::Barrier;
 
     #[async_trait]
     impl PathLockProvider for FailNextRemoveProvider {
+        async fn try_acquire_holders_atomic(
+            &self,
+            requests: &[PathLockRequest],
+            owner: &str,
+            holder: &str,
+            now: u128,
+            stale_before: u128,
+            source: Option<&str>,
+        ) -> PathLockResult<AtomicAcquisitionResult> {
+            if self.fail_next_read.swap(false, Ordering::SeqCst) {
+                return Err(PathLockError::Io("injected read failure".to_string()));
+            }
+            if self.busy_next_takeover.swap(false, Ordering::SeqCst) {
+                self.busy_takeover_count.fetch_add(1, Ordering::SeqCst);
+                return Err(PathLockError::Busy {
+                    lock_path: requests
+                        .first()
+                        .map_or_else(|| "<empty>".to_string(), |request| request.path.clone()),
+                    operation: "injected takeover conflict".to_string(),
+                });
+            }
+            if self.refresh_on_takeover {
+                if let Some(request) = requests.first() {
+                    self.inner
+                        .refresh_token(&request.path, "original-owner", now)
+                        .await?;
+                }
+            }
+            self.inner
+                .try_acquire_holders_atomic(requests, owner, holder, now, stale_before, source)
+                .await
+        }
+
         async fn compare_and_remove_token(
             &self,
             path: &str,
@@ -211,12 +244,10 @@ struct FaultProvider {
     refresh_calls: AtomicUsize,
     remove_calls: AtomicUsize,
     delay: Duration,
-    /// Fail the next token write at this path with an I/O error.
+    /// Fail the next atomic acquisition with an I/O error.
     fail_write: StdMutex<Option<String>>,
-    /// Bump a holder heartbeat just before the next token write.
-    race_write: AtomicBool,
-    /// Delete the source token immediately before CAS at this path.
-    lose_source_on_write: StdMutex<Option<String>>,
+    /// Reject the next atomic handoff acquisition as an unavailable source.
+    reject_source: StdMutex<Option<String>>,
 }
 
 impl FaultProvider {
@@ -229,8 +260,7 @@ impl FaultProvider {
             remove_calls: AtomicUsize::new(0),
             delay: Duration::ZERO,
             fail_write: StdMutex::new(None),
-            race_write: AtomicBool::new(false),
-            lose_source_on_write: StdMutex::new(None),
+            reject_source: StdMutex::new(None),
         }
     }
 }
@@ -251,7 +281,15 @@ impl PathLockProvider for FaultProvider {
         now: u128,
         stale: u128,
         source: Option<&str>,
-    ) -> PathLockResult<Option<AtomicAcquisitionResult>> {
+    ) -> PathLockResult<AtomicAcquisitionResult> {
+        if self.fail_write.lock().unwrap().take().is_some() {
+            return Err(PathLockError::Io("injected write failure".into()));
+        }
+        if self.reject_source.lock().unwrap().take().is_some() {
+            return Err(PathLockError::HandoffRecoveryRequired {
+                reason: HandoffRecoveryReason::TokenUnavailable,
+            });
+        }
         self.inner
             .try_acquire_holders_atomic(requests, owner, holder, now, stale, source)
             .await
@@ -305,34 +343,6 @@ impl PathLockProvider for FaultProvider {
         expected: &LockToken,
         replacement: &LockToken,
     ) -> PathLockResult<bool> {
-        if self
-            .fail_write
-            .lock()
-            .unwrap()
-            .take_if(|p| p == path)
-            .is_some()
-        {
-            return Err(PathLockError::Io("injected write failure".into()));
-        }
-        if self.race_write.swap(false, Ordering::SeqCst) {
-            let mut refreshed = expected.clone();
-            refreshed.holders[0].time_ns += 1;
-            refreshed.recompute();
-            assert!(
-                self.inner
-                    .compare_and_write_token(path, expected, &refreshed)
-                    .await?
-            );
-        }
-        let lose_source = self
-            .lose_source_on_write
-            .lock()
-            .unwrap()
-            .take_if(|p| p == path)
-            .is_some();
-        if lose_source {
-            assert!(self.inner.compare_and_remove_token(path, expected).await?);
-        }
         self.inner
             .compare_and_write_token(path, expected, replacement)
             .await

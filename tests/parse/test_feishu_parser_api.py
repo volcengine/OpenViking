@@ -15,10 +15,10 @@ from openviking.parse.understanding_api import (
     UnderstandingAPI,
 )
 from openviking.server.identity import RequestContext, Role
-from openviking.service.resource_service import ResourceService
-from openviking.service.task_domain import QueueWorkSummary, WorkSummary
-from openviking.service.task_tracker import TaskStatus, TaskTracker
-from openviking.service.task_work_index import TASK_WORK_ID_FIELD
+from openviking.service.resource.service import ResourceService
+from openviking.service.task.domain import QueueWorkSummary, WorkSummary
+from openviking.service.task.tracker import TaskStatus, TaskTracker
+from openviking.service.task.work_index import TASK_WORK_ID_FIELD
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg, AddResourcePhase
 from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
 from openviking.storage.queuefs.queue_manager import QueueManager
@@ -330,7 +330,7 @@ async def test_feishu_parse_sends_uat_and_uses_artifact_root(tmp_path: Path):
         zf.writestr("真实文档标题/0.md", "content")
 
     api = _understanding_api_for_parse()
-    api._create_response_for_url = AsyncMock(return_value={"id": "response-1"})
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
     api._poll_response = AsyncMock(
         return_value={"status": "completed", "result": {"zip_url": "https://tos/result.zip"}}
     )
@@ -340,13 +340,14 @@ async def test_feishu_parse_sends_uat_and_uses_artifact_root(tmp_path: Path):
     result = await api.parse(
         "https://example.larkoffice.com/wiki/wikicnToken",
         feishu_access_token="u-test",
+        enable_nested_import=True,
+        nested_depth=3,
     )
 
-    api._create_response_for_url.assert_awaited_once_with(
-        url="https://example.larkoffice.com/wiki/wikicnToken",
-        doc_type="wiki",
-        lark_file={"user_access_token": "u-test"},
-    )
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"][0]["lark_file"] == {"user_access_token": "u-test"}
+    assert payload["enable_nested_import"] is True
+    assert payload["nested_depth"] == 3
     api._unpack_zip_to_temp_dir.assert_awaited_once_with(
         zip_path=zip_path,
         resource_name="真实文档标题",
@@ -374,6 +375,8 @@ async def test_feishu_parse_resumes_prepared_response_without_lark_auth(tmp_path
 
     result = await api.parse(
         "https://example.larkoffice.com/docx/doxcnToken",
+        enable_nested_import=True,
+        nested_depth=3,
         **{PREPARED_RESPONSE_ID_ARG: "response-1"},
     )
 
@@ -435,7 +438,7 @@ async def test_legacy_accessor_output_does_not_enable_lark_protocol(tmp_path: Pa
         feishu_access_token="u-test",
     )
 
-    api._create_response_for_file.assert_awaited_once_with(file_id="file-1")
+    api._create_response_for_file.assert_awaited_once_with(file_id="file-1", instruction="")
     api._create_response_for_url.assert_not_awaited()
 
 
@@ -448,7 +451,19 @@ async def test_feishu_parse_requires_lark_auth():
 
 
 @pytest.mark.asyncio
-async def test_create_response_payload_contains_lark_file(monkeypatch):
+@pytest.mark.parametrize("instruction", ["", "按章节解析，保留表格。"])
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"enable_nested_import": True, "nested_depth": 3},
+        {"enable_nested_import": True},
+        {"nested_depth": 3},
+        {"enable_nested_import": False},
+        {"nested_depth": 0},
+    ],
+)
+async def test_submit_feishu_url_sends_explicit_nested_options(monkeypatch, options, instruction):
     seen = {}
 
     class FakeResponse:
@@ -480,37 +495,47 @@ async def test_create_response_payload_contains_lark_file(monkeypatch):
     api._api_key = "parser-key"
     api._http_timeout_sec = 10
 
-    result = await api._create_response_for_url(
-        url="https://example.larkoffice.com/base/bascnToken?table=tblToken",
-        doc_type="bitable",
-        lark_file={"user_access_token": "u-test"},
-    )
-
-    assert result == {"id": "response-1"}
-    assert seen["payload"]["input"][0]["content"] == [
-        {
-            "type": "input_file",
-            "file_url": "https://example.larkoffice.com/base/bascnToken?table=tblToken",
-            "lark_file": {"user_access_token": "u-test"},
-        }
-    ]
-
-
-@pytest.mark.asyncio
-async def test_submit_url_returns_response_id_without_persisting_auth():
-    api = _understanding_api_for_parse()
-    api._create_response_for_url = AsyncMock(return_value={"id": "response-1"})
-
+    url = "https://example.larkoffice.com/base/bascnToken?table=tblToken"
     response_id = await api.submit_url(
-        "https://example.larkoffice.com/docx/doxcnToken",
-        feishu_access_token="u-test",
+        url,
+        lark_file={"user_access_token": "u-test"},
+        instruction=instruction,
+        **options,
     )
 
     assert response_id == "response-1"
-    api._create_response_for_url.assert_awaited_once_with(
-        url="https://example.larkoffice.com/docx/doxcnToken",
-        doc_type="docx",
-        lark_file={"user_access_token": "u-test"},
+    assert seen["url"] == "https://parser.example/api/v3/responses"
+    content = {"type": "input_file", "file_url": url, "lark_file": {"user_access_token": "u-test"}}
+    messages = [content]
+    if instruction:
+        messages.append({"type": "input_text", "text": instruction})
+    assert seen["payload"] == {
+        "input": [{"role": "user", "content": messages}],
+        "tools": [{"type": "understanding"}],
+        "output_format": "zip",
+        "store": True,
+        **options,
+    }
+    # Dict equality alone treats False and 0 as equal.
+    for key, expected in options.items():
+        assert type(seen["payload"][key]) is type(expected)
+
+
+@pytest.mark.asyncio
+async def test_submit_non_feishu_url_omits_nested_options():
+    api = _understanding_api_for_parse()
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+    url = "https://example.com/document.pdf"
+
+    await api.submit_url(url, enable_nested_import=True, nested_depth=3)
+
+    api._submit_response.assert_awaited_once_with(
+        {
+            "input": [{"role": "user", "content": [{"type": "input_file", "file_url": url}]}],
+            "tools": [{"type": "understanding"}],
+            "output_format": "zip",
+            "store": True,
+        }
     )
 
 
@@ -558,6 +583,7 @@ def test_add_resource_message_round_trips_processing_mode():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("instruction", ["", "按章节解析，保留表格。"])
 @pytest.mark.parametrize(
     ("source", "preflight_name", "internal_task"),
     [
@@ -572,6 +598,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     source,
     preflight_name,
     internal_task,
+    instruction,
     watch_vfs,
 ):
     root_uri = "viking://resources/lark/doxcnToken"
@@ -598,7 +625,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     queue_manager = SimpleNamespace(enqueue=AsyncMock())
     feishu_config = FeishuConfig(app_id="account-app", app_secret="account-secret")
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
         Mock(return_value=task_tracker),
     )
     monkeypatch.setattr(
@@ -618,14 +645,14 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
         SimpleNamespace(should_delegate=Mock(return_value=False)),
     )
     monkeypatch.setattr(
-        "openviking.service.resource_service.is_git_repo_url",
+        "openviking.service.resource.service.is_git_repo_url",
         Mock(return_value=False),
     )
     monkeypatch.setattr(
         "openviking.connector.delegate.ConnectorDelegate.supported_args",
         Mock(return_value=set()),
     )
-    monkeypatch.setattr("openviking.service.resource_service.uuid4", Mock(return_value="task-1"))
+    monkeypatch.setattr("openviking.service.resource.service.uuid4", Mock(return_value="task-1"))
 
     async def preflight(_self, _source, *, feishu_access_token=None, **kwargs):
         assert feishu_access_token == "u-secret"
@@ -655,6 +682,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
         allow_local_path_resolution=False,
         args={"feishu_access_token": "u-secret", "custom_option": "forwarded"},
         internal_task=internal_task,
+        instruction=instruction,
     )
 
     expected_initial = {"status": "success", "task_id": "task-1", "source_path": source}
@@ -669,6 +697,8 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     submit_understanding.assert_awaited_once_with(
         source,
         ctx=ctx,
+        instruction=instruction,
+        as_item=False,
         feishu_access_token="u-secret",
         feishu_config=feishu_config,
         custom_option="forwarded",
@@ -678,6 +708,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     assert queue_manager.enqueue.await_args.args[0] == QueueManager.EXTERNAL_PARSE
     assert "u-secret" not in json.dumps(payload)
     assert payload["understanding_response_id"] == "response-1"
+    assert payload["instruction"] == instruction
     assert payload["args"] == {"custom_option": "forwarded"}
     assert "feishu_config" not in str(payload)
 
@@ -697,6 +728,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
 
     call = service._execute_resource_ingestion.await_args
     assert call.kwargs[PREPARED_RESPONSE_ID_ARG] == "response-1"
+    assert call.kwargs["instruction"] == instruction
     assert call.kwargs["custom_option"] == "forwarded"
     assert call.kwargs["parser_backend"] == "understanding"
 
@@ -740,7 +772,7 @@ async def test_local_source_job_stages_snapshot_before_enqueue(monkeypatch, tmp_
         SimpleNamespace(should_delegate=Mock(return_value=False)),
     )
     monkeypatch.setattr(
-        "openviking.service.resource_service.is_git_repo_url",
+        "openviking.service.resource.service.is_git_repo_url",
         Mock(return_value=False),
     )
     ctx = RequestContext(
@@ -850,7 +882,7 @@ async def test_uat_producer_cancellation_respects_queue_ownership(
         pathlock_release=release,
     )
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
         Mock(return_value=task_tracker),
     )
     monkeypatch.setattr(
@@ -879,7 +911,7 @@ async def test_uat_producer_cancellation_respects_queue_ownership(
         SimpleNamespace(should_delegate=Mock(return_value=False)),
     )
     monkeypatch.setattr(
-        "openviking.service.resource_service.is_git_repo_url",
+        "openviking.service.resource.service.is_git_repo_url",
         Mock(return_value=False),
     )
     monkeypatch.setattr(

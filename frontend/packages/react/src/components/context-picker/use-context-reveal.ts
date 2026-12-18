@@ -9,7 +9,15 @@ export function useContextReveal(
   props: ContextPickerProps,
   tree: RefObject<FileTreeHandle | null>,
 ) {
-  const initial = useRef(props.value.map((entry) => normalizeUri(entry.uri)));
+  // A directory to open when nothing is selected yet. Captured once, like the selection.
+  const fallback = useRef(
+    props.revealUri && !props.value.length
+      ? normalizeUri(props.revealUri)
+      : undefined,
+  ).current;
+  const initial = useRef(
+    fallback ? [fallback] : props.value.map((entry) => normalizeUri(entry.uri)),
+  );
   const stopped = useRef(false);
   const done = useRef(false);
   const attempts = useRef(new Set<string>());
@@ -37,8 +45,11 @@ export function useContextReveal(
       );
     const ancestor = entries.find(
       (row) =>
-        initial.current.some((uri) =>
-          uri.startsWith(`${normalizeUri(row.uri)}/`),
+        initial.current.some(
+          (uri) =>
+            uri.startsWith(`${normalizeUri(row.uri)}/`) ||
+            // A fallback directory is opened to browse it, so expand it as well.
+            (fallback !== undefined && uri === normalizeUri(row.uri)),
         ) &&
         !row.expanded &&
         row.hasChildren !== false &&
@@ -76,7 +87,12 @@ export function useContextReveal(
       }
       return;
     }
-    const first = selected[0];
+    // A fallback directory is scrolled to by its own row; a selection by its first entry.
+    const first =
+      selected[0] ??
+      (fallback
+        ? entries.find((row) => normalizeUri(row.uri) === fallback)
+        : undefined);
     if (!first) return;
     const timer = setTimeout(() => {
       if (
@@ -86,7 +102,7 @@ export function useContextReveal(
         done.current = true;
     }, 300);
     return () => clearTimeout(timer);
-  }, [props, tree]);
+  }, [props, tree, fallback]);
   return () => {
     stopped.current = true;
   };

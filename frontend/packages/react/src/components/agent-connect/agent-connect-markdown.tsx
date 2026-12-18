@@ -13,7 +13,10 @@ import {
   AgentConnectCodeBlock,
   type CodeBlockControls,
 } from './agent-connect-code-block.js';
-import { remarkMaskApiKey } from './agent-connect-mask.js';
+import {
+  maskApiKeyForDisplay,
+  remarkMaskApiKey,
+} from './agent-connect-mask.js';
 
 // 与参考接入指南采用相同的 HTML 白名单；截图不属于当前接入视图。
 const markdownHtmlSchema: Options = {
@@ -102,8 +105,9 @@ function MarkdownCodeBlock({ children }: { children?: ReactNode }) {
     <AgentConnectCodeBlock
       {...controls}
       language={child.props.className?.replace(/^language-/, '')}
-      display={code.split(keyToken).join('••••••••')}
+      display={code.split(keyToken).join(maskApiKeyForDisplay(apiKey))}
       copyText={code.split(keyToken).join(apiKey)}
+      hasKey={code.includes(keyToken)}
     />
   );
 }
@@ -115,7 +119,13 @@ export function AgentConnectMarkdown({ text, ...context }: MarkdownProps) {
         <ReactMarkdown
           remarkPlugins={[
             [remarkGfm, { singleTilde: false }],
-            [remarkMaskApiKey, { keyToken: context.keyToken }],
+            [
+              remarkMaskApiKey,
+              {
+                keyToken: context.keyToken,
+                maskedKey: maskApiKeyForDisplay(context.apiKey),
+              },
+            ],
           ]}
           rehypePlugins={[rehypeRaw, [rehypeSanitize, markdownHtmlSchema]]}
           components={components}
