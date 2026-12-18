@@ -54,7 +54,7 @@ ROOT 身份；修改数据前会校验完整清单、文件校验和及账号数
 `pack.full_dump_max_bytes` 和 `pack.full_dump_max_files` 配置正数上限；
 省略或设为 `null` 表示不限，文件数量也没有固定的配置上限。
 单个文件默认上限仍为 512 MiB（`temp_upload.shared_max_size_bytes`），
-`full-dump.json` 以紧凑 JSON 写出，默认上限为 32 MiB（`pack.full_dump_manifest_max_bytes`）。
+`full-dump.json` 以紧凑 JSON 写出，默认上限为 256 MiB（`pack.full_dump_manifest_max_bytes`）。
 账号和用户规模较大时，可调高该上限。
 实际存储或处理失败仍会使任务失败。
 `max_part_size` 是内部 OVPack 分片的目标大小。如果实际产物有单件超过上传上限，

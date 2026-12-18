@@ -67,7 +67,7 @@ By default, full dumps have no total-size or file-count limit. Administrators
 can set positive `pack.full_dump_max_bytes` and `pack.full_dump_max_files` limits;
 omitted or `null` values mean unlimited, with no fixed file-count ceiling.
 The default limits remain 512 MiB per file (`temp_upload.shared_max_size_bytes`)
-and 32 MiB for the compact JSON manifest `full-dump.json`
+and 256 MiB for the compact JSON manifest `full-dump.json`
 (`pack.full_dump_manifest_max_bytes`). Raise the manifest limit if needed for
 deployments with many accounts or users.
 Storage and processing failures still fail the task. `max_part_size` is a target for inner
