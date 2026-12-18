@@ -69,15 +69,26 @@ export function consentShown(consent, { botOnly = false } = {}) {
 // ticked; ← on the choices (GoBack) leaves it to the caller, as every question does.
 export async function askPrivacyConsent(prompter, { current = null, botOnly = false, now = () => new Date() } = {}) {
   const choices = consentChoices({ botOnly });
+  // A bot-only app has no identity of the owner's, so those capabilities can
+  // never be ticked: one line says what they would have been rather than a
+  // list of rows that answer no key. The question then only offers what can be
+  // picked, which for a bot-only app is the link grant alone.
+  const offered = choices.filter((choice) => !choice.disabled);
   prompter.warn(t('使用前请了解：机器人会以下面勾选的方式使用你的飞书数据。',
     'Before you go on: the bot uses your Feishu/Lark data in the ways ticked below.'));
   for (const line of DISCLOSURES()) prompter.info(line);
+  if (offered.length < choices.length) {
+    prompter.info(t('仅机器人权限下没有你的身份，以你的身份读文档、看日历和通讯录、读聊天记录这里不列出来',
+      'A bot-only app has no access as you, so reading documents, calendar and contacts, or chat history as you is not offered here'));
+  }
   let chosen = current?.capabilities ?? defaultCapabilities({ botOnly });
   const mark = prompter.mark();
   for (;;) {
-    const initial = choices.map((choice, index) => (chosen.includes(choice.value) && !choice.disabled ? index : -1)).filter((index) => index >= 0);
-    const capabilities = await prompter.multiselect(t('允许机器人做哪些事？', 'What may the bot do?'), choices,
-      { initial, min: 0, label: t('隐私授权', 'Privacy consent') });
+    const initial = offered.map((choice, index) => (chosen.includes(choice.value) ? index : -1)).filter((index) => index >= 0);
+    const capabilities = offered.length
+      ? await prompter.multiselect(t('允许机器人做哪些事？', 'What may the bot do?'), offered,
+        { initial, min: 0, label: t('隐私授权', 'Privacy consent') })
+      : [];
     try {
       await prompter.text(t('确认上面的选择，输入「同意」', 'To confirm these choices, type "agree"'), {
         label: t('确认', 'Confirmation'),
