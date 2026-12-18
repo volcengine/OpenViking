@@ -488,7 +488,13 @@ class ExternalTaskService:
             )
             lifecycle = getattr(self._providers.get("compile"), "lifecycle", None)
             if lifecycle is not None:
-                await lifecycle.record_run_failure(task, message)
+                try:
+                    await lifecycle.record_run_failure(task, message)
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to update Compile run history",
+                        extra={"task_id": task_id, "error_type": type(exc).__name__},
+                    )
             await tracker.fail(
                 task_id, self._format_error(code, message), account_id=account_id, user_id=user_id
             )
