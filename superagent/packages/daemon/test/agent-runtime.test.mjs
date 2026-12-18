@@ -774,6 +774,58 @@ describe('global Codex/Claude hard switch', () => {
     }
   });
 
+  it('keeps the stored model on the first start without a configured_model record', async () => {
+    // An instance `ovsa setup` made on DSH: the manifest names a model, but
+    // setup drops dshVersion, so no dsh_configured_model was ever written. The
+    // owner later left the manifest's model with /model because it stopped
+    // serving. The first start of this release must neither undo that choice
+    // nor bring the dead model back.
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-untracked-configured-'));
+    const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    store.initializeCognition('dsh', 'token-before-upgrade');
+    store.setSetting('dsh_model', 'deepseek-official/deepseek-chat');
+    let started;
+    const startWith = async (initialModel) => {
+      started = undefined;
+      const runtime = new AgentRuntime({ initialModel }, store, quietLogger, {
+        dshFactory: (options) => {
+          const backend = fakeRuntime('dsh', options);
+          const model = options.model ?? store.getSetting('dsh_model');
+          backend.start = async () => {
+            if (model === 'deepseek-official/deepseek-flash') throw new Error('model deepseek-flash is not served');
+            started = model;
+            backend.state.connected = true;
+          };
+          return backend;
+        },
+      });
+      await runtime.start();
+      return runtime;
+    };
+
+    let runtime = null;
+    try {
+      runtime = await startWith('dsh:deepseek-official/deepseek-flash');
+      assert.equal(started, 'deepseek-official/deepseek-chat');
+      assert.equal(store.getSetting('dsh_model'), 'deepseek-official/deepseek-chat');
+      assert.equal(store.getSetting('configured_model'), 'dsh:deepseek-official/deepseek-flash');
+      await runtime.stop();
+
+      // Recorded now: an ordinary restart keeps /model, an edited manifest applies.
+      runtime = await startWith('dsh:deepseek-official/deepseek-flash');
+      assert.equal(started, 'deepseek-official/deepseek-chat');
+      await runtime.stop();
+      runtime = await startWith('dsh:deepseek-official/deepseek-reasoner');
+      assert.equal(started, 'deepseek-official/deepseek-reasoner');
+      assert.equal(store.getSetting('dsh_model'), 'deepseek-official/deepseek-reasoner');
+      assert.equal(store.getSetting('configured_model'), 'dsh:deepseek-official/deepseek-reasoner');
+    } finally {
+      await runtime?.stop();
+      store.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('persists a live runtime choice before committing its SQLite authority', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-runtime-persist-choice-'));
     const store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);

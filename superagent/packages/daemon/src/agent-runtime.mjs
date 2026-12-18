@@ -222,8 +222,21 @@ export class AgentRuntime {
     const normalizedConfiguredModel = explicitConfiguredModel
       ? normalizeConfiguredSelector(configuredSelector)
       : '';
+    const freshCognition = this.store.hasCognitionRuntime?.() === false;
+    // An existing instance with no record yet (the first start after upgrading,
+    // or DSH set up by `ovsa setup`, which never wrote dsh_configured_model)
+    // cannot tell an edited manifest from an unchanged one. A model the runtime
+    // already has stays and the selector is only recorded: re-applying the
+    // manifest would undo a /model choice, or bring back a model the owner left
+    // because it stopped serving. A runtime with no stored model, or a changed
+    // runtime, still takes the configured one.
+    const baselineOnly = explicitConfiguredModel && !freshCognition
+      && storedConfiguredRaw == null && !previousConfiguredRaw
+      && freshTarget.runtime === persistedRuntime
+      && Boolean(this.store.getSetting?.(`${freshTarget.runtime}_model`));
     const changedConfiguredModel = Boolean(normalizedConfiguredModel)
-      && previousConfiguredModel !== normalizedConfiguredModel;
+      && previousConfiguredModel !== normalizedConfiguredModel
+      && !baselineOnly;
     const commitConfiguredModel = () => {
       if (changedConfiguredModel) {
         const write = () => {
@@ -232,13 +245,12 @@ export class AgentRuntime {
         };
         if (this.store.transaction) this.store.transaction(write);
         else write();
-      } else if (explicitConfiguredModel && storedConfiguredRaw == null && previousConfiguredRaw) {
+      } else if (explicitConfiguredModel && storedConfiguredRaw == null && (previousConfiguredRaw || baselineOnly)) {
         this.store.setSetting?.(CONFIGURED_MODEL_KEY, normalizedConfiguredModel);
       } else if (!explicitConfiguredModel && previousConfiguredRaw) {
         this.store.setSetting?.(CONFIGURED_MODEL_KEY, '');
       }
     };
-    const freshCognition = this.store.hasCognitionRuntime?.() === false;
     this.runtime = freshCognition ? freshTarget.runtime : persistedRuntime;
     // A daemon generation must never inherit the previous process's authority.
     // If that process crashed with a detached MCP sidecar still alive, rotating
