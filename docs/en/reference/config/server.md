@@ -1,5 +1,5 @@
 ---
-description: "Ready-to-copy configuration recipes, core module examples, and an interactive full-schema explorer for OpenViking Server (ov.conf)."
+description: "Minimal example, high-frequency core module configuration, and an interactive full-schema explorer for OpenViking Server (ov.conf)."
 ---
 
 # Server Configuration (`ov.conf`)
@@ -14,15 +14,13 @@ openviking-server --config /path/to/ov.conf
 
 - **Environment variables**: `${NAME}` expands from the process environment at load time; missing variables abort startup and report only the variable name and key path. `$NAME` and `${NAME:-default}` stay literal.
 - **Applying edits**: `ov.conf` is read only at startup. Single-worker servers support **Save & Restart** in Studio (`POST /api/v1/admin/restart`; switch to raw file mode when `${NAME}`/`%VAR%` literals are present); multi-worker deployments restart via your orchestrator. Unknown fields log a startup `WARNING` and are ignored, **except under `gateway`** (which fails validation).
-- **How to use this page**: the top half gives ready-to-copy recipes and high-frequency core blocks; the bottom half provides an auto-synced [Full Schema Reference](#full-schema-reference) with instant search and filtering.
+- **How to use this page**: the top half gives a minimal example and high-frequency core blocks; the bottom half provides an auto-synced [Full Schema Reference](#full-schema-reference) with instant search and filtering.
 
-## Complete Configuration Recipes
+## Minimal Example
 
-Before launching, activate models in the [Volcano Ark Model Console](https://console.volcengine.com/ark/region:ark+cn-beijing/model) and create keys in [API Key Management](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey) (see [Cloud Providers](../../operate/deployment/cloud-providers.md) for plan endpoints, default model IDs, and browser sign-in). Pick the recipe matching your deployment:
+Before launching, activate models in the [Volcano Ark Model Console](https://console.volcengine.com/ark/region:ark+cn-beijing/model) and create keys in [API Key Management](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey) (see [Cloud Providers](../../operate/deployment/cloud-providers.md) for plan endpoints, default model IDs, and browser sign-in):
 
-::: code-group
-
-```json [Minimal Local]
+```json
 {
   "service_name": "openviking-server",
   "embedding": {
@@ -46,86 +44,6 @@ Before launching, activate models in the [Volcano Ark Model Console](https://con
   "server": { "host": "127.0.0.1", "port": 1933 }
 }
 ```
-
-```json [Volcengine Cloud]
-{
-  "service_name": "openviking-prod",
-  "embedding": {
-    "hybrid": {
-      "provider": "volcengine",
-      "model": "doubao-embedding-vision-251215",
-      "api_base": "https://ark.cn-beijing.volces.com/api/v3",
-      "api_key": "${ARK_API_KEY}",
-      "dimension": 1024,
-      "input": "multimodal"
-    }
-  },
-  "vlm": {
-    "provider": "volcengine",
-    "model": "doubao-seed-2-1-lite-260915",
-    "api_base": "https://ark.cn-beijing.volces.com/api/v3",
-    "api_key": "${ARK_API_KEY}",
-    "thinking": false
-  },
-  "rerank": {
-    "provider": "vikingdb",
-    "ak": "${VOLCENGINE_AK}",
-    "sk": "${VOLCENGINE_SK}",
-    "host": "api-vikingdb.vikingdb.cn-beijing.volces.com",
-    "model_name": "doubao-seed-rerank",
-    "model_version": "251028",
-    "threshold": 0.1
-  },
-  "storage": {
-    "workspace": "./data",
-    "agfs": {
-      "backend": "s3",
-      "s3": {
-        "bucket": "my-openviking-bucket",
-        "region": "cn-beijing",
-        "endpoint": "https://tos-s3-cn-beijing.volces.com",
-        "access_key": "${TOS_ACCESS_KEY}",
-        "secret_key": "${TOS_SECRET_KEY}",
-        "use_path_style": false,
-        "directory_marker_mode": "nonempty"
-      }
-    },
-    "vectordb": {
-      "backend": "volcengine",
-      "name": "openviking_context",
-      "index_name": "context_index",
-      "project": "default",
-      "sparse_weight": 0.3,
-      "volcengine": {
-        "region": "cn-beijing",
-        "ak": "${VOLCENGINE_AK}",
-        "sk": "${VOLCENGINE_SK}"
-      }
-    }
-  },
-  "encryption": {
-    "enabled": true,
-    "provider": "volcengine_kms",
-    "volcengine_kms": {
-      "key_id": "d926aa0d-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-      "region": "cn-beijing",
-      "access_key": "${VOLCENGINE_AK}",
-      "secret_key": "${VOLCENGINE_SK}",
-      "key_file": "~/.openviking/openviking-volcengine-root-key.enc"
-    },
-    "api_key_hashing": { "enabled": true }
-  },
-  "server": {
-    "host": "0.0.0.0",
-    "port": 1933,
-    "auth_mode": "api_key",
-    "root_api_key": "${OV_ROOT_API_KEY}",
-    "public_base_url": "https://ov.your-domain.com"
-  }
-}
-```
-
-:::
 
 ## Core Module Configuration
 
@@ -218,6 +136,28 @@ To avoid duplicating operational guides, use the dedicated pages for backend set
 | **Vector Database** | Volcengine VikingDB (`backend: "volcengine"`) | BytePlus hosts, `pgvector`, and NVIDIA `cuVS` examples in [Vector Backends](../../operate/storage/vector-backends.md); pre-created remote collections require ACL scalar fields |
 | **Cache, Multi-Write, Locks & Queues** | Shared Redis `cache` / PostgreSQL PathLock & QueueFS | V2 backups, CacheFS, and PostgreSQL QueueFS SQL/grants in [Storage, Cache, and Queues](../../operate/storage/storage-and-cache.md) (never put SQLite locks/queues on NFS) |
 | **Unified Metadata Store** | `storage.meta_store` (`sqlite` or `http`) | Manages Account / Task / Watch / Compile together; individual relational store SQL scripts live under `openviking/service/sql/` |
+
+**Volcengine TOS Object Storage (`storage.agfs.backend: "s3"`):**
+
+```json
+{
+  "storage": {
+    "agfs": {
+      "backend": "s3",
+      "s3": {
+        "bucket": "my-openviking-bucket",
+        "region": "cn-beijing",
+        "endpoint": "https://tos-s3-cn-beijing.volces.com",
+        "access_key": "${TOS_ACCESS_KEY}",
+        "secret_key": "${TOS_SECRET_KEY}",
+        "use_path_style": false,
+        "directory_marker_mode": "nonempty",
+        "cache_enabled": false
+      }
+    }
+  }
+}
+```
 
 ### HTTP Server, Roles, and Defaults (`server`)
 

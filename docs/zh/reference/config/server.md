@@ -1,5 +1,5 @@
 ---
-description: OpenViking 服务端配置（ov.conf）的常用完整配方、高频模块示例与全量 Schema 交互检索参考。
+description: OpenViking 服务端配置（ov.conf）的最小示例、高频模块配置与全量 Schema 交互检索参考。
 ---
 
 # 服务端配置（`ov.conf`）
@@ -14,15 +14,13 @@ openviking-server --config /path/to/ov.conf
 
 - **环境变量**：`${NAME}` 在加载时替换为进程环境变量值，缺失时中止启动并仅提示变量名与键路径；`$NAME` 与 `${NAME:-default}` 原样保留。
 - **修改生效**：`ov.conf` 仅在启动时读取；单 worker 服务支持在 Studio「服务端配置」点击**保存并重启**（含 `${NAME}`/`%VAR%` 时切文件模式编辑），多 worker 需通过部署平台重启。未知字段打印 `WARNING` 并忽略，**`gateway` 段除外**（校验失败）。
-- **查阅方式**：上半部分提供直接可用的完整配方与高频模块示例；下半部分提供与 Pydantic 模型自动同步的[全量字段参考](#全量字段参考)（支持搜索与筛选）。
+- **查阅方式**：上半部分提供最小示例与高频模块配置；下半部分提供与 Pydantic 模型自动同步的[全量字段参考](#全量字段参考)（支持搜索与筛选）。
 
-## 常用完整配置
+## 最小示例
 
-启动前请在[火山方舟模型管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/model)开通模型并在 [API Key 管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey)创建密钥（各套餐端点、默认模型与浏览器授权见[云服务接入](../../operate/deployment/cloud-providers.md)）。按部署形态选择一份直接复制：
+启动前请在[火山方舟模型管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/model)开通模型并在 [API Key 管理页](https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey)创建密钥（各套餐端点、默认模型与浏览器授权见[云服务接入](../../operate/deployment/cloud-providers.md)）：
 
-::: code-group
-
-```json [最小本地]
+```json
 {
   "service_name": "openviking-server",
   "embedding": {
@@ -46,86 +44,6 @@ openviking-server --config /path/to/ov.conf
   "server": { "host": "127.0.0.1", "port": 1933 }
 }
 ```
-
-```json [火山云生产]
-{
-  "service_name": "openviking-prod",
-  "embedding": {
-    "hybrid": {
-      "provider": "volcengine",
-      "model": "doubao-embedding-vision-251215",
-      "api_base": "https://ark.cn-beijing.volces.com/api/v3",
-      "api_key": "${ARK_API_KEY}",
-      "dimension": 1024,
-      "input": "multimodal"
-    }
-  },
-  "vlm": {
-    "provider": "volcengine",
-    "model": "doubao-seed-2-1-lite-260915",
-    "api_base": "https://ark.cn-beijing.volces.com/api/v3",
-    "api_key": "${ARK_API_KEY}",
-    "thinking": false
-  },
-  "rerank": {
-    "provider": "vikingdb",
-    "ak": "${VOLCENGINE_AK}",
-    "sk": "${VOLCENGINE_SK}",
-    "host": "api-vikingdb.vikingdb.cn-beijing.volces.com",
-    "model_name": "doubao-seed-rerank",
-    "model_version": "251028",
-    "threshold": 0.1
-  },
-  "storage": {
-    "workspace": "./data",
-    "agfs": {
-      "backend": "s3",
-      "s3": {
-        "bucket": "my-openviking-bucket",
-        "region": "cn-beijing",
-        "endpoint": "https://tos-s3-cn-beijing.volces.com",
-        "access_key": "${TOS_ACCESS_KEY}",
-        "secret_key": "${TOS_SECRET_KEY}",
-        "use_path_style": false,
-        "directory_marker_mode": "nonempty"
-      }
-    },
-    "vectordb": {
-      "backend": "volcengine",
-      "name": "openviking_context",
-      "index_name": "context_index",
-      "project": "default",
-      "sparse_weight": 0.3,
-      "volcengine": {
-        "region": "cn-beijing",
-        "ak": "${VOLCENGINE_AK}",
-        "sk": "${VOLCENGINE_SK}"
-      }
-    }
-  },
-  "encryption": {
-    "enabled": true,
-    "provider": "volcengine_kms",
-    "volcengine_kms": {
-      "key_id": "d926aa0d-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-      "region": "cn-beijing",
-      "access_key": "${VOLCENGINE_AK}",
-      "secret_key": "${VOLCENGINE_SK}",
-      "key_file": "~/.openviking/openviking-volcengine-root-key.enc"
-    },
-    "api_key_hashing": { "enabled": true }
-  },
-  "server": {
-    "host": "0.0.0.0",
-    "port": 1933,
-    "auth_mode": "api_key",
-    "root_api_key": "${OV_ROOT_API_KEY}",
-    "public_base_url": "https://ov.your-domain.com"
-  }
-}
-```
-
-:::
 
 ## 高频模块配置
 
@@ -218,6 +136,28 @@ openviking-server --config /path/to/ov.conf
 | **向量数据库** | 火山引擎 VikingDB（`backend: "volcengine"`） | BytePlus Host、`pgvector`、NVIDIA `cuVS` 示例见[向量后端](../../operate/storage/vector-backends.md)；远端集合须预建 ACL 标量字段 |
 | **缓存、多写、锁与队列** | 共享 Redis `cache` / PostgreSQL PathLock & QueueFS | V2 主备多写、CacheFS、PostgreSQL QueueFS 建表与权限见[存储、缓存与队列](../../operate/storage/storage-and-cache.md)（SQLite 锁/队列禁放 NFS） |
 | **元数据统一存储** | `storage.meta_store`（`sqlite` 或 `http`） | 一次托管 Account / Task / Watch / Compile；独立拆分关系型存储建表 SQL 见 `openviking/service/sql/` |
+
+**火山引擎 TOS 对象存储示例（`storage.agfs.backend: "s3"`）：**
+
+```json
+{
+  "storage": {
+    "agfs": {
+      "backend": "s3",
+      "s3": {
+        "bucket": "my-openviking-bucket",
+        "region": "cn-beijing",
+        "endpoint": "https://tos-s3-cn-beijing.volces.com",
+        "access_key": "${TOS_ACCESS_KEY}",
+        "secret_key": "${TOS_SECRET_KEY}",
+        "use_path_style": false,
+        "directory_marker_mode": "nonempty",
+        "cache_enabled": false
+      }
+    }
+  }
+}
+```
 
 ### HTTP 服务、角色与默认策略（`server`）
 
