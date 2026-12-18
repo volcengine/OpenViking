@@ -282,6 +282,148 @@ async def test_file_root_semantic_plan_runs_file_node_without_listing_or_sidecar
 
 
 @pytest.mark.asyncio
+async def test_directory_summary_error_on_empty_file_does_not_abort_siblings(monkeypatch):
+    from openviking.models.model_error import ModelError, ModelErrorKind
+    from openviking.storage.context_update_plan import (
+        IndexSlot,
+        SemanticPlan,
+        SemanticTreeEntry,
+        SemanticTreeSnapshot,
+    )
+
+    root_uri = "viking://resources/demo"
+    doc_uri = f"{root_uri}/doc.md"
+    empty_uri = f"{root_uri}/empty.md"
+    fake_fs = _FakeVikingFS(
+        tree={
+            root_uri: [
+                {"name": "doc.md", "isDir": False},
+                {"name": "empty.md", "isDir": False},
+            ]
+        },
+        file_contents={doc_uri: b"doc body", empty_uri: b""},
+    )
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.semantic_executor.get_viking_fs", lambda: fake_fs
+    )
+    processor = _FakeProcessor(fake_fs)
+
+    async def generate_summary(file_path, **kwargs):
+        del kwargs
+        if file_path == empty_uri:
+            raise ModelError(ModelErrorKind.CONTENT_SAFETY, "filtered")
+        return {"name": "doc.md", "summary": "summary"}
+
+    processor._generate_single_file_summary = AsyncMock(side_effect=generate_summary)
+    plan = SemanticPlan(
+        root_uri,
+        "resource",
+        SemanticTreeSnapshot(
+            (
+                SemanticTreeEntry(
+                    "",
+                    "directory",
+                    "unchanged",
+                    "aggregate",
+                    index_slots=(
+                        IndexSlot(0, "root-l0", action="upsert"),
+                        IndexSlot(1, "root-l1", action="upsert"),
+                    ),
+                ),
+                SemanticTreeEntry(
+                    "doc.md",
+                    "file",
+                    "unchanged",
+                    "generate",
+                    md5="doc-md5",
+                    index_slots=(IndexSlot(2, "doc-l2", action="upsert"),),
+                ),
+                SemanticTreeEntry(
+                    "empty.md",
+                    "file",
+                    "unchanged",
+                    "generate",
+                    md5="empty-md5",
+                    index_slots=(IndexSlot(2, "empty-l2", action="upsert"),),
+                ),
+            )
+        ),
+    )
+    executor = SemanticTreeExecutor(
+        processor=processor,
+        context_type="resource",
+        max_concurrent_llm=2,
+        ctx=RequestContext(user=UserIdentifier("acc1", "user1"), role=Role.USER),
+        semantic_plan=plan,
+        source_contents={(doc_uri, 2): b"doc body", (empty_uri, 2): b""},
+    )
+
+    await executor.run(root_uri)
+
+    assert doc_uri in processor.vectorized_files
+    assert empty_uri not in processor.vectorized_files
+    assert executor.get_stats().indexed_records == 3
+
+
+@pytest.mark.asyncio
+async def test_directory_summary_non_model_error_still_fails(monkeypatch):
+    from openviking.storage.context_update_plan import (
+        IndexSlot,
+        SemanticPlan,
+        SemanticTreeEntry,
+        SemanticTreeSnapshot,
+    )
+
+    root_uri = "viking://resources/demo"
+    doc_uri = f"{root_uri}/doc.md"
+    fake_fs = _FakeVikingFS(
+        tree={root_uri: [{"name": "doc.md", "isDir": False}]},
+        file_contents={doc_uri: b"doc body"},
+    )
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.semantic_executor.get_viking_fs", lambda: fake_fs
+    )
+    processor = _FakeProcessor(fake_fs)
+    processor._generate_single_file_summary = AsyncMock(side_effect=RuntimeError("bug"))
+    plan = SemanticPlan(
+        root_uri,
+        "resource",
+        SemanticTreeSnapshot(
+            (
+                SemanticTreeEntry(
+                    "",
+                    "directory",
+                    "unchanged",
+                    "aggregate",
+                    index_slots=(IndexSlot(0, "root-l0", action="upsert"),),
+                ),
+                SemanticTreeEntry(
+                    "doc.md",
+                    "file",
+                    "unchanged",
+                    "generate",
+                    md5="doc-md5",
+                    index_slots=(IndexSlot(2, "doc-l2", action="upsert"),),
+                ),
+            )
+        ),
+    )
+    executor = SemanticTreeExecutor(
+        processor=processor,
+        context_type="resource",
+        max_concurrent_llm=1,
+        ctx=RequestContext(user=UserIdentifier("acc1", "user1"), role=Role.USER),
+        semantic_plan=plan,
+        source_contents={(doc_uri, 2): b"doc body"},
+    )
+
+    with pytest.raises(RuntimeError, match="bug"):
+        await executor.run(root_uri)
+
+    assert processor.vectorized_files == []
+
+
+@pytest.mark.asyncio
 async def test_semantic_plan_repair_regenerates_and_reembeds_directory(monkeypatch):
     from openviking.storage.context_update_plan import (
         IndexSlot,

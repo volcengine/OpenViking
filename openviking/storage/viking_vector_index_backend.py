@@ -2685,6 +2685,45 @@ class VikingVectorIndexBackend:
                 timestamp = last_timestamp
                 offset = sum(record.get("updated_at") == timestamp for record in page)
 
+    async def _sql_null_timestamp_pages(
+        self,
+        ctx: RequestContext,
+        scope: FilterExpr,
+        *,
+        output_fields: List[str],
+        batch_size: int = 100,
+    ) -> AsyncIterator[List[Dict[str, Any]]]:
+        """Read SQL NULL-timestamp records that timestamp lower bounds exclude."""
+        backend = await self._get_backend_for_context(ctx)
+        mode = getattr(backend, "_mode", None) or self.mode
+        if mode not in {"pgvector", "opengauss"}:
+            return
+        probe = await backend.strict_query(
+            filter=scope,
+            limit=1,
+            offset=0,
+            output_fields=[*output_fields, "updated_at"],
+            order_by="updated_at",
+            order_desc=True,
+        )
+        if not probe or probe[0].get("updated_at") is not None:
+            return
+        offset = 0
+        while True:
+            page = await backend.strict_query(
+                filter=scope,
+                limit=batch_size,
+                offset=offset,
+                output_fields=[*output_fields, "updated_at"],
+                order_by="updated_at",
+                order_desc=True,
+            )
+            yield page
+            null_count = sum(record.get("updated_at") is None for record in page)
+            if len(page) < batch_size or null_count < len(page):
+                return
+            offset += len(page)
+
     @staticmethod
     def _missing_inventory_uris(
         records: Iterable[Mapping[str, Any]], expected_levels: Mapping[str, set[int]]
@@ -2701,6 +2740,29 @@ class VikingVectorIndexBackend:
             for uri, levels in expected_levels.items()
             if not levels.issubset(found.get(uri, set()))
         ]
+
+    async def recover_missing_inventory_uris(
+        self,
+        records: Mapping[str, Mapping[str, Any]],
+        expected_levels: Mapping[str, set[int]],
+        *,
+        ctx: RequestContext,
+        output_fields: Optional[List[str]] = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        """Read known inventory URIs that a timestamp/offset walk may have missed."""
+        missing = self._missing_inventory_uris(records.values(), expected_levels)
+        if not missing:
+            return {}
+        recovered = await self.get_incremental_inventory_by_uris(
+            missing,
+            ctx=ctx,
+            output_fields=output_fields,
+        )
+        result: Dict[str, Dict[str, Any]] = {}
+        for uri_records in recovered.values():
+            for record_id, record in uri_records.items():
+                result.setdefault(record_id, record)
+        return result
 
     @staticmethod
     def _inventory_view_changed(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> bool:
@@ -2828,6 +2890,7 @@ class VikingVectorIndexBackend:
         recursive: bool = True,
         include_direct_children: bool = False,
         include_virtual_chunks: bool = False,
+        expected_levels: Optional[Mapping[str, set[int]]] = None,
     ) -> Dict[str, Dict[str, Any]]:
         """Load reindex inventory with the timestamp/offset walk used by AddResource."""
         projection = list(
@@ -2906,35 +2969,26 @@ class VikingVectorIndexBackend:
             for record in page:
                 remember(record)
 
-        backend = await self._get_backend_for_context(ctx)
-        mode = getattr(backend, "_mode", None) or self._backend_type
-        if had_full_page and mode in {"pgvector", "opengauss"}:
-            # SQL ASC puts NULL timestamps last, beyond a timestamp lower bound.
-            probe = await backend.strict_query(
-                filter=scope,
-                limit=1,
-                offset=0,
-                output_fields=[*projection, "updated_at"],
-                order_by="updated_at",
-                order_desc=True,
-            )
-            if probe and probe[0].get("updated_at") is None:
-                offset = 0
-                while True:
-                    page = await backend.strict_query(
-                        filter=scope,
-                        limit=batch_size,
-                        offset=offset,
-                        output_fields=[*projection, "updated_at"],
-                        order_by="updated_at",
-                        order_desc=True,
-                    )
-                    null_records = [record for record in page if record.get("updated_at") is None]
-                    for record in null_records:
+        if had_full_page:
+            async for page in self._sql_null_timestamp_pages(
+                ctx,
+                scope,
+                output_fields=projection,
+                batch_size=batch_size,
+            ):
+                for record in page:
+                    if record.get("updated_at") is None:
                         remember(record)
-                    if len(page) < batch_size or len(null_records) < len(page):
-                        break
-                    offset += len(page)
+
+        if expected_levels:
+            recovered = await self.recover_missing_inventory_uris(
+                records,
+                expected_levels,
+                ctx=ctx,
+                output_fields=projection,
+            )
+            for record in recovered.values():
+                remember(record)
         return records
 
     async def get_incremental_inventory_by_uris(
@@ -3283,36 +3337,15 @@ class VikingVectorIndexBackend:
                     break
 
             if had_full_page and not changed:
-                backend = await self._get_backend_for_context(ctx)
-                mode = getattr(backend, "_mode", None) or self.mode
-                if mode in {"pgvector", "opengauss"}:
-                    # SQL DESC puts NULL timestamps first; inspect that tail only.
-                    probe = await backend.strict_query(
-                        filter=scope,
-                        limit=1,
-                        offset=0,
-                        output_fields=fields + ["updated_at"],
-                        order_by="updated_at",
-                        order_desc=True,
-                    )
-                    if probe and probe[0].get("updated_at") is None:
-                        offset = 0
-                        while True:
-                            page = await backend.strict_query(
-                                filter=scope,
-                                limit=100,
-                                offset=offset,
-                                output_fields=fields + ["updated_at"],
-                                order_by="updated_at",
-                                order_desc=True,
-                            )
-                            null_records = [
-                                record for record in page if record.get("updated_at") is None
-                            ]
-                            remember(null_records)
-                            if changed or len(page) < 100 or len(null_records) < len(page):
-                                break
-                            offset += len(page)
+                async for page in self._sql_null_timestamp_pages(
+                    ctx,
+                    scope,
+                    output_fields=fields,
+                    batch_size=100,
+                ):
+                    remember([record for record in page if record.get("updated_at") is None])
+                    if changed:
+                        break
 
         if entry_uris is not None and changed:
             # Preserve legacy URI/ID-change tolerance; genuine read errors propagate.

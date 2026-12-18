@@ -773,6 +773,28 @@ async def test_reindex_inventory_deduplicates_timestamp_boundary_records(monkeyp
 
 
 @pytest.mark.asyncio
+async def test_reindex_inventory_recovers_missing_known_uris(monkeypatch):
+    root = "viking://resources/docs"
+    record = _record("a-l2", f"{root}/a.md")
+    backend = _MemoryTransferBackend([record])
+
+    async def empty_timestamp_pages(*args, **kwargs):
+        del args, kwargs
+        for page in ():
+            yield page
+
+    monkeypatch.setattr(backend, "_timestamp_scan_pages", empty_timestamp_pages)
+
+    inventory = await backend.get_reindex_inventory_under_uri(
+        root,
+        ctx=_ctx(),
+        expected_levels={f"{root}/a.md": {2}},
+    )
+
+    assert set(inventory) == {"a-l2"}
+
+
+@pytest.mark.asyncio
 async def test_reindex_inventory_reads_sql_null_timestamp_tail(monkeypatch):
     root = "viking://resources/docs"
     records = [

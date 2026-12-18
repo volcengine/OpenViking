@@ -1308,18 +1308,22 @@ class SemanticTreeExecutor:
                 )
 
                 kind = model_error_kind(e)
-                if kind is None or not file_content or self._skip_vectorization:
+                if kind is None:
                     raise
-                content_type = await _resolve_resource_content_type(
-                    file_path, file_name, self._viking_fs, self._ctx, file_content=file_content
-                )
-                if (
-                    not _is_text_content(file_name, content_type)
-                    or _looks_like_binary_bytes(file_content)
-                    or not _coerce_text_file_content(file_content).strip()
-                ):
-                    raise
-                fallback_reason = kind.value
+                can_fallback = False
+                if file_content and not self._skip_vectorization:
+                    content_type = await _resolve_resource_content_type(
+                        file_path, file_name, self._viking_fs, self._ctx, file_content=file_content
+                    )
+                    can_fallback = (
+                        _is_text_content(file_name, content_type)
+                        and not _looks_like_binary_bytes(file_content)
+                        and bool(_coerce_text_file_content(file_content).strip())
+                    )
+                if can_fallback:
+                    fallback_reason = kind.value
+                else:
+                    self._handle_node_failure(file_path, e)
             else:
                 self._handle_node_failure(file_path, e)
             record_summary_degradation(e, summary_type="file", account_id=self._ctx.account_id)

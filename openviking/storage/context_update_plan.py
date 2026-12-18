@@ -589,7 +589,6 @@ def _semantic_closure(
     *,
     repair_indexes: bool = True,
     input_only_paths: frozenset[str] = frozenset(),
-    missing_file_abstracts: frozenset[str] = frozenset(),
 ) -> tuple[set[str], set[str], set[str]]:
     """Return active nodes, membership-changing parents, and retained closure.
 
@@ -620,7 +619,6 @@ def _semantic_closure(
         } or (content_state is ContentState.RESTORE and index_state is not IndexState.COMPLETE)
         if (
             content_requires_semantics
-            or path in missing_file_abstracts
             or (
                 repair_indexes
                 and index_state
@@ -1118,42 +1116,21 @@ def build_rfv_context_update_plan(
 
     diff = resolve_rfv_state(snapshot)
     if snapshot.request.processing_mode != "vectors_only":
-        new_kinds = {
-            path: "directory" if entry.is_dir else "file"
-            for path, entry in snapshot.formal.entries.items()
-        }
-        by_path, _ = _records_by_path(snapshot.vectors.records_by_id)
-        # A raw-content fallback repairs the vector MD5 but leaves semantics pending.
-        missing_file_abstracts = frozenset(
-            path
-            for path, kind in new_kinds.items()
-            if context_type == "resource"
-            and snapshot.request.vectorize
-            and kind == "file"
-            and (
-                (record := by_path.get(path, {}).get(2)) is None
-                or not str(record.fields.get("abstract") or "").strip()
-            )
-        )
         plan = build_context_update_plan(
             root_uri=snapshot.request.target_uri,
             context_type=context_type,
             request=snapshot.request,
             diff=diff,
-            new_kinds=new_kinds,
+            new_kinds={
+                path: "directory" if entry.is_dir else "file"
+                for path, entry in snapshot.formal.entries.items()
+            },
             artifact_paths={},
             records=snapshot.vectors.records_by_id,
             is_code_repo=False,
             account_id=account_id,
             source_metadata=source_metadata or snapshot.source_metadata,
             input_only_paths=snapshot.input_only_paths,
-            closure=_semantic_closure(
-                diff,
-                new_kinds,
-                repair_indexes=snapshot.request.vectorize,
-                input_only_paths=snapshot.input_only_paths,
-                missing_file_abstracts=missing_file_abstracts,
-            ),
         )
         if plan.content_tree_actions:
             raise ValueError("RFV maintenance plan must not mutate formal content")

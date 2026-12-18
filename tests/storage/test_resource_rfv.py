@@ -405,11 +405,7 @@ def test_rfv_semantic_file_is_noop_when_fingerprint_and_scalars_are_complete():
         RequestIntent(uri, "semantic_and_vectors"),
         RFVFormalSnapshot({"": RFVEntry(uri, "", False, {2: "same"})}),
         VectorIndexSnapshot(
-            {
-                "file-l2": VectorRecordSnapshot(
-                    "file-l2", uri, "", 2, {"md5": "same", "abstract": "generated summary"}
-                )
-            },
+            {"file-l2": _record("file-l2", uri, "", 2, "same")},
             frozenset({"id", "uri", "level", "md5", "abstract"}),
         ),
     )
@@ -435,11 +431,7 @@ def test_rfv_semantic_file_applies_scalar_only_update_without_refresh():
         ),
         RFVFormalSnapshot({"": RFVEntry(uri, "", False, {2: "same"})}),
         VectorIndexSnapshot(
-            {
-                "file-l2": VectorRecordSnapshot(
-                    "file-l2", uri, "", 2, {"md5": "same", "abstract": "generated summary"}
-                )
-            },
+            {"file-l2": _record("file-l2", uri, "", 2, "same")},
             frozenset({"id", "uri", "level", "md5", "abstract", "search_tags"}),
         ),
     )
@@ -522,6 +514,57 @@ class _SnapshotFS:
 class _SnapshotDB:
     def __init__(self):
         self.get_incremental_inventory_under_uri = AsyncMock(return_value={})
+        self.recover_missing_inventory_uris = AsyncMock(return_value={})
+
+
+@pytest.mark.asyncio
+async def test_build_rfv_snapshot_recovers_missing_known_uris():
+    from openviking.storage.resource_rfv import build_rfv_snapshot
+
+    root = "viking://resources/demo"
+    fs = _SnapshotFS(root)
+    db = _SnapshotDB()
+    db.recover_missing_inventory_uris.return_value = {
+        "docs-l0": {
+            "id": "docs-l0",
+            "uri": f"{root}/docs",
+            "level": 0,
+            "md5": "m0",
+            "abstract": "docs abstract",
+        },
+        "docs-l1": {
+            "id": "docs-l1",
+            "uri": f"{root}/docs",
+            "level": 1,
+            "md5": "m1",
+            "abstract": "docs overview",
+        },
+        "a-l2": {
+            "id": "a-l2",
+            "uri": f"{root}/docs/a.md",
+            "level": 2,
+            "md5": "m2",
+            "abstract": "file summary",
+        },
+    }
+
+    snapshot = await build_rfv_snapshot(
+        viking_fs=fs,
+        vikingdb=db,
+        target_uri=root,
+        ctx=object(),
+        request_intent=RequestIntent(root, "semantic_and_vectors"),
+        recursive=True,
+        root_is_dir=True,
+        vector_inventory={},
+    )
+
+    assert set(snapshot.vectors.records_by_id) == {"docs-l0", "docs-l1", "a-l2"}
+    assert snapshot.vectors.records_by_id["a-l2"].relative_path == "docs/a.md"
+    assert db.recover_missing_inventory_uris.await_args.args[1] == {
+        f"{root}/docs": {0, 1},
+        f"{root}/docs/a.md": {2},
+    }
 
 
 @pytest.mark.asyncio
