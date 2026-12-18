@@ -2534,6 +2534,39 @@ Account 保持默认哈希存储。`busy_timeout_ms` 可选，须为正整数，
 `server.account_store.bootstrap_default_account`，不支持 `read_only: true`。
 此模式用于单机单服务实例，数据库应放在本地磁盘。
 
+MySQL 或 PostgreSQL 模式可通过同一份连接配置选择四类元数据后端：
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "mysql",
+      "params": {
+        "host": "127.0.0.1", "port": 3306,
+        "user": "openviking", "password": "${OV_DB_PASSWORD}", "database": "openviking",
+        "encryption_key": "${OV_WATCH_KEY}"
+      }
+    },
+    "agfs": {"coordination": {"provider": "memory"}}
+  }
+}
+```
+
+PostgreSQL 使用 `provider: "postgres"` 和端口 5432。安装对应的
+`openviking[mysql]` / `openviking[postgres]` extra，启动前按各 Store 说明初始化表
+及执行未应用的增量 SQL。连接参数（包括 TLS）沿用对应 SQL 后端；
+`maxsize` 和 `connect_timeout` 默认均为 10，须为正整数。
+`encryption_key` 必填，须为 Base64 编码的 32 字节密钥，仅用于 Watch 私密状态，
+不会改变 Account 默认的哈希凭据策略。
+
+`params.account` 支持原账号凭据和维护参数（包括 `credential_storage`、
+`credential_encryption_key`、`credential_lookup_key`）；`params.task`、
+`params.watch`、`params.compile` 支持各自的 `table`，Watch 另支持
+`credential_encryption_key` 覆盖公共密钥。沿用原数据库、表名、密钥和 `service_name`。
+不可与独立后端配置混用；`server.account_store` 仅保留 `bootstrap_default_account`
+和 `params.read_only: false`。Watch 调度须显式选择协调后端；示例使用单进程
+`memory`，多节点应使用共享协调后端。
+
 安装 MySQL extra 后，通过顶层 `service_name` 配置部署名称。该值会写入每张
 Account Store 表的 `service_name` 列，并在多个 OpenViking 集群共用一个数据库时
 充当隔离边界。修改 `service_name` 会选择另一组逻辑 Account Store 分区。

@@ -2607,6 +2607,41 @@ backends. The only account policy is `server.account_store.bootstrap_default_acc
 `read_only: true` is unsupported. Use this mode for one service instance on one
 host, with databases on local disk.
 
+MySQL and PostgreSQL can select all four metadata stores using shared connection settings:
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "mysql",
+      "params": {
+        "host": "127.0.0.1", "port": 3306,
+        "user": "openviking", "password": "${OV_DB_PASSWORD}", "database": "openviking",
+        "encryption_key": "${OV_WATCH_KEY}"
+      }
+    },
+    "agfs": {"coordination": {"provider": "memory"}}
+  }
+}
+```
+
+For PostgreSQL, use `provider: "postgres"` and port 5432. Install the matching
+`openviking[mysql]` / `openviking[postgres]` extra and provision each Store's schema
+and unapplied SQL migrations before startup. Connection parameters (including TLS)
+follow the corresponding SQL backend. `maxsize` and `connect_timeout` default to
+10 and must be positive integers. Required `encryption_key` must decode to 32 bytes
+in Base64 and protects Watch private state; Account keeps default hash storage.
+
+`params.account` accepts existing credential and maintenance options, including
+`credential_storage`, `credential_encryption_key`, and `credential_lookup_key`.
+`params.task`, `params.watch`, and `params.compile` accept their own `table`;
+Watch also accepts `credential_encryption_key` to override the shared key.
+Keep existing databases, table names, keys, and `service_name`. Do not combine this
+with separate backend configurations; `server.account_store` allows only
+`bootstrap_default_account` and `params.read_only: false`. Watch scheduling requires
+explicit coordination: the example uses single-process `memory`; use shared
+coordination for multiple nodes.
+
 Install the MySQL extra and configure the top-level `service_name`. Its value is
 stored in the `service_name` column on every account-store table and is the
 deployment boundary when multiple OpenViking clusters share a database. Changing

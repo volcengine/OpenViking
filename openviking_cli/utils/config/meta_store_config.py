@@ -56,6 +56,82 @@ class SQLiteMetaStoreParams(BaseModel):
         return params
 
 
+class SQLMetaStoreParams(BaseModel):
+    """Shared SQL connection settings with existing per-store options."""
+
+    model_config = ConfigDict(extra="allow", hide_input_in_errors=True)
+
+    user: str = Field(min_length=1)
+    database: str = Field(min_length=1)
+    password: SecretStr | None = None
+    encryption_key: SecretStr
+    port: int | None = Field(default=None, strict=True, ge=1, le=65535)
+    maxsize: int = Field(default=10, strict=True, gt=0)
+    connect_timeout: int = Field(default=10, strict=True, gt=0)
+    account: dict[str, Any] = Field(default_factory=dict, repr=False)
+    task: dict[str, Any] = Field(default_factory=dict)
+    watch: dict[str, Any] = Field(default_factory=dict, repr=False)
+    compile: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("encryption_key")
+    @classmethod
+    def validate_encryption_key(cls, value: SecretStr) -> SecretStr:
+        decode_store_key(value, "encryption_key", altchars=b"-_")
+        return value
+
+    @field_validator("account", "task", "watch", "compile")
+    @classmethod
+    def validate_store_options(cls, value: dict[str, Any], info: ValidationInfo) -> dict[str, Any]:
+        assert info.field_name is not None
+        allowed = {
+            "account": {
+                "credential_storage",
+                "credential_encryption_key",
+                "credential_lookup_key",
+                "maintenance_batch_size",
+                "maintenance_concurrency",
+                "minsize",
+            },
+            "task": {"table"},
+            "watch": {"table", "credential_encryption_key"},
+            "compile": {"table"},
+        }
+        unknown = value.keys() - allowed[info.field_name]
+        if unknown:
+            raise ValueError(
+                f"Unknown {info.field_name} store parameters: {', '.join(sorted(unknown))}"
+            )
+        value = dict(value)
+        for name in ("credential_encryption_key", "credential_lookup_key"):
+            if name in value:
+                if not isinstance(value[name], (str, SecretStr)):
+                    raise ValueError(f"{name} must be base64-encoded 32 bytes")
+                key = value[name] if isinstance(value[name], SecretStr) else SecretStr(value[name])
+                decode_store_key(key, name, altchars=b"-_")
+                value[name] = key
+        return value
+
+    def connection_params(self) -> dict[str, Any]:
+        params = self.model_dump(
+            exclude={"encryption_key", "account", "task", "watch", "compile", "password", "port"},
+        )
+        if self.password is not None:
+            params["password"] = self.password.get_secret_value()
+        if self.port is not None:
+            params["port"] = self.port
+        return params
+
+    def store_params(self, domain: str) -> dict[str, Any]:
+        params = self.connection_params()
+        if domain == "watch":
+            params["credential_encryption_key"] = self.encryption_key.get_secret_value()
+        params.update(getattr(self, domain))
+        return {
+            name: value.get_secret_value() if isinstance(value, SecretStr) else value
+            for name, value in params.items()
+        }
+
+
 class MetaStoreConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
@@ -66,8 +142,10 @@ class MetaStoreConfig(BaseModel):
     @classmethod
     def validate_provider(cls, value: str) -> str:
         provider = value.strip().lower()
-        if provider not in {"http", "sqlite", "file"}:
-            raise ValueError("meta_store.provider must be 'http', 'sqlite' or 'file'")
+        if provider not in {"http", "sqlite", "file", "mysql", "postgres"}:
+            raise ValueError(
+                "meta_store.provider must be 'http', 'sqlite', 'file', 'mysql' or 'postgres'"
+            )
         return provider
 
     @field_validator("params")
@@ -78,14 +156,30 @@ class MetaStoreConfig(BaseModel):
             return HTTPMetaStoreParams.model_validate(value).model_dump()
         if info.data.get("provider") == "sqlite":
             return SQLiteMetaStoreParams.model_validate(value).model_dump()
+        if info.data.get("provider") in {"mysql", "postgres"}:
+            params = SQLMetaStoreParams.model_validate(value)
+            if info.data["provider"] == "mysql":
+                from openviking.storage.mysql_config import mysql_connection_options
+
+                mysql_connection_options(params.connection_params())
+            else:
+                from openviking.storage.postgres_config import postgres_connection_options
+
+                postgres_connection_options(params.connection_params())
+            return params.model_dump(exclude_none=True)
         if info.data.get("provider") == "file":
             if value:
                 raise ValueError("storage.meta_store.provider='file' does not accept params")
             logger.error(
                 "storage.meta_store.provider='file' is deprecated and will be removed "
-                "in a future version; migrate File metadata and use SQLite or HTTP"
+                "in a future version; migrate File metadata and choose another backend"
             )
         return value
 
     def sqlite_store_params(self, domain: str, workspace: str) -> dict[str, Any]:
         return SQLiteMetaStoreParams.model_validate(self.params).store_params(domain, workspace)
+
+    def store_params(self, domain: str, workspace: str) -> dict[str, Any]:
+        if self.provider in {"mysql", "postgres"}:
+            return SQLMetaStoreParams.model_validate(self.params).store_params(domain)
+        return self.sqlite_store_params(domain, workspace)
