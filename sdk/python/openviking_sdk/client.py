@@ -2488,7 +2488,11 @@ class AsyncHTTPClient:
         to: str,
         max_part_size: int,
     ) -> str:
-        if isinstance(max_part_size, bool) or not isinstance(max_part_size, int) or max_part_size <= 0:
+        if (
+            isinstance(max_part_size, bool)
+            or not isinstance(max_part_size, int)
+            or max_part_size <= 0
+        ):
             raise ValueError("max_part_size must be a positive integer")
         out_dir = Path(to)
         if out_dir.is_file():

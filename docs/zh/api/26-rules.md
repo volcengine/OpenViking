@@ -1,6 +1,6 @@
 # 规则（Beta）
 
-规则 API 将用户提供的强约束编译为持久 Rule，并按任务上下文召回适用规则。当前提供 Python HTTP SDK 和 HTTP 接口；没有对应的专用 CLI、TypeScript SDK 或 Go SDK 方法。VikingBot 提供[规则搜索工具（Beta）](../guides/17-vikingbot.md)。
+规则 API 将用户提供的强约束编译为持久 Rule，并按任务上下文召回适用规则。Python HTTP SDK 和 HTTP API 支持规则编译与搜索，CLI 可通过 `ov compile` 编译规则。TypeScript SDK 和 Go SDK 暂无专用方法。VikingBot 提供[规则搜索工具（Beta）](../guides/17-vikingbot.md)。
 
 编译和搜索使用当前认证用户的规则库 `viking://user/<user_id>/memories/rules/`。规则概念见[规则（Beta）](../concepts/17-rule-scenarios.md)，完整操作流程见[规则校验（Beta）](../workflows/02-rule-validation.md)。
 
@@ -20,7 +20,9 @@
 POST /api/v1/compile
 ```
 
-规则编译通过 `to` 选择：将其设为当前用户的规则根目录 `viking://user/<user_id>/memories/rules`（或 `viking://~/memories/rules`）；规则模式不使用 `skill`、`args` 和 `compile_name`。不支持 `Idempotency-Key`，每次请求都会创建新任务。
+规则编译通过 `to` 选择：将其设为当前用户的规则根目录 `viking://user/<user_id>/memories/rules`（或 `viking://~/memories/rules`）；规则模式不使用 `skill`、`args` 和 `compile_name`。
+
+规则编译不支持 `Idempotency-Key`。携带该请求头时，服务端返回 HTTP 400（`INVALID_ARGUMENT`），不创建任务。未携带时，每次成功提交都会创建独立任务。
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- | --- |
@@ -54,6 +56,15 @@ HTTP 请求中，`from` 的字符串项只能是已导入资源的 `viking://` U
 当前编译候选只包含 active 和 paused；没有恢复 archived 的公开入口，也没有按 ID 直接提交生命周期操作的专用接口。
 
 #### 3. 使用示例
+
+**CLI**
+
+```bash
+ov compile --to viking://~/memories/rules \
+  --instruction "仓库声明自己是开源项目时，必须提供完整的项目许可证文本。"
+```
+
+编译已导入的资源时，用 `--from viking://resources/standards` 指定来源，`--instruction` 可选。
 
 **Python SDK (HTTP)**
 
@@ -145,7 +156,7 @@ HTTP 返回 **202 Accepted** 和后台任务记录。Python SDK 返回外层 `re
 }
 ```
 
-先检查实际操作和生成内容，再等待 `write_result.task_id` 对应任务完成后检索。请求结构或长度不合法返回 HTTP 422；后台解析、模型或校验失败记录在任务 `error` 中，规则编译失败以 `RULE_COMPILE_FAILED` 标识。
+先检查实际操作和生成内容，再等待 `write_result.task_id` 对应任务完成后检索。请求结构或长度不合法时返回 HTTP 400（`INVALID_ARGUMENT`）。后台解析、模型或校验失败记录在任务 `error` 中，规则编译失败以 `RULE_COMPILE_FAILED` 标识。
 
 ---
 
@@ -232,7 +243,7 @@ HTTP 返回 **200 OK** 和结果包；Python SDK 直接返回外层 `result`。
 
 Jev 未配置或判断失败时，受影响候选放行。Rule 判断失败返回 `judge="pass"`、`probability=1.0` 和 `warning`；分数不是估算概率。Scenario 判断异常的提示位于 `scenario_selection`。Agent 必须逐条检查适用条件与例外。
 
-空白上下文、超长文本、阈值越界或多余参数返回 HTTP 422。Rule 文件读取失败可能使请求失败；调用方应处理接口错误，不能视为无规则。通用认证和错误格式见[API 总览](./01-overview.md)。
+空白上下文、超长文本、阈值越界或多余参数返回 HTTP 400（`INVALID_ARGUMENT`）。Rule 文件读取失败可能使请求失败；调用方应处理接口错误，不能视为无规则。通用认证和错误格式见[API 总览](./01-overview.md)。
 
 ## 相关文档
 

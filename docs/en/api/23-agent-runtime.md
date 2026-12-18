@@ -118,7 +118,9 @@ Every accepted execution returns `202 Accepted` with the ordinary TaskRecord:
 }
 ```
 
-Use `Idempotency-Key` for execution retries and `/api/v1/tasks/{task_id}` for status or cancellation. Rule compilation ignores `Idempotency-Key`: every request creates a new task and is not available through `/api/v1/compile/submissions/{key}`. Manual execution uses the current caller's credentials. A GLOBAL caller may set `args.owner_user_id` on a one-off run to make another user the task owner; the task is then visible to and cancellable by that owner, while files and Runtime still use the caller's credentials.
+Use `Idempotency-Key` to retry ordinary Compile requests. Rule compilation requests with this header return HTTP 400 (`INVALID_ARGUMENT`) without creating a task. Rule tasks cannot be retrieved through `/api/v1/compile/submissions/{key}`. Use `GET /api/v1/tasks/{task_id}` to check status and `POST /api/v1/tasks/{task_id}/cancel` to request cancellation.
+
+Manual execution uses the current caller's credentials. A GLOBAL caller may set `args.owner_user_id` on a one-off run to make another user the task owner; the task is then visible to and cancellable by that owner, while files and Runtime still use the caller's credentials.
 
 If a source directory has been deleted or moved, a new execution returns HTTP `404` / `NOT_FOUND` before creating a task. The error identifies the missing Viking URI with `details.type="compile source directory"` and asks the caller to update the configuration's source directories before retrying. Permission errors remain separate. Recovering an existing submission with the same `Idempotency-Key` does not revalidate its source directories.
 

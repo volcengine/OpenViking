@@ -20,7 +20,6 @@ from openviking.service.compile.service import (
     CompileConfigUpdate,
     CompileCreateRequest,
     CompileRequest,
-    is_rules_target,
 )
 from openviking.service.compile.targets import CompileName
 from openviking_cli.exceptions import InvalidArgumentError
@@ -63,11 +62,7 @@ async def create_compile(
         ctx=ctx,
         **({"idempotency_key": idempotency_key} if idempotency_key else {}),
     )
-    if (
-        body.compile_name is None
-        and not body.is_memory_mode
-        and not is_rules_target(body.to, ctx)
-    ):
+    if body.skill is not None and not body.is_memory_mode:
         # RFC 9745 date for the full-input request form (2026-11-07 UTC).
         response.headers["Deprecation"] = "@1794009600"
         response.headers["Link"] = (

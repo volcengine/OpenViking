@@ -1,6 +1,6 @@
 # Rules (Beta)
 
-The Rules API compiles user-provided mandatory constraints into durable Rules and retrieves applicable rules using task context. The current interfaces are the Python HTTP SDK and HTTP API; there are no dedicated CLI, TypeScript SDK, or Go SDK methods. VikingBot includes a [rule search tool (Beta)](../guides/17-vikingbot.md).
+The Rules API compiles user-provided mandatory constraints into durable Rules and retrieves applicable rules using task context. The Python HTTP SDK and HTTP API support rule compilation and search. The CLI supports rule compilation through `ov compile`. The TypeScript and Go SDKs have no dedicated rule methods. VikingBot includes a [rule search tool (Beta)](../guides/17-vikingbot.md).
 
 Compilation and search use the authenticated user's library at `viking://user/<user_id>/memories/rules/`. See [Rules (Beta)](../concepts/17-rule-scenarios.md) for concepts and [Rule validation (Beta)](../workflows/02-rule-validation.md) for the complete workflow.
 
@@ -20,7 +20,9 @@ Sources can be ingested resources or new files, directories, or URLs. New source
 POST /api/v1/compile
 ```
 
-Rules compilation is selected by `to`: set it to the current user's rules root, `viking://user/<user_id>/memories/rules` (or `viking://~/memories/rules`); rules mode does not use `skill`, `args`, or `compile_name`. `Idempotency-Key` is not supported; each request creates a new task.
+Rules compilation is selected by `to`: set it to the current user's rules root, `viking://user/<user_id>/memories/rules` (or `viking://~/memories/rules`); rules mode does not use `skill`, `args`, or `compile_name`.
+
+Rule compilation does not support `Idempotency-Key`. Requests with this header return HTTP 400 (`INVALID_ARGUMENT`) without creating a task. Each accepted request without the header creates a separate task.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -54,6 +56,15 @@ The Compiler generates mutations; callers do not submit them directly:
 Compilation candidates include only active and paused rules. There is no public path to restore archived rules or a dedicated interface for submitting lifecycle operations directly by ID.
 
 #### 3. Examples
+
+**CLI**
+
+```bash
+ov compile --to viking://~/memories/rules \
+  --instruction "When a repository declares itself open source, it must provide a complete project license text."
+```
+
+Use `--from viking://resources/standards` to compile an existing resource, with or without `--instruction`.
 
 **Python SDK (HTTP)**
 
@@ -145,7 +156,7 @@ Example completed task result, omitting other task fields and write statistics:
 }
 ```
 
-Inspect the actual operations and generated content, then wait for `write_result.task_id` before searching. Invalid request structures or lengths return HTTP 422. Background parsing, model, or validation failures appear in the task's `error`; compilation failures carry `RULE_COMPILE_FAILED`.
+Inspect the actual operations and generated content, then wait for `write_result.task_id` before searching. Invalid request structures or lengths return HTTP 400 (`INVALID_ARGUMENT`). Background parsing, model, or validation failures appear in the task's `error`; compilation failures carry `RULE_COMPILE_FAILED`.
 
 ---
 
@@ -232,7 +243,7 @@ Even with no matches, `rendered` contains the application protocol and an empty-
 
 When Jev is unconfigured or judgment fails, affected candidates pass through. Failed Rule judgment returns `judge="pass"`, `probability=1.0`, and `warning`; the score is not an estimated probability. Scenario judgment warnings appear in `scenario_selection`. Agents must check every rule's conditions and exceptions.
 
-Blank context, overlong text, an out-of-range threshold, or extra parameters return HTTP 422. Failures reading Rule files can fail the request; handle interface errors without treating them as an empty rule set. See [API conventions](./01-overview.md) for authentication and general error formats.
+Blank context, overlong text, an out-of-range threshold, or extra parameters return HTTP 400 (`INVALID_ARGUMENT`). Failures reading Rule files can fail the request; handle interface errors without treating them as an empty rule set. See [API conventions](./01-overview.md) for authentication and general error formats.
 
 ## Related documentation
 

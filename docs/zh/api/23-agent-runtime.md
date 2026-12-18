@@ -117,7 +117,9 @@ VikingBot 的 Simple 和 Complex 模式均以首次任务 ID 创建本地会话�
 }
 ```
 
-执行重试可使用 `Idempotency-Key`；查询和取消使用 `/api/v1/tasks/{task_id}`。规则编译会忽略 `Idempotency-Key`：每次请求都会创建新任务，且无法通过 `/api/v1/compile/submissions/{key}` 查询。手动执行使用当前调用者的权限和连接，不借用保存的调度凭据。GLOBAL 调用者可在一次性执行中通过 `args.owner_user_id` 指定其他用户作为任务归属；该任务仅对归属用户可见并可取消，文件访问和 Runtime 调用仍使用调用方凭据。
+普通编译重试可使用 `Idempotency-Key`。规则编译携带该请求头时返回 HTTP 400（`INVALID_ARGUMENT`），不创建任务。已提交的规则任务无法通过 `/api/v1/compile/submissions/{key}` 查询。使用 `GET /api/v1/tasks/{task_id}` 查询任务状态，使用 `POST /api/v1/tasks/{task_id}/cancel` 请求取消任务。
+
+手动执行使用当前调用者的权限和连接，不借用保存的调度凭据。GLOBAL 调用者可在一次性执行中通过 `args.owner_user_id` 指定其他用户作为任务归属；该任务仅对归属用户可见并可取消，文件访问和 Runtime 调用仍使用调用方凭据。
 
 源目录被删除或移动后，新执行在创建任务前返回 HTTP `404` / `NOT_FOUND`。错误标明缺失的 Viking URI，`details.type="compile source directory"`，并提示修改配置中的源目录后重试；权限错误保持独立。使用相同 `Idempotency-Key` 恢复已有提交时，不重新校验源目录。
 

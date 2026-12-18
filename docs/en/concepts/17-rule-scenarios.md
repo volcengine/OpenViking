@@ -13,7 +13,7 @@ The current Beta supports explicit imports and on-demand recall. Ordinary sessio
 | Skill | How do I carry out this kind of task? | Repository review steps or a report generation method |
 | Rule | Under which conditions must I do something, or refrain from doing it? | A repository declaring itself open source must provide a locatable license text |
 
-Rules take priority over ordinary Memory. They are a separate context type with dedicated compilation and search interfaces, even though they live under the user's `memories/rules/`. Importing an agreement or standard as a Resource stores the material; its mandatory constraints still need explicit compilation.
+Rules take priority over ordinary Memory. They are a separate context type. To compile rules, call `POST /api/v1/compile` with `to` set to the current user's rules root, `viking://~/memories/rules`. To search for rules, call `POST /api/v1/rules/search`. Importing an agreement or standard as a Resource stores the material; its mandatory constraints still need explicit compilation.
 
 Preferences, suggestions, facts, examples, and one-off tasks should not become Rules. Compilation must not turn “should” into “must” or weaken “must” and “must not.”
 
