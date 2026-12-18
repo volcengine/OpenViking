@@ -37,7 +37,7 @@ from openviking.core.namespace import (
 )
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log, short_hash
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_tracker_concurrency import KeyedAsyncLockPool, run_to_completion
+from openviking.service.task.tracker_concurrency import KeyedAsyncLockPool, run_to_completion
 from openviking.storage.acl import (
     ACL_CONTEXT_FIELDS,
     ACL_GRANT_FIELDS,
@@ -69,6 +69,7 @@ from openviking.utils.tags import (
 from openviking.utils.time_decay import parse_duration_ms
 from openviking.utils.time_utils import get_current_timestamp
 from openviking_cli.exceptions import (
+    FailedPreconditionError,
     InvalidArgumentError,
     PermissionDeniedError,
     UnimplementedError,
@@ -92,6 +93,7 @@ RETRIEVAL_OUTPUT_FIELDS = [
     "active_count",
     "updated_at",
     "search_tags",
+    "description",
 ]
 
 LOOKUP_OUTPUT_FIELDS = [
@@ -122,17 +124,6 @@ FETCH_BY_URI_OUTPUT_FIELDS = [
     "abstract",
     "account_id",
     "owner_user_id",
-]
-
-# Fields an incremental diff needs from existing target records. md5 is listed
-# explicitly because the default lookup projection omits it; a missing value
-# means "unknown" and the caller falls back to reading file bytes.
-INCREMENTAL_DIFF_OUTPUT_FIELDS = [
-    "id",
-    "uri",
-    "level",
-    "abstract",
-    "md5",
 ]
 
 INCREMENTAL_INVENTORY_OUTPUT_FIELDS = ["id", "uri", "level", "md5"]
@@ -284,13 +275,20 @@ class _AsyncVectorAdapter:
     ) -> Dict[str, Any]:
         def _get() -> Dict[str, Any]:
             collection = self._adapter.get_collection()
+            # Local/HTTP implementations use the no-argument ICollection contract;
+            # SQL and cloud collections additionally support strict error reporting.
             meta = (
                 collection.get_meta_data(raise_on_error=True)
-                if raise_on_error
+                if raise_on_error and self._adapter.mode not in {"local", "cuvs", "http"}
                 else collection.get_meta_data()
             ) or {}
-            if self._adapter.mode in {"local", "cuvs"}:
+            if raise_on_error and not meta:
+                raise FailedPreconditionError("Target vector collection metadata is unavailable")
+            # Maintenance must inspect the named index on every backend. Keep
+            # ordinary remote schema reads free of the extra index request.
+            if raise_on_error or self._adapter.mode in {"local", "cuvs"}:
                 index_meta = collection.get_index_meta_data(index_name) or {}
+                meta = dict(meta)
                 for key in ("VectorIndex", "ScalarIndex"):
                     if key in index_meta:
                         meta[key] = index_meta[key]
@@ -1536,6 +1534,39 @@ class VikingVectorIndexBackend:
         self._resolved_backends[account_id] = backend
         return backend
 
+    async def validate_restore_contract(self, account_id: str, settings) -> None:
+        """Read physical collection metadata, never trust the configured dimension alone."""
+        backend = await self.get_account_backend(account_id)
+        metadata = await backend.get_collection_meta(raise_on_error=True)
+        if metadata is None:
+            raise FailedPreconditionError(
+                "Full dump requires a provisioned target vector collection"
+            )
+        index = metadata.get("VectorIndex") or {}
+        dimension = index.get("Dimension") or next(
+            (
+                field.get("Dim")
+                for field in metadata.get("Fields", [])
+                if field.get("FieldType") == "vector"
+            ),
+            None,
+        )
+        distance = index.get("Distance")
+        if isinstance(distance, str):
+            distance = distance.lower()
+        sparse = settings.embedding.hybrid is not None or settings.embedding.sparse is not None
+        supports_sparse = index.get("EnableSparse") is True or any(
+            field.get("FieldType") == "sparse_vector" for field in metadata.get("Fields", [])
+        )
+        if (
+            dimension != settings.vectordb.dimension
+            or distance != settings.vectordb.distance_metric
+            or (sparse and not supports_sparse)
+        ):
+            raise FailedPreconditionError(
+                "Full dump target vector collection contract is incompatible or unverifiable"
+            )
+
     async def account_uses_content_field(self, account_id: str) -> bool:
         return (await self.get_account_backend(account_id))._adapter.USE_CONTENT_FIELD
 
@@ -2565,44 +2596,6 @@ class VikingVectorIndexBackend:
             if uri in requested_by_canonical
         }
 
-    async def get_l2_diff_records_under_uri(
-        self,
-        uri: str,
-        *,
-        ctx: RequestContext,
-        batch_size: int = 100,
-    ) -> Dict[str, Dict[str, Any]]:
-        """Strictly load every L2 diff record below one target directory."""
-        canonical_uri = resolve_uri(uri).uri.rstrip("/")
-        scope = And(
-            [
-                Eq("account_id", ctx.account_id),
-                PathScope("uri", canonical_uri, depth=-1),
-                Eq("level", 2),
-            ]
-        )
-        records: Dict[str, Dict[str, Any]] = {}
-        what = f"Vector scan under {canonical_uri}"
-        async for record in self._strict_scan(
-            ctx,
-            scope,
-            output_fields=INCREMENTAL_DIFF_OUTPUT_FIELDS,
-            batch_size=batch_size,
-            what=what,
-        ):
-            record_uri = str(record.get("uri") or "")
-            if not record_uri or not uri_in_transfer_scope(
-                record_uri, canonical_uri, recursive=True
-            ):
-                raise RuntimeError(f"{what} returned invalid L2 URI: {record_uri or '<missing>'}")
-            if record_uri in records:
-                raise RuntimeError(f"{what} returned duplicate L2 URI: {record_uri}")
-            records[record_uri] = {
-                "md5": str(record.get("md5") or ""),
-                "abstract": str(record.get("abstract") or ""),
-            }
-        return records
-
     async def _timestamp_scan_pages(
         self,
         ctx: RequestContext,
@@ -2643,6 +2636,45 @@ class VikingVectorIndexBackend:
                 timestamp = last_timestamp
                 offset = sum(record.get("updated_at") == timestamp for record in page)
 
+    async def _sql_null_timestamp_pages(
+        self,
+        ctx: RequestContext,
+        scope: FilterExpr,
+        *,
+        output_fields: List[str],
+        batch_size: int = 100,
+    ) -> AsyncIterator[List[Dict[str, Any]]]:
+        """Read SQL NULL-timestamp records that timestamp lower bounds exclude."""
+        backend = await self._get_backend_for_context(ctx)
+        mode = getattr(backend, "_mode", None) or self.mode
+        if mode not in {"pgvector", "opengauss"}:
+            return
+        probe = await backend.strict_query(
+            filter=scope,
+            limit=1,
+            offset=0,
+            output_fields=[*output_fields, "updated_at"],
+            order_by="updated_at",
+            order_desc=True,
+        )
+        if not probe or probe[0].get("updated_at") is not None:
+            return
+        offset = 0
+        while True:
+            page = await backend.strict_query(
+                filter=scope,
+                limit=batch_size,
+                offset=offset,
+                output_fields=[*output_fields, "updated_at"],
+                order_by="updated_at",
+                order_desc=True,
+            )
+            yield page
+            null_count = sum(record.get("updated_at") is None for record in page)
+            if len(page) < batch_size or null_count < len(page):
+                return
+            offset += len(page)
+
     @staticmethod
     def _missing_inventory_uris(
         records: Iterable[Mapping[str, Any]], expected_levels: Mapping[str, set[int]]
@@ -2659,6 +2691,29 @@ class VikingVectorIndexBackend:
             for uri, levels in expected_levels.items()
             if not levels.issubset(found.get(uri, set()))
         ]
+
+    async def recover_missing_inventory_uris(
+        self,
+        records: Mapping[str, Mapping[str, Any]],
+        expected_levels: Mapping[str, set[int]],
+        *,
+        ctx: RequestContext,
+        output_fields: Optional[List[str]] = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        """Read known inventory URIs that a timestamp/offset walk may have missed."""
+        missing = self._missing_inventory_uris(records.values(), expected_levels)
+        if not missing:
+            return {}
+        recovered = await self.get_incremental_inventory_by_uris(
+            missing,
+            ctx=ctx,
+            output_fields=output_fields,
+        )
+        result: Dict[str, Dict[str, Any]] = {}
+        for uri_records in recovered.values():
+            for record_id, record in uri_records.items():
+                result.setdefault(record_id, record)
+        return result
 
     @staticmethod
     def _inventory_view_changed(before: List[Dict[str, Any]], after: List[Dict[str, Any]]) -> bool:
@@ -2786,8 +2841,9 @@ class VikingVectorIndexBackend:
         recursive: bool = True,
         include_direct_children: bool = False,
         include_virtual_chunks: bool = False,
+        expected_levels: Optional[Mapping[str, set[int]]] = None,
     ) -> Dict[str, Dict[str, Any]]:
-        """Load one complete lightweight reindex inventory without page-level planning."""
+        """Load reindex inventory with the timestamp/offset walk used by AddResource."""
         projection = list(
             dict.fromkeys(
                 [
@@ -2813,14 +2869,8 @@ class VikingVectorIndexBackend:
             ]
         )
         records: Dict[str, Dict[str, Any]] = {}
-        seen_ids: set[str] = set()
-        async for record in self._strict_scan(
-            ctx,
-            scope,
-            output_fields=projection,
-            batch_size=5000,
-            what=f"Reindex inventory under {canonical_uri}",
-        ):
+
+        def remember(record: Dict[str, Any]) -> None:
             record_id = str(record.get("id") or "")
             record_uri = str(record.get("uri") or "")
             try:
@@ -2847,11 +2897,10 @@ class VikingVectorIndexBackend:
                     f"Reindex inventory under {canonical_uri} returned an invalid record: "
                     f"id={record_id or '<missing>'} uri={record_uri or '<missing>'} level={level}"
                 )
-            if record_id in seen_ids:
-                raise RuntimeError(f"Reindex inventory returned duplicate record id: {record_id}")
-            seen_ids.add(record_id)
+            if record_id in records:
+                return
             if include_virtual_chunks and record_uri != canonical_uri and not is_chunk:
-                continue
+                return
             records[record_id] = {field: record[field] for field in projection if field in record}
             records[record_id].update(
                 {
@@ -2861,6 +2910,36 @@ class VikingVectorIndexBackend:
                     "md5": str(record.get("md5") or ""),
                 }
             )
+
+        batch_size = 100
+        had_full_page = False
+        async for page in self._timestamp_scan_pages(
+            ctx, scope, batch_size=batch_size, output_fields=projection
+        ):
+            had_full_page |= len(page) == batch_size
+            for record in page:
+                remember(record)
+
+        if had_full_page:
+            async for page in self._sql_null_timestamp_pages(
+                ctx,
+                scope,
+                output_fields=projection,
+                batch_size=batch_size,
+            ):
+                for record in page:
+                    if record.get("updated_at") is None:
+                        remember(record)
+
+        if expected_levels and had_full_page:
+            recovered = await self.recover_missing_inventory_uris(
+                records,
+                expected_levels,
+                ctx=ctx,
+                output_fields=projection,
+            )
+            for record in recovered.values():
+                remember(record)
         return records
 
     async def get_incremental_inventory_by_uris(
@@ -3209,36 +3288,15 @@ class VikingVectorIndexBackend:
                     break
 
             if had_full_page and not changed:
-                backend = await self._get_backend_for_context(ctx)
-                mode = getattr(backend, "_mode", None) or self.mode
-                if mode in {"pgvector", "opengauss"}:
-                    # SQL DESC puts NULL timestamps first; inspect that tail only.
-                    probe = await backend.strict_query(
-                        filter=scope,
-                        limit=1,
-                        offset=0,
-                        output_fields=fields + ["updated_at"],
-                        order_by="updated_at",
-                        order_desc=True,
-                    )
-                    if probe and probe[0].get("updated_at") is None:
-                        offset = 0
-                        while True:
-                            page = await backend.strict_query(
-                                filter=scope,
-                                limit=100,
-                                offset=offset,
-                                output_fields=fields + ["updated_at"],
-                                order_by="updated_at",
-                                order_desc=True,
-                            )
-                            null_records = [
-                                record for record in page if record.get("updated_at") is None
-                            ]
-                            remember(null_records)
-                            if changed or len(page) < 100 or len(null_records) < len(page):
-                                break
-                            offset += len(page)
+                async for page in self._sql_null_timestamp_pages(
+                    ctx,
+                    scope,
+                    output_fields=fields,
+                    batch_size=100,
+                ):
+                    remember([record for record in page if record.get("updated_at") is None])
+                    if changed:
+                        break
 
         if entry_uris is not None and changed:
             # Preserve legacy URI/ID-change tolerance; genuine read errors propagate.

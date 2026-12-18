@@ -47,14 +47,14 @@ from openviking.parse.parsers.media.utils import (
 from openviking.prompts import render_prompt
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import make_work_error
-from openviking.service.task_tracker import (
+from openviking.service.task.domain import make_work_error
+from openviking.service.task.tracker import (
     get_task_tracker,
     run_tracked_operation,
     wait_for_enqueued_work,
 )
-from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import get_task_context
+from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.service.task.work_index import get_task_context
 from openviking.storage.abstract_overview import (
     AbstractOverviewWriteResult,
     body_for_preview,
@@ -1671,6 +1671,7 @@ class SemanticProcessor(DequeueHandlerBase):
         action: str = "merge",
         telemetry_id: str | None = None,
         write_embedding: EmbeddingWriter | None = None,
+        use_content: bool = False,
     ) -> bool:
         """Vectorize a single file using its content or summary."""
         from openviking.utils.embedding_utils import vectorize_file
@@ -1693,4 +1694,5 @@ class SemanticProcessor(DequeueHandlerBase):
             action=action,
             write_embedding=write_embedding,
             telemetry_id=telemetry_id,
+            use_content=use_content,
         )

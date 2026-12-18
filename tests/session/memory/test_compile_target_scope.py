@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from openviking.service.memory_compile import MemoryCompileRunner
+from openviking.service.compile.memory import MemoryCompileRunner
 from openviking.session.memory.consolidation_context_provider import (
     ConsolidationExtractContextProvider,
 )
@@ -56,8 +56,8 @@ def compile_scope(monkeypatch, language_config):
     )
     apply = AsyncMock(return_value=MemoryUpdateResult())
     acquire = AsyncMock(return_value=None)
-    monkeypatch.setattr("openviking.service.memory_compile.MemoryUpdater.apply_operations", apply)
-    monkeypatch.setattr("openviking.service.memory_compile.acquire_memory_operation_lease", acquire)
+    monkeypatch.setattr("openviking.service.compile.memory.MemoryUpdater.apply_operations", apply)
+    monkeypatch.setattr("openviking.service.compile.memory.acquire_memory_operation_lease", acquire)
     runner = MemoryCompileRunner(SimpleNamespace(_ensure_initialized=lambda: fs))
     return runner, fs, apply, acquire
 
@@ -110,7 +110,7 @@ async def test_compile_rejects_whole_batch_before_any_apply(
         old_uri = inside if kind == "rename_target" else outside if kind == "update" else None
         operations.upsert_operations.append(_upsert(outside, old_uri))
     monkeypatch.setattr(
-        "openviking.service.memory_compile.ExtractLoop.run",
+        "openviking.service.compile.memory.ExtractLoop.run",
         AsyncMock(return_value=(operations, [])),
     )
 
@@ -144,11 +144,11 @@ async def test_compile_allows_in_scope_endpoints_and_external_link_destination(
         errors=[],
     )
     monkeypatch.setattr(
-        "openviking.service.memory_compile.ExtractLoop.run",
+        "openviking.service.compile.memory.ExtractLoop.run",
         AsyncMock(return_value=(operations, [])),
     )
     monkeypatch.setattr(
-        "openviking.service.memory_compile._discover_memory_types",
+        "openviking.service.compile.memory._discover_memory_types",
         AsyncMock(return_value=["entities"]),
     )
 
@@ -196,8 +196,8 @@ async def test_real_loop_can_read_other_month_but_cannot_delete_it(
     language_config.vlm = SimpleNamespace(get_vlm_instance=lambda: vlm)
     apply = AsyncMock(return_value=MemoryUpdateResult())
     acquire = AsyncMock(return_value=None)
-    monkeypatch.setattr("openviking.service.memory_compile.MemoryUpdater.apply_operations", apply)
-    monkeypatch.setattr("openviking.service.memory_compile.acquire_memory_operation_lease", acquire)
+    monkeypatch.setattr("openviking.service.compile.memory.MemoryUpdater.apply_operations", apply)
+    monkeypatch.setattr("openviking.service.compile.memory.acquire_memory_operation_lease", acquire)
     runner = MemoryCompileRunner(SimpleNamespace(_ensure_initialized=lambda: fs))
     args = {
         "target": target,
@@ -282,13 +282,13 @@ async def test_compile_real_updater_keeps_automatic_external_relations(
         errors=[],
     )
     operations.upsert_operations[0].old_memory_file_content = source_file
-    monkeypatch.setattr("openviking.service.memory_compile.get_default_registry", lambda: registry)
+    monkeypatch.setattr("openviking.service.compile.memory.get_default_registry", lambda: registry)
     monkeypatch.setattr(
-        "openviking.service.memory_compile.ExtractLoop.run",
+        "openviking.service.compile.memory.ExtractLoop.run",
         AsyncMock(return_value=(operations, [])),
     )
     monkeypatch.setattr(
-        "openviking.service.memory_compile.acquire_memory_operation_lease",
+        "openviking.service.compile.memory.acquire_memory_operation_lease",
         AsyncMock(return_value=None),
     )
     monkeypatch.setattr("openviking.session.memory.memory_updater.get_viking_fs", lambda: fs)

@@ -293,6 +293,7 @@ class MatchedContext:
     item_uuid: Optional[str] = None
     item_attrs: Optional[Dict[str, str]] = None
     item_extra_info: Optional[Dict[str, Any]] = None
+    size: Optional[int] = None
 
 
 @dataclass
@@ -386,6 +387,7 @@ class FindResult:
             "score": ctx.score,
             "abstract": ctx.abstract,
             "tags": normalize_search_tags(ctx.search_tags, discard_invalid=True),
+            "size": ctx.size if ctx.item_uuid is None else None,
         }
         if ctx.origin_score is not None:
             result["origin_score"] = ctx.origin_score
@@ -437,6 +439,7 @@ class FindResult:
         """Construct FindResult from a dictionary (e.g. HTTP JSON response)."""
 
         def _parse_context(d: Dict[str, Any]) -> MatchedContext:
+            size = d.get("size")
             return MatchedContext(
                 uri=d.get("uri", ""),
                 context_type=ContextType(d.get("context_type", "resource")),
@@ -452,6 +455,7 @@ class FindResult:
                 item_uuid=d.get("item_uuid"),
                 item_attrs=d.get("item_attrs"),
                 item_extra_info=d.get("item_extra_info"),
+                size=size if type(size) is int and size >= 0 else None,
             )
 
         return cls(

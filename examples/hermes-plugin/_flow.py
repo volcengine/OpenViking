@@ -18,6 +18,14 @@ _VERSION = tomllib.loads((PLUGIN_DIR / "pyproject.toml").read_text())["project"]
 # The bridge is an npm package that Hermes (or setup) installs from the plugin's package.json.
 BRIDGE_PACKAGE = "@openviking/hermes-plugin"
 BRIDGE_DIR = PLUGIN_DIR / "node_modules" / "@openviking" / "hermes-plugin"
+# Only runtime and network configuration may cross into the npm bridge.
+_BRIDGE_ENV_KEYS = {
+    "PATH", "HOME", "USERPROFILE", "SystemRoot", "SYSTEMROOT", "WINDIR",
+    "TMPDIR", "TMP", "TEMP", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "TZ",
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+    "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+    "NODE_USE_ENV_PROXY", "NODE_EXTRA_CA_CERTS", "NODE_USE_SYSTEM_CA", "SSL_CERT_FILE", "SSL_CERT_DIR",
+}
 
 
 def bridge_version() -> str:
@@ -45,13 +53,13 @@ def find_node():
 
 
 def child_env(provider):
-    """Translate resolved Hermes settings; inherited lib settings never leak in."""
+    """Pass runtime essentials and resolved profile settings to the Node bridge."""
     cfg, profile_env = provider._profile_config_and_env()
     def setting(key):
         return provider._setting(key, cfg, env=profile_env)
     home = Path(provider._hermes_home)
     state = home / "openviking"
-    env = {key: value for key, value in os.environ.items() if not key.startswith(("OPENVIKING_", "OV_HOOK_"))}
+    env = {key: value for key, value in os.environ.items() if key in _BRIDGE_ENV_KEYS}
     values = {
         "CREDENTIAL_SOURCE": "env", "BASE_URL": provider._endpoint, "INTEGRATION_VERSION": _VERSION,
         "API_KEY": provider._api_key, "ACCOUNT": provider._account or "default", "USER": provider._user or "default",

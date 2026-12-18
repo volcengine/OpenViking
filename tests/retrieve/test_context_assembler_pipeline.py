@@ -28,6 +28,7 @@ from openviking.retrieve.context_assembler.params import (
     normalize_quotas,
 )
 from openviking.retrieve.context_assembler.pipeline import assemble_context
+from openviking.retrieve.context_assembler.quota_config import invalidate_retrieval_quota_config
 from openviking.retrieve.context_assembler.render import render_context, render_entry
 from openviking.retrieve.context_assembler.tiers import tier_window
 from openviking.retrieve.rerank_scoring import Reranker
@@ -35,6 +36,7 @@ from openviking.server.config import UserSettingsPatch
 from openviking.server.identity import RequestContext, Role
 from openviking.server.user_config import patch_user_config
 from openviking.utils.token_estimation import estimate_text_tokens
+from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 
@@ -1118,6 +1120,7 @@ def _bucket_service(hits_by_target, finds=None):
 async def test_preset_scope_directories_are_not_served():
     project = "viking://resources/proj"
     doc = f"{USER_ROOT}/resources/doc.md"
+    resource_profile = "viking://resources/docs/profile.md"
     hits = [
         _hit("viking://resources/.overview.md", 0.6, "Resource storage root"),
         _hit(f"{USER_ROOT}/resources/.abstract.md", 0.6, "User resources"),
@@ -1125,6 +1128,7 @@ async def test_preset_scope_directories_are_not_served():
         _hit(f"{USER_ROOT}/privacy/.abstract.md", 0.6, "Privacy"),
         _hit(f"{project}/.overview.md", 0.5, "project overview"),
         _hit(doc, 0.4, "doc"),
+        _hit(resource_profile, 0.35, "Project profile"),
     ]
 
     async def fake_find(**kwargs):
@@ -1147,17 +1151,27 @@ async def test_preset_scope_directories_are_not_served():
         params=AssembleParams(query="q", quotas={"resources": 3}, peer_scope="actor"),
     )
 
-    assert [entry.uri for entry in result.entries] == [project, doc]
+    assert [entry.uri for entry in result.entries] == [project, doc, resource_profile]
 
 
 async def test_flat_retrieval_skips_preset_directories():
     memory = f"{USER_ROOT}/memories/preferences/lang.md"
-    hits = [
+    entity_profile = f"{USER_ROOT}/memories/entities/profile.md"
+    resource_profile = "viking://resources/docs/profile.md"
+    memories = [
         _hit(f"{USER_ROOT}/memories/.overview.md", 0.7, "Memory root"),
         _hit("viking://agent/tools/.abstract.md", 0.7, "Tools"),
+        _hit(f"{USER_ROOT}/memories/profile.md", 0.9, "Personal profile"),
+        _hit(f"{USER_ROOT}/peers/current/memories/profile.md", 0.85, "Peer profile"),
         _hit(memory, 0.5, "prefers Python"),
+        _hit(entity_profile, 0.45, "Entity profile"),
     ]
-    service = _service(hits=hits, bodies={})
+    resources = [_hit(resource_profile, 0.6, "Project profile")]
+    skills = [_skill_hit(f"{DEPLOY}/references/profile.md", 0.55, "Skill profile ref")]
+    service = _service(hits=[], bodies={}, abstracts={DEPLOY: "name: deploy"})
+    service.search.find = AsyncMock(
+        return_value=_FakeFindResult(memories=memories, resources=resources, skills=skills)
+    )
 
     result = await assemble_context(
         service=service,
@@ -1165,7 +1179,12 @@ async def test_flat_retrieval_skips_preset_directories():
         params=AssembleParams(query="q", limit=5, peer_scope="actor"),
     )
 
-    assert [entry.uri for entry in result.entries] == [memory]
+    assert [entry.uri for entry in result.entries] == [
+        resource_profile,
+        f"{DEPLOY}/SKILL.md",
+        memory,
+        entity_profile,
+    ]
 
 
 async def test_unused_bucket_slots_backfill_with_the_best_remaining_hits():
@@ -1219,6 +1238,37 @@ async def test_backfill_never_exceeds_the_quota_total_or_reaches_zero_quota_buck
     ]
     assert all("/entities" not in call["target_uri"] for call in finds)
 
+    # Malformed and system-URI-only quota configs fail open, negative-cache, and stay tenant-isolated.
+    read_file = AsyncMock(return_value="{invalid json")
+    service.viking_fs = AsyncMock(read_file=read_file)
+    params = AssembleParams(
+        query="q", quotas={"preferences": 1, "events": 1, "entities": 0}, peer_scope="actor"
+    )
+    fallback_first = await assemble_context(service=service, ctx=_ctx(), params=params)
+    fallback_second = await assemble_context(service=service, ctx=_ctx(), params=params)
+    assert [e.uri for e in fallback_first.entries] == [e.uri for e in fallback_second.entries]
+    assert read_file.await_count == 1
+    read_file.return_value = json.dumps(
+        {
+            "default": {
+                "bad": {"uri": ["viking://system/strategy/search/context_quotas.json"], "limit": 2}
+            }
+        }
+    )
+    other_ctx = RequestContext(
+        user=UserIdentifier("other_account", "test_user"), role=Role.USER, actor_peer_id="current"
+    )
+    finds.clear()
+    await assemble_context(
+        service=service, ctx=other_ctx, params=AssembleParams(query="q", limit=2)
+    )
+    assert read_file.await_count == 2
+    assert all(not call["target_uri"].startswith("viking://system") for call in finds)
+    with pytest.raises(InvalidArgumentError, match="unknown quota keys"):
+        await assemble_context(
+            service=service, ctx=_ctx(), params=AssembleParams(query="q", quotas={"bad": 1})
+        )
+
 
 async def test_full_buckets_keep_their_quotas_when_one_bucket_scores_highest():
     quotas = {"events": 1, "entities": 2, "preferences": 1, "experiences": 1, "resources": 3}
@@ -1240,6 +1290,44 @@ async def test_full_buckets_keep_their_quotas_when_one_bucket_scores_highest():
     )
 
     assert Counter(entry.category for entry in result.entries) == quotas
+
+    # System context_quotas.json: custom bucket, min_score, actor-peer recall, overrides, invalidation.
+    team, peer_dir = "viking://resources/team-exp", f"{USER_ROOT}/peers/current/memories/events"
+    hits_by_target[team] = [_hit(f"{team}/hi.md", 0.8), _hit(f"{team}/lo.md", 0.2)]
+    hits_by_target[peer_dir] = [_hit(f"{peer_dir}/p.md", 0.95)]
+    cfg = {
+        "default": {
+            "events": {"uri": ["viking://~/memories/events"], "limit": 2},
+            "team": {"uri": [team], "limit": 2, "min_score": 0.4},
+        },
+        "coding": {"team": {"uri": [team], "limit": 1}},
+    }
+    read_file = AsyncMock(return_value=json.dumps(cfg))
+    finds = []
+    svc = _bucket_service(hits_by_target, finds=finds)
+    svc.viking_fs = AsyncMock(read_file=read_file)
+    res = await assemble_context(service=svc, ctx=_ctx(), params=AssembleParams(query="q"))
+    assert next(c["score_threshold"] for c in finds if c["target_uri"] == team) == 0.4
+    assert [(e.uri, e.category) for e in res.entries if e.uri.startswith(team)] == [
+        (f"{team}/hi.md", "resources"),
+        (f"{team}/lo.md", "resources"),
+    ]
+    assert any(e.uri == f"{peer_dir}/p.md" and e.origin == "actor_peer" for e in res.entries)
+    ov = await assemble_context(
+        service=svc, ctx=_ctx(), params=AssembleParams(query="q", quotas={"team": 0})
+    )
+    assert not any(e.uri.startswith(team) for e in ov.entries)
+    coding = await assemble_context(
+        service=svc, ctx=_ctx(), params=AssembleParams(query="q", purpose="coding")
+    )
+    assert [e.uri for e in coding.entries] == [f"{team}/hi.md"] and read_file.await_count == 1
+    cfg["coding"]["team"]["limit"] = 2
+    read_file.return_value = json.dumps(cfg)
+    invalidate_retrieval_quota_config(svc.viking_fs, _ctx().account_id)
+    reloaded = await assemble_context(
+        service=svc, ctx=_ctx(), params=AssembleParams(query="q", purpose="coding")
+    )
+    assert len(reloaded.entries) == 2 and read_file.await_count == 2
 
 
 class _FakeRerankClient:

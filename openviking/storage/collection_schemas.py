@@ -18,14 +18,21 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from openviking.core.context import ContextType
+from openviking.core.index_metadata import (
+    FileInfo,
+    IndexMetadata,
+    deserialize_index_metadata,
+    file_size_from_metadata,
+    merge_index_metadata,
+)
 from openviking.models.embedder.base import embed_compat
 from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import make_work_error, resolve_work_errors_code
-from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import get_task_context
+from openviking.service.task.domain import make_work_error, resolve_work_errors_code
+from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.service.task.work_index import get_task_context
 from openviking.storage.acl import (
     ACL_GRANT_FIELDS,
     ACL_MODE_FIELD,
@@ -931,6 +938,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
 
                 # Write to vector database
                 try:
+                    preserve_file_size = inserted_data.pop("_preserve_file_size", False)
                     raw_upsert_options = inserted_data.pop("_upsert_options", {})
                     extracted_memory_type = raw_upsert_options.pop("extracted_memory_type", None)
                     # Reuse the actual vector-store ID when a semantic plan
@@ -951,6 +959,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             ctx,
                         )
                     inserted_data.pop("_materialized_content", None)
+                    existing_records = []
                     if embedding_msg.action is IndexAction.MERGE:
                         field_patch = embedding_msg.field_patch
                         merge_fields = dict(field_patch.values) if field_patch is not None else {}
@@ -996,6 +1005,25 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                                     f"record_id={inserted_data.get('id')} "
                                     f"missing_fields={missing_fields}"
                                 )
+                    elif preserve_file_size:
+                        existing_records = await self._vikingdb.get_strict(
+                            [inserted_data["id"]], ctx=ctx
+                        )
+                    if preserve_file_size and existing_records:
+                        # A failed stat must not clear a known size, including
+                        # when UPSERT replaces the complete stored record.
+                        previous = existing_records[0].get("description")
+                        description = merge_index_metadata(
+                            previous, inserted_data.get("description")
+                        )
+                        if deserialize_index_metadata(description):
+                            size = file_size_from_metadata(previous)
+                            if size is not None:
+                                description = merge_index_metadata(
+                                    description,
+                                    IndexMetadata(file_info=FileInfo(size=size)).model_dump_json(),
+                                )
+                            inserted_data["description"] = description
                     upsert_options = normalize_upsert_options(
                         {**raw_upsert_options, "partial_update": False}
                     )

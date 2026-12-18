@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_types import WatchRunResult
 from openviking.server.routers.watches import UpdateWatchRequest
-from openviking.service.resource_service import ResourceService
+from openviking.service.resource.service import ResourceService
 from openviking_cli.utils.config.open_viking_config import (
     OpenVikingConfig,
     OpenVikingConfigSingleton,

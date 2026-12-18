@@ -17,7 +17,7 @@ from openviking.core.namespace_policy import (
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers import filesystem
-from openviking.service.fs_service import FSService, ListingPage
+from openviking.service.filesystem.service import FSService, ListingPage
 from openviking.storage.queuefs.queue_manager import get_queue_manager
 from openviking.storage.vector_ids import vector_record_id
 from openviking.system_assets import builtin_memory_templates_dir

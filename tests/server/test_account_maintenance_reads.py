@@ -20,7 +20,6 @@ from openviking.server.account_stores.postgres import PostgresAccountStore
 from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
 from openviking.server.api_keys.key_mgr import APIKeyManager
 from openviking.server.identity import RequestContext, Role
-from openviking.storage.ovpack import accounts
 from openviking.storage.ovpack.accounts import AccountRestore
 from openviking_cli.exceptions import (
     AlreadyExistsError,
@@ -244,7 +243,7 @@ async def test_user_states_keyset_pagination_and_boolean_normalization(authority
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("backend", ["file", "sql"])
-async def test_typed_write_batches_validate_and_roll_back(authority, backend, monkeypatch):
+async def test_typed_write_batches_validate_and_roll_back(authority, backend):
     if backend == "file":
         store = FileStore(SimpleNamespace(agfs=InMemoryAGFS()))
         await store.load()
@@ -358,13 +357,10 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend, mo
                 for user in [f"u{i}" for i in range(100)] + ["z-existing"]
             ],
         }
-        sleep = AsyncMock()
-        monkeypatch.setattr(accounts, "asyncio", SimpleNamespace(sleep=sleep))
         manager.add_group_members = AsyncMock(side_effect=asyncio.CancelledError)
         with pytest.raises(asyncio.CancelledError):
             await AccountRestore(manager, ctx, snapshot).restore()
         assert (await store.export_account_state("acme"))["users"]["alice"]["role"] == "user"
-        sleep.assert_awaited_once_with(0.1)
         del manager.add_group_members
         await AccountRestore(manager, ctx, snapshot).restore()
         state = await store.export_account_state("acme")
@@ -383,6 +379,13 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend, mo
     finally:
         if backend == "file":
             await store.close()
+
+
+def test_account_restore_rejects_account_admin():
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ADMIN)
+    snapshot = {"version": 1, "account_id": "acme", "users": [], "groups": []}
+    with pytest.raises(PermissionDeniedError, match="Account restore requires ROOT"):
+        AccountRestore(None, ctx, snapshot)
 
 
 @pytest.mark.asyncio

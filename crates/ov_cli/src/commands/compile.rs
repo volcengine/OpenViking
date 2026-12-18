@@ -1,3 +1,4 @@
+use crate::cli::{CompileConfigCommands, CompilePage, CompileRunCommands};
 use crate::client::{CompileAccepted, HttpClient};
 use crate::error::{Error, Result};
 use crate::i18n::{Language, copy};
@@ -72,13 +73,161 @@ pub async fn run(
 pub async fn run_saved(
     client: &HttpClient,
     compile_name: &str,
+    idempotency_key: Option<&str>,
     args: Option<String>,
     format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
     let args = parse_args(args.as_deref())?;
-    let accepted = client.run_compile(compile_name, args.as_ref()).await?;
+    let accepted = client
+        .run_compile(compile_name, args.as_ref(), idempotency_key)
+        .await?;
     render_accepted(&accepted, "", format, compact);
+    Ok(())
+}
+
+/// Only writable fields may be returned to the replacement endpoint. In particular
+/// the GET response also contains timestamps and may include request profiling.
+#[derive(serde::Deserialize, serde::Serialize)]
+struct CompileConfig {
+    compile_name: String,
+    // Older servers omit the revision and reject unknown request fields.
+    #[serde(
+        rename(deserialize = "revision"),
+        skip_serializing_if = "Option::is_none"
+    )]
+    expected_revision: Option<String>,
+    #[serde(rename = "from")]
+    from_uris: Vec<String>,
+    // The server preserves omitted target and schedule under its edit lock.
+    // Replaying stale values here could undo a concurrent move or schedule change.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
+    skill: String,
+    instruction: Option<String>,
+    args: Option<Map<String, Value>>,
+    auto_update: bool,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    update_schedule: Option<Map<String, Value>>,
+}
+
+fn query(compile_name: Option<String>, page: Option<CompilePage>) -> Vec<(String, String)> {
+    let mut params = Vec::new();
+    if let Some(name) = compile_name {
+        params.push(("compile_name".into(), name));
+    }
+    if let Some(page) = page {
+        params.push(("limit".into(), page.limit.to_string()));
+        if let Some(cursor) = page.cursor {
+            params.push(("cursor".into(), cursor));
+        }
+    }
+    params
+}
+
+pub async fn config(
+    client: &HttpClient,
+    action: CompileConfigCommands,
+    format: OutputFormat,
+    compact: bool,
+) -> Result<()> {
+    const CONFIG: &str = "/api/v1/compile/config";
+    let result: Value = match action {
+        CompileConfigCommands::Get { compile_name } => {
+            client.get(CONFIG, &query(Some(compile_name), None)).await?
+        }
+        CompileConfigCommands::List {
+            compile_name,
+            scope,
+            page,
+        } => {
+            let mut params = query(compile_name, Some(page));
+            params.push(("scope".into(), scope));
+            client.get("/api/v1/compile/configs", &params).await?
+        }
+        CompileConfigCommands::Update {
+            compile_name,
+            changes,
+        } => {
+            let args = parse_args(changes.args.as_deref())?;
+            if let Some(args) = &args {
+                if args.contains_key("auto_update") || args.contains_key("update_schedule") {
+                    return Err(Error::Client(
+                        "use --auto-update and --update-schedule outside --args".into(),
+                    ));
+                }
+                // GET always reads the caller's configuration, even for GLOBAL users.
+                if args.contains_key("owner_user_id") {
+                    return Err(Error::Client(
+                        "omit args.owner_user_id to update your own configuration".into(),
+                    ));
+                }
+                if changes.unset_args.iter().any(|key| args.contains_key(key)) {
+                    return Err(Error::Client(
+                        "cannot set and unset the same argument in one update".into(),
+                    ));
+                }
+            }
+            let mut saved: CompileConfig = client
+                .get(CONFIG, &query(Some(compile_name.clone()), None))
+                .await?;
+            if saved.compile_name != compile_name {
+                return Err(Error::Parse(
+                    "unexpected compile_name in configuration".into(),
+                ));
+            }
+            if !changes.from_uris.is_empty() {
+                saved.from_uris = normalize_sources(changes.from_uris, false)?;
+            }
+            saved.to = changes.to;
+            saved.skill = changes.skill.unwrap_or(saved.skill);
+            saved.instruction = changes.instruction.or(saved.instruction);
+            for key in changes.unset_args {
+                if saved.args.as_mut().and_then(|a| a.remove(&key)).is_none() {
+                    return Err(Error::Client(
+                        "--unset-arg requires a key shown in the saved args".into(),
+                    ));
+                }
+            }
+            if let Some(args) = args {
+                saved.args.get_or_insert_with(Map::new).extend(args);
+            }
+            saved.auto_update = changes.auto_update.unwrap_or(saved.auto_update);
+            saved.update_schedule = changes.update_schedule;
+            client.post("/api/v1/compile/config/update", &saved).await?
+        }
+    };
+    output_success(result, format, compact);
+    Ok(())
+}
+
+pub async fn runs(
+    client: &HttpClient,
+    action: CompileRunCommands,
+    format: OutputFormat,
+    compact: bool,
+) -> Result<()> {
+    const RUNS: &str = "/api/v1/compile/runs";
+    let (path, name, page) = match action {
+        CompileRunCommands::List { compile_name, page } => {
+            (RUNS.to_string(), compile_name, Some(page))
+        }
+        CompileRunCommands::Get {
+            compile_name,
+            task_id,
+        } => (format!("{RUNS}/{task_id}"), compile_name, None),
+        CompileRunCommands::Outputs {
+            compile_name,
+            task_id,
+            page,
+        } => (
+            format!("{RUNS}/{task_id}/outputs"),
+            compile_name,
+            Some(page),
+        ),
+    };
+    let result: Value = client.get(&path, &query(Some(name), page)).await?;
+    output_success(result, format, compact);
     Ok(())
 }
 

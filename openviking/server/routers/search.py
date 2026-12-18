@@ -15,7 +15,6 @@ from openviking.core.retrieval_types import SearchType
 from openviking.core.search_args import validate_search_args
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.retrieve.context_assembler import (
-    CATEGORY_KEYS,
     DEFAULT_LIMIT,
     DEFAULT_MAX_TOKENS,
     MAX_EXCLUDE_URIS,
@@ -200,9 +199,13 @@ def _reject_unknown_categories(value: Any, label: str, allowed: Sequence[str]) -
 
 
 def _reject_unknown_quota_and_detail(quotas: Any, detail: Any) -> None:
-    # Quotas name a retrieval bucket, `detail` names a reported category: the
-    # catch-all memory category is reportable but owns no bucket to size.
-    _reject_unknown_categories(quotas, "quota", CATEGORY_KEYS)
+    # Quotas name a retrieval bucket (built-in category or custom bucket from
+    # context_quotas.json), so any non-empty bucket name is allowed here;
+    # `detail` names a reported category.
+    if isinstance(quotas, dict):
+        invalid = [k for k in quotas if not isinstance(k, str) or not k.strip()]
+        if invalid:
+            raise ValueError("quota keys must be non-empty strings")
     _reject_unknown_categories(detail, "detail", REPORTED_CATEGORY_KEYS)
 
 
@@ -359,12 +362,17 @@ class GrepRequest(BaseModel):
     exclude_uri: Optional[str] = None
     pattern: str
     case_insensitive: bool = False
-    node_limit: Optional[int] = 256
-    level_limit: int = 10
     tags: Optional[List[str]] = None
-    include_tags: bool = False
+    # Output options: mode, context, then per-match metadata.
+    files_with_matches: bool = Field(
+        default=False,
+        description="Return unique matching file URIs instead of matching lines; context is ignored.",
+    )
     before_context: int = Field(default=0, ge=0)
     after_context: int = Field(default=0, ge=0)
+    include_tags: bool = False
+    node_limit: Optional[int] = 256
+    level_limit: int = 10
     strict: bool = Field(
         default=False,
         description="Scan filesystem content without full-text candidate retrieval; limits still apply.",
@@ -433,12 +441,12 @@ async def find(
     ).model_dump(exclude_none=True)
 
 
-def _context_ignored_fields(request: SearchRequest) -> List[str]:
+def _context_ignored_fields(request: SearchRequest, *, bucketed: bool = False) -> List[str]:
     """Fields accepted but inert in context mode, surfaced through stats."""
     ignored: List[str] = []
     if request.level is not None:
         ignored.append("level")
-    if (request.quotas is not None or request.purpose is not None) and (
+    if (bucketed or request.quotas is not None or request.purpose is not None) and (
         "limit" in request.model_fields_set or request.node_limit is not None
     ):
         ignored.append("limit")
@@ -482,7 +490,7 @@ async def _search_context(
         fn=lambda: assemble_context(service=service, ctx=ctx, params=params),
     )
     result = execution.result
-    ignored = _context_ignored_fields(request)
+    ignored = _context_ignored_fields(request, bucketed=result.stats.get("quotas") is not None)
     if ignored:
         result.stats["ignored"] = ignored
     http_request.state.retrieval_result_count = len(result.entries)
@@ -609,16 +617,17 @@ async def grep(
     result = await service.fs.grep(
         resolved_scopes,
         request.pattern,
-        ctx=_ctx,
         exclude_uri=resolved_exclude_uri,
         case_insensitive=request.case_insensitive,
-        node_limit=request.node_limit,
-        level_limit=request.level_limit,
         tags=request.tags,
-        include_tags=request.include_tags,
+        files_with_matches=request.files_with_matches,
         before_context=request.before_context,
         after_context=request.after_context,
+        include_tags=request.include_tags,
+        node_limit=request.node_limit,
+        level_limit=request.level_limit,
         strict=request.strict,
+        ctx=_ctx,
     )
     return Response(status="ok", result=result)
 

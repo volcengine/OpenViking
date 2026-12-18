@@ -11,9 +11,9 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.schema import CreateTable
 
-from openviking.service.task_domain import TaskRecord, TaskStatus
-from openviking.service.task_store_postgres import PostgresTaskWorkStore
-from openviking.service.task_store_sql import SQLTaskWorkStore
+from openviking.service.task.domain import TaskRecord, TaskStatus
+from openviking.service.task.store_postgres import PostgresTaskWorkStore
+from openviking.service.task.store_sql import SQLTaskWorkStore
 from openviking_cli.utils.config.storage_config import StorageConfig
 from tests.service.test_task_work_contract import OWNER
 from tests.service.test_task_work_contract import task_stores as _task_stores
@@ -148,7 +148,7 @@ async def test_non_unique_integrity_error_is_not_an_active_task_conflict(task_st
 @pytest.mark.asyncio
 @pytest.mark.parametrize("task_stores", ["postgres"], indirect=True)
 async def test_outcome_other_unique_constraint_is_not_a_business_conflict(task_stores):
-    from openviking.service.task_tracker import TaskTracker
+    from openviking.service.task.tracker import TaskTracker
 
     first, second = task_stores
     writer, observer = TaskTracker(first), TaskTracker(second)

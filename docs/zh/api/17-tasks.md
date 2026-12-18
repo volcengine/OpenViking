@@ -157,7 +157,7 @@ ov task status uuid-xxx
 
 ::: details 扩展事件与版本回滚兼容性
 
-扩展执行事件时，在 `openviking/service/task_events.py` 注册事件类型、补充 Studio 翻译，然后在实际执行点调用 `await tracker.record_event(task_id, kind, account_id=..., user_id=..., operation=...)`。这个内部接口不修改任务状态或阶段，只接受有长度限制的操作标识，不接受任意日志内容。现有生命周期方法会自动记录它们接受的状态变化。
+扩展执行事件时，在 `openviking/service/task/events.py` 注册事件类型、补充 Studio 翻译，然后在实际执行点调用 `await tracker.record_event(task_id, kind, account_id=..., user_id=..., operation=...)`。这个内部接口不修改任务状态或阶段，只接受有长度限制的操作标识，不接受任意日志内容。现有生命周期方法会自动记录它们接受的状态变化。
 
 持久化任务文件新增 `execution_events` 字段。回滚目标需要具备未知任务字段的保留能力（提交 `a5166386` 或之后的版本）；更早的读取实现可能拒绝这些文件。回滚期间也会停止上报事件，因此跨降级执行的任务历史可能不完整。
 
@@ -222,7 +222,7 @@ ov task status uuid-xxx
 
 **代码入口**：
 - `openviking/server/routers/tasks.py:cancel_task()` - HTTP 路由
-- `openviking/service/task_tracker.py:TaskTracker.cancel()` - 任务生命周期
+- `openviking/service/task/tracker.py:TaskTracker.cancel()` - 任务生命周期
 - `crates/ov_cli/src/commands/task.rs:cancel()` - CLI 命令
 
 #### 2. 接口和参数说明

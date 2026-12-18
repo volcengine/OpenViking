@@ -484,11 +484,12 @@ def test_missing_driver_dsn(monkeypatch):
         )
 
 
+@pytest.mark.parametrize("connection_mode", ["dsn", "split"])
 @pytest.mark.parametrize(
     "failure_stage", ["proxy", "checkout", "cursor", "version", "metadata", "close"]
 )
 @pytest.mark.parametrize("write_size", [0, 2])
-def test_connect_failure_closes_pool(monkeypatch, failure_stage, write_size):
+def test_connect_failure_closes_pool(monkeypatch, failure_stage, write_size, connection_mode):
     error = RuntimeError(f"{failure_stage} failed")
     cursor = Mock()
     cursor.fetchone.return_value = ("0.8.0",)
@@ -518,9 +519,14 @@ def test_connect_failure_closes_pool(monkeypatch, failure_stage, write_size):
     adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
         pgvector_adapter.PgvectorCollectionAdapter
     )
-    adapter._config = PgvectorConfig(
-        dsn_env="OV_PGVECTOR_TEST_DSN", connection_pool_write_size=write_size
-    )
+    if connection_mode == "dsn":
+        adapter._config = PgvectorConfig(
+            dsn_env="OV_PGVECTOR_TEST_DSN", connection_pool_write_size=write_size
+        )
+    else:
+        adapter._config = PgvectorConfig(
+            host="pg.example.com", connection_pool_write_size=write_size
+        )
 
     with pytest.raises(RuntimeError) as caught:
         adapter._connect()
@@ -555,6 +561,144 @@ def test_reserved_write_pool_survives_read_saturation(adapter):
             read._pool.putconn(connection)
     assert adapter.get(["new"])[0]["vector"] == [1, 0, 0]
     assert adapter.query(query_vector=[1, 0, 0])
+
+
+def _make_mock_pgvector_driver():
+    cursor = Mock()
+    cursor.fetchone.return_value = ("0.8.0",)
+    connection = Mock(closed=False)
+    connection.cursor.return_value = cursor
+    pool = Mock()
+    pool.getconn.return_value = connection
+    driver = Mock()
+    driver.pool.ThreadedConnectionPool.return_value = pool
+    return driver, pool, cursor
+
+
+def test_split_field_mode_passes_password_verbatim(monkeypatch):
+    driver, pool, _ = _make_mock_pgvector_driver()
+    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
+    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
+    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
+        pgvector_adapter.PgvectorCollectionAdapter
+    )
+    adapter._config = PgvectorConfig(
+        host="pg.example.com", user="ov", password="p@ss:w/rd' #?", db_name="openviking"
+    )
+    adapter._connect()
+    _, kwargs = driver.pool.ThreadedConnectionPool.call_args
+    assert kwargs["password"] == "p@ss:w/rd' #?"
+    assert kwargs["host"] == "pg.example.com"
+    assert kwargs["dbname"] == "openviking"
+    assert "dsn" not in kwargs
+
+
+def test_split_field_mode_forwards_sslmode(monkeypatch):
+    driver, pool, _ = _make_mock_pgvector_driver()
+    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
+    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
+    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
+        pgvector_adapter.PgvectorCollectionAdapter
+    )
+    adapter._config = PgvectorConfig(host="pg.example.com", sslmode="require")
+    adapter._connect()
+    _, kwargs = driver.pool.ThreadedConnectionPool.call_args
+    assert kwargs["sslmode"] == "require"
+
+
+def test_split_field_mode_defaults_sslmode_to_prefer(monkeypatch):
+    driver, pool, _ = _make_mock_pgvector_driver()
+    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
+    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
+    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
+        pgvector_adapter.PgvectorCollectionAdapter
+    )
+    adapter._config = PgvectorConfig(host="pg.example.com")
+    assert "sslmode" not in adapter._config.model_fields_set
+    adapter._connect()
+    _, kwargs = driver.pool.ThreadedConnectionPool.call_args
+    assert kwargs["sslmode"] == "prefer"
+
+
+def test_connection_mode_defaults_to_dsn_when_no_connection_keys_set(monkeypatch):
+    driver, pool, _ = _make_mock_pgvector_driver()
+    monkeypatch.setenv("OV_POSTGRES_DSN", "postgres://legacy-dsn")
+    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
+    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
+    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
+        pgvector_adapter.PgvectorCollectionAdapter
+    )
+    adapter._config = PgvectorConfig()
+    adapter._connect()
+    _, kwargs = driver.pool.ThreadedConnectionPool.call_args
+    assert kwargs["dsn"] == "postgres://legacy-dsn"
+    assert "host" not in kwargs
+
+
+def test_connection_mode_explicit_dsn_env_uses_dsn(monkeypatch):
+    driver, pool, _ = _make_mock_pgvector_driver()
+    monkeypatch.setenv("OV_PGVECTOR_TEST_DSN", "postgres://explicit-dsn")
+    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
+    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
+    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
+        pgvector_adapter.PgvectorCollectionAdapter
+    )
+    adapter._config = PgvectorConfig(dsn_env="OV_PGVECTOR_TEST_DSN")
+    adapter._connect()
+    _, kwargs = driver.pool.ThreadedConnectionPool.call_args
+    assert kwargs["dsn"] == "postgres://explicit-dsn"
+    assert "host" not in kwargs
+
+
+def test_connection_mode_explicit_host_uses_split_fields(monkeypatch):
+    driver, pool, _ = _make_mock_pgvector_driver()
+    monkeypatch.setenv("OV_PGVECTOR_TEST_DSN", "postgres://must-not-be-consulted")
+    monkeypatch.setenv("OV_POSTGRES_DSN", "postgres://must-not-be-consulted-either")
+    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
+    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
+    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
+        pgvector_adapter.PgvectorCollectionAdapter
+    )
+    adapter._config = PgvectorConfig(host="split.example.com")
+    adapter._connect()
+    _, kwargs = driver.pool.ThreadedConnectionPool.call_args
+    assert kwargs["host"] == "split.example.com"
+    assert kwargs["password"] == ""
+    assert kwargs["dbname"] == "openviking"
+    assert "dsn" not in kwargs
+
+
+def test_split_field_mode_with_write_pool_passes_credentials_to_every_pool(monkeypatch):
+    cursor = Mock()
+    cursor.fetchone.return_value = ("0.8.0",)
+    connection = Mock(closed=False)
+    connection.cursor.return_value = cursor
+    read_pool = Mock()
+    write_pool = Mock()
+    read_pool.getconn.return_value = connection
+    write_pool.getconn.return_value = connection
+    driver = Mock()
+    driver.pool.ThreadedConnectionPool.side_effect = [read_pool, write_pool]
+    monkeypatch.setattr(pgvector_adapter, "_import_psycopg2", lambda: driver)
+    monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
+    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
+        pgvector_adapter.PgvectorCollectionAdapter
+    )
+    adapter._config = PgvectorConfig(
+        host="split.example.com",
+        user="ov",
+        password="p@ss:w/rd",
+        db_name="openviking",
+        connection_pool_write_size=2,
+    )
+    adapter._connect()
+    assert driver.pool.ThreadedConnectionPool.call_count == 2
+    for _, kwargs in driver.pool.ThreadedConnectionPool.call_args_list:
+        assert kwargs["host"] == "split.example.com"
+        assert kwargs["user"] == "ov"
+        assert kwargs["password"] == "p@ss:w/rd"
+        assert kwargs["dbname"] == "openviking"
+        assert "dsn" not in kwargs
 
 
 @pytest.mark.parametrize("failure_stage", ["table", "metadata", "wrap"])

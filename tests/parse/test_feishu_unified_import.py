@@ -15,7 +15,7 @@ from openviking.parse.feishu_import import FeishuImportPlan
 from openviking.parse.parser_router import ParserRouter
 from openviking.parse.parsers.directory import DirectoryParser
 from openviking.parse.understanding_api import UnderstandingAPI
-from openviking.service.task_domain import TaskPatch
+from openviking.service.task.domain import TaskPatch
 from openviking.utils.media_processor import UnifiedResourceProcessor
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.utils.config.open_viking_config import ParserApiConfig
@@ -322,7 +322,7 @@ async def test_async_source_plan_does_not_submit_collection_or_file_url(
 ):
     from openviking.parse.mode import ParseMode
     from openviking.server.identity import RequestContext, Role
-    from openviking.service.resource_service import ResourceService
+    from openviking.service.resource.service import ResourceService
     from openviking_cli.session.user_id import UserIdentifier
 
     _configure_understanding(monkeypatch, ["pdf"])
@@ -338,7 +338,7 @@ async def test_async_source_plan_does_not_submit_collection_or_file_url(
         runtime_config_manager=_runtime_config_manager(),
     )
     monkeypatch.setattr(
-        "openviking.service.resource_service.is_git_repo_url",
+        "openviking.service.resource.service.is_git_repo_url",
         Mock(return_value=False),
     )
     preflight = AsyncMock(
@@ -371,7 +371,7 @@ async def test_async_source_plan_does_not_submit_collection_or_file_url(
 async def test_direct_understanding_receives_effective_account_feishu_config(monkeypatch):
     from openviking.parse.mode import ParseMode
     from openviking.server.identity import RequestContext, Role
-    from openviking.service.resource_service import ResourceService
+    from openviking.service.resource.service import ResourceService
     from openviking_cli.session.user_id import UserIdentifier
 
     config = FeishuConfig(app_id="account-app", app_secret="account-secret")
@@ -385,7 +385,7 @@ async def test_direct_understanding_receives_effective_account_feishu_config(mon
         seen["submit"] = kwargs["feishu_config"]
         return "response-1"
 
-    monkeypatch.setattr("openviking.service.resource_service.is_git_repo_url", lambda _path: False)
+    monkeypatch.setattr("openviking.service.resource.service.is_git_repo_url", lambda _path: False)
     monkeypatch.setattr(
         FeishuAccessor,
         "preflight_source",
@@ -609,13 +609,13 @@ async def test_folder_processor_routes_each_content_and_keeps_tree(monkeypatch, 
 async def test_background_wiki_file_reuses_resolution_and_restores_auth_and_checkpoint(monkeypatch):
     from openviking.parse.mode import ParseMode
     from openviking.server.identity import RequestContext, Role
-    from openviking.service.resource_service import ResourceService
+    from openviking.service.resource.service import ResourceService
     from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
     from openviking_cli.session.user_id import UserIdentifier
 
     config = _configure_understanding(monkeypatch, ["pdf"])
     config.parser_api.enable_feishu_url = True
-    monkeypatch.setattr("openviking.service.resource_service.is_git_repo_url", lambda _: False)
+    monkeypatch.setattr("openviking.service.resource.service.is_git_repo_url", lambda _: False)
     source = "https://example.feishu.cn/wiki/node"
     title = "产品方案 v1.2"
     resolve = Mock(side_effect=[("file", "queued-obj", title), ("file", "worker-obj", title)])
@@ -633,7 +633,7 @@ async def test_background_wiki_file_reuses_resolution_and_restores_auth_and_chec
         get=AsyncMock(return_value=SimpleNamespace(meta={"feishu_responses": {"file": "old"}})),
         patch_task=AsyncMock(),
     )
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     service = ResourceService(
         resource_processor=processor, runtime_config_manager=_runtime_config_manager()
     )

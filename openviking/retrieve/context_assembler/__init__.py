@@ -22,6 +22,13 @@ from openviking.retrieve.context_assembler.params import (
     normalize_quotas,
 )
 from openviking.retrieve.context_assembler.pipeline import assemble_context
+from openviking.retrieve.context_assembler.quota_config import (
+    QuotaBucket,
+    RetrievalQuotaConfig,
+    invalidate_retrieval_quota_config,
+    load_retrieval_quota_config,
+    parse_retrieval_quota_config,
+)
 from openviking.retrieve.context_assembler.render import render_context, render_entry
 from openviking.retrieve.context_assembler.rewrite import normalize_digest, server_rewrite_enabled
 
@@ -40,12 +47,17 @@ __all__ = [
     "MEMORY_CATEGORIES",
     "OTHER_MEMORY_CATEGORY",
     "PURPOSE_PRESETS",
+    "QuotaBucket",
     "REPORTED_CATEGORY_KEYS",
+    "RetrievalQuotaConfig",
     "assemble_context",
+    "invalidate_retrieval_quota_config",
+    "load_retrieval_quota_config",
     "normalize_detail",
     "normalize_digest",
     "normalize_penalties",
     "normalize_quotas",
+    "parse_retrieval_quota_config",
     "render_context",
     "render_entry",
     "server_rewrite_enabled",
