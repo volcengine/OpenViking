@@ -454,8 +454,8 @@ runtime is only marked out.
 
 ### A task's own runtime, model and effort
 
-With `agents[].taskWorkerChoice` on (off by default; setup's Other settings →
-按任务指定模型), `task_create` takes a task's own `runtime`, `model` and
+With `agents[].taskWorkerChoice` on (the default; `false` in `config.json`
+turns it off, and setup does not ask it), `task_create` takes a task's own `runtime`, `model` and
 `effort` over the workers' settings. Off, the tool has no such fields: the
 Core refuses them in any call, so a runtime or model a person names takes no
 effect, and the tool tells the router to create the task without it and say

@@ -794,7 +794,7 @@ export class Store {
   // canonical envelope, not a separate message ledger. No provider raw is stored.
   // `listen` is the gate's verdict for a gated group line ('pending', 'judge' or 'held';
   // null = routed); `listenMeta` ({ level, reasons }) goes into its activity.
-  ingest(event, filterReason = null, now = Date.now(), { journal = true, listen = null, listenMeta = null } = {}) {
+  ingest(event, filterReason = null, now = Date.now(), { journal = true, listen = null, listenMeta = null, address = null } = {}) {
     return this.transaction(() => {
       const existing = this.getInboundByEvent.get(event.connectorInstance, event.eventId);
       if (existing) return { inserted: false, inbound: rowToInbound(existing), filterReason: existing.filter_reason };
@@ -864,6 +864,10 @@ export class Store {
             source: event.source || 'lark',
             eventKind: event.kind,
             filterReason,
+            ...(address ? { address: {
+              mention: ['me', 'other', 'mixed'].includes(address.mention) ? address.mention : null,
+              replyToBot: address.replyToBot === true,
+            } } : {}),
             ...(listenMeta ? { listen: listen ?? 'routed', level: listenMeta.level, reasons: listenMeta.reasons } : {}),
             ...(Number.isFinite(event.createTimeMs) ? { latencyMs: Math.max(0, now - event.createTimeMs) } : {}),
           },
@@ -1390,6 +1394,25 @@ export class Store {
     this.setMetaStatement.run(`setting:${key}`, String(value));
   }
 
+  // Daemon state kept as one JSON value in the meta table (onboarding.mjs);
+  // null when unset or unreadable.
+  getMetaJson(key) {
+    const raw = this.getMetaStatement.get(key)?.value;
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch { return null; }
+  }
+
+  setMetaJson(key, value) {
+    this.setMetaStatement.run(key, JSON.stringify(value));
+  }
+
+  // Whether this database was used before: a runtime was ever set up here, or
+  // a line taken in. Retention may have pruned every line of an old
+  // instance, never its runtime.
+  hasHistory() {
+    return this.hasCognitionRuntime() || Boolean(this.db.prepare('SELECT 1 FROM connector_events LIMIT 1').get());
+  }
+
   setRuntimeSettings(runtime, { model, effort }) {
     return this.transaction(() => {
       this.setSetting(`${runtime}_model`, model);
@@ -1477,6 +1500,11 @@ export class Store {
   }
 
   // Accepted inbound events with this event id: at most one per instance.
+  // One accepted inbound row by its seq, as acceptedEvents returns them.
+  acceptedRow(seq) {
+    return this.db.prepare("SELECT * FROM connector_events WHERE seq = ? AND status = 'DONE'").get(seq) ?? null;
+  }
+
   acceptedEvents(eventId, instance = null) {
     return this.db.prepare("SELECT * FROM connector_events WHERE event_id = ? AND status = 'DONE' ORDER BY seq")
       .all(eventId).filter((row) => instance === null || row.connector_instance === instance);

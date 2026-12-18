@@ -452,6 +452,7 @@ describe('WorkerExecutor', () => {
     const executor = new WorkerExecutor({ config, settings: () => ({ runtime: 'claude', model: 'sonnet', effort: 'medium' }) });
     const first = await executor.start({ task: task({ runtime: 'claude' }), prompt: 'one', authority: 'tok' }).done;
     assert.equal(first.text, '结果在这里');
+    assert.deepEqual(first.usage, { inputTokens: 10, cachedInputTokens: 3, outputTokens: 1 });
     await executor.start({ task: task({ runtime: 'claude', native_session: task().session_id, turns: 2 }), prompt: 'two', authority: 'tok' }).done;
     const [one, two] = calls(dir, 'claude');
     const arg = (call, flag) => call.argv[call.argv.indexOf(flag) + 1];

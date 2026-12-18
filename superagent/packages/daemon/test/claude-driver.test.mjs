@@ -287,7 +287,7 @@ describe('Claude driver: a turn', () => {
       ['toolCalled', { id: 'toolu_1', name: 'Bash', input: { command: 'ls' } }],
       ['toolEnded', { id: 'toolu_1', failed: false, output: 'a.txt' }],
       ['toolEnded', { id: 'toolu_2', failed: true, output: 'denied' }],
-      ['usage', { inputTokens: 1000, cachedInputTokens: 900, outputTokens: 50, costUsd: 0.02 }],
+      ['usage', { inputScope: 'turn', inputTokens: 1000, cachedInputTokens: 900, outputTokens: 50, costUsd: 0.02 }],
       ['ended', { error: null, refused: false }],
     ]);
     // Every line both ways is in the frame trace.
@@ -402,11 +402,23 @@ describe('Claude driver: steering and cancelling', () => {
     await cli.init();
     await cli.result({ result: 'late answer', total_cost_usd: 0.03, usage: { input_tokens: 200, cache_read_input_tokens: 150, output_tokens: 7 } });
     assert.deepEqual(seen.filter(([name]) => ['steer taken', 'usage', 'ended'].includes(name)), [
-      ['usage', { inputTokens: 150, cachedInputTokens: 50, outputTokens: 20, costUsd: 0.01 }],
+      ['usage', { inputScope: 'turn', inputTokens: 150, cachedInputTokens: 50, outputTokens: 20, costUsd: 0.01 }],
       ['steer taken'],
-      ['usage', { inputTokens: 500, cachedInputTokens: 200, outputTokens: 27, costUsd: 0.03 }],
+      ['usage', { inputScope: 'turn', inputTokens: 500, cachedInputTokens: 200, outputTokens: 27, costUsd: 0.03 }],
       ['ended', { error: null, refused: false }],
     ]);
+  });
+
+  it('distinguishes an absent cache count from a measured zero', async () => {
+    for (const cache of [undefined, null, 0]) {
+      const { driver, cli, seen, turn } = await openSession();
+      driver.prompt('first', turn);
+      await cli.init();
+      await cli.result({ usage: { input_tokens: 123, cache_read_input_tokens: cache, output_tokens: 4 } });
+      const usage = seen.find(([name]) => name === 'usage')[1];
+      assert.equal(usage.inputTokens, 123);
+      assert.equal(Object.hasOwn(usage, 'cachedInputTokens'), cache === 0);
+    }
   });
 
   it('a CLI that reports no lifecycle is taken to have read every message by the first result', async () => {

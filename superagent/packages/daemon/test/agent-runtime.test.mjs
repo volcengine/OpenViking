@@ -1221,6 +1221,41 @@ describe('[contract] a new session: a second instance of the same runtime', () =
     assert.deepEqual(replacement.submitted[0].slice(1), unstarted);
   });
 
+  it('a changed soul is reloaded only while idle, in a new session of the same epoch that keeps the history', async (t) => {
+    let soul = 'original soul';
+    const reads = [];
+    const { runtime, store, config, instances, seen } = sessionRuntime(t, {
+      refreshPolicy: async (candidate, options) => { reads.push(options); candidate.soulText = soul; },
+    });
+    await runtime.start();
+    const [original] = instances;
+    const before = store.getCognitionState();
+
+    // A live turn keeps it out: nothing is read, cut or replaced.
+    assert.deepEqual(await runtime.transition({ kind: 'reload-soul' }),
+      { ok: false, kind: 'reload-soul', reason: 'busy', runtime: 'codex' });
+    assert.deepEqual([reads.length, instances.length, original.turnInProgress], [0, 1, true]);
+
+    original.turnInProgress = false;
+    assert.deepEqual(await runtime.transition({ kind: 'reload-soul' }),
+      { ok: true, kind: 'reload-soul', runtime: 'codex', unchanged: true });
+    assert.equal(instances.length, 1, 'the same soul keeps the session');
+    assert.deepEqual(reads, [{ keepLastOnError: true }]);
+
+    soul = 'soul with the subject';
+    const result = await runtime.transition({ kind: 'reload-soul' });
+    const replacement = instances[1];
+    assert.equal(runtime.backend, replacement);
+    assert.equal(result.threadId, 'codex-session-1');
+    assert.equal(replacement.options.cognitionEpoch, before.epoch);
+    assert.deepEqual(replacement.activation, { catchUp: true });
+    assert.equal(replacement.soulText, 'soul with the subject');
+    assert.equal(config.soulText, 'soul with the subject');
+    assert.equal(original.state.connected, false);
+    assert.equal(store.getCognitionState().epoch, before.epoch);
+    assert.deepEqual([seen.abandoned, seen.stopped, replacement.submitted], [[], [], []]);
+  });
+
   for (const [failure, arrange] of [
     ['cannot start', ({ control }) => { control.startFails = true; return () => { control.startFails = false; }; }],
     ['is refused by the store', ({ store }) => {

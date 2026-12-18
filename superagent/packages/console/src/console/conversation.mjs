@@ -39,7 +39,7 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
     const router = routerSettings(reader);
     const messages = reader.all(`
       SELECT a.id, a.inbound_seq, a.occurred_at_ms, a.source_type, a.source_name, a.summary,
-             a.source_ref, e.event_id, e.chat_id, e.content, e.source, e.message_type, e.sender_type, e.sender_id, e.message_id, e.mentions_json
+             a.source_ref, e.chat_id, e.content, e.source, e.message_type, e.sender_type, e.sender_id, e.message_id, e.mentions_json
       FROM activities a LEFT JOIN connector_events e ON e.seq = a.inbound_seq
       WHERE a.kind = 'message.received' ${before ? 'AND a.id < ?' : ''}
       ORDER BY a.id DESC LIMIT ?`, ...(before ? [before, limit + 1] : [limit + 1]));
@@ -192,7 +192,6 @@ export function readConversation(agent, { before = null, limit = 30 } = {}) {
       return {
         id: message.id,
         seq: message.inbound_seq,
-        eventId: message.event_id ?? null,
         at: message.occurred_at_ms,
         chat: message.source_ref ?? message.source_type ?? '',
         chatId: message.chat_id ?? null,

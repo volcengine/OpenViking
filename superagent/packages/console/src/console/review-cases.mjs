@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { decisionTime, routingReceipt, toolSucceeded } from './decision-time.mjs';
 import { namesFromTurns } from './chats.mjs';
 import { ACTIVITY_METADATA_TEXT_LIMIT } from '../../../daemon/src/activity.mjs';
 import { redactSensitive } from '../../../daemon/src/logger.mjs';
@@ -40,7 +41,7 @@ const normalizedTool = (value) => String(value ?? '').split('__').at(-1);
 function message(row, limit = 12000) {
   const event = parseJson(row.event_json, {});
   return {
-    source: 'connector_events', seq: row.seq, eventId: row.event_id, messageId: row.message_id,
+    source: 'connector_events', seq: row.seq, chatType: row.chat_type, eventId: row.event_id, messageId: row.message_id,
     parentId: row.parent_id, rootId: row.thread_root_id ?? row.root_id, threadId: row.thread_id,
     at: row.create_time_ms || row.received_at_ms, knownAt: row.received_at_ms,
     sender: event?.actor?.name ?? null, senderId: row.sender_id, senderType: row.sender_type,
@@ -175,23 +176,16 @@ function toolReturn(call, events) {
 
 function successfulReturn(call, events) {
   const result = toolReturn(call, events);
-  return ['completed', 'success', 'succeeded'].includes(String(result?.status).toLowerCase()) ? result : null;
+  return toolSucceeded(result?.status) ? result : null;
 }
 
 function matchesRouting(call, target, anchor, events) {
   const args = parseJson(call.input?.text);
   if (!Array.isArray(args?.trigger_ids) || !args.trigger_ids.includes(anchor.event_id)) return false;
   const output = successfulReturn(call, events)?.output?.text;
-  if (!output) return false;
-  if (target.relation === 'create') {
-    return call.tool === 'task_create' && /^Created (t\d+)[:,]/.exec(output)?.[1] === target.id;
-  }
-  if (call.tool !== 'task_route' || args.task_id !== target.id) return false;
-  if (target.relation === 'reopen') {
-    const reopened = /^Reopened (t\d+) for round (\d+):/.exec(output);
-    return reopened?.[1] === target.id && Number(reopened[2]) === target.round;
-  }
-  return /^Routed \d+ input\(s\) to (t\d+) as /.exec(output)?.[1] === target.id;
+  const receipt = routingReceipt(call.tool, args.task_id, output);
+  return receipt?.id === target.id && receipt.relation === target.relation &&
+    (receipt.round == null || receipt.round === target.round);
 }
 
 const promptKinds = "a.kind IN ('agent.turn_started','agent.steered')";
@@ -226,10 +220,7 @@ function readFromDatabase(reader, options) {
     const receipt = toolReturn(event, direct);
     return receipt ? Boolean(successfulReturn(event, direct)) : event.at <= recordedAt;
   });
-  // More than one matching attempt cannot identify a unique decision.
-  const action = candidates.length === 1 ? candidates[0] : null;
-  const useToolTime = action && (recordedAt == null || action.at <= recordedAt);
-  const cutoff = useToolTime ? action.at : recordedAt ?? anchor.received_at_ms;
+  const { action, useToolTime, cutoff } = decisionTime(candidates, recordedAt, anchor.received_at_ms);
   const connectedTurn = action?.turnId ?? reader.get(`
     SELECT a.turn_id FROM activities a
     WHERE ${promptKinds} AND a.turn_id IS NOT NULL AND a.occurred_at_ms <= ?
@@ -250,7 +241,6 @@ function readFromDatabase(reader, options) {
   const sideEffects = reader.all('SELECT * FROM outbox WHERE inbound_seq=? ORDER BY id LIMIT 101', seq).map(outbound);
   const disposition = target?.relation ?? decision?.outcome ?? 'unsettled';
   const timestampSource = useToolTime ? 'tool_call' : recordedAt == null ? 'ingress' : target ? 'task_link' : 'ledger';
-  // Keep the original default IDs so browser annotations remain readable.
   const caseId = [options.instanceId, seq, target ? 'routing' : 'decision', target?.id ?? '-', target?.round ?? '-'].join(':');
   return {
     version: 1, instanceId: options.instanceId, caseId, scope, anchor: anchorMessage, decisionPoint: {

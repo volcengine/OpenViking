@@ -66,7 +66,11 @@ export class Telemetry {
     });
   }
 
-  _promptMetadata({ body, input, seqs }) {
+  _promptMetadata({ body, input, seqs, items = [] }) {
+    // Reports have no inbound seq. Keep only their ledger IDs, separately
+    // from message text (which can be clipped or quote a report header).
+    const taskReportIds = items.map(item => /^task-report:([1-9]\d*)$/.exec(item.receiptId)?.[1])
+      .filter(Boolean).map(Number).filter(Number.isSafeInteger);
     return {
       runtime: this.runtime,
       model: this.turn.model || undefined,
@@ -75,6 +79,7 @@ export class Telemetry {
       // What the prompt carried besides the input: the catch-up and the notice.
       historyChars: body.length - input.length,
       inboundSeqs: seqs,
+      ...(taskReportIds.length || input.includes('[task report]') ? { taskReportIds } : {}),
     };
   }
 
@@ -132,6 +137,14 @@ export class Telemetry {
     this._flushNote();
   }
 
+  // Deliberately exclude the compacted summary and the original transcript.
+  contextCompacted() {
+    this._record('agent.context_compacted', {
+      inboundSeq: this.turn.lastSeq,
+      metadata: { runtime: this.runtime },
+    });
+  }
+
   // A finished block of the model's reasoning, for a CLI that shows it. The
   // row is kept without the text too: it says the model was thinking.
   thinking(text) {
@@ -182,6 +195,18 @@ export class Telemetry {
 
   // The turn's counts so far; a later value of a count replaces an earlier one.
   usage(counts) {
+    // Input and cache reads describe one snapshot. Output-only updates
+    // (Droid) leave it alone, but a new call cannot inherit old cache reads.
+    if ('inputTokens' in counts) {
+      const usage = this.turn.usage;
+      delete usage.inputTokens;
+      delete usage.cachedInputTokens;
+      if (counts.inputScope === 'turn' || counts.inputScope === 'lastCall') {
+        usage.inputScope = counts.inputScope;
+      } else {
+        delete usage.inputScope;
+      }
+    }
     for (const name of USAGE_COUNTS) {
       if (Number.isFinite(counts[name])) this.turn.usage[name] = counts[name];
     }

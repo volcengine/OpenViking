@@ -4,12 +4,7 @@
 import { language, localized, t } from './i18n.js';
 import { inputSections, readableText, routerInputView } from './router-input.js';
 import { timelineScroll } from './timeline-scroll.js';
-import {
-  buildReviewIndex,
-  readReviewForSeq,
-  renderHighlightedJson,
-  VERDICT_META,
-} from './activity-inspector.js';
+import { renderHighlightedJson } from './activity-inspector.js';
 import {
   avatarInitial,
   avatarTone,
@@ -37,7 +32,6 @@ const ICON_PATHS = {
   chevronDown: '<path d="M6 9l6 6 6-6"/>',
   close: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
   check: '<polyline points="20 6 9 17 4 12"/>',
-  review: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   timeline: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.2"/><circle cx="4" cy="12" r="1.2"/><circle cx="4" cy="18" r="1.2"/>',
   swimlane: '<line x1="3" y1="6" x2="21" y2="6"/><rect x="4" y="10" width="9" height="4" rx="1.5"/><rect x="11" y="16" width="9" height="4" rx="1.5"/>',
@@ -275,12 +269,13 @@ function buildCaseMilestones(result) {
 }
 
 export function routerReviewView({
-  h, instance, instanceId, sourceId, errorText, alive, createSelect,
+  h, instance, sourceId, errorText, alive, createSelect,
   reviewLookup,
   initialScope, initialChannel = '', initialMessage, initialMode = 'timeline', initialFocusTask = null,
   onScopeChange, channelLabel,
   onOpenTask = null,
   activityInspector = null,
+  taskLink,
   buildTrace = null,
   shortTool = (name) => String(name ?? '').split('__').at(-1),
   duration = (ms) => (ms ? `${(ms / 1000).toFixed(1)}s` : ''),
@@ -302,7 +297,6 @@ export function routerReviewView({
   const filterOptions = [
     ['all', t("全部消息")],
     ['bot', t("只看 Bot")],
-    ['unmarked', t("未标注")],
     ['worker', t("关联 Worker")],
   ];
   let messageFilterValue = 'all';
@@ -374,7 +368,7 @@ export function routerReviewView({
     'aria-controls': 'router-review-details',
     'aria-expanded': 'false',
     onclick: () => toggleDrawerFromHeader(),
-  }, icon('panel'), h('span', {}, t("决策审查")));
+  }, icon('panel'), h('span', {}, t("决策详情")));
 
   const filterPillsWrap = h('div', { class: 'conv-pop-pills', role: 'group', 'aria-label': t("筛选已加载的消息") });
   const decision = select(t("定位决策类型"), changeDecision, [
@@ -457,36 +451,35 @@ export function routerReviewView({
   });
   const feedInner = h('div', { class: 'conv-feed-wrap' }, feedViewport, sessionCanvas.el, floatingLatest, streamFooter);
 
-  // ==================== Column 3: Integrated Decision & Review Drawer ====================
+  // ==================== Column 3: Integrated Decision Drawer ====================
   const scrim = h('div', { class: 'conv-review-scrim', hidden: true, onclick: () => hideReview(true) });
   const evidence = h('aside', {
     id: 'router-review-details',
     class: 'conv-review-drawer',
     role: 'region',
-    'aria-label': t("决策与审查"),
+    'aria-label': t("决策详情"),
     hidden: true,
   });
-  const sideTitle = h('h2', { class: 'conv-drawer-title', tabindex: '-1' }, t("决策与审查"));
+  const sideTitle = h('h2', { class: 'conv-drawer-title', tabindex: '-1' }, t("决策详情"));
   const sideSubtitle = h('div', { class: 'conv-drawer-subtitle' });
   const sideStatus = h('div', { class: 'review-side-status', role: 'status' });
   const drawerPrev = h('button', { type: 'button', class: 'btn small', disabled: true, onclick: () => void locate(-1) }, t("上一条"));
   const drawerNext = h('button', { type: 'button', class: 'btn small', disabled: true, onclick: () => void locate(1) }, t("下一条"));
   const drawerNav = h('div', { class: 'review-side-nav', hidden: true }, drawerPrev, drawerNext);
-  const drawerReviewSlot = h('div', { class: 'conv-drawer-review-slot' });
   const closeReview = h('button', {
     type: 'button',
     class: 'conv-drawer-close',
-    'aria-label': t("关闭审查"),
-    title: t("关闭审查"),
+    'aria-label': t("关闭决策详情"),
+    title: t("关闭决策详情"),
     onclick: () => hideReview(true),
   }, icon('close'));
-  const drawerTabsEl = h('div', { class: 'conv-drawer-tabs', role: 'tablist', 'aria-label': t("审查视图") });
+  const drawerTabsEl = h('div', { class: 'conv-drawer-tabs', role: 'tablist', 'aria-label': t("决策详情") });
   const sideContent = h('div', { class: 'conv-drawer-body', tabindex: '0' });
   const drawerFootEl = h('footer', { class: 'conv-drawer-foot' });
   evidence.append(
     h('header', { class: 'conv-drawer-head' },
       h('div', { class: 'conv-drawer-title-group' }, sideTitle, sideSubtitle),
-      h('div', { class: 'conv-drawer-head-actions' }, drawerNav, drawerReviewSlot, closeReview)),
+      h('div', { class: 'conv-drawer-head-actions' }, drawerNav, closeReview)),
     sideStatus,
     drawerTabsEl,
     sideContent,
@@ -506,7 +499,6 @@ export function routerReviewView({
   const bySeq = new Map();
   const flowTasks = new Map();
   const discoveredPeerNames = new Map();
-  let reviewIndex = buildReviewIndex(sourceId, instanceId);
   let scope, feedCursor;
   let focusMessage;
   let viewMode = (initialMode === 'causal' || initialMode === 'gantt')
@@ -583,12 +575,12 @@ export function routerReviewView({
       cleanup();
       return;
     }
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) {
       if (!filterPanel.hidden) {
         event.preventDefault();
         setFiltersOpen(false);
         filterToggle.focus({ preventScroll: true });
-      } else if (!evidence.hidden && !document.getElementById('review-modal')?.open) {
+      } else if (!evidence.hidden) {
         event.preventDefault();
         hideReview(true);
       }
@@ -668,19 +660,12 @@ export function routerReviewView({
     messageFilterValue = nextValue;
     syncFilterIndicator();
     updateMainHeader();
-    refreshReviewIndex();
     renderMessages();
     scroll.latest();
     updateFloatingLatest();
   }
 
-  function refreshReviewIndex() {
-    reviewIndex = buildReviewIndex(sourceId, instanceId);
-  }
-
   const isBot = (item) => item.source === 'outbox';
-  const isMarked = (item) => item?.seq != null && reviewIndex.has(item.seq);
-  const reviewForSeq = (seq) => (seq != null ? reviewIndex.get(seq) ?? readReviewForSeq({ sourceId, instanceId, seq }) : null);
   const person = (item) => item?.sender ||
     (item?.senderId ? t("成员 · {0}", '…' + item.senderId.slice(-6)) : t("发言者未知"));
   const entryKey = (item) => item.source + ':' + (item.seq ?? item.id);
@@ -760,129 +745,12 @@ export function routerReviewView({
     return h('div', { class: `conv-avatar-wrap size-${size}`, 'aria-hidden': 'true' }, circle, corner);
   }
 
-  // Build a compatible round object for activityInspector.openReviewModal
-  function buildReviewRound(item) {
-    const bot = isBot(item);
-    const seq = bot ? item.inboundSeq : item.seq;
-    if (seq == null) return null;
-    const inbound = bot ? bySeq.get(seq) : item;
-    const scopes = scope ? (groups.get(groupKey(scope)) ?? [scope]) : [];
-    const rep = scopes.find((s) => s.name) ?? scopes[0] ?? scope;
-    const source = rep?.source ?? (scope ? channels.get(scope.connector) : null) ?? scope?.connector ?? null;
-    const workers = (inbound?.workers ?? []).map((id) => ({ id }));
-    const kind = inbound ? classifyDecision(inbound) : 'delivered';
-    const matchedOutbox = bot
-      ? item
-      : [...entries.values()].find((entry) => isBot(entry) && entry.inboundSeq === seq) ?? null;
-    const decisionMap = {
-      worker: 'task',
-      silent: 'silent',
-      delivered: matchedOutbox ? 'reply' : 'recorded',
-      missing: 'missing',
-      covered: 'covered',
-      held: 'queued',
-      pending: 'processing',
-      unseen: 'unrecorded',
-    };
-    const replies = matchedOutbox
-      ? [{
-        state: matchedOutbox.status === 'UNCERTAIN' ? 'uncertain' : 'sent',
-        action: 'message.reply',
-        text: matchedOutbox.content?.text || '',
-        at: matchedOutbox.at,
-      }]
-      : [];
-    const chatName = rep ? displayChatName(rep, scopes) : null;
-    return {
-      seq,
-      eventId: inbound?.eventId || `seq-${seq}`,
-      sender: inbound ? person(inbound) : t("发言者未知"),
-      text: inbound?.content?.text || '',
-      messageType: inbound?.messageType || 'text',
-      at: inbound?.at || item.at,
-      source,
-      sourceType: rep?.chatType || null,
-      sourceName: rep?.chatType === 'p2p' ? null : chatName,
-      group: chatName,
-      chatType: rep?.chatType || null,
-      threadId: scope?.view === 'thread' ? topicName(scope) : inbound?.threadId || null,
-      decision: decisionMap[kind] || 'unrecorded',
-      tasks: workers,
-      replies,
-    };
+  function journeyLink(item) {
+    const origin = isBot(item) ? bySeq.get(item.inboundSeq) ?? {seq:item.inboundSeq} : item;
+    const href = taskLink?.(origin);
+    return href && h('a', { class: 'conv-task-link', href, 'aria-label': t("打开消息 #{0} 的任务历程",origin.seq) }, t("任务历程"),' ↗');
   }
 
-  function openHumanReviewModal(item, triggerEl) {
-    const round = buildReviewRound(item);
-    if (!round) return;
-    if (activityInspector?.openReviewModal) {
-      const fromDrawer = Boolean(triggerEl && evidence.contains(triggerEl));
-      const targetSeq = String(round.seq);
-      const resolveFocus = () => {
-        if (fromDrawer && !evidence.hidden) {
-          const drawerBtn = drawerReviewSlot.querySelector(`[data-review-seq="${targetSeq}"]`);
-          if (drawerBtn?.isConnected) return drawerBtn;
-        }
-        const feedBtn = feed.querySelector(`[data-review-seq="${targetSeq}"]`);
-        if (feedBtn?.isConnected) return feedBtn;
-        return triggerEl?.isConnected ? triggerEl : null;
-      };
-      activityInspector.openReviewModal({
-        round,
-        triggerEl,
-        restoreFocus: resolveFocus,
-        onSaved: () => {
-          const position = scroll.capture();
-          refreshReviewIndex();
-          renderMessages();
-          scroll.restore(position);
-          if (!evidence.hidden && activeItem) renderDrawerHeader();
-        },
-        onOpenDrawer: (_targetRound, tab) => {
-          drawerTab = tab || 'basis';
-          openReview(item, { focusDetails: true, initialTab: drawerTab });
-        },
-      });
-    } else {
-      openReview(item, { focusDetails: true });
-    }
-  }
-
-  function renderHumanReviewBtn(item, { compact = false } = {}) {
-    const bot = isBot(item);
-    const seq = bot ? item.inboundSeq : item.seq;
-    if (seq == null) return null;
-    const review = reviewForSeq(seq);
-    const verdict = review?.decision ? VERDICT_META[review.decision] : null;
-    if (verdict) {
-      return h('button', {
-        type: 'button',
-        class: `conv-action-btn reviewed ${verdict.cls}${compact ? ' compact' : ''}`,
-        'data-review-seq': String(seq),
-        title: t("查看或修改人工评审"),
-        'aria-label': t("消息 #{0} 评审：{1}", seq, verdict.label),
-        onclick: (event) => {
-          event.stopPropagation();
-          openHumanReviewModal(item, event.currentTarget);
-        },
-      },
-      h('span', { class: 'conv-verdict-mark', 'aria-hidden': 'true' }, verdict.icon),
-      h('span', {}, t("已评审 · {0}", verdict.label)));
-    }
-    return h('button', {
-      type: 'button',
-      class: `conv-action-btn${compact ? ' compact' : ''}`,
-      'data-review-seq': String(seq),
-      title: t("对该决策发起人工评审"),
-      'aria-label': t("评审消息 #{0}", seq),
-      onclick: (event) => {
-        event.stopPropagation();
-        openHumanReviewModal(item, event.currentTarget);
-      },
-    }, icon('review', 'conv-ico-xs'), h('span', {}, t("人工评审")));
-  }
-
-  // ==================== Integrated 3-Tab Right Drawer ====================
   const DRAWER_TABS = localized(() => ([
     ['basis', t("决策依据")],
     ['trace', t("执行轨迹")],
@@ -976,12 +844,9 @@ export function routerReviewView({
   function renderDrawerHeader() {
     if (!activeItem) return;
     const { label, seq } = drawerDecisionSummary(activeItem, drawerCaseBefore);
-    sideTitle.textContent = t("决策与审查");
+    sideTitle.textContent = t("决策详情");
     const ts = formatClock(activeItem.at);
     sideSubtitle.textContent = [ts, label].filter(Boolean).join(' · ');
-    const reviewBtn = seq != null ? renderHumanReviewBtn(activeItem, { compact: true }) : null;
-    if (reviewBtn) drawerReviewSlot.replaceChildren(reviewBtn);
-    else drawerReviewSlot.replaceChildren();
   }
 
   function renderDrawerTabs() {
@@ -1026,45 +891,26 @@ export function routerReviewView({
       type: 'button',
       class: 'conv-foot-link',
       onclick: () => {
-        const stored = reviewForSeq(seq);
-        const labels = stored ? {
-          decision: stored.decision || '',
-          expectedAction: stored.expectedAction || '',
-          delegation: stored.delegation || '',
-          note: stored.note || '',
-        } : {};
         const payload = {
           version: 1,
           caseId: drawerCaseBefore.caseId,
           source: sourceId,
           modelInput: {
-            status: 'review_only',
             cutoff: drawerCaseBefore.decisionPoint?.ts,
             anchor: drawerCaseBefore.anchor,
             observedRuntimeExcerpts: drawerCaseBefore.router?.observed,
             coverage: drawerCaseBefore.coverage,
           },
-          review: {
-            labels,
-            decisionPoint: drawerCaseBefore.decisionPoint,
-            scope: drawerCaseBefore.scope,
-            localContextPage: drawerCaseBefore.localContext,
-            actionEvidence: drawerCaseBefore.router?.actionEvidence,
-            sideEffects: drawerCaseBefore.router?.sideEffects,
-            memory: drawerCaseBefore.router?.memory,
-            targets: drawerCaseBefore.targets,
-            workerExcerpt: drawerCaseBefore.workerExcerpt,
-          },
         };
-        downloadJson(h, workspace, `vika-review-${seq}-review.json`, payload);
+        downloadJson(h, workspace, `vika-router-${seq}-input.json`, payload);
       },
-    }, t("导出审阅包")) : null;
+    }, t("导出输入 JSON")) : null;
 
     const activityLink = seq != null
       ? h('a', { class: 'conv-foot-link', href: `#/activity/conversation/${seq}` }, t("在活动轨迹中查看 ›"))
       : null;
 
-    drawerFootEl.replaceChildren(left, h('div', { class: 'conv-drawer-foot-right' }, exportBtn, activityLink));
+    drawerFootEl.replaceChildren(left, h('div', { class: 'conv-drawer-foot-right' }, journeyLink(drawerCaseBefore?.anchor ?? activeItem), exportBtn, activityLink));
   }
 
   async function ensureDrawerCaseBefore(seq, myGen) {
@@ -1514,7 +1360,7 @@ export function routerReviewView({
             h('span', { class: 'conv-decision-badge ok' }, t("Bot 回复")),
             h('span', { class: 'conv-summary-metrics num' }, formatClock(activeItem.at, true))),
           readableText(h, activeItem.content?.text || t("无文本正文"))),
-        h('p', { class: 'conv-empty-note' }, t("这条回复没有关联到可审查的输入。")));
+        h('p', { class: 'conv-empty-note' }, t("这条回复没有关联到原始输入。")));
       return;
     }
     const content = drawerTab === 'trace'
@@ -1609,12 +1455,13 @@ export function routerReviewView({
       },
       readableText(h, item.content?.text || t("无文本正文")),
       item.content?.clipped ? h('p', { class: 'muted conv-clipped-note' }, t("显示内容已截断")) : null),
+      journeyLink(item),
       h('span', { class: `conv-bubble-time num${showStep ? ' show-step' : ''}` }, clockText),
       h('button', {
         type: 'button',
         class: 'conv-bubble-inspect-btn conv-review-trigger',
         title: t("查看该条决策"),
-        'aria-label': t("审查消息 #{0}", item.seq),
+        'aria-label': t("消息 #{0} 的决策", item.seq),
         'aria-expanded': String(selected),
         'aria-controls': 'router-review-details',
         onclick: openHandlerFor(item),
@@ -1659,8 +1506,7 @@ export function routerReviewView({
         'aria-expanded': String(primarySelected),
         'aria-controls': 'router-review-details',
         onclick: openHandlerFor(primary),
-      }, h('span', {}, t("查看路由详情")), icon('chevronRight', 'conv-ico-xs')),
-      !summary.nextBotCoversCluster ? renderHumanReviewBtn(primary, { compact: true }) : null);
+      }, h('span', {}, t("查看路由详情")), icon('chevronRight', 'conv-ico-xs')));
     } else if (summary.mode === 'silent') {
       clusterFoot = h('div', {
         class: `conv-silent-row${primarySelected ? ' selected' : ''}`,
@@ -1678,8 +1524,7 @@ export function routerReviewView({
           'aria-expanded': String(primarySelected),
           'aria-controls': 'router-review-details',
           onclick: openHandlerFor(primary),
-        }, h('span', {}, t("查看决策")), icon('chevronRight', 'conv-ico-xs')),
-        renderHumanReviewBtn(primary)));
+        }, h('span', {}, t("查看决策")), icon('chevronRight', 'conv-ico-xs'))));
     } else if (summary.mode === 'status') {
       const tone = decisionTone(summary.statusKind);
       const statusLabel = (DECISION_TYPES[summary.statusKind] && DECISION_TYPES[summary.statusKind]()) || summary.statusKind;
@@ -1696,8 +1541,7 @@ export function routerReviewView({
         'aria-expanded': String(primarySelected),
         'aria-controls': 'router-review-details',
         onclick: openHandlerFor(primary),
-      }, h('span', {}, t("查看决策")), icon('chevronRight', 'conv-ico-xs')),
-      renderHumanReviewBtn(primary, { compact: true }));
+      }, h('span', {}, t("查看决策")), icon('chevronRight', 'conv-ico-xs')));
     }
 
     return h('li', {
@@ -1752,10 +1596,10 @@ export function routerReviewView({
         class: `conv-action-btn conv-review-trigger${selected ? ' active' : ''}`,
         'aria-expanded': String(selected),
         'aria-controls': 'router-review-details',
-        'aria-label': input != null ? t("审查消息 #{0}", input) : t("查看 Bot 回复"),
+        'aria-label': input != null ? t("消息 #{0} 的决策", input) : t("查看 Bot 回复"),
         onclick: openHandlerFor(item),
       }, h('span', {}, input == null ? t("查看 Bot 回复") : t("查看决策")), icon('chevronRight', 'conv-ico-xs')),
-      renderHumanReviewBtn(item));
+      journeyLink(item));
 
     const card = h('article', {
       class: `conv-agent-card${selected ? ' selected' : ''}${located ? ' review-flow-located' : ''}`,
@@ -1779,7 +1623,6 @@ export function routerReviewView({
     return [...entries.values()].filter((item) => {
       if (messageFilterValue === 'bot') return isBot(item);
       if (messageFilterValue === 'worker') return (isBot(item) ? bySeq.get(item.inboundSeq) : item)?.workers?.length > 0;
-      if (messageFilterValue === 'unmarked') return isBot(item) || !isMarked(item);
       return true;
     });
   }
@@ -1993,7 +1836,6 @@ export function routerReviewView({
       feedMore.hidden = feedCursor == null;
       loadOlderBar.hidden = feedMore.hidden;
       feedMoreText.textContent = feedMoreLabel;
-      refreshReviewIndex();
       renderMessages({ resetCanvasFrame: cursor == null });
       if (target && bySeq.has(target.seq)) {
         const targetEl = rowFor(entryKey(bySeq.get(target.seq)));
@@ -2036,7 +1878,6 @@ export function routerReviewView({
     if (!scope || loadedOlder || isHistoricalJump || locating || feedMore.disabled) return false;
     if (!evidence.hidden || !filterPanel.hidden) return false;
     if (document.getElementById('drawer') && !document.getElementById('drawer').hidden) return false;
-    if (document.getElementById('review-modal')?.open) return false;
     if (document.getElementById('system-dialog')?.open) return false;
     return true;
   }
@@ -2103,7 +1944,6 @@ export function routerReviewView({
         feedCursor = flowPage.next;
         feedMore.hidden = feedCursor == null;
         loadOlderBar.hidden = feedMore.hidden;
-        refreshReviewIndex();
         renderMessages();
         scroll.restore(position);
         updateMainHeader();
