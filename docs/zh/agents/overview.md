@@ -31,6 +31,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 | **ZCode** | [ZCode](zcode.md) | 合并写入 `~/.zcode/cli/config.json` |
 | **Kimi Code** | [Kimi Code](kimicode.md) | `$KIMI_CODE_HOME` 下的原生托管插件 |
 | **Antigravity（`agy` / Desktop）** | [Antigravity](antigravity.md) | 桌面应用与 `agy` CLI 共用一个插件 |
+| **MiniMax Code（`mcode`）** | [MiniMax Code](mcode.md) | 合并进 MiniMax Code 用户 Hooks 与 MCP |
 
 ### Agent 框架与独立运行时
 
@@ -64,7 +65,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 
 ## 安装插件 {#install-the-plugins}
 
-一个安装器即可接入 Claude Code、Codex、Cursor、TRAE、CodeBuddy Code、Qoder CLI、GitHub Copilot、DeepSeek Harness、OpenCode、pi、ZCode、Kimi Code 和 Antigravity。它会自动检测本机已有的 Agent，引导配置 OpenViking 连接信息，并在修改前列出每一项改动：
+一个安装器即可接入 Claude Code、Codex、Cursor、TRAE、CodeBuddy Code、Qoder CLI、GitHub Copilot、MiniMax Code、DeepSeek Harness、OpenCode、pi、ZCode、Kimi Code 和 Antigravity。它会自动检测本机已有的 Agent，引导配置 OpenViking 连接信息，并在修改前列出每一项改动：
 
 ::: code-group
 

@@ -5,32 +5,35 @@ status: beta
 
 # Rules API (Beta)
 
-HTTP and Python HTTP SDK contract for compiling mandatory user constraints into durable Rules and retrieving applicable active rules by task context. No dedicated CLI, TypeScript SDK, or Go SDK methods exist yet. All operations target the authenticated user's library at `viking://user/<user_id>/memories/rules/` and use the [standard response envelope](overview.md).
+HTTP and Python HTTP SDK contract for compiling mandatory user constraints into durable Rules and retrieving applicable active rules by task context. The [CLI](../cli/ov.md#ov-compile) supports rule compilation. The TypeScript and Go SDKs have no dedicated rule methods. All operations target the authenticated user's library at `viking://user/<user_id>/memories/rules/` and use the [standard response envelope](overview.md).
 
 ## Endpoints
 
 | Method | Path | Status | Summary |
 |---|---|---|---|
-| `POST` | `/api/v1/rules/compile` | `202 Accepted` | Submit rule instructions or text sources for background compilation |
+| `POST` | `/api/v1/compile` | `202 Accepted` | Submit rule instructions or text sources for background compilation |
 | `POST` | `/api/v1/rules/search` | `200 OK` | Retrieve active rules applicable to the current task context |
 
 ## Rules
 
 ### Compile Rules
 
-`POST /api/v1/rules/compile` · Auth: `USER / ADMIN`
+`POST /api/v1/compile` · Auth: `USER / ADMIN`
 
 Queues an asynchronous compilation task (`202 Accepted`) that extracts mandatory constraints and plans rule mutations over the caller's `active` and `paused` rules. Requires a working Compiler model (defaults to server VLM; override via `rules.compiler`); ordinary session commits do not trigger compilation.
+
+Set `to` to the current user's rules root (`viking://~/memories/rules` or `viking://user/<user_id>/memories/rules`). Omit `skill`, `args` and `compile_name`. Each accepted request creates a separate task. Sending `Idempotency-Key` returns HTTP 400 (`INVALID_ARGUMENT`) without creating a task.
 
 **Parameters**
 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
-| `instruction` | Body | `string \| null` | Conditional | `null` | Rule text or explicit lifecycle instruction (≤ 64,000 chars; non-empty after trimming when `sources` is empty) |
-| `sources` | Body | `object[]` | Conditional | `[]` | Up to 16 text-parseable sources (at least one of `instruction` or `sources` required; multimodal media rejected; Python SDK accepts raw `viking://`, URL, or local paths in `options["sources"]`) |
+| `to` | Body | string | Yes | — | Current user's rules root, `viking://~/memories/rules` |
+| `instruction` | Body | `string \| null` | Conditional | `null` | Rule text or explicit lifecycle instruction (≤ 64,000 chars; non-empty after trimming when `from` is empty) |
+| `from` | Body | `array` | Conditional | `[]` | Up to 16 text-parseable sources (at least one of `instruction` or `from` required; multimodal media rejected; Python SDK accepts raw `viking://`, URL, or local paths in `options["sources"]`) |
 
-Each HTTP `sources[]` item uses one of three forms:
-- Existing resource: `{"resource_uri": "viking://resources/standards"}`
+Each HTTP `from[]` item uses one of three forms:
+- Existing resource: `"viking://resources/standards"` or `{"resource_uri": "viking://resources/standards"}`
 - New remote source: `{"path": "https://example.com/standards.md"}` (see [Resources API](resources.md))
 - New local source: `{"temp_file_id": "upload-id", "source_name": "standards.md"}` (upload via `POST /api/v1/resources/temp_upload`; ZIP directories first)
 
@@ -39,10 +42,10 @@ Compiler-planned operations (no direct ID-based mutation or archived-rule restor
 **Request**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/rules/compile \
+curl -X POST http://localhost:1933/api/v1/compile \
   -H "Content-Type: application/json" \
   -H "X-API-Key: your-key" \
-  -d '{"instruction":"Open-source repositories must include a complete project license text."}'
+  -d '{"to":"viking://~/memories/rules","instruction":"Open-source repositories must include a complete project license text."}'
 ```
 
 **Response** (`202 Accepted`)

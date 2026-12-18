@@ -13,7 +13,7 @@ description: 长期记忆存储结构、记忆提取变更审计、旧版召回�
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
 | `POST` | `/api/v1/search/recall` | `USER / ADMIN` | 已弃用：基于 `POST /api/v1/search/search`（`mode="context"`）的兼容预设 |
-| `POST` | `/api/v1/rules/compile` | `USER / ADMIN` | 提交后台规则编译任务（[规则 API](rules.md)） |
+| `POST` | `/api/v1/compile` | `USER / ADMIN` | 提交后台规则编译任务（[规则 API](rules.md)） |
 | `POST` | `/api/v1/rules/search` | `USER / ADMIN` | 检索适用于当前任务的 active 规则（[规则 API](rules.md)） |
 | `GET` | `/api/v1/agent-evolution/experiences/trajectories?experience_uri={experience_uri}` | `USER / ADMIN` | 分页列出显式读取过指定 Experience 的轨迹 |
 | `GET` | `/api/v1/agent-evolution/experiences/outcomes?experience_uri={experience_uri}` | `USER / ADMIN` | 统计关联轨迹的结果分布 |
@@ -121,7 +121,7 @@ curl -X POST http://localhost:1933/api/v1/search/recall \
 
 ### 编译规则
 
-`POST /api/v1/rules/compile` · 权限：`USER / ADMIN`
+`POST /api/v1/compile` · 权限：`USER / ADMIN`
 
 提交规则指令或可解析文本的来源材料进行后台编译；普通会话提交不会触发规则编译。
 
@@ -129,15 +129,16 @@ curl -X POST http://localhost:1933/api/v1/search/recall \
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
-| `instruction` | Body | string | 条件必填 | `null` | 规则正文或明确生命周期指令（≤ 64,000 字符；`sources` 为空时去空白后不可为空） |
-| `sources` | Body | object[] | 条件必填 | `[]` | 最多 16 个可解析文本来源（`{"resource_uri": ...}`、`{"path": ...}` 或 `{"temp_file_id": ..., "source_name": ...}`）；与 `instruction` 至少提供一项 |
+| `to` | Body | string | 是 | — | 当前用户的规则根目录 `viking://~/memories/rules` |
+| `instruction` | Body | string | 条件必填 | `null` | 规则正文或明确生命周期指令（≤ 64,000 字符；`from` 为空时去空白后不可为空） |
+| `from` | Body | array | 条件必填 | `[]` | 最多 16 个可解析文本来源（`"viking://resources/standards"`、`{"resource_uri": ...}`、`{"path": ...}` 或 `{"temp_file_id": ..., "source_name": ...}`）；与 `instruction` 至少提供一项 |
 
 **请求示例**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/rules/compile \
+curl -X POST http://localhost:1933/api/v1/compile \
   -H "Content-Type: application/json" -H "X-API-Key: your-key" \
-  -d '{"instruction": "删除文件前必须征求确认。", "sources": []}'
+  -d '{"to":"viking://~/memories/rules","instruction": "删除文件前必须征求确认。", "from": []}'
 ```
 
 **返回示例**
@@ -156,7 +157,7 @@ curl -X POST http://localhost:1933/api/v1/rules/compile \
 }
 ```
 
-**返回字段**：返回 HTTP `202 Accepted` 与 `rul_` 后台任务记录。轮询 `GET /api/v1/tasks/{task_id}`（[后台任务 API](system-and-ops.md)）至 `completed`（并显式处理 `failed`/`cancelled`），若存在 `result.write_result.task_id` 须等其索引完成后再搜索。常见错误：结构或长度非法及多余字段返回 `422`；后台失败记录在 `task.error`（`RULE_COMPILE_FAILED`）。
+**返回字段**：返回 HTTP `202 Accepted` 与 `rul_` 后台任务记录。轮询 `GET /api/v1/tasks/{task_id}`（[后台任务 API](system-and-ops.md)）至 `completed`（并显式处理 `failed`/`cancelled`），若存在 `result.write_result.task_id` 须等其索引完成后再搜索。常见错误：结构或长度非法及多余字段返回 `400 INVALID_ARGUMENT`；后台失败记录在 `task.error`（`RULE_COMPILE_FAILED`）。
 **SDK**：Python `client.rule_compile(instruction=..., options=...)` · TypeScript — · Go —
 
 ### 检索适用规则
@@ -197,7 +198,7 @@ curl -X POST http://localhost:1933/api/v1/rules/search \
 }
 ```
 
-**返回字段**：`rules[]`（`atomic_id`、`revision`、`scenario_id`、`probability`、`uri` 与完整 `content`）、`scenarios[]`、`rendered`、`delivery`（`complete`、`rule_count`、`rendered_chars`）、`scenario_selection` 及可选 `judge`/`warning`。常见错误：空白/超长 `task_context`、阈值越界或多余字段返回 `422`。
+**返回字段**：`rules[]`（`atomic_id`、`revision`、`scenario_id`、`probability`、`uri` 与完整 `content`）、`scenarios[]`、`rendered`、`delivery`（`complete`、`rule_count`、`rendered_chars`）、`scenario_selection` 及可选 `judge`/`warning`。常见错误：空白/超长 `task_context`、阈值越界或多余字段返回 `400 INVALID_ARGUMENT`。
 **SDK**：Python `client.rule_search(task_context, options=...)` · TypeScript — · Go —
 
 ## Agent 进化

@@ -384,7 +384,7 @@ Other ways to set the peer (highest precedence first):
 | `{git_root}` | Repository root path with non-alphanumeric characters replaced by `-` | Outside a Git repository (a `.openviking/config.json` in a subdirectory still keeps the repository root) |
 | `{cwd}` | Working directory with non-alphanumeric characters replaced by `-` | Never — excluded from default chains, so bare paths only become peers when requested |
 | `{dir}` | Workspace root directory name (repository root or directory holding `.openviking/config.json`) | Directory is not a workspace |
-| `{harness}` | Running agent name (`claude-code`, `codebuddy`, `codex`, `dsh`, `opencode`, `pi`, `cursor`, `trae`, `trae-cn`, `zcode`, `qoder`, `copilot`, `antigravity`) | Never — note that the MCP proxy does not participate in derivation, so proxy-only read paths cannot resolve it |
+| `{harness}` | Running agent name (`claude-code`, `codebuddy`, `codex`, `dsh`, `opencode`, `pi`, `cursor`, `trae`, `trae-cn`, `zcode`, `qoder`, `copilot`, `mcode`, `antigravity`) | Never — note that the MCP proxy does not participate in derivation, so proxy-only read paths cannot resolve it |
 
 Derivation reads Git metadata files directly (no `git` binary required), normalizes SSH and HTTPS URLs to the same identifier, and strips any embedded URL token.
 

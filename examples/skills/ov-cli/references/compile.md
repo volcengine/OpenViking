@@ -7,7 +7,17 @@
 - Repeat `--from` for multiple sources. The output must be separate from every source, with no parent-child overlap.
 - Ask one question covering only missing or ambiguous details. Use the host's question card if available, otherwise ask in chat. Wait for the answer before writing or running anything. Stop if the user cancels.
 
-For a one-off full compile, use `ov compile --from "$source" --to "$target" --skill "$skill"`. This starts immediately without creating a named job or recording it in a saved job's history.
+For a one-off Skill compile, use `ov compile --from "$source" --to "$target" --skill "$skill"`. This starts immediately without creating a named job or recording it in a saved job's history.
+
+## Compile rules
+
+Target the current user's rules root. Provide `--instruction`, one or more `--from` URIs of existing resources, or both. Omit `--skill`, `--args`, `--compile-name` and `--idempotency-key`.
+
+```sh
+ov compile --to viking://~/memories/rules --instruction "Confirm before deleting files."
+```
+
+Check `ov task status "$task_id"` before retrying. Each accepted submission creates a separate task.
 
 ## Save or update
 
@@ -26,7 +36,7 @@ ov compile update "$name" --auto-update true \
 
 Use `--auto-update false` to pause. A new `--from` replaces all sources, changing `--to` resets the incremental baseline, and `--args` replaces supplied top-level keys. To remove a saved key shown in `args`, use `--unset-arg <key>`. On a revision conflict, reread the configuration and review intervening changes before retrying. Check the saved configuration after updating. Neither saving nor updating submits an immediate run.
 
-## Run and verify
+## Run and verify a saved job
 
 Only submit a run when requested. Generate a fresh UUID for each intended submission.
 
