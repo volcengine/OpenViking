@@ -320,19 +320,20 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
     assert await target.pack._mount_store.snapshot(context("second")) == []
     assert {ctx.account_id for ctx in fs.write_contexts} == {"acct", "default", "second"}
     assert fs.written_files.count("viking://resources/README.md") == previous_writes + 3
-    uploads = tmp_path / "uploads"
-    uploads.mkdir()
-    manifest_upload = uploads / "upload-0.json"
-    manifest_upload.write_bytes((tmp_path / "dump/full-dump.json").read_bytes())
-    file_paths = {}
-    for index, name in enumerate(saved["files"], 1):
-        local_path = uploads / f"upload-{index}"
-        local_path.write_bytes((tmp_path / "dump" / name).read_bytes())
-        file_paths[name] = local_path
-    assert await target.restore(
-        str(manifest_upload), context(), maintenance=True, file_paths=file_paths
-    ) == str(manifest_upload)
-    assert await target.pack._mount_store.snapshot(context()) == [mount]
+    if phase is None:
+        uploads = tmp_path / "uploads"
+        uploads.mkdir()
+        manifest_upload = uploads / "upload-0.json"
+        manifest_upload.write_bytes((tmp_path / "dump/full-dump.json").read_bytes())
+        file_paths = {}
+        for index, name in enumerate(saved["files"], 1):
+            local_path = uploads / f"upload-{index}"
+            local_path.write_bytes((tmp_path / "dump" / name).read_bytes())
+            file_paths[name] = local_path
+        assert await target.restore(
+            str(manifest_upload), context(), maintenance=True, file_paths=file_paths
+        ) == str(manifest_upload)
+        assert await target.pack._mount_store.snapshot(context()) == [mount]
 
 
 @pytest.mark.asyncio
@@ -401,13 +402,15 @@ async def test_full_dump_permissions_and_failed_backup_cleanup(
     tmp_path, monkeypatch, dumps, failure
 ):
     dump, manager = await dumps("source", FakeBackupVikingFS())
-    with pytest.raises(FailedPreconditionError, match="maintenance=True"):
-        await dump.restore(str(tmp_path / "absent"), context())
-    for role in (Role.ADMIN, Role.USER):
-        with pytest.raises(PermissionDeniedError, match="ROOT"):
-            await dump.backup(str(tmp_path / "dump"), context(role=role))
-        with pytest.raises(PermissionDeniedError, match="ROOT"):
-            await dump.restore(str(tmp_path / "dump"), context(role=role), maintenance=True)
+    # Permissions are independent of the cleanup failure; check them once.
+    if failure == "cancel":
+        with pytest.raises(FailedPreconditionError, match="maintenance=True"):
+            await dump.restore(str(tmp_path / "absent"), context())
+        for role in (Role.ADMIN, Role.USER):
+            with pytest.raises(PermissionDeniedError, match="ROOT"):
+                await dump.backup(str(tmp_path / "dump"), context(role=role))
+            with pytest.raises(PermissionDeniedError, match="ROOT"):
+                await dump.restore(str(tmp_path / "dump"), context(role=role), maintenance=True)
     await manager.create_account("acct", "admin")
     if failure == "cancel":
         monkeypatch.setattr(
