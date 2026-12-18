@@ -19,7 +19,7 @@ import pytest
 from openviking.observability.context import get_root_observability_context
 from openviking.service.task.domain import WorkState
 from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
 from openviking.service.task.work_index import bind_task_context
 from openviking.session.memory.utils.streaming_batcher import (
@@ -108,7 +108,7 @@ async def test_deferred_commit_retries_original_and_allows_predecessor_to_run(
     captured = {}
     session = OrderedSession(captured, processed=False)
     processor = SessionCommitProcessor(SimpleNamespace(session=Mock(return_value=session)))
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     client = ragfs_python.RAGFSBindingClient()
     client.mount(

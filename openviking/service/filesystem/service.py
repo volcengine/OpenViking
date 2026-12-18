@@ -1599,6 +1599,8 @@ class FSService:
         before_context: int = 0,
         after_context: int = 0,
         strict: bool = False,
+        # Keep legacy positional arguments stable; new output options follow.
+        files_with_matches: bool = False,
     ) -> Dict:
         """Content search; strict bypasses full-text candidate retrieval."""
         viking_fs = self._ensure_initialized()
@@ -1611,13 +1613,17 @@ class FSService:
         kwargs = {
             "exclude_uri": exclude_uri,
             "case_insensitive": case_insensitive,
-            "node_limit": node_limit,
-            "level_limit": level_limit,
             "tag_filter": tag_filter,
-            "include_tags": include_tags or bool(normalized_tags),
-            "before_context": before_context,
-            "after_context": after_context,
         }
+        if files_with_matches:
+            kwargs["files_with_matches"] = True
+        kwargs.update(
+            before_context=0 if files_with_matches else before_context,
+            after_context=0 if files_with_matches else after_context,
+            include_tags=include_tags or bool(normalized_tags),
+            node_limit=node_limit,
+            level_limit=level_limit,
+        )
 
         async def grep_batch(scopes: list[str], scope_ctx: RequestContext) -> Dict | None:
             memory_flags = {_may_include_memory_content(s) for s in scopes}
@@ -1643,7 +1649,9 @@ class FSService:
             validate_scope=lambda scope, scope_ctx: viking_fs._validate_grep_scope(
                 scope, scope_ctx
             ),
-            match_key=lambda match: (match["uri"], match["line"]),
+            match_key=lambda match: (
+                match["uri"] if files_with_matches else (match["uri"], match["line"])
+            ),
             node_limit=node_limit,
             uses_tags=bool(tags or include_tags),
             run_batch=grep_batch,
@@ -1671,6 +1679,17 @@ class FSService:
             result["notice"] = INDEXED_GREP_NOTICE
         if node_limit is not None and node_limit > 0 and len(matches) >= node_limit:
             result["limit_reached"] = True
+        if files_with_matches:
+            files = list(dict.fromkeys(match["uri"] for match in matches))
+            return {
+                **{
+                    key: value
+                    for key, value in result.items()
+                    if key not in {"matches", "count", "match_count"}
+                },
+                "files": files,
+                "count": len(files),
+            }
         return result
 
     async def glob(

@@ -13,7 +13,7 @@ import pytest
 from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.pyagfs.exceptions import AGFSNotADirectoryError
 from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskStatus, TaskTracker
 from openviking.service.task.work_index import bind_task_context
 from openviking.storage.errors import LockAcquisitionError
@@ -128,7 +128,7 @@ async def test_queue_acks_failed_semantic_work(semantic_env, monkeypatch, wrappe
     monkeypatch.setattr(
         "openviking.storage.queuefs.named_queue.AsyncAGFSClient", lambda agfs: backend
     )
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     queue = NamedQueue(
         object(),

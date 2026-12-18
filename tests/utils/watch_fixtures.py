@@ -12,7 +12,7 @@ import pytest_asyncio
 from openviking.resource.watch_manager import WatchManager, WatchPathLocks
 from openviking.resource.watch_store import WatchStore
 from openviking.resource.watch_store_file import FileWatchStore
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
 
 
@@ -57,7 +57,7 @@ async def watch_vfs(tmp_path: Path):
 
 @pytest_asyncio.fixture
 async def watch_tracker(watch_vfs, monkeypatch):
-    tracker = TaskTracker(PersistentTaskStore(watch_vfs._async_agfs))
+    tracker = TaskTracker(FileTaskWorkStore(watch_vfs._async_agfs))
     monkeypatch.setattr("openviking.resource.watch_manager.get_task_tracker", lambda: tracker)
     monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     yield tracker

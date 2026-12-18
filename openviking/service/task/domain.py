@@ -577,6 +577,17 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
             task.error = "Task operation interrupted before its result was persisted"
             task.status = TaskStatus.FAILED
     if isinstance(task.result, dict):
+        degradations = task.meta.get("semantic_degradations") or {}
+        if degradations:
+            warnings = list(task.result.get("warnings") or [])
+            for uri, reason in sorted(degradations.items()):
+                warning = sanitize_error(
+                    f"{uri}: summary generation failed; raw-content embedding was enqueued "
+                    f"({reason})"
+                )
+                if warning not in warnings:
+                    warnings.append(warning)
+            task.result["warnings"] = warnings
         if (
             task.task_type in {"pack_import", "pack_restore"}
             and task.status == TaskStatus.COMPLETED

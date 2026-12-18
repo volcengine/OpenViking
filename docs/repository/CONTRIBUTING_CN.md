@@ -125,7 +125,7 @@ uv run openviking-server init
 uv run openviking-server doctor
 ```
 
-配置说明和 Provider 示例见[配置指南](https://docs.openviking.ai/zh/guides/01-configuration)。
+配置说明和 Provider 示例见[配置指南](https://docs.openviking.ai/zh/reference/config/server)。
 
 修改 RAGFS Rust Binding、内置 Rust CLI 或 C++ 扩展后，需要重新构建原生组件：
 

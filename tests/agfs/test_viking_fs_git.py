@@ -22,7 +22,7 @@ from openviking.pyagfs.exceptions import (
     AGFSNotSupportedError,
 )
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.work_index import get_task_context
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import NotFoundError
@@ -590,7 +590,7 @@ def _patch_reindex_executor(monkeypatch, spy):
     monkeypatch.setattr("openviking.service.search.reindex.ReindexExecutor", lambda: spy)
 
 
-class _MemTaskStore(PersistentTaskStore):
+class _MemTaskStore(FileTaskWorkStore):
     def __init__(self, *, fail_creates: int = 0):
         super().__init__(_FakeAgfs())
         self.fail_creates = fail_creates

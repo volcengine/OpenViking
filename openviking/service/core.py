@@ -165,6 +165,9 @@ class OpenVikingService:
         self._pack_service = PackService(mount_store=self._live_context_mount_store)
         self._pack_tasks = PackTasks(self._pack_service)
         self._pack_tasks.full_dump_factory = self._create_full_dump
+        self._pack_tasks.full_restore_exclusive = lambda: (
+            self._config.storage.agfs.backend == "local" and bool(self._data_dir_lock_path)
+        )
         self._search_service = SearchService()
         self._resource_memory_link_service = ResourceMemoryLinkService()
         self._resource_service = ResourceService()

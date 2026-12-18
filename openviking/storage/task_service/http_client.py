@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from openviking.resource.watch_types import PermissionDeniedError
-from openviking.service.task.store import TaskAlreadyActive
+from openviking.service.task.store_base import TaskAlreadyActive
 from openviking.storage.internal_http import InternalStoreHTTP, ServiceError
 from openviking_cli.exceptions import ConflictError, InvalidArgumentError, NotFoundError
 from openviking_cli.utils.config.http_store_config import decode_store_key

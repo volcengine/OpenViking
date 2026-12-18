@@ -6,7 +6,7 @@ import pytest
 from openviking.server.identity import RequestContext, Role
 from openviking.service.filesystem import service as fs_module
 from openviking.service.filesystem.service import FSService
-from openviking.service.task.store import PersistentTaskStore
+from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskTracker, set_task_tracker
 from openviking.storage.errors import LockAcquisitionError
 from openviking.storage.queuefs import compile_target_tag_processor as tag_module
@@ -25,7 +25,7 @@ def _ctx() -> RequestContext:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("operation", ["content_write", "ensure_directory_index"])
 async def test_content_write_processor_recovers_checkpoint(monkeypatch, operation):
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     set_task_tracker(tracker)
     ctx = _ctx()
     task = await tracker.create(

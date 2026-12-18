@@ -161,7 +161,7 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
 
     from openviking.server.routers.content import ReindexRequest, reindex
     from openviking.service.search.reindex import ReindexExecutor
-    from openviking.service.task.store import PersistentTaskStore
+    from openviking.service.task.store_file import FileTaskWorkStore
     from openviking.service.task.tracker import TaskStatus, TaskTracker
     from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
     from openviking.storage.queuefs.named_queue import DequeueHandlerBase
@@ -173,7 +173,7 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
     agfs.mount("localfs", "/local", {"local_dir": str(tmp_path)})
     agfs.mount("queuefs", "/queue", {"backend": "memory"})
     fs = VikingFS(agfs=agfs)
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     manager = QueueManager(agfs)
     queue = manager.get_queue("Reindex", ReindexProcessor(fs), allow_create=True)
@@ -342,9 +342,11 @@ async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypat
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tag_mode", ["replace", "append", "clear"])
 async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag_mode):
+    from functools import partial
+
     from openviking.core.index_metadata import deserialize_index_metadata, file_size_from_metadata
     from openviking.service.search.reindex import ReindexExecutor, _ReindexCounters
-    from openviking.storage.collection_schemas import TextEmbeddingHandler
+    from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
     from openviking.utils.content_hash import content_md5
     from openviking.utils.ingest_options import IngestOptions
     from openviking.utils.resource_processor import ResourceProcessor
@@ -370,6 +372,7 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag
         get_strict=AsyncMock(return_value=[record]),
         upsert=AsyncMock(return_value="file-l2"),
     )
+    db.apply_update_fields = partial(VikingVectorIndexBackend.apply_update_fields, db)
     fs = SimpleNamespace(
         stat_raw=AsyncMock(return_value={"isDir": False, "size": stored_size}),
         read_file_bytes=AsyncMock(return_value=body),
@@ -389,11 +392,7 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag
     await ReindexExecutor()._reindex_rfv(
         uri=uri, mode="vectors_only", context_type="resource", recursive=False, run=run
     )
-    queue.enqueue.assert_awaited_once()
-    msg = queue.enqueue.await_args.args[0]
-    assert set(msg.update_fields) == {"description", "search_tags"}
-    assert msg.initial_fields["uri"] == uri
-    await TextEmbeddingHandler(db).write_embedding(msg)
+    queue.enqueue.assert_not_awaited()
     db.get_strict.assert_awaited_once()
     db.upsert.assert_awaited_once()
     written = db.upsert.await_args.args[0]
