@@ -57,21 +57,81 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 
 ## 连接与鉴权
 
-| 字段 | 类型 / 可选值 | 默认值 | 作用 |
-|---|---|---|---|
-| `url` | HTTP(S) URL | `"http://127.0.0.1:1933"` | OpenViking 服务端地址 |
-| `api_key` | string / `null` | `null` | 普通数据操作使用的 user/admin key |
-| `root_api_key` | string / `null` | `null` | `ov --sudo` 管理操作使用的 root key（需与 `ov.conf` 中 `server.root_api_key` 一致） |
-| `account` | string / `null` | `null` | trusted 部署使用的账号身份头（`X-OpenViking-Account`） |
-| `user` | string / `null` | `null` | trusted 部署使用的用户身份头（`X-OpenViking-User`） |
-| `actor_peer_id` | string / `null` | `null` | 默认 Actor Peer 标识头（`X-OpenViking-Actor-Peer`） |
-| `agent_id` | string / `null` | `null` | 旧版兼容别名；新配置请用 `actor_peer_id`，不可同时设置 |
-| `extra_headers` | object / `null` | `null` | 每个请求附加的自定义 HTTP 请求头（兼容旧别名 `extra_header`） |
-| `gateway_token` | string / `null` | `null` | 网关鉴权挑战重试时发送的 `X-Gateway-Token` |
-| `auth_mode` | `"api_key"`、`"ldap"`、`"oidc"` / `null` | `null` | 可选客户端认证模式 |
-| `ldap_username` | string / `null` | `null` | LDAP 认证用户名 |
-| `ldap_password` | string / `null` | `null` | LDAP 认证密码 |
-| `oidc_token` | string / `null` | `null` | OIDC Bearer 令牌 |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>分组</th><th>字段</th><th>默认值</th><th>作用</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="3">连接与路由</td>
+      <td class="ov-key"><code>url</code></td>
+      <td class="ov-def"><code>127.0.0.1:1933</code></td>
+      <td>OpenViking 服务端 HTTP(S) 地址</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>extra_headers</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>每个请求附加的自定义 HTTP 请求头（兼容旧别名 <code>extra_header</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>gateway_token</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>网关鉴权挑战重试时发送的 <code>X-Gateway-Token</code></td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="6">密钥与身份</td>
+      <td class="ov-key"><code>api_key</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>普通数据操作使用的 user/admin key</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>root_api_key</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td><code>ov --sudo</code> 管理操作使用的 root key（须与 <code>ov.conf</code> 中 <code>server.root_api_key</code> 一致）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>account</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>trusted 部署使用的账号身份头（<code>X-OpenViking-Account</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>user</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>trusted 部署使用的用户身份头（<code>X-OpenViking-User</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>actor_peer_id</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>默认 Actor Peer 标识头（<code>X-OpenViking-Actor-Peer</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>agent_id</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>旧版兼容别名；新配置请用 <code>actor_peer_id</code>，不可同时设置</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="4">LDAP / OIDC</td>
+      <td class="ov-key"><code>auth_mode</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>可选客户端认证模式：<code>"api_key"</code>、<code>"ldap"</code>、<code>"oidc"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>ldap_username</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>LDAP 认证用户名</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>ldap_password</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>LDAP 认证密码</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>oidc_token</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>OIDC Bearer 令牌</td>
+    </tr>
+  </tbody>
+</table>
 
 ### API Key 选择
 
@@ -86,14 +146,19 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 
 ## 命令行为
 
-| 字段 | 类型 / 可选值 | 默认值 | 作用 |
-|---|---|---|---|
-| `timeout` | number（秒，`> 0`） | `60` | HTTP 请求超时 |
-| `output` | `"table"` / `"json"` | `"table"` | 默认 CLI 输出格式，`-o table` / `-o json` 可单次覆盖 |
-| `echo_command` | boolean | `true` | 是否回显 `find`、`search`、`ls` 等命令的实际请求参数 |
-| `show_progress` | boolean | `false` | 上传时是否默认显示进度条 |
-| `verbose` | boolean | `false` | 上传时是否默认打印诊断信息 |
-| `profile` | boolean | `false` | 是否默认附带 `profile=1` 请求参数（需服务端启用 `server.profile_enabled`） |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>字段</th><th>默认值</th><th>作用</th></tr>
+  </thead>
+  <tbody>
+    <tr><td class="ov-key"><code>timeout</code></td><td class="ov-def"><code>60</code>（秒）</td><td>HTTP 请求超时（<code>&gt; 0</code>）</td></tr>
+    <tr><td class="ov-key"><code>output</code></td><td class="ov-def"><code>"table"</code></td><td>默认 CLI 输出格式（<code>"table"</code> / <code>"json"</code>），<code>-o</code> 可单次覆盖</td></tr>
+    <tr><td class="ov-key"><code>echo_command</code></td><td class="ov-def"><code>true</code></td><td>是否回显 <code>find</code>、<code>search</code>、<code>ls</code> 等命令的实际请求参数</td></tr>
+    <tr><td class="ov-key"><code>show_progress</code></td><td class="ov-def"><code>false</code></td><td>上传时是否默认显示进度条</td></tr>
+    <tr><td class="ov-key"><code>verbose</code></td><td class="ov-def"><code>false</code></td><td>上传时是否默认打印诊断信息</td></tr>
+    <tr><td class="ov-key"><code>profile</code></td><td class="ov-def"><code>false</code></td><td>是否默认附带 <code>profile=1</code> 参数（需服务端启用 <code>server.profile_enabled</code>）</td></tr>
+  </tbody>
+</table>
 
 命令行选项（`-o/--output`、`--profile`、`--progress`、`--no-progress`、`-v/--verbose`）在本次执行时优先于配置文件。
 
@@ -109,12 +174,34 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 }
 ```
 
-| 字段 | 类型 / 格式 | 默认值 | 作用 |
-|---|---|---|---|
-| `upload.ignore_dirs` | 逗号分隔字符串 / `null` | `null` | 本地目录上传时忽略的目录名 |
-| `upload.include` | 逗号分隔 glob / `null` | `null` | 仅上传匹配的文件 |
-| `upload.exclude` | 逗号分隔 glob / `null` | `null` | 排除匹配的文件 |
-| `upload.mode` | `"local"` / `"shared"` / `null` | `null` | 仅 Python HTTP SDK 使用的临时上传后端；Rust `ov` CLI 不读取此字段，需设置 `OPENVIKING_UPLOAD_MODE=shared` |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>模块</th><th>字段</th><th>默认值</th><th>作用</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="4"><code>upload</code></td>
+      <td class="ov-key"><code>ignore_dirs</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>逗号分隔目录名，本地目录上传时忽略</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>include</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>逗号分隔 glob，仅上传匹配的文件</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>exclude</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>逗号分隔 glob，排除匹配的文件</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>mode</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td><code>"local"</code> / <code>"shared"</code>（仅 Python HTTP SDK；Rust <code>ov</code> CLI 需设 <code>OPENVIKING_UPLOAD_MODE=shared</code>）</td>
+    </tr>
+  </tbody>
+</table>
 
 本地目录上传同样遵循 `.gitignore`。命令行 `--ignore-dirs`、`--include`、`--exclude` 会与配置文件中的规则累加合并。
 
@@ -195,20 +282,65 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
 }
 ```
 
-| 键 | 类型 / 可选值 | 作用 |
-|---|---|---|
-| `peer.source` | `"git"` / `"cwd"` / `"none"` / 模板 / 模板列表 | 工作区 peer 推导规则（默认仅 Git 仓库有 peer） |
-| `peer.id` | string | 显式固定 peer，优先于 `peer.source` |
-| `recall.enabled` | boolean | 是否启用召回 |
-| `recall.peer_scope` | `"all"` / `"actor"` | `all` 额外扫描同用户其他 peer 并按类别降分；`actor` 仅读用户级记忆和当前工作区 peer |
-| `recall.dedup_turns` | integer（`0`–`20`） | 召回结果与最近多少轮对话去重 |
-| `recall.max_items` | integer（`1`–`50`） | 召回最大条数 |
-| `recall.score_threshold` | number（`0`–`1`） | 召回最低相关度分数 |
-| `capture.enabled` | boolean | 是否启用会话捕获 |
-| `capture.commit_token_threshold` | integer（`1000`–`1000000`） | 服务端提交会话的待提交 token 阈值 |
-| `bypass.session_patterns` | glob 数组 | 命中会话 ID 或工作目录时跳过召回与捕获 |
-| `usage.view` / `usage.output` | string | Codex OV-Usage 摘要栏：`summary` / `expanded` / `off` 及 `auto` / `terminal` / `desktop` |
-| `labels` | object | 供人阅读的元数据，插件不读取 |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>模块</th><th>配置项</th><th>取值与说明</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="2"><code>peer</code></td>
+      <td class="ov-key"><code>source</code></td>
+      <td><code>"git"</code> / <code>"cwd"</code> / <code>"none"</code> / 模板或模板列表：工作区 peer 推导规则（默认仅 Git 仓库生成）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>id</code></td>
+      <td>字符串：显式固定 peer，优先于 <code>peer.source</code></td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="5"><code>recall</code></td>
+      <td class="ov-key"><code>enabled</code></td>
+      <td>boolean：是否启用召回</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>peer_scope</code></td>
+      <td><code>"all"</code>（扫描其他 peer 并按类降分）或 <code>"actor"</code>（仅用户级与当前工作区 peer）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>dedup_turns</code></td>
+      <td>integer（<code>0</code>–<code>20</code>）：召回结果与最近多少轮对话去重</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_items</code></td>
+      <td>integer（<code>1</code>–<code>50</code>）：召回最大条数</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>score_threshold</code></td>
+      <td>number（<code>0</code>–<code>1</code>）：召回最低相关度分数</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="2"><code>capture</code></td>
+      <td class="ov-key"><code>enabled</code></td>
+      <td>boolean：是否启用会话捕获</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>commit_token_threshold</code></td>
+      <td>integer（<code>1000</code>–<code>1000000</code>）：服务端提交会话的待提交 token 阈值</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="3">其他</td>
+      <td class="ov-key"><code>bypass.session_patterns</code></td>
+      <td>glob 数组：命中会话 ID 或工作目录时跳过召回与捕获</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>usage.view</code> / <code>output</code></td>
+      <td>Codex OV-Usage 摘要栏：<code>summary</code>/<code>expanded</code>/<code>off</code> 及 <code>auto</code>/<code>terminal</code>/<code>desktop</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>labels</code></td>
+      <td>object：供人阅读的元数据，插件不读取</td>
+    </tr>
+  </tbody>
+</table>
 
 越界数值会被限制到最近边界并告警，无法识别的枚举值与未知键会被忽略。
 

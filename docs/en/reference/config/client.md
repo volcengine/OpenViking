@@ -57,21 +57,81 @@ Omit fields you do not need; a local server in `dev` mode usually needs only `ur
 
 ## Connection and Authentication
 
-| Field | Type / Values | Default | Purpose |
-|---|---|---|---|
-| `url` | HTTP(S) URL | `"http://127.0.0.1:1933"` | OpenViking server endpoint |
-| `api_key` | string / `null` | `null` | User/admin key for normal data operations |
-| `root_api_key` | string / `null` | `null` | Root key for `ov --sudo` administrative commands (must match `server.root_api_key` in `ov.conf`) |
-| `account` | string / `null` | `null` | Account identity header (`X-OpenViking-Account`) for trusted deployments |
-| `user` | string / `null` | `null` | User identity header (`X-OpenViking-User`) for trusted deployments |
-| `actor_peer_id` | string / `null` | `null` | Default Actor Peer header (`X-OpenViking-Actor-Peer`) |
-| `agent_id` | string / `null` | `null` | Legacy compatibility alias; use `actor_peer_id` for new configs and never set both |
-| `extra_headers` | object / `null` | `null` | Extra HTTP headers sent on every request (`extra_header` is accepted as a legacy alias) |
-| `gateway_token` | string / `null` | `null` | `X-Gateway-Token` used when retrying a gateway challenge |
-| `auth_mode` | `"api_key"`, `"ldap"`, `"oidc"` / `null` | `null` | Optional client authentication mode selector |
-| `ldap_username` | string / `null` | `null` | Username for LDAP authentication |
-| `ldap_password` | string / `null` | `null` | Password for LDAP authentication |
-| `oidc_token` | string / `null` | `null` | Bearer token for OIDC authentication |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>Group</th><th>Field</th><th>Default</th><th>Purpose</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="3">Connection &amp; Routing</td>
+      <td class="ov-key"><code>url</code></td>
+      <td class="ov-def"><code>127.0.0.1:1933</code></td>
+      <td>OpenViking server HTTP(S) endpoint</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>extra_headers</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Extra HTTP headers sent on every request (legacy alias <code>extra_header</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>gateway_token</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td><code>X-Gateway-Token</code> used when retrying a gateway challenge</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="6">Keys &amp; Identity</td>
+      <td class="ov-key"><code>api_key</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>User/admin key for normal data operations</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>root_api_key</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Root key for <code>ov --sudo</code> admin commands (must match <code>server.root_api_key</code> in <code>ov.conf</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>account</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Account identity header (<code>X-OpenViking-Account</code>) for trusted deployments</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>user</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>User identity header (<code>X-OpenViking-User</code>) for trusted deployments</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>actor_peer_id</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Default Actor Peer header (<code>X-OpenViking-Actor-Peer</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>agent_id</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Legacy compatibility alias; use <code>actor_peer_id</code> and never set both</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="4">LDAP / OIDC</td>
+      <td class="ov-key"><code>auth_mode</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Optional client auth mode: <code>"api_key"</code>, <code>"ldap"</code>, <code>"oidc"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>ldap_username</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Username for LDAP authentication</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>ldap_password</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Password for LDAP authentication</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>oidc_token</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Bearer token for OIDC authentication</td>
+    </tr>
+  </tbody>
+</table>
 
 ### API Key Selection
 
@@ -86,14 +146,19 @@ Omit fields you do not need; a local server in `dev` mode usually needs only `ur
 
 ## Command Behavior
 
-| Field | Type / Values | Default | Purpose |
-|---|---|---|---|
-| `timeout` | number (seconds, `> 0`) | `60` | HTTP request timeout |
-| `output` | `"table"` / `"json"` | `"table"` | Default CLI output format; overridden by `-o table` or `-o json` |
-| `echo_command` | boolean | `true` | Print effective request parameters for commands such as `find`, `search`, and `ls` |
-| `show_progress` | boolean | `false` | Display upload progress by default |
-| `verbose` | boolean | `false` | Print upload diagnostics by default |
-| `profile` | boolean | `false` | Append `profile=1` to requests (also requires `server.profile_enabled: true`) |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>Field</th><th>Default</th><th>Purpose</th></tr>
+  </thead>
+  <tbody>
+    <tr><td class="ov-key"><code>timeout</code></td><td class="ov-def"><code>60</code> (s)</td><td>HTTP request timeout (<code>&gt; 0</code>)</td></tr>
+    <tr><td class="ov-key"><code>output</code></td><td class="ov-def"><code>"table"</code></td><td>Default CLI format (<code>"table"</code> / <code>"json"</code>), overridden by <code>-o</code></td></tr>
+    <tr><td class="ov-key"><code>echo_command</code></td><td class="ov-def"><code>true</code></td><td>Print effective request parameters for <code>find</code>, <code>search</code>, <code>ls</code>, etc.</td></tr>
+    <tr><td class="ov-key"><code>show_progress</code></td><td class="ov-def"><code>false</code></td><td>Display upload progress by default</td></tr>
+    <tr><td class="ov-key"><code>verbose</code></td><td class="ov-def"><code>false</code></td><td>Print upload diagnostics by default</td></tr>
+    <tr><td class="ov-key"><code>profile</code></td><td class="ov-def"><code>false</code></td><td>Append <code>profile=1</code> to requests (requires <code>server.profile_enabled: true</code>)</td></tr>
+  </tbody>
+</table>
 
 Command-line flags (`-o/--output`, `--profile`, `--progress`, `--no-progress`, `-v/--verbose`) override these fields for the current invocation.
 
@@ -109,12 +174,34 @@ Command-line flags (`-o/--output`, `--profile`, `--progress`, `--no-progress`, `
 }
 ```
 
-| Field | Type / Format | Default | Purpose |
-|---|---|---|---|
-| `upload.ignore_dirs` | comma-separated string / `null` | `null` | Directory names to skip during local directory uploads |
-| `upload.include` | comma-separated globs / `null` | `null` | Upload only matching files |
-| `upload.exclude` | comma-separated globs / `null` | `null` | Exclude matching files |
-| `upload.mode` | `"local"` / `"shared"` / `null` | `null` | Python HTTP SDK temporary upload backend only. The Rust `ov` CLI ignores this field; set `OPENVIKING_UPLOAD_MODE=shared` for `ov` |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>Section</th><th>Field</th><th>Default</th><th>Purpose</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="4"><code>upload</code></td>
+      <td class="ov-key"><code>ignore_dirs</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Comma-separated directory names skipped during local directory uploads</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>include</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Comma-separated globs; upload only matching files</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>exclude</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Comma-separated globs; exclude matching files</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>mode</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td><code>"local"</code> / <code>"shared"</code> (Python HTTP SDK only; Rust <code>ov</code> CLI uses <code>OPENVIKING_UPLOAD_MODE=shared</code>)</td>
+    </tr>
+  </tbody>
+</table>
 
 Local directory uploads also honor `.gitignore`. Command-line `--ignore-dirs`, `--include`, and `--exclude` flags merge additively with `ovcli.conf`.
 
@@ -195,20 +282,65 @@ Higher-layer scalars replace lower ones. Lists union across layers; a leading `"
 }
 ```
 
-| Key | Type / Values | Purpose |
-|---|---|---|
-| `peer.source` | `"git"` / `"cwd"` / `"none"` / template / template list | How the workspace peer is derived (only Git repositories get one by default) |
-| `peer.id` | string | Pin the peer explicitly; takes precedence over `peer.source` |
-| `recall.enabled` | boolean | Enable or disable recall |
-| `recall.peer_scope` | `"all"` / `"actor"` | `all` sweeps other peers with category demotion; `actor` reads only user-level memories and this workspace's peer |
-| `recall.dedup_turns` | integer (`0`–`20`) | Recent turns a recalled item is deduplicated against |
-| `recall.max_items` | integer (`1`–`50`) | Maximum recalled items |
-| `recall.score_threshold` | number (`0`–`1`) | Minimum recall score |
-| `capture.enabled` | boolean | Enable or disable session capture |
-| `capture.commit_token_threshold` | integer (`1000`–`1000000`) | Pending tokens at which the server commits the session |
-| `bypass.session_patterns` | array of globs | Sessions matching by ID or working directory skip recall and capture |
-| `usage.view` / `usage.output` | string | Codex OV-Usage footer: `summary` / `expanded` / `off`, and `auto` / `terminal` / `desktop` |
-| `labels` | object | Free-form metadata for humans; ignored by plugins |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>Section</th><th>Key</th><th>Values &amp; Purpose</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="2"><code>peer</code></td>
+      <td class="ov-key"><code>source</code></td>
+      <td><code>"git"</code> / <code>"cwd"</code> / <code>"none"</code> / template or list: how the workspace peer is derived (Git repos only by default)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>id</code></td>
+      <td>string: pin the peer explicitly; takes precedence over <code>peer.source</code></td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="5"><code>recall</code></td>
+      <td class="ov-key"><code>enabled</code></td>
+      <td>boolean: enable or disable recall</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>peer_scope</code></td>
+      <td><code>"all"</code> (sweeps other peers with category demotion) or <code>"actor"</code> (user memories and this peer only)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>dedup_turns</code></td>
+      <td>integer (<code>0</code>–<code>20</code>): recent turns a recalled item is deduplicated against</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_items</code></td>
+      <td>integer (<code>1</code>–<code>50</code>): maximum recalled items</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>score_threshold</code></td>
+      <td>number (<code>0</code>–<code>1</code>): minimum recall score</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="2"><code>capture</code></td>
+      <td class="ov-key"><code>enabled</code></td>
+      <td>boolean: enable or disable session capture</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>commit_token_threshold</code></td>
+      <td>integer (<code>1000</code>–<code>1000000</code>): pending tokens at which the server commits the session</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="3">Other</td>
+      <td class="ov-key"><code>bypass.session_patterns</code></td>
+      <td>array of globs: sessions matching by ID or working directory skip recall and capture</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>usage.view</code> / <code>output</code></td>
+      <td>Codex OV-Usage footer: <code>summary</code>/<code>expanded</code>/<code>off</code> and <code>auto</code>/<code>terminal</code>/<code>desktop</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>labels</code></td>
+      <td>object: free-form metadata for humans; ignored by plugins</td>
+    </tr>
+  </tbody>
+</table>
 
 Out-of-range numbers are clamped to the nearest bound and reported; unrecognized enum values and unknown keys are ignored.
 

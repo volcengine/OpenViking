@@ -10,61 +10,18 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
 
 ## 配置文件与位置 {#configuration-reference}
 
-嵌入网关与独立网关共用绝大部分字段，区别仅在文件位置和初始化命令。仅适用于单一形态的字段在[网关字段](#gateway-fields)的「适用于」列中标明。
+嵌入网关与独立网关共用绝大部分字段，区别仅在文件位置和初始化命令（仅适用于单一形态的字段在下方[网关字段](#gateway-fields)中标注「仅嵌入」/「仅独立」）：
 
 | | 嵌入 | 独立 |
 | --- | --- | --- |
 | 文件 | `ov.conf` 的 `gateway` 段 | `gateway.conf` 根层，无 `gateway` 外层包裹 |
 | 生成命令 | `openviking-server init` | `openviking-gateway init` |
-| 读取哪个文件 | Server 自身的 `ov.conf` | `--config` 或 `OPENVIKING_GATEWAY_CONFIG_FILE`（须指向已存在文件）；未设置时依次读取 `~/.openviking/gateway.conf` 和 `/etc/openviking/gateway.conf` 中首个存在的文件 |
-| host、port 和 workers | 跟随 Server | 由 `host`、`port`、`workers` 字段指定 |
+| 读取路径 | Server 自身的 `ov.conf` | `--config` 或 `OPENVIKING_GATEWAY_CONFIG_FILE`（须存在）；否则依次读取 `~/.openviking/gateway.conf`、`/etc/openviking/gateway.conf` |
+| 监听与进程 | 跟随 Server | 由 `host`、`port`、`workers` 字段指定 |
 
 `OPENVIKING_CONFIG_FILE` 仅用于选择 Server 的 `ov.conf`，不会影响独立网关。
 
 ## 网关字段 {#gateway-fields}
-
-| 字段 | 适用于 | 默认值 | 可选值 | 含义 |
-| --- | --- | --- | --- | --- |
-| `enabled` | 嵌入 | `false` | `true`、`false` | 在 `openviking-server` 中开启网关 |
-| `openviking_url` | 独立 | —（必填） | HTTP(S) URL | OpenViking Server 地址 |
-| `host` | 独立 | `127.0.0.1` | IP / 主机名 | 监听地址 |
-| `port` | 独立 | `1935` | `1`–`65535` | 监听端口 |
-| `workers` | 独立 | `1` | `1`–`64` | worker 进程数 |
-| `log_path` | 独立 | 空 | 文件路径 | 将应用日志以 UTC 文本格式写入轮转文件（256 MiB，保留 4 个旧文件）以替代 stderr；需 `workers: 1`，见[网关运维](../../agents/gateway/operations.md) |
-| `keep_alive_seconds` | 独立 | `75` | `> 0` | 空闲 HTTP 连接保活秒数，应大于负载均衡器的后端空闲超时 |
-| `public_url` | 两者 | 空 | 不带 `/gateway` 的 HTTP(S) URL | 客户端访问的对外地址（网关自动拼接 `/gateway`）。为空时嵌入网关沿用 `server.public_base_url`；均为空时接入指引取请求来源，MCP 文件链接需改用 `mcp_file_links: "direct"` |
-| `mcp_file_links` | 两者 | `"proxy"` | `"proxy"`、`"direct"` | MCP 上传/下载链接返回方式。`"proxy"` 改写为 `public_url` + `/gateway/uploads` 或 `/gateway/downloads`（需配 `public_url`）；`"direct"` 原样透传 OpenViking 链接（需服务端 `OPENVIKING_PUBLIC_BASE_URL` 或 `server.public_base_url` 对客户端可达） |
-| `storage_path` | 两者 | `~/.openviking/gateway` | 目录路径 | 本地 SQLite 存储目录 |
-| `storage` | 两者 | 两个后端均为 `sqlite` | 见[存储后端](#storage) | 分别选择后端并共用 Redis 连接配置 |
-| `encryption` | 独立 | 未设置（明文） | 同 `ov.conf` `encryption` 段 | 加密本地保存的数据；见[服务端配置](./server.md)与[网关运维](../../agents/gateway/operations.md)。嵌入网关沿用服务端配置 |
-| `management_api` | 两者 | `true` | `true`、`false` | 注册网关管理路由；关闭时同步移除独立网关的 OpenViking 管理代理与 Studio，保留模型路由和 `/health` |
-| `management_key` | 两者 | 空 | 至少 32 字符 | 可选网关管理密钥；见[网关运维](../../agents/gateway/operations.md) |
-| `openviking_keys` | 两者 | `false` | `true`、`false` | 允许客户端直接使用 OpenViking 用户 API Key 访问网关，沿用账号默认上下文配置和全部已启用上游 |
-| `tenancy` | 两者 | `"account"` | `"account"`、`"key"` | 按账号或按密钥隔离 OpenViking 密钥请求；`"key"` 要求 `management_api: false` |
-| `default_upstreams` | 两者 | `{}` | 稳定 ID → [上游设置](#upstream-settings) | 账号尚未存储上游时供 OpenViking 密钥使用的默认上游 |
-| `default_profile` | 两者 | 内置默认值 | [上下文配置项](#context-profile-settings) | 账号无 `default` 配置时使用；也是嵌入 `dev` 模式初始化写入的配置 |
-| `min_server_version` | 两者 | `"0.4.16"` | 版本号 | 独立网关要求的最低 OpenViking Server 版本 |
-| `session_ttl_seconds` | 两者 | `86400`（1 天） | `>= 3600` | 对话闲置过期秒数，亦决定 OpenViking 密钥记录与用户记录的有效期（密钥使用期间自动续期） |
-| `response_ttl_seconds` | 两者 | `2592000`（30 天） | `>= 60` | Responses 响应 ID 与上游映射的保留秒数 |
-| `request_log_sink` | 两者 | `"store"` | `"store"`、`"stdout"`、`"file"` | 请求日志写入存储、逐行刷新 JSON 到 stdout，或写入 `request_log_path` 轮转文件（`"file"` 要求单 worker） |
-| `request_log_path` | 两者 | 空 | 文件路径 | `request_log_sink: "file"` 的目标文件（使用 `"file"` 时必填） |
-| `request_log_rotation_interval_hours` | 两者 | `1` | `>= 1` | `"file"` 输出按小时轮转间隔（以起始 UTC 小时命名，如 `requests.jsonl.2026-01-31_13`） |
-| `request_log_backup_count` | 两者 | `168` | `>= 0` | `"file"` 输出保留的历史文件数（`0` 全部保留） |
-| `request_log_limit` | 两者 | `10000` | `>= 1` | 概览读取上限及 Redis 单账号保留条数（SQLite 不按条数裁剪；Redis 每 10,000 条基线估算约 10 MB） |
-| `snapshot_interval_seconds` | 两者 | `0` | `>= 0` | 输出本进程计数状态行的间隔秒数（`0` 关闭） |
-| `trusted_host_headers` | 两者 | `false` | `true`、`false` | 记录前置服务传入的 `X-OpenViking-Resource-Id` 与 `X-OpenViking-Request-Source`；仅在客户端无法直连网关时开启 |
-| `log_retention_days` | 两者 | `30` | `>= 1` | 存储中请求日志保留天数（stdout/file 保留由日志采集器管理） |
-| `max_body_bytes` | 两者 | `268435456`（256 MiB） | `>= 1024` | 请求体与上传大小字节上限 |
-| `upstream_timeout_seconds` | 两者 | `600` | `> 0` | 等待上游首包及后续分块的秒数；超时返回 HTTP `504 upstream_timeout` 或流末错误事件 |
-| `prepare_timeout_seconds` | 两者 | `0` | `>= 0` | 上下文准备（会话查询、召回、画像、工具）最长耗时，超时后不带记忆转发并标记 `prepare_timeout`（不计压缩摘要；`0` 不限） |
-| `summary_timeout_seconds` | 两者 | `0` | `>= 0` | 单次压缩摘要调用总超时（`0` 沿用 `upstream_timeout_seconds`） |
-| `openviking_budget_seconds` | 两者 | `0` | `>= 0` | 单请求内密钥检查、召回、画像和工具列表的共享截止时间（`0` 各调用用自身超时） |
-| `openviking_breaker_failures` | 两者 | `0` | `>= 0` | 单账号 OpenViking 调用连续无应答达到此次数后熔断（`0` 关闭） |
-| `openviking_breaker_seconds` | 两者 | `30` | `> 0` | 触发熔断后跳过 OpenViking 调用的冷却秒数，期满发一次试探调用 |
-| `health_interval_seconds` | 两者 | `60` | `>= 1` | OpenViking 健康检查间隔秒数 |
-| `openviking_auto_commit` | 两者 | `false` | `true`、`false` | 将保存对话的提交交给 OpenViking 会话自动提交（空闲提交需服务端开启 `memory.session_auto_commit.enabled: true`）。开启时，直接使用的 OpenViking 密钥记录不存密钥。见[保存对话](../../agents/gateway/studio-management.md#save-conversations) |
-| `max_inflight_requests` | 两者 | `0` | `>= 0` | 单进程并发模型请求上限，超出返回 HTTP `503 gateway_overloaded`（`0` 不限） |
-| `client_rules` | 两者 | `{}`（仅内置规则） | 见[客户端规则](#client-rules) | 在内置辅助请求、噪声文本与插件检测规则上增删条目 |
 
 尚未配置账号前直接路由 OpenViking 密钥的独立 `gateway.conf` 示例：
 
@@ -84,6 +41,210 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
   "default_profile": { "max_tokens": 2400 }
 }
 ```
+
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>分组</th><th>字段</th><th>默认值</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="8">监听与公网</td>
+      <td class="ov-key"><code>enabled</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>（仅嵌入）在 <code>openviking-server</code> 中开启网关</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>openviking_url</code></td>
+      <td class="ov-def">必填</td>
+      <td>（仅独立）OpenViking Server 的 HTTP(S) 地址</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>host</code> / <code>port</code></td>
+      <td class="ov-def"><code>127.0.0.1:1935</code></td>
+      <td>（仅独立）监听地址与端口（<code>1</code>–<code>65535</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>workers</code></td>
+      <td class="ov-def"><code>1</code></td>
+      <td>（仅独立）worker 进程数（<code>1</code>–<code>64</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>keep_alive_seconds</code></td>
+      <td class="ov-def"><code>75</code></td>
+      <td>（仅独立）空闲 HTTP 连接保活秒数（<code>&gt; 0</code>），应大于上游 LB 后端空闲超时</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>public_url</code></td>
+      <td class="ov-def">空</td>
+      <td>不带 <code>/gateway</code> 的对外地址（自动拼接）；为空时嵌入网关沿用 <code>server.public_base_url</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>mcp_file_links</code></td>
+      <td class="ov-def"><code>"proxy"</code></td>
+      <td><code>"proxy"</code> 改写到 <code>public_url/gateway/{uploads,downloads}</code>；<code>"direct"</code> 透传服务端链接</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>min_server_version</code></td>
+      <td class="ov-def"><code>"0.4.16"</code></td>
+      <td>独立网关要求的最低 OpenViking Server 版本</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="3">存储与加密</td>
+      <td class="ov-key"><code>storage_path</code></td>
+      <td class="ov-def"><code>~/.openviking/gateway</code></td>
+      <td>本地 SQLite 存储目录</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>storage</code></td>
+      <td class="ov-def">均为 <code>sqlite</code></td>
+      <td>分别选择 <code>kernel</code> / <code>management</code> 后端并共用 Redis（见下文存储后端）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>encryption</code></td>
+      <td class="ov-def">明文</td>
+      <td>（仅独立）同 <code>ov.conf</code> <code>encryption</code> 段；嵌入网关沿用服务端配置</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="6">鉴权与默认路由</td>
+      <td class="ov-key"><code>management_api</code></td>
+      <td class="ov-def"><code>true</code></td>
+      <td>注册网关管理路由；关闭时同步移除独立网关管理代理与 Studio，保留模型路由与 <code>/health</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>management_key</code></td>
+      <td class="ov-def">空</td>
+      <td>可选网关管理密钥（不少于 32 字符）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>openviking_keys</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>允许直接使用 OpenViking 用户 API Key 访问网关（沿用账号默认配置与已启用上游）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>tenancy</code></td>
+      <td class="ov-def"><code>"account"</code></td>
+      <td><code>"account"</code> 或 <code>"key"</code>；<code>"key"</code> 要求 <code>management_api: false</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>default_upstreams</code></td>
+      <td class="ov-def"><code>{}</code></td>
+      <td>账号未配置上游时供 OpenViking 密钥使用的默认上游映射（稳定 ID → 上游设置）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>default_profile</code></td>
+      <td class="ov-def">内置默认</td>
+      <td>账号无 <code>default</code> 配置时的回退上下文配置（亦用于嵌入 <code>dev</code> 模式初始化）</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="4">会话与规则</td>
+      <td class="ov-key"><code>session_ttl_seconds</code></td>
+      <td class="ov-def"><code>86400</code>（1 天）</td>
+      <td>对话、OpenViking 密钥与用户记录的闲置过期秒数（<code>&gt;= 3600</code>，使用期间自动续期）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>response_ttl_seconds</code></td>
+      <td class="ov-def"><code>2592000</code>（30 天）</td>
+      <td>Responses 响应 ID 与上游映射的保留秒数（<code>&gt;= 60</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>openviking_auto_commit</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>将保存对话提交交给 OpenViking 自动提交（空闲提交需服务端开启 <code>memory.session_auto_commit.enabled</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>client_rules</code></td>
+      <td class="ov-def"><code>{}</code></td>
+      <td>增删内置辅助请求、噪声文本与插件检测规则（见下文客户端规则）</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="8">日志与观测</td>
+      <td class="ov-key"><code>log_path</code></td>
+      <td class="ov-def">空</td>
+      <td>（仅独立）应用日志写入轮转文件（256 MiB × 4，替代 stderr；须 <code>workers: 1</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>request_log_sink</code></td>
+      <td class="ov-def"><code>"store"</code></td>
+      <td><code>"store"</code>（存储）、<code>"stdout"</code>（JSONL）或 <code>"file"</code>（轮转文件，须单 worker）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>request_log_path</code></td>
+      <td class="ov-def">空</td>
+      <td><code>request_log_sink: "file"</code> 时必填的目标文件路径</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>request_log_rotation_interval_hours</code></td>
+      <td class="ov-def"><code>1</code></td>
+      <td><code>"file"</code> 输出按小时轮转间隔（<code>&gt;= 1</code>，按起始 UTC 小时命名）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>request_log_backup_count</code></td>
+      <td class="ov-def"><code>168</code></td>
+      <td><code>"file"</code> 输出保留历史文件数（<code>0</code> 全部保留）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>request_log_limit</code></td>
+      <td class="ov-def"><code>10000</code></td>
+      <td>概览读取上限及 Redis 单账号保留条数（SQLite 不按条数裁剪；Redis 每万条约 10 MB）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>log_retention_days</code></td>
+      <td class="ov-def"><code>30</code></td>
+      <td>存储中请求日志保留天数（<code>&gt;= 1</code>；stdout/file 由采集器管理）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>snapshot_interval_seconds</code> / <code>trusted_host_headers</code></td>
+      <td class="ov-def"><code>0</code> / <code>false</code></td>
+      <td>进程计数状态行输出间隔（<code>0</code> 关闭）；记录前置服务传入的 <code>X-OpenViking-{Resource-Id,Request-Source}</code></td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="9">超时、熔断与限流</td>
+      <td class="ov-key"><code>max_body_bytes</code></td>
+      <td class="ov-def"><code>268435456</code></td>
+      <td>请求体与上传大小字节上限（256 MiB，<code>&gt;= 1024</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_inflight_requests</code></td>
+      <td class="ov-def"><code>0</code>（不限）</td>
+      <td>单进程并发模型请求上限，超出返回 HTTP <code>503 gateway_overloaded</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>upstream_timeout_seconds</code></td>
+      <td class="ov-def"><code>600</code></td>
+      <td>等待上游首包及后续分块秒数（<code>&gt; 0</code>），超时返回 <code>504 upstream_timeout</code> 或流错误</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>prepare_timeout_seconds</code></td>
+      <td class="ov-def"><code>0</code>（不限）</td>
+      <td>上下文准备最长秒数，超时后不带记忆转发并标记 <code>prepare_timeout</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>summary_timeout_seconds</code></td>
+      <td class="ov-def"><code>0</code></td>
+      <td>单次压缩摘要调用总超时（<code>0</code> 沿用 <code>upstream_timeout_seconds</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>openviking_budget_seconds</code></td>
+      <td class="ov-def"><code>0</code></td>
+      <td>单请求内鉴权、召回、画像和工具列表共享截止秒数（<code>0</code> 用各自超时）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>openviking_breaker_failures</code></td>
+      <td class="ov-def"><code>0</code>（关闭）</td>
+      <td>单账号 OpenViking 连续无应答达到此次数后熔断</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>openviking_breaker_seconds</code></td>
+      <td class="ov-def"><code>30</code></td>
+      <td>熔断后跳过 OpenViking 调用的冷却秒数（<code>&gt; 0</code>），期满发试探调用</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>health_interval_seconds</code></td>
+      <td class="ov-def"><code>60</code></td>
+      <td>OpenViking 健康检查间隔秒数（<code>&gt;= 1</code>）</td>
+    </tr>
+  </tbody>
+</table>
 
 ## 存储后端 {#storage}
 
@@ -110,9 +271,8 @@ description: 查询 OpenViking 网关的配置字段、环境变量、存储后�
 
 - `OPENVIKING_GATEWAY_STORAGE` 接受同一 `storage` 对象的 JSON 字符串。
 - `key_prefix` 默认 `"ovgw:"`，不可包含 `{`、`}`、`*`、`?`、`[`、`]`、`\`，所有键均以 `<key_prefix>v1:` 开头；不同部署请使用不同前缀。
-- `storage.redis` 复用 OpenViking 的 `RedisCacheConfig` 字段（`mode`、`endpoints`、`username`、`password_env`、旧式 `password`、`db`、`pool_size`、`connect_timeout_ms`、`command_timeout_ms`、`default_ttl_seconds`、`tls_insecure_skip_verify` 以及 Sentinel 字段 `master_name`、`sentinel_username`、`sentinel_password_env`、`sentinel_password`）。`command_timeout_ms` 默认 `5000`（`> 0`）；`default_ttl_seconds` 不控制网关数据保留期。
-- Cluster 模式设 `mode: "cluster"`、多种子节点与 `db: 0`。TLS 使用 `rediss://`，私有 CA 通过 `SSL_CERT_FILE` 指定。
-- 请为网关准备独立 Redis 实例，启用 `volatile-lru` 驱逐与 AOF；详见[网关运维](../../agents/gateway/operations.md)。
+- `storage.redis` 复用 OpenViking 的 `RedisCacheConfig` 字段（`mode`、`endpoints`、`username`、`password_env`、`db`、`pool_size`、`connect_timeout_ms`、`command_timeout_ms`、`tls_insecure_skip_verify` 与 Sentinel 字段）。`command_timeout_ms` 默认 `5000`（`> 0`）；`default_ttl_seconds` 不控制网关数据保留期。
+- Cluster 模式设 `mode: "cluster"`、多种子节点与 `db: 0`。TLS 使用 `rediss://`，私有 CA 通过 `SSL_CERT_FILE` 指定。请为网关准备独立 Redis 实例，启用 `volatile-lru` 驱逐与 AOF；详见[网关运维](../../agents/gateway/operations.md)。
 
 创建最小权限 Redis ACL 用户（Cluster 必须在**每个节点**分别执行，ACL 不自动同步）：
 
@@ -135,8 +295,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 
 - **环境变量优先于配置文件。** 非空值覆盖文件，空值视作未设置。
 - 以 `tcp://` 或 `udp://` 开头的值自动忽略，避免 Kubernetes Service 自动注入的变量（如 `OPENVIKING_GATEWAY_PORT=tcp://...`）误覆盖配置。
-- 文件中的值亦可使用 `"$VAR"` 引用环境变量。
-- `encryption` 块仅支持写在配置文件中。
+- 文件中的值亦可使用 `"$VAR"` 引用环境变量；`encryption` 块仅支持写在配置文件中。
 - 对象类字段（`client_rules`、`storage`、`default_upstreams`、`default_profile`）传入整段 JSON（如 `OPENVIKING_GATEWAY_DEFAULT_PROFILE='{"max_tokens":2400}'`）。
 
 ## 校验规则 {#validation}
@@ -187,65 +346,265 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 
 详见[网关概览](../../agents/gateway/overview.md)。
 
-| Studio 名称 | API 名称 | 默认值 | 含义 |
-| --- | --- | --- | --- |
-| 封存密钥 | `seal_secrets` | `false` | 已登记凭据及用户新输入的 token 仅以引用发给模型，客户端工具获得真值（需 Server `0.5.7+`；无法封存的请求会被拒绝；不可通过 `X-OpenViking-Context` 修改） |
-| 同时登记工具输出中的密钥 | `enroll_tool_secrets` | `false` | 同时登记工具结果与附件块中出现的新 token（需启用 `seal_secrets`；不可通过 `X-OpenViking-Context` 修改） |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>API 字段</th><th>Studio 名称</th><th>默认值</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-key"><code>seal_secrets</code></td>
+      <td>封存密钥</td>
+      <td class="ov-def"><code>false</code></td>
+      <td>已登记凭据及用户新输入 token 仅以引用发给模型，客户端工具获得真值（需 Server <code>0.5.7+</code>；无法封存时拒绝；不可经请求头覆盖）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>enroll_tool_secrets</code></td>
+      <td>同时登记工具输出中的密钥</td>
+      <td class="ov-def"><code>false</code></td>
+      <td>同时登记工具结果与附件块中的新 token（需开启 <code>seal_secrets</code>；不可经请求头覆盖）</td>
+    </tr>
+  </tbody>
+</table>
 
 ### 召回记忆 {#profile-recall}
 
-| Studio 名称 | API 名称 | 默认值 | 取值范围 | 含义 |
-| --- | --- | --- | --- | --- |
-| 召回记忆 | `recall` | `true` | boolean | 为每条新用户消息检索记忆 |
-| 会话开头提供用户画像 | `profile` | `true` | boolean | 新对话开始时注入用户画像（独立于 `recall`） |
-| 会话开头提供 soul.md | `soul` | `true` | boolean | 新对话开始时全文注入 `memories/soul.md`，不占 `profile_max_tokens`（独立于 `recall`） |
-| 开头内容预算 | `profile_max_tokens` | `4000` | `0`–`32000` | 画像和目录的独立预算（`0` 省略；目录需提供 `openviking_read` 工具） |
-| 显示召回摘要 | `show_recall` | `false` | boolean | 在回复开头展示对用户可见的召回摘要（模型不可见） |
-| 检索范围 | `context_types` | `["memory", "resource", "skill"]` | 开启召回时至少一项（Studio 校验） | 参与检索的上下文类型 |
-| 单条消息预算 | `max_tokens` | `1600` | `64`–`32000` | 单条消息最多补充的 token 数 |
-| 单个上下文窗口预算 | `session_max_tokens` | `30000` | `>= 0` | 单窗口最多补充的 token 数（压缩后重置；`0` 关闭召回） |
-| 相关度阈值 | `score_threshold` | `0.35` | `0`–`1` | 接受的最低相关度分数 |
-| 超时时间 | `recall_timeout` | `2`（秒） | `(0, 30]` | 召回最长等待时间，超时后不带记忆继续发送 |
-| 检索文本长度 | `query_max_chars` | `8000` | `3`–`32000` | 截取多少字符作为检索查询 |
-| Peer 范围 | `recall_peer_scope` | `"all"` | `"all"`、`"actor"` | `"all"` 优先当前 Peer 且可召回其他 Peer；`"actor"` 仅限用户级记忆与当前请求 Peer |
-| 分类配额 | `quotas` | `{}`（关闭） | 键：`events`、`entities`、`preferences`、`experiences`、`resources`、`skills` | 各分类最多命中条数（仅检索大于 `0` 的分类；出现未知键会导致 OpenViking 拒绝所有召回） |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>API 字段</th><th>Studio 名称</th><th>默认值</th><th>说明与范围</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-key"><code>recall</code></td>
+      <td>召回记忆</td>
+      <td class="ov-def"><code>true</code></td>
+      <td>为每条新用户消息检索记忆</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>profile</code></td>
+      <td>会话开头提供用户画像</td>
+      <td class="ov-def"><code>true</code></td>
+      <td>新对话开始时注入用户画像（独立于 <code>recall</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>soul</code></td>
+      <td>会话开头提供 soul.md</td>
+      <td class="ov-def"><code>true</code></td>
+      <td>新对话开始时全文注入 <code>memories/soul.md</code>，不占 <code>profile_max_tokens</code>（独立于 <code>recall</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>profile_max_tokens</code></td>
+      <td>开头内容预算</td>
+      <td class="ov-def"><code>4000</code></td>
+      <td>画像和目录独立预算（<code>0</code>–<code>32000</code>；<code>0</code> 省略；目录需提供 <code>openviking_read</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>show_recall</code></td>
+      <td>显示召回摘要</td>
+      <td class="ov-def"><code>false</code></td>
+      <td>在回复开头展示对用户可见的召回摘要（模型不可见）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>context_types</code></td>
+      <td>检索范围</td>
+      <td class="ov-def">全部三类</td>
+      <td><code>["memory", "resource", "skill"]</code>（开启召回时至少选一项）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_tokens</code></td>
+      <td>单条消息预算</td>
+      <td class="ov-def"><code>1600</code></td>
+      <td>单条消息最多补充的 token 数（<code>64</code>–<code>32000</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>session_max_tokens</code></td>
+      <td>单上下文窗口预算</td>
+      <td class="ov-def"><code>30000</code></td>
+      <td>单窗口最多补充 token 数（压缩后重置；<code>0</code> 关闭召回）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>score_threshold</code></td>
+      <td>相关度阈值</td>
+      <td class="ov-def"><code>0.35</code></td>
+      <td>接受的最低相关度分数（<code>0</code>–<code>1</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>recall_timeout</code></td>
+      <td>超时时间</td>
+      <td class="ov-def"><code>2s</code></td>
+      <td>召回最长等待秒数（<code>(0, 30]</code>），超时后不带记忆继续发送</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>query_max_chars</code></td>
+      <td>检索文本长度</td>
+      <td class="ov-def"><code>8000</code></td>
+      <td>截取多少字符作为检索查询（<code>3</code>–<code>32000</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>recall_peer_scope</code></td>
+      <td>Peer 范围</td>
+      <td class="ov-def"><code>"all"</code></td>
+      <td><code>"all"</code> 优先当前 Peer 且可召回其他 Peer；<code>"actor"</code> 仅限用户级记忆与当前 Peer</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>quotas</code></td>
+      <td>分类配额</td>
+      <td class="ov-def"><code>{}</code>（关闭）</td>
+      <td>键：<code>events</code>、<code>entities</code>、<code>preferences</code>、<code>experiences</code>、<code>resources</code>、<code>skills</code>（仅检索 <code>&gt; 0</code> 分类；未知键会拒绝召回）</td>
+    </tr>
+  </tbody>
+</table>
 
 ### 保存对话 {#profile-saving}
 
 开启 `openviking_auto_commit: true` 时，网关会在首次写入会话（以及配置变更后首次写入）时将这些阈值作为会话的 `auto_commit_policy` 下发给 OpenViking。
 
-| Studio 名称 | API 名称 | 默认值 | 取值范围 | 含义 |
-| --- | --- | --- | --- | --- |
-| 保存对话 | `capture` | `true` | boolean | 将已完成轮次保存到 OpenViking |
-| 空闲提交时间 | `idle_seconds` | `1800`（秒） | `>= 1`（开启 `openviking_auto_commit` 时限制在 `300`–`604800`） | 最后一轮结束后的空闲提交时长（开启 `openviking_auto_commit` 时需服务端启用 `memory.session_auto_commit.enabled: true`） |
-| 提交阈值 | `commit_tokens` | `100000` | `>= 1`（开启 `openviking_auto_commit` 时上限 `1000000`） | 达到该待提交 token 数时立即提交 |
-| 保留最近消息 | `keep_recent_messages` | `10` | `0`–`1000` | 按 token 阈值提交时保留的最近消息数 |
-| （仅 API） | `capture_memory_types` | `null`（`0.5.0+` 继承用户策略） | 记忆类型名数组，`[]` 不提取 | 从保存对话中提取的记忆类型（`cases` 和 `trajectories` 须随 `experiences` 一同列出；未知或停用类型会导致新对话报错 `openviking_http_400`） |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>API 字段</th><th>Studio 名称</th><th>默认值</th><th>说明与范围</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-key"><code>capture</code></td>
+      <td>保存对话</td>
+      <td class="ov-def"><code>true</code></td>
+      <td>将已完成轮次保存到 OpenViking</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>idle_seconds</code></td>
+      <td>空闲提交时间</td>
+      <td class="ov-def"><code>1800s</code></td>
+      <td>最后一轮结束后空闲提交秒数（<code>&gt;= 1</code>；开启自动提交时限制 <code>300</code>–<code>604800</code> 且需服务端开启 <code>memory.session_auto_commit.enabled</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>commit_tokens</code></td>
+      <td>提交阈值</td>
+      <td class="ov-def"><code>100000</code></td>
+      <td>待提交 token 阈值（<code>&gt;= 1</code>；开启自动提交时上限 <code>1000000</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>keep_recent_messages</code></td>
+      <td>保留最近消息</td>
+      <td class="ov-def"><code>10</code></td>
+      <td>按 token 阈值提交时保留的最近消息数（<code>0</code>–<code>1000</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>capture_memory_types</code></td>
+      <td>（仅 API）</td>
+      <td class="ov-def"><code>null</code></td>
+      <td><code>0.5.0+</code> 继承用户策略；<code>[]</code> 不提取（<code>cases</code>/<code>trajectories</code> 须随 <code>experiences</code> 同列；未知/停用名会报 <code>400</code>）</td>
+    </tr>
+  </tbody>
+</table>
 
 ### 长对话 {#profile-long-conversations}
 
-| Studio 名称 | API 名称 | 默认值 | 取值范围 | 含义 |
-| --- | --- | --- | --- | --- |
-| 压缩 | `compaction` | `true` | boolean | 接近上下文窗口上限时用摘要替换较早对话 |
-| 压缩时机 | `compaction_threshold` | `0.9` | `0.5`–`0.98` | 触发压缩的窗口使用比例 |
-| 摘要长度上限 | `summary_max_tokens` | `8000` | `1000`–`32000` | 单份压缩摘要的最大 token 数 |
-| 默认上下文窗口 | `context_window` | 未设置（默认按 `1000000` 计） | `>= 1024` | 上游未声明模型窗口时的回退值 |
-| Agent 自管上下文窗口 | `agent_windows` | `false` | boolean | 实验性；允许模型通过 OpenViking 工具自主开启新窗口 |
-| 软提醒时机 | `window_soft_ratio` | `0.7` | `0.3`–`0.95`（须小于 `window_hard_ratio`） | 提醒模型尽快开新窗口的比例 |
-| 硬提醒时机 | `window_hard_ratio` | `0.85` | `0.4`–`0.97` | 要求模型立即开新窗口的比例 |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>API 字段</th><th>Studio 名称</th><th>默认值</th><th>说明与范围</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-key"><code>compaction</code></td>
+      <td>压缩</td>
+      <td class="ov-def"><code>true</code></td>
+      <td>接近上下文窗口上限时用摘要替换较早对话</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>compaction_threshold</code></td>
+      <td>压缩时机</td>
+      <td class="ov-def"><code>0.9</code></td>
+      <td>触发压缩的窗口使用比例（<code>0.5</code>–<code>0.98</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>summary_max_tokens</code></td>
+      <td>摘要长度上限</td>
+      <td class="ov-def"><code>8000</code></td>
+      <td>单份压缩摘要的最大 token 数（<code>1000</code>–<code>32000</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>context_window</code></td>
+      <td>默认上下文窗口</td>
+      <td class="ov-def"><code>1000000</code></td>
+      <td>上游未声明模型窗口时的回退值（<code>&gt;= 1024</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>agent_windows</code></td>
+      <td>Agent 自管窗口</td>
+      <td class="ov-def"><code>false</code></td>
+      <td>实验性；允许模型通过 OpenViking 工具自主开启新窗口</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>window_soft_ratio</code></td>
+      <td>软提醒时机</td>
+      <td class="ov-def"><code>0.7</code></td>
+      <td>提醒模型尽快开新窗口的比例（<code>0.3</code>–<code>0.95</code>，须小于 <code>window_hard_ratio</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>window_hard_ratio</code></td>
+      <td>硬提醒时机</td>
+      <td class="ov-def"><code>0.85</code></td>
+      <td>要求模型立即开新窗口的比例（<code>0.4</code>–<code>0.97</code>）</td>
+    </tr>
+  </tbody>
+</table>
 
 ### OpenViking 工具 {#profile-tools}
 
-| Studio 名称 | API 名称 | 默认值 | 取值范围 | 含义 |
-| --- | --- | --- | --- | --- |
-| OpenViking 工具 | `gateway_tools` | `true` | boolean | 为 Chat Completions、完整历史 Responses 和 Anthropic Messages 提供 OpenViking 工具 |
-| 工具（未勾选） | `disabled_tools` | `[]` | 不含 `openviking_` 前缀的工具名 | 新对话禁用的工具列表 |
-| 显示工具调用 | `show_tool_calls` | `true` | boolean | 每次 OpenViking 工具调用附加一行提示 |
-| 每次请求工具轮数 | `tool_max_rounds` | `null`（不限） | `>= 1` | 单次请求允许的最大工具调用轮数 |
-| 单次调用超时 | `tool_timeout_seconds` | `30`（秒） | `(0, 120]` | 单次工具超时，超时向模型返回错误 |
-| 结果大小上限 | `tool_result_bytes` | `65536` | `1024`–`1048576` | 交给模型前的工具结果字节截断上限 |
-| 总时长 | `tool_total_seconds` | `null`（不限） | `> 0` | 单次请求累计工具调用时长上限 |
-| Token 预算 | `tool_total_tokens` | `null`（不限） | `>= 1024` | 单次请求工具调用与结果的估算 token 预算 |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>API 字段</th><th>Studio 名称</th><th>默认值</th><th>说明与范围</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-key"><code>gateway_tools</code></td>
+      <td>OpenViking 工具</td>
+      <td class="ov-def"><code>true</code></td>
+      <td>为 Chat Completions、完整历史 Responses 和 Anthropic Messages 提供 OpenViking 工具</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>disabled_tools</code></td>
+      <td>工具（未勾选）</td>
+      <td class="ov-def"><code>[]</code></td>
+      <td>新对话禁用的工具名列表（不含 <code>openviking_</code> 前缀）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>show_tool_calls</code></td>
+      <td>显示工具调用</td>
+      <td class="ov-def"><code>true</code></td>
+      <td>每次 OpenViking 工具调用附加一行提示</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>tool_max_rounds</code></td>
+      <td>每次请求工具轮数</td>
+      <td class="ov-def"><code>null</code>（不限）</td>
+      <td>单次请求允许的最大工具调用轮数（<code>&gt;= 1</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>tool_timeout_seconds</code></td>
+      <td>单次调用超时</td>
+      <td class="ov-def"><code>30s</code></td>
+      <td>单次工具超时（<code>(0, 120]</code>），超时向模型返回错误</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>tool_result_bytes</code></td>
+      <td>结果大小上限</td>
+      <td class="ov-def"><code>65536</code></td>
+      <td>交给模型前的工具结果字节截断上限（<code>1024</code>–<code>1048576</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>tool_total_seconds</code></td>
+      <td>总时长</td>
+      <td class="ov-def"><code>null</code>（不限）</td>
+      <td>单次请求累计工具调用时长上限（<code>&gt; 0</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>tool_total_tokens</code></td>
+      <td>Token 预算</td>
+      <td class="ov-def"><code>null</code>（不限）</td>
+      <td>单次请求工具调用与结果的估算 token 预算（<code>&gt;= 1024</code>）</td>
+    </tr>
+  </tbody>
+</table>
 
 ## 上游设置 {#upstream-settings}
 
@@ -253,41 +612,121 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 
 ### 接口 {#upstream-endpoint}
 
-| Studio 名称 | API 名称 | 默认值 | 可选值 | 含义 |
-| --- | --- | --- | --- | --- |
-| 名称 | `name` | —（必填） | string | 显示名称 |
-| 服务商 | `vendor` | `"generic"` | `ark`、`byteplus`、`openai`、`anthropic`、`deepseek`、`generic` | 服务商标识 |
-| 协议 | `protocol` | —（必填） | `anthropic`、`chat`、`responses` | 上游接口协议 |
-| Base URL | `base_url` | —（必填） | HTTP(S) URL | 服务商端点地址 |
-| 拼接协议接口路径 | `append_endpoint_path` | `true` | boolean | 自动拼接协议路径；关闭时直接请求 `base_url` |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>API 字段</th><th>Studio 名称</th><th>默认值</th><th>说明与可选值</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-key"><code>name</code></td>
+      <td>名称</td>
+      <td class="ov-def">必填</td>
+      <td>显示名称</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>vendor</code></td>
+      <td>服务商</td>
+      <td class="ov-def"><code>"generic"</code></td>
+      <td><code>ark</code>、<code>byteplus</code>、<code>openai</code>、<code>anthropic</code>、<code>deepseek</code>、<code>generic</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>protocol</code></td>
+      <td>协议</td>
+      <td class="ov-def">必填</td>
+      <td><code>anthropic</code>、<code>chat</code>、<code>responses</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>base_url</code></td>
+      <td>Base URL</td>
+      <td class="ov-def">必填</td>
+      <td>服务商 HTTP(S) 端点地址</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>append_endpoint_path</code></td>
+      <td>拼接协议接口路径</td>
+      <td class="ov-def"><code>true</code></td>
+      <td>自动拼接协议路径；关闭时直接请求 <code>base_url</code></td>
+    </tr>
+  </tbody>
+</table>
 
 ### 凭据 {#upstream-credentials}
 
-| Studio 名称 | API 名称 | 默认值 | 可选值 | 含义 |
-| --- | --- | --- | --- | --- |
-| API Key 提供方 | `auth_mode` | `"managed"` | `"managed"`、`"passthrough"` | 由网关托管密钥或透传客户端密钥 |
-| 密钥发送方式 | `key_header` | `"authorization"` | `"authorization"`、`"api-key"`、`"x-api-key"` | `base_url` 含 `{api_key}` 时忽略 |
-| API Key | `api_key` | 空 | string | 只写密钥 |
-| 额外请求头 | `headers` | `{}` | 请求头名 → 值 | 只写附加请求头 |
-| Coding Plan / 订阅密钥 | `coding_plan` | `false` | boolean | 标记为订阅套餐密钥，默认拒绝转发 |
-| 允许通过网关使用该套餐 | `allow_coding_plan` | `false` | boolean | 允许路由被标记为 Coding Plan 的密钥 |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>API 字段</th><th>Studio 名称</th><th>默认值</th><th>说明与可选值</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-key"><code>auth_mode</code></td>
+      <td>API Key 提供方</td>
+      <td class="ov-def"><code>"managed"</code></td>
+      <td><code>"managed"</code>（网关托管）或 <code>"passthrough"</code>（透传客户端密钥）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>key_header</code></td>
+      <td>密钥发送方式</td>
+      <td class="ov-def"><code>"authorization"</code></td>
+      <td><code>"authorization"</code>、<code>"api-key"</code>、<code>"x-api-key"</code>（<code>base_url</code> 含 <code>{api_key}</code> 时忽略）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>api_key</code></td>
+      <td>API Key</td>
+      <td class="ov-def">空</td>
+      <td>只写密钥</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>headers</code></td>
+      <td>额外请求头</td>
+      <td class="ov-def"><code>{}</code></td>
+      <td>只写附加请求头映射（头名 → 值）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>coding_plan</code></td>
+      <td>Coding Plan / 订阅密钥</td>
+      <td class="ov-def"><code>false</code></td>
+      <td>标记为订阅套餐密钥，默认拒绝转发</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>allow_coding_plan</code></td>
+      <td>允许通过网关使用</td>
+      <td class="ov-def"><code>false</code></td>
+      <td>允许路由被标记为 Coding Plan 的密钥</td>
+    </tr>
+  </tbody>
+</table>
 
 ### 模型 {#upstream-models}
 
-| Studio 名称 | API 名称 | 默认值 | 可选值 | 含义 |
-| --- | --- | --- | --- | --- |
-| 模型 | `models` | `[]` | string[] | 提供的模型名列表（留空表示接受任意名称） |
-| 模型别名 | `aliases` | `{}` | 客户端模型名 → 上游模型名 | 模型名称映射 |
-| 上下文窗口 | `context_windows` | `{}` | 模型名 → token 数（`>= 1024`） | 各模型上下文窗口大小 |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>API 字段</th><th>Studio 名称</th><th>默认值</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-key"><code>models</code></td>
+      <td>模型</td>
+      <td class="ov-def"><code>[]</code></td>
+      <td>提供的模型名列表（留空表示接受任意名称）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>aliases</code></td>
+      <td>模型别名</td>
+      <td class="ov-def"><code>{}</code></td>
+      <td>客户端模型名 → 上游模型名映射</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>context_windows</code></td>
+      <td>上下文窗口</td>
+      <td class="ov-def"><code>{}</code></td>
+      <td>各模型上下文窗口 token 数（<code>&gt;= 1024</code>）</td>
+    </tr>
+  </tbody>
+</table>
 
 ### 价格 {#upstream-prices}
 
 上游 API 和 `default_upstreams` 均支持。单价均为每百万 token（有限且 `>= 0`）。每个价格对象必填 `input` 与 `output`，可选 `cache_read`、`cache_write` 默认 `null`（沿用 `input`），未知字段会被拒绝。
-
-| Studio 名称 | API 名称 | 默认值 | 可选值 | 含义 |
-| --- | --- | --- | --- | --- |
-| 价格 | `prices` | `{}` | 非空模型名 → 价格对象 | 读日志时用于估算费用的单价表 |
-| 币种 | `currency` | `""` | 自由标签，最多 16 字符 | 例如 `USD`、`CNY`，不同币种不换算不合并 |
 
 ```json
 {
@@ -298,16 +737,71 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 }
 ```
 
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>API 字段</th><th>Studio 名称</th><th>默认值</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-key"><code>prices</code></td>
+      <td>价格</td>
+      <td class="ov-def"><code>{}</code></td>
+      <td>模型名 → 价格对象映射，读日志时用于估算费用</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>currency</code></td>
+      <td>币种</td>
+      <td class="ov-def"><code>""</code></td>
+      <td>自由标签（最多 16 字符，如 <code>CNY</code>、<code>USD</code>；不同币种不换算不合并）</td>
+    </tr>
+  </tbody>
+</table>
+
 ### 路由 {#upstream-routing}
 
-| Studio 名称 | API 名称 | 默认值 | 可选值 | 含义 |
-| --- | --- | --- | --- | --- |
-| 列表位置 | `priority` | `0` | integer | 数值越大新对话越优先（相同时按上游 ID 升序） |
-| 失败时切换下一上游 | `failover` | `false` | boolean | 客户端开始接收响应前遇可重试故障时，自动切换到下一上游 |
-| 启用 | `enabled` | `true` | boolean | 停用后不接收流量 |
-| 允许 OpenViking 工具 | `allow_gateway_tools` | `true` | boolean | 是否允许经此上游提供 OpenViking 工具 |
-| 补全推理内容回传 | `replay_reasoning` | `null`（跟随服务商） | `null`、`true`、`false` | `null` 时对 `ark`、`byteplus`、`deepseek` 开启，其余关闭 |
-| 最小可缓存长度 | `cache_min_tokens` | `1024` | `>= 0` | 火山方舟与 BytePlus ModelArk 触发缓存的最小 token 数 |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>API 字段</th><th>Studio 名称</th><th>默认值</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-key"><code>priority</code></td>
+      <td>列表位置</td>
+      <td class="ov-def"><code>0</code></td>
+      <td>数值越大新对话越优先（相同时按上游 ID 升序）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>failover</code></td>
+      <td>失败时切换下一上游</td>
+      <td class="ov-def"><code>false</code></td>
+      <td>客户端开始接收响应前遇可重试故障时，自动切换到下一上游</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>enabled</code></td>
+      <td>启用</td>
+      <td class="ov-def"><code>true</code></td>
+      <td>停用后不接收流量</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>allow_gateway_tools</code></td>
+      <td>允许 OpenViking 工具</td>
+      <td class="ov-def"><code>true</code></td>
+      <td>是否允许经此上游提供 OpenViking 工具</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>replay_reasoning</code></td>
+      <td>补全推理内容回传</td>
+      <td class="ov-def"><code>null</code></td>
+      <td><code>null</code> 时对 <code>ark</code>、<code>byteplus</code>、<code>deepseek</code> 开启，其余关闭</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>cache_min_tokens</code></td>
+      <td>最小可缓存长度</td>
+      <td class="ov-def"><code>1024</code></td>
+      <td>火山方舟与 BytePlus ModelArk 触发缓存的最小 token 数（<code>&gt;= 0</code>）</td>
+    </tr>
+  </tbody>
+</table>
 
 ## 相关文档 {#next-steps}
 
