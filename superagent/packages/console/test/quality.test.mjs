@@ -523,6 +523,26 @@ test('tool failures and empty results use tool status, same-input compaction req
   assert.deepEqual(hits('compactRepeat'),[6]);
 });
 
+test('OV transport and HTTP failures remain visible separately from tool timeouts', async (t) => {
+  const {db,agent} = fixture(t);
+  const add = activities(db);
+  const errors = [
+    [1,'(network): bad port'], [2,'(HTTP 503): UNAVAILABLE'], [3,'(HTTP 429)'],
+    [4,'(network): ETIMEDOUT'], [5,'(HTTP 408)'], [6,'(HTTP 400): INVALID_ARGUMENT'], [8,'(HTTP 401)'],
+  ];
+  for (const [seq,message] of errors) {
+    const info = {runtime:'pi',toolId:'t'+seq,toolName:'openviking_remember'};
+    add(seq,'agent.tool_called','RUNNING',info);
+    add(seq,'agent.tool_completed','FAILED',{...info,error:`OpenViking request failed ${message}`});
+  }
+  const hits = await check(db,agent);
+  assert.deepEqual(hits('toolUnavailable'),[3,2,1]);
+  assert.deepEqual(hits('toolTimeout'),[5,4]);
+  assert.deepEqual(hits('toolArgs'),[6]);
+  assert.deepEqual(hits('toolDenied'),[8]);
+  assert.deepEqual(hits('writeFailed'),[8,6,5,4,3,2,1]);
+});
+
 test('first response excludes daemon notices and reactions, feedback requires a direct address', async (t) => {
   const {db,agent} = fixture(t);
   db.exec(`

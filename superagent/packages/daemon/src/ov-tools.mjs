@@ -13,7 +13,7 @@
 // retries a write and maps every failure to one model-readable code without
 // echoing URLs, keys or response bodies.
 
-import { OVConnection, readOVConfig } from './ov-connection.mjs';
+import { OVConnection, OVUnavailableError, readOVConfig } from './ov-connection.mjs';
 import { OV_PREFERENCES, OWNER_DIRECTORY, directoryPerson, findPersonDirectory, topicFile } from './ov-person.mjs';
 import { readWorkspaceFile } from './workspace-file.mjs';
 
@@ -47,21 +47,18 @@ function ovError(code, message) {
 function toolError(error) {
   if (error?.code) return error;
   const status = error?.httpStatus;
+  const message = error instanceof OVUnavailableError ? error.message : 'OpenViking request failed';
   if (error?.keywordsUnavailable) {
-    return ovError('openviking_keywords_unavailable',
-      'Keyword search is unavailable on this backend or index (HTTP 400). For semantic matches use openviking_find.');
+    return ovError('openviking_keywords_unavailable', `${message} For semantic matches use openviking_find.`);
   }
-  if (status === 400 || status === 422) {
-    const reason = status === 422 ? 'request validation failed' : 'request rejected';
-    return ovError('openviking_invalid_input', `OpenViking ${reason} (HTTP ${status}${error.validation ? ', ' + error.validation : ''})`);
+  if (status === 400 || status === 422) return ovError('openviking_invalid_input', message);
+  if (status === 401) return ovError('openviking_unauthorized', message);
+  if (status === 403) return ovError('openviking_forbidden', message);
+  if (status === 404) return ovError('openviking_not_found', message);
+  if (error?.timedOut || status == null || status === 408 || status === 429 || status >= 500) {
+    return ovError('openviking_unavailable', message);
   }
-  if (status === 401) return ovError('openviking_unauthorized', 'OpenViking rejected the credentials');
-  if (status === 403) return ovError('openviking_forbidden', 'OpenViking refused this action');
-  if (status === 404) return ovError('openviking_not_found', 'Nothing is stored at that address');
-  if (status === undefined || status === null || status === 408 || status === 429 || status >= 500) {
-    return ovError('openviking_unavailable', error?.timedOut ? 'OpenViking timed out' : 'OpenViking is temporarily unavailable');
-  }
-  return ovError('openviking_failed', `OpenViking request failed (HTTP ${status})`);
+  return ovError('openviking_failed', message);
 }
 
 // A viking:// uri the way the server reads it: repeated slashes collapse, so
