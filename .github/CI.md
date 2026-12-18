@@ -49,7 +49,7 @@ job-local HOME/Cargo/Rustup directories and post-job ownership cleanup.
 Wheels retain Ubuntu 20.04/glibc 2.31. API native runtime preparation uses Ubuntu
 24.04 on both destinations so its artifact remains compatible with hosted tests.
 API, database and cuVS consumers use Ubuntu 24.04 containers on both destinations.
-Linux Full Test, API Effect Tests and CodeQL analysis also use the same image on
+Linux Full Test and API Effect Tests also use the same image on
 hosted runners. Database consumers use service-container DNS on both destinations.
 The Linux wheel execution timeout is 60 minutes and native preparation is limited
 to 45 minutes, with a 15-minute limit on system package installation. Timeouts start when execution begins, not while queued; there is
@@ -87,7 +87,7 @@ immutable digest reference printed in the workflow summary:
 | Image | Repository variable | Consumers |
 | --- | --- | --- |
 | Ubuntu 20.04 amd64 | `CI_UBUNTU20_IMAGE` | Linux x86_64 wheels on hosted and self-hosted runners |
-| Ubuntu 24.04 amd64 | `CI_UBUNTU24_IMAGE` | API native producer and Linux API/database/cuVS on hosted and eligible self-hosted runners; Full Test, API Effect Tests and CodeQL analysis on hosted runners only |
+| Ubuntu 24.04 amd64 | `CI_UBUNTU24_IMAGE` | API native producer and Linux API/database/cuVS on hosted and eligible self-hosted runners; Full Test and API Effect Tests on hosted runners only |
 
 Another reachable public
 registry can also host the image; avoid mutable `latest` tags.
