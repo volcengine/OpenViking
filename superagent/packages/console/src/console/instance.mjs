@@ -102,6 +102,14 @@ class Reader {
   constructor(db) {
     this.db = db;
     this.tables = new Map();
+    this.statements = new Map();
+  }
+
+  // Reuse repeated queries within this read only. Large quality scans can
+  // build thousands of episodes before withDatabase closes the connection.
+  statement(sql) {
+    if (!this.statements.has(sql)) this.statements.set(sql,this.db.prepare(sql));
+    return this.statements.get(sql);
   }
 
   // The daemon creates its core tables when it opens the database. Tasks,
@@ -115,11 +123,11 @@ class Reader {
   }
 
   all(sql, ...params) {
-    return this.db.prepare(sql).all(...params);
+    return this.statement(sql).all(...params);
   }
 
   get(sql, ...params) {
-    return this.db.prepare(sql).get(...params) ?? null;
+    return this.statement(sql).get(...params) ?? null;
   }
 
   meta(key) {

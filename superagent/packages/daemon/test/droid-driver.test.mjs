@@ -268,7 +268,7 @@ describe('Droid driver: the messages of a turn', () => {
       tokenUsage: { inputTokens: 15, outputTokens: 361, cacheCreationTokens: 891, cacheReadTokens: 105678, thinkingTokens: 222, factoryCredits: 543 },
     });
     assert.deepEqual(seen.filter(([name]) => name === 'usage' || name === 'ended').map(([name, value]) => (name === 'usage' ? value : name)), [
-      { inputTokens: 20641 },
+      { inputScope: 'lastCall', inputTokens: 20641, cachedInputTokens: 16987 },
       { outputTokens: 175, reasoningTokens: 0 },
       { outputTokens: 536, reasoningTokens: 222 },
       'ended',

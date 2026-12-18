@@ -112,6 +112,18 @@ test('unobserved accepted input kills connection instead of claiming success or 
   assert.equal(f.seen.some(([name]) => name === 'end'), false);
 });
 
+test('a missing cache reading invalidates the whole turn even after later measured reads', async t => {
+  const f = await fixture(t);
+  f.driver.prompt('input', f.turn);
+  await f.acknowledge();
+  for (const cacheReadTokens of [0, undefined, 3]) {
+    f.event('assistant/message', { usage: { inputTokens: 10, cacheReadTokens, outputTokens: 1 } });
+  }
+  const usages = f.seen.filter(([name]) => name === 'usage').map(([, data]) => data);
+  assert.deepEqual(usages.map(u => u.cachedInputTokens), [0, undefined, undefined]);
+  assert.deepEqual(usages.map(u => u.inputTokens), [10, 20, 33]);
+});
+
 test('root output and usage exclude child sessions and preserve structured model failures', async t => {
   const f = await fixture(t);
   f.driver.prompt('input', f.turn);

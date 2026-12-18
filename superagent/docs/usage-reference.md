@@ -506,7 +506,15 @@ Activity events persist in the same SQLite ledger and are not deleted by ordinar
 
 ### Router decision review
 
-Open **会话** to browse IM messages by connector, conversation and topic, including the Bot's replies. Select a message or its decision pill to inspect the Router's evidence, action, Worker assignment and delivery in the slide-over panel. Expand **查看 Router 决策证据** in **消息与决策** to inspect its evidence in place. The individual activity trace and task details link to the corresponding decision. The browser can save a review and export its evidence. See the [Router evaluation evidence guide](router-evaluation-evidence.md).
+Open **任务历程** from a message in **活动轨迹 → 消息与决策** or **实时事件**. In **会话**, select a message to inspect its decision, or follow the **任务历程** link to the full task. Linked assistant replies and Worker rounds lead back to their corresponding inputs. The **决策依据** view in Activity also supports downloading recorded input as JSON.
+
+On a local instance or locally opened archive, **查找消息** accepts one message number, including a request with no dispatch. Opening a message loads its saved analysis or recorded progress. Direct messages are scoped to the same conversation and sender. For groups, the Console can follow inputs from another chat when the same Worker processed them in the same round on the same connector and tenant. Remote sources show available records only.
+
+Select **分析任务** to identify goals, review each decision and check delivery against the final requirements. Configure your Ark EP ID and API key in the analysis dialog or under **系统设置 → 火山方舟**. These settings persist across reloads of the same tab. Use **清除设置** or sign out to remove them. With credentials set, clicking **分析任务** or **重新分析** starts a billable request directly. Opening a link does not call Ark.
+
+Read the outcome, issues and user feedback first. Follow a citation to compare SuperAgent decisions with messages and Worker actions, grouped by participant or by conversation and thread. Use **决策依据** to check the available inputs. **分析记录** finds saved analyses by goal or message number. Where available, **继续分析** reuses validated steps for ten minutes with the original endpoint and evidence.
+
+**质量分析** applies rules and samples unmatched messages for spot checks. It makes no model calls. Opening a lead in **任务历程** passes only its message number and dates. See the [Router evaluation evidence guide](router-evaluation-evidence.md).
 
 ### Activity, input memory and log history
 

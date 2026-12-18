@@ -177,6 +177,9 @@ export class Harness {
       result = this.store.ingest(event, command ? 'slash_command' : approval ? 'approval_reply' : filterReason,
         Date.now(), {
           journal: !handler,
+          // Keep the authenticated address even when a runtime omits, clips
+          // or reformats its input. Never persist the quote in activity metadata.
+          ...(input && event.chatId ? { address: { mention, replyToBot: replyTo?.kind === 'me' } } : {}),
           ...(verdict ? { listen: verdict.listen, listenMeta: { level: verdict.level, reasons: verdict.reasons } } : {}),
         });
     } catch (error) {
