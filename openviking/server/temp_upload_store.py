@@ -384,7 +384,7 @@ class TempUploadStore:
                 check_sizes(sizes)
             yield leases
 
-    async def shared_upload_metadata(
+    async def full_restore_upload_metadata(
         self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
     ) -> dict[str, Any]:
         """读取并校验元信息，仅供本次消费复用，不跨任务缓存。"""
@@ -402,6 +402,8 @@ class TempUploadStore:
         size = meta.get("size")
         if type(size) is not int or not 0 <= size <= self.temp_cfg.shared_max_size_bytes:
             raise InvalidArgumentError("Invalid shared upload size.")
+        if meta.get("full_restore") is not True:
+            raise PermissionDeniedError("Full restore requires dedicated admin uploads.")
         return meta
 
     async def record_pack_task(
@@ -756,14 +758,6 @@ class TempUploadStore:
             ctx.role != Role.ROOT or meta.get("user") != ctx.user.user_id
         ):
             raise PermissionDeniedError("Temporary upload has the wrong owner or role.")
-
-    async def full_restore_upload_metadata(
-        self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
-    ) -> dict[str, Any]:
-        meta = await self.shared_upload_metadata(temp_file_id, ctx, check_expiry=check_expiry)
-        if meta.get("full_restore") is not True:
-            raise PermissionDeniedError("Full restore requires dedicated admin uploads.")
-        return meta
 
     async def _cleanup_shared_uploads(
         self, ctx: RequestContext
