@@ -2999,13 +2999,16 @@ mod tests {
         }
 
         let dir = tempfile::tempdir().unwrap();
-        let (dump, archive) = (dir.path().join("dump"), dir.path().join("dump.ovpack"));
+        let dump = dir.path().join("dump");
         let part_name = "accounts/acme/data/part-0001.ovpack";
         let manifest = json!({"kind": "openviking.full-dump", "version": 2, "files": {(part_name): {"size": 12}}}).to_string();
         std::fs::create_dir_all(dump.join("accounts/acme/data")).unwrap();
+        let archive = dir.path().join("dump.ovpack");
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
         let stored = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
+            .compression_method(zip::CompressionMethod::Stored)
+            .large_file(true);
+        zip.set_zip64_comment(Some("ZIP64 regression"));
         for (name, bytes) in [("full-dump.json", manifest.as_bytes()), (part_name, b"account data")] {
             std::fs::write(dump.join(name), bytes).unwrap();
             zip.start_file(name, stored).unwrap();

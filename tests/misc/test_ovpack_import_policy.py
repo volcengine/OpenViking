@@ -7,8 +7,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import os
-import tempfile
 import zipfile
 from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
@@ -46,6 +44,9 @@ from openviking_cli.session.user_id import UserIdentifier
 from tests.server.account_store_fakes import InMemoryAGFS
 from tests.storage.test_transfer_merge_binding import binding_fs as binding_fs
 from tests.storage.test_transfer_merge_binding import indexed_fs as indexed_fs
+from tests.utils.ovpack import build_ovpack_bytes
+from tests.utils.ovpack import manifest_for_files as _manifest_for_files
+from tests.utils.ovpack import set_manifest_index as _set_manifest_index
 
 
 class FakeVikingFS:
@@ -469,14 +470,10 @@ def request_ctx() -> RequestContext:
 
 
 @pytest.fixture
-def temp_ovpack_path() -> Path:
-    fd, path = tempfile.mkstemp(suffix=".ovpack")
-    os.close(fd)
-    ovpack_path = Path(path)
-    try:
-        yield ovpack_path
-    finally:
-        ovpack_path.unlink(missing_ok=True)
+def temp_ovpack_path(tmp_path: Path) -> Path:
+    path = tmp_path / "test.ovpack"
+    path.touch()
+    return path
 
 
 def _write_ovpack(path: Path, entries: dict[str, str]) -> None:
@@ -495,66 +492,6 @@ def _content_sha256(entries: list[dict[str, object]]) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def _index_records_bytes(records: list[dict[str, object]]) -> bytes:
-    if not records:
-        return b""
-    lines = [
-        json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        for record in records
-    ]
-    return ("\n".join(lines) + "\n").encode("utf-8")
-
-
-def _set_manifest_index(
-    manifest: dict[str, object], records: list[dict[str, object]] | None = None
-) -> bytes:
-    records = records or []
-    data = _index_records_bytes(records)
-    manifest["index"] = {
-        "records": {
-            "path": "_ovpack/index_records.jsonl",
-            "count": len(records),
-            "sha256": hashlib.sha256(data).hexdigest(),
-        }
-    }
-    return data
-
-
-def _manifest_for_files(root_name: str, files: dict[str, str]) -> dict[str, object]:
-    entries: list[dict[str, object]] = [{"path": "", "kind": "directory"}]
-    content_entries: list[dict[str, object]] = []
-    for rel_path, content in sorted(files.items()):
-        data = content.encode("utf-8")
-        file_entry = {
-            "path": rel_path,
-            "kind": "file",
-            "size": len(data),
-            "sha256": hashlib.sha256(data).hexdigest(),
-        }
-        entries.append(file_entry)
-        content_entries.append(
-            {
-                "path": rel_path,
-                "size": file_entry["size"],
-                "sha256": file_entry["sha256"],
-            }
-        )
-
-    manifest: dict[str, object] = {
-        "kind": "openviking.ovpack",
-        "format_version": 3,
-        "root": {
-            "name": root_name,
-            "uri": f"viking://resources/{root_name}",
-            "scope": "resources",
-        },
-        "entries": entries,
-        "content_sha256": _content_sha256(content_entries),
-    }
-    _set_manifest_index(manifest)
-    return manifest
-
-
 def _write_ovpack_with_manifest(
     path: Path,
     root_name: str,
@@ -563,19 +500,9 @@ def _write_ovpack_with_manifest(
     manifest: dict[str, object] | None = None,
     index_records: list[dict[str, object]] | None = None,
 ) -> None:
-    manifest = manifest or _manifest_for_files(root_name, files)
-    index_data = _set_manifest_index(manifest, index_records)
-    entries = {
-        f"{root_name}/": "",
-        f"{root_name}/files/": "",
-        f"{root_name}/_ovpack/": "",
-        f"{root_name}/_ovpack/index_records.jsonl": index_data.decode("utf-8"),
-        f"{root_name}/_ovpack/manifest.json": json.dumps(manifest),
-    }
-    entries.update(
-        {f"{root_name}/files/{rel_path}": content for rel_path, content in files.items()}
+    path.write_bytes(
+        build_ovpack_bytes(root_name, files, manifest=manifest, index_records=index_records)
     )
-    _write_ovpack(path, entries)
 
 
 def _rewrite_ovpack_index(
