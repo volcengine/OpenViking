@@ -153,6 +153,7 @@ const AGENT_FIELDS = Object.freeze([
   'dshVersion',
   'dshHomeMode',
   'dshSkillRoots',
+  'dshComputerUse',
   'dwsAuthMode',
   'meetingNotes',
   'emailAccounts',
@@ -519,6 +520,13 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.dshHomeMode must be isolated or shared`);
   }
   if (dshVersion && dshHomeMode !== 'isolated') throw new Error(`${label}.dshVersion requires isolated DSH configuration`);
+  // agents[].dshComputerUse: let a DSH worker operate the desktop. It needs a
+  // macOS or Windows host and a DSH whose cua-mcp profile exists; an instance
+  // without the field keeps Computer Use off.
+  const dshComputerUse = value.dshComputerUse ?? false;
+  if (typeof dshComputerUse !== 'boolean') {
+    throw new Error(`${label}.dshComputerUse must be a boolean`);
+  }
   const dshSkillRoots = value.dshSkillRoots ?? (dshHomeMode === 'shared'
     ? ['workspace-dsh', 'project-agents', 'host-agents', 'host-dsh']
     : ['workspace-dsh', 'project-agents', 'data-dsh', 'data-agents']);
@@ -563,6 +571,7 @@ function parseAgent(value, index, ignored) {
     dshVersion,
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
+    dshComputerUse,
     dwsAuthMode,
     meetingNotes: value.meetingNotes ?? false,
     emailAccounts: Object.freeze(emailAccounts),
@@ -871,6 +880,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   if (agent.listenJudge) env.OV_SUPERAGENT_LISTEN_JUDGE_JSON = JSON.stringify(agent.listenJudge);
   else delete env.OV_SUPERAGENT_LISTEN_JUDGE_JSON;
   env.OV_SUPERAGENT_DSH_HOME_MODE = agent.dshHomeMode;
+  env.OV_SUPERAGENT_DSH_COMPUTER_USE = agent.dshComputerUse ? 'true' : 'false';
   env.OV_SUPERAGENT_DWS_AUTH_MODE = agent.dwsAuthMode;
   env.OV_SUPERAGENT_DSH_SKILL_ROOTS = JSON.stringify(agent.dshSkillRoots);
   if (agent.soulUri) env.OV_SUPERAGENT_SOUL_URI = agent.soulUri;

@@ -4,7 +4,7 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 
 ## 安装与选择
 
-- 自行安装 `dsh` `0.2.2-rc.5`，建议用 Node 24.22.3：`npm i -g @deepseek-ai/dsh@0.2.2-rc.5`。和 Claude Code、Codex 一样，`ovsa setup` 不下载 DSH。当前只接受这个版本，其他版本会在启动或握手时被拒绝。
+- 自行安装 `dsh`，建议用 Node 24.22.3：`npm i -g @deepseek-ai/dsh@0.2.2-rc.5`。和 Claude Code、Codex 一样，`ovsa setup` 不下载 DSH。二进制版本必须是 `0.2.2-rc.5`、`0.2.3-alpha.4` 或 `0.3.0-rc.2` 之一，其他版本会在启动或握手时被拒绝；控制台固定下载的仍是 `0.2.2-rc.5`。
 - setup 在 PATH 里找 `dsh`，也可以用 `DSH_BIN` 指定（manifest 的 `env` 或 shell 导出，shell 优先）。找不到或握手不通过时不能选 DSH。选好后用 `/runtime dsh` 也能切换。
 - 控制台保留一个独立的 DSH 配置 API（`/api/instances/<id>/dsh`），它会把固定版本下载到 `~/.ov-superagent/runtimes/dsh`，并在实例上写 `agents[].dshVersion`。之后再用 `ovsa setup` 保存这个实例会去掉 `dshVersion`，改用本机 dsh。
 - 每个实例使用独立的 DSH home（`<dataDir>/dsh/home`），不读 `~/.dsh` 里的路由和凭据。
@@ -35,6 +35,22 @@ ovsa dsh model --instance <实例>
 每个实例最多一个 DSH 宿主进程，router 和 worker 各自通过通道连接，使用 `ovsa-router` 和 `ovsa-worker` 两个会话 preset。排队、任务状态、重试和消息投递仍由 SuperAgent 负责。取消一个任务只关闭它自己的通道，没有连接时宿主自动退出。
 
 权限模式是 `danger-full-access`，不是 OS 沙箱：角色只限定可用工具，文件系统、外部 CLI 和模型凭据与运行账号相同。
+
+## 桌面操控（Computer Use）
+
+默认关闭。在实例的 manifest 里写 `"dshComputerUse": true` 才给 worker 开桌面操控；setup 没有这个开关，改实例时会保留手写的值，切走 DSH 时清掉。
+
+打开后，每个顶层 worker 会话会另起一个 `dsh --profile cua-mcp` 子进程，通过 MCP 暴露 `cua_get_api_reference`、`cua_run_code`、`cua_reset` 三个工具。router 和 worker 派出的子 agent 都拿不到这组工具。程序的工作目录就是该任务的 workdir。
+
+开之前先对三条：
+
+- DSH 版本必须是 `0.3.0-rc.2` 或更新，`cua-mcp` profile 从这一版才有。旧版本即使打开也不会挂上，宿主启动日志里会写 `OVSA computer use is off`。
+- 宿主必须是 macOS 14+ 或 Windows 11 x64，Linux、WSL 没有 provider。WSL 里打开也只是空转。
+- 模型要能读图。CU 每一步都是截图回来判断的，文本模型上 `cua_run_code` 拿到图也用不上。
+
+权限模型和 DSH 自己的“无人值守”一致：`DSH_CUA_CONSENT=allow`，连接期间应用访问不再逐次问人，OVSA 的宿主本来也没有可回答问题的界面。程序的文件边界跟宿主一样是 `danger-full-access`，程序工作目录是任务 workdir。也就是说，开着这个开关的实例，桌面上的应用对它没有弹窗保护；不接受这一点就不要开。
+
+DSH 在 Linux 上会给出空壳：只有 `cua_get_api_reference` 和 `cua_reset`，参考文本里写明「Computer Use is not available on this Host」。这条路径不会让会话失败，只是没有任何桌面动作。
 
 ## 技能目录
 

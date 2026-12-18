@@ -133,6 +133,34 @@ describe('the daemon reads DSH from the environment only', { concurrency: false 
     assert.throws(() => getConfig(), /unknown or repeated root/);
   });
 
+  it('carries the Computer Use choice from the manifest into the daemon', () => {
+    setEnv('OV_SUPERAGENT_DSH_COMPUTER_USE', undefined);
+    assert.equal(getConfig().dshComputerUse, false);
+    setEnv('OV_SUPERAGENT_DSH_COMPUTER_USE', 'true');
+    assert.equal(getConfig().dshComputerUse, true);
+    setEnv('OV_SUPERAGENT_DSH_COMPUTER_USE', undefined);
+    const manifest = validManifest();
+    const env = {};
+    withManifest(manifest, (manifestPath) => {
+      const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+      assert.equal(deployment.agents[0].dshComputerUse, false);
+      applyDeploymentAgentEnv(env, deployment);
+      assert.equal(env.OV_SUPERAGENT_DSH_COMPUTER_USE, 'false');
+    });
+    manifest.agents[0].dshComputerUse = true;
+    withManifest(manifest, (manifestPath) => {
+      const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+      assert.equal(deployment.agents[0].dshComputerUse, true);
+      const chosen = {};
+      applyDeploymentAgentEnv(chosen, deployment);
+      assert.equal(chosen.OV_SUPERAGENT_DSH_COMPUTER_USE, 'true');
+    });
+    manifest.agents[0].dshComputerUse = 'yes';
+    withManifest(manifest, (manifestPath) => {
+      assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /dshComputerUse must be a boolean/);
+    });
+  });
+
   it('has no DSH model seed: the route lives in DSH\'s own settings document', () => {
     // Neither variable was renamed: a stale environment setting must not
     // resurrect a second model configuration source outside DSH.

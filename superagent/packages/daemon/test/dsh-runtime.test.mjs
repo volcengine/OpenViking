@@ -10,7 +10,7 @@ import test from 'node:test';
 import { supportsFileModes } from '../src/platform/index.mjs';
 import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_PATH, DSH_DEFAULT_MODEL,
-  DSH_EFFORTS, DSH_NOT_READY_CODE, assertDshNodeVersion, assertSupportedDshVersion,
+  DSH_EFFORTS, DSH_NOT_READY_CODE, assertDshNodeVersion, assertSupportedDshVersion, dshVersionText,
   bridgeHelloSupports, isDshNotReady, retryDshNotReady,
   buildDshPatch, compareDshVersions, dshCommand, dshProfilePatchHash, dshProfilePatchPath,
   escapeDshTemplate, parseDshModel, parseDshVersion, prepareDshEnvironment, sanitizeDshEnv,
@@ -27,6 +27,9 @@ function temp(t) {
 test('DSH semver accepts prereleases and rejects out-of-range or malformed releases', () => {
   assert.equal(assertSupportedDshVersion(' 0.2.2-rc.5\n'), '0.2.2-rc.5');
   assert.equal(assertSupportedDshVersion('0.2.3-alpha.4'), '0.2.3-alpha.4');
+  // The shared host and its native presets run unchanged on 0.3.0-rc.2, which
+  // is also the first release with the cua-mcp profile Computer Use needs.
+  assert.equal(assertSupportedDshVersion('0.3.0-rc.2'), '0.3.0-rc.2');
   assert.ok(compareDshVersions('0.2.2-rc.1', '0.2.2-alpha.11') > 0);
   assert.ok(compareDshVersions('0.2.2-rc.1', '0.2.2') < 0);
   assert.ok(compareDshVersions('0.2.2-rc.10', '0.2.2-rc.2') > 0);
@@ -34,6 +37,15 @@ test('DSH semver accepts prereleases and rejects out-of-range or malformed relea
   for (const value of ['0.2.2-rc.1', '0.2.99+private', '', 'v0.2.2', '0.2', '0.3.0', '0.2.2-01', '1.0.0', '0.2.2-rc..1']) {
     assert.throws(() => assertSupportedDshVersion(value));
   }
+});
+
+test('DSH version text reads a release line for 0.2 and 0.3 launchers alike', () => {
+  // DSH Desktop's Electron launcher sometimes prints its version on stderr
+  // only; the fallback must not stay pinned to the 0.2 line.
+  assert.equal(dshVersionText('', 'dsh 0.3.0-rc.2\n'), '0.3.0-rc.2');
+  assert.equal(dshVersionText('', 'launcher 0.2.2-rc.5 (node 24.22.3)\n'), '0.2.2-rc.5');
+  assert.equal(dshVersionText('0.2.3-alpha.4\n', ''), '0.2.3-alpha.4');
+  assert.equal(dshVersionText('', 'no version here\n'), '');
 });
 
 test('DSH model parser preserves explicit provider routes', () => {

@@ -68,6 +68,8 @@ export const maxCommandLineLength = null;
 export const supportsPosixSignals = true;
 export const supportsFileModes = true;
 export const supportsShellScripts = true;
+// DSH Computer Use has native providers for macOS and Windows only.
+export const supportsComputerUse = process.platform === 'darwin';
 export const pathDelimiter = ':';
 export const loginService = process.platform === 'darwin' ? 'launchd' : 'systemd';
 export const systemEnvironmentKeys = Object.freeze([]);

@@ -77,7 +77,8 @@
       "scheduler": "legacy",
       "model": "dsh:deepseek/deepseek-chat",
       "dshHomeMode": "shared",
-      "dshSkillRoots": ["workspace-dsh", "project-agents", "host-agents", "host-dsh"]
+      "dshSkillRoots": ["workspace-dsh", "project-agents", "host-agents", "host-dsh"],
+      "dshComputerUse": false
     }
   ]
 }

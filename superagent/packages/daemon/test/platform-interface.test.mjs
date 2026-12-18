@@ -40,6 +40,12 @@ test('console and upgrade availability follow independent platform policies', ()
   }
 });
 
+test('Computer Use is a platform property: macOS and Windows have a provider, the rest do not', () => {
+  assert.equal(windows.supportsComputerUse, true);
+  assert.equal(posix.supportsComputerUse, process.platform === 'darwin');
+  assert.equal(termux.supportsComputerUse, false);
+});
+
 test('file mode enforcement is a platform property: posix enforces it, win32 does not', () => {
   assert.equal(posix.supportsFileModes, true);
   assert.equal(windows.supportsFileModes, false);
