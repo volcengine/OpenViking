@@ -899,13 +899,13 @@ async def test_reindex_global_namespace_partitions_user_and_resources(monkeypatc
 
 @pytest.mark.asyncio
 async def test_reindex_inventory_failure_is_not_retried(monkeypatch):
-    from openviking.service.reindex_executor import ReindexExecutor
+    from openviking.service.search.reindex import ReindexExecutor
 
     error = RuntimeError("rate limited")
     error.retryable = True
     inventory = AsyncMock(side_effect=error)
     sleep = AsyncMock()
-    monkeypatch.setattr("openviking.service.reindex_executor.asyncio.sleep", sleep)
+    monkeypatch.setattr("openviking.service.search.reindex.asyncio.sleep", sleep)
     executor = ReindexExecutor()
 
     with pytest.raises(RuntimeError, match="rate limited"):
