@@ -161,6 +161,7 @@ async def test_full_dump_http_boundary(monkeypatch, role):
 
 @pytest.mark.asyncio
 async def test_full_backup_task_download_and_trusted_isolation(full_runtime, monkeypatch):
+    monkeypatch.setattr(pack_tasks, "_CHUNK_SIZE", 32)
     handler, tracker, queued, vfs = (
         full_runtime.handler,
         full_runtime.tracker,
@@ -195,10 +196,16 @@ async def test_full_backup_task_download_and_trusted_isolation(full_runtime, mon
         files = (await client.get(download_path)).json()["result"]["files"]
         assert [item["path"] for item in files] == [MANIFEST, PART]
         for item in files:
-            blob = (await client.get(item["download_path"])).content
+            response = await client.get(item["download_path"])
+            assert response.status_code == 200
+            blob = response.content
             assert len(blob) == item["size"] and hashlib.sha256(blob).hexdigest() == item["sha256"]
             if item["path"] == PART:
                 assert blob == CONTENT
+            else:
+                assert response.headers["content-type"] == "application/json"
+                assert int(response.headers["content-length"]) == len(blob)
+                assert response.headers["content-disposition"].endswith(MANIFEST)
 
         assert (await client.get(task_path, headers={"X-API-Key": "wrong"})).status_code == 401
         assert (
