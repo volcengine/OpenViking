@@ -98,7 +98,7 @@ openviking-server ingest run
 openviking-server ingest status
 ```
 
-`--reset` deletes and recreates the OV session before replaying; it does not remove memories already extracted from earlier imports. Normal reruns resume from the persisted cursor and reconcile interrupted batches against the server message count. Keep the cursor database, avoid simultaneous replay processes or other writers to imported sessions, and do not reuse one cursor database for a different server or user.
+`--reset` deletes and recreates the OV session before replaying; it does not remove memories already extracted from earlier imports. Normal reruns resume from the persisted cursor and reconcile interrupted batches against the server message count. `--dry-run --reset` previews a full replay from the logical start without deleting or changing the stored cursor; a plain `--dry-run` still previews only the increment from the saved cursor. Keep the cursor database, avoid simultaneous replay processes or other writers to imported sessions, and do not reuse one cursor database for a different server or user.
 
 ## peer_id
 

@@ -90,7 +90,7 @@ class IngestOrchestrator:
                                 f"{name}/{ref.native_session_id}: pending batch reconciliation deferred"
                             )
                             continue
-                added = await self._backfill_one(name, source, ref, dry_run=dry_run)
+                added = await self._backfill_one(name, source, ref, dry_run=dry_run, reset=reset)
                 stats.sessions += 1
                 stats.messages += added
                 if not dry_run:
@@ -105,8 +105,12 @@ class IngestOrchestrator:
                 stats.errors.append(f"{name}/{ref.native_session_id}: {exc}")
         return stats
 
-    async def _backfill_one(self, name, source, ref, *, dry_run: bool) -> int:
-        cursor = self.store.get_cursor(name, ref.native_session_id, source.cursor_kind)
+    async def _backfill_one(self, name, source, ref, *, dry_run: bool, reset: bool = False) -> int:
+        cursor = (
+            Cursor.zero(source.cursor_kind)
+            if reset
+            else self.store.get_cursor(name, ref.native_session_id, source.cursor_kind)
+        )
         total = 0
         while True:
             messages, new_cursor = source.read_messages(ref, cursor, DEFAULT_READ_LIMIT)

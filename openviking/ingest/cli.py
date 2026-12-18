@@ -173,7 +173,7 @@ async def _run_backfill(harness, since, dry_run, reset) -> None:
             # No server (and no lock) needed for a read-only dry run.
             replayer = SessionReplayer(None, store, session_id_prefix=config.session_id_prefix)  # type: ignore[arg-type]
             orch = IngestOrchestrator(config, replayer)
-            results = await orch.backfill(only=only, since=since, dry_run=True)
+            results = await orch.backfill(only=only, since=since, dry_run=True, reset=reset)
         else:
             lock = _acquire_lock(config)
             client, replayer = await _make_replayer(config, store)
