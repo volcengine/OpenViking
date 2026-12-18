@@ -467,6 +467,7 @@ describe('WorkerExecutor', () => {
     });
     const first = await executor.start({ task: task({ runtime: 'claude' }), prompt: 'one', authority: 'tok' }).done;
     assert.equal(first.text, '结果在这里');
+    assert.deepEqual(first.usage, { inputTokens: 12, cachedInputTokens: 3, outputTokens: 1 });
     await executor.start({ task: task({ runtime: 'claude', native_session: task().session_id, turns: 2 }), prompt: 'two', authority: 'tok' }).done;
     const sample = { requests: 1, input: 12, cachedInput: 3, output: 1, model: 'claude-sonnet-5-5', partial: false };
     assert.deepEqual(usage, [['claude', sample], ['claude', sample]]);

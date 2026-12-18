@@ -1458,7 +1458,7 @@ export class TaskManager {
     this.tokens.set(token, task.id);
     const slot = { handle: null, reserved, startedAt: this.now() };
     this.running.set(task.id, slot);
-    this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, turn: task.turns + 1, inputs: inputs.length } });
+    this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, round: task.round ?? 1, turn: task.turns + 1, inputs: inputs.length } });
     let result;
     try {
       slot.handle = this.executor.start({
@@ -1501,7 +1501,8 @@ export class TaskManager {
     this.recordActivity('task.turn_completed', {
       summary: `${taskId} ${result.error ? `failed${final ? ' after its report' : ''}: ${result.error}` : 'turn ended'}`,
       status: result.error ? 'failed' : 'completed',
-      metadata: { task: taskId, durationMs: this.now() - slot.startedAt, ...(result.usage ?? {}) },
+      metadata: { ...(result.usage ?? {}), task: taskId, round: task.round ?? 1,
+        runtime: task.runtime, durationMs: this.now() - slot.startedAt },
     });
     // A runtime whose quota or usage limit ran out is out for every task for a
     // while (worker-settings.mjs), whether or not this turn reported first; a

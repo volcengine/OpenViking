@@ -9,6 +9,7 @@ import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
 import { terminateProcessTree } from './process-utils.mjs';
 import { agentToolEnv, agentToolServer, toolCallTimeoutMs } from './actions/api.mjs';
 import { assembleWorkerPolicy, workerPreferencesContext } from './conversation-policy.mjs';
+import { addInputUsage } from './runtime/usage.mjs';
 import { sanitizePiEnv } from './pi-runtime.mjs';
 import { sanitizeClaudeEnv } from './claude-runtime.mjs';
 import { createClaudeUsageRecorder } from './claude-usage.mjs';
@@ -334,7 +335,7 @@ const RUNTIMES = {
     },
     reader(onUsage) {
       const usage = onUsage ? createClaudeUsageRecorder(onUsage) : null;
-      const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null };
+      const state = { text: '', usage: { outputTokens: 0 }, error: null };
       return {
         state,
         close: usage?.close,
@@ -343,8 +344,7 @@ const RUNTIMES = {
           if (event.type !== 'result') return;
           if (typeof event.result === 'string') state.text = event.result.trim();
           if (event.is_error) state.error = String(event.result || event.subtype || 'claude turn failed');
-          state.usage.inputTokens += Number(event.usage?.input_tokens ?? 0);
-          state.usage.cachedInputTokens += Number(event.usage?.cache_read_input_tokens ?? 0);
+          addInputUsage(state.usage, event.usage?.input_tokens, event.usage?.cache_read_input_tokens, event.usage?.cache_creation_input_tokens);
           state.usage.outputTokens += Number(event.usage?.output_tokens ?? 0);
         },
       };
@@ -386,8 +386,7 @@ const RUNTIMES = {
       return { command: qoderCliBin(config, process.env) || config.qoderBin || process.env.QODERCLI_PATH || qoderDefaultCli(config), args, env };
     },
     reader() {
-      const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
-        error: null, nativeSession: null };
+      const state = { text: '', usage: { outputTokens: 0 }, error: null, nativeSession: null };
       let failure = null;
       let completed = false;
       return {
@@ -408,9 +407,7 @@ const RUNTIMES = {
           const error = qoderResultError(event);
           state.error = error?.message ?? null;
           failure = error ? { ...failure, ...error.failure } : null;
-          state.usage.inputTokens += Number(event.usage?.input_tokens ?? 0)
-            + Number(event.usage?.cache_read_input_tokens ?? 0) + Number(event.usage?.cache_creation_input_tokens ?? 0);
-          state.usage.cachedInputTokens += Number(event.usage?.cache_read_input_tokens ?? 0);
+          addInputUsage(state.usage, event.usage?.input_tokens, event.usage?.cache_read_input_tokens, event.usage?.cache_creation_input_tokens);
           state.usage.outputTokens += Number(event.usage?.output_tokens ?? 0);
         },
       };

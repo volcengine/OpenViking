@@ -430,7 +430,7 @@ test('Activity summary renders scheduling mode as a single read-only status chip
   assert.match(css, /\.conv-more\s*\{/);
 });
 
-test('Activity decision cards center bodyless headers without legacy .reaction offset and style unreviewed review CTA prominently', async () => {
+test('Activity decision cards center bodyless headers without legacy .reaction offset and retain task history navigation', async () => {
   const [css, js] = await Promise.all([
     readFile(new URL('../console/console.css', import.meta.url), 'utf8'),
     readFile(new URL('../console/console.js', import.meta.url), 'utf8'),
@@ -442,7 +442,7 @@ test('Activity decision cards center bodyless headers without legacy .reaction o
   // Bodyless single-line decision cards apply .is-compact to center both the answer box and bridge arrow,
   // with consistent 14px horizontal padding across tones.
   const roundViewSection = js.slice(js.indexOf('function roundView('), js.indexOf('function taskChip('));
-  assert.match(roundViewSection, /const hasAnswerBody = Boolean\(round\.tasks\.length \|\| responseStack \|\| correctionStrip\);/);
+  assert.match(roundViewSection, /const hasAnswerBody = Boolean\(round\.tasks\.length \|\| responseStack\);/);
   assert.match(roundViewSection, /const isCompactCard = !hasAnswerBody;/);
   assert.match(roundViewSection, /conv-answer-box \$\{answerTone\} \$\{isCompactCard \? 'is-compact' : ''\}/);
   assert.match(roundViewSection, /conv-row \$\{isSilentCard \? 'is-silent' : ''\} \$\{isCompactCard \? 'is-compact' : ''\}/);
@@ -452,15 +452,17 @@ test('Activity decision cards center bodyless headers without legacy .reaction o
   assert.match(css, /\.conv-answer-box\.tone-silent\s*\{[^}]*padding:\s*9px\s+14px;/);
   assert.match(css, /\.conv-answer-box\.tone-covered\s*\{[^}]*padding:\s*9px\s+14px;/);
 
-  // Unreviewed review action button uses dedicated dual-theme cobalt accent tokens while preserving verdict tones.
-  assert.match(css, /--review-btn-bg:\s*light-dark\(/);
-  assert.match(css, /--review-btn-border:\s*light-dark\(/);
-  assert.match(css, /--review-btn-text:\s*light-dark\(/);
-  assert.match(css, /--review-btn-hover-bg:\s*light-dark\(/);
-  assert.match(css, /:where\(\.page-workspace\[data-view-page="activity"\]\)\s*\.review-action-btn:not\(\.verdict-reasonable,\s*\.verdict-unreasonable,\s*\.verdict-insufficient\)\s*\{[^}]*background:\s*var\(--review-btn-bg\);[^}]*color:\s*var\(--review-btn-text\);/);
+  // Task history replaced the inline review form. Compact cards must
+  // not depend on the old form's correction strip, even on a silent turn.
+  assert.doesNotMatch(roundViewSection, /correctionStrip/);
+  assert.match(roundViewSection, /journeyLink\(round\.seq,\s*round\.at\)/);
+  assert.doesNotMatch(css, /\.review-action-btn/);
 
   // Sidebar places Background tasks directly below Activity and above Sessions.
   const html = await readFile(new URL('../console/index.html', import.meta.url), 'utf8');
+  for (const key of ['router-review','task-history','quality']) {
+    assert.equal(html.split('data-page="' + key + '"').length, 2);
+  }
   const idxActivity = html.indexOf('data-page="activity"');
   const idxTasks = html.indexOf('data-page="tasks"');
   const idxSessions = html.indexOf('data-page="router-review"');

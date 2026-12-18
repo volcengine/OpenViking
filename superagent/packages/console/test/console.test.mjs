@@ -150,7 +150,7 @@ const HEALTHY = (request, response) => {
 };
 
 // `service`: given the console's env and its temporary root, the service the API uses.
-async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined, apiKey = undefined, setup = undefined, service = undefined, jobs = null } = {}) {
+async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined, apiKey = undefined, setup = undefined, service = undefined, jobs = null, readOnly = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-'));
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(dataDir);
@@ -171,7 +171,7 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   const before = fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs;
   const env = { OV_SUPERAGENT_CONFIG: manifest, HOME: root };
   const server = await createConsoleServer({ port: 0, env, host: '127.0.0.1', ...(apiKey ? { apiKey } : {}),
-    jobs, ...(fetchImpl ? { fetchImpl } : {}), ...(setup ? { setup } : {}), ...(service ? { service: service(env, root) } : {}),
+    jobs, readOnly, ...(fetchImpl ? { fetchImpl } : {}), ...(setup ? { setup } : {}), ...(service ? { service: service(env, root) } : {}),
     larkReader: createLarkReader({ env, runner: larkRunner ?? (async () => ({ code: 1, stdout: '' })) }) });
   const get = async (route, headers = {}) => {
     const response = await fetch(`${server.url.replace(/\/$/, '')}${route}`, { headers });
@@ -190,6 +190,18 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
+
+test('a read-only console serves history and disables actions even with an API key', async () => {
+  await withConsole(async ({ get, post }) => {
+    const headers = { authorization: 'Bearer snapshot-key' };
+    assert.equal((await get('/api/instances/alpha/conversation', headers)).status, 200);
+    assert.equal((await get('/api/instances/alpha/tasks', headers)).body.writable, false);
+    assert.deepEqual(await post('/api/instances/alpha/dsh'), {
+      status: 405, body: { error: 'method_not_allowed' },
+    });
+    assert.equal((await post('/api/setup/sessions')).status, 405);
+  }, { apiKey: 'snapshot-key', readOnly: true });
+});
 
 test('the overview reads usage alongside Router settings and prefers the live Router model', async () => {
   let liveRouter = null;
@@ -1789,14 +1801,5 @@ test('console exposes latest roundOpenedAt on tasks list and detail for duration
     assert.equal(list.tasks.find((item) => item.id === 't2').roundOpenedAt, null);
     const { body: detail } = await get('/api/instances/alpha/tasks/t1');
     assert.equal(detail.roundOpenedAt, NOW - 15_000);
-  });
-});
-
-test('console conversation rounds expose connector eventId for review correlation', async () => {
-  await withConsole(async ({ get }) => {
-    const { body: conversation } = await get('/api/instances/alpha/conversation');
-    const bySeq = new Map(conversation.rounds.map((item) => [item.seq, item]));
-    assert.equal(bySeq.get(7)?.eventId, 'e7');
-    assert.equal(bySeq.get(9)?.eventId, 'e9');
   });
 });
