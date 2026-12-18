@@ -16,6 +16,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Optional
 
+from openviking.concurrency import FILE_TASK_CONCURRENCY, bounded_map
 from openviking.core.namespace import (
     content_owner_context_for_uri,
     context_type_for_uri,
@@ -121,17 +122,20 @@ from openviking_cli.utils.uri import VikingURI
 logger = get_logger(__name__)
 
 OPTIONAL_ABSTRACT_OVERVIEW_FILES = frozenset({".abstract.md", ".overview.md"})
+_SIDECAR_LEVEL_BY_NAME = {".abstract.md": 0, ".overview.md": 1}
 _VECTORIZE_CONCURRENCY = 32
+_EXPORT_PREFETCH_BATCH_FILES = 32
+_EXPORT_PREFETCH_BATCH_BYTES = 16 * 1024 * 1024
 
 
 async def _entry_index_records(
-    viking_fs,
     vector_store,
     root_uri: str,
     entry: dict[str, Any],
     ctx: RequestContext,
     *,
     include_vectors: bool,
+    directory_texts: dict[int, str] | None,
     acl_snapshot: BackupAclSnapshot | None,
 ) -> list[dict[str, Any]]:
     uri = entry.get("uri") or join_uri(root_uri, entry["rel_path"])
@@ -143,12 +147,12 @@ async def _entry_index_records(
         await acl_snapshot.capture(entry, records)
 
     return await index_records_for_uri(
-        viking_fs,
         vector_store,
         uri,
         is_dir=bool(entry.get("isDir")),
         ctx=ctx,
         include_vectors=include_vectors,
+        directory_texts=directory_texts,
         on_records=(
             capture
             if acl_snapshot is not None and acl_snapshot.enabled and is_acl_uri(uri)
@@ -272,66 +276,138 @@ async def _iter_tree_entries(
     prefix_rel: str = "",
     exclude_watch_control: bool = False,
 ) -> AsyncIterator[dict[str, Any]]:
-    """Iteratively traverse a VikingFS subtree in 3-level sorted tree batches."""
-    stack: list[tuple[str, str]] = [(root_uri, prefix_rel)]
-    while stack:
-        current_uri, current_prefix = stack.pop()
-        batch = await viking_fs.tree(
-            current_uri,
-            show_all_hidden=True,
-            node_limit=None,
-            level_limit=OVPACK_TREE_LEVEL_LIMIT,
-            sort_by="name",
-            ctx=ctx,
-        )
-        if not batch:
+    """Traverse a VikingFS subtree in 3-level sorted pre-order tree batches."""
+    batch = await viking_fs.tree(
+        root_uri,
+        show_all_hidden=True,
+        node_limit=None,
+        level_limit=OVPACK_TREE_LEVEL_LIMIT,
+        sort_by="name",
+        ctx=ctx,
+    )
+    if not batch:
+        return
+    parent_rels = {
+        rel.rsplit("/", 1)[0] for raw in batch if "/" in (rel := str(raw.get("rel_path") or ""))
+    }
+    for raw in batch:
+        local_rel = str(raw.get("rel_path") or "")
+        if not local_rel:
             continue
+        validate_ovpack_user_rel_path(local_rel, operation="export")
+        if is_excluded_rel_path(local_rel):
+            continue
+        full_rel = f"{prefix_rel}/{local_rel}" if prefix_rel else local_rel
+        entry_uri = raw.get("uri") or join_uri(root_uri, local_rel)
+        if exclude_watch_control and is_watch_task_control_uri(entry_uri):
+            continue
+        entry = {**raw, "rel_path": full_rel, "uri": entry_uri}
+        yield entry
+        if (
+            entry.get("isDir")
+            and local_rel.count("/") + 1 >= OVPACK_TREE_LEVEL_LIMIT
+            and local_rel not in parent_rels
+        ):
+            async for child in _iter_tree_entries(
+                viking_fs,
+                entry_uri,
+                ctx,
+                prefix_rel=full_rel,
+                exclude_watch_control=exclude_watch_control,
+            ):
+                yield child
 
-        parent_rels: set[str] = set()
-        for raw in batch:
-            rel = str(raw.get("rel_path") or "")
-            if "/" in rel:
-                parent_rels.add(rel.rsplit("/", 1)[0])
 
-        frontier: list[tuple[str, str]] = []
-        for raw in batch:
-            local_rel = str(raw.get("rel_path") or "")
-            if not local_rel:
-                continue
-            validate_ovpack_user_rel_path(local_rel, operation="export")
-            if is_excluded_rel_path(local_rel):
-                continue
+async def _iter_prefetch_windows(
+    entries: list[dict[str, Any]] | AsyncIterator[dict[str, Any]],
+) -> AsyncIterator[list[dict[str, Any]]]:
+    async def _source() -> AsyncIterator[dict[str, Any]]:
+        if isinstance(entries, list):
+            for item in entries:
+                yield item
+        else:
+            async for item in entries:
+                yield item
 
-            full_rel = f"{current_prefix}/{local_rel}" if current_prefix else local_rel
-            entry_uri = raw.get("uri") or join_uri(current_uri, local_rel)
-            if exclude_watch_control and is_watch_task_control_uri(entry_uri):
-                continue
+    window: list[dict[str, Any]] = []
+    file_count = 0
+    byte_count = 0
+    async for entry in _source():
+        is_file = not entry.get("isDir")
+        raw_size = entry.get("size") if is_file else 0
+        hint = (
+            raw_size
+            if isinstance(raw_size, int) and not isinstance(raw_size, bool) and raw_size > 0
+            else 0
+        )
+        if (
+            window
+            and is_file
+            and not _is_optional_abstract_overview(entry)
+            and (
+                file_count >= _EXPORT_PREFETCH_BATCH_FILES
+                or (file_count > 0 and byte_count + hint > _EXPORT_PREFETCH_BATCH_BYTES)
+            )
+        ):
+            yield window
+            window = []
+            file_count = 0
+            byte_count = 0
+        window.append(entry)
+        if is_file:
+            file_count += 1
+            byte_count += hint
+    if window:
+        yield window
 
-            entry = dict(raw)
-            entry["rel_path"] = full_rel
-            entry["uri"] = entry_uri
 
+async def _read_window_files(
+    viking_fs,
+    root_uri: str,
+    window: list[dict[str, Any]],
+    ctx: RequestContext,
+    mount_records: dict[str, LiveContextMountRecord] | None,
+) -> tuple[dict[str, bytes | None], dict[str, dict[int, str]]]:
+    """Concurrently read all files in a window and extract sidecar texts for directory indexes."""
+    to_read = [
+        (entry, entry.get("uri") or join_uri(root_uri, entry["rel_path"]))
+        for entry in window
+        if entry.get("rel_path") and not entry.get("isDir")
+    ]
+    if not to_read:
+        return {}, {}
+
+    async def _read_one(item: tuple[dict[str, Any], str]) -> tuple[str, bytes | None]:
+        entry, entry_uri = item
+        try:
+            return entry_uri, await viking_fs.read_file_bytes(entry_uri, ctx=ctx)
+        except (NotFoundError, FileNotFoundError):
             if _is_optional_abstract_overview(entry):
-                try:
-                    exists = await viking_fs.exists(entry_uri, ctx=ctx)
-                except Exception:
-                    exists = False
-                if not exists:
-                    logger.info(
-                        "Skipping missing abstract overview: %s",
-                        safe_uri_for_log(str(entry_uri)),
-                    )
-                    continue
+                logger.info(
+                    "Skipping missing abstract overview: %s", safe_uri_for_log(str(entry_uri))
+                )
+                return entry_uri, None
+            if mount_records and entry_uri in mount_records:
+                return entry_uri, None
+            raise
+        except Exception as exc:
+            logger.debug(
+                "Failed to export file %s: %s",
+                safe_uri_for_log(str(entry_uri)),
+                type(exc).__name__,
+            )
+            raise
 
-            yield entry
-
-            if entry.get("isDir"):
-                local_depth = local_rel.count("/") + 1
-                if local_depth >= OVPACK_TREE_LEVEL_LIMIT and local_rel not in parent_rels:
-                    frontier.append((entry_uri, full_rel))
-
-        for item in reversed(frontier):
-            stack.append(item)
+    window_bytes = dict(await bounded_map(to_read, _read_one, concurrency=FILE_TASK_CONCURRENCY))
+    dir_texts: dict[str, dict[int, str]] = {}
+    for entry, entry_uri in to_read:
+        level = _SIDECAR_LEVEL_BY_NAME.get(leaf_name(entry["rel_path"]))
+        data = window_bytes.get(entry_uri) if level is not None else None
+        if data:
+            text = data.decode("utf-8", errors="replace")
+            if text:
+                dir_texts.setdefault(entry_uri.rsplit("/", 1)[0], {})[level] = text
+    return window_bytes, dir_texts
 
 
 async def _iter_backup_entries(
@@ -452,6 +528,7 @@ class _PartArchiveBuilder:
         self.content_bytes = 0
         self.payload_bytes = 0
         self.consistency_entries: list[dict[str, Any]] = []
+        self.directory_texts: dict[str, dict[int, str]] = {}
 
         self._index_writer = StreamingIndexWriter(work_dir)
         self._zf = zipfile.ZipFile(self.archive_path, "w", zipfile.ZIP_DEFLATED, allowZip64=True)
@@ -752,54 +829,66 @@ async def _write_single_archive(
             mount_records=mount_records,
         )
         try:
-            if root_uri != "viking://" and not is_session_uri(root_uri):
-                root_records = await index_records_for_uri(
-                    viking_fs,
-                    vector_store,
-                    root_uri,
-                    is_dir=True,
-                    ctx=ctx,
-                    include_vectors=include_vectors,
-                )
-                builder.append_root_index(root_records)
-
+            include_root = root_uri != "viking://" and not is_session_uri(root_uri)
             actual_bytes = 0
-            for entry in entries:
-                rel_path = entry["rel_path"]
-                if not rel_path:
-                    continue
-                is_dir = bool(entry.get("isDir"))
-                entry_uri = entry.get("uri") or join_uri(root_uri, rel_path)
-                records = await _entry_index_records(
-                    viking_fs,
-                    vector_store,
-                    root_uri,
-                    entry,
-                    ctx,
-                    include_vectors=include_vectors,
-                    acl_snapshot=acl_snapshot,
+            windows = _iter_prefetch_windows(entries)
+            window: list[dict[str, Any]] | None = await anext(windows, [])
+            while window is not None:
+                window_bytes, dir_texts = await _read_window_files(
+                    viking_fs, root_uri, window, ctx, mount_records
                 )
-                if is_dir:
-                    builder.add_directory(entry, records)
-                else:
-                    try:
-                        data = await viking_fs.read_file_bytes(entry_uri, ctx=ctx)
-                    except (NotFoundError, FileNotFoundError):
-                        if mount_records and entry_uri in mount_records:
-                            continue
-                        raise
-                    except Exception as exc:
-                        logger.debug(
-                            "Failed to export file %s: %s",
-                            safe_uri_for_log(str(entry_uri)),
-                            type(exc).__name__,
+                if include_root:
+                    root_records = await index_records_for_uri(
+                        vector_store,
+                        root_uri,
+                        is_dir=True,
+                        ctx=ctx,
+                        include_vectors=include_vectors,
+                        directory_texts=dir_texts.get(root_uri, {}),
+                    )
+                    builder.append_root_index(root_records)
+                    include_root = False
+
+                for entry in window:
+                    rel_path = entry["rel_path"]
+                    if not rel_path:
+                        continue
+                    is_dir = bool(entry.get("isDir"))
+                    entry_uri = entry.get("uri") or join_uri(root_uri, rel_path)
+                    if is_dir:
+                        records = await _entry_index_records(
+                            vector_store,
+                            root_uri,
+                            entry,
+                            ctx,
+                            include_vectors=include_vectors,
+                            directory_texts=dir_texts.get(entry_uri, {}),
+                            acl_snapshot=acl_snapshot,
                         )
-                        raise
-                    actual_bytes += len(data)
-                    if max_single_file_bytes is not None and actual_bytes > max_single_file_bytes:
-                        _raise_single_file_limit_exceeded(actual_bytes, max_single_file_bytes)
-                    builder.add_file(entry, data, records)
-                    del data
+                        builder.add_directory(entry, records)
+                    else:
+                        data = window_bytes.pop(entry_uri, None)
+                        if data is None:
+                            continue
+                        records = await _entry_index_records(
+                            vector_store,
+                            root_uri,
+                            entry,
+                            ctx,
+                            include_vectors=include_vectors,
+                            directory_texts=None,
+                            acl_snapshot=acl_snapshot,
+                        )
+                        actual_bytes += len(data)
+                        if (
+                            max_single_file_bytes is not None
+                            and actual_bytes > max_single_file_bytes
+                        ):
+                            _raise_single_file_limit_exceeded(actual_bytes, max_single_file_bytes)
+                        builder.add_file(entry, data, records)
+                        del data
+
+                window = await anext(windows, None)
 
             if acl_snapshot is not None:
                 await acl_snapshot.attach(builder.manifest)
@@ -1106,6 +1195,7 @@ async def _write_bundle_parts(
                     builder.consistency_entries,
                     ctx,
                     include_root=(index == 1 and root_uri != "viking://"),
+                    directory_texts=builder.directory_texts,
                 )
                 if not report.ok:
                     raise InvalidArgumentError(
@@ -1156,85 +1246,77 @@ async def _write_bundle_parts(
             temp_dir.cleanup()
 
     current_temp_dir, current_builder, current_part_path = open_part(part_index)
+    include_root = root_uri != "viking://" and not is_session_uri(root_uri)
     try:
-        if root_uri != "viking://" and not is_session_uri(root_uri):
-            root_records = await index_records_for_uri(
-                viking_fs,
-                vector_store,
-                root_uri,
-                is_dir=True,
-                ctx=ctx,
-                include_vectors=include_vectors,
+        windows = _iter_prefetch_windows(entry_stream)
+        window: list[dict[str, Any]] | None = await anext(windows, [])
+        while window is not None:
+            window_bytes, dir_texts = await _read_window_files(
+                viking_fs, root_uri, window, ctx, mount_records
             )
-            current_builder.append_root_index(root_records)
+            if include_root:
+                root_texts = dir_texts.get(root_uri, {})
+                if include_vectors and root_texts:
+                    current_builder.directory_texts[root_uri] = root_texts
+                root_records = await index_records_for_uri(
+                    vector_store,
+                    root_uri,
+                    is_dir=True,
+                    ctx=ctx,
+                    include_vectors=include_vectors,
+                    directory_texts=root_texts,
+                )
+                current_builder.append_root_index(root_records)
+                include_root = False
 
-        async for entry in entry_stream:
-            rel_path = entry["rel_path"]
-            if not rel_path:
-                continue
-            is_dir = bool(entry.get("isDir"))
-            entry_uri = entry.get("uri") or join_uri(root_uri, rel_path)
+            for entry in window:
+                rel_path = entry["rel_path"]
+                if not rel_path:
+                    continue
+                is_dir = bool(entry.get("isDir"))
+                entry_uri = entry.get("uri") or join_uri(root_uri, rel_path)
 
-            if not is_dir:
-                hint_size = entry.get("size")
-                if (
-                    isinstance(hint_size, int)
-                    and not isinstance(hint_size, bool)
-                    and hint_size > 0
-                    and current_builder.file_count > 0
-                    and current_builder.payload_bytes + hint_size > part_limit
-                ):
-                    await seal_part(
-                        part_index, current_temp_dir, current_builder, current_part_path
-                    )
-                    part_index += 1
-                    current_temp_dir, current_builder, current_part_path = open_part(part_index)
-
-                try:
-                    data = await viking_fs.read_file_bytes(entry_uri, ctx=ctx)
-                except (NotFoundError, FileNotFoundError):
-                    if mount_records and entry_uri in mount_records:
+                if not is_dir:
+                    data = window_bytes.pop(entry_uri, None)
+                    if data is None:
                         continue
-                    raise
-                except Exception as exc:
-                    logger.debug(
-                        "Failed to export file %s: %s",
-                        safe_uri_for_log(str(entry_uri)),
-                        type(exc).__name__,
-                    )
-                    raise
-                if (
-                    current_builder.file_count > 0
-                    and current_builder.payload_bytes + len(data) > part_limit
-                ):
-                    await seal_part(
-                        part_index, current_temp_dir, current_builder, current_part_path
-                    )
-                    part_index += 1
-                    current_temp_dir, current_builder, current_part_path = open_part(part_index)
+                    if (
+                        current_builder.file_count > 0
+                        and current_builder.payload_bytes + len(data) > part_limit
+                    ):
+                        await seal_part(
+                            part_index, current_temp_dir, current_builder, current_part_path
+                        )
+                        part_index += 1
+                        current_temp_dir, current_builder, current_part_path = open_part(part_index)
 
-                records = await _entry_index_records(
-                    viking_fs,
-                    vector_store,
-                    root_uri,
-                    entry,
-                    ctx,
-                    include_vectors=include_vectors,
-                    acl_snapshot=acl_snapshot,
-                )
-                current_builder.add_file(entry, data, records)
-                del data
-            else:
-                records = await _entry_index_records(
-                    viking_fs,
-                    vector_store,
-                    root_uri,
-                    entry,
-                    ctx,
-                    include_vectors=include_vectors,
-                    acl_snapshot=acl_snapshot,
-                )
-                current_builder.add_directory(entry, records)
+                    records = await _entry_index_records(
+                        vector_store,
+                        root_uri,
+                        entry,
+                        ctx,
+                        include_vectors=include_vectors,
+                        directory_texts=None,
+                        acl_snapshot=acl_snapshot,
+                    )
+                    current_builder.add_file(entry, data, records)
+                    del data
+                else:
+                    entry_texts = dir_texts.get(entry_uri, {})
+                    if include_vectors and entry_texts:
+                        current_builder.directory_texts[entry_uri] = entry_texts
+                    records = await _entry_index_records(
+                        vector_store,
+                        root_uri,
+                        entry,
+                        ctx,
+                        include_vectors=include_vectors,
+                        directory_texts=entry_texts,
+                        acl_snapshot=acl_snapshot,
+                    )
+                    current_builder.add_directory(entry, records)
+
+            window = await anext(windows, None)
 
         await seal_part(part_index, current_temp_dir, current_builder, current_part_path)
     except BaseException:

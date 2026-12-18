@@ -101,16 +101,6 @@ def is_index_source_uri(uri: str, *, is_directory: bool) -> bool:
     return parts[2:] != ["memories", SOUL_FILENAME] and not is_user_global_policy_uri(uri)
 
 
-async def _read_text_if_exists(viking_fs, uri: str, ctx: RequestContext) -> str:
-    try:
-        if not await viking_fs.exists(uri, ctx=ctx):
-            return ""
-        content = await viking_fs.read_file(uri, ctx=ctx)
-        return content.decode("utf-8") if isinstance(content, bytes) else str(content)
-    except Exception:
-        return ""
-
-
 async def build_index_expectations(
     viking_fs,
     root_uri: str,
@@ -118,9 +108,28 @@ async def build_index_expectations(
     ctx: RequestContext,
     *,
     include_root: bool = True,
+    directory_texts: dict[str, dict[int, str]] | None = None,
 ) -> tuple[IndexExpectation, ...]:
     """Build the index records expected from current filesystem content."""
+    del viking_fs, ctx
     expectations: list[IndexExpectation] = []
+    nonempty_sidecars: set[str] = set()
+    if directory_texts is None:
+        for entry in entries:
+            if entry.get("isDir"):
+                continue
+            size = entry.get("size")
+            if isinstance(size, int) and not isinstance(size, bool) and size == 0:
+                continue
+            rel_path = str(entry.get("rel_path") or "")
+            name = str(entry.get("name") or rel_path.rstrip("/").rsplit("/", 1)[-1])
+            if name not in {".abstract.md", ".overview.md"}:
+                continue
+            entry_uri = entry.get("uri")
+            if not isinstance(entry_uri, str) or not entry_uri:
+                entry_uri = VikingURI(root_uri).join(rel_path).uri
+            nonempty_sidecars.add(entry_uri)
+
     root_entry = {"uri": root_uri, "isDir": True}
     source_entries = chain((root_entry,), entries) if include_root else entries
     for entry in source_entries:
@@ -141,7 +150,12 @@ async def build_index_expectations(
             if parts[0] == "user" and parts[2:3] == ["memories"]:
                 continue
             for level, filename in ((0, ".abstract.md"), (1, ".overview.md")):
-                if await _read_text_if_exists(viking_fs, f"{uri}/{filename}", ctx):
+                has_text = (
+                    bool(directory_texts.get(uri, {}).get(level))
+                    if directory_texts is not None
+                    else f"{uri}/{filename}" in nonempty_sidecars
+                )
+                if has_text:
                     expectations.append(IndexExpectation(uri=uri, rel_path=rel_path, level=level))
             continue
 
@@ -196,10 +210,16 @@ async def check_index_consistency(
     ctx: RequestContext,
     *,
     include_root: bool = True,
+    directory_texts: dict[str, dict[int, str]] | None = None,
 ) -> IndexConsistencyReport:
     """Check that filesystem content has the expected vector index records."""
     expectations = await build_index_expectations(
-        viking_fs, root_uri, entries, ctx, include_root=include_root
+        viking_fs,
+        root_uri,
+        entries,
+        ctx,
+        include_root=include_root,
+        directory_texts=directory_texts,
     )
     missing_records: list[IndexExpectation] = []
 

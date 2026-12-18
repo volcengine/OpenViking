@@ -100,6 +100,9 @@ class FakeExportVikingFS:
             "viking://resources/demo/.abstract.md": "root abstract",
             "viking://resources/demo/.overview.md": "root overview",
         }
+        self.exists_calls: list[str] = []
+        self.read_file_calls: list[str] = []
+        self.read_file_bytes_calls: list[str] = []
 
     async def tree(
         self,
@@ -117,6 +120,12 @@ class FakeExportVikingFS:
         assert sort_by == "name"
         return [
             {
+                "rel_path": ".abstract.md",
+                "uri": "viking://resources/demo/.abstract.md",
+                "isDir": False,
+                "size": 13,
+            },
+            {
                 "rel_path": ".overview.md",
                 "uri": "viking://resources/demo/.overview.md",
                 "isDir": False,
@@ -131,15 +140,22 @@ class FakeExportVikingFS:
         ]
 
     async def exists(self, uri: str, ctx=None):
+        self.exists_calls.append(uri)
         return uri in self.text_files
 
     async def read_file(self, uri: str, ctx=None):
+        self.read_file_calls.append(uri)
+        if uri not in self.text_files:
+            raise FileNotFoundError(uri)
         return self.text_files[uri]
 
     async def read_file_bytes(self, uri: str, ctx=None):
+        self.read_file_bytes_calls.append(uri)
         if uri in self.text_files:
             return self.text_files[uri].encode("utf-8")
-        return self.binary_files[uri]
+        if uri in self.binary_files:
+            return self.binary_files[uri]
+        raise FileNotFoundError(uri)
 
 
 class OverviewOnlyExportVikingFS(FakeExportVikingFS):
@@ -148,6 +164,13 @@ class OverviewOnlyExportVikingFS(FakeExportVikingFS):
         self.text_files = {
             "viking://resources/demo/.overview.md": "root overview",
         }
+
+    async def tree(self, uri: str, **kwargs):
+        return [
+            entry
+            for entry in await super().tree(uri, **kwargs)
+            if entry["rel_path"] != ".abstract.md"
+        ]
 
 
 class MissingSidecarExportVikingFS(FakeExportVikingFS):
@@ -305,6 +328,8 @@ class FakeBackupVikingFS:
         raise FileNotFoundError(uri)
 
     async def read_file_bytes(self, uri: str, ctx=None):
+        if uri not in self.binary_files:
+            raise FileNotFoundError(uri)
         return self.binary_files[uri]
 
 
@@ -644,13 +669,21 @@ async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
     tmp_path: Path,
 ):
     vector_store = FakeVectorStore()
+    export_fs = FakeExportVikingFS()
     await export_ovpack(
-        FakeExportVikingFS(),
+        export_fs,
         "viking://resources/demo",
         str(temp_ovpack_path),
         ctx=request_ctx,
         vector_store=vector_store,
     )
+    assert export_fs.exists_calls == []
+    assert export_fs.read_file_calls == []
+    assert sorted(export_fs.read_file_bytes_calls) == [
+        "viking://resources/demo/.abstract.md",
+        "viking://resources/demo/.overview.md",
+        "viking://resources/demo/notes.txt",
+    ]
 
     with zipfile.ZipFile(temp_ovpack_path, "r") as zf:
         names = set(zf.namelist())
@@ -661,6 +694,7 @@ async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
         ]
 
     assert "demo/files/notes.txt" in names
+    assert "demo/files/.abstract.md" in names
     assert "demo/files/.overview.md" in names
     assert manifest["format_version"] == 3
     assert manifest["kind"] == "openviking.ovpack"
@@ -668,11 +702,13 @@ async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
     note_sha256 = hashlib.sha256(b"hello").hexdigest()
     assert note_entry["size"] == 5
     assert note_entry["sha256"] == note_sha256
+    abstract_sha256 = hashlib.sha256(b"root abstract").hexdigest()
     overview_entry = next(entry for entry in manifest["entries"] if entry["path"] == ".overview.md")
     overview_sha256 = hashlib.sha256(b"root overview").hexdigest()
     assert overview_entry["sha256"] == overview_sha256
     assert manifest["content_sha256"] == _content_sha256(
         [
+            {"path": ".abstract.md", "size": 13, "sha256": abstract_sha256},
             {"path": ".overview.md", "size": 13, "sha256": overview_sha256},
             {"path": "notes.txt", "size": 5, "sha256": note_sha256},
         ]
@@ -699,17 +735,25 @@ async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
 
     # Multi-part v3 bundle splits files across parts and allows oversized single files to occupy one part.
     bundle_dir = tmp_path / "demo-bundle"
+    bundle_fs = FakeExportVikingFS()
     bundle_manifest = await export_ovpack_bundle(
-        FakeExportVikingFS(),
+        bundle_fs,
         "viking://resources/demo",
         ctx=request_ctx,
         max_part_size=10,
         vector_store=vector_store,
         output_dir=str(bundle_dir),
     )
+    assert bundle_fs.exists_calls == []
+    assert bundle_fs.read_file_calls == []
+    assert sorted(bundle_fs.read_file_bytes_calls) == [
+        "viking://resources/demo/.abstract.md",
+        "viking://resources/demo/.overview.md",
+        "viking://resources/demo/notes.txt",
+    ]
     assert bundle_manifest["format_version"] == 3
     assert bundle_manifest["kind"] == "openviking.ovpack.bundle"
-    assert bundle_manifest["total_parts"] == 2
+    assert bundle_manifest["total_parts"] == 3
     # Standalone part archive must be rejected by single-file import (kind mismatch protects v3 servers).
     with pytest.raises(InvalidArgumentError, match=r"Invalid ovpack manifest kind"):
         await import_ovpack(
@@ -734,6 +778,7 @@ async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
         == "viking://resources/imported/demo"
     )
     assert set(bundle_target_fs.written_files) == {
+        "viking://resources/imported/demo/.abstract.md",
         "viking://resources/imported/demo/.overview.md",
         "viking://resources/imported/demo/notes.txt",
     }
@@ -1340,8 +1385,9 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
     )
 
     vector_store = FakeVectorStore()
+    export_fs = FakeExportVikingFS()
     await export_ovpack(
-        FakeExportVikingFS(),
+        export_fs,
         "viking://resources/demo",
         str(temp_ovpack_path),
         ctx=request_ctx,
@@ -1349,6 +1395,13 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
         vector_config_resolver=vector_store,
         include_vectors=True,
     )
+    assert export_fs.exists_calls == []
+    assert export_fs.read_file_calls == []
+    assert sorted(export_fs.read_file_bytes_calls) == [
+        "viking://resources/demo/.abstract.md",
+        "viking://resources/demo/.overview.md",
+        "viking://resources/demo/notes.txt",
+    ]
 
     with zipfile.ZipFile(temp_ovpack_path, "r") as zf:
         assert "demo/_ovpack/dense.f32" in set(zf.namelist())

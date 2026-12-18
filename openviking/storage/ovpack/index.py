@@ -123,20 +123,14 @@ async def read_text_if_exists(viking_fs, uri: str, ctx: RequestContext) -> str:
         return ""
 
 
-async def directory_vector_texts(viking_fs, uri: str, ctx: RequestContext) -> dict[int, str]:
-    abstract = await read_text_if_exists(viking_fs, f"{uri}/.abstract.md", ctx)
-    overview = await read_text_if_exists(viking_fs, f"{uri}/.overview.md", ctx)
-    return {0: abstract, 1: overview}
-
-
 async def index_records_for_uri(
-    viking_fs,
     vector_store,
     uri: str,
     is_dir: bool,
     ctx: RequestContext,
     *,
     include_vectors: bool = False,
+    directory_texts: dict[int, str] | None = None,
     on_records: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None,
 ) -> list[dict[str, Any]]:
     if is_skill_history_uri(uri):
@@ -147,7 +141,7 @@ async def index_records_for_uri(
     if on_records is not None:
         await on_records(records)
     records_by_level = {record_level(record): record for record in records}
-    texts = await directory_vector_texts(viking_fs, uri, ctx) if is_dir else {}
+    texts = directory_texts if (is_dir and directory_texts is not None) else {}
 
     index_records: list[dict[str, Any]] = []
     for level in sorted(records_by_level):
