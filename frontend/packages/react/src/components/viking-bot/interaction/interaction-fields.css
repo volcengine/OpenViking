@@ -57,7 +57,7 @@
   text-decoration: underline;
 }
 .ov-viking-bot__interaction-custom .arco-radio-mask,
-.ov-viking-bot__schedule-mode .arco-radio-mask {
+.ov-viking-bot__schedule-mode .ov-radio__mask {
   display: none;
 }
 .ov-viking-bot__interaction-custom-choice .arco-radio-text {
@@ -159,7 +159,7 @@
   flex-direction: column;
   gap: 16px;
 }
-.ov-viking-bot__schedule > .ov-interaction-field > .arco-form-label-item {
+.ov-viking-bot__schedule > .ov-form-field > .ov-form-field__label {
   width: fit-content;
   max-width: 100%;
 }
@@ -168,7 +168,7 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.ov-viking-bot__schedule-modes .ov-viking-bot__schedule-mode.arco-radio {
+.ov-viking-bot__schedule-modes .ov-viking-bot__schedule-mode.ov-radio {
   box-sizing: border-box;
   display: flex;
   min-width: 0;
@@ -185,15 +185,14 @@
   font-size: 13px;
   text-align: center;
 }
-.ov-viking-bot__schedule-mode.arco-radio > .arco-radio-text {
+.ov-viking-bot__schedule-mode.ov-radio > .ov-radio__text {
   margin: 0;
   padding: 0;
   color: inherit;
   font: inherit;
   overflow-wrap: anywhere;
 }
-.ov-viking-bot__schedule-modes
-  .ov-viking-bot__schedule-mode.arco-radio-checked {
+.ov-viking-bot__schedule-modes .ov-viking-bot__schedule-mode.ov-radio--checked {
   border-color: var(
     --ov-ui-color-primary-disabled,
     var(--ov-ui-primary-disabled-default)
@@ -212,13 +211,12 @@
     var(--ov-ui-color-focus-ring, var(--ov-ui-focus-ring-default));
 }
 .ov-viking-bot__schedule-modes
-  .ov-viking-bot__schedule-mode.arco-radio-disabled:not([aria-busy='true'] *) {
+  .ov-viking-bot__schedule-mode.ov-radio--disabled:not([aria-busy='true'] *) {
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
-  color: var(--ov-ui-color-text-4, var(--ov-ui-text-4-default));
+  color: var(--ov-ui-color-text-4, var(--ov-ui-text-disabled-default));
 }
-.ov-viking-bot__schedule .arco-select,
-.ov-viking-bot__schedule .arco-input-inner-wrapper,
-.ov-viking-bot__schedule .ov-viking-bot__schedule-time-picker.arco-picker {
+.ov-viking-bot__schedule .ov-select,
+.ov-viking-bot__schedule .ov-time-picker {
   width: 100%;
   min-width: 0;
 }

@@ -24,7 +24,9 @@ export function FileBrowserPreviewPane(
     checkWrite: props.permissions.checkWrite,
     scope,
     locale,
-    enabled: !props.readOnly && props.previewActions?.edit !== false,
+    enabled:
+      !props.readOnly &&
+      !props.previewActions?.excludedActions?.includes('edit'),
   });
   return (
     <MonitoringFlow operation={browser.previewMonitoring}>
@@ -32,7 +34,7 @@ export function FileBrowserPreviewPane(
       <ErrorBoundary
         monitoringRegion="preview"
         message={useRenderErrors().preview}
-        locale={props.locale}
+
         resetKeys={[props.browser.currentUri]}
       >
         <BreadcrumbContinuity.Provider value={breadcrumb}>

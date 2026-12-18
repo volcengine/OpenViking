@@ -38,6 +38,7 @@ export function Select<V extends SelectValue = SelectValue>(
     onOpenChange: _onOpenChange,
     onChange: _onChange,
     renderValue,
+    valueTooltip,
     renderTrigger,
     popupFooter,
     popupClassName,
@@ -46,12 +47,11 @@ export function Select<V extends SelectValue = SelectValue>(
     placement = 'bottom',
     alignment = 'start',
     name,
-    locale: localeProp,
     onClick,
     onKeyDown,
     ...attributes
   } = props;
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   const text = locale === 'zh-CN' ? zh : en;
   const state = useSelect(props);
   const keyboard = useSelectKeyboard(state);
@@ -124,6 +124,7 @@ export function Select<V extends SelectValue = SelectValue>(
           multiple={multiple}
           disabled={disabled}
           renderValue={renderValue}
+          valueTooltip={valueTooltip}
           maxTagCount={maxTagCount}
           locale={locale}
           onRemove={(value) => {

@@ -36,7 +36,7 @@ const input = async (node, value) =>
   });
 const request = {
   kind: 'schedule',
-  initialValue: { mode: 'daily', time: '10:30' },
+  defaultValue: { mode: 'daily', time: '10:30' },
 };
 const radio = (view, value) =>
   view.container.querySelector(`input[type=radio][value=${value}]`);

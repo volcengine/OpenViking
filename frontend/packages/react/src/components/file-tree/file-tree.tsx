@@ -1,14 +1,15 @@
+import type { Ref } from 'react';
+import { rowSlots } from './file-tree-row-slots.js';
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
 import { useI18nRevision } from '../../shared/locale-context.js';
-import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
+import { useImperativeHandle, useMemo, useRef } from 'react';
 
 import { orderContextRoots } from '../../shared/context-tree-root-order.js';
 import { resolveFileTreeLabels } from './file-tree-labels.js';
 import { FileTreeBody } from './file-tree-body.js';
 import { handleRowKeyDown } from './file-tree-keyboard.js';
 import type { FileTreeRowContext } from './file-tree-row-context.js';
-import { FileTreeToolbar } from './file-tree-toolbar.js';
 import type {
   FileTreeComponent,
   FileTreeHandle,
@@ -18,16 +19,6 @@ import { FILE_TREE_ROW_ATTRIBUTE } from './types.js';
 import { useFileTreeActions } from './use-file-tree-actions.js';
 import { useFileTreeTrailingFade } from './use-file-tree-trailing-fade.js';
 
-export { FileTreeSpinner } from './file-tree-spinner.js';
-export { splitVikingUri } from '../../shared/viking-uri.js';
-export {
-  resolveFileTreeInfoKey,
-  showsInlineDescription,
-} from './file-tree-info.js';
-export {
-  DEFAULT_INFO_LABELS,
-  resolveInfoCopy,
-} from './file-tree-info-labels.js';
 export { FILE_TREE_ROW_ATTRIBUTE } from './types.js';
 export type {
   FileTreeChildRow,
@@ -46,6 +37,10 @@ export type {
   FileTreeRow,
   FileTreeRowBase,
   FileTreeSlots,
+  FileTreeRowTooltip,
+  FileTreeRowSlotProps,
+  FileTreeIconSlotProps,
+  FileTreeDirectoryIconSlotProps,
 } from './types.js';
 
 /** 按行 id 找到行元素。Finds a row element by id. */
@@ -65,47 +60,26 @@ function findRow(root: HTMLElement | null, id: string) {
  * component renders it, handles keyboard interaction and reports successful
  * operations.
  */
-const FileTreeView: FileTreeComponent = forwardRef<
-  FileTreeHandle,
-  FileTreeProps
->(function FileTree(
-  {
-    rows,
-    rootOrder = 'input',
-    locale: _locale,
-    operations,
-    selectedId,
-    selectedIds,
-    renderRowLeading,
-    rowTrailingPosition = 'viewport-end',
-    search = true,
-    refresh = true,
-    loading = false,
-    isReady = true,
-    loadingFallback,
-    errorFallback,
-    emptyFallback,
-    slots,
-    labels,
-    getRowAttributes,
-    renderRowTrailing,
-    renderRowTooltip,
-    renderRowIcon,
-    renderDirectoryIcon,
-    expandOnUnselectableClick,
-    onSelect,
-    onToggleExpand,
-    onLoadMore,
-    onRetry,
-    onOpenRetentionSettings,
-    onSearch,
-    onRefresh,
-    className,
-    ...rest
-  },
+const FileTreeView: FileTreeComponent = function FileTree({
   ref,
-) {
+  rows,
+  rootOrder = 'input',
+  operations,
+  selectedKey,
+  selectedKeys,
+  rowTrailingPosition = 'viewport-end',
+  treeLoading = false,
+  slots,
+  labels,
+  getRowAttributes,
+  expandOnUnselectableClick,
+  onRowSelect,
+  onToggleExpand,
+  className,
+  ...rest
+}: FileTreeProps & { ref?: Ref<FileTreeHandle> }) {
   useI18nRevision();
+  const { loadingFallback, emptyFallback, errorFallback } = slots ?? {};
   const exposure = useExposure('file_tree_show');
   const rootRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -119,14 +93,10 @@ const FileTreeView: FileTreeComponent = forwardRef<
   );
   const text = resolveFileTreeLabels(labels);
   const actions = useFileTreeActions({
+    rows,
     operations,
-    onSelect,
+    onRowSelect,
     onToggleExpand,
-    onLoadMore,
-    onRetry,
-    onOpenRetentionSettings,
-    onSearch,
-    onRefresh,
   });
 
   useImperativeHandle(
@@ -148,23 +118,18 @@ const FileTreeView: FileTreeComponent = forwardRef<
   const ctx: FileTreeRowContext = {
     text,
     infoLabels: text.info,
-    selectedId,
-    selectedIds,
-    renderRowLeading,
+    selectedKey,
+    selectedKeys,
     rowTrailingPosition,
     expandOnUnselectableClick,
     getRowAttributes,
-    renderRowTrailing,
-    renderRowTooltip,
-    renderRowIcon,
-    renderDirectoryIcon,
-    renderSpinner: slots?.spinner ? () => slots.spinner : undefined,
+    ...rowSlots(slots),
     ...actions,
     onRowKeyDown: (event, row) =>
       handleRowKeyDown(event, {
         root: rootRef.current,
         row,
-        onSelect: actions.onSelect,
+        onRowSelect: actions.onRowSelect,
         onToggleExpand: actions.onToggleExpand,
       }),
   };
@@ -178,21 +143,9 @@ const FileTreeView: FileTreeComponent = forwardRef<
       }}
       className={['ov-file-tree', className].filter(Boolean).join(' ')}
     >
-      {slots?.toolbar ? (
-        <div className="ov-file-tree__toolbar">{slots.toolbar}</div>
-      ) : null}
-      <FileTreeToolbar
-        search={search}
-        refresh={refresh}
-        loading={loading}
-        text={text}
-        refreshing={actions.refreshing}
-        onSearch={actions.onSearch}
-        onRefresh={actions.onRefresh}
-      />
       <div
         role="tree"
-        aria-multiselectable={selectedIds ? true : undefined}
+        aria-multiselectable={selectedKeys ? true : undefined}
         aria-label={rest['aria-label']}
         className="ov-file-tree__body"
         data-trailing-position={rowTrailingPosition}
@@ -200,7 +153,7 @@ const FileTreeView: FileTreeComponent = forwardRef<
       >
         <FileTreeBody
           rows={visibleRows}
-          isReady={isReady}
+          treeLoading={treeLoading}
           text={text}
           loadingFallback={loadingFallback}
           errorFallback={errorFallback}
@@ -210,6 +163,20 @@ const FileTreeView: FileTreeComponent = forwardRef<
       </div>
     </div>
   );
-});
+};
 
+/**
+ * 静态树用同一子路径的 toFileTreeRows 转换，异步分页用完整 rows。单选传 selectedKey，多选传 selectedKeys。
+ * Use URI-based rows for a static tree. Supply visible rows for lazy loading.
+ *
+ * @example
+ * ```tsx
+ * import { FileTree, toFileTreeRows } from '@openviking/react/components/file-tree'
+ * import '@openviking/react/components/file-tree/style.css'
+ *
+ * function Demo() {
+ *   return <FileTree rows={toFileTreeRows([{ uri: 'viking://resources/a.txt' }])} />
+ * }
+ * ```
+ */
 export const FileTree = withMonitoring(FileTreeView, 'FileTree');

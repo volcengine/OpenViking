@@ -7,13 +7,13 @@ import '@openviking/react/components/agent-connect/style.css';
 
 export default function AgentConnectBasic() {
   const locale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
-  const [isEnterprise, setIsEnterprise] = useState(false);
+  const [enterprise, setIsEnterprise] = useState(false);
   return (
-    <>
-      <Checkbox checked={isEnterprise} onChange={setIsEnterprise}>
+    <div className="ov-demo-stack">
+      <Checkbox checked={enterprise} onChange={setIsEnterprise}>
         {locale === 'zh-CN' ? '企业版数据库' : 'Enterprise database'}
       </Checkbox>
-      <AgentConnect apiKey="demo-api-key" isEnterprise={isEnterprise} />
-    </>
+      <AgentConnect apiKey="demo-api-key" enterprise={enterprise} />
+    </div>
   );
 }

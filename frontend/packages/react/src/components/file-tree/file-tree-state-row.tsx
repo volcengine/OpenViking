@@ -14,11 +14,9 @@ export function FileTreeStateRow({
   row: FileTreeRow;
   ctx: FileTreeRowContext;
 }) {
-  const { text, onLoadMore, onRetry, getRowAttributes, renderSpinner } = ctx;
-  // 宿主给了 spinner 插槽就用它，否则用内置的 CSS 圆环。
-  const spinner = renderSpinner?.() ?? (
-    <span className="ov-file-tree__spinner" />
-  );
+  const { text, onLoadMore, onRetry, getRowAttributes } = ctx;
+
+  const spinner = <span className="ov-file-tree__spinner" />;
   const extra = getRowAttributes?.(row) ?? {};
   const {
     className: extraClassName,
@@ -28,11 +26,11 @@ export function FileTreeStateRow({
 
   const shell = (children: ReactNode, busy = false) => (
     <div
+      {...extraAttributes}
       role="treeitem"
       aria-level={row.depth + 1}
       aria-selected={false}
       aria-busy={busy || undefined}
-      {...extraAttributes}
       {...{ [FILE_TREE_ROW_ATTRIBUTE]: row.id }}
       className={['ov-file-tree__state-row', extraClassName]
         .filter(Boolean)

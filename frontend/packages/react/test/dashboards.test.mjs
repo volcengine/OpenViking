@@ -6,7 +6,7 @@ import {
   WikiDashboardPane,
   ExperienceDashboardPane,
 } from './helpers/internal-hooks.mjs';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
 import {
   mount,
   settle,

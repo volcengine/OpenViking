@@ -18,7 +18,6 @@ export default function VikingBotInteractionSteps() {
         {isZh ? '模拟提交失败' : 'Simulate submission failure'}
       </Checkbox>
       <VikingBotInteraction
-        locale={isZh ? 'zh-CN' : 'en-US'}
         request={{
           kind: 'steps',
           steps: [
@@ -31,7 +30,7 @@ export default function VikingBotInteractionSteps() {
                 { value: 'wiki', label: 'viking://resources/wiki' },
                 { value: 'archive', label: 'viking://resources/archive' },
               ],
-              allowCustomInput: {
+              customOption: {
                 placeholder: isZh ? '输入自定义 URI' : 'Enter a custom URI',
               },
             },
@@ -54,7 +53,9 @@ export default function VikingBotInteractionSteps() {
         }}
         onCancel={() => setAnswer(undefined)}
       />
-      {answer ? <pre>{JSON.stringify(answer, null, 2)}</pre> : null}
+      {answer ? (
+        <pre className="ov-demo-result">{JSON.stringify(answer, null, 2)}</pre>
+      ) : null}
     </div>
   );
 }

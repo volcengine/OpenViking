@@ -2,7 +2,7 @@ import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { VikingBotSessionActions } from '@openviking/react/components/viking-bot';
+import { VikingBotSessionActions } from './helpers/internal-hooks.mjs';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { OpenVikingProvider } from '@openviking/react/client';
 
@@ -31,7 +31,7 @@ test('history retains loading, errors, pagination and read-only session ID copy 
     hasMore: true,
     onOpenHistory: () => opens++,
     onLoadMore: () => pages++,
-    onSelect: (id) => selected.push(id),
+    onActiveChange: (id) => selected.push(id),
     onNew() {},
   };
   const render = (extra = {}) =>
@@ -71,7 +71,7 @@ test('history retains loading, errors, pagination and read-only session ID copy 
     await click(loadMore);
     assert.equal(pages, 1);
     assert.ok(historyMenu(), 'pagination keeps the menu open');
-    await view.render(render({ isLoading: true }));
+    await view.render(render({ loading: true }));
     assert.ok(historyMenu().querySelector('[role="status"]'));
     assert.ok(
       [...historyMenu().querySelectorAll('button')].some((n) => n.disabled),

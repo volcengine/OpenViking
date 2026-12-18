@@ -157,7 +157,7 @@ test('disabled and read-only instances render quick commands that cannot be pick
   const disabled = await mount({
     commands,
     quickCommands: [{ name: 'ls', value: '' }],
-    disabled: true,
+    inputDisabled: true,
   });
   try {
     assert.equal(actions(disabled.container)[0].disabled, true);

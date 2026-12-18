@@ -43,14 +43,16 @@
 .ov-request-notices,
 .ov-notification,
 .ov-viking-bot__popover-content,
-.ov-directory-tour,
-.ov-team-experience-guide__video-cover,
 .ov-wiki-dashboard,
 .ov-wiki-dashboard__severity-popover,
 .ov-wiki-dashboard__repair-summary,
 .ov-experience-dashboard,
-.ov-auth,
 .ov-agent-connect,
+.ov-file-browser-workflow,
+.ov-file-history,
+.ov-time-picker__popup,
+.ov-compile-picker,
+.ov-console-activation,
 .ov-console,
 .ov-console-skeleton,
 .ov-file-browser-action-bar,
@@ -61,13 +63,17 @@
 .ov-file-browser-acl-menu,
 .ov-file-browser-acl-picker,
 .ov-file-browser-acl-tag-detail,
-.arco-modal-mask:has(+ .arco-modal-wrapper .ov-file-browser-search),
+/* The optimizer groups this list under :is(). Keep the mask at class
+   specificity so it cannot override the dark palette of unrelated roots. */
+.arco-modal-mask:where(:has(+ .arco-modal-wrapper .ov-file-browser-search)),
 .ov-file-preview,
 .ov-file-preview__menu-surface,
 .ov-error-boundary,
 .ov-file-tree,
 .ov-file-tree__info-popover,
 .ov-module-placeholder,
+.ov-scope-switcher__panel,
+.ov-scope-switcher__panel-inner,
 .ov-scope-switcher,
 .ov-console__history-content,
 .ov-command-console,
@@ -78,7 +84,6 @@
 .ov-viking-bot__interaction {
   --ov-ui-tour-shadow-default:
     0 15px 35px rgb(0 0 0 / 5%), 0 5px 15px rgb(0 0 0 / 5%);
-  --ov-ui-tour-highlight-default: rgb(82 82 255 / 8%);
   /* 紧凑浮层（下拉菜单、时间范围选择）的投影：比卡片浮层更收，托起一块小面板。 */
   /* The shadow of a compact surface such as a dropdown or range picker. */
   --ov-ui-overlay-shadow-default: 0 8px 24px rgb(0 0 0 / 10%);
@@ -89,8 +94,6 @@
   --ov-ui-card-hover-shadow-default:
     0 5px 15px rgb(0 0 0 / 5%), 0 15px 35px -2px rgb(0 0 0 / 5%);
 
-  --ov-ui-auth-on-primary-default: #ffffff;
-  --ov-ui-auth-backdrop-default: rgb(0 0 0 / 40%);
   /* 主色：面包屑、焦点环、选中态与主要按钮。 */
   --ov-ui-primary-default: #5252ff;
   --ov-ui-primary-hover-default: #7075ff;
@@ -238,13 +241,16 @@
   /* @generated library-swatches:end */
 }
 
-.dark .ov-directory-tour,
 html.dark .ov-wiki-dashboard,
 html.dark .ov-wiki-dashboard__severity-popover,
 html.dark .ov-wiki-dashboard__repair-summary,
 html.dark .ov-experience-dashboard,
-.dark .ov-auth,
 .dark .ov-agent-connect,
+.dark .ov-file-browser-workflow,
+.dark .ov-file-history,
+.dark .ov-time-picker__popup,
+.dark .ov-compile-picker,
+.dark .ov-console-activation,
 .dark .ov-console,
 .dark .ov-console-skeleton,
 .dark .ov-file-browser-action-bar,
@@ -269,6 +275,8 @@ html.dark .ov-error-boundary,
 .dark .ov-file-tree,
 .dark .ov-file-tree__info-popover,
 .dark .ov-module-placeholder,
+.dark .ov-scope-switcher__panel,
+.dark .ov-scope-switcher__panel-inner,
 .dark .ov-scope-switcher,
 .dark .ov-console__history-content,
 .dark .ov-command-console,
@@ -353,6 +361,7 @@ html.dark .ov-error-boundary,
 .ov-file-browser-workflow,
 .ov-file-history,
 .ov-time-picker__popup,
+.ov-viking-bot__interaction,
 .ov-compile-picker {
   --ov-ui-bg-white-default: var(--ov-ui-bg-1-default);
   --ov-ui-bg-2-default: #fafbfd;
@@ -376,6 +385,7 @@ html.dark .ov-error-boundary,
 html.dark .ov-file-browser-workflow,
 html.dark .ov-file-history,
 html.dark .ov-time-picker__popup,
+html.dark .ov-viking-bot__interaction,
 html.dark .ov-compile-picker {
   --ov-ui-bg-white-default: rgb(255 255 255 / 0.1%);
   --ov-ui-bg-2-default: rgb(252 253 254 / 1%);
@@ -408,6 +418,7 @@ html.dark .ov-compile-picker {
 html.dark .ov-file-browser-workflow,
 html.dark .ov-file-history,
 html.dark .ov-time-picker__popup,
+html.dark .ov-viking-bot__interaction,
 html.dark .ov-compile-picker {
   --ov-ui-bg-3-default: rgb(250 251 252 / 4%);
   --ov-ui-border-1-default: #353535;
@@ -648,42 +659,21 @@ html.dark .ov-file-browser {
   );
 }
 
-/* Directory guidance: six popover illustrations and floating surface. */
-.ov-directory-tour {
-  --ov-ui-tour-surface-default: #ffffff;
-  --ov-ui-tour-border-default: #c9cbd4;
-  --ov-ui-tour-muted-default: #787c91;
-  --ov-ui-tour-illustration-default: #f5f4f7;
-  --ov-ui-tour-illustration-memories-default: #f4f4f7;
-  --ov-ui-tour-illustration-shared-default: #f6f5f8;
-  --ov-ui-tour-illustration-experiences-default: #f4f4f5;
-  --ov-ui-tour-illustration-peers-default: #f7f7fd;
-}
-html.dark .ov-directory-tour {
-  --ov-ui-tour-surface-default: var(--ov-ui-bg-1-default);
-  --ov-ui-tour-border-default: var(--ov-ui-border-3-default);
-  --ov-ui-tour-muted-default: var(--ov-ui-text-3-default);
-  --ov-ui-tour-illustration-default: var(--ov-ui-bg-3-default);
-  --ov-ui-tour-illustration-memories-default: var(--ov-ui-bg-3-default);
-  --ov-ui-tour-illustration-shared-default: var(--ov-ui-bg-3-default);
-  --ov-ui-tour-illustration-experiences-default: var(--ov-ui-bg-3-default);
-  --ov-ui-tour-illustration-peers-default: var(--ov-ui-bg-3-default);
-}
-
 /* Persistent notice surface from the console Arco theme (MIT). */
 
 /* VikingBot activation cover, shown when the host supplies no tutorial media. */
-.ov-console {
+.ov-console-activation {
   --ov-ui-activation-preview-sky-default: #7ab7f6;
   --ov-ui-activation-preview-haze-default: #dce1f6;
 }
-.dark .ov-console {
+.dark .ov-console-activation {
   --ov-ui-activation-preview-sky-default: #315b92;
   --ov-ui-activation-preview-haze-default: #292841;
 }
 
 /* Arco keeps icon-only content in inline layout. Center custom SVGs inside library surfaces. */
 :where(
+    .ov-console-activation,
     .ov-console,
     .ov-viking-bot,
     .ov-viking-bot__session-history,
@@ -696,8 +686,6 @@ html.dark .ov-directory-tour {
     .ov-file-tree,
     .ov-compile-picker,
     .ov-context-picker,
-    .ov-directory-tour,
-    .ov-directory-selection-guide,
     .ov-agent-connect,
     .ov-wiki-dashboard,
     .ov-request-notices,

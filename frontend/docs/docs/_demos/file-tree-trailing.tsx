@@ -44,13 +44,15 @@ export default function FileTreeTrailing() {
         };
   const [position, setPosition] =
     useState<NonNullable<FileTreeProps['rowTrailingPosition']>>('viewport-end');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedKey, setSelectedId] = useState<string | null>(null);
   const [opened, setOpened] = useState('');
   return (
     <div>
-      <label>
+      <div className="ov-demo-field">
         {text.position}{' '}
         <Select
+          aria-label={text.position}
+          style={{ width: 180, maxWidth: '100%' }}
           value={position}
           onChange={(next: unknown) => {
             if (next === 'row-end' || next === 'viewport-end')
@@ -60,32 +62,26 @@ export default function FileTreeTrailing() {
           <Select.Option value="viewport-end">{text.viewport}</Select.Option>
           <Select.Option value="row-end">{text.row}</Select.Option>
         </Select>
-      </label>
+      </div>
       <div style={{ height: 180, maxWidth: 360, marginTop: 12 }}>
         <FileTree
-          locale={locale}
           rows={rows}
-          selectedId={selectedId}
+          selectedKey={selectedKey}
           rowTrailingPosition={position}
-          search={false}
-          refresh={false}
-          operations={{
-            select: (row) => {
-              setSelectedId(row.id);
-              return Promise.resolve();
-            },
+          onRowSelect={(row) => setSelectedId(row.id)}
+          slots={{
+            rowTrailing: ({ row }) => (
+              <Button
+                size="small"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setOpened(row.name);
+                }}
+              >
+                {text.open}
+              </Button>
+            ),
           }}
-          renderRowTrailing={(row) => (
-            <Button
-              size="small"
-              onClick={(event) => {
-                event.stopPropagation();
-                setOpened(row.name);
-              }}
-            >
-              {text.open}
-            </Button>
-          )}
         />
       </div>
       <p role="status">{opened ? `${text.opened}: ${opened}` : ''}</p>

@@ -13,7 +13,7 @@ function deferred() {
 }
 const propsFor = (activation, signal, scopeKey = 'initial') => ({
   defaultMode: 'conversation',
-  conversation: { messages: [], composer: false },
+  conversation: { messages: [], slots: { composer: false } },
   chatOptions: { activation },
   requestOptions: { signal },
   scopeKey,

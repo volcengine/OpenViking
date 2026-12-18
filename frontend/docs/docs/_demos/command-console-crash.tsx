@@ -43,12 +43,7 @@ export default function CommandConsoleCrash() {
       }
     >
       <div style={{ height: 420 }}>
-        <CommandConsole
-          locale={zh ? 'zh-CN' : 'en-US'}
-          records={records}
-          value={value}
-          onValueChange={setValue}
-        />
+        <CommandConsole records={records} value={value} onChange={setValue} />
       </div>
     </RenderFailureDemo>
   );

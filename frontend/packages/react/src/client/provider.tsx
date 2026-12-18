@@ -16,13 +16,10 @@ import {
   defaultConcurrency,
   mergeConcurrency,
   schedulerFor,
+  type RequestConcurrency,
 } from './request-scheduler.js';
-import type { RequestConcurrency } from './request-scheduler.js';
 import { createManagedClient } from './managed-client.js';
-import type { ReactNode } from 'react';
-import { LocaleProvider } from '../shared/locale-context.js';
 import { UserRootModeProvider } from '../shared/directory-tree/user-root-context.js';
-import type { Locale } from '../shared/locale.js';
 import { AnalyticsProvider } from '../shared/analytics/context.js';
 import type { OpenVikingAnalyticsOptions } from './analytics/types.js';
 
@@ -33,9 +30,8 @@ import { NotificationScopeContext } from '../shared/feedback/notification-contex
 import { mergeProviderConfig, type OvProviderBase } from './options.js';
 import type { OvClient, OvClientOptions, OvRequestOptions } from './types.js';
 
-export type OvRequestErrorHandler = (
-  failure: Omit<RequestFailure, 'id'>,
-) => void;
+type Failure = Omit<RequestFailure, 'id'>;
+export type OvRequestErrorHandler = (failure: Failure) => void;
 
 /** Provider 已解析的配置，供嵌套 Provider 继续继承。 */
 interface OvClientScope {
@@ -48,37 +44,43 @@ interface OvClientScope {
 const OvClientContext = createContext<OvClientScope | null>(null);
 
 /**
- * {@link OpenVikingProvider} 的属性。请求字段与 {@link OvClientOptions} 同形，另可设置界面语言：
+ * {@link OpenVikingProvider} 的属性。请求字段与 {@link OvClientOptions} 同形。
  * 服务地址、身份与作用域、Cookie 策略，都按字段传值。
  * Props of {@link OpenVikingProvider}: request fields follow {@link OvClientOptions},
- * with an optional interface locale.
  * The service address, identity and scope, and the cookie policy are all passed
  * as fields.
  */
-export interface OpenVikingProviderProps extends OvClientOptions {
+type ProviderOptions = Omit<OvClientOptions, 'baseURL'>;
+export interface OpenVikingProviderProps extends ProviderOptions {
+  /** 服务根地址，子级可继承。浏览器同源访问可省略。Service base URL, optional for same-origin requests. */
+  baseUrl?: string;
   /** Optional runtime monitoring receiver. Omitted at the root disables collection. */
   monitoring?: OpenVikingMonitoringOptions | false;
   /** Optional product analytics receiver. Omitted at the root disables collection. */
   analytics?: OpenVikingAnalyticsOptions | false;
-  /**
-   * 外部统一请求错误回调。传入后替代内置 RequestErrorFeedback，使宿主可将 SDK
-   * 请求失败统一并入自身通知堆叠；未传时保持默认内置通知行为。
-   */
-  onRequestError?: OvRequestErrorHandler;
-  /** 子树格式和布局设置；文案跟随 i18next。Subtree formatting and layout; copy follows i18next. */
-  locale?: Locale;
+  /** 复用已有查询缓存，通常无需提供。Optional shared query cache. */
   queryClient?: QueryClient | QueryClientInput;
+  /** 请求并发配置，默认沿用内置策略。Optional concurrency policy. */
   requestConcurrency?: RequestConcurrency;
   /**
    * 目录树的 user 根展示范围；省略时继承，根 Provider 默认 all。
    * Directory-tree user root mode; inherits or defaults to all at the root.
    */
   userRootMode?: 'all' | 'current';
-  children?: ReactNode;
+  /** 共享请求配置的子树。Descendants sharing the client configuration. */
+  children?: import('react').ReactNode;
+  /**
+   * 外部统一请求错误回调。传入后替代内置 RequestErrorFeedback，使宿主可将 SDK
+   * 请求失败统一并入自身通知堆叠；未传时保持默认内置通知行为。
+   */
+  onRequestError?: OvRequestErrorHandler;
 }
 
 /**
- * 向子树下发请求配置与默认语言。模块通过内部的 `useOvClient` 取用，宿主只需在应用根部
+ * 配置原生区块请求，同源服务可省略地址。
+ * Provide shared connection settings for native modules.
+ *
+ * 向子树下发请求配置。模块通过内部的 `useOvClient` 取用，宿主只需在应用根部
  * 配置一次服务地址与身份字段，不必自己组装请求头。
  *
  * 开源版传 `apiKey`、`accountId`、`userId`；商业版由浏览器 Cookie 鉴权，只传
@@ -87,10 +89,10 @@ export interface OpenVikingProviderProps extends OvClientOptions {
  * 嵌套时内层只覆盖自己声明的字段，其余继承外层：外层配好服务地址与凭证后，
  * 内层可以只改 `userId`。显式传空字符串表示清除继承到的值。
  *
- * 不传 `baseURL` 时按浏览器同源请求。挂载本身不发请求，也不读取浏览器里保存
+ * 不传 `baseUrl` 时按浏览器同源请求。挂载本身不发请求，也不读取浏览器里保存
  * 的凭证。
  *
- * Provides request configuration and a default language to a subtree. Modules read it through the
+ * Provides request configuration to a subtree. Modules read it through the
  * internal `useOvClient`, so a host configures the service address and identity
  * fields once at the application root and never assembles headers itself.
  *
@@ -104,11 +106,22 @@ export interface OpenVikingProviderProps extends OvClientOptions {
  * inner one changes only `userId`. An explicit empty string clears an inherited
  * value.
  *
- * Without `baseURL` it targets the browser's own origin. Mounting it sends no
+ * Without `baseUrl` it targets the browser's own origin. Mounting it sends no
  * request and reads no credential stored in the browser.
+ *
+ * @example
+ * ```tsx
+ * import { OpenVikingProvider } from '@openviking/react/client'
+ * import { FileBrowser } from '@openviking/react'
+ * import '@openviking/react/modules/file-browser/style.css'
+ *
+ * function Demo() {
+ *   return <OpenVikingProvider fetch={fetch}><FileBrowser readOnly /></OpenVikingProvider>
+ * }
+ * ```
  */
 export function OpenVikingProvider({
-  baseURL,
+  baseUrl: baseURL,
   apiKey,
   accountId,
   userId,
@@ -119,7 +132,6 @@ export function OpenVikingProvider({
   analytics,
   monitoring,
   onRequestError,
-  locale,
   children,
   queryClient,
   requestConcurrency,
@@ -191,11 +203,7 @@ export function OpenVikingProvider({
         <MonitoringProvider monitoring={monitoring}>
           <AnalyticsProvider analytics={analytics}>
             <UserRootModeProvider mode={userRootMode}>
-              <LocaleProvider locale={locale}>
-                <NotificationScope isolateRequests>
-                  {children}
-                </NotificationScope>
-              </LocaleProvider>
+              <NotificationScope isolateRequests>{children}</NotificationScope>
             </UserRootModeProvider>
           </AnalyticsProvider>
         </MonitoringProvider>
@@ -229,7 +237,7 @@ export function useOvClient(
   const stableExternalPublish = useMemo(
     () =>
       hasExternalPublish
-        ? (failure: Omit<RequestFailure, 'id'>) => {
+        ? (failure: Failure) => {
             if (failure.error && typeof failure.error === 'object') {
               ownerRef.current?.errors.reported.add(failure.error);
             }
@@ -260,7 +268,7 @@ export function useExternalRequestErrorHandler() {
 
 /** Internal: whether the nearest OpenVikingProvider delegates request error notifications to the host. */
 export function useHasExternalRequestErrorHandler(): boolean {
-  return Boolean(useContext(OvClientContext)?.onRequestError);
+  return Boolean(useExternalRequestErrorHandler());
 }
 
 /** Internal: modules compose their request lifetime with the inherited signal. */

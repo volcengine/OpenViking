@@ -44,7 +44,7 @@ const propsFor = (chatOptions, changed) => ({
   chatOptions: { activation, ...chatOptions },
   conversation: {
     messages: [],
-    composer: false,
+    slots: { composer: false },
     quickInputs: [
       { id: 'a', label: 'First draft', prompt: 'Private draft from Alice' },
       { id: 'b', label: 'Second draft', prompt: 'New draft from Bob' },

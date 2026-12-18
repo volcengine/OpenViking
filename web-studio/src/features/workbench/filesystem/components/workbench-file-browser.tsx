@@ -5,9 +5,8 @@ import type {
   FileBrowserProps,
 } from '@openviking/react/modules/file-browser'
 import '@openviking/react/modules/file-browser/style.css'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 import type { RefObject } from 'react'
-import { useTranslation } from 'react-i18next'
 
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { requestStudioModule } from '#/shared/api/module-request'
@@ -19,17 +18,19 @@ export function WorkbenchFileBrowser({
   onDocumentSaved,
   ...props
 }: FileBrowserProps & {
+  defaultUri?: never
+  uri: string | null
+  onNavigate: NonNullable<FileBrowserProps['onNavigate']>
+  slots?: NonNullable<FileBrowserProps['slots']> & { connectAgent?: never }
   ref?: RefObject<FileBrowserHandle | null>
   onDocumentSaved: () => void
 }) {
-  const { t } = useTranslation('filesystem')
   const { connection, serverMode } = useAppConnection()
   const showAgentConnect =
     resolveConfiguredServiceProvider(
       connection.baseUrl,
       connection.serviceSelection,
     ) === 'volcengine' || serverMode === 'api_key'
-  const [initialUri] = useState(props.defaultExpandedUri)
   const request = useCallback<typeof fetch>(
     async (input, init) => {
       const response = await requestStudioModule(input, init)
@@ -51,28 +52,21 @@ export function WorkbenchFileBrowser({
   )
 
   return (
-    <OpenVikingProvider baseURL="" fetch={request}>
+    <OpenVikingProvider baseUrl="" fetch={request}>
       <div className="flex min-h-0 min-w-0 flex-1">
         <FileBrowser
           {...props}
           ref={ref}
-          defaultExpandedUri={initialUri}
           className={styles.fileBrowser}
           agentConnect={
             showAgentConnect
               ? {
                   apiKey: connection.apiKey,
                   baseUrl: connection.baseUrl,
-                  showOverseasTag: false,
+                  overseasTagMode: 'never',
                 }
               : undefined
           }
-          labels={{
-            actionBar: {
-              connectAgent: t('ide.connectAgent'),
-              importResources: t('importMenu.trigger'),
-            },
-          }}
         />
       </div>
     </OpenVikingProvider>

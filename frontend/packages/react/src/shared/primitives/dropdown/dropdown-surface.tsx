@@ -66,7 +66,8 @@ export function DropdownSurface({
       {children}
     </div>,
     portalContainer ??
-      anchor.current?.closest('[role="dialog"]') ??
+      // ScopedModal keeps its focus lock inside the outer dialog node.
+      anchor.current?.closest('.ov-dialog-content, [role="dialog"]') ??
       document.body,
   );
 }

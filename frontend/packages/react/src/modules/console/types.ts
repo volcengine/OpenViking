@@ -1,11 +1,12 @@
+import type { ConsoleModeControl } from './mode-control.js';
+import type { ManagedView, HostView } from './managed-view.js';
+import type { RootAttributes } from '../../shared/root-attributes.js';
 import type {
   ConsoleTaskService,
-  ConsoleTaskTrackingHandle,
   ConsoleTrackedTaskReference,
 } from './task-tracking-types.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
-import type { Locale } from '../../shared/locale.js';
-import type { HTMLAttributes, ReactNode, Ref, SetStateAction } from 'react';
+import type { ReactNode, Ref, SetStateAction } from 'react';
 import type { OvRequestOptions } from '../../client/types.js';
 import type {
   UseVikingBotChatOptions,
@@ -16,16 +17,15 @@ import type {
   CommandConsoleCommandDefinition,
   CommandConsoleCommandGroup,
   CommandConsoleRecordContent,
-  CommandConsoleLabels,
   CommandConsoleQuickCommand,
   CommandConsoleRecord,
 } from '../../components/command-console/index.js';
 import type {
-  VikingBotLabels,
-  VikingBotProps,
   VikingBotReference,
   VikingBotReferences,
 } from '../../components/viking-bot/index.js';
+import type { ConversationViewProps } from '../../components/viking-bot/types.js';
+
 import { type ConsoleTaskNoticeOptions } from './task-notice-types.js';
 export {
   type ConsoleTaskNoticeAction,
@@ -89,68 +89,41 @@ export interface ConsoleSlots {
 
 export type { ConsoleExternalTaskNotice } from './task-tracking-types.js';
 
-export interface ConsoleLabels {
-  /** Conversation welcome description. */
-  description?: string;
-  /** Bot 启用页的默认标题，空字符串隐藏。Default activation heading; an empty string hides it. */
-  activationTitle?: string;
-  /** Bot 启用页的默认说明，空字符串隐藏。Default activation description; an empty string hides it. */
-  activationDescription?: string;
-  conversation?: string;
-  command?: string;
-  clear?: string;
-  history?: string;
-  emptyHistory?: string;
-  /** 终端空态标题，转交 CommandConsole 的 `emptyTitle`。Terminal empty-state heading, mapped to CommandConsole `emptyTitle`. */
-  commandTitle?: string;
-  /** 终端空态说明，转交 CommandConsole 的 `emptyDescription`。Terminal empty-state description, mapped to CommandConsole `emptyDescription`. */
-  commandDescription?: string;
-  /** 快捷命令引导文案，转交 CommandConsole 的 `quickStart`。Quick-command label, mapped to CommandConsole `quickStart`. */
-  quickStart?: string;
-  mode?: string;
-  commandConsole?: CommandConsoleLabels;
-  vikingBot?: VikingBotLabels;
-}
+/** 自定义对话服务，最少实现 createSession 和 stream。Add session history methods only when needed. */
+export interface ConsoleChatService
+  extends VikingBotChatService, VikingBotSessionService {}
 
-/** Request and persistence options for Console's built-in conversation. */
+/** Options for managed chat. Omit service for the native client. */
 export type ConsoleChatOptions = Omit<
   UseVikingBotChatOptions,
-  'enabled' | 'sessionId' | 'initialMessages'
+  'enabled' | 'sessionId' | 'initialMessages' | 'service'
 > & {
-  service?: VikingBotChatService & VikingBotSessionService;
-  /** Notify the host of a shortcut click while preserving the built-in draft filling. */
-  onQuickInputSelect?: VikingBotProps['onQuickInputSelect'];
+  /** 自定义服务至少实现 createSession 和 stream，省略则使用原生服务。History also requires listSessions and loadMessages or watchMessages. */
+  service?: ConsoleChatService;
+  /** 使用快捷输入后通知宿主。自定义填入用 conversation.onQuickInputSelect。Observe a shortcut without taking over insertion. */
+  onQuickInputUsed?: ConversationViewProps['onQuickInputUsed'];
   /** Gate chat on a host-managed Bot lifecycle. Keep the adapter stable for the current scope. */
   activation?: ConsoleBotActivation;
   /** Disable the Enable action while a host prerequisite is incomplete. */
-  isActivationStartDisabled?: boolean;
+  activationStartDisabled?: boolean;
   /** Validate an Enable click without entering the activation state; return false to stop. */
   onBeforeActivationStart?: () => boolean;
   /** Report the ready-to-use session and composer state to the host. */
   onSessionStateChange?: (state: {
     id?: string;
-    isReady: boolean;
-    isBusy: boolean;
+    ready: boolean;
+    busy: boolean;
   }) => void;
+  /** 自定义人工确认交互，传 false 禁用。Override or disable interactive questions. */
   hitl?: import('./hitl/types.js').ConsoleHitlOptions | false;
   /** Set false to hide the built-in session commit action. */
   memoryCommit?: false;
   /** Control selected references while Console loads the picker tree and search. Console notifies the host to remove submitted references and clears selection when resetting the conversation. */
-  referenceSelection?: Pick<VikingBotReferences, 'selected' | 'onChange'> & {
+  referenceSelection?: Pick<VikingBotReferences, 'value' | 'onChange'> & {
     /** Replaces the draft references from a host action while chat is ready and idle. */
     replaceRef?: Ref<(reference: VikingBotReference) => void>;
   };
 };
-
-/**
- * 命令模式的宿主覆盖项；记录、输入、提交和命令目录由 Console 管理。
- * Command-mode host overrides; Console owns records, input, submission and the
- * command catalogue.
- */
-export interface ConsoleCommandProps {
-  /** 点击资源链接时触发；省略时使用 Console 的 `onOpenUri`。 */
-  onOpenUri?: (uri: string) => void;
-}
 
 export interface ConsoleCommandFiles {
   pickFile: (options: {
@@ -171,7 +144,7 @@ export interface ConsoleCommandOptions {
   })[];
   hostCommandGroups?: readonly CommandConsoleCommandGroup[];
   /** Administrator commands require explicit opt-in and server-side authorization. */
-  allowAdminCommands?: boolean;
+  adminCommandsEnabled?: boolean;
   /** Keep scoped command recall when starting a new terminal session. */
   preserveHistoryOnNewSession?: boolean;
   /** Limit the command palette and execution to commands available in the host. */
@@ -196,29 +169,56 @@ export interface ConsoleHistoryEntry {
 
 /** Options shared by Console and useConsole. */
 export interface ConsoleOptions {
-  /** Task queries use native HTTP by default; hosts can adapt another backend. */
-  taskService?: ConsoleTaskService;
-  commandOptions?: ConsoleCommandOptions;
-  locale?: Locale;
-  /** Enabled modes, in toolbar order. Omitted enables both; an empty list renders no panels. */
-  modes?: readonly ConsoleMode[];
-  mode?: ConsoleMode;
-  /** Initial uncontrolled mode. Defaults to VikingBot ('conversation'). */
-  defaultMode?: ConsoleMode;
   /** Change with the identity when using dynamic credential/identity functions. */
   scopeKey?: string;
   /** Opt in to browser-local command history. Provide a stable, credential-free key for the environment, library, and user. */
   commandHistoryKey?: string;
+  /** Enabled modes, in toolbar order. Omitted enables both; an empty list renders no panels. */
+  modes?: readonly ConsoleMode[];
+  /** 受控模式，配合 onModeChange 写回。Controlled panel. */
+  mode?: ConsoleMode;
+  /** Initial uncontrolled mode. Defaults to VikingBot ('conversation'). */
+  defaultMode?: ConsoleMode;
+  /** 报告模式切换，受控时由宿主更新 mode。Write back the selected mode. */
   onModeChange?: (mode: ConsoleMode) => void;
+  /** Task queries use native HTTP by default; hosts can adapt another backend. */
+  taskService?: ConsoleTaskService;
+  /** 配置命令执行和文件交互。Command execution and file adapters. */
+  commandOptions?: ConsoleCommandOptions;
+  /** 覆盖最近的 Provider 请求配置。Request overrides for this Console. */
   requestOptions?: OvRequestOptions;
 }
 
-export interface ConsoleProps
-  extends
-    ConsoleOptions,
-    Omit<HTMLAttributes<HTMLDivElement>, 'onSelect' | 'children'> {
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
+/** 托管对话。服务负责消息与发送，宿主仍可提供插槽。 */
+interface ManagedConversation {
+  /** 原生服务可省略。自定义 service 的引用应保持稳定。Keep service stable within a scope. */
+  chatOptions?: ConsoleChatOptions;
+  /** 托管时由服务控制消息、发送、流式状态与中止。Use slots and display options, omit messages, onSend and request state. */
+  conversation?: ManagedView;
+}
+
+/** 宿主提供消息或发送行为，不再配置托管服务。 */
+type HostChatKey =
+  | 'activation'
+  | 'activationStartDisabled'
+  | 'onBeforeActivationStart'
+  | 'scopeKey'
+  | 'requestOptions';
+interface HostConversation {
+  /** 自有消息只保留启用流程及其作用域。Host transcripts cannot install managed chat services. */
+  chatOptions?: Pick<ConsoleChatOptions, HostChatKey> & {
+    [K in Exclude<keyof ConsoleChatOptions, HostChatKey>]?: never;
+  };
+  /** 空消息数组也会退出托管。An empty message list is host-owned. */
+  // A dynamic route can switch between managed and read-only history.
+  conversation: HostView | ManagedView;
+}
+
+export type ConsoleProps = ConsoleBaseProps &
+  ConsoleModeControl &
+  (HostConversation | ManagedConversation);
+
+interface ConsoleBaseProps extends ConsoleOptions, RootAttributes {
   /**
    * 终端空态及有记录时输入框上方的快捷入口，按 name 从命令目录复用说明。
    * 点击原样填入 value 并聚焦，不提交。
@@ -232,16 +232,6 @@ export interface ConsoleProps
    * an empty array hides the shortcuts and the built-in empty state.
    */
   quickCommands?: readonly CommandConsoleQuickCommand[];
-  /** Suppress notifications for tasks first registered by a CLI command. */
-  hideCommandTaskNotifications?: boolean;
-  /** Native chat by default. Supply a stable service to adapt a non-native backend. */
-  chatOptions?: ConsoleChatOptions;
-  /** Host-owned conversation state/capabilities. Omit draft callbacks to use Console's local draft. */
-  conversation?: Partial<VikingBotProps>;
-  /** 命令模式的覆盖项；省略时命令模式使用 Console 的 `onOpenUri`。 */
-  command?: ConsoleCommandProps;
-  /** 任务通知定制；省略时按任务状态使用默认标题、说明和按钮。 Per-task notice overrides; omit for defaults. */
-  taskNotices?: ConsoleTaskNoticeOptions;
   /**
    * 宿主自己发起的任务，Console 会把它们登记进通知调度并按状态轮询。
    * 与命令、工具调用产生的任务共用同一套去重与生命周期。
@@ -250,21 +240,12 @@ export interface ConsoleProps
    * polls them by status, sharing de-duplication and lifecycle with command and tool tasks.
    */
   trackedTasks?: readonly ConsoleTrackedTaskReference[];
-  /** 上报导航意图，由宿主打开资源；对话和命令模式各自可用 `conversation.onOpenUri`、`command.onOpenUri` 覆盖。 */
-  onOpenUri?: (uri: string) => void;
-  /**
-   * 拿到通知调度的操作句柄，用于宿主自己维护进度的任务（例如批量上传）：
-   * 登记后用 `update` 推送快照，用 `untrack` 移除。
-   *
-   * Receives the notice scheduler's handle for tasks whose progress the host owns, such as
-   * batch uploads: register with `track`, push snapshots with `update`, remove with
-   * `untrack`.
-   */
-  onTaskTrackingChange?: (
-    handle: ConsoleTaskTrackingHandle | undefined,
-  ) => void;
+  /** 任务通知定制；省略时按任务状态使用默认标题、说明和按钮。 Per-task notice overrides; omit for defaults. */
+  taskNotices?: ConsoleTaskNoticeOptions;
+  /** 覆盖工具栏和区块界面，聊天内部使用 conversation.slots。Block-level layout overrides. */
   slots?: ConsoleSlots;
-  labels?: ConsoleLabels;
+  /** 对话、命令、会话和任务通知共用的资源导航。Handles resource links across both modes and task notices. */
+  onOpenUri?: (uri: string) => void;
 }
 
 /** Terminal state with recall history separate from execution records. */

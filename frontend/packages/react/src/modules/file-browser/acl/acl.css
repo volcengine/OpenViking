@@ -555,16 +555,13 @@
   font-weight: 400;
   line-height: 20px;
 }
-.ov-file-browser-acl-tag-detail.arco-popover {
+.ov-file-browser-acl-tag-detail.ov-popover {
   width: min(244px, calc(100vw - 16px));
-}
-.ov-file-browser-acl-tag-detail .arco-popover-content {
   padding: 12px 16px;
   background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
   border-color: var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
 }
-.ov-file-browser-acl-tag-detail
-  .arco-popover-content:has(.ov-file-browser-acl__manage) {
+.ov-file-browser-acl-tag-detail.ov-popover:has(.ov-file-browser-acl__manage) {
   padding-bottom: 0;
 }
 .ov-file-browser-acl-tag-detail p {

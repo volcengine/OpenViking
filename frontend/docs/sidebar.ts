@@ -20,20 +20,25 @@ interface Group {
 
 const guide: Group[] = [
   {
-    zh: '指南',
-    en: 'Guide',
+    zh: '开始使用',
+    en: 'Get started',
     pages: [
-      { slug: 'getting-started', zh: '快速开始', en: 'Getting started' },
-      { slug: 'analytics', zh: '埋点', en: 'Analytics' },
-      { slug: 'monitoring', zh: '前端监控', en: 'Frontend monitoring' },
-      {
-        slug: 'monitoring-events',
-        zh: '监控事件目录',
-        en: 'Monitoring events',
-      },
+      { slug: 'getting-started', zh: '快速开始', en: 'Quick start' },
       { slug: 'i18n', zh: '国际化', en: 'Internationalization' },
-      { slug: 'changelog', zh: '发布日志', en: 'Release notes' },
     ],
+  },
+  {
+    zh: '进阶能力',
+    en: 'Integrations',
+    pages: [
+      { slug: 'analytics', zh: '操作与曝光埋点', en: 'Interaction analytics' },
+      { slug: 'monitoring', zh: '前端监控', en: 'Frontend monitoring' },
+    ],
+  },
+  {
+    zh: '版本',
+    en: 'Versions',
+    pages: [{ slug: 'changelog', zh: '发布日志', en: 'Release notes' }],
   },
 ];
 
@@ -41,32 +46,14 @@ const components: Group[] = [
   {
     zh: '业务组件',
     en: 'Business components',
-    pages: [
-      { slug: '', zh: '概览', en: 'Overview' },
-      { slug: 'icons', zh: 'Icons 图标', en: 'Icons' },
-    ],
+    pages: [{ slug: '', zh: '概览', en: 'Overview' }],
   },
   {
     zh: '文件与目录',
     en: 'Files and directories',
     pages: [
-      {
-        slug: 'context-picker',
-        zh: 'ContextPicker 文件与目录选择',
-        en: 'ContextPicker',
-      },
       { slug: 'file-tree', zh: 'FileTree 文件树', en: 'FileTree' },
       { slug: 'file-preview', zh: 'FilePreview 文件预览', en: 'FilePreview' },
-      {
-        slug: 'file-browser-action-bar',
-        zh: 'FileBrowserActionBar 文件浏览操作栏',
-        en: 'FileBrowserActionBar',
-      },
-      {
-        slug: 'directory-tour',
-        zh: 'DirectoryTour 目录引导',
-        en: 'DirectoryTour',
-      },
     ],
   },
   {
@@ -86,33 +73,16 @@ const components: Group[] = [
     en: 'Accounts and connections',
     pages: [
       {
-        slug: 'scope-switcher',
-        zh: 'ScopeSwitcher 作用域选择',
-        en: 'ScopeSwitcher',
-      },
-      {
         slug: 'agent-connect',
         zh: 'AgentConnect Agent 接入',
         en: 'AgentConnect',
       },
-      { slug: 'auth-forms', zh: '登录与认证表单', en: 'Auth forms' },
     ],
   },
   {
-    zh: '数据看板',
-    en: 'Dashboards',
-    pages: [
-      {
-        slug: 'wiki-dashboard',
-        zh: 'WikiDashboard Wiki 看板',
-        en: 'WikiDashboard',
-      },
-      {
-        slug: 'experience-dashboard',
-        zh: 'ExperienceDashboard 经验看板',
-        en: 'ExperienceDashboard',
-      },
-    ],
+    zh: '基础资源',
+    en: 'Assets',
+    pages: [{ slug: 'icons', zh: 'Icons 图标', en: 'Icons' }],
   },
 ];
 
@@ -120,20 +90,15 @@ const modules: Group[] = [
   {
     zh: '区块',
     en: 'Blocks',
-    pages: [{ slug: '', zh: '概览', en: 'Overview' }],
-  },
-  {
-    zh: '核心交互',
-    en: 'Core interactions',
     pages: [
+      { slug: '', zh: '概览', en: 'Overview' },
       { slug: 'file-browser', zh: 'FileBrowser 文件浏览', en: 'FileBrowser' },
+      {
+        slug: 'experience-dashboard',
+        zh: 'ExperienceDashboard 经验看板',
+        en: 'ExperienceDashboard',
+      },
       { slug: 'console', zh: 'Console 交互面板', en: 'Console' },
-    ],
-  },
-  {
-    zh: '辅助能力',
-    en: 'Supporting capabilities',
-    pages: [
       {
         slug: 'scope-cascade',
         zh: 'ScopeCascade 级联选择',

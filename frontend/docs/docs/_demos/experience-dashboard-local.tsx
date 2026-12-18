@@ -1,0 +1,42 @@
+import { useState } from 'react';
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
+import '@openviking/react/modules/experience-dashboard/style.css';
+
+const uri = 'viking://user/default/memories/experiences';
+const data = {
+  items: [
+    {
+      name: 'Release checklist',
+      uri: uri + '/release-check.md',
+      injectionCount: 28,
+      recallCount: 42,
+    },
+    {
+      name: 'API review',
+      uri: uri + '/api-review.md',
+      injectionCount: 12,
+      recallCount: 23,
+    },
+    {
+      name: 'UI regression',
+      uri: uri + '/regression.md',
+      injectionCount: 8,
+      recallCount: 15,
+    },
+  ],
+};
+
+export default function ExperienceList() {
+  const [path, open] = useState('');
+  return (
+    <>
+      <ExperienceDashboard
+        kind="directory"
+        uri={uri}
+        data={data}
+        onOpenUri={open}
+      />
+      {path && <output>{path}</output>}
+    </>
+  );
+}

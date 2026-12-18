@@ -38,11 +38,11 @@ export function RenderFailureDemo({
           ? '勾选后对应区域渲染失败并显示默认兜底；取消勾选后点击「重试显示」恢复。'
           : 'Check the box to make the region fail and show the default fallback; uncheck it, then select Retry display to recover.'}
       </p>
-      <p className="ov-demo-controls">
+      <div className="ov-demo-controls">
         <Checkbox checked={failing} onChange={setFailing}>
           {zh ? '模拟渲染失败' : 'Simulate a rendering failure'}
         </Checkbox>
-      </p>
+      </div>
       <Failing.Provider value={failing}>{children}</Failing.Provider>
     </div>
   );

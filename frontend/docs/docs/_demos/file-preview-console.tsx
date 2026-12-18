@@ -128,7 +128,6 @@ export default function FilePreviewConsole() {
                   }
                 : tab,
           ]}
-          locale={zh ? 'zh-CN' : 'en-US'}
           labels={{
             copyPath: zh ? '复制路径' : 'Copy path',
             fileEmpty: zh ? '文件为空' : 'This file is empty',

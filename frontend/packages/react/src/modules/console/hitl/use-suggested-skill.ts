@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
+import type { VikingBotInteractionControlSlotProps } from '../../../components/viking-bot/interaction/field-types.js';
 import type { CompilePickerScope } from './picker-fields.js';
 import { statCompileLocation } from './directory-validation.js';
 import { parseCompileUri } from './uris.js';
 
 export function useSuggestedSkill(
-  field: VikingBotInteractionFieldContext<string>,
+  field: VikingBotInteractionControlSlotProps<string>,
   uri: string | undefined,
   scope: CompilePickerScope,
 ) {

@@ -25,7 +25,14 @@ test('pending save rejects close and duplicate mutations until it finishes', asy
   );
   const view = await mount(tree(fetch));
   try {
-    await open();
+    const tag = view.container.querySelector('.ov-file-browser-acl__tag');
+    await click(tag);
+    const details = document.getElementById(tag.getAttribute('aria-controls'));
+    assert.equal(details?.getAttribute('role'), 'dialog');
+    assert.ok(details.getAttribute('aria-label')?.trim());
+    await click(details.querySelector('.ov-file-browser-acl__manage'));
+    assert.ok(!details.isConnected);
+    assert.ok(!tag.hasAttribute('aria-controls'));
     await level('group:research', 'Can edit');
     const close = document.querySelector(
       '.ov-file-browser-acl .arco-modal-close-icon button',

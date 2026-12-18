@@ -41,7 +41,9 @@ test('file download and directory export use their native endpoints', async () =
   const view = await mount(tree(fetch, uri));
   try {
     await openAction('Download');
-    await view.render(tree(fetch, directory));
+    await view.render(
+      tree(fetch, directory, { previewActions: { exportPackEnabled: true } }),
+    );
     await openAction('Export .ovpack');
     assert.equal(await blobs[0].text(), 'original bytes');
     assert.deepEqual(

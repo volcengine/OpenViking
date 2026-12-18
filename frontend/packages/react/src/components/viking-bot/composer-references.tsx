@@ -1,12 +1,10 @@
-import { Tooltip } from '@arco-design/web-react';
+import { Tooltip } from '../../shared/primitives/tooltip/index.js';
 import { Button } from '../../shared/primitives/button/button.js';
 
-import type { Locale } from '../../shared/locale.js';
 import { createContext, useContext } from 'react';
 import type { RefObject } from 'react';
 import type { SenderInstance } from '@openviking/agentic-ui/sender';
 
-import { useViewActive } from '../../shared/view-activity.js';
 import type {
   VikingBotReferences,
   VikingBotReference,
@@ -20,9 +18,9 @@ export function selectReference(
   config: VikingBotReferences,
   item: VikingBotReference,
 ) {
-  if (!config.selected.some((entry) => entry.uri === item.uri)) {
+  if (!config.value.some((entry) => entry.uri === item.uri)) {
     config.onChange([
-      ...config.selected,
+      ...config.value,
       { uri: item.uri, name: item.name, type: item.type },
     ]);
   }
@@ -32,7 +30,6 @@ export const ComposerReferenceContext = createContext<{
   config?: VikingBotReferences;
   disabled: boolean;
   labels: VikingBotLabels;
-  locale: Locale;
 } | null>(null);
 
 function MentionReferencePicker({
@@ -46,7 +43,6 @@ function MentionReferencePicker({
   }
   return (
     <ReferencePicker
-      locale={context.locale}
       config={context.config}
       editor={editor}
       query={query}
@@ -91,7 +87,6 @@ export function composerMention(
 }
 
 export function ReferenceButton({
-  locale,
   config,
   disabled,
   labels,
@@ -100,10 +95,8 @@ export function ReferenceButton({
   config: VikingBotReferences;
   disabled?: boolean;
   labels: Required<VikingBotLabels>;
-  locale: Locale;
   senderRef: RefObject<SenderInstance | null>;
 }) {
-  const active = useViewActive();
   return (
     <BotPopover
       disabled={disabled}
@@ -129,13 +122,9 @@ export function ReferenceButton({
         );
         return (
           <Tooltip
-            trigger={['hover', 'focus']}
-            escToClose
-            content={
-              !active || props['aria-expanded'] === true
-                ? null
-                : labels.reference
-            }
+            delay={0}
+            disabled={props['aria-expanded'] === true}
+            content={labels.reference}
           >
             {disabled ? (
               <span className="ov-viking-bot__attach-trigger">{button}</span>
@@ -148,7 +137,6 @@ export function ReferenceButton({
     >
       {(close) => (
         <ReferencePicker
-          locale={locale}
           config={config}
           labels={labels}
           onSelect={(item) => {

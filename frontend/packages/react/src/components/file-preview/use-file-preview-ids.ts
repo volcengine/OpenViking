@@ -1,3 +1,4 @@
+import { tabDomId } from '../../shared/primitives/tabs/tab-id.js';
 import { useId } from 'react';
 
 /**
@@ -16,8 +17,8 @@ import { useId } from 'react';
  */
 export function useFilePreviewIds(activeKey: string) {
   const instanceId = useId();
-  const tabId = (key: string) => `${instanceId}-tab-${key}`;
-  const panelId = (key: string) => `${instanceId}-panel-${key}`;
+  const tabId = (key: string) => tabDomId(instanceId + '-tab', key);
+  const panelId = (key: string) => tabDomId(instanceId + '-panel', key);
   return {
     tabId,
     panelId,

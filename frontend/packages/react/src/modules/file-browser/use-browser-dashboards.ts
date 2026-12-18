@@ -1,14 +1,13 @@
 import { markDashboardConflicts } from './mark-dashboard-conflicts.js';
-import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
-import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
+import type { ExperienceDataSource } from '../experience-dashboard/experience-data-source.js';
 import { useDashboardTab } from './use-dashboard-tab.js';
-import type { FileBrowserDashboardLabels } from './types.js';
+import type { FileBrowserDashboardLabels, FileBrowserProps } from './types.js';
 import { readCompileTargets } from './dashboard-data.js';
-import { type ReactNode, useCallback, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import { isOvClientError } from '../../client/errors.js';
 import type { FileTreeRow } from '../../components/file-tree/index.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { useWikiConflictIndicators } from './wiki-conflict-indicators.js';
 import {
   useWikiConflictIndex,
@@ -27,7 +26,6 @@ export function useBrowserDashboards({
   rootUri,
   identifyUri,
   generation,
-  locale,
   requestOptions,
   onOpenUri,
   dashboardKinds,
@@ -35,7 +33,6 @@ export function useBrowserDashboards({
   wikiDashboardRequiresWrite,
   listedWritableUris,
   experienceDataSource,
-  experienceDashboardSlots,
   renderDashboard,
   dashboardLabels,
 }: {
@@ -50,10 +47,8 @@ export function useBrowserDashboards({
   canViewWiki: boolean;
   wikiDashboardRequiresWrite?: (uri: string) => boolean;
   listedWritableUris?: ReadonlySet<string>;
-  experienceDataSource?: FileBrowserExperienceDataSource;
-  experienceDashboardSlots?: ExperienceDashboardProps['slots'];
-  renderDashboard?: (dashboard: FileBrowserDashboard) => ReactNode;
-  locale?: 'en-US' | 'zh-CN';
+  experienceDataSource?: ExperienceDataSource;
+  renderDashboard?: NonNullable<FileBrowserProps['slots']>['dashboard'];
   requestOptions?: OvRequestOptions;
   onOpenUri: (uri: string) => Promise<void>;
 }) {
@@ -168,14 +163,12 @@ export function useBrowserDashboards({
   );
   const close = useCallback(() => setOpened(null), []);
   const tab = useDashboardTab(current, {
-    locale,
     labels: dashboardLabels,
     requestOptions,
     generation,
     conflictRevision,
     isFile,
     experienceDataSource,
-    experienceDashboardSlots,
     renderDashboard,
     onOpenUri: (target) => {
       close();

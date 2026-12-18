@@ -74,7 +74,7 @@ export function consoleCommands(
   const catalog = new Map<string, CommandConsoleCommandDefinition>(
     COMMAND_SPECS.filter(
       (spec) =>
-        (!spec.admin || options?.allowAdminCommands) &&
+        (!spec.admin || options?.adminCommandsEnabled) &&
         options?.allowCommand?.(spec.name) !== false,
     ).map((spec) => {
       const guide = guides[spec.name];

@@ -1,4 +1,5 @@
-import { Button, Tooltip } from '@arco-design/web-react';
+import { Button } from '@arco-design/web-react';
+import { Tooltip } from '../../shared/primitives/tooltip/index.js';
 import { usePreviewActionExposure } from '../../shared/analytics/preview-actions.js';
 
 import { CheckIcon } from '../../icons/index.js';
@@ -80,7 +81,7 @@ export function FilePreviewActionList({
   return (
     <>
       {count === 1 ? (
-        <Tooltip trigger={['hover', 'focus']} escToClose content={action.label}>
+        <Tooltip delay={0} content={action.label}>
           <Button
             ref={exposure}
             size="small"

@@ -1,5 +1,6 @@
+import type { Ref } from 'react';
 import { Empty } from '@arco-design/web-react';
-import { forwardRef, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 
 import Documents from '../../../../icons/svg/empty/documents.svg?react';
 import Chart from '../../../../icons/svg/empty/chart.svg?react';
@@ -30,29 +31,24 @@ export type EmptyIllustration = keyof typeof illustrations;
  * `compact` fits popovers, trees and cards. A failure passes `role="alert"` so it is
  * announced at once, and `action` holds its recovery control.
  */
-export const IllustratedEmpty = forwardRef<
-  HTMLDivElement,
-  {
-    illustration: EmptyIllustration;
-    title: ReactNode;
-    description?: ReactNode;
-    action?: ReactNode;
-    role?: 'status' | 'alert';
-    size?: 'default' | 'compact';
-    className?: string;
-  }
->(function IllustratedEmpty(
-  {
-    illustration,
-    title,
-    description,
-    action,
-    role = 'status',
-    size = 'default',
-    className,
-  },
+export const IllustratedEmpty = function IllustratedEmpty({
   ref,
-) {
+  illustration,
+  title,
+  description,
+  action,
+  role = 'status',
+  size = 'default',
+  className,
+}: {
+  illustration: EmptyIllustration;
+  title: ReactNode;
+  description?: ReactNode;
+  action?: ReactNode;
+  role?: 'status' | 'alert';
+  size?: 'default' | 'compact';
+  className?: string;
+} & { ref?: Ref<HTMLDivElement> }) {
   const Art = illustrations[illustration];
   return (
     <div
@@ -79,4 +75,4 @@ export const IllustratedEmpty = forwardRef<
       {action}
     </div>
   );
-});
+};

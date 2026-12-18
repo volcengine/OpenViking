@@ -53,7 +53,7 @@ export function SessionHistory({
     }
   }
   const paging = useSessionHistoryPaging(open, sessions);
-  const loading = sessions.isLoading || paging.loading;
+  const loading = sessions.loading || paging.loading;
   const changeOpen = (next: boolean) => {
     setOpen(next);
     if (next) sessions.onOpenHistory?.();
@@ -74,7 +74,7 @@ export function SessionHistory({
     <SessionHistoryList
       sessions={{
         ...sessions,
-        isLoading: loading,
+        loading: loading,
         error: sessions.error ?? paging.error,
       }}
       labels={labels}
@@ -118,7 +118,7 @@ export function SessionHistory({
           session={action.session}
           sessions={sessions}
           labels={labels}
-          locale={locale}
+
           triggerRef={trigger}
           onClose={() =>
             setAction((current) => (current === action ? undefined : current))

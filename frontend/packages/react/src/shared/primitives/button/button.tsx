@@ -6,7 +6,8 @@
  * groups, status palettes, Chinese-character spacing and ConfigProvider coupling.
  * Visual rules come from the console's theme-ve-o-aml-design@0.0.36 skin.
  */
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import type { Ref } from 'react';
+import { type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { LoadingIcon } from '../loading-icon/loading-icon.js';
 
 export interface ButtonProps extends Omit<
@@ -23,67 +24,63 @@ export interface ButtonProps extends Omit<
   long?: boolean;
 }
 
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  function Button(
-    {
-      type = 'default',
-      htmlType = 'button',
-      size = 'default',
-      shape = 'square',
-      icon,
-      iconOnly,
-      loading,
-      long,
-      disabled,
-      className,
-      children,
-      onClick,
-      ...rest
-    },
-    ref,
-  ) {
-    const inactive =
-      disabled ||
-      loading ||
-      rest['aria-disabled'] === true ||
-      rest['aria-disabled'] === 'true';
-    const variant = type === 'default' ? 'secondary' : type;
-    const onlyIcon = iconOnly || (icon != null && children == null);
-    return (
-      <button
-        {...rest}
-        ref={ref}
-        type={htmlType}
-        disabled={disabled || loading}
-        aria-busy={loading || rest['aria-busy']}
-        className={[
-          'ov-button',
-          `ov-button--${variant}`,
-          `ov-button--${size}`,
-          `ov-button--${shape}`,
-          onlyIcon && 'ov-button--icon-only',
-          disabled && 'ov-button--disabled',
-          loading && 'ov-button--loading',
-          long && 'ov-button--long',
-          className,
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        onClick={(event) => {
-          if (inactive) {
-            event.preventDefault();
-            return;
-          }
-          onClick?.(event);
-        }}
-      >
-        {loading || icon != null ? (
-          <span className="ov-button__icon" aria-hidden="true">
-            {loading ? <LoadingIcon className="ov-button__spinner" /> : icon}
-          </span>
-        ) : null}
-        {children}
-      </button>
-    );
-  },
-);
+export const Button = function Button({
+  ref,
+  type = 'default',
+  htmlType = 'button',
+  size = 'default',
+  shape = 'square',
+  icon,
+  iconOnly,
+  loading,
+  long,
+  disabled,
+  className,
+  children,
+  onClick,
+  ...rest
+}: ButtonProps & { ref?: Ref<HTMLButtonElement> }) {
+  const inactive =
+    disabled ||
+    loading ||
+    rest['aria-disabled'] === true ||
+    rest['aria-disabled'] === 'true';
+  const variant = type === 'default' ? 'secondary' : type;
+  const onlyIcon = iconOnly || (icon != null && children == null);
+  return (
+    <button
+      {...rest}
+      ref={ref}
+      type={htmlType}
+      disabled={disabled || loading}
+      aria-busy={loading || rest['aria-busy']}
+      className={[
+        'ov-button',
+        `ov-button--${variant}`,
+        `ov-button--${size}`,
+        `ov-button--${shape}`,
+        onlyIcon && 'ov-button--icon-only',
+        disabled && 'ov-button--disabled',
+        loading && 'ov-button--loading',
+        long && 'ov-button--long',
+        className,
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      onClick={(event) => {
+        if (inactive) {
+          event.preventDefault();
+          return;
+        }
+        onClick?.(event);
+      }}
+    >
+      {loading || icon != null ? (
+        <span className="ov-button__icon" aria-hidden="true">
+          {loading ? <LoadingIcon className="ov-button__spinner" /> : icon}
+        </span>
+      ) : null}
+      {children}
+    </button>
+  );
+};

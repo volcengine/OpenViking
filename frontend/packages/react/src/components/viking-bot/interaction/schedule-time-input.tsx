@@ -1,6 +1,6 @@
 import { TimePicker } from '../../../shared/primitives/time-picker/time-picker.js';
 import type { InteractionLabels } from './labels.js';
-import type { VikingBotInteractionFieldContext } from './field-types.js';
+import type { VikingBotInteractionControlSlotProps } from './field-types.js';
 
 export function ScheduleTimeInput({
   id,
@@ -21,7 +21,7 @@ export function ScheduleTimeInput({
   timezone?: string;
   invalid: boolean;
   errorId?: string;
-  controlProps?: VikingBotInteractionFieldContext<string>['controlProps'];
+  controlProps?: VikingBotInteractionControlSlotProps<string>['controlProps'];
 }) {
   return (
     <>

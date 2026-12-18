@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { FilePreview } from '@openviking/react/components/file-preview';
+import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
 import {
   VikingBotComposer,
-  VikingBotInteraction,
-  VikingBotMessageList,
+  VikingBot,
 } from '@openviking/react/components/viking-bot';
+
 import type {
   VikingBotComposerRef,
   VikingBotMessagePart,
@@ -68,32 +69,32 @@ function Audit() {
     name === 'Composer' ? (
       <VikingBotComposer
         ref={composer}
-        slots={slots}
+        slots={{ ...slots, actions: <Fault /> }}
         value={draft}
-        onValueChange={setDraft}
-        actions={<Fault />}
+        onChange={setDraft}
       />
     ) : name === 'Interaction' ? (
       <VikingBotInteraction
         slots={slots}
-        request={{ kind: 'custom', render: () => <Fault /> }}
+        request={{ kind: 'custom', slots: { content: Fault } }}
       />
     ) : name === 'List footer' ? (
-      <VikingBotMessageList
-        slots={slots}
-        messages={[healthy]}
-        footer={<Fault />}
-      />
+      <VikingBot slots={{ ...slots, footer: <Fault /> }} messages={[healthy]} />
     ) : name === 'Message' ? (
-      <VikingBotMessageList
-        slots={slots}
+      <VikingBot
+        slots={{
+          ...slots,
+          message: ({ message: item }) =>
+            item.id === 'bad' ? (
+              <Fault />
+            ) : (
+              <span>Healthy sibling message</span>
+            ),
+        }}
         messages={[message, healthy]}
-        renderMessage={(item) =>
-          item.id === 'bad' ? <Fault /> : <span>Healthy sibling message</span>
-        }
       />
     ) : name === 'Streaming' ? (
-      <VikingBotMessageList
+      <VikingBot
         slots={slots}
         messages={[healthy]}
         streaming={{ iteration: 1, parts: streamingParts }}

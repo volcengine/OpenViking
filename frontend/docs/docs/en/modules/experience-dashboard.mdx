@@ -1,0 +1,104 @@
+# ExperienceDashboard
+
+Explore experience files, impact, sources and test materials. [FileBrowser](./file-browser) includes its own dashboard.
+
+## Quick start
+
+Pass `data` for a snapshot. This directory requires no Provider and makes no requests. Select a file to see its full URI.
+
+```tsx file="../../_demos/experience-dashboard-local.tsx" preview
+
+```
+
+## Load on demand
+
+With [OpenVikingProvider](./) configured, use `source="openviking"` with an accessible experience URI.
+
+```tsx
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
+import '@openviking/react/modules/experience-dashboard/style.css';
+
+export function Analysis({ uri }: { uri: string }) {
+  return <ExperienceDashboard kind="file" uri={uri} source="openviking" />;
+}
+```
+
+:::details Date ranges, more trajectories and test materials
+
+### Try custom loaders
+
+This example runs locally. Select all time for more trajectories. Choose “Fail the next page”, then scroll to the bottom or load more. Existing rows stay visible. Retry loads only the failed page. Use the arrow keys, Home or End to switch tabs.
+
+```tsx file="../../_demos/experience-dashboard-basic.tsx" preview
+
+```
+
+:::
+
+:::details Rendering failure
+
+### Rendering failure
+
+When host content fails to render, the component shows the default fallback: an illustration, a message and a Retry display button. Pass `slots.errorFallback` to replace it.
+
+```tsx file="../../_demos/experience-dashboard-crash.tsx" preview
+
+```
+
+:::
+
+## API
+
+### ExperienceDashboard
+
+Choose exactly one of `data` and `source`. Give the container a height. Import types from `@openviking/react/modules/experience-dashboard`.
+
+| Prop         | Usage                                                                    |
+| ------------ | ------------------------------------------------------------------------ |
+| kind         | Required. `directory` for a list or `file` for details                   |
+| uri          | Required. Full resource URI                                              |
+| data         | Local ExperienceDirectoryData or ExperienceDashboardData                 |
+| source       | Native service `openviking` or stable loaders in a Provider              |
+| defaultDays  | Service details only. 3, 7, 30 or 0 for all time. Defaults to 7          |
+| states       | Local sections may specify loading, error and onRetry                    |
+| onPageChange | Requested zero-based page for an external directory                      |
+| onOpenUri    | Navigate using the full URI. Omit to disable open actions                |
+| labels       | External directory search heading allExperiences and empty message empty |
+| slots        | Customize sections or render failures with errorFallback                 |
+
+### Data and pagination
+
+- Pass `{ items }` for a directory or null while waiting. For a server page include both page and pageSize. Supply total when known, otherwise use hasMore. Keep the requested size on a short last page.
+- A static file accepts effect (injectionCount, recallCount, injectionRate), outcomes (outcome and count), trajectories, trajectoryTotal and either sources or sourceGroups. Unavailable metrics show “—”.
+- testMaterials accepts an array of `{ id, content, taskQuery?, uri? }`. Omit it to hide the Test tab or pass an empty array for its empty state. Titles follow the item number. Snapshots have no date filter.
+- With `source`, the dashboard manages tabs, dates, paging and retries. Use list for directories. Files can use effect, outcomes, trajectories, sources or sourceGroups, trajectoryMessages and tests. See [FileBrowser](./file-browser) for loader requests. Forward signal. Provide nextOffset for custom short trajectory pages, otherwise the requested page size determines the next offset.
+
+### ExperienceItem
+
+| Property       | Description                                                                                                                                                                   | Type      | Default  |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | -------- |
+| uri            | URI of the experience file; also the list item key, so it must be unique                                                                                                      | `string`  | Required |
+| name           | Experience name; it selects the type icon and clicking it calls `onOpenUri`                                                                                                   | `string`  | Required |
+| modTime        | Last modified time, a string that `Date.parse` can read; shown as relative time under 3 days and as date and time after that, or as-is when it cannot be parsed               | `string`  | -        |
+| isUpdated      | Whether the experience changed since the user last looked at it; a true value shows the "Updated" tag beside the name. The host decides, the component compares no timestamps | `boolean` | -        |
+| injectionCount | Times the experience was injected into context; shows "—" when omitted                                                                                                        | `number`  | -        |
+| recallCount    | Times the experience was recalled; shows "—" when omitted                                                                                                                     | `number`  | -        |
+
+### ExperienceTrajectory
+
+| Property    | Description                                                                                                                                                     | Type                                                               | Default  |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | -------- |
+| uri         | URI of the trajectory; also the list item key, so it must be unique. The copy and open buttons both act on it                                                   | `string`                                                           | Required |
+| name        | Trajectory name, shown as text; the open button at the end of the row opens it                                                                                  | `string`                                                           | Required |
+| outcome     | Trajectory outcome; when set, a coloured dot and label appear beside the title: green for `success`, red for `failure`, orange for `partial`, neutral otherwise | `'success' \| 'partial' \| 'unfinished' \| 'failure' \| 'unknown'` | -        |
+| created_at  | Trajectory time, shown above the title                                                                                                                          | `string`                                                           | -        |
+| updated_at  | Update time; the interface does not show it                                                                                                                     | `string`                                                           | -        |
+| description | Trajectory description, shown below the URI row                                                                                                                 | `string`                                                           | -        |
+
+### Section slots
+
+`slots.sections` supports list, effect, outcomes, trajectories, sources and tests. Each component receives one `{ context, children }` object. The context provides the section, resource, state, data and applicable navigation and paging actions. Return children to reuse the default view. Replacing the view alone does not disable requests.
+
+## Analytics
+
+Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.

@@ -25,7 +25,7 @@ test('the reference picker trigger renders under SSR without touching document',
       createElement(ComposerFooter, {
         locale: 'en-US',
         labels,
-        references: { rows: [], selected: [], onChange() {} },
+        references: { rows: [], value: [], onChange() {} },
       }),
     );
     assert.match(html, new RegExp(`aria-label="${labels.reference}"`));
@@ -43,7 +43,7 @@ test('the enabled reference trigger has one Tab stop on the button', async () =>
       locale,
       labels,
       disabled,
-      references: { rows: [], selected: [], onChange() {} },
+      references: { rows: [], value: [], onChange() {} },
     });
   const view = await mount(render(false));
   try {
@@ -80,7 +80,7 @@ for (const [kind, label, handler] of [
       createElement(ReferencePicker, {
         config: {
           rows: [{ kind, id: `${parentId}/${kind}`, parentId, depth: 1 }],
-          selected: [],
+          value: [],
           onChange() {},
           [handler](id) {
             calls.push(id);

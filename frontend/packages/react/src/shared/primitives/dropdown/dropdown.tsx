@@ -1,4 +1,5 @@
-import { cloneElement, useCallback, useContext, useId, version } from 'react';
+import { useMergedRef } from '../use-merged-ref.js';
+import { cloneElement, useContext, useId } from 'react';
 import type { HTMLAttributes, ReactElement, Ref } from 'react';
 import { DropdownSurface } from './dropdown-surface.js';
 import { DropdownContext } from './dropdown-context.js';
@@ -40,18 +41,7 @@ export function Dropdown({
     HTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement> }
   >;
   const props = child.props;
-  const childRef =
-    Number.parseInt(version, 10) >= 19
-      ? props.ref
-      : (child as unknown as { ref?: Ref<HTMLButtonElement> }).ref;
-  const ref = useCallback(
-    (node: HTMLButtonElement | null) => {
-      controls.trigger.current = node;
-      if (typeof childRef === 'function') childRef(node);
-      else if (childRef) childRef.current = node;
-    },
-    [childRef, controls.trigger],
-  );
+  const ref = useMergedRef(props.ref, controls.trigger);
   const triggerId = props.id ?? `${id}-trigger`;
   const handlers = controls.triggerProps;
   const triggerNode = cloneElement(child, {

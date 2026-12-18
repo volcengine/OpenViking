@@ -183,8 +183,8 @@
   letter-spacing: 0.03px;
 }
 
-.arco-select-option-content .ov-file-history__version-badge,
-.arco-select-view-value .ov-file-history__version-badge {
+.ov-select__option-content .ov-file-history__version-badge,
+.ov-select__value .ov-file-history__version-badge {
   margin-inline-start: 6px;
 }
 
@@ -246,7 +246,7 @@
   font-size: 12px;
   white-space: nowrap;
 
-  .arco-select {
+  .ov-select.ov-input {
     width: 200px;
   }
 }
@@ -467,11 +467,11 @@
   inline-size: min(280px, 100%);
   flex: 0 1 280px;
 
-  .arco-select-view-value {
+  .ov-select__value {
     min-inline-size: 0;
   }
 
-  .arco-select-view-value > span {
+  .ov-select__value > span {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -607,10 +607,10 @@
   min-width: 0;
   flex: 1 1 200px;
 }
-.ov-file-history__file-navigation .arco-select {
+.ov-file-history__file-navigation .ov-select.ov-input {
   width: 100%;
 }
-.ov-file-history__directory-version-controls .arco-select {
+.ov-file-history__directory-version-controls .ov-select.ov-input {
   width: 200px;
 }
 .ov-file-history__toolbar .ov-file-history__segmented {
@@ -769,20 +769,20 @@
   align-items: stretch;
 }
 
-.ov-file-history__file-navigation .arco-select {
+.ov-file-history__file-navigation .ov-select.ov-input {
   inline-size: 100%;
   min-inline-size: 0;
 }
-.ov-file-history__file-navigation .arco-select-view-value {
+.ov-file-history__file-navigation .ov-select__value {
   display: flex;
   min-inline-size: 0;
   align-items: center;
 }
-.ov-file-history__file-navigation .arco-select-view-value::after {
+.ov-file-history__file-navigation .ov-select__value::after {
   display: none;
 }
 .ov-file-history__file-navigation
-  .arco-select-view-value
+  .ov-select__value
   > .ov-middle-ellipsis-path {
   inline-size: 100%;
 }

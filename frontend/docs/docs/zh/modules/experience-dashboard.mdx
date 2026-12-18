@@ -1,0 +1,104 @@
+# ExperienceDashboard 经验看板
+
+查看经验目录、应用效果、来源轨迹和测试材料。文件浏览器已内置经验看板，使用 [FileBrowser](./file-browser) 时无需再挂载一次。
+
+## 快速接入
+
+已有数据时传 `data`。下面的目录不需要 Provider，也不会请求服务。选择文件后可在下方看到完整 URI。
+
+```tsx file="../../_demos/experience-dashboard-local.tsx" preview
+
+```
+
+## 按需加载
+
+已配置 [OpenVikingProvider](./) 时，用 `source="openviking"` 读取服务数据。请使用当前账号有权读取的经验文件地址。
+
+```tsx
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
+import '@openviking/react/modules/experience-dashboard/style.css';
+
+export function Analysis({ uri }: { uri: string }) {
+  return <ExperienceDashboard kind="file" uri={uri} source="openviking" />;
+}
+```
+
+:::details 时间范围、轨迹追加和测试材料
+
+### 试用自定义服务
+
+示例使用本地加载器。选择“全部时间”可查看更多轨迹。点“模拟下一页失败”，再滚至底部或点加载更多。已有记录会保留，重试只请求失败的那一页。使用方向键、Home 或 End 切换页签。
+
+```tsx file="../../_demos/experience-dashboard-basic.tsx" preview
+
+```
+
+:::
+
+:::details 渲染失败
+
+### 渲染失败
+
+宿主传入的内容渲染出错时，组件显示默认兜底：插画、提示和「重试显示」按钮。需要替换展示时传入 `slots.errorFallback`。
+
+```tsx file="../../_demos/experience-dashboard-crash.tsx" preview
+
+```
+
+:::
+
+## API
+
+### ExperienceDashboard
+
+选择 `data` 或 `source` 之一，不能混用。容器需要有确定的高度。所有类型都从 `@openviking/react/modules/experience-dashboard` 导入。
+
+| 属性         | 用途                                                                         |
+| ------------ | ---------------------------------------------------------------------------- |
+| kind         | 必填。`directory` 为目录，`file` 为详情                                      |
+| uri          | 必填。当前资源完整 URI                                                       |
+| data         | 已有数据。目录传 `ExperienceDirectoryData`，详情传 `ExperienceDashboardData` |
+| source       | 原生服务 `openviking` 或引用稳定的加载器，继承 Provider 请求环境             |
+| defaultDays  | 仅服务详情。3、7、30 天或 0 表示全部时间。默认 7 天                          |
+| states       | 外部数据的分区状态，每项可传 loading、error、onRetry                         |
+| onPageChange | 外部目录翻页时回传从 0 开始的页号                                            |
+| onOpenUri    | 将完整 URI 交给应用导航。省略时禁用打开操作                                  |
+| labels       | 外部目录搜索结果的标题 allExperiences 和空态 empty                           |
+| slots        | sections 定制分区，errorFallback 替换渲染失败展示                            |
+
+### 数据和分页
+
+- 目录传 `{ items }`。初次等待数据时可传 null。服务端分页结果同时提供 page 和 pageSize，有 total 时按总数计算，否则用 hasMore 判断能否前进。末页不足时仍传原请求页长。
+- 静态详情可提供 effect（injectionCount、recallCount、injectionRate）、outcomes（outcome 和 count）、trajectories、trajectoryTotal、sources 或 sourceGroups。后两种来源形式互斥。未提供指标时显示“—”。
+- testMaterials 传 `{ id, content, taskQuery?, uri? }` 数组。省略时隐藏测试页签，空数组展示空态。标题按序号生成。静态详情没有可切换的时间范围。
+- 传入 `source` 后由看板管理页签、日期、分页和重试。目录使用 list，文件按需使用 effect、outcomes、trajectories、sources 或 sourceGroups、trajectoryMessages、tests。具体请求字段见 [文件浏览器的经验加载器](./file-browser)。所有加载器须传递 signal。自定义轨迹短页可提供 nextOffset，省略时按请求页长递增。
+
+### ExperienceItem
+
+| 参数           | 说明                                                                                                        | 类型      | 默认值 |
+| -------------- | ----------------------------------------------------------------------------------------------------------- | --------- | ------ |
+| uri            | 经验文件的 URI，同时作为列表项的 key，需要唯一                                                              | `string`  | 必填   |
+| name           | 经验名称，决定类型图标，点击时触发 `onOpenUri`                                                              | `string`  | 必填   |
+| modTime        | 最近修改时间，可被 `Date.parse` 解析的字符串；不足 3 天显示相对时间，更早显示日期与时刻，无法解析时原样显示 | `string`  | -      |
+| isUpdated      | 是否在用户上次查看后有更新，为真时名称右侧显示「更新」标记；由宿主判定，组件不比较时间                      | `boolean` | -      |
+| injectionCount | 被注入上下文的次数，省略时显示「—」                                                                         | `number`  | -      |
+| recallCount    | 被召回的次数，省略时显示「—」                                                                               | `number`  | -      |
+
+### ExperienceTrajectory
+
+| 参数        | 说明                                                                                         | 类型                                                               | 默认值 |
+| ----------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------ |
+| uri         | 轨迹的 URI，同时作为列表项的 key，需要唯一；复制与打开按钮都作用于它                         | `string`                                                           | 必填   |
+| name        | 轨迹名称，只作展示；打开轨迹用行内右侧的打开按钮                                             | `string`                                                           | 必填   |
+| outcome     | 轨迹结果，提供后在标题右侧显示彩色状态点：`success` 绿、`failure` 红、`partial` 橙，其余中性 | `'success' \| 'partial' \| 'unfinished' \| 'failure' \| 'unknown'` | -      |
+| created_at  | 轨迹时间，显示在标题上方                                                                     | `string`                                                           | -      |
+| updated_at  | 更新时间，暂不显示                                                                           | `string`                                                           | -      |
+| description | 轨迹描述，显示在 URI 行下方                                                                  | `string`                                                           | -      |
+
+### 分区插槽
+
+`slots.sections` 的键为 list、effect、outcomes、trajectories、sources、tests。每个组件接收一个 `{ context, children }` 对象。context 提供当前分区、资源、状态、数据及适用的翻页和导航操作。返回 children 复用默认内容。仅替换展示不会停用请求。
+
+## 埋点
+
+通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。

@@ -10,15 +10,7 @@
 @import '../../shared/empty-state/style.css';
 @import './viking-bot.css';
 @import './viking-bot-composer.css';
-@import './viking-bot-interaction.css';
-@import './viking-bot-compile-picker.css';
-@import '@openviking/agentic-ui/message-list/style/index.css';
-@import '@openviking/agentic-ui/bubble/style/index.css';
-@import '@openviking/agentic-ui/user-message-file-list/style/index.css';
-@import '@openviking/agentic-ui/activity-timeline/style/index.css';
-@import '@openviking/agentic-ui/markdown-renderer/style/index.css';
-@import '@openviking/agentic-ui/sender/style/index.css';
-@import '@openviking/agentic-ui/error-card/style/index.css';
+@import './interaction/style.css';
 @import '../file-tree/style.css';
 @import './viking-bot-features.css';
 @import '../middle-ellipsis-path/style.css';

@@ -2,28 +2,42 @@
 
 The icons built into the library: arrow, file-type, scope-level and dashboard icons as React components that render inline SVG, plus functions that pick a file-type icon from a file name.
 
-## When to use
+## Quick start
 
-- You want icons that match the library's own UI, for example for the options of [ScopeSwitcher](./scope-switcher) or the rows of [FileTree](./file-tree).
-- You want the icon for a file's type from its name: use `getFileTypeIcon`.
-
-## Import
-
-```tsx
-import { PdfIcon, getFileTypeIcon } from '@openviking/react/icons';
-```
-
-Icons are bundled into the JavaScript as inline SVG: there is no separate asset request and no stylesheet to import.
-
-## Examples
-
-### Basic usage
-
-Switch between 16, 24 and 32 px to resize the first row; the second row shows the three scope-level icons, and the PDF icon at the end has an `aria-label`.
+Switch sizes to compare common icons. The second group shows library, space and user icons, followed by a PDF icon with an accessible name.
 
 ```tsx file="../../_demos/icons-basic.tsx" preview
 
 ```
+
+:::details Standalone TSX for your project
+
+Set up the [React 19 adapter and theme](../guide/getting-started) once before using this example.
+
+```tsx
+import { LibraryIcon } from '@openviking/react/icons';
+
+export default function Demo() {
+  return <LibraryIcon name="Notes" />;
+}
+```
+
+:::
+
+:::details When to choose this component
+
+### When to use
+
+- You want icons that match the library's own UI, for example for the options of [ScopeCascade](../modules/scope-cascade) or the rows of [FileTree](./file-tree).
+- You want the icon for a file's type from its name: use `getFileTypeIcon`.
+
+:::
+
+:::details Styles and setup
+
+Icons are bundled into the JavaScript as inline SVG: there is no separate asset request and no stylesheet to import.
+
+:::
 
 ## API
 
@@ -39,39 +53,40 @@ The icon components in the list (except `LibraryIcon`) render an inline `svg` an
 | className, style | Class name and inline style for the SVG element; use `color` to recolor icons that follow the text color                            | `string`, `CSSProperties` | -                                      |
 | Other props      | Standard SVG attributes, including `aria-*` and `role`; `children` is not accepted. An explicit `aria-hidden` overrides the default | SVG attributes            | -                                      |
 
+:::details Related types and labels
+
 ### Icon list
 
 Default sizes are in pixels; the Color column shows whether the icon follows the CSS `color`.
 
-| Export                    | Description                                             | Default size | Color                                                                        |
-| ------------------------- | ------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------- |
-| `ArrowRightIcon`          | Right arrow                                             | 14           | Follows `color`                                                              |
-| `ArrowUpRightIcon`        | Up-right arrow                                          | 12           | Fixed colors                                                                 |
-| `ChevronRightIcon`        | Right-pointing chevron, used as an expand indicator     | 16           | Follows `color`                                                              |
-| `FolderIcon`              | Folder                                                  | 16           | Follows `color`                                                              |
-| `FolderOpenIcon`          | Open folder                                             | 16           | Follows `color`                                                              |
-| `DirectoryTourFolderIcon` | Open folder                                             | 11.2         | Fixed colors                                                                 |
-| `DocumentIcon`            | Generic file                                            | 16           | Follows `color`                                                              |
-| `AudioIcon`               | Audio file                                              | 16           | Fixed colors                                                                 |
-| `PdfIcon`                 | PDF file                                                | 16           | Fixed colors                                                                 |
-| `PptIcon`                 | Presentation                                            | 16           | Fixed colors                                                                 |
-| `VideoIcon`               | Video file                                              | 16           | Fixed colors                                                                 |
-| `WordIcon`                | Word document                                           | 16           | Fixed colors                                                                 |
-| `LibraryIcon`             | Library, a round gradient swatch picked by name         | 14           | Five gradients, see Theme variables                                          |
-| `SpaceIcon`               | Data space                                              | 14           | Follows `color`                                                              |
-| `UserIcon`                | User                                                    | 14           | Follows `color`                                                              |
-| `ExperienceBoardIcon`     | Experience dashboard, a dashboard layout glyph          | 14           | Follows `color`                                                              |
-| `WikiBoardIcon`           | Wiki dashboard, the same glyph as `ExperienceBoardIcon` | 14           | Follows `color`                                                              |
-| `WikiConflictBoardIcon`   | Wiki conflict dashboard, with a warning badge           | 12           | Follows `color`; the badge background uses `--ov-ui-color-dashboard-surface` |
-| `WikiBookIcon`            | Open book                                               | 16           | Follows `color`                                                              |
-| `WikiWarningIcon`         | Warning                                                 | 14           | Follows `color`                                                              |
-| `WikiSuccessIcon`         | Success                                                 | 14           | Follows `color`                                                              |
-| `WikiEditIcon`            | Edit                                                    | 14           | Follows `color`                                                              |
-| `WikiHistoryIcon`         | History                                                 | 12           | Follows `color`                                                              |
-| `WikiDiscussIcon`         | Discussion                                              | 14           | Follows `color`                                                              |
-| `FileInputIcon`           | File input                                              | 14           | Follows `color`                                                              |
-| `ScanSearchIcon`          | Scan search                                             | 14           | Follows `color`                                                              |
-| `ActivityIcon`            | Activity pulse                                          | 14           | Follows `color`                                                              |
+| Export                  | Description                                             | Default size | Color                                                                        |
+| ----------------------- | ------------------------------------------------------- | ------------ | ---------------------------------------------------------------------------- |
+| `ArrowRightIcon`        | Right arrow                                             | 14           | Follows `color`                                                              |
+| `ArrowUpRightIcon`      | Up-right arrow                                          | 12           | Fixed colors                                                                 |
+| `ChevronRightIcon`      | Right-pointing chevron, used as an expand indicator     | 16           | Follows `color`                                                              |
+| `FolderIcon`            | Folder                                                  | 16           | Follows `color`                                                              |
+| `FolderOpenIcon`        | Open folder                                             | 16           | Follows `color`                                                              |
+| `DocumentIcon`          | Generic file                                            | 16           | Follows `color`                                                              |
+| `AudioIcon`             | Audio file                                              | 16           | Fixed colors                                                                 |
+| `PdfIcon`               | PDF file                                                | 16           | Fixed colors                                                                 |
+| `PptIcon`               | Presentation                                            | 16           | Fixed colors                                                                 |
+| `VideoIcon`             | Video file                                              | 16           | Fixed colors                                                                 |
+| `WordIcon`              | Word document                                           | 16           | Fixed colors                                                                 |
+| `LibraryIcon`           | Library, a round gradient swatch picked by name         | 14           | Five gradients, see Theme variables                                          |
+| `SpaceIcon`             | Data space                                              | 14           | Follows `color`                                                              |
+| `UserIcon`              | User                                                    | 14           | Follows `color`                                                              |
+| `ExperienceBoardIcon`   | Experience dashboard, a dashboard layout glyph          | 14           | Follows `color`                                                              |
+| `WikiBoardIcon`         | Wiki dashboard, the same glyph as `ExperienceBoardIcon` | 14           | Follows `color`                                                              |
+| `WikiConflictBoardIcon` | Wiki conflict dashboard, with a warning badge           | 12           | Follows `color`; the badge background uses `--ov-ui-color-dashboard-surface` |
+| `WikiBookIcon`          | Open book                                               | 16           | Follows `color`                                                              |
+| `WikiWarningIcon`       | Warning                                                 | 14           | Follows `color`                                                              |
+| `WikiSuccessIcon`       | Success                                                 | 14           | Follows `color`                                                              |
+| `WikiEditIcon`          | Edit                                                    | 14           | Follows `color`                                                              |
+| `WikiHistoryIcon`       | History                                                 | 12           | Follows `color`                                                              |
+| `WikiDiscussIcon`       | Discussion                                              | 14           | Follows `color`                                                              |
+| `FileInputIcon`         | File input                                              | 14           | Follows `color`                                                              |
+| `ScanSearchIcon`        | Scan search                                             | 14           | Follows `color`                                                              |
+| `ActivityIcon`          | Activity pulse                                          | 14           | Follows `color`                                                              |
 
 ### LibraryIcon
 
@@ -121,6 +136,8 @@ function FileTypeIcon({ name }: { name: string }) {
   );
 }
 ```
+
+:::
 
 ## Theme variables
 

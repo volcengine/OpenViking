@@ -66,9 +66,9 @@ export function ConfirmationValue({
   if (paths.length === 1) {
     return (
       <MiddleEllipsisPath
-        value={formatVikingUriLabel(value)}
+        text={formatVikingUriLabel(value)}
         tooltipContent={value}
-        isTooltipEnabled={!tooltipDisabled}
+        tooltipDisabled={tooltipDisabled}
         collapseFromEnd
       />
     );

@@ -1,4 +1,4 @@
-import { Checkbox, Select } from '@arco-design/web-react';
+import { Indicator } from '#file-tree-basic-icons';
 
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
@@ -15,20 +15,11 @@ import {
   flatten,
   type Node,
 } from '#file-tree-basic-data';
-import { FileTypeIcon, Indicator } from '#file-tree-basic-icons';
 
 export default function FileTreeBasic() {
   const lang = useLang() === 'zh' ? 'zh-CN' : 'en-US';
   const t = COPY[lang];
-  const [failRefresh, setFailRefresh] = useState(false);
-  const [externalLoading, setExternalLoading] = useState(false);
-  const [notice, setNotice] =
-    useState<
-      keyof Pick<
-        typeof t,
-        'idle' | 'searched' | 'refreshing' | 'refreshed' | 'failed'
-      >
-    >('idle');
+  const [opened, setOpened] = useState('');
   // Directories expanded on first paint already carry their first page, so the
   // initial view shows content instead of an empty or loading row.
   const [open, setOpen] = useState<ReadonlySet<string>>(
@@ -73,54 +64,12 @@ export default function FileTreeBasic() {
 
   return (
     <div>
-      <div
-        style={{
-          display: 'flex',
-          gap: 16,
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          marginBottom: 12,
-        }}
-      >
-        <label>
-          {t.caseLabel}{' '}
-          <Select
-            value={failRefresh ? 'failure' : 'success'}
-            onChange={(value) => {
-              if (value !== undefined) setFailRefresh(value === 'failure');
-            }}
-          >
-            <Select.Option value="success">{t.successCase}</Select.Option>
-            <Select.Option value="failure">{t.failureCase}</Select.Option>
-          </Select>
-        </label>
-        <Checkbox
-          checked={externalLoading}
-          onChange={(next) => setExternalLoading(next)}
-        >
-          {' '}
-          {t.externalLoading}
-        </Checkbox>
-      </div>
       <div style={{ height: 420 }}>
         <FileTree
-          locale={lang}
           rows={rows}
-          selectedId={selected}
-          loading={externalLoading}
-          onSearch={() => setNotice('searched')}
-          onRefresh={() => setNotice('refreshed')}
+          selectedKey={selected}
           aria-label={t.treeLabel}
           operations={{
-            search: async () => {},
-            refresh: async () => {
-              setNotice('refreshing');
-              await new Promise((resolve) => window.setTimeout(resolve, 800));
-              if (failRefresh) {
-                setNotice('failed');
-                throw new Error('Demo refresh failure');
-              }
-            },
             select: (row) => {
               setSelected(row.uri);
               // 与宿主一致：点击行只展开，收起靠箭头。
@@ -136,16 +85,25 @@ export default function FileTreeBasic() {
               return Promise.resolve();
             },
           }}
-          renderRowIcon={(row) => <FileTypeIcon name={row.name} />}
-          renderRowTrailing={(row) => {
-            const indicator = INDICATORS[row.uri];
-            return indicator ? (
-              <Indicator indicator={indicator} text={t} />
-            ) : null;
+          slots={{
+            rowTrailing: ({ row }) => {
+              const indicator = INDICATORS[row.uri];
+              return indicator ? (
+                <Indicator
+                  indicator={indicator}
+                  text={t}
+                  onOpen={(label) => setOpened(`${label} · ${row.name}`)}
+                />
+              ) : null;
+            },
           }}
         />
       </div>
-      <p role={notice === 'failed' ? 'alert' : 'status'}>{t[notice]}</p>
+      {opened && (
+        <div role="status" className="ov-demo-feedback">
+          {opened}
+        </div>
+      )}
     </div>
   );
 }

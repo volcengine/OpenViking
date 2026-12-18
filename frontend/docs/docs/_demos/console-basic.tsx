@@ -24,12 +24,11 @@ export default function ConsoleBasic() {
           style={{
             display: 'flex',
             flexDirection: 'column',
-            height: 720,
+            height: 660,
             minWidth: 0,
           }}
         >
           <Console
-            locale={zh ? 'zh-CN' : 'en-US'}
             commandHistoryKey="docs:console-basic"
             onOpenUri={setOpened}
             conversation={conversation}

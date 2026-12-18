@@ -46,7 +46,7 @@ test('text field keeps its label, hint and draft; editing clears submission erro
           kind: 'text',
           question: 'Name',
           description: 'Pick a name',
-          initialValue: 'Draft',
+          defaultValue: 'Draft',
           multiline,
         },
         onSubmit: () => {
@@ -94,7 +94,7 @@ test('choice and repair errors clear on selection without submitting', async () 
         request: {
           kind,
           options: [{ value: 'a', id: 'a', label: 'A' }],
-          allowCustomInput: kind === 'choice',
+          customOption: kind === 'choice',
         },
         onSubmit: () => {
           throw new Error('Rejected');
@@ -132,9 +132,14 @@ test('schedule errors belong to the invalid field and clear on any value change'
   const request = {
     kind: 'schedule',
     timezone: 'Asia/Shanghai',
-    initialValue: { mode: 'weekly', time: '25:70', weekday: 9 },
+    defaultValue: { mode: 'weekly', time: '25:70', weekday: 9 },
   };
-  const render = (locale) => h(VikingBotInteraction, { request, locale });
+  const render = (locale) =>
+    h(VikingBotInteraction, {
+      request,
+      locale,
+      onSubmit: () => assert.fail('invalid answer submitted'),
+    });
   const view = await mount(render('en-US'));
   try {
     const time = view.container.querySelector('[name=schedule-time]');

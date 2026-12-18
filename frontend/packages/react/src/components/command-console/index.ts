@@ -30,3 +30,5 @@ export type {
   CommandConsoleWriteResultUriLine,
   CommandConsoleQuickCommand,
 } from './types.js';
+
+export type { ErrorFallbackSlotProps } from '../../shared/error-boundary/types.js';

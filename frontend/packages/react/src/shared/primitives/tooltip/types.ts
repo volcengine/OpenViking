@@ -33,6 +33,8 @@ export interface TooltipProps {
   focusVisibleOnly?: boolean;
   /** 为真时不展示浮层。当为真，触发元素仍正常渲染。 Suppresses the surface; the trigger still renders. */
   disabled?: boolean;
+  /** 在展示时判断布局，避免为每一行持续监听尺寸。Measure on demand before showing a hint. */
+  shouldOpen?: (trigger: HTMLElement) => boolean;
   /** 浮层容器的额外类名。 Extra class names for the surface. */
   className?: string;
   /** 浮层容器的内联样式，可覆盖定位以外的样式。 Inline styles for the surface. */

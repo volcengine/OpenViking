@@ -1,5 +1,5 @@
 import { useTrack } from '../../shared/analytics/use-track.js';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 import type {
   FileTreeEntryRow,
@@ -10,14 +10,7 @@ import type {
 
 type ActionProps = Pick<
   FileTreeProps,
-  | 'operations'
-  | 'onSelect'
-  | 'onToggleExpand'
-  | 'onLoadMore'
-  | 'onRetry'
-  | 'onOpenRetentionSettings'
-  | 'onSearch'
-  | 'onRefresh'
+  'rows' | 'operations' | 'onRowSelect' | 'onToggleExpand'
 >;
 
 /**
@@ -29,59 +22,71 @@ type ActionProps = Pick<
  */
 export function useFileTreeActions(props: ActionProps) {
   const track = useTrack();
-  const pending = useRef(new Set<string>());
-  const [refreshing, setRefreshing] = useState(false);
+  const pending = useRef(new Map<string, { entry?: FileTreeEntryRow }>());
+  const committed = useRef(props);
+  // Async completions belong to a committed row, even across remove/reinsert.
+  // Keep paging and retry independent: their placeholder disappears on success.
+  useLayoutEffect(() => {
+    committed.current = props;
+    for (const [key, { entry }] of pending.current) {
+      if (
+        entry &&
+        !props.rows.some(
+          (row) =>
+            row.kind === 'entry' &&
+            row.id === entry.id &&
+            row.uri === entry.uri &&
+            !row.disabled &&
+            (key.startsWith('toggle:') || row.selectable !== false),
+        )
+      )
+        pending.current.delete(key);
+    }
+  }, [props]);
+  // Discard outstanding notifications when this tree leaves the DOM.
+  useLayoutEffect(() => {
+    const operations = pending.current;
+    return () => operations.clear();
+  }, []);
 
-  const {
-    select,
-    toggleExpand,
-    loadMore,
-    retry,
-    openRetentionSettings,
-    search,
-    refresh,
-  } = props.operations ?? {};
+  const { select, toggleExpand, loadMore, retry } = props.operations ?? {};
 
   async function run<T>(
     key: string,
     execute: (value: T) => Promise<void>,
     notify: ((value: T) => void) | undefined,
     value: T,
+    entry?: FileTreeEntryRow,
   ) {
     if (pending.current.has(key)) return;
     if (key.startsWith('select:')) track('file_tree_entry_select');
-    pending.current.add(key);
+    const task = { entry };
+    pending.current.set(key, task);
     try {
       await execute(value);
+      if (pending.current.get(key) !== task) return;
     } catch {
       return;
     } finally {
-      pending.current.delete(key);
+      if (pending.current.get(key) === task) pending.current.delete(key);
     }
     notify?.(value);
   }
 
   return {
-    refreshing,
-    onSearch: search
-      ? () => void run('search', search, props.onSearch, undefined)
-      : undefined,
-    onRefresh: refresh
-      ? () => {
-          if (pending.current.has('refresh')) return;
-          setRefreshing(true);
-          void run('refresh', refresh, props.onRefresh, undefined).finally(() =>
-            setRefreshing(false),
-          );
-        }
-      : undefined,
-    onSelect: select
+    onRowSelect: select
       ? (row: FileTreeEntryRow) =>
-          void run(`select:${row.id}`, select, props.onSelect, row)
-      : props.onSelect
+          void run(
+            `select:${row.id}`,
+            select,
+            (value) => committed.current.onRowSelect?.(value),
+            row,
+            row,
+          )
+      : props.onRowSelect
         ? (row: FileTreeEntryRow) => {
             track('file_tree_entry_select');
-            props.onSelect?.(row);
+            props.onRowSelect?.(row);
           }
         : undefined,
     onToggleExpand: toggleExpand
@@ -96,7 +101,8 @@ export function useFileTreeActions(props: ActionProps) {
             return run(
               `toggle:${row.id}`,
               toggleExpand,
-              props.onToggleExpand,
+              (value) => committed.current.onToggleExpand?.(value),
+              row,
               row,
             );
           })()
@@ -112,20 +118,11 @@ export function useFileTreeActions(props: ActionProps) {
         : undefined,
     onLoadMore: loadMore
       ? (row: FileTreeLoadMoreRow) =>
-          void run(`load:${row.id}`, loadMore, props.onLoadMore, row)
+          void run(`load:${row.id}`, loadMore, undefined, row)
       : undefined,
     onRetry: retry
       ? (row: FileTreeErrorRow) =>
-          void run(`retry:${row.id}`, retry, props.onRetry, row)
-      : undefined,
-    onOpenRetentionSettings: openRetentionSettings
-      ? (uri: string) =>
-          void run(
-            `retention:${uri}`,
-            openRetentionSettings,
-            props.onOpenRetentionSettings,
-            uri,
-          )
+          void run(`retry:${row.id}`, retry, undefined, row)
       : undefined,
   };
 }

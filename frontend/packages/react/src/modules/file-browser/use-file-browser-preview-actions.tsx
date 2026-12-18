@@ -141,7 +141,6 @@ export function useFileBrowserPreviewActions({
         <PreviewMutationError
           error={transfer.error}
           title={text.workflow.failureTitle(text[transferAction])}
-          locale={locale}
         />
         {uri && kind === 'delete' ? (
           <FileBrowserDeleteDialog
@@ -151,7 +150,7 @@ export function useFileBrowserPreviewActions({
             busy={deletion.pending}
             error={deletion.error}
             text={text}
-            locale={locale}
+
             triggerRef={triggerRef}
             onClose={() => setOpened(undefined)}
             onConfirm={confirm}

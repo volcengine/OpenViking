@@ -32,6 +32,9 @@ try {
           source: {
             entry: {
               monitoring: './test/fixtures/monitoring.tsx',
+              'wiki-codec': './src/modules/file-browser/wiki-metadata-codec.ts',
+              'tree-info': './test/fixtures/tree-info.ts',
+              'ref-controls': './test/fixtures/ref-controls.ts',
               'error-boundary':
                 './src/shared/error-boundary/error-boundary.tsx',
               'lazy-content': './src/shared/lazy-content.tsx',
@@ -70,7 +73,7 @@ try {
               'breadcrumb-menu':
                 './src/components/file-preview/file-preview-breadcrumb-menu.tsx',
               'browser-entries':
-                './src/components/file-browser-action-bar/index.ts',
+                './src/components/file-browser-action-bar/file-browser-action-bar.tsx',
               'file-browser': './src/modules/file-browser/use-file-browser.ts',
               console: './src/modules/console/use-console.ts',
               'task-context': './src/shared/task-tracking/context.tsx',
@@ -108,6 +111,8 @@ try {
                 './src/modules/console/chat/native-input.ts',
               'console-draft-parts':
                 './src/modules/console/chat/draft-parts.ts',
+              'query-resources':
+                './test/fixtures/viking-bot-query-resources.ts',
               'console-bot-message':
                 './src/modules/console/chat/viking-bot-message.ts',
               'console-native-messages':
@@ -130,12 +135,21 @@ try {
               'reference-tags':
                 './src/components/viking-bot/composer-reference-tags.tsx',
               'resource-link': './src/shared/resource-link/resource-link.tsx',
+              'wiki-view':
+                './src/modules/file-browser/wiki-dashboard/wiki-dashboard.tsx',
+              'session-actions':
+                './src/components/viking-bot/session-actions.tsx',
+              'confirmation-interaction':
+                './src/components/viking-bot/confirmation/viking-bot-confirmation.tsx',
               'wiki-pane': './src/modules/file-browser/wiki-dashboard-pane.tsx',
               'wiki-conflicts': './src/modules/file-browser/wiki-conflicts.ts',
               'wiki-manual-conflict-save':
                 './src/modules/file-browser/wiki-manual-conflict-save.ts',
+              'private-picker': './src/components/context-picker/index.ts',
+              'experience-content':
+                './src/modules/experience-dashboard/experience-dashboard-content.tsx',
               'experience-pane':
-                './src/modules/file-browser/experience-dashboard-pane.tsx',
+                './src/modules/experience-dashboard/experience-dashboard-pane.tsx',
             },
           },
           tools: {

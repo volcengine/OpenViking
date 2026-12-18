@@ -93,7 +93,7 @@ test('MiddleEllipsisPath deducts parent padding, keeps root and tail, and opens 
       'div',
       { 'data-measure-parent': 'true' },
       h(MiddleEllipsisPath, {
-        value: uri,
+        text: uri,
         tooltipPosition: 'right',
         focusable: true,
       }),
@@ -127,7 +127,7 @@ test('MiddleEllipsisPath detects 1-2 segment overflow and skips focusable toolti
   });
   const render = (props) =>
     h('div', { 'data-measure-parent': 'true' }, h(MiddleEllipsisPath, props));
-  const view = await mount(render({ value: longTwoSeg, focusable: true }));
+  const view = await mount(render({ text: longTwoSeg, focusable: true }));
   try {
     const node = () => view.container.querySelector('.ov-middle-ellipsis-path');
     assert.equal(node().dataset.truncated, 'true');
@@ -135,14 +135,14 @@ test('MiddleEllipsisPath detects 1-2 segment overflow and skips focusable toolti
     assert.ok(node().querySelector('.ov-middle-ellipsis-path__full'));
 
     await view.render(
-      render({ value: longTwoSeg, focusable: true, isTooltipEnabled: false }),
+      render({ text: longTwoSeg, focusable: true, tooltipDisabled: true }),
     );
     await settle();
     assert.equal(node().dataset.truncated, 'true');
     assert.equal(node().getAttribute('tabindex'), null);
 
     await view.render(
-      render({ value: 'viking://resources/a.md', focusable: true }),
+      render({ text: 'viking://resources/a.md', focusable: true }),
     );
     await settle();
     assert.equal(node().dataset.truncated, undefined);
@@ -166,12 +166,12 @@ test('MiddleEllipsisPath distinguishes sibling files under the same long prefix'
       h(
         'div',
         { 'data-measure-parent': 'true' },
-        h(MiddleEllipsisPath, { value: alpha, tooltipPosition: 'right' }),
+        h(MiddleEllipsisPath, { text: alpha, tooltipPosition: 'right' }),
       ),
       h(
         'div',
         { 'data-measure-parent': 'true' },
-        h(MiddleEllipsisPath, { value: beta, tooltipPosition: 'right' }),
+        h(MiddleEllipsisPath, { text: beta, tooltipPosition: 'right' }),
       ),
     ),
   );

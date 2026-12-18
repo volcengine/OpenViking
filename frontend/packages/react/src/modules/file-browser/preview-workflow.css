@@ -35,7 +35,10 @@
   padding: 0;
   border: 0;
 }
-.ov-file-browser-workflow label:not(.arco-checkbox) {
+.ov-file-browser-workflow
+  label:not(.arco-checkbox):where(
+    :not(.ov-pack-import__upload label, .ov-compile-schedule__field > label)
+  ) {
   display: block;
   margin-block-start: 12px;
 }
@@ -170,11 +173,11 @@
   cursor: default;
 }
 .ov-pack-import__upload label {
-  display: flex !important;
+  display: flex;
   align-items: center;
   flex-direction: column;
   gap: 8px;
-  margin: 0 !important;
+  margin: 0;
   padding: 32px 20px;
   border: 1px dashed var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
   border-radius: 12px;
@@ -234,11 +237,11 @@
   gap: 8px;
 }
 .ov-compile-schedule__field > label {
-  margin: 0 !important;
+  margin: 0;
   font-size: 13px;
 }
-.ov-compile-schedule .arco-select,
-.ov-compile-schedule .arco-input-inner-wrapper {
+.ov-compile-schedule .ov-select,
+.ov-compile-schedule .ov-time-picker {
   width: 100%;
   min-width: 0;
 }
@@ -260,10 +263,10 @@
   flex: 1 1 max-content;
   margin: 0;
 }
-.ov-compile-schedule__choice .arco-radio-mask {
+.ov-compile-schedule__choice .ov-radio__mask {
   display: none;
 }
-.ov-compile-schedule__choice .arco-radio-text {
+.ov-compile-schedule__choice .ov-radio__text {
   display: flex;
   box-sizing: border-box;
   width: 100%;
@@ -278,7 +281,7 @@
   font-size: 13px;
   line-height: 22px;
 }
-.ov-compile-schedule__choice.arco-radio-checked .arco-radio-text {
+.ov-compile-schedule__choice.ov-radio--checked .ov-radio__text {
   border-color: var(
     --ov-ui-color-primary-disabled,
     var(--ov-ui-primary-disabled-default)
@@ -290,12 +293,12 @@
   color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   font-weight: 500;
 }
-.ov-compile-schedule__choice input:focus-visible ~ .arco-radio-text,
+.ov-compile-schedule__choice input:focus-visible ~ .ov-radio__text,
 .ov-compile-config__target:focus-visible {
   outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   outline-offset: 2px;
 }
-.ov-compile-schedule__choice.arco-radio-disabled {
+.ov-compile-schedule__choice.ov-radio--disabled {
   cursor: not-allowed;
 }
 .ov-compile-config__row > .arco-btn {

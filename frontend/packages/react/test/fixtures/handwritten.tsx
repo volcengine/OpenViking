@@ -1,0 +1,239 @@
+import type { OpenVikingProviderProps } from '@openviking/react/client';
+import type { TaskNoticeCenterProps } from '@openviking/react/modules/console';
+import {
+  CommandConsole,
+  ExperienceDashboard,
+  Console,
+  FileBrowser,
+  FileTree,
+  VikingBot,
+} from '@openviking/react';
+import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
+import { toFileTreeRows } from '@openviking/react/components/file-tree';
+import type { ConsoleChatService } from '@openviking/react/modules/console';
+import {
+  VikingBotComposer,
+  type VikingBotSessions,
+} from '@openviking/react/components/viking-bot';
+import {
+  StackedNotification,
+  type StackedNotificationProps,
+} from '@openviking/react/modules/console/stacked-notification';
+
+const service: ConsoleChatService = {
+  async createSession(signal) {
+    signal.throwIfAborted();
+    return { id: 'session', title: 'Demo' };
+  },
+  async *stream({ text }, signal) {
+    signal.throwIfAborted();
+    yield { type: 'complete', text };
+  },
+};
+const rows = toFileTreeRows([{ uri: 'viking://resources/a' }]);
+const sessions: VikingBotSessions = { onNew() {} };
+const notices: StackedNotificationProps = { notices: [], onRemove() {} };
+
+export const examples = (
+  <>
+    <Console
+      chatOptions={{ service }}
+      conversation={{ slots: {}, onCopy() {} }}
+    />
+    <Console conversation={{ messages: [], onSend: ({ text }) => void text }} />
+    <VikingBot
+      messages={[]}
+      sessions={sessions}
+      onSend={({ text }) => void text}
+    />
+    <VikingBot messages={[]} slots={{ messageList: <div>Custom view</div> }} />
+    <VikingBotComposer value="Read only" />
+    <CommandConsole records={[]} onSubmit={(text) => void text} />
+    <FileBrowser
+      aria-label="Files"
+      data-background-refreshing
+      ref={{ current: null }}
+      onKeyDownCapture={(event) => void event.key}
+    />
+    <FileTree rows={rows} />
+    <ScopeCascade levels={[{ trigger: { label: 'Fixed' } }]} />
+    <StackedNotification {...notices} />
+  </>
+);
+
+// @ts-expect-error Use command callbacks on CommandConsole, not the Console root.
+<Console onSubmit={() => {}} />;
+// @ts-expect-error The controlled input belongs to VikingBotComposer.
+<VikingBot messages={[]} onChange={() => {}} />;
+// @ts-expect-error A host must not replace FileBrowser's internal tree with HTML.
+<FileBrowser dangerouslySetInnerHTML={{ __html: 'x' }} />;
+// @ts-expect-error CommandConsole does not render children.
+<CommandConsole records={[]}>Ignored</CommandConsole>;
+// @ts-expect-error A service owns both messages and sending.
+<Console chatOptions={{ service }} conversation={{ messages: [] }} />;
+
+const activeReply = { streaming: { parts: [], iteration: 0 }, onCancel() {} };
+// @ts-expect-error A service supplies the stream and determines whether stopping is supported.
+<Console chatOptions={{ service }} conversation={activeReply} />;
+<Console
+  conversation={{
+    messages: [],
+    streaming: { parts: [], iteration: 0 },
+    onCancel() {},
+  }}
+/>;
+
+<ExperienceDashboard
+  kind="directory"
+  uri="viking://resources"
+  data={{ items: [] }}
+  // @ts-expect-error Page offsets are derived, not independently configurable.
+  startIndex={20}
+/>;
+// @ts-expect-error Conversation regions are customized through slots.
+<VikingBot messages={[]}>Ignored conversation</VikingBot>;
+// @ts-expect-error Expiration actions belong to the host's rowTrailing slot.
+<FileTree rows={rows} onOpenRetentionSettings={() => {}} />;
+
+// @ts-expect-error The application owns locale through @openviking/react/i18n.
+<FileBrowser locale="en-US" />;
+// @ts-expect-error A managed chat cannot override application language.
+<Console chatOptions={{ service, locale: 'zh-CN' }} />;
+// @ts-expect-error Conversation settings also use application language.
+<Console conversation={{ messages: [], locale: 'zh-CN' }} />;
+
+// @ts-expect-error Provider scopes requests, never language.
+const regionalProvider: OpenVikingProviderProps = { locale: 'en-US' };
+// @ts-expect-error The center inherits the application language.
+const regionalNotices: TaskNoticeCenterProps = { locale: 'zh-CN' };
+void [regionalProvider, regionalNotices];
+
+<Console onOpenUri={(uri) => void uri} />;
+// @ts-expect-error Both modes share Console.onOpenUri.
+<Console command={{ onOpenUri() {} }} />;
+// @ts-expect-error Host-managed messages cannot override Console navigation.
+<Console conversation={{ messages: [], onOpenUri() {} }} />;
+// @ts-expect-error Service-managed views use the same navigation.
+<Console chatOptions={{ service }} conversation={{ onOpenUri() {} }} />;
+
+// @ts-expect-error FileBrowser uses application translations.
+<FileBrowser labels={{}} />;
+type ExperienceRow =
+  import('@openviking/react/modules/experience-dashboard').ExperienceItem;
+const unusedMetric: ExperienceRow = {
+  uri: 'guide',
+  name: 'guide',
+  // @ts-expect-error The directory does not display trajectory counts.
+  trajectoryCount: 1,
+};
+void unusedMetric;
+
+const choice = { options: [], selectedKey: '', onSelectionChange() {} };
+<ScopeCascade levels={[choice]} />;
+// @ts-expect-error Scrolling belongs to an embedded level.
+<ScopeCascade levels={[{ ...choice, onScroll() {} }]} />;
+<ScopeCascade levels={[{ trigger: { label: 'A' } }, choice]} />;
+<ScopeCascade levels={[choice, choice, choice]} />;
+// @ts-expect-error Search derives results from the full list.
+<ScopeCascade levels={[{ ...choice, visibleOptions: [] }]} />;
+// @ts-expect-error A host list is a single level.
+<ScopeCascade levels={[{ ...choice, inline: true }, choice]} />;
+// @ts-expect-error At least one visible level is required.
+<ScopeCascade levels={[]} />;
+const noOptions = async () => [];
+const mixed = {
+  levels: [choice] as const,
+  loadLibraries: noOptions,
+  loadSpaces: noOptions,
+  loadUsers: noOptions,
+};
+// @ts-expect-error Loader ownership and host ownership are exclusive, including spread props.
+<ScopeCascade {...mixed} />;
+// @ts-expect-error The host composes its toolbar beside FileTree.
+<FileTree rows={rows} onSearch={() => {}} />;
+
+// @ts-expect-error A controlled panel needs a writer for selection, blur and Escape.
+<ScopeCascade levels={[{ ...choice, open: false }]} />;
+
+// @ts-expect-error Host-controlled text requires a writer to send.
+<VikingBotComposer value="fixed" onSend={() => {}} />;
+// @ts-expect-error Local drafts cannot be controlled by a callback alone.
+<VikingBotComposer onChange={() => {}} />;
+// @ts-expect-error A host-supplied draft must include a writer.
+<Console conversation={{ messages: [], draft: 'fixed' }} />;
+// @ts-expect-error The message list is internal.
+import { VikingBotMessageList } from '@openviking/react/components/viking-bot';
+
+import type { VikingBotComposerSlots } from '@openviking/react/components/viking-bot';
+import {
+  VikingBotInteraction,
+  type VikingBotInteractionRequest,
+} from '@openviking/react/components/viking-bot/interaction';
+const editorSlots: VikingBotComposerSlots = { actions: <span /> };
+const question: VikingBotInteractionRequest = {
+  kind: 'text',
+  step: { index: 1, total: 2 },
+};
+<VikingBotComposer slots={editorSlots} onSend={() => {}} />;
+<VikingBotInteraction request={question} requestKey="q2" onSubmit={() => {}} />;
+// @ts-expect-error An automatic sequence cannot also declare host-managed progress.
+const twoOwners: VikingBotInteractionRequest = {
+  kind: 'steps',
+  steps: [{ kind: 'text' }],
+  step: { index: 0, total: 2 },
+};
+void twoOwners;
+// @ts-expect-error Control the editor through the composer, not the transcript.
+<VikingBot messages={[]} draft="unowned" />;
+
+const retiredUpload = { labels: {}, attachments: [] };
+// @ts-expect-error Legacy upload properties cannot shadow the managed service.
+<Console chatOptions={{ service }} conversation={retiredUpload} />;
+
+<ExperienceDashboard
+  uri="file"
+  kind="file"
+  source="openviking"
+  defaultDays={0}
+/>;
+<ExperienceDashboard
+  uri="file"
+  kind="file"
+  data={{ testMaterials: [{ id: '1', content: 'test' }] }}
+/>;
+<ExperienceDashboard
+  uri="folder"
+  kind="directory"
+  data={{ items: [], page: 0, pageSize: 20, hasMore: true }}
+  onPageChange={() => {}}
+/>;
+// @ts-expect-error Snapshots and requests are mutually exclusive.
+<ExperienceDashboard uri="file" kind="file" data={{}} source="openviking" />;
+<ExperienceDashboard
+  uri="file"
+  kind="file"
+  source="openviking"
+  // @ts-expect-error Only supported ranges are selectable.
+  defaultDays={14}
+/>;
+<ExperienceDashboard
+  uri="folder"
+  kind="directory"
+  data={{ items: [] }}
+  // @ts-expect-error Directory data cannot configure a trajectory query.
+  defaultDays={7}
+/>;
+// @ts-expect-error A URI alone must not trigger a request.
+<ExperienceDashboard uri="file" kind="file" />;
+// @ts-expect-error Static data has no remote range control.
+<ExperienceDashboard uri="file" kind="file" data={{}} days={7} />;
+
+// @ts-expect-error The picker is private to the directory and compile workflows.
+import { ContextPicker } from '@openviking/react';
+// @ts-expect-error A controlled mode requires a writer.
+<Console mode="command" />;
+// @ts-expect-error A default is not meaningful in controlled mode.
+<Console mode="command" defaultMode="conversation" onModeChange={() => {}} />;
+<Console defaultMode="command" />;
+<Console mode="conversation" onModeChange={() => {}} />;
+<Console modes={['command']} />;

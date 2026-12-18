@@ -14,7 +14,6 @@ import '@openviking/react/components/file-preview/style.css';
 
 export default function AnalyticsDemo() {
   const zh = useLang() === 'zh';
-  const locale = zh ? 'zh-CN' : 'en-US';
   const [enabled, setEnabled] = useState(false);
   const [onlyCopy, setOnlyCopy] = useState(false);
   const [fail, setFail] = useState(false);
@@ -57,7 +56,7 @@ export default function AnalyticsDemo() {
           {zh ? '清空日志' : 'Clear log'}
         </Button>
       </div>
-      <OpenVikingProvider locale={locale} analytics={analytics}>
+      <OpenVikingProvider analytics={analytics}>
         <FileTree
           rows={[
             {
@@ -69,8 +68,8 @@ export default function AnalyticsDemo() {
               type: 'file',
             },
           ]}
-          selectedId={selected}
-          onSelect={(row) => setSelected(row.id)}
+          selectedKey={selected}
+          onRowSelect={(row) => setSelected(row.id)}
         />
         <div style={{ height: 280 }}>
           <FilePreview

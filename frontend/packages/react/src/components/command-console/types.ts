@@ -1,8 +1,8 @@
+import type { RootAttributes } from '../../shared/root-attributes.js';
 import type { TaskSnapshot } from '../../shared/task-tracking/types.js';
 export type CommandConsoleTask = TaskSnapshot;
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
-import type { Locale } from '../../shared/locale.js';
-import type { HTMLAttributes, ReactNode, Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import type {
   CommandConsoleCommandDefinition,
   CommandConsoleCommandGroup,
@@ -539,32 +539,44 @@ export interface CommandConsoleQuickCommand {
  * composes session controls, history panels and surrounding toolbars separately.
  * Provides command completion, parameter hints and help.
  */
-export interface CommandConsoleProps extends Omit<
-  HTMLAttributes<HTMLDivElement>,
-  'onCopy' | 'onSubmit'
-> {
+export interface CommandConsoleProps extends RootAttributes {
   /**
    * 当前展示的执行记录，按提交顺序排列；会话与历史切换后由宿主更新。
    * Currently displayed execution records in submission order, updated by the
    * host when switching sessions or historical results.
    */
   records: readonly CommandConsoleRecord[];
-  /**
-   * 受控的输入值。
-   * Controlled input value.
-   */
-  value: string;
   /** Keyboard recall entries in submission order. Defaults to the displayed records. */
   history?: readonly Pick<CommandConsoleRecord, 'command'>[];
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
+  /**
+   * 内置空态和有记录时输入框上方的快捷入口；name 按顺序匹配 commands，
+   * 未命中的名称跳过，重复名称只保留首次出现。
+   * 点击后原样填入 value 并聚焦，不添加前缀、不提交；空字符串清空输入。
+   * Shortcuts in the built-in empty state and above the input when records
+   * are present. Names resolve copy from commands in order;
+   * unknown names are skipped and repeats keep their first occurrence.
+   * Selection fills value verbatim and focuses without adding a prefix or
+   * submitting. An empty value clears the input.
+   */
+  quickCommands?: readonly CommandConsoleQuickCommand[];
+  /** 宿主提供的命令目录；省略时无候选和参数帮助，仍可提交文本。 */
+  commands?: readonly CommandConsoleCommandDefinition[];
+  /** 宿主提供的分组名称与顺序；未声明的组按目录顺序追加。 */
+  commandGroups?: readonly CommandConsoleCommandGroup[];
+  /**
+   * 传入时受控。省略时组件在提交成功后清空本地输入。
+   * Omit to manage the draft locally and clear it on successful submission.
+   */
+  value?: string;
+  /** 受控时省略此项只读。Controlled input is read-only without this callback. */
+  onChange?: (value: string) => void;
   /**
    * 是否禁用命令输入与提交，缺省为 `false`。
    * 禁用时的提示文案由 `labels.unavailableMessage` 提供。
    * Whether command input and submission are disabled; defaults to `false`.
    * Disabled copy comes from `labels.unavailableMessage`.
    */
-  disabled?: boolean;
+  inputDisabled?: boolean;
   /**
    * 执行中暂时锁定输入与提交，不展示不可用提示；进度由 records 展示。
    * Temporarily locks input and submission while executing, without an
@@ -581,36 +593,20 @@ export interface CommandConsoleProps extends Omit<
    * `null` also shows nothing.
    */
   emptyState?: ReactNode;
+  /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
+  slots?: { errorFallback?: ErrorFallback };
   /**
-   * 内置空态和有记录时输入框上方的快捷入口；name 按顺序匹配 commands，
-   * 未命中的名称跳过，重复名称只保留首次出现。
-   * 点击后原样填入 value 并聚焦，不添加前缀、不提交；空字符串清空输入。
-   * Shortcuts in the built-in empty state and above the input when records
-   * are present. Names resolve copy from commands in order;
-   * unknown names are skipped and repeats keep their first occurrence.
-   * Selection fills value verbatim and focuses without adding a prefix or
-   * submitting. An empty value clears the input.
+   * 统一的界面文案与引导提示；仅替换展示内容，不改变可用性。
+   * Interface copy and guidance; replaces display content without changing
+   * availability.
    */
-  quickCommands?: readonly CommandConsoleQuickCommand[];
-  /** 宿主提供的命令目录；省略时无候选和参数帮助，仍可提交文本。 */
-  commands?: readonly CommandConsoleCommandDefinition[];
-  /** 宿主提供的分组名称与顺序；未声明的组按目录顺序追加。 */
-  commandGroups?: readonly CommandConsoleCommandGroup[];
-  /** 获取实际命令输入框，可用于程序聚焦。Accesses the command textarea for programmatic focus. */
-  inputRef?: Ref<HTMLTextAreaElement>;
-  /**
-   * 输入值变化时触发，包括接受命令或示例；行内占位不改变值，也不提交。省略时输入框
-   * 只读，用于展示历史记录。
-   * Invoked when the input changes, including accepted commands and examples; filling the input does not submit a command. Omission makes the input
-   * read-only, for showing history.
-   */
-  onValueChange?: (value: string) => void;
+  labels?: CommandConsoleLabels;
   /**
    * 用户显式提交时上报命令意图，宿主负责请求、权限和执行，并通过 records 回填状态。
    * Reports an explicit submission intent. The host owns requests, permissions
    * and execution, and supplies subsequent status through records. Omission disables submission.
    */
-  onSubmit?: (command: string) => void;
+  onSubmit?: (command: string) => void | Promise<void>;
   /**
    * 点击资源 URI 时触发，由宿主接管打开；覆盖输入区、命令记录和结果中的链接。
    * Called when a resource URI is activated in the input, command echo or results;
@@ -622,12 +618,6 @@ export interface CommandConsoleProps extends Omit<
    * Called after copying succeeds, with the copied text; not called on failure.
    */
   onCopy?: (text: string) => void;
-  /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
-  slots?: { errorFallback?: ErrorFallback };
-  /**
-   * 统一的界面文案与引导提示；仅替换展示内容，不改变可用性。
-   * Interface copy and guidance; replaces display content without changing
-   * availability.
-   */
-  labels?: CommandConsoleLabels;
+  /** 获取实际命令输入框，可用于程序聚焦。Accesses the command textarea for programmatic focus. */
+  inputRef?: Ref<HTMLTextAreaElement>;
 }

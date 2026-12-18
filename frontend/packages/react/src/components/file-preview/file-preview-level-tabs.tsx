@@ -1,32 +1,36 @@
-import { Tabs } from '@arco-design/web-react';
+import { TabList } from '../../shared/primitives/tabs/tab-list.js';
 import type { FilePreviewLevel } from './types.js';
 
 export function FilePreviewLevelTabs({
+  id,
   levels,
   activeKey,
   disabled,
   onSelect,
+  label,
 }: {
+  id: string;
   levels?: readonly FilePreviewLevel[];
   activeKey?: string;
   disabled: boolean;
+  label: string;
   onSelect: (key: string) => void;
 }) {
   if (!levels?.length) return null;
-  const prefix = 'level:';
   return (
-    <Tabs
+    <TabList
+      id={id}
+      label={label}
       className="ov-file-preview__levels ov-file-preview__levels--file"
-      activeTab={activeKey === undefined ? '' : `${prefix}${activeKey}`}
-      onChange={(key) => onSelect(key.slice(prefix.length))}
-    >
-      {levels.map((level) => (
-        <Tabs.TabPane
-          key={`${prefix}${level.key}`}
-          title={level.label}
-          disabled={disabled || level.disabled}
-        />
-      ))}
-    </Tabs>
+      activeKey={activeKey}
+      items={levels.map(({ key, label, disabled: inactive }) => ({
+        key,
+        label,
+        disabled: disabled || inactive,
+      }))}
+      onChange={(key) => {
+        if (key !== activeKey) onSelect(key);
+      }}
+    />
   );
 }

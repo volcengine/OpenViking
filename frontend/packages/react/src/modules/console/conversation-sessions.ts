@@ -21,11 +21,13 @@ export function useSessionActionScope(
 export function useSessionSelection({
   chat,
   host,
+  canRead,
   enabled,
   resetInput,
 }: {
   chat: Pick<VikingBotChatResult, 'sessionId' | 'reset' | 'selectSession'>;
   host?: VikingBotSessions;
+  canRead: boolean;
   enabled: boolean;
   resetInput: () => void;
 }) {
@@ -41,7 +43,8 @@ export function useSessionSelection({
     }),
     [selectSession],
   );
-  const selectedId = host?.currentId;
+  // A write-only adapter can report a newly created ID but cannot navigate history.
+  const selectedId = canRead ? host?.activeKey : undefined;
   // Follow the host's URL-selected remote session, including Back/Forward.
   // A key would also tear down the stream when the URL echoes a newly created ID.
   // The controller cancels old requests on selection changes and unmount.
@@ -61,7 +64,7 @@ export function useSessionSelection({
       reset();
     }
   }, [enabled, selection, selectedId, sessionId, reset, resetInput]);
-  const onSelect = host?.onSelect;
+  const onSelect = host?.onActiveChange;
   // Report asynchronously created remote IDs to the host router while streaming,
   // before send() settles. No event handler receives that intermediate ID.
   // This starts no resources; notified suppresses duplicate router callbacks.
@@ -93,6 +96,7 @@ export function useSessionSelection({
 
 export function conversationSessions({
   host,
+  historyEnabled,
   sessions,
   scopeKey,
   activeId,
@@ -102,47 +106,52 @@ export function conversationSessions({
 }: {
   host: VikingBotSessions | undefined;
   sessions: VikingBotSessionsResult;
+  historyEnabled: boolean;
   scopeKey: VikingBotSessions['scopeKey'];
   activeId: RefObject<string | undefined>;
   select: (id: string) => void;
   reset: VikingBotChatResult['reset'];
   resetInput: () => void;
 }): VikingBotSessions {
+  const remove = sessions.remove;
   const resetConversation = (options?: Parameters<typeof reset>[0]) => {
     activeId.current = undefined;
     resetInput();
     reset(options);
-    host?.onNew();
+    host?.onNew?.();
   };
   return {
     ...host,
     scopeKey,
-    items: host?.items ?? sessions.sessions,
-    currentId: activeId.current,
-    isLoading: host?.isLoading ?? sessions.isLoading,
+    ...(historyEnabled && (!host || host.items)
+      ? { items: host?.items ?? sessions.sessions }
+      : { items: undefined }),
+    activeKey: activeId.current,
+    loading: host?.loading ?? sessions.isLoading,
     error: host?.error ?? sessions.error?.message,
     onOpenHistory: () => {
       host?.onOpenHistory?.();
       void sessions.refresh();
     },
-    onSelect: (id) => {
+    onActiveChange: (id) => {
       activeId.current = id;
       resetInput();
       select(id);
-      host?.onSelect(id);
+      host?.onActiveChange?.(id);
     },
-    onNew: () => resetConversation(),
+    onNew: !host || host.onNew ? () => resetConversation() : undefined,
     onRename: host ? host.onRename : sessions.rename,
     onRemove: host
       ? host.onRemove
-      : async (id) => {
-          if (!(await sessions.remove(id))) {
+      : remove &&
+        (async (id) => {
+          if (!(await remove(id))) {
             return false;
           }
           if (activeId.current === id) {
             resetConversation({ skipAutoCommit: true });
           }
           return true;
-        },
+        }),
   };
 }

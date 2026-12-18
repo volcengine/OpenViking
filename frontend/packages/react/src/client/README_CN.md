@@ -12,19 +12,40 @@ OpenViking 请求客户端，从 `@openviking/react/client` 导出：基于 `fet
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
-<OpenVikingProvider
-  baseURL="https://ov.example.com/gateway/openviking"
-  accountId={accountId}
-  userId={userId}
-  resourceId={libraryId}
->
-  <FileBrowser />
-</OpenVikingProvider>;
+import '@openviking/react/modules/file-browser/style.css';
+
+export function ClientExample({
+  accountId,
+  userId,
+  libraryId,
+  endpoint,
+  apiKey,
+}: {
+  accountId: string;
+  userId: string;
+  libraryId: string;
+  endpoint?: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider
+      baseUrl={endpoint ?? '/openviking'}
+      apiKey={apiKey}
+      accountId={accountId}
+      userId={userId}
+      resourceId={libraryId}
+    >
+      <div style={{ height: 480 }}>
+        <FileBrowser />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
 开源版额外传 `apiKey`；商业版由浏览器 Cookie 鉴权，不传 `apiKey`。`credentials` 默认 `include`，跨源请求也一样，仍遵循服务端 CORS 与浏览器 Cookie 策略。
 
-Provider 挂载本身不发请求，也不读取浏览器中保存的凭证。它的 `locale` 设置子树的界面语言，见[国际化](../../../../docs/docs/zh/guide/i18n.mdx)。
+Provider 挂载本身不发请求，也不读取浏览器中保存的凭证。请在应用入口设置全局语言，见[国际化](../../../../docs/docs/zh/guide/i18n.mdx)。
 
 ## 配置字段
 
@@ -32,7 +53,7 @@ Provider 挂载本身不发请求，也不读取浏览器中保存的凭证。�
 
 | 字段          | 请求头                 | 说明                                                                                                                     |
 | ------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `baseURL`     | -                      | 服务地址及可选网关前缀，不含 `/api/v1`。空字符串表示同源。                                                               |
+| `baseUrl`     | -                      | 服务地址及可选网关前缀，不含 `/api/v1`。空字符串表示同源。                                                               |
 | `apiKey`      | `X-API-Key`            | 开源版的凭证。                                                                                                           |
 | `accountId`   | `X-OpenViking-Account` | OpenViking 账号 ID，对应数据空间。                                                                                       |
 | `userId`      | `X-OpenViking-User`    | 账号内的用户 ID。                                                                                                        |
@@ -65,19 +86,31 @@ await client.request({
 ```ts
 import { createOvClient, OV_PATHS } from '@openviking/react/client';
 
-const client = createOvClient({
-  baseURL: 'https://ov.example.com/gateway/openviking',
-  apiKey,
-  accountId,
-  userId,
-  resourceId,
-});
+export async function list(
+  uri: string,
+  identity: {
+    apiKey: string;
+    accountId: string;
+    userId: string;
+    resourceId: string;
+  },
+) {
+  const { apiKey, accountId, userId, resourceId } = identity;
+  const client = createOvClient({
+    baseURL: 'https://ov.example.com/gateway/openviking',
+    apiKey,
+    accountId,
+    userId,
+    resourceId,
+  });
 
-const rows = await client.request<{ uri: string; isDir?: boolean }[]>({
-  method: 'GET',
-  path: OV_PATHS.fsLs,
-  query: { uri, output: 'agent' },
-});
+  const rows = await client.request<{ uri: string; isDir?: boolean }[]>({
+    method: 'GET',
+    path: OV_PATHS.fsLs,
+    query: { uri, output: 'agent' },
+  });
+  return rows;
+}
 ```
 
 `request` 返回原生响应的 `result`。`client.baseURL` 是创建客户端时的服务地址，适合作为缓存或订阅的键。
@@ -138,14 +171,25 @@ stream.abort();
 `OV_PATHS` 集中维护原生接口路径，接口改名时只改一处。带路径参数的接口用 `OV_PATH_BUILDERS`，参数会自动 URL 编码：
 
 ```ts
-import { OV_PATHS, OV_PATH_BUILDERS } from '@openviking/react/client';
+import {
+  createOvClient,
+  OV_PATHS,
+  OV_PATH_BUILDERS,
+} from '@openviking/react/client';
 
-await client.request({ method: 'GET', path: OV_PATHS.fsLs, query: { uri } });
-await client.request({
-  method: 'POST',
-  path: OV_PATH_BUILDERS.sessionMessages(sessionId),
-  body: { role: 'user', content },
-});
+export async function requestExample(
+  client: ReturnType<typeof createOvClient>,
+  uri: string,
+  sessionId: string,
+  content: string,
+) {
+  await client.request({ method: 'GET', path: OV_PATHS.fsLs, query: { uri } });
+  await client.request({
+    method: 'POST',
+    path: OV_PATH_BUILDERS.sessionMessages(sessionId),
+    body: { role: 'user', content },
+  });
+}
 ```
 
 `OV_PATHS` 是 `as const` 对象，不是 `enum`，开启 `isolatedModules` 或 `verbatimModuleSyntax` 的消费者因此仍能正常编译。

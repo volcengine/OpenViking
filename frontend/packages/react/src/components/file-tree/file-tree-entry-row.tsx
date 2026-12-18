@@ -2,7 +2,7 @@ import { selectEntryRow } from './select-entry-row.js';
 import { Popover } from '@arco-design/web-react';
 import { type MouseEvent, useRef, useState } from 'react';
 
-import { FileTreeFileIcon, FileTreeFolderIcon } from './file-tree-icons.js';
+import { FileTreeFileTypeIcon, FileTreeFolderIcon } from './file-tree-icons.js';
 import { FileTreeEntryLabel } from './file-tree-entry-label.js';
 
 import { resolveFileTreeInfoCopy } from './file-tree-info-tooltip.js';
@@ -30,20 +30,20 @@ export function FileTreeRowView({
   const [trailingHovered, setTrailingHovered] = useState(false);
   const {
     text,
-    selectedId,
+    selectedKey,
     getRowAttributes,
     renderRowTrailing,
     renderRowTooltip,
     renderRowIcon,
     renderDirectoryIcon,
-    onOpenRetentionSettings,
     onRowKeyDown,
   } = ctx;
 
   const isDirectory = row.type === 'directory';
   const canExpand = isDirectory && row.hasChildren !== false;
   const isExpanded = Boolean(row.expanded);
-  const isSelected = ctx.selectedIds?.includes(row.id) ?? selectedId === row.id;
+  const isSelected =
+    ctx.selectedKeys?.includes(row.id) ?? selectedKey === row.id;
   const pinTrailing =
     ctx.rowTrailingPosition === 'viewport-end' ||
     ctx.rowTrailingPosition === 'viewport-end-scroll';
@@ -67,14 +67,16 @@ export function FileTreeRowView({
 
   const rowNode = (
     <div
+      {...extraAttributes}
       role="treeitem"
       tabIndex={0}
       aria-level={row.depth + 1}
       aria-selected={row.selectable === false ? undefined : isSelected}
       aria-expanded={canExpand ? isExpanded : undefined}
-      aria-disabled={row.disabled || undefined}
+      aria-disabled={
+        row.disabled || extraAttributes['aria-disabled'] || undefined
+      }
       title={hasTooltip ? undefined : title}
-      {...extraAttributes}
       {...{ [FILE_TREE_ROW_ATTRIBUTE]: row.id }}
       className={['ov-file-tree__row', extraClassName]
         .filter(Boolean)
@@ -82,6 +84,7 @@ export function FileTreeRowView({
       data-selected={isSelected || undefined}
       data-disabled={row.disabled || undefined}
       data-kind={row.kind}
+      data-entry-type={row.type}
       data-trailing-position={ctx.rowTrailingPosition}
       style={{ ...rowStyle(row.depth, pinTrailing), ...extraStyle }}
       onClick={handleClick}
@@ -104,7 +107,7 @@ export function FileTreeRowView({
           ? (renderDirectoryIcon?.(row, isExpanded) ?? (
               <FileTreeFolderIcon open={isExpanded} />
             ))
-          : (renderRowIcon?.(row) ?? <FileTreeFileIcon />)}
+          : (renderRowIcon?.(row) ?? <FileTreeFileTypeIcon name={row.name} />)}
       </span>
 
       <FileTreeEntryLabel
@@ -119,22 +122,7 @@ export function FileTreeRowView({
       ) : null}
 
       {row.expiresAt ? (
-        <span className="ov-file-tree__expiry">
-          {onOpenRetentionSettings ? (
-            <button
-              type="button"
-              className="ov-file-tree__expiry-action"
-              onClick={(event) => {
-                event.stopPropagation();
-                onOpenRetentionSettings(row.uri);
-              }}
-            >
-              {row.expiresAt}
-            </button>
-          ) : (
-            row.expiresAt
-          )}
-        </span>
+        <span className="ov-file-tree__expiry">{row.expiresAt}</span>
       ) : null}
 
       {row.levelLabel ? (

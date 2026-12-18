@@ -2,7 +2,7 @@ import { Button } from '@arco-design/web-react';
 
 import { useLang } from '@rspress/core/runtime';
 import { useState } from 'react';
-import { VikingBot } from '@openviking/react/components/viking-bot';
+import { VikingBotComposer } from '@openviking/react/components/viking-bot';
 import type { VikingBotReference } from '@openviking/react/components/viking-bot';
 import '@openviking/react/components/viking-bot/style.css';
 
@@ -62,15 +62,16 @@ export default function VikingBotReferences() {
         {text.reset}
       </Button>
       <div style={{ height: 390 }}>
-        <VikingBot
-          locale={lang === 'zh' ? 'zh-CN' : 'en-US'}
-          messages={[]}
-          emptyState={null}
-          draft={draft}
-          onDraftChange={setDraft}
-          references={{ rows: ROWS, selected, onChange: setSelected }}
+        <VikingBotComposer
+          value={draft}
+          onChange={setDraft}
+          references={{ rows: ROWS, value: selected, onChange: setSelected }}
           onOpenUri={setResult}
-          onSend={(value) => setResult(JSON.stringify(value, null, 2))}
+          onSend={(value) => {
+            setResult(JSON.stringify(value, null, 2));
+            setDraft('');
+            setSelected([]);
+          }}
         />
       </div>
       <output

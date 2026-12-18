@@ -112,7 +112,7 @@ test('the remote catalog loads by language, preserves server order, and can reco
       createElement(AgentConnect, {
         apiKey: 'test-key-123',
         baseUrl: 'https://stg.example/openviking',
-        showOverseasTag: false,
+        overseasTagMode: 'never',
       }),
     );
     assert.equal(tag(), undefined);
@@ -132,7 +132,7 @@ test('the remote catalog loads by language, preserves server order, and can reco
     await host.render(
       createElement(AgentConnect, {
         apiKey: 'test-key-123',
-        showOverseasTag: true,
+        overseasTagMode: 'always',
       }),
     );
     assert.equal(tag(), '境外');

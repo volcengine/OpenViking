@@ -55,8 +55,8 @@ test('path copying is independent of injected actions and host visibility is a m
     await view.render(
       tree(
         [action('Run')],
-        { toolbar: { copyPath: true } },
-        { toolbar: { copyPath: false } },
+        { toolbar: { excludedActions: [] } },
+        { toolbar: { excludedActions: ['copyPath'] } },
       ),
     );
     assert.equal(Boolean(button('Copy path')), false);

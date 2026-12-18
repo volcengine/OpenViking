@@ -5,7 +5,6 @@ import type { ReactNode, RefObject } from 'react';
 import EditIcon from '../../../../../icons/svg/viking-bot/interaction-edit.svg?react';
 import { DirectoryPicker } from './directory-picker.js';
 import type { VikingBotInteractionCustomInputContext } from './types.js';
-import type { Locale } from '../../../shared/locale.js';
 import type { InteractionLabels } from './labels.js';
 import type { VikingBotInteractionDirectoryPicker } from './directory-picker-types.js';
 
@@ -52,7 +51,6 @@ export function CustomChoiceInput({
   value,
   config,
   labels,
-  locale,
   disabled,
   invalid,
   errorId,
@@ -70,7 +68,6 @@ export function CustomChoiceInput({
     directoryPicker?: VikingBotInteractionDirectoryPicker;
   };
   labels: InteractionLabels;
-  locale: Locale;
   disabled: boolean;
   invalid: boolean;
   errorId: string;
@@ -129,7 +126,7 @@ export function CustomChoiceInput({
                   picker={config.directoryPicker}
                   value={value}
                   labels={labels}
-                  locale={locale}
+
                   triggerRef={triggerRef}
                   onClose={onCancel}
                   onConfirm={onConfirm}

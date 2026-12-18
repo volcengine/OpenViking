@@ -18,7 +18,7 @@ function isWholeTreeError(rows: readonly FileTreeRow[]) {
 
 export interface FileTreeBodyProps {
   rows: readonly FileTreeRow[];
-  isReady: boolean;
+  treeLoading: boolean;
   text: ResolvedLabels;
   loadingFallback?: ReactNode;
   errorFallback?: ReactNode;
@@ -33,14 +33,14 @@ export interface FileTreeBodyProps {
  */
 export function FileTreeBody({
   rows,
-  isReady,
+  treeLoading,
   text,
   loadingFallback,
   errorFallback,
   emptyFallback,
   ctx,
 }: FileTreeBodyProps) {
-  if (!isReady) {
+  if (treeLoading) {
     return (
       <div className="ov-file-tree__state">
         {loadingFallback ?? (

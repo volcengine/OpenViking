@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import { afterEach } from 'node:test';
 import { getI18n, initI18n } from '@openviking/react/i18n';
 import { notificationError } from './helpers/feedback-dom.mjs';
@@ -30,7 +31,7 @@ test('native deletion confirms the selected file, prevents duplicate requests an
   const selected = [];
   const view = await mount(
     tree(fetch, {
-      onUriChange: (next) => selected.push(next),
+      onNavigate: ({ uri: next }) => selected.push(next),
     }),
   );
   try {
@@ -105,21 +106,21 @@ test('visibility, readOnly and ACL manage permission gate native deletion and cu
       return null;
     },
   };
-  const view = await mount(tree(fetch, { previewSlots: slots }));
+  const view = await mount(tree(fetch, { slots: slots }));
   try {
     assert.equal(context.canDelete, true);
     await act(async () => context.deleteFile());
     assert.ok(dialog());
-    await view.render(tree(fetch, { readOnly: true, previewSlots: slots }));
+    await view.render(tree(fetch, { readOnly: true, slots: slots }));
     assert.equal(context.canDelete, false);
     await act(async () => context.deleteFile());
     assert.ok(!dialog() || dialog().classList.contains('zoomModal-exit'));
-    await view.render(tree(fetch, { acl: true, previewSlots: slots }));
+    await view.render(tree(fetch, { acl: true, slots: slots }));
     assert.equal(context.canDelete, false);
     await view.render(
       tree(fetch, {
-        previewActions: { delete: false, edit: false },
-        previewSlots: slots,
+        previewActions: { excludedActions: ['delete', 'edit'] },
+        slots: slots,
       }),
     );
     assert.equal(context.canDelete, true); // Flags hide defaults; readOnly and ACL govern capabilities.
@@ -134,3 +135,24 @@ test('visibility, readOnly and ACL manage permission gate native deletion and cu
 });
 
 afterEach(() => initI18n('en'));
+
+test('a stable preview actions component keeps its draft when surrounding options change', async () => {
+  const fetch = fixture(() => ok({ uri }), 'write');
+  function Actions() {
+    return createElement('input', { 'data-slot-draft': true });
+  }
+  const render = (readOnly) =>
+    tree(fetch, { readOnly, slots: { actions: Actions } });
+  const view = await mount(render(false));
+  try {
+    const input = () => view.container.querySelector('[data-slot-draft]');
+    const original = input();
+    assert.ok(original);
+    original.value = 'pending';
+    await view.render(render(true));
+    assert.equal(input(), original);
+    assert.equal(input().value, 'pending');
+  } finally {
+    await view.unmount();
+  }
+});

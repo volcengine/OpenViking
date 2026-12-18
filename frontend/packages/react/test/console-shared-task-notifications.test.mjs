@@ -35,7 +35,7 @@ for (const first of ['tool', 'command']) {
     };
     const props = {
       taskService,
-      conversation: { composer: false },
+      conversation: { slots: { composer: false } },
       chatOptions: {
         service,
         initialMessages: first === 'tool' ? messages : [],

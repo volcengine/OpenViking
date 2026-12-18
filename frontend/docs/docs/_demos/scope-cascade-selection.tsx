@@ -21,12 +21,14 @@ export default function ScopeCascadeSelectionDemo() {
     null,
   );
   return (
-    <div style={{ minHeight: 320 }}>
-      <ScopeCascade locale={locale} {...api} onChange={setSelection} />
+    <div className="ov-demo-scope">
+      <ScopeCascade {...api} onSelectionChange={setSelection} />
       <p role="status">
         {selection
           ? `${selection.libraryId} / ${selection.spaceId} / ${selection.userId}`
-          : 'Loading scope…'}
+          : locale === 'zh-CN'
+            ? '尚未选齐'
+            : 'Selection incomplete'}
       </p>
     </div>
   );

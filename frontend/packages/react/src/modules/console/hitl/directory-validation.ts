@@ -3,7 +3,7 @@ import { isOvClientError } from '../../../client/errors.js';
 import { OV_PATHS } from '../../../client/paths.js';
 import type { OvClient, OvRequestOptions } from '../../../client/types.js';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
-import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
+import type { VikingBotInteractionControlSlotProps } from '../../../components/viking-bot/interaction/field-types.js';
 import type { HitlCard } from './types.js';
 import { object } from './json.js';
 import { isSystemUri } from '../../../shared/resource-uri.js';
@@ -122,7 +122,7 @@ export function sourceSuggestions(
 }
 
 export function useSuggestedSources(
-  field: VikingBotInteractionFieldContext<string>,
+  field: VikingBotInteractionControlSlotProps<string>,
   suggested: readonly string[],
   client?: OvClient,
   options?: OvRequestOptions,

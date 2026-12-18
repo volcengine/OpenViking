@@ -1,4 +1,5 @@
-import { Select } from '@arco-design/web-react';
+import { Tooltip } from '../../shared/primitives/tooltip/index.js';
+import { Select, SelectOption } from '../../shared/primitives/select/index.js';
 import { MiddleEllipsisPath } from '../../components/middle-ellipsis-path/index.js';
 
 import type { ReactNode } from 'react';
@@ -6,7 +7,7 @@ import { useCallback, useState } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
 import { PreviewQueryState } from './preview-query-state.js';
-import { useDashboardQuery } from './use-dashboard-query.js';
+import { useDashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 import { readHistoryFiles } from './preview-history-files.js';
 import { PreviewHistoryFile } from './preview-history-file.js';
 import type { PreviewWorkflowProps } from './preview-workflow-types.js';
@@ -66,29 +67,32 @@ export function PreviewHistory(props: PreviewHistoryProps) {
           directoryFileSelector={
             props.directory ? (
               <div className="ov-file-history__file-navigation">
-                <Select
+                <Select<string>
+                  valueTooltip={file}
                   aria-label={text.selectFile}
-                  value={file ? file : undefined}
+                  value={file ? [file] : []}
                   disabled={!files.data?.length}
-                  onChange={(value: unknown) =>
-                    setSelectedFile(
-                      typeof value === 'string' ? value : undefined,
-                    )
+                  onChange={([uri]) => setSelectedFile(uri)}
+                  renderValue={() =>
+                    file ? (
+                      <MiddleEllipsisPath text={file} tooltipDisabled />
+                    ) : null
                   }
-                  renderFormat={(option) => {
-                    const currentUri =
-                      typeof option?.value === 'string' ? option.value : file;
-                    return currentUri ? (
-                      <MiddleEllipsisPath value={currentUri} focusable />
-                    ) : (
-                      option?.children
-                    );
-                  }}
                 >
                   {files.data?.map((uri) => (
-                    <Select.Option key={uri} value={uri}>
-                      <MiddleEllipsisPath value={uri} tooltipPosition="right" />
-                    </Select.Option>
+                    <Tooltip
+                      key={uri}
+                      content={uri}
+                      placement="right"
+                      delay={0}
+                      shouldOpen={(node) =>
+                        Boolean(node.querySelector('[data-truncated="true"]'))
+                      }
+                    >
+                      <SelectOption label={uri} value={uri} aria-label={uri}>
+                        <MiddleEllipsisPath text={uri} tooltipDisabled />
+                      </SelectOption>
+                    </Tooltip>
                   ))}
                 </Select>
               </div>

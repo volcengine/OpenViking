@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 
 import { Notice } from '../../shared/primitives/notice/notice.js';
-import type { NoticeItem } from '../../shared/primitives/notice/types.js';
+import type { NotificationItem } from '../../shared/primitives/notification/types.js';
 import { ChevronRightIcon } from '../../icons/index.js';
 
 /** 折叠态最多露出几层，含最前面那张。 Collapsed shows at most this many layers. */
@@ -28,7 +28,7 @@ export function TaskNoticeStack({
   collapseLabel,
   closeLabel,
 }: {
-  notices: NoticeItem[];
+  notices: NotificationItem[];
   onRemove: (_id: string) => void;
   moreLabel: (_count: number) => string;
   collapseLabel: string;
@@ -168,13 +168,9 @@ export function TaskNoticeStack({
           >
             <div className="ov-task-notice-stack__card">
               <Notice
-                active
                 kind="notification"
-                notice={{
-                  ...notice,
-                  className:
-                    `ov-task-notice-card ${notice.className ?? ''}`.trim(),
-                }}
+                active
+                notice={notice}
                 closeLabel={closeLabel}
                 onRemove={onRemove}
               />

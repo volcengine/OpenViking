@@ -147,31 +147,27 @@ export async function mountHitl(
         locale: language,
         scopeKey: scope,
         chatOptions: { service, hitl: hitlOptions, requestOptions },
-        ...(onOpenUri || controlled
-          ? {
-              conversation: {
-                ...(onOpenUri ? { onOpenUri } : {}),
-                ...(controlled ? { messages: [] } : {}),
-              },
-            }
-          : {}),
+        onOpenUri,
+        ...(controlled ? { conversation: { messages: [] } } : {}),
       },
       () => {},
     );
+    const { interaction, feedback } = props;
+    if (!interaction) return feedback;
+    const { request, index, total, onPrevious, ...rest } = interaction;
+    const step = { index, total, onPrevious };
     return h(
       Fragment,
       null,
-      props.feedback,
-      props.interaction
-        ? h(VikingBotInteraction, { ...props.interaction, locale: language })
-        : null,
+      feedback,
+      h(VikingBotInteraction, { ...rest, request: { ...request, step } }),
     );
   }
   const render = (props) =>
     fetch
       ? h(
           OpenVikingProvider,
-          { fetch, baseURL: 'https://ov.test' },
+          { fetch, baseUrl: 'https://ov.test' },
           h(Host, props),
         )
       : h(Host, props);

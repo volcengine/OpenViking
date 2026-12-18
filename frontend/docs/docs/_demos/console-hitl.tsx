@@ -5,7 +5,8 @@ import { useLang } from '@rspress/core/runtime';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
 import type { ConsoleHitlOptions } from '@openviking/react/modules/console';
-import type { VikingBotInteractionRenderContext } from '@openviking/react/components/viking-bot';
+import type { VikingBotInteractionContentSlotProps } from '@openviking/react/components/viking-bot/interaction';
+
 import '@openviking/react/modules/console/style.css';
 import { createHitlDemo } from '#console-hitl-service';
 import { consoleTransport } from '#console-transport';
@@ -17,7 +18,7 @@ function InstructionEditor({
   initial,
   zh,
 }: {
-  context: VikingBotInteractionRenderContext;
+  context: VikingBotInteractionContentSlotProps;
   initial: string;
   zh: boolean;
 }) {
@@ -95,14 +96,16 @@ export default function ConsoleHitl() {
                     : 'This name is already used'
                   : undefined,
               ),
-            render: ({ value, onChange, disabled, controlProps }) => (
-              <Input
-                {...controlProps}
-                value={value}
-                disabled={disabled}
-                onChange={(value) => onChange(value)}
-              />
-            ),
+            slots: {
+              control: ({ value, onChange, disabled, controlProps }) => (
+                <Input
+                  {...controlProps}
+                  value={value}
+                  disabled={disabled}
+                  onChange={(value) => onChange(value)}
+                />
+              ),
+            },
           },
         },
       },
@@ -110,7 +113,7 @@ export default function ConsoleHitl() {
         createRequest: (card) => ({
           kind: 'target',
           question: card.title,
-          initialUri:
+          defaultUri:
             typeof card.payload.suggested_value === 'string'
               ? card.payload.suggested_value
               : '',
@@ -140,17 +143,19 @@ export default function ConsoleHitl() {
         createRequest: (card) => ({
           kind: 'custom',
           question: card.title,
-          render: (context) => (
-            <InstructionEditor
-              context={context}
-              initial={
-                typeof card.payload.current_value === 'string'
-                  ? card.payload.current_value
-                  : ''
-              }
-              zh={zh}
-            />
-          ),
+          slots: {
+            content: (context) => (
+              <InstructionEditor
+                context={context}
+                initial={
+                  typeof card.payload.current_value === 'string'
+                    ? card.payload.current_value
+                    : ''
+                }
+                zh={zh}
+              />
+            ),
+          },
         }),
         serialize: (answer) =>
           (answer.value as { instruction: string }).instruction,
@@ -189,15 +194,15 @@ export default function ConsoleHitl() {
       <OpenVikingProvider fetch={transport}>
         <div style={{ height: 720, marginTop: 12 }}>
           <Console
-            locale={zh ? 'zh-CN' : 'en-US'}
             modes={['conversation']}
             chatOptions={{ service, hitl: customize ? hitl : undefined }}
-            conversation={{ onCopy: setCopied, onOpenUri: setOpened }}
+            onOpenUri={setOpened}
+            conversation={{ onCopy: setCopied }}
           />
         </div>
       </OpenVikingProvider>
-      {copied ? <pre>{copied}</pre> : null}
-      {opened ? <pre>{opened}</pre> : null}
+      {copied ? <pre className="ov-demo-result">{copied}</pre> : null}
+      {opened ? <pre className="ov-demo-result">{opened}</pre> : null}
     </>
   );
 }

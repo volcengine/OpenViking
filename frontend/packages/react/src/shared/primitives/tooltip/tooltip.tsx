@@ -1,3 +1,4 @@
+import { useMergedRef } from '../use-merged-ref.js';
 import {
   cloneElement,
   useCallback,
@@ -5,38 +6,12 @@ import {
   useId,
   useRef,
   useState,
-  version,
 } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useViewActive } from '../../view-activity.js';
 import { useOverlayPosition } from '../overlay/use-overlay-position.js';
 import type { TooltipProps } from './types.js';
-
-/**
- * 把外部 ref 与内部 ref 合并成一个回调 ref。
- *
- * 结果按外部 ref 缓存：每次渲染都新建函数会让 React 先 `ref(null)` 再
- * `ref(node)`，触发额外的重挂与重渲染。
- *
- * Merges the caller's ref with the internal one into a single callback ref.
- *
- * The result is memoised per caller ref: a fresh function every render makes React
- * call `ref(null)` then `ref(node)` again, causing extra remounts and renders.
- */
-function useMergedRef(
-  ref: React.Ref<HTMLElement> | undefined,
-  target: React.RefObject<HTMLElement | null>,
-) {
-  return useCallback(
-    (node: HTMLElement | null) => {
-      target.current = node;
-      if (typeof ref === 'function') ref(node);
-      else if (ref) ref.current = node;
-    },
-    [ref, target],
-  );
-}
 
 /**
  * 浮层：给触发元素挂一段提示或一小块可交互内容。
@@ -68,6 +43,7 @@ export function Tooltip({
   delay = 300,
   focusVisibleOnly = false,
   disabled = false,
+  shouldOpen,
   className,
   style,
   onOpenChange,
@@ -164,8 +140,9 @@ export function Tooltip({
     }
     clearTimer();
     timerRef.current = window.setTimeout(() => {
-      change(true);
       timerRef.current = undefined;
+      const node = triggerRef.current;
+      if (node && (!shouldOpen || shouldOpen(node))) change(true);
     }, delay);
   };
 
@@ -180,11 +157,7 @@ export function Tooltip({
 
   const child = children as React.ReactElement<Record<string, unknown>>;
   const childProps = child.props;
-  const childRef = (
-    Number.parseInt(version, 10) >= 19
-      ? childProps.ref
-      : (child as unknown as { ref?: React.Ref<HTMLElement> }).ref
-  ) as React.Ref<HTMLElement> | undefined;
+  const childRef = childProps.ref as React.Ref<HTMLElement> | undefined;
   const mergedRef = useMergedRef(childRef, triggerRef);
 
   const triggerElement = cloneElement(child, {
@@ -195,6 +168,21 @@ export function Tooltip({
         ? id
         : undefined),
     'aria-expanded': trigger === 'click' ? open : childProps['aria-expanded'],
+    onKeyDown: (event: React.KeyboardEvent) => {
+      // Let the trigger handle its own interactions first. A visible hint
+      // must dismiss before Escape reaches the owning dialog.
+      (childProps.onKeyDown as React.KeyboardEventHandler | undefined)?.(event);
+      if (
+        event.key === 'Escape' &&
+        trigger === 'hover' &&
+        open &&
+        !event.defaultPrevented
+      ) {
+        event.stopPropagation();
+        clearTimer();
+        change(false);
+      }
+    },
     onMouseEnter: (event: React.MouseEvent) => {
       (
         childProps.onMouseEnter as ((e: React.MouseEvent) => void) | undefined

@@ -31,9 +31,10 @@ export function SessionHistoryMenu({
   onCopy?: (text: string) => void | Promise<void>;
   onAction: (action: SessionHistoryAction) => void;
 }) {
+  const owner = sessions.scopeKey ?? onCopy;
   const source = useMemo(
-    () => ({ id: session.id, scope: sessions.scopeKey, onCopy }),
-    [session.id, sessions.scopeKey, onCopy],
+    () => ({ id: session.id, owner }),
+    [session.id, owner],
   );
   const { copy, status } = useCopyFeedback(source);
   const copied = status === 'copied';
@@ -54,13 +55,7 @@ export function SessionHistoryMenu({
     >
       <DropdownItem
         closeOnClick={false}
-        onClick={() =>
-          void copy(async () => {
-            if (!onCopy) return copyToClipboard(session.id);
-            await onCopy(session.id);
-            return true;
-          })
-        }
+        onClick={() => void copy(() => copyToClipboard(session.id, onCopy))}
       >
         <CopyFeedbackPopover
           label={labels.copySessionId}

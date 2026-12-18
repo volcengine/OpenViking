@@ -26,6 +26,7 @@ export default defineConfig({
   globalUIComponents: [
     fileURLToPath(new URL('./arco-theme.tsx', import.meta.url)),
     fileURLToPath(new URL('./ui-i18n.tsx', import.meta.url)),
+    fileURLToPath(new URL('./reference-links.tsx', import.meta.url)),
   ],
   plugins: [pluginPreview()],
   builderConfig: {

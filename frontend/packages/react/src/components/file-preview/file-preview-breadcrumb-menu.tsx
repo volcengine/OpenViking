@@ -4,9 +4,9 @@ import {
 } from '../../shared/primitives/dropdown/index.js';
 import MoreIcon from '../../../../icons/svg/file-preview/more.svg?react';
 
-export interface FilePreviewBreadcrumbMenuProps {
-  label: string;
+export interface FilePreviewHiddenPathMenuSlotProps {
   items: readonly { uri: string; label: string }[];
+  label: string;
   disabled?: boolean;
   onOpen?: (uri: string) => void;
 }
@@ -19,7 +19,7 @@ export function FilePreviewBreadcrumbMenu({
   items,
   disabled,
   onOpen,
-}: FilePreviewBreadcrumbMenuProps) {
+}: FilePreviewHiddenPathMenuSlotProps) {
   return (
     <Dropdown
       className="ov-file-preview__breadcrumb-menu-surface"

@@ -18,7 +18,7 @@ const settle = () =>
   act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 const conversation = (changed) => ({
   messages: [],
-  composer: false,
+  slots: { composer: false },
   quickInputs: [
     { id: 'a', label: 'First draft', prompt: 'Unsent chat text' },
     { id: 'b', label: 'Second draft', prompt: 'More chat text' },

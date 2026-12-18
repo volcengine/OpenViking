@@ -4,31 +4,21 @@
  */
 "use client";
 
-import {
-  forwardRef,
-  useImperativeHandle,
-  useRef,
-  type ForwardedRef,
-  type Key,
-  type ReactElement,
-  type RefAttributes,
-} from "react";
+import type { Ref } from "react";
+import { useImperativeHandle, useRef, type Key } from "react";
 import clsx from "clsx";
 
 import { useConfig } from "../config-provider";
 import { useSimpleListScroll } from "./hooks/use-simple-list-scroll";
 import { getCoreReactKey } from "./internal/core-key-identity";
 import type { MessageListRenderItemParams } from "./types/core";
-import type {
-  SimpleMessageListHandle,
-  SimpleMessageListProps,
-} from "./types/simple";
+import type { SimpleMessageListHandle, SimpleMessageListProps } from "./types/simple";
 
 function SimpleMessageListRuntime<TItem, TKey extends Key>({
   forwardedRef,
   ...props
 }: SimpleMessageListProps<TItem, TKey> & {
-  forwardedRef: ForwardedRef<SimpleMessageListHandle<TKey>>;
+  forwardedRef?: Ref<SimpleMessageListHandle<TKey>>;
 }) {
   const {
     items,
@@ -82,8 +72,7 @@ function SimpleMessageListRuntime<TItem, TKey extends Key>({
           className={`${prefixCls}-content`}
           data-message-list-shell=""
           style={{
-            justifyContent:
-              shortContentAlign === "end" ? "flex-end" : "flex-start",
+            justifyContent: shortContentAlign === "end" ? "flex-end" : "flex-start",
           }}
         >
           {slots?.header != null ? (
@@ -98,8 +87,7 @@ function SimpleMessageListRuntime<TItem, TKey extends Key>({
                     item,
                     index,
                     previousItem: index > 0 ? items[index - 1] : null,
-                    nextItem:
-                      index + 1 < items.length ? items[index + 1] : null,
+                    nextItem: index + 1 < items.length ? items[index + 1] : null,
                     isFirstItem: index === 0,
                     isLastItem: index === items.length - 1,
                   };
@@ -134,10 +122,10 @@ function SimpleMessageListRuntime<TItem, TKey extends Key>({
   );
 }
 
-function SimpleMessageListWithRef<TItem, TKey extends Key>(
-  props: SimpleMessageListProps<TItem, TKey>,
-  ref: ForwardedRef<SimpleMessageListHandle<TKey>>,
-) {
+function SimpleMessageListWithRef<TItem, TKey extends Key>({
+  ref,
+  ...props
+}: SimpleMessageListProps<TItem, TKey> & { ref?: Ref<SimpleMessageListHandle<TKey>> }) {
   return (
     <SimpleMessageListRuntime
       key={getCoreReactKey(props.listKey)}
@@ -148,10 +136,4 @@ function SimpleMessageListWithRef<TItem, TKey extends Key>(
 }
 
 /** Controlled message list that keeps every row mounted in normal document flow. */
-export const SimpleMessageList = forwardRef(SimpleMessageListWithRef) as <
-  TItem,
-  TKey extends Key,
->(
-  props: SimpleMessageListProps<TItem, TKey> &
-    RefAttributes<SimpleMessageListHandle<TKey>>,
-) => ReactElement;
+export const SimpleMessageList = SimpleMessageListWithRef;

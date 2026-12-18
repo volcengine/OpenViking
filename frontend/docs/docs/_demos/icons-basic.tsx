@@ -1,4 +1,5 @@
 import { Button } from '@arco-design/web-react';
+import { useLang } from '@rspress/core/runtime';
 import { useState } from 'react';
 
 import {
@@ -29,19 +30,16 @@ const scopeIcons = [
 const sizes = [16, 24, 32];
 
 export default function IconsExample() {
+  const zh = useLang() === 'zh';
   const [size, setSize] = useState(16);
 
   return (
-    <div>
-      <div className="ov-demo-row">
-        {icons.map(({ name, Icon }) => (
-          <span key={name} className="ov-demo-row">
-            <Icon width={size} height={size} />
-            <code>{name}</code>
-          </span>
-        ))}
-      </div>
-      <div className="ov-demo-controls" role="group" aria-label="Icon size">
+    <div className="ov-demo-stack">
+      <div
+        className="ov-demo-row"
+        role="group"
+        aria-label={zh ? '图标尺寸' : 'Icon size'}
+      >
         {sizes.map((value) => (
           <Button
             key={value}
@@ -54,9 +52,17 @@ export default function IconsExample() {
           </Button>
         ))}
       </div>
-      <div className="ov-demo-row">
+      <div className="ov-demo-icon-grid">
+        {icons.map(({ name, Icon }) => (
+          <span key={name}>
+            <Icon width={size} height={size} />
+            <code>{name}</code>
+          </span>
+        ))}
+      </div>
+      <div className="ov-demo-icon-grid">
         {scopeIcons.map(({ name, Icon }) => (
-          <span key={name} className="ov-demo-row">
+          <span key={name}>
             <Icon />
             <code>{name}</code>
           </span>
@@ -64,7 +70,11 @@ export default function IconsExample() {
       </div>
       <p className="ov-demo-row">
         <PdfIcon width={24} height={24} aria-label="PDF" />
-        <span>Standalone icon with aria-label=&quot;PDF&quot;</span>
+        <span>
+          {zh
+            ? '独立图标的无障碍名称为 PDF'
+            : 'Standalone icon with the accessible name PDF'}
+        </span>
       </p>
     </div>
   );

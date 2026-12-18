@@ -23,19 +23,19 @@ const INDICATOR_WIDTH = 14;
  *
  * useLayoutEffect 必要性：位置来自页签按钮的实际布局盒，只有提交后才可测量；
  * 字体加载、容器缩放与层级变化都会改变它，无法在渲染时算出。ResizeObserver
- * 覆盖前两者，`activeKey` 与 `levelCount` 覆盖切换与层级增减。回调 ref 让加载后
+ * 覆盖前两者，`activeKey` 与 `keyOrder` 覆盖切换与层级增减。回调 ref 让加载后
  * 才挂载的页签也能建立测量；节点更换或卸载时断开旧订阅。
  *
  * A layout effect is required: the position comes from the tab buttons' layout
  * boxes, measurable only after commit, and font loading, container resizing or a
  * level change all move them. The ResizeObserver covers the first two, `activeKey`
- * and `levelCount` the last two. A callback ref also measures tabs mounted after
+ * and `keyOrder` the last two. A callback ref also measures tabs mounted after
  * loading; replacing or unmounting the node disconnects the old subscription.
  */
 export function useTabIndicator(
   activeSelector: string,
   activeKey: string | undefined,
-  levelCount: number,
+  keyOrder: string,
 ) {
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const [indicator, setIndicator] = useState<LevelIndicatorState>({
@@ -62,8 +62,11 @@ export function useTabIndicator(
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(root);
+    root
+      .querySelectorAll('[role="tab"]')
+      .forEach((tab) => observer.observe(tab));
     return () => observer.disconnect();
-  }, [root, activeSelector, activeKey, levelCount]);
+  }, [root, activeSelector, activeKey, keyOrder]);
 
   return { ref: setRoot, indicator };
 }

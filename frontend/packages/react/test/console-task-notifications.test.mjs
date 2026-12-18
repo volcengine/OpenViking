@@ -22,7 +22,7 @@ for (const [status, type] of [
     let queries = 0;
     const host = await mount(async () => ok({}), {
       defaultMode: 'conversation',
-      conversation: { composer: false },
+      conversation: { slots: { composer: false } },
       chatOptions: {
         service,
         initialMessages: [
@@ -61,7 +61,7 @@ for (const [status, type] of [
       await tick();
       assert.ok(queries > 0, 'hidden notices must not stop task polling');
       assert.equal(document.querySelectorAll('.ov-task-notice-card').length, 0);
-      await act(() => finish({ id: 'compile-task', status }));
+      await act(async () => finish({ id: 'compile-task', status }));
       assert.ok(
         document.querySelector(`.ov-task-notice-card.ov-notification--${type}`),
       );
@@ -86,7 +86,7 @@ for (const [status, type] of [
     };
     const host = await mount(async () => ok({ task_id: 'task' }), {
       defaultMode: 'conversation',
-      conversation: { composer: false },
+      conversation: { slots: { composer: false } },
       chatOptions: {
         service,
         initialMessages: [
@@ -114,7 +114,7 @@ for (const [status, type] of [
       );
       assert.ok(card);
       assert.equal(card.getAttribute('aria-busy'), 'true');
-      await act(() => finish({ id: 'task', status }));
+      await act(async () => finish({ id: 'task', status }));
       assert.equal(card.classList.contains(`ov-notification--${type}`), true);
       assert.equal(document.querySelectorAll('.ov-task-notice-card').length, 1);
       assert.equal(card.classList.contains('ov-notification--loading'), false);
@@ -130,7 +130,7 @@ test('lets the host handle compile notices without suppressing other tool tasks'
   const delegated = new Set();
   const host = await mount(async () => ok({ task_id: 'unused' }), {
     defaultMode: 'conversation',
-    conversation: { composer: false },
+    conversation: { slots: { composer: false } },
     chatOptions: {
       service,
       initialMessages: [

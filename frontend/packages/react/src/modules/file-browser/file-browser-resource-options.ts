@@ -2,13 +2,14 @@ import type { RefObject } from 'react';
 import type {
   FileBrowserActions,
   UseFileBrowserOptions,
+  FileBrowserApi,
 } from './file-browser-state-types.js';
 import type { useBrowserDashboards } from './use-browser-dashboards.js';
 import type { useFileBrowserTreeActions } from './use-file-browser-tree-actions.js';
 import type { useFsTree } from './use-fs-tree.js';
 
 export interface Options extends Pick<UseFileBrowserOptions, 'onSelect'> {
-  confirmLeave: NonNullable<UseFileBrowserOptions['confirmLeave']>;
+  confirmNavigation: FileBrowserApi['confirmNavigation'];
   activeUri: string | null;
   boards: Pick<
     ReturnType<typeof useBrowserDashboards>,
@@ -29,6 +30,9 @@ export interface Options extends Pick<UseFileBrowserOptions, 'onSelect'> {
   inRoot: (uri: string, signal: AbortSignal) => Promise<boolean>;
   rootCheck: RefObject<AbortController | null>;
   callerSignal?: AbortSignal;
-  selectUri: (uri: string) => void;
+  selectUri: (
+    uri: string,
+    row?: import('../../components/file-tree/index.js').FileTreeEntryRow,
+  ) => void;
   setActiveKey: (key: string) => void;
 }

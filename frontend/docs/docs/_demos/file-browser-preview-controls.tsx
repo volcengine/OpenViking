@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import { offlineFetch } from '#file-browser-basic-data';
 import type {
   FileBrowserPreviewActions,
-  FileBrowserPreviewSlots,
+  FileBrowserSlots,
 } from '@openviking/react/modules/file-browser';
 
 export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
@@ -89,11 +89,27 @@ export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
     [],
   );
   const previewActions: FileBrowserPreviewActions = {
+    exportPackEnabled: true,
+    items:
+      mode === 'append'
+        ? (context) => [
+            ...context.defaultActions,
+            [
+              {
+                key: 'host',
+                icon: <span aria-hidden="true">↗</span>,
+                label: text.extra,
+                onClick: () => setHint({ kind: 'extra' }),
+              },
+            ],
+          ]
+        : undefined,
+
     ...(mode === 'limited'
-      ? { copyContent: false, edit: false, delete: false }
+      ? { excludedActions: ['copyContent', 'edit', 'delete'] as const }
       : {}),
   };
-  const previewSlots: FileBrowserPreviewSlots = {
+  const previewSlots: Pick<FileBrowserSlots, 'extraActions' | 'actions'> = {
     actions:
       mode === 'hidden'
         ? null
@@ -128,20 +144,6 @@ export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
       mode === 'append' ? (
         <Button onClick={() => setHint({ kind: 'extra' })}>{text.extra}</Button>
       ) : undefined,
-    actionItems:
-      mode === 'append'
-        ? (context) => [
-            ...context.defaultActions,
-            [
-              {
-                key: 'host',
-                icon: <span aria-hidden="true">↗</span>,
-                label: text.extra,
-                onClick: () => setHint({ kind: 'extra' }),
-              },
-            ],
-          ]
-        : undefined,
   };
   return {
     fetch,
@@ -149,9 +151,11 @@ export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
     previewSlots,
     controls: (
       <>
-        <label>
+        <div className="ov-demo-field">
           {text.actions}{' '}
           <Select
+            aria-label={text.actions}
+            style={{ width: 180, maxWidth: '100%' }}
             value={mode}
             onChange={(value) => {
               if (typeof value === 'string') setMode(value);
@@ -165,7 +169,7 @@ export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
               </Select.Option>
             ))}
           </Select>
-        </label>{' '}
+        </div>{' '}
         <Checkbox checked={fail} onChange={(next) => setFail(next)}>
           {' '}
           {text.simulate}

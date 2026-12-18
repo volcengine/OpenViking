@@ -7,7 +7,7 @@ export default function UiI18n() {
 
   // 将文档路由语言同步到 i18next。路由切换后需重新同步；初始化使用本地词条，无需清理。
   useEffect(() => {
-    void initI18n(language);
+    initI18n(language);
   }, [language]);
 
   return null;

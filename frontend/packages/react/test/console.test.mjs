@@ -163,28 +163,22 @@ test('Console reports controlled mode intent and supports quick actions, keyboar
   }
 });
 
-test('Console forwards only explicit terminal copy overrides to CommandConsole', async () => {
-  const title = () =>
-    host0.container.querySelector('.ov-command-console__empty-title')
-      .textContent;
-  const host0 = await mount(async () => ok({ state: 'ready' }));
+test('terminal title follows the application language without replacing the draft', async () => {
+  const { initI18n } = await import('@openviking/react/i18n');
+  const host = await mount(async () => ok({ state: 'ready' }));
   try {
+    const title = () =>
+      host.container.querySelector('.ov-command-console__empty-title')
+        ?.textContent;
     assert.equal(title(), 'OpenViking CLI');
-
-    await host0.render({ labels: { commandTitle: 'Custom CLI' } });
-    assert.equal(title(), 'Custom CLI');
-
-    await host0.render({
-      labels: {
-        commandTitle: 'Legacy',
-        commandConsole: { emptyTitle: 'CommandConsole wins' },
-      },
+    const input = host.input;
+    await act(async () => {
+      await initI18n('zh');
     });
-    assert.equal(title(), 'CommandConsole wins');
-
-    await host0.render({ labels: { commandTitle: '' } });
-    assert.equal(title(), '');
+    assert.ok(host.input === input);
+    assert.ok(title());
   } finally {
-    await host0.dispose();
+    await host.dispose();
+    await initI18n('en');
   }
 });

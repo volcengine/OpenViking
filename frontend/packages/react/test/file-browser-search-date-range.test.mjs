@@ -9,7 +9,7 @@ test('search dates cannot be reversed using the calendar or keyboard', async () 
   const view = await mount(
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch: async () => ok([]) },
+      { baseUrl: 'https://ov.test', fetch: async () => ok([]) },
       h(FileBrowser, { locale: 'en-US' }),
     ),
   );

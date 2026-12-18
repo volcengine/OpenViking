@@ -22,7 +22,7 @@ export function previewActionContext(
   if (
     typeof content === 'string' &&
     (context.editing || content.length > 0) &&
-    options?.copyContent !== false
+    !options?.excludedActions?.includes('copyContent')
   ) {
     commands.push(
       markPreviewAction(

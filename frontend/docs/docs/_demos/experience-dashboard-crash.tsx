@@ -2,13 +2,12 @@ import { useLang } from '@rspress/core/runtime';
 import {
   ExperienceDashboard,
   type ExperienceTrajectory,
-} from '@openviking/react/components/experience-dashboard';
-import '@openviking/react/components/experience-dashboard/style.css';
+} from '@openviking/react/modules/experience-dashboard';
+import '@openviking/react/modules/experience-dashboard/style.css';
 import { DEMO_EXPERIENCE, DEMO_TRAJECTORY } from '#dashboard-demo-data';
 import { RenderFailureDemo, useFailing } from '#render-failure';
 
 function Dashboard() {
-  const zh = useLang() === 'zh';
   const failing = useFailing();
   const trajectory = {
     uri: DEMO_TRAJECTORY,
@@ -19,7 +18,6 @@ function Dashboard() {
   const broken = { name: '' } as ExperienceTrajectory;
   return (
     <ExperienceDashboard
-      locale={zh ? 'zh-CN' : 'en-US'}
       uri={DEMO_EXPERIENCE}
       kind="file"
       data={{

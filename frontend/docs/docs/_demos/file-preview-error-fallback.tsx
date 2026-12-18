@@ -49,10 +49,9 @@ export default function FilePreviewErrorFallback() {
       </Checkbox>
       <div style={{ height: 220, marginTop: 16 }}>
         <FilePreview
-          locale={locale}
           slots={{
             errorFallback: custom
-              ? (reset) => (
+              ? ({ reset }) => (
                   <section
                     role="alert"
                     style={{

@@ -31,11 +31,9 @@ function backend(configs) {
     if (call.path.endsWith('/fs/attrs') && call.uri === target)
       return ok({ attrs: { tags: ['compile_target=true'] } });
     if (call.path.endsWith('/compile/configs')) {
+      const start = call.query.cursor ? 1 : 0;
       return ok({
-        configs: configs.slice(
-          call.query.cursor ? 1 : 0,
-          call.query.cursor ? 2 : 1,
-        ),
+        configs: configs.slice(start, start + 1),
         next_cursor: !call.query.cursor && configs.length > 1 ? 'alpha' : null,
       });
     }
@@ -117,7 +115,8 @@ test('Skill editing policy follows the selected configuration and preserves its 
   const fetch = backend([team, config('personal')]);
   const view = await mount(
     tree(fetch, target, {
-      canEditCompileSkill: (skill) => skill !== team.skill,
+      readOnly: (target) =>
+        target.kind === 'compileSkill' && target.skillUri === team.skill,
     }),
   );
   const skillButton = () =>

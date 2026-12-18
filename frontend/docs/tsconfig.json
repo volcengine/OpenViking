@@ -7,6 +7,7 @@
   "include": [
     "arco-theme.tsx",
     "ui-i18n.tsx",
+    "reference-links.tsx",
     "rspress.config.ts",
     "docs/**/*.ts",
     "docs/**/*.tsx"

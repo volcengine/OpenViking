@@ -22,6 +22,10 @@ export interface FileBrowserAclPrincipalPage {
 }
 /** Optional integration where a service has additional permission metadata. */
 export interface FileBrowserAclOptions {
+  /** 启用权限管理。仅过滤展示时使用 enabled: false。Set false only in the display-only branch. */
+  enabled?: true;
+  /** 仅过滤显示，不改变服务分页或授权。Hide denied rows without changing pagination. */
+  deniedEntries?: 'hide' | 'show';
   /** 禁止授权修改，仍可查看。Prevent mutations while retaining the grant list. */
   readOnly?: boolean;
   /** 宿主确认拥有隐式管理权的用户。User known by the host to have implicit management access. */
@@ -96,6 +100,5 @@ export interface FileBrowserAclLabels {
   stopDescription?: string;
   restoreTitle?: string;
   restoreDescription?: string;
-  restoreRemoved?: string;
   readOnly?: string;
 }

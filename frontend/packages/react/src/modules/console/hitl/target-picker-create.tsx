@@ -3,14 +3,12 @@ import type { RefObject } from 'react';
 import type { OvClient, OvRequestOptions } from '../../../client/types.js';
 import { CreateDirectory } from '../../../components/viking-bot/interaction/create-directory.js';
 import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
-import type { Locale } from '../../../shared/locale.js';
 
 import { createTargetSubdirectory } from './target-directory-creation.js';
 import { hitlLabels } from './locales.js';
 
 export function TargetPickerCreate({
   parentUri,
-  locale,
   triggerRef,
   client,
   options,
@@ -18,7 +16,6 @@ export function TargetPickerCreate({
   onCreated,
 }: {
   parentUri: string;
-  locale: Locale;
   triggerRef: RefObject<HTMLElement | null>;
   client: OvClient;
   options?: OvRequestOptions;
@@ -29,7 +26,7 @@ export function TargetPickerCreate({
     <CreateDirectory
       parentUri={parentUri}
       labels={resolveInteractionLabels()}
-      locale={locale}
+
       triggerRef={triggerRef}
       operations={{
         createDirectory: (parent, name, { signal }) =>

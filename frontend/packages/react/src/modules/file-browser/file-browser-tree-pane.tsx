@@ -9,17 +9,14 @@ import { useRenderErrors } from './file-browser-labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 
 import { useMemo, type ReactNode, type Ref } from 'react';
-import type { Locale } from '../../shared/locale.js';
 import { dashboardLabels as resolveDashboardLabels } from './dashboard-labels.js';
 
-import { FileBrowserActionBar } from '../../components/file-browser-action-bar/index.js';
-import type { FileBrowserActionBarProps } from '../../components/file-browser-action-bar/index.js';
+import { FileBrowserActionBar } from '../../components/file-browser-action-bar/file-browser-action-bar.js';
+import type { FileBrowserActionBarProps } from '../../components/file-browser-action-bar/types.js';
 import { FileTree } from '../../components/file-tree/index.js';
 import type {
-  FileTreeEntryRow,
   FileTreeHandle,
   FileTreeLabels,
-  FileTreeProps,
 } from '../../components/file-tree/index.js';
 import { FileBrowserToolbar } from './file-browser-toolbar.js';
 import { WikiBookIcon } from '../../icons/index.js';
@@ -44,15 +41,12 @@ export interface FileBrowserTreePaneProps {
   entries: Pick<
     FileBrowserActionBarProps,
     | 'agentConnect'
-    | 'agentConnectOpen'
-    | 'onAgentConnectOpenChange'
-    | 'onConnectAgent'
-    | 'onConnectAgentIntent'
+    | 'connectAgent'
     | 'onImportResources'
-    | 'renderImportResources'
+    | 'importDisabled'
+    | 'importResources'
     | 'labels'
   >;
-  locale: Locale;
   dashboardLabels?: FileBrowserDashboardLabels;
   onSearch: () => void;
   onAdvancedSearch: () => void;
@@ -60,7 +54,6 @@ export interface FileBrowserTreePaneProps {
   browser: FileBrowserApi;
   rootUri: string;
   treeLabels: FileTreeLabels | undefined;
-  getTreeRowAttributes?: FileTreeProps['getRowAttributes'];
   footer?: ReactNode;
   searchPlaceholder: string;
   advancedLabel: string;
@@ -73,7 +66,6 @@ function FileBrowserTreePaneContent({
   treeRef,
   treeScrollRef,
   entries,
-  locale,
   dashboardLabels,
   onSearch,
   onAdvancedSearch,
@@ -81,7 +73,6 @@ function FileBrowserTreePaneContent({
   browser,
   rootUri,
   treeLabels,
-  getTreeRowAttributes,
   searchPlaceholder,
   advancedLabel,
   refreshLabel,
@@ -98,11 +89,7 @@ function FileBrowserTreePaneContent({
   tagData(spans[0]?.binding, rows, spans);
   return (
     <>
-      <FileBrowserActionBar
-        {...entries}
-        locale={locale}
-        className="ov-file-browser__entries"
-      />
+      <FileBrowserActionBar {...entries} className="ov-file-browser__entries" />
 
       <FileBrowserToolbar
         onSearch={onSearch}
@@ -137,35 +124,32 @@ function FileBrowserTreePaneContent({
         ) : null}
         <FileTree
           ref={treeRef}
-          search={false}
-          refresh={false}
-          locale={locale}
           rows={rows}
           rowTrailingPosition="viewport-end-scroll"
           rootOrder={rootUri === 'viking://' ? 'context' : 'input'}
-          selectedId={browser.selectedId}
-          isReady={browser.isReady}
+          selectedKey={browser.selectedId}
+          treeLoading={!browser.isReady}
           labels={treeLabels}
-          getRowAttributes={getTreeRowAttributes}
-          renderDirectoryIcon={(row: FileTreeEntryRow) => {
-            const dashboard = browser.dashboards.get(row.uri);
-            return dashboard?.kind === 'wiki' && dashboard.isRoot ? (
-              <WikiBookIcon width={14} height={14} />
-            ) : null;
-          }}
-          renderRowIcon={(row: FileTreeEntryRow) =>
-            fileTypeIcon(displayNameFromUri(row.uri))
-          }
-          renderRowTrailing={(row) => {
-            const dashboard = browser.dashboards.get(row.uri);
-            return dashboard ? (
-              <DashboardIndicator
-                dashboard={dashboard}
-                locale={locale}
-                labels={dashboardLabels}
-                onOpen={browser.actions.openDashboard}
-              />
-            ) : null;
+          slots={{
+            directoryIcon: ({ row, children }) => {
+              const dashboard = browser.dashboards.get(row.uri);
+              return dashboard?.kind === 'wiki' && dashboard.isRoot ? (
+                <WikiBookIcon width={14} height={14} />
+              ) : (
+                children
+              );
+            },
+            fileIcon: ({ row }) => fileTypeIcon(displayNameFromUri(row.uri)),
+            rowTrailing: ({ row }) => {
+              const dashboard = browser.dashboards.get(row.uri);
+              return dashboard ? (
+                <DashboardIndicator
+                  dashboard={dashboard}
+                  labels={dashboardLabels}
+                  onOpen={browser.actions.openDashboard}
+                />
+              ) : null;
+            },
           }}
           onToggleExpand={(row) => void browser.actions.toggleExpand(row)}
           operations={{
@@ -185,7 +169,6 @@ export function FileBrowserTreePane(props: FileBrowserTreePaneProps) {
       <ErrorBoundary
         monitoringRegion="directory"
         message={useRenderErrors().tree}
-        locale={props.locale}
         resetKeys={[props.rootUri]}
       >
         <FileBrowserTreePaneContent {...props} />

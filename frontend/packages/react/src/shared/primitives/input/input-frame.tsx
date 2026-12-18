@@ -1,16 +1,17 @@
-import { forwardRef, type HTMLAttributes } from 'react';
+import type { Ref } from 'react';
+import { type HTMLAttributes } from 'react';
 
 /** Shared visual shell for text inputs and rich selection controls. */
-export const InputFrame = forwardRef<
-  HTMLSpanElement,
-  HTMLAttributes<HTMLSpanElement> & {
-    size?: 'mini' | 'small' | 'default' | 'large';
-    disabled?: boolean;
-  }
->(function InputFrame(
-  { size = 'default', disabled, className, ...props },
+export const InputFrame = function InputFrame({
   ref,
-) {
+  size = 'default',
+  disabled,
+  className,
+  ...props
+}: HTMLAttributes<HTMLSpanElement> & {
+  size?: 'mini' | 'small' | 'default' | 'large';
+  disabled?: boolean;
+} & { ref?: Ref<HTMLSpanElement> }) {
   return (
     <span
       {...props}
@@ -25,4 +26,4 @@ export const InputFrame = forwardRef<
         .join(' ')}
     />
   );
-});
+};

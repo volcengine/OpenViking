@@ -6,8 +6,8 @@
  * word counters, auto-width/auto-size, value truncation or ConfigProvider.
  * Visual rules come from the console's theme-ve-o-aml-design@0.0.36 skin.
  */
+import type { Ref } from 'react';
 import {
-  forwardRef,
   type InputHTMLAttributes,
   type ReactNode,
   type TextareaHTMLAttributes,
@@ -34,19 +34,17 @@ export interface InputProps extends Omit<
   suffixAriaHidden?: boolean;
 }
 
-export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  {
-    size = 'default',
-    prefix,
-    suffix,
-    suffixAriaHidden = true,
-    className,
-    style,
-    disabled,
-    ...rest
-  },
+export const Input = function Input({
   ref,
-) {
+  size = 'default',
+  prefix,
+  suffix,
+  suffixAriaHidden = true,
+  className,
+  style,
+  disabled,
+  ...rest
+}: InputProps & { ref?: Ref<HTMLInputElement> }) {
   return (
     <InputFrame
       role="presentation"
@@ -85,12 +83,15 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       ) : null}
     </InputFrame>
   );
-});
+};
 
-export const TextArea = forwardRef<
-  HTMLTextAreaElement,
-  TextareaHTMLAttributes<HTMLTextAreaElement>
->(function TextArea({ className, ...rest }, ref) {
+export const TextArea = function TextArea({
+  ref,
+  className,
+  ...rest
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & {
+  ref?: Ref<HTMLTextAreaElement>;
+}) {
   return (
     <textarea
       {...rest}
@@ -98,4 +99,4 @@ export const TextArea = forwardRef<
       className={['ov-textarea', className].filter(Boolean).join(' ')}
     />
   );
-});
+};

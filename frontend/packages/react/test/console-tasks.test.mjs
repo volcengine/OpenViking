@@ -116,8 +116,7 @@ test('a completed resource import keeps its output and opens the final URI witho
           }),
     {
       locale: 'zh-CN',
-      onOpenUri: () => assert.fail('The command callback takes precedence'),
-      command: { onOpenUri: (uri) => opened.push(uri) },
+      onOpenUri: (uri) => opened.push(uri),
     },
   );
   try {

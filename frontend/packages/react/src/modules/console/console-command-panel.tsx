@@ -88,13 +88,11 @@ export function ConsoleCommandPanel({
               value: state.command,
               commands: state.commands,
               commandGroups: consoleCommandGroups(locale, commandOptions),
-              locale,
               busy: state.isExecuting,
               quickCommands: quickCommands ?? consoleQuickCommands(locale),
-              onValueChange: state.setCommand,
+              onChange: state.setCommand,
               onSubmit: (next) => void state.execute(next),
               onOpenUri,
-              labels: labels.commandConsole,
             }}
           />
         </ErrorBoundary>

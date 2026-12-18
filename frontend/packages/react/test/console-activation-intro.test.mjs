@@ -8,7 +8,7 @@ const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 10)));
 const noRequests = async () => assert.fail('Controlled chat must not fetch');
 const propsFor = (activation, extra = {}) => ({
   defaultMode: 'conversation',
-  conversation: { messages: [], composer: false },
+  conversation: { messages: [], slots: { composer: false } },
   chatOptions: { activation },
   ...extra,
 });
@@ -43,7 +43,7 @@ test('introduction overrides restore defaults without new checks or losing the d
   const changes = [];
   const conversation = {
     messages: [],
-    composer: false,
+    slots: { composer: false },
     quickInputs: [
       { id: 'a', label: 'First draft', prompt: 'Draft A' },
       { id: 'b', label: 'Second draft', prompt: 'Draft B' },
@@ -65,19 +65,6 @@ test('introduction overrides restore defaults without new checks or losing the d
     activation.media = h('div', { 'data-media': true }, 'Host media');
     await host.render({ ...props });
     for (const [extra, expected] of [
-      [
-        {
-          labels: {
-            activationTitle: 'Host title',
-            activationDescription: 'Host description',
-          },
-        },
-        'text',
-      ],
-      [
-        { labels: { activationTitle: '', activationDescription: '' } },
-        'hidden-text',
-      ],
       [{ slots: { activationIntro: customIntro() } }, 'custom'],
       [{ slots: { activationIntro: null } }, 'hidden'],
       [{}, 'default'],
@@ -86,14 +73,11 @@ test('introduction overrides restore defaults without new checks or losing the d
       await tick();
       assert.deepEqual(calls, baseline);
       assert.ok(host.button('Start using VikingBot'));
-      if (expected === 'text') {
-        assert.equal(title().textContent, 'Host title');
-        assert.equal(description().textContent, 'Host description');
-      } else if (expected === 'default')
+      if (expected === 'default')
         assert.match(title().textContent, /Turn scattered information/);
       else {
-        assert.equal(title(), null);
-        assert.equal(description(), null);
+        assert.ok(!title());
+        assert.ok(!description());
       }
       assert.equal(
         Boolean(root.querySelector('[data-intro]')),
@@ -101,7 +85,7 @@ test('introduction overrides restore defaults without new checks or losing the d
       );
       assert.equal(
         Boolean(root.querySelector('[data-media]')),
-        ['text', 'hidden-text', 'default'].includes(expected),
+        expected === 'default',
       );
       assert.equal(
         Boolean(root.querySelector('.ov-console-activation__cover')),
@@ -122,7 +106,6 @@ test('introduction overrides restore defaults without new checks or losing the d
     await host.render({
       ...props,
       slots: { activationIntro: customIntro('Changed') },
-      labels: { activationTitle: 'Changed title' },
     });
     await tick();
     await host.press('Second draft');
@@ -162,16 +145,16 @@ test('custom or hidden introductions keep checking, Enable and Retry lifecycle c
   const card = () => host.container.querySelector('.ov-console-activation');
   try {
     assert.match(card().textContent, /Checking VikingBot status/);
-    assert.equal(host.container.querySelector('[data-intro]'), null);
+    assert.ok(!host.container.querySelector('[data-intro]'));
     const pendingCalls = { ...calls };
     await host.render({
       ...props,
-      labels: { activationTitle: 'Pending title' },
+      slots: { activationIntro: customIntro('Pending title') },
     });
     await tick();
     assert.deepEqual(calls, pendingCalls);
     initial = false;
-    await act(() => eligible.resolve(true));
+    await act(async () => eligible.resolve(true));
     await tick();
     assert.ok(host.container.querySelector('[data-intro]'));
     await host.press('Start using VikingBot');
@@ -184,14 +167,14 @@ test('custom or hidden introductions keep checking, Enable and Retry lifecycle c
     const startingCalls = { ...calls };
     await host.render({ ...props, slots: { activationIntro: null } });
     await tick();
-    assert.equal(host.container.querySelector('[data-intro]'), null);
+    assert.ok(!host.container.querySelector('[data-intro]'));
     assert.match(card().textContent, /Enabling VikingBot/);
     assert.deepEqual(calls, startingCalls);
-    await act(() => started.resolve());
+    await act(async () => started.resolve());
     await tick();
     assert.match(card().textContent, /Checking VikingBot status/);
     assert.equal(host.button('Retry'), undefined);
-    await act(() => ready.resolve('ready'));
+    await act(async () => ready.resolve('ready'));
     await tick();
     assert.ok(host.container.querySelector('.ov-viking-bot'));
     assert.equal(card(), null);

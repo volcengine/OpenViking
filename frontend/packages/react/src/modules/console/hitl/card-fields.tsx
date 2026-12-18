@@ -1,5 +1,6 @@
-import type { VikingBotInteractionFields } from '../../../components/viking-bot/index.js';
-import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
+import type { VikingBotInteractionFields } from '../../../components/viking-bot/interaction/field-types.js';
+
+import type { VikingBotInteractionControlSlotProps } from '../../../components/viking-bot/interaction/field-types.js';
 import { retainInactiveFieldRenderer } from '../../../components/viking-bot/interaction/field-renderer.js';
 import type { HitlCard } from './types.js';
 import { FieldError, SourceUriHint } from './field-errors.js';
@@ -51,7 +52,7 @@ export function cardFields(
       ].includes(cardType));
   const render =
     cardType === 'compile_source' && request.kind === 'text' && scope.client
-      ? (field: VikingBotInteractionFieldContext<string>) => (
+      ? (field: VikingBotInteractionControlSlotProps<string>) => (
           <SourceField
             field={field}
             scope={scope}
@@ -60,7 +61,7 @@ export function cardFields(
           />
         )
       : cardType === 'compile_target' && request.kind === 'text'
-        ? (field: VikingBotInteractionFieldContext<string>) => (
+        ? (field: VikingBotInteractionControlSlotProps<string>) => (
             <TargetField
               field={field}
               scope={scope}
@@ -72,7 +73,7 @@ export function cardFields(
         : cardType === 'compile_skill' &&
             request.kind === 'choice' &&
             scope.client
-          ? (field: VikingBotInteractionFieldContext<string>) => (
+          ? (field: VikingBotInteractionControlSlotProps<string>) => (
               <SkillField
                 field={field}
                 scope={scope}
@@ -83,7 +84,7 @@ export function cardFields(
           : (cardType === 'compile_name' ||
                 cardType === 'compile_instruction') &&
               request.kind === 'text'
-            ? (field: VikingBotInteractionFieldContext<string>) => (
+            ? (field: VikingBotInteractionControlSlotProps<string>) => (
                 <CompileTextField
                   field={field}
                   question={title}
@@ -102,7 +103,7 @@ export function cardFields(
             ),
           }
         : {}),
-      render: render && retainInactiveFieldRenderer(render),
+      slots: render && { control: retainInactiveFieldRenderer(render) },
       ...(cardType === 'compile_source' && !scope.client
         ? {
             description: <SourceUriHint />,

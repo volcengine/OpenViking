@@ -138,7 +138,7 @@ test('directory summary Markdown can mention the native placeholder suffixes', a
   const view = await mount(
     createElement(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       createElement(probe(api)),
     ),
   );

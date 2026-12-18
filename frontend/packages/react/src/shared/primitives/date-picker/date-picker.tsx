@@ -13,7 +13,6 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Popover } from '../popover/popover.js';
 import type { KeyboardEvent } from 'react';
 import { useLocale } from '../../locale-context.js';
-import type { Locale } from '../../locale.js';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 
@@ -48,7 +47,6 @@ export interface DatePickerProps {
    * accessible copy exists in Chinese and English only, with other tags falling back to
    * `en-US`.
    */
-  locale?: Locale;
   /** 上一月、下一月的无障碍名称。Accessible names for the month navigation. */
   prevLabel?: string;
   nextLabel?: string;
@@ -84,7 +82,6 @@ export function DatePicker({
   disabled,
   minDate = '',
   maxDate = '',
-  locale: localeProp,
   prevLabel,
   nextLabel,
   clearLabel,
@@ -96,7 +93,7 @@ export function DatePicker({
   //
   // Accessible copy defaults from the locale, with explicit labels winning — the same
   // rule Modal follows, so a Chinese dialog's date controls are not read out in English.
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   const text = locale === 'zh-CN' ? zhCN : enUS;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
