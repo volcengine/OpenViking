@@ -10,8 +10,8 @@
 // kept), and attaches no peer: everything the instance took part in is its own
 // memory. People's preferences are the one memory the Core writes itself, into
 // the directory of the person who stated them (ov-person.mjs). It never
-// retries a write and maps every failure to one model-readable code without
-// echoing URLs, keys or response bodies.
+// retries a write. Tool failures keep a stable code and may include the
+// redacted OV error code and message. Network diagnostics omit endpoint details.
 
 import { OVConnection, OVUnavailableError, readOVConfig } from './ov-connection.mjs';
 import { OV_PREFERENCES, OWNER_DIRECTORY, directoryPerson, findPersonDirectory, topicFile } from './ov-person.mjs';

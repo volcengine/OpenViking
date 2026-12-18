@@ -432,17 +432,21 @@ describe('OpenViking tool client', () => {
     assert.deepEqual(methods, ['GET']);
   });
 
-  it('preserves native fetch codes and messages, including unknown codes', async () => {
-    for (const causeCode of ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT', 'NEW_CODE']) {
+  it('reports network codes without exposing hostnames, addresses or ports', async () => {
+    for (const [code, message, expected = code] of [
+      ['ENOTFOUND', 'getaddrinfo ENOTFOUND ov.internal'],
+      ['ECONNREFUSED', 'connect ECONNREFUSED 127.0.0.1:59999'],
+      ['UND_ERR_CONNECT_TIMEOUT', 'Connect Timeout Error (attempted address: ov.internal:443)'],
+      ['NEW_CODE', 'private transport details'],
+      [undefined, 'connect failed at [::1]:59999', 'connection failed'],
+      ['ECONNREFUSED 127.0.0.1:59999', 'connect failed', 'connection failed'],
+    ]) {
       const ov = client({ url: 'http://ov.test' }, { fetch() {
-        const cause = Object.assign(new Error('connect failed test-key'), { code: causeCode });
-        throw new TypeError('private input', { cause });
+        const cause = Object.assign(new Error(message), { code });
+        throw new TypeError('fetch failed', { cause });
       } });
-      await assert.rejects(ov.find({ query: 'x' }), error => {
-        assert.equal(error.code, 'openviking_unavailable');
-        assert.equal(error.message, `OpenViking request failed (network): ${causeCode}: connect failed [REDACTED]`);
-        assert.doesNotMatch(error.message, /ov\.test|private|test-key/);
-        return true;
+      await assert.rejects(ov.find({ query: 'x' }), {
+        code: 'openviking_unavailable', message: `OpenViking request failed (network): ${expected}`,
       });
     }
   });

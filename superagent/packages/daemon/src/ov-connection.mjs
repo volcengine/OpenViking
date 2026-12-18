@@ -21,6 +21,13 @@ function diagnostic(error, apiKey) {
     .filter(Boolean).join(': ').slice(0, 500);
 }
 
+// Node's DNS and socket messages include the destination host or address.
+function networkReason(cause) {
+  if (typeof cause?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(cause.code)) return cause.code;
+  // Fetch rejects blocked ports before opening a socket and supplies no code.
+  return cause?.message === 'bad port' ? 'bad port' : 'connection failed';
+}
+
 export class OVUnavailableError extends Error {
   constructor(message, httpStatus) {
     super(message);
@@ -89,7 +96,7 @@ export class OVConnection {
       // A JSON parser error can quote the response body. Only expose transport causes.
       const timedOut = error?.name === 'TimeoutError';
       if (timedOut || !response || error?.cause) {
-        const reason = timedOut ? 'timed out' : diagnostic(error?.cause, key) || 'connection failed';
+        const reason = timedOut ? 'timed out' : networkReason(error?.cause);
         throw Object.assign(new OVUnavailableError(`OpenViking request failed (network): ${reason}`, response?.status), { timedOut });
       }
     }
