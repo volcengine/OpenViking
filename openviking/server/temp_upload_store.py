@@ -365,56 +365,30 @@ class TempUploadStore:
             bucket_uris.add(f"{_SHARED_UPLOAD_ROOT}/{bucket}")
 
         internal_ctx = self._internal_ctx(ctx)
-        sorted_uris = sorted(bucket_uris)
-        started = time.monotonic()
-        first_locked = None
-        acquired_at = None
-        metadata_reads = 0
-        outcome = "failed"
         leases: list[tuple[str, dict | None]] = []
-        try:
-            async with AsyncExitStack() as stack:
-                for uri in sorted_uris:
-                    lease = await stack.enter_async_context(
-                        self._lock_shared_upload_dir(uri, internal_ctx)
-                    )
-                    if first_locked is None:
-                        first_locked = time.monotonic()
-                    leases.append((uri, lease))
-                acquired_at = time.monotonic()
-                sizes = {}
-                for temp_file_id in temp_file_ids:
-                    metadata_reads += 1
-                    if check_sizes is not None:
-                        if full_restore:
-                            meta = await self.full_restore_upload_metadata(
-                                temp_file_id, ctx, check_expiry=True
-                            )
-                            sizes[temp_file_id] = meta["size"]
-                        else:
-                            sizes[temp_file_id] = await self.shared_upload_size(
-                                temp_file_id, ctx, check_expiry=True
-                            )
-                    else:
-                        await self.resolve_shared_reference(temp_file_id, ctx)
+        async with AsyncExitStack() as stack:
+            for uri in sorted(bucket_uris):
+                lease = await stack.enter_async_context(
+                    self._lock_shared_upload_dir(uri, internal_ctx)
+                )
+                leases.append((uri, lease))
+            sizes = {}
+            for temp_file_id in temp_file_ids:
                 if check_sizes is not None:
-                    check_sizes(sizes)
-                yield leases
-            outcome = "completed"
-        finally:
-            finished = time.monotonic()
-            logger.info(
-                "Pack upload admission account=%s file_count=%d directory_count=%d "
-                "acquired_count=%d metadata_reads=%d acquire_ms=%.1f hold_ms=%.1f outcome=%s",
-                ctx.account_id,
-                len(temp_file_ids),
-                len(sorted_uris),
-                len(leases),
-                metadata_reads,
-                ((acquired_at or finished) - started) * 1000,
-                (finished - first_locked) * 1000 if first_locked is not None else 0.0,
-                outcome,
-            )
+                    if full_restore:
+                        meta = await self.full_restore_upload_metadata(
+                            temp_file_id, ctx, check_expiry=True
+                        )
+                        sizes[temp_file_id] = meta["size"]
+                    else:
+                        sizes[temp_file_id] = await self.shared_upload_size(
+                            temp_file_id, ctx, check_expiry=True
+                        )
+                else:
+                    await self.resolve_shared_reference(temp_file_id, ctx)
+            if check_sizes is not None:
+                check_sizes(sizes)
+            yield leases
 
     async def shared_upload_size(
         self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
