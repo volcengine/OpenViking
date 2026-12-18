@@ -56,6 +56,7 @@ from openviking.storage.internal_names import WEBDAV_RESERVED_FILENAMES, is_stor
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.utils.content_hash import content_md5
 from openviking.utils.path_safety import sanitize_relative_viking_path
+from openviking.utils.resource_account import get_resource_account
 from openviking.utils.zip_safe import (
     iter_safe_zip_members,
     normalize_zip_filenames,
@@ -543,10 +544,32 @@ class UnderstandingAPI(BaseParser):
             "Authorization": f"Bearer {self._api_key}",
             "x-kb-env": "snake",
         }
-        resource_id = os.environ.get("OV_RESOURCE_ID", "").strip()
-        if not resource_id:
+        server_config = get_server_config()
+        resource_id_source = "environment"
+        resource_id_env = "OV_RESOURCE_ID"
+        reporter = getattr(server_config, "usage_reporter", None)
+        if reporter is not None:
+            # Attribution applies even when usage event reporting is disabled.
+            for sink in reporter.sinks:
+                if sink.type == "file_log":
+                    resource_id_source = sink.config.get("resource_id_source", "environment")
+                    resource_id_env = sink.config.get("resource_id_env", "OV_RESOURCE_ID")
+                    break
+        if resource_id_source == "account":
+            # Only explicit resource ownership may attribute this request.
+            # A Task's ambient owner cannot repair a missing resource binding.
+            resource_id = (get_resource_account() or "").strip()
+            if not resource_id:
+                raise ValueError("account_id is required when resource_id_source is account")
+        elif resource_id_source == "environment":
+            if not isinstance(resource_id_env, str):
+                raise ValueError("resource_id_env must be a string")
+            resource_id = os.environ.get(resource_id_env, "").strip()
+        else:
+            raise ValueError("resource_id_source must be environment or account")
+        if not resource_id and resource_id_source == "environment":
             # Managed deployments also set the knowledge base ID in the TTL adapter.
-            ttl = getattr(get_server_config(), "ttl_adapter", None)
+            ttl = getattr(server_config, "ttl_adapter", None)
             if ttl is not None:
                 value = ttl.config.get("resource_id")
                 if isinstance(value, str):

@@ -689,6 +689,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     submit_understanding.assert_awaited_once_with(
         source,
         ctx=ctx,
+        as_item=False,
         feishu_access_token="u-secret",
         feishu_config=feishu_config,
         custom_option="forwarded",
