@@ -711,6 +711,25 @@ target group and require a confirmed DWS delivery receipt.
 `message_id=dtm_<group>.<message>` carries both base64url DingTalk IDs. Owner notices and
 email approvals go to the primary IM.
 
+The optional [bound private chat](installation-reference.md#bound-dingtalk-private-chat)
+uses DWS user transport and emits `conversation.type=p2p`, a
+`chat_id=dtd_<conversation>` and a `message_id=dtp_<conversation>.<message>`
+with canonical, unpadded base64url components. The [DWS 1.0.70 event
+schema](https://pkg.go.dev/github.com/DingTalk-Real-AI/dingtalk-workspace-cli@v1.0.70/internal/event/personal#MessageEventOutput)
+supplies the private sender and conversation identifiers separately, and
+`event_time` and `timestamp` in milliseconds. The connector accepts only
+nonempty text up to 16 KiB in UTF-8 and rejects events more than five minutes
+old or more than one minute in the future.
+
+A private reply must refer to a receipt for that exact binding and message ID.
+If owner delivery is explicitly enabled, the connector reports a
+binding-specific address for `message.send`. It is not a platform ID or a
+general private-send interface. Owner recognition is confined to that
+private conversation; group actors keep their existing IDs. Proactive
+owner delivery needs a recent receipt for the same binding. A peer ignored
+by raw sender ID is dropped before a private receipt is written.
+Private replies and notices are Markdown-only.
+
 Stream commits each event to `<dataDir>/dingtalk/state.sqlite3` before
 acknowledging its callback and removes it after writing it to Core's pipe.
 DWS writes each admitted line to Core's pipe as it arrives. Transport recovery follows the existing Connector lifecycle.

@@ -12,7 +12,7 @@ import { checkDws, DWS_ALL_GROUPS, DWS_EVENT, DwsSubscription, markdownForDws, s
 import { chatId, messageId, normalizeDwsMessage, normalizeMessage, parseMessageTarget } from '../src/dingtalk/events.mjs';
 import { loadPolicy, parsePolicy } from '../src/dingtalk/policy.mjs';
 import { DingTalkClient } from '../src/dingtalk/client.mjs';
-import { directChatId, directMessageId } from '../src/dingtalk/direct.mjs';
+import { directChatId, directMessageId, normalizeDirectMessage, parseDirectMessageTarget } from '../src/dingtalk/direct.mjs';
 import { DingTalkState } from '../src/dingtalk/state.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { pruneDwsMedia } from '../src/dingtalk/media.mjs';
@@ -706,10 +706,13 @@ test('DWS holds early direct events until ready and drains them in arrival order
   try {
     fake.stdout.write('{"id":1}\n{"id":2}\n');
     assert.deepEqual(events, []);
+    assert.equal(sub.ready, false);
     fake.stderr.write('[event] ready event_key=user_im_message_receive_o2o fixture bus_pid=1 subscribe_id=fixture\n');
     fake.stdout.write('{"id":3}\n');
     assert.deepEqual(events, [1, 2, 3]);
+    assert.equal(sub.ready, true);
   } finally { await sub.stop(); }
+  assert.equal(sub.ready, false);
 });
 
 test('DWS direct confirmation consumes the remaining send budget', async t => {
@@ -882,4 +885,71 @@ test('raw group actors and staged Stream rows cannot occupy the internal owner n
   client.onLine = line => delivered.push(JSON.parse(line).actor.id);
   client.drain();
   assert.deepEqual(delivered, ['ordinary-user']);
+});
+
+test('ignored raw peers cannot dispatch a DingTalk private event or create or reuse a direct receipt', async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-ignore-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const env = 'OV_SUPERAGENT_IGNORED_SENDER_IDS';
+  const original = process.env[env];
+  t.after(() => { if (original === undefined) delete process.env[env]; else process.env[env] = original; });
+  const dws = { ...config, allGroups: true, sendAs: 'user', userOpenId: 'self',
+    directPeerOpenId: 'peer', directConversationId: 'private-chat', directPeerIsOwner: true };
+  const routeInput = { message_id: directMessageId(dws.directConversationId, 'first'),
+    content: { type: 'markdown', text: 'fixture' }, idempotency_key: 'fixture' };
+  const registry = { async run(_bin, args) {
+    assert.ok(args.includes('status'), 'must not attempt delivery');
+    return { code: 0, stdout: '{"authenticated":true}' };
+  } };
+  t.mock.method(DwsSubscription.prototype, 'start', function () {});
+  t.mock.method(DwsSubscription.prototype, 'startDirect', function () {});
+  t.mock.getter(DwsSubscription.prototype, 'ready', () => true);
+  async function create(csv) {
+    process.env[env] = csv;
+    const client = new DingTalkClient({ dataDir: directory }, registry, { warn() {}, info() {} });
+    client.policy = parsePolicy({ dws });
+    const { owner } = await client.preflight();
+    const seen = [];
+    client.startSubscription(line => seen.push(JSON.parse(line)));
+    return { client, owner, seen, receive: message_id => client.directDws.onEvent({
+      type: 'user_im_message_receive_o2o', conversation_id: dws.directConversationId,
+      sender_open_dingtalk_id: 'peer', message_id, content: 'fixture', event_time: Date.now(),
+    }, null, 'verified-subscription') };
+  }
+  let context = await create('peer-other,,');
+  try {
+    context.receive('first');
+    assert.equal(context.seen.length, 1, 'prefix must not match');
+  } finally { await context.client.stop(); }
+  context = await create(' other, , peer ,');
+  try {
+    context.receive('second');
+    assert.equal(context.seen.length, 0);
+    assert.equal(context.client.state.hasDirectInbound(context.client.directRoute(),
+      directMessageId(dws.directConversationId, 'second')), false);
+    await assert.rejects(context.client.replyMessage(routeInput), /private reply is not allowed/);
+    await assert.rejects(context.client.sendMessage({ ...routeInput, ...context.owner.target }), /not authorized/);
+  } finally { await context.client.stop(); }
+});
+
+test('DingTalk direct reply target parsing requires canonical base64url IDs', () => {
+  assert.deepEqual(parseDirectMessageTarget(directMessageId('a', 'b')), { conversationId: 'a', message: 'b' });
+  for (const id of ['dtp_YR.Yg', 'dtp_YQ.Yg=', 'dtp_YQ.Cg', 'dtp_YQ.Yg.extra']) {
+    assert.throws(() => parseDirectMessageTarget(id), /Invalid DingTalk private message ID/);
+  }
+});
+
+test('DingTalk bound private input validates timestamp in milliseconds and text size in UTF-8 bytes', () => {
+  const now = 1_796_000_000_000;
+  const route = { peerOpenId: 'peer', selfOpenId: 'self', tenantId: 'corp', conversationId: 'private-chat' };
+  const raw = { type: 'user_im_message_receive_o2o', sender_open_dingtalk_id: 'peer',
+    conversation_id: route.conversationId, message_id: 'fixture', content: 'fixture' };
+  for (const event_time of [now - 300_001, now + 60_001, now / 1000, now - 0.5, String(now)]) {
+    assert.equal(normalizeDirectMessage({ ...raw, event_time }, route, now), null);
+  }
+  for (const event_time of [now - 300_000, now + 60_000]) {
+    assert.ok(normalizeDirectMessage({ ...raw, event_time }, route, now));
+  }
+  assert.ok(normalizeDirectMessage({ ...raw, timestamp: now, content: '啊'.repeat(5461) + 'a' }, route, now));
+  assert.equal(normalizeDirectMessage({ ...raw, timestamp: now, content: '啊'.repeat(5461) + 'aa' }, route, now), null);
 });

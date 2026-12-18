@@ -384,6 +384,42 @@ at runtime. The installation UI still provisions DingTalk as a secondary
 connector. The Core's reply, task and authorization policies continue to apply
 in both modes. DWS reconnect does not establish missed-event replay.
 
+#### Bound DingTalk private chat
+
+With the DWS user transport enabled, opt in to one private chat alongside
+the existing group routes. Add these fields to the existing `dws` object in
+`<dataDir>/dingtalk-policy.json` (values below are placeholders; keep the
+existing `profile`, `tenantId`, and group routing settings):
+
+```json
+{
+  "sendAs": "user",
+  "userOpenId": "<authenticated DWS account's open DingTalk ID>",
+  "directPeerOpenId": "<private peer's sender_open_dingtalk_id>",
+  "directConversationId": "<same private chat's conversation_id>",
+  "directPeerIsOwner": false
+}
+```
+
+Use the exact values from the configured DWS profile and the
+[DWS 1.0.70 flattened private event](https://pkg.go.dev/github.com/DingTalk-Real-AI/dingtalk-workspace-cli@v1.0.70/internal/event/personal#MessageEventOutput), not a display name or group ID.
+The peer must differ from `userOpenId`, and the private conversation must not
+be in `groups`. Omit the binding fields to leave private mode disabled.
+A bound peer is not an owner unless you explicitly set
+`"directPeerIsOwner": true`. This only grants owner identity in the bound
+private conversation. A peer listed by raw open ID in
+`OV_SUPERAGENT_IGNORED_SENDER_IDS` cannot be processed or receive owner notices.
+Restart the instance after changing or removing the binding or owner
+setting (`ovsa restart <instance-id>`).
+
+The setup wizard still provisions DingTalk as a secondary connector. To
+make it the primary IM at runtime, first enable the owner opt-in, restart, then
+send `/primary` from the configured peer in the bound private chat. Proactive
+owner notices require a verified incoming message from that binding within
+the last seven days. Private replies and owner notices support Markdown text
+only; group history, file transfer, and media tools do not extend to the
+private chat.
+
 Install DWS CLI 1.0.70 for DingTalk group discovery, recent text history,
 keyword search, and member lookup. These Core tools read with the configured
 DWS profile and follow the same group routes as the subscription. History always uses the configured DWS user; pass a group `chat_id` for history, search, and

@@ -49,6 +49,10 @@ export class DingTalkClient {
     this.config = config;
     this.logger = logger;
     this.registry = registry;
+    // The connector worker inherits this env setting. Mirror Core's CSV
+    // parsing: trim entries, discard empties, and match IDs exactly.
+    this.ignoredSenderIds = new Set((process.env.OV_SUPERAGENT_IGNORED_SENDER_IDS ?? '')
+      .split(',').map(id => id.trim()).filter(Boolean));
     this.policy = null;
     this.timeoutMs = Math.min(config.sendTimeoutMs ?? 30_000, 12_000);
     this.stream = null;
@@ -235,6 +239,10 @@ export class DingTalkClient {
       peerOpenId: config.directPeerOpenId, selfOpenId: config.selfOpenId, tenantId: config.tenantId } : null;
   }
 
+  #ignoresDirectPeer(route) {
+    return this.ignoredSenderIds.has(route.peerOpenId) || this.ignoredSenderIds.has(directOwner(route)?.id);
+  }
+
   startSubscription(onLine, onUnexpectedExit) {
     this.stopping = null;
     this.state = new DingTalkState(this.config.dataDir, this.policy.dws?.profile);
@@ -289,7 +297,7 @@ export class DingTalkClient {
     const subscription = new DwsSubscription(this.registry, config, this.logger, (raw, _group, subscriptionId) => {
       if (this.directDws !== subscription || this.state !== state || !subscriptionId) return;
       const event = normalizeDirectMessage(raw, route);
-      if (!event) return;
+      if (!event || this.#ignoresDirectPeer(route)) return;
       try {
         if (!state.recordDirectInbound(route, event.message.id)) return;
       } catch (error) {
@@ -316,7 +324,8 @@ export class DingTalkClient {
   async replyDirect(id, content, key) {
     const { conversationId } = parseDirectMessageTarget(id);
     const route = this.directRoute();
-    if (!route || route.conversationId !== conversationId || !this.state?.hasDirectInbound(route, id)) {
+    if (!route || route.conversationId !== conversationId || this.#ignoresDirectPeer(route) ||
+        !this.state?.hasDirectInbound(route, id)) {
       throw new Error('DingTalk private reply is not allowed');
     }
     return this.#sendDirect(route, content, key);
@@ -427,7 +436,9 @@ export class DingTalkClient {
   async sendMessage({ chat_id: chat, user_id: user, content, idempotency_key: key }) {
     if (user !== undefined) {
       const route = this.directRoute();
-      if (chat != null || !user || user !== directOwner(route)?.id) throw new Error('DingTalk private target is not authorized');
+      if (chat != null || !user || user !== directOwner(route)?.id || this.#ignoresDirectPeer(route)) {
+        throw new Error('DingTalk private target is not authorized');
+      }
       if (!this.state?.hasVerifiedDirectRoute(route)) throw new Error('DingTalk owner notification requires a recent bound private message');
       return this.#sendDirect(route, content, key);
     }
