@@ -1,8 +1,8 @@
 ---
-description: Match an OpenViking Gateway symptom, Studio label or error code to its cause and fix.
+description: Match an OpenViking Context API symptom, Studio label or error code to its cause and fix.
 ---
 
-# Troubleshoot OpenViking Gateway
+# Troubleshoot OpenViking Context API
 
 Use this page when a client gets an error, memory or saving is missing, or Studio flags a problem. Look in three places first: the **OpenViking** card on the **Overview** tab, the **Requests** tab filtered to **Issues**, and the server log (`docker compose logs openviking` with Docker Compose, or the standalone gateway's own output). Then find your symptom in the table below; each section reads on its own and links to the setting involved.
 
@@ -48,11 +48,11 @@ Studio shows a setup card in place of the gateway tabs when it cannot load the g
 
 | Card | What to do |
 | --- | --- |
-| **The gateway is not enabled on this OpenViking server** (404) | Run `openviking-server init` → **Update gateway**, or set `gateway.enabled: true` in `ov.conf` and restart; see [Enable it in the server](../guides/22-gateway-operations.md#enable-it-in-the-server). On a server that uses API keys, root can choose **Enable gateway** on the card instead. Account admins and regular users see a card that only asks them to contact whoever deployed the server. |
+| **The gateway is not enabled on this OpenViking server** (404) | Run `openviking-server init` → **Update Context API**, or set `gateway.enabled: true` in `ov.conf` and restart; see [Enable it in the server](../guides/22-gateway-operations.md#enable-it-in-the-server). On a server that uses API keys, root can choose **Enable gateway** on the card instead. Account admins and regular users see a card that only asks them to contact whoever deployed the server. |
 | **Connect to OpenViking first**, or **Your OpenViking API key is invalid** (401) | Choose **Open connection settings** and enter your current OpenViking API key. |
 | **The gateway does not support Trusted mode** (`trusted_mode_unsupported`) | Switch the server to `api_key` authentication. |
 | **The gateway cannot reach OpenViking** (`openviking_unreachable`) | Standalone gateways only: check `openviking_url` (in `gateway.conf` or `OPENVIKING_GATEWAY_OPENVIKING_URL`) and the network. |
-| **Couldn't load the OpenViking Gateway** | Any other failure. The card shows the gateway's message; choose **Retry**, and match the message against the sections on this page. |
+| **Couldn't load OpenViking Context API** | Any other failure. The card shows the gateway's message; choose **Retry**, and match the message against the sections on this page. |
 
 Read-only **Upstreams** and **Profiles** tabs are not a setup card: the deployer set a [gateway management key](../guides/22-gateway-operations.md#gateway-management-key) (`management_key_required`), and an OpenViking root or admin API key does not unlock editing. Choose **Enter gateway management key**; see [Unlock editing](06-manage-in-studio.md#unlock-editing). After the key is changed on the server (`management_key_invalid`), Studio locks again, and if nobody has the key, see [Lost the management key](../guides/22-gateway-operations.md#lost-the-management-key).
 
@@ -218,7 +218,7 @@ For every reason except `still_over_threshold`, the request was sent with the fu
 | Error | Fix |
 | --- | --- |
 | "Set gateway.public_url for client uploads and downloads" | Set `public_url` to an address the client can reach, or set `mcp_file_links` to `direct`. |
-| The upload or download link is unreachable or returns 404 | Make sure `public_url` is not an old `:1935` address, does not already end in `/gateway`, and that your proxy forwards `/gateway/uploads` and `/gateway/downloads` like the other paths. With `mcp_file_links` set to `direct`, check the server's `OPENVIKING_PUBLIC_BASE_URL` instead. |
+| The upload or download link is unreachable or returns 404 | Make sure `public_url` is not an old `:1935` address, does not already end in `/context` or `/gateway`, and that your proxy forwards `/context/uploads` and `/context/downloads` like the other paths. With `mcp_file_links` set to `direct`, check the server's `OPENVIKING_PUBLIC_BASE_URL` instead. |
 | 413 "Upload exceeds configured body limit" | The file is larger than `max_body_bytes` or the proxy's limit. |
 | 502 "OpenViking upload is unavailable" or "OpenViking download is unavailable" | The gateway cannot reach OpenViking Server. |
 | The model has no import tool | The OpenViking service does not provide it, the profile has it unchecked, or this request cannot use gateway tools. Check the tool list and the request details. |

@@ -12,11 +12,11 @@ On a shared-flow host such as Claude Code, Codex, or Cursor? Read the [baseline]
 
 **Shared-flow hosts.** One OpenViking flow handles recall, profiles, capture, commits, and offline delivery. Coding hosts include [Claude Code](./02-claude-code.md), [Codex and TraeCode CLI 2.0](./04-codex.md), [Cursor](./12-cursor.md), [TRAE and TRAE CN](./13-trae.md), [ZCode](./23-zcode.md), [Kimi Code](./24-kimicode.md), [CodeBuddy Code](./20-codebuddy.md), [Qoder CLI](./21-qoder.md), [GitHub Copilot](./22-copilot.md), [Antigravity](./25-antigravity.md), [OpenCode](./10-opencode.md), [DSH](./17-dsh.md), and [pi](./11-pi.md). [OpenClaw](./03-openclaw.md), the [Hermes catalog plugin](./05-hermes.md), and [magpie](#magpie) also run this flow, with their own installation, identity, and tool connections.
 
-**Integrations with their own implementation.** [VikingBot](../guides/17-vikingbot.md), [LangChain / LangGraph](./07-langchain-langgraph.md), and the OpenViking gateway have separate implementations. Older Hermes releases with a bundled provider retain their old behavior; this page describes the current catalog plugin.
+**Integrations with their own implementation.** [VikingBot](../guides/17-vikingbot.md), [LangChain / LangGraph](./07-langchain-langgraph.md), and OpenViking Context API have separate implementations. Older Hermes releases with a bundled provider retain their old behavior; this page describes the current catalog plugin.
 
 **Tools only.** [MCP clients](./06-mcp-clients.md), the [Agent Plugins package](./15-agent-plugins.md), and the [ov CLI](#ov-cli) let the model, or you, call OpenViking. There is no automatic recall or capture.
 
-If you would rather install nothing, point your client at the [OpenViking gateway](../guides/15-gateway.md). The gateway recalls, saves, and compacts on the path of each model request, and works with any client that takes a base URL and an API key.
+If you would rather install nothing, point your client at [OpenViking Context API](../guides/15-gateway.md). The gateway recalls, saves, and compacts on the path of each model request, and works with any client that takes a base URL and an API key.
 
 <a id="reading-guide"></a><a id="_1-capability-overview"></a><a id="_1-2-automatic-hook-surface-driven-by-the-harness"></a>
 
@@ -91,7 +91,7 @@ On hosts that do not commit at session end or before compaction, the server's id
 
 | Integration | Tools | Recall | Session-start context | Commits | Host compaction |
 |---|---|---|---|---|---|
-| [OpenViking gateway](../guides/15-gateway.md) | Server MCP tools, named `openviking_<tool>` | Every new message | Soul and profile | 100,000 tokens or 30 idle minutes | The gateway writes a summary |
+| [OpenViking Context API](../guides/15-gateway.md) | Server MCP tools, named `openviking_<tool>` | Every new message | Soul and profile | 100,000 tokens or 30 idle minutes | The gateway writes a summary |
 | [LangChain / LangGraph](./07-langchain-langgraph.md) | 12 `viking_*` tools by default | Middleware, before every model call | None | By `CommitPolicy`; none by default | Not applicable |
 | [MCP clients, Agent Plugins](#other-integrations) | Server MCP tools | None | None | Only `remember` | Not applicable |
 | [ov CLI](#ov-cli) | No agent; every operation is a command | None | None | `ov session commit` | Not applicable |
@@ -149,7 +149,7 @@ Behavior to know before relying on a tool:
 | [OpenClaw](#openclaw-tools) | Server tools named `openviking__<tool>`; requester with sender required, no CLI backend |
 | [Hermes](#hermes-tools) | Server tools named `mcp__openviking__<tool>` after setup writes the MCP connection |
 | [magpie](#magpie) | Server tools bridged at plugin load; prefix depends on the installation |
-| OpenViking gateway | Server MCP tools, named `openviking_<tool>`, run by the gateway |
+| OpenViking Context API | Server MCP tools, named `openviking_<tool>`, run by the gateway |
 | MCP clients, Agent Plugins | Server MCP tools |
 | ov CLI | Every operation is an explicit command; no agent involved |
 
@@ -251,7 +251,7 @@ The table shows the default path; turning on [recall digests](#recall-digest) ch
 | OpenClaw | `before_prompt_build`, once per prompt | `<openviking-context>` via `prependContext`, reused when that prompt is rebuilt |
 | Hermes | `prefetch` | Shared `<openviking-context>` returned to Hermes for the current request |
 | magpie | `onRequest`, for an eligible new user turn | Context is attached to the user message and replayed at the same position on later requests |
-| OpenViking gateway | Every new user message | Appended to the end of that message |
+| OpenViking Context API | Every new user message | Appended to the end of that message |
 
 <a id="_3-2-3-profile-opening-injection"></a>
 
@@ -366,7 +366,7 @@ Which hosts lack a session-end or pre-compaction commit is in [Host differences]
 | OpenClaw | Server session policy during the conversation; `before_compaction`, reset, and `session_end` commit. OpenClaw owns compaction. |
 | Hermes catalog plugin | Server policy with a 20,000-token default; commits before compression and on session end. Reset, branch, and resume end the old session. Non-main contexts skip automatic writes. |
 | magpie | Server token and idle policy only; no session-end event and no per-turn commit. Short conversations require idle commits to be enabled on the server. |
-| OpenViking gateway | Commits at 100,000 pending tokens, keeping the last 10 messages, and after 30 idle minutes. Commits can also be left to the server |
+| OpenViking Context API | Commits at 100,000 pending tokens, keeping the last 10 messages, and after 30 idle minutes. Commits can also be left to the server |
 | ov CLI | `ov session commit`; `ov add-memory` creates, fills, and commits its own session |
 
 <a id="_3-3-3-shutdown-method-×-harness-outcome-matrix"></a>
@@ -401,7 +401,7 @@ No integration commits after `kill -9` or a crash; the idle commit is the only f
 | OpenClaw | Plugin-specific offline queue; `commitTurn` asks the host to retry if a turn is neither sent nor durably queued |
 | Hermes catalog plugin | Profile-specific queue under `$HERMES_HOME/openviking/`; old pending-commit markers are recovered for one migration version |
 | magpie | Own offline queue; a later request catches up a missing response or work left by a restart |
-| OpenViking gateway | No retries; if saving a finished turn fails, the next turn end catches up |
+| OpenViking Context API | No retries; if saving a finished turn fails, the next turn end catches up |
 | LangChain | A failed commit is retried on the next record, in memory only. A partial write raises `OpenVikingPartialWriteError` with counts that let the caller retry the remaining messages |
 | Log ingestion | SQLite cursor store; after a crash, checks the server's message count |
 
@@ -439,7 +439,7 @@ When the host shortens context, the shared flow captures and commits first and l
 | pi | With takeover on, commits and waits for the archive overview, which replaces pi's summary; on failure pi compacts as usual |
 | OpenClaw | Native host compaction; shared-flow commit before it, profile reinjection afterward |
 | Hermes catalog plugin | Commits before compression; a compressed session starts with the resume marker |
-| OpenViking gateway | When a conversation reaches 90% of the model's context window, the same model writes a summary that replaces the older part, for any client |
+| OpenViking Context API | When a conversation reaches 90% of the model's context window, the same model writes a summary that replaces the older part, for any client |
 
 <a id="_3-4-2-pi-takeover"></a>
 
@@ -477,7 +477,7 @@ Recall errors are handled so the host can continue without injected memories. A 
 | OpenClaw | Recall returns no context; retryable writes enter its offline queue | Event budget; host retries unacknowledged `commitTurn` delivery |
 | Hermes catalog plugin | Recall returns no context; retryable writes enter its profile queue | Event process ends before the host's 8-second prefetch deadline |
 | magpie | Model traffic continues; failed tool discovery gives no tools until reload | Prompt work fits within the gateway hook budget |
-| OpenViking gateway | Requests are forwarded as usual, just without memories | Recall waits up to 2 seconds |
+| OpenViking Context API | Requests are forwarded as usual, just without memories | Recall waits up to 2 seconds |
 | ov CLI | Most commands exit with status 1; `ov status` in table mode and `ov health` exit 0 even when unhealthy | Not applicable |
 
 In the shared flow:
@@ -508,7 +508,7 @@ The session ID prefix tells you which integration wrote a session on the server.
 | OpenClaw | ClawHub, npm installer, or offline bundle; then `openclaw openviking setup` | The session UUID, or a SHA-256 of the session key | `openclaw.json` and a few environment variables |
 | Hermes catalog plugin | `hermes plugins install openviking --enable`, then `hermes memory setup openviking` | Hermes's own session ID, unchanged | Profile `.env`, linked `ovcli.conf`, and `config.yaml` |
 | magpie | Magpie plugin installation | `magpie-<scope>`; existing server sessions retained | Magpie plugin configuration |
-| OpenViking gateway | No client install: change the base URL and API key | One session per conversation the gateway detects | Context settings in Studio |
+| OpenViking Context API | No client install: change the base URL and API key | One session per conversation the gateway detects | Context settings in Studio |
 | ov CLI | npm, `uv tool install`, cargo, or GitHub Releases | Not managed | `ovcli.conf` profiles |
 
 Session prefixes: `cc-` Claude Code, `cx-` Codex and TraeCode CLI, `cu-` Cursor, `tr-` TRAE, `trcn-` TRAE CN, `zc-` ZCode, `kc-` Kimi Code, `cb-` CodeBuddy Code, `qd-` Qoder CLI, `cp-` GitHub Copilot, `ag-` Antigravity, `oc-` OpenCode, `dsh-` DSH, `pi-` pi.
@@ -697,7 +697,7 @@ If your agent is not listed above, pick the least work that gives you the behavi
 
 | Approach | Effort | Tools for the agent | Automatic recall and capture | Commits |
 |---|---|---|---|---|
-| [OpenViking gateway](../guides/15-gateway.md) | Minutes | Server MCP tools, run by the gateway | Done by the gateway | Done by the gateway |
+| [OpenViking Context API](../guides/15-gateway.md) | Minutes | Server MCP tools, run by the gateway | Done by the gateway | Done by the gateway |
 | [Connect over MCP](#connect-over-mcp) | Minutes | Server MCP tools | None; the model calls tools itself | Only `remember`, in its own session |
 | [Agent Plugins package](./15-agent-plugins.md) | Minutes | Server MCP tools, plus skills that teach the model to use them | None | Only `remember` |
 | [HTTP API, SDK, or LangChain](#call-the-http-api-or-sdk) | Hours | Whatever you call | You build it, or use the LangChain middleware | You decide |
@@ -807,12 +807,12 @@ This page was checked against these locations. They help when you need to confir
 - OpenClaw: `examples/openclaw-plugin/context-engine.ts`, its host adapter, and `mcp-connection.ts`.
 - Hermes: `examples/hermes-plugin/__init__.py`, `_flow.py`, `node/`, and the setup wizard.
 - magpie: `examples/magpie-memory-plugin/host.mjs`, `decode.mjs`, and the MCP tool bridge.
-- OpenViking gateway: `openviking_gateway/`; user documentation in [OpenViking gateway](../guides/15-gateway.md).
+- OpenViking Context API: `openviking_gateway/`; user documentation in [OpenViking Context API](../guides/15-gateway.md).
 
 ## See also
 
 - [Choose an agent integration](./01-overview.md)
-- [OpenViking gateway](../guides/15-gateway.md)
+- [OpenViking Context API](../guides/15-gateway.md)
 - [Tune recall latency](./19-recall-tuning.md)
 - [Develop and maintain an agent plugin](./18-plugin-development.md)
 - [MCP clients](./06-mcp-clients.md)

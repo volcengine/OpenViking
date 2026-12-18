@@ -1,21 +1,19 @@
 ---
-description: 把 OpenViking 网关嵌入 Server、用 Docker Compose 或 Helm 部署，或者作为独立进程运行；再对外暴露、做好保护，并在升级中保持稳定运行。
+description: 把 OpenViking 上下文 API 嵌入 Server、用 Docker Compose 或 Helm 部署，或者作为独立进程运行；再对外暴露、做好保护，并在升级中保持稳定运行。
 ---
 
-# OpenViking 网关部署与运维
+# OpenViking 上下文 API 部署与运维
 
-本页写给把 OpenViking 网关作为服务来运行的人：按合适的方式部署、放到反向代理后面、控制谁能修改配置，以及在升级和迁移中保持服务正常。你需要一台使用 API 密钥认证或本地 dev 模式的 OpenViking Server，完整条件见[环境要求](#requirements)。第一次接触网关，请先读[OpenViking 网关](15-gateway.md)。
-
-> **注意**：网关目前处于 Beta 阶段，设置和接口可能随版本调整，升级前请先读发布说明。
+本页写给把 OpenViking 上下文 API 作为服务来运行的人：按合适的方式部署、放到反向代理后面、控制谁能修改配置，以及在升级和迁移中保持服务正常。你需要一台使用 API 密钥认证或本地 dev 模式的 OpenViking Server，完整条件见[环境要求](#requirements)。第一次接触网关，请先读[OpenViking 上下文 API](15-gateway.md)。
 
 **要找别的内容？** 本页只讲运行网关，其他内容见：
 
-- Studio 标签页和各项设置：[在 Studio 中管理 OpenViking 网关](../gateway/06-manage-in-studio.md)，以及[上游](../gateway/07-upstreams.md)、[上下文配置](../gateway/08-context-profiles.md)、[网关密钥](../gateway/09-gateway-keys.md)和[网关概览与请求日志](../gateway/10-overview-and-requests.md)。
-- 报错、告警或 Studio 设置卡片：[OpenViking 网关排障](../gateway/12-troubleshooting.md)。
+- Studio 标签页和各项设置：[在 Studio 中管理 OpenViking 上下文 API](../gateway/06-manage-in-studio.md)，以及[上游](../gateway/07-upstreams.md)、[上下文配置](../gateway/08-context-profiles.md)、[网关密钥](../gateway/09-gateway-keys.md)和[网关概览与请求日志](../gateway/10-overview-and-requests.md)。
+- 报错、告警或 Studio 设置卡片：[OpenViking 上下文 API 排障](../gateway/12-troubleshooting.md)。
 - 配置字段或环境变量：[配置参考](../gateway/13-configuration.md)。
 - 存了什么、谁能看到、保留多久、怎么备份：[安全与数据](../gateway/11-security-and-data.md)。
 - OpenViking 工具或长对话：[网关中的 OpenViking 工具](../gateway/04-openviking-tools.md)和[网关中的长对话](../gateway/05-long-conversations.md)。
-- 某个客户端怎么配置：[把客户端接入 OpenViking 网关](../gateway/03-connect-clients.md)。
+- 某个客户端怎么配置：[把客户端接入 OpenViking 上下文 API](../gateway/03-connect-clients.md)。
 
 ## 环境要求 {#requirements}
 
@@ -30,20 +28,20 @@ description: 把 OpenViking 网关嵌入 Server、用 Docker Compose 或 Helm �
 
 ## 选择部署方式 {#deployment-options}
 
-网关可以运行在 OpenViking Server 内部（嵌入），也可以作为单独的进程运行（独立）。两种方式都在 `/gateway` 下提供相同的模型路径和管理路径。
+网关可以运行在 OpenViking Server 内部（嵌入），也可以作为单独的进程运行（独立）。两种方式都在 `/context` 下提供相同的模型路径和管理路径。
 
 | 方式 | 适用场景 | 怎么开启 | 客户端地址 |
 | --- | --- | --- | --- |
-| 嵌入 Server（包括 Compose 和 Helm） | OpenViking Server 由你自己运行。不需要第二个进程，也不需要按路径分流的反向代理。 | 在 `ov.conf` 中开启 `gateway.enabled` | Server 地址加 `/gateway`，默认 `http://127.0.0.1:1933/gateway` |
-| 独立运行 | 不想改动 OpenViking 服务的配置，例如使用 OpenViking 商业版服务。 | 先 `openviking-gateway init`，再 `openviking-gateway` | 网关自己的地址加 `/gateway`，默认 `http://127.0.0.1:1935/gateway` |
+| 嵌入 Server（包括 Compose 和 Helm） | OpenViking Server 由你自己运行。不需要第二个进程，也不需要按路径分流的反向代理。 | 在 `ov.conf` 中开启 `gateway.enabled` | Server 地址加 `/context`，默认 `http://127.0.0.1:1933/context` |
+| 独立运行 | 不想改动 OpenViking 服务的配置，例如使用 OpenViking 商业版服务。 | 先 `openviking-gateway init`，再 `openviking-gateway` | 网关自己的地址加 `/context`，默认 `http://127.0.0.1:1935/context` |
 
 选好之后，按你的部署方式阅读对应小节：[在 Server 中启用](#enable-it-in-the-server)、[Docker Compose](#docker-compose)、[Helm](#helm)或[独立部署](#standalone-deployment)。
 
 ## 在 Server 中启用 {#enable-it-in-the-server}
 
-嵌入网关运行在 OpenViking Server 内部、和 Server 共用端口，默认关闭（`gateway.enabled` 为 `false`）。开启之前，Studio 的 **OpenViking 网关**页面会显示**这台 OpenViking 没有开启网关**。开启方式有三种。
+嵌入网关运行在 OpenViking Server 内部、和 Server 共用端口，默认关闭（`gateway.enabled` 为 `false`）。开启之前，Studio 的 **OpenViking 上下文 API** 页面会显示**这台 OpenViking 没有开启网关**。开启方式有三种。
 
-**用 `openviking-server init`。** 在 **Enable OpenViking Gateway on the same port?** 处回答 yes，然后启动或重启服务。已有配置时，在菜单中选择 **Update gateway**。远程部署还会询问是否允许用户自行配置上游，见[网关管理密钥](#gateway-management-key)。
+**用 `openviking-server init`。** 在 **Enable OpenViking Context API on the same port?** 处回答 yes，然后启动或重启服务。已有配置时，在菜单中选择 **Update Context API**。远程部署还会询问是否允许用户自行配置上游，见[网关管理密钥](#gateway-management-key)。
 
 **改 `ov.conf`。** 把下面的内容合并进 `ov.conf`，再重启服务：
 
@@ -55,7 +53,7 @@ description: 把 OpenViking 网关嵌入 Server、用 Docker Compose 或 Helm �
 }
 ```
 
-**在 Studio 中开启。** 使用 API 密钥的服务端上，root 可以在 Studio 的 OpenViking 网关页面点**开启网关**，Studio 会把 `gateway.enabled: true` 写入 `ov.conf` 并重启服务。确认对话框还可以顺便生成网关管理密钥，见[网关管理密钥](#gateway-management-key)。几种例外情况：
+**在 Studio 中开启。** 使用 API 密钥的服务端上，root 可以在 Studio 的 OpenViking 上下文 API 页面点**开启网关**，Studio 会把 `gateway.enabled: true` 写入 `ov.conf` 并重启服务。确认对话框还可以顺便生成网关管理密钥，见[网关管理密钥](#gateway-management-key)。几种例外情况：
 
 - 从 Studio 重启要求服务端只有一个 worker，否则 Studio 只保存文件，需要你自行重启。
 - 设置了 `OPENVIKING_GATEWAY_ENABLED` 时，它会覆盖 `ov.conf` 中的 `gateway.enabled`，值为 false 时重启后网关仍不开启。
@@ -63,7 +61,7 @@ description: 把 OpenViking 网关嵌入 Server、用 Docker Compose 或 Helm �
 
 **数据存放位置。** 未设置 `gateway.storage_path`（或 `OPENVIKING_GATEWAY_STORAGE_PATH`）时，嵌入网关把数据库放在 `<storage.workspace>/gateway`。如果该目录没有网关数据库，而旧的默认目录 `~/.openviking/gateway` 有，服务端继续使用旧目录并打印警告；把目录复制到新位置或设置 `storage_path` 即可消除警告。独立网关仍默认使用 `~/.openviking/gateway`。
 
-**确认已经开启。** 打开服务端的 `/studio/`，在侧边栏选择 **OpenViking 网关**，应看到网关的各个标签页，而不是未开启的提示卡片。本地 dev 模式下，如果默认账号还没有上游，网关启动时会导入服务端可用的 VLM 凭证作为上游，并创建 `default` 上下文配置。导入的 Coding Plan 上游需要确认后才能使用；没有可导入的凭证时，请手动添加上游（见[添加上游](../gateway/07-upstreams.md#add-an-upstream)）。
+**确认已经开启。** 打开服务端的 `/studio/`，在侧边栏选择 **上下文 API**，应看到网关的各个标签页，而不是未开启的提示卡片。本地 dev 模式下，如果默认账号还没有上游，网关启动时会导入服务端可用的 VLM 凭证作为上游，并创建 `default` 上下文配置。导入的 Coding Plan 上游需要确认后才能使用；没有可导入的凭证时，请手动添加上游（见[添加上游](../gateway/07-upstreams.md#add-an-upstream)）。
 
 **让 Agent 修改配置。** 持有 root API 密钥的 Agent 可以通过[运行时配置接口](../api/08-admin.md#runtime-configuration)修改 `ov.conf` 并重启服务。独立网关不提供这组接口。
 
@@ -73,7 +71,7 @@ description: 把 OpenViking 网关嵌入 Server、用 Docker Compose 或 Helm �
 
 1. 在 `.env` 中设置 `OPENVIKING_GATEWAY_ENABLED=true`，或者在挂载的 `ov.conf` 里开启 `gateway.enabled`。设置了这个变量时，以变量为准。
 2. 确认挂载的 `ov.conf` 使用 API 密钥认证：容器内 Server 监听 `0.0.0.0`。
-3. 运行 `docker compose up -d`，打开 1933 端口上的 `/studio/`，选择 **OpenViking 网关**，应看到网关的各个标签页。服务没起来时，用 `docker compose logs openviking` 查看启动错误。
+3. 运行 `docker compose up -d`，打开 1933 端口上的 `/studio/`，选择 **上下文 API**，应看到网关的各个标签页。服务没起来时，用 `docker compose logs openviking` 查看启动错误。
 
 不用 Compose 时，`docker run` 加上 `-e OPENVIKING_GATEWAY_ENABLED=true` 即可：
 
@@ -117,11 +115,11 @@ config:
 - `existingSecret` 指定的 Secret 中有 `management-key` 字段时，修改上游和上下文配置需要这把管理密钥。
 - 模型请求是流式的：Ingress 要关闭响应缓冲，允许至少 256 MiB 的请求体和 600 秒超时（见[反向代理和 HTTPS](#reverse-proxy-and-https)）。
 
-NGINX annotations、创建 Secret 的命令和从 sidecar 版本升级的说明见 [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-gateway)。
+NGINX annotations、创建 Secret 的命令和从 sidecar 版本升级的说明见 [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-context-api)。
 
 独立部署使用 `deploy/helm/openviking-gateway`。它有自己的 80 端口 Service，转发到 1935，并运行 `openviking-gateway`。`config` 值是独立的 `gateway.conf` 对象，chart 固定 `host`、`port` 和 `storage_path`。
 
-在包含这些功能的版本发布之前，需要把 `image.tag` 设为包含它们的构建，见 [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#standalone-openviking-gateway)。
+在包含这些功能的版本发布之前，需要把 `image.tag` 设为包含它们的构建，见 [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#standalone-openviking-context-api)。
 
 ```bash
 helm upgrade --install gateway ./deploy/helm/openviking-gateway \
@@ -186,40 +184,40 @@ chart 不创建 Ingress。把代理指向它的 Service，并保持 `fullnameOve
 
 ## 路由 {#routes}
 
-两种部署方式下，网关的所有 URL 都在 `/gateway` 下。嵌入部署中，Server 把整个 `/gateway` 前缀交给网关，其他路径仍由 Server 自己处理：
+两种部署方式下，网关的所有 URL 都在 `/context` 下。嵌入部署中，Server 把整个 `/context` 前缀交给网关，其他路径仍由 Server 自己处理：
 
 | 路径前缀 | 用途 |
 | --- | --- |
-| `/gateway/v1/` | 模型 API 和模型列表 |
-| `/gateway/api/v3/` | 方舟兼容客户端 |
-| `/gateway/api/compatible/v1/` | 方舟 Anthropic 兼容客户端 |
-| `/gateway/uploads` | 工具上传 |
-| `/gateway/downloads` | 工具下载 |
-| `/gateway/admin/` | 管理 API，需要认证 |
+| `/context/v1/` | 模型 API 和模型列表 |
+| `/context/api/v3/` | 方舟兼容客户端 |
+| `/context/api/compatible/v1/` | 方舟 Anthropic 兼容客户端 |
+| `/context/uploads` | 工具上传 |
+| `/context/downloads` | 工具下载 |
+| `/context/admin/` | 管理 API，需要认证 |
 
-因此客户端使用下面的 Base URL，把 `http://127.0.0.1:1933` 换成你的 Server 地址即可。各客户端的具体设置见[把客户端接入 OpenViking 网关](../gateway/03-connect-clients.md#connect-clients)。
+因此客户端使用下面的 Base URL，把 `http://127.0.0.1:1933` 换成你的 Server 地址即可。各客户端的具体设置见[把客户端接入 OpenViking 上下文 API](../gateway/03-connect-clients.md#connect-clients)。
 
 | 客户端 | Base URL |
 | --- | --- |
-| Claude Code 和 Anthropic SDK | `http://127.0.0.1:1933/gateway` |
-| OpenAI 兼容的客户端和 SDK，包括 Codex、OpenCode、pi 和 Open WebUI | `http://127.0.0.1:1933/gateway/v1` |
-| 火山方舟和 BytePlus 方舟 SDK | `http://127.0.0.1:1933/gateway/api/v3` |
+| Claude Code 和 Anthropic SDK | `http://127.0.0.1:1933/context` |
+| OpenAI 兼容的客户端和 SDK，包括 Codex、OpenCode、pi 和 Open WebUI | `http://127.0.0.1:1933/context/v1` |
+| 火山方舟和 BytePlus 方舟 SDK | `http://127.0.0.1:1933/context/api/v3` |
 
-`/health` 仍是 Server 自己的健康检查，嵌入网关不单独提供 `/health`。独立网关在自己的端口上提供同样的 `/gateway` 路径，另外在根路径提供两个地址：
+`/health` 仍是 Server 自己的健康检查，嵌入网关不单独提供 `/health`。独立网关在自己的端口上提供同样的 `/context` 路径，另外在根路径提供两个地址：
 
 - `/` 跳转到 `/studio/`，Studio 只包含网关和连接页面。
 - `/health` 返回 `service: "openviking-gateway"`、`auth_mode` 和 `openviking_url`；请求带有效的 OpenViking 凭证时，还返回调用方身份。
 
 ### 对外地址 {#public-address}
 
-对外地址 `public_url` 是客户端访问 Server（或独立网关）时使用的地址，不带 `/gateway`，网关会自己加上。它默认为空，此时嵌入网关沿用 Server 的对外地址（`OPENVIKING_PUBLIC_BASE_URL` 或 `server.public_base_url`）。共享部署都应设置它，前面有反向代理时更是必须设置：
+对外地址 `public_url` 是客户端访问 Server（或独立网关）时使用的地址，不带 `/context`，网关会自己加上。它默认为空，此时嵌入网关沿用 Server 的对外地址（`OPENVIKING_PUBLIC_BASE_URL` 或 `server.public_base_url`）。共享部署都应设置它，前面有反向代理时更是必须设置：
 
 - **嵌入**：在 `ov.conf` 中设置 `gateway.public_url`，然后重启服务。
 - **独立**：设置 `gateway.conf` 中的 `public_url` 或环境变量 `OPENVIKING_GATEWAY_PUBLIC_URL`，然后重启网关。
 
 有两样东西依赖它：
 
-- **Studio 的接入指南**：Anthropic 客户端使用 `<public_url>/gateway`，OpenAI 风格的客户端使用 `<public_url>/gateway/v1`。
+- **Studio 的接入指南**：Anthropic 客户端使用 `<public_url>/context`，OpenAI 风格的客户端使用 `<public_url>/context/v1`。
 - **OpenViking 工具的上传和下载链接**，除非 `mcp_file_links` 设为 `direct`，见[导入文件和技能](../gateway/04-openviking-tools.md#import-files-and-skills)。
 
 一个对外地址都没有设置时，指南用的是请求到达服务器时的协议和主机。经过反向代理时，这可能是内部地址或 `http://` 地址，**接入**标签页会提示**客户端可能连不上这个地址**；如果是 `127.0.0.1` 这类回环地址，则提示**只有网关所在的机器能使用这个地址**。
@@ -236,6 +234,8 @@ ov.example.com {
 }
 ```
 
+如果你的代理按路径分流，而不是整站转发，请确保转发 `/context`（上传和下载链接固定指向 `/context/...`）。已弃用的 `/gateway` 前缀将在不久后删除，请将已有客户端更新为 `/context`，不要继续依赖 `/gateway`。
+
 无论用哪种代理，都要满足下面几项：
 
 | 设置 | 取值 | 原因 |
@@ -243,7 +243,7 @@ ov.example.com {
 | 响应缓冲 | 关闭 | 流式输出才能实时到达 |
 | 请求体大小 | 至少 256 MiB | 这是网关自身对请求和上传的默认上限；长对话每次都发送完整历史（见[副作用](../gateway/05-long-conversations.md#side-effects)） |
 | 读取超时 | 至少 600 秒 | 网关默认最多等待服务商 600 秒 |
-| `/gateway/uploads` 和 `/gateway/downloads` 的日志 | 不记录查询字符串 | 其中带有一次性令牌 |
+| `/context/uploads` 和 `/context/downloads` 的日志 | 不记录查询字符串 | 其中带有一次性令牌 |
 
 独立网关的 `keep_alive_seconds`（默认 75）应大于负载均衡器的后端空闲超时。
 
@@ -421,7 +421,7 @@ appendfsync everysec
 
 ## 观测与例行检查 {#monitoring}
 
-网关不导出 Prometheus 之类的监控指标。请求日志默认写入存储，可通过 Studio 的[概览和请求日志](../gateway/10-overview-and-requests.md#overview)标签页查看，或者调用管理 API 的 `/gateway/admin/overview` 和 `/gateway/admin/logs`。
+网关不导出 Prometheus 之类的监控指标。请求日志默认写入存储，可通过 Studio 的[概览和请求日志](../gateway/10-overview-and-requests.md#overview)标签页查看，或者调用管理 API 的 `/context/admin/overview` 和 `/context/admin/logs`。
 
 在网关配置中设置 `request_log_sink: "stdout"`，或设置 `OPENVIKING_GATEWAY_REQUEST_LOG_SINK=stdout`，重启后新记录只写到 stdout。每个模型请求（包括失败的请求）产生一行 JSON，即使 stdout 接到管道也会立即刷新。每条记录包含 `time`（写入时的 Unix 秒数）、`account` 和 `user_id`（密钥确认之前就失败的请求为 `null`），以及位于顶层的现有请求指标，如 `kind`、`status`、`input_tokens` 和 `cached_tokens`。不包含凭证、提示词或回复。采集系统负责这些记录的保留期限和访问权限；`log_retention_days` 只作用于存储中的日志。
 
@@ -488,10 +488,10 @@ extraVolumeMounts:
 以下步骤适用于从早期版本的 sidecar 或独立网关迁移到嵌入网关。第 4 步和第 7 步的细节见列表后面的两张表。
 
 1. **先备份。** 备份 `storage_path`（两个数据库，以及存在的话 `encryption.key`）。停止旧的网关进程或 sidecar，再启用嵌入网关。
-2. **删掉旧字段。** 从 `ov.conf` 的 `gateway` 段删除 `host`、`port`、`workers`、`url`、`openviking_url`、`admin_token_env` 和 `encryption_key_env`。Server 会忽略这些字段并在启动时打印警告，旧的 `ov.conf` 仍能启动，但还是应该清理掉；`openviking-server init` → **Update gateway** 会自动删除它们。
+2. **删掉旧字段。** 从 `ov.conf` 的 `gateway` 段删除 `host`、`port`、`workers`、`url`、`openviking_url`、`admin_token_env` 和 `encryption_key_env`。Server 会忽略这些字段并在启动时打印警告，旧的 `ov.conf` 仍能启动，但还是应该清理掉；`openviking-server init` → **Update Context API** 会自动删除它们。
 
    想继续独立运行网关，就运行 `openviking-gateway init`，或者把设置移到单独的 `gateway.conf`，去掉 `gateway` 外层和 `enabled`。独立网关的命令不再接受 `--openviking-url`、`--host`、`--port`、`--workers` 和 `--storage-path`，这些设置改写到 `gateway.conf` 或环境变量中。
-3. **改对外地址。** 把 `public_url` 改为 Server 的对外地址（不带 `/gateway`），或者删掉。旧版快速开始把它设成了 `http://127.0.0.1:1935`，嵌入网关不再监听这个端口，接入指南和上传链接都会指向一个不存在的地址。`openviking-server init` → **Update gateway** 发现 `public_url` 指向别的端口时，会询问是否清除。
+3. **改对外地址。** 把 `public_url` 改为 Server 的对外地址（不带 `/gateway`），或者删掉。旧版快速开始把它设成了 `http://127.0.0.1:1935`，嵌入网关不再监听这个端口，接入指南和上传链接都会指向一个不存在的地址。`openviking-server init` → **Update Context API** 发现 `public_url` 指向别的端口时，会询问是否清除。
 4. **改客户端地址和部署配置。** 网关的所有 URL 现在都在 `/gateway` 下，所以客户端要同时改端口和路径，旧路径不再提供服务，见[新地址](#new-addresses)。移除旧的 1935 Service 和 Ingress 路由、Compose 的 `gateway` 服务和 profile，以及 Helm 的 sidecar 配置 `gateway.workers`、`gateway.port`、`gateway.resources`。
 5. **首次启动会转换已存数据。** v0.5 网关用自己的密钥加密数据。新版网关（嵌入或独立）首次启动时，用这把旧密钥解密，再按当前的[加密](#encryption)设置重新写入；加密关闭时写成明文，所以想让数据继续加密，要在这次启动前开启 OpenViking 加密。
 
@@ -511,7 +511,7 @@ extraVolumeMounts:
 | 火山方舟和 BytePlus 方舟 SDK | 旧的网关地址 | `http://host:1933/gateway/api/v3` |
 | 调用管理 API 的脚本 | `/api/v1/admin/gateway/...` | `/gateway/admin/...` |
 
-1935 仍是独立运行的默认端口，独立网关也使用同样的 `/gateway` 路径。
+1935 仍是独立运行的默认端口，独立网关也使用同样的 `/gateway` 路径。地址前缀已改为 `/context`（例如 `http://host:1933/context/v1` 和 `/context/admin/...`）；`/gateway` 将在不久后删除，请改用 `/context`。
 
 ### 已存上游地址的变化 {#upstream-address-rewrite}
 
@@ -527,6 +527,6 @@ extraVolumeMounts:
 
 ## 下一步 {#next-steps}
 
-- [在 Studio 中管理 OpenViking 网关](../gateway/06-manage-in-studio.md)：添加上游、创建上下文配置，签发第一批网关密钥。
+- [在 Studio 中管理 OpenViking 上下文 API](../gateway/06-manage-in-studio.md)：添加上游、创建上下文配置，签发第一批网关密钥。
 - [安全与数据](../gateway/11-security-and-data.md)：了解网关存了什么、谁能访问，以及怎么备份和删除数据。
-- [OpenViking 网关排障](../gateway/12-troubleshooting.md)：根据启动错误、设置卡片或失败的请求找到解决办法。
+- [OpenViking 上下文 API 排障](../gateway/12-troubleshooting.md)：根据启动错误、设置卡片或失败的请求找到解决办法。

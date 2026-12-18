@@ -12,11 +12,11 @@
 
 **共享流程的宿主**。一套 OpenViking flow 处理召回、profile、采集、提交和离线投递。编码宿主包括 [Claude Code](./02-claude-code.md)、[Codex 与 TraeCode CLI 2.0](./04-codex.md)、[Cursor](./12-cursor.md)、[TRAE 与 TRAE CN](./13-trae.md)、[ZCode](./23-zcode.md)、[Kimi Code](./24-kimicode.md)、[CodeBuddy Code](./20-codebuddy.md)、[Qoder CLI](./21-qoder.md)、[GitHub Copilot](./22-copilot.md)、[Antigravity](./25-antigravity.md)、[OpenCode](./10-opencode.md)、[DSH](./17-dsh.md) 和 [pi](./11-pi.md)。[OpenClaw](./03-openclaw.md)、[Hermes 目录插件](./05-hermes.md) 和 [magpie](#magpie) 也运行这套流程，保留各自的安装、身份和工具连接方式。
 
-**自带实现的集成**。[VikingBot](../guides/17-vikingbot.md)、[LangChain / LangGraph](./07-langchain-langgraph.md) 和 OpenViking 网关使用独立实现。旧版 Hermes 内置 provider 保留旧行为；本页描述当前目录插件。
+**自带实现的集成**。[VikingBot](../guides/17-vikingbot.md)、[LangChain / LangGraph](./07-langchain-langgraph.md) 和 OpenViking 上下文 API 使用独立实现。旧版 Hermes 内置 provider 保留旧行为；本页描述当前目录插件。
 
 **只提供工具**。[MCP 客户端](./06-mcp-clients.md)、[Agent Plugins 插件包](./15-agent-plugins.md)和 [ov CLI](#ov-cli) 让模型或你自己调用 OpenViking，没有自动召回和捕获。
 
-不想装任何东西时，还可以把客户端接到 [OpenViking 网关](../guides/15-gateway.md)：网关在模型请求链路上完成召回、保存和压缩，能填 Base URL 和 API Key 的客户端都能用。
+不想装任何东西时，还可以把客户端接到 [OpenViking 上下文 API](../guides/15-gateway.md)：网关在模型请求链路上完成召回、保存和压缩，能填 Base URL 和 API Key 的客户端都能用。
 
 <a id="reading-guide"></a><a id="_1-capability-overview"></a><a id="_1-2-automatic-hook-surface-driven-by-the-harness"></a>
 
@@ -91,7 +91,7 @@
 
 | 集成 | 工具 | 召回 | 开场上下文 | 提交 | 宿主压缩 |
 |---|---|---|---|---|---|
-| [OpenViking 网关](../guides/15-gateway.md) | 服务端 MCP 工具，名为 `openviking_<tool>` | 每条新消息 | soul 与 profile | 100,000 token 或空闲 30 分钟 | 网关写摘要 |
+| [OpenViking 上下文 API](../guides/15-gateway.md) | 服务端 MCP 工具，名为 `openviking_<tool>` | 每条新消息 | soul 与 profile | 100,000 token 或空闲 30 分钟 | 网关写摘要 |
 | [LangChain / LangGraph](./07-langchain-langgraph.md) | 默认 12 个 `viking_*` 工具 | middleware，每次模型调用前 | 无 | 按 `CommitPolicy`，默认不提交 | 不适用 |
 | [MCP 客户端、Agent Plugins](#其他集成) | 服务端 MCP 工具 | 无 | 无 | 只有 `remember` | 不适用 |
 | [ov CLI](#ov-cli) | 不经过 Agent，每个操作都是命令 | 无 | 无 | `ov session commit` | 不适用 |
@@ -149,7 +149,7 @@
 | [OpenClaw](#openclaw-工具) | 服务端工具名为 `openviking__<tool>`；需要带发送者的请求者，CLI 后端不可用 |
 | [Hermes](#hermes-工具) | 向导写入 MCP 连接后提供 `mcp__openviking__<tool>` 服务端工具 |
 | [magpie](#magpie) | 插件加载时桥接服务端工具；前缀随安装方式变化 |
-| OpenViking 网关 | 服务端 MCP 工具，名为 `openviking_<tool>`，由网关执行 |
+| OpenViking 上下文 API | 服务端 MCP 工具，名为 `openviking_<tool>`，由网关执行 |
 | MCP 客户端、Agent Plugins | 服务端 MCP 工具 |
 | ov CLI | 每个操作都是显式命令，不经过 Agent |
 
@@ -251,7 +251,7 @@ Hermes 目录插件使用当前 profile 的 `config.yaml` 中的 `mcp_servers.op
 | OpenClaw | `before_prompt_build`，每次提问一次 | 通过 `prependContext` 返回 `<openviking-context>`；重建本轮提示词时复用 |
 | Hermes | `prefetch` | 将共享 `<openviking-context>` 返回给 Hermes，用于当前请求 |
 | magpie | `onRequest` 中符合条件的新用户轮次 | 附加到用户消息，并在后续请求中于原位置重放 |
-| OpenViking 网关 | 每条新的用户消息 | 附加在这条消息末尾 |
+| OpenViking 上下文 API | 每条新的用户消息 | 附加在这条消息末尾 |
 
 <a id="_3-2-3-profile-opening-injection"></a>
 
@@ -366,7 +366,7 @@ OpenClaw 将召回超时映射为 flow 的 prompt 预算。Hermes 保留 4 秒�
 | OpenClaw | 会话中执行服务端策略；`before_compaction`、重置和 `session_end` 提交。压缩由 OpenClaw 管理。 |
 | Hermes 目录插件 | 服务端策略默认阈值 20,000 token；压缩前和会话结束时提交；重置、分支和恢复会话时结束旧会话。非主上下文跳过自动写入。 |
 | magpie | 仅服务端 token 和空闲策略；没有会话结束事件，不再每轮提交。短对话依赖服务端开启空闲提交。 |
-| OpenViking 网关 | 待提交 100,000 token 时提交，保留最近 10 条消息；空闲 30 分钟提交。也可以改由服务端提交 |
+| OpenViking 上下文 API | 待提交 100,000 token 时提交，保留最近 10 条消息；空闲 30 分钟提交。也可以改由服务端提交 |
 | ov CLI | `ov session commit`；`ov add-memory` 会创建、写入并提交自己的会话 |
 
 <a id="_3-3-3-shutdown-method-×-harness-outcome-matrix"></a>
@@ -401,7 +401,7 @@ OpenClaw 将召回超时映射为 flow 的 prompt 预算。Hermes 保留 4 秒�
 | OpenClaw | 插件独立离线队列；轮次既未发送也未持久化入队时，`commitTurn` 让宿主重试 |
 | Hermes 目录插件 | `$HERMES_HOME/openviking/` 下按 profile 隔离的队列；保留一个迁移版本恢复旧待提交标记 |
 | magpie | 独立离线队列；后续请求补采集漏掉的回复或重启前未完成的工作 |
-| OpenViking 网关 | 不重试；结束的轮次保存失败时，由下一轮结束时补上 |
+| OpenViking 上下文 API | 不重试；结束的轮次保存失败时，由下一轮结束时补上 |
 | LangChain | 提交失败时在下一次 record 时重试，只保存在内存中。部分写入会抛出 `OpenVikingPartialWriteError`，附带计数，调用方可据此重试剩余消息 |
 | 日志导入 | SQLite 游标库，崩溃后核对服务端消息数 |
 
@@ -439,7 +439,7 @@ OpenClaw 将召回超时映射为 flow 的 prompt 预算。Hermes 保留 4 秒�
 | pi | 开启 takeover 时，提交并等待归档概览，用它替换 pi 的摘要；失败时 pi 照常压缩 |
 | OpenClaw | 宿主原生压缩；之前由共享流程提交，之后重新注入 profile |
 | Hermes 目录插件 | 压缩前提交；压缩后的会话携带恢复标记开始 |
-| OpenViking 网关 | 对话用到模型上下文窗口的 90% 时，让同一个模型写摘要替换较早的内容，任何客户端都适用 |
+| OpenViking 上下文 API | 对话用到模型上下文窗口的 90% 时，让同一个模型写摘要替换较早的内容，任何客户端都适用 |
 
 <a id="_3-4-2-pi-takeover"></a>
 
@@ -477,7 +477,7 @@ pi 保留可选的归档接管功能。OpenClaw 将历史和压缩交给宿主�
 | OpenClaw | 召回返回空上下文；可重试写入进入离线队列 | 事件预算；宿主重试未确认的 `commitTurn` 投递 |
 | Hermes 目录插件 | 召回返回空上下文；可重试写入进入 profile 队列 | 事件进程在宿主 8 秒 prefetch 上限前结束 |
 | magpie | 模型请求继续；工具发现失败后需重载才重新获得工具 | prompt 工作受网关 hook 预算限制 |
-| OpenViking 网关 | 请求照常转发，只是不带记忆 | 召回最多等 2 秒 |
+| OpenViking 上下文 API | 请求照常转发，只是不带记忆 | 召回最多等 2 秒 |
 | ov CLI | 多数命令以状态码 1 退出；表格模式的 `ov status` 和 `ov health` 即使不健康也退出 0 | 不适用 |
 
 共享流程的细节：
@@ -508,7 +508,7 @@ pi 保留可选的归档接管功能。OpenClaw 将历史和压缩交给宿主�
 | OpenClaw | ClawHub、npm 安装器或离线包；之后运行 `openclaw openviking setup` | 会话 UUID，或会话 key 的 SHA-256 | `openclaw.json` 和少量环境变量 |
 | Hermes 目录插件 | `hermes plugins install openviking --enable`，再运行 `hermes memory setup openviking` | Hermes 自身会话 ID，保持不变 | profile 的 `.env`、关联的 `ovcli.conf` 和 `config.yaml` |
 | magpie | Magpie 插件安装 | `magpie-<scope>`，保留已有服务端会话 | Magpie 插件配置 |
-| OpenViking 网关 | 不装客户端：改 Base URL 和 API Key | 网关识别出的每段对话一个会话 | Studio 中的上下文配置 |
+| OpenViking 上下文 API | 不装客户端：改 Base URL 和 API Key | 网关识别出的每段对话一个会话 | Studio 中的上下文配置 |
 | ov CLI | npm、`uv tool install`、cargo 或 GitHub Releases | 不管理 | `ovcli.conf` profile |
 
 会话前缀：`cc-` Claude Code、`cx-` Codex 与 TraeCode CLI、`cu-` Cursor、`tr-` TRAE、`trcn-` TRAE CN、`zc-` ZCode、`kc-` Kimi Code、`cb-` CodeBuddy Code、`qd-` Qoder CLI、`cp-` GitHub Copilot、`ag-` Antigravity、`oc-` OpenCode、`dsh-` DSH、`pi-` pi。
@@ -697,7 +697,7 @@ CLI 提供而插件没有的能力：多个 `ovcli.conf` profile、账户与用�
 
 | 方式 | 工作量 | Agent 可用的工具 | 自动召回与捕获 | 提交 |
 |---|---|---|---|---|
-| [OpenViking 网关](../guides/15-gateway.md) | 几分钟 | 服务端 MCP 工具，由网关执行 | 网关完成 | 网关完成 |
+| [OpenViking 上下文 API](../guides/15-gateway.md) | 几分钟 | 服务端 MCP 工具，由网关执行 | 网关完成 | 网关完成 |
 | [通过 MCP 连接](#通过-mcp-连接) | 几分钟 | 服务端 MCP 工具 | 无；由模型自己调用工具 | 只有 `remember`，在它自己的会话中 |
 | [Agent Plugins 插件包](./15-agent-plugins.md) | 几分钟 | 服务端 MCP 工具，外加教模型使用这些工具的 skill | 无 | 只有 `remember` |
 | [HTTP API、SDK 或 LangChain](#调用-http-api-或-sdk) | 几小时 | 取决于你调用的接口 | 自己实现，或使用 LangChain 中间件 | 由你决定 |
@@ -807,12 +807,12 @@ CLI 提供而插件没有的能力：多个 `ovcli.conf` profile、账户与用�
 - OpenClaw：`examples/openclaw-plugin/context-engine.ts`、宿主适配器和 `mcp-connection.ts`。
 - Hermes：`examples/hermes-plugin/__init__.py`、`_flow.py`、`node/` 和配置向导。
 - magpie：`examples/magpie-memory-plugin/host.mjs`、`decode.mjs` 和 MCP 工具桥接。
-- OpenViking 网关：`openviking_gateway/`，用户文档见 [OpenViking 网关](../guides/15-gateway.md)。
+- OpenViking 上下文 API：`openviking_gateway/`，用户文档见 [OpenViking 上下文 API](../guides/15-gateway.md)。
 
 ## 参见
 
 - [选择 Agent 接入方式](./01-overview.md)
-- [OpenViking 网关](../guides/15-gateway.md)
+- [OpenViking 上下文 API](../guides/15-gateway.md)
 - [调整召回延迟](./19-recall-tuning.md)
 - [开发与维护 Agent 插件](./18-plugin-development.md)
 - [MCP 客户端](./06-mcp-clients.md)

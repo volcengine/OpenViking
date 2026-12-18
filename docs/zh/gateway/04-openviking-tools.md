@@ -1,5 +1,5 @@
 ---
-description: 让模型通过 OpenViking 网关代为执行的工具检索、读取和写入 OpenViking 记忆，适用于任意客户端。
+description: 让模型通过 OpenViking 上下文 API 代为执行的工具检索、读取和写入 OpenViking 记忆，适用于任意客户端。
 ---
 
 # 网关中的 OpenViking 工具
@@ -155,7 +155,7 @@ OpenViking 服务提供导入工具（`add_resource`、`add_skill`）、上下�
 
 shell 工具指名称类似 bash、shell、exec_command、terminal 或 run_command 的客户端工具。导入工具返回一个一次性上传链接，模型再用客户端的 shell 工具上传文件，这一步经过客户端的权限确认。技能目录会先打包成 zip。
 
-上传链接，以及 `download` 返回的下载链接，指向 `public_url` 加 `/gateway/uploads` 或 `/gateway/downloads`。所以 `public_url` 必须是客户端能访问的地址（见[对外地址](../guides/22-gateway-operations.md#public-address)），前面的代理也要像其他路径一样转发这两个路径。没有设置 `public_url` 时，导入失败并提示 "Set gateway.public_url for client uploads and downloads"。把 `mcp_file_links` 设为 `direct` 后，网关原样透传 OpenViking 返回的链接，链接直接指向 OpenViking Server，此时 Server 的 `OPENVIKING_PUBLIC_BASE_URL`（或 `server.public_base_url`）必须是客户端能访问的地址。
+上传链接，以及 `download` 返回的下载链接，指向 `public_url` 加 `/context/uploads` 或 `/context/downloads`。所以 `public_url` 必须是客户端能访问的地址（见[对外地址](../guides/22-gateway-operations.md#public-address)），前面的代理也要像其他路径一样转发这两个路径。没有设置 `public_url` 时，导入失败并提示 "Set gateway.public_url for client uploads and downloads"。把 `mcp_file_links` 设为 `direct` 后，网关原样透传 OpenViking 返回的链接，链接直接指向 OpenViking Server，此时 Server 的 `OPENVIKING_PUBLIC_BASE_URL`（或 `server.public_base_url`）必须是客户端能访问的地址。
 
 ### 通过消息附件 {#import-from-an-attachment}
 

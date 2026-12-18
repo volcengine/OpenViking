@@ -1,10 +1,12 @@
 ---
-description: 把任何使用 API Key 的模型客户端指向 OpenViking 网关，让它用上 OpenViking 记忆。
+description: 把任何使用 API Key 的模型客户端指向 OpenViking 上下文 API，让它用上 OpenViking 记忆。
 ---
 
-# OpenViking 网关
+# OpenViking 上下文 API
 
-OpenViking 网关是一个模型 API 代理：客户端只要能修改 Base URL，接上它就能用上 OpenViking 记忆。接入只改两处：Base URL 换成网关地址，模型服务商的 API Key 换成网关密钥。不用装插件，也不用改代码或提示词。
+OpenViking 上下文 API 是一个模型 API 代理：客户端只要能修改 Base URL，接上它就能用上 OpenViking 上下文。接入只改两处：Base URL 换成网关地址，模型服务商的 API Key 换成网关密钥。不用装插件，也不用改代码或提示词。
+
+> 原名 OpenViking 网关。只是改名：网关密钥、`openviking-gateway` 命令和 `gateway` 配置都不变。地址前缀已由 `/gateway` 改为 `/context`；`/gateway` 将在不久后删除，请改用 `/context`。
 
 网关在转发请求时完成三件事：
 
@@ -14,9 +16,9 @@ OpenViking 网关是一个模型 API 代理：客户端只要能修改 Base URL�
 | 主动使用记忆 | 模型可以调用 OpenViking 工具检索、读取、写入和导入资料。工具由网关执行，客户端不用声明或实现任何工具。 |
 | 沉淀与压缩 | 网关把对话保存回 OpenViking，由 OpenViking 从中提取新记忆。对话接近模型的上下文窗口时，网关让同一个模型写摘要，替换较早的内容。 |
 
-想先直观了解网关的工作原理，可以看官网的动画演示：[openviking.ai/gateway](https://openviking.ai/gateway)。想马上接入客户端，直接看[把客户端接入 OpenViking 网关](../gateway/03-connect-clients.md)；其他任务或 Studio 标签页对应哪一页，见[下一步去哪](#next-steps)。
+想先直观了解网关的工作原理，可以看官网的动画演示：[openviking.ai/gateway](https://openviking.ai/gateway)。想马上接入客户端，直接看[把客户端接入 OpenViking 上下文 API](../gateway/03-connect-clients.md)；其他任务或 Studio 标签页对应哪一页，见[下一步去哪](#next-steps)。
 
-> **注意**：OpenViking 网关目前处于 Beta 阶段。它和 VikingBot Gateway（`vikingbot gateway`）是两个组件，后者负责远程访问和聊天平台接入。
+> **注意**：OpenViking 上下文 API 和 VikingBot Gateway（`vikingbot gateway`）是两个组件，后者负责远程访问和聊天平台接入。
 
 ## 适合谁 {#who-it-is-for}
 
@@ -47,9 +49,9 @@ OpenViking 网关是一个模型 API 代理：客户端只要能修改 Base URL�
 
 ## 一张图看懂架构 {#architecture-at-a-glance}
 
-![OpenViking 网关的两种运行形态。嵌入：客户端访问 OpenViking Server 的端口，Server 把 /gateway 下的所有路径（模型 API、上传和网关管理）交给同一进程里的网关，网关通过本机回环 HTTP、用用户本人的 OpenViking 密钥检索和保存记忆。独立：openviking-gateway 用自己的端口提供同样的 /gateway 路径和只含网关页面的 Studio，通过 HTTP(S) 调用已有的 OpenViking 服务。两种形态下，网关都用同一种 API 把请求转发给上游模型服务商；会话和记忆的正本在 OpenViking，网关自身的数据默认存在本机两个 SQLite 文件中，也可以存在共享的 Redis 中，开启 OpenViking 加密时加密存储](../../images/gateway/architecture.zh.svg)
+![OpenViking 上下文 API 的两种运行形态。嵌入：客户端访问 OpenViking Server 的端口，Server 把 /context 下的所有路径（模型 API、上传和网关管理）交给同一进程里的网关，网关通过本机回环 HTTP、用用户本人的 OpenViking 密钥检索和保存记忆。独立：openviking-gateway 用自己的端口提供同样的 /context 路径和只含网关页面的 Studio，通过 HTTP(S) 调用已有的 OpenViking 服务。两种形态下，网关都用同一种 API 把请求转发给上游模型服务商；会话和记忆的正本在 OpenViking，网关自身的数据默认存在本机两个 SQLite 文件中，也可以存在共享的 Redis 中，开启 OpenViking 加密时加密存储](../../images/gateway/architecture.zh.svg)
 
-- **运行在哪**：开启后嵌入 OpenViking Server，和 Server 共用端口；也可以用 `openviking-gateway` 独立运行，连接已有的 OpenViking 服务（开源版或商业版）。两种方式下网关的所有 URL 都在 `/gateway` 下（例如 `/gateway/v1`），客户端路径相同，见[选择部署方式](22-gateway-operations.md#deployment-options)。
+- **运行在哪**：开启后嵌入 OpenViking Server，和 Server 共用端口；也可以用 `openviking-gateway` 独立运行，连接已有的 OpenViking 服务（开源版或商业版）。两种方式下网关的所有 URL 都在 `/context` 下（例如 `/context/v1`），客户端路径相同，见[选择部署方式](22-gateway-operations.md#deployment-options)。
 - **和 OpenViking 的关系**：网关只调用 OpenViking 的公开接口，向量化和记忆提取都在 OpenViking 中完成。
 - **数据在哪**：会话和记忆的正本在 OpenViking。网关默认使用两个 SQLite 文件，多副本部署可以改用共享 Redis。开启 OpenViking 加密后，两种后端中存储的值都会加密。见[安全与数据](../gateway/11-security-and-data.md)。
 - **出故障时**：OpenViking 不可用时，对话照常进行，只是不带记忆；这期间结束的轮次保存失败，下一轮结束时补上。网关停止服务时，经过它的模型调用全部失败。
@@ -70,7 +72,7 @@ OpenViking 网关是一个模型 API 代理：客户端只要能修改 Base URL�
 - 补充的记忆按输入 token 计费，后续请求里大部分按缓存价计费；
 - 触发压缩的那一轮多一次模型调用。
 
-每一项在一轮对话里具体怎么发生，见[OpenViking 网关的工作原理](../gateway/01-how-it-works.md)。
+每一项在一轮对话里具体怎么发生，见[OpenViking 上下文 API 的工作原理](../gateway/01-how-it-works.md)。
 
 ## 网关还是插件 {#gateway-or-plugin}
 
@@ -78,7 +80,7 @@ OpenViking 也能以插件形式接入 Agent，例如 Claude Code、Codex、Curs
 
 ### 逐项对比 {#gateway-and-plugin-compared}
 
-| | OpenViking 网关 | Agent 插件 |
+| | OpenViking 上下文 API | Agent 插件 |
 | --- | --- | --- |
 | 运行位置 | 客户端和模型服务商之间的一个共享服务，只看得到模型请求。 | 通过 hook 或扩展接口运行在每个 Agent 内部，看得到 Agent 的会话、事件和工作区。 |
 | 适用客户端 | 能设置 Base URL 和 API Key、使用 Anthropic Messages、Chat Completions 或 Responses 的客户端：聊天应用、SDK 脚本、低代码平台和编程 Agent。Cursor 和 TRAE 不行，它们的模型调用从厂商服务器发出。 | 只有带 OpenViking 插件的 Agent。其他 MCP 客户端可以接入 OpenViking 工具，但没有自动召回和保存。 |
@@ -94,7 +96,7 @@ OpenViking 也能以插件形式接入 Agent，例如 Claude Code、Codex、Curs
 | 团队使用 | 管理员给每人签发一个网关密钥，可以单独吊销。网关保管服务商 API Key 时，用户看不到它。 | 每人用自己的 OpenViking API 密钥安装插件。行为设置可以写进代码仓库的 `.openviking/config.json`，按仓库共享。 |
 | 出故障时 | OpenViking 不可用时，请求照常发出，只是不带记忆；结束的轮次保存失败，不重试，由下一轮结束时补上，没有下一轮时会丢失。网关本身停止服务时（嵌入形态即 OpenViking Server 停止时），经过它的模型调用全部失败。服务商 API Key 集中存放在网关，每次模型调用也多经过一跳。 | OpenViking 不可用时，Agent 等到插件的召回超时（多数为 15 秒，Hermes 为 4 秒）后不带记忆继续；多数插件会把写入失败的内容排队存到磁盘。模型调用从不依赖 OpenViking。 |
 
-各插件的细节见 [Agent 集成能力](../agent-integrations/16-capability-reference.md)，网关的细节见 [OpenViking 网关的工作原理](../gateway/01-how-it-works.md)。
+各插件的细节见 [Agent 集成能力](../agent-integrations/16-capability-reference.md)，网关的细节见 [OpenViking 上下文 API 的工作原理](../gateway/01-how-it-works.md)。
 
 ### 怎么选 {#which-to-choose}
 
@@ -142,9 +144,9 @@ Magpie 的工具列表在插件加载时固定，无法按 agent 自动隐藏。
 
 | 我想… | 去看 |
 | --- | --- |
-| 弄清一轮对话里发生什么、模型看到什么、为什么这样设计 | [OpenViking 网关的工作原理](../gateway/01-how-it-works.md) |
+| 弄清一轮对话里发生什么、模型看到什么、为什么这样设计 | [OpenViking 上下文 API 的工作原理](../gateway/01-how-it-works.md) |
 | 从拿到网关密钥到确认记忆生效，完整走一遍 | [快速上手](../gateway/02-quickstart.md) |
-| 接入 Claude Code、Codex、聊天应用或 SDK | [把客户端接入 OpenViking 网关](../gateway/03-connect-clients.md) |
+| 接入 Claude Code、Codex、聊天应用或 SDK | [把客户端接入 OpenViking 上下文 API](../gateway/03-connect-clients.md) |
 | 让模型使用记忆工具，或处理长对话 | [OpenViking 工具](../gateway/04-openviking-tools.md)和[网关中的长对话](../gateway/05-long-conversations.md) |
 | 部署、对外暴露、升级和监控网关 | [部署与运维](22-gateway-operations.md) |
 | 审查存了哪些数据、谁能看到、怎么删除 | [安全与数据](../gateway/11-security-and-data.md) |
@@ -154,7 +156,7 @@ Magpie 的工具列表在插件加载时固定，无法按 agent 自动隐藏。
 
 ### 按 Studio 标签页查找 {#by-studio-tab}
 
-在 Studio 侧边栏打开 **OpenViking 网关**，每个标签页都有对应的文档：
+在 Studio 侧边栏打开 **上下文 API**，每个标签页都有对应的文档：
 
 | 标签页 | 用途 | 文档 |
 | --- | --- | --- |
@@ -163,7 +165,7 @@ Magpie 的工具列表在插件加载时固定，无法按 agent 自动隐藏。
 | **上下文配置** | 对话如何使用记忆和工具 | [上下文配置](../gateway/08-context-profiles.md) |
 | **密钥** | 签发和吊销网关密钥 | [网关密钥](../gateway/09-gateway-keys.md) |
 | **请求日志** | 每次模型请求，以及其中记忆的处理情况 | [请求日志](../gateway/10-overview-and-requests.md#requests) |
-| **接入** | 网关地址和每种客户端的具体设置 | [把客户端接入 OpenViking 网关](../gateway/03-connect-clients.md) |
+| **接入** | 网关地址和每种客户端的具体设置 | [把客户端接入 OpenViking 上下文 API](../gateway/03-connect-clients.md) |
 
 如果**上游**或**上下文配置**是只读的，或者 Studio 要求你**输入网关管理密钥**，见[谁能修改什么](../gateway/06-manage-in-studio.md#who-can-change-what)。
 

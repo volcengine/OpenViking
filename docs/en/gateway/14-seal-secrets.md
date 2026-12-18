@@ -1,5 +1,5 @@
 ---
-description: Keep a user's registered and newly typed secrets out of model requests with OpenViking Gateway, while client tools still get the real value.
+description: Keep a user's registered and newly typed secrets out of model requests with OpenViking Context API, while client tools still get the real value.
 ---
 
 # Secret sealing in the gateway

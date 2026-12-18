@@ -1,8 +1,8 @@
 ---
-description: 把 Claude Code、Codex、聊天应用、SDK 等客户端接入 OpenViking 网关，并检查接入是否生效。
+description: 把 Claude Code、Codex、聊天应用、SDK 等客户端接入 OpenViking 上下文 API，并检查接入是否生效。
 ---
 
-# 把客户端接入 OpenViking 网关
+# 把客户端接入 OpenViking 上下文 API
 
 本页按客户端给出具体配置，以及验证配置是否生效的方法。每个客户端都需要三样东西：网关地址、网关密钥（部署方开启 `openviking_keys` 时，也可以用用户的 OpenViking API 密钥，见[直接使用 OpenViking API 密钥](09-gateway-keys.md#openviking-keys)），以及这把密钥绑定的一个已启用上游——它要支持客户端使用的协议，并提供客户端请求的模型。还没有网关密钥？先看[快速上手](02-quickstart.md)。
 
@@ -13,19 +13,19 @@ description: 把 Claude Code、Codex、聊天应用、SDK 等客户端接入 Ope
 
 ## 客户端设置一览 {#connect-clients}
 
-网关地址是服务地址加上 `/gateway`。在 Studio 中，OpenViking 网关页面顶部和**接入**标签页都会显示它。下面的示例用 `https://ov.example.com/gateway`，请换成你自己的地址。Anthropic 客户端直接使用网关地址，OpenAI 兼容客户端在后面加 `/v1`，方舟 SDK 加 `/api/v3`。
+网关地址是服务地址加上 `/context`。在 Studio 中，OpenViking 上下文 API 页面顶部和**接入**标签页都会显示它。下面的示例用 `https://ov.example.com/context`，请换成你自己的地址。Anthropic 客户端直接使用网关地址，OpenAI 兼容客户端在后面加 `/v1`，方舟 SDK 加 `/api/v3`。
 
 | 客户端 | 上游协议 | Base URL | 对话识别方式 |
 | --- | --- | --- | --- |
-| [Claude Code](#claude-code) | Anthropic Messages | `https://ov.example.com/gateway` | Claude Code 的会话请求头 |
-| [Codex CLI](#codex-cli) | Responses | `https://ov.example.com/gateway/v1` | Codex 的会话请求头 |
-| [聊天客户端和 SDK](#chat-clients-and-sdks) | Chat Completions（或 SDK 使用的 API） | `https://ov.example.com/gateway/v1` | `X-OpenViking-Session`，需要自己发送 |
-| [Open WebUI](#open-webui) | Chat Completions | `https://ov.example.com/gateway/v1` | 在连接上配置 `X-OpenViking-Session` 请求头 |
-| [OpenCode](#opencode) | Chat Completions、Anthropic Messages 或 Responses | `https://ov.example.com/gateway/v1` | OpenCode 的会话请求头 |
-| [pi](#pi) | Chat Completions、Anthropic Messages 或 Responses | `https://ov.example.com/gateway/v1`（Anthropic Messages 用 `https://ov.example.com/gateway`） | 使用 Responses 时用 pi 的会话请求头，否则根据对话历史匹配 |
-| [DSH](#dsh) | Chat Completions、Anthropic Messages 或 Responses | `https://ov.example.com/gateway/v1`（Anthropic Messages 用 `https://ov.example.com/gateway`） | 使用 Responses 时用 DSH 的会话请求头，否则根据对话历史匹配 |
-| [OpenClaw 和 Hermes](#openclaw-and-hermes) | Chat Completions 或 Anthropic Messages | `https://ov.example.com/gateway/v1`（Anthropic Messages 用 `https://ov.example.com/gateway`） | 默认根据对话历史匹配；Hermes 设置 `session_affinity_header` 后会在 `X-OpenViking-Session` 里带上本段对话的 ID |
-| [火山方舟与 BytePlus 方舟 SDK](#volcano-engine-ark-and-byteplus-modelark-sdks) | 三种均可 | `https://ov.example.com/gateway/api/v3` 或 `https://ov.example.com/gateway/api/compatible` | 取决于客户端发送的请求头 |
+| [Claude Code](#claude-code) | Anthropic Messages | `https://ov.example.com/context` | Claude Code 的会话请求头 |
+| [Codex CLI](#codex-cli) | Responses | `https://ov.example.com/context/v1` | Codex 的会话请求头 |
+| [聊天客户端和 SDK](#chat-clients-and-sdks) | Chat Completions（或 SDK 使用的 API） | `https://ov.example.com/context/v1` | `X-OpenViking-Session`，需要自己发送 |
+| [Open WebUI](#open-webui) | Chat Completions | `https://ov.example.com/context/v1` | 在连接上配置 `X-OpenViking-Session` 请求头 |
+| [OpenCode](#opencode) | Chat Completions、Anthropic Messages 或 Responses | `https://ov.example.com/context/v1` | OpenCode 的会话请求头 |
+| [pi](#pi) | Chat Completions、Anthropic Messages 或 Responses | `https://ov.example.com/context/v1`（Anthropic Messages 用 `https://ov.example.com/context`） | 使用 Responses 时用 pi 的会话请求头，否则根据对话历史匹配 |
+| [DSH](#dsh) | Chat Completions、Anthropic Messages 或 Responses | `https://ov.example.com/context/v1`（Anthropic Messages 用 `https://ov.example.com/context`） | 使用 Responses 时用 DSH 的会话请求头，否则根据对话历史匹配 |
+| [OpenClaw 和 Hermes](#openclaw-and-hermes) | Chat Completions 或 Anthropic Messages | `https://ov.example.com/context/v1`（Anthropic Messages 用 `https://ov.example.com/context`） | 默认根据对话历史匹配；Hermes 设置 `session_affinity_header` 后会在 `X-OpenViking-Session` 里带上本段对话的 ID |
+| [火山方舟与 BytePlus 方舟 SDK](#volcano-engine-ark-and-byteplus-modelark-sdks) | 三种均可 | `https://ov.example.com/context/api/v3` 或 `https://ov.example.com/context/api/compatible` | 取决于客户端发送的请求头 |
 
 最后一列的含义见[网关如何识别对话](#how-conversations-are-recognized)。
 
@@ -79,10 +79,10 @@ Peer 属于每个请求，不属于对话；带不带 Peer，网关[识别对话
 
 ## Claude Code {#claude-code}
 
-Claude Code 使用 Anthropic Messages，Base URL 为 `https://ov.example.com/gateway`。启动前设置三个环境变量：
+Claude Code 使用 Anthropic Messages，Base URL 为 `https://ov.example.com/context`。启动前设置三个环境变量：
 
 ```bash
-export ANTHROPIC_BASE_URL=https://ov.example.com/gateway
+export ANTHROPIC_BASE_URL=https://ov.example.com/context
 export ANTHROPIC_AUTH_TOKEN='<gateway-key>'
 export CLAUDE_CODE_GATEWAY_HINT_HEADERS=1
 ```
@@ -98,15 +98,15 @@ export CLAUDE_CODE_GATEWAY_HINT_HEADERS=1
 
 ## Codex CLI {#codex-cli}
 
-Codex 使用 Responses API，Base URL 为 `https://ov.example.com/gateway/v1`。它每个请求都带完整历史，正好满足网关的要求。在 `~/.codex/config.toml` 中添加一个服务商，两个顶层设置必须写在所有 `[section]` 之前：
+Codex 使用 Responses API，Base URL 为 `https://ov.example.com/context/v1`。它每个请求都带完整历史，正好满足网关的要求。在 `~/.codex/config.toml` 中添加一个服务商，两个顶层设置必须写在所有 `[section]` 之前：
 
 ```toml
 model_provider = "openviking"
 model = "<model>"
 
 [model_providers.openviking]
-name = "OpenViking Gateway"
-base_url = "https://ov.example.com/gateway/v1"
+name = "OpenViking Context API"
+base_url = "https://ov.example.com/context/v1"
 wire_api = "responses"
 env_key = "OPENVIKING_GATEWAY_KEY"
 ```
@@ -135,10 +135,10 @@ Codex 可以经网关使用你的 ChatGPT 订阅。Codex 不会把 ChatGPT 登�
 
 ## 聊天客户端和 SDK {#chat-clients-and-sdks}
 
-支持 OpenAI Chat Completions API 的客户端和 SDK 都能接入，Base URL 为 `https://ov.example.com/gateway/v1`。在客户端填写 OpenAI 兼容服务商的地方填入：
+支持 OpenAI Chat Completions API 的客户端和 SDK 都能接入，Base URL 为 `https://ov.example.com/context/v1`。在客户端填写 OpenAI 兼容服务商的地方填入：
 
 ```text
-Base URL: https://ov.example.com/gateway/v1
+Base URL: https://ov.example.com/context/v1
 API key: <gateway-key>
 Model: <model>
 X-OpenViking-Session: <conversation-id>
@@ -153,7 +153,7 @@ X-OpenViking-Session: <conversation-id>
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="https://ov.example.com/gateway/v1", api_key="<gateway-key>")
+client = OpenAI(base_url="https://ov.example.com/context/v1", api_key="<gateway-key>")
 
 reply = client.chat.completions.create(
     model="<model>",
@@ -167,8 +167,8 @@ print(reply.choices[0].message.content)
 
 另外两种 API 的 SDK 用法相同，前提是上游使用的 API 和 SDK 一致：
 
-- Anthropic SDK 指向 `https://ov.example.com/gateway`。
-- Responses API 使用 `https://ov.example.com/gateway/v1`，每个请求都要带完整历史并设置 `store: false`；其他 Responses 请求直接转发，不补充记忆。
+- Anthropic SDK 指向 `https://ov.example.com/context`。
+- Responses API 使用 `https://ov.example.com/context/v1`，每个请求都要带完整历史并设置 `store: false`；其他 Responses 请求直接转发，不补充记忆。
 
 如果服务商在流式回复中途停止发送（超过 `upstream_timeout_seconds` 没有数据，或连接断开），流仍然以 SDK 能识别的方式结束：网关追加一条当前 API 的错误事件，然后正常关闭流。OpenAI Chat Completions 和 Anthropic SDK 会抛出它们的 API 错误，消息开头是原因（例如 `upstream_timeout`）；Responses API 收到 `response.failed`。此时 HTTP 状态码已经是 200。只有服务商停在一个事件的中间，或者停在回复的最后一个事件之后，连接才会像以前一样直接断开。
 
@@ -176,9 +176,9 @@ print(reply.choices[0].message.content)
 
 ## Open WebUI {#open-webui}
 
-Open WebUI 通过 Chat Completions 接入，Base URL 为 `https://ov.example.com/gateway/v1`。分三步配置：
+Open WebUI 通过 Chat Completions 接入，Base URL 为 `https://ov.example.com/context/v1`。分三步配置：
 
-1. 在 Open WebUI 中打开 Admin Panel → Settings → Connections，添加一个 OpenAI 兼容连接，Base URL 填 `https://ov.example.com/gateway/v1`，密钥填网关密钥。
+1. 在 Open WebUI 中打开 Admin Panel → Settings → Connections，添加一个 OpenAI 兼容连接，Base URL 填 `https://ov.example.com/context/v1`，密钥填网关密钥。
 2. 给这个连接加上下面的自定义请求头，让每个聊天成为一段独立的对话，并让网关认出 Open WebUI 的后台任务：
 
    ```json
@@ -199,7 +199,7 @@ Open WebUI 通过 Chat Completions 接入，Base URL 为 `https://ov.example.com
 
 ## OpenCode {#opencode}
 
-OpenCode 可以使用 Chat Completions、Anthropic Messages 或 Responses，Base URL 都是 `https://ov.example.com/gateway/v1`。在 `~/.config/opencode/opencode.json` 中添加一个服务商，与已有设置合并：
+OpenCode 可以使用 Chat Completions、Anthropic Messages 或 Responses，Base URL 都是 `https://ov.example.com/context/v1`。在 `~/.config/opencode/opencode.json` 中添加一个服务商，与已有设置合并：
 
 ```json
 {
@@ -208,7 +208,7 @@ OpenCode 可以使用 Chat Completions、Anthropic Messages 或 Responses，Base
       "npm": "@ai-sdk/openai-compatible",
       "name": "OpenViking",
       "options": {
-        "baseURL": "https://ov.example.com/gateway/v1",
+        "baseURL": "https://ov.example.com/context/v1",
         "apiKey": "{env:OPENVIKING_GATEWAY_KEY}"
       },
       "models": {
@@ -233,13 +233,13 @@ OpenCode 可以使用 Chat Completions、Anthropic Messages 或 Responses，Base
 
 ## pi {#pi}
 
-pi 可以使用 Chat Completions、Anthropic Messages 或 Responses，Base URL 为 `https://ov.example.com/gateway/v1`（Anthropic Messages 用 `https://ov.example.com/gateway`）。在 pi 的模型配置 `~/.pi/agent/models.json` 中添加一个服务商：
+pi 可以使用 Chat Completions、Anthropic Messages 或 Responses，Base URL 为 `https://ov.example.com/context/v1`（Anthropic Messages 用 `https://ov.example.com/context`）。在 pi 的模型配置 `~/.pi/agent/models.json` 中添加一个服务商：
 
 ```json
 {
   "providers": {
     "openviking": {
-      "baseUrl": "https://ov.example.com/gateway/v1",
+      "baseUrl": "https://ov.example.com/context/v1",
       "apiKey": "$OPENVIKING_GATEWAY_KEY",
       "api": "openai-completions",
       "models": [
@@ -256,9 +256,9 @@ pi 可以使用 Chat Completions、Anthropic Messages 或 Responses，Base URL �
 
 | 上游协议 | `api` | `baseUrl` |
 | --- | --- | --- |
-| Chat Completions | `openai-completions` | `https://ov.example.com/gateway/v1` |
-| Responses | `openai-responses` | `https://ov.example.com/gateway/v1` |
-| Anthropic Messages | `anthropic-messages` | `https://ov.example.com/gateway` |
+| Chat Completions | `openai-completions` | `https://ov.example.com/context/v1` |
+| Responses | `openai-responses` | `https://ov.example.com/context/v1` |
+| Anthropic Messages | `anthropic-messages` | `https://ov.example.com/context` |
 
 - `apiKey` 从环境变量 `OPENVIKING_GATEWAY_KEY` 读取网关密钥，启动 pi 前先导出它。开头的 `$` 不能省，否则 pi 会把这个字符串本身当作密钥发送。
 - 使用 Responses 时，pi 发送 `session-id`，网关据此识别它的对话；使用 Chat Completions 和 Anthropic Messages 时不发送会话请求头，网关根据历史匹配它的对话（见[网关如何识别对话](#how-conversations-are-recognized)）。
@@ -268,7 +268,7 @@ pi 可以使用 Chat Completions、Anthropic Messages 或 Responses，Base URL �
 
 ## DSH {#dsh}
 
-[DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh)（`dsh`）的模型层基于 pi，`api` 和 Base URL 的取值与 pi 相同：`https://ov.example.com/gateway/v1`，Anthropic Messages 用 `https://ov.example.com/gateway`。在 profile 配置中添加一个服务商；`dsh web` 使用的 profile 是 `web`，所以文件是 `~/.dsh/profiles/web/cordis.patch.yml`；DeepSeek Harness Desktop 桌面应用用的是 `~/.dsh/profiles/desktop/cordis.patch.yml`：
+[DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh)（`dsh`）的模型层基于 pi，`api` 和 Base URL 的取值与 pi 相同：`https://ov.example.com/context/v1`，Anthropic Messages 用 `https://ov.example.com/context`。在 profile 配置中添加一个服务商；`dsh web` 使用的 profile 是 `web`，所以文件是 `~/.dsh/profiles/web/cordis.patch.yml`；DeepSeek Harness Desktop 桌面应用用的是 `~/.dsh/profiles/desktop/cordis.patch.yml`：
 
 ```yaml
 - id: llm-pi-ai
@@ -276,7 +276,7 @@ pi 可以使用 Chat Completions、Anthropic Messages 或 Responses，Base URL �
     providers:
       openviking:
         api: openai-completions
-        baseURL: "https://ov.example.com/gateway/v1"
+        baseURL: "https://ov.example.com/context/v1"
         apiKeyEnv: OPENVIKING_GATEWAY_KEY
         models:
           - id: "<model>"
@@ -296,7 +296,7 @@ pi 可以使用 Chat Completions、Anthropic Messages 或 Responses，Base URL �
 
 ## OpenClaw 和 Hermes {#openclaw-and-hermes}
 
-OpenClaw 和 Hermes 各自有 OpenViking 插件（见 [OpenClaw](../agent-integrations/03-openclaw.md) 和 [Hermes](../agent-integrations/05-hermes.md)）。要用网关接管记忆，先关掉插件，再在 Agent 自己的模型设置里把网关加为模型服务：Chat Completions 用 `https://ov.example.com/gateway/v1`，Anthropic Messages 用 `https://ov.example.com/gateway`，API Key 填网关密钥。[上游](07-upstreams.md#upstreams)要自带服务商 API Key，订阅登录不能用。
+OpenClaw 和 Hermes 各自有 OpenViking 插件（见 [OpenClaw](../agent-integrations/03-openclaw.md) 和 [Hermes](../agent-integrations/05-hermes.md)）。要用网关接管记忆，先关掉插件，再在 Agent 自己的模型设置里把网关加为模型服务：Chat Completions 用 `https://ov.example.com/context/v1`，Anthropic Messages 用 `https://ov.example.com/context`，API Key 填网关密钥。[上游](07-upstreams.md#upstreams)要自带服务商 API Key，订阅登录不能用。
 
 OpenClaw 在 `models.providers` 下加一项，并把它设为 Agent 使用的模型（完整字段见 [OpenClaw 自定义服务商](https://docs.openclaw.ai/concepts/model-providers/custom-providers)）：
 
@@ -305,7 +305,7 @@ OpenClaw 在 `models.providers` 下加一项，并把它设为 Agent 使用的�
   models: {
     providers: {
       openviking: {
-        baseUrl: "https://ov.example.com/gateway/v1",
+        baseUrl: "https://ov.example.com/context/v1",
         api: "openai-completions",
         apiKey: "<gateway-key>",
         models: [{ id: "<model>" }],
@@ -321,7 +321,7 @@ Hermes 在 profile 的 `config.yaml` 里加一项，再选 `openviking` 作为�
 ```yaml
 providers:
   openviking:
-    api: "https://ov.example.com/gateway/v1"
+    api: "https://ov.example.com/context/v1"
     api_key: "<gateway-key>"
     session_affinity_header: X-OpenViking-Session
 ```
@@ -334,20 +334,20 @@ providers:
 
 ## 火山方舟与 BytePlus 方舟 SDK {#volcano-engine-ark-and-byteplus-modelark-sdks}
 
-已经接入火山方舟或其海外站 BytePlus 方舟的客户端和 SDK，三种 API 都可以用，只需替换地址，通常换成 `https://ov.example.com/gateway/api/v3`。在 `/gateway` 下，网关既接受方舟自己的路径（`/api/v3/chat/completions`、`/api/v3/responses`、`/api/v3/models` 和 `/api/compatible/v1/messages`），也接受标准的 `/v1` 路径：
+已经接入火山方舟或其海外站 BytePlus 方舟的客户端和 SDK，三种 API 都可以用，只需替换地址，通常换成 `https://ov.example.com/context/api/v3`。在 `/context` 下，网关既接受方舟自己的路径（`/api/v3/chat/completions`、`/api/v3/responses`、`/api/v3/models` 和 `/api/compatible/v1/messages`），也接受标准的 `/v1` 路径：
 
 | 原地址 | 网关地址 |
 | --- | --- |
-| `https://ark.cn-beijing.volces.com/api/v3` | `https://ov.example.com/gateway/api/v3` |
-| `https://ark.ap-southeast.bytepluses.com/api/v3` | `https://ov.example.com/gateway/api/v3` |
-| `https://ark.cn-beijing.volces.com/api/compatible`（Anthropic 兼容） | `https://ov.example.com/gateway/api/compatible` |
+| `https://ark.cn-beijing.volces.com/api/v3` | `https://ov.example.com/context/api/v3` |
+| `https://ark.ap-southeast.bytepluses.com/api/v3` | `https://ov.example.com/context/api/v3` |
+| `https://ark.cn-beijing.volces.com/api/compatible`（Anthropic 兼容） | `https://ov.example.com/context/api/compatible` |
 
 用网关密钥代替方舟的 API Key。以火山方舟 Python SDK 为例：
 
 ```python
 from volcenginesdkarkruntime import Ark
 
-client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway-key>")
+client = Ark(base_url="https://ov.example.com/context/api/v3", api_key="<gateway-key>")
 ```
 
 客户端用哪个路径，只决定它使用哪种 API。请求仍然发往密钥绑定的、使用这种 API 并提供该模型的上游，通常是服务商选为“火山方舟”或“BytePlus 方舟（海外站）”的上游（见[上游](07-upstreams.md#upstreams)）。和其他聊天客户端一样，请用 `X-OpenViking-Session` 为每段对话发送一个固定的值。
@@ -394,4 +394,4 @@ client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway
 
 - [使用须知](01-how-it-works.md#what-to-expect)：客户端改走网关后，哪些行为会变化。
 - [上下文配置](08-context-profiles.md)：调整召回多少记忆、是否保存对话。
-- [OpenViking 网关排障](12-troubleshooting.md)：处理报错、记忆缺失或对话没有保存等问题。
+- [OpenViking 上下文 API 排障](12-troubleshooting.md)：处理报错、记忆缺失或对话没有保存等问题。

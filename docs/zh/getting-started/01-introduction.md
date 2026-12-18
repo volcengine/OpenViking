@@ -38,10 +38,10 @@ OpenViking 是面向 AI Agent 的上下文数据库，将资料、记忆、技�
 | **CLI** | 在终端中浏览、导入、检索与读取；通过 `ov chat` 使用已启用的 VikingBot。见 [CLI 入门](05-cli-setup.md) |
 | **已有 Agent** | 为日常工具加入上下文与记忆。各插件的自动捕获、提交和召回能力不同，安装后还需验证新会话行为 |
 | **VikingBot** | 使用 OpenViking 内置 Agent 完成问答与工具任务；[快速开始](02-quickstart.md)使用这条路线 |
-| **网关** | 将兼容客户端的模型请求接入上下文与记忆流程；可通过保存、提取和召回结果验证接入效果 |
+| **上下文 API** | 将兼容客户端的模型请求接入上下文与记忆流程；可通过保存、提取和召回结果验证接入效果 |
 | **SDK / HTTP** | 在自己的应用中控制导入、检索、会话和数据管理流程 |
 
-OpenViking 负责管理和提供上下文，CLI、插件、网关和 Agent 的行为各有边界。深度接入时再查看[Agent 集成](../agent-integrations/01-overview.md)、[网关接入](12-gateway.md)或 [SDK 与 HTTP](../api/01-overview.md)。
+OpenViking 负责管理和提供上下文，CLI、插件、网关和 Agent 的行为各有边界。深度接入时再查看[Agent 集成](../agent-integrations/01-overview.md)、[上下文 API 接入](12-gateway.md)或 [SDK 与 HTTP](../api/01-overview.md)。
 
 ## 体验技能与知识整理
 

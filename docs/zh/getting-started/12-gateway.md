@@ -1,12 +1,10 @@
-# 网关接入
+# 上下文 API 接入
 
-OpenViking 网关连接客户端与模型服务，在转发请求时补充相关记忆，并将对话保存到 OpenViking，供后续提取和复用。对于支持自定义 Base URL 和 API Key 的兼容客户端，可以通过修改连接配置接入记忆能力。
+OpenViking 上下文 API 是一个模型 API 代理：客户端只要能修改 Base URL，接上它就能用上 OpenViking 上下文。它在转发请求时补充相关记忆，并将对话保存到 OpenViking，供后续提取和复用。
+
+> 原名 OpenViking 网关。只是改名：网关密钥、`openviking-gateway` 命令和 `gateway` 配置都不变。地址前缀已由 `/gateway` 改为 `/context`；`/gateway` 将在不久后删除，请改用 `/context`。
 
 本节使用一个 Python 样例完成 **连接网关 → 发送对话 → 查看记忆 → 在新会话中使用**：先告诉模型虚构“山岚项目”的评审约定，再开启另一段对话，查看回答是否沿用这些约定。
-
-::: info Beta
-OpenViking 网关目前处于 Beta 阶段，后续可能调整接口和配置方式。升级时，请结合更新说明核对现有接入配置。
-:::
 
 ## 准备环境
 
@@ -17,11 +15,11 @@ OpenViking 网关目前处于 Beta 阶段，后续可能调整接口和配置方
 - **CLI 连接**：按 [CLI 入门](05-cli-setup.md)连接本机服务，供后续查看会话和记忆。CLI 与网关密钥应对应同一 OpenViking 用户；默认本机模式使用 `default` 用户。
 - **上游模型**：准备支持 **OpenAI Chat Completions** 协议的模型服务地址、模型名和 API Key，供本节样例发送请求。
 
-以下操作会调用上游模型，并把虚构项目约定写入当前用户的记忆；记忆提取也会调用服务端配置的模型，按所选服务计费。远程服务的身份与权限配置见[网关快速上手](../gateway/02-quickstart.md#remote-server-api-keys)。
+以下操作会调用上游模型，并把虚构项目约定写入当前用户的记忆；记忆提取也会调用服务端配置的模型，按所选服务计费。远程服务的身份与权限配置见[上下文 API 快速上手](../gateway/02-quickstart.md#remote-server-api-keys)。
 
 ## 开启本机网关
 
-运行初始化向导，在已有配置的菜单中选择 **Update gateway**，启用网关：
+运行初始化向导，在已有配置的菜单中选择 **Update Context API**，启用网关：
 
 ```bash
 openviking-server init
@@ -35,7 +33,7 @@ openviking-server
 
 如果原服务还启用了 VikingBot，启动时保留 `--with-bot` 等已有参数。
 
-打开 [Studio](http://127.0.0.1:1933/studio/)，在侧边栏选择 **OpenViking 网关**。本机网关地址为 `http://127.0.0.1:1933/gateway`，后续样例会使用这个地址。
+打开 [Studio](http://127.0.0.1:1933/studio/)，在侧边栏选择 **上下文 API**。本机网关地址为 `http://127.0.0.1:1933/context`，后续样例会使用这个地址。
 
 以 Studio 显示的网关地址为准。下方截图使用本机端口 `1934`；如果你的服务也使用其他端口，请同步替换后续命令中的地址。点击截图可查看原图。
 
@@ -96,7 +94,7 @@ unzip gateway-demo-v1.zip
 解压后得到 `gateway-demo.py`。下面的命令适用于 macOS / Linux 终端，先设置网关地址和模型名。将 `<上游模型 ID>` 替换为刚才上游中可用的模型名：
 
 ```bash
-export GATEWAY_URL=http://127.0.0.1:1933/gateway
+export GATEWAY_URL=http://127.0.0.1:1933/context
 export GATEWAY_MODEL='<上游模型 ID>'
 ```
 
@@ -188,11 +186,11 @@ python3 gateway-demo.py recall --language zh --run v1
 | 已生成记忆但没有召回 | 核对密钥绑定的用户、上下文配置和检索范围；修改配置后用新会话重试 |
 | 有召回记录但回答遗漏约定 | 对照记忆正文和回复，请模型根据已保存约定修订 |
 
-更多问题见[网关排障](../gateway/12-troubleshooting.md)。
+更多问题见[上下文 API 排障](../gateway/12-troubleshooting.md)。
 
 ## 继续使用
 
-完成后，可以按[客户端接入](../gateway/03-connect-clients.md)将自己的应用连接到网关。远程服务和团队配置见[网关快速上手](../gateway/02-quickstart.md)。
+完成后，可以按[客户端接入](../gateway/03-connect-clients.md)将自己的应用连接到网关。远程服务和团队配置见[上下文 API 快速上手](../gateway/02-quickstart.md)。
 
 再次体验时，为两条样例命令使用相同的新 `--run` 值，以创建新的一组会话。相同用户的已有记忆仍可被召回；如需从空白记忆开始，可使用单独的演示用户。
 

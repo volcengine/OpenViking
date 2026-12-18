@@ -1,5 +1,5 @@
 ---
-description: Let the model search, read and write OpenViking memory through tools that OpenViking Gateway runs for any client.
+description: Let the model search, read and write OpenViking memory through tools that OpenViking Context API runs for any client.
 ---
 
 # OpenViking tools in the gateway
@@ -155,7 +155,7 @@ The model can import material when your OpenViking service provides the import t
 
 A shell tool is a client tool named like bash, shell, exec_command, terminal or run_command. The import tool returns a one-time upload link, and the model uploads the file with the client's shell tool, which goes through the client's permission prompt. Skill directories are zipped first.
 
-Upload links, and the download links that `download` returns, point to `public_url` plus `/gateway/uploads` or `/gateway/downloads`. So `public_url` must be an address the client can reach (see [Public address](../guides/22-gateway-operations.md#public-address)), and any proxy in front must forward those paths like the others. Without `public_url`, imports fail with "Set gateway.public_url for client uploads and downloads". With `mcp_file_links` set to `direct`, the gateway passes OpenViking's own links through unchanged. They then point at OpenViking Server, whose `OPENVIKING_PUBLIC_BASE_URL` (or `server.public_base_url`) must be an address the client can reach.
+Upload links, and the download links that `download` returns, point to `public_url` plus `/context/uploads` or `/context/downloads`. So `public_url` must be an address the client can reach (see [Public address](../guides/22-gateway-operations.md#public-address)), and any proxy in front must forward those paths like the others. Without `public_url`, imports fail with "Set gateway.public_url for client uploads and downloads". With `mcp_file_links` set to `direct`, the gateway passes OpenViking's own links through unchanged. They then point at OpenViking Server, whose `OPENVIKING_PUBLIC_BASE_URL` (or `server.public_base_url`) must be an address the client can reach.
 
 ### From an attachment {#import-from-an-attachment}
 

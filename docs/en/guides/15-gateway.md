@@ -1,10 +1,12 @@
 ---
-description: Give any API-key model client OpenViking memory by pointing it at OpenViking Gateway.
+description: Give any API-key model client OpenViking memory by pointing it at OpenViking Context API.
 ---
 
-# OpenViking Gateway
+# OpenViking Context API
 
-OpenViking Gateway is a model API proxy that gives OpenViking memory to any client that lets you change its base URL. You change two settings: the base URL becomes the gateway address, and the provider's API key becomes a gateway key. There is no plugin to install and no code or prompt to change.
+OpenViking Context API is a model API proxy that gives OpenViking context to any client that lets you change its base URL. You change two settings: the base URL becomes the gateway address, and the provider's API key becomes a gateway key. There is no plugin to install and no code or prompt to change.
+
+> Formerly OpenViking Gateway. Only the name changed: gateway keys, the `openviking-gateway` command and the `gateway` config stay the same. The address prefix changed from `/gateway` to `/context`; `/gateway` will be removed soon, so please switch to `/context`.
 
 While it forwards a request, the gateway does three things:
 
@@ -16,7 +18,7 @@ While it forwards a request, the gateway does three things:
 
 For an animated walkthrough of how the gateway works, see [openviking.ai/gateway](https://openviking.ai/gateway). To connect a client right away, go to [Connect clients](../gateway/03-connect-clients.md); to find the page for any other task or Studio tab, see [Where to go next](#next-steps).
 
-> **Note**: OpenViking Gateway is in beta. It is a different component from VikingBot Gateway (`vikingbot gateway`), which handles remote access and chat platforms.
+> **Note**: OpenViking Context API is a different component from VikingBot Gateway (`vikingbot gateway`), which handles remote access and chat platforms.
 
 ## Who it is for {#who-it-is-for}
 
@@ -47,9 +49,9 @@ Every gateway page uses these terms in exactly this sense. Users in an OpenVikin
 
 ## Architecture at a glance {#architecture-at-a-glance}
 
-![OpenViking Gateway in its two forms. Embedded: clients call the OpenViking Server port, which passes everything under /gateway (model APIs, uploads and gateway management) to the gateway in the same process; the gateway searches and saves memory over loopback HTTP with the user's own OpenViking key. Standalone: openviking-gateway on its own port serves the same /gateway paths and a gateway-only Studio, and calls an existing OpenViking service over HTTP(S). Either way the gateway forwards each request to the upstream model provider in the same API, sessions and memories live in OpenViking, and the gateway keeps its own data in two local SQLite files by default or in shared Redis, encrypted when OpenViking encryption is on](../../images/gateway/architecture.en.svg)
+![OpenViking Context API in its two forms. Embedded: clients call the OpenViking Server port, which passes everything under /context (model APIs, uploads and gateway management) to the gateway in the same process; the gateway searches and saves memory over loopback HTTP with the user's own OpenViking key. Standalone: openviking-gateway on its own port serves the same /context paths and a gateway-only Studio, and calls an existing OpenViking service over HTTP(S). Either way the gateway forwards each request to the upstream model provider in the same API, sessions and memories live in OpenViking, and the gateway keeps its own data in two local SQLite files by default or in shared Redis, encrypted when OpenViking encryption is on](../../images/gateway/architecture.en.svg)
 
-- **Where it runs**: once enabled, inside OpenViking Server on the server's port. You can also run `openviking-gateway` on its own against an existing OpenViking service, open source or OpenViking Cloud. Either way, every gateway URL is under `/gateway`, such as `/gateway/v1`, so clients use the same paths. See [Choose a deployment form](22-gateway-operations.md#deployment-options).
+- **Where it runs**: once enabled, inside OpenViking Server on the server's port. You can also run `openviking-gateway` on its own against an existing OpenViking service, open source or OpenViking Cloud. Either way, every gateway URL is under `/context`, such as `/context/v1`, so clients use the same paths. See [Choose a deployment form](22-gateway-operations.md#deployment-options).
 - **How it relates to OpenViking**: the gateway only calls OpenViking's public APIs. Embedding and memory extraction happen in OpenViking.
 - **Where the data lives**: sessions and memories live in OpenViking. The gateway defaults to two SQLite files and can use shared Redis for multiple replicas. OpenViking encryption protects stored values in either backend. See [Security and data](../gateway/11-security-and-data.md).
 - **When something fails**: if OpenViking is down, conversations go on without memory, and the next turn that ends after it is back saves what was missed. If the gateway is down, every model call that goes through it fails.
@@ -70,7 +72,7 @@ What it costs:
 - added memory is billed as input tokens, mostly at the cached rate on later requests;
 - the turn that triggers compaction makes one extra model call.
 
-For how each of these works, turn by turn, see [How OpenViking Gateway works](../gateway/01-how-it-works.md).
+For how each of these works, turn by turn, see [How OpenViking Context API works](../gateway/01-how-it-works.md).
 
 ## Gateway or plugin? {#gateway-or-plugin}
 
@@ -78,7 +80,7 @@ OpenViking also connects to agents through plugins, such as those for Claude Cod
 
 ### Side by side {#gateway-and-plugin-compared}
 
-| | OpenViking Gateway | Agent plugin |
+| | OpenViking Context API | Agent plugin |
 | --- | --- | --- |
 | Where it runs | One shared service between clients and the model provider. It sees only model requests. | Inside each agent, through its hooks or extension API. It sees the agent's sessions, events and workspace. |
 | Clients | Any client whose base URL and API key you can set, in Anthropic Messages, Chat Completions or Responses: chat apps, SDK scripts, low-code platforms and coding agents. Not Cursor or TRAE, whose model calls leave from the vendor's servers. | Only agents that have an OpenViking plugin. Other MCP clients can add the OpenViking tools, without automatic recall or saving. |
@@ -94,7 +96,7 @@ OpenViking also connects to agents through plugins, such as those for Claude Cod
 | Teams | An admin issues one gateway key per person and can revoke each one. Users never see the provider key when the gateway holds it. | Each person installs the plugin with their own OpenViking API key. Behavior settings can be shared per repository in `.openviking/config.json`. |
 | When something fails | Without OpenViking, requests go on without memory, and the next turn that ends after it is back saves what was missed; a conversation that stops meanwhile loses its last turn. If the gateway is down (for the embedded form, the OpenViking Server), every model call through it fails. It holds provider keys centrally, and adds one network hop to every model call. | Without OpenViking, the agent goes on without memory after the plugin's recall timeout (15 seconds for most, 4 for Hermes); most plugins queue failed writes on disk. Model calls never depend on OpenViking. |
 
-The [capability reference](../agent-integrations/16-capability-reference.md) has the per-plugin details; [How OpenViking Gateway works](../gateway/01-how-it-works.md) has the gateway's.
+The [capability reference](../agent-integrations/16-capability-reference.md) has the per-plugin details; [How OpenViking Context API works](../gateway/01-how-it-works.md) has the gateway's.
 
 ### Which to choose {#which-to-choose}
 
@@ -142,7 +144,7 @@ Both the gateway and magpie have a detection gap before a native plugin emits it
 
 | I want to… | Go to |
 | --- | --- |
-| Understand what happens in a turn, what the model sees and why it works this way | [How OpenViking Gateway works](../gateway/01-how-it-works.md) |
+| Understand what happens in a turn, what the model sees and why it works this way | [How OpenViking Context API works](../gateway/01-how-it-works.md) |
 | Try it end to end, from a gateway key to proof that memory works | [Get started](../gateway/02-quickstart.md) |
 | Connect Claude Code, Codex, a chat app or an SDK | [Connect clients](../gateway/03-connect-clients.md) |
 | Let the model use memory tools, or handle long conversations | [OpenViking tools](../gateway/04-openviking-tools.md) and [Long conversations in the gateway](../gateway/05-long-conversations.md) |
@@ -154,7 +156,7 @@ Both the gateway and magpie have a detection gap before a native plugin emits it
 
 ### By Studio tab {#by-studio-tab}
 
-In Studio, open **OpenViking Gateway** in the sidebar. Each tab has its own page:
+In Studio, open **Context API** in the sidebar. Each tab has its own page:
 
 | Tab | What it is for | Page |
 | --- | --- | --- |

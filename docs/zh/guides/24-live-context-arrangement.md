@@ -109,7 +109,7 @@ ov mcps status -p viking://agent/tools weather
 | `ov mcps status <name> [-p <tools-root>]` | 实时检查连接状态；默认个人优先，公共回退 |
 | `ov mcps remove <name> [-p <tools-root>]` | 删除指定空间的 Server 注册和 Tool Catalog |
 
-`show`、`status`、`sync`、`remove` 及按 MCP 名称查询的 `mounts`，未指定 `-p` 时均先找个人 MCP，个人不存在才找公共 MCP。同名时操作个人 MCP；显式指定 `-p` 后不回退。个人 MCP 的权限、凭证或连接错误也不会触发回退。Header 和 URL 查询参数中的凭证会自动保存至当前用户 Privacy；公共 MCP 的每个调用者需配置自己的凭证，详见 [MCP 与实时上下文 API](../api/26-mcp-live-context.md#自动提取凭证与公共-mcp)。
+`show`、`status`、`sync`、`remove` 及按 MCP 名称查询的 `mounts`，未指定 `-p` 时均先找个人 MCP，个人不存在才找公共 MCP。同名时操作个人 MCP；显式指定 `-p` 后不回退。个人 MCP 的权限、凭证或连接错误也不会触发回退。Header 和 URL 查询参数中的凭证会自动保存至当前用户 Privacy；公共 MCP 的每个调用者需配置自己的凭证，详见 [MCP 与实时上下文](../api/26-mcp-live-context.md#自动提取凭证与公共-mcp)。
 
 ### 查找和直接调用 Tool
 

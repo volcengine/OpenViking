@@ -304,7 +304,7 @@ docker compose up -d
 After startup, you can access:
 - API service: `http://localhost:1933`
 - Web Studio: `http://localhost:1933/studio` (same origin as the API)
-- Caddy entry point: `http://localhost:1934`. It proxies every path to 1933 and is kept for existing deployments. With OpenViking Gateway enabled, the gateway is served under `/gateway` on the same port, for example `http://localhost:1933/gateway/v1`; see [OpenViking Gateway deployment and operations](22-gateway-operations.md#docker-compose).
+- Caddy entry point: `http://localhost:1934`. It proxies every path to 1933 and is kept for existing deployments. With OpenViking Context API enabled, the gateway is served under `/context` on the same port, for example `http://localhost:1933/context/v1`; see [OpenViking Context API deployment and operations](22-gateway-operations.md#docker-compose).
 
 ### Deploy on Railway
 

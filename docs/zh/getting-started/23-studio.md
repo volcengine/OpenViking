@@ -92,7 +92,7 @@ Root/Admin Key 是可选的管理凭据，按需要配置；日常资料访问�
 | 请求日志 | 查看请求记录，辅助排查调用问题 | [可观测性与排障](../guides/05-observability.md) |
 | 定时同步 | 查看和管理已配置的资料同步任务 | [定时同步 API](../api/15-watches.md) |
 | 监控 | 查看服务健康状态及队列、模型、存储等组件状态 | [可观测性与排障](../guides/05-observability.md) |
-| OpenViking 网关 | 管理模型上游、上下文策略和网关接入凭据 | [网关接入](12-gateway.md) |
+| 上下文 API | 管理模型上游、上下文策略和网关接入凭据 | [上下文 API 接入](12-gateway.md) |
 
 页面中可用的能力随服务配置和当前权限变化。需要为团队划分数据范围或授权共享时，从 [Account](18-accounts.md) 和[访问控制](21-access-control.md)了解配置方法。
 

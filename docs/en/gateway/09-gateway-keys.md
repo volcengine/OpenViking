@@ -1,5 +1,5 @@
 ---
-description: Issue gateway keys that connect clients to OpenViking Gateway, and manage them over time.
+description: Issue gateway keys that connect clients to OpenViking Context API, and manage them over time.
 ---
 
 # Manage gateway keys
@@ -8,7 +8,7 @@ This page is for anyone issuing gateway keys: users issuing one for themselves, 
 
 ## What a gateway key is {#gateway-keys}
 
-In Studio: **OpenViking Gateway** → **Keys**. A gateway key (`ovgw_…`) is what a client uses in place of a provider API key. Each key binds:
+In Studio: **Context API** → **Keys**. A gateway key (`ovgw_…`) is what a client uses in place of a provider API key. Each key binds:
 
 - **One OpenViking user.** The gateway recalls and saves memory as that user, with that user's own [OpenViking API key](../guides/22-gateway-operations.md#keys-and-credentials), so a key can never do more than its user; see [Isolation by user](11-security-and-data.md#isolation-by-user).
 - **One context profile**, which decides how its conversations recall and save memory.
@@ -104,4 +104,4 @@ Memories already in OpenViking are not affected. For the API call, account-wide 
 
 - [Connect clients](03-connect-clients.md#connect-clients): put the key into Claude Code, Codex or another client.
 - [Check the connection](03-connect-clients.md#check-the-connection): confirm requests and memory arrive.
-- [OpenViking Gateway security and data](11-security-and-data.md): what the gateway stores for each user and how long.
+- [OpenViking Context API security and data](11-security-and-data.md): what the gateway stores for each user and how long.

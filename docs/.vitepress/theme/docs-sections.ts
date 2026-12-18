@@ -148,7 +148,7 @@ export const sections: DocSection[] = [
   // the Helm README and openviking_gateway/config.py keep linking to them; every other gateway
   // page lives in gateway/. Ownership does not depend on file location (see the top of this file).
   {
-    id: 'gateway', en: 'Gateway', zh: '网关',
+    id: 'gateway', en: 'Context API', zh: '上下文 API',
     enNote: 'Give any API-key client memory through one proxy, then manage and run it.', zhNote: '用一个代理为 API Key 客户端接入记忆，并管理与运维。',
     entry: 'guides/15-gateway', aliases: [],
     groups: [

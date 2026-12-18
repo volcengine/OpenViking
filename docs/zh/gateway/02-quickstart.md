@@ -1,8 +1,8 @@
 ---
-description: 开启 OpenViking 网关，签发网关密钥，发送测试请求并确认记忆生效。
+description: 开启 OpenViking 上下文 API，签发网关密钥，发送测试请求并确认记忆生效。
 ---
 
-# OpenViking 网关快速上手
+# OpenViking 上下文 API 快速上手
 
 跟着本页走完，你会从一套能正常工作的 OpenViking 服务出发，拿到一个[网关密钥](../guides/15-gateway.md#key-terms)，经网关发出一次测试请求，并亲眼确认记忆生效。开始前，`ov.conf` 中需要已经配好 embedding 和 VLM 模型（见[快速开始](../getting-started/02-quickstart.md)）。网关包含在核心包中，不需要另外安装。
 
@@ -18,38 +18,38 @@ description: 开启 OpenViking 网关，签发网关密钥，发送测试请求�
 
 本地 dev 模式的服务不需要 OpenViking API 密钥：打开 Studio 不用填密钥，签发的网关密钥以本地 `default` 用户的身份读写记忆。
 
-1. **开启网关。** 运行 `openviking-server init`，在 **Enable OpenViking Gateway on the same port?** 处回答 yes；已有配置时，在菜单中选择 **Update gateway**。也可以手动把 `{"gateway": {"enabled": true}}` 合并进 `ov.conf`。
-2. **启动或重启 `openviking-server`。** 网关和 OpenViking 共用同一个端口，地址是 `http://127.0.0.1:1933/gateway`。
-3. **在 Studio 中打开网关。** 打开 <http://127.0.0.1:1933/studio/>，在侧边栏选择 **OpenViking 网关**。默认账号还没有[上游](../guides/15-gateway.md#key-terms)时，网关启动时会把服务端的 VLM 配置导入为上游，并创建一份上下文配置。此时“概览”标签页的**快速开始**清单应该已经完成了前两步（见[快速开始清单和快速模式](06-manage-in-studio.md#get-started-checklist)）。导入的 Coding Plan 上游需要你确认后才能使用，见[导入 OpenViking 模型配置](07-upstreams.md#import-openviking-model-settings)；没有可导入的配置时，按[上游](07-upstreams.md#upstreams)手动添加。
+1. **开启网关。** 运行 `openviking-server init`，在 **Enable OpenViking Context API on the same port?** 处回答 yes；已有配置时，在菜单中选择 **Update Context API**。也可以手动把 `{"gateway": {"enabled": true}}` 合并进 `ov.conf`。
+2. **启动或重启 `openviking-server`。** 网关和 OpenViking 共用同一个端口，地址是 `http://127.0.0.1:1933/context`。
+3. **在 Studio 中打开网关。** 打开 <http://127.0.0.1:1933/studio/>，在侧边栏选择 **上下文 API**。默认账号还没有[上游](../guides/15-gateway.md#key-terms)时，网关启动时会把服务端的 VLM 配置导入为上游，并创建一份上下文配置。此时“概览”标签页的**快速开始**清单应该已经完成了前两步（见[快速开始清单和快速模式](06-manage-in-studio.md#get-started-checklist)）。导入的 Coding Plan 上游需要你确认后才能使用，见[导入 OpenViking 模型配置](07-upstreams.md#import-openviking-model-settings)；没有可导入的配置时，按[上游](07-upstreams.md#upstreams)手动添加。
 4. **签发网关密钥。** 在“概览”标签页的**快速模式**卡片中点**一键生成密钥**；也可以手动签发：在“密钥”标签页点**签发密钥**，填写名称，选择上下文配置和上游，然后签发。随后会弹出**复制网关密钥**对话框，显示完整的 `ovgw_…` 密钥。密钥只显示这一次，关闭对话框前务必复制。
 
-网关地址是 `http://127.0.0.1:1933/gateway`。接下来[发送测试请求](#send-a-test-request)。
+网关地址是 `http://127.0.0.1:1933/context`。接下来[发送测试请求](#send-a-test-request)。
 
 ## 远程服务（使用 API 密钥） {#remote-server-api-keys}
 
 远程服务指通过网络访问、使用 `api_key` 认证的服务。每个人用自己的 OpenViking API 密钥登录 Studio。
 
-不想在服务端主机上运行 init 的话，可以用 root API 密钥登录 Studio，在 OpenViking 网关页面点**开启网关**，代替第 1-3 步；确认对话框里也能生成网关管理密钥。见[在 Server 中启用](../guides/22-gateway-operations.md#enable-it-in-the-server)。
+不想在服务端主机上运行 init 的话，可以用 root API 密钥登录 Studio，在 OpenViking 上下文 API 页面点**开启网关**，代替第 1-3 步；确认对话框里也能生成网关管理密钥。见[在 Server 中启用](../guides/22-gateway-operations.md#enable-it-in-the-server)。
 
-1. **开启网关。** 在服务端主机上运行 `openviking-server init`，绑定地址选择 **Remote (0.0.0.0)**，在 **Enable OpenViking Gateway on the same port?** 处回答 yes。
+1. **开启网关。** 在服务端主机上运行 `openviking-server init`，绑定地址选择 **Remote (0.0.0.0)**，在 **Enable OpenViking Context API on the same port?** 处回答 yes。
 2. **决定谁能修改上游。** 接下来的 **Allow users to configure their own gateway upstreams?** 决定谁能修改上游和上下文配置。回答 yes，每个登录的用户都能配置本账号的上游和上下文配置。回答 no，则改由[网关管理密钥](../guides/22-gateway-operations.md#gateway-management-key)把关：init 生成一个以 `ovgm_` 开头的密钥，打印出来并写入 `ov.conf` 的 `gateway.management_key`，只有带着这个密钥的请求才能修改上游和上下文配置。请保存好打印出的密钥，第 6 步要用。
-3. **重启服务。** 网关和 OpenViking 共用同一个端口，地址是 `https://ov.example.com/gateway`。
+3. **重启服务。** 网关和 OpenViking 共用同一个端口，地址是 `https://ov.example.com/context`。
 4. **准备 OpenViking API 密钥。** 用你自己的用户 API 密钥，或者按[认证](../guides/04-authentication.md)用 root API 密钥创建账号和用户。
-5. **登录 Studio。** 打开 `https://ov.example.com/studio/`，在**连接设置**中填入 API 密钥，然后在侧边栏选择 **OpenViking 网关**，应该能看到“概览”标签页。
+5. **登录 Studio。** 打开 `https://ov.example.com/studio/`，在**连接设置**中填入 API 密钥，然后在侧边栏选择 **上下文 API**，应该能看到“概览”标签页。
 6. **添加上游。** 在“上游”标签页点**添加上游**，选择服务商和客户端使用的协议（下面的测试请求用 Chat Completions），粘贴服务商的 API Key 后保存。然后在上游列表里点**测试**，看到**连接可用**或**模型可用**，就说明网关能连上服务商。如果标签页是只读的，说明设置了网关管理密钥：点**输入网关管理密钥**解锁编辑（见[解锁编辑](06-manage-in-studio.md#unlock-editing)），或者联系部署网关的人。
 7. **创建上下文配置。** 在“上下文配置”标签页点**使用推荐设置创建**，卡片列表里应该出现这份新的上下文配置。
 8. **签发网关密钥**，做法同本地路径第 4 步，签发给你自己。随后会弹出**复制网关密钥**对话框，密钥只显示这一次，请立即复制。要给其他用户签发，见[签发密钥](09-gateway-keys.md#issue-a-key)。
 
-网关地址是 `https://ov.example.com/gateway`，其中 `ov.example.com` 换成你的服务端地址。
+网关地址是 `https://ov.example.com/context`，其中 `ov.example.com` 换成你的服务端地址。
 
 ## 发送测试请求 {#send-a-test-request}
 
 > **提示**：[确认记忆生效](#confirm-that-memory-works)的第 3 步要等网关提交会话后才会提取记忆，默认在对话停顿 30 分钟后提交。想更快试用，可以先建一份上下文配置，把**空闲提交时间**调短（例如 30 秒），用它签发一个密钥，下面的 `GATEWAY_KEY` 就用这个密钥。上下文配置的修改只对之后开始的对话生效（见[修改何时生效](06-manage-in-studio.md#when-changes-take-effect)）。
 
-用 curl 发两个请求：第一个列出密钥可用的模型，第二个经网关向模型提一个问题。把 `GATEWAY_URL` 设为你的网关地址（本地服务是 `http://127.0.0.1:1933/gateway`），并把 `<model>` 换成上游提供的模型：
+用 curl 发两个请求：第一个列出密钥可用的模型，第二个经网关向模型提一个问题。把 `GATEWAY_URL` 设为你的网关地址（本地服务是 `http://127.0.0.1:1933/context`），并把 `<model>` 换成上游提供的模型：
 
 ```bash
-export GATEWAY_URL=https://ov.example.com/gateway
+export GATEWAY_URL=https://ov.example.com/context
 export GATEWAY_KEY='ovgw_...'
 
 curl -s "$GATEWAY_URL/v1/models" -H "Authorization: Bearer $GATEWAY_KEY"

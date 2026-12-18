@@ -81,7 +81,7 @@ as the issuer in OAuth metadata and `WWW-Authenticate` headers) and Caddy
 }
 ```
 
-With OpenViking Gateway enabled (`gateway.enabled: true`), the model APIs and the gateway management API are served under `/gateway` on the server port, so this proxy block covers them too. No extra upstream or path-based routing is needed.
+With OpenViking Context API enabled (`gateway.enabled: true`), the model APIs and the gateway management API are served under `/context` on the server port, so this proxy block covers them too. No extra upstream or path-based routing is needed.
 
 ### 3. Uncomment HTTPS lines in `docker-compose.yml`
 
@@ -241,7 +241,7 @@ For Compose, set it in `.env` and run `docker compose up -d`; an `export` in an 
 
 ## Compatibility note: the `:1934` proxy
 
-The bundled Caddy's compatibility port 1934 forwards all paths to `openviking:{$OPENVIKING_SERVER_PORT:1933}`. With OpenViking Gateway enabled, port 1933 serves the regular OpenViking APIs and, under `/gateway`, the model APIs, tool uploads and the gateway management API. You no longer need a separate gateway container, port 1935 or path-based routing rules.
+The bundled Caddy's compatibility port 1934 forwards all paths to `openviking:{$OPENVIKING_SERVER_PORT:1933}`. With OpenViking Context API enabled, port 1933 serves the regular OpenViking APIs and, under `/context`, the model APIs, tool uploads and the gateway management API. You no longer need a separate gateway container, port 1935 or path-based routing rules.
 
 Keep 1934 if existing bookmarks or clients still use it; otherwise remove its port mapping. Public clients should use the HTTPS entrypoint.
 
@@ -251,4 +251,4 @@ Keep 1934 if existing bookmarks or clients still use it; otherwise remove its po
 - [Deployment Guide](03-deployment.md) — Docker, systemd, Kubernetes
 - [OAuth Guide](11-oauth.md) — OAuth 2.1 setup and client onboarding
 - [Authentication](04-authentication.md) — API key management
-- [OpenViking Gateway deployment and operations](22-gateway-operations.md) — deploying the gateway, its routes and reverse proxy requirements
+- [OpenViking Context API deployment and operations](22-gateway-operations.md) — deploying the gateway, its routes and reverse proxy requirements

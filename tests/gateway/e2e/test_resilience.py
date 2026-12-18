@@ -146,7 +146,7 @@ async def lane(name):
                 if name == "short":
                     response = await client.get(base + "/health")
                 else:
-                    response = await client.post(base + "/gateway/v1/chat/completions", headers=headers,
+                    response = await client.post(base + "/context/v1/chat/completions", headers=headers,
                         json={"model":"mock", "messages":[{"role":"user","content":str(i)}]})
                 await response.read()
                 assert response.status == 200, response.status
@@ -175,7 +175,7 @@ async def keepalive():
             await asyncio.sleep(6)
 async def long_stream():
     async with aiohttp.ClientSession() as client:
-        async with client.post(base + "/gateway/v1/chat/completions", headers=headers,
+        async with client.post(base + "/context/v1/chat/completions", headers=headers,
             json={"model":"mock-long","stream":True,"messages":[{"role":"user","content":"long rollout"}]}) as r:
             assert r.status == 200
             body = await r.text()
@@ -439,7 +439,7 @@ def test_11_sse_heartbeats_preserve_actual_client_parsers(harness):
     with ThreadPoolExecutor(max_workers=2) as executor:
         plain = executor.submit(read_stream, harness, pod, "mock-silent", "heartbeat-raw")
         encoded = executor.submit(read_stream, harness, pod, "mock-silent-gzip", "heartbeat-gzip")
-        result = asyncio.run(probe(harness.url(pod) + "/gateway", "key-a"))
+        result = asyncio.run(probe(harness.url(pod) + "/context", "key-a"))
         (harness.directory / "sdk-probe.json").write_text(json.dumps(result, indent=2))
         assert result["passed"], result
         plain, encoded = plain.result(), encoded.result()
@@ -460,7 +460,7 @@ def test_11_sse_heartbeats_preserve_actual_client_parsers(harness):
     harness.redeploy({"upstream_timeout_seconds": 5})
     try:
         pod = harness.pods()[0]
-        stalled = asyncio.run(stall_probe(harness.url(pod) + "/gateway", "key-a"))
+        stalled = asyncio.run(stall_probe(harness.url(pod) + "/context", "key-a"))
         (harness.directory / "sdk-stall-probe.json").write_text(json.dumps(stalled, indent=2))
         assert stalled["passed"], stalled
         hung = harness.request(

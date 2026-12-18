@@ -1,4 +1,4 @@
-# MCP 与实时上下文 API
+# MCP 与实时上下文
 
 本模块用于注册 Streamable HTTP MCP Server、同步和检索工具目录、通过 OpenViking 调用工具，以及把工具挂载为实时上下文节点。只读挂载工具可通过 `read` 透明执行；显式声明为非只读或破坏性的工具必须显式调用。所有 REST 路径都以 `/api/v1/mcps` 开头，并使用[通用响应信封](01-overview.md#响应格式)。
 

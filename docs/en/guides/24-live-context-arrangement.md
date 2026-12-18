@@ -109,7 +109,7 @@ The management commands are:
 | `ov mcps status <name> [-p <tools-root>]` | Check upstream status; prefer private servers, with shared fallback |
 | `ov mcps remove <name> [-p <tools-root>]` | Remove the server from the selected space |
 
-Without `-p`, `show`, `status`, `sync`, `remove`, and `mounts` filtered by MCP name prefer the private server and fall back to the public server only when the private name is absent. An explicit `-p` disables fallback. Private server permission, credential, or connection errors do not cause fallback either. Credentials in headers and URL query parameters are extracted to the caller's Privacy; each caller of a public MCP configures their own credentials. See [MCP and Live Context API](../api/26-mcp-live-context.md#automatic-credential-extraction-and-public-mcps).
+Without `-p`, `show`, `status`, `sync`, `remove`, and `mounts` filtered by MCP name prefer the private server and fall back to the public server only when the private name is absent. An explicit `-p` disables fallback. Private server permission, credential, or connection errors do not cause fallback either. Credentials in headers and URL query parameters are extracted to the caller's Privacy; each caller of a public MCP configures their own credentials. See [MCP and Live Context](../api/26-mcp-live-context.md#automatic-credential-extraction-and-public-mcps).
 
 ### Find and invoke a tool
 

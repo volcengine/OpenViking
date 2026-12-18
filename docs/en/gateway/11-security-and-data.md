@@ -1,8 +1,8 @@
 ---
-description: What OpenViking Gateway stores, who can reach it, what providers see, and how data is kept, deleted and backed up.
+description: What OpenViking Context API stores, who can reach it, what providers see, and how data is kept, deleted and backed up.
 ---
 
-# OpenViking Gateway security and data
+# OpenViking Context API security and data
 
 This page is for operators and security reviewers approving a gateway deployment, and for users who want to know what the gateway keeps about them. Sessions and memories always live in OpenViking under its own rules; the gateway keeps only its settings, the state it needs to continue conversations, and metadata-only request logs, in local SQLite by default or in configured Redis storage. Each section below answers one review question and can be linked on its own.
 
@@ -56,7 +56,7 @@ Four things grant access through the gateway, and each has a limit worth knowing
 | [Gateway key](09-gateway-keys.md#gateway-keys), sent in `Authorization: Bearer` or `x-api-key` | Model requests as the bound user: recall memory, save conversations, call OpenViking tools | Can be revoked at any time on the **Keys** tab |
 | [Gateway management key](../guides/22-gateway-operations.md#gateway-management-key) | Only changes to upstreams and context profiles | Grants no access to memory or logs and no right to issue keys |
 | An account admin's right to issue keys | Issuing gateway keys for any user in the account | Amounts to reading the memory of every user in the account |
-| One-time token in an upload or download link | Calls to `/gateway/uploads` and `/gateway/downloads`, which need no gateway key | The token travels in the query string |
+| One-time token in an upload or download link | Calls to `/context/uploads` and `/context/downloads`, which need no gateway key | The token travels in the query string |
 
 Two of these need care:
 
@@ -112,8 +112,8 @@ Revoking a gateway key, or the bound OpenViking key becoming invalid, does not d
 
 | Who | How | What is deleted |
 | --- | --- | --- |
-| Account admin or root | **Delete this user's gateway data…** in Studio ([steps](09-gateway-keys.md#delete-a-users-gateway-data)), or `DELETE /gateway/admin/users/{user_id}/data` | One user: revokes their gateway keys and deletes their conversation state and logs |
-| Root | `DELETE /gateway/admin/account/data?account_id=<account>` | All gateway data of an account |
+| Account admin or root | **Delete this user's gateway data…** in Studio ([steps](09-gateway-keys.md#delete-a-users-gateway-data)), or `DELETE /context/admin/users/{user_id}/data` | One user: revokes their gateway keys and deletes their conversation state and logs |
+| Root | `DELETE /context/admin/account/data?account_id=<account>` | All gateway data of an account |
 | Embedded deployment, automatically | Deleting a user or account in OpenViking | The matching gateway data |
 
 A standalone deployment has no automatic step; its data stays until it is explicitly deleted or [expires](#retention). With [`management_api: false`](13-configuration.md#gateway-fields), the deletion API is also unavailable: deleting an OpenViking user does not notify the standalone gateway, so its conversation state remains until `session_ttl_seconds` expires. Request logs and response mappings follow their own retention settings. Embedded deployments retain the server's automatic deletion hook in account tenancy. In key tenancy, the hook cannot locate the `k_` partitions from the OpenViking account and user IDs; their cached data instead follows the retention settings above.

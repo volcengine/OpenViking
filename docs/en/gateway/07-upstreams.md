@@ -1,10 +1,10 @@
 ---
-description: Add and configure the model endpoints that OpenViking Gateway forwards requests to.
+description: Add and configure the model endpoints that OpenViking Context API forwards requests to.
 ---
 
 # Manage gateway upstreams
 
-This page is for whoever adds or fixes the model endpoints that OpenViking Gateway forwards requests to: add an upstream that works the first time, then look up each editor field in the order Studio shows it. In Studio: **Upstreams** tab. Adding, changing and testing upstreams needs write access; see [Who can change what](06-manage-in-studio.md#who-can-change-what).
+This page is for whoever adds or fixes the model endpoints that OpenViking Context API forwards requests to: add an upstream that works the first time, then look up each editor field in the order Studio shows it. In Studio: **Upstreams** tab. Adding, changing and testing upstreams needs write access; see [Who can change what](06-manage-in-studio.md#who-can-change-what).
 
 ## What an upstream is {#upstreams}
 
@@ -80,7 +80,7 @@ Copy the Base URL from the provider's SDK documentation. The gateway appends the
 
 - A trailing slash is removed. Addresses with a version path, such as `/api/paas/v4`, work as is.
 - The Base URL may carry a query, such as `?api-version=…`. The client's query parameters follow it, and on a name clash the Base URL's value wins.
-- Requests that clients send to the Ark paths (`/gateway/api/v3/`, `/gateway/api/compatible/v1/`) follow the same rules.
+- Requests that clients send to the Ark paths (`/context/api/v3/`, `/context/api/compatible/v1/`) follow the same rules.
 - An upstream has one Base URL. If a provider uses different addresses for different protocols, create separate upstreams.
 
 The editor previews the final request URL as you type. If an OpenAI or Ark address is missing its path, or an Anthropic address ends in `/v1`, it warns you and offers a one-click fix.
@@ -136,7 +136,7 @@ The **Models** section sets which model names an [upstream](#upstreams) serves a
 
 | Field | What it does |
 | --- | --- |
-| **Models** | The model names this upstream serves. Only listed names and aliases appear in the model list (`/gateway/v1/models`). |
+| **Models** | The model names this upstream serves. Only listed names and aliases appear in the model list (`/context/v1/models`). |
 | **Model aliases** | Map a name that clients use to the model sent to the upstream, for example the Claude model names Claude Code requests to a model your provider serves. Aliases appear in the model list, and the request log shows the name the client used. |
 | **Context windows** | Each model's window size in tokens (at least 1,024), keyed by the model name actually sent to the upstream, after aliases. |
 

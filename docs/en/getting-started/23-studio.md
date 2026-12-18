@@ -86,7 +86,7 @@ After a task shows **Completed**, return to Filesystem and Retrieval to check th
 | Request Logs | Inspect request records to investigate call failures | [Observability and troubleshooting](../guides/05-observability.md) |
 | Scheduled Sync | View and manage configured resource synchronization tasks | [Watch API](../api/15-watches.md) |
 | Monitoring | Check service health and components such as queues, models, and storage | [Observability and troubleshooting](../guides/05-observability.md) |
-| Gateway | Manage model upstreams, context policies, and gateway credentials | [Gateway integration](12-gateway.md) |
+| Context API | Manage model upstreams, context policies, and gateway credentials | [Context API setup](12-gateway.md) |
 
 Available capabilities depend on the service configuration and your permissions. For team data boundaries and sharing permissions, see [Account](18-accounts.md) and [Access control](21-access-control.md).
 

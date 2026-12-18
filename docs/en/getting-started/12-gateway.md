@@ -1,12 +1,10 @@
-# Gateway setup
+# Context API setup
 
-The OpenViking gateway connects a client to a model service, adds relevant memories to forwarded requests, and saves conversations to OpenViking for later extraction and reuse. Compatible clients that support a custom Base URL and API key can access memory through their connection settings.
+OpenViking Context API is a model API proxy that gives OpenViking context to any client that lets you change its base URL. It adds relevant memories to forwarded requests and saves conversations to OpenViking for later extraction and reuse.
+
+> Formerly OpenViking Gateway. Only the name changed: gateway keys, the `openviking-gateway` command and the `gateway` config stay the same. The address prefix changed from `/gateway` to `/context`; `/gateway` will be removed soon, so please switch to `/context`.
 
 This guide uses a Python sample to **connect → send a conversation → inspect memory → use it in a new conversation**. You will provide review conventions for the fictional Mist project, then start another conversation and check whether the answer follows those conventions.
-
-::: info Beta
-The OpenViking gateway is currently in Beta. Interfaces and configuration may change in future releases. When upgrading, review the release notes and check your existing connection settings.
-:::
 
 ## Prerequisites
 
@@ -17,11 +15,11 @@ This guide uses a local service. Prepare the following:
 - **CLI connection**: Connect to the local service using [CLI basics](05-cli-setup.md) to inspect sessions and memories later. The CLI and gateway key should use the same OpenViking user; the default local mode uses the `default` user.
 - **Upstream model**: Prepare an endpoint, model name, and API key for a model service that supports **OpenAI Chat Completions**.
 
-These steps call the upstream model and write fictional project conventions to the current user's memory. Memory extraction also calls the models configured on the service, incurring provider charges. For remote service identities and permissions, see [Gateway quickstart](../gateway/02-quickstart.md#remote-server-api-keys).
+These steps call the upstream model and write fictional project conventions to the current user's memory. Memory extraction also calls the models configured on the service, incurring provider charges. For remote service identities and permissions, see [Context API quickstart](../gateway/02-quickstart.md#remote-server-api-keys).
 
 ## Enable the local gateway
 
-Run the initialization wizard, choose **Update gateway** from the existing-configuration menu, and enable the gateway:
+Run the initialization wizard, choose **Update Context API** from the existing-configuration menu, and enable the gateway:
 
 ```bash
 openviking-server init
@@ -35,7 +33,7 @@ openviking-server
 
 If the service also runs VikingBot, retain existing flags such as `--with-bot`.
 
-Open [Studio](http://127.0.0.1:1933/studio/) and select **OpenViking Gateway** in the sidebar. The local gateway address is `http://127.0.0.1:1933/gateway`, which the sample uses below.
+Open [Studio](http://127.0.0.1:1933/studio/) and select **Context API** in the sidebar. The local gateway address is `http://127.0.0.1:1933/context`, which the sample uses below.
 
 Use the gateway address displayed in Studio. The screenshots below use local port `1934`; if your service uses a different port, update the addresses in the subsequent commands accordingly. Select a screenshot to open it at full size.
 
@@ -96,7 +94,7 @@ unzip gateway-demo-v1.zip
 The package contains `gateway-demo.py`. The following commands use a macOS / Linux terminal. Set the gateway address and replace `<upstream-model-id>` with an available model name from your upstream:
 
 ```bash
-export GATEWAY_URL=http://127.0.0.1:1933/gateway
+export GATEWAY_URL=http://127.0.0.1:1933/context
 export GATEWAY_MODEL='<upstream-model-id>'
 ```
 
@@ -188,11 +186,11 @@ Wording can vary. Check both whether the memory was recalled and whether the ans
 | Memory exists but is not recalled | Check the key's user, context profile, and search scope; after changing the profile, retry in a new conversation |
 | Recall is recorded but the answer omits conventions | Compare memory text with the response and ask the model to revise using the saved conventions |
 
-For more issues, see [Gateway troubleshooting](../gateway/12-troubleshooting.md).
+For more issues, see [Context API troubleshooting](../gateway/12-troubleshooting.md).
 
 ## Next steps
 
-Connect your own application using [Client connections](../gateway/03-connect-clients.md). For remote services and team configuration, see [Gateway quickstart](../gateway/02-quickstart.md).
+Connect your own application using [Client connections](../gateway/03-connect-clients.md). For remote services and team configuration, see [Context API quickstart](../gateway/02-quickstart.md).
 
 To repeat the walkthrough, use the same new `--run` value in both sample commands to create a fresh pair of conversations. Existing memories for the same user remain available for recall. To start with empty memory, use a separate demo user.
 

@@ -136,7 +136,7 @@ Once connection and conversation work, use OpenViking context in your tasks:
 | Reuse background and preferences in a new session | [Memory use](09-memory.md) |
 | Apply a consistent workflow to different inputs | [Skill use](10-skills.md) |
 
-See the [VikingBot guide](../guides/17-vikingbot.md) for chat platforms such as Feishu, standalone debugging, and model configuration. See [Bot API](../api/24-vikingbot.md) to send messages from an application. VikingBot Gateway handles Bot messages and chat channels; the [OpenViking gateway](12-gateway.md) provides a model request endpoint for compatible clients.
+See the [VikingBot guide](../guides/17-vikingbot.md) for chat platforms such as Feishu, standalone debugging, and model configuration. See [Bot API](../api/24-vikingbot.md) to send messages from an application. VikingBot Gateway handles Bot messages and chat channels; [OpenViking Context API](12-gateway.md) provides a model request endpoint for compatible clients.
 
 ## Finish the trial
 

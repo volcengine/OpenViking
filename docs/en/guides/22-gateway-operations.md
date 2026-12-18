@@ -1,17 +1,15 @@
 ---
-description: Deploy OpenViking Gateway inside the server, with Docker Compose or Helm, or as a standalone process, then expose it, protect it and keep it running through upgrades.
+description: Deploy OpenViking Context API inside the server, with Docker Compose or Helm, or as a standalone process, then expose it, protect it and keep it running through upgrades.
 ---
 
-# OpenViking Gateway deployment and operations
+# OpenViking Context API deployment and operations
 
-This page is for the people who run OpenViking Gateway as a service: deploy it in the form that suits you, put it behind a proxy, control who can change it, and keep it healthy through upgrades and migrations. You need an OpenViking Server that uses API-key authentication or local dev mode; the full list is under [Requirements](#requirements). If you are new to the gateway, read [OpenViking Gateway](15-gateway.md) first.
-
-> **Note**: The gateway is in beta. Settings and APIs may change between releases, so read the release notes before you upgrade.
+This page is for the people who run OpenViking Context API as a service: deploy it in the form that suits you, put it behind a proxy, control who can change it, and keep it healthy through upgrades and migrations. You need an OpenViking Server that uses API-key authentication or local dev mode; the full list is under [Requirements](#requirements). If you are new to the gateway, read [OpenViking Context API](15-gateway.md) first.
 
 **Looking for something else?** This page covers running the gateway. For everything else:
 
-- Studio tabs and settings: [Manage OpenViking Gateway in Studio](../gateway/06-manage-in-studio.md), then [Upstreams](../gateway/07-upstreams.md), [Context profiles](../gateway/08-context-profiles.md), [Gateway keys](../gateway/09-gateway-keys.md) and [Gateway overview and request log](../gateway/10-overview-and-requests.md).
-- An error, a warning or a Studio setup card: [Troubleshoot OpenViking Gateway](../gateway/12-troubleshooting.md).
+- Studio tabs and settings: [Manage OpenViking Context API in Studio](../gateway/06-manage-in-studio.md), then [Upstreams](../gateway/07-upstreams.md), [Context profiles](../gateway/08-context-profiles.md), [Gateway keys](../gateway/09-gateway-keys.md) and [Gateway overview and request log](../gateway/10-overview-and-requests.md).
+- An error, a warning or a Studio setup card: [Troubleshoot OpenViking Context API](../gateway/12-troubleshooting.md).
 - A configuration field or environment variable: [Configuration reference](../gateway/13-configuration.md).
 - What is stored, who can see it, retention and backups: [Security and data](../gateway/11-security-and-data.md).
 - OpenViking tools or long conversations: [OpenViking tools in the gateway](../gateway/04-openviking-tools.md) and [Long conversations in the gateway](../gateway/05-long-conversations.md).
@@ -30,20 +28,20 @@ This page is for the people who run OpenViking Gateway as a service: deploy it i
 
 ## Choose a deployment form {#deployment-options}
 
-The gateway runs either inside the OpenViking Server (embedded) or as its own process (standalone). Both serve the same model and management paths under `/gateway`.
+The gateway runs either inside the OpenViking Server (embedded) or as its own process (standalone). Both serve the same model and management paths under `/context`.
 
 | Form | Choose it when | How to enable it | Client address |
 | --- | --- | --- | --- |
-| Embedded in the server (including Compose and Helm) | You run the OpenViking Server yourself. There is no second process and no path-based reverse proxy. | Turn on `gateway.enabled` in `ov.conf` | The server address plus `/gateway`, `http://127.0.0.1:1933/gateway` by default |
-| Standalone | You want to leave the OpenViking service's configuration untouched, for example an OpenViking Cloud service. | `openviking-gateway init`, then `openviking-gateway` | The gateway's own address plus `/gateway`, `http://127.0.0.1:1935/gateway` by default |
+| Embedded in the server (including Compose and Helm) | You run the OpenViking Server yourself. There is no second process and no path-based reverse proxy. | Turn on `gateway.enabled` in `ov.conf` | The server address plus `/context`, `http://127.0.0.1:1933/context` by default |
+| Standalone | You want to leave the OpenViking service's configuration untouched, for example an OpenViking Cloud service. | `openviking-gateway init`, then `openviking-gateway` | The gateway's own address plus `/context`, `http://127.0.0.1:1935/context` by default |
 
 Then follow the section for your setup: [Enable it in the server](#enable-it-in-the-server), [Docker Compose](#docker-compose), [Helm](#helm) or [Standalone deployment](#standalone-deployment).
 
 ## Enable it in the server {#enable-it-in-the-server}
 
-The embedded gateway runs inside the OpenViking Server on the same port, and it is off by default (`gateway.enabled` is `false`). Until you turn it on, Studio's **OpenViking Gateway** page shows **The gateway is not enabled on this OpenViking server**. Turn it on in one of three ways.
+The embedded gateway runs inside the OpenViking Server on the same port, and it is off by default (`gateway.enabled` is `false`). Until you turn it on, Studio's **OpenViking Context API** page shows **The gateway is not enabled on this OpenViking server**. Turn it on in one of three ways.
 
-**With `openviking-server init`.** Answer yes to **Enable OpenViking Gateway on the same port?**, then start or restart the server. With an existing configuration, choose **Update gateway** from the menu. For a remote deployment, init also asks whether users may configure upstreams themselves; see [Gateway management key](#gateway-management-key).
+**With `openviking-server init`.** Answer yes to **Enable OpenViking Context API on the same port?**, then start or restart the server. With an existing configuration, choose **Update Context API** from the menu. For a remote deployment, init also asks whether users may configure upstreams themselves; see [Gateway management key](#gateway-management-key).
 
 **In `ov.conf`.** Merge this into `ov.conf` and restart the server:
 
@@ -55,7 +53,7 @@ The embedded gateway runs inside the OpenViking Server on the same port, and it 
 }
 ```
 
-**From Studio.** On a server that uses API keys, root can choose **Enable gateway** on Studio's OpenViking Gateway page. Studio writes `gateway.enabled: true` to `ov.conf` and restarts the server. The confirmation dialog can also generate a gateway management key; see [Gateway management key](#gateway-management-key). Exceptions:
+**From Studio.** On a server that uses API keys, root can choose **Enable gateway** on Studio's OpenViking Context API page. Studio writes `gateway.enabled: true` to `ov.conf` and restarts the server. The confirmation dialog can also generate a gateway management key; see [Gateway management key](#gateway-management-key). Exceptions:
 
 - Restarting from Studio needs a single-worker server. Otherwise Studio only saves the file, and you restart the server yourself.
 - When `OPENVIKING_GATEWAY_ENABLED` is set, it overrides `gateway.enabled` in `ov.conf`, so a false value keeps the gateway off after the restart.
@@ -63,7 +61,7 @@ The embedded gateway runs inside the OpenViking Server on the same port, and it 
 
 **Where it stores data.** The embedded gateway keeps its databases in `<storage.workspace>/gateway` unless `gateway.storage_path` (or `OPENVIKING_GATEWAY_STORAGE_PATH`) is set. If that directory has no gateway database but the earlier default `~/.openviking/gateway` does, the server keeps using the old directory and logs a warning; copy the directory to the new location or set `storage_path` to silence it. The standalone gateway still defaults to `~/.openviking/gateway`.
 
-**Check that it is on.** Open `/studio/` on the server and choose **OpenViking Gateway** in the sidebar: you should see the gateway tabs instead of the not-enabled card. In local dev mode, if the default account has no upstreams, the gateway imports the server's usable VLM credentials as upstreams at startup and creates a `default` context profile. Imported Coding Plan upstreams need confirmation before use; if nothing can be imported, add an upstream by hand ([Upstreams](../gateway/07-upstreams.md#add-an-upstream)).
+**Check that it is on.** Open `/studio/` on the server and choose **Context API** in the sidebar: you should see the gateway tabs instead of the not-enabled card. In local dev mode, if the default account has no upstreams, the gateway imports the server's usable VLM credentials as upstreams at startup and creates a `default` context profile. Imported Coding Plan upstreams need confirmation before use; if nothing can be imported, add an upstream by hand ([Upstreams](../gateway/07-upstreams.md#add-an-upstream)).
 
 **Letting an agent change the configuration.** An agent that holds the root API key can edit `ov.conf` and restart the server through the [runtime configuration API](../api/08-admin.md#runtime-configuration). A standalone gateway does not offer this API.
 
@@ -73,7 +71,7 @@ With Docker Compose, the gateway runs inside the `openviking` service; there is 
 
 1. Set `OPENVIKING_GATEWAY_ENABLED=true` in `.env`, or turn on `gateway.enabled` in the mounted `ov.conf`. When the variable is set, it wins over `ov.conf`.
 2. Make sure the mounted `ov.conf` uses API-key authentication: the server listens on `0.0.0.0` inside the container.
-3. Run `docker compose up -d`, open `/studio/` on port 1933 and choose **OpenViking Gateway**. You should see the gateway tabs; if the server does not come up, read the startup errors with `docker compose logs openviking`.
+3. Run `docker compose up -d`, open `/studio/` on port 1933 and choose **Context API**. You should see the gateway tabs; if the server does not come up, read the startup errors with `docker compose logs openviking`.
 
 Without Compose, add `-e OPENVIKING_GATEWAY_ENABLED=true` to `docker run`:
 
@@ -117,11 +115,11 @@ config:
 - With a `management-key` entry in the `existingSecret` Secret, changing upstreams and context profiles requires that management key.
 - Model requests stream: the Ingress must turn off response buffering and allow request bodies of at least 256 MiB and timeouts of 600 seconds (see [Reverse proxy and HTTPS](#reverse-proxy-and-https)).
 
-The NGINX annotations, the commands to create the Secrets and the notes on upgrading from the sidecar chart are in the [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-gateway).
+The NGINX annotations, the commands to create the Secrets and the notes on upgrading from the sidecar chart are in the [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-context-api).
 
 For an independent deployment, use `deploy/helm/openviking-gateway`. It has its own Service on port 80, forwards to port 1935, and runs `openviking-gateway`. Its `config` value is the standalone `gateway.conf` object; the chart fixes `host`, `port` and `storage_path`.
 
-Until a release containing these features is published, set `image.tag` to a build that includes them; see the [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#standalone-openviking-gateway).
+Until a release containing these features is published, set `image.tag` to a build that includes them; see the [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#standalone-openviking-context-api).
 
 ```bash
 helm upgrade --install gateway ./deploy/helm/openviking-gateway \
@@ -186,40 +184,40 @@ If the gateway is only for you or your team, set `OPENVIKING_GATEWAY_MANAGEMENT_
 
 ## Routes {#routes}
 
-Every gateway URL is under `/gateway`, in both forms. An embedded server hands the whole `/gateway` prefix to the gateway and keeps every other path for itself:
+Every gateway URL is under `/context`, in both forms. An embedded server hands the whole `/context` prefix to the gateway and keeps every other path for itself:
 
 | Path prefix | Purpose |
 | --- | --- |
-| `/gateway/v1/` | Model APIs and the model list |
-| `/gateway/api/v3/` | Ark-compatible clients |
-| `/gateway/api/compatible/v1/` | Ark Anthropic-compatible clients |
-| `/gateway/uploads` | Tool uploads |
-| `/gateway/downloads` | Tool downloads |
-| `/gateway/admin/` | Management API (authenticated) |
+| `/context/v1/` | Model APIs and the model list |
+| `/context/api/v3/` | Ark-compatible clients |
+| `/context/api/compatible/v1/` | Ark Anthropic-compatible clients |
+| `/context/uploads` | Tool uploads |
+| `/context/downloads` | Tool downloads |
+| `/context/admin/` | Management API (authenticated) |
 
 Clients therefore use these base URLs, with `http://127.0.0.1:1933` replaced by your server's address. Per-client settings are in [Connect clients](../gateway/03-connect-clients.md#connect-clients).
 
 | Client | Base URL |
 | --- | --- |
-| Claude Code and Anthropic SDKs | `http://127.0.0.1:1933/gateway` |
-| OpenAI-compatible clients and SDKs, including Codex, OpenCode, pi and Open WebUI | `http://127.0.0.1:1933/gateway/v1` |
-| Volcano Engine Ark and BytePlus ModelArk SDKs | `http://127.0.0.1:1933/gateway/api/v3` |
+| Claude Code and Anthropic SDKs | `http://127.0.0.1:1933/context` |
+| OpenAI-compatible clients and SDKs, including Codex, OpenCode, pi and Open WebUI | `http://127.0.0.1:1933/context/v1` |
+| Volcano Engine Ark and BytePlus ModelArk SDKs | `http://127.0.0.1:1933/context/api/v3` |
 
-`/health` stays the server's own health check; an embedded gateway has no separate `/health`. A standalone gateway serves the same `/gateway` paths on its own port, plus two at the root:
+`/health` stays the server's own health check; an embedded gateway has no separate `/health`. A standalone gateway serves the same `/context` paths on its own port, plus two at the root:
 
 - `/` redirects to `/studio/`, where Studio has only the gateway and connection pages.
 - `/health` returns `service: "openviking-gateway"`, `auth_mode` and `openviking_url`, and also the caller's identity when the request carries a valid OpenViking credential.
 
 ### Public address {#public-address}
 
-The public address, `public_url`, is the address clients use to reach the server (or the standalone gateway), written without `/gateway`; the gateway appends `/gateway` itself. It is empty by default, and then an embedded gateway uses the server's public address (`OPENVIKING_PUBLIC_BASE_URL` or `server.public_base_url`). Set it for every shared deployment, and always when a reverse proxy is in front:
+The public address, `public_url`, is the address clients use to reach the server (or the standalone gateway), written without `/context`; the gateway appends `/context` itself. It is empty by default, and then an embedded gateway uses the server's public address (`OPENVIKING_PUBLIC_BASE_URL` or `server.public_base_url`). Set it for every shared deployment, and always when a reverse proxy is in front:
 
 - **Embedded**: set `gateway.public_url` in `ov.conf`, then restart the server.
 - **Standalone**: set `public_url` in `gateway.conf`, or `OPENVIKING_GATEWAY_PUBLIC_URL`, then restart the gateway.
 
 Two things are built from it:
 
-- **Studio's setup guides**: Anthropic clients use `<public_url>/gateway`, and OpenAI-style clients `<public_url>/gateway/v1`.
+- **Studio's setup guides**: Anthropic clients use `<public_url>/context`, and OpenAI-style clients `<public_url>/context/v1`.
 - **Upload and download links** for OpenViking tools, unless `mcp_file_links` is `direct`; see [Import files and skills](../gateway/04-openviking-tools.md#import-files-and-skills).
 
 With no public address at all, the guides use the scheme and host the request reached the server with. Behind a reverse proxy this can be an internal or `http://` address, and the **Connect** tab warns **Clients may not be able to reach this address**; for a loopback address such as `127.0.0.1`, it warns **Only the gateway's own machine can use this address**.
@@ -236,6 +234,8 @@ ov.example.com {
 }
 ```
 
+If your proxy routes by path instead of forwarding the whole site, make sure it forwards `/context` (upload and download links always point to `/context/...`). The deprecated `/gateway` prefix will be removed soon, so update existing clients to `/context` rather than relying on `/gateway`.
+
 Whatever proxy you use, it needs these settings:
 
 | Setting | Value | Why |
@@ -243,7 +243,7 @@ Whatever proxy you use, it needs these settings:
 | Response buffering | Off | Streamed output arrives in real time |
 | Request body size | At least 256 MiB | The gateway's own default limit for requests and uploads; long conversations send their full history ([Side effects](../gateway/05-long-conversations.md#side-effects)) |
 | Read timeout | At least 600 seconds | The gateway waits up to 600 seconds for a provider by default |
-| Logging of `/gateway/uploads` and `/gateway/downloads` | Leave out the query strings | They carry one-time tokens |
+| Logging of `/context/uploads` and `/context/downloads` | Leave out the query strings | They carry one-time tokens |
 
 For a standalone gateway, keep `keep_alive_seconds` (default 75) above the load balancer's backend idle timeout.
 
@@ -419,7 +419,7 @@ Without persistence, a Redis restart deletes all gateway management data: issued
 
 ## Monitoring and routine checks {#monitoring}
 
-The gateway exports no metrics such as Prometheus. By default, request logs are stored and available on Studio's [Overview and Requests](../gateway/10-overview-and-requests.md#overview) tabs, or through the management API's `/gateway/admin/overview` and `/gateway/admin/logs`.
+The gateway exports no metrics such as Prometheus. By default, request logs are stored and available on Studio's [Overview and Requests](../gateway/10-overview-and-requests.md#overview) tabs, or through the management API's `/context/admin/overview` and `/context/admin/logs`.
 
 Set `request_log_sink: "stdout"` in the gateway configuration, or `OPENVIKING_GATEWAY_REQUEST_LOG_SINK=stdout`, and restart to send new records only to stdout. Each model request, failed ones included, produces one JSON line, flushed immediately even when stdout is a pipe. Each record includes `time` (Unix seconds when written), `account` and `user_id` (`null` for a request that failed before its key was confirmed), and the existing request metrics at the top level, such as `kind`, `status`, `input_tokens` and `cached_tokens`. Credentials, prompts and replies are not included. The collector controls retention and access to these records; `log_retention_days` applies only to stored logs.
 
@@ -484,10 +484,10 @@ Set `snapshot_interval_seconds` (for example `60`) to have each gateway process 
 These steps apply when you move from the sidecar or standalone gateway of earlier releases to the embedded gateway. Steps 4 and 7 are detailed in the tables after the list.
 
 1. **Back up first.** Back up `storage_path` (both databases and `encryption.key`, if it is there). Stop the old gateway process or sidecar before you enable the embedded gateway.
-2. **Remove old fields.** Delete `host`, `port`, `workers`, `url`, `openviking_url`, `admin_token_env` and `encryption_key_env` from the `gateway` section of `ov.conf`. The server ignores them and logs a warning at startup, so an old `ov.conf` still starts, but clean them up; `openviking-server init` → **Update gateway** removes them for you. `capture_concurrency` and `capture_delivery_records` are ignored with the same warning, in `ov.conf` and in `gateway.conf`: the request that ends a turn saves it, and saving writes no records of its own; delete them too.
+2. **Remove old fields.** Delete `host`, `port`, `workers`, `url`, `openviking_url`, `admin_token_env` and `encryption_key_env` from the `gateway` section of `ov.conf`. The server ignores them and logs a warning at startup, so an old `ov.conf` still starts, but clean them up; `openviking-server init` → **Update Context API** removes them for you. `capture_concurrency` and `capture_delivery_records` are ignored with the same warning, in `ov.conf` and in `gateway.conf`: the request that ends a turn saves it, and saving writes no records of its own; delete them too.
 
    To keep running the gateway on its own instead, run `openviking-gateway init`, or move its settings to a separate `gateway.conf`, without the `gateway` wrapper and `enabled`. The standalone command no longer takes `--openviking-url`, `--host`, `--port`, `--workers` or `--storage-path`; set them in `gateway.conf` or as environment variables.
-3. **Fix the public address.** Point `public_url` at the server's public address, without `/gateway`, or remove it. The old quick start set it to `http://127.0.0.1:1935`, which the embedded gateway no longer listens on, so setup guides and upload links would point at nothing. When `public_url` points at another port, `openviking-server init` → **Update gateway** offers to clear it.
+3. **Fix the public address.** Point `public_url` at the server's public address, without `/gateway`, or remove it. The old quick start set it to `http://127.0.0.1:1935`, which the embedded gateway no longer listens on, so setup guides and upload links would point at nothing. When `public_url` points at another port, `openviking-server init` → **Update Context API** offers to clear it.
 4. **Update client addresses and deployment config.** Every gateway URL now lives under `/gateway`, so clients change both the port and the path, and the old paths are not served any more; see [New addresses](#new-addresses). Remove the old 1935 Service and Ingress routes, the Compose `gateway` service and profile, and the Helm sidecar settings `gateway.workers`, `gateway.port` and `gateway.resources`.
 5. **Let the first start convert stored data.** The v0.5 gateway encrypted its data with its own key. On the first start, the new gateway (embedded or standalone) decrypts it with that key and rewrites it under the current [encryption](#encryption) settings, or in plain text when encryption is off, so turn on OpenViking encryption before this start if you want the data to stay encrypted.
 
@@ -507,7 +507,7 @@ Replace `host` with your server's address:
 | Volcano Engine Ark and BytePlus ModelArk SDKs | The old gateway address | `http://host:1933/gateway/api/v3` |
 | Scripts that call the management API | `/api/v1/admin/gateway/...` | `/gateway/admin/...` |
 
-1935 is still the standalone default port, and a standalone gateway uses the same `/gateway` paths.
+1935 is still the standalone default port, and a standalone gateway uses the same `/gateway` paths. The prefix is now `/context` (such as `http://host:1933/context/v1` and `/context/admin/...`), and `/gateway` will be removed soon; switch to `/context`.
 
 ### How stored upstream addresses change {#upstream-address-rewrite}
 
@@ -523,6 +523,6 @@ New and edited upstreams follow the rules in [How the Base URL is joined](../gat
 
 ## Next steps {#next-steps}
 
-- [Manage OpenViking Gateway in Studio](../gateway/06-manage-in-studio.md): add upstreams, create context profiles and issue the first gateway keys.
+- [Manage OpenViking Context API in Studio](../gateway/06-manage-in-studio.md): add upstreams, create context profiles and issue the first gateway keys.
 - [Security and data](../gateway/11-security-and-data.md): review what the gateway stores, who can reach it, and how to back it up and delete data.
-- [Troubleshoot OpenViking Gateway](../gateway/12-troubleshooting.md): match a startup error, setup card or failed request to its fix.
+- [Troubleshoot OpenViking Context API](../gateway/12-troubleshooting.md): match a startup error, setup card or failed request to its fix.

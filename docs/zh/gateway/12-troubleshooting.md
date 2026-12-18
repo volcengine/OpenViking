@@ -1,8 +1,8 @@
 ---
-description: 根据现象、Studio 标签或错误码，找到 OpenViking 网关问题的原因和解决办法。
+description: 根据现象、Studio 标签或错误码，找到 OpenViking 上下文 API 问题的原因和解决办法。
 ---
 
-# OpenViking 网关排障
+# OpenViking 上下文 API 排障
 
 客户端报错、记忆没有补充或对话没有保存、Studio 标出异常时，都可以从这一页查起。先看三个地方：**概览**标签页上的 **OpenViking** 卡片、筛选为**异常**的**请求日志**标签页，以及 Server 日志（Docker Compose 部署用 `docker compose logs openviking`，独立网关看它自己的输出）。然后在下面的表格里找到对应现象；每一节都能单独阅读，并链接到相关设置。
 
@@ -48,11 +48,11 @@ Studio 无法为你加载网关时，会用一张设置卡片代替网关标签�
 
 | 卡片 | 处理 |
 | --- | --- |
-| **这台 OpenViking 没有开启网关**（404） | 运行 `openviking-server init` → **Update gateway**，或者在 `ov.conf` 中设置 `gateway.enabled: true` 后重启，见[在 Server 中启用](../guides/22-gateway-operations.md#enable-it-in-the-server)。使用 API 密钥的服务端上，root 也可以直接在卡片上点**开启网关**。账号管理员和普通用户看到的卡片只提示联系部署者开启网关。 |
+| **这台 OpenViking 没有开启网关**（404） | 运行 `openviking-server init` → **Update Context API**，或者在 `ov.conf` 中设置 `gateway.enabled: true` 后重启，见[在 Server 中启用](../guides/22-gateway-operations.md#enable-it-in-the-server)。使用 API 密钥的服务端上，root 也可以直接在卡片上点**开启网关**。账号管理员和普通用户看到的卡片只提示联系部署者开启网关。 |
 | **先连接 OpenViking**，或者 **OpenViking API 密钥无效**（401） | 点**打开连接设置**，填入当前的 OpenViking API 密钥。 |
 | **网关不支持 Trusted 模式**（`trusted_mode_unsupported`） | 把 Server 改为 `api_key` 认证。 |
 | **网关连不上 OpenViking**（`openviking_unreachable`） | 只出现在独立网关：检查 `openviking_url`（`gateway.conf` 或 `OPENVIKING_GATEWAY_OPENVIKING_URL`）和网络。 |
-| **无法加载 OpenViking 网关** | 其他各种失败。卡片会显示网关返回的提示；点**重试**，再根据提示到本页对应的小节排查。 |
+| **无法加载 OpenViking 上下文 API** | 其他各种失败。卡片会显示网关返回的提示；点**重试**，再根据提示到本页对应的小节排查。 |
 
 **上游**和**上下文配置**标签页只读不属于设置卡片：这是因为部署者设置了[网关管理密钥](../guides/22-gateway-operations.md#gateway-management-key)（`management_key_required`），而 账号管理员或 root 的 API 密钥并不能解锁编辑。点**输入网关管理密钥**，见[解锁编辑](06-manage-in-studio.md#unlock-editing)。服务端更换管理密钥后（`management_key_invalid`），Studio 会重新锁定；没人记得密钥时，见[忘记网关管理密钥](../guides/22-gateway-operations.md#lost-the-management-key)。
 
@@ -218,7 +218,7 @@ OpenViking 异常期间，请求照常发给模型，只是不带记忆，结束
 | 错误 | 处理 |
 | --- | --- |
 | "Set gateway.public_url for client uploads and downloads" | 把 `public_url` 设为客户端能访问的地址，或者把 `mcp_file_links` 设为 `direct`。 |
-| 上传或下载链接无法访问或返回 404 | 确认 `public_url` 不是旧的 `:1935` 地址，也没有以 `/gateway` 结尾，并且代理像其他路径一样转发 `/gateway/uploads` 和 `/gateway/downloads`。`mcp_file_links` 设为 `direct` 时，改查 Server 的 `OPENVIKING_PUBLIC_BASE_URL`。 |
+| 上传或下载链接无法访问或返回 404 | 确认 `public_url` 不是旧的 `:1935` 地址，也没有以 `/context` 或 `/gateway` 结尾，并且代理像其他路径一样转发 `/context/uploads` 和 `/context/downloads`。`mcp_file_links` 设为 `direct` 时，改查 Server 的 `OPENVIKING_PUBLIC_BASE_URL`。 |
 | 413 "Upload exceeds configured body limit" | 文件超过了 `max_body_bytes` 或代理的上限。 |
 | 502 "OpenViking upload is unavailable" 或 "OpenViking download is unavailable" | 网关连不上 OpenViking Server。 |
 | 模型没有导入工具 | OpenViking 服务没有提供该工具，上下文配置没有勾选，或者当前请求不能使用网关工具。检查工具清单和请求详情。 |

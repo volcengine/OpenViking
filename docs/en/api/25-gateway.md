@@ -1,8 +1,8 @@
-# OpenViking Gateway Management API
+# OpenViking Context API management
 
-The management API lets you check permissions, configure upstreams and context profiles, issue gateway keys, and read usage and logs. All paths start with `/gateway/admin/` and are served by the gateway itself: when the gateway runs inside OpenViking Server, use the server's port (1933 by default); when it runs standalone, use the gateway's own port (1935 by default). The examples set `SERVER_URL` to that address without any path, such as `http://127.0.0.1:1933`.
+The management API lets you check permissions, configure upstreams and context profiles, issue gateway keys, and read usage and logs. All paths start with `/context/admin/` and are served by the gateway itself: when the gateway runs inside OpenViking Server, use the server's port (1933 by default); when it runs standalone, use the gateway's own port (1935 by default). The examples set `SERVER_URL` to that address without any path, such as `http://127.0.0.1:1933`.
 
-Model clients do not call these endpoints. They use a gateway key on `/gateway/v1/*`, `/gateway/api/v3/*` or `/gateway/api/compatible/v1/*`; see [OpenViking Gateway](../gateway/03-connect-clients.md#connect-clients).
+Model clients do not call these endpoints. They use a gateway key on `/context/v1/*`, `/context/api/v3/*` or `/context/api/compatible/v1/*`; see [OpenViking Context API](../gateway/03-connect-clients.md#connect-clients).
 
 ## Credentials and account scope {#credentials-and-account-scope}
 
@@ -30,16 +30,16 @@ Read-only views of upstreams leave out the API key, header values and header nam
 
 | Method | Path | Returns |
 | --- | --- | --- |
-| GET | `/gateway/admin/access` | The caller's permissions: `managed`, `can_write_objects`, `can_import_vlm`, `can_issue_for_others`, `role`, `account_id`, `user_id`, `warnings` |
-| GET | `/gateway/admin/overview` | A summary of visible log records up to `request_log_limit` (default 10,000): usage, cache hits, recall, saving problems, OpenViking status, log retention and estimated cost. Optional `today_start`: the viewer's local midnight in epoch seconds; see [Cost estimates](#cost-estimates). |
-| GET | `/gateway/admin/logs` | A JSON array of the newest log records the caller can see, newest first; `limit` defaults to 200, range 1–1000. See [Log records](#log-records). |
-| GET | `/gateway/admin/guides` | The client address `base_url`, plus `public_url_configured`; `base_url` is `public_url` followed by `/gateway`, or the request's origin followed by `/gateway` when `public_url` is empty |
-| GET | `/gateway/admin/tools` | The OpenViking tools available to the caller, with names, descriptions and annotations, read with the caller's own OpenViking key (root: with the OpenViking key of a gateway key issued in this account, or the last catalog read, since OpenViking refuses root on `/mcp`) |
+| GET | `/context/admin/access` | The caller's permissions: `managed`, `can_write_objects`, `can_import_vlm`, `can_issue_for_others`, `role`, `account_id`, `user_id`, `warnings` |
+| GET | `/context/admin/overview` | A summary of visible log records up to `request_log_limit` (default 10,000): usage, cache hits, recall, saving problems, OpenViking status, log retention and estimated cost. Optional `today_start`: the viewer's local midnight in epoch seconds; see [Cost estimates](#cost-estimates). |
+| GET | `/context/admin/logs` | A JSON array of the newest log records the caller can see, newest first; `limit` defaults to 200, range 1–1000. See [Log records](#log-records). |
+| GET | `/context/admin/guides` | The client address `base_url`, plus `public_url_configured`; `base_url` is `public_url` followed by `/context`, or the request's origin followed by `/context` when `public_url` is empty |
+| GET | `/context/admin/tools` | The OpenViking tools available to the caller, with names, descriptions and annotations, read with the caller's own OpenViking key (root: with the OpenViking key of a gateway key issued in this account, or the last catalog read, since OpenViking refuses root on `/mcp`) |
 
 Studio decides which buttons to show from `/access` alone, and your own management tools should do the same. When a standalone gateway connects to the public OpenViking service without a management key, `warnings` includes `public_openviking_without_management_key`. It is only a warning and does not restrict anything.
 
 ```bash
-curl "$SERVER_URL/gateway/admin/access" \
+curl "$SERVER_URL/context/admin/access" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -187,17 +187,17 @@ With `snapshot_interval_seconds` above zero, each gateway process writes one JSO
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/gateway/admin/upstreams` | List upstreams |
-| GET | `/gateway/admin/upstreams/{identifier}` | Read one upstream |
-| PUT | `/gateway/admin/upstreams/{identifier}` | Create or replace an upstream |
-| DELETE | `/gateway/admin/upstreams/{identifier}` | Delete an upstream no key uses |
-| POST | `/gateway/admin/upstreams/{identifier}/test` | Test the upstream connection or a model |
-| POST | `/gateway/admin/upstreams/{identifier}/models` | Fetch model IDs from a saved upstream |
-| POST | `/gateway/admin/upstreams/import-vlm` | Import OpenViking's model settings |
-| GET | `/gateway/admin/policies` | List context profiles |
-| GET | `/gateway/admin/policies/{identifier}` | Read one context profile |
-| PUT | `/gateway/admin/policies/{identifier}` | Create or replace a context profile |
-| DELETE | `/gateway/admin/policies/{identifier}` | Delete a context profile no key uses |
+| GET | `/context/admin/upstreams` | List upstreams |
+| GET | `/context/admin/upstreams/{identifier}` | Read one upstream |
+| PUT | `/context/admin/upstreams/{identifier}` | Create or replace an upstream |
+| DELETE | `/context/admin/upstreams/{identifier}` | Delete an upstream no key uses |
+| POST | `/context/admin/upstreams/{identifier}/test` | Test the upstream connection or a model |
+| POST | `/context/admin/upstreams/{identifier}/models` | Fetch model IDs from a saved upstream |
+| POST | `/context/admin/upstreams/import-vlm` | Import OpenViking's model settings |
+| GET | `/context/admin/policies` | List context profiles |
+| GET | `/context/admin/policies/{identifier}` | Read one context profile |
+| PUT | `/context/admin/policies/{identifier}` | Create or replace a context profile |
+| DELETE | `/context/admin/policies/{identifier}` | Delete a context profile no key uses |
 
 The caller chooses the IDs. `PUT` takes the complete object, and unknown fields fail validation. When an upstream `PUT` omits `priority`, it preserves the stored value, or uses `0` for a new upstream. Sending `priority` explicitly changes it. This lets other edits preserve the [routing order](../gateway/07-upstreams.md#routing) set in Studio. The meaning, default and range of every field are in the [Configuration reference](../gateway/13-configuration.md#configuration-reference).
 
@@ -210,7 +210,7 @@ An upstream's `api_key` and `headers` are write-only:
 - The editable view returns `has_api_key` and `header_names`, never the values.
 
 ```bash
-curl -X PUT "$SERVER_URL/gateway/admin/upstreams/openai?account_id=team" \
+curl -X PUT "$SERVER_URL/context/admin/upstreams/openai?account_id=team" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY" \
   -H "Content-Type: application/json" \
   -d '{"name":"OpenAI","protocol":"chat","base_url":"https://api.openai.com/v1","api_key":"<provider-key>"}'
@@ -220,7 +220,7 @@ Deleting an object that gateway keys still use returns 409 `in_use` with `key_co
 
 ### Upstream tests {#upstream-tests}
 
-`POST /gateway/admin/upstreams/{identifier}/test` supports two modes. An empty `{}` body checks the connection with `GET /v1/models`. A `{"model":"<model-name>"}` body sends one small, non-streaming generation request with the stored credentials and headers. The model name is resolved through the upstream's aliases. Model requests use the configured Chat Completions, Responses or Anthropic Messages endpoint, including an exact endpoint URL when path appending is off. When gateway tools are allowed, they include the account's OpenViking tools filtered by the default context profile; a temporary tool-catalog failure falls back to a request without tools. The model test does not set a reasoning effort, so the model uses its default.
+`POST /context/admin/upstreams/{identifier}/test` supports two modes. An empty `{}` body checks the connection with `GET /v1/models`. A `{"model":"<model-name>"}` body sends one small, non-streaming generation request with the stored credentials and headers. The model name is resolved through the upstream's aliases. Model requests use the configured Chat Completions, Responses or Anthropic Messages endpoint, including an exact endpoint URL when path appending is off. When gateway tools are allowed, they include the account's OpenViking tools filtered by the default context profile; a temporary tool-catalog failure falls back to a request without tools. The model test does not set a reasoning effort, so the model uses its default.
 
 The response includes `{ok, kind, status, reason, url}`, where `kind` is `connection` or `model`. Failed tests also include the upstream HTTP response in `response`, with `http_version`, `status`, `reason`, `headers`, `body` and an optional `truncated` flag. The body is limited to 16 KiB; `status` is left out when no response arrived. The timeout is the smaller of the configured upstream timeout and 60 seconds. Running either test requires write access; model tests make a real provider request and may incur a small charge.
 
@@ -250,7 +250,7 @@ A connection test that returns `passed` confirms reachability and the stored cre
 
 ### Fetch upstream models {#fetch-upstream-models}
 
-`POST /gateway/admin/upstreams/{identifier}/models` requires write access and an existing upstream; no request body is needed. It uses the saved URL, credentials and headers to send one `GET /v1/models`, joined to the Base URL using the [usual path rules](../gateway/07-upstreams.md#base-url). For Chat Completions and Responses upstreams this appends `/models`; for Anthropic upstreams it appends `/v1/models`. Anthropic requests also add `limit=1000` and default `anthropic-version` to `2023-06-01` if the saved headers do not set it. Saved Base URL query values take precedence. The timeout is the smaller of the configured upstream timeout and 60 seconds. No pagination requests are made. For example, `https://api.openai.com/v1` becomes `https://api.openai.com/v1/models`, and the Anthropic Base URL `https://api.anthropic.com` becomes `https://api.anthropic.com/v1/models?limit=1000`.
+`POST /context/admin/upstreams/{identifier}/models` requires write access and an existing upstream; no request body is needed. It uses the saved URL, credentials and headers to send one `GET /v1/models`, joined to the Base URL using the [usual path rules](../gateway/07-upstreams.md#base-url). For Chat Completions and Responses upstreams this appends `/models`; for Anthropic upstreams it appends `/v1/models`. Anthropic requests also add `limit=1000` and default `anthropic-version` to `2023-06-01` if the saved headers do not set it. Saved Base URL query values take precedence. The timeout is the smaller of the configured upstream timeout and 60 seconds. No pagination requests are made. For example, `https://api.openai.com/v1` becomes `https://api.openai.com/v1/models`, and the Anthropic Base URL `https://api.anthropic.com` becomes `https://api.anthropic.com/v1/models?limit=1000`.
 
 The result contains `{ok, reason, url, kind: "models", models, status?, truncated?}`. `models` is a list of string IDs from `data[].id`, deduplicated in response order; entries without a string ID are ignored. `status` is the provider's HTTP status and is omitted when no response arrived. `url` keeps any `{api_key}` placeholder. Fetching does not change the stored upstream; save the selected IDs with `PUT` to apply them. Studio merges selections with the form's existing model names before saving.
 
@@ -271,7 +271,7 @@ Coding Plan approval does not block fetching model IDs, just as it does not bloc
 
 ### Import VLM settings {#import-vlm-settings}
 
-`POST /gateway/admin/upstreams/import-vlm` turns OpenViking Server's VLM credentials into upstreams in the selected account. It is available only in embedded deployments; a standalone gateway returns 404 `vlm_import_unavailable`.
+`POST /context/admin/upstreams/import-vlm` turns OpenViking Server's VLM credentials into upstreams in the selected account. It is available only in embedded deployments; a standalone gateway returns 404 `vlm_import_unavailable`.
 
 Each imported upstream gets the fixed ID `vlm-<credential id>`, so importing again does not create duplicates. A repeat import refreshes the fields that come from the server (`base_url`, `api_key`, `headers`, `protocol`, `vendor`, `coding_plan`, `append_endpoint_path`, `key_header`) and keeps every other field as it was edited in the gateway, including `name`, `enabled`, `priority`, `models`, `aliases`, `context_windows`, `allow_coding_plan`, `failover`, `prices` and `currency`. Upstreams whose path has a `coding` or `plan` segment are marked as Coding Plan and listed under `needs_confirmation` until `allow_coding_plan` is set.
 
@@ -294,13 +294,13 @@ Each imported upstream gets the fixed ID `vlm-<credential id>`, so importing aga
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/gateway/admin/keys` | List the keys the caller can see, without the secret |
-| GET | `/gateway/admin/keys/{identifier}` | Read one visible key |
-| POST | `/gateway/admin/keys` | Issue a key; `key` in the response is the only time the full secret is returned |
-| DELETE | `/gateway/admin/keys/{identifier}` | Revoke a key; user data is kept |
-| POST | `/gateway/admin/keys/{identifier}/capture/reset` | Save a conversation again, to a new OpenViking session |
-| DELETE | `/gateway/admin/users/{user_id}/data` | Admin or root: revoke all of the user's keys and delete their conversation state and logs |
-| DELETE | `/gateway/admin/account/data` | Root: delete all of the account's gateway objects, keys, conversation state and logs |
+| GET | `/context/admin/keys` | List the keys the caller can see, without the secret |
+| GET | `/context/admin/keys/{identifier}` | Read one visible key |
+| POST | `/context/admin/keys` | Issue a key; `key` in the response is the only time the full secret is returned |
+| DELETE | `/context/admin/keys/{identifier}` | Revoke a key; user data is kept |
+| POST | `/context/admin/keys/{identifier}/capture/reset` | Save a conversation again, to a new OpenViking session |
+| DELETE | `/context/admin/users/{user_id}/data` | Admin or root: revoke all of the user's keys and delete their conversation state and logs |
+| DELETE | `/context/admin/account/data` | Root: delete all of the account's gateway objects, keys, conversation state and logs |
 
 Request body for issuing a key:
 
@@ -322,7 +322,7 @@ The gateway needs the target user's OpenViking API key, because it searches and 
 - A root API key cannot be bound to a gateway key, except `default/default` in local dev.
 
 ```bash
-curl -X POST "$SERVER_URL/gateway/admin/keys?account_id=team" \
+curl -X POST "$SERVER_URL/context/admin/keys?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY" -H "Content-Type: application/json" \
   -d '{"name":"Alice laptop","user_id":"alice","policy_id":"default","upstream_ids":["openai"]}'
 ```
@@ -386,7 +386,7 @@ Other HTTP errors from OpenViking are reported as `openviking_http_<status>`. Th
 
 ### Model route errors {#model-route-errors}
 
-An error the gateway produces on a model route (`/gateway/v1/*`, `/gateway/api/v3/*`, `/gateway/api/compatible/v1/*`) has the body `{"reason": "...", "detail": "...", "request_id": "..."}`; `openviking_version_mismatch` adds `required_version`. A provider's own error is relayed unchanged, with its status and body. The request record carries the same reason in `error_reason`.
+An error the gateway produces on a model route (`/context/v1/*`, `/context/api/v3/*`, `/context/api/compatible/v1/*`) has the body `{"reason": "...", "detail": "...", "request_id": "..."}`; `openviking_version_mismatch` adds `required_version`. A provider's own error is relayed unchanged, with its status and body. The request record carries the same reason in `error_reason`.
 
 | Status | Reason | Origin | Meaning |
 | --- | --- | --- | --- |

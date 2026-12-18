@@ -1,6 +1,6 @@
 # 选择 Agent 接入方式
 
-OpenViking 可以作为多种 Agent 运行时的上下文后端（记忆、资源与技能）。接入有两条路：在 Agent 里装 OpenViking 插件，或者把客户端接到 [OpenViking 网关](../guides/15-gateway.md)，客户端里什么都不用装。按你的运行时挑选即可。
+OpenViking 可以作为多种 Agent 运行时的上下文后端（记忆、资源与技能）。接入有两条路：在 Agent 里装 OpenViking 插件，或者把客户端接到 [OpenViking 上下文 API](../guides/15-gateway.md)，客户端里什么都不用装。按你的运行时挑选即可。
 
 ## 该用哪个集成？
 
@@ -39,7 +39,7 @@ OpenViking 可以作为多种 Agent 运行时的上下文后端（记忆、资�
 | 你在用… | 选这个 |
 |---------|---------|
 | **想要一个直接在飞书、Slack 等群聊里干活的 Agent** | [OpenViking SuperAgent](../superagent/01-overview.md) — OpenViking 自己的团队 Agent，把你本机的 Claude Code、Codex 等接进聊天，记忆统一存进 OpenViking，不用自己接插件 |
-| **聊天客户端 / SDK 与 API 应用 / 任何能填 Base URL 的客户端** | [OpenViking 网关](../guides/15-gateway.md) — 客户端里不用装任何东西，由网关召回上下文、保存对话、压缩长对话 |
+| **聊天客户端 / SDK 与 API 应用 / 任何能填 Base URL 的客户端** | [OpenViking 上下文 API](../guides/15-gateway.md) — 客户端里不用装任何东西，由网关召回上下文、保存对话、压缩长对话 |
 | **Manus / Claude Desktop / ChatGPT / 其他 MCP 客户端** | [MCP 客户端](./06-mcp-clients.md) — 直接对接内置 `/mcp` 端点，由模型自己调用工具 |
 | **任意支持 Agent Plugins 1.0 的客户端** | [Agent Plugins 1.0 插件包](./15-agent-plugins.md) — 一个可移植的包：OpenViking MCP 工具与 skill |
 | **多个本地开发 Agent / 希望使用桌面界面** | [OpenViking Desktop](./14-openviking-desktop.md) — 统一工作台、可视化 Agent 接入、会话召回追踪与本地资产同步 |

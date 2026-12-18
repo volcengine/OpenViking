@@ -7,6 +7,11 @@ OpenViking 的所有重要变更都将记录在此文件中。
 
 ## 未发布
 
+- **OpenViking 网关更名为 OpenViking 上下文 API（新增 `/context` 前缀，按路径分流的反向代理需升级配置）**：
+  - OpenViking 网关正式更名为 **OpenViking 上下文 API**（`OpenViking Context API`），并去掉 Beta 标记。所有代码、配置、命令和凭证标识符（`openviking-gateway`、`ov.conf` 中的 `gateway` 段、`OPENVIKING_GATEWAY_*`、`ovgw_` 与 `ovgm_` 密钥、文档路径及 `/studio/admin/gateway` 路由）均保持不变。
+  - 主地址前缀改为 `/context`（`/context/v1`、`/context/api/v3`、`/context/uploads`、`/context/downloads`、`/context/admin/...`），服务端生成的接入指引地址及工具上传、下载链接均改为 `/context`。旧前缀 `/gateway` 已弃用并将在不久后删除，请尽快迁移至 `/context`。
+  - 转发全部路径的反向代理无需修改；若反向代理此前只配置了转发 `/gateway`，升级时必须转发 `/context`（工具上传和下载链接固定指向 `/context/...`），并尽快将已有客户端从 `/gateway` 切换至 `/context`。
+  - 安装向导（`openviking-server init`、`openviking-gateway init`）与 Studio 导航栏、页面标题同步更新为 **OpenViking 上下文 API** / **上下文 API**（`OpenViking Context API` / `Context API`），包括向导中的 `Enable OpenViking Context API on the same port?` 提示和 `Update Context API` 菜单项。
 - **LangGraph Store 发现错误**：非语义 `search()` 和 `list_namespaces()` 现在会传播
   后端文件列表查询失败，包括权限和服务不可用错误。明确不存在的命名空间根路径仍返回空结果。
 - **移除旧会话迁移（不兼容变更）**：删除旧迁移实现、`ov admin migrate`（含 `--cleanup`）
