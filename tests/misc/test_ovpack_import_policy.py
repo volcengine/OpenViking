@@ -37,7 +37,6 @@ from openviking.storage.ovpack.operations import (
 from openviking.system_assets import SYSTEM_ASSETS_DIR
 from openviking_cli.exceptions import (
     InvalidArgumentError,
-    NotFoundError,
     PermissionDeniedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
@@ -47,49 +46,7 @@ from tests.storage.test_transfer_merge_binding import indexed_fs as indexed_fs
 from tests.utils.ovpack import build_ovpack_bytes
 from tests.utils.ovpack import manifest_for_files as _manifest_for_files
 from tests.utils.ovpack import set_manifest_index as _set_manifest_index
-
-
-class FakeVikingFS:
-    def __init__(self, existing_roots: set[str] | None = None) -> None:
-        self.written_files: list[str] = []
-        self.created_dirs: list[str] = []
-        self.tree_calls: list[str] = []
-        self.write_contexts: list[RequestContext] = []
-        self.existing_roots = existing_roots or set()
-        self._ensure_destination_access = AsyncMock(
-            side_effect=lambda uri, ctx: uri in self.existing_roots
-        )
-        self.removed_roots: list[str] = []
-
-    async def stat_raw(self, uri: str, ctx=None):
-        del ctx
-        return {"uri": uri, "isDir": True}
-
-    async def mkdir(self, uri: str, exist_ok: bool = False, ctx=None, lease_ref=None):
-        self.created_dirs.append(uri)
-
-    async def ls(self, uri: str, ctx=None):
-        if uri in self.existing_roots:
-            return []
-        raise NotFoundError(uri, "file")
-
-    async def rm(self, uri: str, recursive: bool = False, ctx=None):
-        assert recursive is True
-        self.removed_roots.append(uri)
-
-    async def write_file_bytes(self, uri: str, data: bytes, ctx=None, lease_ref=None):
-        self.written_files.append(uri)
-        self.write_contexts.append(ctx)
-
-    async def tree(self, uri: str, node_limit=None, level_limit=None, ctx=None):
-        self.tree_calls.append(uri)
-        return []
-
-    async def exists(self, uri: str, ctx=None):
-        return False
-
-    async def read_file(self, uri: str, ctx=None):
-        raise FileNotFoundError(uri)
+from tests.utils.ovpack_fakes import FakeVikingFS, fresh_restore_target
 
 
 class FakeExportVikingFS:
@@ -789,18 +746,9 @@ async def test_backup_restore_contract(
         capture_vectorization,
     )
 
-    fake_fs = FakeVikingFS()
-    bundle_restore_fs = FakeVikingFS()
-    failed_fs = FakeVikingFS()
-    for fs in (fake_fs, bundle_restore_fs, failed_fs):
-        fs.stat_raw = AsyncMock(side_effect=FileNotFoundError())
-        fs._uri_to_path = lambda uri, ctx: "/" + uri.removeprefix("viking://")
-        fs._pathlock_fs_ctx = Mock(return_value={})
-        fs._async_agfs = SimpleNamespace(
-            stat=AsyncMock(side_effect=FileNotFoundError()),
-            pathlock_acquire_batch=AsyncMock(return_value={"test-lease": True}),
-            pathlock_release=AsyncMock(),
-        )
+    fake_fs = fresh_restore_target()
+    bundle_restore_fs = fresh_restore_target()
+    failed_fs = fresh_restore_target()
     fake_fs.ls = AsyncMock(return_value=[])
     fake_fs.rm = AsyncMock()
     target_mounts = LiveContextMountStore(tmp_path / "target-mounts.db")
@@ -1672,9 +1620,8 @@ async def test_account_backup_includes_restricted_originals_without_crossing_acc
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("multipart", [False, True])
 async def test_account_restore_overwrites_original_beneath_existing_restricted_root(
-    indexed_fs, tmp_path, monkeypatch, multipart
+    indexed_fs, tmp_path, monkeypatch
 ):
     fs, admin, reader, outsider, original = await _restricted_pack_source(indexed_fs)
     archive = tmp_path / "account.ovpack"
@@ -1708,6 +1655,17 @@ async def test_account_restore_overwrites_original_beneath_existing_restricted_r
         "viking://resources",
         "viking://agent",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
+async def test_account_backup_and_restore_restricted_acl(
+    indexed_fs, tmp_path, monkeypatch, multipart
+):
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations._enqueue_direct_vectorization", AsyncMock()
+    )
+    fs, admin, reader, outsider, original = await _restricted_pack_source(indexed_fs)
     _, backend = indexed_fs
     root = "viking://resources/repo"
     acl_archive = tmp_path / ("acl-bundle" if multipart else "acl.ovpack")
@@ -1750,12 +1708,6 @@ async def test_account_restore_overwrites_original_beneath_existing_restricted_r
     }
     assert saved["resources/repo/nested/guide.md"] == {"mode": "inherit", "entries": []}
     restore = pack.restore_ovpack_bundle if multipart else pack.restore_ovpack
-    subtree = tmp_path / "subtree.ovpack"
-    await pack.export_ovpack(root, str(subtree), ctx=admin)
-    with zipfile.ZipFile(subtree) as zf:
-        exported = json.loads(zf.read("repo/_ovpack/manifest.json"))
-        assert "acl" not in exported
-        assert all("acl" not in entry for entry in exported["entries"])
     await fs.set_acl(root, entries=[], acl_mode=AclMode.NONE, ctx=admin)
     before_acl = await backend.acl_manager.resolve(root, admin)
     backend.acl_manager.set_principal_directory(
@@ -1772,14 +1724,35 @@ async def test_account_restore_overwrites_original_beneath_existing_restricted_r
     with pytest.raises(PermissionDeniedError):
         await fs.read_file_bytes(original, ctx=outsider)
     assert (await backend.acl_manager.resolve(original, admin)).mode == AclMode.INHERIT
-    await backend.upsert(
-        {"id": original, "uri": original, "account_id": "acct", "level": 2, "vector": [0.1] * 4},
-        ctx=admin,
+
+
+@pytest.mark.asyncio
+async def test_restricted_subtree_export_omits_acl(indexed_fs, tmp_path):
+    fs, admin, _, _, _ = await _restricted_pack_source(indexed_fs)
+    _, backend = indexed_fs
+    subtree = tmp_path / "subtree.ovpack"
+    await PackService(fs, vector_store=backend).export_ovpack(
+        "viking://resources/repo", str(subtree), ctx=admin
     )
+    with zipfile.ZipFile(subtree) as zf:
+        exported = json.loads(zf.read("repo/_ovpack/manifest.json"))
+        assert "acl" not in exported
+        assert all("acl" not in entry for entry in exported["entries"])
+
+
+@pytest.mark.asyncio
+async def test_restricted_subtree_import_write_failure_and_retry(indexed_fs, tmp_path, monkeypatch):
+    fs, admin, _, outsider, original = await _restricted_pack_source(indexed_fs)
+    _, backend = indexed_fs
+    root = "viking://resources/repo"
+    assert (await backend.acl_manager.resolve(original, admin)).mode == AclMode.INHERIT
     scan_kw = {"recursive": True, "include_full_records": True}
     pkg = tmp_path / "repo.ovpack"
     _write_ovpack_with_manifest(pkg, "repo", {"nested/guide.md": "new", "z_extra.md": "extra"})
-    enqueue.reset_mock()
+    enqueue = AsyncMock()
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations._enqueue_direct_vectorization", enqueue
+    )
     write = fs.write_file_bytes
 
     async def fail_write(uri, data, **kwargs):
