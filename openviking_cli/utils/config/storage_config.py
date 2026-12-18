@@ -148,6 +148,19 @@ class StorageConfig(BaseModel):
         default_factory=dict, description="Additional storage-specific parameters"
     )
 
+    @model_validator(mode="before")
+    @classmethod
+    def warn_legacy_store_configs(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("meta_store") is None:
+            legacy = [f"storage.{name}" for name in _DOMAIN_STORES if name in data]
+            if legacy:
+                logger.error(
+                    "legacy metadata store configuration (%s) is deprecated and will be "
+                    "removed in the next version; use storage.meta_store instead",
+                    ", ".join(legacy),
+                )
+        return data
+
     @model_validator(mode="after")
     def resolve_paths(self):
         """Normalize storage paths and map legacy transaction settings into native pathlock config."""
@@ -214,24 +227,24 @@ class StorageConfig(BaseModel):
         provider = self.meta_store.provider if self.meta_store else self.task_store.provider
         if self.meta_store is None and "provider" not in self.task_store.model_fields_set:
             provider = "file" if FileTaskWorkStore.has_task_store(agfs) else "sqlite"
+        params = (
+            self.meta_store.store_params("task", self.workspace)
+            if self.meta_store and provider != "file"
+            else dict(self.task_store.params)
+        )
 
         store: TaskWorkStore
         if provider == "mysql":
             from openviking.service.task.store_mysql import MySQLTaskWorkStore
 
-            store = MySQLTaskWorkStore(params=self.task_store.params, service_name=service_name)
+            store = MySQLTaskWorkStore(params=params, service_name=service_name)
         elif provider == "postgres":
             from openviking.service.task.store_postgres import PostgresTaskWorkStore
 
-            store = PostgresTaskWorkStore(params=self.task_store.params, service_name=service_name)
+            store = PostgresTaskWorkStore(params=params, service_name=service_name)
         elif provider == "sqlite":
             from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 
-            params = (
-                self.meta_store.sqlite_store_params("task", self.workspace)
-                if self.meta_store
-                else dict(self.task_store.params)
-            )
             params.setdefault("path", str(Path(self.workspace) / "task_store" / "tasks.db"))
             store = SQLiteTaskWorkStore(params=params, service_name=service_name)
         else:
@@ -243,22 +256,22 @@ class StorageConfig(BaseModel):
         if self.meta_store is not None and self.meta_store.provider == "http":
             return self._build_task_service(self.meta_store).watches
         provider = self.meta_store.provider if self.meta_store else self.watch_store.provider
+        params = (
+            self.meta_store.store_params("watch", self.workspace)
+            if self.meta_store and provider != "file"
+            else dict(self.watch_store.params)
+        )
         if provider == "postgres":
             from openviking.resource.watch_store_postgres import PostgresWatchStore
 
-            return PostgresWatchStore(service_name=service_name, params=self.watch_store.params)
+            return PostgresWatchStore(service_name=service_name, params=params)
         if provider == "mysql":
             from openviking.resource.watch_store_mysql import MySQLWatchStore
 
-            return MySQLWatchStore(service_name=service_name, params=self.watch_store.params)
+            return MySQLWatchStore(service_name=service_name, params=params)
         if provider == "sqlite":
             from openviking.resource.watch_store_sqlite import SQLiteWatchStore
 
-            params = (
-                self.meta_store.sqlite_store_params("watch", self.workspace)
-                if self.meta_store
-                else dict(self.watch_store.params)
-            )
             if params.get("path") is None:
                 params["path"] = str(Path(self.workspace) / "_system" / "watch" / "watch.db")
             return SQLiteWatchStore(service_name=service_name, params=params)
@@ -276,7 +289,7 @@ class StorageConfig(BaseModel):
         if provider == "file":
             return None
         params = (
-            self.meta_store.sqlite_store_params("compile", self.workspace)
+            self.meta_store.store_params("compile", self.workspace)
             if self.meta_store
             else dict(self.compile_store.params)
         )

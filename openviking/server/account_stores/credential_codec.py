@@ -12,6 +12,9 @@ import hashlib
 import hmac
 import secrets
 
+from argon2 import extract_parameters
+from argon2.exceptions import InvalidHashError
+from argon2.low_level import Type
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -27,6 +30,37 @@ ENCRYPTED_CREDENTIAL_PREFIX = "aesgcm:v1:"
 def credential_digest(api_key: str) -> str:
     """Legacy digest, also the input to the keyed lookup digest."""
     return hashlib.sha256(api_key.encode()).hexdigest()
+
+
+def legacy_credential_lookup(account_id: str, user_id: str) -> str:
+    """Locate one legacy credential by owner; this digest never authenticates it."""
+    return hashlib.sha256(
+        f"openviking:legacy-account-credential:v1\0{account_id}\0{user_id}".encode()
+    ).hexdigest()
+
+
+def validate_legacy_argon2(material: str) -> None:
+    """Accept File Argon2id material within a bounded verification budget."""
+    try:
+        if len(material) > 512:
+            raise ValueError
+        parameters = extract_parameters(material)
+        salt, digest = (
+            base64.b64decode(value + "=" * (-len(value) % 4), validate=True)
+            for value in material.split("$")[-2:]
+        )
+        if (
+            parameters.type != Type.ID
+            or parameters.version != 19
+            or not 1 <= parameters.time_cost <= 3
+            or not 1 <= parameters.parallelism <= 4
+            or not 8 * parameters.parallelism <= parameters.memory_cost <= 65536
+            or not 8 <= len(salt) <= 64
+            or not 16 <= len(digest) <= 64
+        ):
+            raise ValueError
+    except (InvalidHashError, ValueError, UnicodeError):
+        raise InvalidArgumentError("Invalid or unsupported legacy Argon2 credential") from None
 
 
 class AccountCredentialCodec:

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Prints the generated tables of docs/<lang>/agent-integrations/16-capability-reference.md
+// Prints the generated tables of docs/<lang>/agents/plugin-development.md
 // from the host modules and their hook manifests, so neither is typed by hand:
 //
 //   node host-table.mjs --lang en|zh            the host events table   (<!-- host-table:start/end -->)

@@ -1208,13 +1208,31 @@ class ReindexExecutor:
             delete_actions = tuple(
                 action for action in direct_actions.values() if action.action.value == "delete"
             )
+            update_field_actions = tuple(
+                action
+                for action in direct_actions.values()
+                if action.action.value == "update_fields"
+            )
             enqueue_actions = tuple(
-                action for action in direct_actions.values() if action.action.value != "delete"
+                action
+                for action in direct_actions.values()
+                if action.action.value not in {"delete", "update_fields"}
             )
             if delete_actions:
                 run.counters.deleted_records += await service.vikingdb_manager.strict_delete(
                     [action.record_id for action in delete_actions],
                     ctx=owner_ctx,
+                )
+            if update_field_actions:
+                run.counters.rebuilt_records += len(
+                    await service.vikingdb_manager.apply_update_fields(
+                        [
+                            (str(action.record_id), action.field_patch)
+                            for action in update_field_actions
+                            if action.field_patch is not None
+                        ],
+                        ctx=owner_ctx,
+                    )
                 )
             if enqueue_actions:
                 processor = getattr(service, "_resource_processor", None)
