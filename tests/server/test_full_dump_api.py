@@ -167,9 +167,12 @@ async def test_full_backup_task_download_and_trusted_isolation(full_runtime, mon
         (Path(directory) / MANIFEST).write_text(
             json.dumps(
                 {
+                    "kind": "openviking.full-dump",
+                    "version": 2,
+                    "accounts": [],
                     "files": {
                         PART: {"size": len(CONTENT), "sha256": hashlib.sha256(CONTENT).hexdigest()}
-                    }
+                    },
                 }
             )
         )
@@ -225,11 +228,51 @@ class InterruptedRestore(BaseException):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "version", "message"),
+    [
+        ("openviking.full-dump", 1, "Unsupported full dump version"),
+        ("wrong-kind", 2, "Invalid full dump manifest"),
+    ],
+)
+async def test_full_restore_rejects_invalid_manifest_before_queueing(
+    full_runtime, kind, version, message
+):
+    full_runtime.handler.full_dump_factory = lambda: SimpleNamespace()
+    manifest = {"kind": kind, "version": version, "accounts": [], "files": {PART: {"size": 1}}}
+    async with pack_client() as client:
+        upload = await client.post(
+            "/api/v1/admin/full-restore/upload",
+            files={"file": (MANIFEST, json.dumps(manifest))},
+        )
+        assert upload.status_code == 200, upload.text
+        response = await client.post(
+            "/api/v1/admin/full-restore",
+            json={
+                "manifest_temp_file_id": upload.json()["result"]["temp_file_id"],
+                "part_temp_file_ids": ["unavailable-part"],
+            },
+        )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_ARGUMENT"
+    assert message in error["message"]
+    assert not full_runtime.queued
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("interrupted", [False, True])
 async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupted):
     handler, tracker, queued = full_runtime.handler, full_runtime.tracker, full_runtime.queued
     expected = {
-        MANIFEST: json.dumps({"files": {PART: {"size": len(CONTENT)}}}).encode(),
+        MANIFEST: json.dumps(
+            {
+                "kind": "openviking.full-dump",
+                "version": 2,
+                "accounts": [],
+                "files": {PART: {"size": len(CONTENT)}},
+            }
+        ).encode(),
         PART: CONTENT,
     }
     sources = []

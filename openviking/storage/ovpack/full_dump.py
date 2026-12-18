@@ -66,8 +66,28 @@ def _read_json(path):
         raise InvalidArgumentError(f"Invalid full dump JSON: {Path(path).name}") from exc
 
 
+def read_full_dump_manifest(path):
+    """Validate the manifest header before resolving any data bundles."""
+    manifest = _read_json(path)
+    if (
+        not isinstance(manifest, dict)
+        or set(manifest) != {"kind", "version", "accounts", "files"}
+        or manifest["kind"] != _KIND
+        or not isinstance(manifest["accounts"], list)
+    ):
+        raise InvalidArgumentError("Invalid full dump manifest")
+    if type(manifest["version"]) is not int or manifest["version"] != _VERSION:
+        raise InvalidArgumentError(
+            f"Unsupported full dump version; this OpenViking requires version {_VERSION}"
+        )
+    return manifest
+
+
 def _write_json(path, value):
-    Path(path).write_text(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2))
+    Path(path).write_text(
+        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+        encoding="utf-8",
+    )
 
 
 def _inventory(root):
@@ -284,18 +304,7 @@ class FullDump:
                 raise InvalidArgumentError("Missing or unsafe full dump file")
             return path
 
-        manifest = await _disk(_read_json, manifest_path)
-        if (
-            not isinstance(manifest, dict)
-            or set(manifest) != {"kind", "version", "accounts", "files"}
-            or manifest["kind"] != _KIND
-            or not isinstance(manifest["accounts"], list)
-        ):
-            raise InvalidArgumentError("Invalid full dump manifest")
-        if type(manifest["version"]) is not int or manifest["version"] != _VERSION:
-            raise InvalidArgumentError(
-                f"Unsupported full dump version; this OpenViking requires version {_VERSION}"
-            )
+        manifest = await _disk(read_full_dump_manifest, manifest_path)
         inventory = manifest["files"]
         if file_paths is not None and (
             not isinstance(inventory, dict) or file_paths.keys() != inventory.keys()

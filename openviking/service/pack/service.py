@@ -370,7 +370,7 @@ class PackService:
         maintenance_ctx = self._account_maintenance_ctx(ctx)
         return await self._restore_archive(
             local_restore_ovpack,
-            self._viking_fs,
+            self._ensure_initialized(),
             file_path,
             use_mounts=restore_live_context,
             ctx=maintenance_ctx,
@@ -399,7 +399,7 @@ class PackService:
         maintenance_ctx = self._account_maintenance_ctx(ctx)
         return await self._restore_archive(
             local_restore_ovpack_bundle,
-            self._viking_fs,
+            self._ensure_initialized(),
             manifest_path,
             use_mounts=restore_live_context,
             ctx=maintenance_ctx,

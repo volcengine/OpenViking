@@ -32,7 +32,8 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 | POST | `/api/v1/admin/full-restore` | JSON `{"wait":false,"manifest_temp_file_id":"shared_…","part_temp_file_ids":["shared_…",…]}` |
 
 全量恢复以 `full-dump.json` 为清单，其余上传 ID 按文件相对路径的 ASCII 升序排列；
-服务端根据清单确定路径并检查文件数量。两种恢复均须先上传全部文件再提交。
+服务端在入队前校验清单类型和版本，并根据清单确定路径和检查文件数量。
+两种恢复均须先上传全部文件再提交。
 全量恢复拒绝显式 `wait=true`、`on_conflict` 和 `vector_mode`；省略这些字段或设置 `wait=false`。
 
 全量恢复的全部输入须经 `/api/v1/admin/full-restore/upload` 上传。
@@ -53,7 +54,8 @@ ROOT 身份；修改数据前会校验完整清单、文件校验和及账号数
 `pack.full_dump_max_bytes` 和 `pack.full_dump_max_files` 配置正数上限；
 省略或设为 `null` 表示不限，文件数量也没有固定的配置上限。
 单个文件默认上限仍为 512 MiB（`temp_upload.shared_max_size_bytes`），
-`full-dump.json` 默认上限仍为 32 MiB（`pack.full_dump_manifest_max_bytes`）。
+`full-dump.json` 以紧凑 JSON 写出，默认上限为 32 MiB（`pack.full_dump_manifest_max_bytes`）。
+账号和用户规模较大时，可调高该上限。
 实际存储或处理失败仍会使任务失败。
 `max_part_size` 是内部 OVPack 分片的目标大小。如果实际产物有单件超过上传上限，
 备份任务会失败且不发布产物。服务端需要预留整份归档的暂存空间。全量恢复目前仅支持

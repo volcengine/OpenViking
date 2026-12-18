@@ -36,8 +36,9 @@ are rejected with HTTP 400.
 | POST | `/api/v1/admin/full-restore` | JSON `{"wait":false,"manifest_temp_file_id":"shared_…","part_temp_file_ids":["shared_…",…]}` |
 
 For full restore, upload `full-dump.json` as the manifest and order all other
-upload IDs by their relative paths in ascending ASCII order. The server derives
-the paths from the manifest and checks the part count. All uploads must finish
+upload IDs by their relative paths in ascending ASCII order. Before queueing,
+the server checks the manifest kind and version, derives the paths, and checks
+the part count. All uploads must finish
 before submitting either account or full restore. Full restore rejects explicit
 `wait=true`, `on_conflict` and `vector_mode`; omit these fields or use `wait=false`.
 
@@ -66,7 +67,9 @@ By default, full dumps have no total-size or file-count limit. Administrators
 can set positive `pack.full_dump_max_bytes` and `pack.full_dump_max_files` limits;
 omitted or `null` values mean unlimited, with no fixed file-count ceiling.
 The default limits remain 512 MiB per file (`temp_upload.shared_max_size_bytes`)
-and 32 MiB for `full-dump.json` (`pack.full_dump_manifest_max_bytes`).
+and 32 MiB for the compact JSON manifest `full-dump.json`
+(`pack.full_dump_manifest_max_bytes`). Raise the manifest limit if needed for
+deployments with many accounts or users.
 Storage and processing failures still fail the task. `max_part_size` is a target for inner
 OVPack parts. A file that exceeds the upload limit causes the backup task to
 fail before it publishes any files. Allow server disk space to stage the dump.
