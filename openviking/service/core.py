@@ -30,7 +30,6 @@ from openviking.service.compile.targets import CompileLifecycle, CompileStateSto
 from openviking.service.debug.service import DebugService
 from openviking.service.external_task.service import ExternalTaskService, set_external_task_service
 from openviking.service.filesystem.directory_expire.processor import DirectoryTaskProcessor
-from openviking.service.filesystem.directory_expire.service import DirectoryTaskService
 from openviking.service.filesystem.service import FSService
 from openviking.service.mcp.service import MCPService
 from openviking.service.pack.service import PackService
@@ -176,7 +175,6 @@ class OpenVikingService:
         self._rule_service = RuleService()
         self._session_service = SessionService()
         self._debug_service = DebugService()
-        self._directory_task_service = DirectoryTaskService()
         self._agent_evolution_service = AgentEvolutionService()
         self._external_task_service = ExternalTaskService(
             credential_encryptor=build_credential_encryptor(config.encryption)
@@ -566,11 +564,6 @@ class OpenVikingService:
         return self._debug_service
 
     @property
-    def directory_task(self) -> DirectoryTaskService:
-        """Get the directory maintenance task service."""
-        return self._directory_task_service
-
-    @property
     def agent_evolution(self) -> AgentEvolutionService:
         """Get Agent Evolution query service."""
         return self._agent_evolution_service
@@ -791,6 +784,7 @@ class OpenVikingService:
             semantic_processor=self._queue_manager.semantic_processor
             if self._queue_manager
             else None,
+            sessions=self._session_service,
         )
         self._pack_service.set_dependencies(
             viking_fs=self._viking_fs,
@@ -816,12 +810,6 @@ class OpenVikingService:
             vlm_resolver=self._vlm_resolver,
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
-        )
-        self._directory_task_service.set_dependencies(
-            viking_fs=self._viking_fs,
-            fs=self._fs_service,
-            sessions=self._session_service,
-            queue_manager=self._queue_manager,
         )
         self._resource_memory_link_service.set_dependencies(
             vikingdb=self._vikingdb_manager,
@@ -906,7 +894,7 @@ class OpenVikingService:
         if self._queue_manager:
             self._queue_manager.get_queue(
                 self._queue_manager.DIRECTORY_TASK,
-                dequeue_handler=DirectoryTaskProcessor(self._directory_task_service),
+                dequeue_handler=DirectoryTaskProcessor(self._fs_service),
                 allow_create=True,
             )
             self._queue_manager.get_queue(self._queue_manager.DATA_CLEANUP, allow_create=True)

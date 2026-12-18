@@ -78,7 +78,7 @@ async def emit_task(
 ):
     """Create a durable directory maintenance task for the current caller."""
 
-    task = await get_service().directory_task.emit(
+    task = await get_service().fs.emit_directory_expire(
         _ctx,
         scope=body.scope,
         older_than=body.older_than,

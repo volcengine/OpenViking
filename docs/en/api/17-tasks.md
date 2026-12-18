@@ -219,8 +219,9 @@ On completion, `result.scopes.<scope>` reports `scanned`, `deleted`, `skipped`, 
 
 **Code Entries:**
 - `openviking/server/routers/tasks.py:emit_task()` - HTTP route
-- `openviking/service/filesystem/directory_expire/service.py:DirectoryTaskService.emit()` - task creation and enqueue
-- `openviking/service/filesystem/directory_expire/processor.py:DirectoryTaskProcessor.on_dequeue()` - queue execution
+- `openviking/service/filesystem/service.py:FSService.emit_directory_expire()` - task creation and enqueue
+- `openviking/service/filesystem/service.py:FSService.execute_directory_expire()` - cleanup execution
+- `openviking/service/filesystem/directory_expire/processor.py:DirectoryTaskProcessor.on_dequeue()` - queue consumption and result reporting
 - `crates/ov_cli/src/commands/task.rs:emit_directory_expire()` - CLI implementation
 
 #### 2. Interface and Parameter Description

@@ -17,12 +17,12 @@ from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
 
 if TYPE_CHECKING:
-    from openviking.service.filesystem.directory_expire.service import DirectoryTaskService
+    from openviking.service.filesystem.service import FSService
 
 
 class DirectoryTaskProcessor(DequeueHandlerBase):
-    def __init__(self, service: "DirectoryTaskService") -> None:
-        self._service = service
+    def __init__(self, fs: "FSService") -> None:
+        self._fs = fs
 
     @staticmethod
     def _parse_message(data: dict[str, Any]) -> DirectoryTaskMessage:
@@ -44,7 +44,7 @@ class DirectoryTaskProcessor(DequeueHandlerBase):
         tracker = get_task_tracker()
         with bind_task_context_from_message(data):
             try:
-                result = await self._service.execute(message)
+                result = await self._fs.execute_directory_expire(message)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:

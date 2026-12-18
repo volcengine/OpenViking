@@ -216,8 +216,9 @@ ov task status uuid-xxx
 
 **代码入口**：
 - `openviking/server/routers/tasks.py:emit_task()` - HTTP 路由
-- `openviking/service/filesystem/directory_expire/service.py:DirectoryTaskService.emit()` - 任务创建与入队
-- `openviking/service/filesystem/directory_expire/processor.py:DirectoryTaskProcessor.on_dequeue()` - 队列执行
+- `openviking/service/filesystem/service.py:FSService.emit_directory_expire()` - 任务创建与入队
+- `openviking/service/filesystem/service.py:FSService.execute_directory_expire()` - 清理执行
+- `openviking/service/filesystem/directory_expire/processor.py:DirectoryTaskProcessor.on_dequeue()` - 队列消费与结果上报
 - `crates/ov_cli/src/commands/task.rs:emit_directory_expire()` - CLI 实现
 
 #### 2. 接口和参数说明
