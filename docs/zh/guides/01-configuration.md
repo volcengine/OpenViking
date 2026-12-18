@@ -1359,9 +1359,9 @@ Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，
 | `agfs` | object | RAGFS（Rust 实现的 AGFS）配置 | {} |
 | `vectordb` | object | 向量库存储配置 | {} |
 | `meta_store` | object | 统一 Account、Task/Work、Watch、Compile 后端，provider 和参数见 [storage.meta_store](#meta-store)。 | `null` |
-| `task_store` | object | 下一版本该配置入口将弃用，迁移至 [storage.meta_store](#meta-store)。已有参数说明见下文。 | `{"provider":"file"}` |
-| `watch_store` | object | 下一版本该配置入口将弃用，迁移至 [storage.meta_store](#meta-store)。已有参数说明见下文。 | `{"provider":"file"}` |
-| `compile_store` | object | 下一版本该配置入口将弃用，迁移至 [storage.meta_store](#meta-store)。已有参数说明见下文。 | `{"provider":"file"}` |
+| `task_store` | object | Task/Work 后端，见 [task_store](#task-store)。 | `{"provider":"file"}` |
+| `watch_store` | object | Watch 后端，见 [watch_store](#watch-store)。 | `{"provider":"file"}` |
+| `compile_store` | object | Compile 后端，见 [Compile store](#compile-store)。 | `{"provider":"file"}` |
 
 
 ```json
@@ -1381,26 +1381,44 @@ Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，
 
 #### storage.meta_store {#meta-store}
 
-`storage.meta_store` 统一选择 Account、Task/Work、Watch 和 Compile 的存储后端。
-通过 `provider` 选择后端，对应参数放在 `params` 中：
+`storage.meta_store` 统一配置 Account、Task/Work、Watch 和 Compile 后端。
+`provider` 选择后端，参数放入 `params`：
 
-| `provider` | 存储方式 | 部署要求 |
-|------------|----------|----------|
-| `sqlite` | 本地 SQLite 数据库 | 安装 `openviking[sqlite]`，启动时自动建表，适用于单机单服务实例。 |
-| `http` | 远端 HTTP 元数据服务 | 配置服务地址、部署令牌和密钥。 |
-| `mysql` | MySQL 数据库 | 安装 `openviking[mysql]`，启动前按各 Store 的说明建表和升级表结构。 |
-| `postgres` | PostgreSQL 数据库 | 安装 `openviking[postgres]`，启动前按各 Store 的说明建表和升级表结构。 |
-| `file` | AGFS 文件 | 当前仍可用，后续版本将弃用；推荐使用 SQLite、HTTP、MySQL 或 PostgreSQL 等其他后端。 |
+| `provider` | `params` | 说明 |
+|------------|----------|------|
+| `sqlite` | 必填 `encryption_key`；可选 `busy_timeout_ms`，默认 `5000`，正整数。 | 安装 `openviking[sqlite]`，自动建表，适用于单机单服务实例。 |
+| `http` | 必填 `base_url`、`token`、`encryption_key`；可选 `http_timeout_seconds`，默认 `30` 秒，须大于 0。 | 连接 HTTP 元数据服务。 |
+| `mysql` | 原 MySQL 连接参数、必填 `encryption_key`，以及下表中的各 Store 参数。 | 安装和建表要求沿用原 Store 说明。 |
+| `postgres` | 原 PostgreSQL 连接参数、必填 `encryption_key`，以及下表中的各 Store 参数。 | 安装和建表要求沿用原 Store 说明。 |
+| `file` | 省略或 `{}`。 | 使用 AGFS，无需单独配置 Watch 密钥。后续版本将弃用，当前仍可用；推荐 SQLite、HTTP 等其他后端。 |
 
 启用后，不可同时配置 `storage.task_store`、`storage.watch_store`、
 `storage.compile_store` 或 `server.account_store.provider`。
-账号策略仍通过 `server.account_store.bootstrap_default_account` 和
-`server.account_store.params.read_only` 配置；SQLite、MySQL、PostgreSQL
-仅接受省略 `read_only` 或设为 `false`。File 还支持
-`server.account_store.params.watch_enabled` 和 `watch_interval_seconds`。
-其他后端参数均放在 `storage.meta_store.params`。
+SQL 连接、TLS 和各 Store 参数的含义沿用 [Task](#task-store)、
+[Watch](#watch-store)、[Compile](#compile-store) 和 [Account](#account-store) 的已有说明，
+只调整配置位置：
 
-##### sqlite
+| 原参数 | `storage.meta_store` 下的位置 |
+|--------|-----------------------------|
+| SQL 连接、TLS 参数 | `params` |
+| Account 凭据、维护参数 | `params.account` |
+| Task 的 `table` | `params.task.table` |
+| Watch 的 `table` | `params.watch.table` |
+| Compile 的 `table` | `params.compile.table` |
+| Watch 的 `credential_encryption_key` | `params.encryption_key`，密钥值不变；SQL 可通过 `params.watch.credential_encryption_key` 覆盖。 |
+
+`encryption_key` 必须为 Base64 编码的 32 字节密钥。SQLite/SQL 用它保护 Watch 私密状态，
+Account 默认仍为哈希存储；HTTP 还用它保存 Account 的 AES-GCM 凭据。
+SQLite 四个数据库的路径固定在 `storage.workspace` 下：`_system/accounts.db`、
+`task_store/tasks.db`、`_system/watch/watch.db` 和 `compile_store/compile.db`。
+SQLite 不支持自定义路径或 Account 凭据参数，数据库须放在本地磁盘。
+
+账号策略保留在 `server.account_store`：`bootstrap_default_account` 和 `params.read_only`；
+SQLite/SQL 不支持 `read_only: true`。File 还支持 `params.watch_enabled` 和 `params.watch_interval_seconds`。
+HTTP、MySQL、PostgreSQL 启用 Watch 调度时，还须显式配置
+`storage.agfs.coordination.provider`，见 [AGFS 配置](#agfs-ragfs)。
+
+SQLite 示例：
 
 ```json
 {
@@ -1417,82 +1435,12 @@ Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，
 }
 ```
 
-以下字段位于 `storage.meta_store.params`：
-
-| 参数 | 说明 | 默认值 |
-|------|------|--------|
-| `encryption_key` | 必填，Base64 编码的 32 字节密钥，用于 Watch 私密状态；Account 使用默认哈希存储。 | 无 |
-| `busy_timeout_ms` | 等待数据库锁的超时时间，单位毫秒，必须为正整数。 | `5000` |
-
-四个数据库位于 `storage.workspace` 下，分别为 `_system/accounts.db`、
-`task_store/tasks.db`、`_system/watch/watch.db` 和 `compile_store/compile.db`。
-数据库应放在本地磁盘。统一入口不支持自定义数据库路径或 Account 凭据参数。
-从已有 SQLite 配置迁移入口时，应保持这些路径、Watch 密钥和 `service_name` 不变；
-File 数据迁移步骤见 [迁移指南](https://github.com/volcengine/OpenViking/blob/main/scripts/maintenance/meta_store/README.md)。
-
-##### http
-
-以下字段位于 `storage.meta_store.params`：
-
-| 参数 | 说明 | 默认值 |
-|------|------|--------|
-| `base_url` | 必填，HTTP(S) 元数据服务地址，不含 URL 凭证、查询参数或片段。 | 无 |
-| `token` | 必填，部署服务令牌，不含空白字符。 | 无 |
-| `encryption_key` | 必填，Base64 编码的 32 字节密钥；Account 使用它保存 AES-GCM 凭据，Task/Watch 从中派生字段密钥。 | 无 |
-| `http_timeout_seconds` | 请求超时时间，单位秒，必须大于 0。 | `30` |
-
-从 SQL Account Store 切换时，保持原账号凭据密钥、数据库和 `service_name`。
-新写入的敏感字段会加密，旧字段仍按原格式读取；回切到旧版 MySQL 客户端时，
-后者可能无法读取新写入的密文字段。
-
-##### mysql / postgres
-
-公共连接参数沿用已有 MySQL/PostgreSQL 配置，放在 `storage.meta_store.params`：
-
-| 参数 | 说明 | 默认值 |
-|------|------|--------|
-| `host` | 数据库地址；PostgreSQL 也支持 Unix socket 目录。 | `"127.0.0.1"` |
-| `port` | 数据库端口，范围 1–65535。 | MySQL：`3306`；PostgreSQL：`5432` |
-| `user` | 必填，数据库用户名。 | 无 |
-| `password` | MySQL 必填；PostgreSQL 可按数据库认证方式省略。 | 无 |
-| `database` | 必填，数据库名称。 | 无 |
-| `maxsize` | 每个 Store 实例的连接池上限，必须为正整数。 | `10` |
-| `connect_timeout` | 建连超时时间，单位秒，必须为正整数。 | `10` |
-| `encryption_key` | 必填，Base64 编码的 32 字节密钥，用于 Watch 私密状态。 | 无 |
-| `account` | Account 凭据和维护参数，见下文。 | `{}` |
-| `task.table` | Task 表前缀，规则见 [task_store](#task-store)。 | `"ov_tasks"` |
-| `watch.table` | Watch 表前缀，规则见 [watch_store](#watch-store)。 | `"ov_watch_tasks"` |
-| `watch.credential_encryption_key` | 可选，覆盖公共 `encryption_key` 的 Watch 密钥，取值要求相同。 | 公共 `encryption_key` |
-| `compile.table` | Compile 表前缀，规则见 [Compile store](#compile-store)。 | `"ov_compile"` |
-
-MySQL 还支持 `unix_socket` 和 `ssl`；`ssl` 可为布尔值或包含 `ca`、
-`cert`、`key`、`check_hostname` 的对象。PostgreSQL 支持 `sslmode`
-（默认 `prefer`）、`sslrootcert`、`sslcert` 和 `sslkey`。
-
-`params.account` 支持原有 `credential_storage`、`credential_encryption_key`、
-`credential_lookup_key`、`maintenance_batch_size`、`maintenance_concurrency`
-和 MySQL 的 `minsize`（兼容已有配置）。凭据参数说明见 [Account Store](#account-store)；
-`maintenance_batch_size` 和 `maintenance_concurrency` 均须为正整数，默认分别为 `1000` 和 `1`。
-Account 默认使用哈希存储；公共 `encryption_key` 不改变其凭据存储方式。
-原 Watch 的 `credential_encryption_key` 可移至公共 `encryption_key`，密钥值不变。
-切换入口时保持数据库、表名、密钥和 `service_name` 不变，按下方各 Store 的说明
-安装依赖、初始化表并执行尚未应用的 SQL 变更；切换 provider 不会自动迁移数据。
-
-HTTP、MySQL、PostgreSQL 启用 Watch 调度时，还须显式配置
-`storage.agfs.coordination.provider`；多节点使用共享缓存协调，见 [AGFS 配置](#agfs-ragfs)。
-
-##### file
-
-使用 `"provider": "file"`，省略 `params` 或设为 `{}`，无需单独配置 Watch 密钥。
-元数据保存在 AGFS 文件中，文件加密沿用顶层 `encryption` 配置。
-**File 模式后续版本将弃用，当前仍可用；推荐使用 SQLite、HTTP、MySQL 或 PostgreSQL 等其他后端。**
+切换入口时保持原数据库、表名、密钥和 `service_name`；切换后端不会自动迁移数据。
+File 数据迁移见 [迁移指南](https://github.com/volcengine/OpenViking/blob/main/scripts/maintenance/meta_store/README.md)。
 
 #### task_store {#task-store}
 
-**下一版本该配置入口将弃用**，迁移至 [storage.meta_store](#meta-store)。
-MySQL/PostgreSQL 的连接参数放入 `storage.meta_store.params`，
-原 `table` 放入 `storage.meta_store.params.task.table`，参数含义不变。
-以下保留已有配置和参数说明。
+下一版本该配置入口将弃用，迁移至 [storage.meta_store](#meta-store)，参数位置见该节对照表。
 
 Task 记录默认使用本地 FileStore。需要多个 OpenViking 进程共享
 Task/Work 状态时，先在 MySQL 中执行
@@ -1579,10 +1527,7 @@ Task 表结构变更通过 `openviking/service/sql/changes/` 下的独立文件�
 
 #### Compile store {#compile-store}
 
-**下一版本该配置入口将弃用**，迁移至 [storage.meta_store](#meta-store)。
-MySQL/PostgreSQL 的连接参数放入 `storage.meta_store.params`，
-原 `table` 放入 `storage.meta_store.params.compile.table`，参数含义不变。
-以下保留已有配置和参数说明。
+下一版本该配置入口将弃用，迁移至 [storage.meta_store](#meta-store)，参数位置见该节对照表。
 
 在 `ov.conf` 中设置 `storage.compile_store`。这项配置只影响已保存的 Compile
 配置和运行历史；Task/Work 存储独立配置。
@@ -1614,11 +1559,7 @@ PostgreSQL 最多 47 个字符。共享 Compile 数据的实例须使用相同�
 
 #### watch_store {#watch-store}
 
-**下一版本该配置入口将弃用**，迁移至 [storage.meta_store](#meta-store)。
-MySQL/PostgreSQL 的连接参数放入 `storage.meta_store.params`，
-原 `table` 放入 `storage.meta_store.params.watch.table`；
-原 `credential_encryption_key` 移至 `storage.meta_store.params.encryption_key`，密钥值不变。
-以下保留已有配置和参数说明。
+下一版本该配置入口将弃用，迁移至 [storage.meta_store](#meta-store)，参数位置见该节对照表。
 
 需要本地持久化 Watch 元数据时，安装 `openviking[sqlite]` 并选择 `sqlite`。
 数据库和表会自动创建，默认路径为
@@ -2546,8 +2487,8 @@ ov add-resource ./docs --exclude "*.tmp"
 | `port` | int | 绑定端口 | `1933` |
 | `auth_mode` | str / null | 内置模式：`"dev"`、`"api_key"`、`"trusted"`、`"oidc"`、`"ldap"`。省略或设为 null 时，有非空 `root_api_key` 则推导为 `api_key`，否则为 `dev`。 | `null` |
 | `root_api_key` | str | `api_key` 模式必填的 Root API Key；`trusted` 模式在所有部署中均必填，包括 localhost，不负责解析普通用户身份 | `null` |
-| `account_store.provider` | str | 下一版本该配置入口将弃用，迁移至 [storage.meta_store.provider](#meta-store)。完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"`、`"sqlite"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"sqlite"` 使用本地持久化数据库。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
-| `account_store.params` | object | 后端参数入口下一版本将弃用，迁移至 [storage.meta_store.params](#meta-store)；账号策略保留。已有参数说明见 [Account Store](#account-store)。不能通过这里覆盖框架注入的 VikingFS 和 File Provider API Key Hash 配置。 | `{}` |
+| `account_store.provider` | str | 完整 Account Store Provider，见 [Account Store](#account-store)。内置 `"file"`、`"mysql"`、`"postgres"`、`"sqlite"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"sqlite"` 使用本地持久化数据库。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
+| `account_store.params` | object | Provider 启动参数，见 [Account Store](#account-store)。不能通过这里覆盖框架注入的 VikingFS 和 File Provider API Key Hash 配置。 | `{}` |
 | `account_store.params.read_only` | bool | 仅 File Provider。只读取 writer 已创建的注册表，启动时不写锁、不初始化、不迁移凭据，并拒绝身份变更。副本数据盘仍保持只读挂载，设置 `reconcile_system_assets_on_startup=false`；开启 `api_key_watch_enabled` 感知 writer 的变更。注册表缺失时拒绝启动。[任务历史清理](#task-history-cleanup)需另行配置。 | `false` |
 | `enable_task_history_cleanup` | bool | 是否在本节点定期清理过期的 Task 和 Compile 历史。 | `true` |
 | `profile_enabled` | bool | 是否允许 HTTP 请求通过 `profile=1` 开启请求级 cProfile。关闭时服务端会忽略该请求参数；开启后，CLI 可以显示返回的 `profile`，而 Python HTTP client 默认只触发服务端 profile，不会把顶层 `profile` 字段自动附着到大多数 SDK 返回值上。 | `false` |
@@ -2566,10 +2507,7 @@ ov add-resource ./docs --exclude "*.tmp"
 
 #### Account Store {#account-store}
 
-**下一版本 `server.account_store` 的后端配置入口将弃用**，迁移至
-[storage.meta_store](#meta-store)。MySQL/PostgreSQL 的连接参数移至
-`storage.meta_store.params`，凭据和维护参数移至 `storage.meta_store.params.account`，
-参数含义不变；账号策略仍在 `server.account_store` 配置。以下保留已有配置和参数说明。
+下一版本 `server.account_store` 的后端配置入口将弃用，迁移至 [storage.meta_store](#meta-store)，账号策略保留。
 
 MySQL 和 PostgreSQL Provider 默认使用无需密钥的 `credential_storage="hash"`。
 未配置凭证密钥时，新凭证继续保存 `sha256:v1` material 和 SHA256 查询索引，
