@@ -12,6 +12,7 @@ from openviking.core.namespace import canonical_user_root
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.service.filesystem.directory_expire.scopes import ScopeStats
 from openviking.session.archive_store import is_storage_not_found
+from openviking.storage.viking_fs import LS_ALL_NODES
 from openviking_cli.utils import get_logger
 
 if TYPE_CHECKING:
@@ -40,7 +41,9 @@ class CalendarCleanup:
 
         user_root = canonical_user_root(ctx)
         roots = [f"{user_root}/memories/events"]
-        async for _, peers_uri in self._iter_child_dirs(f"{user_root}/peers", ctx):
+        async for _, peers_uri in self._iter_child_dirs(
+            f"{user_root}/peers", ctx, single_page=True
+        ):
             roots.append(f"{peers_uri}/memories/events")
         return roots
 
@@ -50,7 +53,13 @@ class CalendarCleanup:
         cutoff_ms: int,
         stats: ScopeStats,
     ) -> None:
-        cutoff_date = datetime.fromtimestamp(cutoff_ms / 1000, tz=timezone.utc).date()
+        try:
+            cutoff_date = datetime.fromtimestamp(cutoff_ms / 1000, tz=timezone.utc).date()
+        except (OverflowError, OSError, ValueError):
+            # A very large older_than can produce a cutoff before the
+            # representable calendar range; no real day directory can be older.
+            logger.info("Calendar expiry cutoff is outside the supported date range")
+            return
         for root in await self.collect_roots(ctx):
             try:
                 await self._clean_root(root, ctx, cutoff_date, stats)
@@ -124,6 +133,8 @@ class CalendarCleanup:
         self,
         uri: str,
         ctx: "RequestContext",
+        *,
+        single_page: bool = False,
     ) -> AsyncIterator[tuple[str, str]]:
         offset = 0
         while True:
@@ -134,7 +145,7 @@ class CalendarCleanup:
                     recursive=False,
                     directories_only=True,
                     sort_by="name",
-                    node_limit=self._page_size,
+                    node_limit=LS_ALL_NODES if single_page else self._page_size,
                     offset=offset,
                 )
             except Exception as exc:
@@ -154,6 +165,6 @@ class CalendarCleanup:
                     entry_uri = f"{uri.rstrip('/')}/{name}"
                 yield name, entry_uri
 
-            if not page.has_more or not entries:
+            if single_page or not page.has_more or not entries:
                 return
             offset += len(entries)
