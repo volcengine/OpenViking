@@ -100,6 +100,8 @@ openviking-server ingest status
 
 `--reset` deletes and recreates the OV session before replaying; it does not remove memories already extracted from earlier imports. Normal reruns resume from the persisted cursor and reconcile interrupted batches against the server message count. Keep the cursor database, avoid simultaneous replay processes or other writers to imported sessions, and do not reuse one cursor database for a different server or user.
 
+`session_id_prefix` is part of the target session ID. If a saved cursor's target differs from the current prefix mapping, backfill and watch stop for that session with an explicit error instead of continuing at the old cursor under the new target. Use a new `ingest.state_dir` (it starts the new target without copying old history), or run `openviking-server ingest backfill --reset --harness <harness>` to replay the full log into the new target. Reset deletes and recreates the new target; the old target and its already-extracted memories remain.
+
 ## peer_id
 
 Every message carries a peer_id so OpenViking can profile both the human and the model:
