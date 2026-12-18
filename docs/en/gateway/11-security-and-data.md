@@ -69,6 +69,12 @@ The full rules, including the management API, are in the [access matrix](../api/
 
 With `trusted_host_headers: true`, request records take `resource_id` and `request_source` from the `X-OpenViking-Resource-Id` and `X-OpenViking-Request-Source` request headers. The gateway cannot tell who set them, so a client that reaches the gateway directly could write any value into its own records. Turn the setting on only when a network policy admits nothing but the host in front of the gateway, and have the host replace these headers rather than pass the client's through. `X-OpenViking-Request-Id` is adopted from any caller; it only names the request and grants nothing.
 
+A trusted host can send `X-OpenViking-Request-Metrics: 1` to receive URL-safe base64 JSON in the response header of the same name. This requires `trusted_host_headers`. Strip the incoming client header, set it at the host, then remove it before relaying the response. The gateway filters this header from upstream responses.
+
+`forwarded` indicates that the primary request started. A summary call alone leaves it false. `added_ms` measures preparation through the first primary send. `summary_ms` measures the portion spent waiting on summary calls, including network time. The host can add its pre-gateway authorization time and subtract summary wait time. Treat absent recall and session fields as unknown.
+
+To correlate sessions, supply the same random `OPENVIKING_GATEWAY_SESSION_HMAC_KEY` of at least 32 bytes to all replicas through a secure runtime environment. The gateway returns an HMAC as `session_key` and omits the raw session ID. Without this key it omits session fields. Rotation changes the correlation key.
+
 ## Retention {#retention}
 
 Gateway data expires on its own. SQLite runs an hourly cleanup job; Redis uses key TTLs:

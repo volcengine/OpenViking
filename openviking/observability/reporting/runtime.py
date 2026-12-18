@@ -181,6 +181,8 @@ def make_subscriber(reporter, config):
                 )
             payload["usage_purpose"] = _usage_purpose(name, payload)
             payload["call_count"] = 1
+        if name in {"vlm_call", "embedding_call"}:
+            _execution_usage(payload, source)
         if name in {"vlm_call", "embedding_call"} and payload.get("cost_bearer") not in (
             "ov",
             "customer",
@@ -200,6 +202,33 @@ def make_subscriber(reporter, config):
             reporter.report(payload)
 
     return subscriber
+
+
+def _execution_usage(payload, source):
+    """One fact per provider invocation, including failures that consumed tokens."""
+    embedding = payload["event_name"] == "embedding_call"
+    inputs = payload.get("prompt_tokens")
+    outputs = payload.get("completion_tokens")
+    valid = type(inputs) is int and inputs >= 0
+    if not embedding:
+        valid = valid and type(outputs) is int and outputs >= 0
+    payload.update(
+        execution_namespace="ov",
+        execution_id=payload["event_id"],
+        usage_revision=1,
+        scene="embedding" if embedding else "knowledge_memory",
+        usage_status="complete" if valid else "missing",
+        channel=source.get("channel", "unknown"),
+    )
+    if source.get("model_id"):
+        payload["model_id"] = source["model_id"]
+        payload["model_id_source"] = source.get("model_id_source", "unknown")
+    if not embedding:
+        cached = source.get("cached_input_tokens")
+        if type(cached) is int and type(inputs) is int and 0 <= cached <= inputs:
+            payload.update(cached_input_tokens=cached, cache_status="complete")
+        else:
+            payload["cache_status"] = "missing" if cached is None else "invalid"
 
 
 def _usage_purpose(name, payload):

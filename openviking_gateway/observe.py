@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import ClientDisconnect
 
+from . import host_metrics
 from .client import VikingError
 from .storage import STORE_ERRORS
 from .tool_protocols.common import ToolLoopError
@@ -221,6 +222,8 @@ class RequestRecord:
         self.app, self.recorded = app, recorded
         # Set right before the first upstream request, a compaction summary included.
         self.attempted = self.streaming = False
+        self.main_forwarded = self.host_metrics = False
+        self.summary_seconds = 0.0
         self.stats = getattr(getattr(app, "state", None), "stats", None) if recorded else None
         if self.stats:
             self.stats.inflight_requests += 1
@@ -240,6 +243,7 @@ class RequestRecord:
         path = request.url.path.removeprefix(request.scope.get("root_path", ""))
         self.metrics.update(method=request.method, endpoint=endpoint(path))
         if app.state.config.trusted_host_headers:
+            self.host_metrics = request.headers.get("x-openviking-request-metrics") == "1"
             for field, (name, pattern) in HOST_HEADERS.items():
                 if (value := request.headers.get(name)) and pattern.fullmatch(value):
                     self.metrics[field] = value
@@ -295,6 +299,11 @@ class RequestRecord:
     def headers(self, error=False):
         """Response headers; ``error`` adds the ones of a status the gateway produced itself."""
         headers = {"X-OpenViking-Request-Id": self.metrics["request_id"]}
+        if self.host_metrics:
+            try:
+                headers[host_metrics.HEADER] = host_metrics.encode(self)
+            except Exception:
+                logger.warning("Request metrics unavailable; continuing without host summary")
         if degradations := self.metrics.get("degradations"):
             headers["X-OpenViking-Degraded"] = ",".join(degradations)
         if error:

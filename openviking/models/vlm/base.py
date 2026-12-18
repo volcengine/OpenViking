@@ -255,8 +255,9 @@ class VLMBase(ABC):
         prompt_tokens: Optional[int],
         completion_tokens: Optional[int],
         duration_seconds: float = 0.0,
-        prompt_cached_tokens: int = 0,
+        prompt_cached_tokens: int | None = None,
         completion_reasoning_tokens: int = 0,
+        response_model: str | None = None,
     ) -> None:
         """Update token usage
 
@@ -277,7 +278,7 @@ class VLMBase(ABC):
             duration_seconds=duration_seconds,
             input_tokens=prompt_tokens,
             output_tokens=completion_tokens,
-            cached_input_tokens=prompt_cached_tokens,
+            cached_input_tokens=prompt_cached_tokens or 0,
             reasoning_output_tokens=completion_reasoning_tokens,
             max_tokens=getattr(self, "max_tokens", None),
             error_code=_usage_error_code.get(),
@@ -298,7 +299,7 @@ class VLMBase(ABC):
                 prompt_tokens or 0,
                 completion_tokens or 0,
                 stage=stage,
-                prompt_cached_tokens=max(int(prompt_cached_tokens), 0),
+                prompt_cached_tokens=max(int(prompt_cached_tokens or 0), 0),
                 completion_reasoning_tokens=max(int(completion_reasoning_tokens), 0),
             )
         except Exception as e:
@@ -324,6 +325,9 @@ class VLMBase(ABC):
                 prompt_tokens=None if prompt_tokens is None else int(prompt_tokens),
                 completion_tokens=None if completion_tokens is None else int(completion_tokens),
                 error_code=_usage_error_code.get(),
+                response_model=response_model,
+                cached_input_tokens=prompt_cached_tokens,
+                api_base=getattr(self, "api_base", None),
                 account_id=root_context.account_id if root_context is not None else None,
                 source_type=get_ingestion_source_type(),
                 cost_bearer=self.cost_bearer,
@@ -360,6 +364,7 @@ class VLMBase(ABC):
                 prompt_tokens=None,
                 completion_tokens=None,
                 error_code=extract_metric_error_code(error),
+                api_base=getattr(self, "api_base", None),
                 cost_bearer=self.cost_bearer,
                 account_id=root_context.account_id if root_context is not None else None,
             )
@@ -407,12 +412,23 @@ class VLMBase(ABC):
                     prompt_tokens=usage.prompt_tokens,
                     completion_tokens=usage.completion_tokens,
                     duration_seconds=duration_seconds,
-                    prompt_cached_tokens=getattr(prompt_details, "cached_tokens", 0) or 0,
+                    response_model=getattr(response, "model", None),
+                    prompt_cached_tokens=getattr(prompt_details, "cached_tokens", None),
                     completion_reasoning_tokens=getattr(completion_details, "reasoning_tokens", 0)
                     or 0,
                 )
         elif error:
             self.record_failed_call(duration_seconds=duration_seconds, error=error)
+        else:
+            # Keep the coverage gap visible without manufacturing zero usage.
+            self.update_token_usage(
+                model_name=self.model or self._default_usage_model,
+                provider=self.provider,
+                response_model=getattr(response, "model", None),
+                prompt_tokens=None,
+                completion_tokens=None,
+                duration_seconds=duration_seconds,
+            )
         if error:
             raise error
 

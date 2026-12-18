@@ -139,6 +139,25 @@ class ModelUsageDataSource(DomainStatsMetricDataSource):
         return ReadEnvelope(ok=True, value=result)
 
 
+def _execution_fields(provider, api_base, response_model):
+    """Only emit allowlisted dimensions. Base URLs may contain credentials."""
+    fields = {}
+    if isinstance(response_model, str) and response_model and not response_model.startswith("ep-"):
+        fields["model_id"] = response_model
+        fields["model_id_source"] = "provider_response"
+    if provider == "volcengine" and isinstance(api_base, str):
+        path = api_base.split("?", 1)[0].rstrip("/")
+        for suffix, channel in (
+            ("/api/plan/v3", "agent_plan"),
+            ("/api/coding/v3", "coding_plan"),
+            ("/api/v3", "endpoint"),
+        ):
+            if path.endswith(suffix):
+                fields["channel"] = channel
+                break
+    return fields
+
+
 class VLMEventDataSource(EventMetricDataSource):
     """
     Event datasource for per-call VLM usage events.
@@ -159,6 +178,9 @@ class VLMEventDataSource(EventMetricDataSource):
         account_id: str | None = None,
         source_type: str | None = None,
         cost_bearer: str | None = None,
+        response_model: str | None = None,
+        api_base: str | None = None,
+        cached_input_tokens: int | None = None,
     ) -> None:
         """
         Emit one VLM call event with model identity, latency, token usage, error code, and account context.
@@ -169,6 +191,11 @@ class VLMEventDataSource(EventMetricDataSource):
         EventMetricDataSource._emit(
             "vlm.call",
             {
+                **(
+                    {"cached_input_tokens": cached_input_tokens}
+                    if cached_input_tokens is not None
+                    else {}
+                ),
                 "provider": str(provider),
                 "model_name": str(model_name),
                 "duration_seconds": float(duration_seconds),
@@ -178,6 +205,7 @@ class VLMEventDataSource(EventMetricDataSource):
                 "account_id": None if account_id is None else str(account_id),
                 "source_type": source_type,
                 "cost_bearer": cost_bearer,
+                **_execution_fields(provider, api_base, response_model),
             },
         )
 
@@ -202,6 +230,8 @@ class EmbeddingEventDataSource(EventMetricDataSource):
         account_id: str | None = None,
         source_type: str | None = None,
         cost_bearer: str | None = None,
+        response_model: str | None = None,
+        api_base: str | None = None,
     ) -> None:
         """Emit one embedding provider call with tokens, latency, and optional account context."""
         EventMetricDataSource._emit(
@@ -216,6 +246,7 @@ class EmbeddingEventDataSource(EventMetricDataSource):
                 "account_id": None if account_id is None else str(account_id),
                 "source_type": source_type,
                 "cost_bearer": cost_bearer,
+                **_execution_fields(provider, api_base, response_model),
             },
         )
 

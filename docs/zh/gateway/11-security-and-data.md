@@ -69,6 +69,12 @@ SQLite 文件只有运行网关的系统用户能读取；Redis 由网络和 ACL
 
 `trusted_host_headers: true` 时，请求记录从请求头 `X-OpenViking-Resource-Id` 和 `X-OpenViking-Request-Source` 取得 `resource_id` 和 `request_source`。网关无法分辨这些请求头是谁设置的，能直接访问网关的客户端就可以往自己的记录里写入任意值。只有网络策略只允许网关前面的宿主访问网关时，才打开这个设置；并让宿主覆盖这些请求头，而不是透传客户端发来的值。`X-OpenViking-Request-Id` 对任何调用方都会采用，它只用于标识请求，不授予任何权限。
 
+可信宿主可以设置 `X-OpenViking-Request-Metrics: 1`，在同名响应头接收 URL 安全的 Base64 编码 JSON。只有开启 `trusted_host_headers` 后才会返回。宿主应删除客户端传入的同名头，消费后在对外响应中删除该头。网关会过滤服务商返回的同名头。
+
+`forwarded` 表示主请求已开始转发。仅执行摘要时仍为 false。`added_ms` 包含首次主转发前的准备时间，`summary_ms` 单列其中等待摘要服务的时长，包括网络往返。宿主可加上进入网关前的鉴权时间，再扣除摘要等待时间。召回结果和会话字段缺失时应视为未知。
+
+如需统计跨请求会话，请通过安全的运行环境为同一部署的所有副本提供至少 32 字节的随机 `OPENVIKING_GATEWAY_SESSION_HMAC_KEY`。网关只返回经 HMAC 处理的 `session_key`，不返回原始会话 ID。密钥缺失时省略会话字段。轮换密钥将改变关联标识。
+
 ## 保留期限 {#retention}
 
 网关数据会自动过期。SQLite 每小时执行清理，Redis 使用键 TTL：

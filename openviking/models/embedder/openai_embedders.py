@@ -254,10 +254,16 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
         )
 
         # Update token tracker
+        reported = (
+            usage.get("prompt_tokens")
+            if isinstance(usage, dict)
+            else getattr(usage, "prompt_tokens", None)
+        )
         self.update_token_usage(
             model_name=self.model_name,
+            response_model=getattr(response, "model", None),
             provider=self.provider,
-            prompt_tokens=prompt_tokens,
+            prompt_tokens=prompt_tokens if reported is not None else None,
             completion_tokens=completion_tokens,
         )
 

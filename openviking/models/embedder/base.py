@@ -483,6 +483,7 @@ class EmbedderBase(ABC):
         prompt_tokens: int | None,
         completion_tokens: int | None,
         duration_seconds: float = 0.0,
+        response_model: str | None = None,
     ) -> None:
         """Update token usage
 
@@ -507,6 +508,8 @@ class EmbedderBase(ABC):
             root_context = get_root_observability_context()
 
             EmbeddingEventDataSource.record_call(
+                response_model=response_model,
+                api_base=getattr(self, "api_base", None),
                 provider=str(provider),
                 model_name=str(model_name),
                 duration_seconds=self._resolve_metrics_duration_seconds(duration_seconds),

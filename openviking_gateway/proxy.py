@@ -482,6 +482,9 @@ class ProxyRequest:
             if self.started is None:
                 self.started = time.monotonic()
                 self.metrics["added_ms"] = elapsed_ms(self.record.started)
+                self.metrics["pre_forward_summary_ms"] = round(
+                    self.record.summary_seconds * 1000, 2
+                )
             self.record.attempted = True
             self.model_call = self.begin_call(
                 self.call_kind, self.upstream, self.body, self.headers
@@ -489,6 +492,7 @@ class ProxyRequest:
             self.response, failure, retry = None, None, False
             rest = self.fallbacks(self.upstream)
             try:
+                self.record.main_forwarded = True
                 self.response = await open_upstream(
                     self.app.state.http,
                     self.request.method,
@@ -761,6 +765,7 @@ class ProxyRequest:
         body = await self.outgoing(body, upstream, prepared)
         if self.sealing:
             body = await self.egress(body, lambda _: SummaryError("summary_seal_failed"))
+        started = time.monotonic()
         call = self.begin_call("summary", upstream, body, headers)
         self.record.attempted = True
         value, status = None, None
@@ -810,6 +815,7 @@ class ProxyRequest:
             )
             raise
         finally:
+            self.record.summary_seconds += time.monotonic() - started
             self.billing.end(
                 call,
                 status=status,

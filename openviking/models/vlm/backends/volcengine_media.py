@@ -373,7 +373,8 @@ def _record_usage(
                 prompt_tokens=getattr(usage, "input_tokens", None),
                 completion_tokens=getattr(usage, "output_tokens", None),
                 duration_seconds=duration_seconds,
-                prompt_cached_tokens=int(getattr(input_details, "cached_tokens", 0) or 0),
+                response_model=getattr(response, "model", None),
+                prompt_cached_tokens=getattr(input_details, "cached_tokens", None),
                 completion_reasoning_tokens=int(
                     getattr(output_details, "reasoning_tokens", 0) or 0
                 ),
