@@ -242,7 +242,10 @@ Regression tests: `node --test packages/daemon/test/ov-session-*.test.mjs`
 from `superagent/`.
 
 `read_openviking_session_context` exposes read-only context, archive listing,
-archive reading (the original messages) and grep. Archives are read from their
+archive reading (the original messages) and grep. Omit `epoch` to use the current
+daemon session. The response includes the resolved epoch for subsequent pages.
+An explicit epoch must be linked to the active OpenViking connection. If the
+link is missing, the read fails without switching sessions. Archives are read from their
 stored `history/<archive>/messages.jsonl`, not OV's archive API, which adds the
 Working Memory where a release writes one, answers 404 up to v0.4.23 for an
 archive without it, and skips archives still being processed. Listing drops the

@@ -870,14 +870,42 @@ describe('agent tools', () => {
     assert.match((await call('read_meeting_inbox', {})).text, /Meeting inbox is empty/);
   });
 
+  it('reads the current OV session without an epoch and respects explicit history selections', async (t) => {
+    const tool = 'read_openviking_session_context';
+    const ovClient = {
+      async archives(uri) { return { uri }; },
+      async grep(uri, query) { return { uri, query }; },
+    };
+    const { store, call } = setup(t, { ovClient });
+    const previous = store.getCognitionState().epoch;
+    const { epoch } = store.bumpCognitionEpoch('codex', TOKEN);
+    const sessions = new Map([previous, epoch].map(id => [id, { session_id: String(id), uri: 'viking://session/' + id }]));
+    store.ovSessionFor = id => sessions.get(id);
+
+    const current = (await call(tool, { list_archives: true })).data;
+    assert.equal(current.epoch, epoch);
+    assert.deepEqual(JSON.parse(current.text), { uri: sessions.get(epoch).uri });
+    const history = (await call(tool, { epoch: previous, query: 'release' })).data;
+    assert.equal(history.epoch, previous);
+    assert.deepEqual(JSON.parse(history.text), { uri: sessions.get(previous).uri, query: 'release' });
+
+    sessions.delete(previous);
+    await assert.rejects(() => call(tool, { epoch: previous, list_archives: true }), /omit epoch/i);
+    store.bumpCognitionEpoch('codex', TOKEN);
+    await assert.rejects(() => call(tool, { list_archives: true }), /No OpenViking session/);
+  });
+
   it('pages OV session context consistently and fences authority after the remote read', async (t) => {
     let value = 'abcdef';
     const ovClient = { async context() { return { overview: value }; } };
     const { store, call } = setup(t, { ovClient });
     const { epoch } = store.getCognitionState();
     store.ovSessionFor = (requested) => (requested === epoch ? { session_id: 'test-session', uri: 'viking://session/test' } : null);
-    const first = (await call('read_openviking_session_context', { epoch, max_chars: 4 })).data;
-    const next = (await call('read_openviking_session_context', { epoch, offset: first.next_offset, expected_digest: first.expected_digest })).data;
+    const first = (await call('read_openviking_session_context', { max_chars: 4 })).data;
+    store.bumpCognitionEpoch('codex', TOKEN);
+    const next = (await call('read_openviking_session_context', {
+      epoch: first.epoch, offset: first.next_offset, expected_digest: first.expected_digest,
+    })).data;
     assert.equal(first.text + next.text, JSON.stringify({ overview: value }));
     await assert.rejects(() => call('read_openviking_session_context', { epoch, offset: 4 }), /requires expected_digest/);
     value = 'changed';

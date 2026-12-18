@@ -2167,8 +2167,13 @@ export class ActionService {
   }
 
   async readOVSession(input, caller) {
-    const state = this.store.ovSessionFor?.(input.epoch);
-    if (!state) throw new Error('No OpenViking session is linked to this epoch');
+    const current = this.store.getCognitionState().epoch;
+    const epoch = input.epoch ?? current;
+    const state = this.store.ovSessionFor?.(epoch);
+    if (!state) {
+      const hint = epoch === current ? '' : ' Omit epoch to read the current session.';
+      throw new Error(`No OpenViking session is linked to epoch ${epoch} on this connection.${hint}`);
+    }
     const client = this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath);
     let result;
     if (input.archive_id) result = await client.archive(state.uri, input.archive_id);
@@ -2185,7 +2190,7 @@ export class ActionService {
     // The remote read may have outlived this runtime's authority.
     this.assertAuthority(caller.authority);
     const data = {
-      epoch: input.epoch, session_id: state.session_id, expected_digest: digest, text: text.slice(offset, offset + limit),
+      epoch, session_id: state.session_id, expected_digest: digest, text: text.slice(offset, offset + limit),
       total_chars: text.length, next_offset: offset + limit < text.length ? offset + limit : null,
     };
     return { text: JSON.stringify(data), data };
