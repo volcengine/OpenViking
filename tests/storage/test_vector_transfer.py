@@ -445,6 +445,30 @@ async def test_strict_delete_removes_existing_subset_when_attempted_ids_include_
     assert adapter_call.await_args_list[1].args == ("delete",)
     assert adapter_call.await_args_list[1].kwargs == {"ids": ["written"]}
 
+    batched_calls: list[tuple[list[str], list[str] | None]] = []
+
+    async def batched_call(_method: str, chunk: list[str], *, output_fields=None):
+        batched_calls.append((list(chunk), list(output_fields) if output_fields else None))
+        return [
+            {
+                "id": i,
+                "uri": f"viking://resources/{i}",
+                "account_id": "other" if i == "x" else "acct",
+            }
+            for i in chunk
+        ]
+
+    batched = _SingleAccountBackend(
+        VectorDBBackendConfig(), "acct", SimpleNamespace(mode="volcengine", _DATA_BATCH_SIZE=2)
+    )
+    batched._async_adapter = SimpleNamespace(call=batched_call)
+    got = await batched.get_strict(["a", "b", "x", "c"], output_fields=["uri"])
+    assert batched_calls == [
+        (["a", "b"], ["uri", "account_id"]),
+        (["x", "c"], ["uri", "account_id"]),
+    ]
+    assert got == [{"id": i, "uri": f"viking://resources/{i}"} for i in ("a", "b", "c")]
+
 
 @pytest.mark.asyncio
 async def test_transfer_scan_fails_closed_on_repeated_record_page():
