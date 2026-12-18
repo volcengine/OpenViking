@@ -63,8 +63,6 @@ def build_store_part_resolver(
     store: Any,
     part_temp_file_ids: list[str],
     ctx: RequestContext,
-    *,
-    shared_metadata: dict[str, dict[str, Any]] | None = None,
 ):
     """Build a lazy per-part temp-upload resolver that materializes at most one part at a time."""
 
@@ -75,11 +73,7 @@ def build_store_part_resolver(
                 "ovpack bundle part_temp_file_ids is missing requested part",
                 details={"part_index": part_index, "provided": len(part_temp_file_ids)},
             )
-        options = {}
-        upload_id = part_temp_file_ids[part_index - 1]
-        if shared_metadata and upload_id in shared_metadata:
-            options["_shared_meta"] = shared_metadata[upload_id]
-        resolved = await store.resolve_for_consume(upload_id, ctx, **options)
+        resolved = await store.resolve_for_consume(part_temp_file_ids[part_index - 1], ctx)
         try:
             yield resolved.local_path
         finally:
@@ -204,9 +198,7 @@ class PackTasks(DequeueHandlerBase):
                     {item["path"]: sizes[item["temp_file_id"]] for item in args["files"]}
                 )
 
-            async with store.hold_pack_uploads(
-                upload_ids, ctx, check_sizes=check_sizes, full_restore=True
-            ) as leases:
+            async with store.hold_pack_uploads(upload_ids, ctx, check_sizes=check_sizes) as leases:
                 return await run_to_completion(lambda: dispatch(leases))
         if operation in _UPLOAD_OPERATIONS:
             if store is None:
@@ -345,7 +337,6 @@ class PackTasks(DequeueHandlerBase):
                             args["files"],
                             ctx,
                             before_write,
-                            resolver_factory=build_store_part_resolver,
                         )
                         result = {"restored": True}
                     else:

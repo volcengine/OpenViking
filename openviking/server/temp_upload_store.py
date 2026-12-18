@@ -347,9 +347,8 @@ class TempUploadStore:
         ctx: RequestContext,
         *,
         check_sizes: Callable[[dict[str, int]], None] | None = None,
-        full_restore: bool = False,
     ):
-        """Serialize task admission with expiration for one or more shared uploads."""
+        """Hold uploads through admission; check_sizes requires dedicated full restore uploads."""
         if not temp_file_ids:
             raise InvalidArgumentError("At least one temp_file_id is required.")
         bucket_uris: set[str] = set()
@@ -365,64 +364,27 @@ class TempUploadStore:
             bucket_uris.add(f"{_SHARED_UPLOAD_ROOT}/{bucket}")
 
         internal_ctx = self._internal_ctx(ctx)
-        sorted_uris = sorted(bucket_uris)
-        started = time.monotonic()
-        first_locked = None
-        acquired_at = None
-        metadata_reads = 0
-        outcome = "failed"
         leases: list[tuple[str, dict | None]] = []
-        try:
-            async with AsyncExitStack() as stack:
-                for uri in sorted_uris:
-                    lease = await stack.enter_async_context(
-                        self._lock_shared_upload_dir(uri, internal_ctx)
-                    )
-                    if first_locked is None:
-                        first_locked = time.monotonic()
-                    leases.append((uri, lease))
-                acquired_at = time.monotonic()
-                sizes = {}
-                for temp_file_id in temp_file_ids:
-                    metadata_reads += 1
-                    if check_sizes is not None:
-                        if full_restore:
-                            meta = await self.full_restore_upload_metadata(
-                                temp_file_id, ctx, check_expiry=True
-                            )
-                            sizes[temp_file_id] = meta["size"]
-                        else:
-                            sizes[temp_file_id] = await self.shared_upload_size(
-                                temp_file_id, ctx, check_expiry=True
-                            )
-                    else:
-                        await self.resolve_shared_reference(temp_file_id, ctx)
+        async with AsyncExitStack() as stack:
+            for uri in sorted(bucket_uris):
+                lease = await stack.enter_async_context(
+                    self._lock_shared_upload_dir(uri, internal_ctx)
+                )
+                leases.append((uri, lease))
+            sizes = {}
+            for temp_file_id in temp_file_ids:
                 if check_sizes is not None:
-                    check_sizes(sizes)
-                yield leases
-            outcome = "completed"
-        finally:
-            finished = time.monotonic()
-            logger.info(
-                "Pack upload admission account=%s file_count=%d directory_count=%d "
-                "acquired_count=%d metadata_reads=%d acquire_ms=%.1f hold_ms=%.1f outcome=%s",
-                ctx.account_id,
-                len(temp_file_ids),
-                len(sorted_uris),
-                len(leases),
-                metadata_reads,
-                ((acquired_at or finished) - started) * 1000,
-                (finished - first_locked) * 1000 if first_locked is not None else 0.0,
-                outcome,
-            )
+                    meta = await self.full_restore_upload_metadata(
+                        temp_file_id, ctx, check_expiry=True
+                    )
+                    sizes[temp_file_id] = meta["size"]
+                else:
+                    await self.resolve_shared_reference(temp_file_id, ctx)
+            if check_sizes is not None:
+                check_sizes(sizes)
+            yield leases
 
-    async def shared_upload_size(
-        self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
-    ) -> int:
-        meta = await self.shared_upload_metadata(temp_file_id, ctx, check_expiry=check_expiry)
-        return meta["size"]
-
-    async def shared_upload_metadata(
+    async def full_restore_upload_metadata(
         self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
     ) -> dict[str, Any]:
         """读取并校验元信息，仅供本次消费复用，不跨任务缓存。"""
@@ -440,13 +402,9 @@ class TempUploadStore:
         size = meta.get("size")
         if type(size) is not int or not 0 <= size <= self.temp_cfg.shared_max_size_bytes:
             raise InvalidArgumentError("Invalid shared upload size.")
+        if meta.get("full_restore") is not True:
+            raise PermissionDeniedError("Full restore requires dedicated admin uploads.")
         return meta
-
-    @asynccontextmanager
-    async def hold_pack_upload(self, temp_file_id: str, ctx: RequestContext):
-        """Serialize task admission with expiration of the shared upload."""
-        async with self.hold_pack_uploads([temp_file_id], ctx) as leases:
-            yield leases[0]
 
     async def record_pack_task(
         self, uri: str, task_id: str, ctx: RequestContext, *, lease_ref: dict
@@ -800,14 +758,6 @@ class TempUploadStore:
             ctx.role != Role.ROOT or meta.get("user") != ctx.user.user_id
         ):
             raise PermissionDeniedError("Temporary upload has the wrong owner or role.")
-
-    async def full_restore_upload_metadata(
-        self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
-    ) -> dict[str, Any]:
-        meta = await self.shared_upload_metadata(temp_file_id, ctx, check_expiry=check_expiry)
-        if meta.get("full_restore") is not True:
-            raise PermissionDeniedError("Full restore requires dedicated admin uploads.")
-        return meta
 
     async def _cleanup_shared_uploads(
         self, ctx: RequestContext
