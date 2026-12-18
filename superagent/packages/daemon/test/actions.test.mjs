@@ -2298,7 +2298,7 @@ describe('staged replies', () => {
     const main = { decision_id: 'message:om_here123456789', interim: true };
     const thread = { decision_id: 'message:om_threadA123456', interim: true };
     fs.writeFileSync(path.join(workspace, 'report.txt'), 'x');
-    const unsupportedBody = /requires markdown or a supported sticker/;
+    const unsupportedBody = /Only text and stickers can be interim: send this file, card or choices again without interim/;
     const elsewhere = /goes only where decision_id is/;
     const refusals = [
       ['send_message', { chat_id: 'oc_here123456789', file_path: 'report.txt', ...main }, unsupportedBody],

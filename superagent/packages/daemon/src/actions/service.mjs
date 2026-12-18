@@ -1270,7 +1270,7 @@ export class ActionService {
         + `with or without interim; finish the work, then give the result in one final reply. ${NO_ACTION}`);
     }
     if (input.markdown === undefined && input.sticker === undefined) {
-      throw blocked('invalid_input', `An interim message requires markdown or a supported sticker. ${NO_ACTION}`);
+      throw blocked('invalid_input', `Only text and stickers can be interim: send this file, card or choices again without interim. ${NO_ACTION}`);
     }
     if (connector !== fence.connector_instance || !convKey || convKey !== fence.conv_key) {
       throw blocked('invalid_input', `An interim message goes only where decision_id is: the same chat, and inside its thread when it has one (reply to its message_id=). ${NO_ACTION}`);
