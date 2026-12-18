@@ -11,13 +11,13 @@ import uuid
 from .config import ExpiryConfig
 from .metrics import ExpiryMetrics
 from .models import OwnerRole, ShardLease, StoreOperationError, task_is_cancelling
-from .redis_store import RedisExpiryStore
+from .store import ExpiryStore
 
 
 class ShardLeaseCoordinator:
     def __init__(
         self,
-        store: RedisExpiryStore,
+        store: ExpiryStore,
         config: ExpiryConfig,
         metrics: ExpiryMetrics,
     ) -> None:

@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import codex, { ensureCodexConfigText } from "./codex.mjs";
+import { WIN_HOME, selection, win32Ctx } from "./support.test.mjs";
+
+const ID = "openviking-memory@openviking";
+const GIT_URL = "https://docs.openviking.ai/dl/plugins/memory-plugins.git";
+const APP_EXE = `${WIN_HOME}\\AppData\\Local\\OpenAI\\Codex\\bin\\26.1203.1\\codex.exe`;
+const CODEX_HOME = `${WIN_HOME}\\.codex`;
+
+// The bash installer appended a second header when the existing one carried a comment.
+test("config.toml: a table header with a trailing comment is reused, not duplicated", () => {
+  const existing = `[features] # mine\nfoo = true\n\n[plugins."${ID}"] # mine\nenabled = false\n`;
+  assert.equal(ensureCodexConfigText(existing, ID), `[features] # mine\nfoo = true\n\nplugin_hooks = true\n[plugins."${ID}"] # mine\nenabled = true\n`);
+});
+
+/** A win32 Codex app (no git, no codex on PATH) whose file writes stay in `files`. */
+function codexApp({ listed = "[]", files = new Map(), confirmed = true } = {}) {
+  const older = `${WIN_HOME}\\AppData\\Local\\OpenAI\\Codex\\bin\\26.1101.0\\codex.exe`;
+  const removed = [];
+  const { ctx, calls } = win32Ctx({
+    files: [APP_EXE, older], state: { codexGitUrl: GIT_URL }, confirmed,
+    respond: ({ args }) => ({ stdout: args.includes("--json") ? listed : "" }),
+    extra: {
+      readText: (file) => files.get(file) ?? null,
+      readJson: (file) => (files.has(file) ? JSON.parse(files.get(file)) : {}),
+      // As ctx.editText: unchanged text writes nothing; a changed file is first copied to `.bak.<style>`.
+      editText(file, edit, opts = {}) {
+        const before = files.get(file) ?? null;
+        const after = edit(before);
+        if (after === before) return false;
+        if (opts.backup && before !== null) files.set(`${file}.bak.${opts.backup}`, before);
+        files.set(file, after);
+        return true;
+      },
+      editJson(file, edit, opts = {}) {
+        const before = files.get(file);
+        if (opts.backup && before !== undefined) files.set(`${file}.bak`, before);
+        const value = JSON.parse(before ?? "{}");
+        files.set(file, `${JSON.stringify(edit(value) ?? value, null, 2)}\n`);
+        return true;
+      },
+      remove: (target) => removed.push(target),
+    },
+  });
+  const argv = () => ctx.records.calls.map((call) => call.argv.slice(1).join(" "));
+  return { ctx, calls, files, removed, argv, sel: selection(ctx.platform, "codex", { bin: "codex" }) };
+}
+
+test("win32 Codex app without git: newest codex.exe, the bundle directory, the same directory however Windows spells it", async () => {
+  const bundle = `${WIN_HOME}\\.openviking\\memory-plugin-marketplace`;
+  for (const [source, same] of [[`\\\\?\\${bundle.toUpperCase().replaceAll("\\", "/")}/`, true], [`${WIN_HOME}\\.openviking\\other`, false]]) {
+    const run = codexApp({ listed: JSON.stringify([{ name: "openviking", marketplaceSource: { source } }]) });
+    assert.deepEqual(await codex.install(run.ctx, run.sel), { status: "done" });
+    assert.ok(run.calls.every((call) => call.command === APP_EXE));
+    assert.equal(run.argv().includes("plugin marketplace upgrade openviking"), same, source);
+    assert.equal(run.argv().includes(`plugin marketplace add ${bundle}`), !same, source);
+    assert.equal(run.files.get(`${CODEX_HOME}\\config.toml`), ensureCodexConfigText("", ID));
+    const next = codex.nextSteps(run.ctx, run.sel);
+    assert.equal(next.updates, "re-run this installer");
+    const app = `& '${APP_EXE.replace(/'/gu, "''")}'`;
+    assert.equal(next.uninstall, `${app} plugin remove ${ID}; ${app} plugin marketplace remove openviking`);
+  }
+});
+
+test("win32 Codex app: a config.toml the install changes keeps a dated backup, a re-run that changes nothing writes none", async () => {
+  const config = `${CODEX_HOME}\\config.toml`;
+  const run = codexApp({ files: new Map([[config, "[features]\nfoo = true\n"]]) });
+  assert.deepEqual(await codex.install(run.ctx, run.sel), { status: "done" });
+  assert.equal(run.files.get(`${config}.bak.stamp`), "[features]\nfoo = true\n");
+  run.files.delete(`${config}.bak.stamp`);
+  assert.deepEqual(await codex.install(run.ctx, run.sel), { status: "done" });
+  assert.equal(run.files.has(`${config}.bak.stamp`), false);
+});
+
+test("win32 over an OpenViking Helper install: its marketplace and hooks go, foreign hooks and CRLF tables stay", async () => {
+  const helper = { type: "command", command: 'node "C:/Users/Jane Doe/.openviking/openviking-repo/examples/codex-memory-plugin/scripts/auto-recall.mjs"' };
+  const foreign = { matcher: "Bash", hooks: [{ type: "command", command: "my-guard" }] };
+  const helperHooks = { hooks: { UserPromptSubmit: [{ hooks: [helper] }], Stop: [foreign] } };
+  const files = new Map([
+    [`${CODEX_HOME}\\config.toml`, '[marketplaces.openviking-plugins-local]\r\nsource_type = "local"\r\n\r\n[plugins."openviking-memory@openviking-plugins-local"]\r\nenabled = true\r\n'],
+    [`${CODEX_HOME}\\hooks.json`, JSON.stringify(helperHooks)],
+  ]);
+  const run = codexApp({ files, confirmed: false });
+  await codex.plan(run.ctx, run.sel);
+  assert.deepEqual(run.ctx.records.plan[1].paths, [`${CODEX_HOME}\\hooks.json`]);
+  run.ctx.confirm();
+  assert.deepEqual(await codex.install(run.ctx, run.sel), { status: "done" });
+  assert.deepEqual(run.argv().slice(0, 3), [
+    "plugin remove openviking-memory@openviking-plugins-local",
+    "plugin uninstall openviking-memory@openviking-plugins-local",
+    "plugin marketplace remove openviking-plugins-local",
+  ]);
+  assert.deepEqual(run.removed, [`${CODEX_HOME}\\openviking-plugins-local-marketplace`, `${CODEX_HOME}\\plugins\\cache\\openviking-plugins-local`]);
+  assert.deepEqual(JSON.parse(files.get(`${CODEX_HOME}\\hooks.json`)), { hooks: { Stop: [foreign] } });
+  assert.deepEqual(JSON.parse(files.get(`${CODEX_HOME}\\hooks.json.bak`)), helperHooks);
+  const toml = files.get(`${CODEX_HOME}\\config.toml`);
+  assert.match(toml, /\[marketplaces\.openviking-plugins-local\]\r\nsource_type = "local"\r\n/u);
+  assert.equal(ensureCodexConfigText(toml, ID), toml, "a re-run changes nothing");
+});

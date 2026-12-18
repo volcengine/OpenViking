@@ -18,9 +18,12 @@ import {
   defaultBaseUrl,
   endpointPreview,
   isValidBaseUrl,
+  mayShadow,
   protocolFor,
+  reorderPriorities,
   replayReasoningSetting,
   replaysReasoning,
+  routingOrder,
   servedModels,
   supportsProtocol,
   toUpstreamInput,
@@ -54,19 +57,89 @@ const input = (patch: Partial<UpstreamInput> = {}): UpstreamInput => ({
 describe('toUpstreamInput', () => {
   it('drops display-only fields and never resends secrets', () => {
     const body = toUpstreamInput(stored)
-    for (const field of ['id', 'revision', 'has_api_key', 'header_names']) {
+    for (const field of [
+      'id',
+      'revision',
+      'has_api_key',
+      'header_names',
+      'priority',
+    ]) {
       expect(body).not.toHaveProperty(field)
     }
     expect(body.api_key).toBe('')
     expect(body.headers).toEqual({ 'OpenAI-Organization': '' })
     expect(body).toMatchObject({
       enabled: false,
-      priority: 0,
       models: ['gpt-5'],
     })
     expect(Object.keys(body).sort()).toEqual(
       Object.keys(UPSTREAM_DEFAULTS).sort(),
     )
+  })
+})
+
+const row = (id: string, patch: Partial<Upstream> = {}): Upstream => ({
+  ...stored,
+  id,
+  enabled: true,
+  ...patch,
+})
+
+describe('routing order', () => {
+  it('sorts descending priority, then id, without changing the list', () => {
+    const list = [
+      row('a'),
+      row('Z'),
+      row('aa'),
+      row('disabled', { priority: 4, enabled: false }),
+      row('last', { priority: -1 }),
+    ]
+    const original = [...list]
+    expect(routingOrder(list).map((upstream) => upstream.id)).toEqual([
+      'disabled',
+      'Z',
+      'a',
+      'aa',
+      'last',
+    ])
+    expect(list).toEqual(original)
+  })
+
+  it('renumbers the whole list on a move and returns only changed rows', () => {
+    const list = [
+      row('a', { priority: 20 }),
+      row('b', { enabled: false }),
+      row('c'),
+    ]
+    expect(reorderPriorities(list, 0, 2)).toEqual([
+      { ...list[1], priority: 3 },
+      { ...list[2], priority: 2 },
+      { ...list[0], priority: 1 },
+    ])
+    expect(reorderPriorities(list, 0, 0)).toEqual([])
+    expect(reorderPriorities(list, 2, 3)).toEqual([])
+  })
+})
+
+describe('mayShadow', () => {
+  const all = row('all', { models: [] })
+  const specific = row('specific')
+  it.each([
+    ['a later peer', [all, specific], true],
+    ['a disabled peer', [all, { ...specific, enabled: false }], false],
+    ['another protocol', [all, { ...specific, protocol: 'anthropic' }], false],
+    [
+      'a peer after disabled and other-protocol rows',
+      [
+        all,
+        row('disabled', { enabled: false }),
+        row('other', { protocol: 'responses' }),
+        specific,
+      ],
+      true,
+    ],
+  ] as const)('unrestricted row before %s', (_case, list, expected) => {
+    expect(mayShadow(list, 0)).toBe(expected)
   })
 })
 
@@ -315,7 +388,6 @@ describe('validateUpstream', () => {
       input({
         name: '',
         base_url: 'not a url',
-        priority: 1.5,
         cache_min_tokens: -1,
       }),
     )
@@ -323,7 +395,6 @@ describe('validateUpstream', () => {
       'base_url',
       'cache_min_tokens',
       'name',
-      'priority',
     ])
   })
 })
@@ -404,5 +475,39 @@ describe('URL corrections and changed secrets', () => {
     expect(
       toUpstreamInput({ ...stored, header_names: undefined }).headers,
     ).toEqual({})
+  })
+})
+
+describe('model prices', () => {
+  it('accepts legacy upstreams without pricing and fills editor defaults', () => {
+    const { prices: _prices, currency: _currency, ...legacy } = stored
+    expect(toUpstreamInput(legacy)).toMatchObject({ prices: {}, currency: '' })
+    expect(
+      validateUpstream(input({ prices: undefined, currency: undefined })),
+    ).toEqual({})
+  })
+
+  it('accepts zero rates and optional cache rates without changing them', () => {
+    const prices = { model: { input: 0, output: 1.5, cache_read: null } }
+    expect(validateUpstream(input({ prices, currency: 'credits' }))).toEqual({})
+    expect(
+      toUpstreamInput({ ...stored, prices, currency: 'CNY' }),
+    ).toMatchObject({ prices, currency: 'CNY' })
+  })
+
+  it('rejects invalid rates and blank model names', () => {
+    const errorFor = (prices: unknown) =>
+      validateUpstream(input({ prices: prices as UpstreamInput['prices'] }))
+        .prices?.key
+    expect(errorFor({ model: { input: -1, output: 2 } })).toBe(
+      'validation.priceValue',
+    )
+    expect(
+      errorFor({ model: { input: 1, output: 2, cache_read: Infinity } }),
+    ).toBe('validation.priceValue')
+    expect(errorFor({ model: { input: 1 } })).toBe('validation.priceValue')
+    expect(errorFor({ '  ': { input: 1, output: 2 } })).toBe(
+      'validation.priceModel',
+    )
   })
 })

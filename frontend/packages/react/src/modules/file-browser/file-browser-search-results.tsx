@@ -1,7 +1,9 @@
+import { Button } from '@arco-design/web-react';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
 import SearchEmptyArt from '../../../../icons/svg/file-browser/search-empty.svg?react';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Empty } from '../../shared/primitives/empty/empty.js';
+
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+
 import { FileBrowserSearchRow } from './file-browser-search-row.js';
 import type { SearchFailure, SearchHit } from './search-types.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
@@ -111,7 +113,7 @@ export function FileBrowserSearchResults({
 
   if (hits.length === 0) {
     return (
-      <Empty
+      <IllustratedEmpty
         ref={exposure}
         illustration="search"
         title={text.searchEmpty}

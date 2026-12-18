@@ -1,9 +1,9 @@
+import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
-import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 
 for (const removal of ['loader', 'data source']) {
   test(`removing the test ${removal} expires the selected tab and page`, async () => {

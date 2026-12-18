@@ -254,7 +254,7 @@ def create_app():
             return web.json_response({"jsonrpc": "2.0", "id": body.get("id"), "result": result})
         raise web.HTTPNotFound()
 
-    app = web.Application(middlewares=[record_and_auth], client_max_size=32 * 1024**2)
+    app = web.Application(middlewares=[record_and_auth], client_max_size=256 * 1024**2)
     app.router.add_route("*", "/{path:.*}", handle)
     return app
 

@@ -67,34 +67,26 @@ function readCompatRangeFromManifest(): { min: string; max: string } {
 const PLUGIN_VERSION = readPluginVersion();
 const { min: COMPATIBLE_SERVER_MIN, max: COMPATIBLE_SERVER_MAX } = readCompatRangeFromManifest();
 const CONFIG_KEYS_TO_PRESERVE = [
-  "contextManagementMode",
-  "targetUri",
   "headers",
   "timeoutMs",
   "autoCapture",
   "captureMode",
   "captureMaxLength",
   "autoRecall",
-  "recallResources",
-  "recallTargetTypes",
+  "autoRecallTimeoutMs",
+  "recallCompress",
   "recallLimit",
   "recallScoreThreshold",
-  "recallMaxInjectedChars",
   "recallMaxContentChars",
   "recallPreferAbstract",
   "recallTokenBudget",
-  "commitTokenThresholdRatio",
-  "commitRetentionMode",
-  "commitKeepRecentCount",
+  "commitTokenThreshold",
   "bypassSessionPatterns",
-  "emitStandardDiagnostics",
-  "logFindRequests",
+  "emitStandardDiagnostics"
 ] as const;
 
 type PeerRole = "none" | "assistant" | "sender";
-const DEFAULT_SETUP_PEER_ROLE: PeerRole = "none";
-type RecallTargetType = "resource" | "user" | "agent";
-const ALLOWED_RECALL_TARGET_TYPES = ["resource", "user", "agent"] as const;
+const DEFAULT_SETUP_PEER_ROLE: PeerRole = "sender";
 
 type CommandProgram = {
   command: (name: string) => CommandBuilder;
@@ -164,44 +156,6 @@ function resolveSetupPeerRole(value: unknown): PeerRole {
   throw new Error('peer_role must be "none", "assistant", or "sender" ("person" was renamed to "sender")');
 }
 
-function normalizeSetupRecallTargetTypes(value: unknown): RecallTargetType[] | undefined {
-  if (value === undefined || value === null || value === "") {
-    return undefined;
-  }
-  const entries = Array.isArray(value)
-    ? value
-    : typeof value === "string"
-      ? value.split(/[,\n]/)
-      : [];
-  const seen = new Set<RecallTargetType>();
-  const normalized: RecallTargetType[] = [];
-  const unknown: string[] = [];
-
-  for (const raw of entries) {
-    if (typeof raw !== "string") {
-      continue;
-    }
-    const entry = raw.trim();
-    if (!entry) {
-      continue;
-    }
-    if ((ALLOWED_RECALL_TARGET_TYPES as readonly string[]).includes(entry)) {
-      const typed = entry as RecallTargetType;
-      if (!seen.has(typed)) {
-        seen.add(typed);
-        normalized.push(typed);
-      }
-    } else {
-      unknown.push(entry);
-    }
-  }
-
-  if (unknown.length > 0) {
-    throw new Error(`recall-target-types contains unknown resource types: ${unknown.join(", ")}`);
-  }
-  return normalized.length > 0 ? normalized : undefined;
-}
-
 function preserveCurrentConfig(existing: Record<string, unknown> | null | undefined) {
   const config: Record<string, unknown> = {};
   if (!existing) {
@@ -223,12 +177,12 @@ async function askPeerRole(
   console.log(
     `  ${tr(
       zh,
-      "Memory scope — none (default): viking://user/<user_id>/memories, shared across all conversations; " +
+      "Memory scope — none: viking://user/<user_id>/memories, shared across all conversations; " +
         "assistant: viking://user/<user_id>/peers/<assistant_id>/memories; " +
-        "sender: viking://user/<user_id>/peers/<sender_id>/memories.",
-      "记忆归属 —— none（默认）：viking://user/<user_id>/memories，所有对话共享；" +
+        "sender (default): viking://user/<user_id>/peers/<sender_id>/memories.",
+      "记忆归属 —— none：viking://user/<user_id>/memories，所有对话共享；" +
         "assistant：viking://user/<user_id>/peers/<assistant_id>/memories；" +
-        "sender：viking://user/<user_id>/peers/<sender_id>/memories。",
+        "sender（默认）：viking://user/<user_id>/peers/<sender_id>/memories。",
     )}`,
   );
   while (true) {
@@ -422,7 +376,6 @@ type SetupResult = {
     peer_prefix?: string;
     accountId?: string;
     userId?: string;
-    recallTargetTypes?: string[];
   };
   health?: HealthResult;
   keyProbe?: ApiKeyProbeResult;
@@ -508,7 +461,6 @@ export function registerSetupCli(api: any): void {
         .option("--peer-prefix <prefix>", "Prefix for assistant peer_id values")
         .option("--account-id <id>", "Account ID (required for root API keys)")
         .option("--user-id <id>", "User ID (required for root API keys)")
-        .option("--recall-target-types <types>", "Comma-separated recall target types: user, agent, resource")
         .option("--allow-offline", "Allow config write even if server is unreachable")
         .option("--force-slot", "Replace existing contextEngine slot even if owned by another plugin")
         .option("--json", "Output result as JSON (machine-readable)")
@@ -516,11 +468,11 @@ export function registerSetupCli(api: any): void {
           const options = (args[0] ?? {}) as Record<string, unknown>;
           const {
             reconfigure, zh: zhOpt, baseUrl, apiKey, peerRole, peerPrefix,
-            accountId, userId, recallTargetTypes, allowOffline, forceSlot, json: jsonOpt,
+            accountId, userId, allowOffline, forceSlot, json: jsonOpt,
           } = options as {
             reconfigure?: boolean; zh?: boolean; baseUrl?: string;
             apiKey?: string; peerRole?: string; peerPrefix?: string; accountId?: string;
-            userId?: string; recallTargetTypes?: string; allowOffline?: boolean; forceSlot?: boolean;
+            userId?: string; allowOffline?: boolean; forceSlot?: boolean;
             json?: boolean;
           };
           const zh = detectLangZh(options);
@@ -536,7 +488,6 @@ export function registerSetupCli(api: any): void {
               peerPrefix,
               accountId,
               userId,
-              recallTargetTypes: normalizeSetupRecallTargetTypes(recallTargetTypes),
               allowOffline: !!allowOffline,
               forceSlot: !!forceSlot,
             });
@@ -720,13 +671,12 @@ async function setupNonInteractive(
     peerPrefix?: string;
     accountId?: string;
     userId?: string;
-    recallTargetTypes?: string[];
     allowOffline?: boolean;
     forceSlot?: boolean;
   },
 ): Promise<SetupResult> {
   try {
-    const { baseUrl, apiKey, peerPrefix, accountId, userId, recallTargetTypes, allowOffline, forceSlot } = params;
+    const { baseUrl, apiKey, peerPrefix, accountId, userId, allowOffline, forceSlot } = params;
     const resolvedPeerRole = resolveSetupPeerRole(params.peerRole);
     const resolvedPeerPrefix = (peerPrefix ?? "").trim();
     if (!isValidPeerPrefixInput(resolvedPeerPrefix)) {
@@ -775,9 +725,6 @@ async function setupNonInteractive(
     if (resolvedPeerPrefix) pluginCfg.peer_prefix = resolvedPeerPrefix;
     if (accountId) pluginCfg.accountId = accountId;
     if (userId) pluginCfg.userId = userId;
-    if (recallTargetTypes && recallTargetTypes.length > 0) {
-      pluginCfg.recallTargetTypes = recallTargetTypes;
-    }
 
     writeConfig(configPath, pluginCfg);
     const slot = activateContextEngineSlot(configPath, !!forceSlot);
@@ -794,7 +741,6 @@ async function setupNonInteractive(
           ...(resolvedPeerPrefix ? { peer_prefix: resolvedPeerPrefix } : {}),
           ...(accountId ? { accountId } : {}),
           ...(userId ? { userId } : {}),
-          ...(recallTargetTypes && recallTargetTypes.length > 0 ? { recallTargetTypes } : {}),
         },
         health,
         keyProbe,
@@ -814,7 +760,6 @@ async function setupNonInteractive(
         ...(resolvedPeerPrefix ? { peer_prefix: resolvedPeerPrefix } : {}),
         ...(accountId ? { accountId } : {}),
         ...(userId ? { userId } : {}),
-        ...(recallTargetTypes && recallTargetTypes.length > 0 ? { recallTargetTypes } : {}),
       },
       health,
       keyProbe,
@@ -843,7 +788,6 @@ function printSetupResult(zh: boolean, result: SetupResult): void {
       if (result.config.peer_prefix) console.log(`  peer_prefix: ${result.config.peer_prefix}`);
       if (result.config.accountId) console.log(`  accountId: ${result.config.accountId}`);
       if (result.config.userId) console.log(`  userId:  ${result.config.userId}`);
-      if (result.config.recallTargetTypes) console.log(`  recallTargetTypes: ${result.config.recallTargetTypes.join(",")}`);
     }
     console.log("");
     if (result.health?.ok) {
@@ -1083,7 +1027,6 @@ export const __test__ = {
   isValidPeerPrefixInput,
   normalizePeerRole,
   resolveSetupPeerRole,
-  normalizeSetupRecallTargetTypes,
   activateContextEngineSlot,
   isContextEngineSlotActive,
   getStatus,

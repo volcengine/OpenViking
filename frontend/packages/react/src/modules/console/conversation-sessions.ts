@@ -46,24 +46,37 @@ export function useSessionSelection({
   // A key would also tear down the stream when the URL echoes a newly created ID.
   // The controller cancels old requests on selection changes and unmount.
   useEffect(() => {
-    if (!enabled || selection.prop === selectedId) return;
+    if (!enabled || selection.prop === selectedId) {
+      return;
+    }
     selection.prop = selectedId;
     selection.pending = sessionId !== selectedId;
-    if (!selection.pending) return;
+    if (!selection.pending) {
+      return;
+    }
     resetInput();
-    if (selectedId) selection.select(selectedId);
-    else reset();
+    if (selectedId) {
+      selection.select(selectedId);
+    } else {
+      reset();
+    }
   }, [enabled, selection, selectedId, sessionId, reset, resetInput]);
   const onSelect = host?.onSelect;
   // Report asynchronously created remote IDs to the host router while streaming,
   // before send() settles. No event handler receives that intermediate ID.
   // This starts no resources; notified suppresses duplicate router callbacks.
   useEffect(() => {
-    if (!enabled || (selection.pending && sessionId !== selection.prop)) return;
+    if (!enabled || (selection.pending && sessionId !== selection.prop)) {
+      return;
+    }
     selection.pending = false;
-    if (selection.notified === sessionId) return;
+    if (selection.notified === sessionId) {
+      return;
+    }
     selection.notified = sessionId;
-    if (sessionId && sessionId !== selectedId) onSelect?.(sessionId);
+    if (sessionId && sessionId !== selectedId) {
+      onSelect?.(sessionId);
+    }
   }, [enabled, selection, selectedId, sessionId, onSelect]);
   const switching = Boolean(
     selectedId && selection.prop !== selectedId && sessionId !== selectedId,
@@ -92,13 +105,13 @@ export function conversationSessions({
   scopeKey: VikingBotSessions['scopeKey'];
   activeId: RefObject<string | undefined>;
   select: (id: string) => void;
-  reset: () => void;
+  reset: VikingBotChatResult['reset'];
   resetInput: () => void;
 }): VikingBotSessions {
-  const onNew = () => {
+  const resetConversation = (options?: Parameters<typeof reset>[0]) => {
     activeId.current = undefined;
     resetInput();
-    reset();
+    reset(options);
     host?.onNew();
   };
   return {
@@ -118,13 +131,17 @@ export function conversationSessions({
       select(id);
       host?.onSelect(id);
     },
-    onNew,
+    onNew: () => resetConversation(),
     onRename: host ? host.onRename : sessions.rename,
     onRemove: host
       ? host.onRemove
       : async (id) => {
-          if (!(await sessions.remove(id))) return false;
-          if (activeId.current === id) onNew();
+          if (!(await sessions.remove(id))) {
+            return false;
+          }
+          if (activeId.current === id) {
+            resetConversation({ skipAutoCommit: true });
+          }
           return true;
         },
   };

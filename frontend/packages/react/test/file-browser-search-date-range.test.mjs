@@ -1,9 +1,9 @@
+import { mount, ok } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
-import { mount, ok } from './helpers/module-dom.mjs';
 
 test('search dates cannot be reversed using the calendar or keyboard', async () => {
   const view = await mount(

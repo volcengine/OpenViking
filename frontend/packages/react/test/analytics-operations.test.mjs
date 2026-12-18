@@ -12,18 +12,20 @@ import {
 } from './helpers/preview-native-dom.mjs';
 
 const uri = `${rootUri}/secret.md`;
-const content = 'private message content';
+const content = 'private message content\n  with indentation';
 const eventsFor = (events, target) =>
   events.filter((event) => event.name.includes(target));
 
 test('copy path and copy content have separate click and outcome events without copied values', async () => {
   const events = [];
+  const copied = [];
   let deny = false;
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: {
-      async writeText() {
+      async writeText(value) {
         if (deny) throw new Error('private clipboard message');
+        copied.push(value);
       },
     },
   });
@@ -47,10 +49,27 @@ test('copy path and copy content have separate click and outcome events without 
   try {
     await settle(10);
     await click(document.querySelector('[aria-label="Copy path"]'));
-    await openAction('Copy content');
+    assert.equal(
+      document.querySelector('.ov-path-copy-feedback')?.textContent.trim(),
+      'Path copied',
+    );
     deny = true;
     await click(document.querySelector('[aria-label="Copy path"]'));
+
+    deny = false;
     await openAction('Copy content');
+    const menuItem = document.querySelector(
+      '[role="menuitem"].ov-file-browser__preview-action--copy-content',
+    );
+    const label = () =>
+      menuItem?.querySelector('.ov-file-preview__menu-label')?.textContent;
+    assert.equal(label(), 'Content copied');
+    assert.ok(menuItem?.closest('[role="menu"]'));
+    assert.deepEqual(copied, [uri, content]);
+    deny = true;
+    await click(menuItem);
+    assert.equal(label(), 'Could not copy');
+    assert.ok(menuItem.isConnected);
     assert.deepEqual(
       eventsFor(events, 'copy_path').map((event) => event.name),
       [
@@ -74,6 +93,7 @@ test('copy path and copy content have separate click and outcome events without 
       false,
     );
   } finally {
+    delete navigator.clipboard;
     await view.unmount();
   }
 });

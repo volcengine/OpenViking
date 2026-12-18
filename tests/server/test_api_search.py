@@ -4,14 +4,17 @@
 """Tests for search endpoints: find, search, grep, glob."""
 
 import json
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+import pytest_asyncio
 
 from openviking.models.embedder.base import EmbedResult
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
+from openviking.service.filesystem.service import FSService
 from openviking.storage.vectordb.collection.vikingdb_clients import VikingDBClient
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_vector_index_backend import _SingleAccountBackend
@@ -19,6 +22,7 @@ from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.retrieve import ContextType, FindResult, MatchedContext
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig, VikingDBConfig
+from tests.utils.mock_agfs import MockLocalAGFS
 
 
 async def test_keyword_search_sends_args_to_vikingdb(
@@ -115,7 +119,7 @@ async def test_search_rejects_invalid_keywords_inputs(client: httpx.AsyncClient,
 
 @pytest.mark.parametrize("endpoint", ["find", "search"])
 async def test_search_endpoints_inline_visible_content_when_requested(
-    client_with_resource, sample_markdown_file, endpoint
+    client_with_resource, app, service, sample_markdown_file, monkeypatch, endpoint
 ):
     client, root = client_with_resource
     payload = {"query": "sample", "target_uri": root, "level": 2}
@@ -129,13 +133,32 @@ async def test_search_endpoints_inline_visible_content_when_requested(
     assert hit["uri"] == f"{root}/sample.md"
     assert "content" not in hit
 
-    expanded = await client.post(
-        f"/api/v1/search/{endpoint}", json={**payload, "read_content": True}
-    )
+    user_ctx = RequestContext(user=UserIdentifier.the_default_user("test_user"), role=Role.USER)
+    monkeypatch.setattr(service.viking_fs.acl_manager, "is_enabled", AsyncMock(return_value=True))
+    app.dependency_overrides[get_request_context] = lambda: user_ctx
+    try:
+        with (
+            patch.object(
+                service.viking_fs._async_agfs, "stat", wraps=service.viking_fs._async_agfs.stat
+            ) as stat_spy,
+            patch.object(
+                service.viking_fs.acl_manager._context_store,
+                "scroll",
+                wraps=service.viking_fs.acl_manager._context_store.scroll,
+            ) as scroll_spy,
+        ):
+            expanded = await client.post(
+                f"/api/v1/search/{endpoint}", json={**payload, "read_content": True}
+            )
+    finally:
+        app.dependency_overrides.pop(get_request_context, None)
     assert expanded.status_code == 200, expanded.text
     assert expanded.json()["result"]["resources"] == [
         {**hit, "content": sample_markdown_file.read_text()}
     ]
+    if endpoint == "find":
+        assert stat_spy.await_count == 0
+        assert scroll_spy.await_count == 0
 
 
 async def test_find_keeps_hit_without_content_when_read_fails(
@@ -158,7 +181,7 @@ async def test_find_keeps_hit_without_content_when_read_fails(
     assert hit["uri"] == uri
     assert "content" not in hit
     [read_call] = read_visible.await_args_list
-    assert read_call.args == (uri,)
+    assert read_call.args[0] == uri
 
 
 async def test_search_context_rejects_read_content(client: httpx.AsyncClient):
@@ -389,7 +412,7 @@ async def test_find_combines_existing_filter_with_time_range(client, service):
         "until": "2026-03-11",
         "time_field": "created_at",
         "filter": {"op": "must", "field": "search_tags", "conds": ["kind=email"]},
-        "tags": ["Env=Prod", " env=prod ", "Team=Search"],
+        "tags": ["env=prod", "team=search"],
     }
     response = await client.post("/api/v1/search/find", json={**payload, "target_uri": resources})
     assert response.status_code == 200, response.text
@@ -571,7 +594,7 @@ async def test_find_rejects_events_telemetry_request(client_with_resource):
     assert "events" in body["error"]["message"]
 
 
-async def test_grep(client_with_resource):
+async def test_grep(client_with_resource, service):
     client, uri = client_with_resource
     parent_uri = "/".join(uri.split("/")[:-1]) + "/"
     resp = await client.post(
@@ -587,10 +610,118 @@ async def test_grep(client_with_resource):
     body = resp.json()
     assert body["status"] == "ok"
     match = body["result"]["matches"][0]
+    content = await service.viking_fs.read(
+        match["uri"],
+        ctx=RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT),
+    )
+    assert match["size"] == len(content)
     assert match["before_context"] == [{"line": 2, "content": ""}]
     assert match["after_context"] == [
         {"line": 4, "content": "This is a sample markdown document for server testing."}
     ]
+
+
+@pytest_asyncio.fixture
+async def grep_files_client(tmp_path, monkeypatch):
+    from openviking.server.app import create_app
+    from openviking.server.config import ServerConfig
+    from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
+
+    agfs = MockLocalAGFS(root_path=tmp_path)
+    agfs.write(
+        "/local/account/resources/sample.md",
+        "before\n\nIntroduction\nIntroduction again\ntimeout one\ntimeout two\n",
+    )
+    agfs.write("/local/account/resources/sub/second.md", "timeout three\ntimeout four\n")
+    service = SimpleNamespace(fs=FSService(viking_fs=VikingFS(agfs=agfs)))
+    config = OpenVikingConfig.from_dict(
+        {
+            "service_name": "grep-files-test",
+            "enable_default_resources": False,
+            "gateway": {"enabled": False},
+            "storage": {"workspace": str(tmp_path)},
+        }
+    )
+    monkeypatch.setattr("openviking.server.app.get_openviking_config", lambda: config)
+    monkeypatch.setattr("openviking.server.routers.search.get_service", lambda: service)
+    app = create_app(config=ServerConfig(), service=service)
+    ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.ROOT)
+    app.dependency_overrides[get_request_context] = lambda: ctx
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        yield client, "viking://resources"
+
+
+@pytest.mark.parametrize("files_with_matches", [False, True])
+async def test_grep_file_output_contract(grep_files_client, files_with_matches):
+    client, root = grep_files_client
+    response = await client.post(
+        "/api/v1/search/grep",
+        json={
+            "uri": root,
+            "pattern": "Introduction",
+            "files_with_matches": files_with_matches,
+            "before_context": 2,
+            "after_context": 2,
+            "strict": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    if files_with_matches:
+        assert result["files"] == [f"{root}/sample.md"]
+        assert result["count"] == 1
+        assert "matches" not in result and "match_count" not in result
+    else:
+        assert result["matches"][0]["uri"] == f"{root}/sample.md"
+        assert "files" not in result
+
+
+async def test_grep_file_output_global_budget_and_context(grep_files_client):
+    client, root = grep_files_client
+    response = await client.post(
+        "/api/v1/search/grep",
+        json={
+            "uri": [root, f"{root}/sample.md"],
+            "pattern": "timeout",
+            "files_with_matches": True,
+            "node_limit": 2,
+            "before_context": 3,
+            "after_context": 3,
+        },
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert set(result["files"]) == {f"{root}/sample.md", f"{root}/sub/second.md"}
+    assert result["count"] == 2 and result["limit_reached"] is True
+    assert "matches" not in result and "match_count" not in result
+
+
+async def test_grep_file_output_empty_zero_and_invalid_regex(grep_files_client):
+    client, root = grep_files_client
+    for pattern, limit in [("not present", 3), ("timeout", 0)]:
+        response = await client.post(
+            "/api/v1/search/grep",
+            json={
+                "uri": root,
+                "pattern": pattern,
+                "files_with_matches": True,
+                "node_limit": limit,
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["result"]["files"] == []
+        assert response.json()["result"]["count"] == 0
+    invalid = await client.post(
+        "/api/v1/search/grep",
+        json={
+            "uri": root,
+            "pattern": "[",
+            "files_with_matches": True,
+        },
+    )
+    assert invalid.status_code == 400, invalid.text
 
 
 async def test_grep_filters_and_returns_resource_tags(client_with_resource):
@@ -638,19 +769,19 @@ async def test_grep_case_insensitive(client_with_resource):
     assert match["content"] == "## Introduction"
 
 
-async def test_grep_missing_uri_returns_not_found(client: httpx.AsyncClient):
-    resp = await client.post(
-        "/api/v1/search/grep",
-        json={
-            "uri": "viking://resources/nonexistent_grep_test_xyz",
-            "pattern": "test",
-        },
-    )
+async def test_grep_missing_uri_returns_not_found(client_with_resource):
+    client, root = client_with_resource
+    missing_uri = "viking://resources/nonexistent_grep_test_xyz"
+    for uri in (missing_uri, [root, missing_uri]):
+        resp = await client.post(
+            "/api/v1/search/grep",
+            json={"uri": uri, "pattern": "Introduction", "node_limit": 1},
+        )
 
-    assert resp.status_code == 404
-    error = resp.json()["error"]
-    assert error["code"] == "NOT_FOUND"
-    assert "viking://resources/nonexistent_grep_test_xyz" in error["message"]
+        assert resp.status_code == 404, resp.text
+        error = resp.json()["error"]
+        assert error["code"] == "NOT_FOUND"
+        assert error["details"]["resource"] == missing_uri
 
 
 async def test_grep_level_limit_filters_by_relative_match_path(
@@ -712,10 +843,27 @@ async def test_grep_exclude_uri_does_not_exclude_same_named_sibling_dirs(
         )
         assert added.status_code == 200, added.text
         files[group] = f"{added.json()['result']['root_uri']}/{source.name}"
-    payload = {"uri": "viking://resources", "pattern": "OpenViking"}
+    payload = {
+        "uri": [
+            "viking://resources/group_a",
+            "viking://resources/group_a/cache",
+            "viking://resources/group_b",
+        ],
+        "pattern": "OpenViking",
+        "node_limit": 2,
+    }
     baseline = await client.post("/api/v1/search/grep", json=payload)
     assert baseline.status_code == 200, baseline.text
-    assert {m["uri"] for m in baseline.json()["result"]["matches"]} == set(files.values())
+    result = baseline.json()["result"]
+    assert [m["uri"] for m in result["matches"]] == list(files.values())
+    assert result["count"] == result["match_count"] == 2
+
+    limited = await client.post("/api/v1/search/grep", json={**payload, "node_limit": 1})
+    assert limited.status_code == 200, limited.text
+    result = limited.json()["result"]
+    assert [m["uri"] for m in result["matches"]] == [files["group_a"]]
+    assert result["limit_reached"] is True
+    assert result["files_scanned"] == 1
 
     response = await client.post(
         "/api/v1/search/grep", json={**payload, "exclude_uri": "viking://resources/group_a/cache"}
@@ -738,18 +886,61 @@ async def test_glob(client_with_resource):
     assert all(isinstance(match, str) for match in matches)
 
 
-async def test_glob_explicit_empty_extra_fields_returns_entry_objects(client_with_resource):
+async def test_glob_merges_search_roots_with_entry_results(
+    client_with_resource, service, monkeypatch
+):
     client, root = client_with_resource
+    second_root = "viking://resources/multi-glob"
+    second_file = f"{second_root}/second.txt"
+    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
+    await service.viking_fs.write_file(second_file, "other resource", ctx=ctx)
+    scopes = [root, second_root] + ["viking://resources"] * 8
+    payload = {
+        "uri": scopes,
+        "pattern": "**/*",
+        "extra_fields": [],
+    }
     resp = await client.post(
         "/api/v1/search/glob",
-        json={"pattern": "**/*.md", "extra_fields": []},
+        json=payload,
     )
 
-    assert resp.status_code == 200
+    assert resp.status_code == 200, resp.text
     matches = resp.json()["result"]["matches"]
-    assert any(m["uri"] == f"{root}/sample.md" and m["isDir"] is False for m in matches)
     assert all(isinstance(match, dict) for match in matches)
     assert all("uri" in match and "isDir" in match for match in matches)
+    assert [match["uri"] for match in matches if not match["isDir"]] == [
+        f"{root}/sample.md",
+        second_file,
+    ]
+
+    glob_directory = service.viking_fs._async_agfs.glob_directory
+
+    async def glob_first_scope_only(path, *args, **kwargs):
+        if not path.endswith("/" + root.removeprefix("viking://")):
+            raise RuntimeError(f"unexpected glob scan beyond the result limit: {path}")
+        return await glob_directory(path, *args, **kwargs)
+
+    with monkeypatch.context() as limited_scope:
+        limited_scope.setattr(
+            service.viking_fs._async_agfs, "glob_directory", glob_first_scope_only
+        )
+        limited = await client.post("/api/v1/search/glob", json={**payload, "node_limit": 1})
+    assert limited.status_code == 200, limited.text
+    assert limited.json()["result"]["matches"] == matches[:1]
+
+    missing_uri = "viking://resources/missing-glob-scope"
+    missing = await client.post(
+        "/api/v1/search/glob",
+        json={**payload, "uri": [root, missing_uri], "node_limit": 1},
+    )
+    assert missing.status_code == 404, missing.text
+    assert missing.json()["error"]["details"]["resource"] == missing_uri
+
+    for invalid_scopes in ([], [*scopes, root]):
+        invalid = await client.post("/api/v1/search/glob", json={**payload, "uri": invalid_scopes})
+        assert invalid.status_code == 400, invalid.text
+        assert invalid.json()["error"]["code"] == "INVALID_ARGUMENT"
 
 
 async def test_glob_filters_and_projects_resource_tags(client_with_resource):

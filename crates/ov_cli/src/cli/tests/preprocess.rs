@@ -10,8 +10,36 @@ fn named_compile_conflicts_even_when_option_values_are_missing() {
     for args in [
         os_args(&["ov", "compile", "--compile-name", "--from"]),
         os_args(&["ov", "compile", "--compile-name", "jj", "--from"]),
+        os_args(&[
+            "ov",
+            "compile",
+            "--compile-name=jj",
+            "--from=a",
+            "--args={}",
+        ]),
     ] {
-        assert_eq!(named_compile_conflict(&args), Some("--from"));
+        let invocation = CliInvocation::parse(args);
+        assert_eq!(
+            named_compile_conflict(&invocation.display_args),
+            Some("--from")
+        );
+    }
+}
+
+#[test]
+fn compile_parse_errors_hide_private_arguments() {
+    for args in [
+        "ov compile update list --args --private-fixture",
+        "ov compile update runs --args=private-fixture --bad",
+        "ov compile config update --compile-name wiki --args private-fixture",
+    ] {
+        let invocation = CliInvocation::parse(args.split_whitespace().map(Into::into).collect());
+        let display = crate::error_ui::display_command(&invocation.display_args);
+        assert!(!display.contains("private-fixture"), "{args}");
+        assert!(crate::help_ui::render_command_help_request(&invocation.display_args).is_none());
+        let error = invocation.cli.err().expect("invalid update arguments");
+        assert_eq!(error.exit_code(), 2);
+        assert!(!error.to_string().contains("private-fixture"));
     }
 }
 
@@ -270,6 +298,7 @@ fn plain_help_is_rejected_for_top_level_group_and_structured_leaf_commands() {
         (vec!["ov", "help"], "ov --help"),
         (vec!["ov", "config", "help"], "ov config --help"),
         (vec!["ov", "task", "help"], "ov task --help"),
+        (vec!["ov", "compile", "help"], "ov compile --help"),
         (vec!["ov", "admin", "help"], "ov admin --help"),
         (vec!["ov", "ls", "help"], "ov ls --help"),
         (vec!["ov", "tree", "help"], "ov tree --help"),
@@ -292,6 +321,12 @@ fn plain_help_is_rejected_for_top_level_group_and_structured_leaf_commands() {
 #[test]
 fn plain_help_is_allowed_as_free_form_user_input() {
     for args in [
+        vec!["ov", "compile", "get", "help"],
+        vec!["ov", "compile", "update", "help", "--instruction", "list"],
+        vec!["ov", "compile", "list", "--compile-name", "help"],
+        vec!["ov", "compile", "runs", "list", "help"],
+        vec!["ov", "compile", "runs", "get", "help", "cmp_1"],
+        vec!["ov", "compile", "runs", "outputs", "help", "cmp_1"],
         vec!["ov", "find", "help"],
         vec!["ov", "search", "help"],
         vec!["ov", "grep", "help"],

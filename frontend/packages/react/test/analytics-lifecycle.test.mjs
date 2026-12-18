@@ -4,7 +4,9 @@ import { act, createElement as h, useLayoutEffect } from 'react';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileTree } from '@openviking/react/components/file-tree';
 import { AgentConnect } from '@openviking/react/components/agent-connect';
+import { initI18n } from '@openviking/react/i18n';
 import { mount } from './helpers/module-dom.mjs';
+import { mockAgentConnectCatalog } from './helpers/agent-connect-catalog.mjs';
 import { exposureObserver } from './helpers/exposure-observer.mjs';
 
 const row = {
@@ -75,17 +77,22 @@ for (const phase of ['child-layout', 'parent-layout', 'ref']) {
   });
 }
 
-test('AgentConnect locale changes preserve exposure; selecting another agent starts a cycle', async () => {
+test('AgentConnect locale changes preserve exposure when the catalog is cached; selecting another agent starts a cycle', async (t) => {
+  mockAgentConnectCatalog(t);
+  await initI18n('zh');
+  const preload = await mount(h(AgentConnect, { apiKey: '' }));
+  await preload.unmount();
   const observer = exposureObserver();
   const events = [];
   const analytics = { onEvent: (event) => events.push(event.name) };
-  const view = (locale, selectedId = 'codex') =>
+  const view = (selectedId = 'codex') =>
     h(
       OpenVikingProvider,
       { analytics },
-      h(AgentConnect, { apiKey: 'sample-key', locale, selectedId }),
+      h(AgentConnect, { apiKey: 'sample-key', selectedId }),
     );
-  const mounted = await mount(view('en-US'));
+  await initI18n('en');
+  const mounted = await mount(view());
   const count = (name) => events.filter((event) => event === name).length;
   try {
     await act(async () => observer.expose());
@@ -94,11 +101,12 @@ test('AgentConnect locale changes preserve exposure; selecting another agent sta
     assert.equal(count(instructions), 1);
     const blocks = count(block);
     assert.ok(blocks > 0);
-    await mounted.render(view('zh-CN'));
+    await act(() => initI18n('zh'));
     await act(async () => observer.expose());
     assert.equal(count(instructions), 1);
     assert.equal(count(block), blocks);
-    await mounted.render(view('en-US', 'claude-code'));
+    await act(() => initI18n('en'));
+    await mounted.render(view('claude-code'));
     await act(async () => observer.expose());
     assert.equal(count(instructions), 2);
     assert.ok(count(block) > blocks);

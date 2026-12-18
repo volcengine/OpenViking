@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from openviking.service.memory_compile import MemoryCompileRunner
+from openviking.service.compile.memory import MemoryCompileRunner
 from openviking.session.memory.consolidation_context_provider import (
     ConsolidationExtractContextProvider,
     build_consolidation_isolation_handler,
@@ -197,7 +197,7 @@ async def test_compile_resolves_cross_type_new_replacement(output_format, name, 
     updater._get_viking_fs = Mock(return_value=fs)
     updater._sync_resource_refs_for_result = AsyncMock()
     updater._vectorize_memories = AsyncMock()
-    updater.generate_overview = AsyncMock()
+    updater._submit_directory_changes = AsyncMock()
     result = await updater.apply_operations(resolved, _ctx(), extract_context, handler)
     assert result.errors == []
     assert result.deleted_uris == [source.uri]
@@ -278,9 +278,9 @@ async def test_compile_without_instruction_keeps_delete_through_real_loop(
     monkeypatch.setattr(ConsolidationExtractContextProvider, "prefetch", prefetch)
     fs = SimpleNamespace()
     apply = AsyncMock(return_value=MemoryUpdateResult())
-    monkeypatch.setattr("openviking.service.memory_compile.MemoryUpdater.apply_operations", apply)
+    monkeypatch.setattr("openviking.service.compile.memory.MemoryUpdater.apply_operations", apply)
     monkeypatch.setattr(
-        "openviking.service.memory_compile.acquire_memory_operation_lease",
+        "openviking.service.compile.memory.acquire_memory_operation_lease",
         AsyncMock(return_value=None),
     )
     runner = MemoryCompileRunner(SimpleNamespace(_ensure_initialized=lambda: fs))

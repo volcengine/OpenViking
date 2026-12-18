@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 from typing import Any, Dict, Literal, Optional
 
-from pydantic import BaseModel, Field, StrictInt, model_validator
+from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
 from openviking.observability.log_safety import short_hash
 from openviking_cli.utils.logger import get_logger
@@ -35,6 +35,16 @@ class VolcengineConfig(BaseModel):
             "Optional VikingDB data API host. "
             "Used together with `api_key` for data-plane-only access."
         ),
+    )
+    console_host: Optional[str] = Field(
+        default=None, description="Optional AK/SK management API hostname, without a URL scheme"
+    )
+    data_host: Optional[str] = Field(
+        default=None, description="Optional AK/SK data API hostname, without a URL scheme"
+    )
+    collection_meta: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Pre-created collection schema supplied by the provisioning service",
     )
 
 
@@ -394,24 +404,87 @@ class CuVSConfig(BaseModel):
         return self
 
 
+class FilteredKnnOptions(BaseModel):
+    """Validated envelope-v1 request budgets; SQL is never configurable."""
+
+    mode: Literal["adaptive", "exact"] = "adaptive"
+    exact_threshold: int = Field(default=1000, ge=0, le=100000)
+    search_width: int = Field(default=100, ge=1, le=100000)
+    max_graph_visits: int = Field(default=20000, ge=1, le=1000000)
+    max_heap_fetches: int = Field(default=200000, ge=1, le=10000000)
+    eligible_memory_limit: int = Field(default=67108864, ge=1048576, le=4294967296)
+    recover: bool = False
+    model_config = {"extra": "forbid", "strict": True}
+
+
+PGVECTOR_SPLIT_CONNECTION_FIELDS = {"host", "port", "user", "password", "db_name", "sslmode"}
+
+
 class PgvectorConfig(BaseModel):
-    """PostgreSQL + pgvector. Credentials are resolved from a DSN environment variable."""
+    """PostgreSQL + pgvector. Supports split-field connection parameters or a DSN environment variable."""
 
     dsn_env: str = Field(default="OV_POSTGRES_DSN", min_length=1)
+    host: str = Field(default="127.0.0.1", description="PostgreSQL host address")
+    port: int = Field(default=5432, ge=1, le=65535, description="PostgreSQL port")
+    user: str = Field(default="postgres", description="Database user")
+    password: str = Field(default="", description="Database password", repr=False)
+    db_name: str = Field(default="openviking", description="Database name")
+    sslmode: str = Field(
+        default="prefer",
+        description="libpq SSL mode (disable/allow/prefer/require/verify-ca/verify-full)",
+    )
     index_type: Literal["flat", "hnsw"] = "flat"
     connection_pool_min_size: int = Field(default=1, ge=1)
     connection_pool_max_size: int = Field(default=10, ge=1)
+    connection_pool_write_size: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Connections reserved for writes from the total pool maximum. "
+            "Zero keeps one shared pool; positive values enable separate read/write pools."
+        ),
+    )
     candidate_limit: int = Field(default=1000, ge=1, le=10000)
     m: int = Field(default=16, ge=2, le=100)
     ef_construction: int = Field(default=64, ge=4, le=1000)
     ef_search: int = Field(default=100, ge=1, le=1000)
+    search_implementation: Literal["native", "enhanced"] = Field(
+        default="native",
+        description=(
+            "Dense search implementation: community pgvector SQL or ByteDance enhanced "
+            "search, independent of filters. Enhanced requires envelope v1 and a "
+            "supported HNSW index; unavailable capabilities raise an error."
+        ),
+    )
+    filtered_knn_options: FilteredKnnOptions = Field(default_factory=FilteredKnnOptions)
+
+    @field_validator("sslmode")
+    @classmethod
+    def validate_sslmode(cls, value):
+        if value not in {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}:
+            raise ValueError("Invalid PostgreSQL sslmode")
+        return value
 
     @model_validator(mode="after")
     def validate_pool(self):
         if self.connection_pool_min_size > self.connection_pool_max_size:
             raise ValueError("pgvector pool minimum must not exceed maximum")
+        if self.connection_pool_write_size >= self.connection_pool_max_size:
+            raise ValueError("pgvector write pool size must be less than the total maximum")
         if self.ef_construction < 2 * self.m:
             raise ValueError("pgvector ef_construction must be at least twice m")
+        return self
+
+    @model_validator(mode="after")
+    def validate_connection_mode(self):
+        explicit_dsn = "dsn_env" in self.model_fields_set
+        explicit_split = PGVECTOR_SPLIT_CONNECTION_FIELDS & self.model_fields_set
+        if explicit_dsn and explicit_split:
+            fields = " and ".join(f"'{name}'" for name in sorted(explicit_split))
+            raise ValueError(
+                f"pgvector split-field connection parameter(s) {fields} and dsn_env "
+                "cannot both be configured"
+            )
         return self
 
     model_config = {"extra": "forbid"}
@@ -544,8 +617,11 @@ class VectorDBBackendConfig(BaseModel):
                 raise ValueError("VectorDB http backend requires 'url' to be set")
 
         elif self.backend == "volcengine":
-            if self.volcengine and self.volcengine.host:
-                self.volcengine.host = self.volcengine.host.strip().rstrip("/")
+            if self.volcengine:
+                for field_name in ("host", "console_host", "data_host"):
+                    host = getattr(self.volcengine, field_name)
+                    if host is not None:
+                        setattr(self.volcengine, field_name, host.strip().rstrip("/"))
 
             uses_api_key = bool(self.volcengine and self.volcengine.api_key)
             if uses_api_key:

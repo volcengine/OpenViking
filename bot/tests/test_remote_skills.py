@@ -13,6 +13,8 @@ from vikingbot.agent.tools.base import ToolContext
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.config.schema import Config, SessionKey
 
+from openviking_cli.exceptions import ConflictError
+
 _ROOT = "viking://user/demo/skills/privacy-demo"
 _URI = f"{_ROOT}/SKILL.md"
 _SKILL_REF = "{{ov_privacy:skill:privacy-demo:api_key}}"
@@ -226,5 +228,20 @@ async def test_windowed_skill_read_keeps_requested_lines(tmp_path):
 
     assert selected in result
     assert "Use the first line." not in result
-    client.read_content.assert_awaited_once_with(_URI, level="read", offset=5, limit=1)
+    client.read_content.assert_awaited_once_with(
+        _URI, level="read", offset=5, limit=1, raise_on_error=True
+    )
     assert not runtime.active_skills
+
+
+@pytest.mark.asyncio
+async def test_skill_activation_waits_for_the_manifest_lock_other_sessions_hold(tmp_path):
+    stored = _skill_md("body")
+    client = _client(stored)
+    answer = client.get_skill.return_value
+    client.get_skill.side_effect = [ConflictError("lock acquire timed out after 1ms")] * 3 + [
+        answer
+    ]
+
+    active = await _runtime(tmp_path, client).activate_from_read(_URI, stored)
+    assert active and active.root_uri == _ROOT and client.get_skill.await_count == 4

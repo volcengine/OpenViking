@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 
 import json
 
@@ -10,9 +10,10 @@ from openviking_sdk.arranger import ContextChangeAction
 
 
 @pytest.mark.asyncio
-async def test_arranger_rediscovers_deeply_nested_owned_nodes(sdk_transport):
+@pytest.mark.parametrize("depth", [5, 24])
+async def test_arranger_rediscovers_deeply_nested_owned_nodes(sdk_transport, depth):
     root = "viking://resources/arrange"
-    path = "region/country/city/area/weather.md"
+    path = "/".join([*(f"level-{i}" for i in range(depth - 1)), "weather.md"])
     node = f"{root}/{path}"
     mount = None
 

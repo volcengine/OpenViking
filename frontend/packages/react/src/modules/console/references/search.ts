@@ -37,6 +37,8 @@ export function searchReferenceMatches(
           uri: MENTION_ROOT,
           pattern: mentionPattern(searchKey),
           node_limit: 100,
+          // Entry dicts carry each hit's access so selectability can honor it.
+          extra_fields: [],
         },
       ];
   return Promise.all(
@@ -50,8 +52,9 @@ export function searchReferenceMatches(
           body,
           options: { ...options, signal },
         });
-        if (!Array.isArray(rawMatches))
+        if (!Array.isArray(rawMatches)) {
           throw new Error('Invalid file search response');
+        }
         const matches: unknown[] = rawMatches;
         return matches;
       } catch (error) {
@@ -59,8 +62,9 @@ export function searchReferenceMatches(
           searchSkills &&
           isOvClientError(error) &&
           (error.code === 'NOT_FOUND' || error.statusCode === 404)
-        )
+        ) {
           return [];
+        }
         throw error;
       }
     }),

@@ -17,7 +17,6 @@ export function CustomInteraction({
   onPrevious,
 }: Omit<VikingBotInteractionProps, 'labels'> & {
   labels: InteractionLabels;
-  onPrevious?: () => void;
 }) {
   const active = useViewActive();
   const [pending, setPending] = useState(false);

@@ -35,6 +35,7 @@ ACCOUNT_DIMENSION_SUPPORTED_METRICS = frozenset(
         "openviking_resource_stage_total",
         "openviking_resource_stage_duration_seconds",
         "openviking_resource_wait_duration_seconds",
+        "openviking_semantic_summary_degraded_total",
         "openviking_retrieval_requests_total",
         "openviking_retrieval_results_total",
         "openviking_retrieval_zero_result_total",

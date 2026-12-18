@@ -1,8 +1,8 @@
+import { Button, Input, Checkbox } from '@arco-design/web-react';
 import { useCallback, useRef, type RefObject } from 'react';
-import { Button } from '../../shared/primitives/button/button.js';
+
 import CloseIcon from '../../../../icons/svg/viking-bot/remove.svg?react';
-import { Input } from '../../shared/primitives/input/input.js';
-import { Checkbox } from '../../shared/primitives/checkbox/checkbox.js';
+
 import { CheckIcon } from '../../icons/index.js';
 import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
 import { FileTree } from '../file-tree/index.js';
@@ -49,10 +49,9 @@ export function PickerTree({
     <div className="ov-context-picker__tree-panel">
       {onQueryChange ? (
         <Input
-          ref={focusSearch}
+          ref={(control) => focusSearch(control?.dom ?? null)}
           type="search"
           prefix={<SearchIcon width={14} height={14} />}
-          suffixAriaHidden={false}
           suffix={
             query ? (
               <Button
@@ -74,9 +73,9 @@ export function PickerTree({
           placeholder={searchLabel}
           value={query}
           disabled={blocked}
-          onChange={(event) => {
+          onChange={(value) => {
             stopReveal();
-            onQueryChange(event.target.value);
+            onQueryChange(value);
           }}
         />
       ) : null}
@@ -132,7 +131,7 @@ export function PickerTree({
                   <Checkbox
                     checked={selected.has(normalizeUri(row.uri))}
                     disabled={blocked || row.disabled}
-                    inputTabIndex={-1}
+                    tabIndex={-1}
                     className="ov-context-picker__check"
                     onClick={(event) => event.stopPropagation()}
                     onChange={() => select(row)}
@@ -155,6 +154,11 @@ export function PickerTree({
           </>
         )}
       />
+      {props.slots?.treeFooter != null ? (
+        <div className="ov-context-picker__tree-footer">
+          {props.slots.treeFooter}
+        </div>
+      ) : null}
     </div>
   );
 }

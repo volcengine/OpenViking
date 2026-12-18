@@ -154,14 +154,16 @@ class VikingFS(
         self._count_cache: Dict[str, tuple] = {}  # cache_key → (count, timestamp)
         self._count_cache_max_size = 1024
         self._fulltext_available: Dict[tuple[str, str, str, str], tuple[bool, Optional[float]]] = {}
+        self._glob_uri_field_available: Dict[
+            tuple[str, str, str, str], tuple[bool, Optional[float]]
+        ] = {}
         self._bound_ctx: contextvars.ContextVar[Optional[RequestContext]] = contextvars.ContextVar(
             "vikingfs_bound_ctx", default=None
         )
         self._background_tasks: set = set()
         self._deletion_guard: Optional[Callable[[str, str], bool]] = None
         self._privacy_sanitizer: Optional[Any] = None
-        self._global_policy_service: Optional[Any] = None
-        self._post_write_hook: Optional[Callable[[str, Optional[RequestContext], int], Any]] = None
+        self._data_policy_service: Optional[Any] = None
 
     def set_vlm_resolver(self, resolver: "VLMResolver") -> None:
         """Set the VLM resolver supplied by the owning service."""
@@ -171,16 +173,9 @@ class VikingFS(
         """Install the account service's text sanitizer for direct writes."""
         self._privacy_sanitizer = sanitizer
 
-    def set_global_policy_service(self, service: Any) -> None:
+    def set_data_policy_service(self, service: Any) -> None:
         """Install the owner policy registry supplied by the account service."""
-        self._global_policy_service = service
-
-    def set_post_write_hook(
-        self,
-        hook: Optional[Callable[[str, Optional[RequestContext], int], Any]],
-    ) -> None:
-        """Install an optional observer called after a file write succeeds."""
-        self._post_write_hook = hook
+        self._data_policy_service = service
 
 
 VikingFS.__module__ = __name__

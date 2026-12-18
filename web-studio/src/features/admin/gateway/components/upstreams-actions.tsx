@@ -1,4 +1,5 @@
 import { Button } from '#/shared/ui/button'
+import { Checkbox } from '#/shared/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -25,10 +26,12 @@ import type { Tone } from '#/features/admin/gateway/components/status-badges'
 import { ToneBadge } from '#/features/admin/gateway/components/status-badges'
 import type {
   Upstream,
+  UpstreamModelsResult,
   UpstreamTestResult,
 } from '#/features/admin/gateway/lib/api'
 import {
   deleteUpstream,
+  fetchUpstreamModels,
   saveUpstream,
   testUpstream,
   toGatewayError,
@@ -48,6 +51,158 @@ function testBlockedReason(
 ): 'passthrough' | 'noKey' | undefined {
   if (upstream.auth_mode === 'passthrough') return 'passthrough'
   return upstream.has_api_key ? undefined : 'noKey'
+}
+
+/** Model discovery has different success rules from connection testing. */
+function describeModelsFailure(
+  t: Translate,
+  result: UpstreamModelsResult,
+): string {
+  const messages: Record<string, string> = {
+    models_unavailable: 'upstreams.fetchModels.unavailable',
+    rate_limited: 'upstreams.test.explain.rateLimited',
+    upstream_key_rejected: 'upstreams.test.explain.auth',
+    upstream_key_missing: 'upstreams.test.noKey',
+    exact_endpoint_untestable: 'upstreams.fetchModels.exactEndpoint',
+    invalid_response: 'upstreams.fetchModels.invalidResponse',
+  }
+  const message = messages[result.reason]
+  if (message) return t(message)
+  return result.status === undefined
+    ? t('upstreams.test.explain.unreachable')
+    : t('upstreams.test.explain.status', { status: result.status })
+}
+
+/** Fetch with saved credentials, then merge the selected IDs into the editor draft. */
+export function FetchModels({
+  upstream,
+  models,
+  dirty,
+  onChange,
+}: {
+  upstream?: Upstream
+  models: string[]
+  dirty?: boolean
+  onChange: (models: string[]) => void
+}) {
+  const { t } = useTranslation('gateway')
+  const { connection } = useGateway()
+  const [open, setOpen] = React.useState(false)
+  const [selected, setSelected] = React.useState<string[]>([])
+  const fetcher = useMutation({
+    mutationFn: () => fetchUpstreamModels(connection, upstream!.id),
+  })
+  const blocked = upstream ? testBlockedReason(upstream) : undefined
+  const explanation = !upstream
+    ? t('upstreams.fetchModels.unsaved')
+    : blocked
+      ? t(`upstreams.test.${blocked}`)
+      : upstream.append_endpoint_path === false
+        ? t('upstreams.fetchModels.exactEndpoint')
+        : undefined
+  const result = fetcher.data
+  const failure = fetcher.isError
+    ? gatewayErrorMessage(t, fetcher.error)
+    : result && !result.ok
+      ? describeModelsFailure(t, result)
+      : undefined
+
+  return (
+    <div className="grid justify-items-start gap-2">
+      <ExplainedButton
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={Boolean(explanation) || fetcher.isPending}
+        explanation={explanation}
+        onClick={() => {
+          setSelected([])
+          setOpen(true)
+          fetcher.mutate()
+        }}
+      >
+        {t('upstreams.fetchModels.action')}
+      </ExplainedButton>
+      {dirty && upstream ? (
+        <p className="text-xs text-muted-foreground">
+          {t('upstreams.fetchModels.savedOnly')}
+        </p>
+      ) : null}
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {t('upstreams.fetchModels.title', { name: upstream?.name })}
+            </DialogTitle>
+            <DialogDescription>
+              {t('upstreams.fetchModels.description')}
+            </DialogDescription>
+          </DialogHeader>
+          {fetcher.isPending ? (
+            <p role="status" className="flex items-center gap-2 text-sm">
+              <LoaderCircleIcon className="size-4 animate-spin" />
+              {t('upstreams.fetchModels.loading')}
+            </p>
+          ) : failure ? (
+            <Notice tone="warning">{failure}</Notice>
+          ) : result?.ok ? (
+            <>
+              {result.truncated ? (
+                <Notice tone="warning">
+                  {t('upstreams.fetchModels.truncated')}
+                </Notice>
+              ) : null}
+              {result.models.length ? (
+                <div className="grid max-h-80 gap-3 overflow-y-auto p-1">
+                  {result.models.map((model) => (
+                    <label
+                      key={model}
+                      className="flex items-center gap-3 text-sm"
+                    >
+                      <Checkbox
+                        checked={selected.includes(model)}
+                        onCheckedChange={(checked) =>
+                          setSelected((current) =>
+                            checked
+                              ? [...current, model]
+                              : current.filter((item) => item !== model),
+                          )
+                        }
+                      />
+                      <span className="break-all font-mono">{model}</span>
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  {t('upstreams.fetchModels.empty')}
+                </p>
+              )}
+            </>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setOpen(false)}
+            >
+              {t('actions.cancel')}
+            </Button>
+            <Button
+              type="button"
+              disabled={!result?.ok || !selected.length}
+              onClick={() => {
+                onChange([...new Set([...models, ...selected])])
+                setOpen(false)
+              }}
+            >
+              {t('upstreams.fetchModels.add')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
 }
 
 /** A finished test: the gateway's answer, or the error the call threw. */
@@ -500,7 +655,8 @@ export function DeleteUpstreamDialog({
       toast.success(t('upstreams.toast.deleted', { name: target.name }))
       onOpenChange(false)
       onDeleted?.()
-      await invalidate('upstreams')
+      // Costs are priced from the account's upstreams, so a deleted one changes them too.
+      await invalidate('upstreams', 'overview', 'logs')
     },
     onError: async (error) => {
       const failure = toGatewayError(error)

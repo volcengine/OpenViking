@@ -56,16 +56,14 @@ test('historical path copy waits for its clipboard result and uses path-specific
     assert.equal(feedback(), null);
     await act(async () => complete());
     assert.equal(writes[0], 'viking://user/alice/memories/experiences/中文.md');
-    assert.equal(feedback()?.textContent.trim(), 'Node path copied');
-    assert.equal(status.textContent.trim(), 'Node path copied');
-    assert.equal(feedback().parentElement, copyPath().closest('.ov-modal'));
+    assert.equal(feedback()?.textContent.trim(), 'Path copied');
+    assert.equal(status.textContent.trim(), 'Path copied');
+    assert.ok(feedback().parentElement === copyPath().closest('.arco-modal'));
     fail = true;
     await click(copyPath());
-    assert.equal(feedback(), null);
-    assert.match(
-      document.querySelector('.ov-toast--error').textContent,
-      /copy/i,
-    );
+    assert.match(feedback()?.textContent ?? '', /copy/i);
+    assert.match(status.textContent, /copy/i);
+    assert.equal(copyPath().hasAttribute('data-copied'), false);
     assert.equal(copyPath().disabled, false);
     assert.equal(fetch.countOf('/api/v1/content/write'), 0);
     assert.equal(fetch.countOf('/api/v1/snapshot/restore'), 0);

@@ -126,9 +126,20 @@ async def _build_request_context(
         and not identity.from_oauth
         and identity.group_ids is not None
     )
+    trusted_snapshot = getattr(request.state, "trusted_auth_snapshot", None)
+    if not (
+        plugin.auth_mode == AuthMode.TRUSTED.value
+        and trusted_snapshot is not None
+        and trusted_snapshot["account_id"] == account_id
+        and trusted_snapshot["user_id"] == user_id
+    ):
+        trusted_snapshot = None
     group_ids = identity.group_ids or ()
+    if trusted_snapshot is not None and not group_ids:
+        group_ids = trusted_snapshot["group_ids"]
     if (
         not has_auth_groups
+        and trusted_snapshot is None
         and not group_ids
         and identity.role != Role.ROOT
         and _uses_local_account_store(plugin)
@@ -143,9 +154,10 @@ async def _build_request_context(
         api_key=api_key,
     )
     manager = getattr(request.app.state, "api_key_manager", None)
-    deletion = None
+    deletion = trusted_snapshot["deletion"] if trusted_snapshot is not None else None
     if (
         not has_auth_groups
+        and trusted_snapshot is None
         and _uses_local_account_store(plugin)
         and ctx.role != Role.ROOT
         and manager is not None
@@ -304,7 +316,11 @@ async def get_upload_request_context(
     identity = await resolve_identity(
         request, x_api_key, authorization, x_openviking_account, x_openviking_user
     )
-    return await get_request_context(request, identity, x_openviking_actor_peer)
+    return await _build_request_context(
+        request,
+        identity,
+        actor_peer_id=normalize_actor_peer_header(x_openviking_actor_peer),
+    )
 
 
 async def get_download_request_context(

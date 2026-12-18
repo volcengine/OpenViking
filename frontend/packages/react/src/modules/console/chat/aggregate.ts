@@ -41,7 +41,9 @@ export function createChatAccumulator(turnId: string) {
           );
         } else {
           finishReasoning();
-          if (event.id) reasoningIndices.set(event.id, parts.length);
+          if (event.id) {
+            reasoningIndices.set(event.id, parts.length);
+          }
           parts = [
             ...parts,
             {
@@ -85,6 +87,8 @@ export function createChatAccumulator(turnId: string) {
             ? {
                 ...part,
                 output: event.output,
+                ...(!event.isError &&
+                  event.memoryWritten && { memoryWritten: true }),
                 tasks: event.isError ? undefined : event.tasks,
                 status: event.isError ? 'error' : 'completed',
                 completedAt: Date.now(),
@@ -101,8 +105,9 @@ export function createChatAccumulator(turnId: string) {
               ...parts.slice(0, -1),
               { ...last, text: delta ? last.text + event.text : event.text },
             ];
-          } else if (event.text)
+          } else if (event.text) {
             parts = [...parts, { type: 'text', text: event.text }];
+          }
         }
       }
     },

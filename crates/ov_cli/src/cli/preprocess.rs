@@ -1,6 +1,6 @@
 //! Argument normalization and command detection before parsing.
 
-use crate::cli::Cli;
+use crate::cli::{Cli, Commands, is_rules_target};
 use crate::cli_arg_scan;
 use crate::output::OutputFormat;
 use clap::{CommandFactory, FromArgMatches};
@@ -65,7 +65,7 @@ pub(crate) fn plain_help_misuse(args: &[OsString]) -> Option<PlainHelpMisuse> {
     let command = tokens
         .first()
         .map(|token| canonical_plain_help_token(token))?;
-    if allows_plain_help_as_user_input(command) {
+    if allows_plain_help_as_user_input(command, &tokens[1..help_index]) {
         return None;
     }
 
@@ -149,7 +149,17 @@ fn canonical_plain_help_token(token: &str) -> &str {
     }
 }
 
-fn allows_plain_help_as_user_input(command: &str) -> bool {
+fn allows_plain_help_as_user_input(command: &str, path: &[String]) -> bool {
+    if command == "compile" {
+        // A saved configuration can be named "help".
+        return match path {
+            [action] => matches!(action.as_str(), "get" | "update"),
+            [group, action] if group == "runs" => {
+                matches!(action.as_str(), "list" | "get" | "outputs")
+            }
+            _ => false,
+        };
+    }
     matches!(
         command,
         "add-resource" | "add-skill" | "find" | "search" | "grep" | "glob" | "add-memory"
@@ -622,7 +632,31 @@ impl CliInvocation {
             }
         }
         let mut cli = parsed.and_then(|mut m| Cli::from_arg_matches_mut(&mut m));
-        let display_args = if trailing_arg(command).is_some() {
+        if let Ok(cli_args) = &cli
+            && let Commands::Compile {
+                command: None,
+                compile_name: None,
+                skill: None,
+                to,
+                ..
+            } = &cli_args.command
+            && !to.as_deref().is_some_and(is_rules_target)
+        {
+            // Let clap format the missing skill with the invocation's actual flags.
+            cli = Cli::command()
+                .mut_subcommand("compile", |cmd| {
+                    cmd.mut_arg("skill", |arg| arg.required_unless_present("compile_name"))
+                })
+                .try_get_matches_from(&args)
+                .and_then(|mut m| Cli::from_arg_matches_mut(&mut m));
+        }
+        // A malformed compile command may fail before clap recognizes the update subcommand.
+        let private_compile_args = path.get(1).is_some_and(|name| name == "compile")
+            && (cli.is_err() || command.get_name() == "update")
+            && args
+                .iter()
+                .any(|arg| arg == "--args" || arg.to_string_lossy().starts_with("--args="));
+        let display_args = if trailing_arg(command).is_some() || private_compile_args {
             if let Err(error) = &mut cli
                 && error.use_stderr()
             {
@@ -633,6 +667,14 @@ impl CliInvocation {
                     ContextValue::StyledStr(command.clone().render_usage()),
                 );
                 *error = safe;
+            }
+            if private_compile_args && path[1..] == ["compile"] {
+                // Preserve conflict hints without values. Bare `ov compile` would show help.
+                if let Some(flag) = named_compile_conflict(&args) {
+                    path.extend(["--compile-name".into(), flag.into()]);
+                } else {
+                    path.push("--args=<redacted>".into());
+                }
             }
             path
         } else {
