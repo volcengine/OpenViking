@@ -12,10 +12,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from pathlib import Path
 from typing import Any, TypeVar
 
-import httpx
-
 from openviking.utils.path_safety import sanitize_relative_viking_path
-from openviking_cli.exceptions import OpenVikingError
 from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT, COMPILE_STAGING_ROOT
 from vikingbot.compile.results import Document
@@ -98,8 +95,8 @@ class PipelineResume:
                 self.published_drafts.update(outcome.get("published_drafts", {}).items())
 
     @classmethod
-    async def from_session(cls, loop, request, task_id, skill, client):
-        """Return a compatible plan and its retries, checking the Skill directory when snapshot IDs differ."""
+    async def from_session(cls, loop, request, task_id, skill):
+        """Return a compatible plan and its retries."""
         if not request.conversation_id:
             return None
         messages = loop.sessions.get_or_create(loop.conversation_key, skip_heartbeat=True).messages
@@ -109,8 +106,6 @@ class PipelineResume:
         # A new account head does not invalidate the plan; jobs match freshly read inputs.
         expected_changes = expected.get("changes", {})
         expected_changes.pop("head", None)
-        snapshot = expected_changes.get("skill_snapshot")
-        skill_head = snapshot.pop("snapshot_id", None) if isinstance(snapshot, dict) else None
         tasks = []
         for row in messages:
             if row["role"] != "user":
@@ -122,27 +117,10 @@ class PipelineResume:
                 continue
             previous.pop("instruction", None)
             changes = previous.get("changes")
-            snapshot = None
             if isinstance(changes, dict):
                 changes.pop("head", None)
-                snapshot = changes.get("skill_snapshot")
-            skill_base = snapshot.pop("snapshot_id", None) if isinstance(snapshot, dict) else None
             if previous != expected:
                 continue
-            # Skill snapshots point to account commits, so output writes can change the ID alone.
-            if skill_base != skill_head:
-                if not all(
-                    isinstance(ref, str) and ref.strip() for ref in (skill_base, skill_head)
-                ):
-                    continue
-                try:
-                    diff = await client.diff_paths(
-                        [request.skill], base=skill_base, head=skill_head, limit=1
-                    )
-                except (OpenVikingError, httpx.TransportError, OSError):
-                    continue
-                if diff.get("changes") != []:
-                    continue
             tasks.append(row["task_id"])
         else:
             return None

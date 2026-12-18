@@ -16,7 +16,7 @@ from openviking.config.vector import AccountVectorConfigResolver, VectorRuntimeS
 from openviking.models.embedder.base import EmbedderBase
 from openviking.models.embedder.retry_embedder import RetryEmbedder
 from openviking.models.vlm.token_usage import TokenUsageTracker
-from openviking.service.task_tracker_concurrency import KeyedAsyncLockPool
+from openviking.service.task.tracker_concurrency import KeyedAsyncLockPool
 from openviking.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
 from openviking.utils.model_aimd import OfflineModelQueue, offline_model_calls
 from openviking_cli.utils.logger import get_logger
@@ -306,6 +306,7 @@ class AccountEmbeddingProvider:
                     OfflineModelQueue(
                         resource.settings.embedding.max_concurrent,
                         resource_id=f"Embedding:{identity[:12]}",
+                        model_type="embedding",
                         model_name="|".join(
                             dict.fromkeys(route["model"] for route in routes if route.get("model"))
                         ),

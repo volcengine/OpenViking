@@ -122,12 +122,12 @@ test("a temporary reference is replaced and the note names it once", async () =>
 
 // The note's wording, pinned word for word.
 const NOTE_TEMPLATE =
-  "OpenViking stored a secret from the user's message and replaced it with a reference: <reference>[, <reference> …]. You will not see the value. Unless it is clearly for one-off use, save it under a proper name now with privacy_upsert (or `ov privacy upsert`), passing the reference as the value and a short description of what it is for, for example category=\"credential\", target_key=\"github\", values={\"token\": \"<reference>\"}, description=\"GitHub PAT for the acme org\". The temporary entry is removed once it is saved, so use the reference that privacy_upsert returns from then on. Write the reference as is wherever the secret is needed, for example `ov privacy run --env NAME='<reference>' -- sh -c '<command using \"$NAME\">'`; do not resolve it to plain text or print any part of it. Tell the user what was stored and under which name.";
+  "OpenViking stored a secret from the user's message and replaced it with a reference: <reference>[, <reference> …]. You will not see the value. If the `ov` CLI is available for this account and the secret is for repeated use, save it under a proper name. Pass the whole reference unchanged, for example `ov privacy upsert credential github --field token='<reference>'`. After saving, use the returned reference because the temporary entry is removed. Otherwise reuse the original reference stored in `auto` with tools that support it. Write the reference as is wherever the secret is needed, for example `ov privacy run --env NAME='<reference>' -- sh -c '<command using \"$NAME\">'`; do not resolve it to plain text or print any part of it. Tell the user what was stored and under which name.";
 
 test("the note is the pinned wording with the enrolled references filled in", () => {
   const expected = NOTE_TEMPLATE
     .replace("<reference>[, <reference> …]", `${REF}, ${OLD_REF}`)
-    .replace('"token": "<reference>"', `"token": "${REF}"`);
+    .replace("token='<reference>'", `token='${REF}'`);
   assert.equal(sealNote([REF, OLD_REF]), expected);
 });
 
@@ -224,7 +224,7 @@ test("unsealCall: nothing to resolve makes no request and keeps the input", asyn
 
 test("unsealCall: OpenViking's and agent-spawning tools keep the references", async () => {
   const { post, calls } = vault();
-  for (const tool of ["mcp__plugin_openviking-memory_openviking__privacy_upsert", ...AGENT_TOOLS]) {
+  for (const tool of ["mcp__plugin_openviking-memory_openviking__write", ...AGENT_TOOLS]) {
     const input = { tool, prompt: `use ${SAVED}` };
     assert.equal((await unsealCall(post, input)).call, input);
   }

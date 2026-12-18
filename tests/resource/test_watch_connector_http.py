@@ -14,11 +14,11 @@ from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_runtime import WatchRuntime
 from openviking.resource.watch_store_file import FileWatchStore
 from openviking.server.identity import RequestContext, Role
-from openviking.service import external_task_service as external_task_module
-from openviking.service.external_task_service import ExternalTaskService
-from openviking.service.resource_service import ResourceService
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
+from openviking.service.external_task import service as external_task_module
+from openviking.service.external_task.service import ExternalTaskService
+from openviking.service.resource.service import ResourceService
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
 from openviking.storage.queuefs import QueueManager
 from openviking.storage.queuefs.external_task_processor import ExternalTaskProcessor
 from openviking_cli.session.user_id import UserIdentifier
@@ -36,8 +36,8 @@ OWNER = {"account_id": "default", "user_id": "default"}
 async def test_first_import_and_trigger_allow_http_connector_data_callback(
     monkeypatch, watch_vfs, first_status, second_status
 ):
-    tracker = TaskTracker(PersistentTaskStore(watch_vfs._async_agfs))
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    tracker = TaskTracker(FileTaskWorkStore(watch_vfs._async_agfs))
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     monkeypatch.setattr(connector_delegate_module, "get_task_tracker", lambda: tracker)
     monkeypatch.setattr(external_task_module, "get_task_tracker", lambda: tracker)
     monkeypatch.setattr(

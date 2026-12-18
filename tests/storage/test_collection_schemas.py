@@ -7,14 +7,15 @@ import json
 import logging
 import threading
 from contextlib import asynccontextmanager
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-import requests
 
 import openviking.storage.viking_fs as fs_module
 from openviking.core.context import Context
+from openviking.core.index_metadata import deserialize_index_metadata, file_size_from_metadata
 from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
 from openviking.models.model_error import ModelError, ModelErrorKind, brief_for
 from openviking.observability.events import (
@@ -25,8 +26,8 @@ from openviking.observability.events import (
 from openviking.observability.reporting.runtime import make_subscriber
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.server.identity import RequestContext, Role, UserIdentifier
-from openviking.service.resource_service import ResourceService
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.resource.service import ResourceService
+from openviking.service.task.work_index import bind_task_context
 from openviking.storage.acl import ACL_CONTEXT_FIELDS, ACL_GRANT_FIELDS, EMPTY_ACL_GRANT
 from openviking.storage.collection_schemas import (
     CollectionSchemas,
@@ -65,6 +66,7 @@ from openviking.storage.viking_vector_index_backend import (
     _SingleAccountBackend,
 )
 from openviking.storage.vikingdb_manager import VikingDBManager, VikingDBManagerProxy
+from openviking.utils.embedding_utils import _apply_file_info
 from openviking_cli.exceptions import InternalError
 from openviking_cli.utils.config.vectordb_config import (
     VectorDBBackendConfig,
@@ -104,6 +106,10 @@ class TextEmbeddingHandler(ProductionTextEmbeddingHandler):
                 config.storage.vectordb.backend in {"volcengine", "vikingdb"},
             )
         )
+        if not hasattr(vikingdb, "apply_update_fields"):
+            vikingdb.apply_update_fields = partial(
+                VikingVectorIndexBackend.apply_update_fields, vikingdb
+            )
         super().__init__(vikingdb, provider)
 
     async def breaker(self):
@@ -673,6 +679,97 @@ async def test_embedding_handler_merge_not_found_creates_from_generated_vector(m
     assert captured["data"]["id"] == "generated-id"
     assert captured["data"]["vector"] == [0.1, 0.2]
     assert captured["data"]["search_tags"] == ["scope=new"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", [IndexAction.UPSERT, IndexAction.MERGE])
+@pytest.mark.parametrize(
+    ("stored_size", "new_size", "read_fails"),
+    [
+        (0, None, False),
+        (123, None, False),
+        (123, 0, False),
+        (None, None, False),
+        (123, None, True),
+    ],
+)
+async def test_embedding_handler_preserves_size_when_stat_unavailable(
+    monkeypatch, action, stored_size, new_size, read_fails
+):
+    config = _DummyConfig(_DummyEmbedder())
+    monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda: config)
+    metadata = {"other": {"version": 1}, "file_info": {"size": stored_size}}
+    record = {"description": json.dumps(metadata)}
+    db = SimpleNamespace(
+        is_closing=False,
+        uses_content_field=False,
+        get_strict=AsyncMock(
+            return_value=[record] if stored_size is not None else [],
+            side_effect=RuntimeError("read failed") if read_fails else None,
+        ),
+        upsert=AsyncMock(return_value="file-l2"),
+    )
+    msg = EmbeddingMsg(
+        message="body",
+        action=action,
+        context_data={
+            "_upsert_record_id": "file-l2",
+            "uri": "viking://resources/repo/a.py",
+            "account_id": "acct",
+            "level": 2,
+            "abstract": "summary",
+            "description": '{"file_info":{"size":null}}',
+        },
+    )
+    _apply_file_info(msg, new_size)
+    result = await TextEmbeddingHandler(db).on_dequeue(_build_operation_payload(msg))
+    if read_fails:
+        assert result.outcome is ProcessOutcome.FAILED
+        assert "read failed" in result.error
+        db.upsert.assert_not_awaited()
+        return
+    assert result.outcome is ProcessOutcome.SUCCESS
+    data = db.upsert.await_args.args[0]
+    expected_size = new_size if new_size is not None else stored_size
+    assert file_size_from_metadata(data.get("description")) == expected_size
+    assert "_preserve_file_size" not in data
+    assert db.upsert.await_args.kwargs["options"].partial_update is False
+    assert db.get_strict.await_count == int(action is IndexAction.MERGE or new_size is None)
+    if new_size is None and stored_size is not None:
+        assert deserialize_index_metadata(data["description"])["other"] == {"version": 1}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", [IndexAction.UPSERT, IndexAction.MERGE])
+@pytest.mark.parametrize("previous", ["", "legacy description"])
+@pytest.mark.parametrize("incoming", [None, '{"other":{"version":2}}'])
+async def test_embedding_handler_does_not_synthesize_empty_metadata(
+    monkeypatch, action, previous, incoming
+):
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.get_openviking_config",
+        lambda: _DummyConfig(_DummyEmbedder()),
+    )
+    db = SimpleNamespace(
+        is_closing=False,
+        uses_content_field=False,
+        get_strict=AsyncMock(return_value=[{"description": previous}]),
+        upsert=AsyncMock(return_value="file-l2"),
+    )
+    msg = EmbeddingMsg(
+        message="body",
+        action=action,
+        context_data={"uri": "viking://resources/a.md", "account_id": "acct", "level": 2},
+    )
+    if incoming is not None:
+        msg.context_data["description"] = incoming
+    _apply_file_info(msg, None)
+    await TextEmbeddingHandler(db).write_embedding(msg)
+    description = db.upsert.await_args.args[0].get("description")
+    if incoming is None:
+        assert description in (None, previous)
+    else:
+        assert deserialize_index_metadata(description) == {"other": {"version": 2}}
 
 
 @pytest.mark.asyncio
@@ -1646,9 +1743,7 @@ def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
 
     def _raise_transport_error(**kwargs):
         del kwargs
-        raise TransportError(
-            "Request to /api/vikingdb/data/upsert failed: connection refused"
-        )
+        raise TransportError("Request to /api/vikingdb/data/upsert failed: connection refused")
 
     client = VikingDBClient("https://vikingdb.example.com")
     monkeypatch.setattr(client._client, "request", _raise_transport_error)

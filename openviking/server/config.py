@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Server configuration for OpenViking HTTP Server."""
 
-import json
 import re
 import sys
 from collections.abc import Mapping
@@ -21,7 +20,6 @@ from pydantic import (
     model_validator,
 )
 
-from openviking.scheduling.expiry.config import ExpiryCacheConfig
 from openviking.server.auth.ldap_config import LDAPConfig
 from openviking.server.auth.oidc_config import OIDCConfig
 from openviking.server.identity import AuthMode
@@ -43,7 +41,8 @@ from openviking_cli.utils.config.consts import (
     OPENVIKING_CONFIG_ENV,
     SYSTEM_CONFIG_DIR,
 )
-from openviking_cli.utils.config.ttl_config import TTLConfig
+from openviking_cli.utils.config.meta_store_config import HTTPMetaStoreParams, MetaStoreConfig
+from openviking_cli.utils.config.pack_config import PackConfig as PackConfig
 
 logger = get_logger(__name__)
 
@@ -173,7 +172,6 @@ class UserConfig(BaseModel):
 
     add_targets: AddTargetsConfig = Field(default_factory=AddTargetsConfig)
     memory_policy: Optional[UserMemoryPolicy] = None
-    ttl: Optional[TTLConfig] = None
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
     team_compile_status: Literal["open", "closed", "suspend"] = "closed"
     agent_evolution: DeprecatedUserAgentEvolutionConfig = Field(
@@ -186,8 +184,6 @@ class UserConfig(BaseModel):
         """Restore persisted values without applying configuration input validators."""
         config = cls.model_construct(**payload)
         config.add_targets = AddTargetsConfig.model_construct(**payload.get("add_targets", {}))
-        if config.ttl is not None:
-            config.ttl = TTLConfig.model_construct(**payload["ttl"])
         config.privacy = PrivacyConfig.model_construct(**payload.get("privacy", {}))
         if config.privacy.custom_rules is not None:
             config.privacy.custom_rules = [
@@ -203,19 +199,14 @@ class UserSettingsPatch(BaseModel):
 
     add_targets: Optional[AddTargetsConfig] = None
     memory_policy: Optional[UserMemoryPolicy] = None
-    ttl: Optional[TTLConfig] = None
     privacy: Optional[PrivacyConfig] = None
     team_compile_status: Literal["open", "closed", "suspend"] = "closed"
 
 
 def validate_config_input(
     settings: Mapping[str, Any] | UserConfig | UserSettingsPatch | None = None,
-    content: Optional[str] = None,
 ) -> None:
     """Check submitted configuration against the running server's capabilities."""
-    from openviking.ttl.wiring import ttl_config_supported
-    from openviking_cli.exceptions import UnimplementedError
-
     if isinstance(settings, (UserConfig, UserSettingsPatch)):
         settings = settings.model_dump(by_alias=True, exclude_unset=True)
         memory_types = (settings.get("memory_policy") or {}).get("memory_types")
@@ -226,17 +217,6 @@ def validate_config_input(
             MemoryPolicy(memory_types=set(memory_types)).validate_memory_types(
                 set(get_default_registry().list_names(include_disabled=False))
             )
-    file_settings = None
-    if content is not None:
-        try:
-            file_settings = json.loads(content.lstrip("\ufeff"))
-        except (TypeError, ValueError):
-            pass  # The startup-file parser reports malformed JSON.
-    has_ttl = (settings is not None and "ttl" in settings) or (
-        isinstance(file_settings, dict) and "ttl" in file_settings
-    )
-    if has_ttl and not ttl_config_supported():
-        raise UnimplementedError("Redis-backed TTL is not enabled in this deployment.")
 
 
 class UserConfigDefaults(UserConfig):
@@ -373,35 +353,6 @@ class UsageReporterConfig(BaseModel):
     sinks: List[UsageReporterSinkConfig] = Field(default_factory=list)
 
 
-class TTLAdapterConfig(BaseModel):
-    """Opt-in CacheRuntime-backed directory TTL configuration.
-
-    Uses the built-in implementation, supplied with its ResourceID and
-    writer/reader role through ``config``. ``cache`` selects the RAGFS-owned
-    named Runtime. Unset or disabled leaves all TTL hooks inactive.
-    """
-
-    enabled: bool = False
-    cache: ExpiryCacheConfig = Field(
-        default_factory=lambda: ExpiryCacheConfig(instance="default")
-    )
-    config: Dict[str, object] = Field(default_factory=dict)
-
-    @model_validator(mode="after")
-    def reject_legacy_redis_config(self) -> "TTLAdapterConfig":
-        """Require directory TTL Redis settings to live in the selected Runtime."""
-        if "redis" in self.config:
-            raise ValueError(
-                "ttl_adapter.config.redis is not supported; configure "
-                "cache.instances.<name>.params and ttl_adapter.cache.instance"
-            )
-        return self
-
-    @property
-    def writer_enabled(self) -> bool:
-        return self.enabled and bool(self.config.get("writer", True))
-
-
 class TraceDumpBodyConfig(BaseModel):
     """HTTP body dump configuration.
 
@@ -446,13 +397,6 @@ class TempUploadConfig(BaseModel):
     cleanup_invalid_dirs: bool = False
 
 
-class PackConfig(BaseModel):
-    """OVPack export/backup sizing configuration."""
-
-    max_single_file_bytes: int = Field(256 * 1024 * 1024, gt=0)
-    default_part_size_bytes: int = Field(256 * 1024 * 1024, gt=0)
-
-
 class ToolOutputExternalizationConfig(BaseModel):
     """External storage controls for oversized tool outputs."""
 
@@ -469,19 +413,40 @@ class ToolOutputExternalizationConfig(BaseModel):
 class AccountStoreConfig(BaseModel):
     """Startup-only selection of the complete account store provider."""
 
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     provider: str = "file"
     params: Dict[str, Any] = Field(default_factory=dict)
+    bootstrap_default_account: bool = Field(
+        default=True,
+        description="Create the default account record on startup when cluster resources are valid.",
+    )
 
     @field_validator("provider")
     @classmethod
     def _validate_provider(cls, value: str) -> str:
         normalized = value.strip().lower()
-        supported = {"file", "mysql", "redis_mysql", "postgres"}
+        supported = {"file", "mysql", "redis_mysql", "postgres", "sqlite", "http"}
         if normalized not in supported:
             raise ValueError(
                 "account_store.provider must be one of: " + ", ".join(sorted(supported))
             )
         return normalized
+
+    @model_validator(mode="after")
+    def _validate_http_params(self) -> "AccountStoreConfig":
+        if self.provider == "http":
+            from openviking.server.account_stores.http import HTTPAccountStoreConfig
+
+            try:
+                HTTPAccountStoreConfig.model_validate(self.params)
+            except ValidationError:
+                raise ValueError(
+                    "HTTP account storage requires valid base_url, token, credential_storage "
+                    "and a base64-encoded 32-byte credential_encryption_key for encrypted "
+                    "storage in params"
+                ) from None
+        return self
 
 
 class ServerConfig(BaseModel):
@@ -535,8 +500,6 @@ class ServerConfig(BaseModel):
     trusted_identity_pending_max_size: int = Field(10_000, gt=0)
     observability: ObservabilityConfig = Field(default_factory=ObservabilityConfig)
     usage_reporter: UsageReporterConfig = Field(default_factory=UsageReporterConfig)
-    # Built-in Redis TTL; disabled unless explicitly configured.
-    ttl_adapter: Optional[TTLAdapterConfig] = None
     # Public-facing base URL emitted in MCP-issued upload instructions. See
     # ``openviking.server.mcp_endpoint._resolve_public_base_url`` for the full
     # resolution chain: env var > this field > X-Forwarded-Host/Proto > Host header
@@ -696,6 +659,62 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
     if not isinstance(server_data, dict):
         raise ValueError(f"Invalid server config in {path}: 'server' section must be an object")
     server_data = dict(server_data)
+    storage_data = data.get("storage")
+    account_store = server_data.get("account_store", {})
+    if isinstance(storage_data, dict) and storage_data.get("meta_store") is not None:
+        try:
+            meta_store = MetaStoreConfig.model_validate(storage_data["meta_store"])
+        except ValidationError as exc:
+            raise ValueError(
+                format_validation_error(
+                    root_model=MetaStoreConfig, error=exc, path_prefix="storage.meta_store"
+                )
+            ) from None
+        if not isinstance(account_store, dict) or account_store.keys() - {
+            "bootstrap_default_account",
+            "params",
+        }:
+            raise ValueError(
+                "storage.meta_store allows only account policy in server.account_store"
+            )
+        account_params = account_store.get("params", {})
+        allowed_params = {"read_only"}
+        if meta_store.provider == "file":
+            allowed_params.update({"watch_enabled", "watch_interval_seconds"})
+        if not isinstance(account_params, dict) or account_params.keys() - allowed_params:
+            raise ValueError(
+                f"storage.meta_store allows only {', '.join(sorted(allowed_params))} "
+                "in server.account_store.params"
+            )
+        if meta_store.provider == "http":
+            meta = HTTPMetaStoreParams.model_validate(meta_store.params)
+            params = {
+                **account_params,
+                **meta.model_dump(include={"base_url", "token", "http_timeout_seconds"}),
+                "credential_encryption_key": meta.encryption_key,
+            }
+        elif meta_store.provider == "file":
+            params = account_params
+        else:
+            if account_params.get("read_only", False) is not False:
+                backend = "SQL" if meta_store.provider in {"mysql", "postgres"} else "SQLite"
+                raise ValueError(f"{backend} meta storage does not support account read_only")
+            params = meta_store.store_params("account", storage_data.get("workspace", "./data"))
+        server_data["account_store"] = {
+            **account_store,
+            "provider": meta_store.provider,
+            "params": params,
+        }
+    elif (
+        isinstance(account_store, dict)
+        and str(account_store.get("provider")).strip().lower() == "http"
+    ):
+        raise ValueError("HTTP account storage must be configured through storage.meta_store")
+    elif isinstance(account_store, dict) and "provider" in account_store:
+        logger.error(
+            "server.account_store.provider is deprecated and will be removed "
+            "in the next version; use storage.meta_store instead"
+        )
     reporting = None
     if isinstance(server_data.get("observability"), dict):
         observability = dict(server_data["observability"])

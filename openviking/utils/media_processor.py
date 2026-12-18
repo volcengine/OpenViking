@@ -140,7 +140,7 @@ class UnifiedResourceProcessor:
         **kwargs,
     ) -> bool:
         """Return whether durable parser selection must inspect fetched content."""
-        if normalize_parse_mode(parse_mode) is ParseMode.NO_SPLIT:
+        if normalize_parse_mode(parse_mode) is not ParseMode.DEFAULT:
             return False
         parser_backend = normalize_parser_backend(kwargs.get("parser_backend"))
         if parser_backend is ParserBackend.INTERNAL:
@@ -244,11 +244,10 @@ class UnifiedResourceProcessor:
     def _reject_empty_resource(resource: LocalResource, source_name: Optional[str]) -> None:
         """Refuse a source with no content, wherever it was fetched from.
 
-        Every ingestion path reaches this method: prepare_durable_source
-        freezes a source here before the request touches the tree, and
-        process() calls it for anything that was not frozen earlier. An empty
-        file is refused once, at the point the bytes are first in hand, rather
-        than being parsed and indexed as an empty resource.
+        prepare() validates fetched sources, and process() validates supplied
+        prepared resources before parsing. Empty sources are refused at the
+        point the bytes are first in hand, rather than being parsed and indexed
+        as an empty resource.
 
         Directories are skipped: their size is not meaningful, and
         directory_scan already drops empty or whitespace-only members. content/write is a
@@ -320,6 +319,42 @@ class UnifiedResourceProcessor:
                 )
 
         mode = normalize_parse_mode(parse_mode)
+
+        if mode is ParseMode.NONE:
+            from openviking.parse.understanding_api import UnderstandingAPI
+
+            local_resource = prepared_resource
+            if local_resource is None:
+                prepare_kwargs = {**kwargs, "parser_backend": ParserBackend.INTERNAL}
+                local_resource = await run_stage(
+                    "source_prepare",
+                    self.prepare(
+                        source,
+                        allow_local_path_resolution=allow_local_path_resolution,
+                        **prepare_kwargs,
+                    ),
+                )
+            try:
+                original_name = (
+                    kwargs.get("source_name")
+                    or local_resource.meta.get("original_filename")
+                    or local_resource.path.name
+                )
+                doc_name, doc_type, _ = UnderstandingAPI.resolve_document_identity(
+                    kwargs.get("resource_name") or original_name,
+                    original_name=original_name,
+                )
+                return await run_stage(
+                    "parse_artifact",
+                    UnderstandingAPI.import_artifact(
+                        local_resource.path,
+                        source_name=f"{doc_name}.{doc_type}",
+                        original_source=local_resource.original_source or source,
+                        parse_output_store=kwargs.get("parse_output_store"),
+                    ),
+                )
+            finally:
+                local_resource.cleanup()
 
         # First check if source is raw content (not URL/path)
         is_potential_path = (
@@ -440,6 +475,8 @@ class UnifiedResourceProcessor:
 
         # Use context manager for automatic cleanup, but preserve directories for TreeBuilder
         try:
+            if prepared_resource is not None:
+                self._reject_empty_resource(local_resource, kwargs.get("source_name"))
             # Phase 2: Parser - parse the local resource
             parse_kwargs = dict(kwargs)
             # Source credentials are consumed by the accessor. Never forward

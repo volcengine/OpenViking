@@ -6,8 +6,8 @@ import httpx
 from openviking.pyagfs.exceptions import AGFSHTTPError
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
-from openviking.service.reindex_executor import REINDEX_TASK_TYPE
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.search.reindex import REINDEX_TASK_TYPE
+from openviking.service.task.tracker import get_task_tracker
 from openviking.storage.expr import Eq
 
 

@@ -20,9 +20,21 @@ def test_schema_parser_ignores_commented_migration_template():
     ]
 
 
-def report(tmp_path, *, skipped=None, omitted=None):
+def report(tmp_path, *, skipped=None, omitted=None, failure=None, error=None):
     suite = ET.Element("testsuite")
-    cases = sorted(ci.ACCOUNT_CASES) + [
+    cases = [
+        (
+            "tests.server.test_account_services",
+            "test_distributed_authentication_state_is_shared_and_service_scoped",
+        ),
+        (
+            "tests.server.test_mysql_account_store",
+            "test_mysql_preprovisioned_low_privilege_startup_and_reload[mysql]",
+        ),
+        (
+            "tests.server.test_mysql_account_store",
+            "test_mysql_preprovisioned_low_privilege_startup_and_reload[sqlite]",
+        ),
         ("tests.server.test_redis_mysql_account_store", "test_auth[encrypted]"),
         ("tests.service.test_task_work_contract", "test_history[mysql-stage]"),
         ("tests.service.test_task_work_contract", "test_history[postgres-stage]"),
@@ -36,8 +48,9 @@ def report(tmp_path, *, skipped=None, omitted=None):
         if name == omitted:
             continue
         case = ET.SubElement(suite, "testcase", classname=module, name=name)
-        if name == skipped:
-            ET.SubElement(case, "skipped")
+        for status, affected in (("skipped", skipped), ("failure", failure), ("error", error)):
+            if name == affected:
+                ET.SubElement(case, status)
     # File-only skips are intentional and do not qualify as database coverage.
     file_case = ET.SubElement(
         suite,
@@ -68,7 +81,8 @@ def test_verifier_accepts_real_coverage_and_expected_file_skip(tmp_path):
 @pytest.mark.parametrize(
     "name",
     [
-        *(name for _, name in sorted(ci.ACCOUNT_CASES)),
+        "test_distributed_authentication_state_is_shared_and_service_scoped",
+        "test_mysql_preprovisioned_low_privilege_startup_and_reload[mysql]",
         "test_auth[encrypted]",
         "test_history[mysql-stage]",
         "test_history[postgres-stage]",
@@ -79,7 +93,7 @@ def test_verifier_accepts_real_coverage_and_expected_file_skip(tmp_path):
         "test_claim[postgres]",
     ],
 )
-@pytest.mark.parametrize("status", ["skipped", "omitted"])
+@pytest.mark.parametrize("status", ["skipped", "omitted", "failure", "error"])
 def test_verifier_rejects_skipped_or_missing_backend_coverage(tmp_path, name, status):
     with pytest.raises(RuntimeError):
         ci.verify(report(tmp_path, **{status: name}))
