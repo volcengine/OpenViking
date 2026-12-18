@@ -1,0 +1,25 @@
+{
+  "what": "a bash command naming a viking:// URI runs, with a notice",
+  "tool": {
+    "payload": {
+      "tool_name": "bash",
+      "tool_input": {
+        "command": "cat viking://user/memories/profile.md"
+      },
+      "tool_use_id": "toolu_mock_1797582417767_22",
+      "hook_event_name": "PreToolUse",
+      "session_id": "mvs_00000000000000000000000000000015",
+      "turn_id": "turn_mxsq5q1l_f8d698",
+      "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/a180ab6fdb9de7a7f2eb056fb5f63f9a.compatible.jsonl",
+      "cwd": "/home/user/project",
+      "model": "mock-model",
+      "permission_mode": "auto"
+    }
+  },
+  "expect": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "additionalContext": "[OpenViking context plugin] URI guard: this shell command contains the viking:// URI viking://user/memories/profile.md.\nviking:// URIs are OpenViking virtual paths, not local files, so cat, ls, grep and other file commands cannot open them.\nIf you meant to read or search OpenViking content, use OpenViking MCP read or search instead.\nExample: mcp__openviking__read(uri=\"viking://user/memories/profile.md\")\nIf the URI is intentional data (an ov CLI argument, an HTTP payload, a search pattern), ignore this notice."
+    }
+  }
+}

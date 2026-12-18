@@ -1,0 +1,65 @@
+{
+  "what": "under PTC the guard's bash notice, at the head of the run_code result and JSON-escaped inside its output, is not captured back",
+  "decode": {
+    "transcript": "ptc-notice.jsonl"
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "please PTC_VBASH now"
+        }
+      ],
+      "turn_id": "1973df89e64e8c14",
+      "created_at": "2026-12-18T09:17:18.701Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "calling run_code"
+        },
+        {
+          "type": "tool",
+          "tool_id": "toolu_mock_1797585438827_175",
+          "tool_name": "run_code",
+          "tool_status": "running",
+          "tool_input": {
+            "description": "bash viking",
+            "code": "const r = await tools.bash({ command: 'echo viking://user/default/memories/build.md' }); return { out: r.output, err: r.isError ? r.error : null };"
+          }
+        }
+      ],
+      "turn_id": "650ac9136c0a8aa8",
+      "created_at": "2026-12-18T09:17:18.815Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "toolu_mock_1797585438827_175",
+          "tool_name": "run_code",
+          "tool_status": "completed",
+          "tool_output": "{\"out\":\"viking://user/default/memories/build.md\",\"err\":null}"
+        }
+      ],
+      "turn_id": "4342a3b369de2d05",
+      "created_at": "2026-12-18T09:17:19.240Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "MOCK_FINAL: tool result received, done."
+        }
+      ],
+      "turn_id": "4e144f073fe1fbe4",
+      "created_at": "2026-12-18T09:17:19.267Z"
+    }
+  ]
+}

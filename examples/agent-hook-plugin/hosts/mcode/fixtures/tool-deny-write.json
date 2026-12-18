@@ -1,0 +1,27 @@
+{
+  "what": "write to a viking:// path is denied; the content is not looked at",
+  "tool": {
+    "payload": {
+      "tool_name": "write",
+      "tool_input": {
+        "path": "viking://resources/notes.md",
+        "content": "written by mock\n"
+      },
+      "tool_use_id": "toolu_mock_1797582404039_18",
+      "hook_event_name": "PreToolUse",
+      "session_id": "mvs_00000000000000000000000000000011",
+      "turn_id": "turn_mxsq5fg1_1up2mi",
+      "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/72ffe6926f819c3d35c477b20c29c2e3.compatible.jsonl",
+      "cwd": "/home/user/project",
+      "model": "mock-model",
+      "permission_mode": "auto"
+    }
+  },
+  "expect": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "permissionDecision": "deny",
+      "permissionDecisionReason": "viking:// URIs are OpenViking virtual paths, not local filesystem paths.\nUse OpenViking MCP write instead.\nExample: mcp__openviking__write(uri=\"viking://resources/notes.md\", content=\"...\")"
+    }
+  }
+}

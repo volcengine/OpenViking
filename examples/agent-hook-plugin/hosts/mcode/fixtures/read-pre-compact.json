@@ -1,0 +1,21 @@
+{
+  "what": "PreCompact names the transcript",
+  "read": {
+    "event": "pre-compact",
+    "payload": {
+      "trigger": "manual",
+      "hook_event_name": "PreCompact",
+      "session_id": "mvs_00000000000000000000000000000008",
+      "turn_id": "turn_51b93bcd-7207-4398-9cbb-e925a9683396",
+      "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/4e4f3299109f26f5b081336bce15b742.compatible.jsonl",
+      "cwd": "/home/user/project",
+      "model": "custom_provider:mock/mock-model"
+    }
+  },
+  "expect": {
+    "sessionId": "mvs_00000000000000000000000000000008",
+    "prompt": "",
+    "transcript": "/tmp/minimax-plugin-hooks/transcripts/4e4f3299109f26f5b081336bce15b742.compatible.jsonl",
+    "resumed": ""
+  }
+}

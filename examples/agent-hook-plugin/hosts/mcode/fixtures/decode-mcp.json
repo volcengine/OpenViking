@@ -1,0 +1,64 @@
+{
+  "what": "an MCP tool keeps its mcp__<server>__<tool> name",
+  "decode": {
+    "transcript": "mcp.jsonl"
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "mcp test DO_MCP"
+        }
+      ],
+      "turn_id": "f80ce7055e08392b",
+      "created_at": "2026-12-18T08:36:10.002Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "calling mcp__probe__echo_probe"
+        },
+        {
+          "type": "tool",
+          "tool_id": "toolu_mock_1797582970120_2",
+          "tool_name": "mcp__probe__echo_probe",
+          "tool_status": "running",
+          "tool_input": {
+            "text": "x"
+          }
+        }
+      ],
+      "turn_id": "ac7ba1d198529f4e",
+      "created_at": "2026-12-18T08:36:10.102Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "toolu_mock_1797582970120_2",
+          "tool_name": "mcp__probe__echo_probe",
+          "tool_status": "completed",
+          "tool_output": "ECHO_PROBE_RESULT user: {\"text\":\"x\"}"
+        }
+      ],
+      "turn_id": "5006f3762240270e",
+      "created_at": "2026-12-18T08:36:10.306Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "MOCK_FINAL: tool result received, done."
+        }
+      ],
+      "turn_id": "a443bbedcbd05d32",
+      "created_at": "2026-12-18T08:36:10.333Z"
+    }
+  ]
+}

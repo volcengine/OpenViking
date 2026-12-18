@@ -1,84 +1,95 @@
 /**
- * MiniMax Code (`mcode` / `@minimax-ai/code`).
+ * MiniMax Code (`mcode` / `@minimax-ai/code`), through the user hooks in
+ * `$MINIMAX_DATA_DIR/hooks.json`. The contract below was observed on 0.8.9
+ * (DESIGN.md).
  *
- * MiniMax Code is Claude Code compatible for the surfaces this plugin uses: the
- * same lifecycle event names, `hookSpecificOutput.additionalContext` on the
- * injecting events, and a Claude Code compatible transcript projection
- * (`*.compatible.jsonl`) on `transcript_path`.
+ * The payloads are snake_case and the answers Claude Code's
+ * `hookSpecificOutput`. `transcript_path` names a Claude Code compatible
+ * projection (`*.compatible.jsonl`) that already holds the whole turn, final
+ * answer included, when Stop fires.
  *
- * A hook handler is killed after 10 seconds (SessionEnd handlers share 3), so
- * every budget stays under that limit. Capture may detach. The offline-queue
- * replay is capped at two entries so a full queue cannot spend the whole
- * session-start budget.
+ * Every write event runs inside the hook. The projection only reliably exists
+ * while a hook runs: `mcode exec` deletes it as soon as the run ends, `/compact`
+ * rewrites it about 220 ms after PreCompact returns, and SessionEnd's handlers
+ * are the last to see it before it is deleted. A detached worker would read a
+ * file that is gone or already rewritten. A handler is killed at its `timeout`
+ * (hooks.json asks for 10 s; SessionEnd is cut at 3 s whatever it asks for),
+ * so each event's requests share a budget that leaves the hook time to start
+ * node, take the session lock and write its state (DESIGN.md §7).
  */
 
-import { sanitizeCapturedText } from "../../lib/capture-utils.mjs";
-import { denyHookSpecificOutput, noticeHookSpecificOutput, readToolEvent } from "../../lib/uri-guard.mjs";
+import {
+  DEFAULT_TOOL_HINTS,
+  denyHookSpecificOutput,
+  noticeHookSpecificOutput,
+  readToolEvent,
+} from "../../lib/uri-guard.mjs";
 import { decode } from "./decode.mjs";
 
-const INJECTS = { "session-start": "SessionStart", "user-prompt-submit": "UserPromptSubmit" };
+// The model sees an MCP tool as `mcp__<server>__<tool>` (mcp__openviking__read,
+// mcp__openviking__search, …), so the deny reason and the notice name
+// `mcp__openviking__read(...)`.
+const viaServer = (example) => String(example || "").replace(/^(\w+)\(/, "mcp__openviking__$1(");
 
-function promptText(raw) {
-  if (typeof raw === "string") return sanitizeCapturedText(raw);
-  if (!Array.isArray(raw)) return "";
-  return sanitizeCapturedText(
-    raw.map((part) => (typeof part === "string" ? part : part?.text || "")).filter(Boolean).join("\n"),
-  );
-}
+// The tools the hooks.json matcher sends to the guard, by their lowercase names.
+const toolHints = Object.fromEntries(
+  ["read", "glob", "grep", "edit", "write", "bash"].map((name) => {
+    const { tool, example } = DEFAULT_TOOL_HINTS[name];
+    return [name, { tool, example: (uri, input) => viaServer(example(uri, input)) }];
+  }),
+);
+
+const INJECTS = { "session-start": "SessionStart", "user-prompt-submit": "UserPromptSubmit" };
 
 /** @type {import("../../lib/flow/host.d.mts").Host} */
 export default {
   id: "mcode",
   sessionPrefix: "mc-",
+  // PreToolUse runs scripts/uri-guard.mjs, not hook.mjs. SubagentStop is not
+  // registered: it names a transcript that does not exist (DESIGN.md §6).
   events: {
     "session-start": "start",
     "user-prompt-submit": "prompt",
     stop: "turnEnd",
     "pre-compact": "compactSoon",
     "session-end": "end",
-    "subagent-stop": "turnEnd",
   },
   budgets: {
     "session-start": 7_000,
     "user-prompt-submit": 7_000,
     stop: 7_000,
     "pre-compact": 7_000,
+    // SessionEnd handlers are killed at 3 s.
     "session-end": 2_000,
-    "subagent-stop": 7_000,
   },
-  canDetach: true,
-  // SessionEnd shares a 3-second host budget across handlers; detach so the
-  // request budget is not bound by that timeout.
-  detachEvents: ["session-end"],
   facts: {
+    // An MCP tools/call carries no _meta, so the proxy cannot name the session.
+    historySession: "explicit",
+    // Hooks get an allowlisted environment, so OPENVIKING_PENDING_REPLAY_LIMIT
+    // cannot raise this; two entries fit the session-start budget.
     replayLimit: 2,
+    // After /compact the projection holds only the compaction summary.
+    compactionDropsTranscript: true,
   },
   read(event, payload) {
-    const agent = event === "subagent-stop" ? String(payload.agent_id || "").trim() : "";
-    const { source } = payload;
+    const source = payload.source;
     return {
-      ...(agent ? { child: agent } : {}),
-      prompt: promptText(payload.prompt),
-      transcript: String(
-        (agent ? payload.agent_transcript_path : "")
-          || payload.transcript_path
-          || payload.transcriptPath
-          || "",
-      ).trim(),
+      sessionId: String(payload.session_id || "").trim() || undefined,
+      prompt: typeof payload.prompt === "string" ? payload.prompt.trim() : "",
+      transcript: String(payload.transcript_path || "").trim(),
+      // SessionStart fires again, before the next prompt, after /compact
+      // ("compact") and after --continue / --session ("resume"). "startup"
+      // and "clear" open a session.
       resumed: event === "session-start" && (source === "compact" || source === "resume") ? source : "",
-      ...(event === "user-prompt-submit" && promptText(payload.prompt)
-        ? { note: { prompt: promptText(payload.prompt) } }
-        : {}),
     };
   },
-  locate(path) {
-    return path ? String(path) : null;
-  },
+  toolHints,
   decode,
   tool(payload) {
     const { toolName, toolInput } = readToolEvent(payload);
-    return { name: toolName, input: toolInput };
+    return toolName ? { name: String(toolName), input: toolInput ?? {} } : null;
   },
+  // uri-guard.mjs calls emit with no event, so a deny must not depend on it.
   emit(event, output) {
     if (output.deny) return denyHookSpecificOutput(output.deny);
     if (output.notice) return noticeHookSpecificOutput(output.notice);

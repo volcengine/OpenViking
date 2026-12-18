@@ -1,0 +1,61 @@
+{
+  "what": "two records with the same hash are both captured",
+  "decode": {
+    "transcript": "same-hash.jsonl"
+  },
+  "cursor": {
+    "lastTurnId": "b03fa8c075643b2f",
+    "capturedTurnIds": [
+      "9740a228fa755afc:user",
+      "b03fa8c075643b24:assistant",
+      "9740a228fa755afc.2:user",
+      "b03fa8c075643b2f:assistant"
+    ]
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "hello plain prompt one"
+        }
+      ],
+      "turn_id": "9740a228fa755afc",
+      "created_at": "2026-12-18T08:24:53.307Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "MOCK_TEXT_REPLY to: <system-reminder> <agent-context> sessionId: mvs_000000000"
+        }
+      ],
+      "turn_id": "b03fa8c075643b24",
+      "created_at": "2026-12-18T08:24:53.417Z"
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "second prompt in the same millisecond"
+        }
+      ],
+      "turn_id": "9740a228fa755afc.2",
+      "created_at": "2026-12-18T08:24:53.307Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "answer to the second prompt"
+        }
+      ],
+      "turn_id": "b03fa8c075643b2f",
+      "created_at": "2026-12-18T08:24:53.417Z"
+    }
+  ]
+}

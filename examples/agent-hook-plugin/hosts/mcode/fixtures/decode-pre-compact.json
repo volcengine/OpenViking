@@ -1,0 +1,93 @@
+{
+  "what": "PreCompact sends what the last Stop left, a subagent's result included, and holds nothing back",
+  "decode": {
+    "transcript": "pre-compact.jsonl",
+    "cursor": {
+      "lastTurnId": "d5e4ad4dbe5a98d9",
+      "capturedTurnIds": [
+        "5006de1b1038cd2e:user",
+        "c96bfc5f2fc46948:assistant",
+        "3267827652efed09:user",
+        "4493ce52b8d94459:assistant",
+        "834432db7a6f673b:assistant",
+        "d5e4ad4dbe5a98d9:assistant"
+      ]
+    }
+  },
+  "cursor": {
+    "lastTurnId": "3182eab3f3090cd5",
+    "capturedTurnIds": [
+      "5006de1b1038cd2e:user",
+      "c96bfc5f2fc46948:assistant",
+      "3267827652efed09:user",
+      "4493ce52b8d94459:assistant",
+      "834432db7a6f673b:assistant",
+      "d5e4ad4dbe5a98d9:assistant",
+      "28c6076bc457294a:user",
+      "5c12432a7656662d:assistant",
+      "3d8c49a9a4a9b6fb:assistant",
+      "3182eab3f3090cd5:assistant"
+    ]
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "tui please DO_AGENT"
+        }
+      ],
+      "turn_id": "28c6076bc457294a",
+      "created_at": "2026-12-18T08:28:49.766Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "calling task"
+        },
+        {
+          "type": "tool",
+          "tool_id": "toolu_mock_1797582529878_49",
+          "tool_name": "task",
+          "tool_status": "running",
+          "tool_input": {
+            "description": "mock subagent run",
+            "prompt": "SUBAGENT_TASK please DO_READ the file hello.txt and report.",
+            "agent_name": "explore",
+            "run_in_background": false
+          }
+        }
+      ],
+      "turn_id": "5c12432a7656662d",
+      "created_at": "2026-12-18T08:28:49.866Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "toolu_mock_1797582529878_49",
+          "tool_name": "task",
+          "tool_status": "completed",
+          "tool_output": "<task_result task_id=\"bg_587c103d-a5b2-484f-9a2c-6d47ccc5c369\" session_id=\"mvs_00000000000000000000000000000009\">\nrun_status: succeeded\nrequested_agent_name: explore\nresolved_agent_name: explore\nmodel_verdict: missing\nfile_change: missing\nfile_change_limitations: best-effort observation only; not a filesystem sandbox or security boundary; no_observed_change does not prove that no write occurred\nchanged_files: none\nobservation_notes: none\nfinal_text:\ncalling read\nMOCK_FINAL: tool result received, done.\nerror_message: \n</task_result>"
+        }
+      ],
+      "turn_id": "3d8c49a9a4a9b6fb",
+      "created_at": "2026-12-18T08:28:51.039Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "MOCK_FINAL: tool result received, done."
+        }
+      ],
+      "turn_id": "3182eab3f3090cd5",
+      "created_at": "2026-12-18T08:28:51.075Z"
+    }
+  ]
+}

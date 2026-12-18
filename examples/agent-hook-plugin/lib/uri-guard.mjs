@@ -107,14 +107,19 @@ export function buildGuardMessage(uri, hint = {}) {
   return lines.join("\n");
 }
 
+// The notice's first and last words, fixed whatever the URI and hint. A host
+// whose tool results keep the notice (MiniMax Code's run_code) finds it by them.
+export const GUARD_NOTICE_PREFIX = "[OpenViking context plugin] URI guard: this shell command contains the viking:// URI ";
+export const GUARD_NOTICE_SUFFIX = "If the URI is intentional data (an ov CLI argument, an HTTP payload, a search pattern), ignore this notice.";
+
 export function buildGuardNotice(uri, hint = {}) {
   const lines = [
-    `[OpenViking context plugin] URI guard: this shell command contains the viking:// URI ${uri}.`,
+    `${GUARD_NOTICE_PREFIX}${uri}.`,
     "viking:// URIs are OpenViking virtual paths, not local files, so cat, ls, grep and other file commands cannot open them.",
     `If you meant to read or search OpenViking content, use ${hint.tool || "the OpenViking MCP tools"} instead.`,
   ];
   if (hint.example) lines.push(`Example: ${hint.example}`);
-  lines.push("If the URI is intentional data (an ov CLI argument, an HTTP payload, a search pattern), ignore this notice.");
+  lines.push(GUARD_NOTICE_SUFFIX);
   return lines.join("\n");
 }
 

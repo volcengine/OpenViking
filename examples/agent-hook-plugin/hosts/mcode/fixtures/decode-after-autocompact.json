@@ -1,0 +1,30 @@
+{
+  "what": "after an automatic compaction mid-turn only the in-flight prompt and the answer are turns, not the summary, the identity reminder or the SessionStart context",
+  "decode": {
+    "transcript": "after-autocompact.jsonl"
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "auto compact turn 13 please DO_READ the file"
+        }
+      ],
+      "turn_id": "da04c2c569513a24",
+      "created_at": "2026-12-18T09:14:12.180Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "MOCK_TEXT_REPLY to: <plugin-hook-context> <openviking-context source=\"session-st"
+        }
+      ],
+      "turn_id": "f7916faeb2f1f7e9",
+      "created_at": "2026-12-18T09:14:12.670Z"
+    }
+  ]
+}

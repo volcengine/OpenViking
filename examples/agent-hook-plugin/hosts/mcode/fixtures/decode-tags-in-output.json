@@ -1,0 +1,95 @@
+{
+  "what": "tool output that holds <plugin-hook-context> tags, the plugin's name or viking:// URIs as file content is captured byte for byte",
+  "decode": {
+    "transcript": "tags-in-output.jsonl"
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "show the template"
+        }
+      ],
+      "turn_id": "8c9d0e1f20314253",
+      "created_at": "2026-12-18T09:30:00.000Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Reading it."
+        },
+        {
+          "type": "tool",
+          "tool_id": "toolu_2",
+          "tool_name": "read",
+          "tool_status": "running",
+          "tool_input": {
+            "path": "/home/user/project/hook.tpl"
+          }
+        }
+      ],
+      "turn_id": "9d0e1f2031425364",
+      "created_at": "2026-12-18T09:30:01.000Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "toolu_2",
+          "tool_name": "read",
+          "tool_status": "completed",
+          "tool_output": "1→<plugin-hook-context>\n     2→[OpenViking context plugin] see viking://user/default/memories/build.md\n     3→</plugin-hook-context>"
+        }
+      ],
+      "turn_id": "0e1f203142536475",
+      "created_at": "2026-12-18T09:30:02.000Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "toolu_3",
+          "tool_name": "run_code",
+          "tool_status": "running",
+          "tool_input": {
+            "description": "grep",
+            "code": "return await tools.bash({ command: 'grep -r viking:// notes' });"
+          }
+        }
+      ],
+      "turn_id": "1f20314253647586",
+      "created_at": "2026-12-18T09:30:03.000Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "tool",
+          "tool_id": "toolu_3",
+          "tool_name": "run_code",
+          "tool_status": "completed",
+          "tool_output": "{\"out\":\"grep hit: viking://user/default/memories/build.md\\n\\n<plugin-hook-context>\\nnot the guard\\n</plugin-hook-context>\",\"err\":null}"
+        }
+      ],
+      "turn_id": "2031425364758697",
+      "created_at": "2026-12-18T09:30:04.000Z"
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Both are template text."
+        }
+      ],
+      "turn_id": "31425364758697a8",
+      "created_at": "2026-12-18T09:30:05.000Z"
+    }
+  ]
+}

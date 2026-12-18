@@ -1,0 +1,20 @@
+{
+  "what": "grep for the text viking:// in a local tree is not a path",
+  "tool": {
+    "payload": {
+      "tool_name": "grep",
+      "tool_input": {
+        "pattern": "viking://"
+      },
+      "tool_use_id": "toolu_mock_1797582362204_6",
+      "hook_event_name": "PreToolUse",
+      "session_id": "mvs_00000000000000000000000000000013",
+      "turn_id": "turn_mxsq4j5n_bwqrbi",
+      "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/8b1bbc6d1a00b2d499932eb038e118cc.compatible.jsonl",
+      "cwd": "/home/user/project",
+      "model": "mock-model",
+      "permission_mode": "auto"
+    }
+  },
+  "expect": null
+}

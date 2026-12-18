@@ -1,0 +1,22 @@
+{
+  "what": "edit on a local path gets no answer, whatever its strings say",
+  "tool": {
+    "payload": {
+      "tool_name": "edit",
+      "tool_input": {
+        "file_path": "/home/user/project/hello.txt",
+        "old_string": "viking://old",
+        "new_string": "viking://new"
+      },
+      "tool_use_id": "toolu_mock_1797582390098_14",
+      "hook_event_name": "PreToolUse",
+      "session_id": "mvs_00000000000000000000000000000012",
+      "turn_id": "turn_mxsq54o9_dyh0nx",
+      "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/d34dcbecd4f85f7aa1cea832a6722c99.compatible.jsonl",
+      "cwd": "/home/user/project",
+      "model": "mock-model",
+      "permission_mode": "auto"
+    }
+  },
+  "expect": null
+}
