@@ -547,6 +547,15 @@ async def test_build_rfv_snapshot_recovers_missing_known_uris():
             "abstract": "file summary",
         },
     }
+    inventory = {
+        f"filler-{index}": {
+            "id": f"filler-{index}",
+            "uri": f"{root}/filler-{index}.md",
+            "level": 2,
+            "md5": f"m{index}",
+        }
+        for index in range(100)
+    }
 
     snapshot = await build_rfv_snapshot(
         viking_fs=fs,
@@ -556,10 +565,15 @@ async def test_build_rfv_snapshot_recovers_missing_known_uris():
         request_intent=RequestIntent(root, "semantic_and_vectors"),
         recursive=True,
         root_is_dir=True,
-        vector_inventory={},
+        vector_inventory=inventory,
     )
 
-    assert set(snapshot.vectors.records_by_id) == {"docs-l0", "docs-l1", "a-l2"}
+    assert set(snapshot.vectors.records_by_id) == {
+        *inventory,
+        "docs-l0",
+        "docs-l1",
+        "a-l2",
+    }
     assert snapshot.vectors.records_by_id["a-l2"].relative_path == "docs/a.md"
     assert db.recover_missing_inventory_uris.await_args.args[1] == {
         f"{root}/docs": {0, 1},

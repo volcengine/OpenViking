@@ -775,15 +775,38 @@ async def test_reindex_inventory_deduplicates_timestamp_boundary_records(monkeyp
 @pytest.mark.asyncio
 async def test_reindex_inventory_recovers_missing_known_uris(monkeypatch):
     root = "viking://resources/docs"
+    records = [_record(f"file-{i}", f"{root}/file-{i}.md") for i in range(100)]
+    missing = _record("a-l2", f"{root}/a.md")
+    backend = _MemoryTransferBackend([*records, missing])
+
+    async def full_timestamp_page(*args, **kwargs):
+        del args, kwargs
+        yield records
+
+    monkeypatch.setattr(backend, "_timestamp_scan_pages", full_timestamp_page)
+
+    inventory = await backend.get_reindex_inventory_under_uri(
+        root,
+        ctx=_ctx(),
+        expected_levels={f"{root}/a.md": {2}},
+    )
+
+    assert set(inventory) == {record["id"] for record in records} | {"a-l2"}
+
+
+@pytest.mark.asyncio
+async def test_reindex_inventory_skips_known_uri_recovery_before_full_page(monkeypatch):
+    root = "viking://resources/docs"
     record = _record("a-l2", f"{root}/a.md")
     backend = _MemoryTransferBackend([record])
+    recover = AsyncMock(side_effect=AssertionError("non-full page must not recover"))
+    monkeypatch.setattr(backend, "recover_missing_inventory_uris", recover)
 
-    async def empty_timestamp_pages(*args, **kwargs):
+    async def short_timestamp_page(*args, **kwargs):
         del args, kwargs
-        for page in ():
-            yield page
+        yield [record]
 
-    monkeypatch.setattr(backend, "_timestamp_scan_pages", empty_timestamp_pages)
+    monkeypatch.setattr(backend, "_timestamp_scan_pages", short_timestamp_page)
 
     inventory = await backend.get_reindex_inventory_under_uri(
         root,
@@ -792,6 +815,7 @@ async def test_reindex_inventory_recovers_missing_known_uris(monkeypatch):
     )
 
     assert set(inventory) == {"a-l2"}
+    recover.assert_not_awaited()
 
 
 @pytest.mark.asyncio

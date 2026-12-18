@@ -215,7 +215,8 @@ async def build_rfv_snapshot(
         if levels:
             expected_levels[uri] = levels
     recover = getattr(vikingdb, "recover_missing_inventory_uris", None)
-    if request_intent.vectorize and expected_levels and callable(recover):
+    # Only full pages can lose same-timestamp ties across a page boundary.
+    if request_intent.vectorize and expected_levels and len(inventory) >= 100 and callable(recover):
         recovered = await recover(
             inventory,
             expected_levels,

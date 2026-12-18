@@ -2980,7 +2980,7 @@ class VikingVectorIndexBackend:
                     if record.get("updated_at") is None:
                         remember(record)
 
-        if expected_levels:
+        if expected_levels and had_full_page:
             recovered = await self.recover_missing_inventory_uris(
                 records,
                 expected_levels,

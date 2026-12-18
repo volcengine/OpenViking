@@ -1768,8 +1768,21 @@ class ReindexExecutor:
 
         expected_levels: dict[str, set[int]] = {}
         if root_is_dir:
-            for directory_uri in directory_uris:
-                expected_levels[directory_uri] = {0, 1}
+            if not recursive:
+                expected_levels[uri] = {0, 1}
+            else:
+                expected_levels = {directory_uri: set() for directory_uri in directory_uris}
+                for entry in entries:
+                    entry_uri = str(entry.get("uri") or "")
+                    if not entry_uri:
+                        continue
+                    name = entry_uri.rsplit("/", 1)[-1]
+                    parent = entry_uri.rsplit("/", 1)[0] if "/" in entry_uri else entry_uri
+                    if name == ".abstract.md" and parent in expected_levels:
+                        expected_levels[parent].add(0)
+                    elif name == ".overview.md" and parent in expected_levels:
+                        expected_levels[parent].add(1)
+                expected_levels = {key: levels for key, levels in expected_levels.items() if levels}
             for file_uri in file_uris:
                 expected_levels[file_uri] = {2}
         else:
@@ -1790,21 +1803,22 @@ class ReindexExecutor:
             )
         else:
             inventory = dict(vector_inventory)
-            service = get_service()
-            recover = getattr(
-                getattr(service, "vikingdb_manager", None),
-                "recover_missing_inventory_uris",
-                None,
-            )
-            if callable(recover):
-                recovered = await recover(
-                    inventory,
-                    expected_levels,
-                    ctx=self._content_owner_ctx(uri, ctx),
-                    output_fields=_REINDEX_INVENTORY_OUTPUT_FIELDS,
+            if len(inventory) >= 100:
+                service = get_service()
+                recover = getattr(
+                    getattr(service, "vikingdb_manager", None),
+                    "recover_missing_inventory_uris",
+                    None,
                 )
-                for record_id, record in recovered.items():
-                    inventory.setdefault(record_id, record)
+                if callable(recover):
+                    recovered = await recover(
+                        inventory,
+                        expected_levels,
+                        ctx=self._content_owner_ctx(uri, ctx),
+                        output_fields=_REINDEX_INVENTORY_OUTPUT_FIELDS,
+                    )
+                    for record_id, record in recovered.items():
+                        inventory.setdefault(record_id, record)
 
         if not root_is_dir:
             for chunk_uri in sorted(
