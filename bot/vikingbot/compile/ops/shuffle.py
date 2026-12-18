@@ -167,13 +167,13 @@ class Shuffle:
             texts, target_uri=self.r.target, expected_model=expected_model
         )
 
-    async def vectors(self, texts: list[str]) -> list[array]:
-        """Return compact vectors in document order using one embedding per distinct text."""
+    async def vectors(self, texts: list[str]) -> list[array | None]:
+        """Return compact positional vectors using one embedding per distinct text."""
         r = self.r
         metadata = await self.embeddings([])
         model_id = metadata["model"]
         unique = list(dict.fromkeys(texts))
-        vectors = {}
+        vectors: dict[str, array | None] = {}
         unavailable = None
 
         async def embed(batch):
@@ -189,6 +189,9 @@ class Shuffle:
             if result["model"] != model_id or len(result["vectors"]) != len(batch):
                 raise ValueError("Embedding batch/model mismatch")
             for text, vector in zip(batch, result["vectors"], strict=True):
+                if vector is None:
+                    vectors[text] = None
+                    continue
                 vectors[text] = array("f", vector)
 
         await bounded_jobs(
@@ -332,7 +335,22 @@ class Shuffle:
         try:
             try:
                 vectors = await self.vectors(texts)
-                neighbours = await asyncio.to_thread(top_candidates, vectors, 5, stop)
+                available = [i for i, vector in enumerate(vectors) if vector is not None]
+                ranked = await asyncio.to_thread(
+                    top_candidates, [vector for vector in vectors if vector is not None], 5, stop
+                )
+                neighbours: list[list[int]] = [[] for _ in texts]
+                for index, candidates in zip(available, ranked, strict=True):
+                    neighbours[index] = [available[i] for i in candidates]
+                if len(available) != len(texts):
+                    fallback = await asyncio.to_thread(text_candidates, texts, stop)
+                    for i, vector in enumerate(vectors):
+                        if vector is None:
+                            neighbours[i] = fallback[i]
+                    r.warnings.append(
+                        "Some routing texts use Markdown text overlap after embedding HTTP 451; "
+                        "related content may remain unmerged."
+                    )
             except Exception:
                 if asyncio.current_task().cancelling():
                     raise asyncio.CancelledError()
