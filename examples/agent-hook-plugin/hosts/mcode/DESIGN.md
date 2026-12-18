@@ -16,7 +16,7 @@ Legend: **verified** = observed in a run · *bundle* = read from the 0.8.9 JavaS
 | User hooks `hooks.json` | fire in `mcode exec` and the TUI **only with top-level `"enabled": true`**; with `false` or the key missing no user hook fires (**verified**). The installer sets it and records the earlier value for the uninstall |
 | `mcp.json` (`{"mcpServers":{…}}`) | a server with `command` / `args` and no `type` loads as stdio (**verified**) |
 | `skills/<name>/SKILL.md` | listed in the model's skill catalog (**verified**) |
-| Platforms | Linux verified, macOS untested; the installer does not offer MiniMax Code on Windows |
+| Platforms | Linux verified, macOS untested; Windows in §10 |
 
 Hook file shape: `{"enabled":true,"hooks":{"<Event>":[{"matcher":"…","hooks":[{"type":"command","command":"…","timeout":10}]}]}}`; the command runs through a shell.
 
@@ -83,7 +83,6 @@ Facts deliberately not set: `compactionDropsProfile` (MiniMax Code fires `Sessio
 ## 8. Not supported and known limits
 
 - **Subagent capture**: no readable child transcript (§6).
-- **Windows**: not offered by the installer; nothing was run on it.
 - **A commit at every exit**: `SessionEnd` fires only on `/clear` (§2). Elsewhere the turns are already captured by `Stop` and the commit is the server's auto-commit policy.
 - **PTC notice**: in PTC mode a URI guard notice for a shell command is stored in the tool result by MiniMax Code and is captured with it.
 - **Not observed**: `SessionEnd` reasons other than `clear`, a transcript past 8 MiB, two messages of one role in the same millisecond (they would share a hash and the second would be taken for the first).
@@ -91,3 +90,17 @@ Facts deliberately not set: `compactionDropsProfile` (MiniMax Code fires `Sessio
 ## 9. Alternative: a local plugin
 
 MiniMax Code also loads a local plugin from `$MINIMAX_DATA_DIR/plugins/<dir>/` (`.claude-plugin/plugin.json`, `hooks/hooks.json`, `.mcp.json`, `skills/`), enabled by default and independent of the user hooks file's `enabled` (**verified**). Its hooks get Claude Code payloads (`Read` with `file_path`, `Agent`, `prompt_id`), and `CLAUDE_PLUGIN_ROOT` points at a content-hashed copy rather than the plugin directory; its MCP server gets no plugin-root variable. This adapter keeps the documented user-hooks route, which needs no package (the marketplace takes no hook packages); a local plugin is a possible follow-up needing its own payload handling.
+
+## 10. Windows
+
+Read from the 0.8.9 *bundle*; not yet observed on Windows.
+
+- A handler's `commandWindows` replaces `command` on win32; `args` and `shell` make it `HOOK_HANDLER_UNSUPPORTED`, and other keys such as `env` are ignored. The installer writes `command` only: the file is per machine.
+- The command runs with Node's `shell: true`: `%ComSpec% /d /s /c "<command>"` (verbatim arguments, hidden window, cwd the session directory), stdin and stdout UTF-8. A timeout kills the tree with `taskkill /T /F`.
+- The environment allowlist includes `USERPROFILE`, `PATH`, `PATHEXT`, `SystemRoot`, `ComSpec`, `APPDATA`, `LOCALAPPDATA`, `TEMP`, `TMP`; `OPENVIKING_*` never arrives, as on Linux. MCP servers start through cross-spawn with the full environment, so the `{command, args, env}` entry is unchanged.
+
+Rendered form (`lib/install/registrations.mjs`, style `cmd`), node pinned, each path double-quoted with forward slashes, a path under the profile through `%USERPROFILE%`:
+
+`"C:/Program Files/nodejs/node.exe" "%USERPROFILE%/.openviking/agent-integrations/mcode/scripts/hook.mjs" session-start mcode`
+
+`/s` strips only the outer quotes; inside each quoted path `& | < > ^ ( )`, spaces and CJK are literal, and `%USERPROFILE%` expands once, so a profile such as `Jane O'Doe 张三` needs no escaping. A written path holding `%`, `!` (delayed expansion) or `"` is refused (`UnsafePathError`).

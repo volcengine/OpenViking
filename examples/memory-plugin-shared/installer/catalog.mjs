@@ -164,8 +164,7 @@ export const HARNESSES = Object.freeze([
     },
   },
   {
-    // macOS and Linux only: no Windows hook form is known for MiniMax Code.
-    id: "mcode", label: "MiniMax Code", module: "mcode", os: ["darwin", "linux"], menuOrder: 15,
+    id: "mcode", label: "MiniMax Code", module: "mcode", os: ["darwin", "linux", "win32"], menuOrder: 15,
     perBin: false, uninstall: "installer", bundle: true, sharedRuntime: true, integrationDir: "mcode",
     detect: { commands: ["mcode"], dirs: { all: [["$MINIMAX_DATA_DIR", "{home}/.minimax"]] } },
     cli: { names: ["mcode"], known: {} },

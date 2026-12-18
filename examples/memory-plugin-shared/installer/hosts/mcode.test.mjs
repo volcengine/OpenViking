@@ -9,7 +9,7 @@ import { createPlatform } from "../platform.mjs";
 import mcode from "./mcode.mjs";
 import { EXAMPLES, selection } from "./support.test.mjs";
 
-const posixOnly = { skip: process.platform === "win32" && "MiniMax Code is installed on macOS and Linux only" };
+const posixOnly = { skip: process.platform === "win32" && "the POSIX branch over a Windows file system" };
 const FOREIGN_HOOK = { matcher: "bash", hooks: [{ type: "command", command: "echo theirs" }] };
 const FOREIGN_SERVER = { command: "other-mcp", args: ["--stdio"] };
 

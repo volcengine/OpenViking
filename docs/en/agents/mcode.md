@@ -10,7 +10,7 @@ This integration is verified with MiniMax Code 0.8.9 on Linux. The verified host
 
 ## Install
 
-Prerequisites: macOS or Linux, Node.js 18+, and MiniMax Code CLI (`mcode`). This integration is macOS and Linux only: the Windows installer does not offer it. The installer guides you through the OpenViking connection settings; select **MiniMax Code** when it asks which agents to set up. It is preselected when `mcode` is on `PATH` or `~/.minimax` (or `$MINIMAX_DATA_DIR`) exists.
+Prerequisites: Node.js 18+ (22+ on Windows), and MiniMax Code CLI (`mcode`). The installer guides you through the OpenViking connection settings; select **MiniMax Code** when it asks which agents to set up. It is preselected when `mcode` is on `PATH` or `~/.minimax` (or `$MINIMAX_DATA_DIR`) exists.
 
 For a managed connection, select **OpenViking Managed Service**, then:
 
@@ -26,19 +26,21 @@ curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
+On Windows, run `irm https://openviking.ai/install.ps1 | iex` in PowerShell (Beta).
+
 Start a new MiniMax Code session after installation.
 
 Once installed, start a new MiniMax Code session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
 
 ## What gets installed
 
-MiniMax Code reads user Hooks from `$MINIMAX_DATA_DIR/hooks.json` (default `~/.minimax/hooks.json`) and MCP servers from `$MINIMAX_DATA_DIR/mcp.json`. The installer merges the OpenViking entries into those files and sets `enabled: true` on the hooks file, because MiniMax Code runs user hooks only then. It records the previous value; if it was `false` and the file holds other hooks, the installer warns that they run again. The files themselves get:
+MiniMax Code reads user Hooks from `$MINIMAX_DATA_DIR/hooks.json` (default `~/.minimax/hooks.json`, `%USERPROFILE%\.minimax\hooks.json` on Windows) and MCP servers from `$MINIMAX_DATA_DIR/mcp.json`. The installer merges the OpenViking entries into those files and sets `enabled: true` on the hooks file, because MiniMax Code runs user hooks only then. It records the previous value; if it was `false` and the file holds other hooks, the installer warns that they run again. The files themselves get:
 
 - Lifecycle hooks and the URI guard.
 - `mcpServers.openviking`: the OpenViking MCP server as a stdio proxy (tools such as `search`, `read`, `remember`, `add_skill`).
 - `$MINIMAX_DATA_DIR/skills/`: the `openviking-memory`, `openviking-skills`, `ov-experience-memory`, `openviking-rule-search`, and `ov-memory-doctor` skills. A skill you edited, or an existing unmanaged directory of the same name, is preserved on upgrade and uninstall.
 
-The hooks and the MCP proxy run from the runtime under `~/.openviking/agent-integrations/mcode/`.
+The hooks and the MCP proxy run from the runtime under `~/.openviking/agent-integrations/mcode/`. On Windows MiniMax Code runs each hook command through `cmd.exe`.
 
 Hooks and MCP read the same credentials from `~/.openviking/ovcli.conf`, and per-plugin settings live under `plugin.mcode` (see [Plugin Settings](../reference/config/client.md#plugin-settings)). Put every setting in that file: MiniMax Code starts hook processes with a fixed allowlist of environment variables, so `OPENVIKING_URL`, `OPENVIKING_API_KEY` and the other `OPENVIKING_*` variables set in the shell that launches it do not reach the hooks. Sessions are stored in OpenViking as `mc-<session id>`.
 
@@ -70,7 +72,9 @@ Re-run the install command to upgrade. An upgrade that changes the hook commands
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness mcode
 ```
 
-Uninstall removes only the OpenViking hook entries, the `openviking` MCP server, the skills it installed, and the runtime files. Other hooks, MCP servers and keys in `hooks.json` and `mcp.json` stay. It sets `enabled` in `hooks.json` back to what it was before the install (removing it if it was absent). `hooks.json` itself is never deleted; an uninstall on a machine where OpenViking was never installed for MiniMax Code changes neither file.
+On Windows: `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness mcode`.
+
+Uninstall removes only the OpenViking hook entries, the `openviking` MCP server, the skills it installed, and the runtime files. Other hooks, MCP servers and keys in `hooks.json` and `mcp.json` stay. It sets `enabled` in `hooks.json` back to what it was before the install (removing it if it was absent), unless you have set it to `false` since. `hooks.json` itself is never deleted; an uninstall on a machine where OpenViking was never installed for MiniMax Code changes neither file.
 
 ## Troubleshooting
 

@@ -67,6 +67,8 @@ export default createConfigHost({
     // Without a record the "enabled" value the install found is unknown, so it is left as it is.
     if (!before || !ctx.exists(sel.paths.hooks)) return;
     const json = ctx.readJson(sel.paths.hooks);
+    // A user who turned the hooks off after the install keeps that.
+    if (json.enabled !== true) return;
     if ("enabled" in before) json.enabled = before.enabled;
     else delete json.enabled;
     ctx.writeJson(sel.paths.hooks, json, { mode: 0o600 });

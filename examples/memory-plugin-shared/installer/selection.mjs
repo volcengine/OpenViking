@@ -1,7 +1,7 @@
 /**
  * Run state (a plain object so tests can inspect it): selected (catalog ids, in the user's order; trae-cli only
  * in an uninstall), publicSelected (the names given when trae-cli was rewritten), claudeBins/codexBins (and the
- * *Arg flag values), traecodeCliBin, dshProfile, have, dshDesktopOffered, unavailable.
+ * *Arg flag values), traecodeCliBin, dshProfile, have, dshDesktopOffered.
  */
 
 import { ALIASES, HARNESSES, MENU_ORDER, harness } from "./catalog.mjs";
@@ -56,8 +56,6 @@ export function initialState(ctx, options) {
     traecodeCliBin: "",
     dshProfile: "",
     dshDesktopOffered: offered,
-    // Harnesses this OS has no install for (catalog `os`); dsh-desktop keeps its own flag above.
-    unavailable: HARNESSES.filter((spec) => spec.id !== "dsh-desktop" && !spec.os.includes(ctx.platform.os)).map((spec) => spec.id),
     have: {},
   };
   state.menuClaudeBins = [...state.claudeBins];
@@ -70,7 +68,6 @@ export function refreshAvailable(ctx, state, detectFor = defaultDetect(ctx)) {
   const have = {};
   for (const spec of HARNESSES) {
     if (spec.id === "dsh-desktop" && !state.dshDesktopOffered) { have[spec.id] = false; continue; }
-    if (state.unavailable?.includes(spec.id)) { have[spec.id] = false; continue; }
     const bins = spec.id === "claude" ? state.claudeBins : spec.id === "codex" ? state.codexBins : undefined;
     // claude and codex count only a command on PATH.
     have[spec.id] = spec.perBin ? bins.some((bin) => ctx.hasCli(bin)) : Boolean(detectFor(spec, { bins }).detected);
@@ -145,7 +142,6 @@ export function menuRows(state) {
   for (const id of MENU_ORDER) {
     if (id === "claude" || id === "codex") continue;
     if (id === "dsh-desktop" && !state.dshDesktopOffered) continue;
-    if (state.unavailable?.includes(id)) continue;
     rows.push({ kind: id, bin: id });
   }
   rows.push({ kind: "add", bin: "" });
@@ -283,14 +279,6 @@ export function selectDshProfile(ctx, state, options) {
 export function validateSelectedHarnesses(ctx, state, { uninstall }) {
   let bad = false;
   for (const id of state.selected) {
-    if (state.unavailable?.includes(id)) {
-      ctx.error(ctx.t(
-        `${harness(id).label} (${id}) is installed by this script on macOS and Linux only; it is not available on Windows.`,
-        `本脚本仅在 macOS 和 Linux 上安装 ${harness(id).label}（${id}），Windows 上不可用。`,
-      ));
-      bad = true;
-      continue;
-    }
     if (SUPPORTED.has(id)) continue;
     if (id === "dsh-desktop") {
       // Reached on Linux only (Desktop is offered on macOS and Windows).
