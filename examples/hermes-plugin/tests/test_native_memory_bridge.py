@@ -138,6 +138,31 @@ def test_committed_batch_mirrors_each_intermediate_entry_in_order(external_provi
         )
 
 
+def test_disabled_native_mirror_leaves_remote_entries_alone(external_provider, monkeypatch):
+    with _bridge(external_provider) as (home, provider, client, store, invoke):
+        assert invoke({"action": "add", "content": "Prefers tea"})["success"]
+        files = dict(client.files)
+        registry = home / "openviking/memory_mirror_registry.json"
+        entries = registry.read_bytes()
+        client.requests.clear()
+
+        provider.save_config({"mirror_native_memory": False}, str(home))
+        assert invoke(
+            _edit("Prefers tea", "Prefers coffee"),
+            {"action": "remove", "old_text": "coffee"},
+            {"action": "add", "content": "Prefers water"},
+            batch=True,
+        )["success"]
+        assert store.user_entries == ["Prefers water"]
+        assert client.requests == []
+        assert client.files == files
+        assert registry.read_bytes() == entries
+
+        monkeypatch.setenv("OPENVIKING_MIRROR_NATIVE_MEMORY", "true")
+        assert invoke({"action": "add", "content": "Prefers juice"})["success"]
+        assert sorted(client.files.values()) == ["Prefers juice", "Prefers tea"]
+
+
 @pytest.mark.parametrize("failure", ["missing_entry", "over_budget", "disk_write"])
 def test_uncommitted_batch_has_no_remote_effect(external_provider, monkeypatch, failure):
     with _bridge(external_provider) as (home, provider, client, store, invoke):
