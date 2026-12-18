@@ -88,7 +88,7 @@ jobs:
         UBUNTU_MIRROR: ${{ runner.environment == 'self-hosted' && vars.CI_UBUNTU_MIRROR || '' }}
         DEBIAN_FRONTEND: noninteractive
       run: |
-        packages=(git ca-certificates curl python3 cmake build-essential)
+        packages=(git ca-certificates curl python3 cmake build-essential pkg-config libssl-dev)
         ready=true
         for package in "${packages[@]}"; do
           if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -qx 'install ok installed'; then
