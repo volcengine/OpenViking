@@ -384,7 +384,7 @@ peer 是用户空间下的路径前缀——`viking://user/<you>/peers/<peer>/me
 | `{git_root}` | 仓库根路径，所有非字母数字字符替换为 `-` | 不在 Git 仓库中（子目录放 `.openviking/config.json` 仍保持仓库根路径） |
 | `{cwd}` | 工作目录路径，所有非字母数字字符替换为 `-` | 不会为空，但不在任何默认推导链中，仅显式指定时使用 |
 | `{dir}` | 工作区根目录名（仓库根或包含 `.openviking/config.json` 的目录） | 目录不是工作区 |
-| `{harness}` | 当前 Agent 名称（`claude-code`、`codebuddy`、`codex`、`dsh`、`opencode`、`pi`、`cursor`、`trae`、`trae-cn`、`zcode`、`qoder`、`copilot`、`antigravity`） | 不会为空，但 MCP 代理不参与推导，纯代理读路径无法解析该变量 |
+| `{harness}` | 当前 Agent 名称（`claude-code`、`codebuddy`、`codex`、`dsh`、`opencode`、`pi`、`cursor`、`trae`、`trae-cn`、`zcode`、`qoder`、`copilot`、`mcode`、`antigravity`） | 不会为空，但 MCP 代理不参与推导，纯代理读路径无法解析该变量 |
 
 推导过程直接读取 Git 元数据文件（不依赖 `PATH` 中的 `git` 命令），将同一仓库的 SSH 与 HTTPS 地址归一化为同一标识，且不会把 URL 中的内嵌 token 带入 peer ID。
 

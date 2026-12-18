@@ -737,7 +737,7 @@ pub(super) async fn dispatch(
                 }) => (
                     from_uris,
                     Some(to),
-                    skill,
+                    Some(skill),
                     instruction,
                     args,
                     Some(compile_name),
@@ -749,19 +749,12 @@ pub(super) async fn dispatch(
                 }) => (
                     Vec::new(),
                     Some(to),
-                    "memory".to_string(),
+                    Some("memory".to_string()),
                     instruction,
                     args,
                     None,
                 ),
-                None => (
-                    from_uris,
-                    to,
-                    skill.expect("--skill is required without --compile-name"),
-                    instruction,
-                    args,
-                    None,
-                ),
+                None => (from_uris, to, skill, instruction, args, None),
             };
             commands::compile::run(
                 &client,

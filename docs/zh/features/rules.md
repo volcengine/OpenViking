@@ -13,6 +13,8 @@ status: beta
 
 当前 Beta 面向**显式编译与按需召回**：普通会话提交不会自动编译 Rule，也不会在每条用户消息中强制注入规则。
 
+编译规则时，调用 `POST /api/v1/compile`，将 `to` 设为 `viking://~/memories/rules`，不传 `skill`。检索适用规则时，调用 `POST /api/v1/rules/search`。
+
 完整 HTTP/SDK 参数与错误码见[规则 API](../reference/api/rules.md)；编译器与清理周期配置见[服务端配置](../reference/config/server.md)。
 
 ## 与其他上下文类型的区别

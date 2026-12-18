@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from openviking.concurrency import bounded_map
 from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH, validate_user_id
-from openviking.core.namespace import classify_uri, uri_parts
+from openviking.core.namespace import canonical_rules_root, classify_uri, is_rules_uri, uri_parts
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import matches_content_kind, validate_request_viking_uri
 from openviking.observability.log_safety import short_hash
@@ -95,6 +95,23 @@ def _lost_state_lease(error: AGFSInternalError | ValueError) -> bool:
     return lost is not None and (release is None or release[1] == lost[1])
 
 
+def _is_rules_target_candidate(to: Any) -> bool:
+    """Only rules roots may omit skill; the service verifies ownership after URI resolution."""
+    return isinstance(to, str) and bool(
+        re.fullmatch(r"viking://(?:~|user/[^/]+)/memories/rules/*", to.strip())
+    )
+
+
+def _resolved_compile_target(to: str, ctx: RequestContext) -> str:
+    """Resolve the caller's target before dispatch and reject invalid path variables."""
+    try:
+        return normalize_storage_target_uri(
+            validate_request_viking_uri(resolve_path_variables(to), ctx, field_name="to")
+        )
+    except ValueError as exc:
+        raise InvalidArgumentError(str(exc)) from exc
+
+
 class CompileInputs(BaseModel):
     """Complete compile inputs; scheduling controls are accepted only when saving a configuration."""
 
@@ -167,7 +184,7 @@ class CompileRequest(BaseModel):
         default=None,
         description="Saved configuration name; omit for a one-off execution with complete inputs.",
     )
-    from_: list[str] = Field(default_factory=list, alias="from")
+    from_: list[str | dict[str, Any]] = Field(default_factory=list, alias="from")
     to: str | None = None
     skill: str | None = None
     instruction: str | None = None
@@ -213,6 +230,8 @@ class CompileRequest(BaseModel):
                 }
                 args = data["args"]
         else:
+            if data.get("skill") is None and _is_rules_target_candidate(data.get("to")):
+                return data
             inputs = CompileInputs.model_validate(data)
             args = inputs.args
             if inputs.is_memory_mode and "owner_user_id" in (args or {}):
@@ -511,8 +530,13 @@ class CompileService:
         self._fs = fs
         self._local_endpoint: _CompileEndpoint | None = None
         self._memory_runner: MemoryCompileRunner | None = None
+        self._rules: Any = None
         self._lifecycle: CompileLifecycle | None = None
         self._scheduler: Any = None
+
+    def configure_rules(self, rules: Any) -> None:
+        """Install the in-process rule compilation service for rules-target requests."""
+        self._rules = rules
 
     def configure_lifecycle(self, lifecycle: CompileLifecycle) -> None:
         """Install persistent configurations and recoverable full/incremental execution."""
@@ -747,6 +771,20 @@ class CompileService:
         _require_global_owner(request.args, ctx)
         if trigger not in {"manual", "scheduled"}:
             raise InvalidArgumentError("Invalid Compile trigger")
+        if request.to is not None and request.skill is None:
+            target = _resolved_compile_target(request.to, ctx)
+            root = canonical_rules_root(ctx)
+            if target != root:
+                raise InvalidArgumentError(f"Compile target must resolve to {root}: {request.to}")
+            if idempotency_key:
+                raise InvalidArgumentError("Rule compilation does not support Idempotency-Key")
+            if request.args:
+                raise InvalidArgumentError("Rule compilation does not accept --args")
+            if self._rules is None:
+                raise UnavailableError("rule compile", "rule compilation runner is not configured")
+            return await self._rules.create_compile(
+                instruction=request.instruction, sources=request.from_, ctx=ctx
+            )
         if request.is_memory_mode:
             if self._memory_runner is None:
                 raise UnavailableError(
@@ -1387,9 +1425,7 @@ class CompileService:
                 "Select a Skill directory or its SKILL.md, "
                 "e.g. viking://user/<user_id>/skills/<skill_name>."
             )
-        target = normalize_storage_target_uri(
-            validate_request_viking_uri(resolve_path_variables(request.to), ctx, field_name="to")
-        )
+        target = _resolved_compile_target(request.to, ctx)
         self._validate_target(target)
         return request.model_copy(update={"from_": sources, "to": target, "skill": skill})
 
@@ -1460,6 +1496,8 @@ class CompileService:
         parts = uri_parts(target)
         if classification.is_system:
             raise InvalidArgumentError("Compile target must not be in the system namespace")
+        if is_rules_uri(target):
+            raise InvalidArgumentError("Compile target must not be inside the user rules directory")
         if classification.context_type == "skill":
             if (
                 not classification.is_skill_namespace
