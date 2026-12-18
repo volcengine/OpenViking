@@ -3,6 +3,7 @@ import { StudioApiKeyMenu } from '#/features/connection/components/studio-api-ke
 import { StudioModeSwitch } from '#/features/connection/components/studio-mode-switch'
 import { StudioScopeSwitcher } from '#/features/connection/components/studio-scope-switcher'
 import { StudioSettingsMenu } from '#/features/connection/components/studio-settings-menu'
+import { StudioUiVersionSwitch } from '#/features/connection/components/studio-ui-version-switch'
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { hasStudioAccountScope } from '#/features/connection/lib/studio-mode'
 import onboardingBrand from '#/assets/onboarding/brand.svg'
@@ -153,6 +154,7 @@ export function StudioHeader({
             canManage={canManage}
           />
         ) : null}
+        <StudioUiVersionSwitch managementMode={managementMode} />
         <StudioSettingsMenu
           key={`${connection.baseUrl}:${connection.accountId}`}
           managementMode={managementMode}

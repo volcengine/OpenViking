@@ -124,7 +124,7 @@ description: 创建上下文配置，决定 OpenViking 网关为每个网关密�
 X-OpenViking-Context: {"recall":false,"max_tokens":800,"context_types":["memory"]}
 ```
 
-- **能改什么。** 除 `name`、`client_overrides`、`seal_secrets` 和 `enroll_tool_secrets` 以外的所有设置。请求头没有给出的字段沿用配置中的值。工具权限只能收窄：请求头里的 `disabled_tools` 会追加到配置已取消勾选的工具上，`gateway_tools` 只能关闭 OpenViking 工具、不能重新打开，所以 `{"disabled_tools":[]}` 或 `{"gateway_tools":true}` 不会提供配置不提供的工具。
+- **能改什么。** 除 `name`、`client_overrides`、`seal_secrets` 和 `enroll_tool_secrets` 以外的所有设置。请求头没有给出的字段沿用配置中的值。工具权限只能收窄：请求头里的 `disabled_tools` 会追加到配置已取消勾选的工具上，`gateway_tools` 只能关闭 OpenViking 工具、不能重新打开，所以 `{"disabled_tools":[]}` 或 `{"gateway_tools":true}` 不会提供配置不提供的工具。限额只能调低：请求头里的 `tool_max_rounds`、`tool_timeout_seconds`、`tool_result_bytes`、`tool_total_seconds`、`tool_total_tokens` 和 `recall_timeout` 低于配置的值时才生效；更高的值，或表示“不限”的 `null`，都沿用配置的限额。
 - **何时生效。** 与保存配置的修改一样，对话会沿用开始时的设置：只有对话第一个请求里的请求头决定设置。之后的请求头仍会校验，所以无效的请求头，或开关关闭后的任何请求头，仍会报错。
 - **错误。** 开关关闭时，带这个请求头的请求一律返回 403 `context_override_not_allowed`，而不是按已保存的设置处理。开关开启时，请求头有下列情况之一会返回 400 `context_override_invalid`：
   - 不是 JSON 对象；

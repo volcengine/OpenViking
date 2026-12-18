@@ -124,12 +124,31 @@ If a source directory has been deleted or moved, a new execution returns HTTP `4
 
 ### CLI and SDKs
 
+For agents with the full `ov` CLI, mount the entire [ov-cli Skill directory](https://github.com/volcengine/OpenViking/tree/main/examples/skills/ov-cli), including `references/`. The agent can then load guidance for Compile, Privacy or ACL as needed.
+
 ```bash
 ov compile create --compile-name research-summary --from viking://resources/research \
   --to viking://resources/research-wiki --skill viking://agent/skills/llm-wiki \
   --args '{"auto_update":true,"update_schedule":{"frequency":"daily","hour":10}}'
-ov compile --compile-name research-summary
+key=$(uuidgen)  # Generate once per submission and reuse for retries
+ov compile --compile-name research-summary --idempotency-key "$key"
+
+ov compile list --limit 20
+ov compile get research-summary
+ov compile update research-summary --auto-update false
+
+ov compile runs list research-summary --limit 5
+ov compile runs get research-summary "$task_id"
+ov compile runs outputs research-summary "$task_id" --limit 20
 ```
+
+After a timeout, retry with the same identity, arguments and key to avoid duplicate tasks. Use the `task_id` returned by the submission or run history. For lists and run outputs, pass the previous page's `next_cursor` to `--cursor`. `ov compile list` shows your own configurations by default. Use `--compile-name <name>` to filter by name. Administrators can use `--scope account` to list all configurations in the account.
+
+`ov compile update` reads the current configuration, merges the requested changes, and submits the result. Omitted fields are preserved. `--from` replaces all sources. Supply a complete `--update-schedule` to change the schedule or `--auto-update false` to pause it. Scheduled runs require a server with scheduling enabled. Updating the configuration does not start a run.
+
+`--args` replaces only the supplied top-level keys. Use `--unset-arg style` to remove the saved top-level key `style`. Repeat the flag to remove multiple keys. Only keys visible in `ov compile get` can be removed. Do not set and remove the same key in one update.
+
+When the server returns a `revision`, the CLI sends it back so the server can detect concurrent edits. On conflict, read the configuration again and review the changes before updating. Avoid concurrent edits on older servers that omit the revision.
 
 `--args` is a JSON object. Creation requires `--compile-name` and returns that configuration name; either execution form returns a task ID.
 
@@ -186,13 +205,21 @@ Run history is scoped to the current account and user and is queried by `compile
 
 List endpoints accept `limit` (1–100, default 20) and an optional `cursor`. Pass `next_cursor` unchanged; null ends pagination. Output items contain `uri`, `snapshot_id`, `latest_snapshot_id` and `change_type`. `snapshot_id` is the run's output snapshot; `latest_snapshot_id` is the file's latest change version at query time (null if no history). It may identify a later deletion, in which case reading that version returns `404`.
 
+#### Run and snapshot retention
+
+Compile keeps runs from the last 15 days or the latest 15 full-success runs for a compile-name; the latest incremental baseline and runs still in progress are always kept. Cleanup runs every five minutes and only reclaims Compile-created snapshots that are no longer referenced by a retained run or the current baseline. One-off Compile task cleanup follows a stricter rule: it only reclaims snapshots created by the expired task itself; one that another configuration still uses stays in the reclaim record until a later cleanup reclaims it. Snapshots created by other runs, including ones the task reused, are reclaimed automatically by the cleanup of the run that created them. Snapshots saved manually by users are never removed.
+
+After a run record is removed, reading it from the detail and output endpoints fails. When a run has no file changes, Compile does not create a new snapshot and instead uses the account's current snapshot. If that snapshot was created by an expired run under another compile-name and is reclaimed, reading the reused run's historical outputs or version fails. Compile execution is unaffected.
+
 Configuration updates require `compile_name`, `from`, `skill`, and top-level `auto_update`. Optional `instruction` and `args` replace their saved values. Omit `to` or pass null to keep the saved output directory; providing a different directory switches the configuration to it. The old directory keeps its generated outputs and `compile_target=true` tag, and the new directory must not be an ancestor or descendant of the old one.
+
+Pass the configuration's `revision` as the top-level `expected_revision` in the update request. If execution inputs or scheduling settings have changed, the server returns HTTP 409 and leaves the current configuration intact. Omitting this field skips the revision check.
 
 Only the configuration owner or the executor saved on the configuration can update it. When `from`, `to`, and `skill` match their saved values, directory permissions are not revalidated, so a revoked target permission does not prevent disabling a scheduled task; changed values are still validated.
 
 Omit top-level `update_schedule` or pass null to keep the saved plan. Enabling automatic updates requires a supplied or saved plan. Disabling automatic updates preserves the plan and clears the next trigger time. Do not put scheduling controls in update `args`.
 
-Updating configuration does not start Compile or reset invocation times. Changes to inputs other than `to` keep the last successful incremental baseline; changing `to` clears the baseline, so the next run is a full run. Changing the instruction, Skill, Skill version, or `model_name` requires a full run. During an incremental run, newly added source directories are processed in full.
+Updating configuration does not start Compile or reset invocation times. Changes to inputs other than `to` keep the last successful incremental baseline; changing `to` clears the baseline, so the next run is a full run. Changing the instruction or `model_name` requires a full run. Editing a Skill's contents or switching to another Skill keeps the incremental baseline. During an incremental run, newly added source directories are processed in full.
 
 Configuration list entries include `updated_by`. It starts as the configuration owner's user ID. On update, the caller can supply a top-level `updated_by` string of at most 255 Unicode characters. If omitted, the server records the authenticated user's ID.
 
@@ -214,7 +241,7 @@ A saved run freezes `task_id`, `actor`, `status`, `created_at`, `started_at`, `f
 | `base_snapshot` | Successful source baseline used for this run, or null for a full calculation |
 | `start_snapshot` | Frozen source and target state at execution start |
 | `finish_snapshot` | Retained target state after publication or completed rollback; null until committed |
-| `skill_snapshot_id` | Skill snapshot, or null for a system Skill |
+| `skill_snapshot_id` | Null. Compile no longer snapshots the Skill; runs recorded earlier keep their saved value |
 | `noop_reason` | Present only for no-op runs. `empty_sources` indicates that the source directories meet the skip condition below. `no_changes` indicates that the incremental plan has no changes. |
 
 No-op runs may reuse the start snapshot. Compile is skipped when there is no successful baseline and every `from` directory has zero indexed files and is either empty or contains only files whose names start with `.`. The run ends as `completed` with `result.completion_status: "noop"` without submitting to Runtime. With a successful baseline, the incremental plan still runs so deletions are processed. Failure and cancellation do not advance the successful source baseline. Public configuration, run and task responses do not expose execution credentials.

@@ -11,6 +11,7 @@ import pytest
 
 from openviking.core.namespace import canonical_user_root
 from openviking.privacy.helpers import version_filename
+from openviking.privacy.operations import build_privacy_tree, resolve_privacy_field
 from openviking.privacy.reference import build_privacy_field_reference
 from openviking.privacy.service import UserPrivacyConfigService
 from openviking.privacy.session_extractor import build_session_placeholder
@@ -22,7 +23,12 @@ from openviking.privacy.validation import PRIVACY_MAX_FIELDS, SESSION_PRIVACY_MA
 from openviking.server.config import UserSettingsPatch
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.viking_fs import LS_ALL_NODES, VikingFS
-from openviking_cli.exceptions import AlreadyExistsError, InvalidArgumentError, NotFoundError
+from openviking_cli.exceptions import (
+    AlreadyExistsError,
+    InvalidArgumentError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from openviking_cli.session.user_id import UserIdentifier
 
 SECRET = (
@@ -128,6 +134,29 @@ async def test_patch_values_preserves_snapshot_history():
     assert result.version == 3
     assert result.values == {"one": "secret-1", "three": "secret-3"}
     assert await privacy.list_versions(ctx, "session", "demo") == [1, 2, 3]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", [Role.USER, Role.ADMIN, Role.ROOT])
+async def test_privacy_resolve_checks_owner_before_storage(role):
+    ctx = RequestContext(UserIdentifier.the_default_user("alice"), role)
+    privacy = AsyncMock(spec=UserPrivacyConfigService)
+    foreign = build_privacy_field_reference("another-owner", "credential", "github", "pat")
+    with pytest.raises(PermissionDeniedError):
+        await resolve_privacy_field(privacy, ctx, foreign)
+    privacy.exists.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_privacy_tree_and_resolve_keep_same_owner_in_other_accounts_isolated(service):
+    privacy = service.privacy_configs
+    ctx = RequestContext(UserIdentifier.the_default_user("alice"), Role.USER)
+    await privacy.upsert(ctx, "credential", "github", {"pat": "account-private-marker"})
+    other = RequestContext(UserIdentifier("another-account", "alice"), Role.USER)
+    assert (await build_privacy_tree(privacy, other))["categories"] == []
+    reference = build_privacy_field_reference("alice", "credential", "github", "pat")
+    with pytest.raises(NotFoundError):
+        await resolve_privacy_field(privacy, other, reference)
 
 
 @pytest.mark.asyncio

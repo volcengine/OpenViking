@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="760" viewBox="0 0 1480 760" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="758.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Router and Worker Tool Permissions &amp; Scheduling Architecture</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">One Core MCP catalog filtered by turn-scoped authority tokens; Workers hold no delivery tools and stage external writes in handoff files for Router</text>
+<rect x="40" y="108" width="420" height="510" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="250" y="140" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">Router Tools (Front Desk &amp; Sole Outlet)</text>
+<rect x="115" y="152" width="270" height="24" rx="12.0" fill="#FFFFFF" stroke="#E53935" stroke-width="1.2"/>
+<text x="250.0" y="168.025" font-size="11.5" font-weight="600" fill="#E53935" text-anchor="middle">PreToolUse guard: ≤ 6 work calls / turn</text>
+<rect x="64" y="194" width="372" height="86" rx="10" fill="#FFFFFF" stroke="#E53935" stroke-width="1.5"/>
+<text x="250.0" y="220.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">External Delivery (Exclusive)</text>
+<text x="250.0" y="241.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">send_message / reply_message</text>
+<text x="250.0" y="259.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">notify_owner / react / stay_silent</text>
+<rect x="64" y="296" width="372" height="86" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.5"/>
+<text x="250.0" y="313.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Task Orchestration (router: true)</text>
+<text x="250.0" y="334.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">task_create(trigger_ids, follows)</text>
+<text x="250.0" y="352.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">task_route(owner | context)</text>
+<text x="250.0" y="370.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">task_stop / task_list</text>
+<rect x="64" y="398" width="372" height="86" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.5"/>
+<text x="250.0" y="424.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Control &amp; Memory Writes</text>
+<text x="250.0" y="445.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">create_timer / listen_set (owner)</text>
+<text x="250.0" y="463.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">openviking_remember / write</text>
+<rect x="64" y="500" width="372" height="86" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="250.0" y="535.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Inbox Pull</text>
+<text x="250.0" y="556.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">message_check (pull at checkpoint)</text>
+<rect x="504" y="108" width="452" height="510" rx="14" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.8"/>
+<text x="730" y="140" font-size="15.5" font-weight="700" fill="#1F2329" text-anchor="middle">SuperAgent Core (TaskManager + MCP Broker)</text>
+<rect x="580" y="152" width="300" height="24" rx="12.0" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.2"/>
+<text x="730.0" y="168.025" font-size="11.5" font-weight="600" fill="#4E5969" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">actions.sock + turn-scoped authority token</text>
+<rect x="528" y="194" width="404" height="112" rx="10" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.8"/>
+<text x="730.0" y="225.075" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">SQLite Task Ledger</text>
+<text x="730.0" y="246.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">tasks · task_rounds · task_inputs</text>
+<text x="730.0" y="264.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">task_input_claims (ack on success; replay on crash)</text>
+<text x="730.0" y="282.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">task_reports · task_report_deliveries (atomic)</text>
+<rect x="528" y="326" width="404" height="100" rx="10" fill="#FFF8EB" stroke="#D97706" stroke-width="1.8"/>
+<text x="730.0" y="359.575" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Slot Scheduler</text>
+<text x="730.0" y="380.575" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">3 regular slots (new work + follow-ups)</text>
+<text x="730.0" y="399.075" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">+ 1 reserved slot (follow-ups &amp; rounds only)</text>
+<rect x="528" y="446" width="404" height="146" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="730.0" y="494.075" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Cross-Runtime Handover</text>
+<text x="730.0" y="515.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Quota hit (5h limit / 402) → 30-min cooldown</text>
+<text x="730.0" y="533.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Keeps same tasks/tN directory &amp; artifacts</text>
+<text x="730.0" y="551.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Extracts last ≤ 8 msgs (6k chars) for fallback CLI</text>
+<rect x="1000" y="108" width="440" height="510" rx="14" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1220" y="140" font-size="15.5" font-weight="700" fill="#1D9358" text-anchor="middle">Worker Tools (Isolated Work · No Send)</text>
+<rect x="1070" y="152" width="300" height="24" rx="12.0" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1220.0" y="168.025" font-size="11.5" font-weight="600" fill="#1D9358" text-anchor="middle">No SOUL.md · Full local shell &amp; build access</text>
+<rect x="1024" y="194" width="392" height="86" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.5"/>
+<text x="1220.0" y="212.475" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Task Protocol (worker: true)</text>
+<text x="1220.0" y="233.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">task_check (pull mid-flight inputs)</text>
+<text x="1220.0" y="250.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">task_handback (return unrelated asks)</text>
+<text x="1220.0" y="268.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">task_report(done | needs_user | blocked | ...)</text>
+<rect x="1024" y="296" width="392" height="86" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.5"/>
+<text x="1220.0" y="314.475" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Shared Read-Only (workerShared: true)</text>
+<text x="1220.0" y="335.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">list_chats / list_chat_messages / get_media</text>
+<text x="1220.0" y="352.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">openviking_find / search / read / list</text>
+<text x="1220.0" y="370.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">task_list (scoped to requester)</text>
+<rect x="1024" y="398" width="392" height="86" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5"/>
+<text x="1220.0" y="416.475" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Live Input Pull Hooks (No Push)</text>
+<text x="1220.0" y="437.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Claude/Codex/TraeX: PostToolUse + Stop hook</text>
+<text x="1220.0" y="454.975" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Pi: turn_end + agent_before_settle</text>
+<text x="1220.0" y="472.475" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">New constraints arrive within one tool step</text>
+<rect x="1024" y="500" width="392" height="86" rx="10" fill="#FFFFFF" stroke="#E53935" stroke-width="1.5"/>
+<text x="1220.0" y="527.225" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Explicitly Denied (Catalog + Token)</text>
+<text x="1220.0" y="548.225" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">✗ Send / react / timers / OV memory write</text>
+<text x="1220.0" y="565.725" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">External writes staged in handoff file for Router</text>
+<polyline points="460,285 502,285" fill="none" stroke="#7F3BF5" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="502.0,285.0 493.0,289.7 493.0,280.3" fill="#7F3BF5"/>
+<polyline points="504,345 462,345" fill="none" stroke="#0A7C93" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 3"/>
+<polygon points="462.0,345.0 471.0,340.3 471.0,349.7" fill="#0A7C93"/>
+<polyline points="956,285 998,285" fill="none" stroke="#1D9358" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="998.0,285.0 989.0,289.7 989.0,280.3" fill="#1D9358"/>
+<polyline points="1000,345 958,345" fill="none" stroke="#D97706" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 3"/>
+<polygon points="958.0,345.0 967.0,340.3 967.0,349.7" fill="#D97706"/>
+<rect x="40" y="642" width="1400" height="92" rx="12" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="68" y="672" font-size="15" font-weight="700" fill="#3370FF" text-anchor="start">Why Not Reuse Each Coding Agent&#x27;s Built-In Subagent?</text>
+<text x="68" y="698" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">Built-in subagents live inside the parent turn: they vanish on restart, cannot hand over across Claude/Codex/Pi when quota runs out, and bypass Core&#x27;s Freshness Fence &amp; Outbox.</text>
+<text x="68" y="720" font-size="13.5" font-weight="400" fill="#646A73" text-anchor="start">Modeling tasks through Core MCP tools + SQLite lets one scheduler drive every non-interactive CLI uniformly.</text>
+</svg>

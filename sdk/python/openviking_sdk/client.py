@@ -29,6 +29,7 @@ from typing import (
     TypeVar,
     Union,
     cast,
+    overload,
 )
 from urllib.parse import quote
 
@@ -90,6 +91,7 @@ from .options import (
     UpdateSkillOptions,
     WriteOptions,
 )
+from .read_result import ReadResult
 from .uploads import zip_directory
 
 ERROR_CODE_TO_EXCEPTION = {
@@ -1690,17 +1692,47 @@ class AsyncHTTPClient:
         )
         self._handle_response(response)
 
-    async def read(self, uri: str, offset: int = 0, limit: int = -1) -> str:
+    @overload
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[False] = False
+    ) -> str:
+        pass
+
+    @overload
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[True]
+    ) -> ReadResult:
+        pass
+
+    @overload
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool
+    ) -> Union[str, ReadResult]:
+        pass
+
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool = False
+    ) -> Union[str, ReadResult]:
+        """Read text; with_meta=True also returns metadata including timestamp_version."""
+        params = {
+            "uri": VikingURI.normalize_file_reference(uri),
+            "offset": offset,
+            "limit": limit,
+        }
+        if with_meta:
+            params["with_meta"] = True
         response = await self._request(
             "GET",
             "/api/v1/content/read",
-            params={
-                "uri": VikingURI.normalize_file_reference(uri),
-                "offset": offset,
-                "limit": limit,
-            },
+            params=params,
         )
-        return self._handle_response(response)
+        data = self._handle_response_data(response)
+        if with_meta:
+            return ReadResult(
+                content=data["result"],
+                meta=data.get("meta") or {"timestamp_version": None},
+            )
+        return data.get("result")
 
     async def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
         """Read the exact UTF-8 content stored for a file, including hidden metadata."""
@@ -1728,6 +1760,7 @@ class AsyncHTTPClient:
         return bytes(response.content)
 
     async def abstract(self, uri: str) -> str:
+        """Read a directory's L0 summary or a file's stored index abstract."""
         response = await self._request(
             "GET", "/api/v1/content/abstract", params={"uri": VikingURI.normalize(uri)}
         )
@@ -2008,6 +2041,7 @@ class AsyncHTTPClient:
         level_limit: Optional[int] = None,
         strict: bool = False,
     ) -> Dict[str, Any]:
+        """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         request_json = {
             "uri": self._normalize_target_uri(uri),
             "pattern": pattern,
@@ -3683,8 +3717,31 @@ class SyncHTTPClient:
     def mv(self, from_uri: str, to_uri: str) -> None:
         run_async(self._async_client.mv(from_uri, to_uri))
 
-    def read(self, uri: str, offset: int = 0, limit: int = -1) -> str:
-        return run_async(self._async_client.read(uri, offset=offset, limit=limit))
+    @overload
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[False] = False
+    ) -> str:
+        pass
+
+    @overload
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[True]
+    ) -> ReadResult:
+        pass
+
+    @overload
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool
+    ) -> Union[str, ReadResult]:
+        pass
+
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool = False
+    ) -> Union[str, ReadResult]:
+        """Read text; with_meta=True also returns metadata including timestamp_version."""
+        return run_async(
+            self._async_client.read(uri, offset=offset, limit=limit, with_meta=with_meta)
+        )
 
     def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
         return run_async(self._async_client.read_raw(uri, offset=offset, limit=limit))
@@ -3693,6 +3750,7 @@ class SyncHTTPClient:
         return run_async(self._async_client.download_bytes(uri))
 
     def abstract(self, uri: str) -> str:
+        """Read a directory's L0 summary or a file's stored index abstract."""
         return run_async(self._async_client.abstract(uri))
 
     def overview(self, uri: str) -> str:
@@ -3866,6 +3924,7 @@ class SyncHTTPClient:
         level_limit: Optional[int] = None,
         strict: bool = False,
     ) -> Dict[str, Any]:
+        """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         return run_async(
             self._async_client.grep(
                 uri=uri,

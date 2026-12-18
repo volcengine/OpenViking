@@ -3,8 +3,6 @@
 """Event-loop safety and cleanup-throttle tests for temporary HTTP uploads."""
 
 import json
-import os
-import tempfile
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -17,8 +15,8 @@ import pytest
 from openviking.server import temp_upload_store
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.utils.watch_fixtures import local_viking_fs
@@ -471,10 +469,10 @@ async def test_cleanup_reads_only_tasks_referenced_by_expired_buckets(
     _reset_state()
     vfs = local_viking_fs(tmp_path / "agfs")
     monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: vfs)
-    writer = TaskTracker(PersistentTaskStore(vfs._async_agfs))
-    reader_store = PersistentTaskStore(vfs._async_agfs)
+    writer = TaskTracker(FileTaskWorkStore(vfs._async_agfs))
+    reader_store = FileTaskWorkStore(vfs._async_agfs)
     reader = TaskTracker(reader_store)
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: reader)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: reader)
     task_reads = AsyncMock(wraps=reader_store._read)
     monkeypatch.setattr(reader_store, "_read", task_reads)
 
@@ -672,73 +670,55 @@ async def test_read_shared_meta_uses_flat_path_for_legacy_id(monkeypatch, tmp_pa
         await resolved.cleanup()
 
 
-class _AbortedUploadFile:
-    """An upload stream that dies mid-transfer (client abort)."""
-
-    filename = "aborted.bin"
-
-    async def read(self, _size: int) -> bytes:
-        raise RuntimeError("client aborted mid-upload")
-
-
-def _local_store_config(tmp_path: Path, max_size: int) -> SimpleNamespace:
-    return SimpleNamespace(
-        storage=SimpleNamespace(get_upload_temp_dir=lambda: tmp_path),
-        temp_upload=SimpleNamespace(ttl_seconds=3600, shared_max_size_bytes=max_size),
+@pytest.fixture
+def local_upload_store(monkeypatch, tmp_path):
+    config = SimpleNamespace(storage=SimpleNamespace(get_upload_temp_dir=lambda: tmp_path))
+    monkeypatch.setattr(temp_upload_store, "get_openviking_config", lambda: config)
+    return temp_upload_store.TempUploadStore(
+        ServerConfig.model_validate({"temp_upload": {"shared_max_size_bytes": 4}})
     )
 
 
 @pytest.mark.asyncio
-async def test_save_local_oversize_raises_invalid_argument_and_removes_partial(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("shared", [False, True])
+async def test_oversize_upload_closes_before_unlink(
+    monkeypatch, tmp_path, shared, local_upload_store
 ):
-    """Over-size local upload: the size-limit error must reach the caller.
+    monkeypatch.setattr(
+        temp_upload_store, "_create_temp_file", lambda **kwargs: str(tmp_path / "staged")
+    )
+    real_open = temp_upload_store._open_binary_for_write
+    real_unlink = temp_upload_store.os.unlink
+    opened = []
 
-    On unmodified main (Windows) the unlink inside the error path targets the
-    still-open file, so PermissionError replaces InvalidArgumentError and the
-    partial file survives both.
-    """
-    config = _local_store_config(tmp_path, max_size=10)
-    monkeypatch.setattr(temp_upload_store, "get_openviking_config", lambda: config)
-    store = temp_upload_store.TempUploadStore(config)
+    def track_open(path):
+        handle = real_open(path)
+        opened.append(handle)
+        return handle
 
+    def windows_unlink(path):
+        if not opened[0].closed:
+            raise PermissionError("File is still open")
+        real_unlink(path)
+
+    monkeypatch.setattr(temp_upload_store, "_open_binary_for_write", track_open)
+    monkeypatch.setattr(temp_upload_store.os, "unlink", windows_unlink)
+    upload = _UploadFile([b"1234", b"5"])
     with pytest.raises(InvalidArgumentError, match="exceeds size limit"):
-        await store.save_upload(_UploadFile([b"x" * 100]), "local", object())
+        if shared:
+            await temp_upload_store._stream_upload_to_local_temp(upload, 4)
+        else:
+            await local_upload_store._save_local(upload)
 
-    assert list(tmp_path.glob("upload_*")) == []
+    assert opened[0].closed
+    assert not list(tmp_path.iterdir())
 
 
 @pytest.mark.asyncio
-async def test_save_local_aborted_read_removes_partial(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-):
-    """An aborted local upload must not leak its partial file (all platforms)."""
-    config = _local_store_config(tmp_path, max_size=1024)
-    monkeypatch.setattr(temp_upload_store, "get_openviking_config", lambda: config)
-    store = temp_upload_store.TempUploadStore(config)
-
-    with pytest.raises(RuntimeError, match="client aborted"):
-        await store.save_upload(_AbortedUploadFile(), "local", object())
-
-    assert list(tmp_path.glob("upload_*")) == []
-
-
-@pytest.mark.asyncio
-async def test_stream_upload_oversize_removes_temp_file(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-):
-    """Over-size shared-path staging file: same close-before-unlink contract."""
-    created: list[str] = []
-
-    def _create_temp_in_tmp(*, prefix: str, suffix: str) -> str:
-        fd, path = tempfile.mkstemp(prefix=prefix, suffix=suffix, dir=tmp_path)
-        os.close(fd)
-        created.append(path)
-        return path
-
-    monkeypatch.setattr(temp_upload_store, "_create_temp_file", _create_temp_in_tmp)
-
-    with pytest.raises(InvalidArgumentError, match="exceeds size limit"):
-        await temp_upload_store._stream_upload_to_local_temp(_UploadFile([b"x" * 100]), 10)
-
-    assert created and not Path(created[0]).exists()
+async def test_aborted_local_upload_removes_partial_file(tmp_path, local_upload_store):
+    upload = SimpleNamespace(
+        filename="upload.md", read=AsyncMock(side_effect=[b"abc", RuntimeError("aborted")])
+    )
+    with pytest.raises(RuntimeError, match="aborted"):
+        await local_upload_store._save_local(upload)
+    assert not list(tmp_path.iterdir())

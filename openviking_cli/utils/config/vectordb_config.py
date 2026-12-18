@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 from typing import Any, Dict, Literal, Optional
 
-from pydantic import BaseModel, Field, StrictInt, model_validator
+from pydantic import BaseModel, Field, StrictInt, field_validator, model_validator
 
 from openviking.observability.log_safety import short_hash
 from openviking_cli.utils.logger import get_logger
@@ -417,10 +417,22 @@ class FilteredKnnOptions(BaseModel):
     model_config = {"extra": "forbid", "strict": True}
 
 
+PGVECTOR_SPLIT_CONNECTION_FIELDS = {"host", "port", "user", "password", "db_name", "sslmode"}
+
+
 class PgvectorConfig(BaseModel):
-    """PostgreSQL + pgvector. Credentials are resolved from a DSN environment variable."""
+    """PostgreSQL + pgvector. Supports split-field connection parameters or a DSN environment variable."""
 
     dsn_env: str = Field(default="OV_POSTGRES_DSN", min_length=1)
+    host: str = Field(default="127.0.0.1", description="PostgreSQL host address")
+    port: int = Field(default=5432, ge=1, le=65535, description="PostgreSQL port")
+    user: str = Field(default="postgres", description="Database user")
+    password: str = Field(default="", description="Database password", repr=False)
+    db_name: str = Field(default="openviking", description="Database name")
+    sslmode: str = Field(
+        default="prefer",
+        description="libpq SSL mode (disable/allow/prefer/require/verify-ca/verify-full)",
+    )
     index_type: Literal["flat", "hnsw"] = "flat"
     connection_pool_min_size: int = Field(default=1, ge=1)
     connection_pool_max_size: int = Field(default=10, ge=1)
@@ -446,6 +458,13 @@ class PgvectorConfig(BaseModel):
     )
     filtered_knn_options: FilteredKnnOptions = Field(default_factory=FilteredKnnOptions)
 
+    @field_validator("sslmode")
+    @classmethod
+    def validate_sslmode(cls, value):
+        if value not in {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}:
+            raise ValueError("Invalid PostgreSQL sslmode")
+        return value
+
     @model_validator(mode="after")
     def validate_pool(self):
         if self.connection_pool_min_size > self.connection_pool_max_size:
@@ -454,6 +473,18 @@ class PgvectorConfig(BaseModel):
             raise ValueError("pgvector write pool size must be less than the total maximum")
         if self.ef_construction < 2 * self.m:
             raise ValueError("pgvector ef_construction must be at least twice m")
+        return self
+
+    @model_validator(mode="after")
+    def validate_connection_mode(self):
+        explicit_dsn = "dsn_env" in self.model_fields_set
+        explicit_split = PGVECTOR_SPLIT_CONNECTION_FIELDS & self.model_fields_set
+        if explicit_dsn and explicit_split:
+            fields = " and ".join(f"'{name}'" for name in sorted(explicit_split))
+            raise ValueError(
+                f"pgvector split-field connection parameter(s) {fields} and dsn_env "
+                "cannot both be configured"
+            )
         return self
 
     model_config = {"extra": "forbid"}

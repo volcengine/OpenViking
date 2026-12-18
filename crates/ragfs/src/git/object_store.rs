@@ -129,4 +129,11 @@ pub trait ObjectStore: Send + Sync + 'static {
     ) -> Result<usize, ObjectStoreError> {
         Ok(0)
     }
+
+    /// Delete every object stored for `account`; used when the account is deleted.
+    async fn remove_account(&self, _account: &str) -> Result<(), ObjectStoreError> {
+        Err(ObjectStoreError::Backend(
+            "account removal unsupported".into(),
+        ))
+    }
 }

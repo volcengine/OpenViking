@@ -9,6 +9,11 @@ FROM node:24-trixie-slim AS web-studio-builder
 ARG TARGETPLATFORM
 WORKDIR /app/web-studio
 
+# Shared UI CAD worker bundling patches @node-projects/acad-ts via `git apply`.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+ && rm -rf /var/lib/apt/lists/*
+
 # Studio uses the shared UI workspace as a local npm dependency.
 COPY frontend/ ../frontend/
 COPY web-studio/package.json web-studio/package-lock.json ./

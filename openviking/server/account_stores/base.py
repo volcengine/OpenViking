@@ -7,16 +7,19 @@ from abc import ABC, abstractmethod
 from typing_extensions import deprecated
 
 from openviking.server.account_stores.models import (
-    AccountRestoreOperation,
-    AccountRestoreRecord,
     AccountStateExport,
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
+    FrozenFileChange,
+    GroupCreate,
     GroupSummary,
     TrustedAuthSnapshot,
+    UserCreate,
+    UserRoleChange,
     UsersPage,
     UserSummary,
+    _FrozenFilePolicy,
 )
 
 
@@ -29,13 +32,16 @@ class AccountStore(ABC):
         return False
 
     @abstractmethod
-    async def restore_batch(
-        self,
-        account_id: str,
-        operation: AccountRestoreOperation,
-        records: list[AccountRestoreRecord],
-    ) -> None:
-        """Apply at most 100 mutations atomically, checking roles against the final state."""
+    async def create_users(self, account_id: str, users: list[UserCreate]) -> None:
+        """Create at most 100 identities atomically, without credentials."""
+
+    @abstractmethod
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        """Update at most 100 roles atomically, protecting the last active admin."""
+
+    @abstractmethod
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        """Create at most 100 empty groups atomically."""
 
     @abstractmethod
     async def load(self) -> None: ...
@@ -61,12 +67,31 @@ class AccountStore(ABC):
         return {}
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
     ) -> tuple[str, ...]:
         """Atomically change one path; providers without this capability reject it."""
         from openviking_cli.exceptions import FailedPreconditionError
 
         raise FailedPreconditionError("Account store does not support frozen files")
+
+    async def set_frozen_files(
+        self,
+        account_id: str,
+        changes: list[FrozenFileChange],
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
+    ) -> None:
+        """Apply at most 100 frozen-file changes atomically."""
+        from openviking.server.account_stores.models import validate_frozen_file_changes
+        from openviking_cli.exceptions import FailedPreconditionError
+
+        validate_frozen_file_changes(changes)
+        if changes:
+            raise FailedPreconditionError("Account store does not support frozen files")
 
     @abstractmethod
     async def create_account(

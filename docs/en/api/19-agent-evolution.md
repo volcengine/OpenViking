@@ -13,7 +13,7 @@ Return a paginated list of trajectories that successfully read the specified Exp
 **Code Entry Points**:
 
 - `openviking/server/routers/agent_evolution.py:list_experience_trajectories` - HTTP route
-- `openviking/service/agent_evolution_service.py:AgentEvolutionService.list_trajectories_by_experience` - Core implementation
+- `openviking/service/agent_evolution/evolution.py:AgentEvolutionService.list_trajectories_by_experience` - Core implementation
 
 **Parameters**
 
@@ -71,7 +71,7 @@ Count trajectories linked to reads of the specified Experience across the five s
 **Code Entry Points**:
 
 - `openviking/server/routers/agent_evolution.py:get_experience_outcome_distribution` - HTTP route
-- `openviking/service/agent_evolution_service.py:AgentEvolutionService.get_experience_outcome_distribution` - Core implementation
+- `openviking/service/agent_evolution/evolution.py:AgentEvolutionService.get_experience_outcome_distribution` - Core implementation
 
 **Parameters**
 

@@ -15,7 +15,7 @@ import pytest_asyncio
 from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
 from openviking.server.identity import RequestContext, Role
 from openviking.service.core import OpenVikingService
-from openviking.service.task_tracker import set_task_tracker
+from openviking.service.task.tracker import set_task_tracker
 from openviking.storage import viking_fs as viking_fs_module
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.embedding_config import EmbeddingConfig
