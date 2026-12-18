@@ -74,9 +74,18 @@ class DirectoryExpireTaskRequest(BaseModel):
 @router.post("/tasks/emit", status_code=status.HTTP_202_ACCEPTED)
 async def emit_task(
     body: DirectoryExpireTaskRequest,
+    request: Request,
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """Create a durable directory maintenance task for the current caller."""
+    config = getattr(request.app.state, "config", None)
+    auth_mode_getter = getattr(config, "get_effective_auth_mode", None)
+    auth_mode = auth_mode_getter() if callable(auth_mode_getter) else "api_key"
+    if _ctx.role == Role.ROOT and auth_mode != "dev":
+        raise PermissionDeniedError(
+            "ROOT may not emit user-scoped directory cleanup tasks outside dev mode; "
+            "use a user/admin API key or a tenant identity in trusted mode."
+        )
 
     task = await get_service().fs.emit_directory_expire(
         _ctx,

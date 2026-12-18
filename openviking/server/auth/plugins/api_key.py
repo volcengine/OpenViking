@@ -31,6 +31,10 @@ _API_KEY_ROOT_ALLOWED_PREFIXES = (
 
 
 def _api_key_root_can_access_path(path: str) -> bool:
+    if path.rstrip("/") == "/api/v1/tasks/emit":
+        # Task emission is user-scoped even though task reads are control-plane
+        # endpoints. Keep ROOT keys out of this write path.
+        return False
     if path in _API_KEY_ROOT_ALLOWED_PATHS:
         return True
     if re.fullmatch(

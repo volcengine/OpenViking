@@ -96,7 +96,10 @@ class CalendarCleanup:
                     except ValueError:
                         continue
                     stats.scanned += 1
-                    if day <= cutoff_date:
+                    # A day directory is a whole-day unit. The cutoff day may
+                    # still contain records newer than the exact cutoff
+                    # timestamp, so only strictly earlier days are fully old.
+                    if day < cutoff_date:
                         expired_days.append(day_uri)
                     else:
                         stats.skipped += 1

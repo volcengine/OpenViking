@@ -208,7 +208,7 @@ ov task status uuid-xxx
 
 #### 1. API 实现介绍
 
-任务管理族提供通用任务提交接口；当前支持的 `task_type` 为 `directory_expire`，用于创建单次目录清理任务。任务始终只作用于当前认证用户自己的目录，不接受目标账号或目标用户参数。`events` 清理本人及本人 peer 下按 `YYYY/MM/DD` 组织的事件 memory 目录；`sessions` 清理本人的整会话目录（包括 `history` 下的归档）；`all` 展开为当前可用的全部 scope。`scope` 默认 `all`。
+任务管理族提供通用任务提交接口；当前支持的 `task_type` 为 `directory_expire`，用于创建单次目录清理任务。任务始终只作用于当前认证用户自己的目录，不接受目标账号或目标用户参数。非 dev 模式下，ROOT API key 及 trusted 模式未携带租户身份的请求不能提交该任务。`events` 清理本人及本人 peer 下按 `YYYY/MM/DD` 组织的事件 memory 目录；只删除日期完整早于 cutoff 日期的日期目录，cutoff 当天整日保留，避免提前删除当天内尚未达到期限的记录。`sessions` 清理本人的整会话目录（包括 `history` 下的归档）；`all` 展开为当前可用的全部 scope。`scope` 默认 `all`。
 
 `older_than` 仅接受正整数天（如 `1d`）。提交任务时计算并固化 cutoff，worker 重试不会重新计算。任务不维护 TTL 索引，也不依赖内建定时器；由调用方通过此接口或 `ov task emit` 触发。任务进入队列后异步执行，进度查询和取消复用任务 API。
 
