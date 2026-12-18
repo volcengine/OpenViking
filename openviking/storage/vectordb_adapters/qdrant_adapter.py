@@ -243,9 +243,5 @@ class QdrantCollectionAdapter(CollectionAdapter):
     def _compile_filter(self, expr: Any) -> dict[str, Any]:
         return compile_qdrant_filter(expr)
 
-    def update_data(self, data_list: list[dict[str, Any]]) -> list[str]:
-        result = self.get_collection().update_data(data_list)
-        return [str(item) for item in result]
-
 
 __all__ = ["QdrantCollectionAdapter"]

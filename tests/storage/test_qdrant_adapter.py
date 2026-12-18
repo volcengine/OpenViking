@@ -2729,6 +2729,23 @@ def test_scalar_search_preserves_projection_and_sort_score(
         }
 
 
+@pytest.mark.parametrize("fields", [None, [], ["name"]])
+def test_fetch_data_projects_payload_and_preserves_original_id(fields: list[str] | None) -> None:
+    point = {
+        "id": to_qdrant_point_id("doc-1"),
+        "payload": {"_openviking_original_id": "doc-1"},
+    }
+    transport = _ScriptedTransport((200, {"result": [point]}))
+    collection = _readiness_collection(transport)
+
+    result = collection.fetch_data(["doc-1", "missing"], output_fields=fields)
+
+    expected = True if fields is None else {"include": [*fields, "_openviking_original_id"]}
+    assert transport.requests[0]["body"]["with_payload"] == expected
+    assert result.items[0].id == "doc-1"
+    assert result.ids_not_exist == ["missing"]
+
+
 def test_fetch_data_converts_each_payload_once() -> None:
     collection = _readiness_collection(_ScriptedTransport())
     point = {
@@ -2827,6 +2844,22 @@ def test_sparse_decode_rejects_malformed_vectors() -> None:
         collection._decode_sparse_vector({"indices": [7], "values": []})
     with pytest.raises(ValueError, match="sparse vector"):
         collection._decode_sparse_vector([])
+
+
+def test_adapter_normalizes_partial_update_without_mutating_input(monkeypatch) -> None:
+    collection = _readiness_collection(_ScriptedTransport())
+    adapter = _qdrant_adapter_for_collection(collection)
+    updates = []
+
+    def update_data(items):
+        updates.extend(items)
+        return [item["id"] for item in items]
+
+    monkeypatch.setattr(collection, "update_data", update_data)
+    patch = {"id": "doc-1", "uri": "viking://resources/new"}
+    assert adapter.update_data([patch]) == ["doc-1"]
+    assert updates == [{"id": "doc-1", "uri": "/resources/new"}]
+    assert patch["uri"] == "viking://resources/new"
 
 
 def test_update_data_rejects_missing_records_before_upsert() -> None:

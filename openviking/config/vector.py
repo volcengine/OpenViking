@@ -122,14 +122,16 @@ def resolve_effective_vectordb(
     """Keep index defaults; an Account owns its complete connection and auth."""
     if isinstance(account, dict):
         account = AccountVectorDBConfig.model_validate(account)
-    if cluster is None and account is None:
-        raise ValueError("Account requires settings.vectordb or cluster storage.vectordb")
+    if account is None:
+        if cluster is None:
+            raise ValueError("Account requires settings.vectordb or cluster storage.vectordb")
+        # Preserve explicit fields: dumping pgvector defaults would mix DSN and split credentials.
+        return cluster.model_copy(deep=True)
     base = cluster.model_dump(by_alias=True) if cluster is not None else {}
     override = _account_values(account)
     if "project_name" in override:
         override["project"] = override.pop("project_name")
-    if account is not None:
-        base = {key: value for key, value in base.items() if key not in BACKEND_CONNECTIONS}
+    base = {key: value for key, value in base.items() if key not in BACKEND_CONNECTIONS}
     return VectorDBBackendConfig.model_validate(_overlay(base, override))
 
 
