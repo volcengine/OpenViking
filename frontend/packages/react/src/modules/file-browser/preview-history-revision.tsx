@@ -1,7 +1,9 @@
+import { Button } from '@arco-design/web-react';
 import { useId, type ReactNode } from 'react';
-import CopyIcon from '../../../../icons/svg/file-preview/copy.svg?react';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Empty } from '../../shared/primitives/empty/empty.js';
+import { CheckIcon, CopyIcon } from '../../icons/index.js';
+
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+
 import { LazyContent } from '../../shared/lazy-content.js';
 import { PreviewLoading, PreviewQueryState } from './preview-query-state.js';
 import { PreviewHistoryTabs } from './preview-history-tabs.js';
@@ -21,8 +23,7 @@ export function PreviewHistoryRevision({
   compare,
   changes,
   identical,
-  copy,
-  copied,
+  copyStatus,
   text,
   setView,
   onCopy,
@@ -43,8 +44,7 @@ export function PreviewHistoryRevision({
   compare: boolean;
   changes?: DiffLine[];
   identical: boolean;
-  copy: { pending: boolean; error?: unknown };
-  copied: boolean;
+  copyStatus: 'idle' | 'copied' | 'failed';
   text: FileBrowserWorkflowLabels & { loading: string; retry: string };
   setView: (view: 'preview' | 'source') => void;
   onCopy: () => void;
@@ -54,6 +54,7 @@ export function PreviewHistoryRevision({
   locale: Locale;
 }) {
   const id = useId();
+  const copied = copyStatus === 'copied';
   const deleted = content.data === null;
   const displayedChanges = compare && !identical ? changes : undefined;
   const ready =
@@ -84,12 +85,30 @@ export function PreviewHistoryRevision({
             <Button
               size="small"
               type="outline"
-              icon={<CopyIcon aria-hidden="true" />}
+              icon={
+                copied ? (
+                  <CheckIcon width={14} height={14} aria-hidden="true" />
+                ) : (
+                  <CopyIcon width={14} height={14} aria-hidden="true" />
+                )
+              }
+              aria-label={text.copyOriginal}
               disabled={typeof content.data !== 'string'}
-              loading={copy.pending}
               onClick={onCopy}
             >
-              {copied ? text.copied : text.copyOriginal}
+              <span
+                className="ov-copy-button-label"
+                data-idle-label={text.copyOriginal}
+                data-success-label={text.copied}
+              >
+                <span role="status">
+                  {copied
+                    ? text.copied
+                    : copyStatus === 'failed'
+                      ? text.copyFailed
+                      : text.copyOriginal}
+                </span>
+              </span>
             </Button>
           </div>
         </div>
@@ -123,7 +142,7 @@ export function PreviewHistoryRevision({
             </p>
           ) : null}
           {ready && deleted && !displayedChanges?.length ? (
-            <Empty
+            <IllustratedEmpty
               size="compact"
               illustration="tray"
               title={text.deletedVersion}

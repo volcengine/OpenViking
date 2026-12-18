@@ -1,5 +1,5 @@
 import { normalizeResourceUri } from '../../shared/resource-uri.js';
-import { toApiDate } from '../../shared/primitives/date-picker/api-date.js';
+import { toApiDate } from '../../shared/api-date.js';
 import { experienceDateBounds } from './experience-date-range.js';
 import { OV_PATHS } from '../../client/paths.js';
 import { resolveDashboardUri } from './dashboard-resource.js';

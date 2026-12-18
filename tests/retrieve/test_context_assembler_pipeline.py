@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.privacy.reference import build_privacy_field_reference
 from openviking.retrieve.context_assembler import pipeline as pipeline_module
 from openviking.retrieve.context_assembler import rewrite as rewrite_module
 from openviking.retrieve.context_assembler.budget import (
@@ -27,11 +28,15 @@ from openviking.retrieve.context_assembler.params import (
     normalize_quotas,
 )
 from openviking.retrieve.context_assembler.pipeline import assemble_context
+from openviking.retrieve.context_assembler.quota_config import invalidate_retrieval_quota_config
 from openviking.retrieve.context_assembler.render import render_context, render_entry
 from openviking.retrieve.context_assembler.tiers import tier_window
 from openviking.retrieve.rerank_scoring import Reranker
+from openviking.server.config import UserSettingsPatch
 from openviking.server.identity import RequestContext, Role
+from openviking.server.user_config import patch_user_config
 from openviking.utils.token_estimation import estimate_text_tokens
+from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 
@@ -70,6 +75,26 @@ class _FakeVLMResolver:
 _DEFAULT_VLM_RESOLVER = _FakeVLMResolver()
 
 
+def _fake_fs(read_visible=None, abstract=None):
+    async def read_visible_many(uris, *, ctx, concurrency=10, bypass_acl=False):
+        del concurrency, bypass_acl
+        if read_visible is None:
+            return {}
+        out = {}
+        for uri in dict.fromkeys(uris):
+            try:
+                out[uri] = await read_visible(uri, ctx=ctx)
+            except Exception:
+                pass
+        return out
+
+    return SimpleNamespace(
+        read_visible=read_visible,
+        read_visible_many=read_visible_many,
+        abstract=abstract,
+    )
+
+
 def _service(
     *,
     hits,
@@ -101,7 +126,7 @@ def _service(
 
     return SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=fake_read, abstract=fake_abstract),
+        fs=_fake_fs(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(get=fake_get),
         viking_fs=None,
         vlm_resolver=vlm_resolver,
@@ -185,7 +210,7 @@ async def test_disabled_intent_does_not_load_session_or_expand_query():
     get_planner = AsyncMock()
     service = SimpleNamespace(
         search=SimpleNamespace(find=find, is_intent_enabled=lambda: False),
-        fs=SimpleNamespace(read=None),
+        fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(get=get_session),
         vlm_resolver=SimpleNamespace(get_query_planner=get_planner),
     )
@@ -227,7 +252,7 @@ async def test_resource_bucket_uses_actor_scope_without_other_peer_scan():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=None),
+        fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -314,7 +339,7 @@ async def test_purpose_quotas_are_not_truncated_by_global_limit():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
-        fs=SimpleNamespace(read=fake_read, abstract=fake_abstract),
+        fs=_fake_fs(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -456,6 +481,39 @@ async def test_rewrite_receives_only_served_uris(monkeypatch):
     assert result.stats["rewrite"] == "ok"
 
 
+async def test_recall_keeps_skill_placeholders_and_masks_stored_memories(service, monkeypatch):
+    ctx = _ctx()
+    skill_uri = f"{DEPLOY}/SKILL.md"
+    event_uri = f"{USER_ROOT}/memories/events/garden.md"
+    skill_ref = "{{ov_privacy:skill:deploy:label}}"
+    event_ref = build_privacy_field_reference(ctx.user.user_id, "credential", "garden", "label")
+    # Store both bodies before enabling read-time masking.
+    await service.viking_fs.write_file(skill_uri, skill_ref, ctx=ctx)
+    await service.viking_fs.write_file(
+        event_uri, "iris-yellow\n\n<!-- MEMORY_FIELDS\n{}\n-->", ctx=ctx
+    )
+    await service.privacy_configs.upsert(ctx, "skill", "deploy", {"label": "orchid-blue"})
+    await service.privacy_configs.upsert(ctx, "credential", "garden", {"label": "iris-yellow"})
+    await patch_user_config(
+        service.viking_fs,
+        ctx,
+        UserSettingsPatch.model_validate({"privacy": {"mode": "auto_strict", "restore": True}}),
+    )
+    assert "orchid-blue" in await service.fs.read(skill_uri, ctx=ctx)
+
+    hits = _FakeFindResult(memories=[_hit(event_uri, 0.8)], skills=[_skill_hit(skill_uri, 0.9)])
+    monkeypatch.setattr(service.search, "find", AsyncMock(return_value=hits))
+    result = await _assemble_flat(service, detail={"skills": "full"})
+
+    assert {(entry.uri, entry.detail): entry.text for entry in result.entries} == {
+        (skill_uri, "full"): skill_ref,
+        (event_uri, "full"): event_ref,
+    }
+    assert skill_ref in result.rendered and event_ref in result.rendered
+    assert "orchid-blue" not in result.rendered and "iris-yellow" not in result.rendered
+    assert "MEMORY_FIELDS" not in result.rendered
+
+
 async def test_only_candidates_that_can_deepen_are_read():
     reads = []
 
@@ -480,7 +538,7 @@ async def test_only_candidates_that_can_deepen_are_read():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=fake_read),
+        fs=_fake_fs(read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -703,7 +761,7 @@ def _skill_service(hits, abstracts=None, *, finds=None, reads=None, bodies=None)
 
     return SimpleNamespace(
         search=SimpleNamespace(find_skills=fake_find_skills),
-        fs=SimpleNamespace(read=fake_read, abstract=fake_abstract),
+        fs=_fake_fs(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -909,7 +967,7 @@ async def test_a_filter_only_query_stays_on_the_generic_path():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
-        fs=SimpleNamespace(read=None, abstract=fake_abstract),
+        fs=_fake_fs(read_visible=None, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -932,7 +990,7 @@ async def test_a_failed_skills_search_leaves_the_request_standing():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find_skills=fake_find_skills),
-        fs=SimpleNamespace(read=None, abstract=None),
+        fs=_fake_fs(read_visible=None, abstract=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1013,7 +1071,7 @@ async def test_flat_retrieval_collapses_skills_and_leaves_other_hits_alone():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=fake_read, abstract=fake_abstract),
+        fs=_fake_fs(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1053,7 +1111,7 @@ def _bucket_service(hits_by_target, finds=None):
 
     return SimpleNamespace(
         search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
-        fs=SimpleNamespace(read=fake_read),
+        fs=_fake_fs(read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1062,6 +1120,7 @@ def _bucket_service(hits_by_target, finds=None):
 async def test_preset_scope_directories_are_not_served():
     project = "viking://resources/proj"
     doc = f"{USER_ROOT}/resources/doc.md"
+    resource_profile = "viking://resources/docs/profile.md"
     hits = [
         _hit("viking://resources/.overview.md", 0.6, "Resource storage root"),
         _hit(f"{USER_ROOT}/resources/.abstract.md", 0.6, "User resources"),
@@ -1069,6 +1128,7 @@ async def test_preset_scope_directories_are_not_served():
         _hit(f"{USER_ROOT}/privacy/.abstract.md", 0.6, "Privacy"),
         _hit(f"{project}/.overview.md", 0.5, "project overview"),
         _hit(doc, 0.4, "doc"),
+        _hit(resource_profile, 0.35, "Project profile"),
     ]
 
     async def fake_find(**kwargs):
@@ -1081,7 +1141,7 @@ async def test_preset_scope_directories_are_not_served():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=fake_read),
+        fs=_fake_fs(read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1091,17 +1151,27 @@ async def test_preset_scope_directories_are_not_served():
         params=AssembleParams(query="q", quotas={"resources": 3}, peer_scope="actor"),
     )
 
-    assert [entry.uri for entry in result.entries] == [project, doc]
+    assert [entry.uri for entry in result.entries] == [project, doc, resource_profile]
 
 
 async def test_flat_retrieval_skips_preset_directories():
     memory = f"{USER_ROOT}/memories/preferences/lang.md"
-    hits = [
+    entity_profile = f"{USER_ROOT}/memories/entities/profile.md"
+    resource_profile = "viking://resources/docs/profile.md"
+    memories = [
         _hit(f"{USER_ROOT}/memories/.overview.md", 0.7, "Memory root"),
         _hit("viking://agent/tools/.abstract.md", 0.7, "Tools"),
+        _hit(f"{USER_ROOT}/memories/profile.md", 0.9, "Personal profile"),
+        _hit(f"{USER_ROOT}/peers/current/memories/profile.md", 0.85, "Peer profile"),
         _hit(memory, 0.5, "prefers Python"),
+        _hit(entity_profile, 0.45, "Entity profile"),
     ]
-    service = _service(hits=hits, bodies={})
+    resources = [_hit(resource_profile, 0.6, "Project profile")]
+    skills = [_skill_hit(f"{DEPLOY}/references/profile.md", 0.55, "Skill profile ref")]
+    service = _service(hits=[], bodies={}, abstracts={DEPLOY: "name: deploy"})
+    service.search.find = AsyncMock(
+        return_value=_FakeFindResult(memories=memories, resources=resources, skills=skills)
+    )
 
     result = await assemble_context(
         service=service,
@@ -1109,7 +1179,12 @@ async def test_flat_retrieval_skips_preset_directories():
         params=AssembleParams(query="q", limit=5, peer_scope="actor"),
     )
 
-    assert [entry.uri for entry in result.entries] == [memory]
+    assert [entry.uri for entry in result.entries] == [
+        resource_profile,
+        f"{DEPLOY}/SKILL.md",
+        memory,
+        entity_profile,
+    ]
 
 
 async def test_unused_bucket_slots_backfill_with_the_best_remaining_hits():
@@ -1163,6 +1238,37 @@ async def test_backfill_never_exceeds_the_quota_total_or_reaches_zero_quota_buck
     ]
     assert all("/entities" not in call["target_uri"] for call in finds)
 
+    # Malformed and system-URI-only quota configs fail open, negative-cache, and stay tenant-isolated.
+    read_file = AsyncMock(return_value="{invalid json")
+    service.viking_fs = AsyncMock(read_file=read_file)
+    params = AssembleParams(
+        query="q", quotas={"preferences": 1, "events": 1, "entities": 0}, peer_scope="actor"
+    )
+    fallback_first = await assemble_context(service=service, ctx=_ctx(), params=params)
+    fallback_second = await assemble_context(service=service, ctx=_ctx(), params=params)
+    assert [e.uri for e in fallback_first.entries] == [e.uri for e in fallback_second.entries]
+    assert read_file.await_count == 1
+    read_file.return_value = json.dumps(
+        {
+            "default": {
+                "bad": {"uri": ["viking://system/strategy/search/context_quotas.json"], "limit": 2}
+            }
+        }
+    )
+    other_ctx = RequestContext(
+        user=UserIdentifier("other_account", "test_user"), role=Role.USER, actor_peer_id="current"
+    )
+    finds.clear()
+    await assemble_context(
+        service=service, ctx=other_ctx, params=AssembleParams(query="q", limit=2)
+    )
+    assert read_file.await_count == 2
+    assert all(not call["target_uri"].startswith("viking://system") for call in finds)
+    with pytest.raises(InvalidArgumentError, match="unknown quota keys"):
+        await assemble_context(
+            service=service, ctx=_ctx(), params=AssembleParams(query="q", quotas={"bad": 1})
+        )
+
 
 async def test_full_buckets_keep_their_quotas_when_one_bucket_scores_highest():
     quotas = {"events": 1, "entities": 2, "preferences": 1, "experiences": 1, "resources": 3}
@@ -1184,6 +1290,44 @@ async def test_full_buckets_keep_their_quotas_when_one_bucket_scores_highest():
     )
 
     assert Counter(entry.category for entry in result.entries) == quotas
+
+    # System context_quotas.json: custom bucket, min_score, actor-peer recall, overrides, invalidation.
+    team, peer_dir = "viking://resources/team-exp", f"{USER_ROOT}/peers/current/memories/events"
+    hits_by_target[team] = [_hit(f"{team}/hi.md", 0.8), _hit(f"{team}/lo.md", 0.2)]
+    hits_by_target[peer_dir] = [_hit(f"{peer_dir}/p.md", 0.95)]
+    cfg = {
+        "default": {
+            "events": {"uri": ["viking://~/memories/events"], "limit": 2},
+            "team": {"uri": [team], "limit": 2, "min_score": 0.4},
+        },
+        "coding": {"team": {"uri": [team], "limit": 1}},
+    }
+    read_file = AsyncMock(return_value=json.dumps(cfg))
+    finds = []
+    svc = _bucket_service(hits_by_target, finds=finds)
+    svc.viking_fs = AsyncMock(read_file=read_file)
+    res = await assemble_context(service=svc, ctx=_ctx(), params=AssembleParams(query="q"))
+    assert next(c["score_threshold"] for c in finds if c["target_uri"] == team) == 0.4
+    assert [(e.uri, e.category) for e in res.entries if e.uri.startswith(team)] == [
+        (f"{team}/hi.md", "resources"),
+        (f"{team}/lo.md", "resources"),
+    ]
+    assert any(e.uri == f"{peer_dir}/p.md" and e.origin == "actor_peer" for e in res.entries)
+    ov = await assemble_context(
+        service=svc, ctx=_ctx(), params=AssembleParams(query="q", quotas={"team": 0})
+    )
+    assert not any(e.uri.startswith(team) for e in ov.entries)
+    coding = await assemble_context(
+        service=svc, ctx=_ctx(), params=AssembleParams(query="q", purpose="coding")
+    )
+    assert [e.uri for e in coding.entries] == [f"{team}/hi.md"] and read_file.await_count == 1
+    cfg["coding"]["team"]["limit"] = 2
+    read_file.return_value = json.dumps(cfg)
+    invalidate_retrieval_quota_config(svc.viking_fs, _ctx().account_id)
+    reloaded = await assemble_context(
+        service=svc, ctx=_ctx(), params=AssembleParams(query="q", purpose="coding")
+    )
+    assert len(reloaded.entries) == 2 and read_file.await_count == 2
 
 
 class _FakeRerankClient:
@@ -1219,7 +1363,7 @@ def _flat_service(hits, finds=None):
 
     return SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=None),
+        fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1303,7 +1447,7 @@ async def test_context_rerank_scores_against_the_expanded_queries_once(monkeypat
     get_session = AsyncMock(return_value=session)
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=None),
+        fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(get=get_session),
         viking_fs=None,
         vlm_resolver=SimpleNamespace(get_query_planner=AsyncMock(return_value=planner)),
@@ -1527,7 +1671,7 @@ async def test_context_rerank_keeps_the_other_peer_penalty():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read=None),
+        fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )

@@ -90,6 +90,7 @@ Studio 无法为你加载网关时，会用一张设置卡片代替网关标签�
 | 404 `no_matching_upstream` | 密钥绑定的已启用上游中，没有一个使用客户端调用的 API 并提供所请求的模型。检查上游的协议、模型和别名、是否启用，以及密钥绑定了哪些上游。 |
 | 400 `peer_invalid` | 请求的 Peer 不是合法的 Peer ID，例如含有 `/` 或空格。见[按 Peer 区分记忆](03-connect-clients.md#peer)。 |
 | 400 `context_override_invalid`、403 `context_override_not_allowed` | `X-OpenViking-Context` 不是合法的配置覆盖，或者密钥的上下文配置不接受覆盖。`detail` 会说明是哪一种。 |
+| 503 `secret_seal_failed`、400 `secret_seal_invalid_request`、502 `secret_unseal_failed` | 密钥的上下文配置打开了**封存密钥**，而封存无法完成。503：OpenViking 版本过旧或不可达，或者封存调用失败。400：请求本身无法封存（文本过大、请求体经过压缩或无法解析、工具调用无法启封），`detail` 写明是哪一种。502：回复中的工具调用无法启封。未封存的内容没有发给模型。排除原因，或者关闭**封存密钥**，见[无法封存时](14-seal-secrets.md#when-sealing-cannot-be-done)。 |
 | 403 `upstream_url_not_allowed` | `X-OpenViking-Upstream-URL` 与密钥绑定的任何上游的 Base URL 都不相同。见[按请求指定上游](07-upstreams.md#upstream-url-header)。 |
 | 401 `upstream_key_missing` | 上游要求每个客户端在 `X-OpenViking-Upstream-Key` 中自带 API Key，或者由网关保管 API Key 的上游没有填写。见[凭证](07-upstreams.md#credentials)。 |
 | 403 `coding_plan_disabled` | 上游被标记为 [Coding Plan 密钥](07-upstreams.md#coding-plan-keys)。改用模型 API Key，或者有意勾选**允许通过网关使用这个套餐**。 |
@@ -110,7 +111,9 @@ Studio 无法为你加载网关时，会用一张设置卡片代替网关标签�
 
 ## 上游返回错误 {#the-upstream-returned-an-error}
 
-上游错误是服务商自己返回的错误。它在**请求日志**标签页中的那一行，HTTP 状态码为 400 及以上，又没有网关异常，详情里写着**上游返回了 HTTP …，客户端收到了这个错误。**网关把服务商的错误原样交给了客户端。
+上游错误是服务商自己返回的错误。网关把它交给客户端时，**请求日志**标签页中那一行的 HTTP 状态码为 400 及以上，详情里写着**上游返回了 HTTP …，客户端收到了这个错误。**服务商的错误原样返回客户端。
+
+开启[故障转移](07-upstreams.md#failover)后，客户端响应开始前符合条件的故障可以让请求转到另一个上游。这一行标为**已转移**，状态列显示最终响应；展开后可看到每次离开的上游和原因。如果仍然失败，检查最后一个上游的开关、目标保存的 API Key 和 Coding Plan 设置，以及故障是否符合触发条件。超时从不转移，已经开始的响应也不能切换上游。
 
 常见原因有 API Key 填错或过期、服务商不认识这个模型名、触发限流或额度用完、对话超出了模型的上下文窗口，或者服务商故障。在[上游](07-upstreams.md#test-and-delete)上点**测试**，再和客户端收到的错误对照。上下文长度相关的错误见[长对话超出上下文长度](#long-conversations-hit-the-context-limit)。
 
@@ -170,7 +173,7 @@ OpenViking 异常期间，请求照常发给模型，只是不带记忆，结束
 | 同一条用户消息出现两次，或者有两个版本的回答 | 客户端重新生成或编辑了回答、自己压缩了历史，网关从这一轮最新的用户消息开始继续写入同一个会话；之前写入的版本保留。一次写入的响应丢失时，下一轮也会把这些消息再写一次。 | 正常行为，见[对话什么时候保存](01-how-it-works.md#when-conversations-are-saved)。 |
 | 会话里只有部分对话 | 有人用了**重新同步对话…**（`manual_reset`），或者网关丢失了这段对话的保存进度时，下一轮结束时完整历史写入新的 `gateway-…` 会话，之前的轮次留在旧会话里。对话也可能在更早版本的网关中换过会话（例如原因为 `history_changed`）。 | 到旧会话里找，见[保存状态](10-overview-and-requests.md#saving-status)。 |
 | 完全看不到 `gateway-…` 会话 | 你查看时用的 OpenViking 用户，不是网关密钥背后的那个用户。 | 换成那个用户查看。 |
-| 会话出现了，记忆还没有 | OpenViking 在提交之后才在后台提取记忆。默认由网关提交：待提交内容达到**提交阈值**的一轮结束时立即提交；否则要等最后一轮结束后的**空闲提交时间**（默认 600 秒），网关在这期间重启只会让这次提交晚一两分钟。一直没有提交时，可能是提交失败，网关日志中会有 `could not commit` 警告及原因，网关每分钟再试一次，被 OpenViking 以 401、403、404 拒绝的不再重试；也可能是保存时用的密钥在空闲提交执行之前被吊销或过期，提交时找不到这份密钥记录，就不再执行。开启 `openviking_auto_commit` 时由 OpenViking 提交，空闲提交只在 Server 开启 `memory.session_auto_commit.enabled` 时发生，最早也要 300 秒；Server 使用本地扫描（`local` 后端）时，最多再晚一个 `check_interval_seconds`（默认 600 秒）。 | 等提交和提取完成。提交失败时，修复日志中的原因；密钥被吊销或过期时，这段对话的下一轮结束后会重新计时。开启 `openviking_auto_commit` 时，在 Server 的 `ov.conf` 中设置 `memory.session_auto_commit.enabled: true` 并重启 Server。见[保存对话](08-context-profiles.md#save-conversations)。 |
+| 会话出现了，记忆还没有 | OpenViking 在提交之后才在后台提取记忆。默认由网关提交：待提交内容达到**提交阈值**的一轮结束时立即提交；否则要等最后一轮结束后的**空闲提交时间**（默认 1800 秒），网关在这期间重启只会让这次提交晚一两分钟。一直没有提交时，可能是提交失败，网关日志中会有 `could not commit` 警告及原因，网关每分钟再试一次，被 OpenViking 以 401、403、404 拒绝的不再重试；也可能是保存时用的密钥在空闲提交执行之前被吊销或过期，提交时找不到这份密钥记录，就不再执行。开启 `openviking_auto_commit` 时由 OpenViking 提交，空闲提交只在 Server 开启 `memory.session_auto_commit.enabled` 时发生，最早也要 300 秒；Server 使用本地扫描（`local` 后端）时，最多再晚一个 `check_interval_seconds`（默认 600 秒）。 | 等提交和提取完成。提交失败时，修复日志中的原因；密钥被吊销或过期时，这段对话的下一轮结束后会重新计时。开启 `openviking_auto_commit` 时，在 Server 的 `ov.conf` 中设置 `memory.session_auto_commit.enabled: true` 并重启 Server。见[保存对话](08-context-profiles.md#save-conversations)。 |
 
 ## 首次调用缓存命中率下降 {#the-first-call-cache-hit-rate-dropped}
 
@@ -179,7 +182,7 @@ OpenViking 异常期间，请求照常发给模型，只是不带记忆，结束
 | 看到的情况 | 原因 | 处理 |
 | --- | --- | --- |
 | **记忆记录缺失**（`missing_injection_record`） | 网关存储丢失、从旧备份恢复，或者记录已过期，之前补充的记忆无法放回。 | 无需处理，进行中的对话在一次未命中之后就会恢复。 |
-| **上游已切换**（`upstream_changed`） | 对话原来的上游被停用、没有绑定到客户端当前用的密钥、与请求的 `X-OpenViking-Upstream-URL` 不符，或者不再提供这个模型，于是对话转到了另一个上游。 | 重新启用这个上游，或者让客户端改用包含它的密钥，见[路由](07-upstreams.md#routing)。 |
+| **上游已切换**（`upstream_changed`） | 原上游被停用、未绑定当前密钥、与 `X-OpenViking-Upstream-URL` 不符，或不再提供这个模型；也可能是上游故障后触发[故障转移](07-upstreams.md#failover)，这次请求改用了其他上游。 | 恢复原上游或密钥绑定。发生故障转移时，查看请求详情中的**已转移**信息并修复原上游；后续轮次仍先尝试它，因此失败和缓存未命中可能反复出现。 |
 | **缓存参数有变化**（`ark_cache_parameters_changed`） | 在火山方舟或 BytePlus 方舟上，客户端在同一段对话里改变了模型、思考模式、采样参数、系统提示词或工具。 | 在同一段对话里保持这些参数不变。 |
 | 没有标出异常 | 客户端本身可能每轮都在改动之前的消息或系统提示词，例如插入当前时间，网关无法修正。每次压缩、模型每次开启新的上下文窗口，也都会造成一次未命中，这是预期内的。 | 检查客户端的系统提示词里有没有每次都变的内容。 |
 | **有 … 段长对话连续没有命中提示词缓存**，或者命中率一直是 0%，而服务商或中转服务后台的缓存记录有命中 | 上游没有把缓存用量传回网关，例如中转服务转换协议时丢掉了缓存字段。网关读取 `cache_read_input_tokens`、`prompt_tokens_details.cached_tokens`、`input_tokens_details.cached_tokens`、`prompt_cache_hit_tokens` 等常见字段。 | 让中转服务把缓存用量原样传回。 |
@@ -198,14 +201,15 @@ OpenViking 异常期间，请求照常发给模型，只是不带记忆，结束
 | 原因 | 说明和处理 |
 | --- | --- |
 | `summary_incomplete` | 摘要回复没有正常结束，通常是碰到了长度上限。调大**摘要长度上限**。 |
-| `summary_http_<status>` | 摘要请求被拒绝，可能来自上游，也可能是网关在发送前就拦下了（没有上游 API Key，或 Coding Plan 检查不通过）。检查上游的 API Key、模型和 Coding Plan 设置。状态码为 400 时，网关已经去掉额外的输出余量重试过一次。 |
+| `summary_http_<status>` | 已尝试符合条件的[故障转移](07-upstreams.md#failover)后，摘要请求仍被拒绝，可能来自上游，也可能是网关在发送前就拦下了（没有上游 API Key，或 Coding Plan 检查不通过）。检查上游的 API Key、模型和 Coding Plan 设置。状态码为 400 时，网关已经去掉额外的输出余量重试过一次。 |
 | `summary_unavailable` | 上游无法访问、超时（`upstream_timeout_seconds`），或者返回的不是 JSON。 |
 | `summary_tool_call`、`summary_empty` | 模型调用了工具，或者没有返回文本，而不是写出摘要。 |
 | `cut_not_found` | 客户端最新的消息和网关存下的历史对不上，网关无法确定截断点。通常是暂时的。 |
 | `summary_failed` | 意外的内部错误。在网关日志里查找 "OpenViking Gateway summary failed"。 |
 | `still_over_threshold` | 摘要已经写好并保留，但用量仍达到**压缩时机**：系统提示词、工具和摘要本身就占满了大部分窗口。调小**摘要长度上限**，或者检查模型的上下文窗口设置。 |
+| `backoff` | 这段对话不到 60 秒前压缩失败过，这次请求跳过了压缩。原因见之前那次请求。 |
 
-除 `still_over_threshold` 外，其他原因下这次请求都发送了完整历史。无论哪种原因，网关都会等 60 秒再尝试压缩这段对话。
+除 `still_over_threshold` 外，其他原因下这次请求都发送了完整历史。无论哪种原因，网关都会等 60 秒再尝试压缩这段对话。这些请求在请求列表中都显示为降级（`compaction_failed`）。
 
 ## 文件导入或下载失败 {#file-imports-or-downloads-fail}
 
@@ -228,7 +232,7 @@ OpenViking 异常期间，请求照常发给模型，只是不带记忆，结束
 | 记忆不可用（`memory_store_failure`） | 网关无法读写自己的存储，或者该用户的网关数据刚被删除。请求不带记忆发给了模型；Claude 对话中之前的思考内容被去掉。 | 检查磁盘空间、权限和网关日志。刚[删除过该用户的网关数据](09-gateway-keys.md#delete-a-users-gateway-data)时出现属于正常。 |
 | 准备超时（`prepare_timeout`） | 补充记忆的时间超过了 `prepare_timeout_seconds`，例如 OpenViking 或状态存储响应慢。请求不带记忆发给了模型；Claude 对话中之前的思考内容被去掉。 | 检查 OpenViking 和状态存储。Studio 按代码显示这个问题。 |
 | 原样转发（`unsafe_json`） | 请求中有无法精确重新编码的数字或重复的键，网关逐字节原样转发，没有补充记忆。 | 通常只与某个客户端有关，网关这边无需调整。 |
-| 上游已切换（`upstream_changed`） | 对话原来的上游无法再服务，转到了另一个上游，造成一次缓存未命中，之前的 Claude 思考内容也被去掉。 | 重新启用这个上游，或者让客户端改用包含它的密钥；也可以接受这次切换。 |
+| 上游已切换（`upstream_changed`） | 原上游无法再服务这个对话，或上游故障触发了[故障转移](07-upstreams.md#failover)。这次切换造成一次缓存未命中，并去掉之前的 Claude 思考内容。 | 恢复原上游或密钥绑定，或接受切换。故障转移保留原会话绑定，后续轮次仍会尝试原上游，直到它恢复或被停用。 |
 | 记忆记录缺失（`missing_injection_record`） | Claude 对话中，之前补充的记忆已经没有记录，之前的思考内容被去掉一次。 | 存储丢失后，或者在很久以前的对话里出现，都在预期之内。反复出现时，开始新对话。 |
 | 检测到 OpenViking 插件（`plugin_present`） | 检测到 OpenViking 插件，这段对话不再使用网关记忆。 | 使用插件时出现属于正常。同一个客户端在插件和网关之间二选一。 |
 | 缓存参数有变化（`ark_cache_parameters_changed`） | 在火山方舟或 BytePlus 方舟上，影响缓存的参数与对话的第一个请求不同，提示词缓存很可能没有命中。 | 在同一段对话里保持模型、思考模式、采样参数、系统提示词和工具不变。 |
@@ -236,6 +240,7 @@ OpenViking 异常期间，请求照常发给模型，只是不带记忆，结束
 | OpenViking 工具调用失败（`hidden_tool_loop_failed`） | 模型使用 OpenViking 工具时未能完成回答，客户端收到错误。 | 见[失败处理](04-openviking-tools.md#failure-handling)。 |
 | 模型未返回回答（`hidden_reply_without_anchor`） | 模型在这次请求中使用了 OpenViking 工具，但没有返回可用于继续对话的内容。客户端仍收到了回复，但下一轮无法沿用这次工具调用的结果。 | 重试本次提问，或开始一段新对话。 |
 | 回复未保存（`capture_parse_failure`） | 流式回复无法解析，这次请求没有保存这一轮，客户端不受影响。 | 无需处理。客户端在下一轮发回这条回复时，它随下一轮一起保存。 |
+| 压缩失败（`compaction_failed`） | 对话已到压缩时机，但压缩失败，或因最近一次失败而跳过，通常发送了完整历史。 | 见[长对话超出上下文长度](#long-conversations-hit-the-context-limit)。 |
 | 密钥未校验（`revocation_check_unavailable`） | OpenViking 无法确认这把网关密钥，请求在没有检查是否已吊销的情况下照常处理。 | 检查 OpenViking 是否可达、运行是否正常。 |
 
 ## Redis 不可用 {#redis-unavailable}

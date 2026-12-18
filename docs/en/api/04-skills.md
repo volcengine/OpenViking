@@ -176,7 +176,7 @@ This endpoint stores Skill instructions and supporting files, then generates sum
 - `openviking/server/routers/resources.py:add_skill` - HTTP router
 - `openviking/server/mcp_endpoint.py:add_skill` - MCP tool
 - `openviking/server/skill_ingest.py:install_skills` - Install implementation shared by the HTTP router, the MCP tool, and signed skill uploads
-- `openviking/service/resource_service.py:ResourceService.add_skill` - Core service implementation
+- `openviking/service/resource/service.py:ResourceService.add_skill` - Core service implementation
 - `openviking/server/routers/skills.py` - List, find, read, validate, update, and delete endpoints
 - `crates/ov_cli/src/commands/skills.rs` - CLI Skill command handlers
 
@@ -188,6 +188,7 @@ This endpoint stores Skill instructions and supporting files, then generates sum
 |-----------|------|----------|---------|-------------|
 | data | Any | No | - | Inline SKILL.md, structured/MCP data, or Git URL; choose this or `temp_file_id` |
 | temp_file_id | str | No | - | Temporary upload file ID (from `temp_upload`); choose this or `data` |
+| as_item | bool | No | False | Declare the Skill directory as an [Item](06-retrieval.md#item-search-preview) on first install; off by default |
 | wait | bool | No | False | Wait for skill processing to complete |
 | timeout | float | No | None | Deprecated: accepted for compatibility and ignored; configure HTTP timeouts on the client |
 | telemetry | TelemetryRequest | No | False | Whether to return telemetry data |
@@ -926,7 +927,7 @@ A successful update returns the same processing result as `add_skill` with an ad
 }
 ```
 
-`estimated_deleted_count` appears only when the filesystem can estimate the number of deleted entries.
+When present, `estimated_deleted_count` reports vector records submitted for deletion, rather than physical file or directory counts. It does not guarantee immediate vector-index visibility.
 
 ## Best Practices
 

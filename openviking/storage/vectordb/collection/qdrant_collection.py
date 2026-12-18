@@ -737,13 +737,14 @@ class QdrantCollection(ICollection):
         ids: list[str],
         *,
         with_vectors: bool,
+        output_fields: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         response = self._client.request(
             "POST",
             self._path(collection_name, "/points"),
             {
                 "ids": ids,
-                "with_payload": True,
+                "with_payload": self._payload_selector(output_fields),
                 "with_vector": with_vectors,
             },
             params={"consistency": "all"}
@@ -920,13 +921,16 @@ class QdrantCollection(ICollection):
             updated.append(record_id)
         return updated
 
-    def fetch_data(self, primary_keys: list[Any]) -> FetchDataInCollectionResult:
+    def fetch_data(
+        self, primary_keys: list[Any], output_fields: list[str] | None = None
+    ) -> FetchDataInCollectionResult:
         if not primary_keys:
             return FetchDataInCollectionResult()
         points = self._retrieve_points(
             self._collection_name,
             [to_qdrant_point_id(value) for value in primary_keys],
             with_vectors=False,
+            output_fields=output_fields,
         )
         items = []
         for point in points:

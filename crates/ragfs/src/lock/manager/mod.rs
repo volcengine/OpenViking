@@ -8,21 +8,19 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use futures::stream::{FuturesUnordered, StreamExt};
 use rand::Rng;
 use tokio::sync::{Mutex as TokioMutex, RwLock};
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error, warn};
 use uuid::Uuid;
 
 use crate::core::internal_names::{EXACT_LOCK_FILE_PREFIX, PATH_LOCK_FILE};
 use crate::core::{FileSystem, FsContextView};
 
-use super::metrics::LockMetrics;
+use super::metrics::{LockMetrics, MAX_RECENT_CONFLICTS};
 use super::path::normalize_logical_path;
-use super::provider::{
-    validate_handoff_source, AcquisitionChange, AtomicAcquisition, PathLockHandleMode,
-    PathLockProvider,
-};
-use super::resolver::{LockPathResolver, ResolvedExactPaths};
+use super::provider::{AcquisitionChange, AtomicAcquisition, PathLockHandleMode, PathLockProvider};
+use super::resolver::LockPathResolver;
 use super::types::{
     BorrowedPathLockLease, HandoffRecoveryReason, LockToken, OwnedPathLockLease, PathLockConflict,
     PathLockError, PathLockHandoffRef, PathLockKind, PathLockLease, PathLockObserveSnapshot,
@@ -96,11 +94,53 @@ pub struct PathLockManager {
     lease_registry: Arc<LeaseRegistry>,
     config: PathLockConfig,
     metrics: Arc<RwLock<LockMetrics>>,
-    waiting_lock_count: AtomicUsize,
-    wait_duration_ns: AtomicU64,
+    account_metrics: StdMutex<HashMap<Option<String>, Arc<AccountLockMetrics>>>,
+    conflict_sequence: AtomicU64,
+}
+
+#[derive(Default)]
+struct AccountLockMetrics {
+    waiting: AtomicUsize,
+    counters: StdMutex<AcquisitionCounters>,
+}
+
+#[derive(Default)]
+struct AcquisitionCounters {
+    stale_tokens_removed: usize,
+    wait_duration_ns: u64,
+    conflict_count: usize,
+    recent_conflicts: Vec<(u64, PathLockConflict)>,
+}
+
+impl AccountLockMetrics {
+    fn counters(&self) -> MutexGuard<'_, AcquisitionCounters> {
+        self.counters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn record_conflict(&self, conflict: PathLockConflict, sequence: &AtomicU64) {
+        let mut counters = self.counters();
+        counters.conflict_count += 1;
+        if counters.recent_conflicts.len() >= MAX_RECENT_CONFLICTS {
+            counters.recent_conflicts.remove(0);
+        }
+        counters
+            .recent_conflicts
+            .push((sequence.fetch_add(1, AtomicOrdering::Relaxed), conflict));
+    }
 }
 
 impl PathLockManager {
+    fn current_account_metrics(&self) -> Arc<AccountLockMetrics> {
+        self.account_metrics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(FsContextView::current().account_id().map(str::to_owned))
+            .or_default()
+            .clone()
+    }
+
     /// Return the actual provider's lease handle representation.
     pub fn handle_mode(&self) -> PathLockHandleMode {
         self.provider.handle_mode()
@@ -127,58 +167,52 @@ impl PathLockManager {
         let refresh_metrics = metrics.clone();
         let refresh_interval = Duration::from_secs_f64(config.lock_expire_secs / 3.0);
         tokio::spawn(async move {
+            let validity = Self::lease_validity(&refresh_config);
+            let cleanup_window = Self::cleanup_window(&refresh_config);
+            let mut ticks = tokio::time::interval_at(
+                tokio::time::Instant::now() + refresh_interval,
+                refresh_interval,
+            );
+            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let mut pending = FuturesUnordered::new();
+            let mut in_flight = HashSet::new();
+
             loop {
-                tokio::time::sleep(refresh_interval).await;
-                let leases = refresh_registry.snapshot();
-                for (lease_ref, owner) in leases {
-                    let mut owner_registry = owner.registry.lock().await;
-                    owner_registry
-                        .invalidate_expired(Instant::now(), Self::lease_validity(&refresh_config));
-                    let Some(entry) = owner_registry.entries.get(&lease_ref) else {
-                        continue;
-                    };
-                    if entry.invalidation.is_none() {
-                        Self::refresh_entry_with(
-                            &refresh_provider,
-                            &mut owner_registry,
-                            &owner.owner_id,
-                            &lease_ref,
-                            Self::lease_validity(&refresh_config),
-                        )
-                        .await;
+                tokio::select! {
+                    _ = ticks.tick() => {
+                        // Keep ticking while another lease is waiting on its owner or provider.
+                        for (lease_ref, owner) in refresh_registry.snapshot() {
+                            if in_flight.insert(lease_ref.clone()) {
+                                let provider = refresh_provider.clone();
+                                let registry = refresh_registry.clone();
+                                pending.push(async move {
+                                    let result = Self::maintain_lease_with(
+                                        &provider, &registry, owner, &lease_ref, validity, cleanup_window,
+                                    ).await;
+                                    (lease_ref, result)
+                                });
+                            }
+                        }
+                        refresh_registry.prune();
                     }
-                }
-                let stale_candidates = refresh_registry.snapshot();
-                let mut removed = 0;
-                for (lease_ref, owner) in stale_candidates {
-                    match Self::release_lease_paths_with(
-                        &refresh_provider,
-                        &refresh_registry,
-                        owner,
-                        &lease_ref,
-                        None,
-                        None,
-                        Some(Self::cleanup_window(&refresh_config)),
-                    )
-                    .await
-                    {
-                        Ok(true) => removed += 1,
-                        Ok(false) => {}
-                        Err(error) => {
-                            warn!(lease_ref = %lease_ref, error = %error, "failed to release stale pathlock lease");
+                    Some((lease_ref, result)) = pending.next() => {
+                        in_flight.remove(&lease_ref);
+                        match result {
+                            Ok(true) => {
+                                refresh_metrics.write().await.stale_leases_released += 1;
+                                debug!(
+                                    %lease_ref,
+                                    active_count = refresh_registry.active_count(),
+                                    expire_secs = refresh_config.lock_expire_secs,
+                                    "released stale pathlock lease in background refresh"
+                                );
+                            }
+                            Ok(false) => {}
+                            Err(error) => {
+                                warn!(%lease_ref, %error, "failed to release stale pathlock lease");
+                            }
                         }
                     }
-                }
-                refresh_registry.prune();
-                let active_count = refresh_registry.active_count();
-                refresh_metrics.write().await.stale_leases_released += removed;
-                if removed > 0 {
-                    info!(
-                        removed_count = removed,
-                        active_count = active_count,
-                        expire_secs = refresh_config.lock_expire_secs,
-                        "released stale pathlock leases in background refresh"
-                    );
                 }
             }
         });
@@ -189,8 +223,8 @@ impl PathLockManager {
             lease_registry: registry,
             config,
             metrics,
-            waiting_lock_count: AtomicUsize::new(0),
-            wait_duration_ns: AtomicU64::new(0),
+            account_metrics: StdMutex::new(HashMap::new()),
+            conflict_sequence: AtomicU64::new(0),
         }
     }
 

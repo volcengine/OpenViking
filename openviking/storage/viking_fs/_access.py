@@ -20,12 +20,14 @@ from openviking.core.namespace import (
 from openviking.core.namespace_policy import (
     is_system_compile_global_uri,
     is_system_custom_asset_uri,
+    is_system_strategy_asset_uri,
     is_system_uri,
 )
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import AccessDecision, DataAccessScope, RequestContext, Role
 from openviking.storage.acl import (
+    DIRECTORY_ACL_LOCK_TIMEOUT_SECS,
     AclAction,
     AclEntry,
     AclLevel,
@@ -96,6 +98,15 @@ class _AccessMixin:
 
     def set_deletion_guard(self, guard: Optional[Callable[[str, str], bool]]) -> None:
         self._deletion_guard = guard
+
+    async def _ensure_file_changes_allowed(
+        self, uris: Sequence[str], ctx: Optional[RequestContext], *, recursive: bool = False
+    ) -> None:
+        service = getattr(self, "_data_policy_service", None)
+        if service is not None:
+            await service.ensure_file_changes_allowed(
+                uris, self._ctx_or_default(ctx), recursive=recursive
+            )
 
     @staticmethod
     def _default_ctx() -> RequestContext:
@@ -181,9 +192,16 @@ class _AccessMixin:
         canonical = tuple(
             dict.fromkeys((t if t == "viking://" else t.rstrip("/")) for t in targets)
         )
+        target_parts = [self._safe_uri_parts(target) for target in canonical]
+        # Trusted maintenance can bypass resource ACLs only for an explicit shared-resource scope.
+        if (
+            ctx.bypass_acl
+            and target_parts
+            and all(parts[:1] == ["resources"] for parts in target_parts)
+        ):
+            return ctx
         owners = set()
-        for target in canonical:
-            parts = self._safe_uri_parts(target)
+        for parts in target_parts:
             if parts[:1] == ["user"] and len(parts) >= 2:
                 owners.add(parts[1])
             elif parts == ["user"]:
@@ -199,7 +217,7 @@ class _AccessMixin:
         if not owners or owners == {ctx.user.user_id}:
             return ctx
         owner = next(iter(owners))
-        service = getattr(self, "_global_policy_service", None)
+        service = getattr(self, "_data_policy_service", None)
         policy = service.for_owner(ctx, owner) if service is not None else None
         from openviking.core.global_policy import (
             GlobalPolicyError,
@@ -261,17 +279,26 @@ class _AccessMixin:
     def _is_traversable(self, uri: str, ctx: RequestContext) -> bool:
         return self._access_decision(uri, ctx) is not AccessDecision.DENIED
 
-    async def _ensure_traversable(self, uri: str, ctx: RequestContext) -> AclLevel | None:
-        ctx = self.authorize_read(ctx, [uri])
-        permission = (await self._permissions_many([uri], ctx))[uri]
-        if permission is None and self._access_decision(uri, ctx) is not AccessDecision.CONTAINER:
-            raise PermissionDeniedError(
-                "GLOBAL_ACCESS_DENIED"
-                if ctx.data_access is not None and self._safe_uri_parts(uri)[:1] == ["user"]
-                else f"Access denied for {uri}: read permission required",
-                resource=uri,
-            )
-        return permission
+    async def _ensure_traversable(
+        self, target: str | Sequence[str], ctx: RequestContext
+    ) -> AclLevel | None | Dict[str, AclLevel | None]:
+        uris = [target] if isinstance(target, str) else list(dict.fromkeys(target))
+        if not uris:
+            return None if isinstance(target, str) else {}
+        ctx = self.authorize_read(ctx, uris)
+        permissions = await self._permissions_many(uris, ctx)
+        for uri in uris:
+            if (
+                permissions.get(uri) is None
+                and self._access_decision(uri, ctx) is not AccessDecision.CONTAINER
+            ):
+                raise PermissionDeniedError(
+                    "GLOBAL_ACCESS_DENIED"
+                    if ctx.data_access is not None and self._safe_uri_parts(uri)[:1] == ["user"]
+                    else f"Access denied for {uri}: read permission required",
+                    resource=uri,
+                )
+        return permissions[uris[0]] if isinstance(target, str) else permissions
 
     @staticmethod
     def _system_permission_allows(
@@ -291,7 +318,7 @@ class _AccessMixin:
         return (
             ctx.role == Role.ADMIN
             and action in {AclAction.WRITE, AclAction.MANAGE}
-            and is_system_custom_asset_uri(uri)
+            and (is_system_custom_asset_uri(uri) or is_system_strategy_asset_uri(uri))
         )
 
     async def _can_access_many(
@@ -375,6 +402,7 @@ class _AccessMixin:
 
     async def _ensure_destination_access(self, uri: str, ctx: Optional[RequestContext]) -> bool:
         """Authorize copy/move/import destinations and return whether the target exists."""
+        await self._ensure_file_changes_allowed([uri], ctx)
         try:
             stat = await self._async_agfs.stat(self._uri_to_path(uri, ctx=ctx))
         except Exception as exc:
@@ -423,6 +451,7 @@ class _AccessMixin:
             return
 
         await self._ensure_identity_not_deleting(real_ctx)
+        await self._ensure_file_changes_allowed(uris, real_ctx)
         for uri in uris:
             self._safe_uri_parts(uri)
             if uri == "viking://" and real_ctx.role == Role.USER:
@@ -438,7 +467,7 @@ class _AccessMixin:
                 self._ensure_supported_delete_namespace(uri)
                 canonical_parts = self._safe_uri_parts(uri)
                 if real_ctx.role != Role.ROOT and (
-                    canonical_parts == ["resources"]
+                    canonical_parts in (["resources"], ["agent"])
                     or (canonical_parts[:1] == ["user"] and len(canonical_parts) == 2)
                 ):
                     raise PermissionDeniedError(
@@ -473,15 +502,24 @@ class _AccessMixin:
                     resource=denied,
                 )
 
-    async def _ensure_retrieval_scope(self, uri: str, ctx: Optional[RequestContext]) -> None:
-        self._safe_uri_parts(uri)
+    async def _ensure_retrieval_scope(
+        self, target: str | Sequence[str], ctx: Optional[RequestContext]
+    ) -> None:
+        uris = [target] if isinstance(target, str) else list(dict.fromkeys(target))
+        if not uris:
+            return
+        for uri in uris:
+            self._safe_uri_parts(uri)
         real_ctx = self._ctx_or_default(ctx)
+        acl_enabled = await self._acl_enabled(real_ctx)
+        checked = [uri for uri in uris if not (acl_enabled and is_acl_uri(uri))]
+        if not checked:
+            return
         if real_ctx.data_access is not None:
-            await self._ensure_traversable(uri, real_ctx)
+            await self._ensure_traversable(checked, real_ctx)
             return
-        if await self._acl_enabled(ctx) and is_acl_uri(uri):
-            return
-        await self._ensure_access(uri, ctx)
+        read_ctx = self.authorize_read(real_ctx, checked)
+        await self._ensure_access_many(checked, read_ctx, action=AclAction.READ)
 
     async def _acl_enabled(self, ctx: Optional[RequestContext]) -> bool:
         real_ctx = self._ctx_or_default(ctx)
@@ -498,12 +536,15 @@ class _AccessMixin:
         real_ctx = self._ctx_or_default(ctx)
         self._safe_uri_parts(uri)
         acl_ancestors(uri)
+        if not await self.acl_manager.is_enabled(real_ctx.account_id):
+            raise PermissionDeniedError(
+                f"ACL is disabled for account {real_ctx.account_id}", resource=uri
+            )
         if has_implicit_manage(real_ctx, uri):
             return real_ctx, None
-        if await self.acl_manager.is_enabled(real_ctx.account_id):
-            effective = await self.acl_manager.resolve(uri, real_ctx)
-            if acl_allows(effective, real_ctx, AclAction.MANAGE):
-                return real_ctx, effective
+        effective = await self.acl_manager.resolve(uri, real_ctx)
+        if acl_allows(effective, real_ctx, AclAction.MANAGE):
+            return real_ctx, effective
         raise PermissionDeniedError(
             f"ACL management denied for {uri}: manage permission required", resource=uri
         )
@@ -526,12 +567,11 @@ class _AccessMixin:
         """
         is_dir = await self._ensure_acl_target_exists(uri, ctx)
         path = self._uri_to_path(uri, ctx=ctx)
-        acquire = (
-            self._async_agfs.pathlock_acquire_tree
-            if is_dir
-            else self._async_agfs.pathlock_acquire_exact
-        )
-        return await acquire(path)
+        if is_dir:
+            return await self._async_agfs.pathlock_acquire_tree(
+                path, timeout_secs=DIRECTORY_ACL_LOCK_TIMEOUT_SECS
+            )
+        return await self._async_agfs.pathlock_acquire_exact(path)
 
     async def get_acl(self, uri: str, ctx: Optional[RequestContext] = None) -> Dict[str, Any]:
         real_ctx, effective = await self._ensure_acl_manage(uri, ctx)
@@ -551,6 +591,8 @@ class _AccessMixin:
         if len(acl_ancestors(uri)) == 1:
             raise InvalidArgumentError("ACL cannot be set on viking://resources")
         await self._ensure_acl_manage(uri, ctx)
+        if spec.entries is not None:
+            await self.acl_manager.validate_principals((e.principal for e in spec.entries), ctx)
         return AclUpdate(uri=uri, acl=spec)
 
     async def set_acl(
@@ -602,6 +644,7 @@ class _AccessMixin:
         try:
             await self._ensure_acl_manage(uri, real_ctx)
             await self._ensure_acl_target_exists(uri, real_ctx)
+            await self.acl_manager.validate_principals([principal], real_ctx)
             direct = await self.acl_manager.get_direct(uri, real_ctx)
             entries = {entry.principal: entry for entry in direct.entries}
             if normalized_level is None:
@@ -634,12 +677,6 @@ class _AccessMixin:
             raise PermissionDeniedError(
                 "Deleting viking://user is not supported; use viking://~/... or an "
                 "explicit viking://user/{user_id}/... path instead.",
-                resource=normalized_uri,
-            )
-        if parts == ["agent"]:
-            raise PermissionDeniedError(
-                "Deleting viking://agent root is not supported; use a concrete "
-                "agent sub-path (e.g. viking://agent/skills/...) instead.",
                 resource=normalized_uri,
             )
 
@@ -945,9 +982,9 @@ class _AccessMixin:
                 pass
         return self._path_to_uri(entry_path, ctx=ctx)
 
-    async def _agfs_path_exists(self, path: str) -> bool:
+    async def _agfs_path_exists(self, path: str, *, bypass_cache: bool = False) -> bool:
         try:
-            await self._async_agfs.stat(path)
+            await self._async_agfs.stat(path, bypass_cache=bypass_cache)
             return True
         except Exception as exc:
             if is_not_found_error(exc):

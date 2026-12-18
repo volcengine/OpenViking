@@ -117,6 +117,7 @@ class OpenVikingBuildExt(build_ext):
     def run(self):
         self.build_ov_cli_artifact()
         self.build_ragfs_python_artifact()
+        self.build_ov_svr_python_artifact()
         self.cmake_executable = CMAKE_PATH
 
         if SKIP_CPP_BUILD:
@@ -268,33 +269,53 @@ class OpenVikingBuildExt(build_ext):
                 print("[Warning] Cargo not found. Cannot build ov CLI from source.")
 
     def build_ragfs_python_artifact(self):
-        """Build ragfs-python (Rust RAGFS binding) via maturin and copy the native
-        extension into ``openviking/lib/`` so it ships inside the openviking wheel.
-        """
-        require_ragfs_artifact = self._should_require_ragfs_artifact()
-        ragfs_python_dir = Path("crates/ragfs-python").resolve()
-        ragfs_lib_dir = Path("openviking/lib").resolve()
+        """Build ragfs-python (Rust RAGFS binding) and vendor the extension."""
+        self._build_maturin_native_artifact(
+            crate_dir=Path("crates/ragfs-python").resolve(),
+            module_name="ragfs_python",
+            label="ragfs-python",
+        )
 
-        if not ragfs_python_dir.exists():
-            message = "ragfs-python source directory not found."
-            if require_ragfs_artifact:
+    def build_ov_svr_python_artifact(self):
+        """Build ov_svr-python (Rust ov_svr bindings) and vendor the extension."""
+        self._build_maturin_native_artifact(
+            crate_dir=Path("crates/ov_svr-python").resolve(),
+            module_name="ov_svr_python",
+            label="ov_svr-python",
+        )
+
+    def _build_maturin_native_artifact(self, crate_dir, module_name, label):
+        """Build a maturin Rust crate via maturin and copy the stable-ABI
+        native extension into ``openviking/lib/`` so it ships inside the
+        openviking wheel.
+
+        ``OV_SKIP_RAGFS_BUILD=1`` skips every Rust native artifact (the
+        historical env name predates the second crate and now covers both);
+        ``OV_REQUIRE_RAGFS_BUILD`` (or any wheel build) makes failures fatal.
+        """
+        require_artifact = self._should_require_ragfs_artifact()
+        lib_dir = Path("openviking/lib").resolve()
+
+        if not crate_dir.exists():
+            message = f"{label} source directory not found."
+            if require_artifact:
                 raise RuntimeError(message)
             print(f"[Info] {message} Skipping.")
             return
 
         if os.environ.get("OV_SKIP_RAGFS_BUILD") == "1":
-            message = "Skipping ragfs-python build (OV_SKIP_RAGFS_BUILD=1)"
-            if require_ragfs_artifact:
+            message = f"Skipping {label} build (OV_SKIP_RAGFS_BUILD=1)"
+            if require_artifact:
                 raise RuntimeError(f"{message} is incompatible with required wheel artifacts.")
             print(f"[OK] {message}")
             return
 
         if importlib.util.find_spec("maturin") is None:
             message = (
-                "maturin not found. ragfs-python (Rust binding) will not be built.\n"
+                f"maturin not found. {label} (Rust binding) will not be built.\n"
                 "       Install maturin to enable: pip install maturin"
             )
-            if require_ragfs_artifact:
+            if require_artifact:
                 raise RuntimeError(message)
             print(f"[SKIP] {message}")
             return
@@ -304,7 +325,7 @@ class OpenVikingBuildExt(build_ext):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             try:
-                print("Building ragfs-python (Rust RAGFS binding) via maturin...")
+                print(f"Building {label} (Rust binding) via maturin...")
                 env = _sanitize_native_build_env(os.environ.copy())
                 build_args = [
                     sys.executable,
@@ -322,7 +343,7 @@ class OpenVikingBuildExt(build_ext):
 
                 result = subprocess.run(
                     build_args,
-                    cwd=str(ragfs_python_dir),
+                    cwd=str(crate_dir),
                     env=env,
                     check=True,
                     stdout=subprocess.PIPE,
@@ -334,45 +355,43 @@ class OpenVikingBuildExt(build_ext):
                     print(result.stderr.decode("utf-8", errors="replace"))
 
                 # Extract the stable-ABI native extension from the built wheel.
-                whl_files = list(Path(tmpdir).glob("ragfs_python-*.whl"))
+                whl_files = list(Path(tmpdir).glob(f"{module_name}-*.whl"))
                 if not whl_files:
-                    message = "maturin produced no wheel for ragfs-python."
-                    if require_ragfs_artifact:
+                    message = f"maturin produced no wheel for {label}."
+                    if require_artifact:
                         raise RuntimeError(message)
                     print(f"[Warning] {message}")
                     return
 
-                ragfs_lib_dir.mkdir(parents=True, exist_ok=True)
-                for stale_artifact in ragfs_lib_dir.glob("ragfs_python*.so"):
-                    stale_artifact.unlink()
-                for stale_artifact in ragfs_lib_dir.glob("ragfs_python*.pyd"):
-                    stale_artifact.unlink()
-                for stale_artifact in ragfs_lib_dir.glob("ragfs_python*.dylib"):
-                    stale_artifact.unlink()
+                lib_dir.mkdir(parents=True, exist_ok=True)
+                for pattern in (f"{module_name}*.so", f"{module_name}*.pyd", f"{module_name}*.dylib"):
+                    for stale_artifact in lib_dir.glob(pattern):
+                        stale_artifact.unlink()
 
                 extracted = False
+                target_path = None
                 with zipfile.ZipFile(str(whl_files[0])) as zf:
                     for name in zf.namelist():
                         basename = Path(name).name
-                        is_ragfs_extension = basename == "ragfs_python.pyd" or (
-                            basename.startswith("ragfs_python.abi3.")
+                        is_extension = basename == f"{module_name}.pyd" or (
+                            basename.startswith(f"{module_name}.abi3.")
                             and basename.endswith((".so", ".pyd"))
                         )
-                        if is_ragfs_extension:
-                            target_path = ragfs_lib_dir / basename
+                        if is_extension:
+                            target_path = lib_dir / basename
                             with zf.open(name) as src, open(target_path, "wb") as dst:
                                 dst.write(src.read())
                             if sys.platform != "win32":
                                 os.chmod(str(target_path), 0o755)
-                            print(f"[OK] ragfs-python: extracted {basename} -> {target_path}")
+                            print(f"[OK] {label}: extracted {basename} -> {target_path}")
                             extracted = True
                             break
 
                 if not extracted:
                     message = (
-                        "Could not find ragfs_python stable-ABI native extension in built wheel."
+                        f"Could not find {module_name} stable-ABI native extension in built wheel."
                     )
-                    if require_ragfs_artifact:
+                    if require_artifact:
                         raise RuntimeError(message)
                     print(f"[Warning] {message}")
                 else:
@@ -385,12 +404,12 @@ class OpenVikingBuildExt(build_ext):
                         error_detail += exc.stdout.decode("utf-8", errors="replace")
                     if exc.stderr:
                         error_detail += exc.stderr.decode("utf-8", errors="replace")
-                if require_ragfs_artifact:
-                    error_message = f"Failed to build ragfs-python: {exc}"
+                if require_artifact:
+                    error_message = f"Failed to build {label}: {exc}"
                     if error_detail:
                         error_message += f"\n{error_detail}"
                     raise RuntimeError(error_message) from exc
-                print(f"[Warning] Failed to build ragfs-python: {exc}")
+                print(f"[Warning] Failed to build {label}: {exc}")
                 if error_detail:
                     print(error_detail)
 
@@ -591,11 +610,13 @@ setup(
     ),
     cmdclass=cmdclass,
     package_data={
-        "openviking_gateway": ["client-rules.json"],
+        "openviking_gateway": ["client-rules.json", "server-features.json"],
         "openviking.scheduling.expiry": ["lua/*.lua"],
         "openviking": [
             "lib/ragfs_python*.so",
             "lib/ragfs_python*.pyd",
+            "lib/ov_svr_python*.so",
+            "lib/ov_svr_python*.pyd",
             "bin/ov",
             "bin/ov.exe",
             "server/account_stores/sql/*.sql",

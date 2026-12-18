@@ -10,7 +10,7 @@ const load = (name) =>
   import(pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, `${name}.js`)));
 const { OpenVikingProvider, useOvClient } = await load('provider');
 const { NotificationScope } = await load('notification-scope');
-const { Modal } = await load('modal');
+const { ScopedModal: Modal } = await load('modal');
 const response = () =>
   new Response(
     JSON.stringify({

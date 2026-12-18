@@ -74,3 +74,16 @@ class ResourceIngestionEventDataSource(EventMetricDataSource):
             "resource.import",
             payload,
         )
+
+    @staticmethod
+    def record_summary_degraded(
+        *, summary_type: str, error_code: str, account_id: str | None = None
+    ) -> None:
+        """Emit one summary fallback after the model's final failure."""
+        payload = {
+            "summary_type": str(summary_type),
+            "error_code": str(error_code),
+        }
+        if account_id and str(account_id).strip():
+            payload["account_id"] = str(account_id).strip()
+        EventMetricDataSource._emit("resource.summary_degraded", payload)

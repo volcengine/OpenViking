@@ -2,12 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Session Compressor V3.
 
-V3 keeps the V2 extraction interface while changing user-memory commits to a
-patch-merge flow without directory-level memory locks.  Training cases are not
-extracted by a separate LLM call; they are a normal user-memory ``memory_type``
-(``cases``) emitted by the same ExtractLoop that extracts profile/preferences/
-events/etc.  When such case memories are produced, the same commit rollout is
-submitted to the process-global StreamingPolicyTrainer.
+V3 keeps the V2 extraction interface with a patch-merge flow and no directory-level
+memory locks for card writes. Ordinary memories can be batched; cases and execution memories retain
+the complete task. Cases use ExtractLoop and are submitted with the commit rollout
+to the process-global StreamingPolicyTrainer.
 """
 
 from __future__ import annotations
@@ -25,6 +23,11 @@ from openviking.message import Message
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.observability.reporting.facts import event_context
 from openviking.server.identity import RequestContext
+from openviking.session.extraction_batch import (
+    ExtractionBatchLimits,
+    ExtractionMessageBatch,
+    plan_extraction_batches,
+)
 from openviking.session.memory import ExtractLoop, MemoryUpdater, StreamingMemoryUpdaterConfig
 from openviking.session.memory.agent_file import ensure_agent_file
 from openviking.session.memory.constants import (
@@ -348,7 +351,7 @@ class SessionCompressorV3:
                 op.memory_type if op else MemoryUpdater.memory_type_from_uri(uri) or "unknown"
             )
             old_file = op.old_memory_file_content if op else None
-            if old_file:
+            if old_file and (not op.directory_migration or not old_file.uri or old_file.uri == uri):
                 updates.append(
                     {
                         "uri": uri,
@@ -427,6 +430,52 @@ class SessionCompressorV3:
                 getattr(result, "skipped_operations", [])
             ),
         )
+
+    @staticmethod
+    def plan_long_term_extraction(
+        messages: List[Message],
+        limits: ExtractionBatchLimits,
+        *,
+        allowed_memory_types: Optional[set[str]] = None,
+        agent_evolution_enabled: bool = True,
+        completed_memory_steps: Optional[dict[str, set[str]]] = None,
+    ) -> list[tuple[str, Optional[set[str]], ExtractionMessageBatch]]:
+        """Plan pending extraction work without splitting execution context."""
+        scopes = [("long_term", allowed_memory_types, limits)]
+        if limits.enabled and agent_evolution_enabled:
+            effective_types = (
+                set(get_default_registry().list_names(include_disabled=False))
+                if allowed_memory_types is None
+                else allowed_memory_types
+            )
+            if effective_types & EXECUTION_MEMORY_TYPES:
+                # Cases and execution memories need the complete task, not user-memory batches.
+                scopes = []
+                user_types = effective_types - AGENT_EVOLUTION_MEMORY_TYPES
+                if user_types:
+                    scopes.append(("long_term_user", user_types, limits))
+                scopes.append(
+                    (
+                        "long_term_agent",
+                        effective_types & AGENT_EVOLUTION_MEMORY_TYPES,
+                        ExtractionBatchLimits(),
+                    )
+                )
+
+        completed = completed_memory_steps or {}
+        return [
+            (step, types, batch)
+            for step, types, scope_limits in scopes
+            for batch in plan_extraction_batches(
+                [
+                    message
+                    for message in messages
+                    if message.id not in completed.get("long_term", set())
+                    and message.id not in completed.get(step, set())
+                ],
+                scope_limits,
+            )
+        ]
 
     @tracer(ignore_result=True)
     async def extract_long_term_memories(
@@ -781,7 +830,9 @@ class SessionCompressorV3:
         update_result = await updater.submit(
             MemoryUpdateRequest(
                 operations=operations,
-                messages=list(messages),
+                # ranges index the image-normalized extraction messages. Rebuild
+                # the writer context from that same list, not the raw image parts.
+                messages=list(context_provider.messages),
                 ctx=ctx,
                 strict_extract_errors=strict_extract_errors,
                 memory_registry=registry,
@@ -817,6 +868,8 @@ class SessionCompressorV3:
                 ctx=ctx,
                 archive_uri=archive_uri,
             )
+            if update_result.directory_merge_results:
+                memory_diff["directory_merges"] = update_result.directory_merge_results
 
         contexts = _contexts_from_update_result(result)
         canonical_cases = await _canonical_cases_from_update_result(
@@ -2215,6 +2268,7 @@ def _merge_memory_diffs(
     updates: list[dict[str, Any]] = []
     deletes: list[dict[str, Any]] = []
     skipped_operations: list[dict[str, Any]] = []
+    directory_merges: list[dict[str, Any]] = []
     trace_id = tracer.get_trace_id() or None
     for diff in diffs:
         if not isinstance(diff, dict):
@@ -2223,6 +2277,9 @@ def _merge_memory_diffs(
             trace_id = str(diff.get("trace_id"))
         skipped_operations.extend(
             item for item in diff.get("skipped_operations", []) if isinstance(item, dict)
+        )
+        directory_merges.extend(
+            item for item in diff.get("directory_merges", []) if isinstance(item, dict)
         )
         operations = diff.get("operations")
         if not isinstance(operations, dict):
@@ -2238,6 +2295,8 @@ def _merge_memory_diffs(
         skipped_operations=skipped_operations,
     )
     merged["trace_id"] = trace_id
+    if directory_merges:
+        merged["directory_merges"] = directory_merges
     return merged
 
 

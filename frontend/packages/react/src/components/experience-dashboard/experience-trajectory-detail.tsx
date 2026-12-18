@@ -1,10 +1,12 @@
+import { Tooltip } from '@arco-design/web-react';
 import { useState } from 'react';
 import type { RefObject } from 'react';
 import Markdown from 'react-markdown';
 import { ArrowUpRightIcon, FileLinkIcon } from '../../icons/index.js';
-import { Tooltip } from '../../shared/primitives/tooltip/tooltip.js';
+
 import { ExperienceSourceMessages } from './experience-source-messages.js';
-import { Modal } from '../../shared/primitives/modal/modal.js';
+import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
+
 import { useLocale } from '../../shared/locale-context.js';
 import type { Locale } from '../../shared/locale.js';
 import { experienceLabels, trajectoryDetailLabels } from './labels.js';
@@ -38,15 +40,15 @@ export function ExperienceTrajectoryDetail({
   onOpenUri?: (uri: string) => void;
 }) {
   const locale = useLocale(localeProp);
-  const copy = trajectoryDetailLabels(locale);
-  const t = experienceLabels(locale);
+  const copy = trajectoryDetailLabels();
+  const t = experienceLabels();
   const [raw, setRaw] = useState(false);
   const slash = trajectory.uri.lastIndexOf('/') + 1;
   const prefix = trajectory.uri.slice(0, slash);
   const name = trajectory.uri.slice(slash);
   const query = { loading: t.loading, failed: t.failed, retry: t.retry };
   return (
-    <Modal
+    <ScopedModal
       open
       title={t.trajectoryDetails}
       className="ov-experience-trajectory-detail"
@@ -62,7 +64,12 @@ export function ExperienceTrajectoryDetail({
         </h2>
         <ExperienceCopyAction value={trajectory.uri} labels={t} />
         {onOpenUri ? (
-          <Tooltip content={t.open} placement="top">
+          <Tooltip
+            trigger={['hover', 'focus']}
+            escToClose
+            content={t.open}
+            position="top"
+          >
             <button
               type="button"
               className="ov-experience-dashboard__icon-button"
@@ -152,6 +159,6 @@ export function ExperienceTrajectoryDetail({
           </div>
         </section>
       </div>
-    </Modal>
+    </ScopedModal>
   );
 }

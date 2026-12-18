@@ -4,6 +4,8 @@ The Observer API reports immediate status for queues, the vector database, model
 
 ## Observer API
 
+The queue, lock, retrieval, and system HTTP endpoints are scoped automatically by caller role: `ROOT` inspects runtime-wide status, while non-`ROOT` callers automatically inspect the authenticated account. Account queue `pending` and `in_progress` count pending and running non-Inline Work across all account users, including work not yet fetched. Work completion removes it from these counts even if ACK fails; runtime counts still come from QueueFS. Account queue cumulative counters, lock statistics, and retrieval statistics use local memory. Model and vector observers already use account providers. For non-`ROOT` callers, system health/errors aggregate the five account components; filesystem remains in the response but is excluded from health/errors. Response fields, formats, resets, and metrics exports remain unchanged.
+
 Python examples below use `SyncHTTPClient`. Observer accessors are properties returning dictionaries: use `client.observer.queue`, without parentheses. Each access makes a request; keep the result when reading several fields.
 
 ### observer.queue
@@ -14,7 +16,7 @@ Get queue system status (embedding and semantic processing queues). Shows pendin
 
 **Code Entry Points**:
 - `openviking/server/routers/observer.py:observer_queue` - HTTP route
-- `openviking/service/debug_service.py:ObserverService.queue` - Core implementation
+- `openviking/service/debug/service.py:ObserverService.queue` - Core implementation
 - `openviking/storage/observers/queue_observer.py` - Queue observer
 
 #### 2. Interface and Parameters
@@ -88,7 +90,7 @@ Get VikingDB status. The structured representation also reports the effective ve
 
 **Code Entry Points**:
 - `openviking/server/routers/observer.py:observer_vikingdb` - HTTP route
-- `openviking/service/debug_service.py:ObserverService.account_vikingdb` - Core implementation
+- `openviking/service/debug/service.py:ObserverService.account_vikingdb` - Core implementation
 - `crates/ov_cli/src/commands/observer.rs` - CLI command
 
 #### 2. Interface and Parameters
@@ -176,7 +178,7 @@ Get the current account’s VLM and embedding configuration and token-usage info
 
 **Code Entry Points**:
 - `openviking/server/routers/observer.py:observer_models` - HTTP route
-- `openviking/service/debug_service.py:ObserverService.models` - Core implementation
+- `openviking/service/debug/service.py:ObserverService.models` - Core implementation
 - `openviking/storage/observers/models_observer.py` - Models observer
 - `crates/ov_cli/src/commands/observer.rs` - CLI command
 
@@ -251,7 +253,7 @@ Get distributed lock system status.
 
 **Code Entry Points**:
 - `openviking/server/routers/observer.py:observer_lock` - HTTP route
-- `openviking/service/debug_service.py:ObserverService.lock` - Core implementation
+- `openviking/service/debug/service.py:ObserverService.lock` - Core implementation
 - `crates/ov_cli/src/commands/observer.rs` - CLI command
 
 #### 2. Interface and Parameters
@@ -297,7 +299,7 @@ Get recorded query counts, result counts, scores, rerank use, and latency. These
 
 **Code Entry Points**:
 - `openviking/server/routers/observer.py:observer_retrieval` - HTTP route
-- `openviking/service/debug_service.py:ObserverService.retrieval` - Core implementation
+- `openviking/service/debug/service.py:ObserverService.retrieval` - Core implementation
 - `openviking/storage/observers/retrieval_observer.py` - Retrieval observer
 - `crates/ov_cli/src/commands/observer.rs` - CLI command
 
@@ -348,7 +350,7 @@ Get filesystem operation metrics.
 
 **Code Entry Points**:
 - `openviking/server/routers/observer.py:observer_filesystem` - HTTP route
-- `openviking/service/debug_service.py:ObserverService.filesystem` - Core implementation
+- `openviking/service/debug/service.py:ObserverService.filesystem` - Core implementation
 - `openviking/storage/observers/filesystem_observer.py` - Filesystem observer
 - `crates/ov_cli/src/commands/observer.rs` - CLI command
 
@@ -399,7 +401,7 @@ Get overall system status, including all components (queue, vikingdb, models, lo
 
 **Code Entry Points**:
 - `openviking/server/routers/observer.py:observer_system` - HTTP route
-- `openviking/service/debug_service.py:ObserverService.system` - Core implementation
+- `openviking/service/debug/service.py:ObserverService.system` - Core implementation
 - `crates/ov_cli/src/commands/observer.rs` - CLI command
 
 #### 2. Interface and Parameters

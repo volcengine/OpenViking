@@ -15,6 +15,7 @@ session state â€” only the filesystem handle, request context, and session URI â
 so it can be composed by ``Session`` and exercised in isolation.
 """
 
+import asyncio
 import hashlib
 import json
 import re
@@ -31,8 +32,7 @@ from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
 
-# Durable per-step memory coverage recorded in archive metadata.
-_MEMORY_STEP_NAMES = ("long_term",)
+_LIST_PAGE = 1_000
 
 
 class _ArchiveMessagesCorruptError(ValueError):
@@ -177,9 +177,8 @@ class ArchiveStore:
         """Merge durable per-step message coverage from archive metadata."""
         if not isinstance(raw, dict):
             return
-        for step in _MEMORY_STEP_NAMES:
-            message_ids = raw.get(step)
-            if not isinstance(message_ids, list):
+        for step, message_ids in raw.items():
+            if not isinstance(step, str) or not step or not isinstance(message_ids, list):
                 continue
             target.setdefault(step, set()).update(
                 item for item in message_ids if isinstance(item, str) and item
@@ -189,11 +188,7 @@ class ArchiveStore:
     def serialize_completed_memory_steps(
         completed: Dict[str, set[str]],
     ) -> Dict[str, List[str]]:
-        return {
-            step: sorted(completed.get(step, set()))
-            for step in _MEMORY_STEP_NAMES
-            if completed.get(step)
-        }
+        return {step: sorted(message_ids) for step, message_ids in completed.items() if message_ids}
 
     # ------------------------------------------------------------------
     # Directory / marker reads
@@ -224,16 +219,28 @@ class ArchiveStore:
         if not self._viking_fs:
             return []
 
-        try:
-            history_items = await self._viking_fs.ls(f"{self._session_uri}/history", ctx=self._ctx)
-        except Exception as exc:
-            if is_storage_not_found(exc):
-                return []
-            raise
+        names: set[str] = set()
+        offset = 0
+        while True:
+            try:
+                page = await self._viking_fs.ls(
+                    f"{self._session_uri}/history",
+                    node_limit=_LIST_PAGE,
+                    offset=offset,
+                    ctx=self._ctx,
+                )
+            except Exception as exc:
+                if is_storage_not_found(exc):
+                    break
+                raise
+            before = len(names)
+            names.update(item.get("name") if isinstance(item, dict) else item for item in page)
+            if len(page) < _LIST_PAGE or len(names) == before:
+                break
+            offset += len(page)
 
         refs: List[Dict[str, Any]] = []
-        for item in history_items:
-            name = item.get("name") if isinstance(item, dict) else item
+        for name in names:
             if not name or not name.startswith("archive_"):
                 continue
             try:
@@ -447,10 +454,8 @@ class ArchiveStore:
             pass
         return overview_tokens
 
-    async def read_messages(self, archive_uri: str) -> List[Message]:
-        """Read archived messages from one archive."""
-        content = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
-
+    @staticmethod
+    def _parse_messages(content: str) -> List[Message]:
         messages: List[Message] = []
         for line in content.strip().split("\n"):
             if not line.strip():
@@ -459,8 +464,14 @@ class ArchiveStore:
                 messages.append(Message.from_dict(json.loads(line)))
             except (json.JSONDecodeError, AttributeError, KeyError, TypeError, ValueError) as exc:
                 raise _ArchiveMessagesCorruptError("invalid message record") from exc
-
         return messages
+
+    async def read_messages(self, archive_uri: str) -> List[Message]:
+        """Read archived messages from one archive."""
+        content = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
+        if not content:
+            return []
+        return await asyncio.to_thread(self._parse_messages, content)
 
     async def messages_sha256(self, archive_uri: str) -> str:
         """Return the archive-time SHA-256 of ``messages.jsonl``.

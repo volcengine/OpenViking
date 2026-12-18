@@ -572,33 +572,33 @@ The most common labels you will use while investigating dashboards are:
 - To inspect why one specific request was slow, where tokens went, or which stage blocked resource processing, use `telemetry`
 - To inspect whether request volume, error rates, or latency are degrading over time, use `/metrics`
 
-## Optional Kafka event reporting
+## Optional event reporting
 
-Install `openviking[reporting]` and enable both `server.observability.reporting.enabled`
-and `server.observability.reporting.telemetry.enabled` in `ov.conf`.
-The exporter reads Kafka connection, authentication and topic settings from
-`reporting.kafka`, and queue and deployment settings from `reporting.telemetry`.
-Reporting is disabled by default and export failures do not interrupt business requests.
+Set `server.observability.reporting.enabled` to `true` in `ov.conf` and set
+`server.observability.reporting.file_log.path` to the local JSONL path. Reporting defaults to off.
+An invalid or unwritable path disables Dashboard reporting and logs an error.
 
-The exporter uses an in-memory queue; `telemetry.queue_capacity` must be a positive
-integer (default `1024`). Full queues, exhausted delivery retries and process
-termination can lose events. Delivery failures and dropped events produce sampled
-warnings containing counts only. This exporter is suitable for best-effort analytics;
-it does not provide a durable audit or billing ledger. Allow a graceful shutdown to
-drain the queue before stopping the process.
+Events including space and membership changes are queued in memory and written
+and rotated by a background thread. The default
+`server.observability.reporting.telemetry.queue_capacity` is `1024`.
+The exporter records failed writes and dropped events. Business requests continue.
+Allow a graceful shutdown to drain the queue before stopping the service.
+
+For `space_change` and `membership_change`, `change_type=deleted` marks the first
+recorded deletion. Background cleanup and its retries reuse this deletion state,
+so the event is generated once. A VLM call that returns a result without usage
+still reports `call_count=1` and leaves the unknown token fields as `null`.
+Sum known usage values and keep the aggregate `null` when all values are unknown.
+New files in the `resources` and `agent` scopes record the creating user as
+`first_contributor_user_id`.
 
 Deployments may set `account_id`, `resource_id` and `region` in `reporting.telemetry.deployment`.
 `OV_METRICS_ACCOUNT_ID`, `OV_RESOURCE_ID` and `OV_REGION` remain fallback values.
 Original space and member identities remain in `ov_account_id` and `ov_user_id`.
-Set `OV_MODEL_COST_BEARER` to `customer` or `ov`
-only when the deployment knows who owns its model credentials. Otherwise the
-owner stays `unknown`. For mixed credentials, trusted provisioning should set
-`cost_bearer` (`ov`, `customer`, or `unknown`) on each VLM or embedding credential.
-The selected credential's metadata follows successful and failed calls, including
-failover candidates. An explicit `unknown` remains unknown; endpoint rules or a
-deployment default cannot relabel it. Only legacy calls without credential metadata
-use precise `telemetry.model_cost_bearers` rules and then the deployment default;
-conflicting rules stay `unknown`. Events exclude document content, prompts and API keys.
+The selected VLM or embedding credential supplies `cost_bearer` (`ov`, `customer`,
+or `unknown`) on successful and failed calls, including failover candidates.
+Calls without credential ownership record `unknown`. Events exclude document content,
+prompts and API keys.
 
 Shared memory batches derive reporting ownership from the current input requests,
 not the long-lived timer's inherited request context. A model call shared by several
@@ -615,24 +615,49 @@ When ROOT provisions or rotates account model credentials through the configurat
 client. Model sections remain ROOT-only; account admins and members cannot set billing
 ownership through the configuration API.
 
-Example value for `server.observability.reporting` in `ov.conf`:
+Example `ov.conf` settings
 
 ```json
 {
-  "enabled": true,
-  "kafka": {
-    "bootstrap_servers": "broker.example:9092",
-    "topic": "metric-log"
-  },
-  "telemetry": {
-    "enabled": true
+  "server": {
+    "observability": {
+      "reporting": {
+        "enabled": true,
+        "file_log": {"path": "/var/log/metric_logs/dashboard.jsonl"},
+        "telemetry": {
+          "queue_capacity": 1024,
+          "deployment": {
+            "account_id": "cloud-account",
+            "resource_id": "library",
+            "region": "cn-beijing"
+          }
+        }
+      }
+    }
   }
 }
 ```
 
-To migrate from Nacos or an external reporting JSON file, move its `kafka` and
-`telemetry` sections into `ov.conf` and restart the kernel. Supply literal strings
-in `reporting`, including any Kafka credentials.
+Each line contains one JSON event. Point your log collector at the active file and
+its rotated copies. Optional rotation and permission settings are under
+`server.observability.reporting.file_log`. Restart OpenViking after updating the settings.
+
+On POSIX systems, new log directories, including missing intermediate directories,
+default to `0700`, and log files default to `0600`. File permissions are restricted
+at creation, including after rotation or another worker reopening the active file.
+Reopening an existing active log also restricts its permissions. The reporter does
+not change the process-wide umask; the deployment's umask can further restrict new
+directory permissions.
+
+The default permits the service user and appropriately privileged collectors to
+read events. For a collector running as a separate user, provision a dedicated log
+group and directory shared with the service, then explicitly set `directory_mode`
+to `"0750"` and `file_mode` to `"0640"`. Set the directory's setgid bit so newly
+rotated files inherit that group. Files only allow `0600` or `0640`; directories
+only allow `0700` or `0750`, preventing access by other local users. Existing parent
+directories are not chmod-ed automatically, to avoid changing shared directories.
+When upgrading, check existing directories and historical rotated files separately.
+On Windows, configure the deployment's ACLs to restrict access.
 
 ## Related Documentation
 

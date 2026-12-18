@@ -9,6 +9,8 @@ pub(super) struct LeaseEntry {
     /// The entry stays in the registry and keeps refreshing, but the original
     /// ownership_ref can no longer operate it.
     pub(super) pending_handoff: bool,
+    /// Explicit handoff revocation prevents adoption even when tokens remain live.
+    pub(super) abandoned: bool,
     lock_kinds: HashMap<String, PathLockKind>,
     last_active_at: Instant,
     /// Irreversible; retain the capability and references until cleanup finishes.
@@ -27,6 +29,7 @@ pub(super) enum InvalidationReason {
     TokenLost,
     ConfirmationDeadlineExceeded,
     ReleaseFailed,
+    Abandoned,
 }
 
 impl LeaseEntry {
@@ -110,6 +113,7 @@ impl OwnerRegistry {
                 lease,
                 ownership_ref,
                 pending_handoff: false,
+                abandoned: false,
                 lock_kinds,
                 last_active_at: Instant::now(),
                 invalidation: None,
@@ -322,10 +326,27 @@ impl OwnerState {
     }
 }
 
+/// Retain a bounded tombstone for leases cleaned up after invalidation.
+///
+/// The original caller can still hold the capability and release it after the
+/// background cleanup has removed its local entry. Retiring the capability lets
+/// that late release succeed without resurrecting authorization.
+#[derive(Debug)]
+struct RetiredLease {
+    ownership_ref: String,
+    at: Instant,
+}
+
+/// Keep late-release idempotence bounded in long-running processes.
+const RETIRED_LEASE_LIMIT: usize = 4096;
+const RETIRED_LEASE_RETENTION: Duration = Duration::from_secs(3600);
+
 #[derive(Debug, Default)]
 struct LeaseIndex {
     by_lease: HashMap<String, Arc<OwnerState>>,
+    account_by_lease: HashMap<String, String>,
     by_owner: HashMap<String, Weak<OwnerState>>,
+    retired: HashMap<String, RetiredLease>,
 }
 
 #[derive(Debug, Default)]
@@ -385,6 +406,11 @@ impl LeaseRegistry {
         index
             .by_owner
             .insert(owner.owner_id.clone(), Arc::downgrade(&owner));
+        if let Some(account_id) = FsContextView::current().account_id() {
+            index
+                .account_by_lease
+                .insert(lease_ref.clone(), account_id.to_string());
+        }
         index.by_lease.insert(lease_ref, owner);
         Ok(())
     }
@@ -402,7 +428,42 @@ impl LeaseRegistry {
             ));
         }
         index.by_lease.remove(lease_ref);
+        index.account_by_lease.remove(lease_ref);
         Ok(())
+    }
+
+    /// Remember an invalidated capability whose local entry was already cleaned up.
+    pub(super) fn retire(&self, lease_ref: &str, ownership_ref: &str) {
+        let now = Instant::now();
+        let mut index = self.lock();
+        index.retired.retain(|_, retired| {
+            now.saturating_duration_since(retired.at) < RETIRED_LEASE_RETENTION
+        });
+        if index.retired.len() >= RETIRED_LEASE_LIMIT {
+            if let Some(oldest) = index
+                .retired
+                .iter()
+                .min_by_key(|(_, retired)| retired.at)
+                .map(|(lease_ref, _)| lease_ref.clone())
+            {
+                index.retired.remove(&oldest);
+            }
+        }
+        index.retired.insert(
+            lease_ref.to_string(),
+            RetiredLease {
+                ownership_ref: ownership_ref.to_string(),
+                at: now,
+            },
+        );
+    }
+
+    /// Recognize a retired capability so repeated releases remain no-ops.
+    pub(super) fn retired_matches(&self, lease_ref: &str, ownership_ref: &str) -> bool {
+        self.lock()
+            .retired
+            .get(lease_ref)
+            .is_some_and(|retired| retired.ownership_ref == ownership_ref)
     }
 
     /// Atomically move one published lease reference to a fresh key.
@@ -418,6 +479,14 @@ impl LeaseRegistry {
     /// Count currently published leases under the short index lock.
     pub(super) fn active_count(&self) -> usize {
         self.lock().by_lease.len()
+    }
+
+    pub(super) fn active_account_count(&self, account_id: &str) -> usize {
+        self.lock()
+            .account_by_lease
+            .values()
+            .filter(|id| id.as_str() == account_id)
+            .count()
     }
 
     /// Remove owner index entries whose weak state no longer has a live lease.

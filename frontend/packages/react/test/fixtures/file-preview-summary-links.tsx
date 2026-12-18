@@ -3,6 +3,9 @@ import { useState } from 'react';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FilePreview } from '@openviking/react/components/file-preview';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
+import { initI18n } from '@openviking/react/i18n';
+
+void initI18n('en');
 
 const rootUri = 'viking://resources';
 const directory = `${rootUri}/docs`;

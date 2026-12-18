@@ -84,7 +84,10 @@ def test_account_connection_replaces_cluster_secrets_and_physical_names(account)
         pgvector={"dsn_env": "CLUSTER_DSN"},
         custom_params={"api_key": "test-custom-key", "data_collection_name": "custom-data"},
     )
-    assert resolve_effective_vectordb(cluster, None) == cluster
+    fallback = resolve_effective_vectordb(cluster, None)
+    assert fallback == cluster
+    assert fallback.pgvector is not cluster.pgvector
+    assert fallback.pgvector.model_fields_set == {"dsn_env"}
     resolved = resolve_effective_vectordb(cluster, AccountVectorDBConfig.model_validate(account))
     assert resolved.qdrant.api_key is None
     assert resolved.qdrant.data_collection_name is None
@@ -99,6 +102,7 @@ def test_account_connection_replaces_cluster_secrets_and_physical_names(account)
 async def test_qdrant_account_creation_reload_and_immutable_identity():
     cluster = OpenVikingConfig.from_dict(
         {
+            "vlm": {"provider": "openai", "model": "vlm", "api_key": "test-only"},
             "embedding": {
                 "dense": {
                     "provider": "openai",

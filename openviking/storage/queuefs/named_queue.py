@@ -14,6 +14,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Typ
 from openviking.observability.log_safety import short_hash
 from openviking.pyagfs import AGFSSyncClientProtocol, AsyncAGFSClient
 from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.queuefs.message_keys import encode_enqueue, validate_message_keys
 from openviking.storage.queuefs.process_result import ProcessOutcome, ProcessResult
 from openviking.storage.queuefs.queue_middleware import (
@@ -100,6 +101,13 @@ class NamedQueue:
         self._requeue_count = 0
         self._error_count = 0
         self._errors: List[QueueError] = []
+        self._account_status: Dict[str, QueueStatus] = {}
+
+    @staticmethod
+    def _account_id(data: Any) -> str | None:
+        from openviking.service.task.work_index import extract_queue_account_id
+
+        return extract_queue_account_id(data)
 
     async def _run_middleware(
         self,
@@ -112,7 +120,7 @@ class NamedQueue:
             call_next = partial(getattr(middleware, operation), call_next=call_next)
         return await call_next(ctx)
 
-    def set_dequeue_handler(self, handler: DequeueHandlerBase) -> None:
+    def set_dequeue_handler(self, handler: Optional[DequeueHandlerBase]) -> None:
         """Bind the consumer after its runtime dependencies are initialized."""
         self._dequeue_handler = handler
 
@@ -126,6 +134,12 @@ class NamedQueue:
             self._processed += 1
             if result.outcome in (ProcessOutcome.REQUEUED, ProcessOutcome.RETRY):
                 self._requeue_count += 1
+            account_id = self._account_id(data)
+            if account_id is not None:
+                status = self._account_status.setdefault(account_id, QueueStatus())
+                status.processed += 1
+                if result.outcome in (ProcessOutcome.REQUEUED, ProcessOutcome.RETRY):
+                    status.requeue_count += 1
 
     def _record_error(self, error_msg: str, data: Optional[Dict[str, Any]] = None) -> None:
         with self._lock:
@@ -139,9 +153,24 @@ class NamedQueue:
             )
             if len(self._errors) > self.MAX_ERRORS:
                 self._errors = self._errors[-self.MAX_ERRORS :]
+            account_id = self._account_id(data)
+            if account_id is not None:
+                status = self._account_status.setdefault(account_id, QueueStatus())
+                status.error_count += 1
+                status.errors.append(self._errors[-1])
+                status.errors = status.errors[-self.MAX_ERRORS :]
 
-    async def get_status(self) -> QueueStatus:
-        """Get queue status."""
+    async def get_status(self, account_id: str | None = None) -> QueueStatus:
+        """Read runtime status or account counters; QueueManager supplies account Work counts."""
+        if account_id is not None:
+            with self._lock:
+                status = self._account_status.get(account_id, QueueStatus())
+                return QueueStatus(
+                    processed=status.processed,
+                    requeue_count=status.requeue_count,
+                    error_count=status.error_count,
+                    errors=list(status.errors),
+                )
         backend_status = await self._read_backend_status()
         with self._lock:
             return QueueStatus(
@@ -160,6 +189,9 @@ class NamedQueue:
             self._requeue_count = 0
             self._error_count = 0
             self._errors = []
+            for status in self._account_status.values():
+                status.processed = status.requeue_count = status.error_count = 0
+                status.errors = []
 
     def has_dequeue_handler(self) -> bool:
         """Check if dequeue handler exists."""
@@ -191,13 +223,18 @@ class NamedQueue:
     async def _enqueue(self, ctx: EnqueueContext) -> str:
         data = json.dumps(ctx.payload) if isinstance(ctx.payload, dict) else ctx.payload
         payload = data.encode("utf-8")
-        if ctx.group_key is not None or ctx.serial_key is not None:
-            msg_id, frame = encode_enqueue(payload, ctx.group_key, ctx.serial_key)
-            await self._async_agfs.write(f"{self.path}/enqueue_ext", frame)
-        else:
-            msg_id = await self._async_agfs.write(f"{self.path}/enqueue", payload)
-        ctx.committed = True
-        return msg_id if isinstance(msg_id, str) else str(msg_id)
+
+        async def write_and_commit() -> str:
+            if ctx.group_key is not None or ctx.serial_key is not None:
+                msg_id, frame = encode_enqueue(payload, ctx.group_key, ctx.serial_key)
+                await self._async_agfs.write(f"{self.path}/enqueue_ext", frame)
+            else:
+                msg_id = await self._async_agfs.write(f"{self.path}/enqueue", payload)
+            ctx.committed = True
+            return msg_id if isinstance(msg_id, str) else str(msg_id)
+
+        # Publish the write result to middleware before propagating cancellation.
+        return await run_to_completion(write_and_commit)
 
     async def ack(self, msg_id: str, message: Optional[Dict[str, Any]] = None) -> None:
         """Acknowledge successful processing of a message (deletes it from persistent storage).
@@ -312,17 +349,40 @@ class NamedQueue:
         try:
             result = self._validate_result(await self._run_middleware("process", ctx, process))
         except asyncio.CancelledError:
-            self._publish_duration(data, process_started, "exception")
+            self._publish_duration(data, process_started, "exception", error_code="CANCELLED")
             raise
         except Exception as exc:
             self._record_error(str(exc), data)
-            self._publish_duration(data, process_started, "exception")
+            from openviking.server.error_mapping import map_exception
+
+            mapped = map_exception(exc)
+            self._publish_duration(
+                data,
+                process_started,
+                "exception",
+                error_code=mapped.code if mapped is not None and mapped.code else "UNKNOWN",
+            )
             raise
         self._record_result(result, data)
-        self._publish_duration(data, process_started, result.outcome.value)
+        error_code: Optional[str] = None
+        if result.outcome is ProcessOutcome.FAILED:
+            if result.errors:
+                from openviking.service.task.domain import resolve_work_errors_code
+
+                error_code = resolve_work_errors_code(result.errors, default="UNKNOWN")
+            else:
+                error_code = "UNKNOWN"
+        self._publish_duration(data, process_started, result.outcome.value, error_code=error_code)
         return result
 
-    def _publish_duration(self, data: Dict[str, Any], process_started: float, outcome: str) -> None:
+    def _publish_duration(
+        self,
+        data: Dict[str, Any],
+        process_started: float,
+        outcome: str,
+        *,
+        error_code: Optional[str] = None,
+    ) -> None:
         """Publish best-effort processing and end-to-end timings for one delivery."""
         from openviking.observability.events import try_publish_event
 
@@ -331,6 +391,8 @@ class NamedQueue:
             "outcome": str(outcome),
             "process_duration_seconds": max(0.0, time.perf_counter() - process_started),
         }
+        if error_code is not None:
+            payload["error_code"] = str(error_code)
         enqueued_at = self._extract_enqueued_at(data)
         if enqueued_at is not None:
             end_to_end = time.time() - enqueued_at

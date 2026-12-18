@@ -28,6 +28,8 @@ export interface FileBrowserAclOptions {
   administratorUserId?: string;
   /** 能添加的主体类型，默认两种皆可。Types available for new grants; defaults to both. */
   supportedPrincipalTypes?: readonly ('user' | 'group')[];
+  /** 指定只对可编辑或管理成员开放 Wiki 看板的资源。Requires write or manage access to view the Wiki dashboard for matching URIs. */
+  wikiDashboardRequiresWrite?: (uri: string) => boolean;
   /**
    * 自身有效权限；默认先读 fs/stat.access，缺失时仅探测管理权限。
    * Own effective level. Defaults to fs/stat.access, then a manage-only ACL probe.
@@ -66,6 +68,7 @@ export interface FileBrowserAclLabels {
   allUsers?: string;
   administrator?: string;
   administratorDescription?: string;
+  systemDefaultUser?: string;
   administratorBadge?: string;
   currentUserBadge?: string;
   direct?: string;
@@ -80,10 +83,12 @@ export interface FileBrowserAclLabels {
   loading?: string;
   saving?: string;
   saved?: string;
+  permissionChanged?: string;
   loadFailed?: string;
   saveFailed?: string;
   principalsFailed?: string;
   empty?: string;
+  emptyGroups?: string;
   noMatches?: string;
   restricted?: string;
   restore?: string;

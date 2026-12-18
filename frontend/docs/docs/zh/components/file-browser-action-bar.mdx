@@ -49,17 +49,18 @@ import '@openviking/react/components/file-browser-action-bar/style.css';
 
 ### FileBrowserActionBar
 
-| 参数                     | 说明                                                                                                            | 类型                                                                    | 默认值                   |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------ |
-| agentConnect             | 显示「连接 Agent」，点击后在右侧抽屉中展示 [AgentConnect](./agent-connect)，参数透传，`locale` 省略时跟随操作栏 | `AgentConnectProps`                                                     | -                        |
-| agentConnectOpen         | 传入 `agentConnect` 后可控制内置接入抽屉；省略时由操作栏管理开关                                                | `boolean`                                                               | -                        |
-| onAgentConnectOpenChange | 用户请求打开或关闭时触发，关闭按钮、遮罩和 Escape 均支持；宿主直接改属性时不触发                                | `(open: boolean) => void`                                               | -                        |
-| onConnectAgent           | 点击「连接 Agent」时触发；未传 `agentConnect` 时，传入它即显示该操作，点击后的流程由宿主处理                    | `() => void`                                                            | -                        |
-| onImportResources        | 传入后显示「导入资源」，点击时触发                                                                              | `() => void`                                                            | -                        |
-| renderImportResources    | 传入后显示「导入资源」，`trigger` 是默认按钮（已绑定 `onImportResources`），可包裹或替换，返回 `null` 时隐藏    | `(trigger: ReactElement<ComponentPropsWithRef<'button'>>) => ReactNode` | -                        |
-| labels                   | 覆盖界面文案                                                                                                    | `FileBrowserActionBarLabels`                                            | -                        |
-| locale                   | 界面语言，规则见[国际化](../guide/i18n)                                                                         | `'zh-CN' \| 'en-US'`                                                    | 继承上级，默认 `'en-US'` |
-| className、style         | 外观与布局，其余 HTML 属性透传到根元素                                                                          | HTML 属性                                                               | -                        |
+| 参数                     | 说明                                                                                                             | 类型                                                                    | 默认值                     |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------- |
+| agentConnect             | 显示「连接 Agent」，点击后在右侧抽屉中展示 [AgentConnect](./agent-connect)。AgentConnect 的语言跟随 `initI18n`。 | `AgentConnectProps`                                                     | -                          |
+| agentConnectOpen         | 传入 `agentConnect` 后可控制内置接入抽屉；省略时由操作栏管理开关                                                 | `boolean`                                                               | -                          |
+| onAgentConnectOpenChange | 用户请求打开或关闭时触发，关闭按钮、遮罩和 Escape 均支持；宿主直接改属性时不触发                                 | `(open: boolean) => void`                                               | -                          |
+| onConnectAgent           | 点击「连接 Agent」时触发；未传 `agentConnect` 时，传入它即显示该操作，点击后的流程由宿主处理                     | `() => void`                                                            | -                          |
+| onConnectAgentIntent     | 鼠标移入或键盘聚焦「连接 Agent」时触发，可用于预取。                                                             | `() => void`                                                            | -                          |
+| onImportResources        | 传入后显示「导入资源」，点击时触发                                                                               | `() => void`                                                            | -                          |
+| renderImportResources    | 传入后显示「导入资源」，`trigger` 是默认按钮（已绑定 `onImportResources`），可包裹或替换，返回 `null` 时隐藏     | `(trigger: ReactElement<ComponentPropsWithRef<'button'>>) => ReactNode` | -                          |
+| labels                   | 覆盖界面文案                                                                                                     | `FileBrowserActionBarLabels`                                            | -                          |
+| locale                   | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                          | `'zh-CN' \| 'en-US'`                                                    | 继承上级，缺省跟随 i18next |
+| className、style         | 外观与布局，其余 HTML 属性透传到根元素                                                                           | HTML 属性                                                               | -                          |
 
 ### FileBrowserActionBarLabels
 

@@ -31,10 +31,11 @@ The tool list comes straight from the MCP tools your OpenViking server provides,
 | Purpose | Tools | What the model uses them for |
 | --- | --- | --- |
 | Search | `find`, `search`, `grep`, `glob` | Semantic search over memory and resources; exact lookups by regular expression or file name. |
+| Conversation history | `session_history` | Looking up exact details of this conversation that a summary replaced; see [Finding what was cut](05-long-conversations.md#finding-what-was-cut). |
 | Browse and read | `list`, `tree`, `read` | Expanding a recalled entry to its original text by URI; browsing memory and skill directories. |
 | Write | `remember`, `write`, `edit` | Storing a long-term memory; writing or editing memory files. |
 | Import | `add_resource`, `add_skill` | Importing a web page or repository by URL, importing a chat attachment, creating a skill from text, all without a shell on the client. |
-| Delete and permissions | `forget`, `set_acl` and others | Deleting memory permanently; changing access to shared resources. |
+| Files | `rm`, `mv` | Deleting, moving or renaming memories and resources. |
 
 Which of these a new profile selects is under [Choose tools](#choose-tools). An experimental profile setting, **Agent-managed context windows**, gives the model two more tools for starting a fresh context window; see [Experimental: agent-managed context windows](05-long-conversations.md#experimental-agent-managed-context-windows).
 
@@ -69,7 +70,7 @@ To hide the notices, turn off **Show tool calls**. Like other profile changes, t
 
 > **Warning**: Selected tools run without the client's permission prompts, including tools that write or delete data; a tool-call notice reports a call after it ran and is not an approval step. If users need to approve each call, connect the OpenViking plugin or MCP server instead (see [Gateway or plugin?](../guides/15-gateway.md#gateway-or-plugin)). The model can never do more than the user's own OpenViking permissions allow.
 
-Tools that change data, `forget` and `set_acl` included, are selected by default; make sure that is acceptable, or uncheck them. For profiles used by chat apps, uncheck at least `forget` and `set_acl`.
+Tools that change data, `rm` and `mv` included, are selected by default; make sure that is acceptable, or uncheck them. For profiles used by chat apps, uncheck at least `rm` and `mv`.
 
 What admins control:
 
@@ -82,7 +83,7 @@ What admins control:
 
 ## Choose tools {#choose-tools}
 
-The **Tools** list in a [context profile](08-context-profiles.md#context-profiles)'s **OpenViking tools** section decides which OpenViking tools the model gets. New context profiles have **OpenViking tools** on, including those made with **Create with recommended settings**, and every tool is selected, including the ones that change data, such as `remember`, `write`, `edit`, `add_resource`, `forget` and `set_acl`.
+The **Tools** list in a [context profile](08-context-profiles.md#context-profiles)'s **OpenViking tools** section decides which OpenViking tools the model gets. New context profiles have **OpenViking tools** on, including those made with **Create with recommended settings**, and every tool is selected, including the ones that change data, such as `remember`, `write`, `edit`, `add_resource`, `rm` and `mv`.
 
 Uncheck the tools the model should not use. Before you leave any tool that changes data selected, read the warning in [Risks and controls](#risks-and-controls).
 
@@ -92,6 +93,7 @@ Things to know about the list:
 
 - **Where it comes from**: the **Tools** list comes from your OpenViking service, and Studio describes what each tool does. When OpenViking annotates a tool, Studio also shows a **Read only** or **Modifies data** badge next to it.
 - **Tools added later**: tools that OpenViking adds later are available by default; ongoing conversations keep the tool list they started with. Existing context profiles keep their selection. An account without a saved `default` profile uses the deployment's `default_profile`, which selects every tool unless it sets `disabled_tools`.
+- **Legacy deletion permissions**. If `disabled_tools` includes `forget`, the gateway disables both `rm` and `mv` after an upgrade because moving a file can overwrite its destination. Studio lets you enable them independently.
 - **The list is empty for root**: OpenViking does not accept root API keys for its tools, so for root the gateway reads the list with the OpenViking key behind a [gateway key](09-gateway-keys.md#gateway-keys) issued in the current account. Until the account has a gateway key, the list can be empty and Studio shows **Issue a gateway key to load the tool list.** Issue a key first, or edit the profile signed in as a user or account admin. A profile saved before then keeps the default selection.
 - **`download` needs a shell**: `download` returns a one-time `curl` command, so the client needs a shell tool, and the link must be reachable from the client. See [With a client shell tool](#import-with-a-shell-tool) for which names count and where the link points.
 
@@ -106,6 +108,8 @@ OpenViking tools work with all three model APIs, streaming and non-streaming, as
 | Anthropic Messages | Send the full `messages` history with thinking and signature blocks intact. Token-count requests carry the same tool definitions but run no tools. |
 
 When the model calls OpenViking tools and client tools in the same reply, the gateway handles the OpenViking calls, and the client runs its own tools and returns their results as usual. Responses supports client function and custom tools; Anthropic Messages supports client tool_use calls.
+
+Some clients give the model one tool that runs code and offer their other tools inside that code, as Codex does with `exec` and its `tools` object. OpenViking tools exist only in the gateway, so code that calls `tools.openviking_search(...)` would fail at the client. The gateway does not pass such a call on: it tells the model to call the OpenViking tool directly and asks again. It does this once per request, and only when every client call in the reply reaches for an OpenViking tool this way; otherwise the calls go to the client as written.
 
 Responses requests that rely on state stored at the provider (`previous_response_id`, `conversation`, `background`), or that do not set `store: false`, are forwarded as they are: they get neither recalled memory nor OpenViking tools. Later lookups of those responses still go to the upstream that created them.
 
@@ -145,7 +149,7 @@ A false match also lasts for the whole conversation; start a new one.
 
 ## Import files and skills {#import-files-and-skills}
 
-The model can import material when your OpenViking service provides the import tools (`add_resource`, `add_skill`) and the profile has them checked. Importing by URL needs nothing more. Importing a local file needs either a client shell tool or an attachment on the user message. Uploads are limited by `max_body_bytes`, the gateway's request size limit (32 MiB by default; see [Side effects](05-long-conversations.md#side-effects)).
+The model can import material when your OpenViking service provides the import tools (`add_resource`, `add_skill`) and the profile has them checked. Importing by URL needs nothing more. Importing a local file needs either a client shell tool or an attachment on the user message. Uploads are limited by `max_body_bytes`, the gateway's request size limit (256 MiB by default; see [Side effects](05-long-conversations.md#side-effects)).
 
 ### With a client shell tool {#import-with-a-shell-tool}
 

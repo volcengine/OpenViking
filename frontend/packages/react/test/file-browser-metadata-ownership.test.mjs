@@ -81,6 +81,7 @@ test('background Compile ownership leaves long manual drafts on the ordinary sav
   try {
     assert.equal(f.tab.source.truncated, true);
     const draft = f.tab.editing;
+    assert.equal(await draft.loadContent(), content);
     await act(async () =>
       registry.resolve(
         await ok({
@@ -90,9 +91,10 @@ test('background Compile ownership leaves long manual drafts on the ordinary sav
     );
     await settle();
     assert.equal(f.tab.editing, draft);
-    await f.tab.editing.save(content);
+    const updated = `${content}Updated manually.\n`;
+    await f.tab.editing.save(updated);
     const write = f.fetch.calls.find((call) => call.path.endsWith('/write'));
-    assert.deepEqual(write.body, { uri, content, mode: 'replace' });
+    assert.deepEqual(write.body, { uri, content: updated, mode: 'replace' });
   } finally {
     await f.view.unmount();
   }
@@ -104,6 +106,7 @@ test('a known Wiki keeps the truncation hint when its full read fails', async ()
   const f = await metadataFixture({
     uri,
     content,
+    kinds: [],
     taggedTarget: uri,
     fullRead: full.promise,
   });

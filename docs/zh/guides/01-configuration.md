@@ -15,7 +15,11 @@ openviking-server init
 openviking-server doctor
 ```
 
-`openviking-server init` 会分别引导你填写 Embedding 和 VLM 的配置。对于 `OpenAI`、`Volcengine`、`Kimi`、`GLM` 这类 API 型 VLM，按提示填写对应的 VLM API Key；如果要使用 Codex 作为 VLM，请选择 `OpenAI Codex`，向导会自动帮你处理已有 Codex 鉴权的导入，或直接引导你完成登录。
+向导配置 Embedding 和 VLM。API 型 Provider 需要填写凭证；`OpenAI Codex` 支持导入已有鉴权或登录。
+
+`enable_default_resources` 默认为 `true`，补齐缺省的本地 Embedding/VectorDB，并预置默认 Account 目录。`false` 关闭这些默认行为，显式 Cluster 资源仍生效。系统文件按 `reconcile_system_assets_on_startup` 同步。
+
+`dev` 和 `trusted` 要求 Cluster VLM、Embedding、VectorDB 配置完整合法。关闭默认资源后，`api_key` 可在没有 Cluster 资源时启动，由 ROOT 在 [Account 创建配置](../api/08-admin.md#account-configuration-接口参考)中提供资源。`api_key` 和 `trusted` 仅在 Cluster 资源合法时自动创建默认 Account 记录。
 
 ## 快速开始
 
@@ -384,7 +388,7 @@ OpenAI 已于 2026 年 8 月 31 日[停止在 ChatGPT 登录的 Codex 中提供 
 | `encoding_format` | str | （仅 OpenAI / Azure）Embedding 值的传输格式：`"float"` 或 `"base64"`。留空时使用 OpenAI Python SDK 默认值；当上游网关无法正确处理 base64 embedding payload 时，可设置为 `"float"`。 |
 | `extra_body` | object | （仅 OpenAI / Azure）合并进每次 embedding 请求体的额外 JSON 字段。适用于接受厂商专有字段的 OpenAI 兼容网关，例如 OpenRouter 的 provider 路由 `{"provider": {"sort": "latency"}}`。发生冲突时，显式设置的 `query_param`/`document_param` 键优先。 |
 
-`embedding.max_retries` 仅对瞬时错误生效，例如 `429`、`5xx`、超时和连接错误；`400`、`401`、`403`、`AccountOverdue` 这类永久错误不会自动重试。退避策略为指数退避，初始延迟 `0.5s`，上限 `8s`，并带随机抖动。
+`embedding.max_retries` 仅对瞬时错误生效，例如 `429`、`5xx`、超时和连接错误；`400`、`401`、`403`、`AccountOverdue` 这类永久错误不会自动重试。`429` 限流错误采用专用指数退避，从 `5s` 起步、封顶 `120s`，并带随机抖动；其他瞬时错误的退避从 `0.5s` 起步、封顶 `8s`，并带随机抖动。
 
 #### Embedding 熔断（Circuit Breaker）
 
@@ -517,6 +521,9 @@ Hybrid 是否支持图片取决于 dense 通道。图文完整输入进入 dense
 ```
 
 **vikingdb provider 配置示例:**
+
+使用临时 VikingDB 凭证时，还需设置 `session_token`。BytePlus 的端点与已验证的模型配置见
+[BytePlus VikingDB 配置指南](28-byteplus-vikingdb.md)。
 
 ```json
 {
@@ -825,7 +832,7 @@ provider，并设置 `storage.vectordb.sparse_weight > 0`。自托管模型的�
 
 `vlm` 及单独配置的 `query_planner` 默认不指定温度；省略 `temperature` 或设置 `"temperature": null` 均使用服务端默认采样设置，适用于固定模型和自动路由模型。同一配置下的所有凭据共享此设置，VikingBot 的独立配置和调用接口也默认不指定温度。现有显式数字配置保留各后端原有处理逻辑；如需延续原 VLM 默认温度，可显式设置 `"temperature": 0.0`（需模型支持）。从原默认值改为服务端默认值后，输出随机性可能变化；具体接口需支持省略温度参数。思考模式及其支持的参数仍由具体模型决定。
 
-`vlm.max_retries` 仅对瞬时错误生效，例如 `429`、`5xx`、超时和连接错误；认证、鉴权、欠费等永久错误不会自动重试。退避策略为指数退避，初始延迟 `0.5s`，上限 `8s`，并带随机抖动。
+`vlm.max_retries` 仅对瞬时错误生效，例如 `429`、`5xx`、超时和连接错误；认证、鉴权、欠费等永久错误不会自动重试。`429` 限流错误采用专用指数退避，从 `5s` 起步、封顶 `120s`，并带随机抖动；其他瞬时错误的退避从 `0.5s` 起步、封顶 `8s`，并带随机抖动。
 
 **可用模型**
 
@@ -980,6 +987,7 @@ VLM 的 `model` 填写对应的方舟模型 endpoint ID。`video_fps` 仅用于�
 {
   "bot": {
     "compile": {
+      "worker_concurrency": 3,
       "map_concurrency": 8,
       "shuffle_concurrency": 4,
       "shuffle_batch_size": 4,
@@ -991,12 +999,13 @@ VLM 的 `model` 填写对应的方舟模型 endpoint ID。`video_fps` 仅用于�
 
 | 字段 | 默认值 | 说明 |
 |------|--------|------|
-| `map_concurrency` | 继承 `vlm.max_concurrent` | Map 提取工作并发数 |
-| `shuffle_concurrency` | 继承 `vlm.max_concurrent` | Shuffle 路由工作及 embedding 批次并发数 |
+| `worker_concurrency` | `3` | 单个 Compile 任务的并发工作数，与 `vlm.max_concurrent` 独立 |
+| `map_concurrency` | 继承 `worker_concurrency` | Map 提取工作并发数 |
+| `shuffle_concurrency` | 继承 `worker_concurrency` | Shuffle 路由工作及 embedding 批次并发数 |
 | `shuffle_batch_size` | `4` | 每次 Shuffle 路由请求的主记录数上限；与并发数、字符软预算独立 |
-| `reduce_concurrency` | 继承 `vlm.max_concurrent` | Reduce 工作并发数；同路径候选的最终 merge 复用此值 |
+| `reduce_concurrency` | 继承 `worker_concurrency` | Reduce 工作并发数；同路径候选的最终 merge 复用此值 |
 
-三个并发配置项必须为正整数；省略或设为 `null` 时继承默认值。`shuffle_batch_size` 必须为正整数，省略时为 `4`，不接受 `null`。路由逐条保存合法结果，仅失败记录重新组批重试，最后一次降为单条；每条记录最多尝试三轮。修改后需重启 VikingBot 服务。一个 VikingBot 服务内的所有 Compile 任务仍共享 `vlm.max_concurrent` 限制的模型请求容量，因此提高阶段并发不会突破这一总上限。Embedding 请求另受 embedding 服务的并发限制。恢复任务默认使用相同的 reduce 配置，显式 `--concurrency` 可覆盖恢复并发数。
+并发配置项必须为正整数；阶段配置省略或设为 `null` 时继承 `worker_concurrency`。`shuffle_batch_size` 必须为正整数，省略时为 `4`，不接受 `null`。路由逐条保存合法结果，仅失败记录重新组批重试，最后一次降为单条；每条记录最多尝试三轮。修改后需重启 VikingBot 服务。一个 VikingBot 服务内的所有 Compile 任务仍共享 `vlm.max_concurrent` 限制的模型请求容量，单任务并发与多任务叠加都不会突破这一总上限。Embedding 请求另受 embedding 服务的并发限制。恢复任务默认使用相同的 reduce 配置，显式 `--concurrency` 可覆盖恢复并发数。
 
 Compile 继承模型的 thinking 和 reasoning 配置。模型请求使用有效模型超时配置（`bot.agents.timeout` 或继承的 `vlm.timeout`）。
 
@@ -1123,7 +1132,7 @@ python -c "from tree_sitter_language_pack import download_all; download_all()"
 
 ### pdf
 
-PDF 解析配置。支持三种策略：`local`（本地 pdfplumber）、`mineru`（远程 MinerU API）、`auto`（先本地、失败回退 MinerU）。
+PDF 解析配置。`local` 只在本地解析，`mineru` 要求远程解析成功，`auto` 会先把 PDF 发给已配置的 MinerU，远程失败时回退到本地解析。未配置端点时，`auto` 直接在本地解析。
 
 ```json
 {
@@ -1144,10 +1153,11 @@ PDF 解析配置。支持三种策略：`local`（本地 pdfplumber）、`mineru
 |------|------|------|
 | `strategy` | str | 解析策略：`local` / `mineru` / `auto`（默认 `auto`） |
 | `mineru_endpoint` | str | MinerU API **base URL**（如 `http://127.0.0.1:8000`） |
-| `mineru_timeout` | float | 请求超时秒数（默认 `300.0`） |
-| `mineru_bodys` | dict | MinerU API multipart form 参数 |
+| `mineru_timeout` | float | 请求和托管版结果轮询的超时秒数（默认 `300.0`） |
+| `mineru_bodys` | dict | 额外的 MinerU 请求参数（自托管版表单或托管版 JSON） |
+| `mineru_token` | str | MinerU 官方托管版 v4 API 的 Bearer token |
 
-**MinerU 协议**：同步调用 `POST {mineru_endpoint}/file_parse`，multipart 文件字段为 `files`，form 参数由 `mineru_bodys` 透传。
+使用自托管 MinerU 时，填写服务地址，OpenViking 通过 `/file_parse` 上传 PDF。使用官方托管版时，将 `mineru_endpoint` 设为 `https://mineru.net/api/v4` 并填写 `mineru_token`，OpenViking 会通过 v4 接口上传文件和获取结果。
 
 ### 外部解析 API（`parser_api`） {#parser-api}
 
@@ -1180,8 +1190,12 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 上传、提交、轮询、目录导入（包括嵌套 ZIP）和任务恢复都使用任务所属 Account。队列消息仅保存 owner
 和远端 file/response ID，不保存解析 Key。执行中的一次解析调用使用已取得的 Key，
 下一次调用或恢复读取最新 Key。轮换必须保持同一远端身份，并确保新 Key 能访问已有
-远端 ID；权限错误直接失败，不重新提交或尝试其他凭证。结果 ZIP URL 的下载不附带
-解析服务的 Authorization 头。
+远端 ID；权限错误直接失败，不重新提交或尝试其他凭证。
+
+上传、提交和轮询使用 `Authorization: Bearer <解析服务 key>` 鉴权。部署设置了
+`OV_RESOURCE_ID` 时，这些请求还会通过 `X-OpenViking-Resource-Id` 发送知识库 ID；
+环境变量为空时省略该头。
+重定向后的请求也会携带资源 ID。结果 ZIP 下载不携带这两个头。
 
 内置文件配置源通过 AGFS 持久化 Account 配置，开启 `encryption.enabled=true`
 时沿用现有文件加密；该开关默认关闭。本次改动不会加密宿主机上的 `ov.conf`，
@@ -1222,77 +1236,6 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 }
 ```
 
-**Jev (TypeSafe System One) 提供方:**
-
-```json
-{
-  "rerank": {
-    "provider": "jev",
-    "api_key": "your-typesafe-api-key",
-    "model": "jev-latest",
-    "mode": "noul",
-    "candidates_visible": false,
-    "timeout": 120,
-    "log_payloads": false,
-    "threshold": 0.1
-  }
-}
-```
-
-通过 Vercel AI Gateway 使用 Jev 时，把 `api_base` 指向 Vercel 的
-[TypeSafe 兼容端点](https://vercel.com/docs/ai-gateway/sdks-and-apis/typesafe)，
-`model` 使用 Vercel 模型 ID。请求和响应格式与 TypeSafe 直连完全相同，适配器
-不做任何区分：
-
-```json
-{
-  "rerank": {
-    "provider": "jev",
-    "api_key": "your-vercel-ai-gateway-api-key",
-    "api_base": "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-    "model": "typesafe-ai/jev",
-    "threshold": 0.1
-  }
-}
-```
-
-走 Vercel 时注意：
-
-- `api_key` 用 `vercel ai-gateway api-keys create` 生成的长期 AI Gateway API
-  key，不要用 `vercel env pull` 拉取的 OIDC token，后者 12 小时过期。
-- Vercel 团队须先在 AI Gateway 页面绑定信用卡，否则请求返回 403
-  `customer_verification_required`。
-- `api_base` 必须带 `/typesafe` 后缀；`https://ai-gateway.vercel.sh/v1` 是
-  Vercel 自有的 evaluate 协议，适配器不支持。
-
-Jev 适配器支持两种评分模式：
-
-- `noul`（默认）：为每篇文档提出独立的相关性问题，返回的 yes 概率作为分数。
-  所有问题放在一次 HTTP 请求中，各文档分数不要求总和为 1。
-- `choice`：用一个问题横向比较所有候选文档，以 `candidate_{index}` 对应输入
-  下标，并按原文档顺序读取 `probabilities` 作为分数。
-
-Noul 的候选可见性由 `rerank.candidates_visible` 控制：
-
-- `false`（默认，仅限 Noul）：共享 `state` 只保留 query，每个问题通过
-  `instructions.candidate_document` 携带自己的文档；该问题及共享 state
-  不包含其他候选。所有问题仍在一次 HTTP 请求中发送，分数保持原文档顺序。
-- `true`：query 和所有候选文档都放在共享 `state` 中。
-  Noul 独立评分不代表候选互相不可见。
-
-Noul 现在省略 `candidates_visible` 即默认隔离。要保留共享候选上下文，需显式
-设置 `"candidates_visible": true`。
-
-Choice 不受这个 Noul 专用开关影响，始终将全部候选放入共享 `state` 进行比较。
-配置 `"mode": "choice"` 时，省略 `candidates_visible`、设置为 `false` 或 `true`，
-请求结构和评分行为均相同。
-
-通过 `rerank.mode` 选择模式；未配置或配置为 `null` 时默认使用 `noul`。Choice
-返回候选池内总和为 1 的相对概率，不是绝对相关概率，不适合使用绝对分数阈值。
-启用 Choice 时建议同时设置 `"threshold": 0`。MCP `find` 和 `search` 的
-`min_score` 会覆盖该配置，因此通过 MCP 使用 Choice 时还需要显式传入
-`min_score=0`。
-
 **参数**
 
 | 参数 | 类型 | 说明 |
@@ -1302,7 +1245,8 @@ Choice 不受这个 Noul 专用开关影响，始终将全部候选放入共享 
 | `sk` | str | VikingDB Secret Key（仅 `vikingdb` 提供方使用） |
 | `model_name` | str | 模型名称（仅 `vikingdb` 提供方使用，默认：`doubao-seed-rerank`） |
 | `api_key` | str | API Key（用于 `openai`、`cohere` 或 `jev` 提供方） |
-| `api_base` | str | 完整接口地址（用于 `openai` 或 `jev`；Jev 默认为 `https://api.typesafe.ai/v1/systemone`，Vercel 使用 `https://ai-gateway.vercel.sh/typesafe/v1/systemone`；自定义 Jev URL 会原样使用） |
+| `api_base` | str | 接口基础地址（用于 `openai` 或 `jev`；Jev 默认为 `https://api.typesafe.ai`，缺少 `/v1/systemone` 时自动追加；Vercel 使用 `https://ai-gateway.vercel.sh/typesafe/v1/systemone`） |
+| `api_url` | str 或 `null` | 仅用于 Jev：完整请求地址，原样使用并优先于 `api_base`；未配置或 `null` 时保留 `api_base` 行为 |
 | `model` | str | 模型名称（用于 OpenAI 兼容、LiteLLM 或 `jev` 提供方） |
 | `mode` | `"noul"`、`"choice"` 或 `null` | Jev Rerank 模式；省略或 `null` 时使用 `"noul"` |
 | `candidates_visible` | bool | 仅用于 Jev Noul；默认 `false`，每个候选隔离到自己的问题中。显式 `true` 可共享候选上下文；Choice 忽略此选项。 |
@@ -1317,7 +1261,7 @@ Choice 不受这个 Noul 专用开关影响，始终将全部候选放入共享 
 - `cohere`: Cohere Rerank API
 - `openai`: OpenAI 兼容的 Rerank 接口
 - `litellm`: LiteLLM Rerank 接口
-- `jev`: Jev (TypeSafe System One) 结构化判定接口，支持 Choice 横向比较和 Noul 独立评分
+- `jev`: Jev (TypeSafe System One) 结构化判定接口（端点与模式说明见[服务端配置](../configuration/01-server.md#rerank)）
 
 如果未配置 Rerank，搜索仅使用向量相似度。
 
@@ -1365,8 +1309,18 @@ Grep 引擎配置，用于内容模式搜索。这些设置为服务端配置，
 
 | 参数 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
-| `engine` | str | 搜索引擎模式：`"auto"` 在可用时使用 VikingDB BM25 召回，不可用时回退到本地文件系统搜索；`"fs"` 强制仅使用本地文件系统搜索。 | `"auto"` |
-| `switch_to_remote_threshold` | int | 切换到 VikingDB BM25 召回的 L2 记录数阈值。当搜索范围内的 L2 文件数达到此阈值时，使用 VikingDB BM25 进行第一阶段召回；否则使用本地文件系统搜索。设为 `0` 表示始终使用 VikingDB BM25。必须 ≥ 0。 | `10000` |
+| `engine` | str | `"fs"` 使用文件系统搜索；`"auto"` 在范围内记录数达到阈值且全文检索可用时使用全文候选；`"fulltext"` 跳过数量判断，优先尝试可用的全文检索。`"auto"` 和 `"fulltext"` 在全文能力不可用或召回失败时回退文件系统搜索。 | `"auto"` |
+| `switch_to_remote_threshold` | int | `"auto"` 模式的记录数阈值，统计当前账户、搜索 URI 及其子树范围内的记录，不限定 L2。计数大于等于阈值时选择可用的全文检索。设为 `0` 跳过计数，必须 ≥ 0；在 `"fs"` 和 `"fulltext"` 模式下不生效。 | `10000` |
+
+希望小范围搜索也尝试全文检索时，可以配置：
+
+```json
+{"grep": {"engine": "fulltext"}}
+```
+
+Session 搜索、需要内容投影或受委托数据访问范围约束的请求仍走文件系统。全文检索只提供候选文件，grep 最终仍对文件原文执行正则匹配。
+
+自定义 `CollectionAdapter` 可以通过 `supports_fulltext_grep = True` 启用此路径。需要在写入时存储 `content` 的 Adapter 可以设置 `USE_CONTENT_FIELD = True`；内容存储与全文读取能力相互独立。可选的 `fulltext_available()` 钩子返回 `True` 或 `False` 表示实际服务是否就绪；默认返回 `None`，沿用现有集合元数据检查和缓存。`fulltext_candidate_limit` 限制当前账户 Adapter 的候选召回数量，默认值为 `100000`；候选数达到实际预算时，grep 结果会包含 `candidate_limit_reached`。已有的 `prepare_content_for_write()` 钩子在写入向量库边界准备内容，grep 仍对文件原文匹配。
 
 对于 VikingDB / Volcengine FullText grep，OpenViking 会写入 `content` text 字段用于 BM25 召回。源上下文中保留完整内容，仅在最终写入向量库 adapter payload 时将该字段截断到 **1 MB**，以满足后端 payload 限制。SQL 后端（`opengauss`、`pgvector`）也存储 `content`，其中 pgvector 的 grep 使用文件系统回退；`local`、`cuvs`、`http` 不写入该字段。
 
@@ -1405,7 +1359,8 @@ Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，
 | `agfs` | object | RAGFS（Rust 实现的 AGFS）配置 | {} |
 | `vectordb` | object | 向量库存储配置 | {} |
 | `task_store` | object | 持久化 Task/Work 后端配置 | `{"provider":"file"}` |
-| `watch_store` | object | Watch 存储：`file`（单节点）、`mysql` 或 `postgres`（多节点共享） | `{"provider":"file"}` |
+| `watch_store` | object | Watch 存储：`file`（单进程）、`sqlite`（同机）或 `mysql` / `postgres`（多节点共享） | `{"provider":"file"}` |
+| `compile_store` | object | Compile 配置和运行历史的存储后端 | `{"provider":"file"}` |
 
 
 ```json
@@ -1428,7 +1383,7 @@ Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，
 Task 记录默认使用本地 FileStore。需要多个 OpenViking 进程共享
 Task/Work 状态时，先在 MySQL 中执行
 `openviking/service/sql/task_store_init.sql`，再按顺序执行
-`openviking/service/sql/changes/` 下的变更脚本，配置稳定的顶层
+`openviking/service/sql/changes/` 下适用于 MySQL 的变更脚本，配置稳定的顶层
 `service_name` 后选择关系型后端：
 
 ```json
@@ -1504,7 +1459,71 @@ Task/Work/Event 更新使用 READ COMMITTED 事务，先锁 Task 行，再修改
 共享任务的进程应使用稳定且相同的 `service_name`。切换 provider 不会自动迁移
 已有任务；生产部署切换前需安排数据迁移。
 
+Task 表结构变更通过 `openviking/service/sql/changes/` 下的独立文件维护，
+已发布的 init 文件保持不变。运维根据后端和当前表结构选择增量脚本，在升级前执行。
+自定义表名前缀需替换脚本中的 `ov_tasks`。SQLite 在启动时自动建表。
+
+#### Compile store
+
+在 `ov.conf` 中设置 `storage.compile_store`。这项配置只影响已保存的 Compile
+配置和运行历史；Task/Work 存储独立配置。
+
+File 后端沿用原有配置和 Run 路径。命名执行的快照和结果保存在选定的
+Compile 存储中，一次性执行在 Task 中保留私有恢复检查点。
+切换 provider 不会自动迁移已有配置或运行记录。
+删除用户或账号时，所有 provider 都会清理对应身份的 Compile 配置和运行历史。
+
+| `provider` | 部署方式 |
+|------------|----------|
+| `file`（默认） | 无需额外配置。 |
+| `mysql` | 安装 `openviking[mysql]`，启动前执行 `openviking/service/sql/compile_store_init.sql`。MySQL 5.7.44 使用 InnoDB，需配置 16 KiB 页、`DYNAMIC` 行格式并启用大索引前缀。 |
+| `postgres` | 安装 `openviking[postgres]`，启动前执行 `openviking/service/sql/compile_store_postgres_init.sql`。 |
+| `sqlite` | 安装 `openviking[sqlite]`，服务启动时自动建表。可通过 `params.path` 指定本地数据库路径，默认是 `<workspace>/compile_store/compile.db`。 |
+
+MySQL 和 PostgreSQL 按需配置 `params.host`、`params.port`、`params.user`、
+`params.password` 和 `params.database`，默认端口分别为 `3306` 和 `5432`。
+`params.table` 设置表前缀（默认 `ov_compile`），建表时使用相同前缀。前缀须以
+ASCII 字母开头，只含 ASCII 字母、数字或下划线；MySQL 最多 51 个字符，
+PostgreSQL 最多 47 个字符。共享 Compile 数据的实例须使用相同的数据库、表前缀和 `service_name`。
+
+切换后端不会自动迁移已有配置或历史。已有部署切换前应先停止 Compile 写入并迁移数据。
+初始化脚本和 SQLite 自动建表均不会升级已有 SQL 表。
+
+旧版本创建的 MySQL 或 PostgreSQL 库，在启动新版本的 OpenViking 之前，需按编号顺序
+执行 `openviking/service/sql/changes/` 下该库尚未执行过的 Compile 脚本。文件名以
+`_postgres.sql` 结尾的脚本用于 PostgreSQL，其余 Compile 脚本用于 MySQL。
+
 #### watch_store
+
+需要本地持久化 Watch 元数据时，安装 `openviking[sqlite]` 并选择 `sqlite`。
+数据库和表会自动创建，默认路径为
+`{storage.workspace}/_system/watch/watch.db`。可通过 `params.path` 指定本地磁盘上的
+绝对路径；`params.table` 默认为 `ov_watch_tasks`，
+`params.busy_timeout_ms` 默认为 `5000`，必须为正整数。
+SQLite 在读取事务状态前获取写锁。事务（包括读取）串行执行，
+适用于 Watch 流量较低的本地部署。同一主机的多个进程可以共享数据库及
+`service_name`，不同 service name 的数据互相隔离。数据库不能放在 NFS/EFS 上，
+也不能跨主机共享。选择 SQLite 不会更改 Task store 或 PathLock 后端；
+多进程运行调度器时仍需单独配置共享协调和目标锁。SQLite 不会自动启用 Redis 协调。
+
+```json
+{
+  "storage": {
+    "watch_store": {
+      "provider": "sqlite",
+      "params": {
+        "credential_encryption_key": "base64-encoded-32-byte-key"
+      }
+    }
+  }
+}
+```
+
+与 MySQL 一样，SQLite 必须配置 `params.credential_encryption_key`（base64 编码的
+32 字节密钥），以 AES-GCM 加密私有 `auth_state` 和 `connector_states`。
+重启时须保留密钥，共享数据的进程须使用相同密钥。运行占用、Task 关联、
+已删除但仍运行的 Watch 和 checkpoint 版本均在重启后保留，沿用缺失 Task 的宽限期。
+已有 file provider 的 Watch 不会自动导入。
 
 默认的 `file` provider 与旧版本一样，把 Watch 任务保存在内部控制文件
 `viking://resources/.watch_tasks.json` 中，只供单个 OpenViking 进程使用。任务启动时
@@ -1647,7 +1666,7 @@ Connector 导入没有本地 Work，其 Task 会成为 failed，再结算 Watch 
 
 | 参数 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
-| `backend` | str | `"local"`、`"s3"` 或 `"memory"` | `"local"` |
+| `backend` | str | `"local"`、`"local_to_nas"`、`"s3"` 或 `"memory"`。`"local_to_nas"` 挂载与 `"local"` 相同的本地目录，并为 grep 额外启用并行目录遍历——适用于单文件 I/O 延迟占主导的本地挂载 NAS 卷 | `"local"` |
 | `timeout` | float | 请求超时时间（秒） | `10.0` |
 | `backups` | object | 多写存储配置。配置后顶层 `backend` 作为 primary，`backups.items[]` 作为 backup | `null` |
 | `coordination` | object | Watch 选主和语义任务 revision | `{"provider":"memory"}` |
@@ -1674,10 +1693,9 @@ RAGFS 默认使用 Rust binding 模式，通过 Rust 实现直接访问文件系
 | `sqlite_path` | str / null | 使用 `sqlite` 时必填：本地磁盘上共享数据库的绝对路径，不能位于 EFS/NFS | `null` |
 | `operation_timeout_ms` | int | 单次 cache 协调操作的截止时间（毫秒），仅用于 cache，必须为正数 | `5000` |
 
-`watch_leader_provider` 已 deprecated，下个版本移除。未显式指定 coordination provider 时，
-`auto`（默认）在 File WatchStore 下选择 `memory`、MySQL 下选择 `cache`；
-`local` 映射为 `memory`，`cache` 映射为 `cache`。
-迁移时显式设置 `storage.agfs.coordination.provider`，并删除旧字段。
+`watch_leader_provider: auto` 已移除。使用 MySQL、PostgreSQL 或 HTTP 存储且开启 Watch
+调度时，请显式设置 `storage.agfs.coordination.provider`：多节点用 `cache`，单进程用
+`memory`。旧字段的显式值 `local` 和 `cache` 暂时兼容，分别映射为 `memory` 和 `cache`。
 
 ##### 主备存储配置
 
@@ -1839,7 +1857,7 @@ export OV_POSTGRES_DSN='host=pg.example.com port=5432 dbname=openviking user=ope
 }
 ```
 
-标准配置没有全局 `cache.enabled`，也没有各模块自己的 Redis namespace 字段。CacheFS 或 QueueFS 选择 `backend=cache`、PathLock 或 coordination 选择 `provider=cache`，或多写选择 `backups.provider=cache` 时，会从 `cache.instances` 初始化 CacheRuntime。Cache PathLock 选择的实例必须使用 `redis`，不支持 DynamicProvider。只要这些模块都没有选择 cache Provider，就不连接 CacheRuntime；PathLock 使用 PostgreSQL 时同样如此。
+标准配置没有全局 `cache.enabled`，也没有各模块自己的 Redis namespace 字段。CacheFS 或 QueueFS 选择 `backend=cache`、PathLock 或 coordination 选择 `provider=cache`、多写选择 `backups.provider=cache`，或 Redis MySQL Account Store 选择 `server.account_store.params.cache.instance` 时，会从 `cache.instances` 初始化 CacheRuntime。Cache PathLock 和 Redis MySQL Account Store 选择的实例必须使用 `redis`，不支持 DynamicProvider。只要这些模块都没有选择 cache Provider，就不连接 CacheRuntime；PathLock 使用 PostgreSQL 时同样如此。
 Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 只配置 `cache.instances` 不会建立独立的 Provider 连接。
 
@@ -1850,19 +1868,22 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 | 参数 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
 | `mode` | str | QueueFS 命名空间模式：`"shared"` 使用 `/queue`；`"worker"` 为每个 worker 隔离到 `/queue/worker-<index\|pid>` | `"shared"` |
-| `backend` | str | QueueFS 后端：`"memory"`、`"sqlite"`、`"sqlite3"` 或 `"cache"` | `"sqlite"` |
+| `backend` | str | QueueFS 后端：`"memory"`、`"sqlite"`、`"sqlite3"`、`"cache"` 或 `"postgres"` | `"sqlite"` |
 | `instance` | str | `backend="cache"` 时选择的 Runtime | `"default"` |
 | `db_path` | str（可选） | 当 backend 为 `"sqlite"` 或 `"sqlite3"` 时使用的 QueueFS sqlite 数据库路径 | `null` |
 | `recover_stale_sec` | int | 启动时恢复超过该秒数的 `processing` 队列消息；`0` 表示恢复全部 stale processing 消息 | `0` |
 | `busy_timeout_ms` | int | QueueFS sqlite 的 busy timeout，单位毫秒 | `5000` |
+| `postgres_dsn_env` | str / null | `postgres` 必填：保存 PostgreSQL DSN 的环境变量名 | `null` |
+| `postgres_lease_seconds` | int | PostgreSQL 消费者租约时长，范围 `10..=86400` 秒 | `60` |
 
 说明：
 
-- 即使主 AGFS 存储后端是 `local`、`s3` 或 `memory`，QueueFS 默认仍使用 `sqlite`。
+- 即使主 AGFS 存储后端是 `local`、`local_to_nas`、`s3` 或 `memory`，QueueFS 默认仍使用 `sqlite`。
 - `mode=shared` 会继续使用历史上的全局队列命名空间 `/queue`；`mode=worker` 会为每个 worker 隔离到 `/queue/worker-<index|pid>`。
 - `db_path` 仅在 QueueFS backend 为 `sqlite` 或 `sqlite3` 时生效。
 - `recover_stale_sec` 和 `busy_timeout_ms` 仅在 QueueFS backend 为 `sqlite` 或 `sqlite3` 时生效。
 - `queuefs.backend=cache` 从 `cache.instances` 选择 `queuefs.instance`，并使用顶层 `service_name` 作为 key 前缀。
+- `queuefs.backend=postgres` 直连 PostgreSQL，使用顶层 `service_name` 作为命名空间，不需要 Redis。启动前必须初始化表，见 [PostgreSQL QueueFS](15-postgres-queuefs.md)。
 - Redis Cluster 模式的 endpoints 是初始节点，且必须配置 `db=0`；slot 路由、`MOVED`/`ASK`、拓扑更新和重连由 Fred RedisProvider 处理。
 - Redis Sentinel 模式的 endpoints 是 Sentinel 节点，并且必须配置非空 `master_name`；master 发现和故障切换后的重连由 Fred RedisProvider 处理。
 - `username` 和 `password` 用于 Redis 数据节点；`sentinel_username` 和 `sentinel_password` 仅用于 Sentinel 节点。
@@ -1933,6 +1954,7 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 | `use_ssl` | bool | 为 S3 连接启用/禁用 SSL（HTTPS）。也用于决定 `endpoint` 仅填主机名时自动补的协议前缀 | true |
 | `use_path_style` | bool | true 表示对 MinIO 和某些 S3 兼容服务使用 PathStyle；false 表示对 TOS 和某些 S3 兼容服务使用 VirtualHostStyle | true |
 | `auto_detect_content_type` | bool | 上传时根据 object key / 文件名后缀自动推断 MIME 类型，并写入 S3 对象的 `Content-Type` | false |
+| `cache_enabled` | bool | 启用原生 S3 目录和 stat 缓存；多个进程共享可写对象且要求即时可见时设为 false | true |
 | `directory_marker_mode` | str | 目录 marker 的持久化方式，可选 `none`、`empty`、`nonempty` | `"empty"` |
 | `normalize_encoding_chars` | str | 需要在 S3 object key 中转义为 `!HH` 十六进制字节的字符集合；空字符串表示关闭编码 | `"?#%+@"` |
 
@@ -2063,7 +2085,12 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 
 <details>
 <summary><b>volcengine vikingDB</b></summary>
-支持火山引擎云上部署的 VikingDB
+`volcengine` 后端可连接两种托管 VikingDB 服务，两者使用相同的后端类型和配置字段。
+
+- **火山引擎 VikingDB**（中国大陆服务）
+- **BytePlus VikingDB**（全球服务）。请将 `console_host` 和 `data_host` 设置为 BytePlus 主机名，配置示例见 [BytePlus VikingDB 配置指南](28-byteplus-vikingdb.md)。
+
+**火山引擎 VikingDB（中国大陆服务）**
 
 ```json
 {
@@ -2252,6 +2279,13 @@ OpenViking 使用两个配置文件：
 > 副本。如果该 CLI 用于管理这个服务端，两处值必须一致，并在轮换时同时更新。
 > 普通租户数据使用的 `api_key` 仍是另一把 user/admin 凭据。
 
+### 读副本的任务历史清理 {#task-history-cleanup}
+
+启动参数 `server.enable_task_history_cleanup` 默认为 `true`。开启时，本节点每 5 分钟清理过期的 Task 和 Compile 历史。
+在读副本的 `ov.conf` 中设为 `false` 并重启服务，运行中的任务仍能收到取消信号。
+
+每组共享的 Task 存储和 Compile 历史存储，都应至少有一个能写入相应存储的节点开启清理。
+
 ### 配置重载边界
 
 服务端只在进程启动时读取 `ov.conf`，不会监听文件变化。修改 `embedding`、
@@ -2334,27 +2368,44 @@ openviking-server --config /path/to/ov.conf
 - `enabled=false` 时：既无显式 policy、也无 `server.user_config_defaults.auto_commit_policy` 的新 Session 保持 auto commit 关闭，并返回 `auto_commit_policy: null`；同时不启动 `SessionAutoCommitScheduler`。
 - `enabled=true` 时：
   - 既无显式 policy、也无部署级默认 policy 的新 Session 会带上下方内置 policy。
-  - `idle_backend="local"` 时，`SessionAutoCommitScheduler` 启动后立即开始扫描；扫描过程以 `scan_rate_limit_files_per_second` 为上限串行读取 session `.meta.json`，每轮结束后至少等待 `check_interval_seconds`。
-  - `idle_backend="redis"` 时，服务通过顶层 `expiry` 配置整体启用 expiry 上报、发布和 callback 消费。
-- token 和 message-count 自动触发在消息写入后内联执行，不依赖 scheduler，但同样以 session 是否带有 `auto_commit_policy` 为前提。
+  - `idle_backend="local"` 时，`scheduler` 节点启动 `SessionAutoCommitScheduler` 并立即扫描；扫描过程以 `scan_rate_limit_files_per_second` 为上限串行读取 session `.meta.json`，每轮结束后至少等待 `check_interval_seconds`。
+  - `idle_backend="redis"` 时，顶层 `expiry` 配置控制共享调度：`scheduler` 节点发布到期事件，`queue_worker` 节点执行 callback。
+- token 和 message-count 自动触发在每次消息写入后、以及通过 `PATCH` 保存策略后检查，不依赖 scheduler，但同样以 session 是否带有 `auto_commit_policy` 为前提。
 
 #### 分布式 Expiry 配置
 
-共享同一份 expiry 状态的 API、publisher 和 callback 实例必须使用相同且稳定的 `service_name`。它表示部署的文档服务名，不是单个 Pod 名。
+共享 expiry 状态的各节点必须使用相同且稳定的 `service_name`，它表示部署的文档服务名，不是单个 Pod 名。角色划分见[服务角色与启停](../configuration/03-server-roles.md)。
 
 ```json
 {
+  "cache": {
+    "instances": {
+      "default": {
+        "provider": "redis",
+        "params": {
+          "endpoints": ["redis://redis-cache.example.com:6379"]
+        }
+      },
+      "expiry": {
+        "provider": "redis",
+        "params": {
+          "mode": "cluster",
+          "endpoints": ["redis://redis-proxy.example.com:6379"],
+          "username": "openviking",
+          "password_env": "OPENVIKING_EXPIRY_REDIS_PASSWORD",
+          "default_ttl_seconds": 0
+        }
+      }
+    }
+  },
   "expiry": {
     "service_name": "openviking-documents",
     "publisher_separate_process": true,
     "shard_count": 128,
     "session_consumer_concurrency": 8,
-    "redis": {
-      "mode": "cluster",
-      "endpoints": ["redis://redis-proxy.example.com:6379"],
-      "username": "openviking",
-      "password_env": "OPENVIKING_EXPIRY_REDIS_PASSWORD"
-    }
+    "cache": {"instance": "expiry"},
+    "request_budget_seconds": 5,
+    "max_inflight_requests": 128
   }
 }
 ```
@@ -2362,16 +2413,41 @@ openviking-server --config /path/to/ov.conf
 | 参数 | 类型 | 说明 | 默认值 |
 |------|------|------|--------|
 | `service_name` | string | 使用同一份 expiry 数据的所有实例共享的稳定文档服务名 | `""` |
-| `publisher_separate_process` | bool | 由 `openviking-server` 在独立子进程中托管 publisher；为 `false` 时 publisher 在各 API 进程内运行 | `true` |
+| `publisher_separate_process` | bool | `scheduler` 节点由父进程托管 publisher 子进程；为 `false` 时在各 `scheduler` 进程内运行 | `true` |
 | `shard_count` | int | expiry 逻辑分片数；所有共享同一 namespace 的实例必须一致，取值范围为 `1..512` | `128` |
-| `session_consumer_concurrency` | int | 每个 API 进程中 Session expiry callback 的并发数，必须大于 `0` | `8` |
-| `redis.mode` | string | Redis 部署模式：`standalone` 或 `cluster` | `standalone` |
-| `redis.endpoints` | string array | Redis 地址；集群模式可以只配置一个统一 proxy 地址 | `[]` |
-| `redis.username` | string | Redis ACL 用户名 | `""` |
-| `redis.password_env` | string | 保存 Redis 密码的环境变量名；变量不存在时启动失败 | `""` |
-| `redis.password` | string | 兼容用明文密码；建议使用 `password_env`，两者互斥 | `""` |
+| `session_consumer_concurrency` | int | 每个 `queue_worker` 进程中 Session expiry callback 的并发数，必须大于 `0` | `8` |
+| `cache.instance` | string | expiry 状态使用的命名 Redis CacheRuntime | 启用 expiry 时必填 |
+| `request_budget_seconds` | number | 单次 expiry Store 操作的总预算；必须短于 owner 续约周期 | `5` |
+| `max_inflight_requests` | int | 同时执行的 expiry Store 操作上限 | `128` |
 
-启用 Redis idle auto commit 时必须配置 `service_name` 和 Redis 地址。用户名与密码只能使用上述独立字段，不能写入 endpoint URI。默认 `publisher_separate_process=true` 时，`openviking-server` 会在开始服务前拉起一个内部 publisher 子进程，在服务关闭时停止它，并在子进程异常退出时一并退出。publisher 不再暴露为公共 CLI 命令。
+所选 `cache.instances.<instance>` 必须使用 `provider="redis"`，并设置
+`params.default_ttl_seconds=0`。expiry 状态是持久调度状态，只有其 Lua 脚本会为
+metadata 和 owner lease 设置 TTL。
+
+启用 Redis idle auto commit 时必须配置 `service_name` 和 `cache.instance`。Redis
+地址、认证、连接池和超时配置位于
+`cache.instances.<instance>.params`；endpoint URI 不能包含认证信息。默认
+`publisher_separate_process=true` 时，`openviking-server` 会在开始服务前拉起一个
+内部 publisher 子进程，在服务关闭时停止它，并在子进程异常退出时一并退出。
+publisher 不再暴露为公共 CLI 命令。
+
+不支持 `expiry.redis`。将连接字段迁移到
+`cache.instances.<instance>.params`，将 `request_budget_seconds` 和
+`max_inflight_requests` 迁移到 `expiry`，再通过 `expiry.cache.instance` 选择实例。
+
+| 旧字段 | 新字段 | 转换规则 |
+| --- | --- | --- |
+| `expiry.redis.mode` | `cache.instances.<instance>.params.mode` | 直接复制。 |
+| `expiry.redis.endpoints` | `cache.instances.<instance>.params.endpoints` | 补充 `redis://` 或 `rediss://`；裸 `host:port` 会被拒绝。 |
+| `expiry.redis.tls` | endpoint scheme | 保留显式 `redis://` 或 `rediss://` scheme；仅将 `tls=true` 的裸 endpoint 转为 `rediss://`。 |
+| `expiry.redis.username` | `cache.instances.<instance>.params.username` | 直接复制。 |
+| `expiry.redis.password_env` | `cache.instances.<instance>.params.password_env` | 直接复制。 |
+| `expiry.redis.password` | `cache.instances.<instance>.params.password` | 直接复制；新部署建议使用 `password_env`。 |
+| `expiry.redis.connect_timeout_seconds` | `connect_timeout_ms` | 乘以 1000。 |
+| `expiry.redis.socket_timeout_seconds` | `command_timeout_ms` | 乘以 1000。 |
+| `expiry.redis.max_connections` | `pool_size` | 直接复制。 |
+| `expiry.redis.request_budget_seconds` | `expiry.request_budget_seconds` | 直接复制。 |
+| `expiry.redis.max_inflight_requests` | `expiry.max_inflight_requests` | 直接复制。 |
 
 ##### 单 session 自动 commit 策略
 
@@ -2486,9 +2562,10 @@ ov add-resource ./docs --exclude "*.tmp"
 | `port` | int | 绑定端口 | `1933` |
 | `auth_mode` | str / null | 内置模式：`"dev"`、`"api_key"`、`"trusted"`、`"oidc"`、`"ldap"`。省略或设为 null 时，有非空 `root_api_key` 则推导为 `api_key`，否则为 `dev`。 | `null` |
 | `root_api_key` | str | `api_key` 模式必填的 Root API Key；`trusted` 模式在所有部署中均必填，包括 localhost，不负责解析普通用户身份 | `null` |
-| `account_store.provider` | str | 完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
+| `account_store.provider` | str | 完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"`、`"sqlite"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"sqlite"` 使用本地持久化数据库。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
 | `account_store.params` | object | Provider 启动参数。不能通过这里覆盖框架注入的 VikingFS 和 File Provider API Key Hash 配置。 | `{}` |
-| `account_store.params.read_only` | bool | 仅 File Provider。只读取 writer 已创建的注册表，启动时不写锁、不初始化、不迁移凭据，并拒绝身份变更。副本数据盘仍保持只读挂载，设置 `reconcile_system_assets_on_startup=false`；开启 `api_key_watch_enabled` 感知 writer 的变更。注册表缺失时拒绝启动。 | `false` |
+| `account_store.params.read_only` | bool | 仅 File Provider。只读取 writer 已创建的注册表，启动时不写锁、不初始化、不迁移凭据，并拒绝身份变更。副本数据盘仍保持只读挂载，设置 `reconcile_system_assets_on_startup=false`；开启 `api_key_watch_enabled` 感知 writer 的变更。注册表缺失时拒绝启动。[任务历史清理](#task-history-cleanup)需另行配置。 | `false` |
+| `enable_task_history_cleanup` | bool | 是否在本节点定期清理过期的 Task 和 Compile 历史。 | `true` |
 | `profile_enabled` | bool | 是否允许 HTTP 请求通过 `profile=1` 开启请求级 cProfile。关闭时服务端会忽略该请求参数；开启后，CLI 可以显示返回的 `profile`，而 Python HTTP client 默认只触发服务端 profile，不会把顶层 `profile` 字段自动附着到大多数 SDK 返回值上。 | `false` |
 | `cors_origins` | list | CORS 允许的来源 | `["*"]` |
 | `public_base_url` | str | MCP `add_resource` 和 `add_skill` 工具向客户端返回的上传指令里使用的对外可见 base URL。解析顺序：环境变量 `OPENVIKING_PUBLIC_BASE_URL` → 本字段 → 请求头 `X-Forwarded-Host` / `X-Forwarded-Proto` → 请求头 `Host` → 监听地址兜底。当 server 部署在反向代理后且代理不转发 `X-Forwarded-*` 时，请显式设置本字段（或环境变量）。 | `null` |
@@ -2503,22 +2580,92 @@ ov add-resource ./docs --exclude "*.tmp"
 | `user_config_defaults.privacy` | object | 用户未显式配置时使用的部署级默认隐私处理策略。 | `mode=off`、`restore=true` |
 | `agent_evolution.enabled` | bool | Agent 进化的集群启动默认值，运行时可由 Account 或 Cluster Admin settings 覆盖。开启时，session commit 可按 session `memory_policy` 生成或更新 cases、trajectories 和 experiences；关闭后已有记忆仍可读取和检索。 | `false` |
 
-MySQL Provider 默认保存高熵 API Key 的带版本 SHA-256 摘要，并通过独立摘要索引
-进行固定成本查询。将 `credential_storage` 设为 `"encrypted"` 可改用 AES-GCM
+MySQL 和 PostgreSQL Provider 默认使用无需密钥的 `credential_storage="hash"`。
+未配置凭证密钥时，新凭证继续保存 `sha256:v1` material 和 SHA256 查询索引，
+启动初始化、创建账号、注册用户和轮换 API Key 均可沿用现有配置。
+显式配置 `credential_lookup_key`（base64 编码的 32 字节密钥）或
+`credential_encryption_key` 后，才通过 HKDF 派生 HMAC-SHA256 查询密钥；
+此时哈希模式的 material 保存带版本的 HMAC，旧 SHA256 凭证通过双候选查询
+和条件轮换继续兼容。配置密钥后所有节点须共用这些密钥，无需修改数据库 schema。
+将 `credential_storage` 设为 `"encrypted"` 可改用 AES-GCM
 可逆加密；此时必须提供 `credential_encryption_key`，其值为 base64 编码的
 32 字节密钥。MySQL 不会持久化 API Key 原文。哈希模式的用户列表只展示 key
 prefix；加密模式可为同一列表工作流解密展示 key。`credential_storage` 仅决定
 新写入凭证的格式，读取时根据每条记录的 `material` 前缀选择解码方式。从加密模式
 迁移到哈希模式时，应保留 `credential_encryption_key`，直到所有旧加密凭证完成
 轮换。`aesgcm:v1` 记录不包含 key id，因此不支持直接替换该加密密钥。
+查询密钥也应保持稳定，直到全部凭证完成迁移或轮换。转换旧哈希 material 会改变
+指纹，使由该指纹授权的 OAuth token 失效。
+
+HTTP 模式下，Task、Watch、Compile 和 Account 统一配置：
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "http",
+      "params": {
+        "base_url": "https://kernel.example.internal",
+        "token": "<部署服务令牌>",
+        "encryption_key": "<原账号凭据密钥>",
+        "http_timeout_seconds": 30
+      }
+    },
+    "agfs": {"coordination": {"provider": "cache", "instance": "default"}}
+  }
+}
+```
+
+示例中的调度协调依赖名为 `default` 的共享缓存实例。HTTP 超时可选，默认 30 秒。
+`encryption_key` 为 Base64 编码的 32 字节密钥；从 SQL Account Store 切换时，
+沿用原账号凭据密钥、数据库和 `service_name`。启用 `meta_store` 后不要再分别选择
+后端；账号策略仍配置在 `server.account_store.bootstrap_default_account` 和
+`server.account_store.params.read_only`。
+
+Account 用配置的密钥读写 AES-GCM 凭据；Task/Watch 从同一个值派生独立的字段密钥。
+新写入的指定敏感字段加密；旧字段无密文标记时按旧格式读取，有标记却无法解密时
+直接报错。回切到旧版 MySQL 客户端时，后者可能无法读取新写入的密文字段。
+
+Account 查询索引使用由账号密钥派生的 HMAC。
+客户端沿用 AccountService 的单摘要协议：HMAC 查询未命中时再查询旧 SHA256 索引，
+条件轮换使用实际读到的摘要执行一次原子 CAS 写入。存量加密凭证和旧 SHA256 哈希
+记录仍可读取，HTTP 协议和数据库表结构保持不变。
+HTTP 存储不在共享客户端配置 account、user、peer 或请求 ID。每次调用通过
+`X-Request-ID` 透传当前日志上下文的请求 ID，没有上下文时生成新 ID，并保留服务鉴权。
+
+SQLite 模式也可统一配置四类元数据存储，安装 `pip install 'openviking[sqlite]'`：
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "sqlite",
+      "params": {
+        "encryption_key": "<Base64 编码的 32 字节密钥>",
+        "busy_timeout_ms": 5000
+      }
+    }
+  }
+}
+```
+
+`encryption_key` 必填，为 Base64 编码的 32 字节密钥，用于 Watch 私密状态；
+Account 保持默认哈希存储。`busy_timeout_ms` 可选，须为正整数，默认 5000。
+四个数据库均位于 `storage.workspace` 下，相对路径为 `_system/accounts.db`、
+`task_store/tasks.db`、`_system/watch/watch.db`、`compile_store/compile.db`。
+需要自定义数据库路径或账号凭据加密时，使用各 Store 的独立配置。切换统一入口时
+沿用原路径、Watch 密钥和 `service_name`。不要同时配置各 Store 后端；账号策略保留
+`server.account_store.bootstrap_default_account`，不支持 `read_only: true`。
+此模式用于单机单服务实例，数据库应放在本地磁盘。
 
 安装 MySQL extra 后，通过顶层 `service_name` 配置部署名称。该值会写入每张
 Account Store 表的 `service_name` 列，并在多个 OpenViking 集群共用一个数据库时
 充当隔离边界。修改 `service_name` 会选择另一组逻辑 Account Store 分区。
 
 Provider 不会创建或迁移数据库表。启动服务前，应通过现有 DBA 或部署流程手工创建
-`openviking/server/account_stores/sql/init.sql` 中定义的规范化表。后续经评审的
-schema 变更按顺序存放于 `openviking/server/account_stores/sql/changes/`。
+`openviking/server/account_stores/sql/init.sql` 中定义的规范化表，再按顺序执行
+`openviking/server/account_stores/sql/changes/` 中的迁移。已有数据库只执行部署流程中
+尚未记录为已完成的迁移。
 五张 `ov_accounts*` 表的名称固定；多个 OpenViking 集群共用数据库时，通过不同的
 顶层 `service_name` 隔离部署，不使用不同表前缀。
 
@@ -2544,7 +2691,9 @@ schema 变更按顺序存放于 `openviking/server/account_stores/sql/changes/`�
 PostgreSQL Account Store 使用 `postgres` provider，安装 `pip install 'openviking[postgres]'`。
 它直接通过 psycopg 3 和 SQLAlchemy 连接 PostgreSQL，无需 Redis 或 pgvector。
 先由迁移账号执行
-`openviking/server/account_stores/sql/postgres/init.sql`，启动不会创建或迁移表。
+`openviking/server/account_stores/sql/postgres/init.sql`，再执行
+`openviking/server/account_stores/sql/changes/0002_user_frozen_files.sql`。
+已有数据库只需执行一次该迁移，启动不会创建或迁移表。
 运行账号需要目标 schema 的 `USAGE`、五张 `ov_accounts*` 表的
 `SELECT, INSERT, UPDATE, DELETE` 和三个主键序列的 `USAGE, SELECT`，
 无需表所有权或 schema `CREATE` 权限。新部署首次启动会创建 `default` 账号。
@@ -2583,26 +2732,70 @@ PG 凭证存储支持与 MySQL 相同的 `hash` 和 `encrypted` 模式及
 已有 File/MySQL 账号数据不会自动迁移。此设置仅替换 Account Store；
 Task、Work 和 Watch 的存储配置分别独立。
 
-`redis_mysql` 需要安装 `redis-mysql` extra。`mysql` 部分使用与 MySQL provider
-相同的参数；`cache` 部分沿用顶层缓存的 `provider/params` 结构，支持
-`standalone`、`cluster` 和 `sentinel` 三种 Redis 部署模式。
-
-MySQL 是数据来源，Redis 缓存鉴权结果、用户信息、组和删除状态。缓存未命中或
-Redis 读取失败时会查询 MySQL。通过 `server.account_store.params.cache.params.ttl_seconds` 配置缓存有效期，
-默认 60 秒；命中不会延长有效期。
-
-凭据、权限和删除状态变更会失效相关缓存。如果失效操作失败，缓存可能保持旧值
-直到 TTL 到期。共享同一缓存的实例应一起升级，旧、新缓存格式无法互相失效。
-缓存版本元数据不会自动过期，需要计入 Redis 容量规划。旧的 `lock_ttl_seconds`
-和 `lock_wait_seconds` 配置兼容接受，但不再使用。
-
-Redis 连接和命令超时分别通过 `server.account_store.params.cache.params.connect_timeout_ms` 和
-`server.account_store.params.cache.params.command_timeout_ms` 配置，默认均为 5000 毫秒；它们不是整个请求的
-总超时。`server.account_store.params.cache.params.pool_size` 应按并发 Redis 请求数配置，默认 32，下面示例
-使用 100；连接池耗尽会触发连接错误并转为查询 MySQL。
+SQLite Account Store 适用于单机单个 OpenViking 服务实例：
 
 ```json
 {
+  "service_name": "production",
+  "server": {
+    "account_store": {
+      "provider": "sqlite"
+    }
+  }
+}
+```
+
+顶层 `service_name` 必填。可通过 `server.account_store.params` 设置以下参数：
+
+| 参数 | 说明 | 默认值 |
+|------|------|--------|
+| `path` | 本地持久化数据库路径；相对路径按服务启动工作目录解析 | `<storage.workspace>/_system/accounts.db` |
+| `busy_timeout_ms` | 等待数据库锁的超时时间，单位毫秒，必须为正整数 | `5000` |
+| `maxsize` | 数据库连接池上限，必须为正整数 | `10` |
+| `credential_storage` | 凭据存储模式：`hash` 或 `encrypted` | `hash` |
+| `credential_encryption_key` | `encrypted` 模式必填，Base64 编码的 32 字节密钥 | 无 |
+
+数据库文件应放在本地磁盘上。多实例部署使用 MySQL 或 PostgreSQL。
+已有账号数据不会自动迁移；此配置仅影响账号存储。
+
+`redis_mysql` 需要安装 `mysql` extra。`mysql` 部分使用与 MySQL provider
+相同的参数；`cache` 只能包含 `instance`，用于选择顶层
+`cache.instances` 中的 Redis 配置。即使没有其他缓存消费者，被选择的实例也会启用
+CacheRuntime。
+
+MySQL 是数据来源，Redis 缓存鉴权结果、用户信息、组和删除状态。缓存未命中或
+Redis 读取失败时会查询 MySQL。通过
+`cache.instances.<instance>.params.default_ttl_seconds` 配置 payload 缓存有效期。
+Runtime 默认值为 300 秒；Redis MySQL Account Store 要求该值为正整数。命中不会延长有效期。
+
+凭据、权限和删除状态变更会失效相关缓存。如果失效操作失败，缓存可能保持旧值
+直到 TTL 到期。共享同一缓存的实例应一起升级，旧、新缓存格式无法互相失效。
+缓存版本元数据不会自动过期，需要计入 Redis 容量规划。账号缓存 key 前缀固定为
+`ov:account-cache`。Redis 连接、连接池和超时参数配置在选中的
+`cache.instances` 条目中。
+
+```json
+{
+  "cache": {
+    "instances": {
+      "default": {
+        "provider": "redis",
+        "params": {
+          "endpoints": ["redis://redis.example.com:6379"]
+        }
+      },
+      "accountstore": {
+        "provider": "redis",
+        "params": {
+          "endpoints": ["rediss://account-cache.example.com:6379"],
+          "username": "openviking",
+          "password_env": "OPENVIKING_ACCOUNT_REDIS_PASSWORD",
+          "pool_size": 100,
+          "default_ttl_seconds": 60
+        }
+      }
+    }
+  },
   "server": {
     "account_store": {
       "provider": "redis_mysql",
@@ -2614,22 +2807,7 @@ Redis 连接和命令超时分别通过 `server.account_store.params.cache.param
           "database": "openviking"
         },
         "cache": {
-          "provider": "redis",
-          "params": {
-            "mode": "sentinel",
-            "endpoints": [
-              "rediss://sentinel-1.example.com:26379",
-              "rediss://sentinel-2.example.com:26379",
-              "rediss://sentinel-3.example.com:26379"
-            ],
-            "master_name": "openviking",
-            "username": "openviking",
-            "password_env": "OPENVIKING_REDIS_PASSWORD",
-            "sentinel_password_env": "OPENVIKING_SENTINEL_PASSWORD",
-            "key_prefix": "ov:account-auth",
-            "pool_size": 100,
-            "ttl_seconds": 60
-          }
+          "instance": "accountstore"
         }
       }
     }
@@ -2877,7 +3055,7 @@ Redis 连接和命令超时分别通过 `server.account_store.params.cache.param
 
 任务跟踪器记录异步任务状态，适用于返回 `task_id` 的接口（任务类型包括 `session_commit`、`add_resource`、`add_skill`、`admin_reindex`）。Task 记录写入 AGFS，共享同一持久化存储的实例可以查询同一个 `task_id`，任务历史可在重启后访问，但仍受保留清理策略影响。使用 `memory` 文件存储后端时，记录不能跨进程重启保留。
 
-无需配置 `storage.task_tracker`。如果旧配置里仍包含 `storage.task_tracker`，OpenViking 会记录 warning 并忽略它。
+Task 存储后端通过 `storage.task_store` 或共享的 `storage.meta_store` 选择。
 
 Task 记录文件位于所属账号的系统目录：
 
@@ -2950,7 +3128,7 @@ Task 记录文件位于所属账号的系统目录：
   "storage": {
     "workspace": "string",
     "agfs": {
-      "backend": "local|s3|memory",
+      "backend": "local|local_to_nas|s3|memory",
       "timeout": 10,
       "pathlock": {
         "provider": "filesystem",

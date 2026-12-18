@@ -1,6 +1,4 @@
-@import '../packages/react/dist/docs/style.css';
-
-@import '../packages/react/dist/docs/shared/primitives/select/style.css';
+@import '@ark-design/ui/styles/aml-theme.css';
 
 :root {
   --rp-c-brand: #bc3346;

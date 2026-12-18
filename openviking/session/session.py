@@ -41,10 +41,11 @@ from openviking.observability.log_safety import safe_uri_for_log, short_hash
 from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.privacy.service import UserPrivacyConfigService
 from openviking.privacy.session_extractor import extract_and_store_session_privacy
+from openviking.pyagfs.exceptions import AGFSConnectionError, AGFSNetworkError, AGFSTimeoutError
 from openviking.server.config import ToolOutputExternalizationConfig
-from openviking.server.error_mapping import map_exception
+from openviking.server.error_mapping import map_exception, mapped_error_result
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.task.work_index import bind_task_context
 from openviking.session import working_memory as wm
 from openviking.session.archive_store import (
     ArchiveStore,
@@ -62,12 +63,13 @@ from openviking.session.checkpoints import (
     CheckpointRequest as _CheckpointRequest,
 )
 from openviking.session.extraction_batch import (
-    ExtractionBatchLimits,
+    ExtractionMessageBatch,
     estimate_extraction_message_tokens,
-    plan_extraction_batches,
     resolve_extraction_batch_limits,
 )
-from openviking.session.memory.constants import AGENT_EVOLUTION_MEMORY_TYPES
+from openviking.session.memory.constants import (
+    AGENT_EVOLUTION_MEMORY_TYPES,
+)
 from openviking.session.memory.memory_updater import MemoryUpdateError
 from openviking.session.memory.utils.language import resolve_output_language_from_conversation
 from openviking.session.memory_policy import MemoryPolicy
@@ -89,7 +91,11 @@ from openviking.storage.abstract_overview import render_abstract_overview
 from openviking.telemetry import get_current_telemetry, tracer
 from openviking.utils.model_retry import is_retryable_api_error, retry_async
 from openviking.utils.time_utils import get_current_timestamp
-from openviking.utils.token_estimation import estimate_text_tokens, truncate_text_to_token_budget
+from openviking.utils.token_estimation import (
+    estimate_text_tokens,
+    fit_prefix_length,
+    truncate_text_to_token_budget,
+)
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InternalError,
@@ -593,7 +599,9 @@ class Session:
             if not _is_storage_not_found(exc):
                 raise
             content = None
-        self._messages = self._parse_live_messages(content or "")
+        self._messages = (
+            await asyncio.to_thread(self._parse_live_messages, content) if content else []
+        )
         await self._load_meta()
         self._meta.message_count = len(self._messages)
         return content
@@ -732,46 +740,61 @@ class Session:
         task_id = queue_message.get("task_id") if isinstance(queue_message, dict) else None
         return str(task_id or "")
 
-    async def _rebuild_pending_tokens(self) -> None:
+    async def _rebuild_pending_tokens(self, appended_count: int = 0) -> int:
         """Recompute ``pending_tokens`` from the current message list.
 
         Used on load, turn-budget appends, and recovery. Respects the current
-        retention settings from meta.
+        retention settings from meta. When ``appended_count > 0``, also returns
+        the estimated tokens of the newly appended tail in the same worker call.
         """
-        pending_tokens = await asyncio.to_thread(self._calculate_pending_tokens)
+        pending_tokens, appended_tokens = await asyncio.to_thread(
+            self._calculate_pending_tokens,
+            list(self._messages),
+            appended_count,
+        )
         self._meta.pending_tokens = max(0, pending_tokens)
+        return appended_tokens
 
-    def _calculate_pending_tokens(self) -> int:
-        """Calculate pending tokens without mutating session state."""
+    def _calculate_pending_tokens(
+        self,
+        messages: List[Message],
+        appended_count: int = 0,
+    ) -> tuple[int, int]:
+        """Calculate pending tokens and newly appended tokens without mutating session state."""
+        split = max(0, len(messages) - appended_count) if appended_count > 0 else len(messages)
         if (
             self._meta.retention_mode == RETENTION_MODE_TURN_BUDGET
             and self._meta.retained_message_token_budget > 0
         ):
             plan = plan_retention(
-                self._messages,
+                messages,
                 keep_recent_turn_count=self._meta.keep_recent_turn_count,
                 token_budget=self._meta.retained_message_token_budget,
                 min_raw_tail_steps=self._meta.min_raw_tail_steps,
             )
-            retained_ids = {message.id for message in plan.retained_messages}
-            return sum(
-                int(message.estimated_tokens or 0)
-                for message in plan.archive_messages
-                if message.id not in retained_ids
+            retained_ids = {m.id for m in plan.retained_messages}
+            pending = sum(
+                int(m.estimated_tokens or 0)
+                for m in plan.archive_messages
+                if m.id not in retained_ids
             )
-
+            appended = sum(int(m.estimated_tokens or 0) for m in messages[split:])
+            return pending, appended
         keep = max(0, int(self._meta.keep_recent_count or 0))
-        total = len(self._messages)
-        if keep <= 0:
-            return sum(int(m.estimated_tokens or 0) for m in self._messages)
-        if total > keep:
-            return sum(int(m.estimated_tokens or 0) for m in self._messages[: total - keep])
-        return 0
+        cutoff = len(messages) if keep <= 0 else max(0, len(messages) - keep)
+        if split < cutoff:
+            overlap = sum(int(m.estimated_tokens or 0) for m in messages[split:cutoff])
+            pending = sum(int(m.estimated_tokens or 0) for m in messages[:split]) + overlap
+            appended = overlap + sum(int(m.estimated_tokens or 0) for m in messages[cutoff:])
+            return pending, appended
+        pending = sum(int(m.estimated_tokens or 0) for m in messages[:cutoff])
+        appended = sum(int(m.estimated_tokens or 0) for m in messages[split:])
+        return pending, appended
 
     async def exists(self) -> bool:
         """Check whether this session already exists in storage."""
         try:
-            await self._viking_fs.stat(self._session_uri, ctx=self.ctx, skip_count=True)
+            await self._viking_fs.stat_raw(self._session_uri, ctx=self.ctx)
             return True
         except Exception as exc:
             if not _is_storage_not_found(exc):
@@ -781,7 +804,7 @@ class Session:
     async def is_materialized(self) -> bool:
         """Check whether the session's authoritative live-message file exists."""
         try:
-            await self._viking_fs.stat(
+            await self._viking_fs.stat_raw(
                 f"{self._session_uri}/messages.jsonl",
                 ctx=self.ctx,
             )
@@ -928,10 +951,13 @@ class Session:
         async with self._state_lock("messages.jsonl", ".meta.json") as lease:
             content = await self._reload()
             await self._apply_appended_messages_to_state(messages)
-            batch_content = "".join(message.to_jsonl() + "\n" for message in messages)
             # Payloads are already protected. Bytes bypass the generic sanitizer
             # so it cannot rewrite JSON keys or identity fields.
-            persisted_content = ((content or "") + batch_content).encode("utf-8")
+            persisted_content = await asyncio.to_thread(
+                self._serialize_messages_jsonl,
+                messages,
+                content or "",
+            )
             await self._viking_fs.write_file(
                 f"{self._session_uri}/messages.jsonl",
                 persisted_content,
@@ -971,15 +997,11 @@ class Session:
         """Update in-memory counters after an authoritative root reload."""
         for msg in messages:
             self._messages.append(msg)
-
             if is_user_query(msg):
                 self._stats.total_turns += 1
-            msg_tokens = int(msg.estimated_tokens or 0)
-            self._stats.total_tokens += msg_tokens
 
-        # Rebuild once from the post-append snapshot. Persisted counters may be
-        # stale after a message write succeeded but its metadata write failed.
-        await self._rebuild_pending_tokens()
+        # Rebuild once off the event loop from the post-append snapshot.
+        self._stats.total_tokens += await self._rebuild_pending_tokens(appended_count=len(messages))
 
         self._meta.message_count = len(self._messages)
         if self._meta.total_message_count is not None:
@@ -1349,7 +1371,7 @@ class Session:
 
             queue_message = marker.get("queue_message")
             task_id = queue_message.get("task_id") if isinstance(queue_message, dict) else None
-            from openviking.service.task_tracker import get_task_tracker
+            from openviking.service.task.tracker import get_task_tracker
 
             tracker = get_task_tracker()
             if not task_id or not await tracker.has_work(str(task_id)):
@@ -1527,7 +1549,7 @@ class Session:
 
         Returns a task_id for tracking Phase 2 progress.
         """
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
         from openviking.storage.queuefs import QueueManager, get_queue_manager
         from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
 
@@ -1712,8 +1734,9 @@ class Session:
                     await self._tool_outputs.externalize_group(
                         turn.messages, self._tool_output_externalization_config
                     )
-                retention_plan = plan_retention(
-                    self._messages,
+                retention_plan = await asyncio.to_thread(
+                    plan_retention,
+                    list(self._messages),
                     keep_recent_turn_count=effective_keep_turns,
                     token_budget=effective_token_budget,
                     min_raw_tail_steps=effective_min_tail,
@@ -1798,11 +1821,14 @@ class Session:
                     )
                 ]
                 if self._viking_fs:
-                    lines = [m.to_jsonl() for m in messages_to_archive]
+                    archive_bytes = await asyncio.to_thread(
+                        self._serialize_messages_jsonl,
+                        messages_to_archive,
+                    )
                     archive_persist_tasks.append(
                         self._viking_fs.write_file(
                             uri=f"{archive_uri}/messages.jsonl",
-                            content=("\n".join(lines) + "\n").encode("utf-8"),
+                            content=archive_bytes,
                             ctx=self.ctx,
                         )
                     )
@@ -2123,8 +2149,8 @@ class Session:
         caller must also bind the request to the exact raw message bytes so a
         dry-run inventory cannot be replayed after the archive changes.
         """
-        from openviking.service.task_tracker import TaskStatus, get_task_tracker
-        from openviking.service.task_work_index import bind_task_context
+        from openviking.service.task.tracker import TaskStatus, get_task_tracker
+        from openviking.service.task.work_index import bind_task_context
         from openviking.storage.queuefs import QueueManager, get_queue_manager
         from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
 
@@ -2269,7 +2295,7 @@ class Session:
             memory_diff_exists = await fs.exists(
                 f"{state.archive_uri}/memory_diff.json", ctx=self.ctx
             )
-            if memory_diff_exists and not completed_memory_steps.get("long_term"):
+            if memory_diff_exists and not any(completed_memory_steps.values()):
                 raise FailedPreconditionError(
                     "Archive has memory_diff.json without durable long-term completion progress"
                 )
@@ -2365,7 +2391,7 @@ class Session:
 
     async def resume_queued_commit(self, msg: "SessionCommitMsg") -> bool:
         """Run one durable Phase 2 job from its archived messages."""
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
 
         tracker = get_task_tracker()
         task = await tracker.create(
@@ -2540,23 +2566,21 @@ class Session:
     async def _extract_long_term_memories_with_batching(
         self,
         *,
-        messages: List[Message],
-        limits: ExtractionBatchLimits,
+        batches: list[tuple[str, Optional[set[str]], ExtractionMessageBatch]],
         archive_uri: str,
-        extract_batch: Callable[[List[Message]], Awaitable[Any]],
+        extract_batch: Callable[[List[Message], Optional[set[str]]], Awaitable[Any]],
         record_batch: Callable[
             [str, str, List[Message], Callable[[], Awaitable[Any]]],
             Awaitable[Any],
         ],
     ) -> Any:
-        batches = plan_extraction_batches(messages, limits)
         if not batches:
             return []
 
         logger.debug(
             "long-term memory extraction planned batches=%d estimated_tokens=%d",
             len(batches),
-            estimate_extraction_message_tokens(messages),
+            sum(batch.estimated_tokens for _, _, batch in batches),
         )
         contexts: List[Any] = []
         skills: List[Dict[str, Any]] = []
@@ -2576,14 +2600,15 @@ class Session:
                     raise
                 previous_diff_raw = ""
 
-        for batch_number, batch in enumerate(batches, start=1):
+        for batch_number, (step, types, batch) in enumerate(batches, start=1):
             batch_messages = list(batch.messages)
 
             async def _extract_and_merge(
                 batch_messages: List[Message] = batch_messages,
+                types: Optional[set[str]] = types,
             ) -> Any:
                 nonlocal previous_diff_raw
-                result = await extract_batch(batch_messages)
+                result = await extract_batch(batch_messages, types)
                 if not self._viking_fs:
                     return result
                 try:
@@ -2610,8 +2635,8 @@ class Session:
                 return result
 
             result = await record_batch(
-                f"long_term_memory_extraction_batch_{batch_number}",
-                "long_term",
+                f"{step}_memory_extraction_batch_{batch_number}",
+                step,
                 batch_messages,
                 _extract_and_merge,
             )
@@ -2645,8 +2670,8 @@ class Session:
         reasoning_effort: Optional[str] = None,
     ) -> None:
         """Phase 2: Extract memories and enqueue semantic work in the background."""
-        from openviking.service.task_tracker import get_task_tracker
-        from openviking.service.task_work_index import get_task_context
+        from openviking.service.task.tracker import get_task_tracker
+        from openviking.service.task.work_index import get_task_context
         from openviking.telemetry import OperationTelemetry, bind_telemetry
         from openviking.telemetry.registry import register_telemetry, unregister_telemetry
 
@@ -2823,19 +2848,22 @@ class Session:
                             max_delay=_MEMORY_EXTRACTION_RETRY_MAX_DELAY_SECONDS,
                             is_retryable=lambda error: (
                                 not isinstance(error, MemoryUpdateError)
-                                and is_retryable_api_error(error)
+                                and (
+                                    isinstance(
+                                        error,
+                                        (AGFSConnectionError, AGFSNetworkError, AGFSTimeoutError),
+                                    )
+                                    or is_retryable_api_error(error)
+                                )
                             ),
                             logger=logger,
                             operation_name=operation_name,
                         )
 
-                    async def _run_recorded_memory_step(
-                        operation_name: str,
+                    async def _record_memory_step(
                         step: str,
                         step_messages: List[Message],
-                        fn: Callable[[], Awaitable[Any]],
-                    ) -> Any:
-                        result = await _run_retryable_phase2_step(operation_name, fn)
+                    ) -> None:
                         completed_memory_steps.setdefault(step, set()).update(
                             message.id for message in step_messages
                         )
@@ -2852,6 +2880,15 @@ class Session:
                                 )
                             },
                         )
+
+                    async def _run_recorded_memory_step(
+                        operation_name: str,
+                        step: str,
+                        step_messages: List[Message],
+                        fn: Callable[[], Awaitable[Any]],
+                    ) -> Any:
+                        result = await _run_retryable_phase2_step(operation_name, fn)
+                        await _record_memory_step(step, step_messages)
                         return result
 
                     # Summary and V3 long-term memory extraction run concurrently.
@@ -2897,22 +2934,19 @@ class Session:
 
                         if self._session_compressor and long_term_has_work:
 
-                            async def _run_long_term_memory_extraction(
-                                batch_messages: Optional[List[Message]] = None,
+                            async def _extract_batch(
+                                batch_messages: List[Message],
+                                memory_types: Optional[set[str]],
                             ) -> Any:
                                 return await self._session_compressor.extract_long_term_memories(
-                                    messages=(
-                                        long_term_messages
-                                        if batch_messages is None
-                                        else batch_messages
-                                    ),
+                                    messages=batch_messages,
                                     user=self.user,
                                     session_id=self.session_id,
                                     ctx=self.ctx,
                                     strict_extract_errors=True,
                                     latest_archive_overview=latest_archive_overview,
                                     archive_uri=archive_uri,
-                                    allowed_memory_types=long_term_memory_types,
+                                    allowed_memory_types=memory_types,
                                     agent_evolution_enabled=agent_evolution_enabled,
                                     allow_self_memory=self_memory_enabled,
                                     peer_memory_enabled=peer_memory_enabled,
@@ -2920,25 +2954,34 @@ class Session:
                                     event_search_tags=event_search_tags,
                                 )
 
-                            if extraction_batch_limits.enabled:
-                                extraction_tasks.append(
-                                    self._extract_long_term_memories_with_batching(
-                                        messages=long_term_messages,
-                                        limits=extraction_batch_limits,
-                                        archive_uri=archive_uri,
-                                        extract_batch=_run_long_term_memory_extraction,
-                                        record_batch=_run_recorded_memory_step,
-                                    )
-                                )
-                            else:
-                                extraction_tasks.append(
-                                    _run_recorded_memory_step(
+                            async def _run_long_term_memory_extraction() -> Any:
+                                if not extraction_batch_limits.enabled:
+                                    return await _run_recorded_memory_step(
                                         "long_term_memory_extraction",
                                         "long_term",
                                         long_term_messages,
-                                        _run_long_term_memory_extraction,
+                                        lambda: _extract_batch(
+                                            long_term_messages, long_term_memory_types
+                                        ),
                                     )
+
+                                batches = self._session_compressor.plan_long_term_extraction(
+                                    long_term_messages,
+                                    extraction_batch_limits,
+                                    allowed_memory_types=long_term_memory_types,
+                                    agent_evolution_enabled=agent_evolution_enabled,
+                                    completed_memory_steps=completed_memory_steps,
                                 )
+                                result = await self._extract_long_term_memories_with_batching(
+                                    batches=batches,
+                                    archive_uri=archive_uri,
+                                    extract_batch=_extract_batch,
+                                    record_batch=_run_recorded_memory_step,
+                                )
+                                await _record_memory_step("long_term", long_term_messages)
+                                return result
+
+                            extraction_tasks.append(_run_long_term_memory_extraction())
                             extraction_labels.append("long_term")
 
                         _results = await asyncio.gather(
@@ -3004,7 +3047,7 @@ class Session:
                     # A recovered Phase 2 run may have already completed the
                     # long-term step before a sibling step failed. Reuse its
                     # persisted diff instead of reporting an empty task result.
-                    if completed_memory_steps.get("long_term") and self._viking_fs:
+                    if any(completed_memory_steps.values()) and self._viking_fs:
                         candidate_memory_diff_uri = f"{archive_uri}/memory_diff.json"
                         if await self._viking_fs.exists(
                             candidate_memory_diff_uri,
@@ -3152,7 +3195,11 @@ class Session:
                 ),
             )
             await tracker.fail(
-                task_id, str(e), account_id=self.ctx.account_id, user_id=self.ctx.user.user_id
+                task_id,
+                str(e),
+                account_id=self.ctx.account_id,
+                user_id=self.ctx.user.user_id,
+                result=mapped_error_result(e),
             )
             logger.error(
                 "session memory extraction failed session_hash=%s error_type=%s",
@@ -3237,7 +3284,8 @@ class Session:
         )
         latest_archive_tokens = latest_archive["overview_tokens"] if include_latest_overview else 0
         merged_messages = context["messages"]
-        budgeted = fit_active_messages_to_budget(
+        budgeted = await asyncio.to_thread(
+            fit_active_messages_to_budget,
             merged_messages,
             token_budget=token_budget - latest_archive_tokens,
         )
@@ -3459,7 +3507,7 @@ class Session:
         if not task_id:
             return False
 
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
 
         tracker = get_task_tracker()
         if await tracker.has_work(str(task_id)):
@@ -3586,7 +3634,15 @@ class Session:
             f"{self._session_uri}/messages.jsonl",
             ctx=self.ctx,
         )
-        return self._parse_live_messages(content)
+        return await asyncio.to_thread(self._parse_live_messages, content) if content else []
+
+    @staticmethod
+    def _serialize_messages_jsonl(messages: List[Message], prefix: str = "") -> bytes:
+        """Serialize messages to UTF-8 JSONL bytes, optionally prepending existing JSONL."""
+        if not messages:
+            return prefix.encode("utf-8") if prefix else b""
+        serialized = "\n".join(message.to_jsonl() for message in messages) + "\n"
+        return (prefix + serialized).encode("utf-8")
 
     @staticmethod
     def _parse_live_messages(content: str) -> List[Message]:
@@ -3687,13 +3743,7 @@ class Session:
                         if all(isinstance(part, TextPart) for part in message.parts)
                         else wm.format_messages_for_wm([message], [])
                     )
-                    low, high = 0, len(text)
-                    while low < high:
-                        middle = (low + high + 1) // 2
-                        if estimate_text_tokens(text[:middle]) <= chunk_limit:
-                            low = middle
-                        else:
-                            high = middle - 1
+                    low = fit_prefix_length(text, chunk_limit)
                     if low == 0:
                         raise ValueError("Rolling summary leaves no room for the next message")
                     batch_messages.append(replace(message, parts=[TextPart(text[:low])]))
@@ -4273,8 +4323,11 @@ class Session:
 
         # Payloads are already sanitized; bytes bypass VikingFS PrivacySanitizer
         # to preserve JSON keys and identity fields.
-        lines = [m.to_jsonl() for m in messages]
-        content = "\n".join(lines) + "\n" if lines else ""
+        content_bytes = (
+            await asyncio.to_thread(self._serialize_messages_jsonl, list(messages))
+            if messages
+            else b""
+        )
         abstract_content = render_abstract_overview(
             ContextLevel.ABSTRACT,
             self._session_uri,
@@ -4301,7 +4354,7 @@ class Session:
         root_write_results = await asyncio.gather(
             viking_fs.write_file(
                 uri=f"{self._session_uri}/messages.jsonl",
-                content=content.encode("utf-8"),
+                content=content_bytes,
                 ctx=self.ctx,
                 lease_ref=lease_ref,
             ),

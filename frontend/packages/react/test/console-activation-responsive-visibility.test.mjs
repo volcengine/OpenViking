@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { changeLanguage, mount } from './helpers/console-activation-dom.mjs';
 
 const unexpected = async () =>
   assert.fail('Unexpected network or start request');
 const propsFor = (activation) => ({
-  locale: 'en-US',
   defaultMode: 'conversation',
   conversation: { messages: [], composer: false },
   chatOptions: { activation },
@@ -153,7 +152,7 @@ for (const signal of ['observer', 'window', 'visualViewport']) {
       await env.flush();
       assert.equal(status.textContent, '');
       assert.ok(env.observers.some((observer) => observer.nodes.has(root)));
-      await host.render({ ...props, locale: 'zh-CN' });
+      await changeLanguage('zh');
       await act(() => {
         env.setVisible(true);
         env.signal(signal);
@@ -166,7 +165,7 @@ for (const signal of ['observer', 'window', 'visualViewport']) {
         env.signal(signal);
       });
       assert.equal(status.textContent, '');
-      await host.render({ ...props, locale: 'en-US' });
+      await changeLanguage('en');
       await act(() => {
         env.setVisible(true);
         env.signal(signal);

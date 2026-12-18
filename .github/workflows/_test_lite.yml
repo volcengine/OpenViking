@@ -88,7 +88,7 @@ jobs:
         UBUNTU_MIRROR: ${{ runner.environment == 'self-hosted' && vars.CI_UBUNTU_MIRROR || '' }}
         DEBIAN_FRONTEND: noninteractive
       run: |
-        packages=(git ca-certificates curl python3 cmake build-essential)
+        packages=(git ca-certificates curl python3 cmake build-essential pkg-config libssl-dev)
         ready=true
         for package in "${packages[@]}"; do
           if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -qx 'install ok installed'; then
@@ -147,6 +147,14 @@ jobs:
       uses: ./.github/actions/native-runtime
       with:
         artifact: ${{ inputs.native_artifact || '' }}
+
+    - name: Provide isolated configuration for storage tests
+      if: inputs.qdrant_integration
+      shell: bash
+      run: |
+        config=$(mktemp)
+        printf '{}\n' > "$config"
+        echo "OPENVIKING_CONFIG_FILE=$config" >> "$GITHUB_ENV"
 
     - name: Run configured regression tests
       env:

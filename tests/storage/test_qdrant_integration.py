@@ -174,6 +174,10 @@ def test_qdrant_phase_1_and_phase_2_round_trip() -> None:
             ]
         )
 
+        fetched = collection.fetch_data(["doc-a", "missing"], output_fields=["account_id"])
+        assert fetched.items[0].fields == {"id": "doc-a", "account_id": "acct-a"}
+        assert fetched.ids_not_exist == ["missing"]
+
         path_and_account = compile_qdrant_filter(
             And(
                 [
@@ -294,6 +298,7 @@ async def test_qdrant_acl_migration_counts_all_accounts(
         sparse_enabled=False,
         sparse_weight=0.0,
     )
+    monkeypatch.setattr("openviking.storage.viking_vector_index_backend.init_cpp_logging", lambda: None)
     backend = vector_backend_factory(
         config=VectorDBBackendConfig(
             backend="qdrant",
@@ -345,7 +350,8 @@ async def test_qdrant_acl_migration_counts_all_accounts(
         assert ACL_CONTEXT_FIELDS <= {field["FieldName"] for field in migrated_meta["Fields"]}
         assert ACL_CONTEXT_FIELDS <= set(migrated_meta["ScalarIndex"])
         assert await backend.count_unscoped() == 2
-        assert await backend.count(ctx=SimpleNamespace(account_id="acct-a")) == 1
+        ctx = RequestContext(user=UserIdentifier("acct-a", "test"), role=Role.USER)
+        assert await backend.count(ctx=ctx) == 1
         assert any(
             "without backfilling records" in message and "2 vector(s)" in message
             for message in warnings
@@ -369,6 +375,7 @@ async def test_qdrant_account_owned_backend_and_cluster_fallback() -> None:
     connection = {"url": QDRANT_URL, "api_key": os.environ.get("QDRANT_API_KEY")}
     cluster = OpenVikingConfig.from_dict(
         {
+            "vlm": {"provider": "openai", "model": "vlm", "api_key": "test-only"},
             "storage": {
                 "vectordb": {
                     "backend": "qdrant",
