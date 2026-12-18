@@ -2,8 +2,11 @@ import asyncio
 import io
 import json
 import zipfile
+from contextlib import nullcontext
+from contextvars import copy_context
 from email.parser import BytesParser
 from email.policy import default
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
@@ -22,10 +25,11 @@ from openviking.parse.understanding_api import (
     UnderstandingAPI,
     UnderstandingAPIError,
 )
-from openviking.server.config import EventReportingConfig
+from openviking.server.config import EventReportingConfig, ServerConfig
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task.work_index import bind_task_context
 from openviking.utils.media_processor import UnifiedResourceProcessor
+from openviking.utils.resource_account import bind_resource_account, get_resource_account
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
@@ -34,6 +38,7 @@ from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("entry_point", ["parse", "submit", "upload_file"])
+@pytest.mark.parametrize("resource_id_env", ["OV_RESOURCE_ID", "CUSTOM_RESOURCE_ID"])
 @pytest.mark.parametrize(
     "filename,content,original_source,resolved_extension,source_format",
     [
@@ -46,6 +51,7 @@ async def test_parse_uses_downloaded_file_and_resolved_extension(
     monkeypatch,
     tmp_path,
     entry_point,
+    resource_id_env,
     filename,
     content,
     original_source,
@@ -55,7 +61,16 @@ async def test_parse_uses_downloaded_file_and_resolved_extension(
     source_name = "export"
     uploaded_names = []
     uploaded_content = []
-    monkeypatch.setenv("OV_RESOURCE_ID", "kb-upload")
+    monkeypatch.setenv("OV_RESOURCE_ID", "pool-id")
+    monkeypatch.setenv(resource_id_env, " kb-upload ")
+    server_config = ServerConfig(
+        usage_reporter={
+            "sinks": [{"type": "file_log", "config": {"resource_id_env": resource_id_env}}]
+        }
+    )
+    monkeypatch.setattr(
+        "openviking.parse.understanding_api.get_server_config", lambda: server_config
+    )
 
     def handler(request):
         assert request.headers["X-OpenViking-Resource-Id"] == "kb-upload"
@@ -140,7 +155,13 @@ async def test_parse_uses_downloaded_file_and_resolved_extension(
 
 
 @pytest.mark.asyncio
-async def test_upload_file_validates_input_and_returns_file_id(monkeypatch, tmp_path):
+@pytest.mark.parametrize(
+    "resource_id_source,account_id",
+    [(None, None), ("account", None), ("account", ""), ("account", " "), ("invalid", None)],
+)
+async def test_upload_file_validates_input_and_returns_file_id(
+    monkeypatch, tmp_path, resource_id_source, account_id
+):
     empty_source = tmp_path / "empty.pdf"
     empty_source.touch()
     api = UnderstandingAPI.__new__(UnderstandingAPI)
@@ -154,16 +175,45 @@ async def test_upload_file_validates_input_and_returns_file_id(monkeypatch, tmp_
     assert exc_info.value.code == "INVALID_ARGUMENT"
 
     monkeypatch.delenv("OV_RESOURCE_ID", raising=False)
+    monkeypatch.setattr("openviking.parse.understanding_api.get_server_config", lambda: None)
     source = tmp_path / "download.pdf"
     source.write_bytes(b"%PDF-1.7")
+    requests = []
 
     def handler(request):
+        requests.append(request)
         assert "X-OpenViking-Resource-Id" not in request.headers
         assert b'filename="download.pdf"' in request.content
         assert source.read_bytes() in request.content
         return httpx.Response(200, json={"id": "file-1"})
 
     api = _api_with_transport(monkeypatch, handler)
+    if resource_id_source is not None:
+        server_config = ServerConfig(
+            usage_reporter={
+                "sinks": [
+                    {"type": "file_log", "config": {"resource_id_source": resource_id_source}}
+                ]
+            },
+        )
+        monkeypatch.setenv("OV_RESOURCE_ID", "pool-id")
+        monkeypatch.setattr(
+            "openviking.parse.understanding_api.get_server_config", lambda: server_config
+        )
+        expected_error = (
+            "account_id is required"
+            if resource_id_source == "account"
+            else "resource_id_source must"
+        )
+        scope = bind_resource_account(account_id) if account_id is not None else nullcontext()
+        with (
+            bind_task_context("unrelated", "stale-owner", "alice"),
+            scope,
+            pytest.raises(ValueError, match=expected_error),
+        ):
+            await api.upload_file(source)
+        assert requests == []
+        return
 
     file_id = await api.upload_file(source)
 
@@ -171,9 +221,22 @@ async def test_upload_file_validates_input_and_returns_file_id(monkeypatch, tmp_
 
 
 @pytest.mark.asyncio
-async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tmp_path):
+@pytest.mark.parametrize("resource_id_source", ["environment", "account"])
+@pytest.mark.parametrize("reporter_enabled", [False, True])
+async def test_parse_prepared_file_id_creates_response_and_polls(
+    monkeypatch, tmp_path, resource_id_source, reporter_enabled
+):
     """Prepared work survives source cleanup and key rotation without resubmission."""
     monkeypatch.setenv("OV_RESOURCE_ID", "kb-shared")
+    server_config = ServerConfig(
+        usage_reporter={
+            "enabled": reporter_enabled,
+            "sinks": [{"type": "file_log", "config": {"resource_id_source": resource_id_source}}],
+        },
+    )
+    monkeypatch.setattr(
+        "openviking.parse.understanding_api.get_server_config", lambda: server_config
+    )
     cluster = OpenVikingConfig.from_dict(
         {
             "parser_api": {
@@ -205,8 +268,9 @@ async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tm
             assert auth is None
             assert "X-OpenViking-Resource-Id" not in request.headers
             return httpx.Response(200, content=archive.getvalue())
-        assert request.headers["X-OpenViking-Resource-Id"] == "kb-shared"
         owner = {"Bearer key-a": "a", "Bearer rotated-a": "a", "Bearer legacy-key": "b"}[auth]
+        expected_resource_id = owner if resource_id_source == "account" else "kb-shared"
+        assert request.headers["X-OpenViking-Resource-Id"] == expected_resource_id
         if request.url.path.endswith("/files"):
             return httpx.Response(200, json={"id": f"file-{owner}"})
         if request.method == "POST":
@@ -230,25 +294,35 @@ async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tm
     source = tmp_path / "report.pdf"
     source.write_bytes(b"%PDF-1.7")
     processor = ResourceProcessor(object(), runtime_config_manager=manager)
-    file_ids = await asyncio.gather(
-        *[processor.upload_understanding_file(source, ctx=ctx) for ctx in contexts]
-    )
+    with bind_task_context("other-task", "stale-account", "other-user"):
+        file_ids = await asyncio.gather(
+            *[processor.upload_understanding_file(source, ctx=ctx) for ctx in contexts]
+        )
     assert file_ids == ["file-a", "file-b"]
     source.unlink()
     store = LocalParseOutputStore(str(tmp_path / "artifacts"))
     router = ParserRouter(object())
+
+    async def parse_for_account(ctx, config, **kwargs):
+        with (
+            bind_task_context("unrelated", "stale-owner", "alice"),
+            bind_resource_account(ctx.account_id),
+        ):
+            return await router.parse(
+                source, parser_backend="understanding", parser_api_config=config, **kwargs
+            )
+
     configs = [await get_effective_parser_api_config(manager, ctx.account_id) for ctx in contexts]
     results = await asyncio.gather(
         *[
-            router.parse(
-                source,
-                parser_backend="understanding",
-                parser_api_config=config,
+            parse_for_account(
+                ctx,
+                config,
                 understanding_file_id=file_id,
                 resolved_extension=".pdf",
                 parse_output_store=store,
             )
-            for file_id, config in zip(file_ids, configs, strict=True)
+            for ctx, file_id, config in zip(contexts, file_ids, configs, strict=True)
         ]
     )
     assert [result.meta["response_id"] for result in results] == ["response-a", "response-b"]
@@ -263,10 +337,9 @@ async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tm
     configs = [await get_effective_parser_api_config(restored, ctx.account_id) for ctx in contexts]
     results = await asyncio.gather(
         *[
-            router.parse(
-                source,
-                parser_backend="understanding",
-                parser_api_config=config,
+            parse_for_account(
+                ctx,
+                config,
                 understanding_response_id=f"response-{ctx.account_id}",
                 parse_output_store=store,
             )
@@ -277,6 +350,274 @@ async def test_parse_prepared_file_id_creates_response_and_polls(monkeypatch, tm
     assert {auth for _, _, auth in requests if auth} == {"Bearer rotated-a", "Bearer legacy-key"}
     for result in results:
         await store.cleanup(result.artifact_ref)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry_point", ["upload_file", "submit_file", "submit_url"])
+async def test_understanding_uploads_use_ingestion_account_without_runtime_manager(
+    monkeypatch, tmp_path, entry_point
+):
+    cluster = OpenVikingConfig.from_dict(
+        {
+            "parser_api": {
+                "enable": True,
+                "host": "https://parser.test",
+                "api_key": "key",
+                "extensions": ["pdf"],
+            }
+        }
+    )
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.open_viking_config.get_openviking_config", lambda: cluster
+    )
+    server_config = ServerConfig(
+        usage_reporter={
+            "sinks": [{"type": "file_log", "config": {"resource_id_source": "account"}}]
+        },
+    )
+    monkeypatch.setenv("OV_RESOURCE_ID", "pool-id")
+    monkeypatch.setattr(
+        "openviking.parse.understanding_api.get_server_config", lambda: server_config
+    )
+    seen = []
+
+    async def handler(request):
+        await asyncio.sleep(0)
+        account = request.headers["X-OpenViking-Resource-Id"]
+        assert account in {"library-a", "library-b"}
+        seen.append(account)
+        kind = "file" if request.url.path.endswith("/files") else "response"
+        return httpx.Response(200, json={"id": f"{kind}-{account}"})
+
+    client_type = httpx.AsyncClient
+    monkeypatch.setattr(
+        "openviking.parse.understanding_api.httpx.AsyncClient",
+        lambda **kwargs: client_type(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    source = tmp_path / "report.pdf"
+    source.write_bytes(b"%PDF-1.7")
+    processor = ResourceProcessor(object())
+    contexts = [
+        RequestContext(user=UserIdentifier(account, "alice"), role=Role.USER)
+        for account in ("library-a", "library-b")
+    ]
+    if entry_point == "upload_file":
+        results = await asyncio.gather(
+            *[processor.upload_understanding_file(source, ctx=ctx) for ctx in contexts]
+        )
+    else:
+        source = str(source) if entry_point == "submit_file" else "https://example.test/report.pdf"
+        results = await asyncio.gather(
+            *[
+                processor.submit_understanding(source, ctx=ctx, _understanding_account_id="forged")
+                for ctx in contexts
+            ]
+        )
+    kind = "file" if entry_point == "upload_file" else "response"
+    assert results == [f"{kind}-library-a", f"{kind}-library-b"]
+    assert set(seen) == {"library-a", "library-b"}
+    assert get_resource_account() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["task", "to_thread", "executor"])
+async def test_cached_understanding_client_keeps_operation_account(monkeypatch, boundary):
+    server = ServerConfig(
+        usage_reporter={
+            "sinks": [{"type": "file_log", "config": {"resource_id_source": "account"}}]
+        }
+    )
+    monkeypatch.setattr("openviking.parse.understanding_api.get_server_config", lambda: server)
+    monkeypatch.setenv("OV_RESOURCE_ID", "pool-id")
+    api = UnderstandingAPI.__new__(UnderstandingAPI)
+    api._api_key = "shared-key"
+
+    def headers():
+        return api._auth_headers()["X-OpenViking-Resource-Id"]
+
+    async def read_headers():
+        await asyncio.sleep(0)
+        return headers()
+
+    async def for_account(account):
+        with bind_resource_account(account):
+            if boundary == "task":
+                return await asyncio.create_task(read_headers())
+            if boundary == "to_thread":
+                return await asyncio.to_thread(headers)
+            return await asyncio.get_running_loop().run_in_executor(
+                None, copy_context().run, headers
+            )
+
+    with bind_task_context("unrelated", "stale-owner", "alice"):
+        assert await asyncio.gather(for_account("a"), for_account("b")) == ["a", "b"]
+        with bind_resource_account(" "), pytest.raises(ValueError, match="account_id is required"):
+            headers()
+        assert get_resource_account() is None
+        with pytest.raises(ValueError, match="account_id is required"):
+            headers()
+    with pytest.raises(ValueError, match="account_id is required"):
+        headers()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["exception", "cancel"])
+async def test_resource_entry_restores_account_after_failure(monkeypatch, failure):
+    entered = asyncio.Event()
+
+    async def submit(_source, **_kwargs):
+        assert get_resource_account() == "inner"
+        entered.set()
+        if failure == "exception":
+            raise RuntimeError("upstream failed")
+        await asyncio.Event().wait()
+
+    processor = ResourceProcessor(object())
+    monkeypatch.setattr(
+        processor, "_get_media_processor", lambda: SimpleNamespace(submit_understanding=submit)
+    )
+    ctx = RequestContext(user=UserIdentifier("inner", "alice"), role=Role.USER)
+    with bind_resource_account("outer"):
+        if failure == "exception":
+            with pytest.raises(RuntimeError, match="upstream failed"):
+                await processor.submit_understanding("https://example.test/doc.pdf", ctx=ctx)
+        else:
+
+            async def run():
+                try:
+                    await processor.submit_understanding("https://example.test/doc.pdf", ctx=ctx)
+                finally:
+                    assert get_resource_account() == "outer"
+
+            task = asyncio.create_task(run())
+            await entered.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert get_resource_account() == "outer"
+    assert get_resource_account() is None
+
+
+@pytest.mark.asyncio
+async def test_queue_dequeue_rebinds_resource_owner(monkeypatch, tmp_path):
+    from openviking.service.resource.service import ResourceService
+    from openviking.service.task.domain import WorkSummary
+    from openviking.service.task.tracker import TaskStatus
+    from openviking.service.task.work_index import TASK_WORK_ID_FIELD
+    from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
+    from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
+
+    server = ServerConfig(
+        usage_reporter={
+            "sinks": [{"type": "file_log", "config": {"resource_id_source": "account"}}]
+        }
+    )
+    monkeypatch.setattr("openviking.parse.understanding_api.get_server_config", lambda: server)
+    source = tmp_path / "report.pdf"
+    source.write_bytes(b"%PDF-1.7")
+    seen = []
+
+    async def handler(request):
+        await asyncio.sleep(0)
+        seen.append(request.headers["X-OpenViking-Resource-Id"])
+        return httpx.Response(200, json={"id": "file-1"})
+
+    api = _api_with_transport(monkeypatch, handler)
+    resource_processor = ResourceProcessor(object())
+    resource_processor._get_media_processor = lambda: SimpleNamespace(
+        upload_understanding_file=api.upload_file
+    )
+    tracker = SimpleNamespace(
+        create=AsyncMock(return_value=SimpleNamespace(status=TaskStatus.PENDING)),
+        start=AsyncMock(),
+        patch_task=AsyncMock(),
+        complete=AsyncMock(),
+        fail=AsyncMock(),
+        get_task_auth=AsyncMock(return_value={}),
+        wait_for_task_work=AsyncMock(),
+        get_work_summary=AsyncMock(return_value=WorkSummary(context_count=0)),
+        format_queue_status=lambda _summary: {},
+        format_queue_timing=lambda _summary: {},
+    )
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.add_resource_processor.get_task_tracker", lambda: tracker
+    )
+
+    async def execute(msg, *, ctx, **_kwargs):
+        assert get_resource_account() == "stale-owner"
+        assert ctx.account_id == msg.account_id
+        assert await resource_processor.upload_understanding_file(source, ctx=ctx) == "file-1"
+        assert get_resource_account() == "stale-owner"
+        return {"status": "success", "root_uri": msg.root_uri}
+
+    worker = AddResourceProcessor(
+        SimpleNamespace(
+            execute_add_resource_job=execute,
+            _link_resource_reason_memory=AsyncMock(),
+            _initial_source_checkpoint=ResourceService._initial_source_checkpoint,
+        ),
+        "add_resource",
+        SimpleNamespace(_async_agfs=SimpleNamespace(pathlock_release=AsyncMock())),
+    )
+    messages = [
+        AddResourceMsg(
+            task_id=f"task-{account}",
+            path=str(source),
+            root_uri="viking://resources/report",
+            account_id=account,
+            user_id="alice",
+            role="user",
+        )
+        for account in ("a", "b")
+    ]
+    with (
+        bind_resource_account("stale-owner"),
+        bind_task_context("unrelated", "stale-owner", "alice"),
+    ):
+        await asyncio.gather(
+            *[
+                worker.on_dequeue(
+                    {"data": json.dumps(msg.to_dict()), TASK_WORK_ID_FIELD: msg.task_id}
+                )
+                for msg in messages
+            ]
+        )
+        assert get_resource_account() == "stale-owner"
+    assert sorted(seen) == ["a", "b"]
+    tracker.fail.assert_not_awaited()
+    assert tracker.complete.await_count == 4
+    assert get_resource_account() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("snapshot_required", [False, True])
+async def test_resource_preparation_binds_owner_at_entry(monkeypatch, snapshot_required):
+    processor = ResourceProcessor(object())
+    ctx = RequestContext(user=UserIdentifier("account", "alice"), role=Role.USER)
+
+    async def prepare(_source, **_kwargs):
+        assert get_resource_account() == ctx.account_id
+        return "prepared"
+
+    async def media_for(owner):
+        assert owner is ctx
+        assert get_resource_account() == ctx.account_id
+        return SimpleNamespace(
+            durable_route_requires_preparation=lambda *_args, **_kw: False, prepare=prepare
+        )
+
+    monkeypatch.setattr(processor, "_media_processor_for", media_for)
+    monkeypatch.setattr(
+        "openviking.utils.resource_processor.get_viking_fs",
+        lambda: SimpleNamespace(bind_request_context=lambda _ctx: nullcontext()),
+    )
+    with bind_resource_account("outer"):
+        result = await processor.prepare_durable_source(
+            "report.pdf", ctx, snapshot_required=snapshot_required
+        )
+        assert result == ("prepared" if snapshot_required else None)
+        assert get_resource_account() == "outer"
+    assert get_resource_account() is None
 
 
 @pytest.mark.asyncio
