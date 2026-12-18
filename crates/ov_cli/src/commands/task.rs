@@ -118,12 +118,14 @@ fn render_task_entry(rank: usize, task: &Value, text_width: usize, lines: &mut V
     ));
 
     if let Some(task_id) = task_string(object, "task_id") {
-        for line in wrap_display_text(task_id, text_width, 2) {
-            lines.push(format!(
-                "{TASK_ENTRY_INDENT}{}",
-                theme::sky_value(line).bold()
-            ));
-        }
+        push_task_field(
+            lines,
+            "task_id",
+            task_id,
+            text_width,
+            TASK_FIELD_MAX_LINES,
+            TaskFieldStyle::Identifier,
+        );
     }
 
     if let Some(stage) = task_string(object, "stage")
@@ -138,7 +140,7 @@ fn render_task_entry(rank: usize, task: &Value, text_width: usize, lines: &mut V
             resource_id,
             text_width,
             TASK_FIELD_MAX_LINES,
-            TaskFieldStyle::Resource,
+            TaskFieldStyle::Identifier,
         );
     }
     if let Some(meta) = object
@@ -247,7 +249,7 @@ fn task_json_text(value: &Value) -> String {
 #[derive(Clone, Copy)]
 enum TaskFieldStyle {
     Body,
-    Resource,
+    Identifier,
     Error,
 }
 
@@ -265,7 +267,7 @@ fn push_task_field(
     for (index, line) in wrapped.into_iter().enumerate() {
         let rendered = match style {
             TaskFieldStyle::Body => theme::body(line).to_string(),
-            TaskFieldStyle::Resource => theme::sky_value(line).bold().to_string(),
+            TaskFieldStyle::Identifier => theme::sky_value(line).bold().to_string(),
             TaskFieldStyle::Error => theme::error(line).to_string(),
         };
         if index == 0 {
@@ -344,7 +346,7 @@ mod tests {
 
         let rendered = strip_ansi(&render_task_list_for_table(&result).expect("task list"));
         assert!(rendered.contains("1. directory_expire · completed · 1.61s · "));
-        assert!(rendered.contains("63806b0d-6eca-4f3e-b74a-7d6f5e26a811"));
+        assert!(rendered.contains("task_id: 63806b0d-6eca-4f3e-b74a-7d6f5e26a811"));
         assert!(rendered.contains("resource_id: directory_task"));
         assert!(rendered.contains("meta: "));
         assert!(rendered.contains("result: "));
