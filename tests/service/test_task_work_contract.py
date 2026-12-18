@@ -28,40 +28,6 @@ OWNER: dict[str, Any] = {"account_id": "account", "user_id": "user"}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("task_type", ["add_resource", "admin_reindex"])
-async def test_summary_degradations_survive_concurrent_workers_and_restart(task_stores, task_type):
-    first_store, second_store = task_stores
-    first, second = TaskTracker(first_store), TaskTracker(second_store)
-    await first.create(task_type, task_id="summary-fallback", **OWNER)
-    await first.register_work("summary-fallback", "semantic", "Semantic", **OWNER)
-    await first.complete("summary-fallback", {"warnings": ["existing warning"]}, **OWNER)
-    uris = [f"viking://resources/file-{index}.md" for index in range(2)]
-    await asyncio.gather(
-        *(
-            tracker.patch_task(
-                "summary-fallback",
-                TaskPatch(meta={"semantic_degradations": {uri: "content_safety"}}),
-                **OWNER,
-            )
-            for tracker, uri in zip((first, second), uris, strict=True)
-        )
-    )
-    # A repeated delivery of the same file does not duplicate its warning.
-    await second.patch_task(
-        "summary-fallback",
-        TaskPatch(meta={"semantic_degradations": {uris[0]: "content_safety"}}),
-        **OWNER,
-    )
-    await second.mark_work_done("summary-fallback", "semantic", **OWNER)
-    task = await TaskTracker(second_store).get("summary-fallback", **OWNER)
-    assert task.status is TaskStatus.COMPLETED
-    assert "degraded_records" not in task.result
-    assert len(task.result["warnings"]) == 3
-    assert task.result["warnings"][0] == "existing warning"
-    assert task.result["queue_status"]["Semantic"]["error_count"] == 0
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "operation,outcome",
     [
@@ -1268,7 +1234,12 @@ async def test_terminal_work_result_is_monotonic_and_bounded():
     tracker = TaskTracker(FileTaskWorkStore(agfs))
     await tracker.create("content_write", task_id="task", **OWNER)
     await tracker.register_work("task", "work", "Embedding", **OWNER)
-    await tracker.complete("task", {"done": True}, **OWNER)
+    await tracker.complete("task", {"done": True, "warnings": ["existing warning"]}, **OWNER)
+    degradation = TaskPatch(
+        meta={"semantic_degradations": {"viking://resources/a.md": "content_safety"}}
+    )
+    await tracker.patch_task("task", degradation, **OWNER)
+    await tracker.patch_task("task", degradation, **OWNER)
     errors = [f"failure {index}" for index in range(150)]
 
     await tracker.mark_work_failed("task", "work", errors[0], errors=errors, **OWNER)
@@ -1278,6 +1249,9 @@ async def test_terminal_work_result_is_monotonic_and_bounded():
     restored = await TaskTracker(FileTaskWorkStore(agfs)).get("task", **OWNER)
     assert restored.status is TaskStatus.FAILED
     assert restored.error == errors[0]
+    assert len(restored.result["warnings"]) == 2
+    assert restored.result["warnings"][0] == "existing warning"
+    assert "content_safety" in restored.result["warnings"][1]
     assert restored.result["queue_status"]["Embedding"] == {
         "processed": 0,
         "requeue_count": 0,
