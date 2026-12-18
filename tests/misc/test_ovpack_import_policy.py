@@ -131,17 +131,12 @@ class FakeExportVikingFS:
         assert sort_by == "name"
         return [
             {
-                "rel_path": ".overview.md",
-                "uri": "viking://resources/demo/.overview.md",
+                "rel_path": path,
+                "uri": f"{uri}/{path}",
                 "isDir": False,
-                "size": 13,
-            },
-            {
-                "rel_path": "notes.txt",
-                "uri": "viking://resources/demo/notes.txt",
-                "isDir": False,
-                "size": 5,
-            },
+                "size": size,
+            }
+            for path, size in ((".overview.md", 13), ("notes.txt", 5))
         ]
 
     async def exists(self, uri: str, ctx=None):
@@ -195,29 +190,17 @@ class ReservedPathExportVikingFS(FakeExportVikingFS):
         assert sort_by == "name"
         return [
             {
-                "rel_path": ".ovpack",
-                "uri": "viking://resources/demo/.ovpack",
-                "isDir": True,
-                "size": 0,
-            },
-            {
-                "rel_path": ".ovpack/foo.txt",
-                "uri": "viking://resources/demo/.ovpack/foo.txt",
-                "isDir": False,
-                "size": 5,
-            },
-            {
-                "rel_path": ".notes.txt",
-                "uri": "viking://resources/demo/.notes.txt",
-                "isDir": False,
-                "size": 3,
-            },
-            {
-                "rel_path": "_._notes.txt",
-                "uri": "viking://resources/demo/_._notes.txt",
-                "isDir": False,
-                "size": 15,
-            },
+                "rel_path": path,
+                "uri": f"{uri}/{path}",
+                "isDir": is_dir,
+                "size": size,
+            }
+            for path, is_dir, size in (
+                (".ovpack", True, 0),
+                (".ovpack/foo.txt", False, 5),
+                (".notes.txt", False, 3),
+                ("_._notes.txt", False, 15),
+            )
         ]
 
 
@@ -250,50 +233,27 @@ class FakeBackupVikingFS:
         if uri == "viking://resources":
             return [
                 {
-                    "rel_path": "README.md",
-                    "uri": "viking://resources/README.md",
+                    "rel_path": path,
+                    "uri": f"{uri}/{path}",
                     "isDir": False,
-                    "size": 5,
-                },
-                {
-                    "rel_path": ".watch_tasks.json",
-                    "uri": "viking://resources/.watch_tasks.json",
-                    "isDir": False,
-                    "size": 2,
-                },
-                {
-                    "rel_path": ".watch_tasks.json.bak",
-                    "uri": "viking://resources/.watch_tasks.json.bak",
-                    "isDir": False,
-                    "size": 2,
-                },
-                {
-                    "rel_path": ".watch_tasks.json.tmp",
-                    "uri": "viking://resources/.watch_tasks.json.tmp",
-                    "isDir": False,
-                    "size": 2,
-                },
+                    "size": size,
+                }
+                for path, size in (
+                    ("README.md", 5),
+                    (".watch_tasks.json", 2),
+                    (".watch_tasks.json.bak", 2),
+                    (".watch_tasks.json.tmp", 2),
+                )
             ]
         if uri == "viking://user":
             return [
                 {
-                    "rel_path": "resources",
-                    "uri": "viking://user/resources",
+                    "rel_path": path,
+                    "uri": f"{uri}/{path}",
                     "isDir": True,
                     "size": 0,
-                },
-                {
-                    "rel_path": "resources/sessions",
-                    "uri": "viking://user/resources/sessions",
-                    "isDir": True,
-                    "size": 0,
-                },
-                {
-                    "rel_path": "resources/sessions/sess_1",
-                    "uri": "viking://user/resources/sessions/sess_1",
-                    "isDir": True,
-                    "size": 0,
-                },
+                }
+                for path in ("resources", "resources/sessions", "resources/sessions/sess_1")
             ]
         if uri == "viking://user/resources/sessions/sess_1":
             return [
@@ -323,15 +283,7 @@ class FakeBackupVikingFS:
 
 
 class MissingSidecarBackupVikingFS(FakeBackupVikingFS):
-    async def tree(
-        self,
-        uri: str,
-        show_all_hidden: bool = False,
-        node_limit=None,
-        level_limit=None,
-        sort_by=None,
-        ctx=None,
-    ):
+    async def tree(self, uri: str, **kwargs):
         if uri == "viking://user":
             return [
                 {
@@ -341,14 +293,7 @@ class MissingSidecarBackupVikingFS(FakeBackupVikingFS):
                     "size": 0,
                 }
             ]
-        return await super().tree(
-            uri,
-            show_all_hidden=show_all_hidden,
-            node_limit=node_limit,
-            level_limit=level_limit,
-            sort_by=sort_by,
-            ctx=ctx,
-        )
+        return await super().tree(uri, **kwargs)
 
 
 class FakeRestoreVectorVikingFS(FakeVikingFS):
@@ -444,20 +389,7 @@ class IncompleteVectorStore(FakeVectorStore):
 
 class OverviewOnlyVectorStore(FakeVectorStore):
     async def filter(self, **kwargs):
-        uri = kwargs["filter"].value
-        if uri == "viking://resources/demo":
-            return [
-                {
-                    "uri": uri,
-                    "context_type": "resource",
-                    "level": 1,
-                    "abstract": "root overview",
-                    "vector": [0.7, 0.8, 0.9],
-                }
-            ]
-        if uri == "viking://resources/demo/notes.txt":
-            return await super().filter(**kwargs)
-        return []
+        return [record for record in await super().filter(**kwargs) if record["level"] != 0]
 
 
 class HybridIndexVectorStore(FakeVectorStore):
