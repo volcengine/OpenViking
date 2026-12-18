@@ -6,14 +6,9 @@
       "tool_input": {
         "path": "viking://user/memories/profile.md"
       },
-      "tool_use_id": "toolu_mock_1797582341273_2",
       "hook_event_name": "PreToolUse",
       "session_id": "mvs_00000000000000000000000000000002",
-      "turn_id": "turn_mxsq430i_ace2sc",
-      "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/9eeac72be2e067b9e96f3dcb13df36fe.compatible.jsonl",
-      "cwd": "/home/user/project",
-      "model": "mock-model",
-      "permission_mode": "auto"
+      "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/9eeac72be2e067b9e96f3dcb13df36fe.compatible.jsonl"
     }
   },
   "expect": {

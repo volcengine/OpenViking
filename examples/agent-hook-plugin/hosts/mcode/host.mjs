@@ -15,7 +15,7 @@
  * file that is gone or already rewritten. A handler is killed at its `timeout`
  * (hooks.json asks for 10 s; SessionEnd is cut at 3 s whatever it asks for),
  * so each event's requests share a budget that leaves the hook time to start
- * node, take the session lock and write its state (DESIGN.md §7).
+ * node, take the session lock and write its state (DESIGN.md §5).
  */
 
 import {

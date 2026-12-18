@@ -52,7 +52,7 @@ Hooks 与 MCP 从 `~/.openviking/ovcli.conf` 读取同一套凭证；按插件�
 
 MiniMax Code 注册 `SessionStart`、`UserPromptSubmit`、`Stop`、`PreCompact`、`SessionEnd`，以及针对 `read|glob|grep|edit|write|bash` 的 `PreToolUse` URI 守卫。其余行为与所有共享流程宿主一致；参见 [能力参考](plugin-development.md#shared-baseline)。
 
-- **捕获读取 MiniMax Code 交给 hook 的对话文件**（`transcript_path`，位于 `$TMPDIR/minimax-plugin-hooks/transcripts/` 的 Claude Code 兼容 `*.compatible.jsonl`）。`Stop` 触发时该文件已包含整轮对话（含最终回答），因此每轮在自己的 `Stop` 中捕获：你的提示词、助手文本、每次工具调用与每个工具结果。思考内容不会被捕获。插件注入的召回与画像会被 MiniMax Code 以 `<plugin-hook-context>` 块存进你的提示词，工具结果中也会留有 URI 守卫的提示，捕获前两者都会被移除；工具输出的其余内容原样保留。
+- **捕获读取 MiniMax Code 交给 hook 的对话文件**（`transcript_path`，位于 `$TMPDIR/minimax-plugin-hooks/transcripts/` 的 Claude Code 兼容 `*.compatible.jsonl`）。`Stop` 触发时该文件已包含整轮对话（含最终回答），因此每轮在自己的 `Stop` 中捕获：你的提示词、助手文本、每次工具调用与每个工具结果。思考内容不会被捕获。插件注入的召回与画像会被 MiniMax Code 以 `<plugin-hook-context>` 块存进你的提示词，工具结果中也会留有 URI 守卫的提示，捕获前两者都会被移除；工具输出的其余内容原样保留。开启程序化工具调用时，MiniMax Code 会把针对 `bash` 命令的提示存进工具输出，这条提示会随输出一起被捕获。
 - **捕获在 Hook 内同步完成，不转入后台。** MiniMax Code 在 `mcode exec` 结束时删除该文件，在 `/clear` 或 `/exit` 之后可能立即删除它（测试中有时删除、有时保留），并在压缩后立即重写它，先应答再捕获会读不到文件。Hook 处理程序超时（此处为 10 秒）即被终止，`SessionEnd` 处理程序为 3 秒，因此每个事件的 OpenViking 请求共享一个更短的预算：7 秒，`SessionEnd` 为 2 秒。
 - **会话何时提交。** `/compact` 会提交已捕获的内容（`PreCompact`），`/clear` 会提交它结束的会话（`SessionEnd`）。MiniMax Code 在 `/exit`、Ctrl+C 以及 `mcode exec` 结束时不触发 `SessionEnd`；这些轮次已被捕获，会话由服务端的自动提交策略（token 阈值、空闲时长）提交。少数情况下 `/clear` 的 hook 在提交前被终止（只会发生在 MiniMax Code 曾在捕获中途终止过一个 hook 之后），也由该策略兜底。`/clear` 会开启新的会话 id，下一个提示词会开启新的 OpenViking 会话。服务端较慢时，hook 在预算内放弃的 `SessionEnd` 提交仍可能到达服务端，排队的重试会在下次会话开始时再提交一次。
 - **压缩后该文件不保留之前的任何轮次**，因此 `/compact` 之前的内容会在压缩前发送。MiniMax Code 会在下一个提示词前再次触发 `SessionStart`，插件以画像和「完整会话保存在 OpenViking」的提示作答。自动压缩发生在一轮对话中途、提示词提交之后：文件里保留这条提示词，`SessionStart` 的上下文作为其后的一条单独消息交给模型，这条提示词在该轮的 `Stop` 中只捕获一次。`mcode --continue` 续用同一文件，已捕获的轮次不会重复发送。
@@ -70,7 +70,7 @@ MiniMax Code 注册 `SessionStart`、`UserPromptSubmit`、`Stop`、`PreCompact`�
 curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness mcode
 ```
 
-卸载只移除 OpenViking 的 hook 条目、`openviking` MCP 服务、它安装的技能以及运行时文件。`hooks.json` 与 `mcp.json` 中的其他 hook、MCP 服务和字段都会保留。卸载会把 `hooks.json` 的 `enabled` 恢复为安装前的值（安装前没有该字段则删除），除非你在安装后改过它。只有当 `hooks.json` 由安装器创建且其中没有其他内容时才会删除该文件；在从未为 MiniMax Code 安装过 OpenViking 的机器上卸载，不会改动两个文件中的其他内容。
+卸载只移除 OpenViking 的 hook 条目、`openviking` MCP 服务、它安装的技能以及运行时文件。`hooks.json` 与 `mcp.json` 中的其他 hook、MCP 服务和字段都会保留。卸载会把 `hooks.json` 的 `enabled` 恢复为安装前的值（安装前没有该字段则删除）。`hooks.json` 本身不会被删除；在从未为 MiniMax Code 安装过 OpenViking 的机器上卸载，不会改动这两个文件。
 
 ## 故障排查
 

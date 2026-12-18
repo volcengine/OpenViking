@@ -312,17 +312,6 @@ function checkInstall(report) {
   }
 }
 
-// MiniMax Code starts hook processes with a fixed allowlist of variables, so OPENVIKING_* set in the shell that
-// launched it reach its MCP server (which inherits the full environment) but never its hooks. This doctor reads
-// them all the same, so what it reports can differ from what the hooks use.
-function warnHookEnv(report, env) {
-  report.warn(
-    "MiniMax Code hooks do not see these OPENVIKING_* variables",
-    `${env.openviking.map((e) => e.name).join(", ")}: MiniMax Code passes hooks a fixed set of variables, so hooks take their settings from ovcli.conf (and its plugin.mcode section) instead. The MCP server does inherit them, and this doctor counts them, so its configuration results can differ from what the hooks use.`,
-    "if the hooks should use these settings, put them in ovcli.conf (hook settings under plugin.mcode)",
-  );
-}
-
 function checkConfig(report, cfg, host) {
   report.section("Configuration");
   const { cliConf, ovConf } = inspectConfigFiles(report, host);
@@ -341,7 +330,7 @@ function checkConfig(report, cfg, host) {
   ];
   reportToggles(report, cfg, host, toggles);
 
-  sweepEnv(report, cfg, host, CLIENT === "mcode" ? warnHookEnv : undefined);
+  sweepEnv(report, cfg, host);
   return { keyInfo, peer, ovConf };
 }
 

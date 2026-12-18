@@ -6,11 +6,7 @@
       "prompt": "ctx injection test",
       "hook_event_name": "UserPromptSubmit",
       "session_id": "mvs_00000000000000000000000000000004",
-      "turn_id": "turn_mxsqf1wg_phic0c",
-      "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/08e5a2c807056ce7c7fc37e635eff8cb.compatible.jsonl",
-      "cwd": "/home/user/project",
-      "model": "mock-model",
-      "permission_mode": "auto"
+      "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/08e5a2c807056ce7c7fc37e635eff8cb.compatible.jsonl"
     }
   },
   "expect": {
