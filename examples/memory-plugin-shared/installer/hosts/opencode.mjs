@@ -101,15 +101,16 @@ export function opencodeConfigFile(ctx, paths) {
   return paths.configJson;
 }
 
-const WRAPPER_FALLBACK = 'export { OpenVikingPlugin, default } from "./openviking/index.mjs"\n';
-
 export function createOpencodeHost(deps = sharedSteps) {
   return {
     ids: ["opencode"],
 
     plan(ctx, sel) {
       if (!ctx.hasCli("opencode")) return;
-      ctx.plan({ harness: sel.id, label: sel.label, paths: [sel.paths.plugin, sel.paths.wrapper, opencodeConfigFile(ctx, sel.paths)] });
+      const paths = [sel.paths.plugin];
+      if (ctx.exists(sel.paths.wrapper)) paths.push(sel.paths.wrapper);
+      paths.push(opencodeConfigFile(ctx, sel.paths));
+      ctx.plan({ harness: sel.id, label: sel.label, paths });
     },
 
     async install(ctx, sel) {
@@ -134,8 +135,33 @@ export function createOpencodeHost(deps = sharedSteps) {
 
       const dest = sel.paths.plugin;
       const configDir = sel.paths.configDir;
-      ctx.mkdir(p.dirname(dest));
+      // OpenCode 2 loads the package directory itself; a wrapper beside it would load the plugin twice.
+      // Move the legacy wrapper aside first and delete it only after the directory is in place.
+      let wrapperAside = null;
+      if (ctx.exists(sel.paths.wrapper)) {
+        const aside = p.join(configDir, `.openviking-wrapper.${process.pid}.previous`);
+        try {
+          ctx.remove(aside);
+          ctx.rename(sel.paths.wrapper, aside);
+          wrapperAside = aside;
+        } catch (error) {
+          if (!platform.isTransientFsError(error)) throw error;
+          ctx.notDone(quitAndRerun(ctx, "OpenCode", sel.paths.wrapper));
+          return { status: "failed" };
+        }
+      }
+      const restoreWrapper = () => {
+        if (!wrapperAside) return;
+        try {
+          ctx.rename(wrapperAside, sel.paths.wrapper);
+          wrapperAside = null;
+        } catch {
+          ctx.warn(`OpenCode: ${ctx.t("failed to restore the legacy wrapper; backup kept at:", "恢复旧 wrapper 失败，备份仍位于：")} ${wrapperAside}`);
+        }
+      };
+
       try {
+        ctx.mkdir(p.dirname(dest));
         if (ctx.state.sourceMode === "dev") {
           linkPluginDir(ctx, pluginDir, dest, { aside: p.join(configDir, `.openviking-plugin.${process.pid}.previous`) });
         } else {
@@ -152,14 +178,18 @@ export function createOpencodeHost(deps = sharedSteps) {
           }
         }
       } catch (error) {
+        restoreWrapper();
         if (!(error instanceof BusyDirectoryError)) throw error;
         ctx.notDone(quitAndRerun(ctx, "OpenCode", dest));
         return { status: "failed" };
       }
-
-      const wrapperSource = p.join(pluginDir, "wrappers", "openviking.js");
-      if (ctx.exists(wrapperSource)) ctx.copyDir(wrapperSource, sel.paths.wrapper);
-      else ctx.writeText(sel.paths.wrapper, WRAPPER_FALLBACK);
+      if (wrapperAside) {
+        try {
+          ctx.remove(wrapperAside);
+        } catch {
+          ctx.warn(`OpenCode: ${ctx.t("could not remove the old wrapper backup:", "未能删除旧 wrapper 备份：")} ${wrapperAside}`);
+        }
+      }
 
       writeOpencodeConfig(ctx, opencodeConfigFile(ctx, sel.paths), p.join(dest, "servers", "mcp-proxy.mjs"));
       ctx.info(`${ctx.t("OpenCode file plugin installed:", "OpenCode 文件插件已安装：")} ${dest}`);
@@ -178,13 +208,23 @@ export function createOpencodeHost(deps = sharedSteps) {
       const wrapper = sel.paths.wrapper;
       const index = p.join(sel.paths.plugin, "index.mjs");
       const proxy = p.join(sel.paths.plugin, "servers", "mcp-proxy.mjs");
-      if (ctx.exists(wrapper) && ctx.exists(index)) {
+      const hasWrapper = ctx.exists(wrapper);
+      const hasIndex = ctx.exists(index);
+      if (hasIndex && !hasWrapper) {
         ctx.info(`opencode: openviking-memory ${ctx.t("appears installed", "看起来已安装")}`);
+      } else if (hasIndex) {
+        fail(
+          `opencode: ${ctx.t("both the wrapper and the plugin directory are installed; remove", "wrapper 与插件目录同时存在，会重复加载；请删除")} ${wrapper}`
+        );
+      } else if (hasWrapper) {
+        fail(
+          `opencode: ${ctx.t("a wrapper without the plugin entry file is stale; remove", "wrapper 没有对应的插件入口文件，已失效；请删除")} ${wrapper}`
+        );
       } else {
         fail(`opencode: openviking-memory ${ctx.t("not found in config/plugin dir", "未在配置或插件目录中找到")}`);
       }
-      for (const file of [wrapper, index]) {
-        if (ctx.exists(file) && !await nodeCheck(ctx, file)) problems.push(`opencode: node --check ${file}`);
+      for (const [file, exists] of [[wrapper, hasWrapper], [index, hasIndex]]) {
+        if (exists && !await nodeCheck(ctx, file)) problems.push(`opencode: node --check ${file}`);
       }
       if (ctx.exists(proxy)) {
         if (!await nodeCheck(ctx, proxy)) problems.push(`opencode: node --check ${proxy}`);
@@ -193,8 +233,12 @@ export function createOpencodeHost(deps = sharedSteps) {
       }
       // Either file may hold either key.
       const texts = [sel.paths.configJson, sel.paths.configJsonc].map((file) => ctx.readText(file) || "");
+      const loadable = hasIndex && !hasWrapper;
       if (texts.some((text) => text.includes('"openviking"')) && texts.some((text) => text.includes('"mcp"'))) {
-        ctx.info(`opencode: ${ctx.t("MCP server registered", "MCP server 已注册")}`);
+        if (loadable) ctx.info(`opencode: ${ctx.t("MCP server registered", "MCP server 已注册")}`);
+        else if (hasIndex && hasWrapper) {
+          ctx.warn(`opencode: ${ctx.t("MCP server entry present; duplicate plugin entries prevent it from registering", "配置中存在 MCP server 条目，但重复的插件入口会导致其无法注册")}`);
+        } else ctx.warn(`opencode: ${ctx.t("MCP server entry present; it is registered only once the plugin loads", "配置中存在 MCP server 条目，但只有插件加载后才会注册")}`);
       } else {
         fail(`opencode: ${ctx.t("MCP server not found in config", "配置中未找到 MCP server")}`);
       }

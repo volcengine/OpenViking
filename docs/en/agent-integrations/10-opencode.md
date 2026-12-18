@@ -57,13 +57,12 @@ git clone https://github.com/volcengine/OpenViking.git
 cd OpenViking
 node examples/memory-plugin-shared/sync.mjs
 mkdir -p ~/.config/opencode/plugins/openviking
-cp examples/opencode-plugin/wrappers/openviking.js ~/.config/opencode/plugins/openviking.js
 cp examples/opencode-plugin/index.mjs examples/opencode-plugin/package.json ~/.config/opencode/plugins/openviking/
 cp -r examples/opencode-plugin/lib ~/.config/opencode/plugins/openviking/
 cp -r examples/opencode-plugin/servers ~/.config/opencode/plugins/openviking/
 ```
 
-`sync.mjs` generates `lib/shared/`, which is not in git; run it before copying and again after every `git pull`.
+`sync.mjs` generates `lib/shared/`, which is not in git; run it before copying and again after every `git pull`. OpenCode 2 loads the `openviking/` directory through `package.json`; do not keep a separate `plugins/openviking.js` wrapper beside it, or the plugin is loaded twice.
 
 Credentials are read from `OPENVIKING_*` environment variables or `~/.openviking/ovcli.conf`; the wizard `node examples/opencode-plugin/scripts/setup.mjs` writes the file. Settings under `plugin.opencode` in `ovcli.conf` override the shared `plugin` keys.
 
