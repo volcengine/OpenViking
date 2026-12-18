@@ -29,6 +29,7 @@ class _FailingDataClient:
 
 def test_volcengine_search_by_random_raises_on_non_200_response():
     collection = object.__new__(VolcengineCollection)
+    collection.meta_data = {}
     collection.project_name = "default"
     collection.collection_name = "context"
     collection.data_client = _FailingDataClient()
