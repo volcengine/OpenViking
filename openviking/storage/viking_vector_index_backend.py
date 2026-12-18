@@ -1822,6 +1822,63 @@ class VikingVectorIndexBackend:
         """Delete exact record IDs without converting backend failures to success."""
         return await (await self._get_backend_for_context(ctx)).strict_delete(ids)
 
+    async def apply_update_fields(
+        self,
+        items: Sequence[tuple[str, Any]],
+        *,
+        ctx: RequestContext,
+    ) -> List[Dict[str, Any]]:
+        """Apply one or more scalar-only UPDATE_FIELDS patches via read-modify-write."""
+        from openviking.storage.queuefs.embedding_msg import (
+            IncompleteInitialRecordError,
+            missing_initial_record_fields,
+        )
+
+        record_ids = list(dict.fromkeys(record_id for record_id, _ in items))
+        existing_by_id: Dict[str, Dict[str, Any]] = {}
+        for offset in range(0, len(record_ids), 100):
+            for rec in await self.get_strict(record_ids[offset : offset + 100], ctx=ctx):
+                if rec.get("id") is not None:
+                    existing_by_id[str(rec["id"])] = dict(rec)
+
+        now = get_current_timestamp()
+        to_upsert_by_id: Dict[str, Dict[str, Any]] = {}
+        results: List[Dict[str, Any]] = []
+        for record_id, field_patch in items:
+            existing = existing_by_id.get(record_id)
+            if existing is not None:
+                resolved = field_patch.resolve(existing)
+                changed = {
+                    field: resolved.get(field)
+                    for field in field_patch.values
+                    if resolved.get(field) != existing.get(field)
+                }
+                if not changed:
+                    results.append({"id": record_id, "status": "skipped"})
+                    continue
+                changed["updated_at"] = now
+                record = {**existing, **changed, "id": record_id}
+                results.append({"id": record_id, **changed})
+            else:
+                record = field_patch.apply({**field_patch.seed_fields, "id": record_id})
+                missing = missing_initial_record_fields(record)
+                if missing:
+                    raise IncompleteInitialRecordError(record_id, missing)
+                results.append({"id": record_id, "status": "created"})
+            existing_by_id[record_id] = record
+            to_upsert_by_id[record_id] = record
+
+        to_upsert = list(to_upsert_by_id.values())
+        if len(to_upsert) == 1:
+            if not await self.upsert(to_upsert[0], ctx=ctx):
+                raise RuntimeError(f"failed to update vector record: {to_upsert[0]['id']}")
+        else:
+            for offset in range(0, len(to_upsert), 100):
+                batch = to_upsert[offset : offset + 100]
+                if len(await self.upsert_many(batch, ctx=ctx)) < len(batch):
+                    raise RuntimeError("failed to batch update vector records")
+        return results
+
     async def exists(self, id: str, *, ctx: RequestContext) -> bool:
         backend = await self._get_backend_for_context(ctx)
         return await backend.exists(id)
@@ -1867,7 +1924,9 @@ class VikingVectorIndexBackend:
             else:
                 unique_uris = list(dict.fromkeys(t_uri for t_uri, _ in targets))
                 query_filter = (
-                    Eq("uri", unique_uris[0]) if len(unique_uris) == 1 else In("uri", unique_uris)
+                    Eq("uri", unique_uris[0])
+                    if len(unique_uris) == 1
+                    else Or([Eq("uri", item_uri) for item_uri in unique_uris])
                 )
             records_by_uri: Dict[str, List[Dict[str, Any]]] = {}
             cursor: Optional[str] = None
@@ -2773,9 +2832,14 @@ class VikingVectorIndexBackend:
         )
         what = f"Incremental inventory under {canonical_uri}"
         records: Dict[str, Dict[str, Any]] = {}
+        page_count = 0
+        had_full_page = False
         async for page in self._timestamp_scan_pages(
             ctx, scope, batch_size=batch_size, output_fields=projection
         ):
+            page_count += 1
+            if len(page) >= batch_size:
+                had_full_page = True
             for record in page:
                 record_id = str(record.get("id") or "")
                 record_uri = str(record.get("uri") or "")
@@ -2813,7 +2877,8 @@ class VikingVectorIndexBackend:
                         "md5": str(record.get("md5") or ""),
                     }
                 )
-        if expected_levels:
+        # A single non-truncated page cannot have timestamp-tie page-boundary misses.
+        if expected_levels and (page_count > 1 or had_full_page):
             missing_uris = self._missing_inventory_uris(records.values(), expected_levels)
             for known_uri in missing_uris:
                 if not uri_in_transfer_scope(
