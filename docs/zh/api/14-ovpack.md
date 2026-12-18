@@ -9,6 +9,9 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 恢复保留目标已有 API Key 和目标独有身份，替换已保存账号的内容范围、设置和 MCP 文档。
 设置和 MCP 连接信息可能包含秘密，应按源存储的要求保护备份。
 
+账号身份数据保存在全量清单 `full-dump.json`（版本 2）中。普通数据备份只包含账号内容，
+不包含账号注册信息。
+
 全量备份使用 `/api/v1/admin/full-backup`，全量恢复使用 `/api/v1/admin/full-restore`，
 恢复输入通过 `/api/v1/admin/full-restore/upload` 上传。这些接口要求 ROOT。
 全量与普通分片复用下载接口。备份和恢复提交成功后都返回 HTTP 202：

@@ -11,6 +11,9 @@ derived relations. Existing target API keys and target-only identities survive;
 saved accounts' content scopes, settings and MCP documents are replaced. Dumps may
 contain secrets from settings and MCP connections; protect them like source storage.
 
+Account identities are stored in `full-dump.json` (version 2). Ordinary data
+backups contain account content without the account registry.
+
 Full backup uses `/api/v1/admin/full-backup`, and full restore uses
 `/api/v1/admin/full-restore`, with inputs uploaded through
 `/api/v1/admin/full-restore/upload`. These endpoints require ROOT. Full dumps share

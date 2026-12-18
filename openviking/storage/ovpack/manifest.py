@@ -10,7 +10,6 @@ from typing import Any
 
 from openviking.core.identifiers import validate_user_id
 from openviking.core.namespace import owner_fields_for_uri, uri_leaf_name
-from openviking.storage.ovpack.domains import normalize_backup_type
 from openviking.storage.ovpack.format import (
     OVPACK_BUNDLE_KIND,
     OVPACK_DENSE_PATH,
@@ -86,7 +85,10 @@ def _validate_manifest_header(
             expected=expected_kinds[0] if len(expected_kinds) == 1 else list(expected_kinds),
             actual=actual_kind,
         )
-    normalize_backup_type(manifest.get("type", "data"))
+    if manifest.get("type", "data") != "data":
+        raise invalid_manifest("Unsupported OVPack data package type", manifest_path)
+    if "account" in manifest:
+        raise invalid_manifest("Account snapshots belong in full-dump.json", manifest_path)
     return manifest
 
 
