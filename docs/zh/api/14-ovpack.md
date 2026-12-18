@@ -2,9 +2,83 @@
 
 OVPack API 用于导入、导出、备份和恢复 OpenViking 数据。
 
+## 全量备份（仅 ROOT）
+
+全量备份包含所有已注册账号的身份、用户组、账号设置、内容、ACL、冻结文件策略、
+MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件和派生关系不在包内。
+恢复保留目标已有 API Key 和目标独有身份，替换已保存账号的内容范围、设置和 MCP 文档。
+设置和 MCP 连接信息可能包含秘密，应按源存储的要求保护备份。
+
+全量备份使用 `/api/v1/admin/full-backup`，全量恢复使用 `/api/v1/admin/full-restore`，
+恢复输入通过 `/api/v1/admin/full-restore/upload` 上传。这些接口要求 ROOT。
+全量与普通分片复用下载接口。备份和恢复提交成功后都返回 HTTP 202：
+`{"status":"ok","result":{"task_id":"…","status":"accepted"}}`。
+提交后用任务 ID 查询进度；全量始终异步执行。
+
+全量备份省略 `wait` 和 `include_vectors` 表示异步执行且包含向量。
+显式传入 `wait=true` 或 `include_vectors=false` 会返回 HTTP 400；
+允许传入 `wait=false` 和 `include_vectors=true`。
+
+| 方法 | 路径 | 输入或返回 |
+|---|---|---|
+| POST | `/api/v1/admin/full-backup` | JSON `{"wait":false,"max_part_size":268435456}`；固定包含向量 |
+| GET | `/api/v1/tasks/{task_id}` | 任务状态；备份成功返回 `result.download_path`，恢复成功返回 `result.restored=true` |
+| GET | `/api/v1/pack/download/{task_id}` | 普通分片和全量备份均返回 `result.files`，包含 `path`、`size`、`sha256` 和 `download_path`；普通单文件备份仍返回文件内容 |
+| GET | `/api/v1/pack/download/{task_id}/manifest` | 普通 `manifest.json` 或全量 `full-dump.json` |
+| GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载清单之外的一个文件，编号从 1 开始 |
+| POST | `/api/v1/admin/full-restore/upload` | Multipart `file`，固定使用 shared 存储，返回 `result.temp_file_id` |
+| POST | `/api/v1/admin/full-restore` | JSON `{"wait":false,"manifest_temp_file_id":"shared_…","part_temp_file_ids":["shared_…",…]}` |
+
+全量恢复以 `full-dump.json` 为清单，其余上传 ID 按文件相对路径的 ASCII 升序排列；
+服务端根据清单确定路径并检查文件数量。两种恢复均须先上传全部文件再提交。
+全量恢复拒绝显式 `wait=true`、`on_conflict` 和 `vector_mode`；省略这些字段或设置 `wait=false`。
+
+全量恢复的全部输入须经 `/api/v1/admin/full-restore/upload` 上传。
+该接口不受普通上传默认模式影响，拒绝 `upload_mode=local`；普通资源上传不能用于全量恢复。
+trusted 模式下，仅携带 Root API Key 即可完成 admin 上传、全量备份/恢复、任务状态查询
+及索引中全部文件的下载。查询任务和下载全量产物时须省略账号、用户和角色头，
+此时身份为 ROOT（`trusted`/`trusted`）。携带租户头仍按 USER/ADMIN 授权，无法读取
+全量任务和产物。ROOT 先按当前 owner 查询，查不到时仅全量任务允许无 scope 查询
+（下载仅限全量备份），产物按任务记录的 owner 读取。文件任务存储的无 scope 查询
+依赖缓存；要保证重启后可读取，提交时也应仅携带 Root API Key。恢复上传与提交须使用
+相同 owner。仅带 key 的任务列表按 ROOT 授权；ROOT 不允许取消任务。
+
+直接调用 HTTP 时，按索引逐文件下载并校验 SHA-256，保存或恢复 `full-dump.json`
+及其引用的账号分片时保留相对路径。备份完成后才允许提交者下载，产物随任务过期。恢复提交者必须是上传文件的
+ROOT 身份；修改数据前会校验完整清单、文件校验和及账号包。
+
+全量备份默认不限制整份归档大小和文件数量。管理员仍可通过
+`pack.full_dump_max_bytes` 和 `pack.full_dump_max_files` 配置正数上限；
+省略或设为 `null` 表示不限，文件数量也没有固定的配置上限。
+单个文件默认上限仍为 512 MiB（`temp_upload.shared_max_size_bytes`），
+`full-dump.json` 默认上限仍为 32 MiB（`pack.full_dump_manifest_max_bytes`）。
+实际存储或处理失败仍会使任务失败。
+`max_part_size` 是内部 OVPack 分片的目标大小。如果实际产物有单件超过上传上限，
+备份任务会失败且不发布产物。服务端需要预留整份归档的暂存空间。全量恢复目前仅支持
+启用了独占工作区进程锁的本地 VikingFS 部署。
+
+提交备份或启动恢复前，停止业务写入、后台写入和外部存储写入。排队和执行期间都要持续停写，
+服务端不会自动停写。恢复进入写入阶段后失败，任务结果可能标记 `target_may_be_partial: true`，
+此时没有跨提供者回滚，系统不会自动重放。保持停写，确认原任务已终止后，再用同一份未修改的归档重试。
+
+```bash
+ov backup --full --sudo --max-part-size 256MB
+ov task status <备份任务ID> --sudo
+# 通过上述 HTTP 文件接口获取已完成的备份。
+ov restore ./full-dump.ovpack --full --sudo
+ov task status <恢复任务ID> --sudo
+```
+
+`--sudo` 使用配置中的 `root_api_key`。全量恢复接受目录、目录内的
+`full-dump.json`，或包含该清单和账号分片的无压缩 ZIP/ZIP64 `.ovpack` 文件。
+CLI 校验清单并逐项上传。全量目录用 `ov restore ./backup-directory --full --sudo` 恢复。
+
+全量备份和恢复使用 HTTP API 或 CLI。语言 SDK 提供账号级备份和恢复。
+
 ## 异步执行
 
-四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回
+本节仅适用于普通导出、导入、备份和恢复，不适用于全量备份接口。
+这四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回
 `result.task_id`，使用 `GET /api/v1/tasks/{task_id}` 查询处理结果。
 异步导入和恢复通过 `POST /api/v1/resources/temp_upload` 上传文件时传
 `upload_mode=shared`。文件写入和所需的索引完成后，任务结果返回 URI。
@@ -46,7 +120,7 @@ CLI 的 `export`、`backup`、`import`、`restore` 默认等待。
 
 **代码入口**：
 - `openviking/server/routers/pack.py:export_ovpack` - HTTP 路由
-- `openviking/service/pack_service.py` - 核心服务实现
+- `openviking/service/pack/service.py` - 核心服务实现
 - `crates/ov_cli/src/handlers.rs:handle_export` - CLI 处理
 
 #### 2. 接口和参数说明
@@ -162,7 +236,7 @@ ov export viking://resources/my-project/ ./exports/my-project.ovpack --include-v
 
 **代码入口**：
 - `openviking/server/routers/pack.py:import_ovpack` - HTTP 路由
-- `openviking/service/pack_service.py` - 核心服务实现
+- `openviking/service/pack/service.py` - 核心服务实现
 - `crates/ov_cli/src/handlers.rs:handle_import` - CLI 处理
 
 #### 2. 接口和参数说明
@@ -326,12 +400,16 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 ### backup_ovpack
 
+账号级 data 备份不读取 Live Context 挂载索引，普通恢复保留目标索引，不提供挂载选项。
+全量备份和恢复通过本页开头的 ROOT admin 接口处理 Live Context 挂载绑定及其节点内容。
+
 公开备份不采集路径 ACL，也不开放 ACL 参数。
 
 将当前账号的内容备份为只能通过 restore 恢复的 `.ovpack` 文件。备份包含
 `viking://resources`、所有 `viking://user/{user_id}` 和 `viking://agent`。Session 会通过 user 命名空间下的
 `user/{user_id}/sessions` 一起包含，不包含 `temp`、`queue` 等内部运行态数据，也不包含
-用户账号或用于登录 OpenViking 的 API Key。用户 privacy 配置目录会包含在备份中，其中可能有外部服务密钥。该接口仅允许 ROOT 或 ADMIN 调用。
+用户账号或用于登录 OpenViking 的 API Key。用户 privacy 配置目录会包含在备份中，其中可能有外部服务密钥。
+该接口仅允许 ROOT 或 ADMIN 对只有一个管理员用户的账号调用，多用户账号会被拒绝。
 设置 `include_vectors=true` 时，会额外导出兼容的纯 dense 向量快照；底层 index type 为 hybrid 时会拒绝导出向量快照。
 
 ZIP 包含导出文件的内容，本身不提供备份加密。含 `agent` 的备份需要支持该范围的服务端来恢复。新版服务端仍可恢复仅含 `resources` 和 `user` 的 OVPack v3 备份。
@@ -393,7 +471,8 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 
 将 `backup_ovpack` 生成的备份包恢复到目标账号内对应的 URI 根目录。普通 import 不接受备份包。
 向量处理遵循 `vector_mode`；user 命名空间下的 session 文件只恢复文件状态，不触发向量化。
-该接口仅允许 ROOT 或 ADMIN 调用，并恢复当前账号下包内所有用户路径。
+该接口仅允许 ROOT 或 ADMIN 对只有一个管理员用户的账号调用，多用户账号会被拒绝。
+恢复范围为当前账号下包内所有用户路径。
 
 `on_conflict=overwrite` 替换备份声明的 scope：缺失路径会创建，同路径会覆盖，这些 scope 内
 包中没有的旧路径会删除；其他 scope 和被排除的运行态、控制文件保留。不自动备份或回滚旧内容，

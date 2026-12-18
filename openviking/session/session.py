@@ -45,7 +45,7 @@ from openviking.pyagfs.exceptions import AGFSConnectionError, AGFSNetworkError, 
 from openviking.server.config import ToolOutputExternalizationConfig
 from openviking.server.error_mapping import map_exception, mapped_error_result
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.task.work_index import bind_task_context
 from openviking.session import working_memory as wm
 from openviking.session.archive_store import (
     ArchiveStore,
@@ -1371,7 +1371,7 @@ class Session:
 
             queue_message = marker.get("queue_message")
             task_id = queue_message.get("task_id") if isinstance(queue_message, dict) else None
-            from openviking.service.task_tracker import get_task_tracker
+            from openviking.service.task.tracker import get_task_tracker
 
             tracker = get_task_tracker()
             if not task_id or not await tracker.has_work(str(task_id)):
@@ -1549,7 +1549,7 @@ class Session:
 
         Returns a task_id for tracking Phase 2 progress.
         """
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
         from openviking.storage.queuefs import QueueManager, get_queue_manager
         from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
 
@@ -2149,8 +2149,8 @@ class Session:
         caller must also bind the request to the exact raw message bytes so a
         dry-run inventory cannot be replayed after the archive changes.
         """
-        from openviking.service.task_tracker import TaskStatus, get_task_tracker
-        from openviking.service.task_work_index import bind_task_context
+        from openviking.service.task.tracker import TaskStatus, get_task_tracker
+        from openviking.service.task.work_index import bind_task_context
         from openviking.storage.queuefs import QueueManager, get_queue_manager
         from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
 
@@ -2391,7 +2391,7 @@ class Session:
 
     async def resume_queued_commit(self, msg: "SessionCommitMsg") -> bool:
         """Run one durable Phase 2 job from its archived messages."""
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
 
         tracker = get_task_tracker()
         task = await tracker.create(
@@ -2670,8 +2670,8 @@ class Session:
         reasoning_effort: Optional[str] = None,
     ) -> None:
         """Phase 2: Extract memories and enqueue semantic work in the background."""
-        from openviking.service.task_tracker import get_task_tracker
-        from openviking.service.task_work_index import get_task_context
+        from openviking.service.task.tracker import get_task_tracker
+        from openviking.service.task.work_index import get_task_context
         from openviking.telemetry import OperationTelemetry, bind_telemetry
         from openviking.telemetry.registry import register_telemetry, unregister_telemetry
 
@@ -3507,7 +3507,7 @@ class Session:
         if not task_id:
             return False
 
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
 
         tracker = get_task_tracker()
         if await tracker.has_work(str(task_id)):

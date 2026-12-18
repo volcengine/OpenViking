@@ -14,17 +14,17 @@ from pydantic import ValidationError
 
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
-from openviking.service.compile_scheduler import CompileScheduler
-from openviking.service.compile_service import (
+from openviking.service.compile.scheduler import CompileScheduler
+from openviking.service.compile.service import (
     CompileConfigUpdate,
     CompileCreateRequest,
     CompileRequest,
     CompileSessionAccepted,
     CompileSessionStatus,
 )
-from openviking.service.compile_targets import new_record, parse_schedule
-from openviking.service.external_task_service import CompileDependencyFailure
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.compile.targets import new_record, parse_schedule
+from openviking.service.external_task.service import CompileDependencyFailure
+from openviking.service.task.tracker import get_task_tracker
 from openviking.storage.errors import ResourceBusyError
 from openviking.storage.queuefs import get_queue_manager
 from openviking.storage.queuefs.compile_target_tag_processor import CompileTargetTagProcessor
@@ -521,6 +521,31 @@ async def test_same_name_configuration_and_runs_are_user_scoped(service, app, cl
     assert changed.status_code == 200, changed.text
     assert (await service.compile.get_config(name, ctx))["instruction"] == ctx.user.user_id
     assert (await service.compile.get_config(name, other))["instruction"] == "updated"
+
+
+async def test_update_config_rejects_stale_revision_under_lock(service, app, client, monkeypatch):
+    ctx, _ = await prepare(service, app, monkeypatch)
+    name = SAVED_INPUTS["compile_name"]
+    original = {**SAVED_INPUTS, "args": {"language": "zh", "style": "old"}}
+    assert (await client.post("/api/v1/compile/create", json=original)).status_code == 200
+    saved = await client.get("/api/v1/compile/config", params={"compile_name": name})
+    revision = saved.json()["result"]["revision"]
+    store = service.compile.lifecycle.store
+    scope = (ctx.account_id, ctx.user.user_id, name)
+    stale = await store.get(*scope)
+    monkeypatch.setattr(service.compile, "_configuration", AsyncMock(return_value=stale))
+    # Run progress is not a configuration edit.
+    await store.update_config(*scope, {"progress": {"source_commit": "baseline"}})
+    body = {**SAVED_INPUTS, "auto_update": False, "expected_revision": revision}
+    path = "/api/v1/compile/config/update"
+    updated = await client.post(path, json={**body, "args": {"language": "zh"}})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["result"]["revision"] != revision
+    response = await client.post(path, json={**body, "instruction": "stale"})
+    assert response.status_code == 409, response.text
+    current = await store.get(*scope)
+    assert current["args"] == {"language": "zh"}
+    assert current["instruction"] is None
 
 
 async def test_update_config_revalidates_target_against_locked_state(

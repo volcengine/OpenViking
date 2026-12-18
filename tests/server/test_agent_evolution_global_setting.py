@@ -17,7 +17,7 @@ from openviking.server.config import AgentEvolutionConfig, ServerConfig, UserCon
 from openviking.server.dependencies import set_service
 from openviking.server.identity import RequestContext, Role
 from openviking.service.core import OpenVikingService
-from openviking.service.session_service import SessionService
+from openviking.service.session.service import SessionService
 from openviking.session import Session
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
@@ -165,7 +165,7 @@ async def test_server_agent_evolution_updates_initialized_runtime_baseline():
 
 def test_server_default_memory_policy_is_configured_on_session_service(fake_viking_fs, monkeypatch):
     monkeypatch.setattr(
-        "openviking.service.session_service.get_default_registry",
+        "openviking.service.session.service.get_default_registry",
         lambda: SimpleNamespace(list_names=lambda **_: ["profile"]),
     )
     monkeypatch.setattr(

@@ -465,6 +465,8 @@ def session_id(headers: dict) -> str | None:
         "x-claude-code-session-id",
         "x-opencode-session-id",
         "x-deepseek-harness-session-id",
+        # Sent by managed agent runtimes on every model call of one agent session.
+        "ark-agent-session-id",
         "x-session-id",
         "session-id",
         "session_id",

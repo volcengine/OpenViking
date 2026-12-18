@@ -413,7 +413,7 @@ ov session get a1b2c3d4
 
 **代码入口**：
 - `openviking/server/routers/sessions.py:update_session_config()` - HTTP 路由
-- `openviking/service/session_service.py:SessionService.update_config()` - 配置校验与更新
+- `openviking/service/session/service.py:SessionService.update_config()` - 配置校验与更新
 - `sdk/python/openviking_sdk/client.py:update_session_config()` - Python SDK
 - `sdk/typescript/src/client.ts:updateSessionConfig()` - TypeScript SDK
 - `sdk/go/sessions.go:UpdateSessionConfig()` - Go SDK

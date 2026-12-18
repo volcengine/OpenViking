@@ -18,7 +18,7 @@ import pytest
 from openviking.parse.accessors.http_accessor import URLTypeDetector
 from openviking.server.identity import RequestContext, Role
 from openviking.server.temp_upload_store import TempUploadStore
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.task.tracker import get_task_tracker
 from openviking.utils.network_guard import ensure_public_remote_target
 from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
@@ -219,7 +219,7 @@ async def test_ovpack_http_round_trip(
                     return task
                 await asyncio.sleep(0.05)
 
-    monkeypatch.setattr("openviking.service.pack_tasks._CHUNK_SIZE", 512)
+    monkeypatch.setattr("openviking.service.pack.tasks._CHUNK_SIZE", 512)
     exported = await wait_for_task(
         await client.post("/api/v1/pack/export", json={"uri": root, "wait": False})
     )

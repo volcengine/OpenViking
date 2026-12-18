@@ -11,6 +11,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from chat_worker import check_chat_runtime
+
 from openviking_cli.utils.config.config_loader import resolve_config_path
 from openviking_cli.utils.config.consts import (
     DEFAULT_OV_CONF,
@@ -553,6 +555,7 @@ def main() -> int:
         help="File path to write ACCOUNT/OPENVIKING_URL exports",
     )
     args = parser.parse_args()
+    check_chat_runtime()
 
     selected_account, selected_user = _resolve_configured_identity_hint()
     openviking_url = _resolve_openviking_url()

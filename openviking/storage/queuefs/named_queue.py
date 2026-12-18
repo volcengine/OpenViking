@@ -14,7 +14,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Typ
 from openviking.observability.log_safety import short_hash
 from openviking.pyagfs import AGFSSyncClientProtocol, AsyncAGFSClient
 from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.queuefs.message_keys import encode_enqueue, validate_message_keys
 from openviking.storage.queuefs.process_result import ProcessOutcome, ProcessResult
 from openviking.storage.queuefs.queue_middleware import (
@@ -105,7 +105,7 @@ class NamedQueue:
 
     @staticmethod
     def _account_id(data: Any) -> str | None:
-        from openviking.service.task_work_index import extract_queue_account_id
+        from openviking.service.task.work_index import extract_queue_account_id
 
         return extract_queue_account_id(data)
 
@@ -367,7 +367,7 @@ class NamedQueue:
         error_code: Optional[str] = None
         if result.outcome is ProcessOutcome.FAILED:
             if result.errors:
-                from openviking.service.task_domain import resolve_work_errors_code
+                from openviking.service.task.domain import resolve_work_errors_code
 
                 error_code = resolve_work_errors_code(result.errors, default="UNKNOWN")
             else:

@@ -267,7 +267,7 @@ ov add-resource ./documents/guide.md --reason "User guide documentation"
 **Code Entry**:
 - `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.add_resource()` - Async SDK entry
 - `sdk/python/openviking_sdk/client.py:SyncHTTPClient.add_resource()` - Sync SDK entry
-- `openviking/service/resource_service.py:ResourceService.add_resource()` - Core implementation
+- `openviking/service/resource/service.py:ResourceService.add_resource()` - Core implementation
 - `openviking/server/routers/resources.py:add_resource()` - HTTP router
 - `crates/ov_cli/src/handlers.rs:handle_add_resource()` - CLI handler
 

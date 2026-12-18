@@ -3,6 +3,41 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
+fn download_commands_are_not_available() {
+    for command in ["download", "download-full"] {
+        assert!(Cli::try_parse_from(["ov", command, "task", "dump.ovpack"]).is_err());
+    }
+}
+
+#[test]
+fn full_dump_commands_support_sudo() {
+    for args in [
+        vec!["ov", "--sudo", "backup", "--full"],
+        vec!["ov", "--sudo", "restore", "dump.ovpack", "--full"],
+    ] {
+        let cli = Cli::try_parse_from(args).unwrap();
+        assert!(cli.sudo && cli.command.supports_sudo());
+    }
+    for command in ["backup", "restore"] {
+        assert!(
+            !Cli::try_parse_from(["ov", command, "dump.ovpack"])
+                .unwrap()
+                .command
+                .supports_sudo()
+        );
+    }
+    for args in [
+        vec!["ov", "restore", "dump", "--full", "--on-conflict=fail"],
+        vec!["ov", "backup", "--full", "--include-vectors=false"],
+        vec!["ov", "backup", "--full", "--wait=true"],
+        vec!["ov", "restore", "dump", "--full", "--wait=false"],
+        vec!["ov", "backup", "dump", "--full"],
+    ] {
+        assert!(Cli::try_parse_from(args).is_err());
+    }
+}
+
+#[test]
 fn cli_parses_mcp_remove_unmount_option() {
     for unmount in [false, true] {
         let mut args = vec![
@@ -748,7 +783,7 @@ fn cli_import_rejects_removed_force_flag() {
         } => {
             assert_eq!(max_part_size, Some(268_435_456));
             assert_eq!(max_download_mbps, 0.0);
-            assert!(!include_vectors);
+            assert_eq!(include_vectors, None);
         }
         _ => panic!("expected backup command"),
     }
@@ -795,7 +830,10 @@ fn cli_import_rejects_removed_force_flag() {
         vec!["ov", "backup", "./out"],
         vec!["ov", "export", "viking://resources/demo", "./out"],
     ] {
-        match Cli::try_parse_from(command.iter().copied()).unwrap().command {
+        match Cli::try_parse_from(command.iter().copied())
+            .unwrap()
+            .command
+        {
             Commands::Backup {
                 max_download_mbps, ..
             }

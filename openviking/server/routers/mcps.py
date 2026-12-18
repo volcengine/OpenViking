@@ -11,7 +11,7 @@ from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.server.models import Response
-from openviking.service.mcp_service import MCPToolMount
+from openviking.service.mcp.service import MCPToolMount
 
 router = APIRouter(prefix="/api/v1/mcps", tags=["mcps"])
 

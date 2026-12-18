@@ -6,7 +6,7 @@ Watch API 管理资源的周期检查、暂停、恢复和手动触发。
 
 ### Watch Management（监控任务管理）
 
-列出、查看、更新和触发通过 [`add_resource`](02-resources.md#add-resource) 配合 `watch_interval > 0` 创建的监控任务。REST（`/api/v1/watches`）和 `ov task watch` 提供完整管理操作；MCP 提供 `list_watches` 和 `cancel_watch`，用于列出和删除 Watch。
+列出、查看、更新和触发通过 [`add_resource`](02-resources.md#add-resource) 配合 `watch_interval > 0` 创建的监控任务。使用 REST（`/api/v1/watches`）或 `ov task watch` 管理已有任务。
 
 #### 1. API 实现介绍
 
@@ -31,7 +31,7 @@ Connector Watch 的 `to` 是导入目的地，可以是多个导入共享的父�
 **代码入口**：
 - `openviking/server/routers/watches.py` — `/api/v1/watches` REST 路由
 - `crates/ov_cli/src/commands/watch.rs` — `ov task watch` CLI 子命令组
-- `openviking/server/mcp_endpoint.py` — MCP `list_watches` / `cancel_watch` 工具，以及 `add_resource` 上的 `watch_interval` / `to` 参数
+- `openviking/server/mcp_endpoint.py` — MCP 工具 `add_resource` 的 `watch_interval` / `to` 参数
 - `openviking/resource/watch_manager.py:WatchManager` — 任务持久化与调度原语
 
 #### 2. 接口和参数说明
@@ -246,14 +246,10 @@ ov task watch rm viking://resources/guide.md
 `scheduled=true` 只表示后台执行已调度，不表示重新摄取已经完成；应再次查看任务，直到
 `last_execution_time` 更新，并检查 `last_status` 和 `last_error`。
 
-**MCP**
+**从 MCP 迁移**
 
-```text
-list_watches()                                            # 每个任务一行；只暴露 URI，不暴露 task_id
-cancel_watch(to_uri="viking://resources/guide.md")        # 按 URI 幂等删除
-```
-
-删除 Watch 会移除定时任务，已导入的资源保留。MCP 只提供列出和删除 Watch。创建 Watch 时，使用 [`add_resource`](02-resources.md#add-resource) 并设置 `watch_interval`；暂停、恢复、触发和调整已有 Watch 的周期使用 CLI 或 REST。重复导入不会更新已有 Watch。
+开源版 MCP 工具 `add_resource` 仍可设置 `watch_interval > 0` 创建 Watch。重复导入不会更新已有任务。
+旧工具 `list_watches` 和 `cancel_watch` 已移除，分别改用 `ov task watch ls` 和 `ov task watch rm <task-or-uri>`。删除 Watch 只会取消定时任务，已导入的资源会保留。
 
 ---
 

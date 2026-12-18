@@ -5,7 +5,7 @@ from unittest.mock import ANY, AsyncMock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.fs_service import FSService
+from openviking.service.filesystem.service import FSService
 from openviking.storage.collection_schemas import CollectionSchemas
 from openviking_cli.exceptions import ConflictError, InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier

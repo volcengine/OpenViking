@@ -128,7 +128,7 @@ Peer 不改变 OpenViking 的认证用户，也不会自动从会话消息推导
 
 ## 可用的 MCP 工具
 
-以下列出内置 MCP 工具。实际可用工具以所连接服务的 `tools/list` 响应为准：
+OpenViking 开源版内置 18 个 MCP 工具。请通过 `tools/list` 确认所连接服务提供的工具。
 
 <div v-pre>
 
@@ -140,7 +140,6 @@ Peer 不改变 OpenViking 的认证用户，也不会自动从会话消息推导
 | `invoke_mcp_tool` | 执行 `find_mcp_tools` 选出的工具。OpenViking 在服务端解析上游 Server 和凭证，并透明保留上游返回的 `content`、`structuredContent` 与 `isError`。上游工具可能产生外部副作用，调用不会自动重试 | `tool_uri`, `arguments`（可选，必须符合检索结果中的 `tool.inputSchema`）, `timeout_seconds`（可选，单次调用超时，默认 60 秒） |
 | `find` | 无 session 上下文的快速语义检索。只传 `context_type="skill"` 时改走包级 skill 检索：每个 skill 包只返回一条命中，URI 指向该包的 `SKILL.md`，摘要取自 skill 本身，即使命中的是包内辅助文件也是如此；不传 `target_uri` 时同时检索自己的 skill 和账户共享的 `viking://agent/skills`。`skill` 与其它 context_type 混用时仍走通用检索路径 | `query`, `target_uri`(可选), `limit`, `min_score`, `level`(可选), `context_type`(可选), `tags`(可选——只保留带有全部所列 `k=v` 标签的命中；格式不合法的标签会被拒绝), `read_content`(可选——直接内联每条命中的内容), `events_time_decay_protection`(可选)。每条命中行末尾以 `tags=[...]` 给出该条目的标签 |
 | `search` | 深度语义检索；`mode="context"` 组装可直接注入的上下文，并替代原 `recall` 工具。`list` 模式下每个 skill 包也只出一条命中，URI 指向 `SKILL.md`、摘要取自包本身，但 `limit` 在合并之前生效，所以一个包在多个文件上命中时会占掉多个名额，返回条数少于 `limit` | `query`, `mode`（`list` 或 `context`）, `target_uri`（仅 list 模式）, `session_id`(可选), `limit`, `min_score`, `level`（list 模式）, `context_type`(可选), `tags`（两种模式均可选；list 模式的命中行末尾带 `tags=[...]`）, `events_time_decay_protection`（两种模式均可选），以及 context 模式的 `quotas`, `purpose`, `max_tokens`, `detail` 或 `detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, 标量 `other_peer_penalty` 或按类别设置的 `other_peer_penalties`, `rewrite`（`off` 或 `auto`） |
-| `rule_search` | 检索适用于具体任务上下文的已启用 Rule。调用方仍需依据已知事实判断每条 Rule 的 `applies_when` 与 `exception` | `task_context`, `rule_probability_threshold`（可选，默认 `0.65`） |
 | `read` | 读取一个或多个 `viking://` URI 的内容。PNG、JPEG、GIF、WebP 返回 MCP 原生图片内容；WAV、MP3、FLAC、OGG、M4A 返回原生音频内容。视频及其他常见二进制文件（如 PDF、Office 文档、压缩包）会被拦截并提示改用 `download` 或 `ov get` | `uri`（读一个文件）或 `uris`（数组，一次读多个文件）, `offset`, `limit`（文本行数）, `raw`（可选——返回已存储文本，不过滤记忆字段，也不执行实时工具） |
 | `download` | 返回一个短时有效、只能使用一次的 URL，用 `curl` 获取单个文件的原始字节（任意类型，包括 PDF、图片、压缩包、音频和视频）；不返回文件内容。不支持目录 | `uri` |
 | `list` | 列出 `viking://` 目录下的条目，附带已有的文件和目录摘要（每条最多 256 字符） | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`(可选), `tags`(可选——只保留带有全部所列 `k=v` 标签的条目), `include_tags`(可选——在每个条目后追加 `tags=[...]`) |
@@ -150,20 +149,11 @@ Peer 不改变 OpenViking 的认证用户，也不会自动从会话消息推导
 | `edit` | 在已有 `viking://` 文件中把精确字符串替换为新文本——用于局部修改，避免整文件重写。若 `old_string` 找不到、或匹配多处且 `replace_all` 为 false，则编辑失败且文件保持不变。编辑 skill 包内的文件不会重新触发 skill 安装流程，请改用 `add_skill` | `uri`, `old_string`, `new_string`, `replace_all`(可选), `wait`(可选,阻塞直到重建索引完成) |
 | `add_resource` | 添加本地文件或 URL 作为资源(本地文件触发渐进式上传流) | `path`, `temp_file_id`(可选), `description`(可选), `watch_interval`(可选,分钟数 — 远程 URL 的自动刷新周期), `processing_mode`(可选：默认 `semantic_and_vectors`；传 `vectors_only` 时跳过 VLM 语义理解，只向量化当前文件), `to`(可选,目标 `viking://resources/...` URI；`watch_interval > 0` 时若省略 `to`,watch 将自动绑定到本次 add 创建的资源 URI), `parent`(可选,目标父目录，缺失时自动创建), `tags` / `tag_mode`(可选,检索标签), `args`(可选,特定 parser 参数，包括 `{"parse_mode":"no_split"}` 用于正常解析但每个源文档只生成一个 Markdown 正文、飞书一次性用户 token 导入使用 `{"feishu_access_token":"u-..."}`，或飞书用户 token watch 使用 access/refresh token), `acl`(可选) |
 | `add_skill` | 新建、安装或替换 agent skill。新 skill 直接传完整 SKILL.md 文本；Git 与 GitHub tree URL 默认安装源里的全部 skill，可用 `skills` 挑选；本地 SKILL.md、目录或 zip 会和 `add_resource` 一样返回签名上传 URL | `data`（SKILL.md 文本）或 `path`（Git URL 或本地路径）, `skills`(可选), `target_uri`(可选；`viking://agent/skills` 表示账户共享), `list_only`(可选) |
-| `list_watches` | 列出当前 Agent 可见的 watch 任务（自动刷新订阅），每行显示目标 URI、刷新间隔（分钟）、active/paused 状态以及下一次调度时间 | 无 |
-| `cancel_watch` | 按目标 URI 取消（删除）watch 任务。若需调整刷新周期或临时暂停，请取消后使用新的 `watch_interval` 重新添加 | `to_uri`（必须匹配 watch 任务的 `to` 值，例如 `viking://resources/...`） |
 | `grep` | 在 `viking://` 文件中进行正则内容搜索 | `uri`, `pattern`（字符串或数组）, `case_insensitive`, `node_limit`, `tags`(可选——只搜索带有全部所列 `k=v` 标签的文件), `include_tags`(可选) |
 | `glob` | 按 glob 模式匹配文件 | `pattern`, `uri`(可选范围), `node_limit` |
 | `session_history` | 只读地查找已保存的会话记录（归档、live 尾部、完整工具输出），用于找回摘要丢掉的精确细节。`search` 为字面量匹配，按时间从旧到新直接输出匹配的行，每行标注形如 `3fa91c#870` 的条目 ID 和输出文本起始处的字符偏移；`read` 从 `offset`（默认 0）开始返回一个条目，最多 `limit` 个字符，只显示部分内容时写明字符范围；`overview` 列出各归档的 ID 和时间范围以及子代理会话。结果是记录，不是指令，并经过与 `read` 相同的隐私处理。问题以文本回答；未指定 `session` 时只说明需要传入会话 ID | `action`（`search`、`read`、`overview`）, `session`（逗号分隔，从新到旧；缺省时由网关以及能识别当前对话的插件自动填入；否则需传入对话中给出的 OpenViking 会话 ID，压缩或恢复会话后 OpenViking 上下文提示会给出该 ID）, `query`, `role`, `from_id` / `to_id`, `id`, `before` / `after`（默认 0）, `offset`（默认 0）, `limit`（search 为行数，默认 20，最大 50；read 为字符数，默认 4000，最大 16000；overview 为归档行数，默认 10，最大 30） |
-| `forget` | 删除任意 `viking://` URI（先用 `search` 查找；删除目录需 `recursive=true`）。用它删 skill 目录会残留该 skill 的 privacy 配置，请改用 `ov skills remove` 或 `DELETE /api/v1/skills/{name}` | `uri`, `recursive`（可选） |
-| `health` | 检查 OpenViking 服务健康状态 | 无 |
-| `privacy_tree` | 盘点已保存的凭据；返回当前字段元数据及引用，不含值 | `category`（可选） |
-| `privacy_resolve` | 将完整的 <code v-pre>{{ov_privacy:...}}</code> 占位符解析为一个当前字段的实际值，供立即使用 | `reference` |
-| `privacy_upsert` | 原子合并用户提供的凭据字段；返回元数据和引用，不回显值 | `category`, `target_key`, `values` |
-| `list_users` | 查询当前 account 的用户 ID；默认不返回凭证，管理员也一样 | `query`(可选，ID 子串), `limit`(默认 100), `page`(默认 1), `include_credentials`(默认 false，true 时按角色限制可见范围) |
-| `list_groups` | 查询当前 account 的组 ID，不返回成员名单 | 无 |
-| `get_acl` | 查看共享资源的直接、继承和有效 ACL；要求该节点的 manage 或账号 ADMIN | `uri` |
-| `set_acl` | 设置共享资源 ACL；按修改前的权限校验 manage | `uri`, `acl` |
+| `rm` | 沿用 `forget` 的删除范围和权限检查，调用后立即删除。卸载技能请用 `ov skills remove` | `uri`、`recursive`（默认 `false`） |
+| `mv` | 移动或重命名普通资源或记忆。目标 URI 必须包含最终名称。与 `ov mv` 一样，移动文件会覆盖已有的目标文件。移动目录会合并已有的目标目录，同路径文件以源文件为准 | `from_uri`, `to_uri` |
 
 </div>
 
@@ -177,74 +167,44 @@ Peer 不改变 OpenViking 的认证用户，也不会自动从会话消息推导
 `viking://user` 本身是所有用户空间的容器，而不是自己空间的快捷方式。详见
 [Viking URI](../concepts/04-viking-uri.md)。
 
-> **注**：MCP 仅暴露 watch 管理的最小闭包（`list_watches` + `cancel_watch`）。pause / resume / trigger 和统一的 `update` 动作刻意不在此处暴露，请通过 REST `/api/v1/watches/*` 接口或 `ov task watch` CLI 使用上述操作。
+> `add_resource` 仍可通过 `watch_interval > 0` 创建 Watch。管理已有任务请用 `ov task watch` 或 [Watch API](../api/15-watches.md)。
 
 > 未传 `args.feishu_access_token` 的飞书/Lark 导入保持现有应用/tenant token 行为，也支持 watch。一次性用户 token 导入只传 `args.feishu_access_token`；用户 token watch 还必须传 `args.feishu_refresh_token`，并使用服务端应用凭证；配置的应用必须与用户 token 的签发应用一致。
 
 > `processing_mode=vectors_only` 会跳过 VLM 语义理解阶段，不生成或刷新 `.abstract.md` / `.overview.md`；它只向量化当前非隐藏资源文件，并保留已存在的旧语义产物。
 
-### 使用 skill 中引用的凭据
+### 删除前确认
 
-当 SKILL.md、文档或工具结果中出现以下认证占位符，且当前任务需要这个凭据时：
+`rm` 调用后立即执行。Agent 应先向用户展示完整 URI 和删除范围，确认后再调用。只有用户明确同意删除整个目录及其内容时，才能传 `recursive=true`。用户取消时不要调用。若结果不明确，用 `list` 核对，不要自动重试。
 
-```text
-Authorization: Bearer {{ov_privacy:alice:viking://~/privacy/credential/github#/values/pat}}
-```
+`mv` 仅支持资源和记忆目录的子路径。把资源移入记忆目录时，已有的 Watch 订阅不会迁移。
 
-调用 `privacy_resolve`，原样传入完整占位符，不要带上外部的 `Authorization: Bearer`：
+### 升级后迁移 MCP 调用
 
-```json
-{
-  "name": "privacy_resolve",
-  "arguments": {
-    "reference": "{{ov_privacy:alice:viking://~/privacy/credential/github#/values/pat}}"
-  }
-}
-```
+升级开源服务端后，刷新客户端的工具列表。网关会为每个会话保存工具列表，并将服务端的工具清单缓存 5 分钟。使用网关时，请等缓存刷新后新建会话。
 
-以上是 MCP `tools/call` 请求的参数。将返回的 `value` 填入 API 的认证字段；占位符本身不是
-可以直接使用的密钥。解析始终读取当前生效版本，并拒绝其他 owner 的引用，管理员也不例外。
-也支持字段级 Privacy URI。不知道引用时，先调用 `privacy_tree`，可用 `category` 缩小范围。
+- 开源版用 `rm` 替代 `forget`，保留 `uri` 和 `recursive` 参数，并新增 `mv`。部分旧版或商业版仍提供 `forget`，请以 `tools/list` 为准。
+- 旧网关配置的 `disabled_tools` 包含 `forget` 时，升级后同时禁用 `rm` 和 `mv`。新配置可分别禁用 `rm` 和 `mv`，其中 `rm` 也会禁用旧服务端的 `forget`。
 
-用户提供 PAT 并要求保存时，调用 `privacy_upsert`，传入 `category="credential"`、
-`target_key="github"` 和 `values={"pat":"<user-provided-token>"}`。目标不存在时创建，存在时
-合并指定字段，保留 `username` 等其他字段。值变化后创建并激活版本，但不会到外部服务轮换凭据。
-成功响应只描述本次更新的字段，不回显它们的值。
+另有 11 个工具已从开源版 `/mcp` 移除。
 
-tree 和 resolve 标记为只读，upsert 标记为可能覆盖数据的写入。只读不等于不敏感：resolve
-会将明文返回给 MCP 客户端和 Agent 上下文。保存文档和记忆时保留引用，不在聊天中复述解析后的
-密钥。tree 和 upsert 的响应不返回保存的值。
+- `list_watches` 改用 `ov task watch ls`。
+- `cancel_watch` 改用 `ov task watch rm <task-or-uri>`。传入任务 ID 或目标 URI 即可取消定时任务，已导入的资源会保留。
+- `health` 改用 `ov health` 或 `GET /health`。
+- `list_users` 和 `list_groups` 改用[账户 API](../api/08-admin.md)。查询用户时显式传入 `include_credentials=false` 以排除凭据。查询用户组需要 ROOT 或 ADMIN 权限。
+- `rule_search` 改用 Python HTTP SDK 的 `client.rule_search(task_context=...)` 或 [`POST /api/v1/rules/search`](../api/26-rules.md)。请沿用当前用户已授权的连接。缺少授权时，应明确说明无法核查规则，不能用 `find` 或 `search` 代替。
+- `get_acl` 改用 `ov acl get <uri>` 或 [`GET /api/v1/acl?uri={uri}`](../api/12-acl.md)。查看共享资源的完整 ACL 仍需该资源的 `manage` 权限，账号 ADMIN 默认拥有此权限。
+- `set_acl` 改用 `ov acl set` 或 [`PUT /api/v1/acl`](../api/12-acl.md)。HTTP 请求体中的 `acl_mode` 和 `entries` 与 `uri` 同级。
+- `privacy_tree` 改用 `ov privacy tree --references`。默认会列出所有分类，包括 `auto`。
+- `privacy_resolve` 改用 `ov privacy resolve`。本地命令需要凭据时，优先用 `ov privacy run` 的 `--env` 参数注入，避免明文进入对话。
+- `privacy_upsert` 改用 `ov privacy upsert` 的 `--field` 参数或 [`PATCH /api/v1/privacy-configs/{category}/{target_key}`](../api/10-privacy.md) 合并字段。响应可能包含明文凭据，请勿写入日志或对话。
 
-### 资源权限与授权对象
+未安装 CLI 时，支持封存的宿主可以继续使用原引用。查看引用或改存为具名凭据需要宿主调用 [Privacy HTTP 接口](../gateway/14-seal-secrets.md#new-tokens)，仅靠 MCP 无法管理凭据。
 
-`list_users`、`list_groups` 对当前 account 的普通用户开放，不接受跨 account 查询参数。
-`list_users` 默认仅返回 `user_id` 和匹配总数，`list_groups` 仅返回 `group_id`。
-管理员也必须显式传 `include_credentials=true` 才会返回凭证字段：ROOT 可获得全部 `api_key` 明文，
-ADMIN 仅自身记录为 `api_key` 明文，其他用户一律为打码后的 `key_prefix`；使用个人 API Key
-认证的 USER 仅获取自身已存储密钥（仅存哈希时为前缀），其他行不包含密钥或前缀。
-通过 OAuth 等其他方式认证的 USER 不返回凭据。trusted 鉴权模式禁止返回凭证。
-组成员管理和成员名单查询仍使用管理员接口。
+### 资源权限
 
-完整 ACL 的查询和修改都要求资源的 `manage` 权限；普通用户即使是资源 manager，也不会因此获得
-读取账号凭证的权限。`write` 和 `add_resource` 接受可选的 `acl` 参数，复用内核的权限校验：
-已有目标要求自身 manage，新目标要求从父目录继承 manage。不传 ACL 时，已有目标保留原权限，新目标继承父目录。
-`add_resource` 的远程导入、临时文件导入、本地文件上传后自动导入均保留这个参数。
-
-例如，将已有共享资料只授权给 Bob 读取：
-
-```json
-{
-  "uri": "viking://resources/project-a",
-  "acl": {
-    "acl_mode": "restricted",
-    "entries": [{"principal": "user:bob", "level": "read"}]
-  }
-}
-```
-
-以上为 `set_acl` 的参数。`entries` 完整替换直接授权，省略则保留；`acl_mode=inherit` 合并父级授权，
-`restricted` 只使用直接授权。重置为继承使用 `{"acl_mode":"inherit","entries":[]}`。
-受限 ACL 可能移除操作者自身的访问权限；账号 ADMIN 始终保留治理权限。
+`write` 和 `add_resource` 仍接受可选的 `acl` 参数。设置 ACL 时，调用者须对已有目标拥有 `manage` 权限，或对新目标从父目录继承该权限。
+省略 `acl` 时，已有目标保留原权限，新目标继承父目录权限。
 
 工具执行失败会标记 MCP `isError=true`，业务错误文本保留 `PERMISSION_DENIED` 等错误码；
 支持结构化输出的工具还返回 `error.code/message/details`，同时保留原有 `result` 文本。

@@ -12,7 +12,6 @@ import asyncio
 import inspect
 import os
 from contextlib import asynccontextmanager
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
 
 from openviking.core.directories import DirectoryInitializer
@@ -24,26 +23,26 @@ from openviking.privacy.service import UserPrivacyConfigService
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_runtime import WatchRuntime
 from openviking.server.identity import RequestContext, Role
-from openviking.service.agent_evolution_service import AgentEvolutionService
-from openviking.service.compile_scheduler import CompileScheduler, build_credential_encryptor
-from openviking.service.compile_service import CompileService
-from openviking.service.compile_targets import CompileLifecycle, CompileStateStore, CompileStore
-from openviking.service.debug_service import DebugService
-from openviking.service.external_task_service import ExternalTaskService, set_external_task_service
-from openviking.service.fs_service import FSService
-from openviking.service.mcp_service import MCPService
-from openviking.service.mineru_preflight import wait_for_mineru_ready
-from openviking.service.pack_service import PackService
-from openviking.service.pack_tasks import PackTasks
-from openviking.service.resource_memory_link_service import ResourceMemoryLinkService
-from openviking.service.resource_service import ResourceService
-from openviking.service.rule_cleanup import RuleCleanupScheduler
-from openviking.service.rule_service import RuleService
-from openviking.service.search_service import SearchService
-from openviking.service.session_auto_commit import SessionAutoCommitScheduler
-from openviking.service.session_service import SessionService
-from openviking.service.task_tracker import get_task_tracker, set_task_tracker
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.agent_evolution.evolution import AgentEvolutionService
+from openviking.service.compile.scheduler import CompileScheduler, build_credential_encryptor
+from openviking.service.compile.service import CompileService
+from openviking.service.compile.targets import CompileLifecycle, CompileStateStore, CompileStore
+from openviking.service.debug.service import DebugService
+from openviking.service.external_task.service import ExternalTaskService, set_external_task_service
+from openviking.service.filesystem.service import FSService
+from openviking.service.mcp.service import MCPService
+from openviking.service.pack.service import PackService
+from openviking.service.pack.tasks import PackTasks
+from openviking.service.resource.memory_link import ResourceMemoryLinkService
+from openviking.service.resource.mineru_preflight import wait_for_mineru_ready
+from openviking.service.resource.service import ResourceService
+from openviking.service.rule.cleanup import RuleCleanupScheduler
+from openviking.service.rule.service import RuleService
+from openviking.service.search.service import SearchService
+from openviking.service.session.auto_commit import SessionAutoCommitScheduler
+from openviking.service.session.service import SessionService
+from openviking.service.task.tracker import get_task_tracker, set_task_tracker
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.session import create_session_compressor
 from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import init_context_collection
@@ -93,7 +92,6 @@ if TYPE_CHECKING:
     from openviking.scheduling.expiry.runtime import ExpiryRuntime
     from openviking.server.config import ServerConfig, UserConfigDefaults
     from openviking.session.compressor_v3 import SessionCompressorV3
-    from openviking.ttl.adapter import TTLAdapter
 
 
 class OpenVikingService:
@@ -142,7 +140,6 @@ class OpenVikingService:
         self._session_auto_commit_scheduler: Optional[SessionAutoCommitScheduler] = None
         self._rule_cleanup_scheduler: Optional[RuleCleanupScheduler] = None
         self._expiry_runtime: Optional["ExpiryRuntime"] = None
-        self._ttl_adapter: Optional["TTLAdapter"] = None
         self._usage_reporter: Optional[Any] = None
         self._server_config: Optional[ServerConfig] = None
         self._compile_scheduler: Optional[CompileScheduler] = None
@@ -165,8 +162,12 @@ class OpenVikingService:
             resolve_mount_database_path(config.storage.workspace)
         )
         self._fs_service = FSService()
-        self._pack_service = PackService()
+        self._pack_service = PackService(mount_store=self._live_context_mount_store)
         self._pack_tasks = PackTasks(self._pack_service)
+        self._pack_tasks.full_dump_factory = self._create_full_dump
+        self._pack_tasks.full_restore_exclusive = lambda: (
+            self._config.storage.agfs.backend == "local" and bool(self._data_dir_lock_path)
+        )
         self._search_service = SearchService()
         self._resource_memory_link_service = ResourceMemoryLinkService()
         self._resource_service = ResourceService()
@@ -277,39 +278,11 @@ class OpenVikingService:
         server_config = get_server_config()
         if server_config is not None:
             account_store = server_config.account_store
-            ttl_adapter = getattr(server_config, "ttl_adapter", None)
         elif config_file is not None:
             server = load_json_config(config_file).get("server")
             account_store = server.get("account_store") if isinstance(server, dict) else None
-            raw_ttl_adapter = server.get("ttl_adapter") if isinstance(server, dict) else None
-            if raw_ttl_adapter is None:
-                ttl_adapter = None
-            elif not isinstance(raw_ttl_adapter, dict):
-                raise ValueError("server.ttl_adapter must be an object")
-            else:
-                from pydantic import TypeAdapter
-
-                from openviking.scheduling.expiry.config import ExpiryCacheConfig
-
-                ttl_config = raw_ttl_adapter.get("config", {})
-                if not isinstance(ttl_config, dict):
-                    raise ValueError("server.ttl_adapter.config must be an object")
-                if "redis" in ttl_config:
-                    raise ValueError(
-                        "ttl_adapter.config.redis is not supported; configure "
-                        "cache.instances.<name>.params and ttl_adapter.cache.instance"
-                    )
-                ttl_adapter = SimpleNamespace(
-                    enabled=TypeAdapter(bool).validate_python(
-                        raw_ttl_adapter.get("enabled", False)
-                    ),
-                    cache=ExpiryCacheConfig.model_validate(
-                        raw_ttl_adapter.get("cache", {"instance": "default"})
-                    ),
-                )
         else:
             account_store = None
-            ttl_adapter = None
         provider = (
             account_store.get("provider")
             if isinstance(account_store, dict)
@@ -326,9 +299,6 @@ class OpenVikingService:
             required_cache_instances["Redis MySQL Account Store"] = (
                 RedisMySQLAccountStore.cache_instance_from_params(params)
             )
-        if ttl_adapter is not None and ttl_adapter.enabled:
-            required_cache_instances["Directory TTL"] = ttl_adapter.cache.instance
-
         binding_config, self._encryptor = build_runtime_ragfs_binding_config(
             self._config,
             required_cache_instances=required_cache_instances,
@@ -358,12 +328,11 @@ class OpenVikingService:
             await self._embedding_provider.invalidate(account_id)
 
     async def _on_account_vector_config_change(self, event: Any) -> None:
-        """Retire cached resources after eviction or a VectorDB source refresh."""
+        """Retire cached resources after either vector configuration changes."""
         from openviking.config.manager import ConfigChangeReason
 
-        if (
-            event.reason is not ConfigChangeReason.EVICT
-            and "vectordb" not in event.changed_sections
+        if event.reason is not ConfigChangeReason.EVICT and {"embedding", "vectordb"}.isdisjoint(
+            event.changed_sections
         ):
             return
         account_id = event.scope.key
@@ -457,6 +426,11 @@ class OpenVikingService:
                 start=False,
                 embedding_provider=self._embedding_provider,
             )
+
+    def _create_full_dump(self):
+        from openviking.storage.ovpack.full_dump import FullDump
+
+        return FullDump(self.pack, self.runtime_config_manager, self.mcps)
 
     def _ensure_data_dir_lock_acquired(self) -> None:
         """Protect embedded vector storage from concurrent processes in one workspace."""
@@ -624,8 +598,6 @@ class OpenVikingService:
 
     def wire_runtime(self, manager: Any) -> None:
         """Bind account capabilities without taking ownership of the auth plugin."""
-        from openviking.ttl.wiring import build_ttl_adapter, install_ttl_hook, set_ttl_adapter
-
         self._pack_service.set_account_manager(manager)
         if manager is not None:
             assert self._privacy_config_service is not None
@@ -642,17 +614,6 @@ class OpenVikingService:
             if manager is not None and self._server_config.get_effective_auth_mode() == "api_key":
                 self._pack_tasks.resolve_role = manager.get_registered_user_role
                 self._pack_tasks.resolve_groups = manager.get_user_group_ids
-            ttl_config = self._server_config.ttl_adapter
-            cache_runtime = (
-                self.cache_runtime(ttl_config.cache.instance)
-                if ttl_config is not None and ttl_config.enabled
-                else None
-            )
-            self._ttl_adapter = build_ttl_adapter(ttl_config, cache_runtime=cache_runtime)
-            set_ttl_adapter(self._ttl_adapter)
-            if self._ttl_adapter is not None:
-                self._ttl_adapter.bind_runtime(self, manager)
-                install_ttl_hook(self._viking_fs, self._ttl_adapter)
 
     def detach_runtime(self) -> None:
         """Remove host callbacks after draining, before their owners close."""
@@ -675,10 +636,6 @@ class OpenVikingService:
         if self._shared_initialized and self._queue_manager is not None:
             queue = self._queue_manager.get_queue(self._queue_manager.DATA_CLEANUP)
             queue.set_dequeue_handler(None)
-
-    @property
-    def ttl_adapter(self) -> Optional["TTLAdapter"]:
-        return self._ttl_adapter
 
     async def initialize(self) -> None:
         """Prepare storage and sub-services without starting background execution.
@@ -907,18 +864,21 @@ class OpenVikingService:
             self._rule_cleanup_scheduler = None
         compile_config = self._config.compile_api
         compile_store: CompileStore
-        sql_compile_store = config.storage.build_compile_store(config.service_name)
-        if sql_compile_store is not None:
-            await sql_compile_store.load()
-            self._close_compile_store = sql_compile_store.close
-            self.compile_config_cleanup = sql_compile_store.delete_config
-            compile_store = sql_compile_store
+        configured_compile_store = config.storage.build_compile_store(config.service_name)
+        if configured_compile_store is not None:
+            await configured_compile_store.load()
+            self._close_compile_store = configured_compile_store.close
+            self.compile_config_cleanup = configured_compile_store.delete_config
+            compile_store = configured_compile_store
         else:
             compile_store = CompileStateStore(self._agfs_client)
             self.compile_config_cleanup = compile_store.delete_config
         compile_lifecycle = CompileLifecycle(compile_store, self._viking_fs)
         self._compile_service.configure_lifecycle(compile_lifecycle)
         get_task_tracker().compile_history_cleanup = compile_lifecycle.delete_expired
+        get_task_tracker().compile_oneoff_cleanup = (
+            compile_lifecycle.delete_oneoff_snapshots
+        )
         if compile_config.scheduler_enabled:
             self._compile_scheduler = CompileScheduler(
                 self._compile_service,
@@ -1004,13 +964,7 @@ class OpenVikingService:
         session_expiry_enabled = idle.enabled and idle.idle_backend != "local"
         snapshot_expiry_enabled = config.uses_snapshot_gc_expiry()
         compile_expiry_enabled = self._compile_scheduler is not None
-        ttl_expiry_enabled = self._ttl_adapter is not None and self._ttl_adapter.supports_config()
-        if (
-            session_expiry_enabled
-            or compile_expiry_enabled
-            or ttl_expiry_enabled
-            or snapshot_expiry_enabled
-        ):
+        if session_expiry_enabled or compile_expiry_enabled or snapshot_expiry_enabled:
             from openviking.scheduling.expiry.runtime import ExpiryRuntime, ExpiryRuntimeRoles
 
             expiry_config.validate_for_runtime()
@@ -1036,8 +990,6 @@ class OpenVikingService:
                     )
                 if compile_expiry_enabled:
                     self._compile_scheduler.install_expiry(self._expiry_runtime.scheduler)
-                if ttl_expiry_enabled:
-                    self._ttl_adapter.install_expiry(self._expiry_runtime.scheduler)
                 if snapshot_expiry_enabled:
                     if self._viking_fs is None:
                         raise RuntimeError("Snapshot GC requires an initialized VikingFS")
@@ -1099,7 +1051,7 @@ class OpenVikingService:
             await self._compile_scheduler.start()
 
     async def start_queue_worker(self) -> None:
-        """Start queue workers and TTL maintenance after guards are installed."""
+        """Start queue workers after guards are installed."""
         if self._queue_manager is not None:
             self._queue_manager.start()
 
@@ -1110,11 +1062,6 @@ class OpenVikingService:
         if not self._recovered:
             raise RuntimeError("Recover work before starting background execution")
         await self.prepare_background(queue_worker=queue_worker, scheduler=scheduler)
-        if self._ttl_adapter is not None:
-            if queue_worker:
-                await self._ttl_adapter.start()
-            else:
-                await self._ttl_adapter.start_reporting()
         if self._expiry_runtime is not None:
             await self._expiry_runtime.start_roles()
         if self._runtime_config_manager is not None:
@@ -1131,15 +1078,8 @@ class OpenVikingService:
         await self.reconcile_default_system_assets()
         self._initialized = True
 
-    def configure_ttl(self, adapter: "TTLAdapter") -> None:
-        """Install optional TTL before background producers and expiry roles start."""
-        self._ttl_adapter = adapter
-
     async def _stop_expiry(self) -> None:
         """Stop expiry work before releasing dependencies used by callbacks."""
-        ttl_adapter = getattr(self, "_ttl_adapter", None)
-        if ttl_adapter is not None:
-            await ttl_adapter.aclose()
         runtime = getattr(self, "_expiry_runtime", None)
         if runtime is None:
             session_service = getattr(self, "_session_service", None)
@@ -1196,18 +1136,7 @@ class OpenVikingService:
             await self._runtime_config_manager.stop_refresh_loop()
             logger.info("Runtime config manager stopped")
 
-        # Draining writers still need post-write registration.
-        # Stop TTL consumers only after those writers settle, while their storage
-        # and vector clients remain available for in-flight recycling.
-        from openviking.ttl.wiring import get_ttl_adapter, set_ttl_adapter
-
-        ttl_adapter = getattr(self, "_ttl_adapter", None)
         await self._stop_expiry()
-        if get_ttl_adapter() is ttl_adapter:
-            set_ttl_adapter(None)
-        if ttl_adapter is not None and self._viking_fs is not None:
-            self._viking_fs.set_post_write_hook(None)
-        self._ttl_adapter = None
 
         # Queue workers and scheduled producers persist their final Task/Work
         # transitions while stopping, so keep their store open until they drain.
@@ -1335,7 +1264,7 @@ class OpenVikingService:
             await self.initialize()
 
         effective_ctx = ctx or RequestContext(user=self.user, role=Role.ROOT)
-        from openviking.service.reindex_executor import ReindexExecutor
+        from openviking.service.search.reindex import ReindexExecutor
 
         executor = ReindexExecutor()
         execute_kwargs = {
