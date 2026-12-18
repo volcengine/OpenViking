@@ -1,5 +1,5 @@
 ---
-description: "Minimal example, per-module JSON snippets, and complete field reference tables for OpenViking Server (ov.conf)."
+description: "Minimal example, per-module JSON snippets, and grouped field reference tables for OpenViking Server (ov.conf)."
 ---
 
 # Server Configuration (`ov.conf`)
@@ -90,49 +90,132 @@ All four blocks validate independently; omitting `query_planner` falls back to `
 }
 ```
 
-**`embedding` Fields** (channels: `dense`, `sparse`, `hybrid`; hybrid search uses `hybrid` or `dense` + `sparse` with `storage.vectordb.sparse_weight > 0`):
-
-| Field | Type / Values | Default | Purpose |
-|---|---|---|---|
-| `max_concurrent` | integer (`>= 1`) | `10` | Max concurrent document indexing calls (queries uncapped) |
-| `max_retries` | integer (`>= 0`) | `3` | Transient retries (`429` backoff `5s`–`120s`; others `0.5s`–`8s`) |
-| `text_source` | `"content_only"` / `"summary_first"` | `"content_only"` | Source text for indexing (raw content vs summary first) |
-| `max_input_tokens` | integer | `4096` | Estimated token cap when embedding raw content |
-| `circuit_breaker` | object | `failure_threshold: 5`, `reset_timeout: 60`, `max_reset_timeout: 600` | Circuit breaker threshold and half-open probe backoff (s) |
-| `<channel>.provider` | `volcengine`, `vikingdb`, `openai`, `azure`, `gemini`, `ollama`, `jina`, `voyage`, `dashscope`, `minimax`, `cohere`, `litellm`, `local` | `"local"` | Only `volcengine` and `vikingdb` support `sparse`/`hybrid` |
-| `<channel>.model` / `api_base` / `api_key` | string | — | Model ID, endpoint, and key (`vikingdb` uses `ak`, `sk`, `region`) |
-| `<channel>.dimension` | integer (`> 0`) | Model default | Vector dimension matching model and collection (`local` fixed `512`) |
-| `<channel>.input` | `"text"` / `"multimodal"` | `"text"` | `"multimodal"` supports text, images, and image-to-image search |
-| `<channel>.batch_size` | integer | — | Request batch size |
-| `<channel>.encoding_format` / `extra_body` | `"float"`\|`"base64"` / object | — | OpenAI / Azure compatible gateways only |
-| `<channel>.credentials` | array | `[]` | Ordered failover credentials (index `0` highest priority) |
-
-**`vlm` / `query_planner` Fields:**
-
-| Field | Type / Values | Default | Purpose |
-|---|---|---|---|
-| `provider` | `volcengine`, `openai`, `openai-codex`, `kimi`, `glm`, `litellm` | — | Model backend (`openai-codex` uses Responses API) |
-| `model` / `api_base` / `api_key` | string | — | Model ID, endpoint, and key (omit `api_key` for Codex OAuth) |
-| `thinking` | boolean | `false` | Volcengine Ark thinking mode toggle |
-| `temperature` | float / `null` | `null` | Sampling temperature (`null` omits field and uses provider default) |
-| `reasoning_effort` | string | Unset | Reasoning effort for `openai`, `azure`, `kimi`, `glm`, `openai-codex` |
-| `max_concurrent` / `max_retries` | integer | `32` / `3` | Concurrency cap and transient retries (`0` disables) |
-| `timeout` / `keepalive_expiry` | float (s) | `600.0` / SDK default | Per-request timeout; OpenAI-compatible idle keep-alive (`0` disables reuse) |
-| `extra_headers` / `extra_request_body` | object | `{}` | Custom headers and extra completion body (e.g., Ollama `{"think": false}`) |
-| `credentials` / `backup` | array / object | `[]` / `null` | Ordered failover credentials (`failback_timeout_seconds: 600`, `failback_request_count: 50`); single-level fallback VLM |
-| `media.enabled` / `max_concurrent` / `video_fps` | bool / int / float | `false` / `2` / `1.0` | Audio/video understanding toggle, concurrency, and FPS (`0.2`–`5.0`; `file_processing_timeout: 1800`) |
-
-**`rerank` Fields:**
-
-| Field | Type / Values | Default | Purpose |
-|---|---|---|---|
-| `provider` | `vikingdb`, `openai`, `cohere`, `litellm`, `jev` / `null` | `null` | Auto-detected from credentials when omitted; no `credentials` or `max_retries` |
-| `ak` / `sk` / `region` / `host` | string | `region: "cn-beijing"` | VikingDB auth and data host (BytePlus uses `ap-southeast-1` + host) |
-| `model_name` / `model_version` | string | `doubao-seed-rerank` / `251028` | VikingDB Rerank model name and version |
-| `api_key` / `api_base` / `model` | string | — | OpenAI-compatible, Cohere, LiteLLM, and Jev credentials/endpoints |
-| `threshold` | float (`0.0`–`1.0`) | `0.1` | Min rerank score (filters rerank score only; request `score_threshold` wins) |
-| `max_input_tokens` / `timeout` | int (`0` or `>= 128`) / float | `0` / `30.0` | Max tokens per query-doc pair (`0` no truncation); timeout (s) |
-| `api_url` / `mode` / `candidates_visible` | URL / `"noul"`\|`"choice"` / bool | `null` / `"noul"` / `false` | Jev-only (`choice` recommends `threshold: 0`) |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>Section</th><th>Key</th><th>Default</th><th>Description</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="5"><code>embedding</code></td>
+      <td class="ov-key"><code>max_concurrent</code></td>
+      <td class="ov-def"><code>10</code></td>
+      <td>Max concurrent document indexing calls (queries uncapped)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_retries</code></td>
+      <td class="ov-def"><code>3</code></td>
+      <td>Transient retries (<code>429</code> backoff <code>5s</code>–<code>120s</code>; others <code>0.5s</code>–<code>8s</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>text_source</code></td>
+      <td class="ov-def"><code>"content_only"</code></td>
+      <td>Raw content or <code>"summary_first"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_input_tokens</code></td>
+      <td class="ov-def"><code>4096</code></td>
+      <td>Estimated token cap when embedding raw content</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>circuit_breaker</code></td>
+      <td class="ov-def"><code>5 / 60s / 600s</code></td>
+      <td>Consecutive failure threshold, base reset wait, and max probe backoff</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="5"><code>embedding.&lt;ch&gt;</code><br><small>dense / sparse / hybrid</small></td>
+      <td class="ov-key"><code>provider</code></td>
+      <td class="ov-def"><code>"local"</code></td>
+      <td><code>volcengine</code>, <code>vikingdb</code>, <code>openai</code>, <code>azure</code>, <code>gemini</code>, <code>ollama</code>, <code>jina</code>, <code>voyage</code>, <code>local</code>, etc. (only first two support <code>sparse</code>/<code>hybrid</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>model</code> / <code>api_base</code> / <code>api_key</code></td>
+      <td class="ov-def">—</td>
+      <td>Model ID, endpoint, and key (<code>vikingdb</code> uses <code>ak</code>, <code>sk</code>, <code>region</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>dimension</code></td>
+      <td class="ov-def">Model default</td>
+      <td>Vector dimension matching model &amp; collection (<code>local</code> fixed <code>512</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>input</code> / <code>batch_size</code></td>
+      <td class="ov-def"><code>"text"</code></td>
+      <td><code>"multimodal"</code> supports text/images/image search; request batch size</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>credentials</code></td>
+      <td class="ov-def"><code>[]</code></td>
+      <td>Ordered failover array (index <code>0</code> highest priority; also supports <code>encoding_format</code>, <code>extra_body</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="8"><code>vlm</code><br><code>query_planner</code></td>
+      <td class="ov-key"><code>provider</code></td>
+      <td class="ov-def">—</td>
+      <td><code>volcengine</code>, <code>openai</code>, <code>openai-codex</code>, <code>kimi</code>, <code>glm</code>, <code>litellm</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>thinking</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>Volcengine Ark thinking mode toggle</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>temperature</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Sampling temperature (<code>null</code> omits field and uses provider default)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>reasoning_effort</code></td>
+      <td class="ov-def">Unset</td>
+      <td>Reasoning effort for <code>openai</code>, <code>azure</code>, <code>kimi</code>, <code>glm</code>, <code>openai-codex</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_concurrent</code> / <code>max_retries</code></td>
+      <td class="ov-def"><code>32</code> / <code>3</code></td>
+      <td>Concurrency cap and transient retries (<code>0</code> disables)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>timeout</code> / <code>keepalive_expiry</code></td>
+      <td class="ov-def"><code>600s</code> / SDK</td>
+      <td>Per-request timeout; OpenAI-compatible idle keep-alive (<code>0</code> disables reuse)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>credentials</code> / <code>backup</code></td>
+      <td class="ov-def"><code>[]</code> / <code>null</code></td>
+      <td>Ordered failover credentials (failback <code>600s</code> / <code>50</code> reqs); single-level fallback VLM</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>media.*</code></td>
+      <td class="ov-def"><code>enabled: false</code></td>
+      <td>Audio/video understanding: <code>max_concurrent: 2</code>, <code>video_fps: 1.0</code> (<code>0.2</code>–<code>5.0</code>), <code>file_processing_timeout: 1800</code></td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="5"><code>rerank</code></td>
+      <td class="ov-key"><code>provider</code></td>
+      <td class="ov-def">Auto</td>
+      <td><code>vikingdb</code>, <code>openai</code>, <code>cohere</code>, <code>litellm</code>, <code>jev</code> (no <code>credentials</code> or <code>max_retries</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>ak</code> / <code>sk</code> / <code>region</code> / <code>host</code></td>
+      <td class="ov-def"><code>cn-beijing</code></td>
+      <td>VikingDB auth and data host (BytePlus uses <code>ap-southeast-1</code> + host)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>model_name</code> / <code>model_version</code></td>
+      <td class="ov-def"><code>doubao-seed-rerank</code></td>
+      <td>VikingDB Rerank model &amp; version (default <code>251028</code>); others use <code>api_key</code> / <code>api_base</code> / <code>model</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>threshold</code></td>
+      <td class="ov-def"><code>0.1</code></td>
+      <td>Min rerank score (<code>0.0</code>–<code>1.0</code>, filters rerank score only; request <code>score_threshold</code> wins)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_input_tokens</code> / <code>timeout</code></td>
+      <td class="ov-def"><code>0</code> / <code>30s</code></td>
+      <td>Max tokens per query-doc pair (<code>0</code> no truncation); timeout; Jev also supports <code>api_url</code> / <code>mode</code></td>
+    </tr>
+  </tbody>
+</table>
 
 **Ordered Credential Failover Example (`credentials`):**
 
@@ -169,7 +252,7 @@ Other compatible providers (`dashscope`, `minimax`, `cohere`, `litellm`) take `p
 
 ## Storage and Cache (`storage` / `cache`)
 
-Single-host deployments use `local` file/vector storage with a unified `storage.meta_store` (`sqlite`) covering Account, Task, Watch, and Compile metadata together (when `meta_store` is set, do not configure `task_store`, `compile_store`, `watch_store`, or `server.account_store.provider` separately):
+Single-host deployments use `local` file/vector storage with a unified `storage.meta_store` (`sqlite`) covering Account, Task, Watch, and Compile metadata together (when `meta_store` is set, do not configure individual stores separately):
 
 ```json
 {
@@ -188,25 +271,111 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
 }
 ```
 
-**`storage` and `cache` Fields:**
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>Section</th><th>Key</th><th>Default</th><th>Description</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group"><code>storage</code></td>
+      <td class="ov-key"><code>workspace</code></td>
+      <td class="ov-def"><code>"./data"</code></td>
+      <td>Local data root directory</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="7"><code>storage.agfs</code></td>
+      <td class="ov-key"><code>backend</code></td>
+      <td class="ov-def"><code>"local"</code></td>
+      <td><code>"local"</code>, <code>"local_to_nas"</code> (parallel NAS grep), <code>"s3"</code>, <code>"memory"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>s3.*</code></td>
+      <td class="ov-def">—</td>
+      <td><code>bucket</code>, <code>region</code>, <code>endpoint</code>, <code>access_key</code>/<code>secret_key</code>; Volcengine TOS uses <code>use_path_style: false</code>, <code>directory_marker_mode: "nonempty"</code>; set <code>cache_enabled: false</code> multi-process</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>cachefs</code></td>
+      <td class="ov-def"><code>backend: "local"</code></td>
+      <td>Read query cache; set <code>backend: "cache"</code> to share Redis</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>coordination</code></td>
+      <td class="ov-def"><code>"memory"</code></td>
+      <td>Watch leader &amp; version coordination: <code>"memory"</code>, <code>"sqlite"</code> (never NFS), <code>"cache"</code> (required multi-node)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>pathlock</code></td>
+      <td class="ov-def"><code>"filesystem"</code></td>
+      <td>Path locks: <code>"filesystem"</code>, <code>"sqlite"</code> (never NFS), <code>"postgres"</code> (<code>postgres_dsn_env</code>), <code>"cache"</code> (<code>lock_expire_secs: 30.0</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>queuefs</code></td>
+      <td class="ov-def"><code>"sqlite"</code></td>
+      <td>Task queue: <code>"sqlite"</code>, <code>"cache"</code>, <code>"postgres"</code> (<code>postgres_dsn_env</code>, <code>postgres_lease_seconds: 60</code>), <code>mode: "shared"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>backups</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>V2 async multi-write backups (<code>initial_partitions: 16</code>, <code>items[]</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="4"><code>storage.vectordb</code></td>
+      <td class="ov-key"><code>backend</code></td>
+      <td class="ov-def"><code>"local"</code></td>
+      <td><code>local</code>, <code>volcengine</code>, <code>vikingdb</code>, <code>pgvector</code>, <code>cuvs</code>, <code>http</code>, <code>opengauss</code> (Volcengine VikingDB recommended for production)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>name</code> / <code>project</code></td>
+      <td class="ov-def"><code>"context"</code> / <code>"default"</code></td>
+      <td>Collection name and project name</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>distance_metric</code> / <code>dimension</code></td>
+      <td class="ov-def"><code>"cosine"</code> / auto</td>
+      <td>Distance metric (<code>cosine</code>/<code>l2</code>/<code>ip</code>) and dimension (follows Embedding)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>sparse_weight</code> / <code>enable_path_glob</code></td>
+      <td class="ov-def"><code>0.0</code> / default</td>
+      <td>Sparse weight (<code>&gt; 0</code> enables hybrid); remote <code>path_glob</code> (on by default on VikingDB)</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="2"><code>storage.meta_store</code></td>
+      <td class="ov-key"><code>provider</code></td>
+      <td class="ov-def"><code>"sqlite"</code> rec.</td>
+      <td>Unified Account / Task / Watch / Compile store: <code>"sqlite"</code> or <code>"http"</code> (cannot mix with individual stores)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>params</code></td>
+      <td class="ov-def">—</td>
+      <td>Requires 32-byte base64 <code>encryption_key</code>; <code>sqlite</code> accepts <code>busy_timeout_ms: 5000</code>; <code>http</code> takes <code>base_url</code>, <code>token</code></td>
+    </tr>
+    <tr>
+      <td class="ov-group"><code>storage.*_store</code></td>
+      <td class="ov-key"><code>task</code> / <code>compile</code> / <code>watch</code></td>
+      <td class="ov-def">Fresh <code>task</code>: <code>sqlite</code></td>
+      <td>Configure individually only when splitting MySQL/PostgreSQL DBs (SQL under <code>openviking/service/sql/</code>; non-<code>file</code> <code>watch_store</code> requires <code>credential_encryption_key</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="3"><code>cache.instances</code><br><small>requires default</small></td>
+      <td class="ov-key"><code>provider</code></td>
+      <td class="ov-def">—</td>
+      <td><code>"redis"</code> or <code>"dynamic"</code> (<code>pathlock</code> / <code>expiry</code> / <code>redis_mysql</code> require <code>"redis"</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>params.mode</code> / <code>endpoints</code></td>
+      <td class="ov-def"><code>"standalone"</code></td>
+      <td><code>standalone</code> / <code>cluster</code> / <code>sentinel</code>; <code>redis://</code> or TLS <code>rediss://</code> endpoints</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>params</code> timeouts &amp; TTL</td>
+      <td class="ov-def"><code>5000ms</code> / <code>300s</code></td>
+      <td><code>password_env</code>, <code>pool_size: 32</code>, <code>command_timeout_ms &gt; 0</code>, <code>default_ttl_seconds</code> (must be <code>0</code> for <code>expiry</code>)</td>
+    </tr>
+  </tbody>
+</table>
 
-| Field | Type / Values | Default | Purpose |
-|---|---|---|---|
-| `storage.workspace` | path | `"./data"` | Local data root directory |
-| `storage.agfs.backend` | `"local"`, `"local_to_nas"`, `"s3"`, `"memory"` | `"local"` | Primary file backend (`"local_to_nas"` enables parallel grep on NAS; `"s3"` supports Volcengine TOS, etc.) |
-| `storage.agfs.s3` | object | — | `bucket`, `region`, `endpoint`, `access_key`, `secret_key`, `prefix`, `use_ssl: true`, `use_path_style` (`false` for TOS, `true` for MinIO/AWS), `directory_marker_mode` (`"nonempty"` for TOS), `cache_enabled` (`false` multi-process) |
-| `storage.agfs.cachefs` | object | `backend: "local"` | Query cache layer; set `backend: "cache"` to share Redis |
-| `storage.agfs.coordination` | object | `provider: "memory"` | Watch leader & version coordination: `"memory"`, `"sqlite"` (never NFS), `"cache"` (required multi-node) |
-| `storage.agfs.pathlock` | object | `provider: "filesystem"`, `lock_expire_secs: 30.0` | Path locks: `"filesystem"`, `"memory"`, `"sqlite"` (never NFS), `"postgres"` (`postgres_dsn_env`), `"cache"` (Redis) |
-| `storage.agfs.queuefs` | object | `mode: "shared"`, `backend: "sqlite"` | Task queue: `"sqlite"`, `"cache"`, `"postgres"` (`postgres_dsn_env`, `postgres_lease_seconds: 60`), `"memory"` |
-| `storage.agfs.backups` | object / `null` | `null` | V2 async multi-write backups; see [Storage, Cache, and Queues](../../operate/storage/storage-and-cache.md) |
-| `storage.vectordb.backend` | `local`, `volcengine`, `vikingdb`, `pgvector`, `cuvs`, `http`, `opengauss` | `"local"` | Vector backend (Volcengine VikingDB recommended for production; BytePlus, `pgvector`, `cuVS` in [Vector Backends](../../operate/storage/vector-backends.md)) |
-| `storage.vectordb.name` / `project` | string | `"context"` / `"default"` | Collection name and project |
-| `storage.vectordb.distance_metric` / `dimension` | `"cosine"`\|`"l2"`\|`"ip"` / int | `"cosine"` / follows Embedding | Distance metric and vector dimension |
-| `storage.vectordb.sparse_weight` / `enable_path_glob` | float / bool | `0.0` / backend default | Sparse weight (`> 0` for hybrid); remote `path_glob` (enabled by default on VikingDB) |
-| `storage.meta_store` | `provider`: `"sqlite"` / `"http"` | Unset (`sqlite` recommended single-host) | Unified store for Account / Task / Watch / Compile (requires 32-byte base64 `encryption_key`; `http` also takes `base_url`, `token`; cannot mix with individual stores) |
-| `storage.task_store` / `compile_store` / `watch_store` | `provider`: `sqlite`, `mysql`, `postgres`, `file` | Fresh `task_store` defaults to `sqlite`; others `file` | Configure individually only when splitting databases (share DB + `service_name` multi-instance; SQL under `openviking/service/sql/`; non-`file` `watch_store` requires `credential_encryption_key`) |
-| `cache.instances.<name>` | `provider`: `"redis"` / `"dynamic"` | Must include `default` | Redis `params`: `mode` (`standalone`/`cluster`/`sentinel`), `endpoints` (`redis://`/`rediss://`), `username`, `password_env`, `pool_size: 32`, `connect_timeout_ms: 10000`, `command_timeout_ms: 5000` (`> 0`), `default_ttl_seconds: 300` |
+> See [Vector Backends](../../operate/storage/vector-backends.md) for Volcengine VikingDB, BytePlus VikingDB, `pgvector`, and `cuVS`, and [Storage, Cache, and Queues](../../operate/storage/storage-and-cache.md) for V2 multi-write, Redis cache, and PostgreSQL PathLock / QueueFS.
 
 ## HTTP Server, Roles, and Defaults (`server`)
 
@@ -241,26 +410,94 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
 }
 ```
 
-**`server` Fields:**
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>Group</th><th>Key</th><th>Default</th><th>Description</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="4">Bind &amp; Roles</td>
+      <td class="ov-key"><code>host</code> / <code>port</code></td>
+      <td class="ov-def"><code>127.0.0.1:1933</code></td>
+      <td>HTTP bind address and port</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>workers</code></td>
+      <td class="ov-def"><code>1</code></td>
+      <td>Uvicorn worker processes (all workers load the same <code>roles</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>roles</code></td>
+      <td class="ov-def">All three</td>
+      <td><code>api</code>, <code>queue_worker</code>, <code>scheduler</code> (override with <code>--roles</code>; OAuth &amp; embedded Gateway require all three in one process)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>executor_threads</code> / <code>timeout_keep_alive</code></td>
+      <td class="ov-def"><code>64</code> / <code>5s</code></td>
+      <td>asyncio thread pool cap; idle keep-alive (set above upstream LB idle timeout)</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="4">Auth &amp; Public URL</td>
+      <td class="ov-key"><code>auth_mode</code> / <code>root_api_key</code></td>
+      <td class="ov-def">Auto / <code>null</code></td>
+      <td><code>"dev"</code>, <code>"api_key"</code>, <code>"trusted"</code>, <code>"oidc"</code>, <code>"ldap"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>public_base_url</code> / <code>upload_signed_ttl_seconds</code></td>
+      <td class="ov-def"><code>null</code> / <code>600s</code></td>
+      <td>Public MCP base URL (<code>OPENVIKING_PUBLIC_BASE_URL</code> wins) and signed token TTL</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>temp_upload.default_mode</code></td>
+      <td class="ov-def"><code>"local"</code></td>
+      <td>Set <code>"shared"</code> on multi-replica clusters (<code>512 MiB</code> cap, <code>12 h</code> retention)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>cors_origins</code> / <code>with_bot</code></td>
+      <td class="ov-def"><code>["*"]</code> / <code>false</code></td>
+      <td>CORS allowlist; enable managed VikingBot proxy (<code>bot_api_url</code> default <code>18790</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="3">Accounts &amp; Defaults</td>
+      <td class="ov-key"><code>account_store</code></td>
+      <td class="ov-def">Via <code>meta_store</code></td>
+      <td>When <code>meta_store</code> is unset: <code>file</code> (<code>read_only: true</code> on replicas), <code>postgres</code>, <code>mysql</code>, <code>redis_mysql</code>, <code>sqlite</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>user_config_defaults</code></td>
+      <td class="ov-def">Built-in</td>
+      <td>Deployment defaults: <code>add_targets.{resource_uri, skill_uri}</code>, <code>memory_policy</code>, <code>privacy.{mode, restore}</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>auto_commit_policy</code></td>
+      <td class="ov-def"><code>150k / 100 / 86400s</code></td>
+      <td><code>pending_token_threshold</code>, <code>message_count_threshold</code>, <code>idle_timeout_seconds</code> (<code>0</code> or <code>300</code>–<code>604800</code>), <code>keep_recent_count</code>, <code>min_commit_interval_seconds</code></td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="4">Runtime &amp; Audit</td>
+      <td class="ov-key"><code>tool_output_externalization</code></td>
+      <td class="ov-def"><code>enabled: true</code></td>
+      <td>Offload large tool outputs: <code>threshold_chars: 20000</code>, <code>preview_chars: 2000</code>, <code>assistant_turn_inline_budget_chars: 100000</code>, <code>failure_mode: "preserve_raw"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>observability.usage_audit</code></td>
+      <td class="ov-def"><code>"sqlite"</code></td>
+      <td>For <code>"postgres"</code>, apply <code>openviking/observability/usage_audit/sql/001_usage_audit_postgres.sql</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>usage_reporter</code></td>
+      <td class="ov-def"><code>enabled: false</code></td>
+      <td>Memory usage events: <code>file_log</code> (<code>path</code>, <code>resource_id_env</code>) or <code>custom</code>; deduplicate on <code>(tenant_id, object_id)</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>enable_task_history_cleanup</code> / <code>gc_freeze_on_startup</code></td>
+      <td class="ov-def"><code>true</code> / <code>true</code></td>
+      <td>Clean expired task history every 5 min (<code>false</code> on read replicas); <code>gc.freeze()</code> after boot; <code>agent_evolution.enabled</code> defaults to <code>false</code></td>
+    </tr>
+  </tbody>
+</table>
 
-| Field | Type / Values | Default | Purpose |
-|---|---|---|---|
-| `host` / `port` | IP / integer | `"127.0.0.1"` / `1933` | HTTP bind address and port |
-| `workers` | integer (`>= 1`) | `1` | Uvicorn workers (all workers load the same `roles`) |
-| `roles` | array of `api`, `queue_worker`, `scheduler` | All three | Split via `--roles`; OAuth and embedded Gateway require **all three roles in one process** |
-| `auth_mode` / `root_api_key` | `"dev"`, `"api_key"`, `"trusted"`, `"oidc"`, `"ldap"` / string | Auto-inferred / `null` | Auth mode and Root API key (see [Authentication](../../operate/security/authentication.md)) |
-| `executor_threads` / `timeout_keep_alive` | integer | `64` / `5` (s) | asyncio thread pool cap; idle keep-alive (set above upstream LB idle timeout) |
-| `cors_origins` / `profile_enabled` | string[] / bool | `["*"]` / `false` | CORS allowlist; allow `profile=1` profiling |
-| `with_bot` / `bot_api_url` | bool / URL | `false` / `"http://localhost:18790"` | Managed VikingBot API proxy and endpoint |
-| `public_base_url` / `upload_signed_ttl_seconds` | URL / integer | `null` / `600` (s) | Public MCP base URL (`OPENVIKING_PUBLIC_BASE_URL` wins) and signed token TTL |
-| `temp_upload` | `default_mode`: `"local"` / `"shared"` | `"local"`, `512 MiB`, `12 h` | Temp upload backend (`"shared"` required multi-replica) and retention |
-| `enable_task_history_cleanup` / `gc_freeze_on_startup` | bool / bool | `true` / `true` | Clean expired task history every 5 min (`false` on read replicas); `gc.freeze()` after boot |
-| `agent_evolution.enabled` | boolean | `false` | Cluster default for case / trajectory / experience extraction |
-| `account_store` | `file`, `postgres`, `mysql`, `redis_mysql`, `sqlite` | Managed by `meta_store` or `"file"` | Configure only when `storage.meta_store` is not used (`read_only: true` on read replicas; SQL under `openviking/server/account_stores/sql/`; `credential_storage`: `"hash"`/`"encrypted"`) |
-| `user_config_defaults` | object | Built-in defaults | Deployment defaults: `add_targets.{resource_uri, skill_uri}`, `memory_policy`, `privacy`, `auto_commit_policy` (`pending_token_threshold` `0`–`1000000`, `message_count_threshold` `0`–`1000`, `idle_timeout_seconds` `0` or `300`–`604800`, `keep_recent_count` `0`–`500`, `min_commit_interval_seconds` `0`–`604800`) |
-| `tool_output_externalization` | object | `enabled: true` | Offload oversized tool outputs to `tool-results/`: `threshold_chars: 20000`, `preview_chars: 2000`, `assistant_turn_inline_budget_chars: 100000`, `assistant_turn_preview_budget_chars: 10000`, `min_preview_chars: 1000`, `failure_mode`: `"preserve_raw"`/`"reject"`/`"preview_only"` |
-| `observability.usage_audit` | `backend`: `"sqlite"` / `"postgres"` | `"sqlite"` | Usage/audit store; for `"postgres"`, apply `openviking/observability/usage_audit/sql/001_usage_audit_postgres.sql` (`002_*` on upgrade) |
-| `usage_reporter` | `sinks`: `file_log` / `custom` | `enabled: false` | Memory usage reporting (`file_log`: `path`, `resource_id_env`, `rotation_interval_hours: 1`, `backup_count: 168`; deduplicate on `(tenant_id, object_id)`) |
+> See [Authentication](../../operate/security/authentication.md) for auth modes and account SQL schemas, and [Self-Hosted Deployment](../../operate/deployment/self-hosted.md) for multi-replica and split-role topologies.
 
 ## Retrieval, Memory, and Parsers (`retrieval` / `grep` / `memory` / `parsers`)
 
@@ -295,24 +532,88 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
 }
 ```
 
-**Fields:**
-
-| Field | Type / Values | Default | Purpose |
-|---|---|---|---|
-| `retrieval.enable_intent` / `apply_rerank_to_context` | bool / bool | `true` / `false` | Intent planning with `session_id`; apply `rerank` before context quotas |
-| `retrieval.recall_intent_timeout_s` / `recall_rewrite_timeout_s` | float (s) | `5.0` / `30.0` | Intent and digest rewrite timeouts (graceful fallback on timeout) |
-| `grep.engine` / `switch_to_remote_threshold` | `"auto"`\|`"fulltext"`\|`"fs"` / int | `"auto"` / `10000` | Remote full-text pre-filtering above threshold (filesystem fallback; VikingDB truncates indexed `content` at **1 MB**, preserving source) |
-| `glob.engine` / `switch_to_remote_threshold` | `"fs"`\|`"auto"` / int | `"fs"` / `100` | `"auto"` switches to remote `path_glob` on supporting backends |
-| `memory.extraction_enabled` / `session_skill_extraction_enabled` | bool / bool | `true` / `false` | Extract long-term memories / reusable Skills on commit |
-| `memory.eager_prefetch` / `prefetch_search_topn` | bool / int | `true` / `5` | Prefetch existing memories before extraction and top-N limit |
-| `memory.custom_templates_dir` / `link_enabled` | path / bool | `""` / `false` | Custom memory templates directory; memory link metadata |
-| `memory.session_auto_commit` | `enabled`, `idle_backend`: `"local"`\|`"redis"` | `false` / `"local"` | `"redis"` requires top-level `expiry` (`service_name`, `cache.instance` with `default_ttl_seconds: 0`, `shard_count: 128`, `publisher_separate_process: true`) |
-| `queue_workers.<queue>.max_concurrent` | integer (`>= 1`) | `4` (`external_task: 10`) | Per-queue worker concurrency (requires restart) |
-| `parsers.pdf` | `strategy`: `"auto"`\|`"local"`\|`"mineru"` | `"auto"` | Optional `mineru_endpoint`, `mineru_token`, `mineru_timeout: 300.0`, `mineru_bodys` |
-| `parsers.code` | Allowlist arrays | Public hosts | `github_domains`, `gitlab_domains`, `azure_devops_domains`, `code_hosting_domains` (set `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` in air-gapped/restricted networks) |
-| `parsers.directory` | `preserve_structure` / `max_files` / `max_depth` / `max_concurrent` | `true` / `null` / `10` / `4` | Event-loop shared concurrency; `max_files`/`max_depth` apply under Understanding routing |
-| `parsers.feishu` / `anydoc` | object | `domain: "https://open.feishu.cn"` / `enabled: true` | Feishu / Lark docs & sheets; Office/EPUB parsing (other built-ins: `image`, `audio`, `video`, `markdown`, `html`, `text`, `webfeed`) |
-| `parser_api` / `compile_api` / `bot.compile` / `rules` | object | Off / defaults | External Understanding parser API, remote Compile Runtime, Bot Compile concurrency (bounded by `vlm.max_concurrent`), and Compiled Rules (see [Rules (Beta)](../../features/rules.md)) |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>Section</th><th>Key</th><th>Default</th><th>Description</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="2"><code>retrieval</code></td>
+      <td class="ov-key"><code>enable_intent</code> / <code>apply_rerank_to_context</code></td>
+      <td class="ov-def"><code>true</code> / <code>false</code></td>
+      <td>Intent planning with <code>session_id</code>; apply <code>rerank</code> before context quotas</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>recall_intent_timeout_s</code> / <code>rewrite_timeout_s</code></td>
+      <td class="ov-def"><code>5s</code> / <code>30s</code></td>
+      <td>Intent and digest rewrite timeouts (graceful fallback on timeout)</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="2"><code>grep</code> / <code>glob</code></td>
+      <td class="ov-key"><code>grep.engine</code> / <code>threshold</code></td>
+      <td class="ov-def"><code>"auto"</code> / <code>10000</code></td>
+      <td><code>"auto"</code> / <code>"fulltext"</code> / <code>"fs"</code>; VikingDB truncates indexed <code>content</code> at <strong>1 MB</strong> (source intact)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>glob.engine</code> / <code>threshold</code></td>
+      <td class="ov-def"><code>"fs"</code> / <code>100</code></td>
+      <td><code>"auto"</code> switches to remote <code>path_glob</code> on supporting backends</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="4"><code>memory</code><br><code>expiry</code></td>
+      <td class="ov-key"><code>extraction_enabled</code> / <code>skill_extraction</code></td>
+      <td class="ov-def"><code>true</code> / <code>false</code></td>
+      <td>Extract long-term memories / reusable Skills on commit</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>eager_prefetch</code> / <code>prefetch_search_topn</code></td>
+      <td class="ov-def"><code>true</code> / <code>5</code></td>
+      <td>Prefetch existing memories before extraction; also supports <code>custom_templates_dir</code>, <code>link_enabled</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>session_auto_commit</code></td>
+      <td class="ov-def"><code>false</code> / <code>"local"</code></td>
+      <td><code>idle_backend: "redis"</code> requires top-level <code>expiry</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>expiry.*</code></td>
+      <td class="ov-def"><code>shard_count: 128</code></td>
+      <td><code>service_name</code>, <code>cache.instance</code> (Redis <code>default_ttl_seconds: 0</code>), <code>publisher_separate_process: true</code>, <code>session_consumer_concurrency: 8</code></td>
+    </tr>
+    <tr>
+      <td class="ov-group"><code>queue_workers</code></td>
+      <td class="ov-key"><code>&lt;queue&gt;.max_concurrent</code></td>
+      <td class="ov-def"><code>4</code> (ext <code>10</code>)</td>
+      <td><code>add_resource</code>, <code>external_parse</code>, <code>reindex</code>, <code>session_commit</code>, <code>external_task</code> (requires restart)</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="5"><code>parsers</code><br>Extensions</td>
+      <td class="ov-key"><code>pdf</code></td>
+      <td class="ov-def"><code>strategy: "auto"</code></td>
+      <td><code>"auto"</code> / <code>"local"</code> / <code>"mineru"</code>; supports <code>mineru_endpoint</code>, <code>mineru_token</code>, <code>mineru_timeout</code>, <code>mineru_bodys</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>code</code></td>
+      <td class="ov-def">Public hosts</td>
+      <td><code>github_domains</code>, <code>gitlab_domains</code>, <code>azure_devops_domains</code>, <code>code_hosting_domains</code>; set <code>TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL</code> offline</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>directory</code></td>
+      <td class="ov-def"><code>max_depth: 10</code></td>
+      <td><code>max_concurrent: 4</code> (shared event-loop cap), <code>max_files</code> (Understanding routing)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>feishu</code> / <code>anydoc</code></td>
+      <td class="ov-def"><code>open.feishu.cn</code> / <code>true</code></td>
+      <td>Feishu/Lark import &amp; Office/EPUB parsing (other built-ins: <code>image</code>, <code>audio</code>, <code>video</code>, <code>markdown</code>, <code>html</code>, <code>text</code>, <code>webfeed</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>parser_api</code> / <code>compile_api</code> / <code>bot.compile</code> / <code>rules</code></td>
+      <td class="ov-def">Off / defaults</td>
+      <td>External Understanding API, remote Compile Runtime, Bot Compile concurrency (bounded by <code>vlm.max_concurrent</code>), and Compiled Rules</td>
+    </tr>
+  </tbody>
+</table>
 
 ## Encryption and Logging (`encryption` / `log`)
 
@@ -334,19 +635,57 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
 }
 ```
 
-**Fields:**
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>Section</th><th>Key</th><th>Default</th><th>Description</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="5"><code>encryption</code></td>
+      <td class="ov-key"><code>enabled</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>Enable file-level AES-GCM encryption at rest (new writes only)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>provider</code></td>
+      <td class="ov-def"><code>"local"</code></td>
+      <td><code>"local"</code>, <code>"volcengine_kms"</code> (recommended for cloud production), <code>"vault"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>local</code></td>
+      <td class="ov-def"><code>~/.openviking/master.key</code></td>
+      <td><code>key_file</code> or 64-hex <code>root_key</code> (mutually exclusive)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>volcengine_kms</code> / <code>vault</code></td>
+      <td class="ov-def"><code>cn-beijing</code> / <code>transit</code></td>
+      <td>KMS (<code>key_id</code>, <code>region</code>, <code>access_key</code>, <code>secret_key</code>, <code>key_file</code>) or Vault (<code>address</code>, <code>token</code>)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>api_key_hashing.enabled</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>File account store only: Argon2id one-way API key hashing (independent of file encryption)</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="3"><code>log</code></td>
+      <td class="ov-key"><code>level</code></td>
+      <td class="ov-def"><code>"INFO"</code></td>
+      <td><code>DEBUG</code> / <code>INFO</code> / <code>WARNING</code> / <code>ERROR</code> / <code>CRITICAL</code> (Python / Rust / C++; native changes require restart)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>output</code></td>
+      <td class="ov-def"><code>"stdout"</code></td>
+      <td><code>"stdout"</code>, <code>"stderr"</code>, <code>"file"</code> (<code>{workspace}/log/openviking.log</code>), or custom path</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>rotation</code> / <code>format</code></td>
+      <td class="ov-def"><code>true</code> / <code>3</code> / <code>midnight</code></td>
+      <td>Python rotation notifying Rust to reopen; fixed format <code>%(asctime)s %(levelname)s %(name)s pid=%(process)d request_id=%(request_id)s trace_id=%(trace_id)s message=%(message)s</code></td>
+    </tr>
+  </tbody>
+</table>
 
-| Field | Type / Values | Default | Purpose |
-|---|---|---|---|
-| `encryption.enabled` | boolean | `false` | Enable file-level AES-GCM encryption at rest (new writes only) |
-| `encryption.provider` | `"local"`, `"volcengine_kms"`, `"vault"` | `"local"` | Root key provider (`volcengine_kms` recommended for cloud production; setup & migration in [Encryption & Public Access](../../operate/security/encryption-and-proxy.md)) |
-| `encryption.local` | `key_file` / `root_key` (64-hex, mutually exclusive) | `~/.openviking/master.key` | Local root key |
-| `encryption.volcengine_kms` | `key_id`, `region`, `access_key`, `secret_key`, `key_file` | `region: "cn-beijing"` | Volcengine KMS parameters |
-| `encryption.vault` | `address`, `token`, `mount_point`, `kv_mount_point`, `kv_version` | `transit` / `secret` / `1` | HashiCorp Vault Transit + KV parameters |
-| `encryption.api_key_hashing.enabled` | boolean | `false` | File account store only: Argon2id one-way API key hashing (independent of file encryption) |
-| `log.level` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` | `"INFO"` | Unified threshold for Python / Rust / C++ (native changes require restart) |
-| `log.output` | `"stdout"`, `"stderr"`, `"file"`, or path | `"stdout"` | `"file"` writes to `{storage.workspace}/log/openviking.log` |
-| `log.rotation` / `rotation_days` / `rotation_interval` | bool / int / `"midnight"`\|`"H"`\|`"D"`\|`"W0"`–`"W6"` | `true` / `3` / `"midnight"` | Python rotation notifying Rust to reopen (fixed format: `%(asctime)s %(levelname)s %(name)s pid=%(process)d request_id=%(request_id)s trace_id=%(trace_id)s message=%(message)s`) |
+> See [Encryption & Public Access](../../operate/security/encryption-and-proxy.md) for Volcengine KMS, Local, and HashiCorp Vault setup and migrating plaintext files.
 
 ## Runtime Dynamic Configuration Scope
 

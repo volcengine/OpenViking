@@ -1,5 +1,5 @@
 ---
-description: OpenViking 服务端配置（ov.conf）的最小示例、各模块 JSON 配置与字段列表参考。
+description: OpenViking 服务端配置（ov.conf）的最小示例、各模块 JSON 配置与分组字段列表参考。
 ---
 
 # 服务端配置（`ov.conf`）
@@ -90,49 +90,132 @@ openviking-server --config /path/to/ov.conf
 }
 ```
 
-**`embedding` 字段列表**（通道为 `dense`、`sparse` 或 `hybrid`；开启混合检索用 `hybrid` 或 `dense` + `sparse` 并设 `storage.vectordb.sparse_weight > 0`）：
-
-| 字段 | 类型 / 可选值 | 默认值 | 作用 |
-|---|---|---|---|
-| `max_concurrent` | integer（`>= 1`） | `10` | 入库文档向量化最大并发（查询向量化不受限） |
-| `max_retries` | integer（`>= 0`） | `3` | 瞬态错误重试次数（`429` 退避 `5s`–`120s`，其他 `0.5s`–`8s`） |
-| `text_source` | `"content_only"` / `"summary_first"` | `"content_only"` | 文本向量化来源（原文优先或摘要优先） |
-| `max_input_tokens` | integer | `4096` | 原文向量化估算 token 上限 |
-| `circuit_breaker` | object | `failure_threshold: 5`、`reset_timeout: 60`、`max_reset_timeout: 600` | 连续瞬态失败熔断阈值及半开探测退避间隔（秒） |
-| `<channel>.provider` | `volcengine`、`vikingdb`、`openai`、`azure`、`gemini`、`ollama`、`jina`、`voyage`、`dashscope`、`minimax`、`cohere`、`litellm`、`local` | `"local"` | 仅 `volcengine`、`vikingdb` 支持 `sparse`/`hybrid` |
-| `<channel>.model` / `api_base` / `api_key` | string | — | 模型名、端点与密钥（`vikingdb` 使用 `ak`、`sk`、`region`） |
-| `<channel>.dimension` | integer（`> 0`） | 模型默认 | 向量维度，必须与模型输出及向量集合一致（`local` 固定 `512`） |
-| `<channel>.input` | `"text"` / `"multimodal"` | `"text"` | `"multimodal"` 支持文本、图片及以图搜图 |
-| `<channel>.batch_size` | integer | — | 单次请求批大小 |
-| `<channel>.encoding_format` / `extra_body` | `"float"`\|`"base64"` / object | — | 仅 OpenAI / Azure 兼容接口 |
-| `<channel>.credentials` | array | `[]` | 有序主备凭据数组（索引 `0` 优先级最高） |
-
-**`vlm` / `query_planner` 字段列表：**
-
-| 字段 | 类型 / 可选值 | 默认值 | 作用 |
-|---|---|---|---|
-| `provider` | `volcengine`、`openai`、`openai-codex`、`kimi`、`glm`、`litellm` | — | 模型后端（`openai-codex` 走 Responses API） |
-| `model` / `api_base` / `api_key` | string | — | 模型名、端点与密钥（Codex OAuth 可省略 `api_key`） |
-| `thinking` | boolean | `false` | 火山方舟思考模式开关 |
-| `temperature` | float / `null` | `null` | 采样温度（`null` 不传该字段，沿用服务端默认） |
-| `reasoning_effort` | string | 未设置 | `openai`、`azure`、`kimi`、`glm`、`openai-codex` 推理强度 |
-| `max_concurrent` / `max_retries` | integer | `32` / `3` | 最大并发与瞬态错误重试次数（`0` 关闭） |
-| `timeout` / `keepalive_expiry` | float（秒） | `600.0` / SDK 默认 | 单次请求超时；OpenAI 兼容空闲连接保活（`0` 关闭复用） |
-| `extra_headers` / `extra_request_body` | object | `{}` | 附加请求头与 Completion 请求体（如 Ollama `{"think": false}`） |
-| `credentials` / `backup` | array / object | `[]` / `null` | 有序主备凭据数组（支持 `failback_timeout_seconds: 600`、`failback_request_count: 50`）；单层备用 VLM |
-| `media.enabled` / `max_concurrent` / `video_fps` | bool / int / float | `false` / `2` / `1.0` | 音视频理解开关、并发与采样帧率（`0.2`–`5.0`；超时 `file_processing_timeout: 1800`） |
-
-**`rerank` 字段列表：**
-
-| 字段 | 类型 / 可选值 | 默认值 | 作用 |
-|---|---|---|---|
-| `provider` | `vikingdb`、`openai`、`cohere`、`litellm`、`jev` / `null` | `null` | 省略时按凭据推断；不支持 `credentials` 与 `max_retries` |
-| `ak` / `sk` / `region` / `host` | string | `region: "cn-beijing"` | VikingDB 鉴权与数据面地址（BytePlus 设 `ap-southeast-1` 及对应 host） |
-| `model_name` / `model_version` | string | `doubao-seed-rerank` / `251028` | VikingDB Rerank 模型名与版本 |
-| `api_key` / `api_base` / `model` | string | — | OpenAI 兼容、Cohere、LiteLLM、Jev 凭据与端点 |
-| `threshold` | float（`0.0`–`1.0`） | `0.1` | 最低重排分阈值（仅过滤重排分；请求级 `score_threshold` 优先） |
-| `max_input_tokens` / `timeout` | int（`0` 或 `>= 128`）/ float | `0` / `30.0` | 每对 query-document 估算 token 上限（`0` 不截断）；请求超时（秒） |
-| `api_url` / `mode` / `candidates_visible` | URL / `"noul"`\|`"choice"` / bool | `null` / `"noul"` / `false` | 仅 Jev（`choice` 建议设 `threshold: 0`） |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>模块</th><th>配置项</th><th>默认值</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="5"><code>embedding</code></td>
+      <td class="ov-key"><code>max_concurrent</code></td>
+      <td class="ov-def"><code>10</code></td>
+      <td>入库文档向量化最大并发（查询向量化不受限）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_retries</code></td>
+      <td class="ov-def"><code>3</code></td>
+      <td>瞬态重试次数（<code>429</code> 退避 <code>5s</code>–<code>120s</code>，其他 <code>0.5s</code>–<code>8s</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>text_source</code></td>
+      <td class="ov-def"><code>"content_only"</code></td>
+      <td>原文优先或 <code>"summary_first"</code>（摘要优先）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_input_tokens</code></td>
+      <td class="ov-def"><code>4096</code></td>
+      <td>原文向量化估算 token 上限</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>circuit_breaker</code></td>
+      <td class="ov-def"><code>5 / 60s / 600s</code></td>
+      <td>连续失败阈值、半开探测基础间隔与最大退避间隔</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="5"><code>embedding.&lt;ch&gt;</code><br><small>dense / sparse / hybrid</small></td>
+      <td class="ov-key"><code>provider</code></td>
+      <td class="ov-def"><code>"local"</code></td>
+      <td><code>volcengine</code>、<code>vikingdb</code>、<code>openai</code>、<code>azure</code>、<code>gemini</code>、<code>ollama</code>、<code>jina</code>、<code>voyage</code>、<code>local</code> 等（仅前两者支持 <code>sparse</code>/<code>hybrid</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>model</code> / <code>api_base</code> / <code>api_key</code></td>
+      <td class="ov-def">—</td>
+      <td>模型名、端点与密钥（<code>vikingdb</code> 使用 <code>ak</code>、<code>sk</code>、<code>region</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>dimension</code></td>
+      <td class="ov-def">模型默认</td>
+      <td>向量维度，须与模型及集合一致（<code>local</code> 固定 <code>512</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>input</code> / <code>batch_size</code></td>
+      <td class="ov-def"><code>"text"</code></td>
+      <td><code>"multimodal"</code> 支持图文与以图搜图；单次批大小</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>credentials</code></td>
+      <td class="ov-def"><code>[]</code></td>
+      <td>有序主备凭据数组（索引 <code>0</code> 最高优先；支持 <code>encoding_format</code>、<code>extra_body</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="8"><code>vlm</code><br><code>query_planner</code></td>
+      <td class="ov-key"><code>provider</code></td>
+      <td class="ov-def">—</td>
+      <td><code>volcengine</code>、<code>openai</code>、<code>openai-codex</code>、<code>kimi</code>、<code>glm</code>、<code>litellm</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>thinking</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>火山方舟思考模式开关</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>temperature</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>采样温度（<code>null</code> 不传该字段，沿用服务端默认）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>reasoning_effort</code></td>
+      <td class="ov-def">未设</td>
+      <td><code>openai</code>、<code>azure</code>、<code>kimi</code>、<code>glm</code>、<code>openai-codex</code> 推理强度</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_concurrent</code> / <code>max_retries</code></td>
+      <td class="ov-def"><code>32</code> / <code>3</code></td>
+      <td>最大并发与瞬态错误重试次数（<code>0</code> 关闭）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>timeout</code> / <code>keepalive_expiry</code></td>
+      <td class="ov-def"><code>600s</code> / 默认</td>
+      <td>单次请求超时；OpenAI 兼容空闲保活（<code>0</code> 关闭复用）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>credentials</code> / <code>backup</code></td>
+      <td class="ov-def"><code>[]</code> / <code>null</code></td>
+      <td>有序主备凭据（回切 <code>600s</code> / <code>50</code> 次）；单层备用 VLM</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>media.*</code></td>
+      <td class="ov-def"><code>enabled: false</code></td>
+      <td>音视频理解：<code>max_concurrent: 2</code>、<code>video_fps: 1.0</code>（<code>0.2</code>–<code>5.0</code>）、<code>file_processing_timeout: 1800</code></td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="5"><code>rerank</code></td>
+      <td class="ov-key"><code>provider</code></td>
+      <td class="ov-def">自动推断</td>
+      <td><code>vikingdb</code>、<code>openai</code>、<code>cohere</code>、<code>litellm</code>、<code>jev</code>（不支持 <code>credentials</code> 与 <code>max_retries</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>ak</code> / <code>sk</code> / <code>region</code> / <code>host</code></td>
+      <td class="ov-def"><code>cn-beijing</code></td>
+      <td>VikingDB 鉴权与数据面地址（BytePlus 设 <code>ap-southeast-1</code> 及对应 host）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>model_name</code> / <code>model_version</code></td>
+      <td class="ov-def"><code>doubao-seed-rerank</code></td>
+      <td>VikingDB Rerank 模型与版本（默认 <code>251028</code>）；其他用 <code>api_key</code> / <code>api_base</code> / <code>model</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>threshold</code></td>
+      <td class="ov-def"><code>0.1</code></td>
+      <td>最低重排分（<code>0.0</code>–<code>1.0</code>，仅过滤重排分；请求级 <code>score_threshold</code> 优先）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>max_input_tokens</code> / <code>timeout</code></td>
+      <td class="ov-def"><code>0</code> / <code>30s</code></td>
+      <td>每对 query-doc 最大估算 token（<code>0</code> 不截断）；单次请求超时；Jev 另支持 <code>api_url</code> / <code>mode</code></td>
+    </tr>
+  </tbody>
+</table>
 
 **主备凭据故障转移示例（`credentials`）：**
 
@@ -169,7 +252,7 @@ openviking-server --config /path/to/ov.conf
 
 ## 存储与缓存（`storage` / `cache`）
 
-默认本地部署使用 `local` 文件/向量存储，并通过统一的 `storage.meta_store`（`sqlite`）托管 Account / Task / Watch / Compile 四类元数据（配置 `meta_store` 后无需再单独配置 `task_store` / `compile_store` / `watch_store` / `server.account_store`）：
+默认本地部署使用 `local` 文件/向量存储，并通过统一的 `storage.meta_store`（`sqlite`）托管 Account / Task / Watch / Compile 四类元数据（配置 `meta_store` 后无需再单独配置各独立 Store）：
 
 ```json
 {
@@ -188,25 +271,111 @@ openviking-server --config /path/to/ov.conf
 }
 ```
 
-**`storage` 与 `cache` 字段列表：**
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>模块</th><th>配置项</th><th>默认值</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group"><code>storage</code></td>
+      <td class="ov-key"><code>workspace</code></td>
+      <td class="ov-def"><code>"./data"</code></td>
+      <td>本地数据根目录</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="7"><code>storage.agfs</code></td>
+      <td class="ov-key"><code>backend</code></td>
+      <td class="ov-def"><code>"local"</code></td>
+      <td><code>"local"</code>、<code>"local_to_nas"</code>（NAS 并行 grep）、<code>"s3"</code>、<code>"memory"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>s3.*</code></td>
+      <td class="ov-def">—</td>
+      <td><code>bucket</code>、<code>region</code>、<code>endpoint</code>、<code>access_key</code>/<code>secret_key</code>；火山引擎 TOS 设 <code>use_path_style: false</code>、<code>directory_marker_mode: "nonempty"</code>；多进程设 <code>cache_enabled: false</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>cachefs</code></td>
+      <td class="ov-def"><code>backend: "local"</code></td>
+      <td>查询缓存层，设 <code>backend: "cache"</code> 复用共享 Redis</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>coordination</code></td>
+      <td class="ov-def"><code>"memory"</code></td>
+      <td>Watch 选主与版本号协调：<code>"memory"</code>、<code>"sqlite"</code>（禁放 NFS）、<code>"cache"</code>（多节点必填）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>pathlock</code></td>
+      <td class="ov-def"><code>"filesystem"</code></td>
+      <td>路径锁：<code>"filesystem"</code>、<code>"sqlite"</code>（禁放 NFS）、<code>"postgres"</code>（<code>postgres_dsn_env</code>）、<code>"cache"</code>（<code>lock_expire_secs: 30.0</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>queuefs</code></td>
+      <td class="ov-def"><code>"sqlite"</code></td>
+      <td>任务队列：<code>"sqlite"</code>、<code>"cache"</code>、<code>"postgres"</code>（<code>postgres_dsn_env</code>、<code>postgres_lease_seconds: 60</code>），<code>mode: "shared"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>backups</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>V2 异步主备多写配置（<code>initial_partitions: 16</code>、<code>items[]</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="4"><code>storage.vectordb</code></td>
+      <td class="ov-key"><code>backend</code></td>
+      <td class="ov-def"><code>"local"</code></td>
+      <td><code>local</code>、<code>volcengine</code>、<code>vikingdb</code>、<code>pgvector</code>、<code>cuvs</code>、<code>http</code>、<code>opengauss</code>（生产推荐火山引擎 VikingDB）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>name</code> / <code>project</code></td>
+      <td class="ov-def"><code>"context"</code> / <code>"default"</code></td>
+      <td>集合名称与项目名称</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>distance_metric</code> / <code>dimension</code></td>
+      <td class="ov-def"><code>"cosine"</code> / 自动</td>
+      <td>距离度量（<code>cosine</code>/<code>l2</code>/<code>ip</code>）与向量维度（默认跟随 Embedding）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>sparse_weight</code> / <code>enable_path_glob</code></td>
+      <td class="ov-def"><code>0.0</code> / 后端默认</td>
+      <td>稀疏权重（<code>&gt; 0</code> 启用混合检索）；远端 <code>path_glob</code>（VikingDB 默认开启）</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="2"><code>storage.meta_store</code></td>
+      <td class="ov-key"><code>provider</code></td>
+      <td class="ov-def">推荐 <code>"sqlite"</code></td>
+      <td>统一托管 Account / Task / Watch / Compile，支持 <code>"sqlite"</code> 或 <code>"http"</code>（不可与独立 Store 混配）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>params</code></td>
+      <td class="ov-def">—</td>
+      <td>必填 32 字节 base64 <code>encryption_key</code>；<code>sqlite</code> 可选 <code>busy_timeout_ms: 5000</code>；<code>http</code> 另配 <code>base_url</code>、<code>token</code></td>
+    </tr>
+    <tr>
+      <td class="ov-group"><code>storage.*_store</code></td>
+      <td class="ov-key"><code>task</code> / <code>compile</code> / <code>watch</code></td>
+      <td class="ov-def">新 <code>task</code> 为 <code>sqlite</code>，余 <code>file</code></td>
+      <td>仅按库拆分 MySQL/PostgreSQL 时使用（SQL 见 <code>openviking/service/sql/</code>；非 <code>file</code> <code>watch_store</code> 必填 <code>credential_encryption_key</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="3"><code>cache.instances</code><br><small>须含 default</small></td>
+      <td class="ov-key"><code>provider</code></td>
+      <td class="ov-def">—</td>
+      <td><code>"redis"</code> 或 <code>"dynamic"</code>（<code>pathlock</code> / <code>expiry</code> / <code>redis_mysql</code> 仅支持 <code>"redis"</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>params.mode</code> / <code>endpoints</code></td>
+      <td class="ov-def"><code>"standalone"</code></td>
+      <td><code>standalone</code> / <code>cluster</code> / <code>sentinel</code>；<code>redis://</code> 或 TLS <code>rediss://</code> 地址列表</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>params</code> 超时与 TTL</td>
+      <td class="ov-def"><code>5000ms</code> / <code>300s</code></td>
+      <td><code>password_env</code>、<code>pool_size: 32</code>、<code>command_timeout_ms &gt; 0</code>、<code>default_ttl_seconds</code>（供 <code>expiry</code> 须设 <code>0</code>）</td>
+    </tr>
+  </tbody>
+</table>
 
-| 字段 | 类型 / 可选值 | 默认值 | 作用 |
-|---|---|---|---|
-| `storage.workspace` | path | `"./data"` | 本地数据根目录 |
-| `storage.agfs.backend` | `"local"`、`"local_to_nas"`、`"s3"`、`"memory"` | `"local"` | 文件与元数据后端（`"local_to_nas"` 为挂载 NAS 启用并行 grep；`"s3"` 支持火山引擎 TOS 等） |
-| `storage.agfs.s3` | object | — | `bucket`、`region`、`endpoint`、`access_key`、`secret_key`、`prefix`、`use_ssl: true`、`use_path_style`（TOS 设 `false`、MinIO/AWS 设 `true`）、`directory_marker_mode`（TOS 设 `"nonempty"`）、`cache_enabled`（多进程设 `false`） |
-| `storage.agfs.cachefs` | object | `backend: "local"` | 查询结果缓存层，可设为 `backend: "cache"` 复用共享 Redis |
-| `storage.agfs.coordination` | object | `provider: "memory"` | Watch 选主与版本号协调：`"memory"`、`"sqlite"`（禁放 NFS）、`"cache"`（多节点必填） |
-| `storage.agfs.pathlock` | object | `provider: "filesystem"`、`lock_expire_secs: 30.0` | 路径锁：`"filesystem"`、`"memory"`、`"sqlite"`（禁放 NFS）、`"postgres"`（`postgres_dsn_env`）、`"cache"`（Redis） |
-| `storage.agfs.queuefs` | object | `mode: "shared"`、`backend: "sqlite"` | 任务队列：`"sqlite"`、`"cache"`、`"postgres"`（`postgres_dsn_env`、`postgres_lease_seconds: 60`）、`"memory"` |
-| `storage.agfs.backups` | object / `null` | `null` | V2 异步主备多写配置；详见[存储、缓存与队列](../../operate/storage/storage-and-cache.md) |
-| `storage.vectordb.backend` | `local`、`volcengine`、`vikingdb`、`pgvector`、`cuvs`、`http`、`opengauss` | `"local"` | 向量后端（生产推荐火山引擎 VikingDB；BytePlus、`pgvector`、`cuVS` 示例见[向量后端](../../operate/storage/vector-backends.md)） |
-| `storage.vectordb.name` / `project` | string | `"context"` / `"default"` | 集合名与项目名 |
-| `storage.vectordb.distance_metric` / `dimension` | `"cosine"`\|`"l2"`\|`"ip"` / int | `"cosine"` / 跟随 Embedding | 距离度量与向量维度 |
-| `storage.vectordb.sparse_weight` / `enable_path_glob` | float / bool | `0.0` / 后端默认 | 稀疏向量权重（`> 0` 启用混合检索）；远端 `path_glob`（VikingDB 默认开启） |
-| `storage.meta_store` | `provider`: `"sqlite"` / `"http"` | 未设置（推荐单机配 `sqlite`） | 统一托管 Account / Task / Watch / Compile 四类元数据（必填 32 字节 base64 `encryption_key`；`http` 另配 `base_url`、`token`；不可与独立 Store 混配） |
-| `storage.task_store` / `compile_store` / `watch_store` | `provider`: `sqlite`、`mysql`、`postgres`、`file` | 新部署 `task_store` 自动用 `sqlite`，其余默认 `file` | 仅需拆分不同数据库时单独配置（多实例共用同库与 `service_name`，SQL 见 `openviking/service/sql/`；`watch_store` 非 `file` 必填 `credential_encryption_key`） |
-| `cache.instances.<name>` | `provider`: `"redis"` / `"dynamic"` | 须含 `default` | Redis `params`：`mode`（`standalone`/`cluster`/`sentinel`）、`endpoints`（`redis://`/`rediss://`）、`username`、`password_env`、`pool_size: 32`、`connect_timeout_ms: 10000`、`command_timeout_ms: 5000`（`> 0`）、`default_ttl_seconds: 300` |
+> 向量后端完整示例（火山引擎 VikingDB、BytePlus VikingDB、`pgvector`、`cuVS`）见[向量后端](../../operate/storage/vector-backends.md)；V2 多写、Redis 缓存与 PostgreSQL PathLock / QueueFS 详见[存储、缓存与队列](../../operate/storage/storage-and-cache.md)。
 
 ## HTTP 服务、角色与默认策略（`server`）
 
@@ -241,26 +410,94 @@ openviking-server --config /path/to/ov.conf
 }
 ```
 
-**`server` 字段列表：**
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>分组</th><th>配置项</th><th>默认值</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="4">监听与角色</td>
+      <td class="ov-key"><code>host</code> / <code>port</code></td>
+      <td class="ov-def"><code>127.0.0.1:1933</code></td>
+      <td>HTTP 监听地址与端口</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>workers</code></td>
+      <td class="ov-def"><code>1</code></td>
+      <td>Uvicorn worker 数（各 worker 加载相同 <code>roles</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>roles</code></td>
+      <td class="ov-def">全部三角色</td>
+      <td><code>api</code>、<code>queue_worker</code>、<code>scheduler</code>（可用 <code>--roles</code> 拆分；OAuth 与内嵌网关须同进程）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>executor_threads</code> / <code>timeout_keep_alive</code></td>
+      <td class="ov-def"><code>64</code> / <code>5s</code></td>
+      <td>asyncio 线程池上限；空闲 keep-alive（应高于上游 LB 超时）</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="4">鉴权与公网</td>
+      <td class="ov-key"><code>auth_mode</code> / <code>root_api_key</code></td>
+      <td class="ov-def">自动 / <code>null</code></td>
+      <td><code>"dev"</code>、<code>"api_key"</code>、<code>"trusted"</code>、<code>"oidc"</code>、<code>"ldap"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>public_base_url</code> / <code>upload_signed_ttl_seconds</code></td>
+      <td class="ov-def"><code>null</code> / <code>600s</code></td>
+      <td>MCP 对外基准 URL（<code>OPENVIKING_PUBLIC_BASE_URL</code> 优先）与签名有效期</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>temp_upload.default_mode</code></td>
+      <td class="ov-def"><code>"local"</code></td>
+      <td>多副本须设 <code>"shared"</code>（上限 <code>512 MiB</code>，保留 <code>12 h</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>cors_origins</code> / <code>with_bot</code></td>
+      <td class="ov-def"><code>["*"]</code> / <code>false</code></td>
+      <td>允许跨域来源；启用托管 VikingBot 代理（<code>bot_api_url</code> 默认 <code>18790</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="3">账号与用户默认</td>
+      <td class="ov-key"><code>account_store</code></td>
+      <td class="ov-def">由 <code>meta_store</code> 托管</td>
+      <td>未配 <code>meta_store</code> 时可单配 <code>file</code>（只读副本 <code>read_only: true</code>）、<code>postgres</code>、<code>mysql</code>、<code>redis_mysql</code>、<code>sqlite</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>user_config_defaults</code></td>
+      <td class="ov-def">内置默认</td>
+      <td>部署级默认项：<code>add_targets.{resource_uri, skill_uri}</code>、<code>memory_policy</code>、<code>privacy.{mode, restore}</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>auto_commit_policy</code></td>
+      <td class="ov-def"><code>150k / 100 / 86400s</code></td>
+      <td><code>pending_token_threshold</code>、<code>message_count_threshold</code>、<code>idle_timeout_seconds</code>（<code>0</code> 或 <code>300</code>–<code>604800</code>）、<code>keep_recent_count</code>、<code>min_commit_interval_seconds</code></td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="4">运行与观测</td>
+      <td class="ov-key"><code>tool_output_externalization</code></td>
+      <td class="ov-def"><code>enabled: true</code></td>
+      <td>超长工具输出外置：<code>threshold_chars: 20000</code>、<code>preview_chars: 2000</code>、<code>assistant_turn_inline_budget_chars: 100000</code>、<code>failure_mode: "preserve_raw"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>observability.usage_audit</code></td>
+      <td class="ov-def"><code>"sqlite"</code></td>
+      <td>切 <code>"postgres"</code> 须预执行 <code>openviking/observability/usage_audit/sql/001_usage_audit_postgres.sql</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>usage_reporter</code></td>
+      <td class="ov-def"><code>enabled: false</code></td>
+      <td>记忆使用事件上报：<code>file_log</code>（<code>path</code>、<code>resource_id_env</code>）或 <code>custom</code>，按 <code>(tenant_id, object_id)</code> 去重</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>enable_task_history_cleanup</code> / <code>gc_freeze_on_startup</code></td>
+      <td class="ov-def"><code>true</code> / <code>true</code></td>
+      <td>每 5 分钟清理过期任务历史（只读副本设 <code>false</code>）；启动后 <code>gc.freeze()</code>；<code>agent_evolution.enabled</code> 默认 <code>false</code></td>
+    </tr>
+  </tbody>
+</table>
 
-| 字段 | 类型 / 可选值 | 默认值 | 作用 |
-|---|---|---|---|
-| `host` / `port` | IP / integer | `"127.0.0.1"` / `1933` | HTTP 监听地址与端口 |
-| `workers` | integer（`>= 1`） | `1` | Uvicorn worker 数（各 worker 加载相同 `roles`） |
-| `roles` | `api`、`queue_worker`、`scheduler` 数组 | 全部三角色 | 可用 `--roles` 拆分进程；OAuth 与内嵌网关须**三角色同进程** |
-| `auth_mode` / `root_api_key` | `"dev"`、`"api_key"`、`"trusted"`、`"oidc"`、`"ldap"` / string | 自动推断 / `null` | 鉴权模式与 Root API Key（见[身份认证](../../operate/security/authentication.md)） |
-| `executor_threads` / `timeout_keep_alive` | integer | `64` / `5`（秒） | asyncio 线程池上限；空闲 keep-alive（应高于上游 LB 超时） |
-| `cors_origins` / `profile_enabled` | string[] / bool | `["*"]` / `false` | 跨域来源白名单；允许请求 `profile=1` 输出性能剖析 |
-| `with_bot` / `bot_api_url` | bool / URL | `false` / `"http://localhost:18790"` | 托管 VikingBot API 代理及地址 |
-| `public_base_url` / `upload_signed_ttl_seconds` | URL / integer | `null` / `600`（秒） | MCP 对外基准 URL（`OPENVIKING_PUBLIC_BASE_URL` 优先）与签名有效期 |
-| `temp_upload` | `default_mode`: `"local"` / `"shared"` | `"local"`、`512 MiB`、`12 h` | 临时上传模式（多副本须设 `"shared"`）与保留策略 |
-| `enable_task_history_cleanup` / `gc_freeze_on_startup` | bool / bool | `true` / `true` | 每 5 分钟清理过期任务历史（只读副本设 `false`）；启动后 `gc.freeze()` |
-| `agent_evolution.enabled` | boolean | `false` | 集群默认是否抽取 case / trajectory / experience |
-| `account_store` | `file`、`postgres`、`mysql`、`redis_mysql`、`sqlite` | 由 `meta_store` 托管或默认 `"file"` | 仅未配 `storage.meta_store` 时单独指定（只读副本 `read_only: true`；关系型 SQL 见 `openviking/server/account_stores/sql/`，`credential_storage` 支持 `"hash"`/`"encrypted"`） |
-| `user_config_defaults` | object | 内置默认 | 部署级用户默认项：`add_targets.{resource_uri, skill_uri}`、`memory_policy`、`privacy`、`auto_commit_policy`（`pending_token_threshold` `0`–`1000000`、`message_count_threshold` `0`–`1000`、`idle_timeout_seconds` `0` 或 `300`–`604800`、`keep_recent_count` `0`–`500`、`min_commit_interval_seconds` `0`–`604800`） |
-| `tool_output_externalization` | object | `enabled: true` | 超长工具输出外置到 `tool-results/`：`threshold_chars: 20000`、`preview_chars: 2000`、`assistant_turn_inline_budget_chars: 100000`、`assistant_turn_preview_budget_chars: 10000`、`min_preview_chars: 1000`、`failure_mode`: `"preserve_raw"`/`"reject"`/`"preview_only"` |
-| `observability.usage_audit` | `backend`: `"sqlite"` / `"postgres"` | `"sqlite"` | 用量与审计库；切 `"postgres"` 须预执行 `openviking/observability/usage_audit/sql/001_usage_audit_postgres.sql`（升级执行 `002_*`） |
-| `usage_reporter` | `sinks`: `file_log` / `custom` | `enabled: false` | 记忆使用事件上报（`file_log` 配 `path`、`resource_id_env`、`rotation_interval_hours: 1`、`backup_count: 168`；按 `(tenant_id, object_id)` 去重） |
+> 认证模式与账号表 SQL 见[身份认证](../../operate/security/authentication.md)；多副本与拆分角色部署见[自建服务部署](../../operate/deployment/self-hosted.md)。
 
 ## 检索、记忆与解析器（`retrieval` / `grep` / `memory` / `parsers`）
 
@@ -295,24 +532,88 @@ openviking-server --config /path/to/ov.conf
 }
 ```
 
-**字段列表：**
-
-| 字段 | 类型 / 可选值 | 默认值 | 作用 |
-|---|---|---|---|
-| `retrieval.enable_intent` / `apply_rerank_to_context` | bool / bool | `true` / `false` | 带 `session_id` 时做意图规划；在上下文配额前用 `rerank` 重排候选 |
-| `retrieval.recall_intent_timeout_s` / `recall_rewrite_timeout_s` | float（秒） | `5.0` / `30.0` | 意图规划与摘要改写超时（超时均优雅回退） |
-| `grep.engine` / `switch_to_remote_threshold` | `"auto"`\|`"fulltext"`\|`"fs"` / int | `"auto"` / `10000` | 达阈值切换远端全文筛选（失败回退文件系统；VikingDB 索引 `content` 截断至 **1 MB**，原文保留） |
-| `glob.engine` / `switch_to_remote_threshold` | `"fs"`\|`"auto"` / int | `"fs"` / `100` | `"auto"` 在支持远端 `path_glob` 的后端按阈值切换 |
-| `memory.extraction_enabled` / `session_skill_extraction_enabled` | bool / bool | `true` / `false` | 会话提交时抽取长期记忆 / 可复用 Skill |
-| `memory.eager_prefetch` / `prefetch_search_topn` | bool / int | `true` / `5` | 抽取前预取已有记忆开关与条数 |
-| `memory.custom_templates_dir` / `link_enabled` | path / bool | `""` / `false` | 自定义记忆模板目录；读写记忆链接元数据 |
-| `memory.session_auto_commit` | `enabled`、`idle_backend`: `"local"`\|`"redis"` | `false` / `"local"` | 设为 `"redis"` 时必填顶层 `expiry`（`service_name`、`cache.instance` 须 `default_ttl_seconds: 0`、`shard_count: 128`、`publisher_separate_process: true`） |
-| `queue_workers.<queue>.max_concurrent` | integer（`>= 1`） | `4`（`external_task: 10`） | 五类异步队列消费并发（修改须重启） |
-| `parsers.pdf` | `strategy`: `"auto"`\|`"local"`\|`"mineru"` | `"auto"` | 可配 `mineru_endpoint`、`mineru_token`、`mineru_timeout: 300.0`、`mineru_bodys` |
-| `parsers.code` | 白名单数组 | 公共代码托管 | `github_domains`、`gitlab_domains`、`azure_devops_domains`、`code_hosting_domains`（无 GitHub 外网可设环境变量 `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL`） |
-| `parsers.directory` | `preserve_structure` / `max_files` / `max_depth` / `max_concurrent` | `true` / `null` / `10` / `4` | 目录导入并发全事件循环共享；`max_files`/`max_depth` 在 Understanding 路由生效 |
-| `parsers.feishu` / `anydoc` | object | `domain: "https://open.feishu.cn"` / `enabled: true` | 飞书文档与表格导入；Office/EPUB 解析（其余内置：`image`、`audio`、`video`、`markdown`、`html`、`text`、`webfeed`） |
-| `parser_api` / `compile_api` / `bot.compile` / `rules` | object | 未启用 / 默认 | 外部 Understanding 解析 API、远程 Compile Runtime、Bot Compile 并发（受 `vlm.max_concurrent` 约束）与 Compiled Rule（见[规则（Beta）](../../features/rules.md)） |
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>模块</th><th>配置项</th><th>默认值</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="2"><code>retrieval</code></td>
+      <td class="ov-key"><code>enable_intent</code> / <code>apply_rerank_to_context</code></td>
+      <td class="ov-def"><code>true</code> / <code>false</code></td>
+      <td>带 <code>session_id</code> 时做意图规划；在配额前用 <code>rerank</code> 重排上下文候选</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>recall_intent_timeout_s</code> / <code>rewrite_timeout_s</code></td>
+      <td class="ov-def"><code>5s</code> / <code>30s</code></td>
+      <td>意图分析与召回改写超时（超时优雅回退）</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="2"><code>grep</code> / <code>glob</code></td>
+      <td class="ov-key"><code>grep.engine</code> / <code>threshold</code></td>
+      <td class="ov-def"><code>"auto"</code> / <code>10000</code></td>
+      <td><code>"auto"</code> / <code>"fulltext"</code> / <code>"fs"</code>；VikingDB 索引 <code>content</code> 截断至 <strong>1 MB</strong>（原文保留）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>glob.engine</code> / <code>threshold</code></td>
+      <td class="ov-def"><code>"fs"</code> / <code>100</code></td>
+      <td><code>"auto"</code> 在支持远端 <code>path_glob</code> 的后端按阈值切换</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="4"><code>memory</code><br><code>expiry</code></td>
+      <td class="ov-key"><code>extraction_enabled</code> / <code>skill_extraction</code></td>
+      <td class="ov-def"><code>true</code> / <code>false</code></td>
+      <td>会话提交时抽取长期记忆 / 可复用 Skill</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>eager_prefetch</code> / <code>prefetch_search_topn</code></td>
+      <td class="ov-def"><code>true</code> / <code>5</code></td>
+      <td>抽取前预取已有记忆；另支持 <code>custom_templates_dir</code>、<code>link_enabled</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>session_auto_commit</code></td>
+      <td class="ov-def"><code>false</code> / <code>"local"</code></td>
+      <td><code>idle_backend: "redis"</code> 时必填顶层 <code>expiry</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>expiry.*</code></td>
+      <td class="ov-def"><code>shard_count: 128</code></td>
+      <td><code>service_name</code>、<code>cache.instance</code>（Redis 须 <code>default_ttl_seconds: 0</code>）、<code>publisher_separate_process: true</code>、<code>session_consumer_concurrency: 8</code></td>
+    </tr>
+    <tr>
+      <td class="ov-group"><code>queue_workers</code></td>
+      <td class="ov-key"><code>&lt;queue&gt;.max_concurrent</code></td>
+      <td class="ov-def"><code>4</code>（外任务 <code>10</code>）</td>
+      <td><code>add_resource</code>、<code>external_parse</code>、<code>reindex</code>、<code>session_commit</code>、<code>external_task</code>（修改须重启）</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="5"><code>parsers</code><br>外部扩展</td>
+      <td class="ov-key"><code>pdf</code></td>
+      <td class="ov-def"><code>strategy: "auto"</code></td>
+      <td><code>"auto"</code> / <code>"local"</code> / <code>"mineru"</code>；支持 <code>mineru_endpoint</code>、<code>mineru_token</code>、<code>mineru_timeout</code>、<code>mineru_bodys</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>code</code></td>
+      <td class="ov-def">公共主机</td>
+      <td><code>github_domains</code>、<code>gitlab_domains</code>、<code>azure_devops_domains</code>、<code>code_hosting_domains</code>；离线可设 <code>TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>directory</code></td>
+      <td class="ov-def"><code>max_depth: 10</code></td>
+      <td><code>max_concurrent: 4</code>（全局共享）、<code>max_files</code>（Understanding 路由生效）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>feishu</code> / <code>anydoc</code></td>
+      <td class="ov-def"><code>open.feishu.cn</code> / <code>true</code></td>
+      <td>飞书导入与 Office/EPUB 解析（其余内置：<code>image</code>、<code>audio</code>、<code>video</code>、<code>markdown</code>、<code>html</code>、<code>text</code>、<code>webfeed</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>parser_api</code> / <code>compile_api</code> / <code>bot.compile</code> / <code>rules</code></td>
+      <td class="ov-def">未启用 / 默认</td>
+      <td>外部 Understanding API、远程 Compile Runtime、Bot Compile 并发（受 <code>vlm.max_concurrent</code> 约束）与 Compiled Rule</td>
+    </tr>
+  </tbody>
+</table>
 
 ## 加密与日志（`encryption` / `log`）
 
@@ -334,19 +635,57 @@ openviking-server --config /path/to/ov.conf
 }
 ```
 
-**字段列表：**
+<table class="ov-grouped-table">
+  <thead>
+    <tr><th>模块</th><th>配置项</th><th>默认值</th><th>说明</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="ov-group" rowspan="5"><code>encryption</code></td>
+      <td class="ov-key"><code>enabled</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>启用文件级 AES-GCM 静态加密（仅保护新写入，不自动加密存量明文）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>provider</code></td>
+      <td class="ov-def"><code>"local"</code></td>
+      <td><code>"local"</code>、<code>"volcengine_kms"</code>（云上生产推荐）、<code>"vault"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>local</code></td>
+      <td class="ov-def"><code>~/.openviking/master.key</code></td>
+      <td><code>key_file</code> 或 64 位十六进制 <code>root_key</code>（二者互斥）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>volcengine_kms</code> / <code>vault</code></td>
+      <td class="ov-def"><code>cn-beijing</code> / <code>transit</code></td>
+      <td>KMS（<code>key_id</code>、<code>region</code>、<code>access_key</code>、<code>secret_key</code>、<code>key_file</code>）或 Vault（<code>address</code>、<code>token</code>）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>api_key_hashing.enabled</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>仅文件账号存储：Argon2id 单向哈希保存 API Key（独立于文件加密）</td>
+    </tr>
+    <tr>
+      <td class="ov-group" rowspan="3"><code>log</code></td>
+      <td class="ov-key"><code>level</code></td>
+      <td class="ov-def"><code>"INFO"</code></td>
+      <td><code>DEBUG</code> / <code>INFO</code> / <code>WARNING</code> / <code>ERROR</code> / <code>CRITICAL</code>（统一控制 Python / Rust / C++，原生改动须重启）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>output</code></td>
+      <td class="ov-def"><code>"stdout"</code></td>
+      <td><code>"stdout"</code>、<code>"stderr"</code>、<code>"file"</code>（<code>{workspace}/log/openviking.log</code>）或自定义路径</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>rotation</code> / <code>format</code></td>
+      <td class="ov-def"><code>true</code> / <code>3</code> / <code>midnight</code></td>
+      <td>Python 文件轮转并通知 Rust 重开；固定格式 <code>%(asctime)s %(levelname)s %(name)s pid=%(process)d request_id=%(request_id)s trace_id=%(trace_id)s message=%(message)s</code></td>
+    </tr>
+  </tbody>
+</table>
 
-| 字段 | 类型 / 可选值 | 默认值 | 作用 |
-|---|---|---|---|
-| `encryption.enabled` | boolean | `false` | 启用文件级 AES-GCM 静态加密（不自动加密存量明文） |
-| `encryption.provider` | `"local"`、`"volcengine_kms"`、`"vault"` | `"local"` | 根密钥提供方（云上生产推荐 `volcengine_kms`，完整配置与迁移见[加密与公网代理](../../operate/security/encryption-and-proxy.md)） |
-| `encryption.local` | `key_file` / `root_key`（64 位十六进制，互斥） | `~/.openviking/master.key` | 本地根密钥 |
-| `encryption.volcengine_kms` | `key_id`、`region`、`access_key`、`secret_key`、`key_file` | `region: "cn-beijing"` | 火山引擎 KMS 参数 |
-| `encryption.vault` | `address`、`token`、`mount_point`、`kv_mount_point`、`kv_version` | `transit` / `secret` / `1` | HashiCorp Vault Transit + KV 参数 |
-| `encryption.api_key_hashing.enabled` | boolean | `false` | 仅文件账号存储：Argon2id 单向哈希保存 API Key（独立于文件加密） |
-| `log.level` | `DEBUG`、`INFO`、`WARNING`、`ERROR`、`CRITICAL` | `"INFO"` | 统一控制 Python / Rust / C++ 日志阈值（原生组件改动须重启） |
-| `log.output` | `"stdout"`、`"stderr"`、`"file"` 或路径 | `"stdout"` | `"file"` 写入 `{storage.workspace}/log/openviking.log` |
-| `log.rotation` / `rotation_days` / `rotation_interval` | bool / int / `"midnight"`\|`"H"`\|`"D"`\|`"W0"`–`"W6"` | `true` / `3` / `"midnight"` | Python 日志轮转并通知 Rust 重开（固定格式：`%(asctime)s %(levelname)s %(name)s pid=%(process)d request_id=%(request_id)s trace_id=%(trace_id)s message=%(message)s`） |
+> 火山引擎 KMS、Local 与 HashiCorp Vault 完整配置及存量迁移见[加密与公网代理](../../operate/security/encryption-and-proxy.md)。
 
 ## 运行时动态配置作用域
 
