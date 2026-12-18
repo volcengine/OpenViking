@@ -34,6 +34,7 @@ from openviking.storage.ovpack.operations import (
     import_ovpack_bundle,
     restore_ovpack,
 )
+from openviking.storage.vector_ids import vector_record_id
 from openviking.system_assets import SYSTEM_ASSETS_DIR
 from openviking_cli.exceptions import (
     InvalidArgumentError,
@@ -114,6 +115,9 @@ class FakeExportVikingFS:
             "viking://resources/demo/.abstract.md": "root abstract",
             "viking://resources/demo/.overview.md": "root overview",
         }
+        self.exists_calls: list[str] = []
+        self.read_file_calls: list[str] = []
+        self.read_file_bytes_calls: list[str] = []
 
     async def tree(
         self,
@@ -136,19 +140,26 @@ class FakeExportVikingFS:
                 "isDir": False,
                 "size": size,
             }
-            for path, size in ((".overview.md", 13), ("notes.txt", 5))
+            for path, size in ((".abstract.md", 13), (".overview.md", 13), ("notes.txt", 5))
         ]
 
     async def exists(self, uri: str, ctx=None):
+        self.exists_calls.append(uri)
         return uri in self.text_files
 
     async def read_file(self, uri: str, ctx=None):
+        self.read_file_calls.append(uri)
+        if uri not in self.text_files:
+            raise FileNotFoundError(uri)
         return self.text_files[uri]
 
     async def read_file_bytes(self, uri: str, ctx=None):
+        self.read_file_bytes_calls.append(uri)
         if uri in self.text_files:
             return self.text_files[uri].encode("utf-8")
-        return self.binary_files[uri]
+        if uri in self.binary_files:
+            return self.binary_files[uri]
+        raise FileNotFoundError(uri)
 
 
 class OverviewOnlyExportVikingFS(FakeExportVikingFS):
@@ -157,6 +168,13 @@ class OverviewOnlyExportVikingFS(FakeExportVikingFS):
         self.text_files = {
             "viking://resources/demo/.overview.md": "root overview",
         }
+
+    async def tree(self, uri: str, **kwargs):
+        return [
+            entry
+            for entry in await super().tree(uri, **kwargs)
+            if entry["rel_path"] != ".abstract.md"
+        ]
 
 
 class MissingSidecarExportVikingFS(FakeExportVikingFS):
@@ -279,6 +297,8 @@ class FakeBackupVikingFS:
         raise FileNotFoundError(uri)
 
     async def read_file_bytes(self, uri: str, ctx=None):
+        if uri not in self.binary_files:
+            raise FileNotFoundError(uri)
         return self.binary_files[uri]
 
 
@@ -318,6 +338,7 @@ class FakeVectorStore:
     def __init__(self, *, use_content_field: bool = False) -> None:
         self.upserts: list[dict[str, object]] = []
         self.upsert_batches: list[int] = []
+        self.get_strict_calls: list[tuple[list[str], list[str] | None]] = []
         self._use_content_field = use_content_field
 
     async def account_uses_content_field(self, account_id: str) -> bool:
@@ -339,38 +360,52 @@ class FakeVectorStore:
     async def get_collection_meta(self):
         return {}
 
-    async def filter(self, **kwargs):
-        uri = kwargs["filter"].value
-        if uri == "viking://resources/demo":
-            return [
-                {
-                    "uri": uri,
-                    "context_type": "resource",
-                    "level": 0,
-                    "abstract": "root abstract",
-                    "vector": [0.4, 0.5, 0.6],
-                },
-                {
-                    "uri": uri,
-                    "context_type": "resource",
-                    "level": 1,
-                    "abstract": "root overview",
-                    "vector": [0.7, 0.8, 0.9],
-                },
-            ]
-        if uri == "viking://resources/demo/notes.txt":
-            return [
-                {
-                    "uri": uri,
-                    "context_type": "resource",
-                    "level": 2,
-                    "abstract": "note summary",
-                    "md5": "note-md5",
-                    "tags": ["snapshot"],
-                    "vector": [0.1, 0.2, 0.3],
-                }
-            ]
-        return []
+    def _fixture_records(self, account_id: str) -> dict[str, dict[str, object]]:
+        records = [
+            {
+                "uri": "viking://resources/demo",
+                "context_type": "resource",
+                "level": 0,
+                "abstract": "root abstract",
+                "vector": [0.4, 0.5, 0.6],
+            },
+            {
+                "uri": "viking://resources/demo",
+                "context_type": "resource",
+                "level": 1,
+                "abstract": "root overview",
+                "vector": [0.7, 0.8, 0.9],
+            },
+            {
+                "uri": "viking://resources/demo/notes.txt",
+                "context_type": "resource",
+                "level": 2,
+                "abstract": "note summary",
+                "md5": "note-md5",
+                "tags": ["snapshot"],
+                "vector": [0.1, 0.2, 0.3],
+            },
+        ]
+        by_id: dict[str, dict[str, object]] = {}
+        for record in records:
+            record_id = vector_record_id(account_id, str(record["uri"]), record["level"])
+            by_id[record_id] = {"id": record_id, **record}
+        return by_id
+
+    async def get_strict(self, ids, *, ctx, output_fields=None):
+        self.get_strict_calls.append((list(ids), list(output_fields) if output_fields else None))
+        by_id = self._fixture_records(ctx.account_id)
+        allowed = set(output_fields) | {"id"} if output_fields is not None else None
+        results: list[dict[str, object]] = []
+        for record_id in ids:
+            record = by_id.get(record_id)
+            if record is None:
+                continue
+            if allowed is not None:
+                results.append({k: v for k, v in record.items() if k in allowed})
+            else:
+                results.append(dict(record))
+        return results
 
     async def upsert(self, data, ctx=None):
         self.upserts.append(dict(data))
@@ -383,13 +418,17 @@ class FakeVectorStore:
 
 
 class IncompleteVectorStore(FakeVectorStore):
-    async def filter(self, **kwargs):
-        return []
+    def _fixture_records(self, account_id: str) -> dict[str, dict[str, object]]:
+        return {}
 
 
 class OverviewOnlyVectorStore(FakeVectorStore):
-    async def filter(self, **kwargs):
-        return [record for record in await super().filter(**kwargs) if record["level"] != 0]
+    def _fixture_records(self, account_id: str) -> dict[str, dict[str, object]]:
+        return {
+            record_id: record
+            for record_id, record in super()._fixture_records(account_id).items()
+            if record["level"] != 0
+        }
 
 
 class HybridIndexVectorStore(FakeVectorStore):
@@ -500,13 +539,21 @@ async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
     tmp_path: Path,
 ):
     vector_store = FakeVectorStore()
+    export_fs = FakeExportVikingFS()
     await export_ovpack(
-        FakeExportVikingFS(),
+        export_fs,
         "viking://resources/demo",
         str(temp_ovpack_path),
         ctx=request_ctx,
         vector_store=vector_store,
     )
+    assert export_fs.exists_calls == []
+    assert export_fs.read_file_calls == []
+    assert sorted(export_fs.read_file_bytes_calls) == [
+        "viking://resources/demo/.abstract.md",
+        "viking://resources/demo/.overview.md",
+        "viking://resources/demo/notes.txt",
+    ]
 
     with zipfile.ZipFile(temp_ovpack_path, "r") as zf:
         names = set(zf.namelist())
@@ -517,6 +564,7 @@ async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
         ]
 
     assert "demo/files/notes.txt" in names
+    assert "demo/files/.abstract.md" in names
     assert "demo/files/.overview.md" in names
     assert manifest["format_version"] == 3
     assert manifest["kind"] == "openviking.ovpack"
@@ -524,11 +572,13 @@ async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
     note_sha256 = hashlib.sha256(b"hello").hexdigest()
     assert note_entry["size"] == 5
     assert note_entry["sha256"] == note_sha256
+    abstract_sha256 = hashlib.sha256(b"root abstract").hexdigest()
     overview_entry = next(entry for entry in manifest["entries"] if entry["path"] == ".overview.md")
     overview_sha256 = hashlib.sha256(b"root overview").hexdigest()
     assert overview_entry["sha256"] == overview_sha256
     assert manifest["content_sha256"] == _content_sha256(
         [
+            {"path": ".abstract.md", "size": 13, "sha256": abstract_sha256},
             {"path": ".overview.md", "size": 13, "sha256": overview_sha256},
             {"path": "notes.txt", "size": 5, "sha256": note_sha256},
         ]
@@ -555,17 +605,25 @@ async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
 
     # Multi-part v3 bundle splits files across parts and allows oversized single files to occupy one part.
     bundle_dir = tmp_path / "demo-bundle"
+    bundle_fs = FakeExportVikingFS()
     bundle_manifest = await export_ovpack_bundle(
-        FakeExportVikingFS(),
+        bundle_fs,
         "viking://resources/demo",
         ctx=request_ctx,
         max_part_size=10,
         vector_store=vector_store,
         output_dir=str(bundle_dir),
     )
+    assert bundle_fs.exists_calls == []
+    assert bundle_fs.read_file_calls == []
+    assert sorted(bundle_fs.read_file_bytes_calls) == [
+        "viking://resources/demo/.abstract.md",
+        "viking://resources/demo/.overview.md",
+        "viking://resources/demo/notes.txt",
+    ]
     assert bundle_manifest["format_version"] == 3
     assert bundle_manifest["kind"] == "openviking.ovpack.bundle"
-    assert bundle_manifest["total_parts"] == 2
+    assert bundle_manifest["total_parts"] == 3
     # Standalone part archive must be rejected by single-file import (kind mismatch protects v3 servers).
     with pytest.raises(InvalidArgumentError, match=r"Invalid ovpack manifest kind"):
         await import_ovpack(
@@ -590,6 +648,7 @@ async def test_export_ovpack_writes_v3_manifest_with_abstract_overviews(
         == "viking://resources/imported/demo"
     )
     assert set(bundle_target_fs.written_files) == {
+        "viking://resources/imported/demo/.abstract.md",
         "viking://resources/imported/demo/.overview.md",
         "viking://resources/imported/demo/notes.txt",
     }
@@ -1187,8 +1246,9 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
     )
 
     vector_store = FakeVectorStore()
+    export_fs = FakeExportVikingFS()
     await export_ovpack(
-        FakeExportVikingFS(),
+        export_fs,
         "viking://resources/demo",
         str(temp_ovpack_path),
         ctx=request_ctx,
@@ -1196,9 +1256,196 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
         vector_config_resolver=vector_store,
         include_vectors=True,
     )
+    assert len(vector_store.get_strict_calls) == 1
+    fetched_ids, fetched_fields = vector_store.get_strict_calls[0]
+    assert set(fetched_ids) == {
+        vector_record_id(request_ctx.account_id, "viking://resources/demo", 0),
+        vector_record_id(request_ctx.account_id, "viking://resources/demo", 1),
+        vector_record_id(request_ctx.account_id, "viking://resources/demo/notes.txt", 2),
+    }
+    assert fetched_fields is not None and "vector" in fetched_fields
+    assert export_fs.exists_calls == []
+    assert export_fs.read_file_calls == []
+    assert sorted(export_fs.read_file_bytes_calls) == [
+        "viking://resources/demo/.abstract.md",
+        "viking://resources/demo/.overview.md",
+        "viking://resources/demo/notes.txt",
+    ]
 
     with zipfile.ZipFile(temp_ovpack_path, "r") as zf:
         assert "demo/_ovpack/dense.f32" in set(zf.namelist())
+
+    # Regression: ragfs tree() yields directories and their children before parent sidecars.
+    # A >32-file subdir must not separate root from its .abstract.md/.overview.md across windows.
+    class _DeepDirFirstFS:
+        def __init__(self, *, missing_root_abstract: bool = False) -> None:
+            self.missing_root_abstract = missing_root_abstract
+            self.files = {
+                f"viking://resources/big/sub/f{i:02d}.txt": f"body-{i}".encode() for i in range(35)
+            }
+            self.sidecars = {
+                "viking://resources/big/.abstract.md": b"big root abstract",
+                "viking://resources/big/.overview.md": b"big root overview",
+            }
+
+        async def tree(self, uri: str, **kwargs):
+            entries = [{"rel_path": "sub", "uri": f"{uri}/sub", "isDir": True, "size": 0}]
+            entries.extend(
+                {
+                    "rel_path": f"sub/f{i:02d}.txt",
+                    "uri": f"{uri}/sub/f{i:02d}.txt",
+                    "isDir": False,
+                    "size": len(f"body-{i}"),
+                }
+                for i in range(35)
+            )
+            entries.extend(
+                [
+                    {
+                        "rel_path": ".abstract.md",
+                        "uri": f"{uri}/.abstract.md",
+                        "isDir": False,
+                        "size": 17,
+                    },
+                    {
+                        "rel_path": ".overview.md",
+                        "uri": f"{uri}/.overview.md",
+                        "isDir": False,
+                        "size": 17,
+                    },
+                ]
+            )
+            return entries
+
+        async def read_file_bytes(self, uri: str, ctx=None):
+            if self.missing_root_abstract and uri.endswith("/.abstract.md"):
+                raise FileNotFoundError(uri)
+            if uri in self.sidecars:
+                return self.sidecars[uri]
+            if uri in self.files:
+                return self.files[uri]
+            raise FileNotFoundError(uri)
+
+    class _DeepVectorStore(FakeVectorStore):
+        def __init__(self, *, drop_root: bool = False, drop_root_l0: bool = False) -> None:
+            super().__init__()
+            self.drop_root = drop_root
+            self.drop_root_l0 = drop_root_l0
+
+        def _fixture_records(self, account_id: str) -> dict[str, dict[str, object]]:
+            recs: list[dict[str, object]] = []
+            if not self.drop_root:
+                if not self.drop_root_l0:
+                    recs.append(
+                        {
+                            "uri": "viking://resources/big",
+                            "context_type": "resource",
+                            "level": 0,
+                            "abstract": "big root abstract",
+                            "vector": [0.1, 0.2, 0.3],
+                        }
+                    )
+                recs.append(
+                    {
+                        "uri": "viking://resources/big",
+                        "context_type": "resource",
+                        "level": 1,
+                        "abstract": "big root overview",
+                        "vector": [0.4, 0.5, 0.6],
+                    }
+                )
+            for i in range(35):
+                recs.append(
+                    {
+                        "uri": f"viking://resources/big/sub/f{i:02d}.txt",
+                        "context_type": "resource",
+                        "level": 2,
+                        "abstract": f"f{i}",
+                        "vector": [0.7, 0.8, 0.9],
+                    }
+                )
+            return {
+                (rid := vector_record_id(account_id, str(r["uri"]), r["level"])): {"id": rid, **r}
+                for r in recs
+            }
+
+    big_no_vec = temp_ovpack_path.parent / "big_no_vec.ovpack"
+    await export_ovpack(
+        _DeepDirFirstFS(),
+        "viking://resources/big",
+        str(big_no_vec),
+        ctx=request_ctx,
+        vector_store=IncompleteVectorStore(),
+        include_vectors=False,
+    )
+    with zipfile.ZipFile(big_no_vec, "r") as zf:
+        root_idx = [
+            json.loads(line)
+            for line in zf.read("big/_ovpack/index_records.jsonl").decode().splitlines()
+            if line
+        ]
+    assert {r["level"]: r.get("text") for r in root_idx if r["path"] == ""} == {
+        0: "big root abstract",
+        1: "big root overview",
+    }
+
+    big_vec_store = _DeepVectorStore()
+    big_with_vec = temp_ovpack_path.parent / "big_with_vec.ovpack"
+    await export_ovpack(
+        _DeepDirFirstFS(),
+        "viking://resources/big",
+        str(big_with_vec),
+        ctx=request_ctx,
+        vector_store=big_vec_store,
+        vector_config_resolver=big_vec_store,
+        include_vectors=True,
+    )
+    assert len(big_vec_store.get_strict_calls) > 1
+    with zipfile.ZipFile(big_with_vec, "r") as zf:
+        root_idx_vec = [
+            json.loads(line)
+            for line in zf.read("big/_ovpack/index_records.jsonl").decode().splitlines()
+            if line
+        ]
+    assert {r["level"]: r.get("text") for r in root_idx_vec if r["path"] == ""} == {
+        0: "big root abstract",
+        1: "big root overview",
+    }
+
+    missing_root_store = _DeepVectorStore(drop_root=True)
+    with pytest.raises(InvalidArgumentError, match="incomplete OpenViking vector index"):
+        await export_ovpack_bundle(
+            _DeepDirFirstFS(),
+            "viking://resources/big",
+            ctx=request_ctx,
+            output_dir=str(temp_ovpack_path.parent / "big_bundle_missing"),
+            vector_store=missing_root_store,
+            vector_config_resolver=missing_root_store,
+            include_vectors=True,
+            max_part_size=1024 * 1024,
+        )
+
+    # Missing optional sidecar listed by tree() is skipped consistently in single-file and bundle export.
+    no_l0_store = _DeepVectorStore(drop_root_l0=True)
+    await export_ovpack(
+        _DeepDirFirstFS(missing_root_abstract=True),
+        "viking://resources/big",
+        str(temp_ovpack_path.parent / "big_missing_sidecar.ovpack"),
+        ctx=request_ctx,
+        vector_store=no_l0_store,
+        vector_config_resolver=no_l0_store,
+        include_vectors=True,
+    )
+    await export_ovpack_bundle(
+        _DeepDirFirstFS(missing_root_abstract=True),
+        "viking://resources/big",
+        ctx=request_ctx,
+        output_dir=str(temp_ovpack_path.parent / "big_bundle_missing_sidecar"),
+        vector_store=no_l0_store,
+        vector_config_resolver=no_l0_store,
+        include_vectors=True,
+        max_part_size=1024 * 1024,
+    )
 
     fake_fs = FakeVikingFS()
     vector_store = FakeVectorStore(use_content_field=True)
@@ -1457,7 +1704,7 @@ async def _restricted_pack_source(indexed_fs):
     for uri, level in [(root, 1), (root + "/nested", 1), (original, 2)]:
         await backend.upsert(
             {
-                "id": uri,
+                "id": vector_record_id(admin.account_id, uri, level),
                 "uri": uri,
                 "account_id": admin.account_id,
                 "level": level,
@@ -1521,7 +1768,12 @@ async def test_account_backup_includes_restricted_originals_without_crossing_acc
         "user/reader/memories/preferences/example/notes.md#level=2"
     ]
     await backend.upsert(
-        {"id": memory_uri, "uri": memory_uri, "level": 2, "vector": [0.1, 0.2, 0.3, 0.4]},
+        {
+            "id": vector_record_id(reader.account_id, memory_uri, 2),
+            "uri": memory_uri,
+            "level": 2,
+            "vector": [0.1, 0.2, 0.3, 0.4],
+        },
         ctx=reader,
     )
     await pack.backup_ovpack(str(archive), ctx=admin, include_vectors=True)
@@ -1745,7 +1997,7 @@ async def test_overwrite_retry_converges_with_native_files_and_vectors(
     for uri, level in [(root, 0), (root, 1), (f"{root}/notes.txt", 2)]:
         await backend.upsert(
             {
-                "id": f"src-{level}",
+                "id": vector_record_id(source.account_id, uri, level),
                 "uri": uri,
                 "level": level,
                 "account_id": source.account_id,
