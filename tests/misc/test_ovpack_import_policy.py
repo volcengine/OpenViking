@@ -421,7 +421,7 @@ def temp_ovpack_path(tmp_path: Path) -> Path:
     return path
 
 
-def _write_ovpack(path: Path, entries: dict[str, str]) -> None:
+def _write_ovpack(path: Path, entries: dict[str, str | bytes]) -> None:
     with zipfile.ZipFile(path, "w") as zf:
         for name, content in entries.items():
             zf.writestr(name, content)
@@ -450,38 +450,22 @@ def _write_ovpack_with_manifest(
     )
 
 
-def _rewrite_ovpack_index(
-    path: Path,
-    root_name: str,
-    index_records: list[dict[str, object]],
+def _rewrite_ovpack_manifest(
+    path: Path, root_name: str, mutate=None, *, index_records=None
 ) -> None:
     with zipfile.ZipFile(path, "r") as zf:
         members = {info.filename: zf.read(info.filename) for info in zf.infolist()}
 
     manifest_path = f"{root_name}/_ovpack/manifest.json"
-    index_path = f"{root_name}/_ovpack/index_records.jsonl"
     manifest = json.loads(members[manifest_path].decode("utf-8"))
-    index_data = _set_manifest_index(manifest, index_records)
+    if mutate is not None:
+        mutate(manifest)
+    if index_records is not None:
+        members[f"{root_name}/_ovpack/index_records.jsonl"] = _set_manifest_index(
+            manifest, index_records
+        )
     members[manifest_path] = json.dumps(manifest).encode("utf-8")
-    members[index_path] = index_data
-
-    with zipfile.ZipFile(path, "w") as zf:
-        for name, data in members.items():
-            zf.writestr(name, data)
-
-
-def _rewrite_ovpack_manifest(path: Path, root_name: str, mutate) -> None:
-    with zipfile.ZipFile(path, "r") as zf:
-        members = {info.filename: zf.read(info.filename) for info in zf.infolist()}
-
-    manifest_path = f"{root_name}/_ovpack/manifest.json"
-    manifest = json.loads(members[manifest_path].decode("utf-8"))
-    mutate(manifest)
-    members[manifest_path] = json.dumps(manifest).encode("utf-8")
-
-    with zipfile.ZipFile(path, "w") as zf:
-        for name, data in members.items():
-            zf.writestr(name, data)
+    _write_ovpack(path, members)
 
 
 def test_index_consistency_report_limits_public_and_error_records():
@@ -1023,10 +1007,10 @@ async def test_restore_ovpack_applies_backup_manifest_scalar_metadata(
         ctx=request_ctx,
     )
 
-    _rewrite_ovpack_index(
+    _rewrite_ovpack_manifest(
         temp_ovpack_path,
         "openviking-backup",
-        [
+        index_records=[
             {
                 "record_id": "r000001",
                 "path": "resources/README.md",
@@ -1318,42 +1302,33 @@ async def test_import_legacy_ovpack_without_manifest_is_rejected(
 
 
 @pytest.mark.asyncio
-async def test_import_ovpack_rejects_manifest_file_hash_mismatch(
-    temp_ovpack_path: Path, request_ctx: RequestContext
+@pytest.mark.parametrize(
+    "version,content,scope,conflict,match",
+    [
+        (3, "jello", "resources", "skip", r"sha256 does not match manifest"),
+        (2, "hello", "resources", None, r"Unsupported ovpack format_version 2"),
+        (3, "hello", "session", None, r"scope: session"),
+    ],
+    ids=["hash", "version", "legacy-session"],
+)
+async def test_import_ovpack_rejects_invalid_package(
+    temp_ovpack_path, request_ctx, version, content, scope, conflict, match
 ):
     manifest = _manifest_for_files("demo", {"notes.txt": "hello"})
-    _write_ovpack_with_manifest(
-        temp_ovpack_path,
-        "demo",
-        {"notes.txt": "jello"},
-        manifest=manifest,
-    )
+    manifest["format_version"] = version
+    _write_ovpack_with_manifest(temp_ovpack_path, "demo", {"notes.txt": content}, manifest=manifest)
     fake_fs = FakeVikingFS()
-    fake_fs.ls = AsyncMock(return_value=[])
+    if conflict == "skip":
+        fake_fs.ls = AsyncMock(return_value=[])
 
-    with pytest.raises(InvalidArgumentError, match=r"sha256 does not match manifest"):
+    with pytest.raises(InvalidArgumentError, match=match):
         await import_ovpack(
             fake_fs,
             str(temp_ovpack_path),
-            "viking://resources",
+            f"viking://{scope}",
             request_ctx,
-            on_conflict="skip",
+            on_conflict=conflict,
         )
-
-    assert fake_fs.written_files == []
-
-
-@pytest.mark.asyncio
-async def test_import_ovpack_rejects_previous_manifest_version(
-    temp_ovpack_path: Path, request_ctx: RequestContext
-):
-    manifest = _manifest_for_files("demo", {"notes.txt": "hello"})
-    manifest["format_version"] = 2
-    _write_ovpack_with_manifest(temp_ovpack_path, "demo", {"notes.txt": "hello"}, manifest=manifest)
-    fake_fs = FakeVikingFS()
-
-    with pytest.raises(InvalidArgumentError, match=r"Unsupported ovpack format_version 2"):
-        await import_ovpack(fake_fs, str(temp_ovpack_path), "viking://resources", request_ctx)
 
     assert fake_fs.written_files == []
 
@@ -1446,20 +1421,6 @@ async def test_import_ovpack_restores_user_session_without_vectorization(
         vector_store=store,
     )
     store._iter_uri_transfer_scope.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_import_ovpack_rejects_legacy_session_scope(
-    temp_ovpack_path: Path, request_ctx: RequestContext
-):
-    manifest = _manifest_for_files("demo", {"notes.txt": "hello"})
-    _write_ovpack_with_manifest(temp_ovpack_path, "demo", {"notes.txt": "hello"}, manifest=manifest)
-    fake_fs = FakeVikingFS()
-
-    with pytest.raises(InvalidArgumentError, match=r"scope: session"):
-        await import_ovpack(fake_fs, str(temp_ovpack_path), "viking://session", request_ctx)
-
-    assert fake_fs.written_files == []
 
 
 @pytest.mark.asyncio
