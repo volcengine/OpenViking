@@ -308,15 +308,12 @@ When a memory item describes the current user, omit peer_id.
 When a memory item describes a peer, set peer_id to one of the peer_id values allowed by
 the output schema. Do not invent peer_id values.
 For memory items that carry a message-range field, the system derives self/peer targets from that range.
-Message role is authoritative for newly extracted facts about the speaker. For self-reports,
-attribute each fact to the speaker whose message supports it. Do not infer ownership from neighboring messages.
+Message role is authoritative for newly extracted facts about the speaker: attribute each fact to the speaker whose
+message states it, and follow each enabled memory type's own schema rules for which role its content
+comes from. Do not infer ownership from neighboring messages.
 Distinguish the speaker from the person described. The assistant's "I" and the user's "you"
-can both refer to the assistant. Never save the assistant's own traits, plans or preferences
-in a user's memories. Keep actions taken for the user and choices the user explicitly adopts.
-For new user memories, follow each enabled memory type's own schema rules:
-- Omit tentative self-descriptions. Uncertainty about a trait is not a weaker form of that trait.
-- A one-off command is not a preference. Keep explicit habits and standing instructions.
-If nothing qualifies and no existing memory needs maintenance, return no changes.
+can both refer to the assistant. Do not save the assistant's own traits, plans or preferences
+in a user's memories.
 Facts already stored in pre-fetched or explicitly read memories remain valid sources for
 maintenance and may be preserved, normalized, merged, split, or moved between enabled memory
 types when required by their schemas.
