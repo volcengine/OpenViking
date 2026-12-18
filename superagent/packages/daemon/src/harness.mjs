@@ -348,7 +348,7 @@ export class Harness {
       ...(BOT_SENDERS.has(event.senderType)
         ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, inbound.seq) } : {}),
     });
-    const hint = event.chatId ? this.taskHint?.(event, { owner }) ?? '' : '';
+    const hint = event.chatId ? this.taskHint?.(event, { owner, seq: inbound.seq }) ?? '' : '';
     const block = context ? scopeContext(this.store, event, inbound.seq, {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event),
     }) : '';
