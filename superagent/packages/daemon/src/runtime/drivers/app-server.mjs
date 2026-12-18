@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import path from 'node:path';
 import { agentToolEnv, agentToolServer, toolCallTimeoutMs } from '../../actions/api.mjs';
+import { CodexAuthMonitor, codexAccountSummary } from '../../codex-auth.mjs';
 import { parseAppServerModels, turnErrorFailure, turnErrorText } from '../../codex-runtime.mjs';
 import { safeError as safe } from '../../logger.mjs';
 import { codexIsolationArgs } from '../../ov-isolation.mjs';
@@ -122,13 +124,48 @@ function toolOutput(item) {
 // The conversation policy goes in as developer instructions, the Core's MCP
 // server and the switches that keep OpenViking's own plugin out as `-c`
 // overrides of the launch.
-export function createAppServerDriver(dialect, { config, logger, host, timeouts }) {
+export function createAppServerDriver(dialect, { config, logger, host, timeouts, auth = {} }) {
   // What lives and dies with one process: its peer, the thread it serves,
   // what the next turn/start asks for, and the turn (see `prompt` below).
   let link = null;
+  let authGeneration = 0;
+  let loadedAuthGeneration = 0;
+  let requiresOpenaiAuth = true;
+  let signedOut = false;
+  let accountSummary = null;
+  let accountReadSeq = 0;
+  const monitor = dialect.id === 'codex' && auth.authMonitor !== false
+    ? new CodexAuthMonitor(auth.authFile ?? path.join(path.dirname(dialect.configFile(process.env)), 'auth.json'), () => {
+      authGeneration += 1;
+      signedOut = requiresOpenaiAuth && monitor.identity === 'signed-out';
+      host.accountChanged();
+    }, auth.authMonitorOptions)
+    : null;
+  const switchingAccount = () => authGeneration !== loadedAuthGeneration;
 
   const request = (attached, method, params, timeoutMs = timeouts.controlTimeoutMs, id = undefined) => attached.peer
     .request(method, params, timeoutMs, id);
+
+  async function readAccount(attached) {
+    const sequence = ++accountReadSeq;
+    try {
+      const result = await request(attached, 'account/read', { refreshToken: false },
+        auth.accountReadTimeoutMs ?? 10_000, `sa-account-${sequence}`);
+      if (link !== attached || attached.authGeneration !== authGeneration || sequence !== accountReadSeq
+        || !result || !Object.hasOwn(result, 'account')) return;
+      accountSummary = codexAccountSummary(result);
+      if (typeof result.requiresOpenaiAuth === 'boolean') {
+        requiresOpenaiAuth = result.requiresOpenaiAuth;
+        signedOut = requiresOpenaiAuth && result.account === null;
+      } else if (result.account !== null) {
+        signedOut = false;
+      }
+      host.accountReady();
+    } catch {
+      // Older app-servers may lack account/read. Thread startup and file monitoring continue.
+      if (link === attached) logger.info('codex_account_read_failed');
+    }
+  }
 
   function threadParams({ model, effort, systemPrompt }) {
     const workers = config.scheduler === 'workers';
@@ -154,6 +191,7 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
   function adopt(attached, threadId, result, { model, effort }) {
     attached.threadId = threadId;
     attached.settings = { model, effort };
+    loadedAuthGeneration = attached.authGeneration;
     return {
       sessionId: threadId,
       model: model || (typeof result?.model === 'string' ? result.model : ''),
@@ -207,6 +245,10 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
         ? { error: { code: -32601, message: 'This unattended daemon does not support this server request.' } }
         : { result });
       host.interactionDeclined(safe(method));
+      return;
+    }
+    if (method === 'account/updated' && monitor) {
+      void readAccount(link);
       return;
     }
     // A thread this connection has replaced by a fresh one may still emit
@@ -308,6 +350,13 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
     policyVersion: dialect.policyVersion,
     ...(dialect.startHint ? { startHint: dialect.startHint } : {}),
 
+    get account() {
+      if (!monitor || (!switchingAccount() && !requiresOpenaiAuth && accountSummary?.type === 'signed-out')) return null;
+      return { ...accountSummary, switching: switchingAccount(), signedOut };
+    },
+    startAuthMonitor: () => monitor?.start(),
+    stopAuthMonitor: () => monitor?.stop(),
+
     launch({ authorityToken }) {
       // The daemon's agent tools ride along as an MCP stdio adapter to the Core.
       const tools = agentToolServer(config, authorityToken);
@@ -329,9 +378,15 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
     },
 
     attach(io) {
-      link = { threadId: null, settings: { model: '', effort: '' }, turn: null };
+      link = { threadId: null, settings: { model: '', effort: '' }, turn: null, authGeneration };
+      accountSummary = null;
+      signedOut = requiresOpenaiAuth && authGeneration > 0 && monitor?.identity === 'signed-out';
       link.peer = new JsonRpcPeer({
         ...io,
+        // Account frames can carry the full email. Keep the trace entry without its payload.
+        ...(monitor ? { trace: (direction, frame) => io.trace?.(direction,
+          direction === 'in' && /"(?:id"\s*:\s*"sa-account-\d+"|method"\s*:\s*"account\/updated")/.test(frame)
+            ? '{"accountFrame":"redacted"}' : frame) } : {}),
         label: dialect.id,
         logger,
         idPrefix: 'sa',
@@ -362,6 +417,7 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
         capabilities: { experimentalApi: true },
       }, timeouts.startTimeoutMs);
       attached.peer.notify('initialized', {});
+      if (monitor) void readAccount(attached);
       return { version: String(initialized?.userAgent ?? '') };
     },
 
@@ -375,8 +431,15 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
     // The app-server keeps the resumed thread's context.
     async resume(sessionId, params) {
       const attached = link;
-      const result = await request(attached, 'thread/resume', { ...threadParams(params), threadId: sessionId }, timeouts.startTimeoutMs);
-      return { ...adopt(attached, result?.thread?.id ?? sessionId, result, params), empty: false };
+      try {
+        const result = await request(attached, 'thread/resume', { ...threadParams(params), threadId: sessionId }, timeouts.startTimeoutMs);
+        return { ...adopt(attached, result?.thread?.id ?? sessionId, result, params), empty: false };
+      } catch (error) {
+        // A superseded connection says nothing about the stored transcript.
+        if (link === attached && attached.authGeneration !== authGeneration) error.relaunch = 'account';
+        else if (link === attached && signedOut) error.kind = 'auth';
+        throw error;
+      }
     },
 
     // Nothing to send: the next turn/start carries them. '' is no override,

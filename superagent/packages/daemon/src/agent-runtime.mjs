@@ -150,6 +150,11 @@ export class AgentRuntime {
       onTurnSucceeded: (info) => this._turnEnded('succeeded', info, source.backend),
       onTurnAbandoned: (info) => this._turnEnded('abandoned', info, source.backend),
       onAvailable: () => this._backendAvailable(source.backend),
+      onAccountChanged: () => {
+        if (source.backend !== this.backend) return;
+        this.cachedModels = [];
+        this.revision += 1;
+      },
       authorityToken: cognition.authorityToken,
       cognitionEpoch: cognition.epoch,
       ...overrides,
@@ -503,8 +508,9 @@ export class AgentRuntime {
 
   async _listModels() {
     const backend = this.backend;
+    const revision = this.revision;
     const current = await backend?.listModels() ?? [];
-    if (backend !== this.backend) return this.cachedModels;
+    if (backend !== this.backend || revision !== this.revision) return this.cachedModels;
     const models = current.length ? current : this.cachedModels.length ? this.cachedModels
       : getRuntimeDefinition(this.runtime)?.capabilities.modelCatalog === 'static'
         ? staticModelEntries(this.runtime) : [];
@@ -531,6 +537,7 @@ export class AgentRuntime {
     const definition = getRuntimeDefinition(this.runtime);
     const state = this.state;
     const work = this.workStatus;
+    const account = this.backend?.account;
     const snapshot = {
       revision: this.revision,
       phase: this.stopping ? 'stopping' : this.pendingTransitions > 0 ? 'switching' : work.working ? 'working' : 'ready',
@@ -538,6 +545,7 @@ export class AgentRuntime {
       session: Object.freeze({ id: this.threadId, connected: state.connected }),
       model: this.model,
       resolvedModel: this.backend?.resolvedModel ?? '',
+      ...(account ? { account: Object.freeze({ ...account }) } : {}),
       effort: this.effort,
       capabilities: this.backend?.capabilities ?? definition.capabilities,
       queued: state.queued ?? 0,

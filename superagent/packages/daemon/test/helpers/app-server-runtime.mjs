@@ -120,6 +120,7 @@ export function newAgent(store, options = {}, config = {}, createDriver = create
     terminateProcessTree: (target, signal) => target.finish(signal === 'SIGKILL' ? 137 : 0, signal),
     startTimeoutMs: 1_000,
     startStabilityMs: 1,
+    authMonitor: false,
     reconnectBaseMs: 2,
     reconnectCapMs: 8,
     onTurnFailed: (info) => env.failures.push(info),

@@ -3,6 +3,9 @@
 
 import { journalFixture } from './ov-fixture.mjs';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { sanitizeCodexEnv, turnErrorFailure } from '../src/codex-runtime.mjs';
 import {
@@ -13,12 +16,255 @@ import {
 } from '../src/runtime-input.mjs';
 import { GroupBurstRouter } from '../src/group-burst.mjs';
 import { registerNameResolver } from '../src/roster.mjs';
+import { createTraexDriver } from '../src/runtime/drivers/traex.mjs';
 import { FakeAppServer, deliver, flush, handshake, makeStore, newAgent, waitFor } from './helpers/app-server-runtime.mjs';
 
 // The Codex runtime as the factory builds it: the engine over the app-server
 // driver, against a scripted app-server. What the driver does with each frame
 // is app-server-driver.test.mjs's business, and each engine mechanism
 // runtime-engine.test.mjs's; here they run together.
+
+function accountEnv(t, {
+  identity = 'outlook',
+  requiresOpenaiAuth = true,
+  prepareChild = () => {},
+  runtimeOptions = {},
+  config = {},
+  createDriver,
+} = {}) {
+  let changes = 0;
+  let reads = 0;
+  const env = newAgent(makeStore(), {
+    authMonitor: true,
+    authFile: '/unused/auth.json',
+    authMonitorOptions: { intervalMs: 5, readIdentity: () => { reads += 1; return identity; } },
+    onAccountChanged: () => { changes += 1; },
+    child(index) {
+      const current = identity;
+      const child = new FakeAppServer({ answers: {
+        'account/read': () => ({
+          requiresOpenaiAuth,
+          account: current === 'signed-out' ? null : { type: 'chatgpt', email: `alice@${current}.com`, planType: 'pro' },
+        }),
+      } });
+      prepareChild(child, index, current);
+      return child;
+    },
+    ...runtimeOptions,
+  }, config, createDriver);
+  t.after(() => env.agent.stop());
+  return Object.assign(env, {
+    reads: () => reads,
+    async change(next) {
+      const previous = changes;
+      identity = next;
+      await waitFor(() => changes > previous);
+    },
+  });
+}
+
+describe('Codex runtime: account changes', () => {
+  it('reports a masked account and resumes the native thread when an idle account changes', async (t) => {
+    const env = accountEnv(t);
+    const { agent, children, change } = env;
+    const old = await handshake(env);
+    assert.deepEqual(agent.account, { type: 'chatgpt', email: 'a***@outlook.com', planType: 'pro', switching: false, signedOut: false });
+    await deliver(agent, 'establish transcript', 1);
+    old.complete();
+    await change('gmail');
+    await waitFor(() => agent.state.connected && children.length === 2);
+    assert.equal(agent.account.email, 'a***@gmail.com');
+    assert.equal(agent.threadId, 'th-1');
+    assert.equal(children[1].ofMethod('thread/resume')[0]?.params.threadId, 'th-1');
+    assert.equal(children[1].prompts.length, 0);
+  });
+
+  it('clears the catalog and queues input while the unacknowledged turn and account changes settle', async (t) => {
+    const env = accountEnv(t);
+    const { agent, children, successes, failures, change } = env;
+    const old = await handshake(env);
+    old.answers['model/list'] = () => ({ data: [{ id: 'old-model' }] });
+    assert.equal((await agent.listModels())[0].id, 'old-model');
+    old.answers['model/list'] = false;
+    const oldCatalog = agent.listModels();
+    old.answers['turn/start'] = false;
+    await deliver(agent, 'already accepted', 1, 'receipt-1');
+    await change('gmail');
+    await change('other');
+    assert.equal(agent.account.switching, true);
+    assert.equal(agent.state.connected, false);
+    await deliver(agent, 'queued after switch', 2, 'receipt-2');
+    assert.equal(agent.submit([{ text: 'burst', seq: 3 }], { admission: 'claim-if-idle' }).accepted, false);
+    old.feed({ id: old.ofMethod('model/list').at(-1).id, result: { data: [{ id: 'stale-model' }] } });
+    assert.deepEqual(await oldCatalog, []);
+    old.feed({ method: 'turn/started', params: { turn: { id: 'active' } } });
+    assert.deepEqual(old.steers, []);
+    assert.equal(children.length, 1);
+    old.complete('completed', null, 'active');
+    await waitFor(() => children[1]?.prompts.length === 1);
+    assert.deepEqual(children[1].prompts, ['queued after switch']);
+    assert.equal(agent.account.email, 'a***@other.com');
+    children[1].complete();
+    assert.deepEqual(successes.map(info => info.inboundSeqs), [[1], [2]]);
+    assert.deepEqual(failures, []);
+  });
+
+  it('holds input on logout and sends it after login with the selected model and effort', async (t) => {
+    const env = accountEnv(t, { runtimeOptions: { model: 'chosen-model', effort: 'high' } });
+    const { agent, children, change } = env;
+    await handshake(env);
+    await change('signed-out');
+    await waitFor(() => children.length === 2 && !agent.account.switching);
+    assert.equal(agent.account.signedOut, true);
+    assert.equal(agent.state.connected, false);
+    assert.equal(agent.submit([{ text: 'burst', seq: 3 }], { admission: 'claim-if-idle' }).accepted, false);
+    await deliver(agent, 'waiting for login', 4);
+    assert.equal(children[1].prompts.length, 0);
+    await change('gmail');
+    await waitFor(() => children[2]?.prompts.length === 1);
+    const turn = children[2].ofMethod('turn/start')[0].params;
+    assert.deepEqual([turn.input[0].text, turn.model, turn.effort], ['waiting for login', 'chosen-model', 'high']);
+  });
+
+  for (const loginBeforeError of [false, true]) {
+    const timing = loginBeforeError ? 'after a newer login' : 'while still logged out';
+    it(`keeps the native session when the logged-out process rejects resume ${timing}`, async (t) => {
+      const env = accountEnv(t, {
+        prepareChild(child, index) { if (index === 1) child.answers['thread/resume'] = false; },
+      });
+      const { agent, children, change } = env;
+      const old = await handshake(env);
+      await deliver(agent, 'establish transcript', 1);
+      old.complete();
+      await change('signed-out');
+      await waitFor(() => children[1]?.ofMethod('thread/resume').length === 1);
+      const loggedOut = children[1];
+      const [{ id }] = loggedOut.ofMethod('thread/resume');
+      await deliver(agent, 'waiting for login', 2);
+      if (loginBeforeError) await change('gmail');
+      loggedOut.feed({ id, error: { code: -32603, message: 'sign in required' } });
+      await waitFor(() => loggedOut.exitCode !== null);
+      assert.equal(loggedOut.ofMethod('thread/start').length, 0);
+      if (!loginBeforeError) {
+        await waitFor(() => children.length === 3 && agent.phase === 'idle');
+        assert.equal(agent.account.signedOut, true);
+        assert.equal(children[2].prompts.length, 0);
+        await change('gmail');
+      }
+      await waitFor(() => children.at(-1).prompts.length === 1 && agent.state.connected);
+      assert.equal(children.at(-1).ofMethod('thread/resume')[0]?.params.threadId, 'th-1');
+    });
+  }
+
+  it('admits custom-provider turns even while the replacement account/read is unanswered', async (t) => {
+    const env = accountEnv(t, {
+      requiresOpenaiAuth: false,
+      prepareChild(child, index) { if (index > 0) child.answers['account/read'] = false; },
+    });
+    const { agent, children, change } = env;
+    await handshake(env);
+    await change('signed-out');
+    await deliver(agent, 'custom provider without auth.json', 1);
+    await waitFor(() => children[1]?.prompts.length === 1);
+    const next = children[1];
+    const [{ id }] = next.ofMethod('account/read');
+    next.feed({ id, result: { account: null, requiresOpenaiAuth: false } });
+    await flush();
+    assert.equal(agent.account, null);
+    assert.equal(agent.state.connected, true);
+  });
+
+  it('starts with no account when a custom provider needs no OpenAI login', async (t) => {
+    const env = accountEnv(t, { identity: 'signed-out', requiresOpenaiAuth: false });
+    const child = await handshake(env);
+    await deliver(env.agent, 'custom provider', 1);
+    assert.deepEqual(child.prompts, ['custom provider']);
+    assert.equal(env.agent.account, null);
+  });
+
+  it('keeps a later account change pending through an in-flight startup', async (t) => {
+    const env = accountEnv(t, {
+      prepareChild(child, index) { if (index === 1) child.answers['thread/resume'] = false; },
+    });
+    const { agent, children, change } = env;
+    const old = await handshake(env);
+    await deliver(agent, 'establish transcript', 1);
+    old.complete();
+    await change('gmail');
+    await waitFor(() => children[1]?.ofMethod('thread/resume').length === 1);
+    await change('other');
+    await deliver(agent, 'latest account only', 2);
+    const superseded = children[1];
+    const [{ id }] = superseded.ofMethod('thread/resume');
+    superseded.feed({ id, result: { thread: { id: 'th-1' } } });
+    await waitFor(() => children[2]?.prompts.length === 1);
+    assert.deepEqual(superseded.prompts, []);
+    assert.equal(agent.account.email, 'a***@other.com');
+  });
+
+  it('waits for a staged session to become active before reconnecting it', async (t) => {
+    const env = accountEnv(t, { runtimeOptions: { sessionPersistence: false } });
+    const { agent, children, change } = env;
+    const staged = await handshake(env);
+    await change('gmail');
+    assert.equal(children.length, 1);
+    assert.equal(staged.exitCode, null);
+    assert.equal(agent.account.switching, true);
+    agent.activate({ catchUp: false });
+    await waitFor(() => children.length === 2 && agent.state.connected);
+    assert.equal(agent.account.email, 'a***@gmail.com');
+  });
+
+  it('ignores stale account replies and keeps raw account details out of the frame trace', async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-account-trace-'));
+    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const trace = path.join(directory, 'trace.jsonl');
+    const env = accountEnv(t, { config: { runtimeTraceFile: trace } });
+    const child = await handshake(env);
+    child.answers['account/read'] = false;
+    child.feed({ method: 'account/updated' });
+    child.feed({ method: 'account/updated' });
+    const [older, newer] = child.ofMethod('account/read').slice(-2);
+    child.feed({ id: newer.id, result: { account: { type: 'chatgpt', email: 'alice@gmail.com' }, requiresOpenaiAuth: true } });
+    child.feed({ id: older.id, result: { account: { type: 'chatgpt', email: 'alice@outlook.com' }, requiresOpenaiAuth: true } });
+    await flush();
+    assert.equal(env.agent.account.email, 'a***@gmail.com');
+    const recorded = fs.readFileSync(trace, 'utf8');
+    assert.match(recorded, /redacted/);
+    assert.doesNotMatch(recorded, /alice@/);
+  });
+
+  it('starts normally if account/read is unsupported or times out and ignores a late reply', async (t) => {
+    const env = accountEnv(t, {
+      prepareChild(child) { child.answers['account/read'] = false; },
+      runtimeOptions: { accountReadTimeoutMs: 10 },
+    });
+    const child = await handshake(env);
+    const [{ id }] = child.ofMethod('account/read');
+    child.feed({ id, error: { code: -32601, message: 'Method not found' } });
+    child.feed({ method: 'account/updated' });
+    const [{ id: late }] = child.ofMethod('account/read').slice(-1);
+    await new Promise(resolve => setTimeout(resolve, 25));
+    child.feed({ id: late, result: { account: { type: 'chatgpt', email: 'late@example.com' } } });
+    await flush();
+    assert.equal(env.agent.account.email, undefined);
+    assert.equal(env.agent.state.connected, true);
+  });
+
+  it('stops reading the credential file on shutdown and leaves TraeX alone', async (t) => {
+    const env = accountEnv(t);
+    await handshake(env);
+    await env.agent.stop();
+    const reads = env.reads();
+    const traex = accountEnv(t, { createDriver: createTraexDriver });
+    const child = await handshake(traex);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(env.reads(), reads);
+    assert.equal(traex.reads(), 0);
+    assert.equal(traex.agent.account, null);
+    assert.equal(child.ofMethod('account/read').length, 0);
+  });
+});
 
 describe('formatting helpers', () => {
   it('shortens ids while keeping the type prefix', () => {

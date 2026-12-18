@@ -66,6 +66,10 @@ function outcomeOf(items, error = null) {
  * @property {string} policyVersion  part of the policy hash: a new one retires stored sessions
  * @property {string} [startHint]  what a start that fails most likely means for this CLI, added
  *   to its error
+ * @property {object|null} [account]  public sign-in status; switching requests a replacement,
+ *   signedOut waits for login before admitting work
+ * @property {() => void} [startAuthMonitor]  start observing account changes for this runtime
+ * @property {() => void} [stopAuthMonitor]  stop observing when the runtime is released
  * @property {() => Promise<void>} [preflight]  before the first launch: what a run of the CLI
  *   by itself can tell (`probe`): its version, its flags, the sign-in. Rejects with why it
  *   cannot be used
@@ -87,7 +91,8 @@ function outcomeOf(items, error = null) {
  *   `empty`: the transcript holds no message. Rejects with `kind: 'auth'` when the account is not
  *   signed in; any other rejection means the transcript is gone, and a fresh session takes its
  *   place: opened on this process, or with `relaunch: true` on a new one (the process was
- *   launched for that session and serves no other)
+ *   launched for that session and serves no other). `relaunch: 'account'` retries the same
+ *   transcript after the credentials change during startup.
  * @property {(settings: {model: string, effort: string}) => Promise<{model: string, effort: string}|null>} applySettings
  *   '' = leave as it is; resolves with what the CLI now runs. A setting the answer does not name
  *   could not be applied now: the engine asks for it again before the next turn. Null: this
@@ -157,6 +162,7 @@ export class SessionRuntime {
       onTurnFailed: options.onTurnFailed,
       onTurnAbandoned: options.onTurnAbandoned,
       onAvailable: options.onAvailable,
+      onAccountChanged: options.onAccountChanged,
     };
     this.processOptions = {
       spawn: options.spawn,
@@ -172,6 +178,12 @@ export class SessionRuntime {
       config,
       logger,
       host: this._host(),
+      auth: {
+        authMonitor: options.authMonitor,
+        authFile: options.authFile,
+        authMonitorOptions: options.authMonitorOptions,
+        accountReadTimeoutMs: options.accountReadTimeoutMs,
+      },
       timeouts: {
         startTimeoutMs: this.processOptions.startTimeoutMs,
         controlTimeoutMs: this.controlTimeoutMs,
@@ -215,6 +227,7 @@ export class SessionRuntime {
     this.sessionModel = '';
     this.sessionEffort = '';
     this.models = [];
+    this.accountRevision = 0;
     // The gate in flight (phase `applying`), for those who wait it out.
     this.applying = null;
 
@@ -230,6 +243,8 @@ export class SessionRuntime {
   // ---- the contract: properties ----------------------------------------------
 
   get threadId() { return this.ledger.sessionId; }
+
+  get account() { return this.driver.account ?? null; }
 
   // What the CLI says it runs once it runs what is requested; where that says
   // no more than the request (or nothing yet), what the catalogue resolves the
@@ -257,7 +272,7 @@ export class SessionRuntime {
 
   submit(items, { admission = 'enqueue' } = {}) {
     if (this.phase === 'stopped') return { accepted: false, reason: 'stopping' };
-    const idle = this.phase === 'idle';
+    const idle = this.phase === 'idle' && this._connected();
     // A burst starts atomically: only as a turn of its own, begun now.
     if (admission === 'claim-if-idle' && !(idle && this.queue.length === 0)) {
       return { accepted: false, reason: 'busy' };
@@ -285,7 +300,14 @@ export class SessionRuntime {
       this._gate();
       await this.applying;
     }
-    if (this._connected()) this.models = await this.driver.listModels() ?? this.models;
+    if (this._connected()) {
+      const process = this.process;
+      const accountRevision = this.accountRevision;
+      const models = await this.driver.listModels();
+      if (process === this.process && accountRevision === this.accountRevision && this._connected()) {
+        this.models = models ?? this.models;
+      }
+    }
     return this.models;
   }
 
@@ -295,9 +317,11 @@ export class SessionRuntime {
     this.ledger.adoptPublished();
     this.phase = 'connecting';
     try {
+      this.driver.startAuthMonitor?.();
       await this.driver.preflight?.();
       await this._connect();
     } catch (error) {
+      this.driver.stopAuthMonitor?.();
       if (this.phase === 'connecting') this.phase = 'new';
       throw error;
     }
@@ -312,6 +336,7 @@ export class SessionRuntime {
   activate({ catchUp }) {
     this.ledger.published = true;
     if (!catchUp) this.ledger.catchUpOwed = false;
+    if (this.account?.switching) this._advance();
   }
 
   // Starts a process and opens the session on it. The phase is the caller's:
@@ -425,6 +450,7 @@ export class SessionRuntime {
     } catch (error) {
       // A process that is finished says nothing about the transcript; an
       // account that is not signed in would not get a fresh session either.
+      if (error.relaunch === 'account') throw error;
       if (error.relaunch) throw Object.assign(error, { relaunch: 'fresh' });
       if (!runtimeProcess.starting || error.kind === 'auth') throw error;
       this.logger.warn(`${this.runtime}_session_load_failed_fresh_start`, { error: safe(error) });
@@ -433,7 +459,8 @@ export class SessionRuntime {
   }
 
   _connected() {
-    return this.process !== null && this.process.running;
+    const account = this.account;
+    return this.process !== null && this.process.running && !account?.switching && !account?.signedOut;
   }
 
   // ---- idle and the queue ----------------------------------------------------
@@ -447,9 +474,22 @@ export class SessionRuntime {
   // needs. With nothing queued the runtime is free, and says so.
   _advance() {
     if (this.phase !== 'idle') return;
+    const account = this.account;
+    if (account?.switching) {
+      if (this.ledger.published) void this._reconnectForAccount();
+      return;
+    }
+    if (account?.signedOut) return;
     if (this.queue.length === 0) this._notify('onAvailable');
     else if (this._settingsPending()) this._gate();
     else this._openTurn(this.queue.splice(0));
+  }
+
+  async _reconnectForAccount() {
+    this.phase = 'connecting';
+    this.telemetry.accountChanged();
+    await this._dropProcess();
+    if (this.phase === 'connecting') this._reconnect();
   }
 
 
@@ -457,7 +497,7 @@ export class SessionRuntime {
   // must not stop in the middle of a transition for it.
   _notify(callback, info) {
     try {
-      this.callbacks[callback](info);
+      this.callbacks[callback]?.(info);
     } catch (error) {
       this.logger.warn(`${this.runtime}_callback_failed`, { callback, error: safe(error) });
     }
@@ -598,6 +638,7 @@ export class SessionRuntime {
 
   _canSteer() {
     return this.phase === 'turn'
+      && this._connected()
       // The CLI refuses a prompt while a cancel settles.
       && !this.turn.cancelling
       && this.capabilities.activeInput === 'steer'
@@ -836,6 +877,7 @@ export class SessionRuntime {
     const turn = this.turn;
     this.turn = null;
     this.phase = 'stopped';
+    this.driver.stopAuthMonitor?.();
     clearTimeout(this.reconnectTimer);
     // Queued inbound stays in the journal for the next start. A task waits on
     // its receipt, so a queue that carries one is reported.
@@ -898,6 +940,13 @@ export class SessionRuntime {
       // ({ model, effort, models }): the CLI changed what it runs, by itself;
       // only what changed is named.
       settingsChanged: (settings) => this._settingsInForce(settings),
+      accountChanged: () => {
+        this.models = [];
+        this.accountRevision += 1;
+        this._notify('onAccountChanged');
+        this._advance();
+      },
+      accountReady: () => this._advance(),
       // (names): OpenViking's own plugin or server is loaded in the CLI.
       openVikingLoaded: (names) => this.telemetry.openVikingLoaded(names),
       // Fallback 7. What the child sends cannot be read (a frame over the

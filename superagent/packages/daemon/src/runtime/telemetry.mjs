@@ -116,6 +116,10 @@ export class Telemetry {
 
   // ---- the driver: what happens inside a turn --------------------------------
 
+  accountChanged() {
+    this._record('agent.account_changed', { summary: 'Codex 登录已变更，正在重新连接' });
+  }
+
   working(on) {
     this.turn.working = on;
   }
