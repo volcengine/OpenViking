@@ -126,44 +126,28 @@ Other compatible providers (`dashscope`, `minimax`, `cohere`, `litellm`) take `p
 
 ## Storage and Cache (`storage` / `cache`)
 
-Defaults to local files and embedded local vector storage (`backend: "local"`). For cloud production, **Volcengine TOS** + **Volcengine VikingDB** are recommended:
+Defaults to local storage for both files and vectors (`backend: "local"`):
 
 ```json
 {
   "storage": {
     "workspace": "./data",
     "agfs": {
-      "backend": "s3",
-      "s3": {
-        "bucket": "my-openviking-bucket",
-        "region": "cn-beijing",
-        "endpoint": "https://tos-s3-cn-beijing.volces.com",
-        "access_key": "${TOS_ACCESS_KEY}",
-        "secret_key": "${TOS_SECRET_KEY}",
-        "use_path_style": false,
-        "directory_marker_mode": "nonempty",
-        "cache_enabled": false
-      }
+      "backend": "local"
     },
     "vectordb": {
-      "backend": "volcengine",
-      "name": "openviking_context",
-      "index_name": "context_index",
-      "project": "default",
-      "distance_metric": "cosine",
-      "sparse_weight": 0.3,
-      "volcengine": {
-        "region": "cn-beijing",
-        "ak": "${VOLCENGINE_AK}",
-        "sk": "${VOLCENGINE_SK}"
-      }
+      "backend": "local",
+      "name": "context"
+    },
+    "parse_output": {
+      "mode": "agfs"
     }
   }
 }
 ```
 
-- **Object storage / NAS**: MinIO and AWS S3 keep `use_path_style: true` and `directory_marker_mode: "empty"`; mounted NAS volumes use `agfs.backend: "local_to_nas"`.
-- **Other vector backends**: see [Vector Backends](../../operate/storage/vector-backends.md) for BytePlus VikingDB, `pgvector`, and NVIDIA `cuVS`; pre-created remote collections require ACL scalar fields.
+- **Object storage / NAS**: `agfs.backend` also supports `"s3"` (Volcengine TOS uses `use_path_style: false` and `directory_marker_mode: "nonempty"`; MinIO / AWS S3 keep `use_path_style: true`) and `"local_to_nas"` (mounted NAS).
+- **Cloud / remote vector backends**: Volcengine VikingDB (`backend: "volcengine"`) is recommended for production; see [Vector Backends](../../operate/storage/vector-backends.md) for BytePlus VikingDB, `pgvector`, and NVIDIA `cuVS`.
 - **Cache, multi-write, locks, and queues**: see [Storage, Cache, and Queues](../../operate/storage/storage-and-cache.md) for shared Redis `cache`, V2 backups, and PostgreSQL PathLock / QueueFS (never put SQLite locks/queues on NFS).
 - **Metadata and task stores**: configure `storage.meta_store` (`sqlite` or `http`) to manage Account / Task / Watch / Compile together, or configure `task_store`, `compile_store`, and `watch_store` individually (`file`/`sqlite`/`mysql`/`postgres`; SQL schemas under `openviking/service/sql/`).
 
@@ -249,14 +233,8 @@ Defaults to local files and embedded local vector storage (`backend: "local"`). 
 {
   "encryption": {
     "enabled": true,
-    "provider": "volcengine_kms",
-    "volcengine_kms": {
-      "key_id": "d926aa0d-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-      "region": "cn-beijing",
-      "access_key": "${VOLCENGINE_AK}",
-      "secret_key": "${VOLCENGINE_SK}",
-      "key_file": "~/.openviking/openviking-volcengine-root-key.enc"
-    },
+    "provider": "local",
+    "local": { "key_file": "~/.openviking/master.key" },
     "api_key_hashing": { "enabled": true }
   },
   "log": {
@@ -269,7 +247,7 @@ Defaults to local files and embedded local vector storage (`backend: "local"`). 
 }
 ```
 
-- **Key providers**: `volcengine_kms` is recommended for production; see [Encryption & Public Access](../../operate/security/encryption-and-proxy.md) for Local / HashiCorp Vault setup and migrating plaintext files.
+- **Key providers**: use `local` for single-host/dev or `volcengine_kms` for cloud production (HashiCorp `vault` is also supported); see [Encryption & Public Access](../../operate/security/encryption-and-proxy.md) for full setup and plaintext migration.
 - **Logging format**: `log` uniformly controls Python, Rust, and C++ logs (native changes require restart); `output: "file"` writes to `{storage.workspace}/log/openviking.log` using the fixed format `%(asctime)s %(levelname)s %(name)s pid=%(process)d request_id=%(request_id)s trace_id=%(trace_id)s message=%(message)s`.
 
 ## Runtime Dynamic Configuration Scope

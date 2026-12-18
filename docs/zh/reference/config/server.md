@@ -126,44 +126,28 @@ openviking-server --config /path/to/ov.conf
 
 ## 存储与缓存（`storage` / `cache`）
 
-默认本地文件与本地向量库（`backend: "local"`）。生产云上推荐使用 **火山引擎 TOS** + **火山引擎 VikingDB**：
+默认全部使用本地存储（`backend: "local"`）：
 
 ```json
 {
   "storage": {
     "workspace": "./data",
     "agfs": {
-      "backend": "s3",
-      "s3": {
-        "bucket": "my-openviking-bucket",
-        "region": "cn-beijing",
-        "endpoint": "https://tos-s3-cn-beijing.volces.com",
-        "access_key": "${TOS_ACCESS_KEY}",
-        "secret_key": "${TOS_SECRET_KEY}",
-        "use_path_style": false,
-        "directory_marker_mode": "nonempty",
-        "cache_enabled": false
-      }
+      "backend": "local"
     },
     "vectordb": {
-      "backend": "volcengine",
-      "name": "openviking_context",
-      "index_name": "context_index",
-      "project": "default",
-      "distance_metric": "cosine",
-      "sparse_weight": 0.3,
-      "volcengine": {
-        "region": "cn-beijing",
-        "ak": "${VOLCENGINE_AK}",
-        "sk": "${VOLCENGINE_SK}"
-      }
+      "backend": "local",
+      "name": "context"
+    },
+    "parse_output": {
+      "mode": "agfs"
     }
   }
 }
 ```
 
-- **对象存储 / NAS**：MinIO、AWS S3 等保持 `use_path_style: true`、`directory_marker_mode: "empty"`；本地挂载 NAS 用 `agfs.backend: "local_to_nas"`。
-- **其他向量后端**：BytePlus VikingDB、`pgvector`、NVIDIA `cuVS` 示例见[向量后端](../../operate/storage/vector-backends.md)；远端集合须预建 ACL 标量字段。
+- **对象存储 / NAS**：`agfs.backend` 另支持 `"s3"`（火山引擎 TOS 设 `use_path_style: false`、`directory_marker_mode: "nonempty"`；MinIO / AWS S3 保持 `use_path_style: true`）与 `"local_to_nas"`（本地挂载 NAS）。
+- **云上 / 远程向量后端**：生产推荐火山引擎 VikingDB（`backend: "volcengine"`），BytePlus VikingDB、`pgvector`、NVIDIA `cuVS` 示例见[向量后端](../../operate/storage/vector-backends.md)。
 - **缓存、多写、锁与队列**：共享 Redis `cache`、V2 主备多写、PostgreSQL PathLock 与 QueueFS 详见[存储、缓存与队列](../../operate/storage/storage-and-cache.md)（SQLite 锁/队列禁放 NFS）。
 - **元数据与任务存储**：可用 `storage.meta_store`（`sqlite` 或 `http`）统一托管 Account / Task / Watch / Compile，或分别配置 `task_store`、`compile_store`、`watch_store`（支持 `file`/`sqlite`/`mysql`/`postgres`，建表 SQL 见 `openviking/service/sql/`）。
 
@@ -249,14 +233,8 @@ openviking-server --config /path/to/ov.conf
 {
   "encryption": {
     "enabled": true,
-    "provider": "volcengine_kms",
-    "volcengine_kms": {
-      "key_id": "d926aa0d-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
-      "region": "cn-beijing",
-      "access_key": "${VOLCENGINE_AK}",
-      "secret_key": "${VOLCENGINE_SK}",
-      "key_file": "~/.openviking/openviking-volcengine-root-key.enc"
-    },
+    "provider": "local",
+    "local": { "key_file": "~/.openviking/master.key" },
     "api_key_hashing": { "enabled": true }
   },
   "log": {
@@ -269,7 +247,7 @@ openviking-server --config /path/to/ov.conf
 }
 ```
 
-- **加密提供方**：生产推荐 `volcengine_kms`；Local / HashiCorp Vault 配置及存量明文迁移见[加密与公网代理](../../operate/security/encryption-and-proxy.md)。
+- **加密提供方**：本地测试用 `local`，云上生产推荐 `volcengine_kms`（也支持 HashiCorp `vault`），完整配置与存量明文迁移见[加密与公网代理](../../operate/security/encryption-and-proxy.md)。
 - **日志格式**：`log` 统一控制 Python / Rust / C++ 输出（原生改动须重启），`output: "file"` 写入 `{storage.workspace}/log/openviking.log`，固定格式为 `%(asctime)s %(levelname)s %(name)s pid=%(process)d request_id=%(request_id)s trace_id=%(trace_id)s message=%(message)s`。
 
 ## 运行时动态配置作用域
