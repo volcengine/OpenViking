@@ -470,7 +470,7 @@ class ExternalTaskService:
     async def settle_failed(
         self, task_id: str, account_id: str, user_id: str, failure: BaseException
     ) -> bool:
-        """Persist a terminal compile failure so its delivery can be ACKed."""
+        """Finish the compile run before ACKing its task. Return False if settlement is pending."""
         tracker = get_task_tracker()
         try:
             task = await tracker.get(task_id, account_id=account_id, user_id=user_id)
@@ -480,16 +480,22 @@ class ExternalTaskService:
                 return False  # keep connector deliveries on their existing path
             if task.is_terminal() or task.result is not None or task.error is not None:
                 return True
-            await tracker.fail(
-                task_id,
-                self._format_error(
-                    getattr(failure, "code", None) or "INTERNAL",
-                    sanitize_error(str(failure) or type(failure).__name__),
-                ),
-                account_id=account_id,
-                user_id=user_id,
+            auth = await self._task_auth(task_id, account_id, user_id)
+            terminal = auth.get("external_terminal_snapshot")
+            if terminal is not None:
+                snapshot = ExternalTaskSnapshot(**terminal)
+            else:
+                # Recovery can fail independently of the original submission.
+                original = auth.get("external_cleanup_failure") or {}
+                snapshot = ExternalTaskSnapshot(
+                    status="failed",
+                    error_code=original.get("code") or getattr(failure, "code", None) or "INTERNAL",
+                    error_message=original.get("message")
+                    or sanitize_error(str(failure) or type(failure).__name__),
+                )
+            return await self._apply_snapshot(
+                snapshot, task_id=task_id, account_id=account_id, user_id=user_id, auth=auth
             )
-            return True
         except Exception:
             logger.exception(
                 "Failed to persist escaped external task failure",

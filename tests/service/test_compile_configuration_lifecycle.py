@@ -43,6 +43,7 @@ from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 from openviking.service.task.tracker import TaskTracker
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
+from openviking.storage.queuefs.external_task_processor import ExternalTaskProcessor
 from openviking.utils.compile_recovery import source_set_digest
 from openviking_cli.exceptions import (
     ConflictError,
@@ -1396,6 +1397,43 @@ async def test_runtime_auth_rejection_finishes_run_without_resubmission(
         run = await setup.store.get_run("acme", "alice", name, task.task_id)
         assert durable is not None and run is not None
         assert durable.status is TaskStatus.FAILED and run["status"] == "failed"
+        assert run["error"] == message and run["finished_at"] is not None
+    finally:
+        await tracker.close()
+
+
+async def test_cleanup_rejection_settles_compile_run(setup, registered, monkeypatch):
+    """A failed recovery submission must not leave the run open or hide the first error."""
+    _, name, template = registered
+    owner = {"account_id": template.account_id, "user_id": template.user_id}
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    await tracker.load()
+    for module in ("task.tracker", "external_task.service"):
+        monkeypatch.setattr(f"openviking.service.{module}.get_task_tracker", lambda: tracker)
+    external = ExternalTaskService()
+    provider = CompileService(CompileApiConfig(), external, setup.fs)
+    provider.configure_local_backend("http://runtime.invalid", "")
+    provider.configure_lifecycle(setup.lifecycle)
+    message = "compile model must have exactly one credential"
+    provider.submit = AsyncMock(
+        side_effect=[
+            ExternalTaskError("InvalidParameter", message, transient=False, http_status=400),
+            ExternalTaskError(
+                "InvalidParameter", "cleanup rejected", transient=False, http_status=400
+            ),
+        ]
+    )
+    external.register(provider)
+    try:
+        task = await tracker.create(
+            "compile", task_id=template.task_id, meta=template.meta, **owner
+        )
+        await ExternalTaskProcessor(external).on_dequeue({"task_id": task.task_id, **owner})
+        durable = await tracker.get(task.task_id, **owner)
+        run = await setup.store.get_run("acme", "alice", name, task.task_id)
+        assert durable.meta["cleanup_error"] == "cleanup rejected"
+        assert durable.status is TaskStatus.FAILED and run["status"] == "failed"
+        assert durable.error == f"InvalidParameter: {message}"
         assert run["error"] == message and run["finished_at"] is not None
     finally:
         await tracker.close()
