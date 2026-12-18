@@ -358,13 +358,10 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend, mo
                 for user in [f"u{i}" for i in range(100)] + ["z-existing"]
             ],
         }
-        sleep = AsyncMock()
-        monkeypatch.setattr(accounts, "asyncio", SimpleNamespace(sleep=sleep))
         manager.add_group_members = AsyncMock(side_effect=asyncio.CancelledError)
         with pytest.raises(asyncio.CancelledError):
             await AccountRestore(manager, ctx, snapshot).restore()
         assert (await store.export_account_state("acme"))["users"]["alice"]["role"] == "user"
-        sleep.assert_awaited_once_with(0.1)
         del manager.add_group_members
         await AccountRestore(manager, ctx, snapshot).restore()
         state = await store.export_account_state("acme")
@@ -383,6 +380,30 @@ async def test_typed_write_batches_validate_and_roll_back(authority, backend, mo
     finally:
         if backend == "file":
             await store.close()
+
+
+@pytest.mark.asyncio
+async def test_account_restore_cancellation_between_batches(monkeypatch):
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ROOT)
+    snapshot = {"version": 1, "account_id": "acme", "users": [], "groups": []}
+    restore = AccountRestore(None, ctx, snapshot)
+    committed = set()
+
+    async def write(batch):
+        assert len(batch) <= 100
+        committed.update(batch)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            accounts,
+            "asyncio",
+            SimpleNamespace(sleep=AsyncMock(side_effect=asyncio.CancelledError)),
+        )
+        with pytest.raises(asyncio.CancelledError):
+            await restore._write_batches(write, list(range(201)))
+    assert committed == set(range(100))
+    await restore._write_batches(write, list(range(201)))
+    assert committed == set(range(201))
 
 
 def test_account_restore_rejects_account_admin():
