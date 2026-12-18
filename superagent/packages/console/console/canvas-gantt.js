@@ -542,7 +542,8 @@ export function buildGanttModel(model, {
         const laneIdx = laneIndexByTask.get(rep.taskId);
         if (laneIdx == null) continue;
         const lane = lanes[laneIdx];
-        const targetRound = lane.rounds.find((r) => r.round === rep.round) || lane.rounds.at(-1);
+        // A filtered-out round must not borrow another round's return line.
+        const targetRound = lane.rounds.find((r) => r.round === rep.round);
         if (!targetRound) continue;
         const dedupKey = `${rep.taskId}:${targetRound.round}`;
         if (seenRet.has(dedupKey)) continue;

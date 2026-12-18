@@ -543,6 +543,44 @@ test('buildGanttModel computes per-round spans, wait gaps, derivation/return lin
   assert.deepEqual(last1h.lanes.map((l) => l.taskId), ['t3']);
 });
 
+test('buildGanttModel does not attach delayed returns to a different visible round', () => {
+  const at = (minutes) => baseAt + minutes * 60_000;
+  const taskId = 't1';
+  const roundSpans = [1, 2].map((round) => ({
+    round, originSeq: round, openedAt: at(round === 1 ? 0 : 140),
+    endedAt: at(round === 1 ? 5 : 145), outcome: 'done',
+  }));
+  const rows = roundSpans.flatMap(({ round, openedAt }) => [
+    {
+      source: 'connector_events', seq: round, senderId: 'u1', sender: 'User', at: openedAt,
+      workers: [taskId],
+      workerLinks: [{ id: taskId, relation: round === 1 ? 'create' : 'reopen', round, role: 'owner', handedBack: false }],
+      content: { text: `Start round ${round}` },
+    },
+    {
+      source: 'outbox', id: 100 + round, inboundSeq: round, status: 'SENT', at: at(round === 1 ? 130 : 145),
+      reportTasks: [{ id: taskId, round, state: 'done' }],
+      content: { text: `Return from round ${round}` },
+    },
+  ]).sort((a, b) => a.at - b.at);
+  const tasks = {
+    [taskId]: { id: taskId, title: 'Two rounds', status: 'done', rounds: 2, createdAt: at(0), endedAt: at(145), roundSpans },
+  };
+  const model = buildSessionCanvasModel(rows, tasks, { person, isBot, dayOf });
+  const nowMs = at(146);
+  const all = buildGanttModel(model, { nowMs, rangeMode: 'all' });
+  const links = (gantt) => gantt.returnLinks.map(({ markerId, round }) => [
+    gantt.routerMarkers.find((marker) => marker.id === markerId)?.preview,
+    round,
+  ]);
+  assert.deepEqual(links(all), [['Return from round 1', 1], ['Return from round 2', 2]]);
+
+  const recent = buildGanttModel(model, { nowMs, rangeMode: '1h' });
+  assert.deepEqual(recent.lanes[0].rounds.map(({ round }) => round), [2]);
+  assert.ok(recent.routerMarkers.some(({ preview }) => preview === 'Return from round 1'));
+  assert.deepEqual(links(recent), [['Return from round 2', 2]]);
+});
+
 test('buildCausalCanvasModel separates user spine (Col 0), AI decisions/Workers (Col 1), and Worker returns (Col 2)', () => {
   const rows = [
     // 1. Direct reply row
