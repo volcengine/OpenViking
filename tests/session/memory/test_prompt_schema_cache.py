@@ -3,6 +3,7 @@
 """Contract tests for cross-request prompt-schema artifact caching."""
 
 import json
+import statistics
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -15,8 +16,10 @@ from pydantic import Field, create_model
 from openviking.session.memory import extract_loop as extract_loop_module
 from openviking.session.memory.dataclass import MemoryField, MemoryTypeSchema
 from openviking.session.memory.extract_loop import ExtractLoop
+from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
 from openviking.session.memory.merge_op import FieldType, MergeOp
 from openviking.session.memory.page_id_map import PageIdMap
+from openviking.system_assets import builtin_memory_templates_dir
 
 
 class _StopAfterPromptSchema(Exception):
@@ -49,6 +52,18 @@ class _PromptSchemaProvider:
 
     async def prefetch(self):
         raise _StopAfterPromptSchema
+
+
+class _SchemaListProvider(_PromptSchemaProvider):
+    """Provider that serves a full schema set through the real ExtractLoop flow."""
+
+    def __init__(self, schemas, language="zh-CN"):
+        super().__init__(schemas[0], language)
+        self.schemas = list(schemas)
+
+    def get_memory_schemas(self, ctx):
+        del ctx
+        return list(self.schemas)
 
 
 class _ExtendingPromptSchemaProvider(_PromptSchemaProvider):
@@ -86,6 +101,12 @@ def _schema():
         directory="test://dir",
         peer_enabled=True,
     )
+
+
+def _builtin_user_schemas():
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.load_from_directory(str(builtin_memory_templates_dir()))
+    return [schema for schema in registry.list_all() if getattr(schema, "stage", "user") == "user"]
 
 
 def _config(*, link_enabled=False, output_format="python"):
@@ -322,3 +343,74 @@ class TestPromptSchemaCache:
         assert len({id(item[0]) for item in artifacts}) == 1
         assert len({id(item[1]) for item in artifacts}) == 1
         assert call_count == 2  # explicit build + create_structured_operations_model()
+
+    @pytest.mark.asyncio
+    async def test_end_to_end_extract_loop_cache_reduces_pre_llm_elapsed_time(self, monkeypatch):
+        """Real ExtractLoop.run() + builtin user schemas: cold vs warm cache."""
+        schemas = _builtin_user_schemas()
+        assert len(schemas) == 5
+        config = _config(link_enabled=False, output_format="python")
+        monkeypatch.setattr(extract_loop_module, "get_openviking_config", lambda: config)
+        monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda: config)
+        runs = 10
+
+        def new_loop():
+            return ExtractLoop(
+                vlm=SimpleNamespace(model="test-model", max_tokens=None),
+                viking_fs=object(),
+                ctx=object(),
+                context_provider=_SchemaListProvider(schemas),
+                isolation_handler=SimpleNamespace(get_read_scope=lambda: _scope()),
+            )
+
+        async def run_until_prefetch(loop):
+            with pytest.raises(_StopAfterPromptSchema):
+                await loop.run()
+
+        # Warm interpreter/Pydantic imports once so cold runs measure schema compilation.
+        extract_loop_module._PROMPT_SCHEMA_CACHE.clear()
+        await run_until_prefetch(new_loop())
+
+        cold_loops = []
+        cold_times = []
+        for _ in range(runs):
+            extract_loop_module._PROMPT_SCHEMA_CACHE.clear()
+            loop = new_loop()
+            start = time.perf_counter()
+            await run_until_prefetch(loop)
+            cold_times.append(time.perf_counter() - start)
+            cold_loops.append(loop)
+
+        # The last cold run leaves the cache populated for the same schema set.
+        warm_loops = []
+        warm_times = []
+        for _ in range(runs):
+            loop = new_loop()
+            start = time.perf_counter()
+            await run_until_prefetch(loop)
+            warm_times.append(time.perf_counter() - start)
+            warm_loops.append(loop)
+
+        cold_total = sum(cold_times)
+        warm_total = sum(warm_times)
+        cold_median = statistics.median(cold_times)
+        warm_median = statistics.median(warm_times)
+        saved = cold_total - warm_total
+        reduction = saved / cold_total if cold_total else 0.0
+        speedup = cold_total / warm_total if warm_total else float("inf")
+        print(
+            "\n[perf] prompt_schema_cache end-to-end ExtractLoop.run() "
+            f"(schemas={len(schemas)}, runs={runs}): "
+            f"cold={cold_total * 1000:.1f} ms "
+            f"(median {cold_median * 1000:.1f} ms/run), "
+            f"warm={warm_total * 1000:.1f} ms "
+            f"(median {warm_median * 1000:.1f} ms/run), "
+            f"saved={saved * 1000:.1f} ms ({reduction:.1%}), "
+            f"speedup={speedup:.2f}x"
+        )
+
+        assert len({id(loop.schema_model_generator) for loop in cold_loops}) == runs
+        assert len({id(loop.schema_model_generator) for loop in warm_loops}) == 1
+        assert len({id(loop._output_protocol) for loop in warm_loops}) == runs
+        assert len(extract_loop_module._PROMPT_SCHEMA_CACHE) == 1
+        assert warm_median < cold_median * 0.75
