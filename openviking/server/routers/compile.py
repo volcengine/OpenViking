@@ -16,12 +16,12 @@ from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.server.models import Response
-from openviking.service.compile_service import (
+from openviking.service.compile.service import (
     CompileConfigUpdate,
     CompileCreateRequest,
     CompileRequest,
 )
-from openviking.service.compile_targets import CompileName
+from openviking.service.compile.targets import CompileName
 from openviking_cli.exceptions import InvalidArgumentError
 
 router = APIRouter(prefix="/api/v1", tags=["compile"])
@@ -157,8 +157,8 @@ async def get_submission(
     key: str = Path(..., min_length=16, max_length=128, pattern=r"^[A-Za-z0-9:._-]+$"),
     ctx: RequestContext = Depends(get_request_context),
 ):
-    from openviking.service.external_task_service import submission_task_id
-    from openviking.service.task_tracker import get_task_tracker
+    from openviking.service.external_task.service import submission_task_id
+    from openviking.service.task.tracker import get_task_tracker
     from openviking_cli.exceptions import NotFoundError
 
     task_id = submission_task_id(ctx, "compile", "cmp_", key)

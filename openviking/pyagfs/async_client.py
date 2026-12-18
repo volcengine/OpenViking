@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from threading import Lock
 from typing import Any, BinaryIO, Dict, List, Union
 
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.errors import InvalidPathLockRequestError
 
 from .leader import LeaderCandidate, leader_candidate

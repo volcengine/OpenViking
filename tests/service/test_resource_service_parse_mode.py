@@ -9,11 +9,13 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from openviking.parse.accessors.base import LocalResource, SourceType
+from openviking.parse.mode import ParseMode
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_types import WatchRunResult
 from openviking.server.identity import RequestContext, Role
-from openviking.service import resource_service as resource_service_module
-from openviking.service.resource_service import ResourceService
+from openviking.service.resource import service as resource_service_module
+from openviking.service.resource.service import ResourceService
+from openviking.storage.queuefs import QueueManager
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
@@ -232,6 +234,20 @@ async def test_rejects_invalid_parse_mode(service: ResourceService, ctx: Request
             to="viking://resources/test",
             args={"parse_mode": "unsupported"},
         )
+    with pytest.raises(InvalidArgumentError, match="site"):
+        await service.add_resource(
+            path="https://example.com/report.zip",
+            ctx=ctx,
+            args={"parse_mode": "none", "site": True},
+        )
+    with pytest.raises(InvalidArgumentError, match="Connector"):
+        await service.add_resource(
+            path="https://example.com/report.zip",
+            ctx=ctx,
+            add_type="dingtalk",
+            args={"parse_mode": "none"},
+        )
+    service._enqueue_add_resource_job.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -338,8 +354,33 @@ async def test_no_split_bypasses_understanding_shortcut(
         args={"parse_mode": "no_split"},
         allow_local_path_resolution=False,
     )
-
     assert result["root_uri"] == "viking://resources/manual"
+
+    manage_watch = AsyncMock(return_value=SimpleNamespace(task_id="artifact-watch"))
+    monkeypatch.setattr(service, "_manage_watch_if_needed", manage_watch)
+    none_result = await service.add_resource(
+        path="https://example.com/report.docx.zip",
+        ctx=ctx,
+        to="viking://resources/report",
+        watch_interval=30,
+        args={"parse_mode": "none", "resource_name": "renamed.v1"},
+        allow_local_path_resolution=False,
+    )
+    assert none_result["watch_id"] == "artifact-watch"
+    assert (
+        service._enqueue_add_resource_job.await_args.kwargs["queue_name"]
+        == QueueManager.ADD_RESOURCE
+    )
+    msg = AddResourceMsg.from_dict(service._enqueue_add_resource_job.await_args.args[0].to_dict())
+    assert (msg.parse_mode, msg.understanding_file_id, msg.understanding_response_id) == (
+        ParseMode.NONE.value,
+        None,
+        None,
+    )
+    assert manage_watch.await_args.kwargs["processor_kwargs"]["parse_mode"] == ParseMode.NONE.value
+    info = service._plan_source_job_target.await_args.kwargs["source_info"]
+    assert (info.source_format, info.source_name) == ("docx", "renamed.v1.docx")
+
     direct_probe.assert_not_called()
     api_probe.assert_not_called()
 

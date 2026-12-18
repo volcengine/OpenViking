@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from vikingbot.agent.tools.base import ToolContext
 from vikingbot.agent.tools.compile import CompileChildTool
 from vikingbot.agent.tools.filesystem import WriteFileTool
+from vikingbot.agent.tools.shell import ExecTool
 from vikingbot.bus.queue import MessageBus
 from vikingbot.compile import pipeline as compile_pipeline
 from vikingbot.compile import simple
@@ -27,7 +28,7 @@ from vikingbot.compile.ops import finalize
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.pipeline import Pipeline
-from vikingbot.compile.pipeline_io import PipelineResume
+from vikingbot.compile.pipeline_agent import worker_tools
 from vikingbot.compile.plan import Contract, PlanProposal, Routing, Transform, parse_plan
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.results import Document, Group, RouteResponse
@@ -71,8 +72,19 @@ class Provider(LLMProvider):
         raise AssertionError("A test response must be configured")
 
 
+SKILL_MD = (
+    "---\nname: wiki\ndescription: Compile fixture Skill\n---\n"
+    "Write Markdown with original source citations.\n"
+)
+
+
+def skill_file(path, content):
+    uri = f"viking://agent/skills/wiki/{path}"
+    return {"path": path, "uri": uri, "size": len(content), "sha256": content_hash(content)}
+
+
 @pytest.fixture
-async def pipeline(tmp_path):
+async def pipeline(tmp_path, monkeypatch):
     config = Config()
     key = SessionKey(type="cli", channel_id="test", chat_id="markdown")
     sandbox = DirectBackend(config.sandbox, key, tmp_path)
@@ -84,7 +96,17 @@ async def pipeline(tmp_path):
         read_raw=AsyncMock(return_value="source fact"),
         download_bytes=AsyncMock(side_effect=NotFoundError("file")),
         batch_write=AsyncMock(return_value={"created": ["viking://resources/wiki/topic.md"]}),
+        get_skill=AsyncMock(
+            return_value={
+                "root_uri": "viking://agent/skills/wiki",
+                "content": SKILL_MD,
+                "revision": "test",
+                "content_sha256": content_hash(SKILL_MD),
+                "files": [skill_file("SKILL.md", SKILL_MD.encode())],
+            }
+        ),
     )
+    monkeypatch.setattr(VikingClient, "create", AsyncMock(return_value=client))
     manager = SimpleNamespace(
         get_sandbox=AsyncMock(return_value=sandbox), to_workspace_id=lambda key: "test"
     )
@@ -111,11 +133,12 @@ async def pipeline(tmp_path):
             skill="viking://agent/skills/wiki",
             instruction="Compile facts.",
         ),
-        skill="Write Markdown with original source citations.",
+        skill=SKILL_MD,
         usage={},
     )
     pipeline.contract = contract()
     pipeline.timestamp = "2026-11-14T00:00:00Z"
+    pipeline.skill_dir = ".remote-skill/test/wiki"
     yield pipeline
     await sandbox.stop()
 
@@ -207,27 +230,6 @@ async def test_complex_followup_replans_after_target_changes(pipeline, monkeypat
     first = pipeline.loop.provider.chat.await_args_list[0].kwargs["messages"]
     assert first[0]["content"].startswith("Choose")
     assert "previous_task_handoff" not in json.loads(first[1]["content"])
-
-
-async def test_complex_resume_checks_skill_changes_between_snapshots(pipeline):
-    request, loop, client = pipeline.request, pipeline.loop, pipeline.client
-    previous = pipeline.session_key.model_copy(update={"chat_id": "cmp_previous"})
-    snapshot = {"uri": request.skill, "snapshot_id": "2"}
-    request.changes = {"head": "current", "skill_snapshot": snapshot}
-    prior = request.model_dump(by_alias=True, exclude_none=True)
-    prior["changes"] = {"head": "previous", "skill_snapshot": {**snapshot, "snapshot_id": "1"}}
-    await loop.record(previous, json.dumps(prior), role="user")
-    plan = PlanProposal(contract=contract(), plan=MAP_ONLY)
-    await loop.record(previous, plan.model_dump_json(), stage="plan", kind="decision")
-    await loop.record(pipeline.session_key, request.model_dump_json(by_alias=True), role="user")
-    request.conversation_id = previous.chat_id
-    client.diff_paths = AsyncMock(return_value={"changes": []})
-
-    args = (loop, request, pipeline.session_key.chat_id, pipeline.skill, client)
-    assert await PipelineResume.from_session(*args) is not None
-    client.diff_paths.assert_awaited_once_with([request.skill], base="1", head="2", limit=1)
-    client.diff_paths.return_value = {"changes": [{"uri": f"{request.skill}/references/style.md"}]}
-    assert await PipelineResume.from_session(*args) is None
 
 
 @pytest.mark.parametrize("ending", ["success", "budget", "truncated"])
@@ -605,6 +607,14 @@ async def test_unread_skill_file_skips_the_whole_package(pipeline):
     assert task.result.created == task.result.updated == task.result.unchanged == []
     assert task.result.page_count == 0
     pipeline.client.stat.assert_not_awaited()
+
+
+async def test_a_skill_package_target_is_never_given_a_pipeline_written_root_index(pipeline):
+    pipeline.skill_target = True
+    pipeline.contract = pipeline.contract.model_copy(update={"root_index": True})
+    index = Document("index.md", "index.md")
+    assert not pipeline.writes_root_index
+    assert pipeline.without_root_index([index]) == [index]
 
 
 async def test_complex_publish_preserves_receipts_across_conflict_retries(pipeline):
@@ -1189,9 +1199,8 @@ async def test_simple_task_with_packaged_script(
     loop = pipeline.loop
     loop.config.sandbox.backends.direct.allow_compile_exec = exec_enabled
     service.limits = CompileLimits(simple_agent_iterations=7)
-    snapshot = {"uri": request.skill, "snapshot_id": "1" * 40}
     changes = {"base": None, "head": None, "full_dirs": request.from_, "diff_dirs": []}
-    changes.update(execution={"mode": "full"}, skill_snapshot=snapshot)
+    changes.update(execution={"mode": "full"})
     request.args = {"loop_turn": turns, "changes": changes}
     run = AsyncMock(wraps=simple.run)
     monkeypatch.setattr(simple, "run", run)
@@ -1240,11 +1249,6 @@ async def test_simple_task_with_packaged_script(
     task = await run_conversation_task(service, request)
 
     assert run.await_args.args[0].max_iterations == expected
-    assert task.sanitized_request.changes["skill_snapshot"] == snapshot
-    assert all(
-        "skill_snapshot" not in (call.kwargs["connection"] or {})
-        for call in VikingClient.create.await_args_list
-    )
     first_turn = loop.provider.chat.await_args_list[0].kwargs
     assert "Compile fixture V2" in first_turn["messages"][1]["content"]
     tools = first_turn["tools"]
@@ -1379,3 +1383,31 @@ async def test_complex_resume_across_map_and_reduce_failures(
     assert result.created == [b] and result.unchanged == [a]
     assert calls == [("map", "b.md"), "route", ("reduce", "b.md")]
     assert targets[b].endswith(b"Updated source fact")
+
+
+@pytest.mark.asyncio
+async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
+    pipeline.loop.config.sandbox.backends.direct.allow_compile_exec = True
+    if pipeline.loop.tools.get("exec") is None:
+        pipeline.loop.tools.register(ExecTool())
+    script = b"print('page')\n"
+    pipeline.client.get_skill.return_value["files"].append(
+        skill_file("scripts/write_wiki.py", script)
+    )
+    pipeline.client.download_bytes = AsyncMock(
+        side_effect=lambda uri: SKILL_MD.encode() if uri.endswith("SKILL.md") else script
+    )
+
+    await pipeline.prepare_skill()
+    await pipeline.prepare_skill()  # a second call reuses the task's Skill
+    first, reader = await worker_tools(pipeline, "out", {}, {})
+
+    # One activation, one confirmation and one download for the whole task, not per worker.
+    assert pipeline.client.get_skill.await_count == 2
+    assert pipeline.client.download_bytes.await_count == 1
+    assert not first.has("exec") and reader is not None
+    assert (
+        await pipeline.files.sandbox.read_file_bytes(f"{pipeline.skill_dir}/scripts/write_wiki.py")
+        == script
+    )
+    await pipeline.close()

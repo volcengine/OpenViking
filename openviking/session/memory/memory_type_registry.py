@@ -199,7 +199,7 @@ class MemoryTypeRegistry:
             )
             return 0
 
-        for yaml_file in dir_path_obj.glob("*.yaml"):
+        for yaml_file in sorted(dir_path_obj.glob("*.yaml")):
             try:
                 self.load_from_yaml(str(yaml_file), replace=replace)
                 count += 1
@@ -212,7 +212,7 @@ class MemoryTypeRegistry:
                     extra={"error_type": type(e).__name__},
                 )
 
-        for yaml_file in dir_path_obj.glob("*.yml"):
+        for yaml_file in sorted(dir_path_obj.glob("*.yml")):
             try:
                 self.load_from_yaml(str(yaml_file), replace=replace)
                 count += 1

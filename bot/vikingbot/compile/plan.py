@@ -36,6 +36,9 @@ Shuffle may add against=target when the target has content and relevant existing
 files must be integrated. Similarity requests joint processing, not mandatory merging.
 Map and Reduce always use file tools and produce Markdown.
 Define reduce and routing only when used. Stage instructions supplement the Skill.
+Set contract.root_index true only when the Skill requires one root index page, such as
+`index.md`, that lists every output page. The pipeline writes that page after the last
+stage, so no stage instruction asks a worker to write it.
 """
 
 
@@ -73,6 +76,13 @@ class Contract(PlanModel):
     reduce: Transform | None = None
     routing: Routing | None = None
     output_format: Literal["wiki", "files"] = "files"
+    root_index: bool = Field(
+        default=False,
+        description=(
+            "True only when the Skill requires one root index page, such as index.md, "
+            "that lists every output page. The pipeline writes that page after the last stage."
+        ),
+    )
 
 
 class PlanProposal(PlanModel):

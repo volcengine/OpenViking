@@ -17,7 +17,7 @@ from openviking.server.routers.content import (
     BatchWriteRequest,
     batch_write,
 )
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.task.tracker import get_task_tracker
 from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
@@ -334,20 +334,14 @@ async def test_overview_missing_uri_returns_not_found(client):
     assert body["error"]["code"] == "NOT_FOUND"
 
 
-async def test_directory_index_preserves_summaries_and_tags(client, service):
-    """Directory indexing preserves content; Compile tags belong only to the target root."""
+async def test_compile_target_preserves_summaries_and_tags(service):
+    """Compile preserves existing content and tags only the target root."""
     from openviking.storage.expr import PathScope
 
     ctx = RequestContext(user=service.user, role=Role.ROOT)
     uri = "viking://resources/compile"
+    await service.fs.mkdir(uri, ctx=ctx, description="Compile output")
     await service.viking_fs.mkdir(f"{uri}/child", ctx=ctx)
-    seeded = await client.post(
-        "/api/v1/content/ensure_directory_index",
-        json={"uri": uri, "fallback_abstract": "Compile output"},
-    )
-    assert seeded.status_code == 200, seeded.text
-    assert seeded.json()["result"]["created_abstract"] is True
-    assert seeded.json()["result"]["indexed_levels"] == [0]
     await service.fs.write(f"{uri}/child/note.md", "Content", ctx=ctx, wait=True)
     await service.resources.wait_processed()
     original = await service.viking_fs.read_file(f"{uri}/.abstract.md", ctx=ctx)
@@ -356,12 +350,6 @@ async def test_directory_index_preserves_summaries_and_tags(client, service):
     await get_task_tracker().wait(
         tagging["task_id"], account_id=ctx.account_id, user_id=ctx.user.user_id, timeout=30
     )
-    repeated = await client.post(
-        "/api/v1/content/ensure_directory_index",
-        json={"uri": uri, "fallback_abstract": "Do not replace stored summaries"},
-    )
-    assert repeated.status_code == 200, repeated.text
-    assert repeated.json()["result"]["created_abstract"] is False
     assert await service.viking_fs.read_file(f"{uri}/.abstract.md", ctx=ctx) == original
     assert await service.fs.read(f"{uri}/child/note.md", ctx) == "Content"
     records = await service.vikingdb_manager.filter(

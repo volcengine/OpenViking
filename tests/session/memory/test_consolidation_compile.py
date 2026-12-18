@@ -9,16 +9,16 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.compile_service import MEMORY_COMPILE_SKILL, CompileRequest
-from openviking.service.memory_compile import (
+from openviking.service.compile.memory import (
     MemoryCompileRunner,
     _discover_memory_types,
     _memory_type_from_target,
     _peer_id_from_memory_uri,
 )
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskStatus, TaskTracker
-from openviking.service.task_work_index import get_task_context
+from openviking.service.compile.service import MEMORY_COMPILE_SKILL, CompileRequest
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskStatus, TaskTracker
+from openviking.service.task.work_index import get_task_context
 from openviking.session.memory.consolidation_context_provider import (
     ConsolidationExtractContextProvider,
     build_consolidation_isolation_handler,
@@ -168,8 +168,8 @@ async def test_root_compile_creates_one_task_and_one_loop(monkeypatch, language_
     language_config.output_language_override = "en"
     vlm = SimpleNamespace(model="test", get_completion_async=AsyncMock(return_value="sdk.commit()"))
     language_config.vlm = SimpleNamespace(get_vlm_instance=lambda: vlm)
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.memory_compile.get_task_tracker", lambda: tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.compile.memory.get_task_tracker", lambda: tracker)
     uris = [
         f"{target}/entities/person/alice.md",
         f"{target}/preferences/alice/food.md",
@@ -206,9 +206,9 @@ async def test_root_compile_creates_one_task_and_one_loop(monkeypatch, language_
         finalize_compile_directories=AsyncMock(),
     )
     apply = AsyncMock(return_value=MemoryUpdateResult())
-    monkeypatch.setattr("openviking.service.memory_compile.MemoryUpdater.apply_operations", apply)
+    monkeypatch.setattr("openviking.service.compile.memory.MemoryUpdater.apply_operations", apply)
     acquire = AsyncMock(return_value=None)
-    monkeypatch.setattr("openviking.service.memory_compile.acquire_memory_operation_lease", acquire)
+    monkeypatch.setattr("openviking.service.compile.memory.acquire_memory_operation_lease", acquire)
     runner = MemoryCompileRunner(service)
 
     accepted = await runner.create(target=target, instruction="整理全部已有记忆", ctx=_ctx())
@@ -248,7 +248,7 @@ async def test_root_compile_with_no_registered_memories_is_noop(monkeypatch, lan
     get_vlm = Mock(side_effect=AssertionError("empty root must not call the model"))
     language_config.vlm = SimpleNamespace(get_vlm_instance=get_vlm)
     loop = AsyncMock()
-    monkeypatch.setattr("openviking.service.memory_compile.ExtractLoop.run", loop)
+    monkeypatch.setattr("openviking.service.compile.memory.ExtractLoop.run", loop)
     runner = MemoryCompileRunner(SimpleNamespace(_ensure_initialized=lambda: fs))
     result = await runner._consolidate(
         target="viking://user/u1/memories",
@@ -286,7 +286,7 @@ async def test_root_compile_updates_two_types_through_real_loop_and_updater(
                 ],
             )
         )
-    monkeypatch.setattr("openviking.service.memory_compile.get_default_registry", lambda: registry)
+    monkeypatch.setattr("openviking.service.compile.memory.get_default_registry", lambda: registry)
     language_config.output_language_override = "en"
     uris = [f"{root}/{name}/alice.md" for name in ("entities", "preferences")]
     files = {
@@ -358,7 +358,7 @@ async def test_root_compile_updates_two_types_through_real_loop_and_updater(
         AsyncMock(),
     )
     monkeypatch.setattr(
-        "openviking.service.memory_compile.acquire_memory_operation_lease",
+        "openviking.service.compile.memory.acquire_memory_operation_lease",
         AsyncMock(return_value=None),
     )
     runner = MemoryCompileRunner(SimpleNamespace(_ensure_initialized=lambda: fs))
@@ -490,13 +490,13 @@ def language_config(monkeypatch):
         registry=registry,
     )
     for module in (
-        "openviking.service.memory_compile",
+        "openviking.service.compile.memory",
         "openviking.session.memory.session_extract_context_provider",
         "openviking.session.memory.extract_loop",
         "openviking.session.memory.utils.language",
     ):
         monkeypatch.setattr(f"{module}.get_openviking_config", lambda: config)
-    monkeypatch.setattr("openviking.service.memory_compile.get_default_registry", lambda: registry)
+    monkeypatch.setattr("openviking.service.compile.memory.get_default_registry", lambda: registry)
 
     async def _passthrough_registry(_fs, _account, base):
         return base
@@ -535,10 +535,10 @@ async def test_compile_resolves_language_before_prompt_and_schema(
     schema.fields[-1].description = "Field language: {{ language }}."
     monkeypatch.setattr(registry, "get", lambda name: schema)
     apply = AsyncMock(return_value=MemoryUpdateResult())
-    monkeypatch.setattr("openviking.service.memory_compile.MemoryUpdater.apply_operations", apply)
+    monkeypatch.setattr("openviking.service.compile.memory.MemoryUpdater.apply_operations", apply)
     acquire_lease = AsyncMock(return_value=None)
     monkeypatch.setattr(
-        "openviking.service.memory_compile.acquire_memory_operation_lease",
+        "openviking.service.compile.memory.acquire_memory_operation_lease",
         acquire_lease,
     )
     from openviking.config.binding import manager_over_source
@@ -607,20 +607,20 @@ async def test_compile_prefers_account_registry(monkeypatch, language_config):
         captured["provider_registry"] = self.context_provider._get_registry()
         return AsyncMock(return_value=(None, []))()
 
-    monkeypatch.setattr("openviking.service.memory_compile.ExtractLoop.run", capture_run)
+    monkeypatch.setattr("openviking.service.compile.memory.ExtractLoop.run", capture_run)
     original_updater_init = MemoryUpdater.__init__
 
     def capture_updater(self, *args, **kwargs):
         captured["updater_registry"] = kwargs.get("registry") or (args[0] if args else None)
         original_updater_init(self, *args, **kwargs)
 
-    monkeypatch.setattr("openviking.service.memory_compile.MemoryUpdater.__init__", capture_updater)
+    monkeypatch.setattr("openviking.service.compile.memory.MemoryUpdater.__init__", capture_updater)
     viking_fs = SimpleNamespace(
         glob=AsyncMock(return_value={"matches": []}),
         _async_agfs=SimpleNamespace(pathlock_release=AsyncMock()),
     )
     monkeypatch.setattr(
-        "openviking.service.memory_compile.acquire_memory_operation_lease",
+        "openviking.service.compile.memory.acquire_memory_operation_lease",
         AsyncMock(return_value=None),
     )
 
@@ -674,18 +674,18 @@ async def test_compile_reports_uri_migration_as_add_and_delete(monkeypatch, lang
         errors=[],
     )
     monkeypatch.setattr(
-        "openviking.service.memory_compile.ExtractLoop.run",
+        "openviking.service.compile.memory.ExtractLoop.run",
         AsyncMock(return_value=(operations, [])),
     )
     apply_result = MemoryUpdateResult()
     apply_result.add_written(target_uri)
     apply_result.add_deleted(source_uri)
     monkeypatch.setattr(
-        "openviking.service.memory_compile.MemoryUpdater.apply_operations",
+        "openviking.service.compile.memory.MemoryUpdater.apply_operations",
         AsyncMock(return_value=apply_result),
     )
     monkeypatch.setattr(
-        "openviking.service.memory_compile.acquire_memory_operation_lease",
+        "openviking.service.compile.memory.acquire_memory_operation_lease",
         AsyncMock(return_value=None),
     )
     runner = MemoryCompileRunner(SimpleNamespace(_ensure_initialized=lambda: viking_fs))
@@ -762,23 +762,23 @@ async def test_compile_task_apply_outcomes(
     language_config.output_language_override = "en"
     language_config.vlm = SimpleNamespace(get_vlm_instance=lambda: SimpleNamespace(model="test"))
     ctx = _ctx()
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     task = await tracker.create("compile", account_id=ctx.account_id, user_id=ctx.user.user_id)
-    monkeypatch.setattr("openviking.service.memory_compile.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.compile.memory.get_task_tracker", lambda: tracker)
     monkeypatch.setattr(
-        "openviking.service.memory_compile.tracer.get_trace_id", lambda: "test-trace"
+        "openviking.service.compile.memory.tracer.get_trace_id", lambda: "test-trace"
     )
-    from openviking.service import memory_compile as log_module
+    from openviking.service.compile import memory as log_module
 
     log_module.logger.addHandler(caplog.handler)
     request.addfinalizer(lambda: log_module.logger.removeHandler(caplog.handler))
-    caplog.set_level("INFO", logger="openviking.service.memory_compile")
+    caplog.set_level("INFO", logger="openviking.service.compile.memory")
     directory = "viking://user/u1/memories/entities"
     uri = f"{directory}/person/alice.md"
     operations = ResolvedOperations(upsert_operations=[], delete_file_contents=[], errors=[])
     extract = AsyncMock(return_value=(operations if has_operations else None, []))
     monkeypatch.setattr(
-        "openviking.service.memory_compile.ExtractLoop.run",
+        "openviking.service.compile.memory.ExtractLoop.run",
         extract,
     )
     lease = {"lease_ref": "test-lease"}
@@ -792,7 +792,7 @@ async def test_compile_task_apply_outcomes(
         _async_agfs=SimpleNamespace(pathlock_release=AsyncMock()), commit=commit
     )
     monkeypatch.setattr(
-        "openviking.service.memory_compile.acquire_memory_operation_lease",
+        "openviking.service.compile.memory.acquire_memory_operation_lease",
         AsyncMock(return_value=lease),
     )
     apply_result = MemoryUpdateResult()
@@ -801,7 +801,7 @@ async def test_compile_task_apply_outcomes(
     if has_error:
         apply_result.add_error(f"{directory}/person/bob.md", RuntimeError("write failed"))
     apply = AsyncMock(return_value=apply_result)
-    monkeypatch.setattr("openviking.service.memory_compile.MemoryUpdater.apply_operations", apply)
+    monkeypatch.setattr("openviking.service.compile.memory.MemoryUpdater.apply_operations", apply)
     finalize = AsyncMock()
     calls = Mock()
     calls.attach_mock(commit, "snapshot")
@@ -883,7 +883,7 @@ async def test_compile_task_apply_outcomes(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("memory_type", [None, "entities"])
 async def test_cancel_running_compile_interrupts_before_memory_write(monkeypatch, memory_type):
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     ctx = _ctx()
     task = await tracker.create(
         "compile",
@@ -891,7 +891,7 @@ async def test_cancel_running_compile_interrupts_before_memory_write(monkeypatch
         user_id=ctx.user.user_id,
         task_id="cmp_cancel",
     )
-    monkeypatch.setattr("openviking.service.memory_compile.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.compile.memory.get_task_tracker", lambda: tracker)
     model_started = asyncio.Event()
     memory_write = AsyncMock()
     runner = MemoryCompileRunner(SimpleNamespace())

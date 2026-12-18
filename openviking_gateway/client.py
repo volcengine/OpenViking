@@ -51,7 +51,7 @@ class CallContext:
     """What OpenViking calls made while serving one gateway request carry."""
 
     request_id: str = ""
-    # The OpenViking account whose breaker circuit the calls consult and feed.
+    # The gateway account (tenant) whose breaker circuit the calls consult and feed.
     circuit: str | None = None
     # ``time.monotonic()`` by which the request's OpenViking calls must have answered.
     deadline: float | None = None
@@ -97,12 +97,13 @@ class VikingError(Exception):
 
 
 def unanswered(error):
-    """Whether a failed call says OpenViking is not answering, rather than refusing."""
+    """Whether a failed call says OpenViking is not answering, rather than refusing.
+
+    A 429 is an answer: a rate limit on one backend or key, not an outage.
+    """
     if error.reason in ("openviking_unavailable", "openviking_timeout"):
         return True
-    return error.reason.startswith("openviking_http_") and (
-        error.status >= 500 or error.status == 429
-    )
+    return error.reason.startswith("openviking_http_") and error.status >= 500
 
 
 class Breaker:

@@ -8,12 +8,13 @@ import hashlib
 import json
 import struct
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from openviking.core.namespace import context_type_for_uri, owner_fields_for_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.server.identity import RequestContext
 from openviking.server.skill_history import is_skill_history_uri
+from openviking.storage.acl import ACL_CONTEXT_FIELDS
 from openviking.storage.expr import Eq
 from openviking.storage.ovpack.format import (
     OVPACK_DENSE_PATH,
@@ -73,18 +74,26 @@ async def call_vector_filter(
     ctx: RequestContext,
     *,
     include_vectors: bool = False,
+    include_acl: bool = False,
 ) -> list[dict[str, Any]]:
     if not vector_store or not hasattr(vector_store, "filter"):
+        if include_acl:
+            raise RuntimeError("ACL backup requires an index store with filter support")
         return []
 
+    output_fields = list(EXPORT_VECTOR_FIELDS if include_vectors else PORTABLE_VECTOR_SCALAR_FIELDS)
+    if include_acl:
+        output_fields.extend(sorted(ACL_CONTEXT_FIELDS))
     kwargs = {
         "filter": Eq("uri", uri),
         "limit": 10,
-        "output_fields": EXPORT_VECTOR_FIELDS if include_vectors else PORTABLE_VECTOR_SCALAR_FIELDS,
+        "output_fields": output_fields,
     }
     try:
         return await vector_store.filter(**kwargs, ctx=ctx)
     except TypeError:
+        if include_acl:
+            raise
         try:
             return await vector_store.filter(**kwargs)
         except Exception as exc:
@@ -94,6 +103,8 @@ async def call_vector_filter(
                 type(exc).__name__,
             )
     except Exception as exc:
+        if include_acl:
+            raise
         logger.info(
             "Failed to export vector scalars for %s: %s",
             safe_uri_for_log(str(uri)),
@@ -126,10 +137,15 @@ async def index_records_for_uri(
     ctx: RequestContext,
     *,
     include_vectors: bool = False,
+    on_records: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None,
 ) -> list[dict[str, Any]]:
     if is_skill_history_uri(uri):
         return []
-    records = await call_vector_filter(vector_store, uri, ctx, include_vectors=include_vectors)
+    records = await call_vector_filter(
+        vector_store, uri, ctx, include_vectors=include_vectors, include_acl=on_records is not None
+    )
+    if on_records is not None:
+        await on_records(records)
     records_by_level = {record_level(record): record for record in records}
     texts = await directory_vector_texts(viking_fs, uri, ctx) if is_dir else {}
 

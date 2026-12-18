@@ -8,10 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from openviking_cli.utils.config.ovcli_config import load_ovcli_config as load_cli_config
+from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
+from openviking_cli.utils.config.ovcli_config import OVCLIConfig, load_ovcli_config as load_cli_config
+from openviking_gateway.config import StandaloneGatewayConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = REPO_ROOT / "examples" / "ovcli.conf.example"
+SCHEMAS_DIR = REPO_ROOT / "docs" / "images" / "schemas"
 
 sys.path.insert(0, str(REPO_ROOT / "sdk" / "python"))
 from openviking_sdk.config import load_ovcli_config as load_sdk_config  # noqa: E402
@@ -19,9 +22,28 @@ from openviking_sdk.config import load_ovcli_config as load_sdk_config  # noqa: 
 LOADERS = pytest.mark.parametrize("load", [load_cli_config, load_sdk_config], ids=["cli", "sdk"])
 
 
+def _property_key_map(schema: dict) -> dict[str, set[str]]:
+    keys = {"<root>": set(schema.get("properties", {}).keys())}
+    for name, definition in schema.get("$defs", {}).items():
+        if isinstance(definition, dict) and "properties" in definition:
+            keys[name] = set(definition["properties"].keys())
+    return keys
+
+
 @LOADERS
 def test_shipped_example_loads(load):
     assert load(str(EXAMPLE)) is not None
+    if load is load_cli_config:
+        for filename, model in (
+            ("ov.conf.schema.json", OpenVikingConfig),
+            ("ovcli.conf.schema.json", OVCLIConfig),
+            ("gateway.conf.schema.json", StandaloneGatewayConfig),
+        ):
+            committed = json.loads((SCHEMAS_DIR / filename).read_text(encoding="utf-8"))
+            assert _property_key_map(committed) == _property_key_map(model.model_json_schema()), (
+                f"{filename} drifted from {model.__name__}; "
+                "run: python3 docs/scripts/export-config-schemas.py"
+            )
 
 
 @LOADERS

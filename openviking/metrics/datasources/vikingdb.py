@@ -39,7 +39,7 @@ def _exception_fields(error: Exception) -> tuple[str, str, str, str]:
 
 
 class VikingDBEventDataSource(EventMetricDataSource):
-    """Publish operation and retry events without coupling VectorDB code to a registry."""
+    """Publish operation events without coupling VectorDB code to a registry."""
 
     @classmethod
     def enter_operation(cls) -> tuple[bool, object, object]:
@@ -109,26 +109,6 @@ class VikingDBEventDataSource(EventMetricDataSource):
                 payload["search_results"] = len(result)
                 payload["search_type"] = operation.removeprefix("search_") or "vector"
         cls._emit("vikingdb.operation", payload)
-
-    @classmethod
-    def record_retry(
-        cls,
-        *,
-        backend: str,
-        operation: str,
-        delay_seconds: float,
-        error: Exception | None = None,
-        error_source: str | None = None,
-        error_code: str | None = None,
-    ) -> None:
-        """Emit one extra retry attempt; the initial request is intentionally excluded."""
-        if error is not None:
-            error_source, error_code, _, _ = _exception_fields(error)
-        cls._emit("vikingdb.retry", {
-            "backend": str(backend or "unknown"), "operation": str(operation),
-            "error_source": str(error_source or "unknown"), "error_code": str(error_code or "UNKNOWN"),
-            "delay_seconds": max(0.0, float(delay_seconds)),
-        })
 
 
 __all__ = ["VikingDBEventDataSource"]
