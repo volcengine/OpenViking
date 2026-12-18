@@ -3122,7 +3122,7 @@ describe('workers scheduler', () => {
     assert.deepEqual(changes, []);
   });
 
-  it('accepts group replies on a live profile task but only the owner can reopen it', async (t) => {
+  it('routes group replies to a profile task like any other task, a new round included', async (t) => {
     const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
     service.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude' }];
     const { tasks, turns } = attachTasks(service, store, workspace);
@@ -3149,14 +3149,12 @@ describe('workers scheduler', () => {
     turns[2].finish({ text: '' });
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(tasks.get('t1').status, 'done');
-    const member = input('om_profileRetry01');
-    const owner = input('om_profileRetry02', OWNER.id);
-    await assert.rejects(route(member), { code: 'not_owner', message: /reopen.*owner/i });
-    await assert.rejects(route(owner, member), { code: 'not_owner' });
-    assert.equal(tasks.get('t1').round, 1);
-    await route(owner);
+    // Only choosing the profile is the owner's: more work on what the task
+    // delivered reopens it whoever in its chat asks, on the same profile.
+    await route(input('om_profileRetry01'));
     assert.equal(tasks.get('t1').round, 2);
-    assert.match(service.tools().find((item) => item.name === 'task_route').description, /only the owner can reopen/i);
+    assert.equal(turns.at(-1).task.worker_profile, 'dev');
+    assert.doesNotMatch(service.tools().find((item) => item.name === 'task_route').description, /profile/i);
   });
 
   it('offers the default worker when the only configured profile is unavailable', async (t) => {

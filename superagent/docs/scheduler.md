@@ -548,10 +548,11 @@ are needed in the request.
   configured profiles can start here, the schema omits `worker_profile`.
   Passing an unavailable profile creates no task. Retry without the field
   to use the default worker.
-- Only owner requests can select a profile or reopen an ended profile task.
-  During a live round, members of the same chat can answer a waiting worker
-  or correct ongoing work via `task_route` with role `owner`. Only the owner
-  can route inputs from another chat.
+- Only owner requests can select a profile. Later inputs reach a profile
+  task as they reach any other task: members of the same chat can answer a
+  waiting worker, correct ongoing work or ask for a new round via
+  `task_route` with role `owner`. Only the owner can route inputs from
+  another chat.
 - Individual overrides are enabled by default. An explicit owner choice of
   runtime, model or effort takes priority. Otherwise the router chooses a
   matching profile first and adjusts model or effort by difficulty only if
