@@ -1,7 +1,8 @@
 /** `scripts/hook.mjs` and `scripts/uri-guard.mjs` as a host runs them, through one real host. */
 
 import assert from "node:assert/strict";
-import { copyFileSync, rmSync } from "node:fs";
+import { copyFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -22,8 +23,13 @@ const TRANSCRIPT = join(PLUGIN, "hosts", "qoder", "fixtures", "tooluse.jsonl");
 
 async function withSession(t, fn) {
   const files = await writeCredentialFiles("ov-hook-entry-", { ovcli: { url: "http://127.0.0.1:9", api_key: "k" }, ov: {} });
-  // A detached worker may still be writing its state when the test ends.
-  t.after(() => rmSync(files.dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  // A detached worker may still be writing its state when the test ends. On
+  // Windows it also holds the directory as its cwd until it exits, which can
+  // take seconds once the mock server is gone (a refused loopback connect is
+  // retried there for about two seconds), and rmdir fails with EBUSY till then.
+  // The promise form: rmSync retries only a directory it found not empty, so an
+  // EBUSY on the first rmdir of a held directory is thrown at once.
+  t.after(() => rm(files.dir, { recursive: true, force: true, maxRetries: 30, retryDelay: 100 }));
   const transcript = join(files.dir, "session.jsonl");
   copyFileSync(TRANSCRIPT, transcript);
   const seen = [];

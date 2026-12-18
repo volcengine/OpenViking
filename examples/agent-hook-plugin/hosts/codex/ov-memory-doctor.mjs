@@ -18,19 +18,22 @@
  */
 
 import { readFileSync, readdirSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadAgentHookConfig } from "../../lib/agent-hook-runtime.mjs";
+import { userHome, userOvDir } from "../../lib/home.mjs";
+import { isWithin } from "../../lib/win-path.mjs";
 import { getStateDir } from "./state-dir.mjs";
 import {
+  createOvcliHint,
   credentialSources,
   existsPath,
   fmtAge,
   fmtBytes,
   homeShort,
   inspectConfigFiles,
+  installHint,
   reportCredentials,
   reportPeer,
   reportTimeouts,
@@ -49,7 +52,9 @@ const PLUGIN_ID = "openviking-memory@openviking";
 const PLUGIN_NAME = "openviking-memory";
 const MARKETPLACE = "openviking";
 const LEGACY_MARKETPLACE = "openviking-plugins-local";
-const CODEX_DIR = join(homedir(), ".codex");
+// The doctor is a process entry: the platform is read once, here.
+const PLATFORM = process.platform;
+const CODEX_DIR = join(userHome(), ".codex");
 const CODEX_CONFIG = process.env.CODEX_CONFIG_FILE || join(CODEX_DIR, "config.toml");
 const CACHE_DIR = join(CODEX_DIR, "plugins", "cache", MARKETPLACE, PLUGIN_NAME);
 const HOOK_EVENTS = ["session_start", "user_prompt_submit", "stop", "session_end", "pre_compact"];
@@ -175,7 +180,7 @@ function checkInstall(report, { cliOnPath }) {
   report.section("Plugin install");
   const manifest = tryJson(join(PLUGIN_ROOT, ".codex-plugin", "plugin.json"));
   const version = manifest?.version || "?";
-  const inCache = PLUGIN_ROOT.startsWith(CACHE_DIR);
+  const inCache = isWithin(PLUGIN_ROOT, CACHE_DIR, PLATFORM);
   report.info(`running from ${homeShort(PLUGIN_ROOT)} (version ${version}, ${inCache ? "plugin cache" : "marketplace checkout / dev directory"})`);
   const missing = REQUIRED_PLUGIN_FILES.filter((rel) => !existsPath(join(PLUGIN_ROOT, rel)));
   if (missing.length) report.fail("plugin files missing", missing.join(", "), `codex plugin remove ${PLUGIN_ID} && codex plugin add ${PLUGIN_ID}`);
@@ -201,7 +206,7 @@ function checkInstall(report, { cliOnPath }) {
       const mine = rows.filter((r) => r?.pluginId === PLUGIN_ID);
       const others = rows.filter((r) => r?.pluginId !== PLUGIN_ID && r?.name === PLUGIN_NAME && r?.installed);
       if (!mine.length) report.fail(`codex plugin list does not show ${PLUGIN_ID}`, others.length ? `found: ${others.map((r) => r.pluginId).join(", ")}` : "",
-        "curl -fsSL https://openviking.ai/install | bash -s -- --harness codex");
+        installHint("codex", PLATFORM));
       else {
         listed = mine[0];
         const path = listed.source?.path || "";
@@ -290,7 +295,7 @@ function checkInstall(report, { cliOnPath }) {
     if (conn.length) report.warn(`${h.file} exports ${conn.join(", ")}`, "shell exports override ovcli.conf in every session started from that shell", "remove the export or keep ovcli.conf in sync with it");
     else report.info(`${h.file} exports ${h.detail}`);
   }
-  if (existsPath(join(homedir(), ".openviking", "codex-memory-plugin", "runtime"))) report.info("~/.openviking/codex-memory-plugin/runtime is a leftover from the pre-marketplace installer (safe to delete)");
+  if (existsPath(join(userOvDir(), "codex-memory-plugin", "runtime"))) report.info("~/.openviking/codex-memory-plugin/runtime is a leftover from the pre-marketplace installer (safe to delete)");
   return { listed };
 }
 
@@ -306,7 +311,7 @@ function checkConfig(report, cfg, host) {
   report.section("Configuration");
   const { cliConf, ovConf } = inspectConfigFiles(report, host);
   if (!cliConf.ok && !ovConf.ok && !(process.env.OPENVIKING_URL || process.env.OPENVIKING_BASE_URL)) {
-    report.fail("no usable config — the plugin falls back to http://127.0.0.1:1933 with no key", "", "create ~/.openviking/ovcli.conf with url + api_key (chmod 600)");
+    report.fail("no usable config — the plugin falls back to http://127.0.0.1:1933 with no key", "", createOvcliHint(PLATFORM));
   }
 
   const modeEnv = process.env.OPENVIKING_CREDENTIAL_SOURCE || process.env.OPENVIKING_CREDENTIALS_SOURCE;
@@ -367,7 +372,7 @@ function checkActivity(report, cfg) {
     }
     if (log.recentErrors.length) report.warn(`hook errors in the last day of logging (${log.recentErrors.length} shown)`, log.recentErrors.map((e) => `${e.ts} ${e.hook}/${e.stage}: ${e.message}`).join("\n"));
   }
-  const ccLog = join(homedir(), ".openviking", "logs", "cc-hooks.log");
+  const ccLog = join(userOvDir(), "logs", "cc-hooks.log");
   if (existsPath(ccLog) && !log.exists) report.info("~/.openviking/logs/cc-hooks.log belongs to the Claude Code plugin, not Codex");
 }
 

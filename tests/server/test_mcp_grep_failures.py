@@ -60,7 +60,7 @@ async def test_a_failure_is_not_reported_as_no_matches(exc, code):
     _install(grep)
 
     result = await mcp_endpoint.mcp.call_tool("grep", {"uri": URI, "pattern": "anything"})
-    assert isinstance(result, CallToolResult) and result.isError
+    assert isinstance(result, CallToolResult) and result.is_error
     out = result.content[0].text
     assert "No matches found" not in out
     assert f"anything: {code}: {exc}" in out
@@ -74,7 +74,7 @@ async def test_every_pattern_failing_reports_each_one():
     _install(grep)
 
     result = await mcp_endpoint.mcp.call_tool("grep", {"uri": URI, "pattern": ["one", "two"]})
-    assert isinstance(result, CallToolResult) and result.isError
+    assert isinstance(result, CallToolResult) and result.is_error
     out = result.content[0].text
     assert out.startswith("grep failed for every pattern:")
     assert "one: RuntimeError: boom-one" in out
@@ -92,6 +92,21 @@ async def test_a_clean_multi_pattern_search_is_unchanged():
 
     assert out.startswith("Found 2 match(es) across 2 pattern(s):")
     assert "could not be searched" not in out
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [16384, 0, None])
+async def test_grep_displays_file_size_once_across_patterns(size):
+    async def grep(uri, pattern, **kwargs):
+        return {"matches": [{"uri": f"{URI}/a.md", "line": 1, "content": pattern, "size": size}]}
+
+    _install(grep)
+    out = await mcp_endpoint.grep(uri=URI, pattern=["x", "y"])
+
+    label = f"{size} bytes" if size is not None else "unknown"
+    assert out.count(f"{URI}/a.md (size={label})") == 1
+    assert "L1 [x]: x" in out
+    assert "L1 [y]: y" in out
 
 
 @pytest.mark.asyncio

@@ -21,7 +21,6 @@ from openviking.server.routers.content import set_tags as content_set_tags
 from openviking.server.skill_history import reject_generic_skill_mutation
 from openviking.storage.acl import AclSpec
 from openviking.storage.vector_ids import is_vector_record_id
-from openviking.ttl.wiring import attach_expires_at
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 
 router = APIRouter(prefix="/api/v1/fs", tags=["filesystem"])
@@ -102,7 +101,6 @@ async def ls(
         if mapped is not None:
             raise mapped from e
         raise
-    await attach_expires_at(page.entries, _ctx)
     return ListingResponse(status="ok", result=page.entries, has_more=page.has_more)
 
 
@@ -160,7 +158,6 @@ async def tree(
         if mapped is not None:
             raise mapped from e
         raise
-    await attach_expires_at(page.entries, _ctx)
     return ListingResponse(status="ok", result=page.entries, has_more=page.has_more)
 
 
@@ -178,12 +175,11 @@ async def stat(
     else:
         resolved = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
-        result = await service.fs.stat(resolved, ctx=_ctx, include_lock_status=True)
+        result = await service.fs.stat(resolved, ctx=_ctx, extra_fields=("id", "count", "locked"))
         # URI requests use the canonical validated URI. ID requests are resolved
         # inside VikingFS, which returns the corresponding canonical URI.
         response_uri = result.get("uri", resolved)
         payload = {**result, "uri": response_uri}
-        await attach_expires_at([payload], _ctx)
         return Response(status="ok", result=payload)
     except AGFSNotFoundError:
         raise NotFoundError(uri, "file")

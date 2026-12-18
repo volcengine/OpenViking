@@ -13,6 +13,7 @@ from loguru import logger
 from vikingbot.config.schema import SandboxConfig, SessionKey
 from vikingbot.sandbox.backends import register_backend
 from vikingbot.sandbox.base import SandboxBackend
+from vikingbot.sandbox.winpath import extended_path
 
 # On Windows the shell path uses COMSPEC (cmd.exe), which cannot parse the POSIX
 # commands Compile runs: `mkdir -m 700 --`, `chmod 600`, and the
@@ -322,9 +323,10 @@ class DirectBackend(SandboxBackend):
         if not sandbox_path.is_absolute():
             sandbox_path = self._workspace / path
         self._check_path_restriction(sandbox_path)
-        if not sandbox_path.exists():
+        local = extended_path(sandbox_path)
+        if not os.path.exists(local):
             raise FileNotFoundError(f"File not found: {path}")
-        if not sandbox_path.is_file():
+        if not os.path.isfile(local):
             raise IOError(f"Not a file: {path}")
         return sandbox_path
 
@@ -348,8 +350,10 @@ class DirectBackend(SandboxBackend):
             sandbox_path = self._workspace / path
 
         self._check_path_restriction(sandbox_path)
-        sandbox_path.parent.mkdir(parents=True, exist_ok=True)
-        sandbox_path.write_text(content, encoding="utf-8")
+        local = extended_path(sandbox_path)
+        os.makedirs(os.path.dirname(local), exist_ok=True)
+        with open(local, "w", encoding="utf-8") as stream:
+            stream.write(content)
 
     async def list_dir(self, path: str) -> list[tuple[str, bool]]:
         sandbox_path = Path(path)
@@ -357,15 +361,15 @@ class DirectBackend(SandboxBackend):
             sandbox_path = self._workspace / path
 
         self._check_path_restriction(sandbox_path)
-        if not sandbox_path.exists():
+        local = extended_path(sandbox_path)
+        if not os.path.exists(local):
             raise FileNotFoundError(f"Directory not found: {path}")
-        if not sandbox_path.is_dir():
+        if not os.path.isdir(local):
             raise IOError(f"Not a directory: {path}")
 
-        items = []
-        for item in sorted(sandbox_path.iterdir()):
-            items.append((item.name, item.is_dir()))
-        return items
+        with os.scandir(local) as stream:
+            entries = sorted(stream, key=lambda entry: entry.name)
+        return [(entry.name, entry.is_dir()) for entry in entries]
 
     def _check_path_restriction(self, path: Path) -> None:
         """Check if path is within workspace (if restricted).

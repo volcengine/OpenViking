@@ -49,7 +49,7 @@ export const getParametersCopy = localizedCopy(() => ({
     limit: i18next.t('console_parameters_limit', '最多返回的条目数量'),
     'compile-name': i18next.t(
       'console_parameters_compile_name',
-      '汉字、ASCII 字母、数字、下划线或连字符，区分大小写，首字符不能为连字符。纯 ASCII 名称最多 64 个字符，含汉字的名称总长最多 32 个字符。同一用户内不可重名，不支持改名',
+      '汉字、ASCII 字母、数字、下划线或连字符，区分大小写，首字符不能为连字符；空格和全角空格会自动转换为下划线。纯 ASCII 名称最多 64 个字符，含汉字的名称总长最多 32 个字符。同一用户内不可重名，不支持改名',
     ),
     'compile-from': i18next.t(
       'console_parameters_compile_from',

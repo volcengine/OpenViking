@@ -119,12 +119,41 @@
 
 .ov-viking-bot__attachments > li {
   display: inline-flex;
+  max-width: 100%;
+  box-sizing: border-box;
   align-items: center;
   gap: 6px;
   border: 1px solid var(--ov-viking-bot-border);
   border-radius: var(--ov-viking-bot-radius);
   padding: 2px 6px;
   font-size: 12px;
+}
+
+.ov-viking-bot__attachment-icon,
+.ov-viking-bot__attachment-remove.arco-btn {
+  flex: none;
+}
+
+.ov-viking-bot__attachment-remove.arco-btn {
+  color: var(--ov-viking-bot-text-muted);
+}
+
+.ov-viking-bot__attachment-remove.arco-btn:not(:disabled):hover {
+  background: transparent;
+  color: var(--ov-viking-bot-text);
+}
+
+.ov-viking-bot__attachment-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media not (pointer: coarse) {
+  .ov-viking-bot__attachment-row:not(:hover, :focus-within)
+    .ov-viking-bot__attachment-remove.arco-btn {
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 /* A failed attachment turns the whole tag into a warning: the name and the short status
@@ -142,8 +171,30 @@
 
 .ov-viking-bot__attachments
   > .ov-viking-bot__attachment-row--error
+  .ov-viking-bot__attachment-icon,
+.ov-viking-bot__attachments
+  > .ov-viking-bot__attachment-row--error
   .ov-viking-bot__attachment-name {
   color: var(--ov-viking-bot-danger);
+}
+
+/* 办公/媒体等固定配色图标内部 g/path 含硬编码 fill，失败态统一改跟危险色并保留白色字形。 */
+.ov-viking-bot__attachments
+  > .ov-viking-bot__attachment-row--error
+  .ov-viking-bot__attachment-icon
+  :is(g, path, rect, circle, polygon, ellipse)[fill]:not([fill='none' i]):not(
+    [fill='white' i]
+  ):not([fill='#fff' i]):not([fill='#ffffff' i]) {
+  fill: currentColor;
+}
+
+.ov-viking-bot__attachments
+  > .ov-viking-bot__attachment-row--error
+  .ov-viking-bot__attachment-icon
+  :is(g, path, rect, circle, polygon, ellipse)[stroke]:not(
+    [stroke='none' i]
+  ):not([stroke='white' i]):not([stroke='#fff' i]):not([stroke='#ffffff' i]) {
+  stroke: currentColor;
 }
 
 .ov-viking-bot__attachments button:not(.arco-btn) {

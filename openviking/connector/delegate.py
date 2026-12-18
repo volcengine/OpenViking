@@ -62,15 +62,15 @@ from openviking.resource.processing_mode import (
     ProcessingMode,
 )
 from openviking.server.identity import RequestContext
-from openviking.service.external_task_service import (
+from openviking.service.external_task.service import (
     ExternalTaskCancellation,
     ExternalTaskError,
     ExternalTaskSnapshot,
     get_external_task_service,
 )
-from openviking.service.task_domain import TaskPatch
-from openviking.service.task_tracker import TaskRecord, TaskStatus, get_task_tracker
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.domain import TaskPatch
+from openviking.service.task.tracker import TaskRecord, TaskStatus, get_task_tracker
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.acl import AclUpdate
 from openviking.utils.tags import normalize_search_tags
 from openviking_cli.exceptions import InternalError, InvalidArgumentError
@@ -903,11 +903,11 @@ class ConnectorDelegate:
         status = str(info.get("Status") or info.get("status") or "").lower()
         if status in {"pending", "running"}:
             return active(status, stage=f"connector:{status}")
-        if status == "succeeded":
-            result: Dict[str, Any] = {
-                "connector_status": status,
-                "connector_task_key": external_task_id,
-            }
+        result: Dict[str, Any] = {
+            "connector_status": status,
+            "connector_task_key": external_task_id,
+        }
+        if status in {"succeeded", "failed"}:
             states = info.get("StreamStates")
             if states is None:
                 states = info.get("stream_states")
@@ -919,6 +919,7 @@ class ConnectorDelegate:
                         transient=False,
                     )
                 result["connector_states"] = states
+        if status == "succeeded":
             return ExternalTaskSnapshot(
                 status="completed", stage="connector:succeeded", result=result
             )
@@ -930,6 +931,7 @@ class ConnectorDelegate:
             return ExternalTaskSnapshot(
                 status=status,
                 stage=f"connector:{status}",
+                result=result if status == "failed" else None,
                 error_code="CONNECTOR_TASK_FAILED",
                 error_message=f"connector task {status}: {error}",
             )

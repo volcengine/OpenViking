@@ -2,24 +2,6 @@
 
 社区维护的 OpenViking 集成，以及 Agent 插件之外的示例。各插件在目标平台、集成深度和维护状态上各有差异，使用前请先阅读各自的 README。
 
-<a id="zcode-记忆集成"></a><a id="zcode-上下文集成"></a>
-
-## ZCode
-
-ZCode 由 OpenViking 官方维护，已移到 [ZCode](./23-zcode.md)。
-
-<a id="kimi-code-记忆集成"></a><a id="kimi-code-上下文集成"></a>
-
-## Kimi Code
-
-Kimi Code 由 OpenViking 官方维护，已移到 [Kimi Code](./24-kimicode.md)。
-
-<a id="antigravity-记忆集成"></a><a id="antigravity-上下文集成"></a>
-
-## Antigravity
-
-Antigravity 由 OpenViking 官方维护，已移到 [Antigravity](./25-antigravity.md)。
-
 ## AstrBot 插件
 
 [AstrBot](https://github.com/AstrBotDevs/AstrBot) 是一个多平台 IM Bot 框架，支持 QQ、Telegram、Discord、飞书等 20+ 平台。

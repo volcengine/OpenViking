@@ -14,18 +14,19 @@
  * `{ baseUrl, apiKey, account, user, peerId, userAgent }`.
  */
 
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 
+import { runCliSync } from "./cli-launch.mjs";
 import { HARNESS_CONFIG_KEYS, HARNESS_KEYS, harnessKey, KNOB_BY_NAME, pluginConfigKeys } from "./config-schema.mjs";
+import { expandHome as expandLeadingTilde, userHome, userOvDir } from "./home.mjs";
 import { buildOvHeaders } from "./ov-http.mjs";
 import { resolveWorkspaceSettings } from "./plugin-config.mjs";
 import { peerScopeMemoPath } from "./recall-core.mjs";
 import { CONFIG_DIR_NAME, LOCAL_FILE, TEAM_FILE, workspaceConfigPaths } from "./workspace-config.mjs";
 import { findWorkspaceRoot, resolveWorkspaceIdentity } from "./workspace-identity.mjs";
 import { resolveEffectivePeerId } from "./workspace-peer.mjs";
+import { isWithin } from "./win-path.mjs";
 import { entryPath } from "./workspace-registry.mjs";
 
 /**
@@ -39,10 +40,71 @@ export const WORKSPACE_PEER_HINT = '{"version": 1, "peer": {"id": "my-project"}}
 // Formatting helpers
 // ---------------------------------------------------------------------------
 
-export function homeShort(path) {
-  const home = homedir();
+export function homeShort(path, { home = userHome(), platform = process.platform } = {}) {
   if (!path) return path;
+  // Windows paths compare case-insensitively (`c:\Users` is `C:\Users`).
+  if (platform === "win32") return isWithin(path, home, platform) ? `~${path.slice(home.length)}` : path;
   return path.startsWith(home) ? `~${path.slice(home.length)}` : path;
+}
+
+/**
+ * The fix line for a command the user runs in their own shell: POSIX `export`
+ * on macOS and Linux, PowerShell `$env:` on Windows.
+ */
+export function setEnvHint(name, value, platform = process.platform) {
+  return platform === "win32" ? `$env:${name} = '${String(value).replaceAll("'", "''")}'` : `export ${name}=${value}`;
+}
+
+// The installer's hook entries: POSIX ones carry the integration env prefix;
+// Windows forms (a PowerShell literal, `exec` + `args`, ZCode's `process`
+// runner) have no env prefix and are told apart by the path of our hook
+// script, written with forward slashes (either slash accepted here).
+const INTEGRATION_HOOK_PATH = /agent-integrations[\\/]+[^\\/"']+[\\/]+scripts[\\/]+hook\.mjs/u;
+
+/** Whether a host hooks file (as text) holds an OpenViking entry the installer wrote. */
+export function hasInstallerHook(text) {
+  const value = String(text || "");
+  return value.includes("OPENVIKING_INTEGRATION_ID") || INTEGRATION_HOOK_PATH.test(value);
+}
+
+/**
+ * The `.mjs` scripts the hook commands in a parsed hooks file name: a
+ * single-quoted path (POSIX and the Windows PowerShell literal), a
+ * `$env:USERPROFILE/...` path, and a plain absolute path in an `args` list.
+ */
+export function hookScriptPaths(data, { home = userHome() } = {}) {
+  const found = new Set();
+  const visit = (value, inArgs = false) => {
+    if (typeof value === "string") {
+      // A PowerShell literal writes a quote as two (`''`, or a doubled U+2018..U+201B).
+      for (const match of value.matchAll(/'((?:[^']|'')*?\.mjs)'(?!')/gu)) found.add(match[1].replace(/(['\u2018-\u201B])\1/gu, "$1"));
+      for (const match of value.matchAll(/\$env:USERPROFILE([\\/][^"]*?\.mjs)/giu)) found.add(`${home}${match[1]}`);
+      if (inArgs && /^(?:[A-Za-z]:)?[\\/].*\.mjs$/u.test(value)) found.add(value);
+    } else if (Array.isArray(value)) value.forEach((item) => visit(item, inArgs));
+    else if (value && typeof value === "object") {
+      for (const [key, item] of Object.entries(value)) visit(item, key === "args");
+    }
+  };
+  visit(data);
+  return [...found];
+}
+
+/** Removing a variable from the user's shell. */
+export function unsetEnvHint(name, platform = process.platform) {
+  return platform === "win32" ? `Remove-Item Env:${name}` : `unset ${name}`;
+}
+
+/** The one-line installer for a harness: install.ps1 on Windows, install.sh elsewhere. */
+export function installHint(harness, platform = process.platform) {
+  return platform === "win32"
+    ? `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --harness ${harness}`
+    : `curl -fsSL https://openviking.ai/install | bash -s -- --harness ${harness}`;
+}
+
+/** Creating the connection file by hand. Windows keeps it private through the profile folder, not a mode. */
+export function createOvcliHint(platform = process.platform, { chmod = true } = {}) {
+  if (platform === "win32") return "create ~\\.openviking\\ovcli.conf with url + api_key";
+  return `create ~/.openviking/ovcli.conf with url + api_key${chmod ? " (chmod 600)" : ""}`;
 }
 
 export function fmtAge(ts) {
@@ -378,7 +440,7 @@ export function collectEnv(env = process.env) {
 }
 
 /** Legacy rc-file wrapper blocks written by pre-stdio-proxy installers. */
-export function scanRcFiles(markers, home = homedir()) {
+export function scanRcFiles(markers, home = userHome()) {
   const hits = [];
   for (const file of [".zshrc", ".bashrc", ".zprofile", ".bash_profile", ".profile"]) {
     const path = `${home}/${file}`;
@@ -401,23 +463,30 @@ export function scanRcFiles(markers, home = homedir()) {
 // Commands
 // ---------------------------------------------------------------------------
 
-export function runCommand(command, args = [], { timeoutMs = 10000, env = process.env } = {}) {
+/**
+ * Run a CLI to completion, through cli-launch: on Windows an npm-installed
+ * `claude`/`codex` is a `.cmd` shim that a shell-less exec cannot start
+ * (https://nodejs.org/api/child_process.html#spawning-bat-and-cmd-files-on-windows).
+ * The answer has the shape execFileSync's caller used to build.
+ */
+export function runCommand(command, args = [], { timeoutMs = 10000, env = process.env, platform = process.platform, run = runCliSync } = {}) {
+  const resolveOptions = { platform, pathValue: env.PATH ?? env.Path ?? "", ...(env.PATHEXT ? { pathExt: env.PATHEXT } : {}) };
+  let result;
   try {
-    const stdout = execFileSync(command, args, {
-      encoding: "utf-8",
-      timeout: timeoutMs,
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    return { ok: true, stdout: String(stdout).trim(), stderr: "" };
+    result = run(command, args, { encoding: "utf-8", timeout: timeoutMs, env, stdio: ["ignore", "pipe", "pipe"] }, { resolveOptions });
   } catch (err) {
-    return {
-      ok: false,
-      stdout: String(err?.stdout ?? "").trim(),
-      stderr: String(err?.stderr ?? "").trim(),
-      error: err?.code === "ENOENT" ? "not found" : (err?.killed ? `timed out after ${timeoutMs}ms` : (err?.message || String(err))),
-    };
+    result = { error: err };
   }
+  const stdout = String(result.stdout ?? "").trim();
+  const stderr = String(result.stderr ?? "").trim();
+  const err = result.error;
+  if (!err && result.status === 0) return { ok: true, stdout, stderr: "" };
+  let error;
+  if (err?.code === "ENOENT" || (!err && result.launch?.kind === "missing")) error = "not found";
+  else if (err?.code === "ETIMEDOUT" || (result.signal && result.status === null)) error = `timed out after ${timeoutMs}ms`;
+  else if (err) error = err.message || String(err);
+  else error = `Command failed: ${[command, ...args].join(" ")}${stderr ? `\n${stderr}` : ""}`;
+  return { ok: false, stdout, stderr, error };
 }
 
 export function whichCommand(name) {
@@ -1133,10 +1202,10 @@ export async function checkServerHealth(report, { baseUrl, ovConf, health, conn 
 // ---------------------------------------------------------------------------
 
 /** ovcli.conf and ov.conf: where they are, whether they parse, what sits in them. */
-export function inspectConfigFiles(report, { harness = "", launcherHint = "this harness" } = {}) {
+export function inspectConfigFiles(report, { harness = "", launcherHint = "this harness", platform = process.platform } = {}) {
   const key = harnessKey(harness);
-  const cliConf = inspectJsonFile(expandHome(process.env.OPENVIKING_CLI_CONFIG_FILE || join(homedir(), ".openviking", "ovcli.conf")));
-  const ovConf = inspectJsonFile(expandHome(process.env.OPENVIKING_CONFIG_FILE || join(homedir(), ".openviking", "ov.conf")));
+  const cliConf = inspectJsonFile(expandHome(process.env.OPENVIKING_CLI_CONFIG_FILE || join(userOvDir(), "ovcli.conf")));
+  const ovConf = inspectJsonFile(expandHome(process.env.OPENVIKING_CONFIG_FILE || join(userOvDir(), "ov.conf")));
 
   for (const [label, conf] of [["ovcli.conf", cliConf], ["ov.conf", ovConf]]) {
     if (!conf.exists) {
@@ -1147,12 +1216,14 @@ export function inspectConfigFiles(report, { harness = "", launcherHint = "this 
       report.fail(`${label} cannot be parsed — the plugin treats it as absent`, `${homeShort(conf.path)}: ${conf.error}`, "fix the JSON (a trailing comma or comment is enough to break it)");
       continue;
     }
-    report.ok(`${label}: ${homeShort(conf.path)} (mode ${conf.mode}, ${fmtBytes(conf.size)})`);
+    report.ok(`${label}: ${homeShort(conf.path)} (${platform === "win32" ? "" : `mode ${conf.mode}, `}${fmtBytes(conf.size)})`);
     if (label === "ov.conf") {
       if (key && conf.data[key]) report.info(`ov.conf has a legacy ${key} block (still honoured; prefer ovcli.conf plugin.${key} or env vars)`);
       continue;
     }
-    if (conf.mode !== "600" && conf.mode !== "400") report.warn("ovcli.conf is not private", `mode ${conf.mode}; it holds the api key`, `chmod 600 ${homeShort(conf.path)}`);
+    // Windows has no POSIX modes: stat reports 666 or 444 whatever the ACL says
+    // (libuv src/win/fs.c), and the profile folder is private to its user.
+    if (platform !== "win32" && conf.mode !== "600" && conf.mode !== "400") report.warn("ovcli.conf is not private", `mode ${conf.mode}; it holds the api key`, `chmod 600 ${homeShort(conf.path)}`);
     const unknown = unknownOvcliKeys(conf.data);
     if (unknown.length) report.warn("ovcli.conf has keys nobody reads", unknown.join(", "), "typos such as apiKey/base_url/token are silently ignored — use url, api_key, account, user");
     // `plugin` is on the ovcli allowlist, so nothing inside it is checked
@@ -1380,7 +1451,7 @@ export function parseArgs(argv) {
 }
 
 export function expandHome(p) {
-  return p ? resolvePath(p.replace(/^~(?=$|\/)/, homedir())) : p;
+  return p ? resolvePath(expandLeadingTilde(p)) : p;
 }
 
 export function tryJson(path) {

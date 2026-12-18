@@ -140,10 +140,9 @@ class UserPrivacyConfigService:
         try:
             # A Skill update may retain an empty directory solely for its
             # lock. Only persisted configuration makes the target readable.
-            await self._viking_fs.stat(
+            await self._viking_fs.stat_raw(
                 current_uri(self._user_space(ctx), category, target_key),
                 ctx=ctx,
-                skip_count=True,
             )
             return True
         except (NotFoundError, FileNotFoundError):

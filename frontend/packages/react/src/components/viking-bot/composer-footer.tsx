@@ -1,6 +1,6 @@
 import type { Locale } from '../../shared/locale.js';
 import type { ReactNode, RefObject } from 'react';
-import type { SenderInstance } from '@ark-design/ui/sender';
+import type { SenderInstance } from '@openviking/agentic-ui/sender';
 import type { VikingBotLabels } from './model.js';
 import type { VikingBotReferences } from './capabilities.js';
 import { ComposerFileButton } from './composer-attachments.js';

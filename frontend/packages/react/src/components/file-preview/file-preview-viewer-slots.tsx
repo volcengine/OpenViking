@@ -1,4 +1,4 @@
-import type { FileViewerCoreProps } from '@ark-design/ui/file-viewer/core';
+import type { FileViewerCoreProps } from '@openviking/agentic-ui/file-viewer/core';
 import { useMemo, useRef } from 'react';
 import { FilePreviewLoadingReporter } from './file-preview-loading-reporter.js';
 import { LoadFailedState, LoadingState } from './file-preview-state.js';

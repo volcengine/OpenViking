@@ -1,4 +1,5 @@
 @import '../../theme.css';
+@import '../../shared/file-type-icon.css';
 @import '../../shared/empty-state/style.css';
 @import './file-tree.css';
 @import './file-tree-toolbar.css';

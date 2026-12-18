@@ -28,7 +28,7 @@ agent-plugins/
 2. 让你的 Agent Plugins 客户端指向 `agent-plugins/` 目录。各客户端的安装命令或插件目录不同，请查阅其文档。加载时客户端会：
    - 按 `mcp.json` 注册名为 `openviking` 的 MCP server，以 stdio 方式运行 `node <plugin>/servers/mcp-proxy.mjs`；
    - 从 `skills/` 发现 `openviking-memory`、`ov-experience-memory`、`ov-memory-troubleshoot` 和 `openviking-skills` 技能。
-3. 配置凭据（见下节）后开始会话。模型即可使用 `find` / `search` / `read` / `list` / `grep` / `glob` / `remember` / `add_resource` / `forget` / `health`，较新的服务端还提供 `tree` / `write` / `edit` / `add_skill`。
+3. 配置凭据（见下节）后开始会话。通过 `tools/list` 查看服务端提供的工具，例如 `find`、`search`、`read`、`list`、`remember` 和 `add_resource`。当前开源版用 `rm` 删除、用 `mv` 移动或重命名普通资源和记忆。部分旧版或商业版可能只提供 `forget` 用于删除。详见 [MCP 工具与协议](../guides/06-mcp-integration.md)。
 
 ## 为什么用 stdio 代理，而不是 `streamable-http`
 
@@ -84,10 +84,19 @@ Claude Code、Codex、Cursor、TRAE / TRAE CN、ZCode、OpenCode、pi 共用同�
 
 旧版安装器连接 BytePlus 时使用**自定义 URL**。
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
+```
+
+:::
 
 | Harness | 专属集成 |
 |---------|----------|

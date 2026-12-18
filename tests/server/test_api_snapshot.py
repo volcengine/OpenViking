@@ -10,7 +10,7 @@ import httpx
 import pytest
 import pytest_asyncio
 
-import openviking.service.reindex_executor as reindex_mod
+import openviking.service.search.reindex as reindex_mod
 from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
 from openviking.observability.reporting import runtime
 from openviking.pyagfs.exceptions import AGFSNotFoundError

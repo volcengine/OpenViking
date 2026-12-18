@@ -117,7 +117,7 @@ test('search runs as you type, keeps the scope, and survives a locale change', a
     await view.render(render(fetch, 'zh-CN'));
     assert.equal(input().value, '  profile  ');
     assert.equal(calls(fetch).length, 1);
-    assert.equal(modeSwitch().getAttribute('aria-label'), '切换 (find)');
+    assert.equal(modeSwitch().getAttribute('aria-label'), '搜索模式：find');
     assert.match(
       dialog().querySelector('.ov-file-browser-search__summary').textContent,
       /向量检索方式/,

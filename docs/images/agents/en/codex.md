@@ -33,7 +33,7 @@
    ```
 
    If you skipped it or picked option 3, open `/hooks`. Review the OpenViking commands, then trust and enable the hooks you intend to use. In `/plugins`, confirm that `openviking-memory` is enabled. New or changed hooks require another review.
-2. Confirm that OpenViking MCP tools are available, then ask Codex to call `health` and `list`. This verifies tool access; automatic recall also requires `UserPromptSubmit`, and capture requires `Stop`.
+2. Confirm that OpenViking MCP tools are available, then ask Codex to call the read-only `list` tool. This verifies tool access; automatic recall also requires `UserPromptSubmit`, and capture requires `Stop`.
 3. In a workspace with saved memories, ask about previously stored information and check the hook output or debug log. Recalled context looks similar to this:
 
    ```text

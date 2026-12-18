@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useViewActive } from '../../shared/view-activity.js';
@@ -28,11 +28,19 @@ export function BotPopover({
 }) {
   const active = useViewActive();
   const visible = active && !disabled;
-  const native =
-    typeof HTMLElement !== 'undefined' && 'popover' in HTMLElement.prototype;
   const [open, setOpen] = useState(false);
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
+  const [anchorNode, setAnchorNode] = useState<HTMLSpanElement | null>(null);
   const anchor = useRef<HTMLSpanElement>(null);
+  const setAnchor = useCallback((node: HTMLSpanElement | null) => {
+    anchor.current = node;
+    setAnchorNode(node);
+  }, []);
+  const native =
+    Boolean(anchorNode) &&
+    typeof HTMLElement !== 'undefined' &&
+    'popover' in HTMLElement.prototype;
+  const portalTarget = anchorNode?.ownerDocument.body ?? null;
   const dismissTimer = useRef<number | undefined>(undefined);
   const skipFocus = useRef(false);
   const id = useId();
@@ -153,7 +161,11 @@ export function BotPopover({
   }, [native, open, surface]);
   const invoker = native ? { popovertarget: id } : {};
   return (
-    <span className="ov-viking-bot__popover-anchor" ref={anchor} {...interest}>
+    <span
+      className="ov-viking-bot__popover-anchor"
+      ref={setAnchor}
+      {...interest}
+    >
       {renderTrigger({
         ...invoker,
         'aria-haspopup': 'dialog',
@@ -172,6 +184,7 @@ export function BotPopover({
               },
       })}
       {visible &&
+        portalTarget &&
         createPortal(
           <div
             ref={setSurface}
@@ -187,7 +200,7 @@ export function BotPopover({
           >
             {open ? children(close) : null}
           </div>,
-          document.body,
+          portalTarget,
         )}
     </span>
   );

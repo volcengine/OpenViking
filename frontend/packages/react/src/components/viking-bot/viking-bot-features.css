@@ -216,19 +216,9 @@ html.dark .ov-viking-bot__home-illustration > span {
 }
 
 .ov-viking-bot__managed-session-history {
-  max-height: min(482px, calc(100dvh - 48px));
-  overflow: auto;
-}
-.ov-viking-bot__history-popover:has(.ov-viking-bot__history-option) {
-  height: clamp(160px, calc(100dvh - 142px), 482px);
-}
-.ov-viking-bot__history-popover .arco-select-popup-inner,
-.ov-viking-bot__managed-session-history {
-  gap: 0;
-  flex: 1;
-  min-height: 0;
-  max-height: none;
-  padding: 0;
+  display: flex;
+  max-height: clamp(0px, calc(100dvh - 142px), 482px);
+  flex-direction: column;
   overflow: hidden;
 }
 .ov-viking-bot__session-history {
@@ -327,6 +317,7 @@ html.dark .ov-viking-bot__home-illustration > span {
   line-height: 18px;
 }
 .ov-viking-bot__history-load-more {
+  flex: none;
   justify-content: center;
 }
 .ov-viking-bot__reference-picker {
@@ -335,13 +326,11 @@ html.dark .ov-viking-bot__home-illustration > span {
   min-height: 0;
   flex-direction: column;
 }
-.ov-viking-bot__popover--top:has(> .ov-viking-bot__reference-picker) {
+.ov-viking-bot__popover-content:has(> .ov-viking-bot__reference-picker) {
   display: flex;
   flex-direction: column;
-  width: min(280px, calc(100vw - 16px));
-  max-height: min(368px, calc(100dvh - 16px));
+  max-height: min(368px, calc(100dvh - 40px));
   overflow: hidden;
-  padding: 8px 12px;
 }
 .ov-viking-bot__reference-picker--mention {
   position: fixed;
@@ -365,10 +354,18 @@ html.dark .ov-viking-bot__home-illustration > span {
   margin-bottom: 8px;
 }
 .ov-viking-bot__reference-results {
+  flex: 1 1 auto;
   height: auto;
 }
 .ov-viking-bot__reference-results .ov-file-tree__body {
+  overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(
+      --ov-ui-color-scrollbar-thumb,
+      var(--ov-ui-scrollbar-thumb-default)
+    )
+    transparent;
 }
 .ov-viking-bot__reference-results .ov-file-tree__row,
 .ov-viking-bot__reference-active {
@@ -582,10 +579,6 @@ html.dark .ov-viking-bot__home-illustration > span {
     > .ov-viking-bot__history-action:not([aria-expanded='true']) {
     opacity: 0;
   }
-}
-
-.ov-viking-bot__session-dialog h2 {
-  margin: 0 0 16px;
 }
 
 .ov-viking-bot__session-dialog-name {

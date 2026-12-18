@@ -1,3 +1,61 @@
+.ov-viking-bot__compile-card--compile_target .ov-interaction-field {
+  margin-bottom: 0;
+}
+.ov-viking-bot__compile-card--compile_target
+  .ov-viking-bot__interaction-choices {
+  margin-inline: -8px;
+}
+.ov-viking-bot__compile-card--compile_target
+  .ov-viking-bot__interaction-option-content
+  > .ov-viking-bot__interaction-description {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-viking-bot__compile-card--compile_target
+  :is(
+    .ov-viking-bot__interaction-option,
+    .ov-viking-bot__interaction-custom
+  ):focus-within,
+.ov-viking-bot__compile-card--compile_target
+  .ov-viking-bot__interaction-picker-trigger.arco-btn:focus-visible {
+  box-shadow: none;
+}
+.ov-viking-bot__compile-card--compile_target
+  :is(
+    .ov-viking-bot__interaction-picker-trigger.arco-btn,
+    .ov-viking-bot__interaction-custom-choice.arco-radio
+  ) {
+  color: var(--ov-ui-compile-progress-text-default);
+}
+.ov-viking-bot__compile-card--compile_target
+  .ov-viking-bot__interaction-option--selected,
+.ov-viking-bot__compile-card--compile_target
+  .ov-viking-bot__interaction-picker-trigger.arco-btn[aria-pressed='true'] {
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+}
+.ov-viking-bot__compile-card--compile_target
+  .ov-viking-bot__interaction-picker-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-viking-bot__compile-card--compile_target
+  :is(
+    .ov-viking-bot__interaction-path,
+    .ov-viking-bot__interaction-picker-value
+  ) {
+  text-decoration: none;
+}
+.ov-viking-bot__compile-card--compile_target
+  .ov-viking-bot__interaction-custom
+  .ov-viking-bot__interaction-index {
+  color: inherit;
+}
+.ov-viking-bot__compile-card--compile_target
+  .ov-viking-bot__interaction-custom-input.arco-input-inner-wrapper {
+  --ov-ui-input-muted: var(--ov-ui-compile-progress-text-default);
+}
 .ov-context-picker__content > .ov-viking-bot__directory-status,
 .ov-context-picker__content > .arco-form-message {
   flex: none;
