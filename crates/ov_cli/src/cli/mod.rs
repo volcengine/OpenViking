@@ -121,6 +121,16 @@ fn parse_compile_name(value: &str) -> Result<String, &'static str> {
     )
 }
 
+/// Whether --to addresses the caller's rules root; the server re-validates it.
+pub(crate) fn is_rules_target(to: &str) -> bool {
+    let Some(path) = to.trim().trim_end_matches('/').strip_prefix("viking://") else {
+        return false;
+    };
+    let parts: Vec<&str> = path.split('/').collect();
+    parts == ["~", "memories", "rules"]
+        || matches!(parts.as_slice(), ["user", user_id, "memories", "rules"] if !user_id.is_empty())
+}
+
 fn parse_idempotency_key(value: &str) -> Result<String, &'static str> {
     if (16..=128).contains(&value.len())
         && value

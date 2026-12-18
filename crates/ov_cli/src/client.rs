@@ -473,7 +473,7 @@ impl HttpClient {
         &self,
         from_uris: &[String],
         to: &str,
-        skill: &str,
+        skill: Option<&str>,
         instruction: Option<&str>,
         args: Option<&serde_json::Map<String, Value>>,
     ) -> Result<CompileAccepted> {
@@ -481,7 +481,7 @@ impl HttpClient {
             compile_name: None,
             from_uris,
             to,
-            skill: (!skill.is_empty()).then_some(skill),
+            skill,
             instruction,
             args,
         };

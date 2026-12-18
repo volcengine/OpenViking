@@ -95,6 +95,13 @@ def _lost_state_lease(error: AGFSInternalError | ValueError) -> bool:
     return lost is not None and (release is None or release[1] == lost[1])
 
 
+def _is_rules_target_candidate(to: Any) -> bool:
+    """Only rules roots may omit skill; the service verifies ownership after URI resolution."""
+    return isinstance(to, str) and bool(
+        re.fullmatch(r"viking://(?:~|user/[^/]+)/memories/rules/*", to.strip())
+    )
+
+
 def _resolved_compile_target(to: str, ctx: RequestContext) -> str:
     """Resolve the caller's target before dispatch and reject invalid path variables."""
     try:
@@ -223,8 +230,7 @@ class CompileRequest(BaseModel):
                 }
                 args = data["args"]
         else:
-            # Only the authenticated rules root accepts a one-off request without a skill.
-            if data.get("to") is not None and data.get("skill") is None:
+            if data.get("skill") is None and _is_rules_target_candidate(data.get("to")):
                 return data
             inputs = CompileInputs.model_validate(data)
             args = inputs.args
@@ -765,31 +771,20 @@ class CompileService:
         _require_global_owner(request.args, ctx)
         if trigger not in {"manual", "scheduled"}:
             raise InvalidArgumentError("Invalid Compile trigger")
-        if request.to is not None:
+        if request.to is not None and request.skill is None:
             target = _resolved_compile_target(request.to, ctx)
-            if is_rules_uri(target):
-                root = canonical_rules_root(ctx)
-                if target != root:
-                    raise InvalidArgumentError(
-                        f"Compile target must not be inside the user rules directory; use {root}"
-                    )
-                if idempotency_key:
-                    raise InvalidArgumentError("Rule compilation does not support Idempotency-Key")
-                if request.args or request.skill:
-                    raise InvalidArgumentError(
-                        "Rule compilation does not accept --args or --skill; select it with --to"
-                    )
-                if self._rules is None:
-                    raise UnavailableError(
-                        "rule compile", "rule compilation runner is not configured"
-                    )
-                return await self._rules.create_compile(
-                    instruction=request.instruction, sources=request.from_, ctx=ctx
-                )
-            if request.skill is None:
-                raise InvalidArgumentError(
-                    f"Compile target must resolve to {canonical_rules_root(ctx)}: {request.to}"
-                )
+            root = canonical_rules_root(ctx)
+            if target != root:
+                raise InvalidArgumentError(f"Compile target must resolve to {root}: {request.to}")
+            if idempotency_key:
+                raise InvalidArgumentError("Rule compilation does not support Idempotency-Key")
+            if request.args:
+                raise InvalidArgumentError("Rule compilation does not accept --args")
+            if self._rules is None:
+                raise UnavailableError("rule compile", "rule compilation runner is not configured")
+            return await self._rules.create_compile(
+                instruction=request.instruction, sources=request.from_, ctx=ctx
+            )
         if request.is_memory_mode:
             if self._memory_runner is None:
                 raise UnavailableError(

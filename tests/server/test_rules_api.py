@@ -22,15 +22,21 @@ async def test_rule_routes_reject_invalid_inputs(client):
 
     skill = "viking://agent/skills/wiki"
     inputs = {"skill": skill, "from": ["viking://resources/a"]}
+    response = await client.post(
+        "/api/v1/compile", json={"to": "viking://resources/wiki", "from": inputs["from"]}
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["details"]["validation_errors"][0]["loc"] == ["body", "skill"]
+
     object_source = {"skill": skill, "from": [{"path": "https://example.com/rules.md"}]}
     for body in (
         {"to": RULES_ROOT, **inputs},
+        {"to": RULES_ROOT, "skill": "memory"},
         {"to": RULES_ROOT, "instruction": "x", "args": {"loop_turn": 1}},
         {"to": RULES_ROOT, "from": ["  "]},
         {"to": RULES_ROOT, "from": [{"path": ""}]},
         {"to": f"{RULES_ROOT}/team", **inputs},
         {"to": "viking://user/other/memories/rules", "instruction": "x"},
-        {"to": "viking://resources/wiki", "from": ["viking://resources/a"]},
         {"to": "viking://user/bad id/memories/rules"},
         {"to": "viking://user/{calendar:bad}/memories/rules"},
         {"to": "viking://user/memories/memories/rules"},

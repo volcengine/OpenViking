@@ -1,4 +1,4 @@
-use crate::cli::{CompileConfigCommands, CompilePage, CompileRunCommands};
+use crate::cli::{CompileConfigCommands, CompilePage, CompileRunCommands, is_rules_target};
 use crate::client::{CompileAccepted, HttpClient};
 use crate::error::{Error, Result};
 use crate::i18n::{Language, copy};
@@ -13,22 +13,17 @@ pub async fn run(
     client: &HttpClient,
     from_uris: Vec<String>,
     to: Option<String>,
-    skill: String,
+    skill: Option<String>,
     instruction: Option<String>,
     args: Option<String>,
     compile_name: Option<String>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
-    let skill = skill.trim().to_string();
-    let memory_mode = skill == MEMORY_COMPILE_SKILL;
+    let skill = skill.as_deref().map(str::trim);
+    let memory_mode = skill == Some(MEMORY_COMPILE_SKILL);
     let to = normalize_target(to, memory_mode)?;
     let rules_mode = is_rules_target(&to);
-    if !memory_mode && !rules_mode && skill.is_empty() {
-        return Err(Error::Client(
-            "--skill is required unless --skill memory or --to is the rules directory".into(),
-        ));
-    }
     let sources = normalize_sources(from_uris, memory_mode, rules_mode)?;
     let args = parse_args(args.as_deref())?;
     let instruction = instruction
@@ -47,7 +42,7 @@ pub async fn run(
                 &compile_name,
                 &sources,
                 to.trim(),
-                &skill,
+                skill.expect("compile create requires --skill"),
                 instruction,
                 args.as_ref(),
             )
@@ -59,7 +54,7 @@ pub async fn run(
         }
     } else {
         let accepted = client
-            .create_compile(&sources, to.trim(), &skill, instruction, args.as_ref())
+            .create_compile(&sources, to.trim(), skill, instruction, args.as_ref())
             .await?;
         if !memory_mode && !rules_mode {
             eprintln!(
@@ -259,16 +254,6 @@ pub(crate) fn parse_args(value: Option<&str>) -> Result<Option<Map<String, Value
         return Err(Error::Client("--args must be a JSON object".into()));
     };
     Ok((!args.is_empty()).then_some(args))
-}
-
-/// Whether --to addresses the caller's rules root; the server re-validates it.
-fn is_rules_target(to: &str) -> bool {
-    let Some(path) = to.trim().trim_end_matches('/').strip_prefix("viking://") else {
-        return false;
-    };
-    let parts: Vec<&str> = path.split('/').collect();
-    parts == ["~", "memories", "rules"]
-        || matches!(parts.as_slice(), ["user", user_id, "memories", "rules"] if !user_id.is_empty())
 }
 
 fn normalize_sources(

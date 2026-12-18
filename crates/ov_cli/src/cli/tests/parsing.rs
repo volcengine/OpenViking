@@ -313,16 +313,15 @@ fn cli_compile_requires_skill_and_expands_source_flags() {
         _ => panic!("expected compile command"),
     }
 
-    let parsed = Cli::try_parse_from([
-        "ov",
-        "compile",
-        "--from",
-        "viking://resources/a",
-        "--to",
-        "viking://resources/wiki",
-    ])
-    .expect("skill is validated after target dispatch");
-    assert!(matches!(parsed.command, Commands::Compile { skill: None, .. }));
+    let parse = |to| {
+        let args = crate::cli::tests::os_args(&["ov", "compile", "--to", to]);
+        crate::cli::preprocess::CliInvocation::parse(args).cli
+    };
+    assert_eq!(
+        parse("viking://resources/wiki").err().unwrap().exit_code(),
+        2
+    );
+    assert!(parse("viking://~/memories/rules").is_ok());
 }
 
 #[test]
