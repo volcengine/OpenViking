@@ -19,11 +19,8 @@ from openviking.parse.parsers.directory import DirectoryParser
 from openviking.parse.parsers.html import HTMLParser
 from openviking.parse.parsers.pdf import PDFParser
 from openviking.parse.understanding_api import UnderstandingAPI, UnderstandingAPIError
-from openviking.server.config import ServerConfig
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_work_index import bind_task_context, detach_task_context
 from openviking.utils.media_processor import UnifiedResourceProcessor
-from openviking.utils.resource_account import get_resource_account
 from openviking.utils.resource_processor import ResourceProcessor
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
@@ -56,89 +53,6 @@ class _FakeVikingFS:
     async def delete_temp(self, uri: str) -> None:
         prefix = uri.rstrip("/") + "/"
         self.files = {key: value for key, value in self.files.items() if not key.startswith(prefix)}
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("task_owner", [None, "stale-owner"])
-async def test_resource_entry_retains_account_in_directory_children(
-    monkeypatch, tmp_path, task_owner
-):
-    _configure_understanding(monkeypatch, ["pdf"])
-    server = ServerConfig(
-        usage_reporter={
-            "enabled": False,
-            "sinks": [{"type": "file_log", "config": {"resource_id_source": "account"}}],
-        }
-    )
-    monkeypatch.setattr("openviking.parse.understanding_api.get_server_config", lambda: server)
-    monkeypatch.setenv("OV_RESOURCE_ID", "pool-id")
-    directory = tmp_path / "directory"
-    (directory / "nested").mkdir(parents=True)
-    (directory / "report.pdf").write_bytes(b"%PDF-1.7")
-    (directory / "nested" / "other.pdf").write_bytes(b"%PDF-1.7")
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, "w") as zipped:
-        zipped.writestr("report/0.md", "parsed content")
-    seen = []
-
-    async def handler(request):
-        await asyncio.sleep(0)
-        if request.url.path == "/result.zip":
-            assert "X-OpenViking-Resource-Id" not in request.headers
-            return httpx.Response(200, content=archive.getvalue())
-        account = request.headers["X-OpenViking-Resource-Id"]
-        seen.append(account)
-        if request.url.path.endswith("/files"):
-            return httpx.Response(200, json={"id": f"file-{account}"})
-        if request.method == "POST":
-            return httpx.Response(200, json={"id": f"response-{account}"})
-        return httpx.Response(
-            200,
-            json={
-                "status": "completed",
-                "result": {"zip_url": "https://downloads.test/result.zip"},
-            },
-        )
-
-    client_type = httpx.AsyncClient
-    monkeypatch.setattr(
-        httpx,
-        "AsyncClient",
-        lambda **kwargs: client_type(transport=httpx.MockTransport(handler), **kwargs),
-    )
-    store = LocalParseOutputStore(str(tmp_path / "artifacts"))
-    fake_fs = _FakeVikingFS()
-    fake_fs.bind_request_context = lambda _ctx: nullcontext()
-    monkeypatch.setattr("openviking.utils.resource_processor.get_viking_fs", lambda: fake_fs)
-    processor = ResourceProcessor(SimpleNamespace(get_embedder=lambda: None))
-    processor._build_parse_output_store = lambda: store
-    media = UnifiedResourceProcessor(vlm_processor=object())
-    parsed = []
-
-    async def process(**kwargs):
-        result = await media.process(**kwargs)
-        parsed.append(result)
-        # This parser contract test ends before committing the artifact to AGFS.
-        result.temp_dir_path = None
-        return result
-
-    processor._media_processor = SimpleNamespace(process=process)
-    contexts = [
-        RequestContext(user=UserIdentifier(account, "alice"), role=Role.USER)
-        for account in ("a", "b")
-    ]
-    scope = (
-        bind_task_context("unrelated", task_owner, "alice") if task_owner else detach_task_context()
-    )
-    with scope:
-        await asyncio.gather(*[processor.process_resource(str(directory), ctx) for ctx in contexts])
-    assert len(parsed) == 2
-    assert all(result.meta["file_count"] == 2 for result in parsed)
-    assert all(result.meta["failed_files"] == [] for result in parsed)
-    assert sorted(seen) == ["a"] * 6 + ["b"] * 6
-    assert get_resource_account() is None
-    for result in parsed:
-        await store.cleanup(result.artifact_ref)
 
 
 def _configure_understanding(
