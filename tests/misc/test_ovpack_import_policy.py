@@ -92,6 +92,19 @@ class FakeVikingFS:
         raise FileNotFoundError(uri)
 
 
+def fresh_restore_target() -> FakeVikingFS:
+    fs = FakeVikingFS()
+    fs.stat_raw = AsyncMock(side_effect=FileNotFoundError())
+    fs._uri_to_path = lambda uri, ctx: "/" + uri.removeprefix("viking://")
+    fs._pathlock_fs_ctx = Mock(return_value={})
+    fs._async_agfs = SimpleNamespace(
+        stat=AsyncMock(side_effect=FileNotFoundError()),
+        pathlock_acquire_batch=AsyncMock(return_value={"test-lease": True}),
+        pathlock_release=AsyncMock(),
+    )
+    return fs
+
+
 class FakeExportVikingFS:
     def __init__(self) -> None:
         self.binary_files = {
@@ -118,17 +131,12 @@ class FakeExportVikingFS:
         assert sort_by == "name"
         return [
             {
-                "rel_path": ".overview.md",
-                "uri": "viking://resources/demo/.overview.md",
+                "rel_path": path,
+                "uri": f"{uri}/{path}",
                 "isDir": False,
-                "size": 13,
-            },
-            {
-                "rel_path": "notes.txt",
-                "uri": "viking://resources/demo/notes.txt",
-                "isDir": False,
-                "size": 5,
-            },
+                "size": size,
+            }
+            for path, size in ((".overview.md", 13), ("notes.txt", 5))
         ]
 
     async def exists(self, uri: str, ctx=None):
@@ -182,29 +190,17 @@ class ReservedPathExportVikingFS(FakeExportVikingFS):
         assert sort_by == "name"
         return [
             {
-                "rel_path": ".ovpack",
-                "uri": "viking://resources/demo/.ovpack",
-                "isDir": True,
-                "size": 0,
-            },
-            {
-                "rel_path": ".ovpack/foo.txt",
-                "uri": "viking://resources/demo/.ovpack/foo.txt",
-                "isDir": False,
-                "size": 5,
-            },
-            {
-                "rel_path": ".notes.txt",
-                "uri": "viking://resources/demo/.notes.txt",
-                "isDir": False,
-                "size": 3,
-            },
-            {
-                "rel_path": "_._notes.txt",
-                "uri": "viking://resources/demo/_._notes.txt",
-                "isDir": False,
-                "size": 15,
-            },
+                "rel_path": path,
+                "uri": f"{uri}/{path}",
+                "isDir": is_dir,
+                "size": size,
+            }
+            for path, is_dir, size in (
+                (".ovpack", True, 0),
+                (".ovpack/foo.txt", False, 5),
+                (".notes.txt", False, 3),
+                ("_._notes.txt", False, 15),
+            )
         ]
 
 
@@ -237,50 +233,27 @@ class FakeBackupVikingFS:
         if uri == "viking://resources":
             return [
                 {
-                    "rel_path": "README.md",
-                    "uri": "viking://resources/README.md",
+                    "rel_path": path,
+                    "uri": f"{uri}/{path}",
                     "isDir": False,
-                    "size": 5,
-                },
-                {
-                    "rel_path": ".watch_tasks.json",
-                    "uri": "viking://resources/.watch_tasks.json",
-                    "isDir": False,
-                    "size": 2,
-                },
-                {
-                    "rel_path": ".watch_tasks.json.bak",
-                    "uri": "viking://resources/.watch_tasks.json.bak",
-                    "isDir": False,
-                    "size": 2,
-                },
-                {
-                    "rel_path": ".watch_tasks.json.tmp",
-                    "uri": "viking://resources/.watch_tasks.json.tmp",
-                    "isDir": False,
-                    "size": 2,
-                },
+                    "size": size,
+                }
+                for path, size in (
+                    ("README.md", 5),
+                    (".watch_tasks.json", 2),
+                    (".watch_tasks.json.bak", 2),
+                    (".watch_tasks.json.tmp", 2),
+                )
             ]
         if uri == "viking://user":
             return [
                 {
-                    "rel_path": "resources",
-                    "uri": "viking://user/resources",
+                    "rel_path": path,
+                    "uri": f"{uri}/{path}",
                     "isDir": True,
                     "size": 0,
-                },
-                {
-                    "rel_path": "resources/sessions",
-                    "uri": "viking://user/resources/sessions",
-                    "isDir": True,
-                    "size": 0,
-                },
-                {
-                    "rel_path": "resources/sessions/sess_1",
-                    "uri": "viking://user/resources/sessions/sess_1",
-                    "isDir": True,
-                    "size": 0,
-                },
+                }
+                for path in ("resources", "resources/sessions", "resources/sessions/sess_1")
             ]
         if uri == "viking://user/resources/sessions/sess_1":
             return [
@@ -310,15 +283,7 @@ class FakeBackupVikingFS:
 
 
 class MissingSidecarBackupVikingFS(FakeBackupVikingFS):
-    async def tree(
-        self,
-        uri: str,
-        show_all_hidden: bool = False,
-        node_limit=None,
-        level_limit=None,
-        sort_by=None,
-        ctx=None,
-    ):
+    async def tree(self, uri: str, **kwargs):
         if uri == "viking://user":
             return [
                 {
@@ -328,14 +293,7 @@ class MissingSidecarBackupVikingFS(FakeBackupVikingFS):
                     "size": 0,
                 }
             ]
-        return await super().tree(
-            uri,
-            show_all_hidden=show_all_hidden,
-            node_limit=node_limit,
-            level_limit=level_limit,
-            sort_by=sort_by,
-            ctx=ctx,
-        )
+        return await super().tree(uri, **kwargs)
 
 
 class FakeRestoreVectorVikingFS(FakeVikingFS):
@@ -431,20 +389,7 @@ class IncompleteVectorStore(FakeVectorStore):
 
 class OverviewOnlyVectorStore(FakeVectorStore):
     async def filter(self, **kwargs):
-        uri = kwargs["filter"].value
-        if uri == "viking://resources/demo":
-            return [
-                {
-                    "uri": uri,
-                    "context_type": "resource",
-                    "level": 1,
-                    "abstract": "root overview",
-                    "vector": [0.7, 0.8, 0.9],
-                }
-            ]
-        if uri == "viking://resources/demo/notes.txt":
-            return await super().filter(**kwargs)
-        return []
+        return [record for record in await super().filter(**kwargs) if record["level"] != 0]
 
 
 class HybridIndexVectorStore(FakeVectorStore):
@@ -476,7 +421,7 @@ def temp_ovpack_path(tmp_path: Path) -> Path:
     return path
 
 
-def _write_ovpack(path: Path, entries: dict[str, str]) -> None:
+def _write_ovpack(path: Path, entries: dict[str, str | bytes]) -> None:
     with zipfile.ZipFile(path, "w") as zf:
         for name, content in entries.items():
             zf.writestr(name, content)
@@ -505,38 +450,22 @@ def _write_ovpack_with_manifest(
     )
 
 
-def _rewrite_ovpack_index(
-    path: Path,
-    root_name: str,
-    index_records: list[dict[str, object]],
+def _rewrite_ovpack_manifest(
+    path: Path, root_name: str, mutate=None, *, index_records=None
 ) -> None:
     with zipfile.ZipFile(path, "r") as zf:
         members = {info.filename: zf.read(info.filename) for info in zf.infolist()}
 
     manifest_path = f"{root_name}/_ovpack/manifest.json"
-    index_path = f"{root_name}/_ovpack/index_records.jsonl"
     manifest = json.loads(members[manifest_path].decode("utf-8"))
-    index_data = _set_manifest_index(manifest, index_records)
+    if mutate is not None:
+        mutate(manifest)
+    if index_records is not None:
+        members[f"{root_name}/_ovpack/index_records.jsonl"] = _set_manifest_index(
+            manifest, index_records
+        )
     members[manifest_path] = json.dumps(manifest).encode("utf-8")
-    members[index_path] = index_data
-
-    with zipfile.ZipFile(path, "w") as zf:
-        for name, data in members.items():
-            zf.writestr(name, data)
-
-
-def _rewrite_ovpack_manifest(path: Path, root_name: str, mutate) -> None:
-    with zipfile.ZipFile(path, "r") as zf:
-        members = {info.filename: zf.read(info.filename) for info in zf.infolist()}
-
-    manifest_path = f"{root_name}/_ovpack/manifest.json"
-    manifest = json.loads(members[manifest_path].decode("utf-8"))
-    mutate(manifest)
-    members[manifest_path] = json.dumps(manifest).encode("utf-8")
-
-    with zipfile.ZipFile(path, "w") as zf:
-        for name, data in members.items():
-            zf.writestr(name, data)
+    _write_ovpack(path, members)
 
 
 def test_index_consistency_report_limits_public_and_error_records():
@@ -789,18 +718,9 @@ async def test_backup_restore_contract(
         capture_vectorization,
     )
 
-    fake_fs = FakeVikingFS()
-    bundle_restore_fs = FakeVikingFS()
-    failed_fs = FakeVikingFS()
-    for fs in (fake_fs, bundle_restore_fs, failed_fs):
-        fs.stat_raw = AsyncMock(side_effect=FileNotFoundError())
-        fs._uri_to_path = lambda uri, ctx: "/" + uri.removeprefix("viking://")
-        fs._pathlock_fs_ctx = Mock(return_value={})
-        fs._async_agfs = SimpleNamespace(
-            stat=AsyncMock(side_effect=FileNotFoundError()),
-            pathlock_acquire_batch=AsyncMock(return_value={"test-lease": True}),
-            pathlock_release=AsyncMock(),
-        )
+    fake_fs = fresh_restore_target()
+    bundle_restore_fs = fresh_restore_target()
+    failed_fs = fresh_restore_target()
     fake_fs.ls = AsyncMock(return_value=[])
     fake_fs.rm = AsyncMock()
     target_mounts = LiveContextMountStore(tmp_path / "target-mounts.db")
@@ -1087,10 +1007,10 @@ async def test_restore_ovpack_applies_backup_manifest_scalar_metadata(
         ctx=request_ctx,
     )
 
-    _rewrite_ovpack_index(
+    _rewrite_ovpack_manifest(
         temp_ovpack_path,
         "openviking-backup",
-        [
+        index_records=[
             {
                 "record_id": "r000001",
                 "path": "resources/README.md",
@@ -1382,42 +1302,33 @@ async def test_import_legacy_ovpack_without_manifest_is_rejected(
 
 
 @pytest.mark.asyncio
-async def test_import_ovpack_rejects_manifest_file_hash_mismatch(
-    temp_ovpack_path: Path, request_ctx: RequestContext
+@pytest.mark.parametrize(
+    "version,content,scope,conflict,match",
+    [
+        (3, "jello", "resources", "skip", r"sha256 does not match manifest"),
+        (2, "hello", "resources", None, r"Unsupported ovpack format_version 2"),
+        (3, "hello", "session", None, r"scope: session"),
+    ],
+    ids=["hash", "version", "legacy-session"],
+)
+async def test_import_ovpack_rejects_invalid_package(
+    temp_ovpack_path, request_ctx, version, content, scope, conflict, match
 ):
     manifest = _manifest_for_files("demo", {"notes.txt": "hello"})
-    _write_ovpack_with_manifest(
-        temp_ovpack_path,
-        "demo",
-        {"notes.txt": "jello"},
-        manifest=manifest,
-    )
+    manifest["format_version"] = version
+    _write_ovpack_with_manifest(temp_ovpack_path, "demo", {"notes.txt": content}, manifest=manifest)
     fake_fs = FakeVikingFS()
-    fake_fs.ls = AsyncMock(return_value=[])
+    if conflict == "skip":
+        fake_fs.ls = AsyncMock(return_value=[])
 
-    with pytest.raises(InvalidArgumentError, match=r"sha256 does not match manifest"):
+    with pytest.raises(InvalidArgumentError, match=match):
         await import_ovpack(
             fake_fs,
             str(temp_ovpack_path),
-            "viking://resources",
+            f"viking://{scope}",
             request_ctx,
-            on_conflict="skip",
+            on_conflict=conflict,
         )
-
-    assert fake_fs.written_files == []
-
-
-@pytest.mark.asyncio
-async def test_import_ovpack_rejects_previous_manifest_version(
-    temp_ovpack_path: Path, request_ctx: RequestContext
-):
-    manifest = _manifest_for_files("demo", {"notes.txt": "hello"})
-    manifest["format_version"] = 2
-    _write_ovpack_with_manifest(temp_ovpack_path, "demo", {"notes.txt": "hello"}, manifest=manifest)
-    fake_fs = FakeVikingFS()
-
-    with pytest.raises(InvalidArgumentError, match=r"Unsupported ovpack format_version 2"):
-        await import_ovpack(fake_fs, str(temp_ovpack_path), "viking://resources", request_ctx)
 
     assert fake_fs.written_files == []
 
@@ -1510,20 +1421,6 @@ async def test_import_ovpack_restores_user_session_without_vectorization(
         vector_store=store,
     )
     store._iter_uri_transfer_scope.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_import_ovpack_rejects_legacy_session_scope(
-    temp_ovpack_path: Path, request_ctx: RequestContext
-):
-    manifest = _manifest_for_files("demo", {"notes.txt": "hello"})
-    _write_ovpack_with_manifest(temp_ovpack_path, "demo", {"notes.txt": "hello"}, manifest=manifest)
-    fake_fs = FakeVikingFS()
-
-    with pytest.raises(InvalidArgumentError, match=r"scope: session"):
-        await import_ovpack(fake_fs, str(temp_ovpack_path), "viking://session", request_ctx)
-
-    assert fake_fs.written_files == []
 
 
 @pytest.mark.asyncio
@@ -1672,9 +1569,8 @@ async def test_account_backup_includes_restricted_originals_without_crossing_acc
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("multipart", [False, True])
 async def test_account_restore_overwrites_original_beneath_existing_restricted_root(
-    indexed_fs, tmp_path, monkeypatch, multipart
+    indexed_fs, tmp_path, monkeypatch
 ):
     fs, admin, reader, outsider, original = await _restricted_pack_source(indexed_fs)
     archive = tmp_path / "account.ovpack"
@@ -1690,9 +1586,7 @@ async def test_account_restore_overwrites_original_beneath_existing_restricted_r
     )
     await fs.write_file_bytes(original, b"superseded content", ctx=admin)
     enqueue = AsyncMock()
-    monkeypatch.setattr(
-        "openviking.storage.ovpack.operations._enqueue_direct_vectorization", enqueue
-    )
+    monkeypatch.setattr(operations, "_enqueue_direct_vectorization", enqueue)
 
     with pytest.raises(PermissionDeniedError):
         await PackService(fs).restore_ovpack(str(archive), ctx=reader, on_conflict="overwrite")
@@ -1708,54 +1602,50 @@ async def test_account_restore_overwrites_original_beneath_existing_restricted_r
         "viking://resources",
         "viking://agent",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
+async def test_account_backup_and_restore_restricted_acl(
+    indexed_fs, tmp_path, monkeypatch, multipart
+):
+    monkeypatch.setattr(operations, "_enqueue_direct_vectorization", AsyncMock())
+    fs, admin, reader, outsider, original = await _restricted_pack_source(indexed_fs)
     _, backend = indexed_fs
     root = "viking://resources/repo"
-    acl_archive = tmp_path / ("acl-bundle" if multipart else "acl.ovpack")
     pack = PackService(fs, vector_store=backend)
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            "openviking.storage.ovpack.operations.BackupAclSnapshot.create",
-            AsyncMock(side_effect=AssertionError("Default backup must not read ACL")),
+    acl_snapshot = AsyncMock(wraps=operations.BackupAclSnapshot.create)
+    monkeypatch.setattr(operations.BackupAclSnapshot, "create", acl_snapshot)
+    for include_acl in (False, True):
+        acl_archive = tmp_path / (
+            f"acl-{include_acl}" if multipart else f"acl-{include_acl}.ovpack"
         )
         if multipart:
-            default_archive = tmp_path / "default-bundle"
-            await pack.backup_ovpack_bundle(ctx=admin, output_dir=str(default_archive))
-            default_parts = list(default_archive.glob("*.ovpack"))
+            await pack.backup_ovpack_bundle(
+                ctx=admin, output_dir=str(acl_archive), max_part_size=1, include_acl=include_acl
+            )
+            parts = list(acl_archive.glob("*.ovpack"))
         else:
-            default_archive = tmp_path / "default.ovpack"
-            await pack.backup_ovpack(str(default_archive), ctx=admin)
-            default_parts = [default_archive]
-        for part in default_parts:
+            await pack.backup_ovpack(str(acl_archive), ctx=admin, include_acl=include_acl)
+            parts = [acl_archive]
+        saved = {}
+        for part in parts:
             with zipfile.ZipFile(part) as zf:
                 manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
-                assert "acl" not in manifest
-                assert all("acl" not in entry for entry in manifest["entries"])
-    if multipart:
-        await pack.backup_ovpack_bundle(
-            ctx=admin, output_dir=str(acl_archive), max_part_size=1, include_acl=True
-        )
-        parts = list(acl_archive.glob("*.ovpack"))
-    else:
-        await pack.backup_ovpack(str(acl_archive), ctx=admin, include_acl=True)
-        parts = [acl_archive]
-    saved = {}
-    for part in parts:
-        with zipfile.ZipFile(part) as zf:
-            manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
-            assert manifest["acl"] == {"version": 1, "enabled": True}
-            saved.update({entry["path"]: entry.get("acl") for entry in manifest["entries"]})
+                if include_acl:
+                    assert manifest["acl"] == {"version": 1, "enabled": True}
+                    saved.update({entry["path"]: entry.get("acl") for entry in manifest["entries"]})
+                else:
+                    assert "acl" not in manifest
+                    assert all("acl" not in entry for entry in manifest["entries"])
+        if not include_acl:
+            acl_snapshot.assert_not_awaited()
     assert saved["resources/repo"] == {
         "mode": "restricted",
         "entries": [{"principal": "user:reader", "level": "read"}],
     }
     assert saved["resources/repo/nested/guide.md"] == {"mode": "inherit", "entries": []}
     restore = pack.restore_ovpack_bundle if multipart else pack.restore_ovpack
-    subtree = tmp_path / "subtree.ovpack"
-    await pack.export_ovpack(root, str(subtree), ctx=admin)
-    with zipfile.ZipFile(subtree) as zf:
-        exported = json.loads(zf.read("repo/_ovpack/manifest.json"))
-        assert "acl" not in exported
-        assert all("acl" not in entry for entry in exported["entries"])
     await fs.set_acl(root, entries=[], acl_mode=AclMode.NONE, ctx=admin)
     before_acl = await backend.acl_manager.resolve(root, admin)
     backend.acl_manager.set_principal_directory(
@@ -1772,14 +1662,25 @@ async def test_account_restore_overwrites_original_beneath_existing_restricted_r
     with pytest.raises(PermissionDeniedError):
         await fs.read_file_bytes(original, ctx=outsider)
     assert (await backend.acl_manager.resolve(original, admin)).mode == AclMode.INHERIT
-    await backend.upsert(
-        {"id": original, "uri": original, "account_id": "acct", "level": 2, "vector": [0.1] * 4},
-        ctx=admin,
-    )
+
+
+@pytest.mark.asyncio
+async def test_restricted_subtree_export_and_import_retry(indexed_fs, tmp_path, monkeypatch):
+    fs, admin, _, outsider, original = await _restricted_pack_source(indexed_fs)
+    _, backend = indexed_fs
+    root = "viking://resources/repo"
+    subtree = tmp_path / "subtree.ovpack"
+    await PackService(fs, vector_store=backend).export_ovpack(root, str(subtree), ctx=admin)
+    with zipfile.ZipFile(subtree) as zf:
+        exported = json.loads(zf.read("repo/_ovpack/manifest.json"))
+        assert "acl" not in exported
+        assert all("acl" not in entry for entry in exported["entries"])
+    assert (await backend.acl_manager.resolve(original, admin)).mode == AclMode.INHERIT
     scan_kw = {"recursive": True, "include_full_records": True}
     pkg = tmp_path / "repo.ovpack"
     _write_ovpack_with_manifest(pkg, "repo", {"nested/guide.md": "new", "z_extra.md": "extra"})
-    enqueue.reset_mock()
+    enqueue = AsyncMock()
+    monkeypatch.setattr(operations, "_enqueue_direct_vectorization", enqueue)
     write = fs.write_file_bytes
 
     async def fail_write(uri, data, **kwargs):

@@ -38,8 +38,8 @@ from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from tests.misc.test_ovpack_import_policy import (
     FakeBackupVikingFS,
     FakeVectorStore,
-    FakeVikingFS,
     _rewrite_ovpack_manifest,
+    fresh_restore_target,
 )
 from tests.server.account_store_fakes import InMemoryAGFS
 
@@ -137,19 +137,6 @@ def context(account="acct", role=Role.ROOT):
     return RequestContext(UserIdentifier(account, "admin"), role)
 
 
-def target_fs():
-    fs = FakeVikingFS()
-    fs.stat_raw = AsyncMock(side_effect=FileNotFoundError())
-    fs._uri_to_path = lambda uri, ctx: "/" + uri.removeprefix("viking://")
-    fs._pathlock_fs_ctx = Mock(return_value={})
-    fs._async_agfs = SimpleNamespace(
-        stat=AsyncMock(side_effect=FileNotFoundError()),
-        pathlock_acquire_batch=AsyncMock(return_value={"lease": True}),
-        pathlock_release=AsyncMock(),
-    )
-    return fs
-
-
 def fail_after_write(operation):
     failed = False
 
@@ -193,7 +180,7 @@ def refresh_inventory(root, *files):
 async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
     source, source_manager = await dumps("source", FakeBackupVikingFS())
     source.pack._viking_fs.binary_files["viking://resources/README.md"] = b"x" * 4096
-    fs = target_fs()
+    fs = fresh_restore_target()
     target, target_manager = await dumps("target", fs)
     settings = {"memory": {"extraction_enabled": False}, "acl": {"enabled": True}}
     for account in ("acct", "second"):
@@ -332,7 +319,7 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
 @pytest.mark.parametrize("failure", ["checksum", "bundle checksum", "identity", "vector", "acl"])
 async def test_later_account_preflight_never_mutates_target(tmp_path, dumps, failure):
     source, manager = await dumps("source", FakeBackupVikingFS())
-    target, target_manager = await dumps("target", target_fs())
+    target, target_manager = await dumps("target", fresh_restore_target())
     for account in ("acct", "second"):
         await manager.create_account(account, "admin")
         await manager.register_user(account, "reader")
@@ -422,7 +409,7 @@ async def test_full_dump_permissions_and_failed_backup_cleanup(
 @pytest.mark.parametrize("state", ["existing", "new", "retry", "config_retry"])
 async def test_full_dump_empty_config_embedding_contract(tmp_path, monkeypatch, dumps, state):
     source, source_manager = await dumps("source", FakeBackupVikingFS())
-    target, target_manager = await dumps("target", target_fs())
+    target, target_manager = await dumps("target", fresh_restore_target())
     await source_manager.create_account("acct", "admin")
     settings = {
         "embedding": {
