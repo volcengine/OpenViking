@@ -1946,6 +1946,7 @@ fn localized_option_section_title(title: &str, language: Language) -> &str {
     match title {
         "Common options" => copy(language, "Common options", "常用选项"),
         "Advanced options" => copy(language, "Advanced options", "高级选项"),
+        "Output options" => copy(language, "Output options", "输出选项"),
         "Options" => copy(language, "Options", "选项"),
         _ => title,
     }

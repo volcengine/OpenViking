@@ -252,7 +252,7 @@ fn cli_parses_grep_context_lines() {
 
 #[test]
 fn cli_grep_parses_matching_files_and_preserves_defaults() {
-    for option in ["-l", "--files-with-matches", "--files_with_matches"] {
+    for option in ["-l", "--files-with-matches"] {
         let cli = Cli::try_parse_from([
             "ov",
             "grep",

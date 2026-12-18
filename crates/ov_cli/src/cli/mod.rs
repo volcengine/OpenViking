@@ -1031,7 +1031,6 @@ pub(crate) enum Commands {
         #[arg(
             short = 'l',
             long = "files-with-matches",
-            alias = "files_with_matches",
             help_heading = "Output options"
         )]
         files_with_matches: bool,
