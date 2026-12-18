@@ -909,15 +909,16 @@ HTTP API、Python/TypeScript/Go SDK 和 CLI JSON 输出保留该字段。CLI 表
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | uri | str \| list[str] | 是 | - | 一个 Viking URI，或包含 1 至 10 个 URI 的列表 |
+| exclude_uri | str | 否 | None | 要排除在搜索之外的 URI 前缀 |
 | pattern | str | 是 | - | 搜索模式，使用 Rust `regex` 语法逐行匹配 |
 | case_insensitive | bool | 否 | False | 忽略大小写 |
-| node_limit | int | 否 | 256 | 最大返回节点数。省略时默认使用 256；如需更多结果，请显式传入更大的整数 |
-| exclude_uri | str | 否 | None | 要排除在搜索之外的 URI 前缀 |
-| level_limit | int | 否 | 10 | 最大目录遍历深度。HTTP SDK 未指定时使用服务端默认值。 |
 | tags | string[] | 否 | 未设置 | 仅搜索同时匹配全部 `k=v` 检索标签的文件 |
-| include_tags | bool | 否 | `false` | 不过滤时也在每条命中中返回检索标签 |
+| files_with_matches | bool | 否 | `false` | 只返回去重的匹配文件 URI；`node_limit` 按文件数计数，上下文被忽略 |
 | before_context | int | 否 | 0 | 每条匹配行之前返回的上下文行数；仅 HTTP API 和 CLI 支持 |
 | after_context | int | 否 | 0 | 每条匹配行之后返回的上下文行数；仅 HTTP API 和 CLI 支持 |
+| include_tags | bool | 否 | `false` | 不过滤时也在每条命中中返回检索标签 |
+| node_limit | int | 否 | 256 | 最大返回节点数。省略时默认使用 256；如需更多结果，请显式传入更大的整数 |
+| level_limit | int | 否 | 10 | 最大目录遍历深度。HTTP SDK 未指定时使用服务端默认值。 |
 | strict | bool | 否 | `false` | 跳过全文候选召回，搜索文件系统原文。HTTP API、Python SDK、CLI 和 MCP grep 工具支持；仍受返回数量、目录深度和访问权限限制 |
 
 环视、反向引用等超出支持范围的写法属于无效正则。
@@ -937,6 +938,13 @@ grep 使用 BM25 召回文件再执行正则匹配时，候选返回数量达到
 > This search used index-based candidate retrieval, so results may be incomplete. For strict search, call grep again with the same parameters and set strict=true.
 
 MCP grep 工具和 CLI 表格输出把这句提示放在结果文本开头，CLI JSON 输出保留 notice 字段。重试时，在相同 HTTP 请求中增加 `"strict": true`，使用 Python `client.grep(uri, pattern, strict=True)`，在相同 CLI 命令中增加 `--strict`，或在 MCP 工具参数中增加 `"strict": true`。严格检索保留原来的搜索范围、过滤条件、大小写选项及上限；达到返回数量上限时，仍可能存在更多匹配。
+
+设置 `files_with_matches=true` 时，结果返回 `files`、`count`、`files_scanned` 及已有的截断/索引提示，不返回 `matches` 或匹配行内容。该参数沿用 grep 的引擎选择；直接扫描文件系统仍使用 `strict=true`。CLI 的 `-l` / `--files-with-matches` 每行输出一个 URI，`-o json` 保留元数据。文件模式省略上下文和标签展示，标签及 URI 过滤仍生效。
+
+```bash
+ov grep "timeout" --uri viking://resources -l -n 20
+ov grep "timeout" --uri viking://resources -l --strict -o json
+```
 
 #### 3. 使用示例
 

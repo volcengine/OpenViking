@@ -251,6 +251,42 @@ fn cli_parses_grep_context_lines() {
 }
 
 #[test]
+fn cli_grep_parses_matching_files_and_preserves_defaults() {
+    for option in ["-l", "--files-with-matches"] {
+        let cli = Cli::try_parse_from([
+            "ov",
+            "grep",
+            "needle",
+            "--uri",
+            "viking://resources",
+            option,
+            "-n",
+            "2",
+        ])
+        .expect("matching files should parse");
+        assert!(matches!(
+            cli.command,
+            Commands::Grep {
+                files_with_matches: true,
+                node_limit: 2,
+                strict: false,
+                ..
+            }
+        ));
+    }
+    let cli = Cli::try_parse_from(["ov", "grep", "needle", "--uri", "viking://resources"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Grep {
+            files_with_matches: false,
+            node_limit: 256,
+            strict: false,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn cli_find_and_search_reject_removed_peer_id_flag() {
     assert!(Cli::try_parse_from(["ov", "find", "invoice", "--peer-id", "peer-a"]).is_err());
     assert!(Cli::try_parse_from(["ov", "search", "invoice", "--peer-id", "peer-a"]).is_err());
