@@ -2534,7 +2534,7 @@ File mode uses AGFS file storage and rejects non-empty `params`. Configure accou
 the latter supports `read_only`, `watch_enabled` and `watch_interval_seconds`.
 
 Do not combine `storage.meta_store` with separate Store backend configurations.
-File storage is deprecated; use SQLite or HTTP.
+File storage is deprecated; choose another backend.
 
 Configure HTTP Task, Watch, Compile and Account storage together:
 

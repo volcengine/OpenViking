@@ -2471,7 +2471,7 @@ File 模式使用 AGFS 文件存储，不接受非空 `params`。账号策略通
 后者支持 `read_only`、`watch_enabled` 和 `watch_interval_seconds`。
 
 `storage.meta_store` 不可与各 Store 的独立后端配置同时使用。
-File 后端已弃用，推荐使用 SQLite 或 HTTP。
+File 后端已弃用，推荐使用其他后端。
 
 HTTP 模式下，Task、Watch、Compile 和 Account 统一配置：
 
