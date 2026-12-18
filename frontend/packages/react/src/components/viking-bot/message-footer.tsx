@@ -1,4 +1,5 @@
-import { CopyAction, copyToClipboard } from './copy-action.js';
+import { copyToClipboard } from '../../shared/copy-to-clipboard.js';
+import { CopyAction } from './copy-action.js';
 import { messageText } from './message-groups.js';
 import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
 import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';

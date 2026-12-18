@@ -25,6 +25,52 @@ const click = async (node) => {
   assert.ok(node);
   await act(async () => node.click());
 };
+test('without the Clipboard API, only a successful copy notifies the host', async () => {
+  const notified = [];
+  const view = await mount(
+    tree([], { onCopyPath: (path) => notified.push(path) }),
+  );
+  const copy = button('Copy path');
+  const attempts = [];
+  let allowed = false;
+  document.execCommand = (command) => {
+    const field = document.querySelector('textarea');
+    attempts.push([
+      command,
+      field.value.slice(field.selectionStart, field.selectionEnd),
+    ]);
+    return allowed;
+  };
+  try {
+    copy.focus();
+    await click(copy);
+    assert.match(
+      document.querySelector('.ov-path-copy-status').textContent,
+      /Could not copy/,
+    );
+    assert.deepEqual(notified, []);
+    assert.equal(document.activeElement, copy);
+    assert.equal(document.querySelector('textarea'), null);
+
+    allowed = true;
+    await click(copy);
+    assert.deepEqual(attempts, [
+      ['copy', source.path],
+      ['copy', source.path],
+    ]);
+    assert.match(
+      document.querySelector('.ov-path-copy-status').textContent,
+      /Path copied/,
+    );
+    assert.deepEqual(notified, [source.path]);
+    assert.equal(document.activeElement, copy);
+    assert.equal(document.querySelector('textarea'), null);
+  } finally {
+    delete document.execCommand;
+    await view.unmount();
+  }
+});
+
 test('path copying is independent of injected actions and host visibility is a master switch', async () => {
   let copied;
   let fail = true;

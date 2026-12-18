@@ -1,5 +1,6 @@
 import { useAnalyticsRef } from '../../shared/analytics/context.js';
 import { useRef } from 'react';
+import { copyToClipboard } from '../../shared/copy-to-clipboard.js';
 import { formatVikingUriLabel } from '../../shared/path-label.js';
 
 import type { FilePreviewFileTab, FilePreviewTab } from './types.js';
@@ -16,15 +17,10 @@ async function copyText(
   notify?: (text: string) => void,
   report?: (copied: boolean) => void,
 ): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(value);
-  } catch {
-    report?.(false);
-    return false;
-  }
-  report?.(true);
-  notify?.(value);
-  return true;
+  const copied = await copyToClipboard(value);
+  report?.(copied);
+  if (copied) notify?.(value);
+  return copied;
 }
 
 /**

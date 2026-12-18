@@ -10,7 +10,7 @@ import MoreIcon from '../../../../icons/svg/file-preview/more.svg?react';
 import { CheckIcon, CopyIcon } from '../../icons/index.js';
 import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
 import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
-import { copyToClipboard } from './copy-action.js';
+import { copyToClipboard } from '../../shared/copy-to-clipboard.js';
 import type { VikingBotSession, VikingBotSessions } from './capabilities.js';
 import type { VikingBotLabels } from './model.js';
 import type { SessionHistoryAction } from './session-history-rows.js';
