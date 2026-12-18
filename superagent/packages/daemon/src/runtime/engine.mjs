@@ -205,7 +205,6 @@ export class SessionRuntime {
     this.model = options.model
       ?? store.getSetting(`${this.runtime}_model`)
       ?? options.initialModel
-      ?? config[`${this.runtime}Model`]
       ?? '';
     this.effort = this.capabilities.effortControl === 'selectable'
       ? options.effort ?? store.getSetting(`${this.runtime}_effort`) ?? config[`${this.runtime}Effort`] ?? ''

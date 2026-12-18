@@ -29,7 +29,6 @@ after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const baseConfig = {
   piBin: 'pi',
-  piModel: 'openai/gpt-4o',
   piEffort: 'medium',
   workspace: path.join(root, 'workspace'),
   projectDir: '/release',
@@ -192,7 +191,7 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 // `persistent` are the long-lived children, in launch order; `calls` every
 // spawn, the preflight's runs included.
-function harness({ config = baseConfig, store = makeStore(), agentOptions = {}, version = PI_VERSION, pi = () => new FakePi() } = {}) {
+function harness({ config = baseConfig, model = 'openai/gpt-4o', store = makeStore(), agentOptions = {}, version = PI_VERSION, pi = () => new FakePi() } = {}) {
   const calls = [];
   const persistent = [];
   const spawn = (bin, args, options) => {
@@ -215,6 +214,8 @@ function harness({ config = baseConfig, store = makeStore(), agentOptions = {}, 
   const agent = new SessionRuntime(config, store, quietLogger, {
     authorityToken: 'token-pi',
     cognitionEpoch: 1,
+    // The instance's configured model, as AgentRuntime passes it.
+    initialModel: model,
     spawn,
     terminateProcessTree: (child, signal) => child.finish(signal === 'SIGKILL' ? 137 : 0, signal),
     startTimeoutMs: 200,
@@ -626,7 +627,7 @@ describe('Pi runtime: model and effort', () => {
 
   it('names the model Pi runs when none was asked for', async () => {
     const { agent, calls } = harness({
-      config: { ...baseConfig, piModel: '' },
+      model: '',
       pi: () => new FakePi({ state: { model: { provider: 'openai', id: 'gpt-test' } } }),
     });
     await agent.start();

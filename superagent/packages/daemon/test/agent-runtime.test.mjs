@@ -121,7 +121,7 @@ function autoAnsweringAgy(spawns, { defaultModel = 'gemini-3.8-flash-low', model
 
 function agySwitchRuntime(directory, store, spawns) {
   const config = {
-    agyBin: 'agy', agyModel: '', workspace: directory, dataDir: directory,
+    agyBin: 'agy', workspace: directory, dataDir: directory,
     profile: 'test-profile', connectors: ['lark'], actionSocketPath: path.join(directory, 'actions.sock'),
     actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs', sendTimeoutMs: 5_000, maxReplyChars: 1_000,
   };
@@ -136,7 +136,7 @@ function agySwitchRuntime(directory, store, spawns) {
 // The real OpenCode runtime behind AgentRuntime, starting from a fake Codex.
 function opencodeSwitchRuntime(directory, store, spawns) {
   const config = {
-    opencodeBin: 'opencode', opencodeModel: '', workspace: directory, dataDir: directory,
+    opencodeBin: 'opencode', workspace: directory, dataDir: directory,
     profile: 'test-profile', connectors: ['lark'], actionSocketPath: path.join(directory, 'actions.sock'),
     actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs', sendTimeoutMs: 5_000, maxReplyChars: 1_000,
   };
@@ -517,7 +517,7 @@ describe('global Codex/Claude hard switch', () => {
     const availableModels = ['gemini-3.8-flash-low', 'gemini-3.8-flash-medium', 'gemini-3.8-flash-high'];
     const startWith = async (initialModel) => {
       const config = {
-        agyBin: 'agy', agyModel: '', initialModel, workspace: directory, dataDir: directory,
+        agyBin: 'agy', initialModel, workspace: directory, dataDir: directory,
         profile: 'test-profile', connectors: ['lark'], actionSocketPath: path.join(directory, 'actions.sock'),
         actionMcpPath: '/release/packages/daemon/src/actions/mcp.mjs', sendTimeoutMs: 5_000, maxReplyChars: 1_000,
       };
@@ -1085,8 +1085,8 @@ describe('global Codex/Claude hard switch', () => {
 
     try {
       await runtime.start();
-      // No opencode_model setting and no OV_SUPERAGENT_OPENCODE_MODEL, as on an
-      // instance that never ran OpenCode: the target model is the default ''.
+      // No opencode_model setting, as on an instance that never ran OpenCode:
+      // the target model is the default ''.
       const result = await runtime.transition({ kind: 'select-runtime', runtime: 'opencode' });
       assert.equal(result.runtimeChanged, true);
       assert.equal(runtime.runtime, 'opencode');

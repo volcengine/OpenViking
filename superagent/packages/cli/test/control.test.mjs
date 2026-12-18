@@ -301,6 +301,23 @@ test('status names the manifest settings this version ignores', async (t) => {
   assert.match(f.output(), /已忽略.*config\.json 删掉：env\.OV_SUPERAGENT_COGNITION_MAX_CHARS/);
 });
 
+test('status names the model to write for a retired per-runtime model variable', async (t) => {
+  const f = fixture(t);
+  const home = f.options.env.HOME;
+  fs.writeFileSync(path.join(home, '.ov-superagent', 'config.json'), JSON.stringify({
+    version: 1,
+    defaultInstance: 'alpha',
+    env: { OV_SUPERAGENT_AGY_MODEL: 'gemini-3.8-flash-high' },
+    agents: [{
+      id: 'alpha', displayName: 'Alpha', profile: 'superagent-alpha', port: 3738, model: 'agy',
+      dataDir: path.join(home, 'data'), workspace: path.join(home, 'workspace'), ovConfig: path.join(home, 'ov.json'),
+    }],
+  }));
+  await statusCommand(f.options);
+  assert.match(f.output(), /OV_SUPERAGENT_AGY_MODEL 已不再支持，agents\[0\]\.model 暂按 "agy:gemini-3\.8-flash-high" 运行：把 \S+config\.json 里的 model 改成 "agy:gemini-3\.8-flash-high"，再删掉 OV_SUPERAGENT_AGY_MODEL/);
+  assert.doesNotMatch(f.output(), /已忽略/);
+});
+
 
 // A home whose manifest names `alpha`, and a pm2 that lists `entries` (with
 // the facts `jlist` gives: pid, uptime, restarts, exit code, log).

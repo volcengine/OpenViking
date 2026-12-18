@@ -168,7 +168,7 @@ test('preserves Qoder site, CLI overrides and config homes across managed daemon
   const settings = {
     OV_SUPERAGENT_QODER_SITE: 'global', QODER_BIN: '/opt/qoder/bin/qodercli',
     QODERCLI_PATH: '/opt/qoder/alternate', QODER_CONFIG_DIR: '/srv/qoder/global',
-    QODERCN_CONFIG_DIR: '/srv/qoder/cn', OV_SUPERAGENT_QODER_MODEL: 'auto',
+    QODERCN_CONFIG_DIR: '/srv/qoder/cn',
     OV_SUPERAGENT_QODER_MCP_CONFIG: '/srv/qoder/mcp.json',
   };
   Object.assign(value.env, settings);
@@ -185,6 +185,60 @@ test('preserves Qoder site, CLI overrides and config homes across managed daemon
     assert.equal(resolvedDeploymentDaemonEnv(deployment, overrides).QODER_BIN, '/custom/qoderclicn');
     assert.equal(deploymentDaemonEnvOverrides(overrides).OV_SUPERAGENT_QODER_SITE, 'cn');
   });
+});
+
+test('folds a retired per-runtime model variable into the model of an instance on that runtime', () => {
+  const value = validManifest();
+  value.agents[0].model = 'agy';
+  value.agents[1].model = 'qcn:';
+  value.agents[2].model = 'codex:';
+  Object.assign(value.env, {
+    OV_SUPERAGENT_AGY_MODEL: 'gemini-3.8-flash-high',
+    OV_SUPERAGENT_QODER_MODEL: 'auto',
+    // No instance runs Claude; config.example.json used to carry an empty one.
+    OV_SUPERAGENT_CLAUDE_MODEL: 'opus',
+    OV_SUPERAGENT_PI_MODEL: '',
+  });
+  withManifest(value, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.deepEqual(deployment.agents.map((agent) => agent.model), ['agy:gemini-3.8-flash-high', 'qcn:auto', 'codex:']);
+    assert.deepEqual(deployment.migratedFields.map(({ field, key, to }) => [field, key, to]), [
+      ['agents[0].model', 'OV_SUPERAGENT_AGY_MODEL', 'agy:gemini-3.8-flash-high'],
+      ['agents[1].model', 'OV_SUPERAGENT_QODER_MODEL', 'qcn:auto'],
+    ]);
+    assert.deepEqual([...deployment.ignoredFields].sort(), ['env.OV_SUPERAGENT_CLAUDE_MODEL', 'env.OV_SUPERAGENT_PI_MODEL']);
+    // The daemon reads the model only from OV_SUPERAGENT_MODEL now.
+    assert.equal(resolvedDeploymentDaemonEnv(deployment, {}).OV_SUPERAGENT_AGY_MODEL, undefined);
+    const env = {};
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_MODEL, 'agy:gemini-3.8-flash-high');
+  });
+  // A model that already names one, or a primaryRuntime that picks another
+  // runtime, is left as it is.
+  value.agents[0].model = 'agy:gemini-3.8-flash-low';
+  value.agents[1].model = 'qoder';
+  value.agents[1].primaryRuntime = 'codex';
+  withManifest(value, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.deepEqual(deployment.agents.map((agent) => agent.model), ['agy:gemini-3.8-flash-low', 'qoder', 'codex:']);
+    assert.deepEqual(deployment.migratedFields, []);
+    assert.deepEqual([...deployment.ignoredFields].sort(), [
+      'env.OV_SUPERAGENT_AGY_MODEL', 'env.OV_SUPERAGENT_CLAUDE_MODEL', 'env.OV_SUPERAGENT_PI_MODEL', 'env.OV_SUPERAGENT_QODER_MODEL',
+    ]);
+  });
+});
+
+test('the retired model variables recognise the runtime spellings the catalogue does', async () => {
+  const { RUNTIME_ALIASES, getRuntimeDefinition } = await import('../../daemon/src/runtime-catalog.mjs');
+  const { RETIRED_MODEL_RUNTIME_ALIASES, RETIRED_RUNTIME_MODEL_ENV } = require('../../../deployment-config.cjs');
+  assert.deepEqual(Object.keys(RETIRED_MODEL_RUNTIME_ALIASES), Object.keys(RETIRED_RUNTIME_MODEL_ENV));
+  for (const [runtime, aliases] of Object.entries(RETIRED_MODEL_RUNTIME_ALIASES)) {
+    const qualifiers = Object.keys(RUNTIME_ALIASES).filter((alias) => RUNTIME_ALIASES[alias] === runtime);
+    assert.deepEqual([...aliases].sort(), qualifiers.sort(), runtime);
+    // Every spelling also names the runtime alone, except `claude`.
+    const direct = getRuntimeDefinition(runtime).directAliases;
+    assert.deepEqual([...direct].sort(), runtime === 'claude' ? [] : [...aliases].sort(), runtime);
+  }
 });
 
 test('loads Qoder tokens from secrets.env on restart and keeps them out of manifest env', () => {

@@ -450,7 +450,6 @@ export async function startMockEnv({
     traexBin: fakeCodex,
     profile: 'test-profile',
     initialModel: '',
-    claudeModel: '',
     openVikingConfigPath,
     timerStorage: 'sqlite',
     ignoredSenderIds: new Set(),

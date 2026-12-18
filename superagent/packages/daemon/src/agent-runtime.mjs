@@ -844,7 +844,6 @@ export class AgentRuntime {
     const initial = resolveRuntimeModelTarget(this.config.initialModel || '');
     const model = canonicalRuntimeModel(definition.id, requestedModel
       ?? this.store.getSetting?.(`${definition.id}_model`)
-      ?? (this.config[`${definition.id}Model`] || undefined)
       ?? (initial.runtime === definition.id ? initial.model : definition.defaultModel));
     return this._hardSwitch({ runtime: definition.id, model, canonical: model || definition.canonicalDefault,
       allowModelFallback: allowModelFallback || requestedModel === undefined, persistPreference, resumeInterrupted });
