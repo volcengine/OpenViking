@@ -619,19 +619,24 @@ class PackTasks(DequeueHandlerBase):
         stream = await self._stream_vfs_chunks(root, size, ctx)
         return task.result["filename"], size, stream
 
-    async def download_manifest(self, task_id: str, ctx: RequestContext) -> tuple[str, int, bytes]:
+    async def download_manifest(
+        self, task_id: str, ctx: RequestContext
+    ) -> tuple[str, int, AsyncIterator[bytes]]:
         task = await self._load_completed_archive_task(task_id, ctx)
         if task.task_type == "pack_backup_full":
             index = await self._read_full_index(task, ctx)
             size, stream = await self._download_full_file(task, index, 0, ctx)
-            return "full-dump.json", size, b"".join([chunk async for chunk in stream])
+            return "full-dump.json", size, stream
         if task.result.get("kind") != OVPACK_BUNDLE_KIND:
             raise NotFoundError(f"{task_id}/manifest", "OVPack bundle manifest")
         root = self._archive_uri(task_id, ctx)
         vfs = self._pack._ensure_initialized()
         data = await vfs.read_file_bytes(f"{root}/{OVPACK_MANIFEST_FILENAME}", ctx=ctx)
-        manifest_meta = task.result["manifest"]
-        return manifest_meta["filename"], len(data), data
+
+        async def stream_bundle_manifest() -> AsyncIterator[bytes]:
+            yield data
+
+        return task.result["manifest"]["filename"], len(data), stream_bundle_manifest()
 
     async def download_part(
         self, task_id: str, part_index: int, ctx: RequestContext

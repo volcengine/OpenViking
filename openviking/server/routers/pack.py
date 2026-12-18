@@ -401,9 +401,9 @@ async def download_ovpack(
 async def download_ovpack_manifest(
     request: Request, task_id: str, ctx: RequestContext = Depends(get_request_context)
 ):
-    filename, size, data = await get_service().pack_tasks.download_manifest(task_id, ctx)
-    return FastAPIResponse(
-        content=data,
+    filename, size, stream = await get_service().pack_tasks.download_manifest(task_id, ctx)
+    return StreamingResponse(
+        stream,
         media_type="application/json",
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
