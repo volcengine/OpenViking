@@ -386,6 +386,17 @@ html.kbd-nav .preference-choices input:focus-visible + span { outline: 2px solid
 .overview-instance-rows .list-row:first-child { border-top: 0; }
 .version-pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-inset); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--type-meta); color: var(--text); }
 
+.agent-usage h3 { margin: 0; white-space: normal; overflow-wrap: anywhere; }
+.usage-icon::before {
+  content: '';
+  width: 14px;
+  height: 13px;
+  background: linear-gradient(currentColor, currentColor) left bottom / 3px 5px no-repeat,
+    linear-gradient(currentColor, currentColor) center bottom / 3px 9px no-repeat,
+    linear-gradient(currentColor, currentColor) right bottom / 3px 13px no-repeat;
+}
+.usage-note { margin: 0; }
+
 details.fold { margin-top: 14px; }
 details.fold > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 16px; cursor: pointer; font-weight: 700; }
 details.fold > summary::-webkit-details-marker { display: none; }
