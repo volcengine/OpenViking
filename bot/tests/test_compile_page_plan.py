@@ -1,0 +1,128 @@
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+"""Page planning: every source document is assigned to one Wiki page before sharding."""
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from pydantic import ValidationError
+from vikingbot.compile.models import CompileFailure, CompileLimits
+from vikingbot.compile.ops import reduce as reduce_op
+from vikingbot.compile.page_plan import (
+    Page,
+    PagePlan,
+    describe_documents,
+    plan_pages,
+    shard_pages,
+    split_oversize_pages,
+)
+from vikingbot.compile.results import Document, Group
+
+R = "viking://resources/bench"
+
+
+def page(path, *documents, kind="entity"):
+    return {"path": path, "title": path, "type": kind, "documents": list(documents)}
+
+
+def asked(seen, *replies):
+    """Return a planning callable that records each request and answers with the next reply."""
+
+    async def ask(stage, system, data, schema):
+        seen.append(data)
+        return schema.model_validate({"pages": replies[len(seen) - 1]})
+
+    return ask
+
+
+async def test_documents_are_described_from_l0_then_l1_then_the_file_head():
+    files = {
+        f"{R}/a/one.md": "# A\n",
+        f"{R}/a/.abstract.md": "L0 of A.",
+        f"{R}/b/.overview.md": "L1",
+    }
+    client = SimpleNamespace(read_raw=AsyncMock(side_effect=lambda uri, limit=-1: files[uri]))
+    described = await describe_documents(client, [f"{R}/a/one.md", f"{R}/b/x.md"], concurrency=2)
+    assert described[f"{R}/a"]["abstract"] == "L0 of A."
+    assert described[f"{R}/b"]["overview"] == "L1"
+    with pytest.raises(CompileFailure):
+        await describe_documents(client, [f"{R}/missing.md"], concurrency=1)
+
+
+async def test_plan_assigns_every_document_and_joins_pages_of_one_path():
+    seen = []
+    # Sorted by ID: d0, d2, only/d1, d3. The folder that holds one document names it.
+    docs = {f"{R}/d0": {}, f"{R}/only/d1": {}, f"{R}/d2": {}, f"{R}/d3": {}}
+    # The second batch leaves d4 out once, then names it by its folder.
+    ask = asked(
+        seen,
+        [page("entity/a.md", "d1"), page("entity/b.md", "d2")],
+        [page("concept/c.md", "d1")],
+        [page("ENTITY/A.md", "d2")],
+    )
+    plan = await plan_pages(ask, docs, batch_size=2)
+    assert [(p.path, p.documents) for p in plan.pages] == [
+        ("entity/a.md", [f"{R}/d0", f"{R}/only/d1"]),
+        ("entity/b.md", [f"{R}/d2"]),
+        ("concept/c.md", [f"{R}/d3"]),
+    ]
+    assert [p["path"] for p in seen[2]["existing_pages"]] == [
+        "entity/a.md",
+        "entity/b.md",
+        "concept/c.md",
+    ]
+    with pytest.raises(ValidationError):
+        PagePlan.model_validate({"pages": [page("a.md", "d1", kind="summary")]})
+
+
+def test_shards_keep_a_page_whole_and_split_one_over_budget():
+    pages = [
+        Page(path="entity/x.md", title="X", type="entity", documents=["a", "b", "c"]),
+        Page(path="concept/y.md", title="Y", type="concept", documents=["d"]),
+    ]
+    shards = shard_pages(pages, {"a": 30, "b": 30, "c": 5, "d": 20}, max_chars=40)
+    assert [[(p["path"], p["part"]) for p in shard] for shard in shards] == [
+        [("entity/x.md", 1)],
+        [("entity/x.md", 2)],
+        [("concept/y.md", 1)],
+    ]
+
+
+async def test_an_oversize_page_is_split_and_a_page_within_budget_is_kept():
+    # Three documents of 10,000 exceed the budget together; two of them stay within it.
+    docs = {f"{R}/big/{i}": {"size": 10_000} for i in range(3)}
+    whole = PagePlan.model_validate({"pages": [page("entity/big.md", *docs)]})
+    ask = asked([], [page("entity/big/a.md", "d1", "d2")], [page("entity/big/b.md", "d3")])
+    split = await split_oversize_pages(ask, whole, docs, budget=28_000)
+    assert [p.path for p in split.pages] == ["entity/big/a.md", "entity/big/b.md"]
+
+    async def never(*args):
+        raise AssertionError("a page within the budget is not planned again")
+
+    assert await split_oversize_pages(never, split, docs, budget=28_000) == split
+
+
+async def test_a_large_group_is_merged_in_batches_without_a_source_list():
+    drafts = [Document("t.md", f"d{i}.md", [f"r{i}"], "") for i in range(6)]
+    calls = []
+
+    async def generate(name, instructions, data, refs, *, stage):
+        calls.append((name, len(data["documents"]), "inputs" in data))
+        return [Document("t.md", f"m-{name}.md", list(refs), "")]
+
+    runtime = SimpleNamespace(
+        contract=SimpleNamespace(reduce=SimpleNamespace(instructions="merge")),
+        profile=SimpleNamespace(map=["a"]),
+        limits=CompileLimits(merge_batch_size=4, merge_concurrency=1),
+        evidence={},
+        status={},
+        failures=[],
+        generate=generate,
+    )
+    single = [Document("s.md", "s.md", ["s0"], "")]
+    node = SimpleNamespace(name="r", task="reduce")
+    outputs = await reduce_op.run(runtime, node, [Group("g", single, []), Group("h", drafts, [])])
+    # One draft is a finished page; six are merged four and two, then once more.
+    assert calls == [("r-h-l0-b0", 4, False), ("r-h-l0-b1", 2, False), ("r-h", 2, False)]
+    assert [doc.source_refs for doc in outputs] == [["s0"], ["r0", "r1", "r2", "r3", "r4", "r5"]]

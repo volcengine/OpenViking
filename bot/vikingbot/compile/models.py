@@ -45,6 +45,12 @@ class CompileLimits(BaseModel):
     shuffle_batch_size: int = Field(default=4, ge=1, strict=True)
     # Per-task Reduce workers, also used for consolidating same-path candidate files.
     merge_concurrency: int = Field(default=10, ge=1)
+    # Drafts one Reduce worker merges at a time. A larger group is merged in batches first.
+    merge_batch_size: int = Field(default=4, ge=1, strict=True)
+    # Seconds one run of a Skill script may take.
+    script_timeout: int = Field(default=120, ge=1)
+    # Retries of a model request that fails with a transient error, such as a timeout.
+    model_retries: int = Field(default=3, ge=0)
     salvage_grace_seconds: float = 120
     # Draft preservation happens before a resumable terminal state is exposed
     preserve_grace_seconds: float = 180

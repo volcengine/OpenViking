@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -25,7 +26,14 @@ from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.pipeline_agent import worker_tools
-from vikingbot.compile.plan import Contract, PlanProposal, Routing, Transform, parse_plan
+from vikingbot.compile.plan import (
+    CompileProfile,
+    Contract,
+    PlanProposal,
+    Routing,
+    Transform,
+    parse_plan,
+)
 from vikingbot.compile.renderer import (
     RenderedBundle,
     normalize_conflict_blocks,
@@ -76,6 +84,23 @@ SKILL_MD = (
     "---\nname: wiki\ndescription: Compile fixture Skill\n---\n"
     "Write Markdown with original source citations.\n"
 )
+
+
+CITATION_SCRIPT = (
+    Path(__file__).parents[2]
+    / "openviking/system_assets/compile/example-skills/llm-wiki/scripts/resolve_citations.py"
+)
+
+
+async def give_skill_a_citation_script(pipeline):
+    """Let the fixture's workers run the Skill's citation script, as the llm-wiki Skill does."""
+    pipeline.profile = CompileProfile.from_skill(
+        "---\nname: wiki\ndescription: Fixture\ncompile:\n  map: write.md\n"
+        "  scripts: [resolve_citations.py]\n---\nWrite Markdown.\n"
+    )
+    await pipeline.files.sandbox.write_file(
+        f"{pipeline.skill_dir}/scripts/resolve_citations.py", CITATION_SCRIPT.read_text()
+    )
 
 
 def skill_file(path, content):
@@ -663,25 +688,11 @@ async def test_service_reports_each_source_no_page_cites(pipeline, monkeypatch):
     ]
 
 
-async def test_source_link_that_misses_its_uri_is_repaired_before_publication(pipeline):
-    digest = "129ed8cb59a08da5093bdf937db87c97e034db899_745259ea"
-    uri = f"viking://resources/bench/{digest}/{digest}.md"
-    pipeline.evidence["source"] = {"uri": uri}
-    pipeline.status["source"] = "prepared"
-    document = Document("topic.md", "drafts/topic.md", ["source"])
-    await pipeline.files.sandbox.write_file(
-        document.workspace_path, f"# Topic\n\n[Source]({uri[:-3]}.)\n"
-    )
-    await pipeline.repair_source_links([document])
-    page = await pipeline.files.sandbox.read_file(document.workspace_path)
-    assert page == f"# Topic\n\n[Source]({uri})\n"
-    pipeline.check_citations([page])
-    assert pipeline.warnings == []
-
-
 async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
+    await give_skill_a_citation_script(pipeline)
     uri = "viking://resources/source/one.md"
     pipeline.evidence["source"] = {"uri": uri}
+    pipeline.titles = {"viking://resources/source": "One"}
     drafts = [
         Document("topic.md", "drafts/one.md", ["source"]),
         Document("topic.md", "drafts/two.md"),
@@ -690,10 +701,14 @@ async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
         drafts[0].workspace_path, f"# Topic\n\nText.\n\n## Sources\n\n- [One]({uri})\n"
     )
     await pipeline.files.sandbox.write_file(drafts[1].workspace_path, "# Topic\n\nMore.\n")
-    merged = "# Topic\n\nMerged.\n\n## Sources\n\n- [Two](viking://resources/source/two.md)\n"
+    # The merge worker writes citations as markers, in the order of the drafts' sources.
+    merged = "# Topic\n\nMerged.[[s1]]\n"
     write = ToolCallRequest("merge", "write_file", {"path": "topic.md", "content": merged}, 0)
     pipeline.loop.provider.chat = AsyncMock(
-        side_effect=[LLMResponse("", tool_calls=[write]), LLMResponse("Done", finish_reason="stop")]
+        side_effect=[
+            LLMResponse("", tool_calls=[write]),
+            LLMResponse("Done", finish_reason="stop"),
+        ]
     )
     pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 2})
     [document] = await pipeline.generate(
@@ -704,7 +719,9 @@ async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
         stage="reduce",
     )
     page = await pipeline.files.sandbox.read_file(document.workspace_path)
-    assert f"- [Two](viking://resources/source/two.md)\n- [One]({uri})\n" in page
+    # The source the merged body cites, then the source only the other draft cited.
+    assert f"- [One]({uri})\n" in page
+    assert "two.md" not in page
     assert pipeline.loop.provider.chat.await_count == 2
 
 
@@ -919,6 +936,8 @@ async def test_alias_conflicts_retry_without_blocking_unrelated_publication(
     pipeline.generate = pipeline.generate_once = worker
     outputs = await reduce_op.resolve_files(pipeline, [*docs, unrelated])
     assert pipeline.generate.await_count == len(results)
+    # A collision is resolved from the drafts, so its worker gets no sources to open.
+    assert all("inputs" not in call.args[2] for call in worker.await_args_list)
     assert outputs == (
         [unrelated, first, merged] if collision == "other_worker" else [unrelated, merged]
     )
@@ -988,6 +1007,7 @@ async def test_declared_skill_fixes_the_stages_without_a_planner(pipeline, monke
 
 @pytest.mark.parametrize("skipped", [False, True])
 async def test_file_worker_cites_or_declares_every_assigned_source(pipeline, skipped):
+    await give_skill_a_citation_script(pipeline)
     [source] = [source for shard in await pipeline.seed(sources(1)) for source in shard]
     uri = "viking://resources/source/0.md"
     cite = ToolCallRequest("cite", "write_file", {"path": "topic.md", "content": "# T\n"}, 0)
@@ -997,24 +1017,30 @@ async def test_file_worker_cites_or_declares_every_assigned_source(pipeline, ski
         "write_file",
         {
             "path": "result.json",
-            "content": json.dumps({"skipped": [{"source": uri, "reason": "empty"}]}),
+            "content": json.dumps({"skipped": [{"source": "s1", "reason": "empty"}]}),
         },
         0,
     )
     replies = [LLMResponse("", tool_calls=[cite, skip] if skipped else [cite]), done]
     if not skipped:
+        # Told that the source is uncited, the worker cites it and then runs the script.
         fixed = ToolCallRequest(
-            "fixed", "write_file", {"path": "topic.md", "content": f"# T\n\n[Source]({uri})\n"}, 0
+            "fixed", "write_file", {"path": "topic.md", "content": "# T\n\nRule.[[s1]]\n"}, 0
         )
         replies += [LLMResponse("", tool_calls=[fixed]), done]
     pipeline.loop.provider.chat = AsyncMock(side_effect=replies)
-    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 4})
+    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 6})
     inputs = [{"id": source.source_id, "payload": source.metadata}]
     [document] = await pipeline.generate(
         "map-0", "Write", {"inputs": inputs}, [source.source_id], stage="map"
     )
+    # The Skill's script turned the marker into a numbered link and wrote the Sources list.
     assert await pipeline.files.sandbox.read_file(document.workspace_path) == (
-        f"# T\n\n[Source]({uri})\n" if not skipped else "# T\n"
+        f"# T\n\nRule.[1]({uri})\n\n## Sources\n\n- [0]({uri})\n" if not skipped else "# T\n"
+    )
+    # A source skipped by its number is stored by its URI.
+    assert document.manifest == (
+        {"skipped": [{"source": uri, "reason": "empty"}]} if skipped else None
     )
     assert pipeline.loop.provider.chat.await_count == len(replies)
 
@@ -1110,17 +1136,26 @@ async def test_complex_resume_across_map_and_reduce_failures(
 
     async def worker(runtime, system, data, *, stage, worker, attempt_id):
         assert f"User instruction:\n{request.instruction}\n" in system
-        payload = data["inputs"][0]["payload"]
-        text = (await EvidenceReader(runtime.files, data).read(payload["source_ranges"][0]))["text"]
-        if stage == "map":
-            name = payload["uri"].rsplit("/", 1)[1]
-        else:
-            name = data["documents"][0]["path"]
-        calls.append((stage, name))
         root = f"__compile_staging__/drafts/{attempt_id}/output"
-        citations = "\n".join(
-            f"[Source]({runtime.evidence[ref]['uri']})" for ref in payload["source_ranges"]
-        )
+        if stage == "map":
+            payload = data["inputs"][0]["payload"]
+            text = (await EvidenceReader(runtime.files, data).read(payload["source_ranges"][0]))[
+                "text"
+            ]
+            name = payload["uri"].rsplit("/", 1)[1]
+            citations = "\n".join(
+                f"[Source]({runtime.evidence[ref]['uri']})" for ref in payload["source_ranges"]
+            )
+        else:
+            # A merge worker reads the drafts it was given; it has no source list.
+            assert "inputs" not in data
+            name = data["documents"][0]["path"]
+            drafts = [
+                await runtime.files.sandbox.read_file(document["workspace_path"])
+                for document in data["documents"]
+            ]
+            text, citations = "\n\n".join(drafts), ""
+        calls.append((stage, name))
         await runtime.files.sandbox.write_file(
             f"{root}/{name}", f"# {name}\n\n{text}\n\n{citations}\n"
         )

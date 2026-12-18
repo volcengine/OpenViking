@@ -4,21 +4,23 @@ You own the sources of one shard. Read all of them, then write the pages a reade
 
 ## Plan the pages
 
-- One page per subject. A subject is a product, feature, concept, procedure or question that the sources discuss. A short note or update belongs on the page of the subject it concerns.
-- When the assignment says `target_has_content` is true, `index.md` of the target lists the existing pages. A subject that already has a page is updated on that page, at its existing path.
-- Choose the page type:
+The assignment's `pages` lists the pages this shard contributes to, with the path, title, type and documents of each. Write each of these pages from the documents it names. A page that spans several shards is written as a part here; the pipeline joins the parts.
 
-| Type | Use for | A reader finds |
-| --- | --- | --- |
-| `entity` | A named system, product, service or organization | role, capabilities, constraints, rules, relationships |
-| `concept` | A reusable idea or mechanism | definition, scope, how it works, constraints |
-| `method` | A transferable procedure | when to use it, prerequisites, ordered steps, verification, failure modes |
-| `comparison` | Subjects compared on the same dimensions | scope, tradeoffs, decision guidance |
-| `analysis` | A question answered by reasoning across sources | evidence, assumptions, counterevidence, conclusion |
+A page covers one topic, the product, feature, concept, procedure or question its documents discuss. A short note or update belongs on the page of the topic it concerns. When the assignment says `target_has_content` is true, `index.md` of the target lists the existing pages; a listed page is updated on that page, at its existing path.
 
-Name a page by its subject in the output language. The file name, the first H1 and the link text all use that name. Keep identifiers that belong to the subject, such as `API` or `v2`. The path is `<type>/<title>.md`.
+| Type | A reader finds |
+| --- | --- |
+| `entity` | role, capabilities, constraints, rules, relationships of a named system, product, service or organization |
+| `concept` | definition, scope, how it works, constraints of a reusable idea or mechanism |
+| `method` | when to use it, prerequisites, ordered steps, verification, failure modes of a transferable procedure |
+| `comparison` | scope, tradeoffs, decision guidance for subjects compared on the same dimensions |
+| `analysis` | evidence, assumptions, counterevidence, conclusion for a question answered across sources |
+
+The path is `<type>/<title>.md`. The first H1 and the link text use the page title. Keep identifiers that belong to the topic, such as `API` or `v2`.
 
 ## Write each page
+
+A page is a summary a reader can act on. Keep what the reader needs to understand the topic and decide: rules, limits, defaults, prerequisites, options, decisions, and the conditions each applies under. Leave procedures, click paths, examples and background to the sources; a citation leads to them.
 
 ```markdown
 ---
@@ -33,29 +35,28 @@ One or two opening sentences: what the page covers and why a reader opens it.
 
 ## Retention windows
 
-- **Default window**: The claim, with its citation ([Retention policy](viking://…/retention.md)).
+- **Default window**: The claim, with its citation [[s3]].
 
-## Sources
+## Conflict handling
 
-- [Retention policy](viking://…/retention.md)
+- **Legal hold**: The claim [[s3]] [[s4]].
 ```
 
 - Keep exactly the four frontmatter keys. Quote `title` and `description`.
-- Open with the subject's definition, scope and aliases. Organize the body by topic. Under each topic give the sources' concrete claims: rules, defaults, limits, decisions, and where each applies. Prefer a compact bullet: a bold label, then one or two sentences.
-- The Wiki is a reference. Keep the pages of the shard together within about a third of the shard's source text. Leave out walkthroughs, exhaustive option lists and background, unless a rule depends on them.
-- The bundle gives each source with its URI. Cite claims with a Markdown link to that exact URI. One citation at the end of a paragraph or bullet list covers the claims before it that come from that source. List every cited source once under a final `## Sources` (`## 来源` in Chinese), one bullet per source.
+- Open with what the topic is and its scope. Organize the body by the questions a reader has about it. Prefer a compact bullet: a bold label, then one or two sentences.
+- The bundle gives each source a number. Cite a source with its marker, such as `[[s3]]`. One marker at the end of a paragraph or bullet list covers the claims before it that come from that source. Do not write a Sources list.
+- A finished page is saved through `scripts/write_wiki.py` with the sources file, which turns its markers into links and writes its Sources list from the citations. Write neither the links nor the list yourself. A worker that hands its pages to a coordinator leaves saving to it.
 - Link the first mention of another page as `[Page title](<path relative to the current page>)`, for example `../concept/data-retention.md`. Link the pages you wrote in this shard and the existing pages named in `index.md`.
-- Record conflicting claims as `references/conflict-spec.md` describes.
+- Record conflicting claims as the conflict rules describe.
 
 ## Report
 
-Write `result.json` next to the pages:
+Write `result.json` at the top of your output directory:
 
 ```json
 {
-  "covered": {"<source URI>": "<page path that holds most of this source>"},
-  "skipped": [{"source": "<source URI>", "reason": "<why it could not be used>"}]
+  "skipped": [{"source": "s7", "reason": "<why it could not be used>"}]
 }
 ```
 
-`skipped` lists only sources you could not use. Finish with a short summary: pages written, conflicts recorded, sources skipped.
+`skipped` names by number a source you could not use. Finish with a short summary: pages written, conflicts recorded, sources skipped.

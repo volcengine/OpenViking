@@ -139,7 +139,6 @@ async def add_root_index(runtime, documents):
 
 async def run(runtime, documents):
     """Prepare writes while preserving edits and deletions of acknowledged, reused drafts."""
-    await runtime.repair_source_links(documents)
     bundle = RenderedBundle()
     contents = {}
     seen_paths: set[str] = set()

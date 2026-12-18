@@ -863,6 +863,7 @@ class BotCompileService:
                 yield shard
 
         try:
+            await pipeline.plan_pages(await source_inventory())
             rendered = await pipeline.run(source_shards())
             expected = await source_inventory()
             # Cancellation must stop recovery before any write, including a queued cancel.

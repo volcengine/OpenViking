@@ -75,10 +75,13 @@ class PipelineResume:
         self.plan = plan
         self.groups = {}
         self.jobs = {}
+        self.decisions: dict[str, dict] = {}
         # Each pair ties a target file to the workspace path of its confirmed draft.
         self.published_drafts: set[tuple[str, str]] = set()
         assignments = {}
         for row in messages:
+            if row.get("kind") == "decision" and row.get("stage"):
+                self.decisions[row["stage"]] = row
             kind, stage = row.get("kind"), row.get("stage")
             task = row["task_id"]
             attempt = (task, row.get("attempt_id"))
@@ -141,6 +144,10 @@ class PipelineResume:
                     (r for r in messages if r.get("task_id") in owners),
                 )
         return None
+
+    def decision(self, stage):
+        """Return the latest decision a resumed task recorded for a stage, or None."""
+        return self.decisions.get(stage)
 
     def path(self, task, relative):
         """Locate a retained artifact without following symlinks or leaving its task workspace."""

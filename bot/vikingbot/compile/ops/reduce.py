@@ -1,6 +1,7 @@
 """Merge grouped Markdown and resolve output path collisions with isolated file workers."""
 
 from collections import Counter
+from functools import partial
 
 from vikingbot.compile.hashing import digest
 from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, bounded_jobs
@@ -11,29 +12,21 @@ async def run(runtime, node, groups):
     """Produce Markdown per group; failed groups never contribute partial scratch files."""
     transform = getattr(runtime.contract, node.task)
 
-    async def merge(group):
-        """Combine compatible facts without erasing version, applicability or source differences."""
-        if len(group.documents) == 1 and runtime.profile and runtime.profile.map:
-            # A declared Skill has its Map workers write finished pages.
-            return group.documents
-        refs = sorted({ref for doc in group.documents for ref in doc.source_refs})
+    async def merge_batch(batch, name, historical_files=()):
+        """Merge the drafts of one batch into finished pages."""
+        refs = sorted({ref for doc in batch for ref in doc.source_refs})
         try:
             outputs = await runtime.generate(
-                f"{node.name}-{group.group_id}",
+                name,
                 transform.instructions
                 + "\nMerge duplicate facts and retain unique details, citations, "
                 "conditions, conflicting claims and applicability. One group may produce multiple files. "
                 "Read selected historical files before updating; preserve unrelated content.",
+                # A merge works from the drafts, which carry their citations, so the
+                # worker gets no source list and no tool that opens the sources.
                 {
-                    "documents": [vars(doc) for doc in group.documents],
-                    "historical_files": group.target_uris,
-                    "inputs": [
-                        {
-                            "id": ref,
-                            "payload": {**runtime.evidence.get(ref, {}), "source_ranges": [ref]},
-                        }
-                        for ref in refs
-                    ],
+                    "documents": [vars(doc) for doc in batch],
+                    "historical_files": list(historical_files),
                 },
                 refs,
                 stage="reduce",
@@ -46,6 +39,42 @@ async def run(runtime, node, groups):
             for ref in refs:
                 runtime.status[ref] = "unreferenced"
         return outputs
+
+    async def merge_batch_of(item, name):
+        """Merge one numbered batch of a large group."""
+        index, batch = item
+        return await merge_batch(batch, f"{name}-b{index}")
+
+    async def merge(group):
+        """Combine compatible facts without erasing version, applicability or source differences.
+
+        A group larger than the merge batch size is merged in batches first, and the pages of
+        the batches are merged last, so one worker never holds more drafts than the limit.
+        """
+        documents = group.documents
+        if len(documents) == 1 and runtime.profile and runtime.profile.map:
+            # A declared Skill has its Map workers write finished pages.
+            return documents
+        limit = runtime.limits.merge_batch_size
+        level = 0
+        while len(documents) > limit:
+            batches = [
+                documents[start : start + limit] for start in range(0, len(documents), limit)
+            ]
+            merged = await bounded_jobs(
+                enumerate(batches),
+                partial(
+                    merge_batch_of,
+                    name=f"{node.name}-{group.group_id}-l{level}",
+                ),
+                concurrency=runtime.limits.merge_concurrency,
+                failures=runtime.failures,
+            )
+            if runtime.failures:
+                return []
+            documents = [document for job in merged for document in job]
+            level += 1
+        return await merge_batch(documents, f"{node.name}-{group.group_id}", group.target_uris)
 
     outputs = await bounded_jobs(
         groups,
@@ -87,22 +116,14 @@ async def resolve_files(runtime, documents):
                     "candidate files; do not generate extra indexes or unrelated pages. "
                     "reserved_paths belong to other outputs and must not be written. "
                     "Output paths must be unique under Unicode NFC normalization and case folding.",
+                    # Like a merge, a path collision is resolved from the drafts; the
+                    # worker gets no source list and no tool that opens the sources.
                     {
                         "path": items[0].path,
                         "documents": [vars(doc) for doc in items],
                         "reserved_paths": sorted(
                             display_paths[p] for p, owner in reserved.items() if owner != path
                         ),
-                        "inputs": [
-                            {
-                                "id": ref,
-                                "payload": {
-                                    **runtime.evidence.get(ref, {}),
-                                    "source_ranges": [ref],
-                                },
-                            }
-                            for ref in refs
-                        ],
                     },
                     refs,
                     stage="reduce",

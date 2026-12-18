@@ -5,6 +5,7 @@ compile:
   map: [references/write-pages.md, references/conflict-spec.md]
   reduce: [references/write-pages.md, references/merge-pages.md, references/conflict-spec.md]
   root_index: true
+  scripts: [resolve_citations.py]
 ---
 
 # LLM Wiki
@@ -23,6 +24,8 @@ audience, language and depth. Otherwise write in the sources' main language.
 | `references/merge-pages.md` | How a merge worker combines drafts about one subject |
 | `references/conflict-spec.md` | How to judge and record conflicting claims |
 | `references/coordinator.md` | How one agent runs the whole compile |
+| `scripts/plan_pages.py` | Lists each source document with its L0 or L1 summary and the marker that cites each file |
+| `scripts/resolve_citations.py` | Turns a page's source markers into links and writes its Sources list |
 
 A compile worker receives an assignment with its sources or drafts, and its stage procedure as
 the stage task. An agent that received the whole task (`from`, `to`, this Skill and no

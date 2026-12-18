@@ -20,6 +20,7 @@ from openviking_cli.exceptions import OpenVikingError
 from vikingbot.agent.loop import _PlainTextDelivered, _PlainTextFinal
 from vikingbot.agent.remote_skills import SkillRuntimeContext
 from vikingbot.agent.tools.registry import ToolRegistry
+from vikingbot.compile import citations
 from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.models import (
     COMPILE_DRAFT_ROOT,
@@ -33,6 +34,17 @@ from vikingbot.compile.ops import finalize as finalize_op
 from vikingbot.compile.ops import map as map_op
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
+from vikingbot.compile.page_plan import (
+    PagePlan,
+    covers,
+    describe_documents,
+    document_id,
+    plan_digest,
+    plan_from_json,
+    plan_pages,
+    shard_pages,
+    split_oversize_pages,
+)
 from vikingbot.compile.pipeline_agent import skipped_sources, write_drafts
 from vikingbot.compile.pipeline_io import PipelineResume, TaskFiles, bounded_jobs
 from vikingbot.compile.plan import (
@@ -59,49 +71,6 @@ _SOURCE_BULLET = re.compile(r"^- \[([^\]\n]*)\]\((viking://[^\s)>\]]+)\)[ \t]*$"
 _SOURCES_HEADING = re.compile(r"^## (?:Sources|来源)[ \t]*$", re.M)
 _SECTION_END = re.compile(r"^(?:## |<!--)", re.M)
 _CONFLICT_COMMENT = re.compile(r"<!--[ \t]*CONFLICTS_CONTENT\b")
-_LONG_URI = 60
-
-
-def _edit_distance(left, right, limit):
-    """Return the edit distance between two strings, or limit + 1 once it exceeds the limit."""
-    if abs(len(left) - len(right)) > limit:
-        return limit + 1
-    previous = list(range(len(right) + 1))
-    for i, char in enumerate(left, 1):
-        current = [i]
-        for j, other in enumerate(right, 1):
-            current.append(
-                min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (char != other))
-            )
-        if min(current) > limit:
-            return limit + 1
-        previous = current
-    return previous[-1]
-
-
-def _exact_source_link(link, uris):
-    """Return the link with a near-miss URI replaced by the one source URI it must mean.
-
-    A link names one source when its URI is within a quarter of its length of exactly one
-    source URI and nearer to it than to any other. Parts of one document differ by a few
-    characters too, so the nearest candidate must be unique. Short URIs are never changed.
-    """
-    uri = link.rstrip(".,;:")
-    if uri in uris or len(uri) < _LONG_URI:
-        return link
-    limit = len(uri) // 4
-    directory = uri.rpartition("/")[0].rpartition("/")[2]
-    near = [
-        candidate
-        for candidate in uris
-        if candidate.rpartition("/")[0].rpartition("/")[2][:12] == directory[:12]
-    ]
-    if not near:
-        near = [c for c in uris if _edit_distance(c, uri, limit) <= limit]
-    distances = sorted((_edit_distance(candidate, uri, limit), candidate) for candidate in near)
-    if distances and (len(distances) == 1 or distances[0][0] < distances[1][0]):
-        return distances[0][1]
-    return link
 
 
 _PLANNER = (
@@ -158,6 +127,10 @@ class Pipeline:
         self.skill_dir: str | None = None
         self.profile: CompileProfile | None = None
         self.timestamp, self.time_unix = None, None
+        self.page_plan: PagePlan | None = None
+        self.titles: dict[str, str] = {}
+        self.page_sizes: dict[str, int] = {}
+        self.shard_pages: list[list[dict[str, Any]]] = []
 
     async def prepare_skill(self) -> None:
         """Activate the Skill once and put its files on disk for every worker of this task.
@@ -300,15 +273,17 @@ class Pipeline:
                         channel_metadata=metadata,
                         on_plain_text=on_plain_text,
                         token_usage=usage,
+                        model_retries=self.limits.model_retries,
                     )
                     break
                 except ValueError as exc:
                     if str(exc) != TURN_CUT_BY_OUTPUT_LIMIT or attempt:
                         raise
-                    # The finished turns stay in the session; only the cut turn is repeated.
+                    # A cut reply is not kept, so the worker resumes after its last tool result
+                    # and repeats the step that was cut with one file in each reply.
                     messages[-1]["content"] += (
-                        " Your previous response was cut off by the output limit. Write one "
-                        "file per response and continue where you stopped."
+                        " Your previous response was cut off by the output limit. Continue with "
+                        "one write_file or edit_file call per response."
                     )
         for name, value in usage.items():
             self.usage[name] = self.usage.get(name, 0) + value
@@ -465,11 +440,17 @@ class Pipeline:
                 **labels,
             )
             documents, output_hash = await self.collect_drafts(root, source_refs, summary)
-            if stage == "reduce" and len(data.get("documents", [])) > 1:
-                output_hash = await self.conserve_sources(data["documents"], documents)
             for doc in documents:
                 doc.target_sha256 = revisions.get(safe_join_viking_uri(self.target, doc.path))
         except (Exception, asyncio.CancelledError) as exc:
+            if isinstance(exc, Exception):
+                logger.error(
+                    "Compile worker failed: task={} stage={} worker={} error={}",
+                    self.session_key.chat_id,
+                    stage,
+                    worker,
+                    str(exc)[:500] or type(exc).__name__,
+                )
             await self.loop.record(
                 self.session_key, str(exc) or type(exc).__name__, kind="worker_error", **labels
             )
@@ -486,43 +467,6 @@ class Pipeline:
             **labels,
         )
         return self.without_root_index(documents)
-
-    async def conserve_sources(self, drafts, documents):
-        """Give a merged page every source its drafts cited, and return the outputs' digest.
-
-        The Sources list of a merged page is the union of the Sources lists of its drafts.
-        A source the worker left out is appended with the link text its draft used.
-        """
-        known = {
-            metadata["uri"]
-            for metadata in self.evidence.values()
-            if not metadata.get("change_type")
-        }
-        cited = {}
-        for draft in drafts:
-            text = await self.files.sandbox.read_file_bytes(draft["workspace_path"])
-            for label, link in _SOURCE_BULLET.findall(text.decode("utf-8", "replace")):
-                if link.rstrip(".,;:") in known:
-                    cited[link.rstrip(".,;:")] = label
-        if not cited or not documents:
-            return await self.output_digest(documents)
-        page = documents[0]
-        text = (await self.files.sandbox.read_file_bytes(page.workspace_path)).decode("utf-8")
-        heading = _SOURCES_HEADING.search(text)
-        present = set(_SOURCE_LINK.findall(text))
-        missing = [f"- [{label}]({uri})" for uri, label in cited.items() if uri not in present]
-        if missing:
-            if heading:
-                end = _SECTION_END.search(text, heading.end())
-                cut = end.start() if end else len(text)
-                text = text[:cut].rstrip("\n") + "\n" + "\n".join(missing) + "\n\n" + text[cut:]
-            else:
-                block = "## Sources\n\n" + "\n".join(missing) + "\n\n"
-                tail = _CONFLICT_COMMENT.search(text)
-                cut = tail.start() if tail else len(text)
-                text = text[:cut].rstrip("\n") + "\n\n" + block + text[cut:]
-            await self.files.sandbox.write_file(page.workspace_path, text)
-        return await self.output_digest(documents)
 
     async def output_digest(self, documents):
         """Return the digest of the current content of the given documents."""
@@ -570,6 +514,124 @@ class Pipeline:
             document.manifest = manifest
         return documents, digest(hashes)
 
+    async def plan_pages(self, uris) -> PagePlan | None:
+        """Return the page plan of this compile: one page per topic, each source document on it.
+
+        A resumed task reuses the plan it recorded when its sources still match. The plan is
+        made from each document's L0 or L1, or from the head of its first file when it has
+        neither, and from the pages the target already holds.
+        """
+        self.page_plan = None
+        self.page_sizes = {}
+        if not uris or classify_uri(self.target).context_type != "resource":
+            return None
+        profile = CompileProfile.from_skill(self.skill)
+        if profile is None or not profile.map:
+            return None
+        self.profile = profile
+        described = await describe_documents(
+            self.client, uris, concurrency=self.limits.io_concurrency
+        )
+        self.titles = {document: details["title"] for document, details in described.items()}
+        fingerprint = plan_digest([document_id(uri) for uri in dict.fromkeys(uris)], described)
+        if self.resume:
+            recorded = self.resume.decision("page_plan")
+            if recorded and recorded.get("inputs_hash") == fingerprint:
+                restored = plan_from_json(recorded["content"])
+                if restored is not None and covers(restored, described):
+                    self.page_plan = restored
+                    return restored
+        existing = await self.existing_pages()
+        plan = await plan_pages(self.ask, described, existing=existing)
+        try:
+            plan = await split_oversize_pages(self.ask, plan, described)
+        except Exception as exc:  # noqa: BLE001 - a page the split leaves is written as planned
+            logger.error(
+                "Oversized pages stay unsplit, the split request failed: task={} error={}",
+                self.session_key.chat_id,
+                exc,
+            )
+        self.page_plan = plan
+        await self.loop.record(
+            self.session_key,
+            plan.model_dump_json(),
+            inputs_hash=fingerprint,
+            kind="decision",
+            stage="page_plan",
+        )
+        return plan
+
+    async def existing_pages(self) -> list[dict[str, str]]:
+        """Return path, title and description of the pages the target holds."""
+        pages = []
+        pattern = re.compile(r"^(title|description):\s*(.*)$", re.M)
+        for start in range(0, 10_000, 500):
+            entries = await self.client.list_resources(
+                self.target, recursive=True, node_limit=500, offset=start
+            )
+            for entry in entries:
+                uri = str(entry.get("uri") or "")
+                if entry.get("isDir", entry.get("is_dir", False)) or not uri.endswith(".md"):
+                    continue
+                if uri.rsplit("/", 1)[-1].startswith("."):
+                    continue
+                try:
+                    head = await self.client.read_raw(uri, limit=12)
+                except Exception:  # noqa: BLE001 - an unreadable page is planned as if absent
+                    continue
+                fields = dict(pattern.findall(head))
+                pages.append(
+                    {
+                        "path": uri[len(self.target) :].strip("/"),
+                        "title": fields.get("title", "").strip('"'),
+                        "description": fields.get("description", "").strip('"'),
+                    }
+                )
+            if len(entries) < 500:
+                break
+        return pages
+
+    def plan_shards(self, sources: list[Source]) -> list[list[Source]]:
+        """Regroup seeded sources into shards that follow the page plan.
+
+        The sources of one planned page sit on one shard, in the page's document order, and
+        pages are packed up to the shard budget. Each shard records the pages it holds so a
+        worker writes those pages. A source whose document the plan does not list keeps its
+        seeded shard.
+        """
+        assert self.page_plan is not None
+        by_document: dict[str, list[Source]] = {}
+        unplanned: list[Source] = []
+        for source in sources:
+            document = document_id(self.evidence[source.source_id]["uri"])
+            if self.page_plan.assigned(document) is None:
+                unplanned.append(source)
+            else:
+                by_document.setdefault(document, []).append(source)
+        sizes = {
+            document: sum(
+                self.evidence[source.source_id]["end_char"]
+                - self.evidence[source.source_id]["start_char"]
+                for source in members
+            )
+            for document, members in by_document.items()
+        }
+        self.page_sizes = sizes
+        shards: list[list[Source]] = []
+        self.shard_pages = []
+        for group in shard_pages(self.page_plan.pages, sizes, self.limits.shard_chars):
+            shard = [
+                source
+                for page in group
+                for document in page["documents"]
+                for source in by_document[document]
+            ]
+            shards.append(shard)
+            self.shard_pages.append(group)
+        if unplanned:
+            self.failures.append(f"Sources without a planned page: {len(unplanned)}")
+        return shards
+
     async def run(self, batches) -> RenderedBundle:
         """Prepare inputs, validate a plan, execute selected stages, and retain honest diagnostics."""
         try:
@@ -590,13 +652,15 @@ class Pipeline:
                 except ValueError:
                     self.resume = proposal = None
 
-            # Live source bodies can change without appearing in a snapshot diff.
-            shards = await self.seed(batches)
-            sources = [source for shard in shards for source in shard]
             self.timestamp, self.time_unix = utc_now(), int(time.time())
             self.target_has_content = bool(
                 await self.client.list_resources(self.target, node_limit=1)
             )
+            # Live source bodies can change without appearing in a snapshot diff.
+            shards = await self.seed(batches)
+            sources = [source for shard in shards for source in shard]
+            if self.page_plan is not None:
+                shards = self.plan_shards(sources)
 
             self.profile = CompileProfile.from_skill(self.skill)
             if proposal is None:
@@ -691,34 +755,18 @@ class Pipeline:
         finally:
             await self.close()
 
-    async def repair_source_links(self, documents):
-        """Rewrite a source link that misses its URI by a few characters when it names one source.
-
-        Source URIs carry long identifiers. A link that keeps the directory of exactly one
-        source and the start of its file name is replaced by that source's exact URI.
-        """
-        if classify_uri(self.target).context_type != "resource":
-            return
-        uris = [
-            metadata["uri"]
-            for metadata in self.evidence.values()
-            if not metadata.get("change_type")
-        ]
-        for document in documents:
-            content = (await self.files.sandbox.read_file_bytes(document.workspace_path)).decode(
-                "utf-8"
-            )
-            fixed = _SOURCE_LINK.sub(
-                lambda match: _exact_source_link(match.group(0), uris), content
-            )
-            if fixed != content:
-                await self.files.sandbox.write_file(document.workspace_path, fixed)
-
     def check_citations(self, pages):
         """Mark every source no finished page cites, and name those sources in the warnings."""
         if classify_uri(self.target).context_type != "resource":
             return
         text = "\n".join(pages)
+        # A Skill that ships a citation script has its markers turned into links; a marker
+        # left in a finished page is then a citation no reader can follow.
+        if self.profile and self.profile.scripts and citations.MARKER.search(text):
+            self.failures.append(
+                "Finished pages still cite sources with [[sN]] markers: the Skill's citation "
+                "script did not run on them"
+            )
         skipped = {}
         for document in self.artifacts:
             skipped.update(skipped_sources(document.manifest))

@@ -28,6 +28,7 @@ from vikingbot.openviking_mount.session_state import make_openviking_storage_ses
 from vikingbot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
 from vikingbot.session.manager import SessionManager
 
+from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking_cli.exceptions import NotFoundError
 
 
@@ -305,6 +306,37 @@ async def test_final_fallback_bounds_context_even_without_compaction_setting(mak
     assert len(provider.calls) == 2
     assert all(loop_module._compact_msg_chars(messages) <= 240_000 for messages in provider.calls)
     assert task in provider.calls[-1]
+
+
+@pytest.mark.asyncio
+async def test_agent_loop_repeats_a_failed_model_request_only_when_asked(make_loop):
+    class _StallingProvider(_MediaProvider):
+        async def chat(self, messages, **kwargs):
+            self.calls.append(messages)
+            if len(self.calls) == 1:
+                return LLMResponse(
+                    content="timed out",
+                    finish_reason="error",
+                    error_kind=ModelErrorKind.TRANSIENT_NETWORK_ERROR,
+                )
+            return LLMResponse(content="done")
+
+    async def run(**options):
+        provider = _StallingProvider([])
+        loop = make_loop(provider=provider, max_iterations=4)
+        result = await loop._run_agent_loop(
+            messages=[{"role": "user", "content": "Plan the pages."}],
+            session_key=SessionKey(type="cli", channel_id="default", chat_id="model-retry"),
+            publish_events=False,
+            require_natural_completion=True,
+            **options,
+        )
+        return result[0], result[4], len(provider.calls)
+
+    # A repeated request takes the failed reply's turn, not a turn of the iteration budget.
+    assert await run(model_retries=3) == ("done", 1, 2)
+    with pytest.raises(ModelError):
+        await run()
 
 
 class _SteerProvider(LLMProvider):

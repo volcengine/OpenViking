@@ -63,16 +63,29 @@ class CompileProfile(PlanModel):
     ``map`` and ``reduce`` name Skill files whose text is the procedure of a worker in that
     stage. A Skill that declares ``map`` fixes the stage sequence: one Map worker per source
     shard, then merging when the compile has several shards and a ``reduce`` procedure.
+    ``scripts`` names the scripts under the Skill's ``scripts/`` directory that a worker may
+    run; a worker runs no other command.
     """
 
     map: list[str] = Field(min_length=1)
     reduce: list[str] = Field(default_factory=list)
     root_index: bool = False
+    # Scripts under the Skill's scripts/ directory that a worker may run.
+    scripts: list[str] = Field(default_factory=list)
 
-    @field_validator("map", "reduce", mode="before")
+    @field_validator("map", "reduce", "scripts", mode="before")
     @classmethod
     def _list(cls, value):
         return [value] if isinstance(value, str) else value
+
+    @field_validator("scripts")
+    @classmethod
+    def _script_names(cls, value: list[str]) -> list[str]:
+        # A script is named by its file name alone, so a worker cannot leave scripts/.
+        for name in value:
+            if "/" in name or "\\" in name or name in (".", ".."):
+                raise ValueError(f"script must be a file name under scripts/: {name}")
+        return value
 
     @classmethod
     def from_skill(cls, skill_text: str) -> CompileProfile | None:
