@@ -7,8 +7,11 @@
 #include <fstream>
 #include <unordered_map>
 #include <filesystem>
+#include <functional>
 #include <algorithm>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <cstring>
 #include <stdexcept>
 
@@ -276,6 +279,30 @@ class BruteforceSearch {
     }
   }
 
+  using OffsetScorer = std::function<std::optional<float>(uint32_t)>;
+
+  // Use synchronously under the index read lock. The sparse view uses thread-local storage.
+  OffsetScorer make_scorer(const float* query_data,
+                           const FloatValSparseDatapointLowLevel* sparse) const {
+    const auto sparse_query = transform_sparse_query(sparse);
+    const bool cosine = meta_->distance_type == "ip" && meta_->normalize_vector &&
+                        (!sparse_query || meta_->search_with_sparse_logit_alpha <= 0.0f);
+    std::vector<char> encoded_query(vector_byte_size_);
+    quantizer_->encode(query_data, meta_->dimension, encoded_query.data());
+    const auto distance = space_->get_metric_function();
+    auto params = space_->get_metric_params();
+    return [this, encoded_query = std::move(encoded_query), sparse_query, cosine, distance,
+            params](uint32_t offset) -> std::optional<float> {
+      auto it = offset_map_.find(offset);
+      if (it == offset_map_.end()) return std::nullopt;
+      const auto row = it->second;
+      const auto* ptr = data_buffer_ + row * element_byte_size_;
+      const float raw = compute_score(encoded_query.data(), ptr, sparse_query,
+                                      row, distance, params);
+      return cosine ? std::clamp((raw + 1.0f) * 0.5f, 0.0f, 1.0f) : raw;
+    };
+  }
+
   void save(const std::filesystem::path& dir) {
     if (meta_) {
       meta_->element_count = current_count_;
@@ -364,6 +391,7 @@ class BruteforceSearch {
   }
 
  private:
+
   void setup_metric() {
     reverse_query_score_ = (meta_->distance_type == "l2");
     if (meta_->quantization_type == "int8") {

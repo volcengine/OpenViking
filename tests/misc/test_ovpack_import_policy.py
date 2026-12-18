@@ -36,6 +36,7 @@ from openviking.storage.ovpack.operations import (
     import_ovpack_bundle,
     restore_ovpack,
 )
+from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
 from openviking.system_assets import SYSTEM_ASSETS_DIR
 from openviking_cli.exceptions import (
     InvalidArgumentError,
@@ -1200,6 +1201,23 @@ async def test_restore_ovpack_applies_backup_manifest_scalar_metadata(
     }
     assert readme["scalar_override"]["tags"] == ["portable"]
     assert readme["scalar_override"]["md5"] == "portable-md5"
+
+
+@pytest.mark.asyncio
+async def test_item_read_failure_aborts_export(tmp_path, request_ctx):
+    output = tmp_path / "items.ovpack"
+    store = Mock(spec=VikingVectorIndexBackend)
+    store.account_uses_local_index.return_value = True
+    store.filter.side_effect = RuntimeError("Item read failed")
+    with pytest.raises(RuntimeError, match="Item read failed"):
+        await export_ovpack(
+            FakeExportVikingFS(),
+            "viking://resources/demo",
+            str(output),
+            ctx=request_ctx,
+            vector_store=store,
+        )
+    assert not output.exists()
 
 
 @pytest.mark.asyncio

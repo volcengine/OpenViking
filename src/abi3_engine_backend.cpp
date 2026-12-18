@@ -2007,7 +2007,59 @@ PyObject* py_store_seek_range_page(PyObject*, PyObject* args) {
   }
 }
 
+PyObject* py_index_engine_search_items(PyObject*, PyObject* args) {
+  PyObject* index_capsule = nullptr;
+  PyObject* query = nullptr;
+  const char* scope = nullptr;
+  int sum = 0;
+  PyObject* threshold = nullptr;
+  PyObject* store_capsule = nullptr;
+  PyObject* row_capsule = nullptr;
+  const char* table = nullptr;
+  if (!PyArg_ParseTuple(args, "OOspOOOs", &index_capsule, &query, &scope, &sum,
+                        &threshold, &store_capsule, &row_capsule, &table)) return nullptr;
+  auto* index = capsule_to_ptr<vdb::IndexEngine>(index_capsule, kIndexCapsuleName);
+  auto* store = capsule_to_ptr<vdb::KVStore>(store_capsule, kStoreCapsuleName);
+  auto* row = capsule_to_ptr<BytesRowHandle>(row_capsule, kBytesRowCapsuleName);
+  if (!index || !store || !row) return nullptr;
+  vdb::SearchRequest request;
+  if (!parse_search_request(query, &request)) return nullptr;
+  vdb::ItemSearchOptions options{scope, request.topk, sum != 0, std::nullopt, {}};
+  if (threshold != Py_None) {
+    const double value = PyFloat_AsDouble(threshold);
+    if (PyErr_Occurred()) return nullptr;
+    options.score_threshold = value;
+  }
+  options.fetch_root_fields = [store, row, prefix = std::string(table)](
+      const std::vector<uint64_t>& labels) {
+    std::vector<std::string> keys;
+    keys.reserve(labels.size());
+    for (const auto label : labels) keys.push_back(prefix + std::to_string(label));
+    auto values = store->get_data(keys);
+    for (auto& value : values) {
+      if (value.empty()) continue;
+      auto fields = row->bytes_row->deserialize_field(value, "fields");
+      value = std::get<std::string>(std::move(fields));
+    }
+    return values;
+  };
+  try {
+    const auto result = call_without_gil([&]() {
+      return index->search_items(request, options);
+    });
+    return PyUnicode_FromStringAndSize(result.data(), result.size());
+  } catch (const std::invalid_argument& exc) {
+    raise_value_error(exc.what());
+    return nullptr;
+  } catch (const std::exception& exc) {
+    raise_runtime_error(exc.what());
+    return nullptr;
+  }
+}
+
 PyMethodDef kModuleMethods[] = {
+    {"_index_engine_search_items", py_index_engine_search_items, METH_VARARGS,
+     "Group native scores by explicit directory records."},
     {"_new_schema", py_new_schema, METH_VARARGS, "Create a schema handle."},
     {"_schema_get_total_byte_length", py_schema_get_total_byte_length,
      METH_VARARGS, "Read total schema byte length."},

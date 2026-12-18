@@ -71,6 +71,7 @@ from openviking.storage.ovpack.index import (
     build_base_manifest,
     index_records_for_uri,
     read_text_if_exists,
+    uses_local_index,
 )
 from openviking.storage.ovpack.live_context import validate_mount_record
 from openviking.storage.ovpack.manifest import (
@@ -635,6 +636,7 @@ async def _enqueue_direct_vectorization(
     entries: Optional[list[dict[str, Any]]] = None,
     *,
     include_root: bool = True,
+    indexed_directories_only: bool = False,
 ) -> None:
     if not is_index_source_uri(uri, is_directory=True):
         return
@@ -666,6 +668,9 @@ async def _enqueue_direct_vectorization(
         async with semaphore:
             rel_path = relative_uri_path(manifest_path_root_uri, dir_uri)
             records_by_level = _index_records_by_level(index_records, rel_path)
+            # A bundle may repeat parent directories without their index records.
+            if indexed_directories_only and not records_by_level:
+                return
             scalar_overrides = _index_scalar_overrides(index_records, rel_path)
             abstract = str(records_by_level.get(0, {}).get("text") or "")
             overview = str(records_by_level.get(1, {}).get("text") or "")
@@ -1475,6 +1480,8 @@ async def _apply_restore_recompute(
     restored_entries: list[dict[str, Any]],
     index_records_map: dict[str, dict[int, dict[str, Any]]],
     ctx: RequestContext,
+    *,
+    indexed_directories_only: bool = False,
 ) -> None:
     vectorization_groups: dict[str, list[dict[str, Any]]] = {}
     for entry in restored_entries:
@@ -1495,6 +1502,7 @@ async def _apply_restore_recompute(
             index_records=index_records_map,
             manifest_path_root_uri=root_uri,
             entries=entries,
+            indexed_directories_only=indexed_directories_only,
         )
         logger.debug("Enqueued direct vectorization for: %s", safe_uri_for_log(str(group_uri)))
 
@@ -1979,6 +1987,7 @@ async def import_ovpack_bundle(
             # Submit recomputation only after all bundle files have been applied.
             if pending_vectorization and changes is not None:
                 await changes.finish()
+            local_index = bool(pending_vectorization) and await uses_local_index(vector_store, ctx)
             for part_index, index_map, written_entries in pending_vectorization:
                 await _enqueue_direct_vectorization(
                     viking_fs,
@@ -1987,6 +1996,7 @@ async def import_ovpack_bundle(
                     index_records=index_map,
                     entries=written_entries,
                     include_root=(part_index == 1),
+                    indexed_directories_only=local_index,
                 )
     logger.debug("Successfully imported OVPack bundle to %s", safe_uri_for_log(str(root_uri)))
     return root_uri
@@ -2158,7 +2168,15 @@ async def restore_prepared_ovpack_bundle(
                 await mount_store.restore_snapshot(records, backup_scopes, ctx)
         if pending_vectorization and changes is not None:
             await changes.finish()
+        local_index = bool(pending_vectorization) and await uses_local_index(vector_store, ctx)
         for restored_entries, index_map in pending_vectorization:
-            await _apply_restore_recompute(viking_fs, root_uri, restored_entries, index_map, ctx)
+            await _apply_restore_recompute(
+                viking_fs,
+                root_uri,
+                restored_entries,
+                index_map,
+                ctx,
+                indexed_directories_only=local_index,
+            )
     logger.debug("Successfully restored OVPack backup bundle")
     return root_uri

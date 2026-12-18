@@ -89,7 +89,7 @@ class CollectionSchemas:
 
     @staticmethod
     def context_collection(
-        name: str, vector_dim: int, description: Optional[str] = None
+        name: str, vector_dim: int, description: Optional[str] = None, *, local_items: bool = False
     ) -> Dict[str, Any]:
         """
         Get the schema for the unified context collection.
@@ -180,6 +180,10 @@ class CollectionSchemas:
                 *ACL_GRANT_FIELDS,
             ]
         )
+        if local_items:
+            for field in ("item_uuids", "item_attrs"):
+                fields.append({"FieldName": field, "FieldType": "list<string>", "DefaultValue": []})
+                scalar_index.append(field)
         return {
             "CollectionName": name,
             "Description": description or "Unified context collection",
@@ -336,6 +340,7 @@ async def init_context_collection(storage) -> bool:
         collection_name,
         vector_dim,
         description=_encode_collection_description("Unified context collection", embedding_meta),
+        local_items=vectordb_cfg.backend in {"local", "cuvs"},
     )
     created = await storage.create_collection(collection_name, schema)
     if created:

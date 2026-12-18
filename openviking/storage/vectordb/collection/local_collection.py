@@ -13,7 +13,10 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
+from openviking.core.item_search import ITEM_ROOT_FIELDS, decode_item_attrs
 from openviking.observability.log_safety import safe_path_for_log, short_hash
+from openviking.storage.expr import required_account_ids
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.vectordb.collection.collection import Collection, ICollection
 from openviking.storage.vectordb.collection.result import (
     AggregateResult,
@@ -24,7 +27,7 @@ from openviking.storage.vectordb.collection.result import (
     UpsertDataResult,
 )
 from openviking.storage.vectordb.index.index import IIndex
-from openviking.storage.vectordb.index.local_index import PersistentIndex, VolatileIndex
+from openviking.storage.vectordb.index.local_index import LocalIndex, PersistentIndex, VolatileIndex
 from openviking.storage.vectordb.meta.collection_meta import CollectionMeta, create_collection_meta
 from openviking.storage.vectordb.meta.index_meta import create_index_meta
 from openviking.storage.vectordb.store.data import CandidateData, DeltaRecord
@@ -285,6 +288,73 @@ class LocalCollection(ICollection):
                 index.close()
                 self.indexes.remove(name)
             self.store_mgr = None
+
+    def search_item_groups(
+        self,
+        index_name: str,
+        *,
+        dense_vector: Optional[List[float]] = None,
+        sparse_vector: Optional[Dict[str, float]] = None,
+        filters: Optional[Dict[str, Any]] = None,
+        root_filter: Optional[Dict[str, Any]] = None,
+        max_groups: int = 10,
+        aggregation: str = "max",
+        score_threshold: Optional[float] = None,
+        keywords_query: Optional[str] = None,
+        keywords_args: Optional[Dict[str, Any]] = None,
+    ) -> list[dict[str, Any]]:
+        if keywords_query is not None:
+            raise NotImplementedError("Local Item Search requires a vector query")
+        if aggregation not in ("max", "sum") or not 0 < max_groups <= 0xFFFFFFFF:
+            raise ValueError("Invalid Item Search aggregation or limit")
+        predicate = (filters or {}).get("filter", filters or {})
+        scopes = required_account_ids(predicate)
+        if len(scopes) != 1:
+            raise ValueError("Item Search requires a single account scope")
+        scope = scopes.pop()
+        index = self.indexes.get(index_name)
+        if index is None:
+            if self.store_mgr is None:
+                raise RuntimeError("Store manager is not initialized")
+            return []
+        if not isinstance(index, LocalIndex) or index.engine_proxy is None:
+            raise NotImplementedError("Item Search requires the native local index")
+        if index.field_type_converter:
+            predicate = index.field_type_converter.convert_filter_for_index(predicate)
+            if root_filter:
+                root_filter = index.field_type_converter.convert_filter_for_index(root_filter)
+        if self.store_mgr is None:
+            raise RuntimeError("Store manager is not initialized")
+        result = index.engine_proxy.search_items(
+            store=self.store_mgr.storage.storage_engine,
+            row_codec=CandidateData.bytes_row,
+            table=StoreManager.CandsTable,
+            scope=scope,
+            query_vector=dense_vector or [],
+            sparse_vector=sparse_vector or {},
+            filters={"filter": predicate, "root_filter": root_filter} if root_filter else predicate,
+            max_groups=max_groups,
+            sum_scores=aggregation == "sum",
+            score_threshold=score_threshold,
+        )
+
+        groups = result["groups"]
+        if not groups:
+            return []
+        keys = [vector_record_id(scope, "viking://" + g["item_uri"].lstrip("/"), 0) for g in groups]
+        records = self.fetch_data(keys, output_fields=list(ITEM_ROOT_FIELDS))
+        roots = {
+            item.fields["uri"]: item.fields
+            for item in records.items
+            if item.fields.get("account_id") == scope and item.fields.get("level") == 0
+        }
+        hits = []
+        for group in groups:
+            root = roots.get(group["item_uri"])
+            if root and group["item_id"] in (root.get("item_uuids") or []):
+                group["item_attrs"] = decode_item_attrs(root.get("item_attrs") or [])
+                hits.append(group)
+        return hits
 
     def begin_bulk_ingest(self) -> None:
         """Defer optional derived-index rebuilds until the outer scope exits."""
@@ -903,7 +973,9 @@ class LocalCollection(ICollection):
         result.ids = primary_keys
         return result
 
-    def fetch_data(self, primary_keys: List[Any]) -> FetchDataInCollectionResult:
+    def fetch_data(
+        self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
+    ) -> FetchDataInCollectionResult:
         result = FetchDataInCollectionResult()
         pk = self.meta.primary_key
         labels_list = (
@@ -913,28 +985,30 @@ class LocalCollection(ICollection):
         )
         if not self.store_mgr:
             raise RuntimeError("Store manager is not initialized")
-        cands_list: List[CandidateData] = self.store_mgr.fetch_cands_data(labels_list)
-        vk = self.meta.vector_key
-        svk = self.meta.sparse_vector_key
-        raw_data_list: List[Optional[Dict[str, Any]]] = []
-        for cand_data in cands_list:
-            if not cand_data:
-                raw_data_list.append(None)
+        vector_key = self.meta.vector_key
+        sparse_key = self.meta.sparse_vector_key
+        rows = (
+            self.store_mgr.fetch_cands_fields(labels_list)
+            if output_fields and vector_key not in output_fields and sparse_key not in output_fields
+            else self.store_mgr.fetch_cands_data(labels_list)
+        )
+        for key, row in zip(primary_keys, rows, strict=True):
+            if row is None:
+                result.ids_not_exist.append(key)
                 continue
-            raw_data = json.loads(cand_data.fields)
-            raw_data[vk] = list(cand_data.vector)
-            if svk and cand_data.sparse_raw_terms and cand_data.sparse_values:
-                raw_data[svk] = dict(
-                    zip(cand_data.sparse_raw_terms, cand_data.sparse_values, strict=False)
-                )
-            raw_data = validation.fix_fields_data(raw_data, self.meta.fields_dict)
-            raw_data_list.append(raw_data)
-
-        for i, item_data in enumerate(raw_data_list):
-            if not item_data:
-                result.ids_not_exist.append(primary_keys[i])
-                continue
-            result.items.append(DataItem(id=primary_keys[i], fields=item_data))
+            if isinstance(row, CandidateData):
+                fields = json.loads(row.fields)
+                fields[vector_key] = list(row.vector)
+                if sparse_key and row.sparse_raw_terms and row.sparse_values:
+                    fields[sparse_key] = dict(
+                        zip(row.sparse_raw_terms, row.sparse_values, strict=False)
+                    )
+            else:
+                fields = json.loads(row)
+            fields = validation.fix_fields_data(fields, self.meta.fields_dict)
+            if output_fields:
+                fields = {name: fields[name] for name in output_fields if name in fields}
+            result.items.append(DataItem(id=key, fields=fields))
         return result
 
     def delete_data(self, primary_keys: List[Any]):

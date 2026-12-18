@@ -41,6 +41,9 @@ class VectorIndexAdapter {
   virtual uint64_t get_label_by_offset(const int& offset) {
     return 0;
   }
+
+  virtual BruteforceSearch::OffsetScorer make_scorer(const VectorRecallRequest& request) const = 0;
+
 };
 
 class BruteForceIndex : public VectorIndexAdapter {
@@ -102,6 +105,12 @@ class BruteForceIndex : public VectorIndexAdapter {
 
   virtual uint64_t get_label_by_offset(const int& offset) {
     return index_->get_label_by_offset(offset);
+  }
+
+  BruteforceSearch::OffsetScorer make_scorer(const VectorRecallRequest& request) const override {
+    FloatValSparseDatapointLowLevel sparse(request.sparse_terms, request.sparse_values);
+    return index_->make_scorer(request.dense_vector,
+                               request.sparse_terms && request.sparse_values ? &sparse : nullptr);
   }
 
  private:

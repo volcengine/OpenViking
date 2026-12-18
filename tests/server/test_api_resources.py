@@ -685,42 +685,44 @@ async def test_add_resource_rejects_direct_local_path(client: httpx.AsyncClient)
     assert body["error"]["code"] == "PERMISSION_DENIED"
 
 
-async def test_local_index_rejects_item_import_and_allows_ordinary_import(
-    client: httpx.AsyncClient, upload_temp_dir
-):
-    content = "# Uploaded resource"
+async def test_local_index_imports_declared_item(client: httpx.AsyncClient, upload_temp_dir):
     target = "viking://resources/sample"
-
-    async def upload_sample():
-        uploaded = await client.post(
-            "/api/v1/resources/temp_upload",
-            files={"file": ("sample.md", content, "text/markdown")},
-        )
-        assert uploaded.status_code == 200, uploaded.text
-        body = uploaded.json()
-        assert body["status"] == "ok"
-        assert "telemetry" not in body
-        file_id = body["result"]["temp_file_id"]
-        assert file_id.endswith(".md") and "/" not in file_id
-        return file_id
-
-    temp_file_id = await upload_sample()
-    failed = await client.post(
-        "/api/v1/resources",
-        json={"temp_file_id": temp_file_id, "to": target, "as_item": True, "wait": False},
+    uploaded = await client.post(
+        "/api/v1/resources/temp_upload",
+        files={"file": ("sample.md", b"# Uploaded resource", "text/markdown")},
     )
-    assert failed.status_code == 501, failed.text
-    assert failed.json()["error"]["code"] == "UNIMPLEMENTED"
-
+    assert uploaded.status_code == 200, uploaded.text
+    assert "telemetry" not in uploaded.json()
+    temp_file_id = uploaded.json()["result"]["temp_file_id"]
     imported = await client.post(
-        "/api/v1/resources", json={"temp_file_id": await upload_sample(), "wait": True}
+        "/api/v1/resources",
+        json={
+            "temp_file_id": temp_file_id,
+            "to": target,
+            "as_item": True,
+            "item_attrs": {"asset_id": "sample"},
+            "wait": True,
+        },
     )
     assert imported.status_code == 200, imported.text
     root = imported.json()["result"]["root_uri"]
     assert root == target
     read = await client.get("/api/v1/content/read", params={"uri": f"{root}/sample.md"})
     assert read.status_code == 200, read.text
-    assert read.json()["result"].strip() == content
+    assert read.json()["result"].strip() == "# Uploaded resource"
+    searched = await client.post(
+        "/api/v1/search/find",
+        json={
+            "target_uri": root,
+            "query": "sample",
+            "tags": ["asset_id=sample"],
+            "level": [2],
+            "search_as_item": True,
+        },
+    )
+    assert searched.status_code == 200, searched.text
+    (item,) = searched.json()["result"]["resources"]
+    assert (item["uri"], item["item_attrs"]) == (root, {"asset_id": "sample"})
 
 
 async def test_shared_temp_upload_can_be_added_repeatedly(

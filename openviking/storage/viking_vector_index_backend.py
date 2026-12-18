@@ -1473,7 +1473,7 @@ class VikingVectorIndexBackend:
     async def _get_item_backend(self, ctx: RequestContext) -> _SingleAccountBackend:
         backend = await self._get_backend_for_context(ctx)
         if not backend._adapter.supports_item_search:
-            raise UnimplementedError("Item Search requires a commercial VikingDB backend")
+            raise UnimplementedError("The configured backend does not support Item Search")
         try:
             await backend._async_adapter.call("validate_item_support")
         except NotImplementedError as exc:
@@ -1580,6 +1580,9 @@ class VikingVectorIndexBackend:
 
     async def account_uses_content_field(self, account_id: str) -> bool:
         return (await self.get_account_backend(account_id))._adapter.USE_CONTENT_FIELD
+
+    async def account_uses_local_index(self, account_id: str) -> bool:
+        return (await self.get_account_backend(account_id))._mode in {"local", "cuvs"}
 
     async def release_account(self, account_id: str) -> None:
         """Release derived resources after account data cleanup; never drop a collection."""
@@ -2303,11 +2306,16 @@ class VikingVectorIndexBackend:
             acl_enabled=acl_enabled,
         )
         backend = await self._get_item_backend(ctx)
+        # Root visibility is independent of the member's target, level and tags.
+        root_filter = None
+        if backend._mode in {"local", "cuvs"} and (acl_enabled or ctx.data_access is not None):
+            root_filter = self._tenant_filter(ctx, acl_enabled=acl_enabled)
         try:
             return await backend.search_item_groups(
                 query_vector=query_vector,
                 sparse_query_vector=sparse_query_vector,
                 filter=scope_filter,
+                root_filter=root_filter,
                 max_groups=limit,
                 aggregation=aggregation,
                 score_threshold=score_threshold,

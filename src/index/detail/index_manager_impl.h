@@ -32,6 +32,8 @@ class IndexManagerImpl : public IndexManager {
 
   int search(const SearchRequest& req, SearchResult& result) override;
 
+  std::string search_items(const SearchRequest& req, const ItemSearchOptions& options) override;
+
   int search_with_filter_token(const SearchRequest& req,
                                uint64_t filter_token,
                                SearchResult& result,

@@ -22,6 +22,7 @@ from openviking.storage.ovpack.format import (
     OVPACK_INDEX_RECORDS_PATH,
     OVPACK_KIND,
 )
+from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.utils.logger import get_logger
 from openviking_cli.utils.uri import VikingURI
@@ -68,20 +69,29 @@ def coerce_dense_vector(value: Any) -> list[float]:
     return dense
 
 
+async def uses_local_index(vector_store, ctx: RequestContext) -> bool:
+    return isinstance(
+        vector_store, VikingVectorIndexBackend
+    ) and await vector_store.account_uses_local_index(ctx.account_id)
+
+
 async def call_vector_filter(
     vector_store,
     uri: str,
     ctx: RequestContext,
     *,
     include_vectors: bool = False,
+    include_item_fields: bool = False,
     include_acl: bool = False,
 ) -> list[dict[str, Any]]:
     if not vector_store or not hasattr(vector_store, "filter"):
-        if include_acl:
-            raise RuntimeError("ACL backup requires an index store with filter support")
+        if include_acl or include_item_fields:
+            raise RuntimeError("ACL or Item export requires an index store with filter support")
         return []
 
     output_fields = list(EXPORT_VECTOR_FIELDS if include_vectors else PORTABLE_VECTOR_SCALAR_FIELDS)
+    if include_item_fields:
+        output_fields.extend(("item_uuids", "item_attrs"))
     if include_acl:
         output_fields.extend(sorted(ACL_CONTEXT_FIELDS))
     kwargs = {
@@ -89,22 +99,15 @@ async def call_vector_filter(
         "limit": 10,
         "output_fields": output_fields,
     }
-    try:
+    # A failed read must not silently turn an Item into an ordinary directory.
+    if include_acl or include_item_fields:
         return await vector_store.filter(**kwargs, ctx=ctx)
-    except TypeError:
-        if include_acl:
-            raise
+    try:
         try:
+            return await vector_store.filter(**kwargs, ctx=ctx)
+        except TypeError:
             return await vector_store.filter(**kwargs)
-        except Exception as exc:
-            logger.info(
-                "Failed to export vector scalars for %s: %s",
-                safe_uri_for_log(str(uri)),
-                type(exc).__name__,
-            )
     except Exception as exc:
-        if include_acl:
-            raise
         logger.info(
             "Failed to export vector scalars for %s: %s",
             safe_uri_for_log(str(uri)),
@@ -141,8 +144,14 @@ async def index_records_for_uri(
 ) -> list[dict[str, Any]]:
     if is_skill_history_uri(uri):
         return []
+    include_item_fields = is_dir and await uses_local_index(vector_store, ctx)
     records = await call_vector_filter(
-        vector_store, uri, ctx, include_vectors=include_vectors, include_acl=on_records is not None
+        vector_store,
+        uri,
+        ctx,
+        include_vectors=include_vectors,
+        include_item_fields=include_item_fields,
+        include_acl=on_records is not None,
     )
     if on_records is not None:
         await on_records(records)
@@ -156,6 +165,11 @@ async def index_records_for_uri(
             "level": level,
             "scalars": portable_scalars(source_record),
         }
+        if include_item_fields and level == 0 and source_record.get("item_uuids"):
+            scalars = item["scalars"]
+            scalars["item_uuids"] = source_record["item_uuids"]
+            if source_record.get("item_attrs") is not None:
+                scalars["item_attrs"] = source_record["item_attrs"]
         text = texts.get(level)
         if text:
             item["text"] = text
