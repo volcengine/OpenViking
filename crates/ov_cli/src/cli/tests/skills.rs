@@ -56,6 +56,42 @@ fn cli_parses_skills_command_group() {
         _ => panic!("expected skills update"),
     }
 
+    let sync = Cli::try_parse_from([
+        "ov",
+        "skills",
+        "sync",
+        "--dir",
+        "~/.pi/agent/skills",
+        "code-review",
+        "--dry-run",
+        "--prune",
+    ])
+    .expect("skills sync should parse");
+    match sync.command {
+        Commands::Skills {
+            action:
+                SkillCommands::Sync {
+                    dir,
+                    skills,
+                    dry_run,
+                    prune,
+                    force,
+                    ..
+                },
+        } => {
+            assert_eq!(dir, "~/.pi/agent/skills");
+            assert_eq!(skills, vec!["code-review"]);
+            assert!(dry_run);
+            assert!(prune);
+            assert!(!force);
+        }
+        _ => panic!("expected skills sync"),
+    }
+    assert!(
+        Cli::try_parse_from(["ov", "skills", "sync"]).is_err(),
+        "sync should require --dir"
+    );
+
     for mut argv in [vec!["ov", "add-skill"], vec!["ov", "skills", "add"]] {
         argv.extend([
             "https://github.com/acme/skills.git",

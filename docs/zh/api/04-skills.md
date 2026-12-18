@@ -855,6 +855,20 @@ ov skills remove old-skill -p viking://~/skills --yes
 
 `ov skills update` 不带名称时尝试更新全部已安装 Skill，并在 `skipped` 中报告无法更新项。`remove` 不带名称时进入交互选择，`--all` 才表示全部。更新和删除需要确认，脚本中显式使用 `--yes`。
 
+### 同步到本地运行时
+
+Skill 装在账号里，本地运行时（Pi / OpenViking SuperAgent、Claude Code 等）只扫本机目录。两边要用同一套 Skill 时不必再导入一遍——第二次导入会重新向量化、重新生成摘要——用 `ov skills sync` 把已安装 Skill 镜像到运行时扫描的目录，账号里的那份始终是正本：
+
+```bash
+ov skills sync --dir ~/.pi/agent/skills --dry-run
+ov skills sync --dir ~/.pi/agent/skills
+ov skills sync --dir ~/.pi/agent/skills lark-card-v2
+```
+
+`--dir` 必填，`~` 会展开；不带名称同步全部已安装 Skill，带名称只同步这几条。重复执行只写有变化的文件：本地大小与记录一致的文件不重新下载，内容一致的文件不重写。目标目录里会写入 `.ov-skills-sync.json`，记录这个镜像拥有的 Skill 与文件大小；已存在但不属于该镜像的同名目录会被跳过，确认要覆盖时加 `--force`。`--prune` 删除账号里已不再安装的镜像 Skill，以及 Skill 内被上游删掉的文件。`--dry-run` 只报计划不落盘。OpenViking 自动生成的 `.abstract.md`、`.overview.md`、`.source.json` 不同步出去。
+
+`ov skills update` 只刷新账号里的 Skill，刷新后再跑一次 `sync`，本地副本才会跟上。
+
 ### 技能管理响应
 
 列出和搜索都返回 `skills` 数组与 `total`。未指定 `target_uri` 时使用 `root_uris` 表示用户私有与 Agent 共享两个检索根；指定后返回单个 `root_uri`。下面是命中 L0 的搜索响应；列表响应中的 URI 指向包根，且不包含检索分数。

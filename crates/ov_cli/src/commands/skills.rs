@@ -7,10 +7,12 @@ use crate::terminal_ui::{
 };
 use crate::theme;
 use colored::Colorize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::io::{self, IsTerminal, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
 struct InstalledSkillSummary {
@@ -301,6 +303,537 @@ pub async fn remove(
         compact,
     );
     Ok(())
+}
+
+const SYNC_MANIFEST_FILE: &str = ".ov-skills-sync.json";
+const SYNC_MANIFEST_VERSION: u32 = 1;
+const SYNC_NODE_LIMIT: i32 = 10_000;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SyncSkillRecord {
+    #[serde(default)]
+    uri: String,
+    /// Relative file path to the size recorded when the file was mirrored.
+    #[serde(default)]
+    files: BTreeMap<String, u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SyncManifest {
+    #[serde(default = "sync_manifest_version")]
+    version: u32,
+    #[serde(default)]
+    skills: BTreeMap<String, SyncSkillRecord>,
+}
+
+fn sync_manifest_version() -> u32 {
+    SYNC_MANIFEST_VERSION
+}
+
+impl Default for SyncManifest {
+    fn default() -> Self {
+        Self {
+            version: SYNC_MANIFEST_VERSION,
+            skills: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct RemoteSkillFile {
+    rel: String,
+    uri: String,
+    size: u64,
+}
+
+#[derive(Debug)]
+struct SkillSyncPlan {
+    write: Vec<RemoteSkillFile>,
+    unchanged: usize,
+    stale: Vec<String>,
+    files: BTreeMap<String, u64>,
+}
+
+/// Mirror installed Skills into a local directory that agent runtimes scan.
+///
+/// The Skill account tree stays the source of truth: nothing is imported a
+/// second time, so no extra vectorization or summarization is paid for. The
+/// target directory is marked by a manifest so later runs only touch files this
+/// command wrote.
+pub async fn sync(
+    client: &HttpClient,
+    target_dir: &str,
+    skill_names: Vec<String>,
+    parent: Option<&str>,
+    dry_run: bool,
+    prune: bool,
+    force: bool,
+    output_format: OutputFormat,
+    compact: bool,
+) -> Result<()> {
+    if target_dir.trim().is_empty() {
+        return Err(Error::Client(
+            "Sync target directory cannot be empty.".to_string(),
+        ));
+    }
+    let target_root = expand_local_path(target_dir);
+    let manifest_path = target_root.join(SYNC_MANIFEST_FILE);
+    let mut manifest = read_sync_manifest(&manifest_path)?;
+
+    let (installed, duplicates) = list_installed_skill_entries(client, parent).await?;
+    let mut skipped = Vec::new();
+    for name in duplicates {
+        skipped.push(json!({
+            "name": name,
+            "reason": "the same skill name is installed under more than one root; sync it with --uri to pick a root",
+        }));
+    }
+
+    let requested = normalize_skill_names(skill_names)?;
+    let mut selected = Vec::new();
+    for name in &requested {
+        match installed
+            .iter()
+            .find(|(installed_name, _)| installed_name == name)
+        {
+            Some(entry) => selected.push(entry.clone()),
+            None => {
+                return Err(Error::Client(format!(
+                    "Skill '{name}' is not installed; run 'ov skills list' to see installed skills."
+                )));
+            }
+        }
+    }
+    if requested.is_empty() {
+        selected = installed.clone();
+    }
+
+    if selected.is_empty() {
+        let result = json!({
+            "target_dir": target_root.display().to_string(),
+            "dry_run": dry_run,
+            "skills": [],
+            "skipped": skipped,
+            "total": 0,
+            "added": 0,
+            "updated": 0,
+            "unchanged": 0,
+            "removed": 0,
+        });
+        output_message_result(
+            result,
+            "No installed skills to sync.".to_string(),
+            output_format,
+            compact,
+        );
+        return Ok(());
+    }
+
+    if !dry_run && !target_root.exists() {
+        fs::create_dir_all(&target_root).map_err(|err| {
+            Error::Client(format!("Cannot create {}: {err}", target_root.display()))
+        })?;
+    }
+
+    let mut synced = Vec::new();
+    let mut total_added = 0u64;
+    let mut total_updated = 0u64;
+    let mut total_unchanged = 0u64;
+    let mut total_removed = 0u64;
+
+    for (name, uri) in selected {
+        let skill_dir = target_root.join(&name);
+        let record = manifest.skills.get(&name).cloned();
+        if skill_dir.exists() && record.is_none() && !force {
+            skipped.push(json!({
+                "name": name,
+                "reason": format!(
+                    "{} already exists and was not created by 'ov skills sync'; pass --force to mirror over it",
+                    skill_dir.display()
+                ),
+            }));
+            continue;
+        }
+
+        let remote = remote_skill_files(client, &uri).await?;
+        let plan = plan_skill_sync(&skill_dir, remote, record.as_ref(), force);
+        let mut added = 0u64;
+        let mut updated = 0u64;
+        let mut unchanged = plan.unchanged as u64;
+        let mut removed = 0u64;
+
+        if !dry_run {
+            for file in &plan.write {
+                let path = file_path(&skill_dir, &file.rel);
+                let existed = path.is_file();
+                let bytes = client.get_bytes(&file.uri).await?;
+                if existed && fs::read(&path).is_ok_and(|current| current == bytes) {
+                    unchanged += 1;
+                    continue;
+                }
+                if let Some(parent_dir) = path.parent() {
+                    fs::create_dir_all(parent_dir).map_err(|err| {
+                        Error::Client(format!("Cannot create {}: {err}", parent_dir.display()))
+                    })?;
+                }
+                fs::write(&path, &bytes).map_err(|err| {
+                    Error::Client(format!("Cannot write {}: {err}", path.display()))
+                })?;
+                if existed {
+                    updated += 1;
+                } else {
+                    added += 1;
+                }
+            }
+            if prune {
+                for rel in &plan.stale {
+                    let path = file_path(&skill_dir, rel);
+                    if path.is_file() {
+                        fs::remove_file(&path).map_err(|err| {
+                            Error::Client(format!("Cannot remove {}: {err}", path.display()))
+                        })?;
+                        removed += 1;
+                        remove_empty_parents(&path, &skill_dir);
+                    }
+                }
+            }
+            manifest.skills.insert(
+                name.clone(),
+                SyncSkillRecord {
+                    uri: uri.clone(),
+                    files: plan.files,
+                },
+            );
+        }
+
+        total_added += added;
+        total_updated += updated;
+        total_unchanged += unchanged;
+        total_removed += removed;
+        synced.push(json!({
+            "name": name,
+            "uri": uri,
+            "path": skill_dir.display().to_string(),
+            "added": added,
+            "updated": updated,
+            "unchanged": unchanged,
+            "removed": removed,
+            "planned": plan.write.len(),
+        }));
+    }
+
+    let mut pruned = Vec::new();
+    if prune {
+        let installed_names: BTreeSet<&str> =
+            installed.iter().map(|(name, _)| name.as_str()).collect();
+        let orphans: Vec<String> = manifest
+            .skills
+            .keys()
+            .filter(|name| !installed_names.contains(name.as_str()))
+            .cloned()
+            .collect();
+        for name in orphans {
+            let skill_dir = target_root.join(&name);
+            if !dry_run && skill_dir.exists() {
+                fs::remove_dir_all(&skill_dir).map_err(|err| {
+                    Error::Client(format!("Cannot remove {}: {err}", skill_dir.display()))
+                })?;
+            }
+            manifest.skills.remove(&name);
+            pruned.push(name);
+        }
+    }
+
+    if !dry_run && (!synced.is_empty() || !pruned.is_empty()) {
+        write_sync_manifest(&manifest_path, &manifest)?;
+    }
+
+    let result = json!({
+        "target_dir": target_root.display().to_string(),
+        "dry_run": dry_run,
+        "skills": synced,
+        "skipped": skipped,
+        "pruned": pruned,
+        "total": synced.len(),
+        "added": total_added,
+        "updated": total_updated,
+        "unchanged": total_unchanged,
+        "removed": total_removed,
+    });
+    match output_format {
+        OutputFormat::Json => output_success(result, output_format, compact),
+        OutputFormat::Table => print_skill_sync_table(&result),
+    }
+    Ok(())
+}
+
+async fn list_installed_skill_entries(
+    client: &HttpClient,
+    parent: Option<&str>,
+) -> Result<(Vec<(String, String)>, Vec<String>)> {
+    let result = client.skills_list(SYNC_NODE_LIMIT, parent).await?;
+    let skills = result
+        .get("skills")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Error::Parse("skills list response missing skills array".to_string()))?;
+    let mut entries = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut duplicates = Vec::new();
+    for item in skills {
+        let Some(name) = item.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(uri) = item
+            .get("root_uri")
+            .or_else(|| item.get("uri"))
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        if seen.insert(name.to_string()) {
+            entries.push((name.to_string(), uri.to_string()));
+        } else {
+            duplicates.push(name.to_string());
+        }
+    }
+    Ok((entries, duplicates))
+}
+
+async fn remote_skill_files(client: &HttpClient, skill_uri: &str) -> Result<Vec<RemoteSkillFile>> {
+    let listing = client
+        .ls(
+            skill_uri,
+            false,
+            true,
+            "original",
+            0,
+            Some(false),
+            Some(false),
+            1,
+            true,
+            SYNC_NODE_LIMIT,
+            0,
+            None,
+            None,
+            None,
+            &[],
+            &[],
+            false,
+        )
+        .await?;
+    let nodes = listing
+        .get("result")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Error::Parse(format!("Skill listing for {skill_uri} is missing result")))?;
+    if listing
+        .get("has_more")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return Err(Error::Client(format!(
+            "Skill {skill_uri} has more than {SYNC_NODE_LIMIT} entries; sync a narrower root with --uri."
+        )));
+    }
+    let mut files = Vec::new();
+    for node in nodes {
+        if node.get("isDir").and_then(Value::as_bool).unwrap_or(false) {
+            continue;
+        }
+        let (Some(rel), Some(uri)) = (
+            node.get("rel_path").and_then(Value::as_str),
+            node.get("uri").and_then(Value::as_str),
+        ) else {
+            continue;
+        };
+        if !is_safe_skill_rel_path(rel) || is_generated_skill_file(rel) {
+            continue;
+        }
+        files.push(RemoteSkillFile {
+            rel: rel.to_string(),
+            uri: uri.to_string(),
+            size: node.get("size").and_then(Value::as_u64).unwrap_or(0),
+        });
+    }
+    files.sort_by(|left, right| left.rel.cmp(&right.rel));
+    Ok(files)
+}
+
+fn plan_skill_sync(
+    skill_dir: &Path,
+    remote: Vec<RemoteSkillFile>,
+    record: Option<&SyncSkillRecord>,
+    force: bool,
+) -> SkillSyncPlan {
+    let files: BTreeMap<String, u64> = remote
+        .iter()
+        .map(|file| (file.rel.clone(), file.size))
+        .collect();
+    let mut write = Vec::new();
+    let mut unchanged = 0usize;
+    for file in &remote {
+        let local_size = fs::metadata(file_path(skill_dir, &file.rel))
+            .ok()
+            .filter(|meta| meta.is_file())
+            .map(|meta| meta.len());
+        let recorded_size = record
+            .and_then(|record| record.files.get(&file.rel))
+            .copied();
+        let identical = !force
+            && local_size == Some(file.size)
+            && (record.is_none() || recorded_size == Some(file.size));
+        if identical {
+            unchanged += 1;
+        } else {
+            write.push(file.clone());
+        }
+    }
+    let stale = record
+        .map(|record| {
+            record
+                .files
+                .keys()
+                .filter(|rel| !files.contains_key(*rel))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    SkillSyncPlan {
+        write,
+        unchanged,
+        stale,
+        files,
+    }
+}
+
+fn print_skill_sync_table(result: &Value) {
+    let target = result["target_dir"].as_str().unwrap_or_default();
+    println!("{} {}", theme::muted("target:"), theme::body(target));
+    if result["dry_run"].as_bool().unwrap_or(false) {
+        println!("{}", theme::muted("dry run: no file was written"));
+    }
+    for row in result["skills"].as_array().into_iter().flatten() {
+        let name = row["name"].as_str().unwrap_or_default();
+        let added = row["added"].as_u64().unwrap_or(0);
+        let updated = row["updated"].as_u64().unwrap_or(0);
+        let unchanged = row["unchanged"].as_u64().unwrap_or(0);
+        let removed = row["removed"].as_u64().unwrap_or(0);
+        let planned = row["planned"].as_u64().unwrap_or(0);
+        let mut parts = Vec::new();
+        if result["dry_run"].as_bool().unwrap_or(false) {
+            if planned > 0 {
+                parts.push(format!("{planned} to write"));
+            }
+            if unchanged > 0 {
+                parts.push(format!("{unchanged} unchanged"));
+            }
+        } else {
+            if added > 0 {
+                parts.push(format!("+{added}"));
+            }
+            if updated > 0 {
+                parts.push(format!("~{updated}"));
+            }
+            if removed > 0 {
+                parts.push(format!("-{removed}"));
+            }
+        }
+        let detail = if parts.is_empty() {
+            "up to date".to_string()
+        } else {
+            parts.join(" ")
+        };
+        println!("{} {}", theme::strong(name), theme::muted(detail));
+    }
+    for row in result["skipped"].as_array().into_iter().flatten() {
+        println!(
+            "{} {} {}",
+            theme::muted("skipped"),
+            theme::body(row["name"].as_str().unwrap_or_default()),
+            theme::muted(row["reason"].as_str().unwrap_or_default())
+        );
+    }
+    for name in result["pruned"].as_array().into_iter().flatten() {
+        println!(
+            "{} {}",
+            theme::muted("pruned"),
+            theme::body(name.as_str().unwrap_or_default())
+        );
+    }
+    let total = result["total"].as_u64().unwrap_or(0);
+    println!(
+        "{} {}",
+        theme::muted("skills synced:"),
+        theme::body(total.to_string())
+    );
+}
+
+fn expand_local_path(raw: &str) -> PathBuf {
+    let trimmed = raw.trim();
+    if trimmed == "~" {
+        return dirs::home_dir().unwrap_or_else(|| PathBuf::from(trimmed));
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("~/")
+        .or_else(|| trimmed.strip_prefix("~\\"))
+    {
+        if let Some(home) = dirs::home_dir() {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(trimmed)
+}
+
+fn is_safe_skill_rel_path(rel: &str) -> bool {
+    if rel.is_empty() || rel.starts_with('/') || rel.contains('\\') {
+        return false;
+    }
+    rel.split('/')
+        .all(|part| !part.is_empty() && part != "." && part != ".." && !part.contains(':'))
+}
+
+fn is_generated_skill_file(rel: &str) -> bool {
+    matches!(
+        rel.rsplit('/').next().unwrap_or(rel),
+        ".abstract.md" | ".overview.md" | ".source.json"
+    )
+}
+
+fn file_path(skill_dir: &Path, rel: &str) -> PathBuf {
+    rel.split('/')
+        .fold(skill_dir.to_path_buf(), |path, part| path.join(part))
+}
+
+fn remove_empty_parents(path: &Path, stop: &Path) {
+    let mut current = path.parent();
+    while let Some(dir) = current {
+        if dir == stop || !dir.starts_with(stop) || fs::remove_dir(dir).is_err() {
+            break;
+        }
+        current = dir.parent();
+    }
+}
+
+fn read_sync_manifest(path: &Path) -> Result<SyncManifest> {
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|err| {
+            Error::Client(format!(
+                "Cannot read sync manifest {}: {err}. Delete it to start a fresh mirror.",
+                path.display()
+            ))
+        }),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(SyncManifest::default()),
+        Err(err) => Err(Error::Client(format!(
+            "Cannot read {}: {err}",
+            path.display()
+        ))),
+    }
+}
+
+fn write_sync_manifest(path: &Path, manifest: &SyncManifest) -> Result<()> {
+    let body = serde_json::to_string_pretty(manifest)
+        .map_err(|err| Error::Client(format!("Cannot serialize sync manifest: {err}")))?;
+    fs::write(path, format!("{body}\n"))
+        .map_err(|err| Error::Client(format!("Cannot write {}: {err}", path.display())))
 }
 
 pub async fn validate(
@@ -1095,11 +1628,15 @@ fn output_message_result(
 
 #[cfg(test)]
 mod tests {
+    use super::RemoteSkillFile;
     use super::{
-        RenderedSkillSelectRegion, filter_skill_show_level, parse_skill_md,
-        render_skill_show_for_table, rendered_skill_select_rows,
+        RenderedSkillSelectRegion, SYNC_MANIFEST_FILE, SYNC_MANIFEST_VERSION, SyncManifest,
+        SyncSkillRecord, filter_skill_show_level, is_generated_skill_file, is_safe_skill_rel_path,
+        parse_skill_md, plan_skill_sync, read_sync_manifest, render_skill_show_for_table,
+        rendered_skill_select_rows, write_sync_manifest,
     };
     use serde_json::json;
+    use std::collections::BTreeMap;
 
     #[test]
     fn skill_show_table_renders_complete_skill_information() {
@@ -1202,5 +1739,126 @@ mod tests {
         assert_eq!(rendered_skill_select_rows(&lines, 90), 1);
         assert_eq!(rendered_skill_select_rows(&lines, 30), 3);
         assert_eq!(region.rows_to_clear(30), 3);
+    }
+
+    #[test]
+    fn skill_sync_rejects_paths_outside_the_skill_directory() {
+        for rel in [
+            "../escape.md",
+            "/etc/passwd",
+            "a/../b.md",
+            "refs//x.md",
+            "C:/x.md",
+        ] {
+            assert!(!is_safe_skill_rel_path(rel), "{rel} should be rejected");
+        }
+        for rel in [
+            "SKILL.md",
+            "references/components.md",
+            "scripts/check_card.py",
+        ] {
+            assert!(is_safe_skill_rel_path(rel), "{rel} should be accepted");
+        }
+    }
+
+    #[test]
+    fn skill_sync_skips_generated_summary_files() {
+        assert!(is_generated_skill_file(".abstract.md"));
+        assert!(is_generated_skill_file("references/.overview.md"));
+        assert!(is_generated_skill_file(".source.json"));
+        assert!(!is_generated_skill_file("references/components.md"));
+        assert!(!is_generated_skill_file("SKILL.md"));
+    }
+
+    #[test]
+    fn skill_sync_plan_rewrites_changed_and_drops_stale_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let skill_dir = dir.path().join("demo-skill");
+        std::fs::create_dir_all(skill_dir.join("references")).expect("skill dir");
+        std::fs::write(skill_dir.join("SKILL.md"), "12345").expect("skill md");
+        std::fs::write(skill_dir.join("references/gone.md"), "old").expect("stale file");
+
+        let mut record = SyncSkillRecord {
+            uri: "viking://user/default/skills/demo-skill".to_string(),
+            files: BTreeMap::new(),
+        };
+        record.files.insert("SKILL.md".to_string(), 5);
+        record.files.insert("references/gone.md".to_string(), 3);
+
+        let remote = vec![
+            RemoteSkillFile {
+                rel: "SKILL.md".to_string(),
+                uri: "viking://user/default/skills/demo-skill/SKILL.md".to_string(),
+                size: 5,
+            },
+            RemoteSkillFile {
+                rel: "references/new.md".to_string(),
+                uri: "viking://user/default/skills/demo-skill/references/new.md".to_string(),
+                size: 4,
+            },
+        ];
+
+        let plan = plan_skill_sync(&skill_dir, remote.clone(), Some(&record), false);
+        assert_eq!(
+            plan.unchanged, 1,
+            "same size and recorded size stays untouched"
+        );
+        assert_eq!(plan.write.len(), 1, "new remote file is planned");
+        assert_eq!(plan.write[0].rel, "references/new.md");
+        assert_eq!(plan.stale, vec!["references/gone.md".to_string()]);
+
+        let forced = plan_skill_sync(&skill_dir, remote, Some(&record), true);
+        assert_eq!(forced.unchanged, 0, "force re-fetches every file");
+        assert_eq!(forced.write.len(), 2);
+    }
+
+    #[test]
+    fn skill_sync_plan_refetches_when_the_remote_size_changed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let skill_dir = dir.path().join("demo-skill");
+        std::fs::create_dir_all(&skill_dir).expect("skill dir");
+        std::fs::write(skill_dir.join("SKILL.md"), "12345").expect("skill md");
+
+        let mut record = SyncSkillRecord {
+            uri: "viking://user/default/skills/demo-skill".to_string(),
+            files: BTreeMap::new(),
+        };
+        record.files.insert("SKILL.md".to_string(), 5);
+
+        let remote = vec![RemoteSkillFile {
+            rel: "SKILL.md".to_string(),
+            uri: "viking://user/default/skills/demo-skill/SKILL.md".to_string(),
+            size: 7,
+        }];
+
+        let plan = plan_skill_sync(&skill_dir, remote, Some(&record), false);
+        assert_eq!(plan.unchanged, 0);
+        assert_eq!(plan.write.len(), 1);
+    }
+
+    #[test]
+    fn skill_sync_manifest_round_trips() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join(SYNC_MANIFEST_FILE);
+        let mut manifest = SyncManifest::default();
+        manifest.skills.insert(
+            "demo-skill".to_string(),
+            SyncSkillRecord {
+                uri: "viking://user/default/skills/demo-skill".to_string(),
+                files: BTreeMap::from([("SKILL.md".to_string(), 12u64)]),
+            },
+        );
+
+        write_sync_manifest(&path, &manifest).expect("write manifest");
+        let loaded = read_sync_manifest(&path).expect("read manifest");
+
+        assert_eq!(loaded.version, SYNC_MANIFEST_VERSION);
+        assert_eq!(loaded.skills["demo-skill"].files["SKILL.md"], 12);
+        assert!(
+            read_sync_manifest(&dir.path().join("missing.json"))
+                .expect("missing manifest starts empty")
+                .skills
+                .is_empty()
+        );
     }
 }

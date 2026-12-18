@@ -122,6 +122,27 @@ pub(crate) enum SkillCommands {
         #[arg(short = 'p', long = "parent-auto-create", value_name = "uri")]
         parent: Option<String>,
     },
+    /// Mirror installed skills into a local directory agent runtimes scan
+    Sync {
+        /// Local directory to mirror into (e.g. ~/.pi/agent/skills)
+        #[arg(long = "dir", value_name = "path")]
+        dir: String,
+        /// Skill name(s) to sync; omit to sync all installed skills
+        #[arg(value_name = "skill")]
+        skills: Vec<String>,
+        /// Resolve the skill under a specific root URI (e.g. viking://agent/skills)
+        #[arg(short = 'p', long = "uri", value_name = "uri")]
+        parent: Option<String>,
+        /// Report what would change without writing any file
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+        /// Remove mirrored skills that are no longer installed
+        #[arg(long = "prune")]
+        prune: bool,
+        /// Overwrite skill directories the mirror does not own
+        #[arg(long = "force")]
+        force: bool,
+    },
     /// Remove installed skills
     #[command(alias = "rm", alias = "delete")]
     Remove {

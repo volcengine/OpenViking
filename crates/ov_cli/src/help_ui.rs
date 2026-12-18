@@ -197,6 +197,10 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
                 label: "ov skills find \"code review\"",
                 description: "Search installed skills semantically.",
             },
+            HelpItem {
+                label: "ov skills sync --dir ~/.pi/agent/skills",
+                description: "Mirror installed skills into a local skill directory.",
+            },
         ],
         next_steps: &[
             HelpItem {

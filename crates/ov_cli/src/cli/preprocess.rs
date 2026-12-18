@@ -377,7 +377,7 @@ fn is_watch_subcommand(token: &str) -> bool {
 fn is_skill_subcommand(token: &str) -> bool {
     matches!(
         token,
-        "add" | "list" | "ls" | "find" | "show" | "update" | "remove" | "rm" | "delete"
+        "add" | "list" | "ls" | "find" | "show" | "update" | "sync" | "remove" | "rm" | "delete"
     )
 }
 
