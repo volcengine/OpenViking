@@ -71,7 +71,9 @@ With `trusted_host_headers: true`, request records take `resource_id` and `reque
 
 A trusted host can send `X-OpenViking-Request-Metrics: 1` to receive URL-safe base64 JSON in the response header of the same name. This requires `trusted_host_headers`. Strip the incoming client header, set it at the host, then remove it before relaying the response. The gateway filters this header from upstream responses.
 
-`forwarded` becomes true at the first primary HTTP header send. A failed connection or a summary call alone leaves it false. `added_ms` measures preparation through the first primary send. `summary_ms` measures the portion spent waiting on summary calls, including network time. The host can add its pre-gateway authorization time and subtract summary wait time. Treat absent recall and session fields as unknown.
+`forwarded` becomes true on the first primary HTTP header send. A failed connection or summary alone leaves it false. The trusted host can set `X-OpenViking-Metric-Attempt` to two random 32-character lowercase hex strings separated by a dot, identifying the ingress request and proxy attempt. Overwrite client values, match the returned `metric_attempt` and strip both internal headers on egress.
+
+`main_send_us` is the first primary send time in Unix microseconds. Use it for ingress latency only with synchronized clocks, a matching attempt and a timestamp within the request. `added_ms` measures gateway preparation only. `summary_attempted` flags summary work and `summary_ms` includes network time. If a metric excludes inference only, omit samples with summary work until pure inference time is known. Treat absent recall and session fields as unknown.
 
 To correlate sessions, supply the same random `OPENVIKING_GATEWAY_SESSION_HMAC_KEY` of at least 32 bytes to all replicas through a secure runtime environment. The gateway returns an HMAC as `session_key` and omits the raw session ID. Without this key it omits session fields. Rotation changes the correlation key.
 

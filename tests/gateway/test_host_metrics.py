@@ -9,12 +9,15 @@ from openviking_gateway.observe import RequestRecord
 from openviking_gateway.proxy import filtered_headers
 
 
-def record(trusted=True, enabled=True):
+def record(trusted=True, enabled=True, attempt=""):
     app = SimpleNamespace(
         state=SimpleNamespace(config=SimpleNamespace(trusted_host_headers=trusted))
     )
     request = SimpleNamespace(
-        headers={HEADER.lower(): "1" if enabled else "0"},
+        headers={
+            HEADER.lower(): "1" if enabled else "0",
+            "x-openviking-metric-attempt": attempt,
+        },
         url=SimpleNamespace(path="/v1/messages"),
         scope={},
         method="POST",
@@ -96,7 +99,21 @@ async def test_main_send_boundaries():
                 await client.post(url, trace_request_ctx=r)
                 first = decode(r)
                 assert first["forwarded"] and first["added_ms"] >= 0
+                assert first["main_send_us"] > 0 and first["summary_attempted"] is False
                 await client.post(url, trace_request_ctx=r)
                 assert decode(r) == first
 
     await run()
+
+
+def test_attempt_scope_and_summary_only():
+    attempt = "a" * 32 + "." + "b" * 32
+    r = record(attempt=attempt)
+    r.summary_attempted = True
+    facts = decode(r)
+    assert facts["metric_attempt"] == attempt
+    assert facts["summary_attempted"] and not facts["forwarded"]
+    assert "main_send_us" not in facts
+    assert "metric_attempt" not in decode(record(attempt="bad"))
+    assert "metric_attempt" not in record(trusted=False, attempt=attempt).metrics
+    assert not filtered_headers({"X-OpenViking-Metric-Attempt": attempt}, request=True)

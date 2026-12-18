@@ -237,7 +237,8 @@ def _execution_usage(payload, source):
         valid = valid and type(outputs) is int and outputs >= 0
     payload.update(
         execution_namespace="ov",
-        execution_id=payload["event_id"],
+        execution_id=source.get("attempt_id") or payload["event_id"],
+        execution_id_source="attempt" if source.get("attempt_id") else "event",
         usage_revision=1,
         scene="embedding" if embedding else "knowledge_memory",
         usage_status="complete" if valid else "missing",
@@ -246,7 +247,12 @@ def _execution_usage(payload, source):
     if source.get("model_id"):
         payload["model_id"] = source["model_id"]
         payload["model_id_source"] = source.get("model_id_source", "unknown")
-    if not embedding:
+    # Compile-triggered extraction is an OV subcall, never a managed main execution.
+    if not embedding and payload["usage_purpose"] == "compile":
+        payload["usage_purpose"] = "compile_subcall"
+    if embedding:
+        payload["cache_status"] = "not_applicable"
+    else:
         cached = source.get("cached_input_tokens")
         if type(cached) is int and type(inputs) is int and 0 <= cached <= inputs:
             payload.update(cached_input_tokens=cached, cache_status="complete")

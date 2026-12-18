@@ -68,7 +68,7 @@ def test_embedding_channel_and_missing_version(monkeypatch):
     fact = events[0]
     assert fact["scene"] == "embedding" and fact["usage_status"] == "complete"
     assert fact["channel"] == "coding_plan" and fact["usage_purpose"] == "search_query"
-    assert "model_id" not in fact and "cache_status" not in fact
+    assert "model_id" not in fact and fact["cache_status"] == "not_applicable"
 
 
 def test_chat_adapter_distinguishes_missing_usage_and_zero_cache(monkeypatch):
@@ -190,3 +190,41 @@ async def test_execution_writer_is_separate(tmp_path, legacy_enabled, shared):
             ("a", "complete"),
             ("b", "missing"),
         ]
+
+
+def test_attempt_retry_replay_and_alias(monkeypatch):
+    from openviking.metrics.datasources.model_usage import model_attempt
+
+    facts, legacy = [], []
+    current = make_subscriber(SimpleNamespace(report=facts.append), {}, execution=True)
+    old = make_subscriber(SimpleNamespace(report=legacy.append), {})
+
+    def emit(name, fields):
+        event = ObservabilityEvent(event_name=name, payload=fields)
+        old(event)
+        current(event)
+
+    def report():
+        VLMEventDataSource.record_call(
+            provider="volcengine",
+            model_name="ep-x",
+            response_model="latest",
+            duration_seconds=0.1,
+            prompt_tokens=5,
+            completion_tokens=2,
+            source_type="compile",
+        )
+
+    monkeypatch.setattr(EventMetricDataSource, "_emit", emit)
+    with model_attempt():
+        report()
+        with model_attempt():
+            report()
+        report()
+    report()
+    assert facts[0]["execution_id"] == facts[2]["execution_id"] != facts[1]["execution_id"]
+    assert facts[0]["execution_id_source"] == "attempt"
+    assert facts[3]["execution_id_source"] == "event"
+    assert all("model_id" not in fact for fact in facts)
+    assert all(fact["usage_purpose"] == "compile_subcall" for fact in facts)
+    assert all(e["usage_purpose"] == "compile" and "attempt_id" not in e for e in legacy)

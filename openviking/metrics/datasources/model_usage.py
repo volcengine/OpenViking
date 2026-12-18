@@ -24,7 +24,11 @@ They only emit events or expose read APIs. Collectors are the only writers.
 
 from __future__ import annotations
 
+import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any, Callable
+from uuid import uuid4
 
 from openviking.metrics.core.base import ReadEnvelope
 
@@ -139,10 +143,32 @@ class ModelUsageDataSource(DomainStatsMetricDataSource):
         return ReadEnvelope(ok=True, value=result)
 
 
+_attempt = ContextVar("model_attempt", default=None)
+
+
+@contextmanager
+def model_attempt():
+    """Bind one identity across an SDK attempt and its success/failure observation."""
+    token = _attempt.set(uuid4().hex)
+    try:
+        yield
+    finally:
+        _attempt.reset(token)
+
+
 def _execution_fields(provider, api_base, response_model):
     """Only emit allowlisted dimensions. Base URLs may contain credentials."""
     fields = {}
-    if isinstance(response_model, str) and response_model and not response_model.startswith("ep-"):
+    if attempt := _attempt.get():
+        fields["attempt_id"] = attempt
+    # Only dated Ark releases are unambiguous here. Alias resolution needs a
+    # time-versioned catalog, never the endpoint's current configuration.
+    if (
+        provider == "volcengine"
+        and isinstance(response_model, str)
+        and not response_model.lower().startswith("ep-")
+        and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,240}-(?:[0-9]{6}|[0-9]{8})", response_model)
+    ):
         fields["model_id"] = response_model
         fields["model_id_source"] = "provider_response"
     if provider == "volcengine" and isinstance(api_base, str):

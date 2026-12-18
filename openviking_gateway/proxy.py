@@ -767,6 +767,7 @@ class ProxyRequest:
             body = await self.egress(body, lambda _: SummaryError("summary_seal_failed"))
         started = time.monotonic()
         call = self.begin_call("summary", upstream, body, headers)
+        self.record.summary_attempted = True
         self.record.attempted = True
         value, status = None, None
         complete, failure = False, ""

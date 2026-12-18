@@ -588,6 +588,8 @@ Token 汇总只累加已知用量，全部未知时
 保留 `null`。`resources` 和 `agent` 范围内的新文件通过 `first_contributor_user_id`
 记录创建文件的用户。
 
+方舟聊天与向量适配器在每次 SDK 调用前生成 `execution_id`。重投沿用原 ID，应用层重试生成新 ID。SDK 内部透明重试无法单独识别。其他来源回退到事件 ID，使用 `execution_id_source=event` 标记。先按租户、库、执行命名空间和执行 ID 取最新修订再汇总。仅采信方舟响应中带六位或八位数字版本后缀的模型名，接入点和未解析别名保留缺失。向量调用返回 `cache_status=not_applicable`，聊天调用区分已知零、缺失及非法值。带 Compile 用途的内核 VLM 调用在独立文件中标为 `compile_subcall`，不改变旧文件。
+
 部署可在 `reporting.telemetry.deployment` 中设置 `account_id`、`resource_id` 和 `region`。
 `OV_METRICS_ACCOUNT_ID`、`OV_RESOURCE_ID` 和 `OV_REGION` 仍可用作后备值。
 原始数据空间和成员保留为 `ov_account_id`、`ov_user_id`。实际选中的 VLM／Embedding 凭据

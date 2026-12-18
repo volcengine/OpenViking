@@ -8,6 +8,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, TypeVar
 import volcenginesdkarkruntime
 
 from openviking.metrics.datasources import EmbeddingEventDataSource
+from openviking.metrics.datasources.model_usage import model_attempt
 from openviking.models.embedder.base import (
     DenseEmbedderBase,
     EmbeddingInput,
@@ -285,28 +286,30 @@ class VolcengineDenseEmbedder(DenseEmbedderBase):
         def _embed_call():
             if self.input_type == "multimodal":
                 # Use multimodal embeddings API
-                response, duration_seconds = _measure_embedding_call(
-                    self,
-                    lambda: self.client.multimodal_embeddings.create(
-                        input=to_multimodal_input(content),
-                        model=self.model_name,
-                        extra_headers=self.extra_headers,
-                    ),
-                )
-                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+                with model_attempt():
+                    response, duration_seconds = _measure_embedding_call(
+                        self,
+                        lambda: self.client.multimodal_embeddings.create(
+                            input=to_multimodal_input(content),
+                            model=self.model_name,
+                            extra_headers=self.extra_headers,
+                        ),
+                    )
+                    self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
                 vector = response.data.embedding
             else:
                 # Use text embeddings API (text-only)
                 text = extract_text_from_content(content)
-                response, duration_seconds = _measure_embedding_call(
-                    self,
-                    lambda: self.client.embeddings.create(
-                        input=text,
-                        model=self.model_name,
-                        extra_headers=self.extra_headers,
-                    ),
-                )
-                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+                with model_attempt():
+                    response, duration_seconds = _measure_embedding_call(
+                        self,
+                        lambda: self.client.embeddings.create(
+                            input=text,
+                            model=self.model_name,
+                            extra_headers=self.extra_headers,
+                        ),
+                    )
+                    self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
                 vector = response.data[0].embedding
 
             vector = truncate_and_normalize(vector, self.dimension)
@@ -330,27 +333,29 @@ class VolcengineDenseEmbedder(DenseEmbedderBase):
 
         async def _embed_call() -> EmbedResult:
             if self.input_type == "multimodal":
-                response, duration_seconds = await _measure_embedding_call_async(
-                    self,
-                    lambda: client.multimodal_embeddings.create(
-                        input=to_multimodal_input(content),
-                        model=self.model_name,
-                        extra_headers=self.extra_headers,
-                    ),
-                )
-                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+                with model_attempt():
+                    response, duration_seconds = await _measure_embedding_call_async(
+                        self,
+                        lambda: client.multimodal_embeddings.create(
+                            input=to_multimodal_input(content),
+                            model=self.model_name,
+                            extra_headers=self.extra_headers,
+                        ),
+                    )
+                    self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
                 vector = response.data.embedding
             else:
                 text = extract_text_from_content(content)
-                response, duration_seconds = await _measure_embedding_call_async(
-                    self,
-                    lambda: client.embeddings.create(
-                        input=text,
-                        model=self.model_name,
-                        extra_headers=self.extra_headers,
-                    ),
-                )
-                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+                with model_attempt():
+                    response, duration_seconds = await _measure_embedding_call_async(
+                        self,
+                        lambda: client.embeddings.create(
+                            input=text,
+                            model=self.model_name,
+                            extra_headers=self.extra_headers,
+                        ),
+                    )
+                    self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
                 vector = response.data[0].embedding
 
             return EmbedResult(dense_vector=truncate_and_normalize(vector, self.dimension))
@@ -435,16 +440,17 @@ class VolcengineSparseEmbedder(SparseEmbedderBase):
 
         def _embed_call():
             # Must use multimodal endpoint for sparse
-            response, duration_seconds = _measure_embedding_call(
-                self,
-                lambda: self.client.multimodal_embeddings.create(
-                    input=to_multimodal_input(content),
-                    model=self.model_name,
-                    sparse_embedding={"type": "enabled"},
-                    extra_headers=self.extra_headers,
-                ),
-            )
-            self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+            with model_attempt():
+                response, duration_seconds = _measure_embedding_call(
+                    self,
+                    lambda: self.client.multimodal_embeddings.create(
+                        input=to_multimodal_input(content),
+                        model=self.model_name,
+                        sparse_embedding={"type": "enabled"},
+                        extra_headers=self.extra_headers,
+                    ),
+                )
+                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
             item = response.data
             sparse_vector = getattr(item, "sparse_embedding", None)
             return EmbedResult(sparse_vector=process_sparse_embedding(sparse_vector))
@@ -466,16 +472,17 @@ class VolcengineSparseEmbedder(SparseEmbedderBase):
         client = self._get_async_client()
 
         async def _embed_call() -> EmbedResult:
-            response, duration_seconds = await _measure_embedding_call_async(
-                self,
-                lambda: client.multimodal_embeddings.create(
-                    input=to_multimodal_input(content),
-                    model=self.model_name,
-                    sparse_embedding={"type": "enabled"},
-                    extra_headers=self.extra_headers,
-                ),
-            )
-            self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+            with model_attempt():
+                response, duration_seconds = await _measure_embedding_call_async(
+                    self,
+                    lambda: client.multimodal_embeddings.create(
+                        input=to_multimodal_input(content),
+                        model=self.model_name,
+                        sparse_embedding={"type": "enabled"},
+                        extra_headers=self.extra_headers,
+                    ),
+                )
+                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
             item = response.data
             sparse_vector = getattr(item, "sparse_embedding", None)
             return EmbedResult(sparse_vector=process_sparse_embedding(sparse_vector))
@@ -596,13 +603,14 @@ class VolcengineHybridEmbedder(HybridEmbedderBase):
             dense_vector = None
             sparse_vector = None
             for request in self._embedding_requests(content):
-                response, duration_seconds = _measure_embedding_call(
-                    self,
-                    lambda request=request: self.client.multimodal_embeddings.create(
-                        model=self.model_name, extra_headers=self.extra_headers, **request
-                    ),
-                )
-                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+                with model_attempt():
+                    response, duration_seconds = _measure_embedding_call(
+                        self,
+                        lambda request=request: self.client.multimodal_embeddings.create(
+                            model=self.model_name, extra_headers=self.extra_headers, **request
+                        ),
+                    )
+                    self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
                 if dense_vector is None:
                     dense_vector = truncate_and_normalize(response.data.embedding, self.dimension)
                 if "sparse_embedding" in request:
@@ -631,13 +639,14 @@ class VolcengineHybridEmbedder(HybridEmbedderBase):
             dense_vector = None
             sparse_vector = None
             for request in self._embedding_requests(content):
-                response, duration_seconds = await _measure_embedding_call_async(
-                    self,
-                    lambda request=request: client.multimodal_embeddings.create(
-                        model=self.model_name, extra_headers=self.extra_headers, **request
-                    ),
-                )
-                self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
+                with model_attempt():
+                    response, duration_seconds = await _measure_embedding_call_async(
+                        self,
+                        lambda request=request: client.multimodal_embeddings.create(
+                            model=self.model_name, extra_headers=self.extra_headers, **request
+                        ),
+                    )
+                    self._update_telemetry_token_usage(response, duration_seconds=duration_seconds)
                 if dense_vector is None:
                     dense_vector = truncate_and_normalize(response.data.embedding, self.dimension)
                 if "sparse_embedding" in request:

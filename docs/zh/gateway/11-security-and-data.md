@@ -71,7 +71,9 @@ SQLite 文件只有运行网关的系统用户能读取；Redis 由网络和 ACL
 
 可信宿主可以设置 `X-OpenViking-Request-Metrics: 1`，在同名响应头接收 URL 安全的 Base64 编码 JSON。只有开启 `trusted_host_headers` 后才会返回。宿主应删除客户端传入的同名头，消费后在对外响应中删除该头。网关会过滤服务商返回的同名头。
 
-`forwarded` 在主请求首次发送 HTTP 请求头时置为 true。连接失败或仅执行摘要时仍为 false。`added_ms` 包含首次主转发前的准备时间，`summary_ms` 单列其中等待摘要服务的时长，包括网络往返。宿主可加上进入网关前的鉴权时间，再扣除摘要等待时间。召回结果和会话字段缺失时应视为未知。
+`forwarded` 在主请求首次发送 HTTP 请求头时置为 true。连接失败或仅执行摘要时仍为 false。可信宿主可自建 `X-OpenViking-Metric-Attempt`，由两个 32 位小写十六进制随机串以点分隔，依次标识请求和代理尝试。覆盖外部同名头，校验响应中的 `metric_attempt`，对外移除内部头。
+
+`main_send_us` 为首次主发送的 Unix 微秒时间。只有宿主与网关时钟已校准、标识匹配、时间落在请求内时，才能用它计算入口到主发送的耗时。`added_ms` 只覆盖网关内耗时。`summary_attempted` 表示尝试过摘要，`summary_ms` 包含网络等待。若指标要求扣除纯推理耗时且缺少该值，排除含摘要的样本。召回结果和会话字段缺失时按未知处理。
 
 如需统计跨请求会话，请通过安全的运行环境为同一部署的所有副本提供至少 32 字节的随机 `OPENVIKING_GATEWAY_SESSION_HMAC_KEY`。网关只返回经 HMAC 处理的 `session_key`，不返回原始会话 ID。密钥缺失时省略会话字段。轮换密钥将改变关联标识。
 

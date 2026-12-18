@@ -15,7 +15,12 @@ HEADER = "X-OpenViking-Request-Metrics"
 
 def encode(record):
     m = record.metrics
-    out = {"forwarded": record.main_forwarded}
+    out = {"forwarded": record.main_forwarded, "summary_attempted": record.summary_attempted}
+    if attempt := m.get("metric_attempt"):
+        out["metric_attempt"] = attempt
+    if record.main_forwarded and hasattr(record, "main_send_us"):
+        # The host must verify clock synchronization before using this timestamp.
+        out["main_send_us"] = record.main_send_us
     if kind := m.get("kind"):
         out["kind"] = kind
     if protocol := m.get("protocol"):
@@ -60,6 +65,7 @@ def forwarding_trace():
     async def sent(session, ctx, params):
         record = ctx.trace_request_ctx
         if record is not None and not record.main_forwarded:
+            record.main_send_us = time.time_ns() // 1000
             record.main_forwarded = True
             record.main_send_ms = round((time.monotonic() - record.started) * 1000, 2)
             record.metrics["pre_forward_summary_ms"] = round(record.summary_seconds * 1000, 2)

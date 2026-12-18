@@ -104,6 +104,7 @@ ERROR_CODE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 REQUEST_ID = re.compile(r"[A-Za-z0-9._:/-]{1,128}")
 # Headers a fronting service sets, recorded only with ``trusted_host_headers``.
 HOST_HEADERS = {
+    "metric_attempt": ("x-openviking-metric-attempt", re.compile(r"[0-9a-f]{32}\.[0-9a-f]{32}")),
     "resource_id": ("x-openviking-resource-id", re.compile(r"[A-Za-z0-9._:-]{1,128}")),
     "request_source": ("x-openviking-request-source", re.compile(r"[a-z0-9_-]{1,32}")),
 }
@@ -224,6 +225,7 @@ class RequestRecord:
         self.attempted = self.streaming = False
         self.main_forwarded = self.host_metrics = False
         self.summary_seconds = 0.0
+        self.summary_attempted = False
         self.stats = getattr(getattr(app, "state", None), "stats", None) if recorded else None
         if self.stats:
             self.stats.inflight_requests += 1

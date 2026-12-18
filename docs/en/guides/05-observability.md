@@ -598,6 +598,8 @@ Sum known usage values and keep the aggregate `null` when all values are unknown
 New files in the `resources` and `agent` scopes record the creating user as
 `first_contributor_user_id`.
 
+Ark chat and embedding adapters assign an execution ID before each SDK call. Redelivery keeps it and application retries get distinct IDs. SDK-internal retries are opaque. Other paths fall back to the event ID with `execution_id_source=event`. Keep the latest revision per tenant, resource, execution namespace and execution ID before aggregation. The Ark adapter accepts response models with a six- or eight-digit version suffix and omits endpoint IDs and unresolved aliases. Embeddings use `cache_status=not_applicable`. Chat distinguishes known zero, missing and invalid cache counts. The execution file labels Compile-triggered VLM work as `compile_subcall` without changing the legacy file.
+
 Deployments may set `account_id`, `resource_id` and `region` in `reporting.telemetry.deployment`.
 `OV_METRICS_ACCOUNT_ID`, `OV_RESOURCE_ID` and `OV_REGION` remain fallback values.
 Original space and member identities remain in `ov_account_id` and `ov_user_id`.
