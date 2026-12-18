@@ -23,6 +23,26 @@ def test_root_dockerfile_copies_bot_sources_into_build_context():
     assert "COPY bot/ bot/" in dockerfile
 
 
+def test_web_studio_builder_installs_git_for_cad_worker_patch():
+    dockerfile = _read_text("Dockerfile")
+    stage_match = re.search(
+        r"^FROM [^\n]+ AS web-studio-builder\n(?P<body>.*?)(?=^FROM |\Z)",
+        dockerfile,
+        re.MULTILINE | re.DOTALL,
+    )
+    assert stage_match, "web-studio-builder stage not found in Dockerfile"
+    stage_body = stage_match.group("body")
+
+    install_match = re.search(
+        r"apt-get install[^\n]*(?:\\\n[^\n]*)*\bgit\b",
+        stage_body,
+    )
+    build_match = re.search(r"^RUN npm run build\b", stage_body, re.MULTILINE)
+    assert install_match, "web-studio-builder must install git for CAD worker patching"
+    assert build_match, "web-studio-builder must run npm run build"
+    assert install_match.start() < build_match.start()
+
+
 def test_dockerfile_and_makefile_share_the_same_minimum_rust_version():
     dockerfile = _read_text("Dockerfile")
     makefile = _read_text("Makefile")

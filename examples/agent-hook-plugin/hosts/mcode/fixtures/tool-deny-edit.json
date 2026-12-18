@@ -1,0 +1,23 @@
+{
+  "what": "edit names its file as file_path; a viking:// one is denied",
+  "tool": {
+    "payload": {
+      "tool_name": "edit",
+      "tool_input": {
+        "file_path": "viking://user/memories/profile.md",
+        "old_string": "hello world",
+        "new_string": "hello edited"
+      },
+      "hook_event_name": "PreToolUse",
+      "session_id": "mvs_00000000000000000000000000000012",
+      "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/d34dcbecd4f85f7aa1cea832a6722c99.compatible.jsonl"
+    }
+  },
+  "expect": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "permissionDecision": "deny",
+      "permissionDecisionReason": "viking:// URIs are OpenViking virtual paths, not local filesystem paths.\nUse OpenViking MCP edit instead.\nExample: mcp__openviking__edit(uri=\"viking://user/memories/profile.md\", old_string=\"...\", new_string=\"...\")"
+    }
+  }
+}

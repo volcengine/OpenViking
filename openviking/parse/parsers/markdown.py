@@ -217,7 +217,10 @@ class MarkdownParser(BaseParser):
 
         # Compile regex patterns for better performance
         self._heading_pattern = re.compile(r"^(#{1,6})[ \t]+(.+)$", re.MULTILINE)
-        self._code_block_pattern = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
+        self._code_block_pattern = re.compile(
+            r"^[ \t]*(`{3,}|~{3,})[^\n]*\n(.*?)^[ \t]*\1[^\n]*$",
+            re.DOTALL | re.MULTILINE,
+        )
         self._inline_code_pattern = re.compile(r"`([^`]+)`")
         self._link_pattern = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
         self._image_pattern = re.compile(r"!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+)\)")
@@ -885,8 +888,8 @@ class MarkdownParser(BaseParser):
                         skipped_images += 1
                         continue
 
-                    # Get filename and deduplicate
-                    filename = resolved_path.name
+                    # Normalize whitespace to underscores and deduplicate
+                    filename = normalize_storage_path_segments(resolved_path.name)
                     unique_filename = self._deduplicate_filename(filename, used_names)
                     used_names.add(unique_filename)
 

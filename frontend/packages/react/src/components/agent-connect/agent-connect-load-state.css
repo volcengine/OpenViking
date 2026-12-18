@@ -1,0 +1,67 @@
+.ov-agent-connect__placeholder {
+  display: block;
+  border-radius: 8px;
+  background: var(--ov-ui-agent-connect-tabs);
+}
+
+.ov-agent-connect__placeholder--title {
+  width: 144px;
+  height: 32px;
+}
+
+.ov-agent-connect__placeholder--tabs {
+  width: min(350px, 100%);
+  height: 36px;
+  border-radius: 34px;
+}
+
+.ov-agent-connect__list.ov-agent-connect__placeholder-list {
+  overflow: hidden;
+}
+
+.ov-agent-connect__placeholder-list > li {
+  width: 120px;
+  height: 36px;
+}
+
+.ov-agent-connect__placeholder-summary {
+  flex: 1;
+}
+
+.ov-agent-connect__placeholder--heading {
+  width: min(188px, 100%);
+  height: 24px;
+  margin-bottom: 8px;
+}
+
+.ov-agent-connect__placeholder--line {
+  width: min(360px, 100%);
+  height: 16px;
+}
+
+.ov-agent-connect__placeholder--instructions {
+  width: 100%;
+  height: 280px;
+}
+
+.ov-agent-connect__loading-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ov-agent-connect__load-error {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 64px 16px;
+  text-align: center;
+}
+
+.ov-agent-connect__load-error > p {
+  margin: 0;
+  color: var(--ov-ui-agent-connect-secondary);
+}

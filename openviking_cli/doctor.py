@@ -66,7 +66,8 @@ def _load_config_json(config_path: Path) -> Optional[dict]:
         raw = config_path.read_text(encoding="utf-8-sig")
         raw = expand_config_environment(raw)
         return json.loads(raw)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
+        # ValueError covers invalid JSON and unset ${NAME} references.
         return None
 
 
@@ -98,6 +99,12 @@ def check_config() -> tuple[bool, str, Optional[str]]:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
         return False, f"Invalid JSON in {config_path}", f"Fix syntax error: {exc}"
+    except ValueError as exc:
+        return (
+            False,
+            f"Cannot load {config_path}: {exc}",
+            "Export the listed environment variables or remove the ${NAME} references",
+        )
 
     if not isinstance(data, dict):
         return (

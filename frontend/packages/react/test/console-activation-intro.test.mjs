@@ -2,12 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement as h } from 'react';
 import { act } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { mount } from './helpers/console-activation-dom.mjs';
 
 const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 10)));
 const noRequests = async () => assert.fail('Controlled chat must not fetch');
 const propsFor = (activation, extra = {}) => ({
-  locale: 'en-US',
   defaultMode: 'conversation',
   conversation: { messages: [], composer: false },
   chatOptions: { activation },
@@ -60,8 +59,8 @@ test('introduction overrides restore defaults without new checks or losing the d
   try {
     await tick();
     const baseline = { ...calls };
-    assert.match(title().textContent, /Turn scattered material/);
-    assert.match(description().textContent, /Compile directories/);
+    assert.match(title().textContent, /Turn scattered information/);
+    assert.match(description().textContent, /Compile your folders/);
     assert.ok(root.querySelector('.ov-console-activation__artwork'));
     activation.media = h('div', { 'data-media': true }, 'Host media');
     await host.render({ ...props });
@@ -91,7 +90,7 @@ test('introduction overrides restore defaults without new checks or losing the d
         assert.equal(title().textContent, 'Host title');
         assert.equal(description().textContent, 'Host description');
       } else if (expected === 'default')
-        assert.match(title().textContent, /Turn scattered material/);
+        assert.match(title().textContent, /Turn scattered information/);
       else {
         assert.equal(title(), null);
         assert.equal(description(), null);

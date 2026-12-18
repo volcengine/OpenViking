@@ -14,6 +14,7 @@ import {
   gatewayScope,
   useGateway,
   useLogs,
+  useOverview,
   useTools,
   useUpstreams,
 } from '#/features/admin/gateway/lib/use-gateway'
@@ -26,6 +27,7 @@ const state = vi.hoisted(() => ({
 }))
 const api = vi.hoisted(() => ({
   getAccess: vi.fn(),
+  getOverview: vi.fn(),
   listUpstreams: vi.fn(),
   listLogs: vi.fn(),
   listTools: vi.fn(),
@@ -52,6 +54,7 @@ vi.mock('#/features/connection/hooks/use-app-connection', () => ({
 vi.mock('#/features/admin/gateway/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof Api>()),
   getAccess: api.getAccess,
+  getOverview: api.getOverview,
   listUpstreams: api.listUpstreams,
   listLogs: api.listLogs,
   listTools: api.listTools,
@@ -79,6 +82,7 @@ beforeEach(() => {
   })
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   state.role = 'admin'
+  api.getOverview.mockReset()
   api.listUpstreams.mockReset()
   api.listLogs.mockReset()
   api.listTools.mockReset()
@@ -235,4 +239,32 @@ it('reloads gateway data in its own scope when the key is unlocked or locked', a
   act(() => lockManagementKey(baseUrl))
   await waitFor(() => expect(result.current.gateway.readOnly).toBe(true))
   expect(result.current.upstreams.data?.[0].header_names).toBeUndefined()
+})
+
+it('queries overview costs by browser local midnight across days', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(new Date(2026, 10, 30, 18, 45))
+    api.getOverview.mockResolvedValue({ cost: null })
+    const { result, rerender } = renderHook(
+      () => ({ overview: useOverview(), gateway: useGateway() }),
+      { wrapper },
+    )
+    await waitFor(() => expect(result.current.overview.isSuccess).toBe(true))
+    const midnight = new Date(2026, 10, 30).getTime() / 1000
+    expect(api.getOverview).toHaveBeenCalledWith(
+      result.current.gateway.connection,
+      midnight,
+    )
+    vi.setSystemTime(new Date(2026, 11, 1, 0, 1))
+    rerender()
+    await waitFor(() =>
+      expect(api.getOverview).toHaveBeenCalledWith(
+        result.current.gateway.connection,
+        new Date(2026, 11, 1).getTime() / 1000,
+      ),
+    )
+  } finally {
+    vi.useRealTimers()
+  }
 })

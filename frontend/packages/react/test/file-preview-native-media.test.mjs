@@ -105,6 +105,50 @@ test('blob media URLs are replaced and revoked without retaining the previous so
   assert.deepEqual(revoked, ['blob:media-1', 'blob:media-2']);
 });
 
+test('downloaded videos keep one loader until the first frame is available', async () => {
+  const render = (file) =>
+    h(FilePreview, {
+      tabs: [
+        {
+          key: 'video',
+          kind: 'file',
+          loading: !file,
+          source: { fileName: 'segment.mp4', file },
+          videoDetails: file ? { segments: [], frames: [] } : undefined,
+          slots: {
+            loadingFallback: h('p', { id: 'video-loading' }, 'Loading'),
+          },
+        },
+      ],
+    });
+  const view = await mount(render());
+  try {
+    const loading = view.container.querySelector('#video-loading');
+    assert.ok(loading);
+    assert.equal(view.container.querySelector('video'), null);
+
+    await view.render(render(new Blob(['clip'], { type: 'video/mp4' })));
+    const video = view.container.querySelector('video');
+    const layout = video.closest('dialog');
+    await act(async () =>
+      video.dispatchEvent(new window.Event('loadedmetadata')),
+    );
+    assert.equal(view.container.querySelector('#video-loading'), loading);
+    assert.equal(layout.getAttribute('aria-hidden'), 'true');
+
+    await act(async () => video.dispatchEvent(new window.Event('loadeddata')));
+    assert.equal(view.container.querySelector('#video-loading'), null);
+    assert.equal(layout.hasAttribute('aria-hidden'), false);
+    assert.equal(
+      view.container.querySelectorAll('[role="tablist"] button').length > 0,
+      true,
+    );
+    assert.equal(view.container.querySelector('video'), video);
+  } finally {
+    await view.unmount();
+  }
+});
+
 for (const [fileName, tag] of [
   ['photo.png', 'img'],
   ['recording.mp4', 'video'],

@@ -23,22 +23,24 @@ from openviking.resource.watch_runtime import WatchRuntime
 from openviking.resource.watch_store_file import FileWatchStore
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service import resource_service as resource_service_module
-from openviking.service.deletion import DeletionService
-from openviking.service.external_task_service import (
+from openviking.service.deletion.service import DeletionService
+from openviking.service.external_task.service import (
     ExternalTaskError,
     ExternalTaskService,
     ExternalTaskSnapshot,
 )
-from openviking.service.resource_service import ResourceService
-from openviking.service.task_store import PersistentTaskStore, StoreOperationResult
-from openviking.service.task_tracker import TaskRecord, TaskStatus, TaskTracker
+from openviking.service.resource import service as resource_service_module
+from openviking.service.resource.service import ResourceService
+from openviking.service.task.store_base import StoreOperationResult
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskRecord, TaskStatus, TaskTracker
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg, AddResourcePhase
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import (
     ConflictError,
     FailedPreconditionError,
     InvalidArgumentError,
+    PermissionDeniedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.encryption_config import EncryptionConfig
@@ -92,6 +94,9 @@ def connector_config(monkeypatch):
         lambda: SimpleNamespace(
             connector=config, encryption=EncryptionConfig(local={"root_key": "42" * 32})
         ),
+    )
+    monkeypatch.setattr(
+        connector_delegate_module, "get_openviking_config", config_module.get_openviking_config
     )
     monkeypatch.setattr(
         "openviking.connector.routing.is_git_repo_url",
@@ -213,8 +218,8 @@ def _task_tracker():
 
 def _use_tracker(monkeypatch, tracker):
     for target in (
-        "openviking.service.task_tracker.get_task_tracker",
-        "openviking.service.external_task_service.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
+        "openviking.service.external_task.service.get_task_tracker",
         "openviking.connector.delegate.get_task_tracker",
         "openviking.resource.watch_manager.get_task_tracker",
     ):
@@ -323,7 +328,7 @@ async def admission_watch_service(monkeypatch, tmp_path, ctx, service):
     vfs = VikingFS(agfs=agfs, encryptor=_FakeEncryptor())
     await vfs.mkdir("viking://resources", ctx=ctx, exist_ok=True)
     service._viking_fs = vfs
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     _use_tracker(monkeypatch, tracker)
     manager = WatchManager(
         FileWatchStore(vfs), viking_fs=vfs, tracker=tracker, resource_service=service
@@ -380,7 +385,7 @@ async def test_first_connector_submission_rejects_a_revoked_watch(
     owner = {"account_id": ctx.account_id, "user_id": ctx.user.user_id}
     client = SimpleNamespace(submit_doc_add=AsyncMock())
     _install_connector_dependencies(monkeypatch, tracker, client, discard_monitor=False)
-    monkeypatch.setattr("openviking.service.deletion.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.deletion.service.get_task_tracker", lambda: tracker)
     manager = build_api_key_manager("root", VikingFS(agfs=InMemoryAGFS()))
     await manager.load()
     await manager.create_account(ctx.account_id, "admin")
@@ -443,7 +448,7 @@ async def test_trusted_submission_allows_an_identity_pending_registration(
         iter_deletions=AsyncMock(return_value=[]),
     )
     queue = SimpleNamespace(snapshot=AsyncMock(return_value=[]), set_dequeue_handler=Mock())
-    monkeypatch.setattr("openviking.service.deletion.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.deletion.service.get_task_tracker", lambda: tracker)
     await DeletionService(
         service=SimpleNamespace(
             viking_fs=service._viking_fs,
@@ -537,6 +542,35 @@ async def test_feishu_document_connector_separates_private_auth(
             None,
             id="multiple-prefixes-to-user-root",
         ),
+        *[
+            (path, "viking://resources/x/y", {}, tos_path)
+            for path, tos_path in [
+                ("tos://bucket/a/b/c", "bucket/a/b/c"),
+                ("tos://bucket/", "bucket/"),
+                ("tos://bucket/docs/a?b#c.txt", "bucket/docs/a?b#c.txt"),
+                ("tos://bucket/docs/a%20b.txt", "bucket/docs/a%20b.txt"),
+                ("tos://bucket/docs/a%invalid.txt", "bucket/docs/a%invalid.txt"),
+                ("tos://bucket/docs/a?#", "bucket/docs/a?#"),
+                ("tos://bucket/docs/name@host:443.txt", "bucket/docs/name@host:443.txt"),
+                ("tos://bucket/ a.txt ", "bucket/ a.txt"),
+                ("tos://bucket/中文目录/a b.txt ", "bucket/中文目录/a b.txt"),
+            ]
+        ],
+        pytest.param(
+            "tos://bucket-a/docs/a?b#c%20.txt ",
+            "viking://user/alice/resources",
+            {
+                "args": {
+                    "tos_prefix": [
+                        "tos://bucket-a/docs/a?b#c%20.txt ",
+                        "tos://bucket-b/ manual.pdf ",
+                    ],
+                    "exclude": ["tos://bucket-a/docs/private%?#.txt "],
+                }
+            },
+            None,
+            id="literal-keys-in-multiple-prefixes",
+        ),
     ],
 )
 async def test_add_resource_routes_tos_to_connector(
@@ -572,6 +606,20 @@ async def test_add_resource_routes_tos_to_connector(
     assert queued["meta"]["request"]["submit"]["tos_path"] == tos_path
     assert queued["auth"]["external_request_private"]["api_key"] == "secret"
     assert "secret" not in json.dumps(queued["meta"])
+
+
+@pytest.mark.asyncio
+async def test_connector_import_checks_target_write_before_submit(
+    monkeypatch, connector_config, ctx, service
+):
+    connector_client = SimpleNamespace(submit_doc_add=AsyncMock())
+    _install_connector_dependencies(monkeypatch, _task_tracker(), connector_client)
+    service._viking_fs._ensure_access = AsyncMock(side_effect=PermissionDeniedError("read-only"))
+    with pytest.raises(PermissionDeniedError):
+        await service.add_resource(
+            path="tos://bucket/docs/a.txt", ctx=ctx, to="viking://resources/x/y"
+        )
+    connector_client.submit_doc_add.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -763,64 +811,6 @@ async def test_paused_connector_watch_keeps_submission_failure(
 
 
 @pytest.mark.asyncio
-async def test_connector_watch_conflicts_with_any_watch_on_target(
-    monkeypatch,
-    connector_config,
-    ctx,
-    watch_service,
-):
-    service = watch_service
-    tracker = service.tracker
-    connector_client = SimpleNamespace(
-        submit_doc_add=AsyncMock(return_value={"task_key": "connector-1"})
-    )
-    _install_connector_dependencies(monkeypatch, tracker, connector_client, discard_monitor=False)
-    watch_manager = service._get_watch_manager()
-    to_uri = "viking://resources/x/y"
-    existing = await watch_manager.create_task(
-        path="tos://bucket/old/",
-        account_id="acct",
-        user_id="alice",
-        original_role=str(Role.USER),
-        to_uri=to_uri,
-        watch_interval=5,
-    )
-
-    with pytest.raises(ConflictError, match="already being monitored"):
-        await service.add_resource(
-            path="tos://bucket/new/",
-            ctx=ctx,
-            to=to_uri,
-            watch_interval=5,
-        )
-
-    connector_client.submit_doc_add.assert_not_awaited()
-    records = await tracker.list_tasks(account_id="acct", user_id="alice")
-    assert len(records) == 1 and records[0].is_terminal()
-
-    # Pausing the watch does not free the target: the paused watch still owns it.
-    await watch_manager.update_task(
-        task_id=existing.task_id,
-        account_id="acct",
-        user_id="alice",
-        role=str(Role.USER),
-        is_active=False,
-    )
-    with pytest.raises(ConflictError, match="already being monitored"):
-        await service.add_resource(
-            path="tos://bucket/new/",
-            ctx=ctx,
-            to=to_uri,
-            watch_interval=5,
-        )
-
-    connector_client.submit_doc_add.assert_not_awaited()
-    existing = await watch_manager.get_task(existing.task_id)
-    assert existing.is_active is False
-    assert existing.path == "tos://bucket/old/"
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("second_path", ["tos://bucket/first/", "tos://bucket/second/"])
 async def test_connector_watches_can_share_a_target(
     monkeypatch,
@@ -830,7 +820,7 @@ async def test_connector_watches_can_share_a_target(
     second_path,
 ):
     """Connector sources lay their files out under ``to`` themselves, so several
-    Connector watches may share one target; a native watch never can."""
+    Connector watches may share one target with each other and one native Watch."""
     service = watch_service
     watch_manager = service._get_watch_manager()
 
@@ -839,6 +829,15 @@ async def test_connector_watches_can_share_a_target(
     )
     _install_connector_dependencies(monkeypatch, service.tracker, client)
     to_uri = "viking://resources/x/y"
+    native = await watch_manager.create_task(
+        path="https://example.com/doc",
+        account_id="acct",
+        user_id="alice",
+        original_role=str(Role.USER),
+        to_uri=to_uri,
+        watch_interval=5,
+        is_active=False,
+    )
 
     first = await service.add_resource(
         path="tos://bucket/first/", ctx=ctx, to=to_uri, watch_interval=5
@@ -847,6 +846,7 @@ async def test_connector_watches_can_share_a_target(
 
     tasks = await watch_manager.get_all_tasks("acct", "alice", str(Role.USER))
     assert {task.task_id: task.path for task in tasks} == {
+        native.task_id: "https://example.com/doc",
         first["watch_id"]: "tos://bucket/first/",
         second["watch_id"]: second_path,
     }
@@ -857,7 +857,7 @@ async def test_connector_watches_can_share_a_target(
     # A shared target can no longer be addressed by URI alone.
     with pytest.raises(ConflictError, match="address one by task_id"):
         await _watch_at(service, to_uri)
-    # A native watch (no Connector auth_state) may not join a shared target.
+    # A second native Watch is still refused, regardless of the Connectors.
     with pytest.raises(ConflictError, match="already being monitored"):
         await watch_manager.create_task(
             path="https://example.com/doc",
@@ -960,12 +960,14 @@ async def _connector_watch(service, *, auth_state, connector_states=None):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["succeeded", "failed"])
+@pytest.mark.parametrize("has_checkpoint", [True, False])
 async def test_connector_watch_runtime_restores_request_credentials(
     monkeypatch,
     connector_config,
     ctx,
     admission_watch_service,
     status,
+    has_checkpoint,
 ):
     service = admission_watch_service.service
     await service._viking_fs.mkdir("viking://resources/x", ctx=ctx, exist_ok=True)
@@ -985,7 +987,12 @@ async def test_connector_watch_runtime_restores_request_credentials(
     old_states, new_states = {"cursor": 1}, {"cursor": 2}
     client = SimpleNamespace(
         submit_doc_add=AsyncMock(side_effect=remote_submit),
-        get_task_info=AsyncMock(return_value={"Status": status, "StreamStates": new_states}),
+        get_task_info=AsyncMock(
+            return_value={
+                "Status": status,
+                **({"StreamStates": new_states} if has_checkpoint else {}),
+            }
+        ),
     )
     _install_connector_dependencies(
         monkeypatch, admission_watch_service.tracker, client, discard_monitor=False
@@ -1008,7 +1015,7 @@ async def test_connector_watch_runtime_restores_request_credentials(
     assert submitted["stream_states"] == old_states
     updated = await service._get_watch_manager().get_task(task.task_id)
     assert updated.last_status == ("completed" if status == "succeeded" else "failed")
-    assert updated.connector_states == (new_states if status == "succeeded" else old_states)
+    assert updated.connector_states == (new_states if has_checkpoint else old_states)
     record = await admission_watch_service.tracker.get(
         updated.last_task_id, account_id="acct", user_id="alice"
     )
@@ -1113,14 +1120,20 @@ async def test_add_resource_rejects_invalid_multiple_tos_sources(
 @pytest.mark.parametrize(
     ("path", "args", "message"),
     [
-        ("tos://bucket-a/docs?version=1", {}, "path"),
         ("tos://Bucket-a/docs", {}, "path"),
+        ("tos://bucket_a/docs", {}, "path"),
+        ("tos://ab/docs", {}, "path"),
+        (f"tos://{'a' * 64}/docs", {}, "path"),
         ("tos://bucket-a:443/docs", {}, "path"),
         ("tos://user@bucket-a/docs", {}, "path"),
-        ("tos://bucket-a/docs%2Fv1", {}, "path"),
+        ("tos://user:password@bucket-a/docs", {}, "path"),
+        ("tos://bucket-a /docs", {}, "path"),
         ("tos://bucket-a//docs", {}, "path"),
         ("tos://bucket-a/a\x00b", {}, "path"),
         ("tos://bucket-a/a\x7fb", {}, "path"),
+        ("tos://bucket-a/a\nb", {}, "path"),
+        ("tos://bucket-a/a\rb", {}, "path"),
+        ("tos://bucket-a/a\tb", {}, "path"),
         (
             "tos://bucket-a",
             {"tos_prefix": ["tos://bucket-a"]},
@@ -1131,7 +1144,7 @@ async def test_add_resource_rejects_invalid_multiple_tos_sources(
             {
                 "tos_prefix": [
                     "tos://bucket-a/docs/",
-                    "tos://bucket-b/manual?version=1",
+                    "tos://bucket-b//manual",
                 ]
             },
             r"args\.tos_prefix\[1\]",
@@ -1140,7 +1153,7 @@ async def test_add_resource_rejects_invalid_multiple_tos_sources(
             "tos://bucket-a/docs/",
             {
                 "tos_prefix": ["tos://bucket-a/docs/"],
-                "exclude": ["tos://bucket-a/private#latest"],
+                "exclude": ["tos://bucket-a//private"],
             },
             r"args\.exclude\[0\]",
         ),
@@ -2153,7 +2166,7 @@ async def test_tos_connector_forwards_tags_and_mode(monkeypatch, connector_confi
     for arguments, expected in (
         (
             {"tags": [" Team=Search ", "env=test", "team=search"], "tag_mode": "append"},
-            {"tags": ["team=search", "env=test"], "tag_mode": "append"},
+            {"tags": ["Team=Search", "env=test", "team=search"], "tag_mode": "append"},
         ),
         ({"tag_mode": "clear"}, {"tag_mode": "clear"}),
         ({"tags": ["invalid"], "tag_mode": "clear"}, {"tag_mode": "clear"}),
@@ -2206,6 +2219,7 @@ async def test_connector_finalization_links_reason_memory_on_success(monkeypatch
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("checkpoint_field", ["StreamStates", "stream_states"])
 @pytest.mark.parametrize(
     ("task_info", "expected_stage", "expected_status", "expected_error"),
     [
@@ -2233,10 +2247,11 @@ async def test_connector_provider_maps_terminal_status(
     expected_status,
     expected_error,
     caplog,
+    checkpoint_field,
 ):
     states = {"documents": {"cursor": {"sync_checkpoint": "2026-09-02T00:00:00+00:00"}}}
-    if expected_status == "completed":
-        task_info = {**task_info, "StreamStates": states}
+    if expected_status in {"completed", "failed"}:
+        task_info = {**task_info, checkpoint_field: states}
     client = SimpleNamespace(get_task_info=AsyncMock(return_value=task_info))
     monkeypatch.setattr(connector_delegate_module, "ConnectorClient", lambda **_kwargs: client)
 
@@ -2251,7 +2266,7 @@ async def test_connector_provider_maps_terminal_status(
     assert outcome.stage == expected_stage
     assert outcome.status == expected_status
     assert outcome.error_message == expected_error
-    if expected_status == "completed":
+    if expected_status in {"completed", "failed"}:
         assert outcome.result["connector_states"] == states
     assert "secret-value" not in caplog.text
 

@@ -12,13 +12,14 @@ import os
 import tempfile
 import time
 import uuid
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from queue import Full, Queue
 from threading import Lock, Thread
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence
 
+from openviking.resource.shared_source import copy_shared_upload_to_file
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
     from openviking.resource.shared_source import SharedSource
 
 _CHUNK_SIZE = 1024 * 1024
+_SHARED_STORAGE_CHUNK_SIZE = 8 * 1024 * 1024
 _SHARED_UPLOAD_ROOT = "viking://upload"
 _OVPACK_TASK_REFS = ".ovpack-tasks"
 _SHARED_CLEANUP_QUEUE_MAX_SIZE = 100
@@ -65,17 +67,56 @@ def _write_json(path: Path, data: dict[str, Any]) -> None:
         json.dump(data, f)
 
 
-def _write_bytes(path: str, content: bytes) -> None:
-    with open(path, "wb") as f:
-        f.write(content)
-
-
 def _open_binary_for_write(path: str | Path):
     return open(path, "wb")
 
 
+def _open_binary_for_read(path: str | Path):
+    return open(path, "rb")
+
+
 def _close_file(file_obj: Any) -> None:
     file_obj.close()
+
+
+async def write_shared_upload_from_file(
+    vfs: Any,
+    content_uri: str,
+    local_path: str | Path,
+    total_size: int,
+    ctx: RequestContext,
+    *,
+    chunk_size: Optional[int] = None,
+) -> int:
+    """Persist a local temporary upload into VikingFS shared storage.
+
+    Uploads up to ``chunk_size`` are stored as a single object at ``content_uri``
+    (returns ``0``). Larger uploads are streamed as bounded chunks under
+    ``{content_uri}/{index}`` (returns ``chunk_count``).
+    """
+    effective_chunk_size = _SHARED_STORAGE_CHUNK_SIZE if chunk_size is None else chunk_size
+    if total_size <= effective_chunk_size:
+        content = await asyncio.to_thread(Path(local_path).read_bytes)
+        await vfs.write_file_bytes(content_uri, content, ctx=ctx, auto_pathlock=False)
+        return 0
+
+    f = await asyncio.to_thread(_open_binary_for_read, local_path)
+    chunk_index = 0
+    try:
+        while True:
+            chunk = await asyncio.to_thread(f.read, effective_chunk_size)
+            if not chunk:
+                break
+            await vfs.write_file_bytes(
+                f"{content_uri}/{chunk_index}",
+                chunk,
+                ctx=ctx,
+                auto_pathlock=False,
+            )
+            chunk_index += 1
+    finally:
+        await asyncio.to_thread(_close_file, f)
+    return chunk_index
 
 
 def _create_temp_file(*, prefix: str, suffix: str) -> str:
@@ -246,15 +287,22 @@ class TempUploadStore:
             return await self._save_shared(upload_file, ctx)
         raise InvalidArgumentError("upload_mode must be 'local' or 'shared'.")
 
+    async def save_full_restore_upload(self, upload_file: Any, ctx: RequestContext) -> str:
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Full restore uploads require ROOT.")
+        return await self._save_shared(upload_file, ctx, full_restore=True)
+
     async def resolve_for_consume(
         self,
         temp_file_id: str,
         ctx: RequestContext,
+        *,
+        _shared_meta: dict[str, Any] | None = None,
     ) -> ResolvedTempUpload:
         shared_id = _parse_shared_temp_file_id(temp_file_id)
         if shared_id is None:
             return await asyncio.to_thread(self._resolve_local, temp_file_id)
-        return await self._resolve_shared(temp_file_id, shared_id, ctx)
+        return await self._resolve_shared(temp_file_id, shared_id, ctx, _shared_meta=_shared_meta)
 
     async def resolve_shared_reference(
         self,
@@ -275,8 +323,10 @@ class TempUploadStore:
         meta = await self._read_shared_meta(shared_id, ctx)
         self._validate_shared_meta(meta, temp_file_id, ctx)
         content_uri = meta["storage_uri"]
+        chunk_count = self._shared_chunk_count(meta)
         vfs = get_viking_fs()
-        if not await vfs.exists(content_uri, ctx=self._internal_ctx(ctx)):
+        probe_uri = f"{content_uri}/0" if chunk_count > 0 else content_uri
+        if not await vfs.exists(probe_uri, ctx=self._internal_ctx(ctx)):
             raise PermissionDeniedError("Temporary upload is invalid: content missing.")
         original_filename = meta.get("original_filename") or ""
         return SharedSource.from_dict(
@@ -286,25 +336,75 @@ class TempUploadStore:
                 "account_id": ctx.account_id,
                 "original_filename": original_filename,
                 "file_ext": meta.get("file_ext") or Path(original_filename).suffix,
-                "meta": {},
+                "meta": {"chunk_count": chunk_count} if chunk_count > 0 else {},
             }
         )
 
     @asynccontextmanager
-    async def hold_pack_upload(self, temp_file_id: str, ctx: RequestContext):
-        """Serialize task admission with expiration of the shared upload."""
+    async def hold_pack_uploads(
+        self,
+        temp_file_ids: Sequence[str],
+        ctx: RequestContext,
+        *,
+        check_sizes: Callable[[dict[str, int]], None] | None = None,
+    ):
+        """Hold uploads through admission; check_sizes requires dedicated full restore uploads."""
+        if not temp_file_ids:
+            raise InvalidArgumentError("At least one temp_file_id is required.")
+        bucket_uris: set[str] = set()
+        for temp_file_id in temp_file_ids:
+            upload_id = _parse_shared_temp_file_id(temp_file_id)
+            if upload_id is None:
+                raise InvalidArgumentError("Asynchronous OVPack requires upload_mode=shared.")
+            bucket = _shared_bucket_from_upload_id(upload_id)
+            if bucket is None:
+                if _shared_upload_created_at(upload_id) is None:
+                    raise PermissionDeniedError("Invalid temporary upload ID.")
+                bucket = upload_id
+            bucket_uris.add(f"{_SHARED_UPLOAD_ROOT}/{bucket}")
+
+        internal_ctx = self._internal_ctx(ctx)
+        leases: list[tuple[str, dict | None]] = []
+        async with AsyncExitStack() as stack:
+            for uri in sorted(bucket_uris):
+                lease = await stack.enter_async_context(
+                    self._lock_shared_upload_dir(uri, internal_ctx)
+                )
+                leases.append((uri, lease))
+            sizes = {}
+            for temp_file_id in temp_file_ids:
+                if check_sizes is not None:
+                    meta = await self.full_restore_upload_metadata(
+                        temp_file_id, ctx, check_expiry=True
+                    )
+                    sizes[temp_file_id] = meta["size"]
+                else:
+                    await self.resolve_shared_reference(temp_file_id, ctx)
+            if check_sizes is not None:
+                check_sizes(sizes)
+            yield leases
+
+    async def full_restore_upload_metadata(
+        self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
+    ) -> dict[str, Any]:
+        """读取并校验元信息，仅供本次消费复用，不跨任务缓存。"""
         upload_id = _parse_shared_temp_file_id(temp_file_id)
         if upload_id is None:
-            raise InvalidArgumentError("Asynchronous OVPack requires upload_mode=shared.")
-        bucket = _shared_bucket_from_upload_id(upload_id)
-        if bucket is None:
-            if _shared_upload_created_at(upload_id) is None:
-                raise PermissionDeniedError("Invalid temporary upload ID.")
-            bucket = upload_id
-        uri = f"{_SHARED_UPLOAD_ROOT}/{bucket}"
-        async with self._lock_shared_upload_dir(uri, self._internal_ctx(ctx)) as lease:
-            await self.resolve_shared_reference(temp_file_id, ctx)
-            yield uri, lease
+            raise PermissionDeniedError("A dedicated shared upload is required.")
+        meta = await self._read_shared_meta(upload_id, ctx)
+        self._validate_shared_meta(meta, temp_file_id, ctx)
+        created_at = meta.get("created_at")
+        ttl = self.temp_cfg.ttl_seconds
+        if check_expiry and (
+            type(created_at) not in {int, float} or (ttl and time.time() >= created_at + ttl)
+        ):
+            raise PermissionDeniedError("Temporary upload has expired.")
+        size = meta.get("size")
+        if type(size) is not int or not 0 <= size <= self.temp_cfg.shared_max_size_bytes:
+            raise InvalidArgumentError("Invalid shared upload size.")
+        if meta.get("full_restore") is not True:
+            raise PermissionDeniedError("Full restore requires dedicated admin uploads.")
+        return meta
 
     async def record_pack_task(
         self, uri: str, task_id: str, ctx: RequestContext, *, lease_ref: dict
@@ -366,7 +466,9 @@ class TempUploadStore:
 
         return temp_filename
 
-    async def _save_shared(self, upload_file: Any, ctx: RequestContext) -> str:
+    async def _save_shared(
+        self, upload_file: Any, ctx: RequestContext, *, full_restore: bool = False
+    ) -> str:
         temp_path, total_size = await _stream_upload_to_local_temp(
             upload_file, self.temp_cfg.shared_max_size_bytes
         )
@@ -388,10 +490,21 @@ class TempUploadStore:
             "size": total_size,
             "storage_uri": content_uri,
         }
+        if full_restore:
+            meta["full_restore"] = True
+        meta["created_at"] = time.time()
 
         try:
-            content = await asyncio.to_thread(Path(temp_path).read_bytes)
-            await vfs.write_file_bytes(content_uri, content, ctx=internal_ctx, auto_pathlock=False)
+            chunk_count = await write_shared_upload_from_file(
+                vfs,
+                content_uri,
+                temp_path,
+                total_size,
+                internal_ctx,
+            )
+            if chunk_count > 0:
+                meta["chunk_count"] = chunk_count
+                meta["chunk_size"] = _SHARED_STORAGE_CHUNK_SIZE
             await vfs.write_file(
                 meta_uri,
                 json.dumps(meta, ensure_ascii=False),
@@ -555,14 +668,23 @@ class TempUploadStore:
         temp_file_id: str,
         upload_id: str,
         ctx: RequestContext,
+        *,
+        _shared_meta: dict[str, Any] | None = None,
     ) -> ResolvedTempUpload:
-        meta = await self._read_shared_meta(upload_id, ctx)
+        meta = (
+            _shared_meta
+            if _shared_meta is not None
+            else await self._read_shared_meta(upload_id, ctx)
+        )
         self._validate_shared_meta(meta, temp_file_id, ctx)
 
         content_uri = meta["storage_uri"]
+        chunk_count = self._shared_chunk_count(meta)
         vfs = get_viking_fs()
         internal_ctx = self._internal_ctx(ctx)
-        if not await vfs.exists(content_uri, ctx=internal_ctx):
+        probe_uri = f"{content_uri}/0" if chunk_count > 0 else content_uri
+        # 已校验的快照直接读取内容，缺失由下方实际读取处理。
+        if _shared_meta is None and not await vfs.exists(probe_uri, ctx=internal_ctx):
             raise PermissionDeniedError("Temporary upload is invalid: content missing.")
 
         file_ext = meta.get("file_ext") or ".tmp"
@@ -570,11 +692,20 @@ class TempUploadStore:
             _create_temp_file, prefix="ov_shared_upload_", suffix=file_ext
         )
         try:
-            content = await vfs.read_file_bytes(content_uri, ctx=internal_ctx)
-            await asyncio.to_thread(_write_bytes, temp_path, content)
-        except Exception:
+            await copy_shared_upload_to_file(
+                vfs,
+                content_uri,
+                temp_path,
+                internal_ctx,
+                chunk_count=chunk_count,
+            )
+        except BaseException as exc:
             with suppress(FileNotFoundError):
                 await asyncio.to_thread(os.unlink, temp_path)
+            if is_not_found_error(exc):
+                raise PermissionDeniedError(
+                    "Temporary upload is invalid: content missing."
+                ) from exc
             raise
         return ResolvedTempUpload(
             mode="shared",
@@ -582,6 +713,15 @@ class TempUploadStore:
             original_filename=meta.get("original_filename") or None,
             local_path=temp_path,
         )
+
+    @staticmethod
+    def _shared_chunk_count(meta: dict[str, Any]) -> int:
+        raw = meta.get("chunk_count")
+        if raw is None:
+            return 0
+        if not isinstance(raw, int) or isinstance(raw, bool) or raw < 0:
+            raise PermissionDeniedError("Temporary upload metadata is invalid or missing.")
+        return raw
 
     async def _read_shared_meta(self, upload_id: str, ctx: RequestContext) -> dict[str, Any]:
         vfs = get_viking_fs()
@@ -614,6 +754,10 @@ class TempUploadStore:
             raise PermissionDeniedError("Invalid temp_file_id.")
         if meta.get("account") != ctx.account_id:
             raise PermissionDeniedError("Temporary upload does not belong to current account.")
+        if meta.get("full_restore") is True and (
+            ctx.role != Role.ROOT or meta.get("user") != ctx.user.user_id
+        ):
+            raise PermissionDeniedError("Temporary upload has the wrong owner or role.")
 
     async def _cleanup_shared_uploads(
         self, ctx: RequestContext
@@ -692,7 +836,11 @@ class TempUploadStore:
                 continue
             uri = str(entry.get("uri") or "").rstrip("/")
             name = uri.removeprefix(f"{_SHARED_UPLOAD_ROOT}/")
-            if not uri.startswith(f"{_SHARED_UPLOAD_ROOT}/") or "/" in name:
+            if (
+                not uri.startswith(f"{_SHARED_UPLOAD_ROOT}/")
+                or "/" in name
+                or name == ".full-dump-artifacts"
+            ):
                 continue
             bucket_start = _shared_bucket_start(name)
             if bucket_start is not None:
@@ -793,10 +941,12 @@ class TempUploadStore:
 
     @staticmethod
     async def _task_uses_shared_dir(vfs: Any, uri: str, ctx: RequestContext) -> bool:
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
 
         try:
-            references = await vfs.ls(f"{uri}/{_OVPACK_TASK_REFS}", node_limit=LS_ALL_NODES, ctx=ctx)
+            references = await vfs.ls(
+                f"{uri}/{_OVPACK_TASK_REFS}", node_limit=LS_ALL_NODES, ctx=ctx
+            )
         except Exception as exc:
             if is_not_found_error(exc):
                 return False
@@ -809,7 +959,7 @@ class TempUploadStore:
             task = await get_task_tracker()._store.get_durable_task(
                 reference["name"], account_id=ctx.account_id, user_id=user_id
             )
-            if task is not None and task.resource_id == uri and task.is_active():
+            if task is not None and task.is_active() and uri in (task.resource_id or "").split(","):
                 return True
         return False
 

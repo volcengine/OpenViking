@@ -1,4 +1,5 @@
-import { Button } from '#demo-controls';
+import { Button } from '@arco-design/web-react';
+
 import { useLang } from '@rspress/core/runtime';
 import { useState, type ReactNode } from 'react';
 import { LibraryIcon, SpaceIcon, UserIcon } from '@openviking/react/icons';

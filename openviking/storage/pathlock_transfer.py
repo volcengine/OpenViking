@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Awaitable, Callable, TypeVar
 
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 
 _ResultT = TypeVar("_ResultT")
 
@@ -69,6 +69,10 @@ class PathLockGuard:
             return lease
 
         return await run_to_completion(settle)
+
+    async def abandon(self, handoff: Any) -> None:
+        """Revoke handoff without adopting it; return None after native cleanup."""
+        await run_to_completion(lambda: self._agfs.pathlock_abandon(handoff))
 
     async def handoff(self) -> None:
         """Transfer ownership when dispatch was performed by a compatibility caller."""

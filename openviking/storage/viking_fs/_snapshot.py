@@ -22,9 +22,9 @@ from openviking.pyagfs.exceptions import (
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import AccessDecision, RequestContext, Role
 from openviking.server.skill_history import reject_generic_skill_mutation
-from openviking.service.task_domain import TaskPatch
-from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.service.task_work_index import detach_task_context
+from openviking.service.task.domain import TaskPatch
+from openviking.service.task.tracker_concurrency import run_to_completion
+from openviking.service.task.work_index import detach_task_context
 from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs._base import (
     _prepare_snapshot_diff,
@@ -688,7 +688,7 @@ class _SnapshotMixin:
             report_restored_files(written_paths, deleted_paths, self._tree_path_to_uri, real_ctx)
             return None
 
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
 
         tracker = get_task_tracker()
         task = await tracker.create(
@@ -1074,7 +1074,7 @@ class _SnapshotMixin:
         Failures are logged and never propagate.
         """
         try:
-            from openviking.service.reindex_executor import ReindexExecutor
+            from openviking.service.search.reindex import ReindexExecutor
         except Exception as _log_error:
             logger.info(
                 "ReindexExecutor import failed; skipping rebuild error_type=%s",
@@ -1123,9 +1123,9 @@ class _SnapshotMixin:
         swallowed (and logged) inside :py:meth:`_run_vector_rebuild`, preserving
         the "failures do not block" semantics.
         """
-        from openviking.service.reindex_executor import ReindexExecutor
-        from openviking.service.task_tracker import get_task_tracker
-        from openviking.service.task_work_index import bind_task_context
+        from openviking.service.search.reindex import ReindexExecutor
+        from openviking.service.task.tracker import get_task_tracker
+        from openviking.service.task.work_index import bind_task_context
 
         tracker = get_task_tracker()
         running_work_id = await tracker.register_running_task(

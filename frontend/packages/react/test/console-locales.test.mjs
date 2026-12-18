@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { act, createElement as h } from 'react';
 import { OpenVikingProvider, useConsole } from './helpers/internal-hooks.mjs';
+import { getI18n, initI18n } from './helpers/internal-i18n.mjs';
 import { mount } from './helpers/module-dom.mjs';
 
+const changeLanguage = (language) =>
+  act(() => getI18n().changeLanguage(language));
+
 test('standalone Console Hook translates existing help and errors without changing data or drafts', async () => {
+  await initI18n('zh');
   let state;
   let calls = 0;
   const fetch = async () => {
@@ -17,17 +22,13 @@ test('standalone Console Hook translates existing help and errors without changi
       { status: 403 },
     );
   };
-  function Demo({ locale }) {
-    state = useConsole({ locale });
+  function Demo() {
+    state = useConsole();
     return null;
   }
-  const element = (locale) =>
-    h(
-      OpenVikingProvider,
-      { baseURL: 'https://demo.invalid', fetch },
-      h(Demo, { locale }),
-    );
-  const view = await mount(element('zh-CN'));
+  const view = await mount(
+    h(OpenVikingProvider, { baseURL: 'https://demo.invalid', fetch }, h(Demo)),
+  );
   try {
     for (const command of ['ov help', 'ov unknown', 'ov read', 'ov health']) {
       await act(() => state.execute(command));
@@ -44,7 +45,7 @@ test('standalone Console Hook translates existing help and errors without changi
     assert.equal(serverError.message, 'Host reason 原文');
     assert.equal(serverError.code, 'DENIED');
     const ids = state.records.map((record) => record.id);
-    await view.render(element('en-US'));
+    await changeLanguage('en');
     assert.equal(state.records[0].content.sections[0].label, 'Core workflow');
     assert.match(state.records[1].content.text, /Unknown command/);
     assert.match(state.records[2].content.text, /Missing uri/);
@@ -66,13 +67,13 @@ test('standalone Console Hook translates existing help and errors without changi
 });
 
 test('standalone Console Hook localizes exposed generated errors without mutating previous errors', async () => {
+  await initI18n('zh');
   let state;
-  function Demo({ locale }) {
-    state = useConsole({ locale });
+  function Demo() {
+    state = useConsole();
     return null;
   }
-  const element = (locale) => h(Demo, { locale });
-  const view = await mount(element('zh-CN'));
+  const view = await mount(h(Demo));
   try {
     await act(() => state.execute('ov read'));
     const chineseError = state.error;
@@ -82,7 +83,7 @@ test('standalone Console Hook localizes exposed generated errors without mutatin
     assert.equal(chineseError.code, 'missingArgument');
     assert.equal(chineseError.value, 'uri');
     assert.match(chineseError.usage, /ov read <uri>/);
-    await view.render(element('en-US'));
+    await changeLanguage('en');
     const englishError = state.error;
     assert.match(englishError.message, /Missing uri/);
     assert.equal(englishError.code, chineseError.code);
@@ -90,9 +91,9 @@ test('standalone Console Hook localizes exposed generated errors without mutatin
     assert.equal(englishError.usage, chineseError.usage);
     assert.match(state.records[0].content.text, /Missing uri/);
     assert.match(chineseError.message, /缺少参数 uri/);
-    await view.render(element('en-US'));
+    await view.render(h(Demo));
     assert.equal(state.error, englishError);
-    await view.render(element('zh-CN'));
+    await changeLanguage('zh');
     assert.match(state.error.message, /缺少参数 uri/);
     assert.match(state.records[0].content.text, /缺少参数 uri/);
     assert.match(englishError.message, /Missing uri/);
@@ -104,6 +105,7 @@ test('standalone Console Hook localizes exposed generated errors without mutatin
 });
 
 test('Console relocalizes existing session telemetry without repeating the command', async () => {
+  await initI18n('zh');
   let state;
   let calls = 0;
   const telemetry = {
@@ -122,13 +124,9 @@ test('Console relocalizes existing session telemetry without repeating the comma
     state = useConsole();
     return null;
   }
-  const element = (locale) =>
-    h(
-      OpenVikingProvider,
-      { locale, baseURL: 'https://demo.invalid', fetch },
-      h(Demo),
-    );
-  const view = await mount(element('zh-CN'));
+  const view = await mount(
+    h(OpenVikingProvider, { baseURL: 'https://demo.invalid', fetch }, h(Demo)),
+  );
   try {
     await act(() => state.execute('ov session new --telemetry'));
     const payload = JSON.stringify(telemetry, null, 2);
@@ -139,7 +137,7 @@ test('Console relocalizes existing session telemetry without repeating the comma
     ]);
     assert.equal(Object.hasOwn(original, 'telemetry'), false);
 
-    await view.render(element('en-US'));
+    await changeLanguage('en');
     assert.deepEqual(state.records[0].content.lines, [
       'Session id: review',
       `Telemetry: ${payload}`,
@@ -152,7 +150,8 @@ test('Console relocalizes existing session telemetry without repeating the comma
   }
 });
 
-test('changing Hook locale keeps an active request and formats cancellation in the current language', async () => {
+test('changing language keeps an active request and formats cancellation in the current language', async () => {
+  await initI18n('en');
   let state, complete, pending, signal;
   let calls = 0;
   const fetch = (_url, init) => {
@@ -162,29 +161,25 @@ test('changing Hook locale keeps an active request and formats cancellation in t
       complete = resolve;
     });
   };
-  function Demo({ locale }) {
-    state = useConsole({ locale });
+  function Demo() {
+    state = useConsole();
     return null;
   }
-  const element = (locale) =>
-    h(
-      OpenVikingProvider,
-      { baseURL: 'https://demo.invalid', fetch },
-      h(Demo, { locale }),
-    );
-  const view = await mount(element('en-US'));
+  const view = await mount(
+    h(OpenVikingProvider, { baseURL: 'https://demo.invalid', fetch }, h(Demo)),
+  );
   try {
     await act(() => {
       pending = state.execute('ov health');
     });
-    await view.render(element('zh-CN'));
+    await changeLanguage('zh');
     assert.equal(calls, 1);
     assert.equal(signal.aborted, false);
     assert.equal(state.isExecuting, true);
     await act(() => state.cancel());
     assert.equal(signal.aborted, true);
     assert.match(state.records[0].content.text, /请求已取消/);
-    await view.render(element('en-US'));
+    await changeLanguage('en');
     assert.match(state.records[0].content.text, /Request cancelled/);
     await act(async () => {
       complete(Response.json({ status: 'ok', result: 'late response' }));

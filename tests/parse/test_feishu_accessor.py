@@ -4,6 +4,7 @@
 
 import asyncio
 import json
+import subprocess
 import sys
 from contextlib import nullcontext
 from pathlib import Path
@@ -11,6 +12,7 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from lark_oapi.core.cache import ICache
 
 from openviking.parse.accessors.feishu_accessor import (
     _MAX_MEDIA_DOWNLOAD_CONTEXTS,
@@ -31,6 +33,23 @@ class _SuccessResponse:
     @staticmethod
     def success():
         return True
+
+
+def test_server_and_feishu_session_setup_do_not_import_sdk():
+    # Use a fresh interpreter because the cache tests load the real SDK interface.
+    script = """
+import sys
+import openviking.server.bootstrap
+from openviking.parse.accessors.feishu_accessor import FeishuAccessor
+from openviking.resource.feishu_watch_auth import FeishuOAuthClient
+from openviking_cli.utils.config.parser_config import FeishuConfig
+
+config = FeishuConfig(app_id="test", app_secret="test")
+FeishuAccessor()._new_operation("https://example.feishu.cn/docx/doc", config=config)
+FeishuOAuthClient.from_config(config)
+assert "lark_oapi" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", script], check=True)
 
 
 def test_generated_doc_url_uses_account_feishu_domain():
@@ -364,7 +383,7 @@ def test_tenant_clients_install_account_scoped_sdk_cache(monkeypatch):
     )
     client = accessor._get_client(use_user_token=False)
 
-    assert client.cache is not None
+    assert isinstance(client.cache, ICache)
     assert client.enable_set_token is False
 
 

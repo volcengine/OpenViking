@@ -28,6 +28,8 @@ export interface TaskItem {
 }
 
 export interface TaskSnapshot extends TaskReference {
+  /** Identity supplied by the host's existing compile task response or submission. */
+  compile?: { name?: string; skillUri?: string };
   stage?: string;
   result?: unknown;
   error?: string;

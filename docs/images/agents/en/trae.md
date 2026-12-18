@@ -36,7 +36,7 @@ Hooks can run outside the sandbox after you trust them.
 
 If you skipped it or picked option 3, review and enable the OpenViking hooks in `/hooks`. Confirm the plugin is enabled with `trae-cli plugin list`. New or changed hooks need another review. See the full guide for version-specific lifecycle support.
 
-An MCP entry only confirms configuration. Ask the assistant to call OpenViking `health` and `list`, then check automatic recall separately using a new conversation in the same workspace after a previous session has been committed and processed.
+An MCP entry only confirms configuration. Ask the assistant to call OpenViking's read-only `list` tool, then check automatic recall separately using a new conversation in the same workspace after a previous session has been committed and processed.
 
 ## Step 3: Start using
 
@@ -60,4 +60,4 @@ The agent checks the connection and walks you through the first use.
 ## Reference
 
 - Docs on Manual Settings: [TRAE](https://docs.openviking.net/en/agent-integrations/13-trae)
-- Code: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (TRAE / TRAE CN), [examples/codex-memory-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/codex-memory-plugin) (TraeCode CLI 2.0)
+- Code: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) (TRAE / TRAE CN); TraeCode CLI 2.0 uses the same directory

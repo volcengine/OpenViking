@@ -52,18 +52,18 @@ The example only simulates state: it sends no requests and creates no accounts. 
 
 `EmailLoginForm`, `ApiKeyLoginForm`, `PasswordResetRequestForm` and `PasswordSetupForm` all accept these props.
 
-| Property    | Description                                                                                                                                    | Type                  | Default                        |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------ |
-| loading     | Set while your app handles the submission: disables the inputs and submit button and shows a busy state                                        | `boolean`             | `false`                        |
-| disabled    | Disables the inputs and submit button                                                                                                          | `boolean`             | `false`                        |
-| error       | Error shown above the submit button; the component does not interpret backend error codes                                                      | `ReactNode`           | -                              |
-| title       | Form title, rendered as an `h2`                                                                                                                | `ReactNode`           | -                              |
-| description | Text below the title                                                                                                                           | `ReactNode`           | -                              |
-| back        | Back entry at the top of the form; hidden without `onClick`                                                                                    | `AuthAction`          | -                              |
-| agreements  | Agreement configuration; when `items` is not empty, shows an agreement checkbox and asks for confirmation before submitting if it is unchecked | `AuthAgreements`      | -                              |
-| labels      | Overrides interface text, see `AuthLabels` for the fields                                                                                      | `Partial<AuthLabels>` | -                              |
-| locale      | Interface language, see [Internationalization](../guide/i18n)                                                                                  | `'zh-CN' \| 'en-US'`  | Inherited, otherwise `'en-US'` |
-| className   | Class name added to the root element                                                                                                           | `string`              | -                              |
+| Property    | Description                                                                                                                                    | Type                  | Default                              |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ------------------------------------ |
+| loading     | Set while your app handles the submission: disables the inputs and submit button and shows a busy state                                        | `boolean`             | `false`                              |
+| disabled    | Disables the inputs and submit button                                                                                                          | `boolean`             | `false`                              |
+| error       | Error shown above the submit button; the component does not interpret backend error codes                                                      | `ReactNode`           | -                                    |
+| title       | Form title, rendered as an `h2`                                                                                                                | `ReactNode`           | -                                    |
+| description | Text below the title                                                                                                                           | `ReactNode`           | -                                    |
+| back        | Back entry at the top of the form; hidden without `onClick`                                                                                    | `AuthAction`          | -                                    |
+| agreements  | Agreement configuration; when `items` is not empty, shows an agreement checkbox and asks for confirmation before submitting if it is unchecked | `AuthAgreements`      | -                                    |
+| labels      | Overrides interface text, see `AuthLabels` for the fields                                                                                      | `Partial<AuthLabels>` | -                                    |
+| locale      | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                              | `'zh-CN' \| 'en-US'`  | Inherited, otherwise follows i18next |
+| className   | Class name added to the root element                                                                                                           | `string`              | -                                    |
 
 ### EmailLoginForm
 
@@ -121,20 +121,20 @@ Shared props are listed in Common props.
 
 ### InvitationConfirmation
 
-| Property    | Description                                                                                  | Type                                             | Default                        |
-| ----------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------ |
-| details     | Invitation information, one row per item with `label` on the left and `value` on the right   | `readonly { label: string; value: ReactNode }[]` | Required                       |
-| onAccept    | Called when the accept button is clicked                                                     | `() => void`                                     | -                              |
-| acceptLabel | Text of the accept button; the default follows `locale`                                      | `string`                                         | `'Accept invitation'`          |
-| decline     | Entry for declining the invitation, shown after the accept button; hidden without `onClick`  | `AuthAction`                                     | -                              |
-| defer       | Entry for postponing the invitation, shown after the decline entry; hidden without `onClick` | `AuthAction`                                     | -                              |
-| loading     | Set while your app handles the acceptance: disables all buttons and shows a busy state       | `boolean`                                        | `false`                        |
-| disabled    | Disables all buttons                                                                         | `boolean`                                        | `false`                        |
-| error       | Error shown above the buttons                                                                | `ReactNode`                                      | -                              |
-| title       | Title, rendered as an `h2`                                                                   | `ReactNode`                                      | -                              |
-| description | Text below the title                                                                         | `ReactNode`                                      | -                              |
-| locale      | Interface language, see [Internationalization](../guide/i18n)                                | `'zh-CN' \| 'en-US'`                             | Inherited, otherwise `'en-US'` |
-| className   | Class name added to the root element                                                         | `string`                                         | -                              |
+| Property    | Description                                                                                  | Type                                             | Default                              |
+| ----------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------ |
+| details     | Invitation information, one row per item with `label` on the left and `value` on the right   | `readonly { label: string; value: ReactNode }[]` | Required                             |
+| onAccept    | Called when the accept button is clicked                                                     | `() => void`                                     | -                                    |
+| acceptLabel | Text of the accept button; the default follows `locale`                                      | `string`                                         | `'Accept invitation'`                |
+| decline     | Entry for declining the invitation, shown after the accept button; hidden without `onClick`  | `AuthAction`                                     | -                                    |
+| defer       | Entry for postponing the invitation, shown after the decline entry; hidden without `onClick` | `AuthAction`                                     | -                                    |
+| loading     | Set while your app handles the acceptance: disables all buttons and shows a busy state       | `boolean`                                        | `false`                              |
+| disabled    | Disables all buttons                                                                         | `boolean`                                        | `false`                              |
+| error       | Error shown above the buttons                                                                | `ReactNode`                                      | -                                    |
+| title       | Title, rendered as an `h2`                                                                   | `ReactNode`                                      | -                                    |
+| description | Text below the title                                                                         | `ReactNode`                                      | -                                    |
+| locale      | Formatting and layout only; copy follows [i18next](../guide/i18n)                            | `'zh-CN' \| 'en-US'`                             | Inherited, otherwise follows i18next |
+| className   | Class name added to the root element                                                         | `string`                                         | -                                    |
 
 ### AuthAction
 

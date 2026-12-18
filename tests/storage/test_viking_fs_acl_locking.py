@@ -29,7 +29,8 @@ class _AclAGFS:
         self.events.append(("exact", path))
         return {"lease_ref": "exact"}
 
-    async def pathlock_acquire_tree(self, path):
+    async def pathlock_acquire_tree(self, path, *, timeout_secs):
+        assert timeout_secs > 0
         self.events.append(("tree", path))
         return {"lease_ref": "tree"}
 

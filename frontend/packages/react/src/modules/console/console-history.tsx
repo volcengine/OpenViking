@@ -1,12 +1,13 @@
-import { Button } from '../../shared/primitives/button/button.js';
-import { Empty } from '../../shared/primitives/empty/empty.js';
+import { Button, Tooltip } from '@arco-design/web-react';
+
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+
 import type { Locale } from '../../shared/locale.js';
-import { useEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useId, useRef, useState } from 'react';
+import { Popover } from '../../shared/primitives/popover/popover.js';
 import type { ConsoleHistoryEntry } from './types.js';
 import { ConsoleIcon } from '../../icons/console-icons.js';
-import { Tooltip } from '../../shared/primitives/tooltip/index.js';
-import { useOverlayPosition } from '../../shared/primitives/overlay/use-overlay-position.js';
+
 import type { consoleLabels } from './labels.js';
 
 function historyTime(entry: ConsoleHistoryEntry, locale: Locale) {
@@ -39,118 +40,82 @@ export function ConsoleHistory({
   labels: ReturnType<typeof consoleLabels>;
   onRecall: (command: string) => void;
 }) {
-  const native =
-    'popover' in HTMLElement.prototype &&
-    typeof HTMLElement.prototype.showPopover === 'function';
   const [open, setOpen] = useState(false);
-  const [surface, setSurface] = useState<HTMLDivElement | null>(null);
-  const trigger = useRef<HTMLDivElement>(null);
   const id = useId();
-  const position = useOverlayPosition(open, trigger, surface, 'bottom', 'end');
-  const close = () => {
-    if (native) surface?.hidePopover();
-    else setOpen(false);
-  };
-  // Effect necessity: native popovers can close via Escape or light dismiss,
-  // independently of React events. Subscribe to the browser toggle event to
-  // position the open surface; remove the subscription when it is replaced.
-  useEffect(() => {
-    if (!native || !surface) return;
-    const onToggle = () => setOpen(surface.matches(':popover-open'));
-    surface.addEventListener('toggle', onToggle);
-    return () => surface.removeEventListener('toggle', onToggle);
-  }, [native, surface]);
-  // Effect necessity: browsers without Popover need document-level outside-click
-  // and Escape subscriptions, including for this portalled surface. User events
-  // on the trigger cannot observe them; closing/unmounting removes both listeners.
-  useEffect(() => {
-    if (native || !open) return;
-    const outside = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (!trigger.current?.contains(target) && !surface?.contains(target))
-        setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setOpen(false);
-      trigger.current?.querySelector('button')?.focus();
-    };
-    document.addEventListener('mousedown', outside);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('mousedown', outside);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [native, open, surface]);
-  const invoker = native
-    ? 'commandForElement' in HTMLButtonElement.prototype
-      ? { commandfor: id, command: 'toggle-popover' }
-      : { popovertarget: id }
-    : {};
+  const anchor = useRef<HTMLDivElement>(null);
   return (
-    <div className="ov-console__history" ref={trigger}>
-      <Tooltip content={labels.history} className="ov-console__action-tooltip">
-        <Button
-          size="small"
-          type="text"
-          iconOnly
-          {...invoker}
-          htmlType="button"
-          className="ov-console__action"
-          aria-label={labels.history}
-          aria-haspopup="dialog"
-          aria-controls={id}
-          aria-expanded={open}
-          data-open={open || undefined}
-          onClick={native ? undefined : () => setOpen(!open)}
-        >
-          <ConsoleIcon name="history" />
-        </Button>
-      </Tooltip>
-      {createPortal(
-        <div
-          ref={setSurface}
-          id={id}
-          popover="auto"
-          role="dialog"
-          aria-label={labels.history}
-          hidden={!native && !open}
-          className="ov-tooltip ov-console__history-content"
-          style={{ top: position.top, left: position.left }}
-        >
-          {history.length ? (
-            <ul>
-              {[...history].reverse().map((entry) => (
-                <li key={entry.id}>
-                  <button
-                    type="button"
-                    disabled={isExecuting}
-                    onClick={() => {
-                      close();
-                      onRecall(entry.command);
-                    }}
-                  >
-                    <span className="ov-console__history-command">
-                      {entry.command}
-                    </span>
-                    <span className="ov-console__history-time">
-                      {historyTime(entry, locale)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Empty
-              size="compact"
-              illustration="tray"
-              title={labels.emptyHistory}
-              className="ov-console__history-empty"
-            />
-          )}
-        </div>,
-        document.body,
-      )}
+    <div className="ov-console__history" ref={anchor}>
+      <Popover
+        trigger="click"
+        placement="bottom"
+        alignment="end"
+        open={open}
+        onOpenChange={setOpen}
+        anchorRef={anchor}
+        role="presentation"
+        className="ov-console__history-popover"
+        content={
+          <div
+            id={id}
+            role="dialog"
+            aria-label={labels.history}
+            className="ov-console__history-content"
+          >
+            {history.length ? (
+              <ul>
+                {[...history].reverse().map((entry) => (
+                  <li key={entry.id}>
+                    <button
+                      type="button"
+                      disabled={isExecuting}
+                      onClick={() => {
+                        setOpen(false);
+                        onRecall(entry.command);
+                      }}
+                    >
+                      <span className="ov-console__history-command">
+                        {entry.command}
+                      </span>
+                      <span className="ov-console__history-time">
+                        {historyTime(entry, locale)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <IllustratedEmpty
+                size="compact"
+                illustration="tray"
+                title={labels.emptyHistory}
+                className="ov-console__history-empty"
+              />
+            )}
+          </div>
+        }
+      >
+        <span>
+          <Tooltip
+            trigger={['hover', 'focus']}
+            escToClose
+            content={open ? null : labels.history}
+          >
+            <Button
+              size="small"
+              type="text"
+              iconOnly
+              className="ov-console__action"
+              aria-label={labels.history}
+              aria-haspopup="dialog"
+              aria-controls={open ? id : undefined}
+              aria-expanded={open}
+              data-open={open || undefined}
+            >
+              <ConsoleIcon name="history" />
+            </Button>
+          </Tooltip>
+        </span>
+      </Popover>
     </div>
   );
 }

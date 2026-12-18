@@ -8,9 +8,12 @@ from unittest.mock import AsyncMock
 
 import httpx
 
-from openviking.service.debug_service import ComponentStatus
+from openviking.server.auth import get_request_context
+from openviking.server.identity import RequestContext, Role
+from openviking.service.debug.service import ComponentStatus
 from openviking.storage.queuefs import get_queue_manager
 from openviking.storage.queuefs.named_queue import QueueStatus
+from openviking_cli.session.user_id import UserIdentifier
 
 
 async def test_observer_queue_exposes_table_and_counters(client: httpx.AsyncClient, monkeypatch):
@@ -74,9 +77,10 @@ async def test_observer_vikingdb(client: httpx.AsyncClient, service):
 
 
 async def test_observer_models(client: httpx.AsyncClient):
-    resp = await client.get("/api/v1/observer/models", params={"format": "json"})
-    assert resp.status_code == 200
-    body = resp.json()
+    table = await client.get("/api/v1/observer/models")
+    structured = await client.get("/api/v1/observer/models", params={"format": "json"})
+    assert table.status_code == structured.status_code == 200
+    body = structured.json()
     assert body["status"] == "ok"
     result = body["result"]
     assert result["name"] == "models"
@@ -84,6 +88,9 @@ async def test_observer_models(client: httpx.AsyncClient):
     assert {"account_id", "embedding_dimension", "vlm", "embedding", "rerank"} <= result[
         "status"
     ].keys()
+    configured = result["status"]["embedding"]
+    assert configured and all(row["Status"] == "configured" for row in configured)
+    assert all(row["Model"] in table.json()["result"]["status"] for row in configured)
 
 
 async def test_observer_system(client: httpx.AsyncClient):
@@ -99,18 +106,23 @@ async def test_observer_system(client: httpx.AsyncClient):
     assert isinstance(result["components"], dict)
 
 
-async def test_observer_system_structured(client: httpx.AsyncClient, service, monkeypatch):
+async def test_observer_system_structured(client: httpx.AsyncClient, app, service, monkeypatch):
     monkeypatch.setattr(
         service.debug.observer,
         "get_filesystem_status_async",
         AsyncMock(return_value=ComponentStatus("filesystem", False, True, {})),
     )
     async with asyncio.timeout(10):
-        runtime, account, models = await asyncio.gather(
+        runtime, models = await asyncio.gather(
             client.get("/api/v1/observer/system", params={"format": "json"}),
-            client.get("/api/v1/observer/system", params={"format": "json", "scope": "account"}),
             client.get("/api/v1/observer/models", params={"format": "json"}),
         )
+        monkeypatch.setitem(
+            app.dependency_overrides,
+            get_request_context,
+            lambda: RequestContext(user=UserIdentifier("default", "alice"), role=Role.USER),
+        )
+        account = await client.get("/api/v1/observer/system", params={"format": "json"})
     assert runtime.status_code == account.status_code == models.status_code == 200
     runtime, account = runtime.json()["result"], account.json()["result"]
     components = runtime["components"]

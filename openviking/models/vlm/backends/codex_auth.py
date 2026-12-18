@@ -41,7 +41,9 @@ _auth_lock_holder = threading.local()
 
 
 class CodexAuthError(RuntimeError):
-    pass
+    def __init__(self, message: str, *, status_code: Optional[int] = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def _resolve_base_url() -> str:
@@ -529,7 +531,7 @@ def refresh_codex_oauth(
             )
             if isinstance(detail, str) and detail.strip():
                 message = f"Codex OAuth refresh failed: {detail.strip()}"
-        raise CodexAuthError(message)
+        raise CodexAuthError(message, status_code=response.status_code)
     try:
         payload = response.json()
     except Exception as exc:

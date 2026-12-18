@@ -41,6 +41,7 @@ from openviking.server.routers import (
     content_router,
     debug_router,
     filesystem_router,
+    full_pack_router,
     mcps_router,
     metrics_router,
     observer_router,
@@ -248,7 +249,10 @@ def create_app(
         app.state.server_runtime = runtime
         try:
             await runtime.start(bot_gateway_token)
-            yield
+            from openviking.server.startup_gc import startup_gc_freeze
+
+            with startup_gc_freeze(config.gc_freeze_on_startup):
+                yield
         finally:
             await runtime.close()
 
@@ -455,6 +459,7 @@ def create_app(
     app.include_router(snapshot_router)
     app.include_router(stats_router)
     app.include_router(pack_router)
+    app.include_router(full_pack_router)
     app.include_router(debug_router)
     app.include_router(observer_router)
     app.include_router(openviking_assets_router)
@@ -626,9 +631,6 @@ def create_app(
     else:
         logger.info("Web Studio bundle not found at %s; skipping /studio mount", _studio_dir)
 
-    # MCP endpoint — serves 16 tools (find, search, read, write, edit,
-    # list, tree, remember, add_resource, add_skill, list_watches, cancel_watch,
-    # grep, glob, forget, health) via streamable HTTP for MCP clients.
     from openviking.server.mcp_endpoint import create_mcp_app
 
     app.routes.append(

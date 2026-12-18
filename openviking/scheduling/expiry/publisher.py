@@ -10,7 +10,6 @@ from collections import defaultdict
 from typing import Sequence
 
 from .api import SUPPORTED_ITEM_TYPES, ExpiryError
-from .cache_runtime_store import CacheRuntimeExpiryStore
 from .config import ExpiryConfig
 from .keys import decode_item_id
 from .metrics import ExpiryMetrics
@@ -23,6 +22,7 @@ from .models import (
     bucket_minute_ms,
 )
 from .shard_runner import ShardExecution, ShardRunner
+from .store import ExpiryStore
 
 
 async def _wait_until_next_round(stop: asyncio.Event, delay: float) -> None:
@@ -35,7 +35,7 @@ async def _wait_until_next_round(stop: asyncio.Event, delay: float) -> None:
 class ExpiryPublisher:
     def __init__(
         self,
-        store: CacheRuntimeExpiryStore,
+        store: ExpiryStore,
         runner: ShardRunner,
         config: ExpiryConfig,
         metrics: ExpiryMetrics,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ok, recordingFetch } from './helpers/module-dom.mjs';
 import {
+  initHitlI18n,
   card,
   click,
   input,
@@ -10,7 +11,9 @@ import {
   submit,
 } from './helpers/console-hitl.mjs';
 
-test('output directory suggestions and receipts display Chinese while submitting the original URI', async () => {
+test('output directory suggestions and receipts display Chinese path names while submitting the original URI', async (t) => {
+  await initHitlI18n('en');
+  t.after(() => initHitlI18n('zh'));
   const uri = 'viking://resources/%E4%B8%AD%E6%96%87%252F_wiki';
   const label = 'viking://resources/中文%252F_wiki';
   const fetch = recordingFetch(({ path, uri }) =>
@@ -35,9 +38,9 @@ test('output directory suggestions and receipts display Chinese while submitting
   try {
     await view.start();
     assert.equal(
-      view.container.querySelector('.ov-viking-bot__compile-target button')
+      view.container.querySelector('.ov-viking-bot__interaction-path')
         .textContent,
-      label,
+      `Save to ${label}`,
     );
     assert.equal(view.props.interaction.request.initialValue, uri);
     await submit(view);
@@ -70,31 +73,62 @@ test('output directory suggestions and receipts display Chinese while submitting
   }
 });
 
-test('generated output directory suggestions preserve directory names and user IDs', async () => {
-  const view = await mountHitl(
-    [
-      card('compile_name', 'Name'),
-      card('compile_output_type', 'Output', {
-        options: [{ value: 'wiki', label: 'Wiki' }],
-      }),
-      card('compile_target', 'Target'),
-    ],
-    { requestOptions: { userId: 'alice@example.com' } },
-  );
-  try {
-    await view.start();
-    await input(view.container.querySelector('[name=answer]'), '研发周报');
-    await submit(view);
-    await click(view.container.querySelector('input[value=wiki]'));
-    await submit(view);
-    assert.equal(
-      view.props.interaction.request.initialValue,
-      'viking://resources/研发周报_wiki',
+for (const output of ['wiki', 'markdown']) {
+  test(`${output} recommends public and personal task directories, defaults to the first and retains a manual selection`, async () => {
+    const suffix = output === 'wiki' ? 'wiki' : 'daily_report';
+    const publicUri = `viking://resources/研发周报_${suffix}`;
+    const personalUri = `viking://user/alice@example.com/resources/研发周报_${suffix}`;
+    const view = await mountHitl(
+      [
+        card('compile_name', 'Name'),
+        card('compile_output_type', 'Output', {
+          options: [{ value: output, label: output }],
+        }),
+        card('compile_target', 'Target', {
+          suggested_value: 'viking://resources/研发周报_report',
+        }),
+        card('compile_instruction', 'Instruction'),
+      ],
+      {
+        requestOptions: { userId: 'alice@example.com' },
+        fetch: recordingFetch(({ uri }) =>
+          ok({ uri, isDir: true, access: 'manage' }),
+        ),
+      },
     );
-  } finally {
-    await view.unmount();
-  }
-});
+    try {
+      await view.start();
+      await input(view.container.querySelector('[name=answer]'), '研发周报');
+      await submit(view);
+      await click(view.container.querySelector(`input[value="${output}"]`));
+      await submit(view);
+      const radios = () => [
+        ...view.container.querySelectorAll(
+          '.ov-viking-bot__compile-target input[type=radio]',
+        ),
+      ];
+      assert.deepEqual(
+        radios().map(({ value }) => value),
+        [publicUri, personalUri],
+      );
+      assert.equal(view.props.interaction.request.initialValue, publicUri);
+      assert.equal(radios()[0].checked, true);
+      await click(radios()[1]);
+      await submit(view);
+      await settle();
+      assert.equal(view.props.interaction.request.question, '填写补充要求');
+      await click(
+        [...view.container.querySelectorAll('button')].find(
+          ({ textContent }) => textContent === '上一步',
+        ),
+      );
+      assert.equal(view.props.interaction.request.initialValue, personalUri);
+      assert.equal(radios()[1].checked, true);
+    } finally {
+      await view.unmount();
+    }
+  });
+}
 
 test('generated suggestions reuse an existing encoded target with the same readable name', async () => {
   const existing =
@@ -129,7 +163,7 @@ test('generated suggestions reuse a current-user alias for an existing encoded t
       }),
       card('compile_target', 'Target', { suggested_value: existing }),
     ],
-    { userId: 'alice@example.com' },
+    { requestOptions: { userId: 'alice@example.com' } },
   );
   try {
     await view.start();
@@ -137,7 +171,20 @@ test('generated suggestions reuse a current-user alias for an existing encoded t
     await submit(view);
     await click(view.container.querySelector('input[value=wiki]'));
     await submit(view);
-    assert.equal(view.props.interaction.request.initialValue, existing);
+    assert.equal(
+      view.props.interaction.request.initialValue,
+      'viking://resources/研发周报_wiki',
+    );
+    const radios = [
+      ...view.container.querySelectorAll(
+        '.ov-viking-bot__compile-target input[type=radio]',
+      ),
+    ];
+    assert.deepEqual(
+      radios.map(({ value }) => value),
+      ['viking://resources/研发周报_wiki', existing],
+    );
+    assert.equal(radios[0].checked, true);
   } finally {
     await view.unmount();
   }

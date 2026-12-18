@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { FileTree } from '@openviking/react/components/file-tree';
 import { mount, settle } from './helpers/module-dom.mjs';
+import { FileTree } from '@openviking/react/components/file-tree';
 
 globalThis.MutationObserver = window.MutationObserver;
 
@@ -90,9 +90,14 @@ test('refresh tooltip opens on focus and Escape dismisses it without moving focu
     );
     await act(() =>
       button.dispatchEvent(
-        new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+        new window.KeyboardEvent('keydown', {
+          key: 'Escape',
+          keyCode: 27,
+          bubbles: true,
+        }),
       ),
     );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 130)));
     assert.equal(document.querySelector('[role="tooltip"]'), null);
     assert.equal(document.activeElement, button);
   } finally {

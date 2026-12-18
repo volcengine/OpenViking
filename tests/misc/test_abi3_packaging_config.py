@@ -3,6 +3,7 @@ import runpy
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -89,12 +90,53 @@ def test_build_workflow_smoke_tests_linux_and_macos_ragfs_binding_import():
     assert "Loaded RAGFS binding client" in build_workflow
 
 
-def test_setup_extracts_windows_ragfs_python_pyd_from_maturin_wheel():
+def test_build_workflow_smoke_tests_import_ov_svr_binding_on_every_platform():
+    build_workflow = _read_text(".github/workflows/_build.yml")
+
+    for step_name in (
+        "Smoke test built wheel (Linux)",
+        "Smoke test built wheel (macOS)",
+        "Smoke test built wheel (Windows)",
+    ):
+        assert step_name in build_workflow
+        step = build_workflow.split(step_name, maxsplit=1)[1].split("\n    - name:", maxsplit=1)[0]
+        assert "import openviking.lib.ov_svr_python" in step
+
+
+def test_pr_workflow_tests_rust_server_crates_when_native_code_changes():
+    pr_workflow = yaml.safe_load(_read_text(".github/workflows/pr.yml"))
+    plan = runpy.run_path(str(REPO_ROOT / ".github/scripts/ci_plan.py"))["plan"]
+
+    job = pr_workflow["jobs"]["rust-svr-tests"]
+    assert job["needs"] == "check-deps"
+    assert "needs.check-deps.outputs.deps_changed == 'true'" in job["if"]
+    assert job["steps"][-1]["run"] == "cargo test --locked -p ov-svr-volcengine"
+    # The gate the job listens on must open for server crate changes.
+    assert plan(["crates/ov_svr/volcengine/src/lib.rs"])["deps_changed"]
+
+
+def test_setup_extracts_windows_native_extensions_from_maturin_wheels():
     setup_py = _read_text("setup.py")
 
-    assert 'basename == "ragfs_python.pyd"' in setup_py
-    assert 'basename.startswith("ragfs_python.abi3.")' in setup_py
+    # The parameterized extractor must keep covering every Rust binding
+    # crate: Windows .pyd artifacts and stable-ABI .so/.pyd artifacts alike.
+    assert 'basename == f"{module_name}.pyd"' in setup_py
+    assert 'basename.startswith(f"{module_name}.abi3.")' in setup_py
+    assert 'module_name="ragfs_python"' in setup_py
+    assert 'module_name="ov_svr_python"' in setup_py
     assert "stable-ABI native extension" in setup_py
+
+
+def test_package_data_ships_every_vendored_rust_binding():
+    setup_py = _read_text("setup.py")
+    pyproject = _read_text("pyproject.toml")
+
+    # setup.py and pyproject.toml both declare package data; keep them in sync.
+    for module_name in ("ragfs_python", "ov_svr_python"):
+        for suffix in (".so", ".pyd"):
+            pattern = f'"lib/{module_name}*{suffix}"'
+            assert pattern in setup_py
+            assert pattern in pyproject
 
 
 def test_windows_abi3_backend_uses_stable_python_linkage():
@@ -140,6 +182,7 @@ def test_native_bundle_preserves_commit_and_contents(tmp_path, monkeypatch):
     files = {
         "openviking/bin/ov": b"cli",
         "openviking/lib/ragfs_python.abi3.so": b"ragfs",
+        "openviking/lib/ov_svr_python.abi3.so": b"svr",
         "openviking/storage/vectordb/engine/_x86_sse3.abi3.so": b"engine",
     }
     for name, content in files.items():

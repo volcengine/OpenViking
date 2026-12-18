@@ -11,7 +11,7 @@ import sysconfig
 import tarfile
 from pathlib import Path
 
-FEATURES = "ragfs:default(extension-module,s3);engine:sse3,avx2,avx512;cli:default"
+FEATURES = "ragfs:default(extension-module,s3);ov-svr-python:default;engine:sse3,avx2,avx512;cli:default"
 ABI = "cp310-abi3"
 
 
@@ -56,6 +56,12 @@ def allowed(path):
             and parts[2].endswith((".so", ".pyd"))
         )
         or (
+            len(parts) == 3
+            and parts[:2] == ("openviking", "lib")
+            and parts[2].startswith("ov_svr_python.abi3.")
+            and parts[2].endswith((".so", ".pyd"))
+        )
+        or (
             len(parts) == 5
             and parts[:4] == ("openviking", "storage", "vectordb", "engine")
             and parts[4].startswith("_")
@@ -73,6 +79,8 @@ def pack(root, archive):
     names = [path.relative_to(root).as_posix() for path in files]
     if not any("/lib/" in name for name in names):
         raise ValueError("Missing stable-ABI ragfs binding")
+    if not any(name.startswith("openviking/lib/ov_svr_python.") for name in names):
+        raise ValueError("Missing stable-ABI ov_svr binding")
     if not any("/engine/" in name for name in names):
         raise ValueError("Missing stable-ABI engine")
     if not any("/bin/" in name for name in names):

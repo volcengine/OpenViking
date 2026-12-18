@@ -6,8 +6,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
+from openviking.core.item_search import ITEM_ATTRS_OMITTED
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_content_target_uri
 from openviking.parse.mode import ParseMode
@@ -80,6 +81,8 @@ class AddResourceRequest(BaseModel):
     tags: Optional[list[str]] = None
     tag_mode: str = "replace"
     acl: AclSpec | None = None
+    as_item: StrictBool = False
+    item_attrs: Optional[dict[str, str]] = None
 
     @model_validator(mode="after")
     def check_path_or_temp_file_id(self):
@@ -193,6 +196,9 @@ async def ingest_resource_request(
         kwargs["temp_file_id"] = request.temp_file_id
     if request.preserve_structure is not None:
         kwargs["preserve_structure"] = request.preserve_structure
+    kwargs["as_item"] = request.as_item
+    if "item_attrs" in request.model_fields_set:
+        kwargs["item_attrs"] = request.item_attrs
 
     try:
         return await resources.add_resource(
@@ -235,6 +241,8 @@ async def ingest_temp_upload(
     tag_mode: str = "replace",
     parse_mode: ParseMode | str = ParseMode.DEFAULT,
     acl: AclSpec | None = None,
+    as_item: bool = False,
+    item_attrs: Any = ITEM_ATTRS_OMITTED,
 ) -> dict[str, Any]:
     """Resolve a temp upload and ingest it as a resource; return the raw add_resource result.
 
@@ -246,7 +254,15 @@ async def ingest_temp_upload(
     raise (PermissionDenied / InvalidArgument) before anything is resolved — the caller
     surfaces that.
     """
-    resolved = await store.resolve_for_consume(temp_file_id, ctx)
+    shared_source_ref = await store.resolve_shared_reference(temp_file_id, ctx)
+    resolved = None
+    if shared_source_ref is not None:
+        source_path = shared_source_ref.original_filename or temp_file_id
+        source_name = shared_source_ref.original_filename or None
+    else:
+        resolved = await store.resolve_for_consume(temp_file_id, ctx)
+        source_path = resolved.local_path
+        source_name = resolved.original_filename
     try:
         try:
             ingest_args = dict(args or {})
@@ -256,26 +272,30 @@ async def ingest_temp_upload(
                     str(parse_mode.value if isinstance(parse_mode, ParseMode) else parse_mode),
                 )
             result = await get_service().resources.add_resource(
-                path=resolved.local_path,
+                path=source_path,
                 ctx=ctx,
                 to=to or None,
                 parent=parent or None,
                 create_parent=bool(parent),
                 reason=reason,
-                source_name=resolved.original_filename,
+                source_name=source_name,
                 wait=False,
                 processing_mode=processing_mode,
                 allow_local_path_resolution=True,
                 enforce_public_remote_targets=True,
                 temp_file_id=temp_file_id,
+                shared_source=shared_source_ref,
                 args=ingest_args,
                 tags=tags,
                 tag_mode=tag_mode,
                 acl=acl,
+                as_item=as_item,
+                **({"item_attrs": item_attrs} if item_attrs is not ITEM_ATTRS_OMITTED else {}),
             )
         except Exception:
             raise
     finally:
-        await resolved.cleanup()
+        if resolved is not None:
+            await resolved.cleanup()
 
     return result

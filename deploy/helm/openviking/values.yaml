@@ -143,12 +143,30 @@ extraEnv: []
   #       name: my-secret
   #       key: root-api-key
 
-# Liveness and readiness probes.
+# Extra volumes and mounts for the container, for example a writable /tmp when
+# securityContext.readOnlyRootFilesystem is true (see the chart README).
+extraVolumes: []
+  # - name: tmp
+  #   emptyDir: {}
+extraVolumeMounts: []
+  # - name: tmp
+  #   mountPath: /tmp
+
+# Startup probe guards slow initialization (large workspaces, index rebuilds)
+# with a 300s window (2s x 150 attempts). Liveness and readiness only run after
+# it passes, so their initialDelaySeconds are no longer needed.
+startupProbe:
+  httpGet:
+    path: /health
+    port: http
+  periodSeconds: 2
+  failureThreshold: 150
+  timeoutSeconds: 2
+
 livenessProbe:
   httpGet:
     path: /health
     port: http
-  initialDelaySeconds: 30
   periodSeconds: 30
   timeoutSeconds: 5
   failureThreshold: 3
@@ -157,7 +175,6 @@ readinessProbe:
   httpGet:
     path: /ready
     port: http
-  initialDelaySeconds: 15
   periodSeconds: 10
   timeoutSeconds: 5
   failureThreshold: 3

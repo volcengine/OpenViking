@@ -1,3 +1,4 @@
+import { initI18n } from './helpers/internal-i18n.mjs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
@@ -74,7 +75,6 @@ test('timestamp copy keeps feedback through rerenders and reads the latest diagn
 // 直接渲染消息脚标。不要在夹具里导出消息行：它经 BubbleTools 引入
 // @arco-design/web-react/es/Dropdown 这类目录式导入，测试构建把它留作外部依赖，
 // Node ESM 加载会报 ERR_UNSUPPORTED_DIR_IMPORT，整个夹具都无法加载。
-const labels = resolveVikingBotLabels('zh-CN');
 const userMessage = {
   id: 'user',
   role: 'user',
@@ -94,7 +94,7 @@ async function renderFooter(message, extra = {}) {
   const view = await mount(
     createElement(MessageFooter, {
       message,
-      labels,
+      labels: resolveVikingBotLabels(),
       showTime: true,
       debugText: footerDebugText(message),
       onCopy: (text) => copied.push(text),
@@ -109,6 +109,7 @@ async function renderFooter(message, extra = {}) {
 }
 
 test('message dates are plain text that copies diagnostics on double click only', async () => {
+  await initI18n('zh');
   for (const [message, type] of [
     [userMessage, 'vikingbot_loaded_session_debug'],
     [reply, 'vikingbot_message_debug'],

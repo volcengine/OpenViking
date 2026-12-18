@@ -56,6 +56,7 @@ async def test_model_reply_has_correlatable_per_call_log(running_gateway, stream
     assert row["upstream_billing_schema"] == "openviking-upstream-billing-v1"
     [call] = row["upstream_calls"]
     assert call["kind"] == "model" and call["auth_mode"] == "api_key"
+    assert call["upstream_id"] == "chat"
     assert call["complete"] is True
     assert call["started_at"] <= call["finished_at"]
     if stream:
@@ -119,6 +120,7 @@ async def test_summary_usage_is_saved_even_when_summary_is_not_usable(running_ga
     assert call["complete"] is False
     assert call["error"] == "summary_incomplete"
     assert call["kind"] == "summary"
+    assert call["upstream_id"] == "responses"
     assert call["usage"]["output_tokens_details"]["reasoning_tokens"] == 80
     assert call["usage"]["input_tokens_details"]["cache_write_tokens"] == 300
 
@@ -521,3 +523,58 @@ async def test_response_failed_preserves_final_provider_metadata(running_gateway
     assert call["usage"] == {"input_tokens": 12}
     assert call["complete"] is False
     assert call["error"]
+
+
+async def test_compaction_request_estimate_includes_summary_and_model(running_gateway):
+    from aiohttp import web
+    from test_compaction import INSTRUCTION_START, summary_response
+
+    from openviking_gateway.protocols import text_content
+
+    app, client, admin, key, _, _ = running_gateway
+    original = await app.state.management.get("tenant", "upstreams", "chat")
+    await app.state.management.save(
+        "tenant",
+        "upstreams",
+        "chat",
+        {
+            **original,
+            "context_windows": {"model": 1024},
+            "currency": "USD",
+            "prices": {"model": {"input": 2, "output": 8}},
+        },
+    )
+
+    async def backend(request):
+        if request.path != "/v1/chat/completions":
+            return None
+        body = await request.json()
+        summary = text_content(body["messages"][-1]).startswith(INSTRUCTION_START)
+        value = summary_response("chat", "Blue cluster chosen." if summary else "hello")
+        value["choices"][0]["message"]["role"] = "assistant"
+        value["usage"] = {
+            "prompt_tokens": 100 if summary else 1000,
+            "completion_tokens": 10 if summary else 5,
+        }
+        return web.json_response(value)
+
+    app.state.test_backend["handler"] = backend
+    headers = {"Authorization": "Bearer " + key["key"], "X-OpenViking-Session": "cost-compaction"}
+    messages = [{"role": "user", "content": "How do I deploy?"}]
+    body = {"model": "model", "messages": messages}
+    assert (
+        await client.post("/v1/chat/completions", headers=headers, json=body)
+    ).status_code == 200
+    messages += [{"role": "assistant", "content": "hello"}, {"role": "user", "content": "Next?"}]
+    assert (
+        await client.post("/v1/chat/completions", headers=headers, json=body)
+    ).status_code == 200
+    logs = (await client.get("/admin/logs", headers=admin)).json()
+    [row] = [entry for entry in logs if entry.get("compaction_tokens")]
+    assert [call["kind"] for call in row["upstream_calls"]] == ["summary", "model"]
+    assert {call["upstream_id"] for call in row["upstream_calls"]} == {"chat"}
+    assert row["estimated_cost"] == {
+        "totals": [{"currency": "USD", "amount": pytest.approx(0.00232)}],
+        "partial": False,
+        "includes_summary": True,
+    }

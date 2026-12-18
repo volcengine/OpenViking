@@ -2,7 +2,6 @@
 
 from collections import Counter
 
-from openviking.core.namespace import relative_uri_path
 from vikingbot.compile.hashing import digest
 from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, bounded_jobs
 from vikingbot.compile.renderer import output_path_key
@@ -24,12 +23,11 @@ async def run(runtime, node, groups):
                 "Read selected historical files before updating; preserve unrelated content.",
                 {
                     "documents": [vars(doc) for doc in group.documents],
-                    "historical_files": [
-                        relative_uri_path(runtime.target, uri) for uri in group.target_uris
-                    ],
+                    "historical_files": group.target_uris,
                     "inputs": [{"payload": {"source_ranges": refs}}],
                 },
                 refs,
+                stage="reduce",
             )
         except BaseException:
             for ref in refs:
@@ -44,7 +42,6 @@ async def run(runtime, node, groups):
         groups,
         merge,
         concurrency=runtime.limits.merge_concurrency,
-        metrics=runtime.metrics,
         failures=runtime.failures,
     )
     return [document for job in outputs for document in job]
@@ -90,21 +87,27 @@ async def resolve_files(runtime, documents):
                         "inputs": [{"payload": {"source_ranges": refs}}],
                     },
                     refs,
+                    stage="reduce",
                 )
                 if not outputs:
                     raise ValueError(f"No Markdown outputs resolve {path}")
-                keys = [output_path_key(doc.path) for doc in outputs]
-                counts = Counter(keys)
-                blocked = {
+                # A file written under another page's path is not this job's to publish.
+                # The job's own files stand without it; they are not written again.
+                foreign = [
                     doc.path
-                    for doc, key in zip(outputs, keys, strict=True)
-                    if counts[key] > 1 or reserved.get(key, path) != path
-                }
-                if not blocked:
-                    reserved.update((output_path_key(doc.path), path) for doc in outputs)
-                    display_paths.update((output_path_key(doc.path), doc.path) for doc in outputs)
-                    return outputs
-            raise ValueError(f"Output paths conflict within or across jobs: {sorted(blocked)}")
+                    for doc in outputs
+                    if reserved.get(output_path_key(doc.path), path) != path
+                ]
+                kept = [doc for doc in outputs if doc.path not in foreign]
+                counts = Counter(output_path_key(doc.path) for doc in kept)
+                blocked = {doc.path for doc in kept if counts[output_path_key(doc.path)] > 1}
+                if kept and not blocked:
+                    reserved.update((output_path_key(doc.path), path) for doc in kept)
+                    display_paths.update((output_path_key(doc.path), doc.path) for doc in kept)
+                    return kept
+            raise ValueError(
+                f"Output paths conflict within or across jobs: {sorted(blocked or foreign)}"
+            )
         except BaseException:
             for ref in refs:
                 runtime.status[ref] = "failed"
@@ -114,7 +117,6 @@ async def resolve_files(runtime, documents):
         ((path, items) for path, items in candidates.items() if len(items) > 1),
         resolve,
         concurrency=runtime.limits.merge_concurrency,
-        metrics=runtime.metrics,
         failures=runtime.failures,
     )
     return unique + [doc for job in resolved for doc in job]
