@@ -890,14 +890,48 @@ describe('agent tools', () => {
     assert.equal(first.remaining_sessions, 2);
     assert.deepEqual(JSON.parse(first.text).matches.map(m => m.uri), [6, 5, 4, 3].map(i => session(i).uri));
     store.bumpCognitionEpoch('codex', TOKEN);
-    const last = (await call(tool, { cursor: first.next_cursor })).data;
+    const last = (await call(tool, {
+      cursor: first.next_cursor, query: 'release', include_past_sessions: true, max_chars: 8000,
+    })).data;
     assert.equal(last.next_cursor, null);
     assert.deepEqual(seen, [6, 6, 5, 4, 3, 2, 1].map(i => session(i).uri));
     await assert.rejects(() => call(tool, { epoch: 1 }), /unknown field/);
     await assert.rejects(() => call(tool, { include_past_sessions: true, list_archives: true }), /requires query/);
     await assert.rejects(() => call(tool, { query: '  ', include_past_sessions: true }), /non-empty/);
     await assert.rejects(() => call(tool, { query: 'a', archive_id: 'archive_001' }), /only one/);
-    await assert.rejects(() => call(tool, { cursor: first.next_cursor, query: 'b' }), /only cursor/);
+    await assert.rejects(() => call(tool, { cursor: first.next_cursor, query: 'b' }), /query conflicts/);
+    await assert.rejects(() => call(tool, { cursor: first.next_cursor, include_past_sessions: false }), /include_past_sessions conflicts/);
+  });
+
+  it('skips empty OV batches in one tool call with bounded concurrency and keeps partial failures', async (t) => {
+    const sessions = Array.from({ length: 29 }, (_, i) => ({
+      epoch: 29 - i, session_id: String(i), uri: 'viking://session/' + i,
+    }));
+    let active = 0, peak = 0, calls = 0;
+    const ovClient = { async grep(uri, query) {
+      calls++;
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active--;
+      if (uri === sessions[1].uri) throw new Error('unavailable');
+      const hit = query === 'old' && uri === sessions.at(-1).uri;
+      return { matches: hit ? [{ uri }] : [], truncated: uri === sessions[0].uri };
+    } };
+    const { store, call } = setup(t, { ovClient });
+    store.ovSessionsThrough = () => sessions;
+    store.ovSessionFor = epoch => sessions[29 - epoch];
+    for (const query of ['old', 'missing']) {
+      calls = 0;
+      const { data } = await call('read_openviking_session_context', { query, include_past_sessions: true });
+      assert.equal(peak, 4);
+      assert.equal(calls, 29);
+      assert.equal(data.next_cursor, null);
+      assert.equal(data.remaining_sessions, 0);
+      assert.deepEqual(JSON.parse(data.text), {
+        matches: query === 'old' ? [{ uri: sessions.at(-1).uri }] : [],
+        searched_sessions: 28, failed_sessions: 1, truncated: true,
+      });
+    }
   });
 
   it('distinguishes incomplete OV search from no matches and can search before the new session binds', async (t) => {
@@ -933,7 +967,7 @@ describe('agent tools', () => {
     let text = first.text;
     let cursor = first.next_cursor;
     while (cursor) {
-      const page = (await call(tool, { cursor })).data;
+      const page = (await call(tool, { cursor, include_past_sessions: false, max_chars: 8 })).data;
       text += page.text;
       cursor = page.next_cursor;
     }

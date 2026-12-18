@@ -257,13 +257,17 @@ session by default. The following requests illustrate the other modes.
 Only searches can span sessions. The daemon selects linked sessions from
 `ov_session_sync` for this instance and its active OV identity. Message bodies
 come from OV and can lag behind the conversation. Each batch searches up to four
-sessions concurrently. Grep keeps live `messages.jsonl` and archived
+sessions concurrently. The daemon skips empty batches until a batch has hits
+or the search ends. Counts and truncation include skipped batches. Each hit
+requests up to two lines before and after it in the same file. Grep keeps live `messages.jsonl` and archived
 `history/archive_*/messages.jsonl` hits and excludes Working Memory checkpoints.
 A nonzero `failed_sessions` or `truncated: true` means incomplete results.
 Use a narrower query if OV reaches its 256-hit limit per session.
 
-Pass only the returned cursor until `next_cursor` is null, even if a batch has
-no matches. Each batch starts at offset zero. The daemon pins the original
+Continue with the returned cursor until `next_cursor` is null. Repeating
+options is allowed if they match the initial request, including defaults
+(`include_past_sessions=false`, `list_archives=false`, `max_chars=8000`).
+Each returned batch starts at offset zero. The daemon pins the original
 session list and pages through a snapshot of each batch as it is fetched.
 A later `/new` cannot redirect a continuation. Links are checked again on every
 page. Cursors are local to the daemon and caller task, and expire on eviction

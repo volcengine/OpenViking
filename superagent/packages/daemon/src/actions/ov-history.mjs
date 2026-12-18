@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { withoutWorkingMemory } from '../ov-session-context.mjs';
 
-// One tool call searches at most one batch, including when every session is empty.
+const DEFAULTS = { include_past_sessions: false, list_archives: false, max_chars: 8000 };
 const BATCH = 4;
 
 function start(store, input) {
@@ -22,24 +22,13 @@ function start(store, input) {
     if (current) sessions = [{ ...current, epoch }];
   }
   if (!sessions?.length) throw new Error('No OpenViking session is linked to this scope');
-  return { input: { ...input }, sessions, offset: 0 };
+  return { input: { ...DEFAULTS, ...input }, sessions, offset: 0 };
 }
 
-async function loadBatch(client, input, batch) {
-  const [session] = batch;
+async function readSession(client, input, session) {
   if (input.archive_id) return client.archive(session.uri, input.archive_id);
   if (input.list_archives) return client.archives(session.uri);
-  if (!input.query) return withoutWorkingMemory(await client.context(session.session_id));
-
-  const results = await Promise.allSettled(batch.map(({ uri }) => client.grep(uri, input.query)));
-  const answers = results.filter(r => r.status === 'fulfilled').map(r => r.value);
-  if (!answers.length) throw results[0].reason;
-  return {
-    matches: answers.flatMap(answer => answer.matches),
-    searched_sessions: answers.length,
-    failed_sessions: batch.length - answers.length,
-    truncated: answers.some(answer => answer.truncated),
-  };
+  return withoutWorkingMemory(await client.context(session.session_id));
 }
 
 // A cursor pins the original session list and the current batch's serialized
@@ -71,20 +60,49 @@ export class OVHistoryReader {
     }
   }
 
+  async search(client, request, sessions) {
+    const result = { matches: [], searched_sessions: 0, failed_sessions: 0, truncated: false };
+    // Skip empty batches without making the caller page through them.
+    for (let i = 0; i < sessions.length; i += BATCH) {
+      const batch = sessions.slice(i, i + BATCH);
+      this.checkLinks(batch);
+      const responses = await Promise.allSettled(batch.map(({ uri }) => client.grep(uri, request.query)));
+      this.checkLinks(batch);
+      for (const response of responses) {
+        if (response.status === 'rejected') {
+          result.failed_sessions++;
+          continue;
+        }
+        result.searched_sessions++;
+        result.matches.push(...response.value.matches);
+        result.truncated ||= !!response.value.truncated;
+      }
+      if (result.matches.length || i + BATCH >= sessions.length) {
+        if (!result.searched_sessions) throw responses[0].reason;
+        return { text: JSON.stringify(result), sessions: sessions.slice(i) };
+      }
+    }
+  }
+
   async read(client, input, task) {
-    if (input.cursor && Object.keys(input).length !== 1) throw new Error('Pass only cursor to continue');
     const page = input.cursor ? this.pages.get(input.cursor) : start(this.store, input);
     if (!page || (input.cursor && page.task !== task)) throw new Error('Invalid or expired OV cursor; restart the read');
-    const { sessions, offset, input: request } = page;
-    const batch = sessions.slice(0, BATCH);
-    this.checkLinks(batch);
-    let text = page.text;
-    if (text === undefined) {
-      text = JSON.stringify(await loadBatch(client, request, batch));
-      this.checkLinks(batch);
+    const { offset, input: request } = page;
+    for (const [key, value] of Object.entries(input)) {
+      if (key !== 'cursor' && value !== request[key]) throw new Error(`${key} conflicts with the original OV request`);
     }
-    const end = offset + (request.max_chars ?? 8000);
-    const remaining = sessions.length - batch.length;
+    let { sessions, text } = page;
+    if (text === undefined && request.query) {
+      ({ sessions, text } = await this.search(client, request, sessions));
+    } else {
+      this.checkLinks(sessions.slice(0, BATCH));
+      if (text === undefined) {
+        text = JSON.stringify(await readSession(client, request, sessions[0]));
+        this.checkLinks(sessions);
+      }
+    }
+    const end = offset + request.max_chars;
+    const remaining = Math.max(0, sessions.length - BATCH);
     let next = null;
     if (end < text.length) next = { task, input: request, sessions, offset: end, text };
     else if (remaining) next = { task, input: request, sessions: sessions.slice(BATCH), offset: 0 };

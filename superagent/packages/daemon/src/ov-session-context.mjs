@@ -222,13 +222,22 @@ export class OVSessionClient extends OVConnection {
   // Search live and archived message files together. Never return summaries or tool results.
   async grep(sessionUri, pattern) {
     const limit = 256;
-    const result = await this.request('/search/grep', { uri: sessionUri, pattern, case_insensitive: true, node_limit: limit });
+    const result = await this.request('/search/grep', {
+      uri: sessionUri, pattern, case_insensitive: true, node_limit: limit, before_context: 2, after_context: 2,
+    });
     if (!Array.isArray(result?.matches)) throw new Error('Invalid OpenViking search response');
-    const matches = result.matches.filter(({ uri, content }) => {
+    const isMessage = line => !/"message_kind"\s*:\s*"checkpoint"/.test(line.content ?? line);
+    const matches = result.matches.filter(match => {
+      const { uri } = match;
       if (typeof uri !== 'string' || !uri.startsWith(`${sessionUri}/`)) return false;
       const path = uri.slice(sessionUri.length + 1);
       if (!/^(?:history\/archive_[^/]+\/)?messages\.jsonl$/.test(path)) return false;
-      return !/"message_kind"\s*:\s*"checkpoint"/.test(content);
+      return isMessage(match);
+    }).map(({ uri, line, content, before_context, after_context }) => {
+      const hit = { uri, line, content };
+      if (Array.isArray(before_context)) hit.before_context = before_context.filter(isMessage);
+      if (Array.isArray(after_context)) hit.after_context = after_context.filter(isMessage);
+      return hit;
     });
     return { matches, truncated: result.truncated === true || result.matches.length >= limit };
   }
