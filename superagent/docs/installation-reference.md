@@ -408,17 +408,39 @@ be in `groups`. Omit the binding fields to leave private mode disabled.
 A bound peer is not an owner unless you explicitly set
 `"directPeerIsOwner": true`. This only grants owner identity in the bound
 private conversation. A peer listed by raw open ID in
-`OV_SUPERAGENT_IGNORED_SENDER_IDS` cannot be processed or receive owner notices.
+`OV_SUPERAGENT_IGNORED_SENDER_IDS` cannot be processed, receive replies, or
+receive proactive messages. Set this comma-separated list in the deployment
+`env` block (`~/.ov-superagent/config.json` for setups using the default
+location), not the DingTalk policy file. An existing process environment
+value takes precedence over the deployment setting. The connector inherits
+the daemon environment at launch. Restart affected instances after editing
+the list.
 Restart the instance after changing or removing the binding or owner
 setting (`ovsa restart <instance-id>`).
 
 The setup wizard still provisions DingTalk as a secondary connector. To
 make it the primary IM at runtime, first enable the owner opt-in, restart, then
 send `/primary` from the configured peer in the bound private chat. Proactive
-owner notices require a verified incoming message from that binding within
-the last seven days. Private replies and owner notices support Markdown text
-only; group history, file transfer, and media tools do not extend to the
-private chat.
+owner notices and regular Markdown sends to the bound private chat both
+require owner opt-in and a verified message in that binding within the last
+seven days. Opting in also makes this one private address a possible
+destination for Core-authorized sends originating in a group, such as asking
+the agent to forward a message to the owner. It neither grants owner
+permissions in that group nor lets members read the owner's private
+conversation or send to other private accounts. A successful `/primary status`
+may show `dingtalk` as the raw
+channel name. Prefer a fresh private message after a binding change.
+Private delivery is Markdown-only. The connector advertises file actions
+for DWS user groups; those capabilities do not extend to private chats.
+
+Changing owner opt-in or changing the binding can change the private sender
+identity. Finish in-progress private tasks and settle old email approvals
+before the change. A task awaiting the old requester or a pending DingTalk
+approval tied to the old owner cannot automatically transfer; re-create the
+request or draft from the appropriate authorized channel if still needed.
+Personal preferences tied to the prior sender remain separate; owner-wide
+preferences keep their existing scope. There is no automatic migration or
+impersonation. Group identities and other connectors are unchanged.
 
 Install DWS CLI 1.0.70 for DingTalk group discovery, recent text history,
 keyword search, and member lookup. These Core tools read with the configured

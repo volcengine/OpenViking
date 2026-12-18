@@ -723,12 +723,30 @@ old or more than one minute in the future.
 
 A private reply must refer to a receipt for that exact binding and message ID.
 If owner delivery is explicitly enabled, the connector reports a
-binding-specific address for `message.send`. It is not a platform ID or a
-general private-send interface. Owner recognition is confined to that
-private conversation; group actors keep their existing IDs. Proactive
-owner delivery needs a recent receipt for the same binding. A peer ignored
-by raw sender ID is dropped before a private receipt is written.
-Private replies and notices are Markdown-only.
+binding-specific `user_id` address for owner notices. Regular
+`message.send` can take the same binding's exact `dtd_…` `chat_id`; both send
+paths require owner opt-in and a verified inbound receipt in that binding
+within seven days. A group-originated send permitted by Core can address
+the bound owner through the exact `chat_id`; this is an outbound address,
+not a grant of owner permissions or private read access to the requester.
+Private sends accept Markdown only and cannot fall back to a group or
+send to an arbitrary user. Group file support is unchanged.
+Owner recognition is confined to that private conversation; group actors keep
+their existing IDs. A peer ignored by raw sender ID is dropped before a
+private receipt is written.
+
+The private receiver holds at most 64 early lines and 512 KiB until DWS
+reports its subscription ready; this covers stdout arriving before the
+stderr readiness notice without an unbounded queue. It forwards those early
+lines in order only after readiness and drops the queue on overflow by
+failing the subscription instead of admitting unverified events. A send
+requires readiness and is held back while transport health is down. The
+connector logs rejection reasons for matching private events at most once
+per reason per minute, without account identifiers or message contents.
+If the send receipt omits the conversation, the connector checks the same
+message through DWS `chat message list-by-ids` using its remaining timeout
+budget and requires one matching message, conversation and sender. It does
+not resend to obtain a receipt.
 
 Stream commits each event to `<dataDir>/dingtalk/state.sqlite3` before
 acknowledging its callback and removes it after writing it to Core's pipe.

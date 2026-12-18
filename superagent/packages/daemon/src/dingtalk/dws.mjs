@@ -334,6 +334,16 @@ export async function sendDws(registry, config, { group, message, text, file, ke
   return id;
 }
 
+function directReceiptMessages(page) {
+  // DWS 1.0.70 list-by-ids preserves the projected collection location.
+  // The unified success output wraps the same projection in data.
+  const payload = page?.ok === true && page.outcome === 'success' ? page.data : page;
+  if (!payload || page?.ok === false) return [];
+  const lists = [payload.messages, payload.result?.messages, payload.result].filter(Array.isArray);
+  // Never choose between ambiguous collections when confirming private delivery.
+  return lists.length === 1 ? lists[0] : [];
+}
+
 export async function sendDwsDirect(registry, config, { route, text, key, cwd, timeoutMs }) {
   if (!validDirectRoute(route) || config.sendAs !== 'user' || route.peerOpenId !== config.directPeerOpenId ||
       route.selfOpenId !== config.selfOpenId || route.tenantId !== config.tenantId ||
@@ -347,17 +357,21 @@ export async function sendDwsDirect(registry, config, { route, text, key, cwd, t
     '--wait-delivery', '--yes'], { cwd, timeoutMs, input: markdownForDws(text), operation: 'direct send (delivery unconfirmed)' });
   const response = result?.data ?? result;
   const id = response?.openMessageId ?? response?.messageId;
+  // v1.0.70 wait-delivery uses conversationId. Retain the existing
+  // openConversationId compatibility path, but never ignore a contradiction.
+  const addresses = [response?.conversationId, response?.openConversationId]
+    .filter(value => value != null && value !== '');
   if (response?.deliveryStatus !== 'delivered' || !dingTalkIdValue(id) ||
-      (response.openConversationId && response.openConversationId !== route.conversationId)) {
+      addresses.some(address => address !== route.conversationId)) {
     throw new Error('DingTalk DWS did not confirm private delivery');
   }
-  if (response.openConversationId !== route.conversationId) {
+  if (!addresses.length) {
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw new Error('DingTalk private delivery could not be verified before the deadline; do not resend');
     const page = await queryDws(registry, config, ['message', 'list-by-ids', '--msg-ids', id], Math.min(remaining, 3500));
-    const matches = page?.result?.messages?.filter(row => row?.openMessageId === id &&
+    const matches = directReceiptMessages(page).filter(row => row?.openMessageId === id &&
       row.openConversationId === route.conversationId && row.senderOpenDingTalkId === route.selfOpenId);
-    if (matches?.length !== 1) throw new Error('DingTalk DWS did not confirm the private conversation');
+    if (matches.length !== 1) throw new Error('DingTalk DWS did not confirm the private conversation');
   }
   return id;
 }

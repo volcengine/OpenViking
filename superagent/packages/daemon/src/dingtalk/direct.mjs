@@ -43,13 +43,19 @@ export function directOwner(route) {
   return { id, target: { user_id: id } };
 }
 
-export function normalizeDirectMessage(raw, route, now = Date.now()) {
+export function normalizeDirectMessage(raw, route, now = Date.now(), onDrop = () => {}) {
   if (!validDirectRoute(route) || raw?.type !== DWS_DIRECT || raw.sender_open_dingtalk_id !== route.peerOpenId ||
-      (raw.tenant_id != null && raw.tenant_id !== route.tenantId) ||
-      raw.conversation_id !== route.conversationId || !dingTalkIdValue(raw.message_id) || typeof raw.content !== 'string' ||
-      Buffer.byteLength(raw.content) > MAX_DIRECT_TEXT_BYTES || !raw.content.trim()) return null;
+      raw.conversation_id !== route.conversationId || (raw.tenant_id != null && raw.tenant_id !== route.tenantId)) return null;
+  // Only diagnose data from the selected account/conversation, never log a
+  // provider payload or report non-matching events as belonging to this route.
+  const drop = reason => { onDrop(reason); return null; };
+  if (!dingTalkIdValue(raw.message_id)) return drop('invalid_message_id');
+  if (typeof raw.content !== 'string' || !raw.content.trim()) return drop('empty_or_unsupported_text');
+  if (Buffer.byteLength(raw.content) > MAX_DIRECT_TEXT_BYTES) return drop('text_too_large');
   const time = raw.event_time ?? raw.timestamp;
-  if (!Number.isSafeInteger(time) || time < now - MAX_DIRECT_EVENT_AGE_MS || time > now + MAX_DIRECT_CLOCK_SKEW_MS) return null;
+  if (!Number.isSafeInteger(time)) return drop('invalid_event_time');
+  if (time < now - MAX_DIRECT_EVENT_AGE_MS) return drop('stale_event');
+  if (time > now + MAX_DIRECT_CLOCK_SKEW_MS) return drop('future_event');
   const id = directMessageId(route.conversationId, raw.message_id);
   return eventMessage('dingtalk',{id:'message:'+id,kind:'message.created',occurred_at:time,
     subject:{type:'message',id},actor:{type:'user',id:directOwner(route)?.id ?? route.peerOpenId},content:{text:raw.content.trim()},

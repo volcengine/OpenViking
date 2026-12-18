@@ -21,6 +21,7 @@ import { dwsChatPage, dwsHistoryPage, dwsMemberPage, dwsQueryGroup } from './que
 const DOWN_LIMIT_MS = 60_000;
 const WATCH_MS = 5_000;
 const DWS_RETRY_MS = 60_000;
+const DWS_DIRECT_DROP_LOG_INTERVAL_MS = 60_000;
 const DWS_NOTICE_AFTER_FAILURES = 3;
 const DWS_QUERY_PAGE_LIMIT = 50;
 // How long a personal send is remembered, so its echo is not taken for speech.
@@ -61,6 +62,7 @@ export class DingTalkClient {
     this.dwsSends = new Map();
     this.dwsInbound = new Map();
     this.dwsContentSeen = new Set();
+    this.directDropLogged = new Map();
     this.allGroupsWarned = false;
     this.dwsFailures = 0;
     this.dwsDegraded = false;
@@ -243,6 +245,12 @@ export class DingTalkClient {
     return this.ignoredSenderIds.has(route.peerOpenId) || this.ignoredSenderIds.has(directOwner(route)?.id);
   }
 
+  #noteDirectDrop(reason, now) {
+    if (now - (this.directDropLogged.get(reason) ?? -Infinity) < DWS_DIRECT_DROP_LOG_INTERVAL_MS) return;
+    this.directDropLogged.set(reason, now);
+    this.logger.warn('dingtalk_direct_event_dropped', { reason });
+  }
+
   startSubscription(onLine, onUnexpectedExit) {
     this.stopping = null;
     this.state = new DingTalkState(this.config.dataDir, this.policy.dws?.profile);
@@ -296,8 +304,13 @@ export class DingTalkClient {
     const route = this.directRoute();
     const subscription = new DwsSubscription(this.registry, config, this.logger, (raw, _group, subscriptionId) => {
       if (this.directDws !== subscription || this.state !== state || !subscriptionId) return;
-      const event = normalizeDirectMessage(raw, route);
-      if (!event || this.#ignoresDirectPeer(route)) return;
+      const now = Date.now();
+      const event = normalizeDirectMessage(raw, route, now, reason => this.#noteDirectDrop(reason, now));
+      if (!event) return;
+      if (this.#ignoresDirectPeer(route)) {
+        this.#noteDirectDrop('ignored_sender', now);
+        return;
+      }
       try {
         if (!state.recordDirectInbound(route, event.message.id)) return;
       } catch (error) {
@@ -434,12 +447,14 @@ export class DingTalkClient {
   }
 
   async sendMessage({ chat_id: chat, user_id: user, content, idempotency_key: key }) {
-    if (user !== undefined) {
+    if (user !== undefined || (typeof chat === 'string' && chat.startsWith('dtd_'))) {
       const route = this.directRoute();
-      if (chat != null || !user || user !== directOwner(route)?.id || this.#ignoresDirectPeer(route)) {
-        throw new Error('DingTalk private target is not authorized');
-      }
-      if (!this.state?.hasVerifiedDirectRoute(route)) throw new Error('DingTalk owner notification requires a recent bound private message');
+      const owner = directOwner(route);
+      const matches = owner && (user === undefined
+        ? chat === directChatId(route.conversationId)
+        : chat == null && user === owner.id);
+      if (!matches || this.#ignoresDirectPeer(route)) throw new Error('DingTalk private target is not authorized');
+      if (!this.state?.hasVerifiedDirectRoute(route)) throw new Error('DingTalk private send requires a recent bound private message');
       return this.#sendDirect(route, content, key);
     }
     return this.#sendToGroup(chat, parseChatId(chat), content, key);
