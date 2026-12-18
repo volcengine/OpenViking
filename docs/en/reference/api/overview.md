@@ -240,8 +240,11 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 |---|---|---|
 | POST | `/api/v1/pack/export` | Export an `.ovpack` |
 | POST | `/api/v1/pack/import` | Import an `.ovpack` |
-| POST | `/api/v1/pack/backup` | Back up public scopes; `full=true` submits a ROOT full dump of all accounts |
-| POST | `/api/v1/pack/restore` | Restore a backup package |
+| POST | `/api/v1/pack/backup` | Back up public scopes |
+| POST | `/api/v1/pack/restore` | Restore an account backup package |
+| POST | `/api/v1/admin/full-backup` | ROOT only: asynchronously back up all accounts |
+| POST | `/api/v1/admin/full-restore` | ROOT only: asynchronously restore all accounts from shared manifest and part upload IDs |
+| POST | `/api/v1/admin/full-restore/upload` | ROOT only: upload full-restore input files to shared storage |
 | GET | `/api/v1/pack/download/{task_id}` | Download a single `.ovpack`, or list files of a multipart or full backup |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | Download `manifest.json` or `full-dump.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | Download one part archive from a multi-part export or backup |

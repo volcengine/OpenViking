@@ -9,7 +9,7 @@ endpoints to check completion, results, or errors.
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
@@ -60,13 +60,14 @@ def _list_item(task: TaskRecord) -> dict:
 @router.get("/tasks/{task_id}")
 async def get_task(
     task_id: str,
+    request: Request,
     include_events: bool = Query(False, description="Include recorded execution events"),
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """Get the status of a single background task."""
     tracker = get_task_tracker()
     get_task_record = tracker.get_with_events if include_events else tracker.get
-    if _ctx.role == Role.ROOT:
+    if _ctx.role == Role.ROOT and request.app.state.config.get_effective_auth_mode() != "trusted":
         task = await get_task_record(task_id)
         if task is None:
             task = await get_task_record(
@@ -84,6 +85,10 @@ async def get_task(
             account_id=_ctx.account_id,
             user_id=_ctx.user.user_id,
         )
+        if task is None and _ctx.role == Role.ROOT:
+            candidate = await get_task_record(task_id)
+            if candidate is not None and candidate.task_type in FULL_DUMP_TASK_TYPES:
+                task = candidate
     if not task or (_ctx.role != Role.ROOT and task.task_type in FULL_DUMP_TASK_TYPES):
         raise OpenVikingError(
             "Task not found or expired",

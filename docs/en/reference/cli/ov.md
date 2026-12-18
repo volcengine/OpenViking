@@ -122,7 +122,7 @@ ov search [query] [--search-type semantic|keywords] [--mode list|context] [--ses
 
 | Command | Signature & Key Options | Purpose |
 |---|---|---|
-| `ov grep` | `ov grep <pattern> [-u/--uri <uri>]... [-x/--exclude-uri <uri>] [-i/--ignore-case] [-a/--after-context 0] [-b/--before-context 0] [-n/--node-limit 256] [-L/--level-limit 10] [--tags k=v,...] [-f/--fields tags]` | Content pattern search (`-u` is repeatable; default `viking://`) |
+| `ov grep` | `ov grep <pattern> [-u/--uri <uri>]... [-x/--exclude-uri <uri>] [-i/--ignore-case] [-l/--files-with-matches] [-a/--after-context 0] [-b/--before-context 0] [-n/--node-limit 256] [-L/--level-limit 10] [--tags k=v,...] [-f/--fields tags] [--strict]` | Content pattern search (`-u` is repeatable, default `viking://`; `-l` prints matching file URIs only) |
 | `ov glob` | `ov glob <pattern> [-u/--uri <uri>]... [-n/--node-limit 256] [-s/--simple] [--tags k=v,...] [-f/--fields <FIELDS>]` | Path glob search (`FIELDS`: `name,uri,path,type,size,mode,mtime,locked,id,tags`) |
 
 ## Sessions and Memory

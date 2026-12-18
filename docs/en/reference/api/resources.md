@@ -151,7 +151,7 @@ curl -X POST http://localhost:1933/api/v1/resources/temp_upload \
 }
 ```
 
-**Response fields**: `temp_file_id` (`upload_<id>.<ext>` in `local` mode, `shared_<upload_id>` in `shared` mode; pass to `POST /api/v1/resources`). Common errors: `400 INVALID_ARGUMENT`, `401 UNAUTHENTICATED`, `413` (signed upload exceeds size limit).
+**Response fields**: `temp_file_id` (`upload_<id>.<ext>` in `local` mode, `shared_<upload_id>` in `shared` mode; pass to `POST /api/v1/resources`). In `api_key` mode this tenant endpoint requires a user/admin API key — a ROOT key returns `403` before parsing the upload body (`dev` mode still allows ROOT; ROOT full restore must upload via `POST /api/v1/admin/full-restore/upload`, see [OVPack API](ovpack.md)). Common errors: `400 INVALID_ARGUMENT`, `401 UNAUTHENTICATED`, `403 PERMISSION_DENIED`, `413` (exceeds size limit).
 
 **SDK**: Called automatically for local paths by Python (`upload.mode = "shared"` in `ovcli.conf`), TypeScript, and Go (`Config{UploadMode: "shared"}`).
 

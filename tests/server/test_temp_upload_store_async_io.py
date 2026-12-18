@@ -507,7 +507,8 @@ async def test_cleanup_reads_only_tasks_referenced_by_expired_buckets(
     upload_id = f"{_bucket_for(now - 3 * 3600)}-{uuid.uuid4().hex}"
     monkeypatch.setattr(temp_upload_store, "_new_shared_upload_id", lambda: upload_id)
     temp_file_id = await upload_store.save_upload(_UploadFile([b"pack"]), "shared", owner)
-    async with store.hold_pack_upload(temp_file_id, owner) as (directory, lease):
+    async with store.hold_pack_uploads([temp_file_id], owner) as leases:
+        ((directory, lease),) = leases
         task = await writer.create(
             "pack_import", directory, account_id=owner.account_id, user_id=owner.user.user_id
         )

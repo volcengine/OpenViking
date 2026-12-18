@@ -1019,19 +1019,21 @@ pub(crate) enum Commands {
         /// Case insensitive
         #[arg(short, long, help_heading = "Common options")]
         ignore_case: bool,
-        /// Search filesystem content directly, bypassing index candidates
-        #[arg(long, help_heading = "Common options")]
-        strict: bool,
-        /// Number of lines to show after each match
+        /// Comma-separated k=v retrieval tags; all tags must match
         #[arg(
-            short = 'a',
-            long = "after-context",
-            default_value = "0",
-            value_parser = clap::value_parser!(i32).range(0..),
-            value_name = "n",
+            long = "tags",
+            value_delimiter = ',',
+            value_name = "k=v",
             help_heading = "Common options"
         )]
-        after_context: i32,
+        tags: Vec<String>,
+        /// Print only unique matching file URIs; context and tag display are ignored
+        #[arg(
+            short = 'l',
+            long = "files-with-matches",
+            help_heading = "Output options"
+        )]
+        files_with_matches: bool,
         /// Number of lines to show before each match
         #[arg(
             short = 'b',
@@ -1039,10 +1041,29 @@ pub(crate) enum Commands {
             default_value = "0",
             value_parser = clap::value_parser!(i32).range(0..),
             value_name = "n",
-            help_heading = "Common options"
+            help_heading = "Output options"
         )]
         before_context: i32,
-        /// Maximum number of results
+        /// Number of lines to show after each match
+        #[arg(
+            short = 'a',
+            long = "after-context",
+            default_value = "0",
+            value_parser = clap::value_parser!(i32).range(0..),
+            value_name = "n",
+            help_heading = "Output options"
+        )]
+        after_context: i32,
+        /// Fields to include in output (currently: tags)
+        #[arg(
+            short = 'f',
+            long = "fields",
+            value_delimiter = ',',
+            value_name = "FIELDS",
+            help_heading = "Output options"
+        )]
+        fields: Option<Vec<String>>,
+        /// Maximum results (matching files with -l)
         #[arg(
             short = 'n',
             long = "node-limit",
@@ -1062,23 +1083,9 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         level_limit: i32,
-        /// Comma-separated k=v retrieval tags; all tags must match
-        #[arg(
-            long = "tags",
-            value_delimiter = ',',
-            value_name = "k=v",
-            help_heading = "Common options"
-        )]
-        tags: Vec<String>,
-        /// Fields to include in output (currently: tags)
-        #[arg(
-            short = 'f',
-            long = "fields",
-            value_delimiter = ',',
-            value_name = "FIELDS",
-            help_heading = "Output options"
-        )]
-        fields: Option<Vec<String>>,
+        /// Search filesystem content directly, bypassing index candidates
+        #[arg(long, help_heading = "Common options")]
+        strict: bool,
     },
     /// [Data] Run file glob pattern search
     Glob {
@@ -1245,11 +1252,14 @@ pub(crate) enum Commands {
         )]
         wait: bool,
     },
-    /// [Data] Restore a backup .ovpack file or multi-part bundle to original public scope roots
+    /// [Data] Restore public scopes, or all saved accounts with --full (ROOT only)
     Restore {
-        /// Input backup .ovpack file, bundle directory, or manifest.json path
+        /// Input .ovpack file, bundle directory, or manifest; --full also accepts full-dump.json
         #[arg(value_name = "path")]
         file_path: String,
+        /// Upload a full backup file or directory and submit a restore (ROOT only)
+        #[arg(long, conflicts_with_all = ["on_conflict", "vector_mode", "wait"], help_heading = "Common options")]
+        full: bool,
         /// Conflict policy: fail, overwrite, or skip
         #[arg(
             long,
@@ -1266,15 +1276,14 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         vector_mode: Option<String>,
-        /// Wait for OVPack processing to complete
+        /// Wait for ordinary restore to complete (default true)
         #[arg(
             long,
-            default_value_t = true,
             action = ArgAction::Set,
             value_name = "bool",
             help_heading = "Common options"
         )]
-        wait: bool,
+        wait: Option<bool>,
     },
     // --- Interactive Tools ---
     /// [Interactive] Interactive TUI file explorer
@@ -1461,7 +1470,7 @@ impl Commands {
     pub(crate) fn supports_sudo(&self) -> bool {
         match self {
             Self::Admin { .. } | Self::System { .. } | Self::Reindex { .. } => true,
-            Self::Backup { full, .. } => *full,
+            Self::Backup { full, .. } | Self::Restore { full, .. } => *full,
             Self::Task { action } => matches!(
                 action,
                 TaskCommands::Status { .. } | TaskCommands::List { .. }

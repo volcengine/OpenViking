@@ -2040,24 +2040,29 @@ class AsyncHTTPClient:
         include_tags: bool = False,
         level_limit: Optional[int] = None,
         strict: bool = False,
+        # New output options are keyword-only to preserve positional compatibility.
+        *,
+        files_with_matches: bool = False,
     ) -> Dict[str, Any]:
         """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         request_json = {
             "uri": self._normalize_target_uri(uri),
             "pattern": pattern,
             "case_insensitive": case_insensitive,
-            "node_limit": node_limit,
         }
-        if strict:
-            request_json["strict"] = True
-        if level_limit is not None:
-            request_json["level_limit"] = level_limit
         if exclude_uri is not None:
             request_json["exclude_uri"] = VikingURI.normalize(exclude_uri)
         if tags is not None:
             request_json["tags"] = list(tags)
+        if files_with_matches:
+            request_json["files_with_matches"] = True
         if include_tags:
             request_json["include_tags"] = True
+        request_json["node_limit"] = node_limit
+        if level_limit is not None:
+            request_json["level_limit"] = level_limit
+        if strict:
+            request_json["strict"] = True
         response = await self._request("POST", "/api/v1/search/grep", json=request_json)
         return self._handle_response(response)
 
@@ -2607,13 +2612,6 @@ class AsyncHTTPClient:
             json={"include_vectors": include_vectors},
         )
         return str(to_path)
-
-    async def backup_full_ovpack(self, *, max_part_size: Optional[int] = None) -> Dict[str, Any]:
-        """ROOT only. Submit a full backup and return the accepted task."""
-        body: Dict[str, Any] = {"full": True, "wait": False}
-        if max_part_size is not None:
-            body["max_part_size"] = max_part_size
-        return self._handle_response(await self._request("POST", "/api/v1/pack/backup", json=body))
 
     async def import_ovpack(
         self,
@@ -3930,17 +3928,21 @@ class SyncHTTPClient:
         include_tags: bool = False,
         level_limit: Optional[int] = None,
         strict: bool = False,
+        # New output options are keyword-only to preserve positional compatibility.
+        *,
+        files_with_matches: bool = False,
     ) -> Dict[str, Any]:
         """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         return run_async(
             self._async_client.grep(
                 uri=uri,
                 pattern=pattern,
-                case_insensitive=case_insensitive,
-                node_limit=node_limit,
                 exclude_uri=exclude_uri,
+                case_insensitive=case_insensitive,
                 tags=tags,
+                files_with_matches=files_with_matches,
                 include_tags=include_tags,
+                node_limit=node_limit,
                 level_limit=level_limit,
                 strict=strict,
             )
@@ -4121,9 +4123,6 @@ class SyncHTTPClient:
                 max_part_size=max_part_size,
             )
         )
-
-    def backup_full_ovpack(self, *, max_part_size: Optional[int] = None) -> Dict[str, Any]:
-        return run_async(self._async_client.backup_full_ovpack(max_part_size=max_part_size))
 
     def import_ovpack(
         self,

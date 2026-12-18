@@ -1013,6 +1013,20 @@ class CompileLifecycle:
         runs = await self._store.list_runs(account_id, owner_user_id, compile_name, task_id=task_id)
         return runs[0] if runs else None
 
+    async def record_run_failure(self, task: TaskRecord, message: str) -> None:
+        """Save the sanitized error for a running named compile without restoring its output."""
+        name = self._compile_name(task)
+        if not name:
+            return
+        await self._store.update_run(
+            task.account_id,
+            self._owner_user_id(task),
+            name,
+            task.task_id,
+            {"status": "failed", "finished_at": time.time(), "error": message},
+            expected={"status": "running"},
+        )
+
     async def cancel_queued_run(self, task: TaskRecord) -> None:
         meta = (task.meta.get("request") or {}).get("compile") or {}
         name, owner = meta.get("compile_name"), meta.get("owner_user_id")

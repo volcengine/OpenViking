@@ -3014,8 +3014,7 @@
         }
       },
       "required": [
-        "provider",
-        "params"
+        "provider"
       ],
       "title": "MetaStoreConfig",
       "type": "object"

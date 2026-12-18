@@ -343,18 +343,18 @@ openviking-server --config /path/to/ov.conf
       <td class="ov-group" rowspan="2"><code>storage.meta_store</code></td>
       <td class="ov-key"><code>provider</code></td>
       <td class="ov-def">推荐 <code>"sqlite"</code></td>
-      <td>统一托管 Account / Task / Watch / Compile，支持 <code>"sqlite"</code> 或 <code>"http"</code>（不可与独立 Store 混配）</td>
+      <td>统一托管 Account / Task / Watch / Compile，支持 <code>"sqlite"</code>、<code>"http"</code>、<code>"mysql"</code>、<code>"postgres"</code> 与 <code>"file"</code>（<code>"file"</code> 已弃用；启用后不可再配独立 Store）</td>
     </tr>
     <tr>
       <td class="ov-key"><code>params</code></td>
       <td class="ov-def">—</td>
-      <td>必填 32 字节 base64 <code>encryption_key</code>；<code>sqlite</code> 可选 <code>busy_timeout_ms: 5000</code>；<code>http</code> 另配 <code>base_url</code>、<code>token</code></td>
+      <td>非 <code>file</code> 必填 32 字节 base64 <code>encryption_key</code>；<code>sqlite</code> 可选 <code>busy_timeout_ms: 5000</code>；<code>http</code> 另配 <code>base_url</code>、<code>token</code>；SQL 后端放连接/TLS 参数及 <code>account</code> / <code>task.table</code> / <code>watch.table</code> / <code>compile.table</code>（HTTP/MySQL/PG 启用 Watch 调度须显式配 <code>agfs.coordination</code>）</td>
     </tr>
     <tr>
       <td class="ov-group"><code>storage.*_store</code></td>
       <td class="ov-key"><code>task</code> / <code>compile</code> / <code>watch</code></td>
-      <td class="ov-def">新 <code>task</code> 为 <code>sqlite</code>，余 <code>file</code></td>
-      <td>仅按库拆分 MySQL/PostgreSQL 时使用（SQL 见 <code>openviking/service/sql/</code>；非 <code>file</code> <code>watch_store</code> 必填 <code>credential_encryption_key</code>）</td>
+      <td class="ov-def">已弃用</td>
+      <td>将在下一版本移除，请迁移至 <code>storage.meta_store</code>（SQL 见 <code>openviking/service/sql/</code>；File 数据迁移见仓库 <code>scripts/maintenance/meta_store/README.md</code>）</td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="3"><code>cache.instances</code><br><small>须含 default</small></td>
@@ -461,7 +461,7 @@ openviking-server --config /path/to/ov.conf
       <td class="ov-group" rowspan="3">账号与用户默认</td>
       <td class="ov-key"><code>account_store</code></td>
       <td class="ov-def">由 <code>meta_store</code> 托管</td>
-      <td>未配 <code>meta_store</code> 时可单配 <code>file</code>（只读副本 <code>read_only: true</code>）、<code>postgres</code>、<code>mysql</code>、<code>redis_mysql</code>、<code>sqlite</code></td>
+      <td>后端入口已弃用，请迁至 <code>storage.meta_store</code>；账号策略保留 <code>bootstrap_default_account</code> 与 <code>params.read_only</code>（仅 File/HTTP 支持只读）</td>
     </tr>
     <tr>
       <td class="ov-key"><code>user_config_defaults</code></td>

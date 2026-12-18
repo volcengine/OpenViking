@@ -41,6 +41,7 @@ from openviking.server.routers import (
     content_router,
     debug_router,
     filesystem_router,
+    full_pack_router,
     mcps_router,
     metrics_router,
     observer_router,
@@ -458,6 +459,7 @@ def create_app(
     app.include_router(snapshot_router)
     app.include_router(stats_router)
     app.include_router(pack_router)
+    app.include_router(full_pack_router)
     app.include_router(debug_router)
     app.include_router(observer_router)
     app.include_router(openviking_assets_router)

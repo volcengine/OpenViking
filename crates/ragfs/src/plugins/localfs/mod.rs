@@ -542,6 +542,15 @@ impl LocalFileSystem {
         options: GrepOptions<'_>,
         parallel: bool,
     ) -> Result<GrepResult> {
+        let options = if options.files_with_matches {
+            GrepOptions {
+                before_context: 0,
+                after_context: 0,
+                ..options
+            }
+        } else {
+            options
+        };
         let local_root = Self::resolve_virtual_path(base_path, virtual_path);
         if !local_root.exists() {
             return Err(Error::NotFound(virtual_path.to_string()));
@@ -593,7 +602,11 @@ impl LocalFileSystem {
                 &local_root,
                 file_virtual,
                 options,
-                limit,
+                if options.files_with_matches {
+                    limit.min(1)
+                } else {
+                    limit
+                },
                 &mut out,
             );
             return Ok(out);
@@ -675,13 +688,18 @@ impl LocalFileSystem {
                 }
             }
 
+            let file_limit = if options.files_with_matches {
+                out.count.saturating_add(1).min(limit)
+            } else {
+                limit
+            };
             Self::grep_file_via_searcher(
                 &mut searcher,
                 &matcher,
                 file_path,
                 file_virtual,
                 options,
-                limit,
+                file_limit,
                 &mut out,
             );
         }
@@ -769,6 +787,11 @@ impl LocalFileSystem {
                 }
 
                 let remaining = limit.saturating_sub(matched_count.load(Ordering::Acquire));
+                let remaining = if options.files_with_matches {
+                    remaining.min(1)
+                } else {
+                    remaining
+                };
                 if remaining == 0 {
                     return WalkState::Quit;
                 }
@@ -1465,6 +1488,7 @@ impl FileSystem for LocalFileSystem {
         let before_context = options.before_context;
         let after_context = options.after_context;
         let max_threads = options.max_threads;
+        let files_with_matches = options.files_with_matches;
 
         // Directory walking and file reads are blocking I/O.
         let parallel_grep = self.parallel_grep;
@@ -1472,11 +1496,12 @@ impl FileSystem for LocalFileSystem {
             let options = GrepOptions {
                 recursive,
                 case_insensitive,
-                node_limit,
                 exclude_path: exclude_owned.as_deref(),
-                level_limit,
+                files_with_matches,
                 before_context,
                 after_context,
+                node_limit,
+                level_limit,
                 max_threads,
             };
             LocalFileSystem::grep_via_libs(
@@ -2309,6 +2334,65 @@ mod tests {
         let files: Vec<&str> = par.matches.iter().map(|m| m.file.as_str()).collect();
         assert!(files.contains(&"a.txt"));
         assert!(files.contains(&"sub/b.txt"));
+    }
+
+    #[tokio::test]
+    async fn test_matching_files_mode_caps_each_file_and_ignores_context() {
+        let dir = TempDir::new().unwrap();
+        write_file(dir.path(), "a.txt", "before\nHIT one\nHIT two\nafter\n");
+        write_file(dir.path(), "sub/b.txt", "hit three\nhit four\n");
+        write_file(dir.path(), "sub/deep/c.txt", "hit too deep\n");
+        write_file(dir.path(), "quiet.txt", "nothing here\n");
+        for parallel in [false, true] {
+            let fs = LocalFileSystem::new(dir.path().to_str().unwrap())
+                .unwrap()
+                .with_parallel_grep(parallel);
+            let options = GrepOptions {
+                recursive: true,
+                case_insensitive: true,
+                level_limit: Some(2),
+                files_with_matches: true,
+                before_context: 3,
+                after_context: 3,
+                ..Default::default()
+            };
+            let result = fs.grep("/", "hit", options).await.unwrap();
+            let mut files: Vec<_> = result.matches.iter().map(|m| m.file.as_str()).collect();
+            files.sort();
+            assert_eq!(files, ["a.txt", "sub/b.txt"]);
+            assert_eq!(result.count, 2);
+            assert!(result
+                .matches
+                .iter()
+                .all(|m| m.before_context.is_none() && m.after_context.is_none()));
+            let single = fs.grep("/a.txt", "hit", options).await.unwrap();
+            assert_eq!(single.count, 1);
+            assert_eq!(single.matches[0].line, 2);
+            let limited = fs
+                .grep(
+                    "/",
+                    "hit",
+                    GrepOptions {
+                        node_limit: Some(1),
+                        ..options
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(limited.count, 1);
+            let zero = fs
+                .grep(
+                    "/",
+                    "hit",
+                    GrepOptions {
+                        node_limit: Some(0),
+                        ..options
+                    },
+                )
+                .await
+                .unwrap();
+            assert!(zero.matches.is_empty());
+        }
     }
 
     #[tokio::test]

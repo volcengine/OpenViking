@@ -32,6 +32,7 @@ from openviking.storage.ovpack.format import (
     normalize_max_part_size,
     sha256_hex,
 )
+from openviking.storage.ovpack.full_dump import _disk
 from openviking.storage.ovpack.policy import validate_export_source_uri, validate_public_scope
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
@@ -55,7 +56,7 @@ logger = get_logger(__name__)
 _CHUNK_SIZE = 8 * 1024 * 1024
 _ARCHIVE_TASK_TYPES = {"pack_export", "pack_backup"}
 _UPLOAD_OPERATIONS = {"import", "restore"}
-_FULL_OPERATIONS = {"backup_full"}
+_FULL_OPERATIONS = {"backup_full", "restore_full"}
 
 
 def build_store_part_resolver(
@@ -110,9 +111,10 @@ class PackTasks(DequeueHandlerBase):
         self.resolve_groups: Callable[[str, str], Awaitable[Iterable[str]]] | None = None
         self.full_dump_factory: Callable[[], Any] | None = None
         self.full_dump_config: PackConfig | None = None
+        self.full_restore_exclusive: Callable[[], bool] = lambda: False
         self._full_staging = asyncio.Lock()
 
-    def _full_transfer(self, ctx: RequestContext) -> FullDumpTransfer:
+    def _full_transfer(self, operation: str, ctx: RequestContext) -> FullDumpTransfer:
         if ctx.role != Role.ROOT:
             raise PermissionDeniedError("Full dump requires ROOT")
         if (
@@ -121,14 +123,22 @@ class PackTasks(DequeueHandlerBase):
             or self.full_dump_config is None
         ):
             raise NotInitializedError("Full dump task storage")
+        if operation == "restore_full" and not self.full_restore_exclusive():
+            raise FailedPreconditionError(
+                "Full restore requires local VikingFS and an exclusive workspace process lock."
+            )
         return FullDumpTransfer(self.full_dump_factory(), self.upload_store, self.full_dump_config)
 
     async def submit(
         self, operation: str, args: dict[str, Any], ctx: RequestContext
     ) -> dict[str, str]:
+        transfer = None
         if operation in _FULL_OPERATIONS:
-            self._full_transfer(ctx)
-            normalize_max_part_size(args.get("max_part_size"))
+            transfer = self._full_transfer(operation, ctx)
+            if operation == "backup_full":
+                normalize_max_part_size(args.get("max_part_size"))
+            else:
+                await _disk(transfer.validate_uploads, args["files"])
         elif operation in _UPLOAD_OPERATIONS:
             if operation == "import":
                 validate_public_scope(args["parent"], operation="import", allow_root=True)
@@ -180,6 +190,16 @@ class PackTasks(DequeueHandlerBase):
                 raise
             return {"task_id": task.task_id, "status": "accepted"}
 
+        if operation == "restore_full":
+            upload_ids = [item["temp_file_id"] for item in args["files"]]
+
+            def check_sizes(sizes):
+                transfer.check_sizes(
+                    {item["path"]: sizes[item["temp_file_id"]] for item in args["files"]}
+                )
+
+            async with store.hold_pack_uploads(upload_ids, ctx, check_sizes=check_sizes) as leases:
+                return await run_to_completion(lambda: dispatch(leases))
         if operation in _UPLOAD_OPERATIONS:
             if store is None:
                 raise NotInitializedError("OVPack upload storage")
@@ -187,6 +207,11 @@ class PackTasks(DequeueHandlerBase):
             async with store.hold_pack_uploads(upload_ids, ctx) as upload_leases:
                 return await run_to_completion(lambda: dispatch(upload_leases))
         return await run_to_completion(dispatch)
+
+    async def submit_full_restore(self, manifest_id, part_ids, ctx):
+        transfer = self._full_transfer("restore_full", ctx)
+        files = await transfer.bundle_uploads(manifest_id, part_ids, ctx)
+        return await self.submit("restore_full", {"files": files}, ctx)
 
     async def run_archive_sync(
         self, operation: str, args: dict[str, Any], ctx: RequestContext
@@ -242,7 +267,9 @@ class PackTasks(DequeueHandlerBase):
         if not task.is_active():
             return ProcessResult.success()
         result = dict(task.result or {})
-        if task.task_type == "pack_backup_full" and result.get("download_path"):
+        if (task.task_type == "pack_restore_full" and result.get("restored") is True) or (
+            task.task_type == "pack_backup_full" and result.get("download_path")
+        ):
             # The outcome was committed before the previous delivery was acknowledged.
             return ProcessResult.success()
 
@@ -268,6 +295,10 @@ class PackTasks(DequeueHandlerBase):
 
         try:
             if task.stage in {"writing", "files_written"}:
+                if task.task_type == "pack_restore_full":
+                    raise FailedPreconditionError(
+                        "Full restore was interrupted during writes; submit the unchanged dump again."
+                    )
                 raise FailedPreconditionError(
                     "OVPack write was interrupted; submit a fresh task with restore options to retry."
                 )
@@ -288,46 +319,46 @@ class PackTasks(DequeueHandlerBase):
             args = dict(payload["args"])
             write_callbacks = {"on_write": record_write}
             if operation in _FULL_OPERATIONS:
-                transfer = self._full_transfer(ctx)
+                transfer = self._full_transfer(operation, ctx)
                 async with self._full_staging:
                     # The task may have changed while a previous delivery held the staging slot.
                     current = await tracker.get(task_id, **owner)
                     if current is None or not current.is_active():
                         return ProcessResult.success()
-                    result = await transfer.archive(
-                        task_id,
-                        args,
-                        ctx,
-                        self._pack._ensure_initialized(),
-                        _write_file_chunks_to_vfs,
-                    )
+                    if current.stage == "writing":
+                        result = dict(current.result or {})
+                        raise FailedPreconditionError("Full restore was interrupted during writes.")
+                    if operation == "restore_full":
+
+                        async def before_write():
+                            await record_write("viking://", False)
+
+                        await transfer.restore(
+                            args["files"],
+                            ctx,
+                            before_write,
+                        )
+                        result = {"restored": True}
+                    else:
+                        result = await transfer.archive(
+                            task_id,
+                            args,
+                            ctx,
+                            self._pack._ensure_initialized(),
+                            _write_file_chunks_to_vfs,
+                        )
                     await tracker.complete(task_id, result, **owner)
                     return ProcessResult.success()
             elif operation in _UPLOAD_OPERATIONS:
                 store = self.upload_store
                 if store is None:
                     raise NotInitializedError("OVPack upload storage")
-                guard = None
+                vfs = self._pack._ensure_initialized()
+                agfs = vfs._async_agfs
+                lock_path = vfs._uri_to_path("viking://temp/.ovpack-write", ctx=ctx)
+                guard = PathLockGuard(agfs)
                 try:
-                    vfs = self._pack._ensure_initialized()
-                except NotInitializedError:
-                    if operation != "restore":
-                        raise
-                    vfs = None
-                    logger.warning(
-                        "OVPack restore without VikingFS skips .ovpack-write lock; "
-                        "serialize account restores and pause identity writers "
-                        "task_id=%s account_id=%s",
-                        task_id,
-                        ctx.account_id,
-                    )
-                if vfs is not None:
-                    agfs = vfs._async_agfs
-                    lock_path = vfs._uri_to_path("viking://temp/.ovpack-write", ctx=ctx)
-                    guard = PathLockGuard(agfs)
-                try:
-                    if guard is not None:
-                        await guard.acquire(lambda: agfs.pathlock_acquire_exact(lock_path))
+                    await guard.acquire(lambda: agfs.pathlock_acquire_exact(lock_path))
                     if "manifest_temp_file_id" in args:
                         manifest_id = args.pop("manifest_temp_file_id")
                         part_ids = list(args.pop("part_temp_file_ids"))
@@ -365,8 +396,7 @@ class PackTasks(DequeueHandlerBase):
                         finally:
                             await source.cleanup()
                 finally:
-                    if guard is not None:
-                        await guard.close()
+                    await guard.close()
             else:
                 result = await self._archive(task_id, operation, args, ctx)
             await tracker.complete(task_id, result, **owner)
@@ -491,6 +521,10 @@ class PackTasks(DequeueHandlerBase):
     async def _load_completed_archive_task(self, task_id: str, ctx: RequestContext):
         tracker = get_task_tracker()
         task = await tracker.get(task_id, account_id=ctx.account_id, user_id=ctx.user.user_id)
+        if task is None and ctx.role == Role.ROOT:
+            candidate = await tracker.get(task_id)
+            if candidate is not None and candidate.task_type == "pack_backup_full":
+                task = candidate
         if task is None or task.task_type not in {*_ARCHIVE_TASK_TYPES, "pack_backup_full"}:
             raise NotFoundError(task_id, "OVPack task")
         if task.task_type == "pack_backup_full" and ctx.role != Role.ROOT:
@@ -516,14 +550,15 @@ class PackTasks(DequeueHandlerBase):
 
         return stream()
 
-    async def _read_full_index(self, task, ctx: RequestContext):
+    async def _read_full_index(self, task):
+        ctx = RequestContext(UserIdentifier(task.account_id, task.user_id), Role.ROOT)
         root = f"{FULL_DUMP_ARTIFACT_DIR}/{task.task_id}"
         vfs = self._pack._ensure_initialized()
         return json.loads(await vfs.read_file_bytes(f"{root}/index.json", ctx=ctx))
 
     async def _artifact_index(self, task, ctx):
         if task.task_type == "pack_backup_full":
-            return await self._read_full_index(task, ctx)
+            return await self._read_full_index(task)
         if task.result.get("kind") != OVPACK_BUNDLE_KIND:
             return None
         result = task.result
@@ -538,6 +573,7 @@ class PackTasks(DequeueHandlerBase):
         }
 
     async def _download_full_file(self, task, index, position: int, ctx: RequestContext):
+        ctx = RequestContext(UserIdentifier(task.account_id, task.user_id), Role.ROOT)
         if not 0 <= position < min(task.result["file_count"], len(index["files"])):
             raise NotFoundError(str(position), "Full dump file")
         prefix = f"{FULL_DUMP_ARTIFACT_DIR}/{task.task_id}/{position}"
@@ -574,26 +610,31 @@ class PackTasks(DequeueHandlerBase):
         stream = await self._stream_vfs_chunks(root, size, ctx)
         return task.result["filename"], size, stream
 
-    async def download_manifest(self, task_id: str, ctx: RequestContext) -> tuple[str, int, bytes]:
+    async def download_manifest(
+        self, task_id: str, ctx: RequestContext
+    ) -> tuple[str, int, AsyncIterator[bytes]]:
         task = await self._load_completed_archive_task(task_id, ctx)
         if task.task_type == "pack_backup_full":
-            index = await self._read_full_index(task, ctx)
+            index = await self._read_full_index(task)
             size, stream = await self._download_full_file(task, index, 0, ctx)
-            return "full-dump.json", size, b"".join([chunk async for chunk in stream])
+            return "full-dump.json", size, stream
         if task.result.get("kind") != OVPACK_BUNDLE_KIND:
             raise NotFoundError(f"{task_id}/manifest", "OVPack bundle manifest")
         root = self._archive_uri(task_id, ctx)
         vfs = self._pack._ensure_initialized()
         data = await vfs.read_file_bytes(f"{root}/{OVPACK_MANIFEST_FILENAME}", ctx=ctx)
-        manifest_meta = task.result["manifest"]
-        return manifest_meta["filename"], len(data), data
+
+        async def stream_bundle_manifest() -> AsyncIterator[bytes]:
+            yield data
+
+        return task.result["manifest"]["filename"], len(data), stream_bundle_manifest()
 
     async def download_part(
         self, task_id: str, part_index: int, ctx: RequestContext
     ) -> tuple[str, int, AsyncIterator[bytes]]:
         task = await self._load_completed_archive_task(task_id, ctx)
         if task.task_type == "pack_backup_full":
-            index = await self._read_full_index(task, ctx)
+            index = await self._read_full_index(task)
             if not 1 <= part_index < len(index["files"]):
                 raise NotFoundError(str(part_index), "OVPack part")
             size, stream = await self._download_full_file(task, index, part_index, ctx)
@@ -611,6 +652,8 @@ class PackTasks(DequeueHandlerBase):
 
     async def cleanup_expired(self, task: DeletedTask) -> None:
         if task.task_type in _ARCHIVE_TASK_TYPES or task.task_type in FULL_DUMP_TASK_TYPES:
+            if task.task_type == "pack_restore_full":
+                return
             ctx = RequestContext(user=UserIdentifier(task.account_id, task.user_id), role=Role.ROOT)
             root = (
                 f"{FULL_DUMP_ARTIFACT_DIR}/{task.task_id}"

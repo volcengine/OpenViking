@@ -343,18 +343,18 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td class="ov-group" rowspan="2"><code>storage.meta_store</code></td>
       <td class="ov-key"><code>provider</code></td>
       <td class="ov-def"><code>"sqlite"</code> rec.</td>
-      <td>Unified Account / Task / Watch / Compile store: <code>"sqlite"</code> or <code>"http"</code> (cannot mix with individual stores)</td>
+      <td>Unified Account / Task / Watch / Compile store: <code>"sqlite"</code>, <code>"http"</code>, <code>"mysql"</code>, <code>"postgres"</code>, or <code>"file"</code> (<code>"file"</code> deprecated; cannot mix with individual stores)</td>
     </tr>
     <tr>
       <td class="ov-key"><code>params</code></td>
       <td class="ov-def">—</td>
-      <td>Requires 32-byte base64 <code>encryption_key</code>; <code>sqlite</code> accepts <code>busy_timeout_ms: 5000</code>; <code>http</code> takes <code>base_url</code>, <code>token</code></td>
+      <td>Non-<code>file</code> requires 32-byte base64 <code>encryption_key</code>; <code>sqlite</code> accepts <code>busy_timeout_ms: 5000</code>; <code>http</code> takes <code>base_url</code>, <code>token</code>; SQL takes connection/TLS params plus <code>account</code> / <code>task.table</code> / <code>watch.table</code> / <code>compile.table</code> (HTTP/MySQL/PG watch requires explicit <code>agfs.coordination</code>)</td>
     </tr>
     <tr>
       <td class="ov-group"><code>storage.*_store</code></td>
       <td class="ov-key"><code>task</code> / <code>compile</code> / <code>watch</code></td>
-      <td class="ov-def">Fresh <code>task</code>: <code>sqlite</code></td>
-      <td>Configure individually only when splitting MySQL/PostgreSQL DBs (SQL under <code>openviking/service/sql/</code>; non-<code>file</code> <code>watch_store</code> requires <code>credential_encryption_key</code>)</td>
+      <td class="ov-def">Deprecated</td>
+      <td>Scheduled for removal next release — migrate to <code>storage.meta_store</code> (SQL under <code>openviking/service/sql/</code>; File → SQLite guide in <code>scripts/maintenance/meta_store/README.md</code>)</td>
     </tr>
     <tr>
       <td class="ov-group" rowspan="3"><code>cache.instances</code><br><small>requires default</small></td>
@@ -461,7 +461,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td class="ov-group" rowspan="3">Accounts &amp; Defaults</td>
       <td class="ov-key"><code>account_store</code></td>
       <td class="ov-def">Via <code>meta_store</code></td>
-      <td>When <code>meta_store</code> is unset: <code>file</code> (<code>read_only: true</code> on replicas), <code>postgres</code>, <code>mysql</code>, <code>redis_mysql</code>, <code>sqlite</code></td>
+      <td>Backend entry deprecated — migrate to <code>storage.meta_store</code>; policy fields <code>bootstrap_default_account</code> and <code>params.read_only</code> (File/HTTP only) remain here</td>
     </tr>
     <tr>
       <td class="ov-key"><code>user_config_defaults</code></td>

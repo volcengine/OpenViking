@@ -97,28 +97,44 @@ curl -X POST http://localhost:1933/api/v1/pack/import \
 
 ## Account Backup & Restore
 
-### Full Dump (ROOT Only)
+### Full Backup & Restore (ROOT Only)
 
-Full dump (`full=true` on `POST /api/v1/pack/backup`) backs up **all registered accounts** asynchronously (identities, groups, account settings, content, ACLs, frozen-file policy, MCP documents, and Live Context bindings; excludes deployment config, API keys, watch control files, and derived relations — protect dumps containing secrets). Requires `ROOT` and returns HTTP `202` with `task_id`:
+Full backup and restore operate across **all registered accounts** (identities, groups, account settings, content, ACLs, frozen-file policy, MCP documents, and Live Context bindings; excludes deployment config, API keys, watch control files, and derived relations — restore preserves existing target API keys and target-only identities while replacing backed-up account scopes, settings, and MCP documents). Account identities are written into `full-dump.json` (v2 compact JSON, default 256 MiB cap via `pack.full_dump_manifest_max_bytes`).
 
-- With `full=true`, omitted `wait` and `include_vectors` default to `wait=false` and `include_vectors=true`; explicit `wait=true` or `include_vectors=false` returns `400`.
-- `GET /api/v1/pack/download/{task_id}` returns `result.files[]` (`path`, `size`, `sha256`, `download_path`) for multipart and full dumps (single-file account backups still stream raw ZIP bytes); `/manifest` returns `full-dump.json`; `/parts/{part_index}` downloads indexed files (1-based) — verify SHA-256 and preserve relative paths.
-- Unlimited total size and file count by default (`pack.full_dump_max_bytes` and `pack.full_dump_max_files` optional positive limits); per-file limit remains 512 MiB (`temp_upload.shared_max_size_bytes`) and `full-dump.json` max 32 MiB (`pack.full_dump_manifest_max_bytes`). Stop all business, background, and external storage writers before submitting and through completion. CLI: `ov backup --full --sudo --max-part-size 256MB` then `ov task status <task-id> --sudo`.
+All full-operation endpoints require `ROOT`, run asynchronously, and return HTTP `202` (`{"status":"ok","result":{"task_id":"...","status":"accepted"}}`):
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/api/v1/admin/full-backup` | JSON `{"max_part_size": 268435456}` (accepts optional `max_part_size` only; always async with vectors; passing `wait`/`include_vectors` returns `400`) |
+| GET | `/api/v1/tasks/{task_id}` | Poll progress; backup completes with `result.download_path`, restore completes with `result.restored=true` |
+| GET | `/api/v1/pack/download/{task_id}` | Shared download endpoint: returns `result.files[]` (`path`, `size`, `sha256`, `download_path`); `/manifest` fetches `full-dump.json`; `/parts/{part_index}` fetches 1-based parts |
+| POST | `/api/v1/admin/full-restore/upload` | Multipart `file`, always uses `shared` storage (rejects `upload_mode=local`; regular resource uploads cannot be used), returns `result.temp_file_id` |
+| POST | `/api/v1/admin/full-restore` | JSON `{"wait": false, "manifest_temp_file_id": "shared_...", "part_temp_file_ids": ["shared_..."]}` (ordered ascending by ASCII relative path; rejects `wait=true`, `on_conflict`, `vector_mode`) |
+
+- **Limits & quiescing**: Unlimited total size and file count by default (optional positive caps `pack.full_dump_max_bytes` / `pack.full_dump_max_files`); per-file limit remains 512 MiB (`temp_upload.shared_max_size_bytes`). Full restore currently supports local VikingFS deployments with exclusive workspace process locking. Stop all business, background, and external storage writes before submitting and throughout execution (write-stage failures may set `target_may_be_partial: true` with no cross-provider rollback — keep writes stopped, verify the old task ended, and retry with the same archive).
+- **`trusted` mode ROOT access**: Supplying only the Root API key (omitting account/user/role headers) authorizes admin uploads, full backup/restore, task queries, and downloads; upload and submit must use the same owner.
+- **CLI (full backup/restore use HTTP API or CLI; language SDKs cover account-level backup/restore)**:
+
+```bash
+ov backup --full --sudo --max-part-size 256MB
+ov task status <backup-task-id> --sudo
+ov restore ./full-dump.ovpack --full --sudo        # or pass a directory ./backup-directory
+ov task status <restore-task-id> --sudo
+```
 
 ### Backup Account
 
-`POST /api/v1/pack/backup` · Auth: `ADMIN / ROOT` (`full=true` requires `ROOT`)
+`POST /api/v1/pack/backup` · Auth: `ADMIN / ROOT`
 
-Exports a restore-only `.ovpack` archive containing `viking://resources`, all `viking://user/{user_id}` trees (including `sessions` and privacy-config directories that may hold external-service secrets), and `viking://agent`. Excludes `temp`, `queue`, user accounts, and OpenViking API keys. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected (use `full=true` as `ROOT` for all-account dumps). Public single-account backup does not capture path ACL or expose ACL/mount options. Archives are unencrypted ZIPs read live without guaranteeing transactional consistency with concurrent writes; pause writes if strict consistency is required.
+Exports a restore-only `.ovpack` archive containing `viking://resources`, all `viking://user/{user_id}` trees (including `sessions` and privacy-config directories that may hold external-service secrets), and `viking://agent`. Excludes `temp`, `queue`, user accounts, and OpenViking API keys. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected (for all-account dumps, use `POST /api/v1/admin/full-backup` as `ROOT`). Public single-account backup does not capture path ACLs or Live Context mount indexes, and exposes no ACL or mount options. Archives are unencrypted ZIPs read live; pause writes if strict consistency is required.
 
 **Parameters**
 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
-| `full` | Body | `boolean` | No | `false` | `ROOT`-only asynchronous full dump across all accounts (always includes vectors; rejects `wait=true` or `include_vectors=false`) |
-| `include_vectors` | Body | `boolean` | No | `false` (`true` when `full=true`) | Export pure-dense float32 vector snapshot; rejected on hybrid indexes |
-| `max_part_size` | Body | `integer` | No | `null` | Max bytes per part for multi-part mode (or inner parts of a full dump); omitted = single-file mode |
-| `wait` | Body | `boolean` | No | `true` (`false` when `full=true`) | Wait for completion; set `false` to run asynchronously and return `task_id` |
+| `include_vectors` | Body | `boolean` | No | `false` | Export pure-dense float32 vector snapshot; rejected on hybrid indexes |
+| `max_part_size` | Body | `integer` | No | `null` | Max bytes per part for multi-part mode; omitted = single-file mode |
+| `wait` | Body | `boolean` | No | `true` | Wait for completion; set `false` to run asynchronously and return `task_id` |
 
 **Request**
 
