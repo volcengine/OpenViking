@@ -1,10 +1,7 @@
-import type { CSSProperties } from 'react';
-import {
-  getFileTypeColor,
-  getFileTypeIcon,
-  resolveFileTypeIconKey,
-} from '../../icons/file-type-icon.js';
 import { VikingBotIcon } from '../../icons/viking-bot-icons.js';
+import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
+import { MiddleEllipsisPath } from '../middle-ellipsis-path/index.js';
+import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import { BotPopover } from './bot-popover.js';
 import type {
   VikingBotReference,
@@ -25,47 +22,30 @@ function ReferenceTag({
   labels: Required<VikingBotLabels>;
   disabled?: boolean;
   onRemove: () => void;
-  onOpenUri?: (uri: string) => void;
+  onOpenUri?: (_uri: string) => void;
 }) {
-  const FileIcon = getFileTypeIcon(item.name);
-  const iconKey = resolveFileTypeIconKey(item.name);
   const path = (
-    <span className="ov-viking-bot__reference-path" title={item.uri}>
-      {item.uri}
-    </span>
+    <MiddleEllipsisPath
+      value={item.uri}
+      className="ov-viking-bot__reference-path"
+    />
   );
   return (
     <span className="ov-viking-bot__reference-tag">
       {item.type === 'directory' ? (
         <VikingBotIcon name="contextFolder" width={14} height={14} />
       ) : (
-        <FileIcon
-          className="ov-viking-bot__reference-icon"
-          width={14}
-          height={14}
-          aria-hidden="true"
-          focusable="false"
-          style={
-            {
-              '--ov-ui-viking-bot-reference-icon-light':
-                getFileTypeColor(iconKey),
-              '--ov-ui-viking-bot-reference-icon-dark': getFileTypeColor(
-                iconKey,
-                'dark',
-              ),
-            } as CSSProperties
-          }
-        />
+        renderFileTypeIcon(item.name, { size: 14 })
       )}
       {onOpenUri ? (
-        <button
-          type="button"
+        <ResourceLink
           className="ov-viking-bot__reference-open"
           aria-label={labels.openReference.replace('{uri}', item.uri)}
-          onClick={() => onOpenUri(item.uri)}
+          uri={item.uri}
+          onOpenUri={onOpenUri}
         >
           {path}
-        </button>
+        </ResourceLink>
       ) : (
         path
       )}
@@ -91,9 +71,11 @@ export function ReferenceTags({
   config?: VikingBotReferences;
   labels: Required<VikingBotLabels>;
   disabled?: boolean;
-  onOpenUri?: (uri: string) => void;
+  onOpenUri?: (_uri: string) => void;
 }) {
-  if (!config?.selected.length) return null;
+  if (!config?.selected.length) {
+    return null;
+  }
   const items = config.selected;
   const remaining = items.slice(VISIBLE_LIMIT);
   const renderTag = (item: VikingBotReference, index: number) => (
@@ -114,6 +96,7 @@ export function ReferenceTags({
         <div
           className="ov-viking-bot__reference-row"
           key={`${item.uri}:${index}`}
+          data-reference-row
         >
           {renderTag(item, index)}
           {index === VISIBLE_LIMIT - 1 && remaining.length > 0 ? (

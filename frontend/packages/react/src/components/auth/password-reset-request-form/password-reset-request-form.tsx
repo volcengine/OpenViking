@@ -13,14 +13,14 @@ function PasswordResetRequestFormView({
   sentMessage,
   retryAfter = 0,
   onSubmit,
-  locale,
+  locale: _locale,
   labels: overrides,
   ...options
 }: PasswordResetRequestFormProps) {
   const track = useTrack();
   const exposure = useExposure('password_reset_request_form_show');
   const id = useId();
-  const labels = useAuthLabels(locale, overrides);
+  const labels = useAuthLabels(overrides);
   const form = useForm({ email: defaultEmail }, ({ email }) => ({
     email: validEmail(email) ? undefined : { key: 'invalidEmail' },
   }));

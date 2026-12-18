@@ -26,3 +26,7 @@ script/gen-server-client/generate
 # Frontend feature libraries are source, not Python build artifacts.
 !src/**/lib/
 !src/**/lib/**
+!legacy/lib/
+!legacy/lib/**
+!legacy/**/lib/
+!legacy/**/lib/**

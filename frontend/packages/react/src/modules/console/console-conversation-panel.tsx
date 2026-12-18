@@ -1,4 +1,9 @@
-import { useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useState, type ReactNode, type RefObject } from 'react';
+import {
+  isRequestErrorReported,
+  markRequestErrorReported,
+  useExternalRequestErrorHandler,
+} from '../../client/provider.js';
 import { ViewActivity } from '../../shared/view-activity.js';
 import { NotificationScope } from '../../shared/feedback/notification-scope.js';
 import {
@@ -27,6 +32,9 @@ export function ConsoleConversationPanel({
   activation,
   media,
   activationIntro,
+  activationActions,
+  isActivationStartDisabled,
+  onBeforeActivationStart,
   activationTitle,
   activationDescription,
   conversation,
@@ -44,6 +52,9 @@ export function ConsoleConversationPanel({
   activation: ReturnType<typeof useBotActivation>;
   media?: ReactNode;
   activationIntro?: ReactNode;
+  activationActions?: ReactNode;
+  isActivationStartDisabled?: boolean;
+  onBeforeActivationStart?: () => boolean;
   activationTitle?: string;
   activationDescription?: string;
   conversation: Partial<VikingBotProps>;
@@ -61,10 +72,25 @@ export function ConsoleConversationPanel({
   );
   const [visited, setVisited] = useState(active);
   if (active && !visited) setVisited(true);
+  const externalErrorHandler = useExternalRequestErrorHandler();
+  const hasExternalErrorHandler = Boolean(externalErrorHandler);
   const failed =
     state.status === 'collection-error' ||
     state.status === 'load-error' ||
     state.status === 'start-error';
+  useEffect(() => {
+    if (!failed || !externalErrorHandler) {
+      return;
+    }
+    if (isRequestErrorReported(state.error)) {
+      return;
+    }
+    markRequestErrorReported(state.error);
+    externalErrorHandler({
+      error: state.error,
+      request: { method: 'POST', path: 'VikingBotActivation' },
+    });
+  }, [failed, state, externalErrorHandler]);
   return (
     <div
       id={id}
@@ -114,6 +140,12 @@ export function ConsoleConversationPanel({
                   : 'inactive'
           }
           onAction={(event) => {
+            if (
+              (state.status === 'not-started' ||
+                state.status === 'start-error') &&
+              onBeforeActivationStart?.() === false
+            )
+              return;
             const action = event.currentTarget;
             // Keep keyboard focus in this stable panel before its action is removed.
             if (action.ownerDocument.activeElement === action)
@@ -123,6 +155,11 @@ export function ConsoleConversationPanel({
             if (failed) activation.retry();
             else activation.start();
           }}
+          actionDisabled={
+            isActivationStartDisabled &&
+            (state.status === 'not-started' || state.status === 'start-error')
+          }
+          actions={activationActions}
           media={media}
           intro={activationIntro}
           title={activationTitle}
@@ -130,7 +167,7 @@ export function ConsoleConversationPanel({
           locale={locale}
         />
       ) : null}
-      {failed ? (
+      {failed && !hasExternalErrorHandler ? (
         <NotificationScope active={active} locale={locale}>
           <ErrorNotification
             title={consoleLabels(locale).conversation}

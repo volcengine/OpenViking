@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0
 from typing import Dict, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from openviking_cli.utils.jev import validate_jev_api_url
 
 
 class RerankConfig(BaseModel):
@@ -16,8 +18,13 @@ class RerankConfig(BaseModel):
     # VikingDB fields
     ak: Optional[str] = Field(default=None, description="VikingDB Access Key")
     sk: Optional[str] = Field(default=None, description="VikingDB Secret Key")
-    host: str = Field(
-        default="api-vikingdb.vikingdb.cn-beijing.volces.com", description="VikingDB API host"
+    host: Optional[str] = Field(
+        default=None,
+        description="VikingDB API host; resolved from 'region' when omitted (e.g. BytePlus uses api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com)",
+    )
+    region: str = Field(
+        default="cn-beijing",
+        description="VikingDB region used for signing and host resolution (BytePlus: ap-southeast-1)",
     )
     model_name: str = Field(default="doubao-seed-rerank", description="Rerank model name")
     model_version: str = Field(default="251028", description="Rerank model version")
@@ -27,6 +34,10 @@ class RerankConfig(BaseModel):
         default=None, description="API key for Cohere, OpenAI-compatible, or Jev providers"
     )
     api_base: Optional[str] = Field(default=None, description="Custom endpoint URL")
+    api_url: Optional[str] = Field(
+        default=None,
+        description="Jev only: complete request URL, used unchanged instead of api_base",
+    )
     model: Optional[str] = Field(
         default=None, description="Model name for OpenAI-compatible, LiteLLM, or Jev providers"
     )
@@ -76,6 +87,13 @@ class RerankConfig(BaseModel):
         ),
     )
 
+    @field_validator("api_url")
+    @classmethod
+    def validate_api_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        return validate_jev_api_url(value)
+
     def _effective_provider(self) -> Optional[str]:
         """Auto-detect provider from config fields when not explicitly set."""
         if self.provider:
@@ -96,6 +114,8 @@ class RerankConfig(BaseModel):
             raise ValueError("Rerank max_input_tokens must be 0 or at least 128")
 
         provider = self._effective_provider()
+        if self.api_url is not None and provider != "jev":
+            raise ValueError('Rerank api_url is only supported with provider="jev"')
         if provider == "jev" and self.mode is not None:
             self.mode = self.mode.strip().lower()
             if self.mode not in ("noul", "choice"):

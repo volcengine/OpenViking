@@ -1,4 +1,5 @@
-import { type RefObject, useCallback, useEffect, useRef } from 'react';
+/* eslint-disable @typescript-eslint/consistent-type-assertions, curly */
+import { type MutableRefObject, useCallback, useEffect, useRef } from 'react';
 import { useAnalytics } from './context.js';
 import { observeExposure } from './observe-exposure.js';
 import type { Params, ShowKey } from './reporter.js';
@@ -43,7 +44,7 @@ export function useExposure<K extends ShowKey>(
 /** Compose an internal DOM owner with the exposure observer without replacing its ref. */
 export function useExposureRef<T extends HTMLElement>(
   key: ShowKey,
-  target: RefObject<T | null>,
+  target: MutableRefObject<T | null>,
 ) {
   const exposure = useExposure(key);
   return useCallback(

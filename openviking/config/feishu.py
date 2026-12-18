@@ -36,7 +36,9 @@ def resolve_feishu_config(
     if account_config is None:
         return cluster_config
 
-    account_defaults = FeishuConfig(domain=cluster_config.domain)
+    account_defaults = FeishuConfig(
+        domain=cluster_config.domain, oauth_base_url=cluster_config.oauth_base_url
+    )
     updates = {
         field: value
         for field in _ACCOUNT_FEISHU_FIELDS

@@ -1,0 +1,16 @@
+{
+  "what": "a deny is the PreToolUse deny envelope, whatever the event",
+  "emit": {
+    "event": "",
+    "output": {
+      "deny": "REASON"
+    }
+  },
+  "expect": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "permissionDecision": "deny",
+      "permissionDecisionReason": "REASON"
+    }
+  }
+}

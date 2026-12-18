@@ -42,6 +42,13 @@ TOOL_OVERRIDES = {
             "and the returned signed instructions. The gateway cannot read local paths."
         ),
     },
+    "session_history": {
+        "notice": ("query", "id"),
+        "description": (
+            " session defaults to this conversation's saved sessions; leave it out unless you "
+            "need another session."
+        ),
+    },
 }
 
 
@@ -87,10 +94,17 @@ def tool_block_reason(body, protocol, upstream, restores_reasoning=True):
 def select_tools(catalog, policy):
     """Freeze the MCP tools the policy leaves enabled, then any native tools, as functions."""
     disabled = set(policy.get("disabled_tools", []))
+    # Legacy profiles could not opt out of mv, which removes the source and can
+    # overwrite a destination. New profiles can restrict rm and mv independently.
+    if "forget" in disabled:
+        disabled.update({"rm", "mv"})
+    elif "rm" in disabled:
+        disabled.add("forget")  # Older MCP servers still expose this name.
     selected = []
     for tool in catalog:
         name = tool["name"]
-        if name in disabled:
+        # Without capture there is no saved session for session_history to default to.
+        if name in disabled or (name == "session_history" and not policy.get("capture", True)):
             continue
         override = TOOL_OVERRIDES.get(name, {})
         schema = copy.deepcopy(tool["inputSchema"])

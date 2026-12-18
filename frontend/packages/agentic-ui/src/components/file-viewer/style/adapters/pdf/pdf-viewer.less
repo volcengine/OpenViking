@@ -1,0 +1,130 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) "../../token.less";
+
+.@{agentic-prefix}-file-viewer-pdf {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--agentic-file-viewer-internal-document-backdrop);
+}
+
+.@{agentic-prefix}-file-viewer-pdf[data-minimap="true"] {
+  gap: 16px;
+}
+
+.@{agentic-prefix}-file-viewer-pdf[data-minimap="true"]
+  .@{agentic-prefix}-file-viewer-pdf__stage {
+  box-sizing: border-box;
+  padding: 20px 20px 24px 0;
+}
+
+.@{agentic-prefix}-file-viewer-pdf__stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.@{agentic-prefix}-file-viewer-pdf__viewport,
+.@{agentic-prefix}-file-viewer-pdf__gesture {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.@{agentic-prefix}-file-viewer-pdf__viewport {
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+}
+
+.@{agentic-prefix}-file-viewer-pdf__viewport[data-page-flow="page"] {
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.@{agentic-prefix}-file-viewer-pdf__single-page {
+  display: flex;
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.@{agentic-prefix}-file-viewer-pdf__single-page-gesture {
+  flex: none;
+  margin: auto;
+  padding: var(--agentic-file-viewer-internal-page-gap);
+  box-sizing: border-box;
+}
+
+.@{agentic-prefix}-file-viewer-pdf__single-page-sheet {
+  position: relative;
+  flex: none;
+}
+
+.@{agentic-prefix}-file-viewer-pdf__single-page-sheet
+  > .@{agentic-prefix}-file-viewer-pdf__page {
+  width: 100%;
+  height: 100%;
+}
+
+.@{agentic-prefix}-file-viewer-pdf__scroller > :first-child {
+  margin-top: 0;
+}
+
+.@{agentic-prefix}-file-viewer-pdf__page {
+  position: relative;
+  overflow: hidden;
+  background: var(--color-bg-1);
+  box-shadow:
+    @agentic-file-viewer-shadow-geometry-2
+      color-mix(in srgb, var(--color-black) 12%, transparent),
+    @agentic-file-viewer-shadow-geometry-3
+      color-mix(in srgb, var(--color-black) 8%, transparent);
+}
+
+.@{agentic-prefix}-file-viewer-pdf__render-layer {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.@{agentic-prefix}-file-viewer-pdf__annotations {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.@{agentic-prefix}-file-viewer-pdf__annotation {
+  position: absolute;
+  display: block;
+  opacity: var(--agentic-file-viewer-annotation-fill-opacity, 0.22);
+  mix-blend-mode: multiply;
+}
+
+@media (max-width: 560px), (pointer: coarse) {
+  .@{agentic-prefix}-file-viewer-pdf__scroller {
+    padding-block: @agentic-file-viewer-pdf__scroller-padding-block;
+  }
+}
+
+.@{agentic-prefix}-file-viewer-pdf[data-document-backdrop="false"] {
+  --agentic-file-viewer-internal-document-backdrop: transparent;
+  --agentic-file-viewer-internal-page-gap: 0px;
+}
+
+.@{agentic-prefix}-file-viewer-pdf[data-document-backdrop="false"]
+  .@{agentic-prefix}-file-viewer-pdf__stage,
+.@{agentic-prefix}-file-viewer-pdf[data-document-backdrop="false"]
+  .@{agentic-prefix}-file-viewer-pdf__scroller {
+  padding: 0;
+}

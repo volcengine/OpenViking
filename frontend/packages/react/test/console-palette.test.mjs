@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mount, ok } from './helpers/console-dom.mjs';
 import { act, click, type } from './helpers/command-console-dom.mjs';
 
-test('slash palette uses the built-in group order and keeps cross-group commands selectable', async () => {
+test('slash palette uses the built-in group order without duplicate commands', async () => {
   const host = await mount(
     async () => assert.fail('Opening the palette does not execute commands'),
     {
@@ -22,7 +22,7 @@ test('slash palette uses the built-in group order and keeps cross-group commands
     );
     assert.equal(
       Array.from(labels, (label) => label.textContent).join(' / '),
-      '核心流程 / 文件系统 / 搜索与上下文 / 文件传输 / 会话 / 配置与状态',
+      '核心流程 / 文件系统 / 搜索与上下文 / 文件传输 / 会话 / 隐私 / 配置与状态',
     );
     const names = (group) =>
       [...group.querySelectorAll('.ov-command-console__suggestion-name')].map(
@@ -48,13 +48,11 @@ test('slash palette uses the built-in group order and keeps cross-group commands
       'cp',
     ]);
     assert.deepEqual(names(groups[2]), [
-      'find',
       'search',
       'grep',
       'glob',
       'abstract',
       'overview',
-      'read',
     ]);
     const options = [...host.container.querySelectorAll('[role="option"]')];
     assert.equal(
@@ -79,10 +77,13 @@ test('slash palette uses the built-in group order and keeps cross-group commands
     await click(commands[0]);
     assert.equal(host.input.value, commands[0].textContent);
     await type(host.input, '/');
-    const searchFind = host.container
-      .querySelectorAll('.ov-command-console__suggestion-group')[2]
-      .querySelector('[role="option"]');
-    await click(searchFind);
+    const current = host.container.querySelectorAll('[role="option"]');
+    const find = [...current].find(
+      (option) =>
+        option.querySelector('.ov-command-console__suggestion-name')
+          ?.textContent === 'find',
+    );
+    await click(find);
     assert.equal(host.input.value, 'ov find ');
     await host.execute('ov help');
     assert.deepEqual(
@@ -97,6 +98,7 @@ test('slash palette uses the built-in group order and keeps cross-group commands
         '搜索与上下文',
         '文件传输',
         '会话',
+        '隐私',
         '配置与状态',
       ],
     );

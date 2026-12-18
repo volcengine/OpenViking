@@ -2,29 +2,26 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Resource endpoints for OpenViking HTTP Server."""
 
-from typing import Any, Dict, Literal, Optional
+from typing import Any, Dict, Optional
 from urllib.parse import unquote
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_content_target_uri, validate_request_viking_uri
 from openviking.server.auth import get_request_context, get_upload_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
-from openviking.server.resource_ingest import (
-    AddResourceRequest,
-    ingest_resource_request,
-    ingest_temp_upload,
-)
+from openviking.server.resource_ingest import AddResourceRequest, ingest_resource_request
 from openviking.server.responses import response_from_result
 from openviking.server.routers.filesystem import CpRequest, MvRequest
 from openviking.server.routers.filesystem import cp as copy_filesystem_entry
 from openviking.server.routers.filesystem import mv as move_filesystem_entry
 from openviking.server.routers.filesystem import rm as remove_filesystem_entry
-from openviking.server.skill_ingest import ingest_temp_upload_skill, install_skills
+from openviking.server.skill_ingest import install_skills
 from openviking.server.telemetry import run_operation
+from openviking.server.temp_upload import TEMP_UPLOAD_OPENAPI, handle_temp_upload
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.telemetry import TelemetryRequest
 from openviking_cli.exceptions import InvalidArgumentError
@@ -85,7 +82,7 @@ async def move_resource(
 async def delete_resource(
     uri: str = Query(..., description="URI below viking://resources/"),
     recursive: bool = Query(False, description="Remove a directory recursively"),
-    wait: bool = Query(True, description="Wait for semantic index cleanup"),
+    wait: bool = Query(True, description="Confirm that the deletion task has completed"),
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """Delete one shared resource without exposing general filesystem deletion."""
@@ -116,6 +113,7 @@ class AddSkillRequest(BaseModel):
     data: Any = None
     temp_file_id: Optional[str] = None
     skills: list[str] = Field(default_factory=list)
+    as_item: StrictBool = False
     list_only: bool = False
     wait: bool = False
     timeout: float | None = Field(
@@ -134,12 +132,9 @@ class AddSkillRequest(BaseModel):
         return self
 
 
-@router.post("/resources/temp_upload")
+@router.post("/resources/temp_upload", openapi_extra=TEMP_UPLOAD_OPENAPI)
 async def temp_upload(
     request: Request,
-    file: UploadFile = File(...),
-    telemetry: bool = Form(False),
-    upload_mode: Optional[Literal["local", "shared"]] = Form(None),
     _ctx: RequestContext = Depends(get_upload_request_context),
 ):
     """Upload a temporary file for add_resource or import_ovpack.
@@ -153,55 +148,7 @@ async def temp_upload(
     the upload as skills instead. The ``?token=`` query param is consumed by the auth
     dependency.
     """
-    signed = getattr(request.state, "signed_upload", None)
-    effective_upload_mode = upload_mode or request.app.state.config.temp_upload.default_mode
-
-    async def _upload() -> dict[str, Any]:
-        store = TempUploadStore.build(request.app.state.config)
-        temp_file_id = await store.save_upload(file, effective_upload_mode, _ctx)
-        if signed is None:
-            return {"temp_file_id": temp_file_id}
-        if signed.kind == "skill":
-            return await ingest_temp_upload_skill(
-                store,
-                temp_file_id,
-                _ctx,
-                target_uri=signed.skill_target_uri,
-                names=signed.skill_names,
-                list_only=signed.list_only,
-                source_type="mcp",
-                request_id=getattr(request.state, "request_id", None),
-            )
-        return await ingest_temp_upload(
-            store,
-            temp_file_id,
-            _ctx,
-            to=signed.to,
-            parent=signed.parent,
-            reason=signed.reason,
-            processing_mode=signed.processing_mode,
-            tags=signed.tags,
-            tag_mode=signed.tag_mode,
-            parse_mode=signed.parse_mode,
-            acl=signed.acl,
-        )
-
-    try:
-        execution = await run_operation(
-            operation="resources.temp_upload",
-            telemetry=telemetry,
-            fn=_upload,
-        )
-    except InvalidArgumentError as exc:
-        if signed is None:
-            raise
-        # save_upload raises InvalidArgumentError for both bad mode and oversize. The signed
-        # route mapped oversize to 413 and the rest to 400 before the routes merged; preserve
-        # that contract for the token path.
-        msg = str(exc)
-        status = 413 if "exceeds size limit" in msg else 400
-        raise HTTPException(status_code=status, detail=msg) from exc
-    return response_from_result(execution.result, telemetry=execution.telemetry)
+    return await handle_temp_upload(request, _ctx)
 
 
 @router.post("/resources")
@@ -212,8 +159,8 @@ async def add_resource(
 ):
     """Add resource to OpenViking.
 
-    Native Watches require an unoccupied resolved target and keep it while paused.
-    Connector Watches may share targets only with other Connector Watches; repeating
+    Native Watches exclusively own their resolved target among native Watches, even
+    while paused. Connector Watches may share targets with any Watch; repeating
     a source and target creates another independent task. Re-importing never updates
     or resumes a Watch: use PATCH /api/v1/watches/{task_id}, or delete it first.
     URI lookups return 409 for multiple accessible Watches; address them by task_id.
@@ -290,6 +237,7 @@ async def add_skill(
                 _ctx,
                 names=request.skills,
                 list_only=request.list_only,
+                as_item=request.as_item,
                 wait=request.wait,
                 target_uri=target_uri,
                 source_metadata=source_metadata,

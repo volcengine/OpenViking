@@ -130,7 +130,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 72px;
+  height: 108px;
   flex-shrink: 0;
   overflow: hidden;
   border-radius: 8px;
@@ -143,6 +143,10 @@
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
+}
+.ov-directory-tour__artwork {
+  width: 324px;
+  height: 108px;
 }
 .ov-directory-tour__illustration .ov-directory-tour__artwork {
   max-width: none;
@@ -171,7 +175,7 @@ html.dark .ov-directory-tour__artwork--dark {
   font-size: 12px;
   line-height: 20px;
 }
-.ov-directory-tour button:where(:not(.ov-button)) {
+.ov-directory-tour button:where(:not(.arco-btn)) {
   cursor: pointer;
   font: inherit;
   font-size: 13px;
@@ -192,10 +196,10 @@ html.dark .ov-directory-tour__artwork--dark {
     var(--ov-ui-directory-tour-text-fallback)
   );
 }
-.ov-directory-tour button:where(:not(.ov-button)):hover {
+.ov-directory-tour button:where(:not(.arco-btn)):hover {
   background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
 }
-.ov-directory-tour button:where(:not(.ov-button)):focus-visible {
+.ov-directory-tour button:where(:not(.arco-btn)):focus-visible {
   outline: 2px solid
     var(
       --ov-ui-directory-tour-primary,
@@ -203,18 +207,18 @@ html.dark .ov-directory-tour__artwork--dark {
     );
   outline-offset: 2px;
 }
-.ov-directory-tour button:where(:not(.ov-button)):disabled {
+.ov-directory-tour button:where(:not(.arco-btn)):disabled {
   cursor: wait;
   opacity: 0.5;
 }
-.ov-directory-tour .ov-button {
+.ov-directory-tour .arco-btn {
   --ov-ui-button-primary: var(
     --ov-ui-directory-tour-primary,
     var(--ov-ui-directory-tour-primary-fallback)
   );
 }
 .ov-directory-tour__card:where(:not(.ov-directory-tour__card--custom))
-  .ov-directory-tour__primary.ov-button {
+  .ov-directory-tour__primary.arco-btn {
   --ov-ui-button-padding: 10px;
   min-width: 60px;
   border: 0;
@@ -247,7 +251,15 @@ html.dark .ov-directory-tour__artwork--dark {
   border-radius: 4px;
   background: var(
     --ov-ui-color-tour-highlight,
-    var(--ov-ui-tour-highlight-default)
+    color-mix(
+      in srgb,
+      var(
+          --ov-ui-directory-tour-primary,
+          var(--ov-ui-directory-tour-primary-fallback)
+        )
+        8%,
+      transparent
+    )
   );
 }
 .ov-directory-tour__card--custom {
@@ -373,4 +385,89 @@ html.dark .ov-directory-tour__artwork--dark {
     --ov-ui-color-tour-illustration,
     var(--ov-ui-tour-illustration-peers-default)
   );
+}
+.ov-team-experience-guide__bubble {
+  --ov-ui-directory-tour-muted: var(--color-text-3);
+  --ov-ui-directory-tour-secondary: var(--color-text-2);
+  --ov-ui-color-primary-light: rgb(var(--primary-1));
+  --ov-ui-color-primary-hover: rgb(var(--primary-5));
+
+  box-sizing: border-box;
+  max-height: calc(100dvh - 16px);
+  padding: 12px;
+  overflow: auto;
+}
+
+.ov-team-experience-guide__bubble [role='alert'] {
+  color: rgb(var(--danger-6));
+}
+
+.ov-team-experience-guide__bubble .ov-directory-tour__actions .arco-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 26px;
+  padding-block: 0;
+  line-height: 20px;
+}
+
+.ov-team-experience-guide__cover {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ov-team-experience-guide__video-cover {
+  position: relative;
+  width: 100%;
+}
+
+.ov-team-experience-guide__play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  border: 0.5px solid
+    var(--ov-ui-color-video-play-border, var(--ov-ui-video-play-border-default));
+  border-radius: 50%;
+  background: var(
+    --ov-ui-color-video-play-background,
+    var(--ov-ui-video-play-background-default)
+  );
+  color: var(
+    --ov-ui-color-lightbox-control-text,
+    var(--ov-ui-lightbox-control-text-default)
+  );
+  pointer-events: none;
+  box-shadow: var(
+    --ov-ui-video-play-shadow,
+    var(--ov-ui-video-play-shadow-default)
+  );
+  transform: translate(-50%, -50%);
+}
+
+.ov-team-experience-guide__video-cover:hover .ov-team-experience-guide__play {
+  background: var(
+    --ov-ui-color-video-play-background-hover,
+    var(--ov-ui-video-play-background-hover-default)
+  );
+}
+
+.ov-team-experience-guide__play svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin-inline-start: 2px;
+}
+
+.ov-team-experience-guide__play svg path {
+  stroke: currentColor;
+  stroke-width: 4px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }

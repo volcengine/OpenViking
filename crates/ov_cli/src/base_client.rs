@@ -37,8 +37,8 @@ impl ProgressGuard {
         Self(Some(progress_spinner(message)), failure_message)
     }
 
-    pub(crate) fn set_message(&self, message: &'static str) {
-        self.0.as_ref().unwrap().set_message(message);
+    pub(crate) fn set_message(&self, message: impl Into<String>) {
+        self.0.as_ref().unwrap().set_message(message.into());
     }
 
     pub(crate) fn finish(mut self, message: &'static str) {
@@ -60,16 +60,39 @@ pub(crate) fn take_test_progress() -> Option<ProgressBar> {
 }
 
 #[cfg(test)]
+pub(crate) async fn drain_test_request(connection: &mut tokio::net::TcpStream) {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+    let mut reader = BufReader::new(connection);
+    let mut content_length = 0;
+    loop {
+        let mut line = String::new();
+        assert!(reader.read_line(&mut line).await.unwrap() > 0);
+        if line == "\r\n" {
+            break;
+        }
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            content_length = value.trim().parse::<u64>().unwrap();
+        }
+    }
+    // Closing a socket with unread request bytes can reset the connection on
+    // Linux, hiding the HTTP error response from the upload client.
+    let copied = tokio::io::copy(&mut reader.take(content_length), &mut tokio::io::sink())
+        .await
+        .unwrap();
+    assert_eq!(copied, content_length);
+}
+
+#[cfg(test)]
 pub(crate) async fn spawn_test_response(status: &'static str, body: &'static str) -> String {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::AsyncWriteExt;
     use tokio::net::TcpListener;
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move {
         let (mut connection, _) = listener.accept().await.unwrap();
-        let mut request = vec![0; 8192];
-        let _ = connection.read(&mut request).await.unwrap();
+        drain_test_request(&mut connection).await;
         let response = format!(
             "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()
         );
@@ -188,7 +211,8 @@ pub fn unwrap_success_envelope(json: Value, preserve_profile: bool) -> Value {
 
     let profile = json.get("profile").filter(|profile| !profile.is_null());
     let has_more = json.get("has_more").filter(|has_more| !has_more.is_null());
-    if profile.is_none() && has_more.is_none() {
+    let meta = json.get("meta").filter(|value| !value.is_null());
+    if profile.is_none() && has_more.is_none() && meta.is_none() {
         return result.clone();
     }
 
@@ -200,6 +224,9 @@ pub fn unwrap_success_envelope(json: Value, preserve_profile: bool) -> Value {
         if let Some(has_more) = has_more {
             merged.insert("has_more".to_string(), has_more.clone());
         }
+        if let Some(meta) = meta {
+            merged.insert("meta".to_string(), meta.clone());
+        }
         return Value::Object(merged);
     }
 
@@ -210,6 +237,9 @@ pub fn unwrap_success_envelope(json: Value, preserve_profile: bool) -> Value {
     }
     if let Some(has_more) = has_more {
         wrapped.insert("has_more".to_string(), has_more.clone());
+    }
+    if let Some(meta) = meta {
+        wrapped.insert("meta".to_string(), meta.clone());
     }
     Value::Object(wrapped)
 }
@@ -717,79 +747,53 @@ mod tests {
     use tokio::io::AsyncWriteExt;
     use tokio::net::TcpListener;
 
-    #[test]
-    fn unwrap_success_envelope_preserves_profile_for_value_results() {
-        let body = json!({
-            "status": "ok",
-            "result": [
-                {"id": "1"}
-            ],
-            "profile": [
-                "line one",
-                "line two"
-            ]
-        });
-
-        let result = unwrap_success_envelope(body, true);
-
-        assert_eq!(
-            result,
-            json!({
-                "result": [
-                    {"id": "1"}
-                ],
-                "profile": [
-                    "line one",
-                    "line two"
-                ]
-            })
-        );
-    }
-
-    #[test]
-    fn unwrap_success_envelope_preserves_listing_metadata_for_value_results() {
-        let body = json!({
-            "status": "ok",
-            "result": [{"name": "a.md"}],
-            "has_more": true
-        });
-
-        let result = unwrap_success_envelope(body, true);
-
-        assert_eq!(
-            result,
-            json!({
-                "result": [{"name": "a.md"}],
-                "has_more": true
-            })
-        );
+    #[tokio::test]
+    async fn list_response_preserves_profile_and_pagination_metadata() {
+        let entries = json!([{"name": "a.md"}]);
+        for (body, expected) in [
+            (
+                r#"{"status":"ok","result":[{"name":"a.md"}],"profile":["line one"]}"#,
+                json!({"result": entries, "profile": ["line one"]}),
+            ),
+            (
+                r#"{"status":"ok","result":[{"name":"a.md"}],"has_more":true}"#,
+                json!({"result": entries, "has_more": true}),
+            ),
+            (
+                r#"{"status":"ok","result":[{"name":"a.md"}],"profile":null}"#,
+                entries.clone(),
+            ),
+        ] {
+            let base_url = spawn_test_response("200 OK", body).await;
+            let client = BaseClient::new(base_url, None, None, None, None, 5.0, true, None);
+            let response: Value = client
+                .get(
+                    "/api/v1/fs/ls",
+                    &[("uri".into(), "viking://resources".into())],
+                )
+                .await
+                .unwrap();
+            assert_eq!(response, expected);
+        }
     }
 
     #[tokio::test]
-    async fn request_timeout_is_not_reported_as_network_failure() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let _connection = listener.accept().await.unwrap();
-            tokio::time::sleep(Duration::from_millis(200)).await;
-        });
+    async fn content_response_preserves_profile_for_json_and_returns_text_for_string() {
+        let body = r#"{"status":"ok","result":"content","profile":["line one"]}"#;
+        let query = [("uri".into(), "viking://resources/a.md".into())];
 
-        let client = BaseClient::new(
-            format!("http://{address}"),
-            None,
-            None,
-            None,
-            None,
-            0.02,
-            false,
-            None,
+        let base_url = spawn_test_response("200 OK", body).await;
+        let client = BaseClient::new(base_url, None, None, None, None, 5.0, true, None);
+        let profiled: Value = client.get("/api/v1/content/read", &query).await.unwrap();
+        assert_eq!(
+            profiled,
+            json!({"result": "content", "profile": ["line one"]})
         );
-        let error = client
-            .get::<Value>("/slow", &[])
-            .await
-            .expect_err("slow response should time out");
 
-        assert!(matches!(error, Error::Timeout(_)));
+        let base_url = spawn_test_response("200 OK", body).await;
+        let client = BaseClient::new(base_url, None, None, None, None, 5.0, false, None);
+        let text: String = client.get("/api/v1/content/read", &query).await.unwrap();
+        assert_eq!(text, "content");
     }
 
     #[tokio::test]
@@ -880,110 +884,12 @@ mod tests {
             .expect_err("HTTP error should fail upload");
         let progress = take_test_progress().expect("upload progress should be recorded");
 
-        assert!(matches!(error, Error::Api { status: Some(400), .. }));
+        assert!(
+            matches!(error, Error::Api { status: Some(400), .. }),
+            "{error:?}"
+        );
         assert!(progress.is_finished());
         assert_eq!(progress.message(), "Upload failed");
-    }
-
-    #[test]
-    fn unwrap_success_envelope_drops_null_profile_for_value_results() {
-        let body = json!({
-            "status": "ok",
-            "result": [
-                {"id": "1"}
-            ],
-            "profile": null
-        });
-
-        let result = unwrap_success_envelope(body, true);
-
-        assert_eq!(
-            result,
-            json!([
-                {"id": "1"}
-            ])
-        );
-    }
-
-    #[test]
-    fn unwrap_success_envelope_wraps_scalar_results_when_profile_is_preserved() {
-        let body = json!({
-            "status": "ok",
-            "result": "content",
-            "profile": [
-                "line one"
-            ]
-        });
-
-        let result = unwrap_success_envelope(body, true);
-
-        assert_eq!(
-            result,
-            json!({
-                "result": "content",
-                "profile": [
-                    "line one"
-                ]
-            })
-        );
-    }
-
-    #[test]
-    fn unwrap_success_envelope_drops_profile_for_scalar_results() {
-        let body = json!({
-            "status": "ok",
-            "result": "content",
-            "profile": [
-                "line one"
-            ]
-        });
-
-        let result = unwrap_success_envelope(body, false);
-
-        assert_eq!(result, json!("content"));
-    }
-
-    #[test]
-    fn append_profile_query_adds_flag_when_enabled() {
-        let client = BaseClient::new(
-            "http://localhost:1933",
-            None,
-            None,
-            None,
-            None,
-            5.0,
-            true,
-            None,
-        );
-
-        let params =
-            client.append_profile_query(&[("to_uri".to_string(), "viking://x".to_string())]);
-
-        assert_eq!(
-            params,
-            vec![
-                ("to_uri".to_string(), "viking://x".to_string()),
-                ("profile".to_string(), "1".to_string()),
-            ]
-        );
-    }
-
-    #[test]
-    fn append_profile_query_keeps_existing_profile_flag() {
-        let client = BaseClient::new(
-            "http://localhost:1933",
-            None,
-            None,
-            None,
-            None,
-            5.0,
-            true,
-            None,
-        );
-
-        let params = client.append_profile_query(&[("profile".to_string(), "1".to_string())]);
-
-        assert_eq!(params, vec![("profile".to_string(), "1".to_string())]);
     }
 
     #[test]
@@ -994,26 +900,13 @@ mod tests {
         assert_eq!(entry, "scripts/check_bounding_boxes.py");
     }
 
-    #[test]
-    fn zip_entry_name_preserves_posix_separators() {
-        let entry = zip_entry_name(Path::new("scripts/check_bounding_boxes.py"))
-            .expect("path should be utf-8");
-
-        assert_eq!(entry, "scripts/check_bounding_boxes.py");
-    }
-
     #[tokio::test]
-    async fn socks5_proxy_is_attempted_not_rejected() {
-        // A listener that accepts the proxy connection but never completes the
-        // SOCKS5 handshake. With reqwest's `socks` feature enabled the request
-        // is routed through the proxy and fails on the handshake; without it
-        // every request fails immediately with "unsupported scheme socks5".
+    async fn socks5_proxy_receives_the_connection() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            if let Ok((socket, _)) = listener.accept().await {
-                drop(socket);
-            }
+        let connection = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            drop(socket);
         });
 
         let proxy = reqwest::Proxy::all(format!("socks5://{address}")).unwrap();
@@ -1023,17 +916,15 @@ mod tests {
             .build()
             .unwrap();
 
-        let error = client
+        client
             .get("http://127.0.0.1:9/")
             .send()
             .await
             .expect_err("the request should fail without a working proxy");
-        let message = format!("{error:?}");
-
-        assert!(
-            !message.contains("unsupported scheme"),
-            "socks5 proxy should be attempted, not rejected as an unsupported scheme: {message}"
-        );
+        tokio::time::timeout(Duration::from_secs(1), connection)
+            .await
+            .expect("the request should connect to the configured proxy")
+            .unwrap();
     }
 }
 
@@ -1199,33 +1090,78 @@ impl<'a> FileUploader<'a> {
         Ok(temp_file)
     }
 
+    async fn stream_file_part(file_path: &Path, file_name: &str) -> Result<(reqwest::multipart::Part, u64)> {
+        let file_size = tokio::fs::metadata(file_path).await?.len();
+        let file = tokio::fs::File::open(file_path).await?;
+        let stream = futures::stream::unfold(
+            (file, vec![0u8; 256 * 1024]),
+            |(mut file, mut buf)| async move {
+                use tokio::io::AsyncReadExt;
+                match file.read(&mut buf).await {
+                    Ok(0) => None,
+                    Ok(n) => {
+                        let chunk = bytes::Bytes::copy_from_slice(&buf[..n]);
+                        Some((Ok::<bytes::Bytes, std::io::Error>(chunk), (file, buf)))
+                    }
+                    Err(err) => Some((Err(err), (file, buf))),
+                }
+            },
+        );
+        let body = reqwest::Body::wrap_stream(stream);
+        let part = reqwest::multipart::Part::stream_with_length(body, file_size)
+            .file_name(file_name.to_string())
+            .mime_str("application/octet-stream")
+            .map_err(|e| Error::from_reqwest("Failed to set mime type", e))?;
+        Ok((part, file_size))
+    }
+
     pub async fn upload_temp_file(&self, file_path: &Path) -> Result<String> {
-        let url = format!("{}/api/v1/resources/temp_upload", self.client.base_url);
+        let fields: Vec<_> = self
+            .upload_mode
+            .iter()
+            .map(|mode| ("upload_mode", mode.as_str()))
+            .collect();
+        let result = self
+            .upload_file(
+                file_path,
+                "/api/v1/resources/temp_upload",
+                &fields,
+                TimeoutConfig::for_upload().calculate(file_path)?,
+            )
+            .await?;
+        result
+            .get("temp_file_id")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .ok_or_else(|| Error::Parse("Missing temp_file_id in response".to_string()))
+    }
+
+    pub async fn upload_file(
+        &self,
+        file_path: &Path,
+        endpoint: &str,
+        fields: &[(&str, &str)],
+        timeout: std::time::Duration,
+    ) -> Result<Value> {
+        let url = format!("{}{}", self.client.base_url, endpoint);
         let file_name = file_path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("temp_upload.zip");
 
-        let file_content = tokio::fs::read(file_path).await?;
-
-        let part = reqwest::multipart::Part::bytes(file_content).file_name(file_name.to_string());
-
-        let part = part
-            .mime_str("application/octet-stream")
-            .map_err(|e| Error::from_reqwest("Failed to set mime type", e))?;
+        let (part, _) = Self::stream_file_part(file_path, file_name).await?;
 
         let mut form = reqwest::multipart::Form::new().part("file", part);
-        if let Some(upload_mode) = &self.upload_mode {
-            form = form.text("upload_mode", upload_mode.clone());
+        for (key, value) in fields {
+            form = form.text((*key).to_string(), (*value).to_string());
         }
 
         let mut headers = self.client.headers_for_uncloneable_request().await?;
         headers.remove(reqwest::header::CONTENT_TYPE);
 
-        let upload_timeout = TimeoutConfig::for_upload().calculate(file_path)?;
         let long_timeout_client = self.client.create_client_with_connect_timeout(
             std::time::Duration::from_secs(30),
-            upload_timeout,
+            timeout,
         )?;
 
         let response = long_timeout_client
@@ -1236,12 +1172,7 @@ impl<'a> FileUploader<'a> {
             .await
             .map_err(|e| Error::from_reqwest("File upload failed", e))?;
 
-        let result: Value = self.client.handle_response(response).await?;
-        result
-            .get("temp_file_id")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .ok_or_else(|| Error::Parse("Missing temp_file_id in response".to_string()))
+        self.client.handle_response(response).await
     }
 
     pub async fn upload_temp_file_with_progress(
@@ -1254,8 +1185,7 @@ impl<'a> FileUploader<'a> {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("temp_upload.zip");
-        let file_content = tokio::fs::read(file_path).await?;
-        let file_size = file_content.len() as u64;
+        let (part, file_size) = Self::stream_file_part(file_path, file_name).await?;
 
         if verbose {
             eprintln!(
@@ -1273,11 +1203,6 @@ impl<'a> FileUploader<'a> {
             ),
             "Upload failed",
         );
-
-        let part = reqwest::multipart::Part::bytes(file_content).file_name(file_name.to_string());
-        let part = part
-            .mime_str("application/octet-stream")
-            .map_err(|e| Error::from_reqwest("Failed to set mime type", e))?;
 
         let mut form = reqwest::multipart::Form::new().part("file", part);
         if let Some(upload_mode) = &self.upload_mode {

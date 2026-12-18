@@ -17,9 +17,10 @@ interface CommandState {
   failure?: { reason: unknown; label: string };
 }
 const CommandContext = createContext<{
+  scope: string;
   pending: boolean;
   failure?: CommandState['failure'];
-  execute: (action: FilePreviewAction, disabled: boolean) => Promise<void>;
+  execute: (action: FilePreviewAction, disabled: boolean) => Promise<boolean>;
 } | null>(null);
 
 /** Own execution for the preview lifetime, outside tab bodies and toolbar slots. */
@@ -47,7 +48,7 @@ export function FilePreviewCommandProvider({
   const running = useRef(new Set<string>());
   const [states, setStates] = useState(() => new Map<string, CommandState>());
   const execute = async (action: FilePreviewAction, disabled: boolean) => {
-    if (running.current.has(scope) || disabled || action.disabled) return;
+    if (running.current.has(scope) || disabled || action.disabled) return false;
     running.current.add(scope);
     setStates((current) =>
       new Map(current).set(scope, { pending: action.key }),
@@ -56,15 +57,20 @@ export function FilePreviewCommandProvider({
     if (target === 'copyContent')
       analytics.current?.emit('file_preview_copy_content_click', () => ({}));
     let failure: CommandState['failure'];
+    let succeeded = false;
     try {
       await action.onClick();
+      succeeded = true;
       if (target === 'copyContent')
         analytics.current?.emit(
           'file_preview_copy_content_success',
           () => ({}),
         );
     } catch (reason) {
-      if (!(reason instanceof Error && reason.name === 'AbortError'))
+      if (
+        !action.copyFeedback &&
+        !(reason instanceof Error && reason.name === 'AbortError')
+      )
         failure = { reason, label: action.label };
       if (target === 'copyContent')
         analytics.current?.emit('file_preview_copy_content_fail', () => ({}));
@@ -77,12 +83,14 @@ export function FilePreviewCommandProvider({
         return next;
       });
     }
+    return succeeded;
   };
   const state = states.get(scope);
   return (
     <LocaleProvider locale={locale}>
       <CommandContext.Provider
         value={{
+          scope,
           pending: state?.pending !== undefined,
           failure: state?.failure,
           execute,

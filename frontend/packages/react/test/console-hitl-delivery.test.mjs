@@ -1,14 +1,42 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act } from 'react';
+import { beforeEach } from 'node:test';
 import {
+  act,
+  assert,
   card,
-  mountHitl,
+  click,
+  deferred,
   input,
-  submit,
+  initHitlI18n,
+  mountHitl,
   settle,
-} from './helpers/console-hitl.mjs';
-import { deferred } from './helpers/module-dom.mjs';
+  submit,
+  test,
+} from './console-hitl-delivery-fixture.mjs';
+
+beforeEach(() => initHitlI18n('zh'));
+
+test('local clarification steps preserve the message history until transport changes it', async () => {
+  const view = await mountHitl([
+    card('compile_name', 'Name'),
+    card('compile_schedule', 'Schedule', {
+      initial_value: { frequency: 'disabled' },
+    }),
+  ]);
+  try {
+    await view.start();
+    const history = view.props.messages;
+    await input(view.container.querySelector('[name=answer]'), 'Draft');
+    await submit(view);
+    assert.equal(view.props.messages, history);
+    await view.rerender();
+    assert.equal(view.props.messages, history);
+    await submit(view);
+    assert.notEqual(view.props.messages, history);
+    assert.ok(view.props.messages.some((message) => message.answerSummary));
+  } finally {
+    await view.unmount();
+  }
+});
 
 test('HITL closes when the bot resumes and stays closed if that reply later fails', async () => {
   const start = deferred();
@@ -67,5 +95,82 @@ test('cancel closes the group without sending; disabled and host-owned conversat
     } finally {
       await view.unmount();
     }
+  }
+});
+
+test('the close icon cancels the card and no footer cancel button is rendered', async () => {
+  const view = await mountHitl([card('compile_name', 'Name')]);
+  try {
+    await view.start();
+    const footer = view.container.querySelector(
+      '.ov-viking-bot__interaction-footer',
+    );
+    // A single card is the last step, so the footer holds only the submit button.
+    assert.deepEqual(
+      [...footer.querySelectorAll('button')].map((node) => node.textContent),
+      ['提交'],
+    );
+    const close = view.container.querySelector(
+      '.ov-viking-bot__interaction-close',
+    );
+    assert.equal(close.getAttribute('aria-label'), '取消');
+    await click(close);
+    assert.equal(view.props.interaction, undefined);
+    assert.equal(view.container.querySelector('form'), null);
+    assert.equal(view.requests.length, 1);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('previous returns to the last answered card and keeps its answer editable', async () => {
+  const view = await mountHitl([
+    card('compile_name', 'Name'),
+    card('compile_target', 'Target', {
+      suggested_value: 'viking://resources/notes_wiki',
+    }),
+  ]);
+  try {
+    await view.start();
+    assert.equal(
+      view.container.querySelector('.ov-viking-bot__interaction-footer')
+        .textContent,
+      '下一步',
+    );
+    await input(view.container.querySelector('[name=answer]'), 'notes');
+    await submit(view);
+    assert.equal(view.requests.length, 1);
+    assert.match(
+      view.container.querySelector('.ov-viking-bot__interaction-progress')
+        .textContent,
+      /2\s*\/\s*2/,
+    );
+    const previous = [...view.container.querySelectorAll('button')].find(
+      (node) => node.textContent === '上一步',
+    );
+    await click(previous);
+    assert.equal(view.container.querySelector('[name=answer]').value, 'notes');
+    assert.match(
+      view.container.querySelector('.ov-viking-bot__interaction-progress')
+        .textContent,
+      /1\s*\/\s*2/,
+    );
+    assert.equal(view.requests.length, 1);
+    // Advancing again only returns to the second card; nothing is sent until it is answered.
+    await submit(view);
+    assert.match(
+      view.container.querySelector('.ov-viking-bot__interaction-progress')
+        .textContent,
+      /2\s*\/\s*2/,
+    );
+    assert.equal(view.requests.length, 1);
+    await submit(view);
+    assert.equal(view.requests.length, 2);
+    assert.deepEqual(
+      JSON.parse(view.requests[1].text).answers.map(({ value }) => value),
+      ['notes', 'viking://resources/notes_wiki'],
+    );
+  } finally {
+    await view.unmount();
   }
 });

@@ -1,4 +1,5 @@
-import { Button } from '#demo-controls';
+import { Button } from '@arco-design/web-react';
+
 import {
   ExperienceBoardIcon,
   WikiBoardIcon,

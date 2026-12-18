@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterator
+from threading import Lock
 from typing import Any, BinaryIO, Dict, List, Union
 
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.errors import InvalidPathLockRequestError
 
 from .leader import LeaderCandidate, leader_candidate
@@ -92,6 +93,8 @@ class AsyncAGFSClient:
 
     def __init__(self, client: AGFSSyncClientProtocol):
         self._client = client
+        self._cache_runtimes: dict[str, CacheRuntimeHandleProtocol] = {}
+        self._cache_runtime_lock = Lock()
 
     def cache_runtime(self, instance: str = "default") -> CacheRuntimeHandleProtocol:
         """Return the configured cache Runtime selected by instance.
@@ -100,7 +103,12 @@ class AsyncAGFSClient:
         ``instance`` uses ``default``; an unknown configured name raises
         ``ValueError``.
         """
-        return self._client.cache_runtime(instance)
+        with self._cache_runtime_lock:
+            runtime = self._cache_runtimes.get(instance)
+            if runtime is None:
+                runtime = self._client.cache_runtime(instance)
+                self._cache_runtimes[instance] = runtime
+            return runtime
 
     def leader_candidate(
         self,
@@ -264,13 +272,27 @@ class AsyncAGFSClient:
         )
 
     async def stat(
-        self, path: str, *, fs_ctx: Dict[str, str] | None = None, bypass_cache: bool = False
+        self,
+        path: str,
+        *,
+        fs_ctx: Dict[str, str] | None = None,
+        bypass_cache: bool = False,
+        refresh: bool = False,
     ) -> Dict[str, Any]:
+        """Stat a path; refresh also bypasses application metadata caches.
+
+        For regular LocalFS files, refresh uses read-only open + fstat and requires
+        read permission. It adds open/close overhead and depends on NFS/EFS mount
+        semantics; it does not guarantee an atomic metadata/content snapshot.
+        Other path types follow platform open semantics. S3 uses uncached metadata.
+        """
         ctx = dict(_fs_ctx_or_default(path, fs_ctx))
-        if bypass_cache:
+        if bypass_cache or refresh:
             # Force plugin-local metadata caches (e.g. S3FS stat cache) to serve
             # fresh backend state so pollers observe writer-side changes.
             ctx["bypass_cache"] = "true"
+        if refresh:
+            ctx["refresh"] = "true"
         return await self.run("stat", path, ctx=ctx)
 
     async def mv(
@@ -321,6 +343,22 @@ class AsyncAGFSClient:
                 stream=True,
                 fs_ctx=_fs_ctx_with_auto_pathlock(src_path, fs_ctx, auto_pathlock),
                 allow_same_mount_fast_path=allow_same_mount_fast_path,
+            )
+        )
+
+    async def _copy_file(self, src_path: str, dst_path: str, *, fs_ctx: Dict[str, str]) -> None:
+        """Copy a prevalidated file under a lease after its parent is prepared."""
+        from .helpers import _copy_file
+
+        await run_to_completion(
+            lambda: asyncio.to_thread(
+                _copy_file,
+                self._client,
+                src_path,
+                dst_path,
+                stream=True,
+                fs_ctx=_fs_ctx_with_auto_pathlock(src_path, fs_ctx, True),
+                parent_prepared=True,
             )
         )
 
@@ -611,6 +649,19 @@ class AsyncAGFSClient:
             owned_lease_ref,
         )
 
+    async def pathlock_abandon(
+        self,
+        handoff_ref: Dict[str, Any],
+        *,
+        fs_ctx: Dict[str, str] | None = None,
+    ) -> None:
+        """Abandon local handoff_ref in fs_ctx; return None after native cleanup."""
+        await self.run(
+            "pathlock_abandon",
+            _fs_ctx_or_default("/", fs_ctx),
+            handoff_ref,
+        )
+
     async def pathlock_adopt(
         self,
         handoff_ref: Dict[str, Any],
@@ -656,4 +707,5 @@ class AsyncAGFSClient:
         return await self.run(
             "pathlock_observe",
             _fs_ctx_or_default("/", fs_ctx),
+            **({"account_scope": True} if fs_ctx is not None else {}),
         )

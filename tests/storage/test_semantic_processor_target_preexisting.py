@@ -91,8 +91,7 @@ class _FakeTreeExecutor:
 async def test_vectorize_directory_returns_enqueued_levels(monkeypatch):
     vectorize = AsyncMock(return_value={0, 1})
     monkeypatch.setattr("openviking.utils.embedding_utils.vectorize_directory_meta", vectorize)
-    processor = object.__new__(SemanticProcessor)
-    processor._default_ctx = object()
+    processor = SemanticProcessor()
 
     result = await processor._vectorize_directory(
         "viking://resources/root",
@@ -208,54 +207,27 @@ async def test_memory_reindex_uses_semantic_executor(monkeypatch, recursive):
     _FakeTreeExecutor.calls = []
     _FakeTreeExecutor.runs = []
     processor = _processor()
-    processor._process_memory_directory = AsyncMock()
     msg = SemanticMsg(
         uri="viking://user/alice/memories/preferences",
         context_type="memory",
         recursive=recursive,
         generation_trigger="reindex",
-        use_hierarchical_aggregation=True,
     )
 
     await processor.on_dequeue(msg.to_dict())
 
-    processor._process_memory_directory.assert_not_awaited()
     assert _FakeTreeExecutor.calls[0]["context_type"] == "memory"
     assert _FakeTreeExecutor.calls[0]["recursive"] is recursive
     assert _FakeTreeExecutor.runs == [msg.uri]
 
 
 @pytest.mark.asyncio
-async def test_memory_trigger_does_not_select_hierarchical_aggregation(monkeypatch):
-    monkeypatch.setattr(
-        "openviking.storage.queuefs.semantic_processor.get_viking_fs",
-        lambda: _FakeVikingFS(),
-    )
-    monkeypatch.setattr(
-        "openviking.storage.queuefs.semantic_processor.SemanticLockScope.resolve",
-        AsyncMock(return_value=SimpleNamespace(lock=None, close=AsyncMock())),
-    )
-
-    processor = _processor()
-    processor._process_memory_directory = AsyncMock()
-    msg = SemanticMsg(
-        uri="viking://user/alice/memories/preferences",
-        context_type="memory",
-        generation_trigger="reindex",
-    )
-
-    await processor.on_dequeue(msg.to_dict())
-
-    processor._process_memory_directory.assert_awaited_once()
-
-
-@pytest.mark.asyncio
 async def test_content_copy_does_not_enqueue_ancestor_refresh(monkeypatch):
     processor = _processor()
-    plan_refresh = AsyncMock()
+    enqueue_refresh = AsyncMock()
     monkeypatch.setattr(
-        "openviking.storage.queuefs.semantic_processor.plan_abstract_overview_refresh",
-        plan_refresh,
+        "openviking.storage.queuefs.semantic_processor.enqueue_directory_refresh",
+        enqueue_refresh,
     )
     msg = SemanticMsg(
         uri="viking://resources/archive",
@@ -269,7 +241,7 @@ async def test_content_copy_does_not_enqueue_ancestor_refresh(monkeypatch):
         l0_body_changed=True,
     )
 
-    plan_refresh.assert_not_awaited()
+    enqueue_refresh.assert_not_awaited()
 
 
 @pytest.mark.asyncio

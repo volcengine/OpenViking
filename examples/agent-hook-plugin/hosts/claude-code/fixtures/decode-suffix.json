@@ -1,0 +1,51 @@
+{
+  "what": "suffix final answer already captured despite narration",
+  "decode": {
+    "transcript": "final-answer-suffix.jsonl",
+    "payload": {
+      "hook_event_name": "Stop",
+      "last_assistant_message": "The server listens on 1933."
+    }
+  },
+  "cursor": {
+    "capturedTurnCount": 4
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Which port is configured?"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "I checked the configuration."
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "The server listens"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "on 1933."
+        }
+      ]
+    }
+  ]
+}
