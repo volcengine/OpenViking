@@ -269,13 +269,20 @@ describe('TaskManager', () => {
   });
 
   it('task_check hands a running worker what was routed since, once', async (t) => {
-    const { tasks, executor } = setup(t);
+    const { tasks, executor, db, activities } = setup(t);
     tasks.create({ rows: [row()], title: 'X', runtime: 'pi' });
     tasks.route('t1', [row({ content: 'background' })], 'context');
-    tasks.route('t1', [row({ content: 'one more thing' })], 'owner');
+    const addition = row({ content: 'one more thing' });
+    tasks.route('t1', [addition], 'owner');
+    const readAt = () => db.prepare('SELECT seen_at_ms FROM task_inputs WHERE seq=?').get(addition.seq).seen_at_ms;
+    assert.equal(readAt(), null);
     assert.deepEqual(tasks.check('t1').map((input) => [input.role, /background|one more thing/.exec(input.text)[0]]),
       [['context', 'background'], ['owner', 'one more thing']]);
     assert.deepEqual(tasks.check('t1'), []);
+    tasks.report('t1', { state: 'progress', summary: 'Working on the addition' });
+    assert.ok(Number.isSafeInteger(readAt()));
+    assert.equal(tasks.get('t1').status, 'running');
+    assert.deepEqual(activities.filter(a => a.kind === 'task.turn_started').map(a => a.metadata.round), [1]);
     tasks.report('t1', { state: 'done', draft: 'ok' });
     executor.turns[0].finish({ text: '' });
     await settle();
@@ -297,6 +304,7 @@ describe('TaskManager', () => {
     assert.equal(tasks.get('t1').ended_at_ms, null);
     assert.deepEqual(activities.filter((entry) => entry.kind === 'task.reopened').map((entry) => entry.metadata),
       [{ task: 't1', round: 2, from: 'done', workdir: 'kept', session: 'kept' }]);
+    assert.deepEqual(activities.filter(entry => entry.kind === 'task.turn_started').map(entry => entry.metadata.round), [1, 2]);
     const brief = executor.turns[1].prompt;
     assert.match(brief, /^\[task t1\] Round 2: a new request on this task, from Bob\. Your result for the previous round went to the requester; this is more work on the same task\.\n/);
     assert.match(brief, /\[chat=oc_a message_id=om_\d+ event=e\d+\] @TestBot @Alice 函数改名叫 toSlug\n[\s\S]*Request context: source=lark chat_type=group[\s\S]*Before you start, check the state of your directory/);

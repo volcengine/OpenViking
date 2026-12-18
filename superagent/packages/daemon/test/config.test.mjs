@@ -222,12 +222,21 @@ describe('configuration safety', { concurrency: false }, () => {
   });
   it('lets a task choose its own worker only on an instance that turns it on', () => {
     setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', undefined);
-    assert.equal(getConfig().taskWorkerChoice, false);
+    assert.equal(getConfig().taskWorkerChoice, true);
     setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', 'true');
     assert.equal(getConfig().taskWorkerChoice, true);
     setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', 'false');
     assert.equal(getConfig().taskWorkerChoice, false);
     setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', undefined);
+  });
+  it('decides onboarding automatically unless the deployment turns it on or off', () => {
+    setEnv('OV_SUPERAGENT_ONBOARDING', undefined);
+    assert.equal(getConfig().onboarding, 'auto');
+    setEnv('OV_SUPERAGENT_ONBOARDING', 'off');
+    assert.equal(getConfig().onboarding, 'off');
+    setEnv('OV_SUPERAGENT_ONBOARDING', 'always');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_ONBOARDING must be one of: auto, on, off/);
+    setEnv('OV_SUPERAGENT_ONBOARDING', undefined);
   });
   it('takes the worker slots from the instance, the built-in counts by default', () => {
     setEnv('OV_SUPERAGENT_WORKER_SLOTS', undefined);

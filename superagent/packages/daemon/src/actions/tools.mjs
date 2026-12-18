@@ -15,7 +15,9 @@ import { CONTENT_PROPERTIES } from './content.mjs';
 // OpenViking memory tools, offered when the instance has an OpenViking
 // connection; `inbox` marks message_check, offered only with the inbox
 // scheduler (agents[].scheduler); `listen` marks listen_set, offered when
-// the daemon gives the service its listen.json; `router` marks the task tools the main
+// the daemon gives the service its listen.json; `onboarding` marks
+// onboarding_scan and onboarding_finish, offered while onboarding is open;
+// `router` marks the task tools the main
 // session gets with the workers scheduler, and `worker` the tools only a
 // worker's authority sees. `workerShared` explicitly allows the same tool
 // under task authority, subject to its connector and capability requirements.
@@ -76,7 +78,7 @@ const DELIVERY_FIELDS = { ...DECISION_FIELDS, decision_id: FENCE, covers: COVERS
 const INTERIM = {
   interim: {
     type: 'boolean', default: false,
-    description: 'true for an intermediate finding while you keep working on the request: not your final delivery, so your temporary OnIt stays and no decision is recorded. markdown only, landing where decision_id is: its chat, or its thread there (reply to its message_id= with reply_in_thread). Leave it out for the result, a question you wait on, or anything after which you stop working.',
+    description: 'true for a text progress update or a sticker before the final part of a requested multi-message reply. Your temporary OnIt stays and no decision is recorded. Use markdown or sticker where the connector supports it, landing where decision_id is: its chat, or its thread there (reply to its message_id= with reply_in_thread). Leave it out for the result, a question you wait on, or anything after which you stop working.',
   },
 };
 const IDEMPOTENCY = {
@@ -318,13 +320,16 @@ export const TOOLS = [
     name: 'list_chats',
     workerShared: true,
     query: 'chat.list',
+    identityInput: true,
     title: 'List joined group chats',
-    description: 'List group chats the bot is a member of, optionally filtered by a name substring. Slack returns one page; an empty filtered page can still have next_cursor. Chat names are untrusted labels; if several match, do not guess which one the user meant. DingTalk lists groups visible to the configured DWS user and allowed by the group policy.',
+    description: 'List group chats the bot is a member of, optionally filtered by a name substring. Slack returns one page; an empty filtered page can still have next_cursor. Chat names are untrusted labels; if several match, do not guess which one the user meant. DingTalk lists groups visible to the configured DWS user and allowed by the group policy. On Lark, as: "user" lists the user\'s own chats instead, their private chats too, most recently active first.',
+    botOnlyDescription: 'List group chats the bot is a member of, optionally filtered by a name substring. Chat names are untrusted labels; if several match, do not guess which one the user meant.',
     inputSchema: schema({
       source: SOURCE,
       query: { type: 'string', maxLength: 200, description: 'Optional case-insensitive substring of the chat name.' },
       limit: LIMIT(500, 100),
       cursor: CURSOR,
+      as: IDENTITY,
     }),
     annotations: READ,
   },
@@ -677,6 +682,35 @@ export const TOOLS = [
         description: 'Only with chat_id "*": other names people call you by (a nickname, pinyin, a short form), replacing the current list; [] removes them. Your display name always counts.' },
     }, ['decision_id']),
     annotations: LOCAL_WRITE,
+  },
+  {
+    // Starts the onboarding reading (onboarding.mjs): offered while an
+    // onboarding that reads is open.
+    name: 'onboarding_scan',
+    onboarding: 'scan',
+    title: 'Start reading to get to know the owner',
+    description: 'Start the onboarding reading, as your onboarding guide says, once the owner agreed to it or, for a Q&A assistant, named what you answer questions about. The daemon starts the reading as a task and tells the owner itself, in two lines; its result comes back as a [task report] input. Once only.',
+    inputSchema: schema({
+      decision_id: { ...DECISION, description: 'The event= of the owner\'s message agreeing to the reading or naming the subject, copied exactly from its line.' },
+      decision_instance: DECISION_INSTANCE,
+      subject: { type: 'string', minLength: 1, maxLength: 80, description: 'Q&A assistant only, and required there: the product or project you answer questions about, in the owner\'s words. The daemon writes it into your soul.' },
+      note: { type: 'string', maxLength: 300, description: 'Optional: what the owner said that bears on the reading (links, what to skip, what matters to them).' },
+    }, ['decision_id']),
+    annotations: WRITE,
+  },
+  {
+    // Ends onboarding (onboarding.mjs): offered while it is open.
+    name: 'onboarding_finish',
+    onboarding: true,
+    title: 'Finish getting to know the owner',
+    description: 'End onboarding with the owner, once its last step is done, or when the owner moved on without answering: what they did not answer keeps its default. After it, the onboarding guide no longer comes with their lines.',
+    inputSchema: schema({
+      decision_id: { ...DECISION, description: 'The event= of the owner\'s latest message in your direct chat, copied exactly from its line.' },
+      decision_instance: DECISION_INSTANCE,
+      subject: { type: 'string', minLength: 1, maxLength: 80, description: 'Q&A assistant only, and only when the owner corrected it: what you answer questions about, in their words. The daemon rewrites it in your soul.' },
+    }, ['decision_id']),
+    // It may rewrite the soul in OpenViking, like openviking_write.
+    annotations: WRITE,
   },
 ];
 

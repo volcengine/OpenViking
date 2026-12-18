@@ -157,6 +157,8 @@ export class SessionRuntime {
       onTurnFailed: options.onTurnFailed,
       onTurnAbandoned: options.onTurnAbandoned,
       onAvailable: options.onAvailable,
+      onAgentSession: options.onAgentSession,
+      onAgentUsage: options.onAgentUsage,
     };
     this.processOptions = {
       spawn: options.spawn,
@@ -580,6 +582,9 @@ export class SessionRuntime {
     // CLI runs by itself. The effort is what the CLI said it runs once the gate
     // applied it.
     this.telemetry.turnStarted(prompt, this.model || this.resolvedModel, this.sessionEffort);
+    if (this.callbacks.onAgentSession && this.ledger.published) {
+      this._notify('onAgentSession', { runtime: this.runtime, sessionId: this.ledger.sessionId });
+    }
     // A handle outlives its turn in the driver; a call on a dead one is ignored.
     this.driver.prompt(prompt.body, {
       acknowledged: () => { if (this.turn === turn) this._acknowledged(turn); },
@@ -884,6 +889,7 @@ export class SessionRuntime {
       note: inTurn((text) => this.telemetry.note(text)),
       // (text): one finished block of the model's reasoning; '' when the CLI
       // only says that there was one.
+      contextCompacted: inTurn(() => this.telemetry.contextCompacted()),
       thinking: inTurn((text) => this.telemetry.thinking(text)),
       // ({ id, name, title, label, server, input }): once, when the call has
       // its input.
@@ -891,9 +897,13 @@ export class SessionRuntime {
       // ({ id, failed, output, exitCode }): `output` is the error of a failed call.
       toolEnded: inTurn((tool) => this.telemetry.toolEnded(tool)),
       // ({ inputTokens, cachedInputTokens, outputTokens, reasoningTokens,
-      // contextWindow, costUsd }): the turn's counts so far; the driver does
-      // any summing.
+      // contextWindow, costUsd, inputScope }): the driver does any summing.
+      // Declare 'lastCall' or 'turn' only for paired totals that include
+      // cached reads in inputTokens and count those reads in cachedInputTokens.
       usage: inTurn((counts) => this.telemetry.usage(counts)),
+      // A process can report partial usage as it detaches after a failed turn.
+      agentUsage: this.callbacks.onAgentUsage
+        ? (usage) => this._notify('onAgentUsage', { runtime: this.runtime, usage }) : null,
       // (method): the driver declined a request for a person's decision.
       interactionDeclined: (method) => this.telemetry.interactionDeclined(method),
       // ({ model, effort, models }): the CLI changed what it runs, by itself;

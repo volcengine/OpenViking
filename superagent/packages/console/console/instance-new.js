@@ -691,6 +691,8 @@ export function createInstanceNewPage({
     const catalogForCreate = {
       channels: preflight.channels ?? [],
       privacyConsent: preflight.privacyConsent,
+      // What the consent starts with depends on the role chosen in step 2.
+      role: draft.role,
       slack: preflight.slack,
       mailboxes: [],
       onebot: { savedUrl: '' },

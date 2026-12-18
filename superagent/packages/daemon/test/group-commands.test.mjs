@@ -61,8 +61,8 @@ it('shows capacity and the effective worker fallback only to the direct-chat own
   const lines = elements.filter(({ tag }) => tag === 'markdown').flatMap(({ content }) => content.split('\n'));
   assert.ok(lines.includes("<font color='grey'>新任务 Runtime</font>　traex"));
   assert.ok(lines.includes("<font color='grey'>模型</font>　备用模型"));
-  // agents[].taskWorkerChoice: off unless the instance turns it on.
-  assert.ok(lines.includes("<font color='grey'>按任务指定模型</font>　关（ovsa setup 的其他设置里可开）"));
+  // agents[].taskWorkerChoice: on unless config.json turns it off (setup does not ask it).
+  assert.ok(lines.includes("<font color='grey'>按任务指定模型</font>　关（config.json 里该实例的 taskWorkerChoice 为 false）"));
   assert.ok(lines.some((line) => /排队 \*\*1\*\*/.test(line)));
   assert.ok(lines.some((line) => /^<font color='orange'>首选 Runtime 暂停接单/.test(line)), 'why the header is orange');
   settings.config = { taskWorkerChoice: true };

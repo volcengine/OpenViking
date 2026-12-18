@@ -214,6 +214,8 @@ export function createPiDriver({ config, logger, host, timeouts, probe, isolatio
   function onTurnEvent(turn, type, message) {
     if (type === 'agent_start') {
       host.modelWorking(true);
+    } else if (type === 'compaction_end') {
+      if (message.result && !message.aborted && !message.errorMessage) host.contextCompacted();
     } else if (type === 'message_update') {
       const event = message.assistantMessageEvent ?? {};
       if (['thinking_start', 'thinking_delta', 'text_start', 'text_delta'].includes(event.type)) host.modelWorking(true);
@@ -245,6 +247,7 @@ export function createPiDriver({ config, logger, host, timeouts, probe, isolatio
   function messageEnded(turn, { usage, stopReason, errorMessage }) {
     if (usage && Number.isFinite(usage.input)) {
       host.usage({
+        inputScope: 'lastCall',
         inputTokens: usage.input + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0),
         cachedInputTokens: usage.cacheRead,
         outputTokens: usage.output,

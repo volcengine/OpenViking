@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { addInputUsage } from '../usage.mjs';
 import { agentToolServer } from '../../actions/api.mjs';
 import { BoundedLineReader } from '../../line-reader.mjs';
 import { safeError as safe } from '../../logger.mjs';
@@ -170,16 +171,11 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
   function turnUsage(turn, message) {
     const usage = message?.usage;
     if (!usage || typeof usage !== 'object') return;
-    const input = Number.isFinite(usage.input_tokens) ? usage.input_tokens : 0;
-    const cacheRead = Number.isFinite(usage.cache_read_input_tokens) ? usage.cache_read_input_tokens : 0;
-    const cacheWrite = Number.isFinite(usage.cache_creation_input_tokens) ? usage.cache_creation_input_tokens : 0;
-    const output = Number.isFinite(usage.output_tokens) ? usage.output_tokens : 0;
-    turn.usage.inputTokens += input + cacheRead + cacheWrite;
-    turn.usage.cachedInputTokens += cacheRead;
-    turn.usage.outputTokens += output;
+    addInputUsage(turn.usage, usage.input_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens);
+    if (Number.isFinite(usage.output_tokens)) turn.usage.outputTokens += usage.output_tokens;
     // The CN gateway bills `auto` in credits and leaves the token counts at zero;
     // whatever it does report goes up as it stands.
-    host.usage({ ...turn.usage, ...(Number.isFinite(message.total_cost_usd) ? { costUsd: message.total_cost_usd } : {}) });
+    host.usage({ inputScope: 'turn', ...turn.usage, ...(Number.isFinite(message.total_cost_usd) ? { costUsd: message.total_cost_usd } : {}) });
   }
 
   // One `user` frame. Its uuid is what the worker's lifecycle frames name, so
@@ -570,7 +566,7 @@ export function createQoderDriver({ config, logger, host, timeouts, probe }) {
         running: true,
         // Whether the daemon has said what it did with any message of this turn.
         lifecycle: false,
-        usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
+        usage: { outputTokens: 0 },
         cancels: [],
         queued: new Map(),
       };

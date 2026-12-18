@@ -168,7 +168,8 @@ describe('WorkerSettings', () => {
     settings.clearUnavailable('claude');
     settings.clearUnavailable('codex');
     assert.equal(settings.forNewWork('opencode'), 'codex');
-    // agents[].taskWorkerChoice, off unless set.
+    // agents[].taskWorkerChoice as the config has it: the daemon's config
+    // carries it on unless the manifest turns it off (config.mjs).
     assert.equal(settings.taskChoice(), false);
     assert.equal(settingsWith({ config: { taskWorkerChoice: true } }).settings.taskChoice(), true);
   });

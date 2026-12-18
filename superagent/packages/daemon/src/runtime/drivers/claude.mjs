@@ -4,8 +4,10 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { addInputUsage } from '../usage.mjs';
 import { agentToolEnv, agentToolServer } from '../../actions/api.mjs';
 import { CLAUDE_PREFLIGHT_FLAGS, parseClaudeModels, sanitizeClaudeEnv } from '../../claude-runtime.mjs';
+import { createClaudeUsageRecorder } from '../../claude-usage.mjs';
 import { BoundedLineReader, lineTypeFromPrefix, stringFieldFromPrefix } from '../../line-reader.mjs';
 import { safeError as safe } from '../../logger.mjs';
 import { claudeIsolationSettings, isOpenViking } from '../../ov-isolation.mjs';
@@ -199,10 +201,9 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
     if (Number.isFinite(usage.input_tokens)) {
       // Each run counts its own model calls; a steered message the CLI ran as
       // a run of its own adds to the turn's.
-      turn.usage.inputTokens += usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0);
-      turn.usage.cachedInputTokens += usage.cache_read_input_tokens ?? 0;
+      addInputUsage(turn.usage, usage.input_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens);
       turn.usage.outputTokens += usage.output_tokens ?? 0;
-      host.usage({ ...turn.usage, costUsd: message.total_cost_usd });
+      host.usage({ inputScope: 'turn', ...turn.usage, costUsd: message.total_cost_usd });
     }
     if (!turn.lifecycle) {
       // This CLI does not say which messages a run read: by its result it is
@@ -247,6 +248,7 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
     try { message = JSON.parse(line); } catch { return; }
     if (!message || typeof message !== 'object') return;
     const { type } = message;
+    link.usage?.line(message);
     if (type === 'control_response') {
       controlAnswered(message);
     } else if (type === 'control_request' && message.request_id != null) {
@@ -398,6 +400,7 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
         controls: new Map(),
         catalogue: null,
         turn: null,
+        usage: host.agentUsage ? createClaudeUsageRecorder(host.agentUsage) : null,
       };
       // Rejects when the process ends its session before any prompt.
       attached.loaded = new Promise((_, reject) => { attached.unloadable = reject; });
@@ -421,8 +424,9 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
     },
 
     detach(error) {
-      const { controls, turn } = link;
+      const { controls, turn, usage } = link;
       link = null;
+      usage?.close();
       for (const pending of [...controls.values()]) pending.reject(error);
       for (const { reject } of turn?.cancels ?? []) reject(error);
     },
@@ -467,7 +471,7 @@ export function createClaudeDriver({ config, logger, host, timeouts, probe }) {
         interrupted: false,
         error: null,
         refused: false,
-        usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
+        usage: { outputTokens: 0 },
         // cancel() calls waiting for the turn to be over.
         cancels: [],
       };

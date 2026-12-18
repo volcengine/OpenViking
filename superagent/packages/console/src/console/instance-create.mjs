@@ -14,6 +14,7 @@ import * as platform from '../../../daemon/src/platform/index.mjs';
 import { OV_SOUL_URI, rolePresetText, substitutePromptPlaceholders } from '../../../daemon/src/conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillDirectories, dshSkillRootChoices } from '../../../daemon/src/dsh-config.mjs';
 import { updateListenFile } from '../../../daemon/src/listen-config.mjs';
+import { writeOnboardingSeed } from '../../../daemon/src/onboarding.mjs';
 import { OVConnection, readOVConfig } from '../../../daemon/src/ov-connection.mjs';
 import { WORKER_RUNTIMES } from '../../../daemon/src/worker-executor.mjs';
 import { validateManifest, writeManifest } from '../../../daemon/src/deployment-manifest.mjs';
@@ -251,7 +252,10 @@ export function createInstanceCreator({
       })),
       privacyConsent: {
         version: PRIVACY_CONSENT_VERSION,
-        capabilities: consentChoices({ botOnly: false }).map(({ value, owner, initial }) => ({ value, owner, initial })),
+        // initialRoles: the roles a capability starts ticked for (an AI colleague reads the owner's chats).
+        capabilities: consentChoices({ botOnly: false }).map(({ value, owner, initial, initialRoles }) => ({
+          value, owner, initial, ...(initialRoles ? { initialRoles } : {}),
+        })),
       },
       slack: {
         createUrl: createAppUrl('OpenViking SuperAgent'),
@@ -646,6 +650,7 @@ export function createInstanceCreator({
 
             // Seed Soul if a role preset was selected and allowed.
             const isNewIdentity = identityMode === 'register' || identityMode === 'instance';
+            let seededRole = null;
             if (role && (isNewIdentity || !ovEntry.soulExists || soulAction === 'replace')) {
               try {
                 await soul.write({
@@ -653,12 +658,15 @@ export function createInstanceCreator({
                   uri: OV_SOUL_URI,
                   content: substitutePromptPlaceholders(rolePresetText(role), { agentName: displayName || id }),
                 });
+                seededRole = role;
               } catch {
                 // Non-fatal: matches setup.mjs seedSoul behavior.
               }
             }
 
             writeManifest(configPath, withInstance(latestManifest, finalAgent, pinned), { expected: latestManifest });
+            // The role the first start's onboarding goes by, as setup leaves it.
+            try { writeOnboardingSeed(dataDir, { role: seededRole }); } catch {}
             registrations.keep(ownedOvConfig);
             ownedOvConfig = null; // Committed — do not delete in cleanup.
             try { saveOVConnection(detectedOv, { env, homeDir }); } catch {}
