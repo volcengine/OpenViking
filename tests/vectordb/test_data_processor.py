@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 import json
+import os
+import time
 import unittest
+from unittest.mock import patch
 
 from pydantic import ValidationError
 
@@ -54,6 +57,25 @@ class TestDataProcessor(unittest.TestCase):
         self.assertEqual(geo_filter["field"], ["geo_lon", "geo_lat"])
         self.assertEqual(geo_filter["center"], [lon, lat])
         self.assertAlmostEqual(geo_filter["radius"], 10_000 / 111_320.0, places=6)
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "requires a configurable local timezone")
+    def test_local_time_range_uses_the_offset_at_each_boundary(self):
+        bounds = {
+            "op": "time_range",
+            "field": "created_at",
+            "gte": "2026-01-15T12:00:00",
+            "lte": "2026-07-15T12:00:00",
+        }
+        self.addCleanup(time.tzset)
+        with patch.dict(os.environ, TZ="America/New_York"):
+            time.tzset()
+            local = self.processor.convert_filter_for_index(bounds)
+            row = self.processor.convert_fields_dict_for_index({"created_at": bounds["lte"]})
+
+        # Noon in New York is 17:00 UTC in January and 16:00 UTC in July.
+        self.assertEqual(local["gte"], 1768496400000)
+        self.assertEqual(local["lte"], 1784131200000)
+        self.assertEqual(row["created_at"], local["lte"])
 
     def test_validate_and_process(self):
         # Test basic validation

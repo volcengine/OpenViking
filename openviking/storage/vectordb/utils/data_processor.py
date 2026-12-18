@@ -241,8 +241,8 @@ class DataProcessor:
             raise ValueError(f"invalid date_time format: {value}") from exc
         if dt.tzinfo is None:
             if self.tz_policy == "local":
-                local_tz = datetime.now().astimezone().tzinfo
-                dt = dt.replace(tzinfo=local_tz)
+                # A naive datetime uses the local offset at that date, including DST.
+                dt = dt.astimezone(timezone.utc)
             elif self.tz_policy == "utc":
                 dt = dt.replace(tzinfo=timezone.utc)
             else:
