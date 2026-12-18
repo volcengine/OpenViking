@@ -544,10 +544,16 @@ are needed in the request.
   and optional `model` and `effort`, and chooses one `worker_profile` on
   `task_create` by task fit. Its choice depends on the model. Omission
   selects the existing default worker. An empty list preserves the original
-  tool schema. Only locally available runtimes are offered. If none of the
-  configured profiles can start here, the schema omits `worker_profile`.
-  Passing an unavailable profile creates no task. Retry without the field
-  to use the default worker.
+  tool schema. Only profiles that can run here are offered: the runtime
+  starts here, and lists the model and effort where it lists them in full.
+  The daemon checks this at startup and every 10 minutes. If none of the
+  configured profiles can run here, the schema omits `worker_profile`.
+- When the router passes a configured profile that cannot run now (for
+  example, from a tool list it received earlier), the Core still creates
+  the task, on the default worker, and the result says why. Each time a
+  profile becomes unusable, the owner gets one message with the reason and
+  how to restore it. Tasks go back to the profile once it can run again.
+  Passing a profile that is not configured creates no task.
 - Only owner requests can select a profile. Later inputs reach a profile
   task as they reach any other task: members of the same chat can answer a
   waiting worker, correct ongoing work or ask for a new round via
@@ -565,7 +571,11 @@ are needed in the request.
   `"skills": ["sql-review", "~/team/metrics/SKILL.md"]` looks up
   `sql-review/SKILL.md` under `~/.agents/skills` then `~/.codex/skills`
   and uses the second path directly. Use absolute or `~/` paths for files.
-  Files must exist on the daemon host at startup. Only configure trusted
+  The daemon reads the files at startup. If one of them is missing or
+  unreadable, only that profile is disabled: the instance still starts, the
+  owner is told which file, and its tasks go to the default worker until the
+  file is restored and the instance restarts. The console refuses to save a
+  list with a file it cannot read. Only configure trusted
   files. Each selected worker gets its role and the paths to consult on
   demand. These are instructions, with no change to CLI or MCP permissions.
   The fixed worker rules still apply. The router never needs the file contents.
@@ -580,13 +590,14 @@ are needed in the request.
   the task's requested runtime, the next turn picks up the current model
   and effort under the [per-task rules](#a-tasks-own-runtime-model-and-effort).
   A model or effort change alone allows session reuse. The task skips
-  values the runtime already refused. If creation fails validation, retry
-  without the profile to use the default worker.
+  values the runtime already refused.
 - A change to the worker policy text (including the profile description,
   role instructions or resolved skill paths) makes the next turn rebuild
   the session from the task record. A follow-up cannot fork a session with
   incompatible policy text. Deleting a profile prevents tasks using it
   from starting another turn. Restore the profile ID or start a new task.
+  A profile disabled at startup for a missing file stops its tasks the same
+  way until the file is restored.
 
 ### Slots
 

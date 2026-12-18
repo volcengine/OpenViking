@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadWorkerProfiles, validateWorkerProfiles, workerModelProblem } from '../src/worker-profiles.mjs';
+import { loadUsableWorkerProfiles, loadWorkerProfiles, validateWorkerProfiles, workerModelProblem } from '../src/worker-profiles.mjs';
 
 const base = (over = {}) => ({ id: 'dev', description: 'Implement features', runtime: 'claude', ...over });
 
@@ -95,12 +95,37 @@ describe('worker profiles', () => {
 
   it('refuses a missing or oversized instructions file and a missing skill', (t) => {
     const dir = home(t);
-    assert.throws(() => loadWorkerProfiles(JSON.stringify([base({ instructionsFile: path.join(dir, 'missing.md') })])), /ENOENT|no such file/i);
+    assert.throws(() => loadWorkerProfiles(JSON.stringify([base({ instructionsFile: path.join(dir, 'missing.md') })])),
+      /dev: missing instructions file .*missing\.md/);
     const big = path.join(dir, 'big.md');
     fs.writeFileSync(big, 'x'.repeat(16 * 1024 + 1));
     assert.throws(() => loadWorkerProfiles(JSON.stringify([base({ instructionsFile: big })])), /up to 16 KiB/);
-    assert.throws(() => loadWorkerProfiles(JSON.stringify([base({ skills: ['missing-skill'] })])), /missing skill missing-skill/);
+    assert.throws(() => loadWorkerProfiles(JSON.stringify([base({ skills: ['missing-skill'] })])), /dev: missing skill missing-skill/);
     assert.throws(() => loadWorkerProfiles('not json'), /must be a JSON array/);
     assert.deepEqual(loadWorkerProfiles(''), []);
+  });
+
+  it('leaves out at daemon start a profile whose file cannot be read, and keeps the rest', (t) => {
+    const dir = home(t);
+    const skill = path.join(dir, '.agents', 'skills', 'sql-review', 'SKILL.md');
+    fs.mkdirSync(path.dirname(skill), { recursive: true });
+    fs.writeFileSync(skill, 'Review SQL');
+    const missing = path.join(dir, 'missing.md');
+    const raw = JSON.stringify([
+      base({ id: 'data', skills: ['sql-review'] }),
+      base({ id: 'gone', skills: ['sql-review', 'missing-skill'] }),
+      base({ id: 'role', instructionsFile: missing }),
+    ]);
+    const { profiles, unavailable } = loadUsableWorkerProfiles(raw);
+    assert.deepEqual(profiles.map(({ id, skills }) => [id, skills]), [['data', [skill]]]);
+    assert.deepEqual(unavailable, [
+      { id: 'gone', reason: 'missing skill missing-skill' },
+      { id: 'role', reason: `missing instructions file ${missing}` },
+    ]);
+    // The console checks a list before it saves it: there one file still
+    // refuses the whole list. A malformed list stops the daemon as before.
+    assert.throws(() => loadWorkerProfiles(raw), /gone: missing skill missing-skill/);
+    assert.throws(() => loadUsableWorkerProfiles('not json'), /must be a JSON array/);
+    assert.deepEqual(loadUsableWorkerProfiles(''), { profiles: [], unavailable: [] });
   });
 });

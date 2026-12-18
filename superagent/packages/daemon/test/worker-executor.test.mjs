@@ -177,6 +177,10 @@ describe('WorkerExecutor', () => {
     const changed = await run({ worker_profile: 'data', native_session: 'existing' });
     assert.equal(changed.policyChanged, true);
     assert.match((await run({ worker_profile: 'removed' })).error, /no longer configured/);
+    // Still configured, but left out at startup for a file it cannot read.
+    config.unavailableWorkerProfiles = [{ id: 'sql', reason: 'missing skill sql-review' }];
+    assert.equal((await run({ worker_profile: 'sql' })).error,
+      'Worker profile sql cannot be used here: missing skill sql-review. Restore the file and restart, or start a new task.');
     assert.equal(calls(dir, 'pi').length, 1);
   });
 

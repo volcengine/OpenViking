@@ -103,6 +103,56 @@ function blocked(code, message, detail = null) {
   return Object.assign(new Error(message), { code, ...(detail ? { detail } : {}) });
 }
 
+// Why a worker profile cannot run here: `reason` for the router, in the
+// task_create result; `notice` and `recovery` for the owner, in the one
+// message an outage sends (ActionService.profileOutage). `what` is what
+// fails: a runtime that cannot start is checked live as well
+// (ActionService.workerProfiles).
+function fileProblem(reason) {
+  return { what: 'files', reason: `a file it uses cannot be read: ${reason}`,
+    notice: `读不到它引用的文件（${reason}）`, recovery: '补上文件后重启实例即可恢复。' };
+}
+
+// The same for a profile that loaded, from what resolveWorker found.
+function profileProblem(profile, worker) {
+  const { runtime } = worker;
+  if (worker.problem === 'runtime') {
+    return { what: 'runtime', reason: `its runtime ${worker.askedRuntime} cannot start here`,
+      notice: `本机的 ${worker.askedRuntime} 现在启动不了`, recovery: `${worker.askedRuntime} 能启动后会自动恢复。` };
+  }
+  if (worker.problem === 'model') {
+    return { what: 'model', reason: `${runtime} here does not list its model ${profile.model}`,
+      notice: `本机 ${runtime} 的模型列表里没有「${profile.model}」`, recovery: `把它的模型改成列表里有的；${runtime} 列出这个模型后也会自动恢复。` };
+  }
+  if (worker.problem === 'effort') {
+    const on = worker.entry ? `${worker.entry.id} on ${runtime}` : runtime;
+    return { what: 'effort', reason: `${on} has no effort ${worker.effort}`,
+      notice: `${runtime} ${worker.entry ? `的「${worker.entry.id}」` : ''}不支持档位「${worker.effort}」`, recovery: '把它的档位改成支持的；支持后也会自动恢复。' };
+  }
+  const why = worker.problem === 'model_id' ? worker.modelProblem : `workers do not run on ${runtime}`;
+  return { what: 'model', reason: why, notice: `它的设置在本机用不了（${why}）`, recovery: '改好它的设置后即可恢复。' };
+}
+
+// What task_create says of a runtime, model or effort asked for a task's
+// worker that resolveWorker found does not fit here.
+function workerRefusal(worker) {
+  const { runtime } = worker;
+  switch (worker.problem) {
+    case 'runtime':
+      return blocked('invalid_input', `Not created: workers cannot run on "${oneLine(worker.askedRuntime)}" here. Pass one of ${worker.here.join(', ') || 'none'}, or omit runtime for the workers' own, and tell the person if they named it. ${NO_ACTION}`);
+    case 'unsupported':
+      return blocked('unsupported', `Workers run on ${WORKER_RUNTIMES.join(', ')}; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
+    case 'model_id':
+      return blocked('invalid_input', `Not created: ${worker.modelProblem}. ${NO_ACTION}`);
+    case 'model':
+      return blocked('invalid_input', `Not created: ${runtime} here has no model "${oneLine(worker.model)}"; it lists ${someOf(worker.listed.map((item) => item.id))}. Pass one of those, or omit model for the workers' own, and tell the person if they named it. ${NO_ACTION}`);
+    default: {
+      const { entry, efforts, effort } = worker;
+      return blocked('invalid_input', `Not created: ${entry ? `${entry.id} on ${runtime}` : runtime} ${efforts.length ? `has effort ${efforts.join(', ')}` : 'takes no effort'}; got "${oneLine(effort)}". ${efforts.length ? 'Pass one of those, or omit' : 'Omit'} effort for the workers' own. ${NO_ACTION}`);
+    }
+  }
+}
+
 // Tools whose success changes something (a delivery, a decision, a timer), as
 // against reads. Only these count as progress for the loop guard; marking a
 // timer occurrence done counts only when it was marked. An OpenViking write
@@ -193,6 +243,11 @@ export class ActionService {
     // Loop guard: no-progress outcomes in the current turn, cleared
     // by resetLoopGuard() at every turn end.
     this.noProgressCounts = new Map();
+    // Worker profiles that cannot run here now, by id: why, as
+    // profileProblem gives it. profileOutage keeps it; profileOutages counts
+    // the outages the owner was told of.
+    this.profileProblems = new Map();
+    this.profileOutages = 0;
     this.loopBroken = false;
     this.routerToolBudget = new RouterToolBudget();
     this.routerBudgetAuthority = null;
@@ -236,11 +291,90 @@ export class ActionService {
   }
 
   // A profile authorizes one fixed combination. Listing individual settings
-  // is controlled separately by taskWorkerChoice.
+  // is controlled separately by taskWorkerChoice. The router is offered the
+  // profiles that can run here now: on a runtime that starts here (read
+  // live), and not in an outage a check found (profileOutage).
   workerProfiles() {
     if (!this.tasks || !this.config.workerProfiles?.length) return [];
     const here = this.taskRuntimes();
-    return this.config.workerProfiles.filter((p) => here.includes(p.runtime));
+    return this.config.workerProfiles.filter((p) => {
+      const problem = this.profileProblems.get(p.id);
+      return here.includes(p.runtime) && (!problem || problem.what === 'runtime');
+    });
+  }
+
+  // Every profile configured here, whether it can run now or not: a call may
+  // still name one that a tool list drawn earlier offered, and task_create
+  // sends its task to the default worker, saying why.
+  configuredProfiles() {
+    if (!this.tasks) return [];
+    return [...(this.config.workerProfiles ?? []), ...(this.config.unavailableWorkerProfiles ?? [])];
+  }
+
+  // A worker's runtime, model and effort as task_create asks them (none: the
+  // workers' own), checked against this machine. The runtime must start here
+  // and run workers; a model must read as an id and, where the runtime lists
+  // its models in full, be one of them (taken as the list spells it); an
+  // effort must be one the runtime has, and the model too when the list says
+  // which. `problem` names the first that does not fit, with what a refusal
+  // says of it; null when all fit.
+  async resolveWorker({ runtime: asked, model: name, effort: level } = {}) {
+    const askedRuntime = String(asked ?? '').trim().toLowerCase();
+    let model = String(name ?? '').trim();
+    const effort = String(level ?? '').trim();
+    const here = this.taskRuntimes();
+    if (askedRuntime && !here.includes(askedRuntime)) return { problem: 'runtime', askedRuntime, here };
+    const runtime = askedRuntime || this.taskRuntime();
+    if (!this.taskRuntimeSupported(runtime)) return { problem: 'unsupported', runtime };
+    const modelProblem = model ? workerModelProblem(model, runtime) : null;
+    if (modelProblem) return { problem: 'model_id', runtime, modelProblem };
+    let listed = null;
+    if (model || effort) {
+      try { listed = await this.taskModels(runtime); } catch { listed = null; }
+    }
+    let entry = null;
+    if (model && listed?.length) {
+      entry = listedModel(listed, model);
+      if (!entry) return { problem: 'model', runtime, model, listed };
+      model = entry.id;
+    } else if (listed?.length) {
+      entry = listedModel(listed, this.taskModelFor(runtime)?.model ?? '');
+    }
+    const levels = getRuntimeDefinition(runtime)?.efforts ?? [];
+    const efforts = entry?.efforts?.length ? levels.filter((item) => entry.efforts.includes(item)) : levels;
+    if (effort && !efforts.includes(effort)) return { problem: 'effort', runtime, effort, entry, efforts };
+    return { problem: null, askedRuntime, runtime, model, effort };
+  }
+
+  // Whether each profile can run here now: one whose file could not be read
+  // at startup (config.mjs) cannot; another needs its runtime to start here
+  // and its model and effort on that runtime's list (resolveWorker). The
+  // daemon checks at startup and every few minutes; task_create checks the
+  // profile it is given.
+  async checkWorkerProfiles() {
+    if (!this.tasks) return;
+    for (const { id, reason } of this.config.unavailableWorkerProfiles ?? []) this.profileOutage(id, fileProblem(reason));
+    for (const profile of this.config.workerProfiles ?? []) {
+      const worker = await this.resolveWorker(profile);
+      this.profileOutage(profile.id, worker.problem ? profileProblem(profile, worker) : null);
+    }
+  }
+
+  // Records whether profile `id` can run here: `problem` null, or why not.
+  // An outage that starts (none before, or another cause) is logged and the
+  // owner hears of it once; while it lasts, the profile is not offered and a
+  // task that names it goes to the default worker.
+  profileOutage(id, problem) {
+    if (!problem) {
+      this.profileProblems.delete(id);
+      return;
+    }
+    if (this.profileProblems.get(id)?.reason === problem.reason) return;
+    this.profileProblems.set(id, problem);
+    this.profileOutages += 1;
+    this.logger.warn('worker_profile_unavailable', { profile: id, reason: problem.reason });
+    this.tellOwner('worker-profile', [id, String(this.clock()), String(this.profileOutages)],
+      `Worker Profile「${id}」暂时用不了：${problem.notice}。这期间本该用它的任务改用默认 worker；${problem.recovery}`);
   }
 
   // agents[].taskWorkerChoice: whether task_create may choose a task's own
@@ -326,58 +460,38 @@ export class ActionService {
     // workers' settings (agents[].taskWorkerChoice; call() refuses them where
     // it is off). They spend the owner's quota: only the owner's request
     // chooses them.
-    const profile = input.worker_profile && this.config.workerProfiles?.find((p) => p.id === input.worker_profile);
+    let profile = null;
+    // A profile configured here that cannot run now: the task goes to the
+    // default worker, and the owner hears why (profileOutage).
+    let notRun = null;
     if (input.worker_profile) {
-      if (!profile) throw blocked('invalid_input', `Unknown worker profile. ${NO_ACTION}`);
+      profile = this.config.workerProfiles?.find((p) => p.id === input.worker_profile) ?? null;
+      const unread = this.config.unavailableWorkerProfiles?.find((p) => p.id === input.worker_profile);
+      if (!profile && !unread) throw blocked('invalid_input', `Unknown worker profile. ${NO_ACTION}`);
       if (input.runtime !== undefined || input.model !== undefined || input.effort !== undefined) {
         throw blocked('invalid_input', `Use worker_profile alone or pass explicit settings, never both. ${NO_ACTION}`);
       }
       this.requireProfileOwner(rows);
+      if (unread) notRun = fileProblem(unread.reason);
     }
-    const unavailable = (what) => blocked('invalid_input',
-      `Worker profile ${input.worker_profile} has no usable ${what} here. Retry without worker_profile for the default. ${NO_ACTION}`);
     const selection = profile ?? input;
-    const askedRuntime = String(selection.runtime ?? '').trim().toLowerCase();
-    let model = String(selection.model ?? '').trim();
-    const effort = String(selection.effort ?? '').trim();
-    if (!profile && (askedRuntime || model || effort) && !this.isOwnerEvent(this.store.inboundBySeq(rows[0].seq) ?? {})) {
+    const asking = ['runtime', 'model', 'effort'].some((key) => String(selection[key] ?? '').trim());
+    if (!profile && asking && !this.isOwnerEvent(this.store.inboundBySeq(rows[0].seq) ?? {})) {
       throw blocked('not_owner', `Not created: only the owner may choose a task's worker runtime, model or effort, and this request is not the owner's. Create the task without them, and tell the person their choice is not applied. ${NO_ACTION}`);
     }
-    const here = this.taskRuntimes();
-    if (askedRuntime && !here.includes(askedRuntime)) {
-      if (profile) throw unavailable('runtime');
-      throw blocked('invalid_input', `Not created: workers cannot run on "${oneLine(askedRuntime)}" here. Pass one of ${here.join(', ') || 'none'}, or omit runtime for the workers' own, and tell the person if they named it. ${NO_ACTION}`);
-    }
-    const runtime = askedRuntime || this.taskRuntime();
-    if (!this.taskRuntimeSupported(runtime)) {
-      throw blocked('unsupported', `Workers run on ${WORKER_RUNTIMES.join(', ')}; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
-    }
-    // A model id as the worker's CLI takes it, one its runtime lists here
-    // when there is a full list; an effort the runtime has, and the model too
-    // when the list says which.
-    const modelProblem = model ? workerModelProblem(model, runtime) : null;
-    if (modelProblem) throw blocked('invalid_input', `Not created: ${modelProblem}. ${NO_ACTION}`);
-    let listed = null;
-    if (model || effort) {
-      try { listed = await this.taskModels(runtime); } catch { listed = null; }
-    }
-    let entry = null;
-    if (model && listed?.length) {
-      entry = listedModel(listed, model);
-      if (!entry) {
-        if (profile) throw unavailable('model');
-        throw blocked('invalid_input', `Not created: ${runtime} here has no model "${oneLine(model)}"; it lists ${someOf(listed.map((item) => item.id))}. Pass one of those, or omit model for the workers' own, and tell the person if they named it. ${NO_ACTION}`);
+    let worker = await this.resolveWorker(selection);
+    if (profile) {
+      notRun = worker.problem ? profileProblem(profile, worker) : null;
+      this.profileOutage(profile.id, notRun);
+      if (notRun) {
+        profile = null;
+        worker = await this.resolveWorker();
       }
-      model = entry.id;
-    } else if (listed?.length) {
-      entry = listedModel(listed, this.taskModelFor(runtime)?.model ?? '');
+    } else if (notRun) {
+      this.profileOutage(input.worker_profile, notRun);
     }
-    const levels = getRuntimeDefinition(runtime)?.efforts ?? [];
-    const efforts = entry?.efforts?.length ? levels.filter((level) => entry.efforts.includes(level)) : levels;
-    if (effort && !efforts.includes(effort)) {
-      if (profile) throw unavailable('effort');
-      throw blocked('invalid_input', `Not created: ${entry ? `${entry.id} on ${runtime}` : runtime} ${efforts.length ? `has effort ${efforts.join(', ')}` : 'takes no effort'}; got "${oneLine(effort)}". ${efforts.length ? 'Pass one of those, or omit' : 'Omit'} effort for the workers' own. ${NO_ACTION}`);
-    }
+    if (worker.problem) throw workerRefusal(worker);
+    const { askedRuntime, runtime, model, effort } = worker;
     // One request, one task: a line a live task already holds as its request
     // or a follow-up is not started a second time.
     for (const row of rows) {
@@ -398,8 +512,9 @@ export class ActionService {
     const asked = [profile && `profile ${profile.id}`, askedRuntime && `runtime ${askedRuntime}`, task.asked_model && `model ${task.asked_model}`,
       task.asked_effort && `effort ${task.asked_effort}`].filter(Boolean);
     const unlike = tasks.workerLine(task);
+    const instead = notRun ? ` Worker profile ${input.worker_profile} cannot run here now (${notRun.reason}), so the default worker takes this task. The owner is told why; mention it only if they asked for that role.` : '';
     return {
-      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
+      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${instead}${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
       data: { task_id: task.id, status: task.status, ...(profile ? { worker_profile: profile.id } : {}) },
     };
   }
@@ -595,19 +710,24 @@ export class ActionService {
     return isWorkerTool(tool) && (tool.worker || this.offered(tool));
   }
 
-  // The schema hides worker_profile when no configured runtime can start.
-  // Give the same fallback advice as for a rejected enum value, but keep
-  // the normal unknown-field error on instances without profiles.
+  // Advice for a worker_profile that names no profile configured here,
+  // whether the schema lists others or none. Instances without profiles keep
+  // the normal unknown-field error.
   inputNotes(tool) {
-    if (!tool.workerChoiceInput || !this.config.workerProfiles?.length) return null;
+    if (!tool.workerChoiceInput || !this.configuredProfiles().length) return null;
     return { worker_profile: (value) =>
       `worker_profile "${oneLine(String(value))}" is not offered here. Create the task without worker_profile for the default worker. ${NO_ACTION}` };
   }
 
-  definition(tool) {
+  // A tool as offered here. `accepting`: the schema a call is checked
+  // against, which takes any profile configured here, so that a call naming
+  // one the router was offered earlier reaches task_create.
+  definition(tool, { accepting = false } = {}) {
+    let workerProfiles = [];
+    if (tool.workerChoiceInput) workerProfiles = accepting ? this.configuredProfiles() : this.workerProfiles();
     return toolDefinition(tool, {
       larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
-      workerProfiles: tool.workerChoiceInput ? this.workerProfiles() : [],
+      workerProfiles,
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
     });
   }
@@ -642,7 +762,7 @@ export class ActionService {
         }
         throw blocked('worker_choice_off', `Not created: this agent does not let a task choose its worker's ${unchosen.join(', ')}. Create the task without ${unchosen.length > 1 ? 'them' : 'it'}, and tell the person their choice is not applied here. ${NO_ACTION}`);
       }
-      try { validateInput(this.definition(tool).inputSchema, input, this.inputNotes(tool)); } catch (error) { throw blocked('invalid_input', error.message); }
+      try { validateInput(this.definition(tool, { accepting: true }).inputSchema, input, this.inputNotes(tool)); } catch (error) { throw blocked('invalid_input', error.message); }
       this.assertAuthority(authority);
       if (caller.task) trace.task = caller.task;
       trace.runtime = this.store.getCognitionState().runtime;

@@ -89,27 +89,67 @@ function expand(file) {
   return file.startsWith('~/') ? path.join(os.homedir(), file.slice(2)) : file;
 }
 
-// Load role text at startup. Give the selected CLI only its own skill paths
-// so it can read the instructions and resolve sibling resources on demand.
-export function loadWorkerProfiles(raw) {
+// The list OV_SUPERAGENT_WORKER_PROFILES_JSON holds, in the shape
+// validateWorkerProfiles checks.
+function parseWorkerProfiles(raw) {
   if (!raw) return [];
   let profiles;
   try { profiles = JSON.parse(raw); } catch { throw new Error('OV_SUPERAGENT_WORKER_PROFILES_JSON must be a JSON array'); }
-  return validateWorkerProfiles(profiles).map((profile) => {
-    let { instructions = '', instructionsFile } = profile;
-    if (instructionsFile) {
-      const file = expand(instructionsFile);
-      const stat = fs.statSync(file);
-      if (!stat.isFile() || stat.size > 16384) throw new Error(`${profile.id}.instructionsFile must be a file up to 16 KiB`);
-      instructions = fs.readFileSync(file, 'utf8').trim();
-      if (!instructions || instructions.includes('\0') || instructions.length > 4096) throw new Error(`${profile.id}.instructionsFile needs 1–4096 text characters`);
+  return validateWorkerProfiles(profiles);
+}
+
+// A profile with its files read on this host: the text of its instructions
+// file, and each skill as the SKILL.md the worker reads (a name is looked up
+// under ~/.agents/skills, then ~/.codex/skills). Throws, saying which file,
+// when one cannot be read.
+function readProfileFiles(profile) {
+  let { instructions = '', instructionsFile } = profile;
+  if (instructionsFile) {
+    const file = expand(instructionsFile);
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    if (!stat) throw new Error(`missing instructions file ${instructionsFile}`);
+    if (!stat.isFile() || stat.size > 16384) throw new Error(`instructions file ${instructionsFile} must be a file up to 16 KiB`);
+    instructions = fs.readFileSync(file, 'utf8').trim();
+    if (!instructions || instructions.includes('\0') || instructions.length > 4096) {
+      throw new Error(`instructions file ${instructionsFile} needs 1–4096 text characters`);
     }
-    const skills = (profile.skills ?? []).map((s) => {
-      const files = NAME.test(s) ? ['.agents', '.codex'].map((root) => path.join(os.homedir(), root, 'skills', s, 'SKILL.md')) : [expand(s)];
-      const file = files.find((candidate) => fs.statSync(candidate, { throwIfNoEntry: false })?.isFile());
-      if (!file) throw new Error(`${profile.id}: missing skill ${s}`);
-      return file;
-    });
-    return { ...profile, instructions, skills };
+  }
+  const skills = (profile.skills ?? []).map((s) => {
+    const files = NAME.test(s) ? ['.agents', '.codex'].map((root) => path.join(os.homedir(), root, 'skills', s, 'SKILL.md')) : [expand(s)];
+    const file = files.find((candidate) => fs.statSync(candidate, { throwIfNoEntry: false })?.isFile());
+    if (!file) throw new Error(`missing skill ${s}`);
+    return file;
   });
+  return { ...profile, instructions, skills };
+}
+
+// Load role text at startup. Give the selected CLI only its own skill paths
+// so it can read the instructions and resolve sibling resources on demand.
+// A file that cannot be read refuses the whole list: the console checks a
+// list so before it saves it.
+export function loadWorkerProfiles(raw) {
+  return parseWorkerProfiles(raw).map((profile) => {
+    try {
+      return readProfileFiles(profile);
+    } catch (error) {
+      throw new Error(`${profile.id}: ${error.message}`);
+    }
+  });
+}
+
+// The daemon's load at startup: a profile whose file cannot be read here (a
+// skill or instructions file removed after the profile was saved) is left
+// out, with why, rather than keeping the instance from starting; the others
+// load as loadWorkerProfiles loads them. A malformed list still fails.
+export function loadUsableWorkerProfiles(raw) {
+  const profiles = [];
+  const unavailable = [];
+  for (const profile of parseWorkerProfiles(raw)) {
+    try {
+      profiles.push(readProfileFiles(profile));
+    } catch (error) {
+      unavailable.push({ id: profile.id, reason: error.message });
+    }
+  }
+  return { profiles, unavailable };
 }

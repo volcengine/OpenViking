@@ -14,7 +14,7 @@ import { managedPiBin } from './pi-runtime.mjs';
 import { OV_SOUL_URI } from './conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
 import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
-import { loadWorkerProfiles } from './worker-profiles.mjs';
+import { loadUsableWorkerProfiles } from './worker-profiles.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
 
 // A deployment manifest may name its storage directories with POSIX paths even
@@ -257,6 +257,7 @@ export function getConfig() {
   // (FailurePolicy tells them how).
   const fallbackRuntime = process.env.OV_SUPERAGENT_FALLBACK_RUNTIME
     ? enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', '', RUNTIME_IDS) : '';
+  const workerProfiles = loadUsableWorkerProfiles(process.env.OV_SUPERAGENT_WORKER_PROFILES_JSON);
   const configuredTempDir = (process.env.OV_SUPERAGENT_TEMP_DIR ?? '').trim();
   if (configuredTempDir && !path.isAbsolute(configuredTempDir)) {
     throw new Error('OV_SUPERAGENT_TEMP_DIR must be an absolute path');
@@ -467,8 +468,11 @@ export function getConfig() {
     // the main session hands longer work to (tasks.mjs), and is the default.
     // Read at start only.
     scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'workers', ['legacy', 'inbox', 'workers']),
-    // Worker profiles are available independently of taskWorkerChoice.
-    workerProfiles: loadWorkerProfiles(process.env.OV_SUPERAGENT_WORKER_PROFILES_JSON),
+    // Worker profiles are available independently of taskWorkerChoice. One
+    // whose file cannot be read here is left out, and listed with why in
+    // unavailableWorkerProfiles for the owner to hear of (actions/service.mjs).
+    workerProfiles: workerProfiles.profiles,
+    unavailableWorkerProfiles: workerProfiles.unavailable,
     // agents[].taskWorkerChoice: with the workers scheduler, whether the router
     // may ask a task's own runtime, model and effort (task_create). On unless
     // the manifest turns it off; off, they are not in the tool at all, and the

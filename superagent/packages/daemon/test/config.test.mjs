@@ -236,8 +236,13 @@ describe('configuration safety', { concurrency: false }, () => {
     const [profile] = getConfig().workerProfiles;
     assert.equal(profile.instructions, 'Check for data skew.');
     assert.deepEqual(profile.skills, [skill]);
+    assert.deepEqual(getConfig().unavailableWorkerProfiles, []);
+    // A file removed after the profile was saved disables that profile; the
+    // daemon still starts, and says why (actions/service.mjs).
     fs.unlinkSync(skill);
-    assert.throws(() => getConfig(), /missing skill/);
+    const config = getConfig();
+    assert.deepEqual(config.workerProfiles, []);
+    assert.deepEqual(config.unavailableWorkerProfiles, [{ id: 'data', reason: `missing skill ${skill}` }]);
   });
 
   it('lets a task choose its own worker only on an instance that turns it on', () => {

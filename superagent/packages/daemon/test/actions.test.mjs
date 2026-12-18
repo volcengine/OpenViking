@@ -3075,10 +3075,10 @@ describe('workers scheduler', () => {
       store.ingest(chatEvent({ messageId, chatType: 'group', senderId: OWNER.id }));
     }
     store.ingest(chatEvent({ messageId: 'om_profileOther01', chatType: 'group' }));
-    for (const worker_profile of ['unknown', 'offline']) {
-      await assert.rejects(create('om_profileOwner01', { worker_profile }), (error) => error.code === 'invalid_input'
-        && /is not offered here\. Create the task without worker_profile for the default worker\./.test(error.message));
-    }
+    // A profile nobody configured is refused; one configured that cannot run
+    // here goes to the default worker (below, with the owner told).
+    await assert.rejects(create('om_profileOwner01', { worker_profile: 'unknown' }), (error) => error.code === 'invalid_input'
+      && /is not offered here\. Create the task without worker_profile for the default worker\./.test(error.message));
     await assert.rejects(create('om_profileOther01', { worker_profile: 'dev' }), { code: 'not_owner' });
     await assert.rejects(create('om_profileOwner01', { worker_profile: 'dev', runtime: 'pi' }),
       (error) => error.code === 'invalid_input' && /worker_profile alone or pass explicit settings, never both/.test(error.message));
@@ -3157,40 +3157,102 @@ describe('workers scheduler', () => {
     assert.doesNotMatch(service.tools().find((item) => item.name === 'task_route').description, /profile/i);
   });
 
-  it('offers the default worker when the only configured profile is unavailable', async (t) => {
-    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+  // The notices the daemon sent the owner (tellOwner), once the deliveries
+  // under way have gone out.
+  async function ownerNotices(connectors) {
+    for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    return connectors.calls.filter(({ action, input }) => action === 'message.send' && input.user_id === OWNER.id)
+      .map(({ input }) => input.content.text);
+  }
+
+  it('sends a task to the default worker when a configured profile cannot run here, and tells the owner once', async (t) => {
+    const { service, store, workspace, call, connectors } = setup(t, { scheduler: 'workers' });
     service.config.workerProfiles = [{ id: 'offline', description: 'Offline role', runtime: 'traex' }];
-    const { tasks, turns } = attachTasks(service, store, workspace, 'pi', { available: (id) => id !== 'traex' });
+    const { turns } = attachTasks(service, store, workspace, 'pi', { available: (id) => id !== 'traex' });
     const tool = service.tools().find((item) => item.name === 'task_create');
     assert.equal(tool.inputSchema.properties.worker_profile, undefined);
     assert.doesNotMatch(JSON.stringify(tool), /offline|Offline role/);
-    store.ingest(chatEvent({ messageId: 'om_profileOffline01', chatType: 'p2p', senderId: OWNER.id }));
-    const input = { trigger_ids: ['message:om_profileOffline01'], title: 'Work' };
-    await assert.rejects(call('task_create', { ...input, worker_profile: 'offline' }), {
+    // A router whose tool list was drawn while the profile could still run.
+    for (const messageId of ['om_profileOffline01', 'om_profileOffline02']) {
+      store.ingest(chatEvent({ messageId, chatType: 'p2p', senderId: OWNER.id }));
+      const created = await call('task_create', { trigger_ids: ['message:' + messageId], title: 'Work', worker_profile: 'offline' });
+      assert.match(created.text, /Worker profile offline cannot run here now \(its runtime traex cannot start here\), so the default worker takes this task\. The owner is told why; mention it only if they asked for that role\./);
+      assert.equal(created.data.worker_profile, undefined);
+    }
+    assert.deepEqual(turns.map(({ task }) => [task.id, task.worker_profile, task.runtime]), [['t1', null, 'pi'], ['t2', null, 'pi']]);
+    const notices = await ownerNotices(connectors);
+    assert.deepEqual(notices, [
+      'Worker Profile「offline」暂时用不了：本机的 traex 现在启动不了。这期间本该用它的任务改用默认 worker；traex 能启动后会自动恢复。',
+    ], 'once per outage, not once per task');
+    // A profile nobody configured is still refused.
+    store.ingest(chatEvent({ messageId: 'om_profileOffline03', chatType: 'p2p', senderId: OWNER.id }));
+    await assert.rejects(call('task_create', { trigger_ids: ['message:om_profileOffline03'], title: 'Work', worker_profile: 'ghost' }), {
       code: 'invalid_input',
-      message: 'worker_profile "offline" is not offered here. Create the task without worker_profile for the default worker. No action was taken.',
+      message: 'worker_profile "ghost" is not offered here. Create the task without worker_profile for the default worker. No action was taken.',
     });
-    assert.equal(tasks.get('t1'), null);
-    assert.equal(turns.length, 0);
-    await call('task_create', input);
-    assert.deepEqual(turns.map(({ task }) => [task.id, task.worker_profile, task.runtime]), [['t1', null, 'pi']]);
   });
 
-  it('can retry on the default when a profile model or effort is missing from the live catalog', async (t) => {
-    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+  it('sends a task to the default worker when the live list lacks a profile model or effort, and stops offering it', async (t) => {
+    const { service, store, workspace, call, connectors } = setup(t, { scheduler: 'workers' });
     service.config.workerProfiles = [
       { id: 'absent', description: 'Investigate', runtime: 'codex', model: 'gone' },
       { id: 'heavy', description: 'Plan', runtime: 'codex', model: 'here', effort: 'high' },
     ];
     const { tasks } = attachTasks(service, store, workspace, 'pi', { models: async () => [{ id: 'here', efforts: ['low'] }] });
-    store.ingest(chatEvent({ messageId: 'om_liveCatalog01', chatType: 'p2p', senderId: OWNER.id }));
-    const input = { trigger_ids: ['message:om_liveCatalog01'], title: 'Plan' };
-    for (const worker_profile of ['absent', 'heavy']) {
-      await assert.rejects(call('task_create', { ...input, worker_profile }), /Retry without worker_profile/);
+    const offered = () => service.tools().find((item) => item.name === 'task_create').inputSchema.properties.worker_profile?.enum ?? [];
+    assert.deepEqual(offered(), ['absent', 'heavy'], 'the list is read when a task asks for one, or at the next check');
+    for (const [id, why] of [['absent', 'codex here does not list its model gone'], ['heavy', 'here on codex has no effort high']]) {
+      const messageId = `om_liveCatalog_${id}`;
+      store.ingest(chatEvent({ messageId, chatType: 'p2p', senderId: OWNER.id }));
+      const created = await call('task_create', { trigger_ids: ['message:' + messageId], title: 'Plan', worker_profile: id });
+      assert.ok(created.text.includes(`Worker profile ${id} cannot run here now (${why}), so the default worker takes this task.`), created.text);
+      const task = tasks.get(created.data.task_id);
+      assert.deepEqual([task.worker_profile, task.runtime, task.asked_model, task.asked_effort], [null, 'pi', null, null]);
     }
-    await call('task_create', input);
-    assert.equal(tasks.get('t1').runtime, 'pi');
-    assert.equal(tasks.get('t1').worker_profile, null);
+    assert.deepEqual(offered(), [], 'not offered while the outage lasts');
+    const notices = await ownerNotices(connectors);
+    assert.equal(notices.length, 2);
+    assert.ok(notices.some((text) => text.includes('「absent」暂时用不了：本机 codex 的模型列表里没有「gone」。')), notices.join('\n'));
+    assert.ok(notices.some((text) => text.includes('「heavy」暂时用不了：codex 的「here」不支持档位「high」。')), notices.join('\n'));
+  });
+
+  it('checks the profiles at startup and while it runs: one notice per outage, back on offer once it can run', async (t) => {
+    const { service, store, workspace, connectors, logs } = setup(t, { scheduler: 'workers' });
+    let traex = false;
+    let efforts = ['low', 'high'];
+    service.config.workerProfiles = [
+      { id: 'dev', description: 'Code', runtime: 'claude' },
+      { id: 'fast', description: 'Quick fixes', runtime: 'traex' },
+      { id: 'deep', description: 'Plan', runtime: 'codex', model: 'gpt-6-astra', effort: 'high' },
+    ];
+    // A skill removed after its profile was saved: config.mjs left it out.
+    service.config.unavailableWorkerProfiles = [{ id: 'sql', reason: 'missing skill sql-review' }];
+    attachTasks(service, store, workspace, 'pi', {
+      available: (id) => id !== 'traex' || traex,
+      models: async (runtime) => (runtime === 'codex' ? [{ id: 'gpt-6-astra', efforts }] : null),
+    });
+    const offered = () => service.tools().find((item) => item.name === 'task_create').inputSchema.properties.worker_profile?.enum ?? [];
+    const told = async (id) => (await ownerNotices(connectors)).filter((text) => text.includes(`「${id}」`));
+    await service.checkWorkerProfiles();
+    assert.deepEqual(offered(), ['dev', 'deep']);
+    assert.deepEqual(await told('sql'), [
+      'Worker Profile「sql」暂时用不了：读不到它引用的文件（missing skill sql-review）。这期间本该用它的任务改用默认 worker；补上文件后重启实例即可恢复。',
+    ]);
+    assert.equal((await told('fast')).length, 1);
+    efforts = ['low'];
+    await service.checkWorkerProfiles();
+    await service.checkWorkerProfiles();
+    assert.deepEqual(offered(), ['dev']);
+    assert.equal((await ownerNotices(connectors)).length, 3, 'a check that finds the same outage tells nobody again');
+    assert.match((await told('deep'))[0], /codex 的「gpt-6-astra」不支持档位「high」/);
+    traex = true;
+    efforts = ['low', 'high'];
+    await service.checkWorkerProfiles();
+    assert.deepEqual(offered(), ['dev', 'fast', 'deep']);
+    traex = false;
+    await service.checkWorkerProfiles();
+    assert.equal((await told('fast')).length, 2, 'a new outage is told again');
+    assert.equal(logs.filter((entry) => entry.message === 'worker_profile_unavailable').length, 4);
   });
 
   it('keeps a profile through quota fallback and rejects mixed choices even with taskWorkerChoice on', async (t) => {
