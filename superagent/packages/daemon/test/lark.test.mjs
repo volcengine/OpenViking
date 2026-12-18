@@ -16,6 +16,22 @@ import { LarkSenderNames } from '../src/lark-sender-names.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
 
+it('normalizes Lark event times before comparing message versions or filtering by age', () => {
+  const ms = 1_796_201_234_567;
+  const us = String(ms * 1000 + 987);
+  const message = { type: 'im.message.receive_v1', message_id: 'om_message123456', chat_id: 'oc_chat123456',
+    message_type: 'text', chat_type: 'group', sender_id: 'ou_user123456', content: 'hello', create_time: us };
+  const event = normalizeLarkEvent({ ...message, update_time: String(ms + 1) });
+  assert.equal(event.occurred_at, ms);
+  assert.equal(event.data.message_updated_at, ms + 1);
+  assert.equal(normalizeLarkEvent({ ...message, create_time: ms, update_time: us }).data.message_updated_at, undefined);
+
+  const target = { message_id: message.message_id, event_id: 'evt-1' };
+  assert.equal(normalizeLarkEvent({ ...target, type: 'im.message.recalled_v1', recall_time: us }).occurred_at, ms);
+  assert.equal(normalizeLarkEvent({ ...target, type: 'im.message.reaction.created_v1', action_time: us,
+    user_id: { open_id: message.sender_id }, reaction_type: { emoji_type: 'LIKE' } }).occurred_at, ms);
+});
+
 it('looks up changed Lark text with the unformatted millisecond timestamp', async () => {
   const body = { content: JSON.stringify({ text: 'Updated line\nSecond line' }) };
   const item = { message_id: 'om_edited', chat_id: 'oc_1', updated: true, update_time: '1796201234567',
@@ -33,6 +49,9 @@ it('looks up changed Lark text with the unformatted millisecond timestamp', asyn
     id: 'om_edited', chatId: 'oc_1', updatedAt: 1796201234567, text: 'Updated line\nSecond line',
     mentions: [{ key: '@_user_1', id: 'ou_123', name: 'Alice' }],
   }]);
+  item.update_time = '1796201234567987';
+  const [edited] = await client.getMessageVersions({ message_ids: ['om_edited', 'om_deleted'] });
+  assert.equal(edited.updatedAt, 1796201234567);
 });
 
 it('reads the senders of messages by name as the bot, in a chat of any size', async () => {

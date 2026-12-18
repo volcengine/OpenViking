@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { larkTimestampMs } from '../lark-time.mjs';
 import { createHash } from 'node:crypto';
 
 export const MEETING_EVENT_TYPES = Object.freeze([
@@ -32,17 +33,6 @@ export function textValue(value) {
   if (typeof value === 'string') return value.trim() || null;
   if (typeof value === 'number' || typeof value === 'bigint') return String(value);
   return null;
-}
-
-export function timestampMs(value, fallback = Date.now()) {
-  const source = String(value ?? '').trim();
-  if (!source) return fallback;
-  if (/^\d+$/.test(source)) {
-    const number = Number.parseInt(source, 10);
-    if (Number.isFinite(number)) return number < 10_000_000_000 ? number * 1_000 : number;
-  }
-  const parsed = Date.parse(source);
-  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
 export function eventTypeOf(input) {
@@ -87,7 +77,7 @@ export function normalizeMeetingEvent(input) {
     eventType,
     eventId,
     tenantKey: textValue(header.tenant_key ?? input.tenant_key),
-    createTimeMs: timestampMs(header.create_time ?? input.create_time ?? input.timestamp),
+    createTimeMs: larkTimestampMs(header.create_time ?? input.create_time ?? input.timestamp),
     meetingId,
     meetingNumber,
     callId,
@@ -218,7 +208,7 @@ export function semanticFragments(item, meetingId, activityType, fallbackAtMs) {
       fragments.push({
         kind: spec.kind,
         eventKey: `meeting:${key}`,
-        occurredAtMs: timestampMs(namedValue(child, new Set(spec.timeKeys)), fallbackAtMs),
+        occurredAtMs: larkTimestampMs(namedValue(child, new Set(spec.timeKeys)), fallbackAtMs),
         payload: {
           activity_event_type: activityType,
           ...(Array.isArray(item.actors) ? { actors: item.actors } : {}),
