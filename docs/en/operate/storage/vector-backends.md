@@ -43,6 +43,7 @@ Use `backend: "volcengine"` with your region and AK/SK (full cloud example: [`ex
 }
 ```
 
+- **Default regions & endpoints**: with AK/SK authentication, `region` selects the default Volcengine endpoints for `cn-beijing`, `cn-shanghai`, `cn-guangzhou`, or `ap-southeast-1`. Use `console_host` to override the management endpoint and `data_host` to override the data endpoint.
 - **Hybrid & ACL fields**: enable hybrid search with a `volcengine`/`vikingdb` `sparse` or `hybrid` embedding channel and `sparse_weight > 0`. Pre-created remote collections must declare ACL scalar fields (`acl_mode` string, plus indexed `list<string>` `acl_direct_grants` and `acl_inherited_grants` defaulting to `["none"]`).
 - **Temporary STS credentials**: include `session_token` only for temporary STS tokens (OpenViking does not auto-refresh STS).
 

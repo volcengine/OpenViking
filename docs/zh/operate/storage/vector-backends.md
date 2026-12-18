@@ -43,6 +43,7 @@ VikingDB 是生产多副本与全功能检索（**BM25 关键词检索**、**Hyb
 }
 ```
 
+- **默认地域与端点**：使用 AK/SK 认证时，将 `region` 设为 `cn-beijing`、`cn-shanghai`、`cn-guangzhou` 或 `ap-southeast-1` 即可使用对应地域的火山引擎默认端点。可通过 `console_host` 和 `data_host` 分别覆盖管理端点和数据端点。
 - **混合检索与 ACL 预建字段**：开启混合检索时配置 `embedding` 的 `volcengine`/`vikingdb` `sparse` 或 `hybrid` 通道并将 `sparse_weight > 0`；远端预建集合须包含 ACL 标量字段（`acl_mode` 字符串，以及带标量索引的 `list<string>` `acl_direct_grants`、`acl_inherited_grants`，默认 `["none"]`）。
 - **临时 STS 凭据**：仅在使用临时密钥时补充 `session_token`（OpenViking 不自动刷新 STS，过期须同步轮换 AK/SK/Token）。
 
