@@ -307,6 +307,7 @@ fn plain_help_is_rejected_for_top_level_group_and_structured_leaf_commands() {
             vec!["ov", "task", "status", "help"],
             "ov task status --help",
         ),
+        (vec!["ov", "task", "emit", "help"], "ov task emit --help"),
         (
             vec!["ov", "system", "consistency", "help"],
             "ov system consistency --help",
