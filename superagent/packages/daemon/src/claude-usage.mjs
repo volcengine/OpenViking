@@ -36,16 +36,24 @@ export function createClaudeUsageRecorder(report) {
         usage.cachedInput += input?.cachedInput ?? 0;
       }
     }
-    if (usage.requests || usage.input || usage.output || nested) {
-      report({ ...usage, model, partial: nested || !hasResult || !usage.requests || event?.subtype === 'error_max_budget_usd' });
-    }
+    const sample = usage.requests || usage.input || usage.output || nested
+      ? { ...usage, model, partial: nested || !hasResult || !usage.requests || event?.subtype === 'error_max_budget_usd' }
+      : null;
+    // Reset before reporting, so a failed report cannot count the run twice.
     responses.clear();
     model = null;
     nested = false;
+    if (sample) report(sample);
   }
 
+  // Usage is only observed: a failure here must not stop the CLI stream from
+  // being read or the turn from ending. The sample in hand is dropped.
+  const observe = (handle) => (event) => {
+    try { handle(event); } catch { /* best-effort usage */ }
+  };
+
   return {
-    line(event) {
+    line: observe((event) => {
       if (event.type === 'result') {
         if (event.uuid && event.uuid === lastResult) return;
         lastResult = event.uuid;
@@ -66,8 +74,8 @@ export function createClaudeUsageRecorder(report) {
         responses.set(message.id, counts);
       }
       model = message.model;
-    },
-    close: () => finish(),
+    }),
+    close: observe(() => finish()),
   };
 }
 

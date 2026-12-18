@@ -56,4 +56,18 @@ test('Claude marks missing final usage and nested requests as partial, and ignor
   nested.line(result('result_1', { ...usage, output_tokens: 23 }));
   assert.equal(nestedReporter.snapshot().status, 'partial');
   assert.deepEqual(nestedReporter.snapshot().worker, { requests: 1, input: 39, cachedInput: 19, output: 23 });
+
+  // A failed report drops that sample: the stream keeps being read, and the
+  // same requests are not reported again when the process closes.
+  const reports = [];
+  const failing = createClaudeUsageRecorder((sample) => {
+    reports.push(sample);
+    if (reports.length === 1) throw new Error('collector failed');
+  });
+  failing.line(assistant('msg_3'));
+  assert.doesNotThrow(() => failing.line(result('result_2', { ...usage, output_tokens: 23 })));
+  assert.doesNotThrow(() => failing.close());
+  failing.line(assistant('msg_4'));
+  failing.line(result('result_3', { ...usage, output_tokens: 5 }));
+  assert.deepEqual(reports.map(({ requests, output }) => [requests, output]), [[1, 23], [1, 5]]);
 });

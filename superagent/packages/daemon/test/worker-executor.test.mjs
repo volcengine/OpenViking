@@ -472,6 +472,14 @@ describe('WorkerExecutor', () => {
     const sample = { requests: 1, input: 12, cachedInput: 3, output: 1, model: 'claude-sonnet-5-5', partial: false };
     assert.deepEqual(usage, [['claude', sample], ['claude', sample]]);
     assert.deepEqual(sessions, [['claude', task().session_id], ['claude', task().session_id]]);
+    // Usage is only observed: a failing collector cannot change or hold the turn.
+    const failing = new WorkerExecutor({
+      config, settings: () => ({ runtime: 'claude', model: 'sonnet', effort: 'medium' }),
+      onAgentUsage: () => { throw new Error('collector failed'); },
+    });
+    const observed = await failing.start({ task: task({ runtime: 'claude' }), prompt: 'three', authority: 'tok' }).done;
+    assert.equal(observed.text, '结果在这里');
+    assert.equal(observed.error, null);
     const [one, two] = calls(dir, 'claude');
     const arg = (call, flag) => call.argv[call.argv.indexOf(flag) + 1];
     assert.equal(arg(one, '--session-id'), task().session_id);

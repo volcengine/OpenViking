@@ -535,7 +535,6 @@ export default {
   "{0} Token": "{0} tokens",
   "缓存命中": "Cache hits",
   "请求次数": "Requests",
-  "主会话": "Primary session",
   "用量统计不完整，已显示可确认的用量。": "Usage is incomplete. Only observed usage is shown.",
   "当前实例未提供运行用量。": "This instance does not provide usage data.",
   "当前运行时未接入用量统计。": "Usage reporting is unavailable for the current runtime.",
