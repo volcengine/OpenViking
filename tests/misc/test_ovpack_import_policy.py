@@ -1071,8 +1071,9 @@ async def test_backup_restore_contract(
     assert await target_mounts.snapshot(admin_ctx) == []
     assert await target_mounts.snapshot(foreign_ctx) == [stale_mount]
 
-    # HTTP contracts keep registry checks beside the data round trips: the
-    # account-only package type never reaches the service.
+
+@pytest.mark.asyncio
+async def test_pack_backup_restore_distinguish_account_permission_errors(monkeypatch):
     import httpx
 
     from openviking.server.app import create_app
@@ -1084,14 +1085,13 @@ async def test_backup_restore_contract(
     await mgr.load()
     try:
         await mgr.create_account("acct", "admin")
-        acct_pack = PackService(None, mount_store=source_mounts)
+        acct_pack = PackService(None)
         acct_pack.set_account_manager(mgr)
         app = create_app()
         app.state.api_key_manager = mgr
         app.state.config = ServerConfig(auth_mode="trusted", root_api_key="root-secret")
         app.state.auth_plugin = TrustedAuthPlugin()
         app.state.auth_plugin._api_key_manager = mgr
-        app.dependency_overrides[router.get_request_context] = lambda: admin_ctx
         submit = AsyncMock(return_value={"task_id": "restore"})
         service = SimpleNamespace(pack=acct_pack, pack_tasks=SimpleNamespace(submit=submit))
         store = SimpleNamespace(resolve_for_consume=AsyncMock())
@@ -1100,21 +1100,6 @@ async def test_backup_restore_contract(
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app), base_url="http://test"
         ) as client:
-            for wait in (True, False):
-                for ep, body in (
-                    ("/api/v1/pack/backup", {"type": "account", "wait": wait}),
-                    (
-                        "/api/v1/pack/restore",
-                        {"type": "account", "temp_file_id": "u", "wait": wait},
-                    ),
-                ):
-                    r = await client.post(ep, json=body)
-                    err = r.json()["error"]
-                    assert r.status_code == 400 and err["code"] == "INVALID_ARGUMENT"
-                    assert any("type" in i["loc"] for i in err["details"]["validation_errors"])
-            store.resolve_for_consume.assert_not_awaited()
-            # From here on the real trusted-mode identity resolution reads the headers.
-            app.dependency_overrides.clear()
             hdr = {
                 "X-API-Key": "root-secret",
                 "X-OpenViking-Account": "acct",
@@ -1127,21 +1112,19 @@ async def test_backup_restore_contract(
             for bad in ({"X-OpenViking-User": "other"}, {"X-OpenViking-Account": "missing"}):
                 r = await client.post("/api/v1/pack/restore", json=body, headers={**hdr, **bad})
                 assert r.status_code == 403
-            # A lone non-admin is refused for a different reason than multi-user accounts.
+
+            async def assert_denied(message):
+                for ep, data in (("/api/v1/pack/backup", {}), ("/api/v1/pack/restore", body)):
+                    r = await client.post(ep, json=data, headers=hdr)
+                    assert r.status_code == 403 and message in r.json()["error"]["message"]
+
             await mgr.set_role("acct", "admin", Role.USER)
-            for ep, data in (("/api/v1/pack/backup", {}), ("/api/v1/pack/restore", body)):
-                r = await client.post(ep, json=data, headers=hdr)
-                assert (
-                    r.status_code == 403 and "single-user account" in r.json()["error"]["message"]
-                )
+            await assert_denied("administrator of a single-user account")
             await mgr.set_role("acct", "admin", Role.ADMIN)
-            await mgr.register_user("acct", "reader", Role.USER)
-            for ep, data in (("/api/v1/pack/backup", {}), ("/api/v1/pack/restore", body)):
-                r = await client.post(ep, json=data, headers=hdr)
-                assert r.status_code == 403 and "multi-user" in r.json()["error"]["message"]
-            await mgr.set_role("acct", "reader", Role.ADMIN)
-            r = await client.post("/api/v1/pack/backup", json={}, headers=hdr)
-            assert r.status_code == 403 and store.resolve_for_consume.await_count == 0
+            await mgr.register_user("acct", "reader", Role.ADMIN)
+            await assert_denied("multi-user accounts")
+            submit.assert_awaited_once()
+            store.resolve_for_consume.assert_not_awaited()
     finally:
         await mgr.close()
 

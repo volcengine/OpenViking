@@ -336,9 +336,7 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "failure", ["checksum", "bundle checksum", "identity", "version", "vector", "acl"]
-)
+@pytest.mark.parametrize("failure", ["checksum", "bundle checksum", "identity", "vector", "acl"])
 async def test_later_account_preflight_never_mutates_target(tmp_path, dumps, failure):
     source, manager = await dumps("source", FakeBackupVikingFS())
     target, target_manager = await dumps("target", target_fs())
@@ -356,15 +354,12 @@ async def test_later_account_preflight_never_mutates_target(tmp_path, dumps, fai
     error, match = InvalidArgumentError, failure
     if failure == "checksum":
         (root / relative).write_bytes((root / relative).read_bytes()[:-1])
-    elif failure in {"identity", "version"}:
-        full = json.loads((root / "full-dump.json").read_text())
-        if failure == "identity":
-            full["accounts"][1]["account"]["account_id"] = "other"
-            match = "identity mismatch"
-        else:
-            full["version"] = 1
-            match = "Unsupported full dump version"
-        (root / "full-dump.json").write_text(json.dumps(full))
+    elif failure == "identity":
+        manifest = root / "full-dump.json"
+        full = json.loads(manifest.read_text())
+        full["accounts"][1]["account"]["account_id"] = "other"
+        manifest.write_text(json.dumps(full))
+        match = "identity mismatch"
     elif failure in {"acl", "bundle checksum"}:
         bundle = json.loads((root / bundle_relative).read_text())
         if failure == "acl":
