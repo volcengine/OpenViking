@@ -1390,6 +1390,25 @@ export class Store {
     this.setMetaStatement.run(`setting:${key}`, String(value));
   }
 
+  // Daemon state kept as one JSON value in the meta table (onboarding.mjs);
+  // null when unset or unreadable.
+  getMetaJson(key) {
+    const raw = this.getMetaStatement.get(key)?.value;
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch { return null; }
+  }
+
+  setMetaJson(key, value) {
+    this.setMetaStatement.run(key, JSON.stringify(value));
+  }
+
+  // Whether this database was used before: a runtime was ever set up here, or
+  // a line taken in. Retention may have pruned every line of an old
+  // instance, never its runtime.
+  hasHistory() {
+    return this.hasCognitionRuntime() || Boolean(this.db.prepare('SELECT 1 FROM connector_events LIMIT 1').get());
+  }
+
   setRuntimeSettings(runtime, { model, effort }) {
     return this.transaction(() => {
       this.setSetting(`${runtime}_model`, model);
@@ -1477,6 +1496,11 @@ export class Store {
   }
 
   // Accepted inbound events with this event id: at most one per instance.
+  // One accepted inbound row by its seq, as acceptedEvents returns them.
+  acceptedRow(seq) {
+    return this.db.prepare("SELECT * FROM connector_events WHERE seq = ? AND status = 'DONE'").get(seq) ?? null;
+  }
+
   acceptedEvents(eventId, instance = null) {
     return this.db.prepare("SELECT * FROM connector_events WHERE event_id = ? AND status = 'DONE' ORDER BY seq")
       .all(eventId).filter((row) => instance === null || row.connector_instance === instance);

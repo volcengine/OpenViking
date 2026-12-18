@@ -104,6 +104,11 @@ test('asked again, the consent starts from what was allowed; a bot-only bot is o
 
   const bot = asked(['', '同意']);
   assert.deepEqual(defaultCapabilities({ botOnly: true }), []);
+  // Reading chats as the owner starts ticked for an AI colleague only.
+  assert.deepEqual(defaultCapabilities(), ['ownerDocs', 'ownerCalendar']);
+  assert.deepEqual(defaultCapabilities({ role: 'colleague' }), ['ownerDocs', 'ownerCalendar', 'ownerMessages']);
+  assert.deepEqual(defaultCapabilities({ role: 'qa' }), ['ownerDocs', 'ownerCalendar']);
+  assert.deepEqual(defaultCapabilities({ botOnly: true, role: 'colleague' }), []);
   assert.deepEqual((await askPrivacyConsent(bot.prompter, { botOnly: true, now: NOW })).capabilities, []);
   assert.match(bot.written(), /1\) 以你的身份读文档\s+仅机器人权限下没有你的身份（不可选）/);
 });
