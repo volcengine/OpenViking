@@ -126,6 +126,9 @@ async def _build_request_context(
         and not identity.from_oauth
         and identity.group_ids is not None
     )
+    has_trusted_groups = (
+        plugin.auth_mode == AuthMode.TRUSTED.value and identity.group_ids is not None
+    )
     trusted_snapshot = getattr(request.state, "trusted_auth_snapshot", None)
     if not (
         plugin.auth_mode == AuthMode.TRUSTED.value
@@ -135,10 +138,11 @@ async def _build_request_context(
     ):
         trusted_snapshot = None
     group_ids = identity.group_ids or ()
-    if trusted_snapshot is not None and not group_ids:
+    if trusted_snapshot is not None and identity.group_ids is None:
         group_ids = trusted_snapshot["group_ids"]
     if (
         not has_auth_groups
+        and not has_trusted_groups
         and trusted_snapshot is None
         and not group_ids
         and identity.role != Role.ROOT

@@ -74,7 +74,7 @@ curl -X POST http://localhost:1933/api/v1/admin/accounts/acme/users \
 # Returns: {"result": {"account_id": "acme", "user_id": "bob", "user_key": "..."}}
 ```
 
-ACL groups are the exception: groups and memberships are maintained through the [Admin API](../api/08-admin.md#groups), and members must be registered users in the current account. Clients cannot assert groups through headers or token claims. After authentication, the server resolves the group registry into `RequestContext.group_ids` for that request.
+ACL groups and memberships are maintained through the [Admin API](../api/08-admin.md#groups), and members must be registered users in the current account. Normally the server resolves the group registry into `RequestContext.group_ids` after authentication; ordinary clients cannot override groups through headers or token claims. A trusted upstream authenticated with the deployment root key may assert request groups as described in [Trusted Mode](#trusted-mode).
 
 For gateway deployments, see [Trusted Mode](#trusted-mode) for identity headers and Admin API access.
 
@@ -563,6 +563,7 @@ A missing, empty, or whitespace-only `server.root_api_key` prevents startup, inc
 - Normal data access does not require user registration or user-key provisioning first.
 - `X-OpenViking-Account` and `X-OpenViking-User` are required on tenant-scoped requests.
 - A trusted upstream may also send `X-OpenViking-Role: user` or `X-OpenViking-Role: admin` to assert the request role. This header is accepted only when `root_api_key` is configured and the request presents the matching API key. `root` is not an allowed asserted value; ROOT is reserved for validated Admin API fallback.
+- A trusted upstream may send `X-OpenViking-Groups` to assert comma-separated group IDs for a tenant-scoped request. An explicitly empty value sets the request's group list to empty, even when the user has registered memberships. Omitting this header uses the server's current group registry. Group assertions require the matching deployment root key, do not modify registry memberships, and do not bypass identity deletion checks.
 - `/api/v1/admin/*` is special: when a configured `root_api_key` is presented, trusted mode treats the request as ROOT. Explicit account/user headers are allowed only when they are complete and match the target URL.
 - For ordinary trusted data APIs, role is determined by `X-OpenViking-Role` when present and authorized; otherwise by looking up the account/user in APIKeyManager. If the user exists, their configured role is used; otherwise it defaults to `USER`.
 - Trusted identity comes from the headers, not from a user key. The required `root_api_key` authenticates the trusted upstream.
