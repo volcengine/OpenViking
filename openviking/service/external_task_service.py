@@ -470,24 +470,33 @@ class ExternalTaskService:
     async def settle_failed(
         self, task_id: str, account_id: str, user_id: str, failure: BaseException
     ) -> bool:
-        """Persist a terminal compile failure so its delivery can be ACKed."""
+        """Record an escaped Compile failure in history and Task without retrying cleanup."""
         tracker = get_task_tracker()
         try:
-            task = await tracker.get(task_id, account_id=account_id, user_id=user_id)
+            task = await tracker.get_durable_task(task_id, account_id=account_id, user_id=user_id)
             if task is None:
                 return True
             if task.task_type != "compile":
                 return False  # keep connector deliveries on their existing path
             if task.is_terminal() or task.result is not None or task.error is not None:
                 return True
+            # Cleanup can fail with a different error from the original submission.
+            original = task.auth.get("external_cleanup_failure") or {}
+            code = original.get("code") or getattr(failure, "code", None) or "INTERNAL"
+            message = sanitize_error(
+                original.get("message") or str(failure) or type(failure).__name__
+            )
+            lifecycle = getattr(self._providers.get("compile"), "lifecycle", None)
+            if lifecycle is not None:
+                try:
+                    await lifecycle.record_run_failure(task, message)
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to update Compile run history",
+                        extra={"task_id": task_id, "error_type": type(exc).__name__},
+                    )
             await tracker.fail(
-                task_id,
-                self._format_error(
-                    getattr(failure, "code", None) or "INTERNAL",
-                    sanitize_error(str(failure) or type(failure).__name__),
-                ),
-                account_id=account_id,
-                user_id=user_id,
+                task_id, self._format_error(code, message), account_id=account_id, user_id=user_id
             )
             return True
         except Exception:
