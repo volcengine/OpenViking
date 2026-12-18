@@ -46,7 +46,7 @@ agent-hook-plugin/
 | CodeBuddy Code | [20-codebuddy.md](../../docs/zh/agent-integrations/20-codebuddy.md) |
 | Qoder CLI | [21-qoder.md](../../docs/zh/agent-integrations/21-qoder.md) |
 | GitHub Copilot | [22-copilot.md](../../docs/zh/agent-integrations/22-copilot.md) |
-| MiniMax Code | [26-minimax-code.md](../../docs/zh/agent-integrations/26-minimax-code.md) |
+| MiniMax Code | [mcode.md](../../docs/zh/agents/mcode.md) |
 | ZCode、Kimi Code、Antigravity | [08-community-plugins.md](../../docs/zh/agent-integrations/08-community-plugins.md) |
 
 各宿主的事件列在能力参考中；如何接入新宿主见 [18-plugin-development.md](../../docs/zh/agent-integrations/18-plugin-development.md)。

@@ -46,7 +46,7 @@ agent-hook-plugin/
 | CodeBuddy Code | [20-codebuddy.md](../../docs/en/agent-integrations/20-codebuddy.md) |
 | Qoder CLI | [21-qoder.md](../../docs/en/agent-integrations/21-qoder.md) |
 | GitHub Copilot | [22-copilot.md](../../docs/en/agent-integrations/22-copilot.md) |
-| MiniMax Code | [26-minimax-code.md](../../docs/en/agent-integrations/26-minimax-code.md) |
+| MiniMax Code | [mcode.md](../../docs/en/agents/mcode.md) |
 | ZCode, Kimi Code, Antigravity | [08-community-plugins.md](../../docs/en/agent-integrations/08-community-plugins.md) |
 
 Host events per host are listed in the capability reference; how to add a host is in [18-plugin-development.md](../../docs/en/agent-integrations/18-plugin-development.md).

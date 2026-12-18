@@ -144,7 +144,7 @@ async def list_tasks(
     ),
     resource_id: Optional[str] = Query(None, description="Filter by resource ID (e.g. session_id)"),
     include_internal: bool = Query(
-        False, description="Include internal Connector and Compile directory indexing tasks"
+        False, description="Include internal Connector import and Compile target tagging tasks"
     ),
     limit: int = Query(50, ge=1, le=200, description="Max results"),
     pagination: Optional[str] = Query(None, pattern="^cursor$"),

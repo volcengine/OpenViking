@@ -52,27 +52,14 @@ from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.server.user_config import ResolvedPrivacyConfig
-from openviking.service.task.domain import (
-    collect_queue_work_errors,
-    resolve_queue_status_error_code,
-)
-from openviking.service.task.tracker import (
-    get_task_tracker,
-    run_tracked_operation,
-)
+from openviking.service.task.tracker import run_tracked_operation
 from openviking.service.task.tracker_concurrency import run_to_completion
-from openviking.service.task.work_index import (
-    bind_task_context,
-    detach_task_context,
-    get_enqueued_work_ids,
-    get_task_context,
-)
+from openviking.service.task.work_index import detach_task_context
 from openviking.session.memory.account_templates import (
     validate_account_memory_template_transfer,
 )
 from openviking.session.memory.utils.content_visibility import visible_content
 from openviking.storage.abstract_overview import (
-    AbstractOverviewFormatError,
     body_for_preview,
     is_abstract_overview_uri,
     render_abstract_overview,
@@ -86,7 +73,6 @@ from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.manual_conflicts import conflict_tags_from_content
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs import SemanticMsg, get_queue_manager
-from openviking.storage.queuefs.content_write_msg import ContentWriteMsg
 from openviking.storage.queuefs.semantic_msg import build_semantic_coalesce_key
 from openviking.storage.queuefs.semantic_ops.directory_refresh import enqueue_directory_refresh
 from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
@@ -102,7 +88,6 @@ from openviking.utils.path_safety import validate_safe_viking_uri_path
 from openviking.utils.tags import normalize_search_tags
 from openviking_cli.exceptions import (
     ConflictError,
-    DeadlineExceededError,
     InvalidArgumentError,
     NotFoundError,
     NotInitializedError,
@@ -118,9 +103,6 @@ INDEXED_GREP_NOTICE = (
     "For strict search, call grep again with the same parameters and set strict=true."
 )
 _COMPILE_TARGET_LOCK_OWNER_PREFIX = "compile-target-"
-
-_DIRECTORY_INDEX_VISIBILITY_TIMEOUT_SECONDS = 60.0
-_DIRECTORY_INDEX_VISIBILITY_POLL_SECONDS = 3.0
 
 WATCH_BUSY_WAIT_SECONDS = 10.0
 WATCH_BUSY_POLL_SECONDS = 0.5
@@ -808,27 +790,6 @@ class FSService:
         )
         await semantic_queue.enqueue(msg)
         return "queued"
-
-    async def _wait_for_refresh(self) -> Dict[str, Any]:
-        context = get_task_context()
-        if context is None:
-            raise RuntimeError("TaskContext is required for request-scoped queue waiting")
-        work_ids = get_enqueued_work_ids()
-        tracker = get_task_tracker()
-        try:
-            if context.work_id is None:
-                await tracker.wait_for_task_work(context.task_id, timeout=None)
-            elif work_ids:
-                await tracker.wait_for_work(
-                    context.task_id,
-                    work_ids,
-                    timeout=None,
-                )
-        except (TimeoutError, asyncio.TimeoutError) as exc:
-            raise DeadlineExceededError("queue processing", None) from exc
-        return await tracker.build_queue_status(
-            context.task_id, work_ids if context.work_id is not None else None
-        )
 
     async def cp(
         self,
@@ -1999,236 +1960,6 @@ class FSService:
                 f"Duplicate directory index records: {uri}", code="FAILED_PRECONDITION"
             )
         return records
-
-    async def _wait_for_directory_index(
-        self, uri: str, ctx: RequestContext, expected_levels: set[int]
-    ) -> set[int]:
-        """Return visible levels once expected_levels are searchable; raise on timeout or read error."""
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + _DIRECTORY_INDEX_VISIBILITY_TIMEOUT_SECONDS
-        while True:
-            indexed = {record["level"] for record in await self._directory_index_records(uri, ctx)}
-            if expected_levels <= indexed:
-                return indexed
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                raise OpenVikingError(
-                    f"Directory index is not readable: {uri}",
-                    code="PROCESSING_ERROR",
-                    details={
-                        "expected_levels": sorted(expected_levels),
-                        "actual_levels": sorted(indexed),
-                    },
-                )
-            await asyncio.sleep(min(_DIRECTORY_INDEX_VISIBILITY_POLL_SECONDS, remaining))
-
-    async def ensure_directory_index(
-        self,
-        uri: str,
-        ctx: RequestContext,
-        fallback_abstract: str,
-        wait: bool = True,
-    ) -> Dict[str, Any]:
-        """Preserve summaries; create fallback L0 only when both are absent.
-        Return readable levels with wait=True, otherwise queued work; invalid summaries fail.
-        """
-        return await self._ensure_directory_index(uri, ctx, fallback_abstract, wait=wait)
-
-    async def _ensure_directory_index(
-        self,
-        uri: str,
-        ctx: RequestContext,
-        fallback_abstract: str,
-        wait: bool = True,
-        *,
-        require_abstract: bool = False,
-    ) -> Dict[str, Any]:
-        """Index required summaries, rechecking missing content/indexes under the parent lock.
-        Complete indexes return without a Task; busy locks or invalid summaries raise.
-        ``require_abstract`` ensures Compile's L0 and marks its bookkeeping Task internal.
-        """
-        viking_fs = self._ensure_initialized()
-        uri = validate_safe_viking_uri_path(uri)
-        self._reject_storage_internal_target(uri)
-        if (
-            namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY
-            or context_type_for_uri(uri) not in {"resource", "memory", "skill"}
-            or is_session_uri(uri)
-        ):
-            raise InvalidArgumentError(f"directory indexing is not supported for namespace: {uri}")
-        if not isinstance(fallback_abstract, str) or not fallback_abstract.strip():
-            raise InvalidArgumentError("fallback_abstract must not be empty")
-        await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
-        if not (await viking_fs.stat_raw(uri, ctx=ctx)).get("isDir"):
-            raise InvalidArgumentError(f"directory index target must be a directory: {uri}")
-
-        async def read_summaries() -> Dict[int, str]:
-            """Read and validate existing sidecars by level."""
-            summaries: Dict[int, str] = {}
-            names = [".abstract.md"] if require_abstract else [".abstract.md", ".overview.md"]
-            for level, name in enumerate(names):
-                try:
-                    raw = await viking_fs.read_file(f"{uri}/{name}", ctx=ctx)
-                except Exception as exc:
-                    if is_not_found_error(exc):
-                        continue
-                    raise
-                try:
-                    body = body_for_preview(raw)
-                except AbstractOverviewFormatError as exc:
-                    raise InvalidArgumentError(
-                        f"Invalid directory summary {uri}/{name}: {exc}"
-                    ) from exc
-                if not body.strip():
-                    raise InvalidArgumentError(f"Directory summary is empty: {uri}/{name}")
-                summaries[level] = raw
-            return summaries
-
-        summaries = await read_summaries()
-        records = await self._directory_index_records(uri, ctx)
-        indexed = {record["level"] for record in records}
-        required = {0} if require_abstract else set(summaries)
-        if required and required <= summaries.keys() & indexed:
-            return {
-                "uri": uri,
-                "created_abstract": False,
-                "indexed_levels": sorted(required),
-                "vector_status": "complete",
-            }
-
-        async def execute() -> Dict[str, Any]:
-            context = get_task_context()
-            assert context is not None
-            with bind_task_context(
-                context.task_id, context.account_id, context.user_id, enqueued_work=[]
-            ):
-                guard = PathLockGuard(viking_fs._async_agfs)
-                try:
-                    # Lock the parent to avoid recreating a deleted target.
-                    parent_uri = VikingURI(uri).parent.uri
-                    try:
-                        lease = await guard.acquire(
-                            lambda: viking_fs._async_agfs.pathlock_acquire_tree(
-                                viking_fs._uri_to_path(parent_uri, ctx=ctx)
-                            )
-                        )
-                    except LockAcquisitionError as exc:
-                        raise ResourceBusyError(
-                            f"Directory is being processed: {uri}", uri=uri
-                        ) from exc
-                    stat = await viking_fs.stat_raw(uri, ctx=ctx)
-                    if not stat.get("isDir"):
-                        raise InvalidArgumentError(
-                            f"directory index target must be a directory: {uri}"
-                        )
-                    await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
-                    summaries = await read_summaries()
-                    created_abstract = 0 not in summaries if require_abstract else not summaries
-                    if created_abstract:
-                        summaries[0] = render_abstract_overview(
-                            ContextLevel.ABSTRACT,
-                            uri,
-                            fallback_abstract,
-                            {
-                                "generated_by": {
-                                    "component": "FSService",
-                                    "trigger": "ensure_directory_index",
-                                }
-                            },
-                        )
-                        await viking_fs.write_file(
-                            f"{uri}/.abstract.md", summaries[0], ctx=ctx, lease_ref=lease
-                        )
-                    records = await self._directory_index_records(uri, ctx)
-                    indexed = {record["level"] for record in records}
-                    required = {0} if require_abstract else set(summaries)
-                    missing = required - indexed
-                    if created_abstract:
-                        missing.add(0)
-                        indexed.discard(0)
-                    if missing:
-                        enqueued = await vectorize_directory_meta(
-                            uri=uri,
-                            abstract=summaries.get(0, ""),
-                            overview=summaries.get(1, ""),
-                            context_type=context_type_for_uri(uri),
-                            ctx=content_owner_context_for_uri(uri, ctx),
-                            include_abstract=0 in missing,
-                            include_overview=1 in missing,
-                            scalar_overrides={
-                                record["level"]: {"_record_id": record["id"]}
-                                for record in records
-                                if record["level"] in missing
-                            },
-                        )
-                        if enqueued != missing:
-                            raise OpenVikingError(
-                                f"Failed to enqueue directory index: {uri}", code="PROCESSING_ERROR"
-                            )
-                    if missing and wait:
-                        queue_status = await self._wait_for_refresh()
-                        if (queue_status.get("Embedding") or {}).get("error_count", 0):
-                            work_errors = collect_queue_work_errors({"queue_status": queue_status})
-                            raise OpenVikingError(
-                                f"Directory index processing failed: {uri}",
-                                code=resolve_queue_status_error_code(queue_status),
-                                details={"errors": work_errors} if work_errors else None,
-                            )
-                        indexed = await self._wait_for_directory_index(uri, ctx, required)
-                    result = {
-                        "uri": uri,
-                        "created_abstract": created_abstract,
-                        "indexed_levels": sorted(required & indexed),
-                        "vector_status": "queued" if missing and not wait else "complete",
-                    }
-                    if missing and not wait:
-                        queue_manager = get_queue_manager()
-                        handoff = await guard.to_handoff()
-                        msg = ContentWriteMsg(
-                            task_id=context.task_id,
-                            operation="ensure_directory_index",
-                            resource_id=uri,
-                            result=result,
-                            refresh={
-                                "kind": "none",
-                                "uri": parent_uri,
-                                "indexed_levels": sorted(summaries),
-                            },
-                            account_id=ctx.account_id,
-                            user_id=ctx.user.user_id,
-                            role=str(ctx.role),
-                            group_ids=list(ctx.group_ids),
-                            actor_peer_id=ctx.actor_peer_id,
-                            bypass_acl=ctx.bypass_acl,
-                            lock_handoff=handoff,
-                        )
-                        await guard.handoff_and_dispatch(
-                            handoff,
-                            lambda: queue_manager.enqueue(
-                                queue_manager.CONTENT_WRITE, msg.to_dict()
-                            ),
-                        )
-                    return result
-                finally:
-                    try:
-                        work_ids = get_enqueued_work_ids("Embedding")
-                        if guard.lease is not None and work_ids:
-                            await run_to_completion(
-                                lambda: get_task_tracker().wait_for_work(context.task_id, work_ids)
-                            )
-                    finally:
-                        await guard.close()
-
-        result, _ = await run_tracked_operation(
-            "ensure_directory_index",
-            account_id=ctx.account_id,
-            user_id=ctx.user.user_id,
-            operation=execute,
-            resource_id=uri,
-            meta={"internal": True} if require_abstract else None,
-            wait=wait,
-        )
-        return result
 
     async def _validate_compile_target_nesting(self, uri: str, ctx: RequestContext) -> None:
         """Reject tagged ancestors or descendants of canonical ``uri`` visible to ``ctx``.

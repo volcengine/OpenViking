@@ -5,6 +5,7 @@
 import asyncio
 import fnmatch
 import math
+import time
 import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -1602,14 +1603,19 @@ class _OpsMixin:
                 collect_file_abstracts[candidate_uri] = file_abs or ""
             return entry
 
-        entries = [
-            e
-            for e in await bounded_map(permitted, _hydrate, concurrency=FILE_TASK_CONCURRENCY)
-            if e is not None
-        ]
+        early_stop = pattern is not None and node_limit is not None and node_limit > 0
         if pattern is not None:
-            entries.sort(key=lambda e: _rel_path_sort_key(str(e["uri"]), uri))
-        else:
+            permitted.sort(key=lambda item: _rel_path_sort_key(item[0], uri))
+        batch_size = max(node_limit, FILE_TASK_CONCURRENCY) if early_stop else len(permitted)
+        entries: List[Dict[str, Any]] = []
+        for start in range(0, len(permitted), batch_size):
+            hydrated = await bounded_map(
+                permitted[start : start + batch_size], _hydrate, concurrency=FILE_TASK_CONCURRENCY
+            )
+            entries.extend(e for e in hydrated if e is not None)
+            if early_stop and len(entries) >= offset + node_limit + 1:
+                break
+        if pattern is None:
             field = "rel_path" if recursive else "name"
             desc = sort_order == "desc"
 
@@ -1769,9 +1775,10 @@ class _OpsMixin:
                 allowed_page = allowed_page[: max(0, fs_node_limit - len(matches))]
             if return_entries and allowed_page:
 
-                async def _stat_entry(
-                    entry_uri: str, entry: Dict[str, Any], permission: AclLevel
+                async def _stat_allowed(
+                    item: tuple[str, str, Dict[str, Any], AclLevel],
                 ) -> Dict[str, Any]:
+                    entry_uri, _, entry, permission = item
                     try:
                         entry_stat = await self.stat_raw(entry_uri, ctx=ctx)
                     except NotFoundError:
@@ -1787,11 +1794,8 @@ class _OpsMixin:
                     return entry_stat
 
                 matches.extend(
-                    await asyncio.gather(
-                        *(
-                            _stat_entry(entry_uri, entry, permission)
-                            for entry_uri, _, entry, permission in allowed_page
-                        )
+                    await bounded_map(
+                        allowed_page, _stat_allowed, concurrency=FILE_TASK_CONCURRENCY
                     )
                 )
             else:
@@ -1927,7 +1931,7 @@ class _OpsMixin:
         if getattr(backend, "enable_path_glob", False) is not True:
             return False
 
-        if not await self._collection_has_glob_uri_field(vector_store, ctx):
+        if not await self._collection_has_glob_uri_field(vector_store, ctx, backend=backend):
             return False
 
         threshold = getattr(glob_config, "switch_to_remote_threshold", 100)
@@ -1945,15 +1949,32 @@ class _OpsMixin:
             return False
         return count >= threshold
 
-    async def _collection_has_glob_uri_field(self, vector_store: Any, ctx: RequestContext) -> bool:
+    async def _collection_has_glob_uri_field(
+        self, vector_store: Any, ctx: RequestContext, backend: Any = None
+    ) -> bool:
+        cache = getattr(self, "_glob_uri_field_available", None)
+        cache_key = (
+            ctx.account_id,
+            str(getattr(backend, "_mode", "")),
+            str(getattr(backend, "collection_name", getattr(backend, "_collection_name", ""))),
+            str(getattr(backend, "index_name", getattr(backend, "_index_name", ""))),
+        )
+        if cache is not None and cache_key in cache:
+            supported, expires_at = cache[cache_key]
+            if expires_at is None or time.monotonic() < expires_at:
+                return supported
+            del cache[cache_key]
         try:
             if not hasattr(vector_store, "get_collection_meta"):
                 return False
             meta = await vector_store.get_collection_meta(ctx=ctx)
             fields = meta.get("Fields", []) if isinstance(meta, dict) else []
-            return any(
+            supported = any(
                 field.get("FieldName") == "uri" for field in fields if isinstance(field, dict)
             )
+            if cache is not None:
+                cache[cache_key] = (supported, None if supported else time.monotonic() + 60.0)
+            return supported
         except Exception as _log_error:
             logger.info(
                 "Failed to check collection uri field, assuming no path_glob support error_type=%s",
@@ -2103,7 +2124,7 @@ class _OpsMixin:
                 entry.clear()
                 entry.update(stat)
 
-            await asyncio.gather(*(_stat_missing(entry) for entry in missing))
+            await bounded_map(missing, _stat_missing, concurrency=FILE_TASK_CONCURRENCY)
         for entry in entries:
             if entry.get("isDir"):
                 entry.pop("id", None)

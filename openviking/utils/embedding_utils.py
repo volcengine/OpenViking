@@ -680,6 +680,7 @@ async def vectorize_file(
         )
 
         content_type: Optional[ResourceContentType] = None
+        message_is_full_content = False
         if context_type == ContextType.MEMORY.value:
             from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 
@@ -737,6 +738,7 @@ async def vectorize_file(
                         content,
                         embedding_cfg.max_input_tokens,
                     )
+                    message_is_full_content = embedding_text == content
                     del content
                     context.set_vectorize(Vectorize(text=embedding_text))
                 else:
@@ -787,6 +789,7 @@ async def vectorize_file(
                             content,
                             embedding_cfg.max_input_tokens,
                         )
+                        message_is_full_content = embedding_text == content
                         del content
                         context.set_vectorize(Vectorize(text=embedding_text))
             elif content_type == ResourceContentType.IMAGE:
@@ -852,6 +855,12 @@ async def vectorize_file(
             embedding_msg.context_data["_materialized_content"] = _coerce_text_file_content(
                 file_content
             )[:VIKINGDB_CONTENT_MAX_SIZE]
+        elif (
+            context_type in _CONTENT_MATERIALIZED_TYPES
+            and message_is_full_content
+            and _is_text_content(file_name, content_type)
+        ):
+            embedding_msg.context_data["_message_is_full_content"] = True
         _apply_planned_field_patch(embedding_msg, field_patch)
         _apply_file_info(embedding_msg, source_stat.get("size"))
         enqueued = await submit(embedding_msg)
