@@ -667,6 +667,13 @@ describe('filesystem workbench', () => {
         initialMode: 'upload',
       }),
     )
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.classList.contains('flex')).toBe(true)
+    expect(dialog.classList.contains('flex-col')).toBe(true)
+    expect(dialog.classList.contains('overflow-hidden')).toBe(true)
+    const scrollContainer = dialog.querySelector('.overflow-y-auto')
+    expect(scrollContainer?.classList.contains('min-h-0')).toBe(true)
+    expect(scrollContainer?.classList.contains('flex-1')).toBe(true)
   })
 
   it('checks the parent directory for OVPack import when a file is selected', async () => {

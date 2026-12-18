@@ -392,7 +392,6 @@ class PrivacySanitizer:
         if cached is not None and now - cached[0] < self._cache_ttl_seconds:
             return cached[1]
         async with self._cache_lock:
-            cache_key, current = await self._matcher_state(ctx, scope, settings_hash, snapshot)
             now = self._monotonic_clock()
             cached = self._cache.get(cache_key)
             if cached is not None and now - cached[0] < self._cache_ttl_seconds:

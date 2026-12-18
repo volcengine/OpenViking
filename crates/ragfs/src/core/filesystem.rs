@@ -572,10 +572,21 @@ pub trait FileSystem: Send + Sync + Any {
                     content.len() as u64,
                     &lines,
                     line_index,
-                    options.before_context,
-                    options.after_context,
+                    if options.files_with_matches {
+                        0
+                    } else {
+                        options.before_context
+                    },
+                    if options.files_with_matches {
+                        0
+                    } else {
+                        options.after_context
+                    },
                 ));
                 result.count += 1;
+                if options.files_with_matches {
+                    break;
+                }
             }
         }
 

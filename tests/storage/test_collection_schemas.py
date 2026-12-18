@@ -7,11 +7,11 @@ import json
 import logging
 import threading
 from contextlib import asynccontextmanager
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-import requests
 
 import openviking.storage.viking_fs as fs_module
 from openviking.core.context import Context
@@ -26,8 +26,8 @@ from openviking.observability.events import (
 from openviking.observability.reporting.runtime import make_subscriber
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.server.identity import RequestContext, Role, UserIdentifier
-from openviking.service.resource_service import ResourceService
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.resource.service import ResourceService
+from openviking.service.task.work_index import bind_task_context
 from openviking.storage.acl import ACL_CONTEXT_FIELDS, ACL_GRANT_FIELDS, EMPTY_ACL_GRANT
 from openviking.storage.collection_schemas import (
     CollectionSchemas,
@@ -106,6 +106,10 @@ class TextEmbeddingHandler(ProductionTextEmbeddingHandler):
                 config.storage.vectordb.backend in {"volcengine", "vikingdb"},
             )
         )
+        if not hasattr(vikingdb, "apply_update_fields"):
+            vikingdb.apply_update_fields = partial(
+                VikingVectorIndexBackend.apply_update_fields, vikingdb
+            )
         super().__init__(vikingdb, provider)
 
     async def breaker(self):
@@ -1739,9 +1743,7 @@ def test_private_vikingdb_client_wraps_connection_error(monkeypatch):
 
     def _raise_transport_error(**kwargs):
         del kwargs
-        raise TransportError(
-            "Request to /api/vikingdb/data/upsert failed: connection refused"
-        )
+        raise TransportError("Request to /api/vikingdb/data/upsert failed: connection refused")
 
     client = VikingDBClient("https://vikingdb.example.com")
     monkeypatch.setattr(client._client, "request", _raise_transport_error)

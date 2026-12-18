@@ -40,8 +40,8 @@ from openviking.server.skill_source_metadata import (
 )
 from openviking.server.telemetry import run_operation
 from openviking.server.temp_upload_store import TempUploadStore
-from openviking.service.skill_sources import resolve_skill_source
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.skill.sources import resolve_skill_source
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.telemetry import TelemetryRequest
 from openviking.utils.skill_processor import validate_skill_name
 from openviking_cli.exceptions import (
