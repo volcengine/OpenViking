@@ -17,6 +17,7 @@ from openviking.server.identity import RequestContext
 from openviking.server.skill_history import is_skill_history_uri
 from openviking.session.memory.agent_file import SOUL_FILENAME
 from openviking.storage.expr import Eq
+from openviking.storage.internal_names import is_hidden_entry_name
 from openviking.utils.embedding_utils import get_resource_content_type
 from openviking_cli.utils.logger import get_logger
 from openviking_cli.utils.uri import VikingURI
@@ -90,7 +91,7 @@ def is_index_source_uri(uri: str, *, is_directory: bool) -> bool:
         return False
     if not parts or parts[0] in NON_INDEX_SCOPES or is_session_uri(uri):
         return False
-    if (not is_directory and parts[-1].startswith(".")) or is_skill_history_uri(uri):
+    if (not is_directory and is_hidden_entry_name(parts[-1], uri)) or is_skill_history_uri(uri):
         return False
     if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
         return False
