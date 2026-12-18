@@ -138,7 +138,7 @@ try {
     } else {
       assert.notEqual(result.code, 0, result.output);
       assert.ok(!fs.existsSync(path.join(home, 'current')));
-      assert.match(result.output, scenario === 'unsafe' ? /Invalid release version/ : scenario === 'corrupt' ? /SHA-256 mismatch/ : scenario === 'mismatch' ? /does not match requested version/ : scenario === 'both-down' ? /cannot read the latest version: .*502.*502/ : /missing|404/);
+      assert.match(result.output, scenario === 'unsafe' ? /Invalid release version/ : scenario === 'corrupt' ? /SHA-256 mismatch/ : scenario === 'mismatch' ? /does not match requested version/ : scenario === 'both-down' ? /cannot read the latest version: .*502.*502/s : /missing|404/);
       if (scenario === 'missing' || scenario === 'unsafe') assert.ok(!requests.some(url => url.endsWith('.zip')));
     }
     assert.ok(!fs.existsSync(path.join(home, 'deploy.lock')));

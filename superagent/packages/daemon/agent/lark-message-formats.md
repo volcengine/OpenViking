@@ -95,7 +95,7 @@ daemon 先完整校验并冻结图片到私有临时目录，在 authority、新
 发送后立即返回，Agent 应结束本轮、等待新输入，不能轮询或假装已经得到回答。收到的形状：
 
 ```
-[chat=... thread=... msg=ca_... event=... card=om_... time=... from=... reply_to=me] [card answer] {"question":"...","key":"complete","label":"完整实现"}
+[chat=... thread=... message_id=ca_... event=... card=om_... time=... from=... reply_to=me] [card answer] {"question":"...","key":"complete","label":"完整实现"}
 ```
 
 `ca_` 是 daemon 内部 ID，不能用于任何工具参数；`decision_id` 用这一行的 `event=`，回复、reaction 使用 `card=` 中的真实 `om_`。卡片路由绑定发送时的群和话题，回调 token 不进入 Agent 或投递日志。只处理通过这套可信工具发送并登记过的卡片回调；直接 shell/其他应用发出的卡片不具有这份登记。

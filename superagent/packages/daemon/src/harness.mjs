@@ -325,13 +325,17 @@ export class Harness {
     // Bounded roster warm-up so formatInboundLine can resolve from= to a
     // display name. warm() never rejects and races an internal timeout, so a
     // slow or failing lark-cli only degrades the label back to the id stub.
-    // A document has no members to list: its Connector names the commenter.
-    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') await this.roster?.warm(event.chatId);
+    // A line whose Connector named its sender does not wait for it: the
+    // ingress queue is shared by every chat. A document has no members to
+    // list: its Connector names the commenter.
+    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') {
+      const warming = this.roster?.warm(event.chatId);
+      if (!event.senderName) await warming;
+    }
     // Bounded like the warm-up above, and never rejects.
     const recall = this.recall ? await this.recall.forEvent(event, {
       owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
     }) : '';
-    await this.runtime.prepareInputContext?.();
     const line = formatInboundLine(event, null, {
       ...(idleHint ?? {}),
       owner,
@@ -341,7 +345,7 @@ export class Harness {
       ...(BOT_SENDERS.has(event.senderType)
         ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, inbound.seq) } : {}),
     });
-    const hint = event.chatId ? this.taskHint?.(event, { owner }) ?? '' : '';
+    const hint = event.chatId ? this.taskHint?.(event, { owner, seq: inbound.seq }) ?? '' : '';
     const block = context ? scopeContext(this.store, event, inbound.seq, {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event),
     }) : '';
@@ -383,7 +387,6 @@ export class Harness {
   // inbound rather than being one, so it carries no seq.
   deliverNote(event, content) {
     return this.enqueueIngress(async () => {
-      await this.runtime.prepareInputContext?.();
       const owner = this.isOwner(event);
       this.route(eventDeliveryItem(event, null, {
         text: formatInboundLine({ ...event, content }, null, { owner, replyTo: { kind: 'me' } }),
@@ -401,7 +404,6 @@ export class Harness {
   // inputs, and when the daemon is stopping.
   redeliverUndecided(row, { seq = null, undecided = true } = {}) {
     return this.enqueueIngress(async () => {
-      await this.runtime.prepareInputContext?.();
       if (undecided && this.store.decisionOutcome(row.seq)) return false;
       const { item, meta } = this.redelivery(row, { seq, undecided });
       this.route(item, meta);

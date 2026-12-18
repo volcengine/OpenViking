@@ -8,6 +8,7 @@ import { createAgyDriver } from './runtime/drivers/agy.mjs';
 import { createClaudeDriver } from './runtime/drivers/claude.mjs';
 import { createCodexDriver } from './runtime/drivers/codex.mjs';
 import { createCopilotDriver } from './runtime/drivers/copilot.mjs';
+import { createDeerflowDriver } from './runtime/drivers/deerflow.mjs';
 import { createDroidDriver } from './runtime/drivers/droid.mjs';
 import { createOpencodeDriver } from './runtime/drivers/opencode.mjs';
 import { createPiDriver } from './runtime/drivers/pi.mjs';
@@ -30,6 +31,7 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
     copilot: createCopilotDriver,
     droid: createDroidDriver,
     qoder: createQoderDriver,
+    deerflow: createDeerflowDriver,
   };
   return Object.fromEntries(definitions.map((definition) => {
     const override = overrides[`${definition.id}Factory`];

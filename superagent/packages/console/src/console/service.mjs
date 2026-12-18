@@ -29,6 +29,8 @@ const LOG_LINES = 400;
 const LINE_CHARS = 4_000;
 const ERROR_CHARS = 600;
 const PM2_LIST_MS = 500;
+const PM2_IDLE_LIST_MS = 3_000;
+const LOG_PATH_TTL_MS = 30_000;
 const STREAMS = { out: 'pm_out_log_path', err: 'pm_err_log_path' };
 // pm2's own states, and two of ours: the app is not in pm2's list (`absent`),
 // or pm2 could not be asked (`unknown`).
@@ -96,35 +98,51 @@ function logLine(text) {
       }
     } catch {}
   }
-  return { at: null, level: null, text: clean.length > LINE_CHARS ? `${clean.slice(0, LINE_CHARS)}…` : clean, detail: '' };
+  const line = { at: null, level: null, text: clean, detail: '' };
+  if (clean.length > LINE_CHARS) {
+    line.text = `${clean.slice(0, LINE_CHARS)}…`;
+    if (clean.trimStart().startsWith('[')) {
+      try { line.jsonArray = Array.isArray(JSON.parse(clean)); } catch {}
+    }
+  }
+  return line;
 }
 
-// The whole lines at the end of a file, or those after byte `after`.
-async function readTail(file, after) {
+// A bounded window of complete lines. Cursors point to byte boundaries so
+// pages do not duplicate or split multibyte text when prepending history.
+async function readTail(file, after, before) {
   let handle;
   try {
     handle = await fs.promises.open(file, 'r');
   } catch (error) {
-    if (error?.code === 'ENOENT') return { missing: true, continues: false, from: 0, next: 0, lines: [] };
+    if (error?.code === 'ENOENT') return { missing: true, continues: false, previous: null, next: 0, lines: [] };
     throw new ServiceError(503, 'log_unreadable');
   }
   try {
     const info = await handle.stat();
     if (!info.isFile()) throw new ServiceError(503, 'log_unreadable');
     const { size } = info;
-    // `after` is where the read before ended, at the start of a line. A file
-    // now shorter than that was rotated or emptied, and one that grew by more
-    // than a read holds is not followed line by line: start over from its end.
-    const continues = after !== null && after <= size && size - after <= LOG_BYTES;
-    const from = continues ? after : Math.max(0, size - LOG_BYTES);
-    const buffer = Buffer.alloc(size - from);
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
-    // What follows the last newline is still being written: it comes with the
-    // next read. A read that starts inside the file starts inside a line,
-    // which is dropped.
-    const end = buffer.subarray(0, bytesRead).lastIndexOf(0x0a) + 1;
-    const lines = buffer.subarray(0, end).toString('utf8').split('\n').slice(0, -1);
-    return { missing: false, continues, from, next: from + end, lines: !continues && from > 0 ? lines.slice(1) : lines };
+    if (before !== null && before > size) throw new ServiceError(409, 'log_cursor_stale');
+    const end = before ?? size;
+    const continues = before === null && after !== null && after <= size && size - after <= LOG_BYTES;
+    const start = continues ? after : Math.max(0, end - LOG_BYTES);
+    // Look back one byte to preserve the first line when start is aligned.
+    const offset = !continues && start > 0 ? start - 1 : start;
+    const buffer = Buffer.alloc(end - offset);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
+    const data = buffer.subarray(0, bytesRead);
+    const first = offset === start ? 0 : (data.indexOf(10) + 1 || bytesRead);
+    const positions = [];
+    let endOfLine = data.indexOf(10, first);
+    while (endOfLine !== -1) {
+      positions.push(endOfLine + 1);
+      endOfLine = data.indexOf(10, endOfLine + 1);
+    }
+    const next = continues && positions.length > LOG_LINES ? positions[LOG_LINES - 1] : positions.at(-1) ?? first;
+    const from = !continues && positions.length > LOG_LINES ? positions[positions.length - LOG_LINES - 1] : first;
+    const previous = positions.length ? offset + from : start;
+    const lines = data.subarray(from, next).toString('utf8').split('\n').slice(0, -1);
+    return { missing: false, continues, previous: previous > 0 ? previous : null, next: offset + next, lines };
   } finally {
     await handle.close();
   }
@@ -138,15 +156,54 @@ export function createService({
   releaseLink = env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink(platform.homeDir(env) || undefined),
   pm2Bin = env.PM2_BIN || 'pm2',
   execFileImpl = execFile,
-  listMs = PM2_LIST_MS,
+  listMs = undefined,
 } = {}) {
   const baseDir = path.dirname(path.resolve(releaseLink));
+  const explicitListMs = typeof listMs === 'number';
+  const activeListMs = explicitListMs ? listMs : PM2_LIST_MS;
+  const idleListMs = explicitListMs ? listMs : PM2_IDLE_LIST_MS;
+  const logPathTtlMs = activeListMs === 0 ? 0 : Math.max(idleListMs, LOG_PATH_TTL_MS);
   // A page that follows a job asks every second, and every open page asks:
-  // one `pm2 jlist` answers all of them for a moment.
+  // one `pm2 jlist` answers all of them for a moment (longer when idle).
   let listed = null;
+  const logPaths = new Map(); // `${agent.id}:${stream}` -> { file, at, settledKey }
+  const invalidateProcessCache = () => {
+    listed = null;
+    logPaths.clear();
+  };
+  const jobSettlementKey = () => {
+    let count = 0;
+    let latest = 0;
+    for (const job of jobs?.list?.() ?? []) {
+      const at = Date.parse(job?.finishedAt ?? '');
+      if (Number.isFinite(at)) {
+        count += 1;
+        if (at > latest) latest = at;
+      }
+    }
+    return `${count}:${latest}`;
+  };
   const processes = () => {
-    if (!listed || Date.now() - listed.at >= listMs) {
-      listed = { at: Date.now(), list: pm2Processes({ pm2Bin, execFileImpl, pm2Env: cleanPm2ControlEnv(env) }).catch(() => null) };
+    const busy = Boolean(jobs?.busy?.());
+    const settledKey = jobSettlementKey();
+    // Invalidate cached process and log-path snapshots whenever a job starts,
+    // settles, or completes (including jobs started outside act/changeScheduler).
+    if (listed && (listed.busy !== busy || listed.settledKey !== settledKey)) {
+      invalidateProcessCache();
+    }
+    const ttl = busy ? activeListMs : idleListMs;
+    if (!listed || Date.now() - listed.at >= ttl) {
+      const entry = {
+        at: Date.now(),
+        busy,
+        settledKey,
+        list: pm2Processes({ pm2Bin, execFileImpl, pm2Env: cleanPm2ControlEnv(env) }).catch(() => null),
+      };
+      listed = entry;
+      // Never retain a failed pm2 query for the idle TTL: let the next read retry.
+      entry.list.then((result) => {
+        if (result === null && listed === entry) listed = null;
+      });
     }
     return listed.list;
   };
@@ -154,6 +211,9 @@ export function createService({
     const list = await processes();
     return { asked: list !== null, info: list?.find((item) => item?.name === appOf(agent)) ?? null };
   };
+  const fallbackLogPath = (agent, stream) => path.join(
+    env.PM2_HOME || path.join(baseDir, 'pm2'), 'logs', `${appOf(agent)}-${stream === 'err' ? 'error' : 'out'}.log`,
+  );
 
   return {
     // { writable, controllable, process, installed, job, busy }.
@@ -171,8 +231,9 @@ export function createService({
       const busy = jobs?.busy() ?? null;
       return {
         writable,
-        // Whether this console can start, stop, restart and upgrade at all.
+        // Process control is independent of automatic upgrades.
         controllable: Boolean(jobs),
+        upgradeAvailable: Boolean(jobs) && jobs.upgradeAvailable !== false,
         process: {
           state: !asked ? 'unknown' : !info ? 'absent' : STATES.has(status) ? status : 'unknown',
           since: status === 'online' ? Number(info.pm2_env.pm_uptime) || null : null,
@@ -192,7 +253,9 @@ export function createService({
     act(agent, action, { all = false } = {}) {
       if (!jobs) throw new ServiceError(503, 'control_unavailable');
       const started = jobs.start(action, all && action === 'upgrade' ? 'all' : agent.id);
+      if (started.refused === 'upgrade_unavailable') throw new ServiceError(403, 'upgrade_unavailable');
       if (started.refused) throw new ServiceError(started.refused === 'busy' ? 409 : 503, started.refused === 'busy' ? 'busy' : 'console_restarting');
+      invalidateProcessCache();
       return { job: jobView(started.job, appOf(agent)) };
     },
 
@@ -214,27 +277,43 @@ export function createService({
         },
       });
       if (started.refused) throw new ServiceError(started.refused === 'busy' ? 409 : 503, started.refused === 'busy' ? 'busy' : 'console_restarting');
+      invalidateProcessCache();
       return { job: jobView(started.job, appOf(agent)) };
     },
 
     // The end of one of the instance's two log files, or with `after` (the
     // `next` of the read before) what was written since.
-    async logs(agent, { stream = 'out', after = null } = {}) {
-      const { info } = await findProcess(agent);
-      // pm2 names the files; an app it does not list still has its last ones.
-      const file = info?.pm2_env?.[STREAMS[stream]]
-        ?? path.join(env.PM2_HOME || path.join(baseDir, 'pm2'), 'logs', `${appOf(agent)}-${stream === 'err' ? 'error' : 'out'}.log`);
-      const tail = await readTail(file, after);
-      const dropped = Math.max(0, tail.lines.length - LOG_LINES);
+    async logs(agent, { stream = 'out', after = null, before = null } = {}) {
+      const key = `${agent.id}:${stream}`;
+      const settledKey = jobSettlementKey();
+      const cached = logPathTtlMs > 0 ? logPaths.get(key) : null;
+      let tail = null;
+      if (cached && cached.settledKey === settledKey && Date.now() - cached.at < logPathTtlMs) {
+        tail = await readTail(cached.file, after, before);
+        if (tail.missing) {
+          logPaths.delete(key);
+          tail = null;
+        }
+      }
+      if (!tail) {
+        const { info } = await findProcess(agent);
+        // pm2 names the files; an app it does not list still has its last ones.
+        const file = info?.pm2_env?.[STREAMS[stream]] ?? fallbackLogPath(agent, stream);
+        tail = await readTail(file, after, before);
+        if (logPathTtlMs > 0 && !tail.missing) {
+          logPaths.set(key, { file, at: Date.now(), settledKey });
+        }
+      }
       return {
         stream,
         missing: tail.missing,
         // False when this is not what follows `after`: the page starts over.
         continues: tail.continues,
         // Whether the file holds more before these lines.
-        earlier: tail.from > 0 || dropped > 0,
+        earlier: tail.previous !== null,
+        ...(tail.previous !== null && { previous: tail.previous }),
         next: tail.next,
-        lines: tail.lines.slice(dropped).filter((line) => line.trim()).map(logLine),
+        lines: tail.lines.filter((line) => line.trim()).map(logLine),
       };
     },
   };

@@ -15,7 +15,8 @@ export function routerFeedback(command, requested, result) {
       effort_unsupported: t("当前 Runtime 或模型不支持配置推理档位。"),
       effort_invalid: t("请选择当前模型支持的推理档位。"),
     };
-    return reasons[result.code] ?? t("未能应用设置。请检查实例日志后重试。");
+    return reasons[result.code] ?? (result.details?.reason
+      ? t("未能应用设置：{0}", result.details.reason) : t("未能应用设置。请检查实例日志后重试。"));
   }
   const value = result.settings?.[command] || requested;
   const messages = {

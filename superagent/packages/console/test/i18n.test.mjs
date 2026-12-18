@@ -20,7 +20,7 @@ test('console messages have English copy with the same interpolation slots', asy
     assert.ok(translation.trim(), source);
     assert.deepEqual(slots(translation), slots(source), source);
   }
-  for (const file of ['console.js', 'service.js', 'setup.js', 'router-feedback.js']) {
+  for (const file of ['console.js', 'activity-card.js', 'activity-inspector.js', 'session-transcript.js', 'session-feed.js', 'service.js', 'setup.js', 'channel-form.js', 'channel-add.js', 'instance-new.js', 'router-feedback.js', 'router-review.js', 'review-cases.js', 'router-input.js', 'trace-debug.js']) {
     const source = await readFile(new URL('../console/' + file, import.meta.url), 'utf8');
     for (const [, , message] of source.matchAll(/\bt\((["'])(.*?)\1/g)) {
       assert.ok(Object.hasOwn(english, message), file + ': ' + message);
@@ -54,6 +54,8 @@ test('language changes refresh existing labels and format Router feedback withou
     }
     assert.match(routerFeedback('model', 'example', { ok: false, code: 'model_unknown' }), /catalog/);
     assert.match(routerFeedback('model', 'example', { ok: false, message: '未能应用' }), /Could not apply/);
+    assert.equal(routerFeedback('runtime', 'agy', { ok: false, code: 'apply_failed', details: { reason: 'agy: command not found' } }),
+      'Could not apply the setting: agy: command not found');
   } finally {
     setLanguage(initial);
   }

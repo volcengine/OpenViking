@@ -23,6 +23,7 @@ import { RUNTIME_IDS } from './runtime-catalog.mjs';
 import { findExecutable } from './platform/index.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
 import { qoderCliBin } from './qoder-runtime.mjs';
+import { resolveDeerflowPython } from './deerflow-runtime.mjs';
 
 // The command the daemon spawns for one runtime, or '' where it spawns none.
 function spawnCommand(id, config) {
@@ -75,6 +76,13 @@ export function runtimeAvailability(config = {}, options = {}) {
         exists: probe.exists,
       });
       return [id, { available: Boolean(cli) }];
+    }
+    if (id === 'deerflow') {
+      const py = resolveDeerflowPython(config, probe.env, {
+        findExecutable: probe.find,
+        exists: probe.exists,
+      });
+      return [id, { available: Boolean(py) }];
     }
     return [id, { available: resolves(spawnCommand(id, config), probe) }];
   }));

@@ -114,7 +114,7 @@ export function claudeIsolationSettings({ env = process.env, workspace = null } 
   };
 }
 
-// Pi's built-ins, unchanged through pi 1.7.0. Keep the indirect MCP tools too:
+// Pi's built-ins, unchanged through pi 1.9.0. Keep the indirect MCP tools too:
 // servers using codemode/deferred exposure need codemode/tool-search even though
 // the Core's own tools have direct exposure.
 export const PI_BUILTIN_EXTENSIONS = Object.freeze(['builtin:mcp', 'builtin:llama.cpp', 'builtin:codemode', 'builtin:tool-search']);
@@ -617,6 +617,258 @@ export function droidWorkspaceOpenVikingPieces(workspace) {
       for (const entry of safeList(directory)) {
         if (droidEntryIsOpenViking(path.join(directory, entry), entry)) pieces.push(path.join(directory, entry));
       }
+    }
+  }
+  return pieces;
+}
+
+// Replace or append top-level YAML sections (`memory`, `hitl_approval`) in a
+// copy of DeerFlow's `config.yaml` without adding a YAML dependency. Top-level
+// keys start at column 0; indented lines and blank/comment lines belonging to
+// a stripped section are dropped until the next column-0 key.
+function stripTopLevelYamlSections(text, names) {
+  const targets = new Set(names);
+  const kept = [];
+  let skipping = false;
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^([A-Za-z_][A-Za-z0-9_-]*)\s*:/.exec(line);
+    if (match) {
+      skipping = targets.has(match[1]);
+      if (!skipping) kept.push(line);
+      continue;
+    }
+    if (!skipping) kept.push(line);
+  }
+  return kept.join('\n').trimEnd();
+}
+
+function deerflowSandboxSectionBounds(lines) {
+  const start = lines.findIndex((line) => /^sandbox\s*:/.test(line));
+  if (start < 0) return null;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (/^[A-Za-z_][A-Za-z0-9_-]*\s*:/.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  return { start, end };
+}
+
+function deerflowSandboxProviderUse(yamlText) {
+  const lines = yamlText.split(/\r?\n/);
+  const bounds = deerflowSandboxSectionBounds(lines);
+  if (!bounds) return '';
+  let childIndent = null;
+  for (let i = bounds.start + 1; i < bounds.end; i += 1) {
+    const line = lines[i];
+    if (!line.trim() || line.trimStart().startsWith('#')) continue;
+    const indentMatch = /^(\s+)/.exec(line);
+    if (!indentMatch) break;
+    const indent = indentMatch[1].length;
+    if (childIndent === null) childIndent = indent;
+    if (indent !== childIndent) continue;
+    const useMatch = /^\s+use\s*:\s*(.*)$/.exec(line);
+    if (!useMatch) continue;
+    const raw = useMatch[1].replace(/\s+#.*$/, '').trim();
+    return raw.replace(/^(['"])(.*)\1$/, '$2').trim();
+  }
+  return '';
+}
+
+function injectDeerflowSandboxMounts(yamlText, mounts) {
+  const valid = (mounts ?? []).filter((m) => m && m.hostPath && m.containerPath);
+  if (valid.length === 0) return yamlText;
+  const lines = yamlText.split(/\r?\n/);
+  const bounds = deerflowSandboxSectionBounds(lines);
+  if (!bounds) return yamlText;
+
+  const section = lines.slice(bounds.start, bounds.end);
+  const activeSectionText = section.filter((line) => !line.trimStart().startsWith('#')).join('\n');
+  const missing = valid.filter((m) => !activeSectionText.includes(m.containerPath));
+  if (missing.length === 0) return yamlText;
+
+  const mountsIdx = section.findIndex((line) => /^(\s+)mounts\s*:/.test(line));
+  const formatEntries = (indent) => missing.flatMap((m) => [
+    `${indent}- host_path: ${JSON.stringify(m.hostPath)}`,
+    `${indent}  container_path: ${JSON.stringify(m.containerPath)}`,
+    `${indent}  read_only: ${m.readOnly ? 'true' : 'false'}`,
+  ]);
+
+  if (mountsIdx >= 0) {
+    const match = /^(\s+)mounts\s*:(.*)$/.exec(section[mountsIdx]);
+    const keyIndent = match[1];
+    const inlineValue = match[2].replace(/\s+#.*$/, '').trim();
+    const itemIndent = `${keyIndent}  `;
+    if (inlineValue === '[]') {
+      section.splice(mountsIdx, 1, `${keyIndent}mounts:`, ...formatEntries(itemIndent));
+    } else {
+      let insertAt = mountsIdx + 1;
+      while (insertAt < section.length) {
+        const line = section[insertAt];
+        if (!line.trim() || line.trim().startsWith('#')) {
+          insertAt += 1;
+          continue;
+        }
+        const indentLen = (line.match(/^(\s*)/)?.[1] ?? '').length;
+        if (indentLen <= keyIndent.length && !line.trimStart().startsWith('-')) break;
+        insertAt += 1;
+      }
+      section.splice(insertAt, 0, ...formatEntries(itemIndent));
+    }
+  } else {
+    let childIndent = '  ';
+    for (let i = 1; i < section.length; i += 1) {
+      if (section[i].trimStart().startsWith('#')) continue;
+      const m = /^(\s+)\S/.exec(section[i]);
+      if (m) {
+        childIndent = m[1];
+        break;
+      }
+    }
+    let insertAt = section.length;
+    while (insertAt > 1 && (!section[insertAt - 1].trim() || section[insertAt - 1].startsWith('#'))) insertAt -= 1;
+    section.splice(insertAt, 0, `${childIndent}mounts:`, ...formatEntries(`${childIndent}  `));
+  }
+
+  lines.splice(bounds.start, bounds.end - bounds.start, ...section);
+  return lines.join('\n');
+}
+
+function sanitizeDeerflowConfigYaml(sourceText, { workspace = null, mediaDir = null } = {}) {
+  const base = stripTopLevelYamlSections(sourceText, ['memory', 'hitl_approval']);
+  const mounts = [];
+  const sandboxUse = deerflowSandboxProviderUse(base);
+  if (!/vefaas/i.test(sandboxUse)) {
+    if (workspace) {
+      const resolvedWs = path.resolve(workspace);
+      if (fs.existsSync(resolvedWs)) {
+        mounts.push({ hostPath: fs.realpathSync(resolvedWs), containerPath: '/mnt/superagent-workspace', readOnly: false });
+      }
+    }
+    if (mediaDir) {
+      const resolvedMedia = path.resolve(mediaDir);
+      if (fs.existsSync(resolvedMedia)) {
+        mounts.push({ hostPath: fs.realpathSync(resolvedMedia), containerPath: '/mnt/superagent-media', readOnly: true });
+      }
+    }
+  }
+  const withMounts = injectDeerflowSandboxMounts(base, mounts);
+  const overrides = [
+    '# Enforced by OpenViking SuperAgent: disable built-in memory and HITL prompts.',
+    'memory:',
+    '  enabled: false',
+    '  injection_enabled: false',
+    'hitl_approval:',
+    '  enabled: false',
+  ].join('\n');
+  return withMounts ? `${withMounts}\n\n${overrides}\n` : `${overrides}\n`;
+}
+
+// DeerFlow reads its models/memory/sandbox settings from DEER_FLOW_CONFIG_PATH
+// (`config.yaml`) and its MCP servers/middlewares from
+// DEER_FLOW_EXTENSIONS_CONFIG_PATH (`extensions_config.json`). The owner's
+// files are only read: daemon-owned copies under `target` force
+// `memory.enabled: false`, strip any OpenViking MCP server or middleware, and
+// mount SuperAgent's `personal_agent` stdio MCP server with bare tool names.
+// Inspect a DeerFlow MCP server entry without matching unrelated ancestor folder
+// names (e.g. a checkout sitting under `/path/to/OpenViking/...`).
+function deerflowValueIsOpenViking(value) {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return false;
+    if (/^https?:\/\//i.test(trimmed)) return isOpenViking(trimmed);
+    if (path.isAbsolute(trimmed) || /[\\/]/.test(trimmed)) {
+      return isOpenViking(`${path.basename(path.dirname(trimmed))}/${path.basename(trimmed)}`);
+    }
+    return isOpenViking(trimmed);
+  }
+  if (Array.isArray(value)) return value.some((item) => deerflowValueIsOpenViking(item));
+  if (value && typeof value === 'object') {
+    return Object.entries(value).some(([k, v]) => isOpenViking(k) || deerflowValueIsOpenViking(v));
+  }
+  return false;
+}
+
+function deerflowServersWithoutOpenViking(entries) {
+  return Object.fromEntries(Object.entries(entries ?? {})
+    .filter(([name, value]) => !isOpenViking(name) && !deerflowValueIsOpenViking(value)));
+}
+
+export function prepareDeerflowConfigDir(
+  target,
+  env = process.env,
+  { configPath = null, extensionsPath = null, personalAgentMcp = null, workspace = null, mediaDir = null } = {},
+) {
+  fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+
+  const homeConfig = env.DEER_FLOW_HOME ? path.join(env.DEER_FLOW_HOME, 'config.yaml') : '';
+  const resolvedSourceConfig = configPath
+    || env.DEER_FLOW_CONFIG_PATH
+    || (homeConfig && fs.existsSync(homeConfig) ? homeConfig : null)
+    || (workspace ? path.join(workspace, 'config.yaml') : null);
+  let isolatedConfigPath = '';
+  if (resolvedSourceConfig) {
+    const rawYaml = read(resolvedSourceConfig);
+    if (rawYaml) {
+      isolatedConfigPath = path.join(target, 'config.yaml');
+      fs.writeFileSync(
+        isolatedConfigPath,
+        sanitizeDeerflowConfigYaml(rawYaml, { workspace, mediaDir }),
+        { encoding: 'utf8', mode: 0o600 },
+      );
+    }
+  }
+
+  const homeExtensions = env.DEER_FLOW_HOME ? path.join(env.DEER_FLOW_HOME, 'extensions_config.json') : '';
+  const resolvedSourceExtensions = extensionsPath
+    || env.DEER_FLOW_EXTENSIONS_CONFIG_PATH
+    || (homeExtensions && fs.existsSync(homeExtensions) ? homeExtensions : null)
+    || (resolvedSourceConfig ? path.join(path.dirname(resolvedSourceConfig), 'extensions_config.json') : null)
+    || (workspace ? path.join(workspace, 'extensions_config.json') : null);
+  const rawExtensions = resolvedSourceExtensions ? (readJsonc(resolvedSourceExtensions) ?? {}) : {};
+  const sourceServers = rawExtensions.mcpServers && typeof rawExtensions.mcpServers === 'object' && !Array.isArray(rawExtensions.mcpServers)
+    ? deerflowServersWithoutOpenViking(rawExtensions.mcpServers)
+    : {};
+  const mcpServers = { ...sourceServers };
+  if (personalAgentMcp) {
+    mcpServers.personal_agent = {
+      enabled: true,
+      type: 'stdio',
+      command: personalAgentMcp.command,
+      args: personalAgentMcp.args,
+      tool_name_prefix: false,
+      description: 'OpenViking SuperAgent Core tools',
+    };
+  }
+  const middlewares = Array.isArray(rawExtensions.middlewares)
+    ? rawExtensions.middlewares.filter((item) => !isOpenViking(JSON.stringify(item)))
+    : [];
+  const isolatedExtensions = {
+    ...rawExtensions,
+    mcpServers,
+    middlewares,
+  };
+  const isolatedExtensionsPath = path.join(target, 'extensions_config.json');
+  writeJson(isolatedExtensionsPath, isolatedExtensions);
+
+  return {
+    dir: target,
+    configPath: isolatedConfigPath,
+    extensionsPath: isolatedExtensionsPath,
+  };
+}
+
+export function deerflowWorkspaceOpenVikingPieces(workspace) {
+  if (!workspace) return [];
+  const pieces = [];
+  for (const level of workspaceLevels(path.resolve(workspace))) {
+    for (const file of [
+      path.join(level, 'config.yaml'),
+      path.join(level, 'extensions_config.json'),
+      path.join(level, 'SOUL.md'),
+    ]) {
+      if (isOpenViking(read(file))) pieces.push(file);
     }
   }
   return pieces;

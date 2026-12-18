@@ -21,7 +21,7 @@ import {
 describe('runtime catalog', () => {
   it('owns runtime ids, aliases, static models, efforts, and capabilities', () => {
     assert.equal(DEFAULT_RUNTIME_ID, 'codex');
-    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'pi', 'dsh', 'opencode', 'qoder', 'agy', 'copilot', 'droid']);
+    assert.deepEqual(RUNTIME_IDS, ['codex', 'traex', 'claude', 'pi', 'dsh', 'opencode', 'qoder', 'agy', 'copilot', 'droid', 'deerflow']);
     assert.deepEqual(RUNTIME_ALIASES, {
       codex: 'codex',
       traex: 'traex',
@@ -43,6 +43,8 @@ describe('runtime catalog', () => {
       'github-copilot': 'copilot',
       droid: 'droid',
       'factory-droid': 'droid',
+      deerflow: 'deerflow',
+      'deer-flow': 'deerflow',
     });
     assert.deepEqual(getRuntimeDefinition('claude').models, ['sonnet', 'opus', 'haiku', 'fable']);
     assert.deepEqual(getRuntimeDefinition('claude').efforts, ['low', 'medium', 'high', 'xhigh', 'max']);
@@ -85,6 +87,9 @@ describe('runtime catalog', () => {
       'off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max',
     ]);
     assert.equal(getRuntimeDefinition('droid').ovIsolation, 'config-home');
+    assert.deepEqual(getRuntimeDefinition('deerflow').directAliases, ['deerflow', 'deer-flow']);
+    assert.deepEqual(getRuntimeDefinition('deerflow').efforts, ['minimal', 'low', 'medium', 'high']);
+    assert.equal(getRuntimeDefinition('deerflow').ovIsolation, 'config-home');
     assert.deepEqual(RUNTIME_IDS.map((id) => [id, getRuntimeDefinition(id).capabilities.agentTools]), [
       ['codex', 'core'], ['traex', 'core'], ['claude', 'core'], ['pi', 'core'],
       ['dsh', 'core'],
@@ -93,6 +98,7 @@ describe('runtime catalog', () => {
       ['agy', 'core'],
       ['copilot', 'core'],
       ['droid', 'core'],
+      ['deerflow', 'core'],
     ]);
     assert.equal(Object.isFrozen(RUNTIME_CATALOG), true);
     assert.equal(Object.isFrozen(getRuntimeDefinition('codex').capabilities), true);

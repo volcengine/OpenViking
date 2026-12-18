@@ -191,7 +191,7 @@ for (const scheduler of ['legacy', 'inbox', 'workers']) {
       await assert.rejects(daemon.actions.call('reply_message', {
         message_id: messageId, markdown: 'Stale result', decision_id: original.event_id,
       }, { authority }), { code: 'stale_decision' });
-      await env.waitForCodexInput(/\[Lark edit of msg=om_originalEdit\. Use this full text in place of earlier versions\.\].*Corrected request/);
+      await env.waitForCodexInput(/\[Lark edit of message_id=om_originalEdit\. Use this full text in place of earlier versions\.\].*Corrected request/);
       const reply = await daemon.actions.call('reply_message', {
         message_id: messageId, markdown: 'Result for the corrected request', decision_id: eventId,
       }, { authority });

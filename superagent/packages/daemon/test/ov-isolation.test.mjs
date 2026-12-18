@@ -8,8 +8,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import {
   OV_PLUGIN_ID, PI_BUILTIN_EXTENSIONS, agyWorkspaceOpenVikingPieces, claudeIsolationSettings, codexConfigFile, codexIsolationArgs,
-  copilotWorkspaceOpenVikingPieces, droidWorkspaceOpenVikingPieces, piIsolationArgs,
-  prepareAgyGeminiDir, prepareCopilotHome, prepareDroidHome, prepareOpencodeConfigHome, traexConfigFile,
+  copilotWorkspaceOpenVikingPieces, deerflowWorkspaceOpenVikingPieces, droidWorkspaceOpenVikingPieces, piIsolationArgs,
+  prepareAgyGeminiDir, prepareCopilotHome, prepareDeerflowConfigDir, prepareDroidHome, prepareOpencodeConfigHome, traexConfigFile,
 } from '../src/ov-isolation.mjs';
 import { OV_ISOLATION, RUNTIME_CATALOG } from '../src/runtime-catalog.mjs';
 
@@ -498,5 +498,140 @@ test('droidWorkspaceOpenVikingPieces reports the .factory pieces Droid would loa
   write('ws/.factory/mcp.json', { mcpServers: { magpie: { command: 'magpie' } } });
   assert.deepEqual(droidWorkspaceOpenVikingPieces(path.join(directory, 'ws')), [
     path.join(directory, 'ws/.factory/skills/openviking-team'),
+  ]);
+});
+
+test('prepareDeerflowConfigDir disables built-in memory and HITL, strips OpenViking MCPs, and mounts personal_agent', (t) => {
+  const { write, directory, env } = home(t);
+  const cfgFile = write('deerflow/config.yaml', [
+    'models:',
+    '  - name: dola-seed-2.1-turbo',
+    '    model: dola-seed-2.1-turbo',
+    'memory:',
+    '  enabled: true',
+    '  manager_class: openviking',
+    '  injection_enabled: true',
+    'hitl_approval:',
+    '  enabled: true',
+    'sandbox:',
+    '  use: deerflow.sandbox.local:LocalSandboxProvider',
+  ].join('\n'));
+  const extFile = write('deerflow/extensions_config.json', {
+    mcpServers: {
+      openviking: { enabled: true, type: 'http', url: 'http://127.0.0.1:1933/mcp' },
+      ov_proxy: { enabled: true, type: 'stdio', command: 'node', args: ['/opt/openviking-mcp.mjs'] },
+      github: { enabled: true, type: 'stdio', command: 'gh-mcp', args: [] },
+      // An ordinary MCP script living under a parent folder named OpenViking must stay.
+      bench_control: {
+        enabled: true,
+        type: 'stdio',
+        command: '/usr/bin/node',
+        args: ['/workspace/OpenViking/superagent/tests/integration/support/fake-mcp.mjs', '--server', 'bench_control'],
+      },
+    },
+    middlewares: ['pkg:openviking_mw', 'pkg:custom_mw'],
+  });
+  const beforeCfg = fs.readFileSync(cfgFile, 'utf8');
+  const beforeExt = fs.readFileSync(extFile, 'utf8');
+
+  const wsDir = path.join(directory, 'ws');
+  const mediaDir = path.join(directory, 'tmp', 'media');
+  fs.mkdirSync(wsDir, { recursive: true });
+  fs.mkdirSync(mediaDir, { recursive: true });
+
+  const isolated = prepareDeerflowConfigDir(path.join(directory, 'isolated'), env, {
+    configPath: cfgFile,
+    extensionsPath: extFile,
+    personalAgentMcp: { command: '/usr/bin/node', args: ['mcp.mjs', '--authority', 'tok'] },
+    workspace: wsDir,
+    mediaDir,
+  });
+
+  const outYaml = fs.readFileSync(isolated.configPath, 'utf8');
+  assert.match(outYaml, /name: dola-seed-2\.1-turbo/);
+  assert.match(outYaml, /LocalSandboxProvider/);
+  assert.match(outYaml, /container_path: "\/mnt\/superagent-workspace"/);
+  assert.match(outYaml, /container_path: "\/mnt\/superagent-media"/);
+  assert.match(outYaml, /read_only: true/);
+  assert.doesNotMatch(outYaml, /manager_class:\s*openviking/);
+  assert.match(outYaml, /memory:\n {2}enabled: false\n {2}injection_enabled: false/);
+  assert.match(outYaml, /hitl_approval:\n {2}enabled: false/);
+
+  const outExt = JSON.parse(fs.readFileSync(isolated.extensionsPath, 'utf8'));
+  assert.deepEqual(Object.keys(outExt.mcpServers).sort(), ['bench_control', 'github', 'personal_agent']);
+  assert.equal(outExt.mcpServers.personal_agent.tool_name_prefix, false);
+  assert.deepEqual(outExt.middlewares, ['pkg:custom_mw']);
+
+  // Owner's files stay untouched.
+  assert.equal(fs.readFileSync(cfgFile, 'utf8'), beforeCfg);
+  assert.equal(fs.readFileSync(extFile, 'utf8'), beforeExt);
+});
+
+test('prepareDeerflowConfigDir injects mounts for example configs with VeFaaS comments, but skips active VeFaaSSandboxProvider', (t) => {
+  const { write, directory, env } = home(t);
+  const wsDir = path.join(directory, 'ws');
+  const mediaDir = path.join(directory, 'tmp', 'media');
+  fs.mkdirSync(wsDir, { recursive: true });
+  fs.mkdirSync(mediaDir, { recursive: true });
+
+  // Mirrors DeerFlow config.example.yaml: LocalSandboxProvider with VeFaaS
+  // mentioned in sandbox comments and in commented Option 8 below.
+  const exampleCfg = write('deerflow/config.example.yaml', [
+    'models:',
+    '  - name: dola-seed-2.1-turbo',
+    '    model: dola-seed-2.1-turbo',
+    '# Option 1: Local Sandbox (Default)',
+    'sandbox:',
+    '  use: deerflow.sandbox.local:LocalSandboxProvider',
+    '  # For AioSandboxProvider and VeFaaSSandboxProvider only:',
+    '  prewarm: false',
+    '  # mounts:',
+    '  #   - host_path: /home/user/my-project',
+    '  #     container_path: /mnt/superagent-media',
+    '  bash_command_timeout: 600',
+    '',
+    '# Option 8: BytePlus VeFaaS Sandbox',
+    '# sandbox:',
+    '#   use: deerflow.community.vefaas_sandbox:VeFaaSSandboxProvider',
+    '',
+    'memory:',
+    '  enabled: true',
+  ].join('\n'));
+
+  const isolatedExample = prepareDeerflowConfigDir(path.join(directory, 'isolated-example'), env, {
+    configPath: exampleCfg,
+    workspace: wsDir,
+    mediaDir,
+  });
+  const outExample = fs.readFileSync(isolatedExample.configPath, 'utf8');
+  assert.match(outExample, /^\s+mounts:\s*$/m);
+  assert.match(outExample, /^\s+container_path: "\/mnt\/superagent-workspace"$/m);
+  assert.match(outExample, /^\s+container_path: "\/mnt\/superagent-media"$/m);
+  assert.match(outExample, /memory:\n {2}enabled: false/);
+
+  // Active VeFaaSSandboxProvider must not receive local host bind mounts.
+  const vefaasCfg = write('deerflow/config.vefaas.yaml', [
+    'models:',
+    '  - name: dola-seed-2.1-turbo',
+    'sandbox:',
+    '  use: deerflow.community.vefaas_sandbox:VeFaaSSandboxProvider',
+  ].join('\n'));
+
+  const isolatedVefaas = prepareDeerflowConfigDir(path.join(directory, 'isolated-vefaas'), env, {
+    configPath: vefaasCfg,
+    workspace: wsDir,
+    mediaDir,
+  });
+  const outVefaas = fs.readFileSync(isolatedVefaas.configPath, 'utf8');
+  assert.doesNotMatch(outVefaas, /\/mnt\/superagent-workspace/);
+  assert.doesNotMatch(outVefaas, /\/mnt\/superagent-media/);
+});
+
+test('deerflowWorkspaceOpenVikingPieces flags workspace config/SOUL referencing OpenViking', (t) => {
+  const { write, directory } = home(t);
+  write('ws/config.yaml', 'memory:\n  manager_class: openviking\n');
+  write('ws/extensions_config.json', { mcpServers: { github: { command: 'gh' } } });
+  assert.deepEqual(deerflowWorkspaceOpenVikingPieces(path.join(directory, 'ws')), [
+    path.join(directory, 'ws/config.yaml'),
   ]);
 });

@@ -1145,6 +1145,18 @@ export class Store {
     `).all(epoch, afterSeq, throughSeq).map(rowToCognitionJournal);
   }
 
+  // One page of the history a fresh session opens with: the newest rows of
+  // the epoch up to `throughSeq`, newest first. Control rows (slash commands
+  // and their notices) steer the runtime and are left out, as from OV.
+  recentCognitionJournal(epoch, throughSeq, limit) {
+    return this.db.prepare(`
+      SELECT * FROM cognition_journal
+      WHERE epoch = ? AND seq <= ? AND kind != 'control'
+        AND status IN ('PENDING', 'COMMITTED', 'UNCERTAIN')
+      ORDER BY seq DESC LIMIT ?
+    `).all(epoch, throughSeq, limit).map(rowToCognitionJournal);
+  }
+
   cognitionJournalHead(epoch = this.getCognitionState().epoch) {
     const row = this.db.prepare(`
       SELECT MAX(seq) AS seq FROM cognition_journal
@@ -1378,6 +1390,25 @@ export class Store {
     this.setMetaStatement.run(`setting:${key}`, String(value));
   }
 
+  // Daemon state kept as one JSON value in the meta table (onboarding.mjs);
+  // null when unset or unreadable.
+  getMetaJson(key) {
+    const raw = this.getMetaStatement.get(key)?.value;
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch { return null; }
+  }
+
+  setMetaJson(key, value) {
+    this.setMetaStatement.run(key, JSON.stringify(value));
+  }
+
+  // Whether this database was used before: a runtime was ever set up here, or
+  // a line taken in. Retention may have pruned every line of an old
+  // instance, never its runtime.
+  hasHistory() {
+    return this.hasCognitionRuntime() || Boolean(this.db.prepare('SELECT 1 FROM connector_events LIMIT 1').get());
+  }
+
   setRuntimeSettings(runtime, { model, effort }) {
     return this.transaction(() => {
       this.setSetting(`${runtime}_model`, model);
@@ -1465,6 +1496,11 @@ export class Store {
   }
 
   // Accepted inbound events with this event id: at most one per instance.
+  // One accepted inbound row by its seq, as acceptedEvents returns them.
+  acceptedRow(seq) {
+    return this.db.prepare("SELECT * FROM connector_events WHERE seq = ? AND status = 'DONE'").get(seq) ?? null;
+  }
+
   acceptedEvents(eventId, instance = null) {
     return this.db.prepare("SELECT * FROM connector_events WHERE event_id = ? AND status = 'DONE' ORDER BY seq")
       .all(eventId).filter((row) => instance === null || row.connector_instance === instance);
@@ -1539,6 +1575,22 @@ export class Store {
       WHERE connector_instance = ? AND sender_id = ? AND COALESCE(json_extract(event_json, '$.actor.name'), '') <> ''
       ORDER BY seq DESC LIMIT 1`).get(connectorInstance, senderId);
     return row?.name ?? null;
+  }
+
+  // The people a chat has shown by name in its newest `limit` lines, newest
+  // name first: who wrote there and whom they mentioned. A mention by name
+  // finds them where the chat's member list stops (roster.mjs).
+  chatPeople(chatId, limit = 2_000) {
+    const people = new Map();
+    const add = (id, name) => {
+      if (typeof id === 'string' && id && typeof name === 'string' && name.trim() && !people.has(id)) people.set(id, name);
+    };
+    for (const row of this.db.prepare(`SELECT sender_id, json_extract(event_json, '$.actor.name') AS name, mentions_json
+      FROM connector_events WHERE chat_id = ? ORDER BY seq DESC LIMIT ?`).all(chatId, limit)) {
+      add(row.sender_id, row.name);
+      for (const mention of JSON.parse(row.mentions_json || '[]')) add(mention?.id, mention?.name);
+    }
+    return [...people].map(([id, name]) => ({ id, name }));
   }
 
   // Whether the agent answered an input from `senderId` in this chat with a

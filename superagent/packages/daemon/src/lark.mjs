@@ -116,6 +116,16 @@ function messageList(data) {
 export function renderMentions(text, mentions = []) {
   let rendered = text.trim().replace(/<at\b[^>]*\buser_id=["']all["'][^>]*>.*?<\/at>/gis, '所有人');
   const inline = new Set();
+  // Work right to left so replacing a name with a tag preserves earlier offsets.
+  const greetings = mentions.filter((mention) => mention.leadingName)
+    .sort((a, b) => (b.leadingOffset ?? 0) - (a.leadingOffset ?? 0));
+  for (const { id, leadingName, leadingOffset = 0 } of greetings) {
+    const address = `@${leadingName}`;
+    if (!rendered.startsWith(address, leadingOffset)) continue;
+    rendered = rendered.slice(0, leadingOffset) + `<at user_id="${id}"></at>`
+      + rendered.slice(leadingOffset + address.length);
+    inline.add(id);
+  }
   for (const { id, name } of [...mentions].filter((item) => item.name).sort((a, b) => b.name.length - a.name.length)) {
     if (!rendered.includes(`@${name}`)) continue;
     rendered = rendered.split(`@${name}`).join(`<at user_id="${id}"></at>`);
@@ -636,13 +646,18 @@ export class LarkClient {
     return { retracted: true };
   }
 
-  async listChats({ query = '', limit = 100 } = {}) {
+  // The groups the bot has joined; as the user, the user's own chats, their
+  // private chats too, most recently active first.
+  async listChats({ query = '', limit = 100, as = 'bot' } = {}) {
+    const user = as === 'user';
+    const needle = String(query).trim().toLocaleLowerCase();
     const chats = new Map();
     let pageToken = '';
     let hasMore = false;
     for (let page = 0; page < MAX_CHAT_PAGES; page += 1) {
       const data = await this.im([
-        '+chat-list', '--as', 'bot', '--types', 'group', '--sort', 'active_time', '--page-size', '100', '--format', 'json',
+        '+chat-list', '--as', user ? 'user' : 'bot', '--types', user ? 'p2p,group' : 'group',
+        '--sort', 'active_time', '--page-size', '100', '--format', 'json',
         ...(pageToken ? ['--page-token', pageToken] : []),
       ], 'list chats');
       for (const chat of Array.isArray(data.chats) ? data.chats : []) {
@@ -652,14 +667,17 @@ export class LarkClient {
           chat_id: chatId,
           name: oneLineLabel(chat?.name),
           chat_status: oneLineLabel(chat?.chat_status ?? 'unknown'),
+          chat_type: chat?.chat_mode === 'p2p' ? 'p2p' : 'group',
         });
       }
       hasMore = Boolean(data.has_more);
       const next = typeof data.page_token === 'string' ? data.page_token : '';
       if (!hasMore || !next || next === pageToken) break;
+      // The user's chats can run to thousands: most recent first, a page
+      // more only while the list is short of the limit.
+      if (user && !needle && chats.size >= limit) break;
       pageToken = next;
     }
-    const needle = String(query).trim().toLocaleLowerCase();
     const matched = [...chats.values()].filter((chat) => !needle || chat.name.toLocaleLowerCase().includes(needle));
     return { chats: matched.slice(0, limit), has_more: hasMore || matched.length > limit };
   }
@@ -686,6 +704,23 @@ export class LarkClient {
       id: message.message_id, chatId: message.chat_id, updatedAt: Number(message.update_time),
       text: humanizeContent('text', message.body.content), mentions: normalizeMentions(message.mentions),
     }));
+  }
+
+  // The display names of these messages' senders, by message id, read as the
+  // bot. Unlike the chat member list (which Lark caps at 100 users for a
+  // bot), it names anyone in a chat of any size, people of other
+  // organizations too (lark-sender-names.mjs).
+  async messageSenderNames(ids) {
+    const data = await this.cli([
+      'api', 'GET', '/open-apis/im/v1/messages/mget', '--as', 'bot',
+      '--params', JSON.stringify({ message_ids: ids, with_sender_name: true }), '--format', 'json',
+    ], 'read sender names', { timeoutMs: 8_000 });
+    const names = new Map();
+    for (const message of Array.isArray(data.items) ? data.items : []) {
+      const name = oneLineLabel(message?.sender?.sender_name, 100);
+      if (typeof message?.message_id === 'string' && name) names.set(message.message_id, name);
+    }
+    return names;
   }
 
   // As the owner by default; as the bot, the search covers only the chats it

@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
-import { applySettings, currentSettings, listenStatusText, redrawn, settingsCard, settledCard, statusCard } from '../src/settings-card.mjs';
-import { settingsModels } from '../src/settings-models.mjs';
+import { applySettings, currentSettings, listenStatusText, nextDraft, redrawn, settingsCard, settledCard, statusCard } from '../src/settings-card.mjs';
+import { settingsModels, workerModels } from '../src/settings-models.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
+import { PersonalAgentDaemon } from '../src/daemon.mjs';
 
 const CATALOG = [{ id: 'ollama/deepseek-v4.1-flash:1017', efforts: ['off', 'low', 'medium', 'high', 'max'] }];
 
@@ -84,6 +88,7 @@ const ONE_MACHINE = {
   agy: { available: false },
   copilot: { available: false },
   droid: { available: false },
+  deerflow: { available: false },
 };
 
 describe('runtime settings card', () => {
@@ -187,7 +192,7 @@ describe('runtime settings card', () => {
         form: { router_model: router.initial, worker_model: worker.initial },
       },
     });
-    assert.deepEqual(result, { stale: false, steps: [] });
+    assert.deepEqual(result, { stale: false, steps: [], skipped: [] });
   });
 
   it('keeps distinct routes when the saved name matches more than one resolved model', () => {
@@ -250,7 +255,7 @@ describe('runtime settings card', () => {
       runWorkers: () => assert.fail('the following worker has not reached the requested runtime'),
     });
 
-    assert.deepEqual(result, { stale: false, steps: [{ label: 'router Runtime', ok: false, text: 'spawn codex ENOENT' }] });
+    assert.deepEqual(result, { stale: false, steps: [{ label: 'router Runtime', ok: false, text: 'spawn codex ENOENT' }], skipped: [] });
     const settled = settledCard({ ...result, snapshot, settings });
     assert.deepEqual(settled.header, { template: 'orange', title: { tag: 'plain_text', content: '设置未应用' } });
     assert.deepEqual(settled.body.elements[0], { tag: 'markdown', content: '❌ **router Runtime**　spawn codex ENOENT' });
@@ -277,6 +282,32 @@ describe('runtime settings card', () => {
 
     assert.deepEqual(result.steps.map(({ ok }) => ok), [false, true]);
     assert.equal(settings.own('traex').effort, 'medium');
+  });
+
+  it('applies the runtime chosen last when the form is submitted before its redraw, without the old form values', async () => {
+    const snapshot = snapshotFor({ runtime: 'codex', model: '', effort: 'medium',
+      catalogs: { codex: [{ id: 'gpt-6.2-astra', efforts: ['low', 'medium'] }] } });
+    const settings = settingsOn(snapshot);
+    // The card was drawn for codex; agy was then chosen above the form.
+    const drawn = settingsCard({ snapshot, settings });
+    const choice = JSON.parse(JSON.stringify(drawn)).body.elements[1].columns[0].elements[1].behaviors[0].value;
+    const latest = nextDraft({ value: choice, option: 'agy' }, settings);
+    assert.deepEqual(latest, { router: 'agy', worker: 'router' });
+    const runs = [];
+    const result = await applySettings({
+      snapshot, settings, latest,
+      interaction: { value: { ...choice, superagent_settings: 'apply' },
+        form: { router_model: 'default', router_effort: 'medium', worker_model: 'default', worker_effort: 'default' } },
+      run: (name, value) => { runs.push([name, value]); return { ok: true, text: `ok ${value}` }; },
+      runWorkers: () => assert.fail('a following worker needs no change'),
+    });
+
+    assert.deepEqual(runs, [['runtime', 'agy']], 'the codex effort from the old form is not applied to agy');
+    assert.deepEqual(result.steps.map(({ label, ok }) => [label, ok]), [['router Runtime', true]]);
+    assert.deepEqual(result.skipped, ['router']);
+    assert.match(JSON.stringify(settledCard({ ...result, snapshot, settings })), /router 的模型和推理档位没有改/);
+    // A second choice builds on the first, whether or not its redraw arrived.
+    assert.deepEqual(nextDraft({ value: { ...choice, side: 'worker' }, option: 'codex' }, settings, latest), { router: 'agy', worker: 'codex' });
   });
 
   it('skips worker model and effort when its runtime change fails', async () => {
@@ -315,7 +346,7 @@ describe('runtime settings card', () => {
     // Drawn without a probe (older callers), the card keeps the whole catalogue.
     const unprobed = settingsCard({ snapshot: snapshotFor() });
     assert.deepEqual(runtimeOptions(unprobed).options.map((option) => option.value),
-      ['codex', 'traex', 'claude', 'pi', 'dsh', 'opencode', 'qoder', 'agy', 'copilot', 'droid']);
+      ['codex', 'traex', 'claude', 'pi', 'dsh', 'opencode', 'qoder', 'agy', 'copilot', 'droid', 'deerflow']);
   });
 
   it('keeps the runtimes in use listed even when the probe no longer finds them', () => {
@@ -353,6 +384,74 @@ describe('runtime settings card', () => {
       snapshot, settings, run, runWorkers });
     assert.deepEqual(applied.steps.map((step) => [step.label, step.ok]), [['router 模型', true]]);
     assert.deepEqual(ran, [['router', 'model', 'ollama/deepseek-v4.1-flash:1017']]);
+  });
+});
+
+describe('runtime settings card in the daemon', () => {
+  // The daemon's card handler on a stub runtime: each refresh snapshot waits on
+  // a gate the test opens, so redraws can land out of order.
+  function harness() {
+    const gates = [];
+    const edits = [];
+    const transitions = [];
+    let failEdit = false;
+    const state = { runtime: 'codex', revision: 0 };
+    const snap = () => ({ runtime: state.runtime, model: '', resolvedModel: 'gpt-6.2-astra', effort: 'medium', revision: state.revision,
+      models: state.runtime === 'codex' ? [{ id: 'gpt-6.2-astra', efforts: ['low', 'medium'] }] : [], capabilities: {}, work: {}, session: {} });
+    const agentRuntime = {
+      snapshot: ({ catalog } = {}) => (catalog === 'refresh' && gates.length ? gates.shift().promise : Promise.resolve()).then(snap),
+      transition: async (request) => {
+        transitions.push(request);
+        state.runtime = request.runtime;
+        state.revision += 2;
+        return { ok: true, runtime: request.runtime, model: '', unchanged: false };
+      },
+    };
+    const daemon = {
+      agentRuntime, workerSettings: null, config: {}, tasks: null, cardEditWaitMs: 0,
+      connectors: { isOwner: () => false, updateCard: async (id, card) => {
+        if (failEdit) { failEdit = false; throw new Error('edit failed'); }
+        edits.push(card);
+      } },
+      routerSaved: () => ({}), runtimesAvailableHere: () => null, recordSystemActivity() {},
+    };
+    const handle = (interaction) => PersonalAgentDaemon.prototype.handleSettingsCard.call(daemon,
+      { chatType: 'p2p', parentId: 'om_settingscard', conversationKey: 'k', data: { interaction } });
+    const gate = () => { let open; const promise = new Promise((resolve) => { open = resolve; }); gates.push({ promise }); return open; };
+    return { handle, gate, edits, transitions, snap, failEdit: () => { failEdit = true; } };
+  }
+  const applyDraft = (card) => JSON.stringify(card).match(/"name":"apply"[^]*?"draft":(\{[^}]*\})/)[1];
+
+  it('draws only the newest redraw and applies the runtime chosen last, from a stale button', async () => {
+    const h = harness();
+    const choice = settingsCard({ snapshot: h.snap() }).body.elements[1].columns[0].elements[1].behaviors[0].value;
+    const openFirst = h.gate();
+    const openSecond = h.gate();
+    const first = h.handle({ value: choice, option: 'agy' });
+    const second = h.handle({ value: choice, option: 'claude' });
+    openSecond();
+    await second;
+    openFirst();
+    await first;
+    assert.equal(h.edits.length, 1, 'the earlier choice does not draw over the later one');
+    assert.equal(applyDraft(h.edits[0]), JSON.stringify({ router: 'claude', worker: null }));
+
+    // Applied from the card as first drawn (its button still says codex).
+    await h.handle({ value: { ...choice, superagent_settings: 'apply' }, form: { router_model: 'default', router_effort: 'medium' } });
+    assert.deepEqual(h.transitions.map(({ kind, runtime }) => [kind, runtime]), [['select-runtime', 'claude']]);
+    assert.match(JSON.stringify(h.edits.at(-1)), /设置已应用/);
+    // A settled card takes no further redraws.
+    await h.handle({ value: choice, option: 'agy' });
+    assert.equal(h.edits.length, 2);
+  });
+
+  it('keeps the card working when it could not be settled', async () => {
+    const h = harness();
+    const choice = settingsCard({ snapshot: h.snap() }).body.elements[1].columns[0].elements[1].behaviors[0].value;
+    h.failEdit();
+    await assert.rejects(h.handle({ value: { ...choice, superagent_settings: 'cancel' } }), /edit failed/);
+    await h.handle({ value: { ...choice, superagent_settings: 'cancel' } });
+    assert.match(JSON.stringify(h.edits.at(-1)), /已取消/);
   });
 });
 
@@ -396,5 +495,29 @@ describe('listen in /status', () => {
   it('says nothing about listen where it has no part (a non-owner direct chat)', () => {
     assert.equal(listenStatusText(null), '');
     assert.equal(factBlocks(statusCard({ headline: '状态：空闲', snapshot: snapshotFor() })).length, 0);
+  });
+});
+
+describe('the models a task\'s worker may be asked onto', () => {
+  it('lists Codex\'s cached models, hidden ones too, and has no list for a runtime that takes any id', async (t) => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-models-'));
+    const before = process.env.CODEX_HOME;
+    t.after(() => {
+      if (before === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = before;
+      fs.rmSync(home, { recursive: true, force: true });
+    });
+    process.env.CODEX_HOME = home;
+    fs.writeFileSync(path.join(home, 'models_cache.json'), JSON.stringify({ models: [
+      { slug: 'gpt-6-astra', visibility: 'list', supported_reasoning_levels: [{ effort: 'low' }, { effort: 'ultra' }] },
+      { slug: 'gpt-5.6-sol', visibility: 'hide', supported_reasoning_levels: [{ effort: 'medium' }] },
+    ] }));
+    assert.deepEqual(await workerModels('codex'), [
+      { id: 'gpt-6-astra', efforts: ['low', 'ultra'] },
+      { id: 'gpt-5.6-sol', efforts: ['medium'] },
+    ]);
+    // Claude Code and DSH take ids no list here names.
+    assert.equal(await workerModels('claude'), null);
+    assert.equal(await workerModels('dsh'), null);
   });
 });

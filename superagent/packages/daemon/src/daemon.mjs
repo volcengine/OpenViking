@@ -20,8 +20,8 @@ import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-in
 import { runtimeAvailability } from './runtime-availability.mjs';
 import { executeCommand, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
-import { settingsModels } from './settings-models.mjs';
-import { SETTINGS_CARD, applySettings, listenStatusText, redrawn, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
+import { settingsModels, workerModels } from './settings-models.mjs';
+import { SETTINGS_CARD, applySettings, listenStatusText, nextDraft, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
 import { executePrimaryCommand } from './primary-channel.mjs';
 import { executeTasksCommand, executeWorkerCommand, refreshesCard, taskStatusLine } from './task-commands.mjs';
 import { applyWorkerSetting } from './worker-settings-actions.mjs';
@@ -40,7 +40,7 @@ import { pruneLarkMedia } from './lark-media.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
 import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
-import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent } from './lark-message-events.mjs';
+import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent, withLastKnownName } from './lark-message-events.mjs';
 import { LarkMessageEdits } from './lark-message-edits.mjs';
 import { ListenFile, seedDefaultLevel } from './listen-config.mjs';
 import { migrateDingTalkPolicy, migrateOneBotPolicy } from './policy-migration.mjs';
@@ -53,6 +53,7 @@ import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
 import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
+import { Onboarding } from './onboarding.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
 import { updateRuntimePreference } from './runtime-preference.mjs';
 import {
@@ -117,6 +118,9 @@ export class PersonalAgentDaemon {
     this.ovContext = null;
     this.ovSyncTimer = null;
     this.ovSyncBusy = false;
+    // A soul reload waiting for the router to be idle (reloadSoulWhenIdle).
+    this.soulReload = null;
+    this.soulStale = false;
   }
 
   // A turn's end takes its OnIt reactions down, except where a task's worker
@@ -124,6 +128,32 @@ export class PersonalAgentDaemon {
   keepReactions() {
     const live = this.tasks?.liveScopes();
     return live?.size ? { keep: (scope) => live.has(scope) } : {};
+  }
+
+  // The soul changed under the running router (onboarding wrote the Q&A
+  // subject into it): once the router is idle it reloads it, in a new session
+  // that goes on with the conversation (AgentRuntime reload-soul). A turn that
+  // started meanwhile makes it wait again; a change made while one reload is
+  // under way is read by another after it.
+  reloadSoulWhenIdle() {
+    this.soulStale = true;
+    const runtime = this.agentRuntime;
+    if (this.soulReload || !runtime) return this.soulReload ?? null;
+    this.soulReload = (async () => {
+      while (this.soulStale && !this.shuttingDown) {
+        await runtime.whenIdle();
+        if (this.shuttingDown) return;
+        this.soulStale = false;
+        const result = await runtime.transition({ kind: 'reload-soul' });
+        if (result?.reason === 'busy') this.soulStale = true;
+        else this.logger.info('soul_reloaded', { unchanged: result?.unchanged === true });
+      }
+    })().catch((error) => {
+      this.logger.warn('soul_reload_failed', { error: safeError(error) });
+    }).finally(() => {
+      this.soulReload = null;
+    });
+    return this.soulReload;
   }
 
   recordSystemActivity(kind, fields = {}, eventSuffix = null) {
@@ -182,11 +212,27 @@ export class PersonalAgentDaemon {
   async start() {
     fs.mkdirSync(this.config.dataDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.config.workspace, { recursive: true, mode: 0o700 });
-    this.lock.acquire();
+    const replaced = this.lock.acquire();
+    if (replaced) {
+      this.logger.info('daemon_lock_reclaimed', {
+        reason: replaced.reason,
+        holder: replaced.record ? { pid: replaced.record.pid, startedAt: replaced.record.startedAt } : null,
+      });
+    }
     try {
       this.store = new Store(this.config.databasePath, this.logger.child({ component: 'store' }));
+      // Whether this instance still gets to know its owner: decided on the
+      // first start, before anything is taken in or set up.
+      this.onboarding = new Onboarding({
+        store: this.store,
+        config: this.config,
+        isOwner: (event) => this.connectors?.isOwner(event) === true,
+        logger: this.logger.child({ component: 'onboarding' }),
+        recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
+      });
+      this.onboarding.init();
       const ovClient = this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath);
-      this.ovContext = new OVSessionContext(this.store, ovClient, this.logger);
+      this.ovContext = new OVSessionContext(this.store, ovClient, this.logger, { dataDir: this.config.dataDir });
       this.recordSystemActivity('system.starting', {
         summary: `本机 Personal Agent 正在启动（${this.connectorIds.join('、')}）`,
         status: 'STARTING',
@@ -251,8 +297,11 @@ export class PersonalAgentDaemon {
       await this.meeting.prepare();
       // Best-effort member roster so inbound lines carry display names instead
       // of id stubs. The formatters read it through the process-wide resolver.
+      // Past the member list's cap, a mention finds the people the chat has
+      // shown by name.
       this.roster = new ChatRoster({
         fetchMembers: (chatId) => this.connectors.listChatMembers(chatId),
+        seenMembers: (chatId) => this.store.chatPeople(chatId),
         logger: this.logger.child({ component: 'roster' }),
       });
       registerNameResolver((chatId, userId) => this.roster.nameForId(chatId, userId));
@@ -296,10 +345,12 @@ export class PersonalAgentDaemon {
         ovClient,
         timers: this.timers,
         listen: this.listenFile,
+        onboarding: this.onboarding,
         hasTurnInput: (seq) => this.agentRuntime?.hasTurnInput(seq) === true,
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),
+        onSoulChanged: () => { void this.reloadSoulWhenIdle(); },
         // A model that keeps redoing a settled decision: end its turn so the
         // inputs it holds go on (AgentRuntime.breakLoop).
         onNoProgress: (info) => this.agentRuntime?.breakLoop(info),
@@ -369,6 +420,12 @@ export class PersonalAgentDaemon {
         isOwner: (event) => this.connectors.isOwner(event),
         mentionTarget: (event) => this.connectors.mentionTarget(event),
         isStopping: () => this.shuttingDown,
+        // Without a backup the owner chooses where the agent goes: the notice
+        // names the runtimes this machine can start, and the Runtime and model
+        // card follows it where the owner's direct chat takes cards.
+        switchOptions: () => Object.entries(this.runtimesAvailableHere())
+          .filter(([, state]) => state?.available === true).map(([id]) => id),
+        switchCard: () => this.ownerSettingsCard(),
       });
       // The inbox scheduler (agents[].scheduler): inputs that arrive while
       // the model works wait here, and the model reads them at a checkpoint.
@@ -422,8 +479,17 @@ export class PersonalAgentDaemon {
           },
           logger: this.logger.child({ component: 'tasks' }),
           recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
+          reportNote: (origin) => this.onboarding.reportHint(origin),
         });
-        this.actions.attachTasks(this.tasks, { runtime: () => this.workerSettings.forNewWork(), supports: (id) => executor.supports(id) });
+        this.actions.attachTasks(this.tasks, {
+          runtime: () => this.workerSettings.forNewWork(),
+          supports: (id) => executor.supports(id),
+          available: (id) => this.runtimesAvailableHere()[id]?.available === true,
+          modelFor: (id) => this.workerSettings.modelFor(id),
+          models: (id) => workerModels(id, this.config),
+        });
+        // The onboarding scan nobody started, half an hour on.
+        this.onboarding.watch((seq) => this.actions.startOnboardingScanAfterWait(seq));
       }
       this.harness = new Harness({
         listen: new Listen({
@@ -447,7 +513,10 @@ export class PersonalAgentDaemon {
         canListMessages: (event) => this.actions.supporting(event.threadId ? 'thread.messages' : 'chat.messages', 'queries')
           .includes(event.connectorInstance),
         inbox: this.inbox,
-        taskHint: this.tasks ? (event, options) => this.tasks.hintFor(event, options) : null,
+        // Lines that may belong to a task, and the onboarding guide on the
+        // owner's direct lines while it is open.
+        taskHint: (event, options) => [this.tasks?.hintFor(event, options), this.onboarding.hint(event, options)]
+          .filter(Boolean).join('\n'),
         config: this.config,
         store: this.store,
         logger: this.logger,
@@ -456,9 +525,9 @@ export class PersonalAgentDaemon {
         roster: this.roster,
         liveness: this.liveness,
         recall: this.recall,
-        prepareEvent: (event) => event.source !== 'lark' ? event
-          : event.kind === 'message.action' ? resolveCardAction(this.store.db, event, this.config.profile)
-            : LARK_MESSAGE_EVENT_KINDS.has(event.kind) ? resolveLarkMessageEvent(this.store.db, event) : event,
+        prepareEvent: (event) => event.source !== 'lark' ? event : withLastKnownName(this.store,
+          event.kind === 'message.action' ? resolveCardAction(this.store.db, event, this.config.profile)
+            : LARK_MESSAGE_EVENT_KINDS.has(event.kind) ? resolveLarkMessageEvent(this.store.db, event) : event),
         eventHandler: (event) => {
           // A choice on the Runtime and model card: the Core redraws or
           // applies it (handleSettingsCard); it never reaches the model.
@@ -512,6 +581,13 @@ export class PersonalAgentDaemon {
       });
       this.meeting.attachHarness({ runtime: this.agentRuntime });
       await this.agentRuntime.start();
+      // The example onboarding's tip on what it runs on names: looked up now
+      // that the router runs on its own runtime, which new work follows (until
+      // start it reports a placeholder), and while nothing waits on it (the
+      // tour's guide reads it).
+      if (this.onboarding.isOpen() && this.actions?.choosesWorker?.()) {
+        void this.onboarding.findExample(() => this.actions.workerChoiceExample());
+      }
       // Inputs the previous daemon accepted but never handed to the model,
       // and tasks whose worker it was running.
       this.inbox?.restore();
@@ -544,6 +620,7 @@ export class PersonalAgentDaemon {
               summary: `控制台 /${command}`, status: ok ? 'OK' : 'FAILED',
             }),
             logger: this.logger,
+            tasks: this.tasks,
           });
         } catch (error) {
           this.logger.warn('console_router_control_unavailable', { error: safeError(error) });
@@ -774,10 +851,14 @@ export class PersonalAgentDaemon {
   // Who the agent is, for the judge asked about a line's chat: names, owner,
   // the soul's opening, open tasks, the chat and its focus. The judge
   // sanitizes and clips every string. A Lark chat's roster is warmed first,
-  // as before a delivery, so the profile, the batch and its context name
-  // their senders; elsewhere the owner is named as their own lines name them.
+  // as before a delivery (waited for only when the line does not name its
+  // sender), so the profile, the batch and its context name their senders;
+  // elsewhere the owner is named as their own lines name them.
   async judgeProfile(event) {
-    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') await this.roster?.warm(event.chatId);
+    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') {
+      const warming = this.roster?.warm(event.chatId);
+      if (!event.senderName) await warming;
+    }
     const instance = event.connectorInstance ?? event.source;
     const owner = this.connectors.owner(instance);
     return {
@@ -830,6 +911,14 @@ export class PersonalAgentDaemon {
     return this._runtimesHere.value;
   }
 
+  // The Runtime and model card as /runtime draws it for the owner: what an
+  // owner notice about a failing runtime offers to switch on (FailurePolicy).
+  async ownerSettingsCard() {
+    const snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
+    return settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config),
+      settings: this.workerSettings ?? null, saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
+  }
+
   // A choice on the Runtime and model card, made in the direct chat it was
   // sent to: a runtime chosen above the form redraws the card; the form
   // submitted applies what changed, as the commands it stands for; cancel
@@ -839,28 +928,57 @@ export class PersonalAgentDaemon {
     const interaction = event.data.interaction;
     const action = interaction.value[SETTINGS_CARD];
     const settings = this.connectors.isOwner(event) ? this.workerSettings ?? null : null;
-    let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
+    // Per card: the runtimes last chosen above its form, recorded as each choice
+    // comes in (a redraw lands only after the models are read), and a sequence
+    // so only the newest redraw is drawn, and none after the card is settled.
+    const cards = this.settingsCards ??= new Map();
+    let entry = cards.get(event.parentId);
+    if (!entry) {
+      entry = { draft: null, seq: 0, settled: false };
+      cards.set(event.parentId, entry);
+      if (cards.size > 200) cards.delete(cards.keys().next().value);
+    }
+    if (entry.settled) return;
+    const seq = ++entry.seq;
+    const superseded = () => entry.settled || entry.seq !== seq;
     let card = null;
-    if (action === 'cancel') card = settledCard({ cancelled: true, snapshot, settings });
-    else if (action === 'runtime') {
-      const draft = { ...interaction.value.draft, [interaction.value.side]: interaction.option };
+    if (action === 'runtime') {
+      const draft = nextDraft(interaction, settings, entry.draft);
+      if (!draft) return;
+      entry.draft = draft;
+      let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
       snapshot = await settingsModels(snapshot, [draft.router, draft.worker === 'router' ? draft.router : draft.worker], this.config);
-      card = redrawn({ interaction, snapshot, settings, saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
+      if (superseded()) return;
+      card = settingsCard({ snapshot, settings, seen: interaction.value.seen, draft,
+        saved: (runtime) => this.routerSaved(runtime), availability: this.runtimesAvailableHere() });
+      await editCard(this.connectors, event.parentId, card, { superseded, waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
+      return;
     }
-    else if (action === 'apply') {
-      const run = (name, arg) => executeCommand({ name, arg }, this.agentRuntime).catch((error) => ({ ok: false, text: safeError(error) }));
-      const runWorkers = (name, value) => applyWorkerSetting(name, value, {
-        settings, tasks: this.tasks, router: this.agentRuntime,
-      });
-      const result = await applySettings({ interaction, snapshot, settings, run, runWorkers });
-      snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
-      card = settledCard({ ...result, snapshot, settings });
-      this.recordSystemActivity('command.executed', {
-        summary: `/runtime card → ${result.stale ? 'stale' : result.steps.map((step) => `${step.ok ? '✓' : '✗'} ${step.label}`).join(', ') || 'no change'}`,
-        status: result.stale || result.steps.some((step) => !step.ok) ? 'FAILED' : 'OK', conversationKey: event.conversationKey,
-      });
+    if (action !== 'cancel' && action !== 'apply') return;
+    // Settled from here on, so no redraw lands over it; but a card that could
+    // not be settled keeps its form, and its buttons must keep working.
+    entry.settled = true;
+    try {
+      let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
+      if (action === 'cancel') card = settledCard({ cancelled: true, snapshot, settings });
+      else {
+        const run = (name, arg) => executeCommand({ name, arg }, this.agentRuntime).catch((error) => ({ ok: false, text: safeError(error) }));
+        const runWorkers = (name, value) => applyWorkerSetting(name, value, {
+          settings, tasks: this.tasks, router: this.agentRuntime,
+        });
+        const result = await applySettings({ interaction, snapshot, settings, run, runWorkers, latest: entry.draft });
+        snapshot = await this.agentRuntime.snapshot({ catalog: 'cached' });
+        card = settledCard({ ...result, snapshot, settings });
+        this.recordSystemActivity('command.executed', {
+          summary: `/runtime card → ${result.stale ? 'stale' : result.steps.map((step) => `${step.ok ? '✓' : '✗'} ${step.label}`).join(', ') || 'no change'}`,
+          status: result.stale || result.steps.some((step) => !step.ok) ? 'FAILED' : 'OK', conversationKey: event.conversationKey,
+        });
+      }
+      await editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
+    } catch (error) {
+      entry.settled = false;
+      throw error;
     }
-    if (card) await editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs, headerIcon: COMMAND_CARD_ICON });
   }
 
   runMaintenance() {
@@ -952,6 +1070,7 @@ export class PersonalAgentDaemon {
         metadata: { reason: safeError(reason), exitCode },
       }, 'stopping');
       if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
+      this.onboarding?.stop();
       // Before the actions close: a notice being sent finishes first.
       try { await this.ownerNotices?.stop(); } catch {}
       this.failurePolicy?.stop();

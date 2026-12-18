@@ -62,8 +62,14 @@ function buildEcosystem(sourceEnv = process.env) {
     script: path.join(daemonDir, 'src', 'main.mjs'),
     cwd: daemonDir,
     restart_delay: 2000,
+    // A start that fails takes about a second, and pm2 counts it against
+    // max_restarts: ten of those were spent in about half a minute, after which
+    // the instance stayed down. Back off (5 s, growing to pm2's 15 s cap) and
+    // keep trying for about five minutes instead, so a condition that clears
+    // on its own (an OpenViking that is still booting) does clear.
+    exp_backoff_restart_delay: 5000,
     min_uptime: '30s',
-    max_restarts: 10,
+    max_restarts: 20,
     kill_timeout: 30000,
     listen_timeout: 30000,
     env: defined({
@@ -122,7 +128,7 @@ function buildEcosystem(sourceEnv = process.env) {
   return {
     apps: [
       ...daemonApps,
-      ...(capabilities.upgrade ? [
+      ...(capabilities.console ? [
         consoleApp,
         // Hand-over from a release whose console was still the pm2 app
         // superagent-updater. That release's code is what moves an install onto
@@ -130,7 +136,7 @@ function buildEcosystem(sourceEnv = process.env) {
         // Under that name main.mjs only replaces itself with superagent-console.
         // Nothing else starts this entry. Delete it, with the two other places
         // marked "hand-over", once no install from before the rename is upgraded.
-        { ...consoleApp, name: 'superagent-updater' },
+        ...(capabilities.upgrade ? [{ ...consoleApp, name: 'superagent-updater' }] : []),
       ] : []),
     ],
   };

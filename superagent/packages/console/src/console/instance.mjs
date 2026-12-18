@@ -46,10 +46,12 @@ export function listInstances(env = process.env) {
     profile: agent.profile ?? null,
     workspace: agent.workspace,
     soulUri: agent.soulUri ?? null,
+    emailAccounts: agent.emailAccounts ?? [],
+    privacyConsent: agent.privacyConsent ?? null,
     isDefault: agent.id === deployment.defaultInstance,
     timerStorage: env.OV_SUPERAGENT_TIMER_STORAGE ?? deployment.env.OV_SUPERAGENT_TIMER_STORAGE ?? 'ov',
     // Where the runtimes keep worker sessions, as the daemon sees it.
-    sessionEnv: Object.fromEntries(['HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'TRAE_HOME']
+    sessionEnv: Object.fromEntries(['HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'TRAE_HOME', 'QODERCN_CONFIG_DIR', 'QODER_CONFIG_DIR', 'OV_SUPERAGENT_QODER_SITE']
       .map((key) => [key, env[key] ?? deployment.env[key]]).filter(([, value]) => typeof value === 'string')),
   }));
 }
@@ -83,7 +85,9 @@ export function withDatabase(agent, read) {
   let db;
   try {
     db = new DatabaseSync(file, { readOnly: true });
-    db.exec('PRAGMA busy_timeout = 2000');
+    // Read-only queries run over databases that can exceed 200 MB; give each
+    // connection a 16 MB page cache and in-memory temp B-trees.
+    db.exec('PRAGMA busy_timeout = 2000; PRAGMA cache_size = -16000; PRAGMA temp_store = MEMORY');
   } catch {
     throw new InstanceUnavailable('database_unreadable');
   }
@@ -97,13 +101,17 @@ export function withDatabase(agent, read) {
 class Reader {
   constructor(db) {
     this.db = db;
+    this.tables = new Map();
   }
 
   // The daemon creates its core tables when it opens the database. Tasks,
   // timers, the waiting inbox and the OpenViking sync state are created by the
   // feature that first uses them: ask before reading those.
   has(table) {
-    return this.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table) !== null;
+    if (!this.tables.has(table)) {
+      this.tables.set(table, this.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", table) !== null);
+    }
+    return this.tables.get(table);
   }
 
   all(sql, ...params) {

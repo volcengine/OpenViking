@@ -18,8 +18,8 @@ describe('workers scheduler end to end', () => {
       const input = env.codexInput();
       const brief = input.find((entry) => entry.method === 'exec');
       assert.match(brief.text, /^\[task t1\] mock task\nRequested by .* in chat=oc-a \(source=lark\)\./);
-      assert.match(brief.text, /msg=om-task .*TASK: look into the slowness/);
-      assert.match(brief.text, /source=lark chat_type=p2p msg=om-task/);
+      assert.match(brief.text, /message_id=om-task .*TASK: look into the slowness/);
+      assert.match(brief.text, /source=lark chat_type=p2p message_id=om-task/);
       assert.match(brief.text, /Request context: source=lark chat_type=p2p/);
       const reports = input.filter((entry) => /\[task report\]/.test(entry.text));
       assert.equal(reports.length, 1);
@@ -33,6 +33,21 @@ describe('workers scheduler end to end', () => {
       assert.equal(db.prepare('SELECT structured FROM task_reports').get().structured, 1);
       assert.deepEqual(['task.created', 'task.turn_started', 'task.turn_completed', 'task.reported']
         .map((kind) => env.activities(kind).length), [1, 1, 1, 1]);
+    } finally {
+      await env.stop();
+    }
+  });
+
+  it('names in onboarding\'s example of choosing a task\'s worker the runtime the router started on', async () => {
+    // TraeX, which the fake codex serves: until the router has started, the
+    // runtime it reports is a placeholder (codex), which the workers would
+    // follow.
+    const env = await startMockEnv({ config: { scheduler: 'workers', onboarding: 'on', initialModel: 'traex', taskWorkerChoice: true } });
+    try {
+      assert.equal(env.daemon.agentRuntime.runtime, 'traex');
+      assert.equal(env.daemon.onboarding.isOpen(), true);
+      await env.waitFor(() => env.daemon.onboarding.example !== null);
+      assert.match(env.daemon.onboarding.example, /^traex(\+|$)/);
     } finally {
       await env.stop();
     }

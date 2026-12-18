@@ -30,7 +30,10 @@
  * @property {() => void} onAvailable  connected, no turn, empty queue
  *
  * @typedef {{text: string, seq: number|null, receiptId?: string}} DeliveryItem
- * @typedef {{inboundSeqs: number[], receiptIds?: string[]}} TurnInfo  the inputs of one turn
+ * @typedef {{inboundSeqs: number[], receiptIds?: string[]}} TurnInfo  the inputs of one turn. A turn
+ *   whose process was lost reports the prompt and the steers the CLI had taken; a steer it never took
+ *   is queued again for the next turn and is not in the report. A turn a stop ended reports the whole
+ *   turn: a stop queues nothing for the next start, so nobody else would run what it never took.
  * @typedef {TurnInfo & {unstarted: true, items: DeliveryItem[]}} UnstartedInfo  inputs no turn had
  *   started, as they were submitted
  * @typedef {{status?: number, code?: string}} TurnFailure  what the CLI reported of the model request

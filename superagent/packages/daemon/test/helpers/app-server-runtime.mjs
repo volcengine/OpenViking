@@ -4,6 +4,7 @@
 import { EventEmitter } from 'node:events';
 import { createCodexDriver } from '../../src/runtime/drivers/codex.mjs';
 import { SessionRuntime } from '../../src/runtime/engine.mjs';
+import { journalFixture } from '../ov-fixture.mjs';
 
 export const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 
@@ -58,8 +59,11 @@ export class FakeAppServer extends EventEmitter {
   }
 }
 
-// The store as a runtime uses it, with `history` as OpenViking's recent context.
+// The store as a runtime uses it, with `history` as the journal's earlier rows.
 export function makeStore({ history = [], runtime = 'codex', session = {} } = {}) {
+  const rows = history.map((item, index) => ({
+    seq: index + 1, epoch: 1, kind: 'outbound', status: 'COMMITTED', atMs: index + 1, chatId: 'oc-old', actor: 'me', text: item.text,
+  }));
   const store = {
     session: { sessionId: null, policyHash: null, runtime: null, epoch: 0, syncedThroughSeq: 0, sessionReady: false, ...session },
     activities: [],
@@ -79,10 +83,9 @@ export function makeStore({ history = [], runtime = 'codex', session = {} } = {}
     },
     getSetting: (key) => store.settings[key] ?? null,
     recordActivity: (activity) => store.activities.push(activity),
-    cognitionJournalBeforeInbound: () => 0,
+    cognitionJournalBeforeInbound: () => rows.length,
     cognitionJournalSeqForInbound: (seq) => seq,
-    getOVContext: () => ({ sessionId: 'ov-test', latest_archive_overview: '',
-      messages: history.map((item) => ({ parts: [{ type: 'text', text: item.text }] })) }),
+    recentCognitionJournal: journalFixture(rows),
   };
   store.runtime = runtime;
   return store;

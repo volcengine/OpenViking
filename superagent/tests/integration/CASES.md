@@ -54,7 +54,7 @@ One line per rule. "Varies with" names the declared capability or setting that c
 
 | Rule | Statement | Source | Varies with |
 |---|---|---|---|
-| `in.line` | When a Connector reports a chat message, the model gets it as one line whose `event=`, `msg=` and `chat=` work verbatim as tool arguments. | `src/runtime-input.mjs:180-215`, `agent/facts.md:9-15` | |
+| `in.line` | When a Connector reports a chat message, the model gets it as one line whose `event=`, `message_id=` and `chat=` work verbatim as tool arguments. | `src/runtime-input.mjs:180-215`, `agent/facts.md:9-15` | |
 | `out.same-conversation` | When the model answers a line without `thread=`, the message lands in that line's conversation. | `agent/mechanisms.md:15-19` | |
 | `out.tools-only` | When a turn ends, its final text and thinking produce no Connector action: only delivery tools reach people. | `agent/mechanisms.md:7` | |
 | `in.file` | When the model calls `get_message_media` on a line with a file attachment, it can read the file's content. | `src/actions/service.mjs:1585-1592` | |
@@ -275,7 +275,7 @@ listModels, applySettings), and the Core neither sends one nor records one
 that happened. A `/compact` line cannot
 reach a CLI either: a direct message starting with `/` is the Core's own
 command (`src/commands.mjs:67-87`), and a group line reaches the model inside
-`[chat=… source=… msg=…] text` (`src/runtime-input.mjs`), so it never starts
+`[chat=… source=… message_id=…] text` (`src/runtime-input.mjs`), so it never starts
 with a slash. A case would therefore have to force the CLI to compact by
 itself and then read the CLI's own transcript for proof, which no case of this
 suite does today.
@@ -284,7 +284,7 @@ suite does today.
 |---|---|---|---|
 | claude | Its protocol has one (`/compact` as a user message, answered with a `compact_boundary` system message), the Core cannot send it | `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in the Core's environment lowers the threshold; reported as unreliable. Proof would be `compact_boundary` in the CLI's session file | `src/claude.mjs:317-338`; Claude Code docs on slash commands and environment variables |
 | codex, traex | Its protocol has `thread/compact/start`, which the Core never calls | `model_auto_compact_token_limit` in `$CODEX_HOME/config.toml`, which the suite can write; the CLI is reported to clamp it near the context window. Unverified for traex | `src/codex.mjs:916-933`; the codex app-server and config documentation |
-| pi | Its RPC has `{"type":"compact"}` and `set_auto_compaction`, which the Core never calls | A large `compaction.reserveTokens` in `$PI_CODING_AGENT_DIR/settings.json` or the workspace's `.pi/settings.json` makes it compact early | `src/pi.mjs:327-337`; pi 1.7.0 `rpc-commands.md`, `compaction.md` |
+| pi | Its RPC has `{"type":"compact"}` and `set_auto_compaction`, which the Core never calls | A large `compaction.reserveTokens` in `$PI_CODING_AGENT_DIR/settings.json` or the workspace's `.pi/settings.json` makes it compact early | `src/pi.mjs:327-337`; pi 1.9.0 `rpc-commands.md`, `compaction.md` |
 | opencode | It advertises a `compact` command over ACP, which only a prompt starting with `/` reaches | A context limit in the config home the Core builds for it; the keys are unverified | `src/runtime/drivers/opencode.mjs:37-66`; opencode ACP documentation |
 | copilot | Its protocol has `session.compaction.compact` (renamed in later SDKs), which the Core never calls | Its own thresholds are in the session configuration the Core sends and does not set; nothing the suite can reach | `src/runtime/drivers/copilot.mjs:89-108` |
 | droid | Unknown: Factory's documentation mentions compacting history but names no method | Unknown | `src/runtime/drivers/droid.mjs`; Factory `droid exec` documentation |

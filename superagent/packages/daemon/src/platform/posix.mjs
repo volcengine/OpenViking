@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 export { spawn, execFile } from 'node:child_process';
 export const spawnDetached = true;
 export const processOptions = Object.freeze({});
@@ -77,3 +78,18 @@ export const directoryLinkType = 'dir';
 
 // Native command tool used by the managed Pi runtime.
 export const codingShell = 'bash';
+
+// When a pid started and what it runs, where there is no /proc to read it from
+// (macOS). lstart is local time ("Thu Dec 10 17:12:00 2026"); ps prints nothing
+// and exits 1 for a pid it does not find.
+export function describeProcess(pid) {
+  try {
+    const out = execFileSync('ps', ['-p', String(pid), '-o', 'lstart=,command='], {
+      encoding: 'utf8', timeout: 5_000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, LC_ALL: 'C' },
+    });
+    const match = /^(\w{3} \w{3} +\d+ [\d:]{8} \d{4}) +(.*)$/s.exec(out.trim());
+    return match ? { state: 'running', startMs: Date.parse(match[1]) || null, cmdline: match[2].split(/\s+/) } : { state: 'unreadable' };
+  } catch (error) {
+    return error.status === 1 && !String(error.stdout ?? '').trim() ? { state: 'gone' } : { state: 'unreadable' };
+  }
+}

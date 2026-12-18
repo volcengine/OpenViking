@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { PI_BUILTIN_EXTENSIONS } from '../src/ov-isolation.mjs';
-import { ovFixture } from './ov-fixture.mjs';
+import { journalFixture } from './ov-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -138,7 +138,7 @@ function makeStore({ globalOverride = {} } = {}) {
   ];
   return {
     activities,
-    getOVContext: () => ovFixture(rows),
+    recentCognitionJournal: journalFixture(rows),
     getGlobalSession: () => global,
     publishOwnedSession({ runtime, sessionId, policyHash, epoch, acceptedThroughSeq, sessionReady }) {
       global = {
@@ -285,9 +285,9 @@ describe('Pi runtime: start', () => {
     assert.deepEqual(agent.state, { connected: true, activeTurn: 0, queued: 0 });
     assert.deepEqual([store.global().runtime, store.global().sessionId, store.global().sessionReady], ['pi', agent.threadId, true]);
 
-    await deliver(agent, '[chat=oc_now12345678 msg=om_now12345678] current request', 7);
+    await deliver(agent, '[chat=oc_now12345678 message_id=om_now12345678] current request', 7);
     const [prompt] = persistent[0].prompts;
-    assert.match(prompt, /daemon OpenViking context/);
+    assert.match(prompt, /daemon recent history/);
     assert.match(prompt, /earlier question/);
     assert.match(prompt, /earlier answer/);
     assert.match(prompt, /history above, new messages below/);

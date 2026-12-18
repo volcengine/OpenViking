@@ -21,6 +21,10 @@ import { detectOpenViking, savedOVConfigPath } from '../src/ov.mjs';
 import { updateManifest } from '../../daemon/src/deployment-manifest.mjs';
 import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
 import { capabilities } from '../../daemon/src/capabilities.mjs';
+import { Store } from '../../daemon/src/store.mjs';
+import { OVConnection, readOVConfig } from '../../daemon/src/ov-connection.mjs';
+import { OV_SWITCH_FILE } from '../../daemon/src/ov-session-context.mjs';
+import { ONBOARDING_SEED_FILE } from '../../daemon/src/onboarding.mjs';
 import { PRIVACY_CONSENT_VERSION, askPrivacyConsent } from '../src/privacy-consent.mjs';
 
 const CONSENT = { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-12-01T00:00:00.000Z', capabilities: ['ownerDocs', 'ownerCalendar'] };
@@ -172,6 +176,45 @@ function harness(t, answers, { ov = { configPath: null, url: 'http://127.0.0.1:1
   return { home, options, calls, souls, written: () => written, manifest: () => JSON.parse(fs.readFileSync(path.join(home, '.ov-superagent', 'config.json'), 'utf8')) };
 }
 
+test('a new AI colleague on Feishu that may read chats as the owner opens with the onboarding question', async (t) => {
+  const h = harness(t, ['OpenViking SuperAgent', '', '', '1', '1', '', '', 'y']);
+  const asked = [];
+  h.options.consent = async (prompter, options) => {
+    asked.push(options.role);
+    return { ...CONSENT, capabilities: ['ownerMessages', 'ownerDocs', 'ownerCalendar'] };
+  };
+  assert.equal(await setupCommand(h.options), 0);
+  assert.deepEqual(asked, ['colleague'], 'the consent starts from the role\'s defaults');
+  assert.equal(h.manifest().agents[0].scheduler, 'workers');
+  const [, , hello] = h.calls.find(([kind]) => kind === 'greet');
+  assert.equal(hello, '你好，我是 OpenViking SuperAgent，你的 AI 搭档 👋 要不要我花上几分钟看看你最近在做什么？');
+  assert.match(h.written(), /飞书：它在私聊里问你要不要先看看你最近在做什么，回它就行/);
+  // The daemon's first start goes by the role now in the soul (onboarding.mjs).
+  const seed = path.join(h.manifest().agents[0].dataDir, ONBOARDING_SEED_FILE);
+  assert.equal(JSON.parse(fs.readFileSync(seed, 'utf8')).role, 'colleague');
+  // Without reads as the owner, it offers to show how it works.
+  const plain = harness(t, ['OpenViking SuperAgent', '', '', '1', '1', '', '', 'y']);
+  assert.equal(await setupCommand(plain.options), 0);
+  assert.match(plain.calls.find(([kind]) => kind === 'greet')[2], /^你好，我是 OpenViking SuperAgent，你的 AI 搭档 👋 我能一边在后台帮你干活，一边接着陪你聊。.*「你先演示一下」/);
+  assert.match(plain.written(), /飞书：它在私聊里问你有没有活想交给它，回它就行/);
+});
+
+test('a new Q&A assistant on Feishu opens by asking what it answers questions about', async (t) => {
+  //                   name                     role:qa
+  const h = harness(t, ['OpenViking SuperAgent', '2', '', '1', '1', '', '', 'y']);
+  assert.equal(await setupCommand(h.options), 0);
+  assert.equal(h.calls.find(([kind]) => kind === 'greet')[2],
+    '你好，我是 OpenViking SuperAgent，你的答疑助手 👋 我主要负责哪个产品或项目的答疑？有相关文档的链接也可以一起发我。');
+  assert.match(h.written(), /飞书：它在私聊里问你它负责哪个产品的答疑，回它就行/);
+  const seed = path.join(h.manifest().agents[0].dataDir, ONBOARDING_SEED_FILE);
+  assert.equal(JSON.parse(fs.readFileSync(seed, 'utf8')).role, 'qa');
+  // A soul the owner kept is no role's: onboarding takes it for a colleague's.
+  const kept = harness(t, ['OpenViking SuperAgent', '2', '', '1', '1', '', '', 'y', ''], { soulText: 'Hand-written soul.' });
+  assert.equal(await setupCommand(kept.options), 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(kept.manifest().agents[0].dataDir, ONBOARDING_SEED_FILE), 'utf8')).role, null);
+  assert.match(kept.calls.find(([kind]) => kind === 'greet')[2], /我能一边在后台帮你干活/);
+});
+
 test('a startup failure points to the instance logs before retrying start', async (t) => {
   const h = harness(t, ['OpenViking SuperAgent', '', '', '1', '1', '', '', 'y'], { failStart: true });
   assert.equal(await setupCommand(h.options), 1);
@@ -207,6 +250,8 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
     soulUri: OV_SOUL_URI,
     // The first AI colleague on Feishu stores the owner's meeting notes.
     meetingNotes: true,
+    // No taskWorkerChoice: setup does not ask it, and the manifest's default
+    // (on) lets the owner name a task's worker.
     // A new instance on a runtime workers run on hands longer work to them.
     scheduler: 'workers',
     model: 'codex:',
@@ -229,7 +274,7 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
     ['lark', 'primary'],
     ['weixin', dataDir],
     ['start', 'primary'],
-    ...(capabilities.upgrade ? [['start', 'console']] : []),
+    ...(capabilities.console ? [['start', 'console']] : []),
     ['greet', 'ou_owner'],
   ]);
   assert.match(h.calls.find(([kind]) => kind === 'greet')[2], /\n\n使用 \/help 了解如何使用命令。$/);
@@ -311,6 +356,39 @@ test('editing the OV connection drops the old peer and keeps the old file; Save 
       assert.equal(fs.existsSync(savedOVConfigPath(h.home)), false);
     }
     assert.doesNotMatch(h.written(), /old-key|new-key/);
+  }
+});
+
+test('moving an instance to another OpenViking asks whether the conversation so far goes along, and leaves the answer for the daemon', async (t) => {
+  for (const [answer, history] of [['', 'from-now'], ['2', 'all']]) {
+    const h = harness(t, ['2', '9', '3', 'https://memory.example:9443', '1', 'new-key', '', '', '', answer, '11']);
+    const before = existing(h);
+    fs.mkdirSync(path.dirname(before.ovConfig), { recursive: true });
+    fs.writeFileSync(before.ovConfig, JSON.stringify({ url: 'https://old.example', api_key: 'old-key' }));
+    // The instance has talked, bound to the old OpenViking.
+    fs.mkdirSync(before.dataDir, { recursive: true });
+    const store = new Store(path.join(before.dataDir, 'superagent.sqlite3'), { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } });
+    store.initializeCognition('codex', 'token');
+    store.appendCognitionJournal({ kind: 'inbound', actor: 'ou_user', chatId: 'oc-chat', messageId: 'om-1', text: 'earlier question' });
+    store.appendCognitionJournal({ kind: 'outbound', actor: 'me', chatId: 'oc-chat', text: 'earlier answer' });
+    store.db.prepare("INSERT INTO meta(key,value) VALUES ('ov_session_identity',?)").run(JSON.stringify({ identity: 'old-identity', firstEpoch: 1 }));
+    store.close();
+    h.options.configureOV = configureOpenViking;
+    h.options.detect.openViking = detectOpenViking;
+    h.options.fetchImpl = async (url) => {
+      if (url.startsWith('http://127.0.0.1:1933')) throw new Error('offline');
+      return Response.json({ status: 'ok', auth_mode: 'api_key', result: [] });
+    };
+    assert.equal(await setupCommand(h.options), 0);
+    assert.match(h.written(), /换到另一个 OpenViking 了，旧对话要不要也补进去？/);
+    assert.match(h.written(), /只从现在开始同步（推荐）/);
+    assert.match(h.written(), /把 2 条旧对话也补进去/);
+    const [after] = h.manifest().agents;
+    assert.notEqual(after.ovConfig, before.ovConfig);
+    const left = JSON.parse(fs.readFileSync(path.join(before.dataDir, OV_SWITCH_FILE), 'utf8'));
+    const { namespace } = await new OVConnection(readOVConfig(after.ovConfig), { fetch: h.options.fetchImpl }).identity();
+    assert.deepEqual([left.identity, left.history], [namespace, history]);
+    assert.deepEqual(h.calls, [['restart', 'asd']]);
   }
 });
 
@@ -398,6 +476,53 @@ test('cancelling setup after an administrator key created the instance its user 
   ]);
   assert.deepEqual(fs.readdirSync(path.join(h.home, '.ov-superagent', 'ov')), [], 'the pending config with its key is gone too');
   assert.doesNotMatch(h.written(), /admin-key|user-key/);
+});
+
+test('a user OV refuses to create sends a new instance back to the connections instead of ending setup', async (t) => {
+  const admin = { configPath: null, url: 'https://ov.example', usable: true, authMode: 'api_key', role: 'admin', account: 'team', user: 'boss',
+    identity: { mode: 'register' }, config: { url: 'https://ov.example', api_key: 'admin-key' } };
+  const own = { configPath: null, url: 'https://ov.example', usable: true, authMode: 'api_key', user: 'helper',
+    identity: { mode: 'key' }, config: { url: 'https://ov.example', api_key: 'helper-key', user: 'helper' } };
+  // Stops at the IM question, after the instance's OV config was prepared.
+  const h = harness(t, ['', '', '', '1'], { ov: admin });
+  const asked = [];
+  h.options.configureOV = async ({ instanceId }) => {
+    asked.push(instanceId ?? null);
+    return asked.length === 1 ? admin : own;
+  };
+  const calls = [];
+  h.options.fetchImpl = async (url, init) => {
+    calls.push([init.method ?? 'GET', url.replace('https://ov.example', '')]);
+    return Response.json({ status: 'error', message: 'forbidden' }, { status: 403 });
+  };
+  await assert.rejects(setupCommand(h.options), { name: 'PromptAborted' });
+  assert.deepEqual(calls, [['POST', '/api/v1/admin/accounts/team/users']], 'nothing was created, so nothing is deleted');
+  assert.deepEqual(asked, [null, 'primary'], 'the connections are offered again, now under the instance name');
+  assert.match(h.written(), /无法在 OpenViking 里创建用户 boss\.primary（HTTP 403）。请换一个连接或 Key。/);
+  assert.match(h.written(), /这个实例在 OpenViking 里是用户 helper/);
+  assert.match(h.written(), /接入哪些 IM/);
+  assert.doesNotMatch(h.written(), /admin-key|helper-key/);
+});
+
+test('a user OV refuses to create while editing an instance goes back to the connections, then to the settings', async (t) => {
+  const admin = { configPath: null, url: 'https://ov.example', usable: true, authMode: 'api_key', role: 'admin', account: 'team', user: 'boss',
+    identity: { mode: 'register' }, config: { url: 'https://ov.example', api_key: 'admin-key' } };
+  //                   change  OpenViking  discard
+  const h = harness(t, ['2',   '9',        '12']);
+  const before = existing(h, {});
+  let asked = 0;
+  h.options.configureOV = async () => {
+    asked += 1;
+    if (asked === 1) return admin;
+    throw new GoBack();
+  };
+  h.options.fetchImpl = async () => Response.json({ status: 'error' }, { status: 403 });
+  assert.equal(await setupCommand(h.options), 0);
+  assert.equal(asked, 2);
+  assert.match(h.written(), /无法在 OpenViking 里创建用户 boss\.asd（HTTP 403）。请换一个连接或 Key。/);
+  assert.match(h.written(), /已放弃，没有保存任何改动/);
+  assert.deepEqual(h.manifest().agents, [before]);
+  assert.deepEqual(h.calls, []);
 });
 
 test('an unusable generated OV identity fails before IM selection and removes the new config', async (t) => {
@@ -606,7 +731,7 @@ test('mixed Telegram setup describes each authorization method and keeps email a
   assert.deepEqual(h.manifest().agents[0].connectors, ['lark', 'weixin', 'telegram', 'email']);
   assert.equal(h.manifest().agents[0].channel, 'telegram');
   assert.match(h.written(), /接下来接入：飞书 2 次，微信 1 次，Telegram Bot token \+ Start 绑定/);
-  assert.deepEqual(h.calls.map(([kind]) => kind), ['email', 'lark', 'weixin', 'telegram', 'start', ...(capabilities.upgrade ? ['start'] : []), 'greet']);
+  assert.deepEqual(h.calls.map(([kind]) => kind), ['email', 'lark', 'weixin', 'telegram', 'start', ...(capabilities.console ? ['start'] : []), 'greet']);
 });
 
 test('a second instance keeps the shared env and the default instance', async (t) => {
@@ -640,7 +765,7 @@ test('declining before the scans writes nothing; a Weixin-only instance has no p
   // OV is required and one IM leaves no primary-channel choice.
   assert.match(weixin.written(), /OpenViking 已就绪/);
   assert.doesNotMatch(weixin.written(), /没有检测到 OpenViking|主渠道是/);
-  assert.deepEqual(weixin.calls.map(([kind]) => kind), ['weixin', 'start', ...(capabilities.upgrade ? ['start'] : [])]);
+  assert.deepEqual(weixin.calls.map(([kind]) => kind), ['weixin', 'start', ...(capabilities.console ? ['start'] : [])]);
 });
 
 test('mailboxes come with an IM, are checked before the scans and saved with the manifest', async (t) => {
@@ -663,7 +788,7 @@ test('mailboxes come with an IM, are checked before the scans and saved with the
   assert.equal(JSON.parse(fs.readFileSync(file('email-qq'), 'utf8')).address, '10001@qq.com');
   if (supportsFileModes) assert.equal(fs.statSync(file('email-gmail')).mode & 0o777, 0o600);
   assert.match(h.written(), /邮箱\s+alice\.example@gmail\.com、10001@qq\.com\n/);
-  assert.deepEqual(h.calls.map(([kind]) => kind), ['email', 'email', 'weixin', 'start', ...(capabilities.upgrade ? ['start'] : [])]);
+  assert.deepEqual(h.calls.map(([kind]) => kind), ['email', 'email', 'weixin', 'start', ...(capabilities.console ? ['start'] : [])]);
 
   const declined = harness(t, ['', '', '', '1', '1,3', '', '', 'n', 'n']);
   assert.equal(await setupCommand(declined.options), 1);
@@ -675,7 +800,7 @@ function existing(h, agent) {
   fs.mkdirSync(path.join(h.home, '.ov-superagent'), { recursive: true });
   const full = { id: 'asd', displayName: 'ASD', channel: 'lark', connectors: ['lark'], profile: 'superagent-asd', port: 3738,
     dataDir: path.join(h.home, '.ov-superagent', 'data', 'asd'), workspace: path.join(h.home, 'ws'), ovConfig: path.join(h.home, '.ov-superagent', 'ov', 'asd.json'), ovAutoRecall: false,
-    soulUri: LEGACY_OV_SOUL_URI, meetingNotes: false,
+    soulUri: LEGACY_OV_SOUL_URI, meetingNotes: false, taskWorkerChoice: false,
     model: 'codex:', ...((agent?.connectors ?? ['lark']).includes('lark') ? { privacyConsent: CONSENT } : {}), ...agent };
   fs.writeFileSync(path.join(h.home, '.ov-superagent', 'config.json'),
     JSON.stringify({ version: 1, defaultInstance: full.id, env: {}, agents: [full] }));
@@ -748,7 +873,7 @@ test('changing an instance lists every setting; only the ones opened change', as
   const [after] = h.manifest().agents;
   assert.deepEqual(after, { ...before, connectors: ['lark', 'weixin'], channel: 'weixin' });
   // The list shows every value; what was changed is marked.
-  assert.match(h.written(), /1\) 机器人名字\s+ASD\n  2\) 角色\s+保持现在的 soul\n  3\) 工作目录\s+~[\\/]ws\n  4\) Agent 运行时\s+Codex\n  5\) 接入的 IM\s+飞书\n  6\) 飞书应用\s+现在的应用\n  7\) 主渠道\s+飞书\n  8\) 邮箱\s+没有接\n  9\) OpenViking\s+~[\\/]\.ov-superagent[\\/]ov[\\/]asd\.json\n  10\) 其他设置\s+群里叫醒它：每条消息 · 都关着\n  11\) 保存\n  12\) 放弃修改/);
+  assert.match(h.written(), /1\) 机器人名字\s+ASD\n  2\) 角色\s+保持现在的 soul\n  3\) 工作目录\s+~[\\/]ws\n  4\) Agent 运行时\s+Codex\n  5\) 接入的 IM\s+飞书\n  6\) 飞书应用\s+现在的应用\n  7\) 主渠道\s+飞书\n  8\) 邮箱\s+没有接\n  9\) OpenViking\s+~[\\/]\.ov-superagent[\\/]ov[\\/]asd\.json\n  10\) 其他设置\s+群聊回应：每条消息 · 都关着\n  11\) 保存\n  12\) 放弃修改/);
   assert.match(h.written(), /5\) 接入的 IM\s+飞书、微信（已改）[\s\S]*7\) 主渠道\s+微信（已改）\n[\s\S]*11\) 保存（2 项改动）/);
   assert.match(h.written(), /将修改 ASD \(asd\)：\n  接入微信（需要扫码）\n  主渠道：飞书 → 微信\n/);
   assert.deepEqual(h.calls.map((call) => call.slice(0, 2)), [['weixin', before.dataDir], ['restart', 'asd']]);
@@ -804,18 +929,18 @@ test('changing an instance runtime saves the setup selector before restarting it
 });
 
 test('其他设置 switches each setting where it is, says what changes, and saves it', async (t) => {
-  //                    change  other  meeting  listen  meeting  done  save
-  const h = harness(t, ['2',    '10',  '1',     '2',    '1',     '5',  '11']);
+  //                    change  other  meeting  listen  mention  meeting  done  save
+  const h = harness(t, ['2',    '10',  '1',     '2',    '1',      '1',     '4',  '11']);
   const before = existing(h, {});
   assert.equal(await setupCommand(h.options), 0);
   assert.deepEqual(h.manifest().agents, [before]);
   const listenFile = path.join(before.dataDir, 'listen.json');
   assert.deepEqual(JSON.parse(fs.readFileSync(listenFile, 'utf8')), { '*': 'mention' });
   const text = h.written();
-  assert.match(text, /1\) 会议纪要入库\s+关 · [^\n]+\n  2\) 群里叫醒它\s+每条消息 · 被找时：[^\n]+回不回由它决定\n  3\) 判定后端\s+不用 · [^\n]+\n  4\) 隐私授权\s+以你的身份读文档、以你的身份看日历和通讯录\n  5\) 完成/);
+  assert.match(text, /1\) 会议纪要入库\s+关 · [^\n]+\n  2\) 群聊回应\s+每条消息 · 什么样的群消息[^\n]+但不会因此发言\n  3\) 隐私授权\s+以你的身份读文档、以你的身份看日历和通讯录\n  4\) 完成/);
   assert.match(text, /1\) 会议纪要入库\s+开 · /, 'a switch shows its new value at once');
-  assert.match(text, /10\) 其他设置\s+群里叫醒它：被找时 · 都关着（已改）/);
-  assert.match(text, /将修改 ASD \(asd\)：\n  群里叫醒它：每条消息 → 被找时\n/, 'only what wakes it changes, not the session');
+  assert.match(text, /10\) 其他设置\s+群聊回应：有人找它时 · 都关着（已改）/);
+  assert.match(text, /将修改 ASD \(asd\)：\n  群聊回应：每条消息 → 有人找它时\n/, 'only what wakes it changes, not the session');
   assert.doesNotMatch(text, /会议纪要入库：/, 'switched on and off again is no change');
   assert.doesNotMatch(text, /分段回复|自然写作|显式不回复/, 'always on, so no switch');
   assert.deepEqual(h.calls, [['restart', 'asd']]);
@@ -823,13 +948,27 @@ test('其他设置 switches each setting where it is, says what changes, and sav
   // OpenViking memory has no switch: a manifest's own ovAutoRecall stays as
   // written, and the retired peer-scope and remember options are dropped on
   // save, as are the switches for what is now always on.
-  const recall = harness(t, ['2', '10', '2', '5', '11']);
+  const recall = harness(t, ['2', '10', '2', '1', '4', '11']);
   const old = existing(recall, { ovAutoRecall: true, ovRemember: true, ovRecallScope: 'actor',
     stagedReplies: false, naturalWriting: false, explicitSilence: false });
   assert.equal(await setupCommand(recall.options), 0);
   const { ovRemember: _remember, ovRecallScope: _scope, stagedReplies: _staged, naturalWriting: _natural, explicitSilence: _silence, ...kept } = old;
   assert.deepEqual(recall.manifest().agents, [kept]);
   assert.doesNotMatch(recall.written(), /OpenViking 自动召回|OpenViking 主动记忆/);
+});
+
+test('按任务指定模型 is not in setup: a value already saved stays as written, on any scheduler', async (t) => {
+  // A new instance writes none, and takes the manifest's default (on): see
+  // the first setup above. The switch stays in config.json.
+  for (const agent of [{ taskWorkerChoice: true }, { taskWorkerChoice: false }, { scheduler: 'legacy', taskWorkerChoice: true }]) {
+    //                    change  name  new name    other  done  save
+    const h = harness(t, ['2',    '1',  'New name', '10',  '4',  '11']);
+    const kept = existing(h, agent);
+    assert.equal(await setupCommand(h.options), 0);
+    assert.deepEqual(h.manifest().agents, [{ ...kept, displayName: 'New name' }]);
+    assert.match(h.written(), /1\) 会议纪要入库\s+关 · [^\n]+\n  2\) 群聊回应\s+/);
+    assert.doesNotMatch(h.written(), /按任务指定模型/);
+  }
 });
 
 test('saving an instance moves its legacy group switch into listen.json and keeps the rest of the file', async (t) => {
@@ -843,7 +982,7 @@ test('saving an instance moves its legacy group switch into listen.json and keep
   const { groupAddressedOnly: _legacy, ...rest } = before;
   assert.deepEqual(h.manifest().agents, [{ ...rest, displayName: 'New name' }]);
   assert.deepEqual(JSON.parse(fs.readFileSync(listenFile, 'utf8')), { keywords: ['发版'], chats: { oc_a: 'all' }, '*': 'mention' });
-  assert.doesNotMatch(h.written(), /群里叫醒它：\S+ → /, 'what wakes it is unchanged');
+  assert.doesNotMatch(h.written(), /群聊回应：\S+ → /, 'what wakes it is unchanged');
 
   // listen.json's own "*" wins over the legacy switch, shown and kept.
   const set = harness(t, ['2', '1', 'New name', '11']);
@@ -851,7 +990,7 @@ test('saving an instance moves its legacy group switch into listen.json and keep
   fs.mkdirSync(other.dataDir, { recursive: true });
   fs.writeFileSync(path.join(other.dataDir, 'listen.json'), '{"*": "all"}');
   assert.equal(await setupCommand(set.options), 0);
-  assert.match(set.written(), /10\) 其他设置\s+群里叫醒它：每条消息 · /);
+  assert.match(set.written(), /10\) 其他设置\s+群聊回应：每条消息 · /);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(other.dataDir, 'listen.json'), 'utf8')), { '*': 'all' });
 
   // Without either, groups wake it on every line, as before listen.json, and
@@ -859,7 +998,7 @@ test('saving an instance moves its legacy group switch into listen.json and keep
   const plain = harness(t, ['2', '1', 'New name', '11']);
   const bare = existing(plain, {});
   assert.equal(await setupCommand(plain.options), 0);
-  assert.match(plain.written(), /10\) 其他设置\s+群里叫醒它：每条消息 · /);
+  assert.match(plain.written(), /10\) 其他设置\s+群聊回应：每条消息 · /);
   assert.equal(fs.existsSync(path.join(bare.dataDir, 'listen.json')), false);
 });
 
@@ -877,8 +1016,8 @@ test('setup opens an instance whose data directory it cannot read', { skip: proc
 });
 
 test('其他设置 sets up a judge backend, saves its key to secrets.env, and only then offers the smart level', async (t) => {
-  //                    change  other  judge  systemone  model  url  key var  key           listen×2   done  save
-  const h = harness(t, ['2',    '10',  '3',   '2',       '',    '',  '',      'ark-secret', '2', '2',  '5',  '11']);
+  //                    change  other  listen  smart  systemone  model  url  key var  key           done  save
+  const h = harness(t, ['2',    '10',  '2',    '2',   '2',       '',    '',  '',      'ark-secret', '5',  '11']);
   const before = existing(h, {});
   assert.equal(await setupCommand(h.options), 0);
   assert.deepEqual(h.manifest().agents, [{ ...before, listenJudge: { api: 'systemone', model: 'doubao-seed-2-1-lite-260915' } }],
@@ -886,30 +1025,34 @@ test('其他设置 sets up a judge backend, saves its key to secrets.env, and on
   assert.match(fs.readFileSync(path.join(h.home, '.ov-superagent', 'secrets.env'), 'utf8'), /^ARK_API_KEY=ark-secret$/m);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(before.dataDir, 'listen.json'), 'utf8')), { '*': 'smart' });
   const text = h.written();
-  assert.match(text, /群里叫醒它\s+被找时 · /, 'every line → when addressed → when judged relevant');
-  assert.match(text, /10\) 其他设置\s+群里叫醒它：判断相关时 · 判定后端：systemone · doubao-seed-2-1-lite-260915 · 都关着（已改）/);
-  assert.match(text, /将修改 ASD \(asd\)：\n  群里叫醒它：每条消息 → 判断相关时\n  判定后端：不用 → systemone · doubao-seed-2-1-lite-260915\n  把 ARK_API_KEY 写入 secrets\.env\n/);
+  assert.match(text, /群聊里，什么情况下处理消息（三选一）/);
+  assert.match(text, /1\) 有人找它时[^\n]*\n  2\) AI 判断相关时[^\n]*需要先配一个小模型，选它后接着配\n  3\) 每条消息/);
+  assert.match(text, /10\) 其他设置\s+群聊回应：AI 判断相关时 · 判断用的小模型：systemone · doubao-seed-2-1-lite-260915 · 都关着（已改）/);
+  assert.match(text, /将修改 ASD \(asd\)：\n  群聊回应：每条消息 → AI 判断相关时\n  判断用的小模型：没配 → systemone · doubao-seed-2-1-lite-260915\n  把 ARK_API_KEY 写入 secrets\.env\n/);
   assert.doesNotMatch(text, /ark-secret/, 'the key is never shown');
 
-  // Without a judge the level cycles past smart.
-  const plain = harness(t, ['2', '10', '2', '2', '5', '12']);
+});
+
+test('picking smart and then no judging model keeps the level as it was', async (t) => {
+  //                        change  other  listen  smart  none  done  discard
+  const plain = harness(t, ['2',    '10',  '2',    '2',   '1',  '4',  '12']);
   existing(plain, {});
   assert.equal(await setupCommand(plain.options), 0);
-  assert.match(plain.written(), /群里叫醒它\s+被找时 · [\s\S]*群里叫醒它\s+每条消息 · /);
-  assert.doesNotMatch(plain.written(), /群里叫醒它\s+判断相关时/);
+  assert.doesNotMatch(plain.written(), /群聊回应：AI 判断相关时/);
+  assert.match(plain.written(), /10\) 其他设置\s+群聊回应：每条消息 · /);
 });
 
 test('a chat judge starts on Ark; another address and key variable can be named, and a key already saved is kept unless replaced', async (t) => {
-  //                      change  other  judge  chat  model  url  key var  key           done  save
-  const ark = harness(t, ['2',    '10',  '3',   '4',  '',    '',  '',      'ark-secret', '5',  '11']);
+  //                      change  other  listen  smart  chat  model  url  key var  key           done  save
+  const ark = harness(t, ['2',    '10',  '2',    '2',   '4',  '',    '',  '',      'ark-secret', '5',  '11']);
   const plain = existing(ark, {});
   assert.equal(await setupCommand(ark.options), 0);
   assert.deepEqual(ark.manifest().agents, [{ ...plain, listenJudge: { api: 'chat', model: 'doubao-seed-2-1-lite-260915' } }]);
   assert.match(fs.readFileSync(path.join(ark.home, '.ov-superagent', 'secrets.env'), 'utf8'), /^ARK_API_KEY=ark-secret$/m);
 
 
-  //                    change  other  judge  chat  model            url with the path, then without                   DEEPSEEK  keep  done  save
-  const h = harness(t, ['2',    '10',  '3',   '4',  'deepseek-chat', 'https://api.deepseek.com/v1/chat/completions', 'https://api.deepseek.com/v1/', '3', '', '5', '11']);
+  //                    change  other  listen  smart  chat  model            url with the path, then without                   DEEPSEEK  keep  done  save
+  const h = harness(t, ['2',    '10',  '2',    '2',   '4',  'deepseek-chat', 'https://api.deepseek.com/v1/chat/completions', 'https://api.deepseek.com/v1/', '3', '', '5', '11']);
   const before = existing(h, {});
   fs.writeFileSync(path.join(h.home, '.ov-superagent', 'secrets.env'), 'DEEPSEEK_API_KEY=saved\n');
   assert.equal(await setupCommand(h.options), 0);
@@ -924,7 +1067,7 @@ test('a chat judge starts on Ark; another address and key variable can be named,
 test('removing the judge moves a smart default back, and is refused while listen.json still uses smart elsewhere', async (t) => {
   const judge = { api: 'systemone', model: 'doubao-seed-2-1-lite-260915', threshold: 0.7 };
   //                    change  other  judge  none  done  save
-  const h = harness(t, ['2',    '10',  '3',   '1',  '5',  '11']);
+  const h = harness(t, ['2',    '10',  '3',   '1',  '4',  '11']);
   const before = existing(h, { listenJudge: judge });
   fs.mkdirSync(before.dataDir, { recursive: true });
   fs.writeFileSync(path.join(before.dataDir, 'listen.json'), '{"*": "smart"}');
@@ -932,15 +1075,15 @@ test('removing the judge moves a smart default back, and is refused while listen
   const { listenJudge: _judge, ...rest } = before;
   assert.deepEqual(h.manifest().agents, [rest]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(before.dataDir, 'listen.json'), 'utf8')), { '*': 'mention' });
-  assert.match(h.written(), /10\) 其他设置\s+群里叫醒它：判断相关时 · 判定后端：systemone · /);
-  assert.match(h.written(), /群里叫醒它：判断相关时 → 被找时\n  判定后端：systemone · doubao-seed-2-1-lite-260915 → 不用\n/);
+  assert.match(h.written(), /10\) 其他设置\s+群聊回应：AI 判断相关时 · 判断用的小模型：systemone · /);
+  assert.match(h.written(), /群聊回应：AI 判断相关时 → 有人找它时\n  判断用的小模型：systemone · doubao-seed-2-1-lite-260915 → 没配\n/);
 
   const refused = harness(t, ['2', '10', '3', '1', '5', '11']);
   const kept = existing(refused, { listenJudge: judge });
   fs.mkdirSync(kept.dataDir, { recursive: true });
   fs.writeFileSync(path.join(kept.dataDir, 'listen.json'), '{"chats": {"oc_a": "smart"}}');
   assert.equal(await setupCommand(refused.options), 0);
-  assert.match(refused.written(), /listen\.json 还要用判定后端（[^\n]*smart[^\n]*），先把那里的 smart 改掉/);
+  assert.match(refused.written(), /listen\.json 里还有群在用「AI 判断相关时」（[^\n]*smart[^\n]*），先把那里的 smart 改掉/);
   assert.match(refused.written(), /没有改动/);
   assert.deepEqual(refused.manifest().agents, [kept]);
 
@@ -954,8 +1097,8 @@ test('removing the judge moves a smart default back, and is refused while listen
 });
 
 test('an instance whose listen.json uses smart without a judge still opens, so the judge can be added back', async (t) => {
-  //                    change  other  judge  systemone  model  url  key var  key           done  save
-  const h = harness(t, ['2',    '10',  '3',   '2',       '',    '',  '',      'ark-secret', '5',  '11']);
+  //                    change  other  listen  smart  systemone  model  url  key var  key           done  save
+  const h = harness(t, ['2',    '10',  '2',    '2',   '2',       '',    '',  '',      'ark-secret', '5',  '11']);
   const before = existing(h, {});
   fs.mkdirSync(before.dataDir, { recursive: true });
   fs.writeFileSync(path.join(before.dataDir, 'listen.json'), '{"*": "smart"}');
@@ -991,7 +1134,7 @@ test('a Feishu instance without consent to the current notice is asked first; �
 
   // Confirmed for this notice, it is not asked again; 其他设置 opens it.
   //                       change  other  privacy  none  agree   done  save
-  const later = harness(t, ['2',    '10',  '4',     '0',  '同意', '5',  '11']);
+  const later = harness(t, ['2',    '10',  '3',     '0',  '同意', '4',  '11']);
   existing(later, {});
   later.options.consent = askPrivacyConsent;
   assert.equal(await setupCommand(later.options), 0);
@@ -1010,7 +1153,7 @@ test('a new instance takes a shipped role by what it is for', async (t) => {
   assert.doesNotMatch(h.written(), /个人助理/);
   assert.match(h.written(), /角色\s+答疑助手\n/);
   // A Q&A assistant answers questions nobody @mentions it for.
-  assert.match(h.written(), /其他设置\s+群里叫醒它：每条消息 · 都关着（以后在修改实例里调）\n/);
+  assert.match(h.written(), /其他设置\s+群聊回应：每条消息 · 都关着（以后在修改实例里调）\n/);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(h.manifest().agents[0].dataDir, 'listen.json'), 'utf8')), { '*': 'all' });
 });
 
@@ -1089,7 +1232,7 @@ test('setup stops early when no runtime can run, and reports a start failure aft
   assert.equal(await setupCommand(none.options), 1);
   assert.match(none.written(), /没有可用的 agent 运行时/);
 
-  if (capabilities.upgrade) {
+  if (capabilities.console) {
     const consoleDown = harness(t, ['', '', '', '1', '1', '', '', 'y']);
     consoleDown.options.control.start = async (target) => {
       consoleDown.calls.push(['start', target]);
@@ -1401,14 +1544,13 @@ test('← in 其他设置 leaves every switch as it was, even ones already flipp
   const driving = h.drive([
     ['要做什么', DOWN, '\r'],
     ['放弃修改', ...Array(9).fill(DOWN), '\r'],
-    ['选一项就切换开关', '\r'],
-    ['选一项就切换开关', DOWN, '\r'],
-    ['选一项就切换开关', LEFT],
+    ['其他设置（选一项修改）', '\r'],
+    ['其他设置（选一项修改）', LEFT],
     ['放弃修改', '\x03'],
   ]);
   await assert.rejects(setupCommand(h.options), { name: 'PromptAborted' });
   await driving;
-  assert.match(h.screen(), /其他设置\s+群里叫醒它：每条消息 · 都关着\n/);
+  assert.match(h.screen(), /其他设置\s+群聊回应：每条消息 · 都关着\n/);
   assert.doesNotMatch(h.screen(), /（已改）/, 'nothing was changed');
 });
 
@@ -1540,7 +1682,7 @@ test('Feishu is offered with the account it needs; a scan by one that cannot run
   // Said after the screen comes back to the confirmation, then asked again.
   assert.match(output, new RegExp(`⚠ ${notice}\\n[\\s\\S]*将添加实例 primary[\\s\\S]*开始扫码？`));
   assert.equal(h.manifest().agents[0].displayName, '小V');
-  assert.deepEqual(h.calls.map((call) => call[0]), ['lark', 'lark', 'start', ...(capabilities.upgrade ? ['start'] : []), 'greet']);
+  assert.deepEqual(h.calls.map((call) => call[0]), ['lark', 'lark', 'start', ...(capabilities.console ? ['start'] : []), 'greet']);
 });
 
 test('changing the app to one whose account cannot run bots comes back to the list, saying why, with nothing saved', async (t) => {
@@ -1718,16 +1860,18 @@ test('on a terminal, setup asks the owner to reply on Feishu and waits; s skips 
     assert.equal(await setupCommand(h.options), 0);
     await driving;
     const screen = stripAnsi(h.screen());
-    assert.deepEqual(h.calls.map(([kind]) => kind), ['lark', 'start', ...(capabilities.upgrade ? ['start'] : []), 'listen', 'greet']);
+    assert.deepEqual(h.calls.map(([kind]) => kind), ['lark', 'start', ...(capabilities.console ? ['start'] : []), 'listen', 'greet']);
     assert.deepEqual(h.calls.find(([kind]) => kind === 'listen'), ['listen', 3738]);
-    assert.match(screen, /在飞书里回它一句（说什么都行），确认它收得到你的消息/);
+    // A new AI colleague that may not read the owner's chats opens with its
+    // onboarding's offer to take work (daemon onboarding.mjs colleague-tour).
+    assert.match(screen, /它在飞书里问你有没有活想交给它：回它一句（比如“你先演示一下”），也确认它收得到你的消息/);
     if (arrives) {
       assert.match(screen, /收到你的消息了，飞书这条路是通的/);
       assert.match(screen, /飞书：已经收到你的消息，接着聊就行/);
     } else {
       assert.match(screen, /跳过了；之后它要是收不到你的消息，按下面查：\n {4}1\. 开放平台「事件与回调」里，事件订阅方式是长连接/);
       assert.ok(screen.includes(`4. 运行 ${superagentCommand(h.options.env)} logs primary 看飞书连接有没有报错`));
-      assert.match(screen, /飞书：私聊里它已经跟你打了招呼，直接回它/);
+      assert.match(screen, /飞书：它在私聊里问你有没有活想交给它，回它就行/);
     }
   }
 });
@@ -1959,7 +2103,7 @@ test('the ovsa command prints usage, and upgrade lists the configured targets', 
     assert.equal(upgrade.stderr, 'usage: ovsa upgrade [beta|all] [--wait]\n');
   } else {
     assert.equal(upgrade.status, 1);
-    assert.equal(upgrade.stderr, 'Automatic release upgrades are not available on this platform. Stop OpenViking SuperAgent and update the installation manually.\n');
+    assert.equal(upgrade.stderr, 'Automatic release upgrades are not available on this platform. Run the installer again, then run ovsa restart.\n');
   }
 });
 
@@ -2062,10 +2206,10 @@ test('in English, a first setup says it all in English, and the bot says hello i
   assert.match(text, /\d\) Pi  built in · ok\n/);
   assert.match(text, /Primary channel \(where the bot reaches you first, e\.g\. new-mail alerts\)/);
   assert.match(text, /Next, scanning: Feishu\/Lark 2 scans, WeChat 1 scan; the instance is saved after the scans are done/);
-  assert.match(text, /Vee \(primary\) is ready\.\n  Feishu\/Lark: It said hello in your chat; just reply\n  WeChat: Say "hi" to it first/);
+  // A new AI colleague that may not read the owner's chats opens with its onboarding (daemon onboarding.mjs).
+  assert.match(text, /Vee \(primary\) is ready\.\n  Feishu\/Lark: In your chat it asks whether you have something to hand it; just answer\n  WeChat: Say "hi" to it first/);
   const [, , hello] = h.calls.find(([kind]) => kind === 'greet');
-  assert.match(hello, /^Hi, I'm Vee, now running on your computer\. .* When I need to reach you on my own/);
-  assert.match(hello, /\n\nUse \/help to learn how to use commands\.$/);
+  assert.match(hello, /^Hi, I'm Vee, your AI partner 👋 I can work on things in the background and keep chatting with you meanwhile\. .* reply "show me" and I'll give myself a small job to show you\.$/);
   // OV_SUPERAGENT_LANG is the owner's own choice, so later commands keep it.
   assert.equal(fs.readFileSync(path.join(h.home, '.ov-superagent', 'language'), 'utf8'), 'en\n');
 });
@@ -2107,7 +2251,7 @@ test('in English, changing an instance: the list, what a setting says, the chang
   assert.deepEqual(h.manifest().agents, [{ ...before, connectors: ['lark', 'weixin'], channel: 'weixin' }]);
   const text = h.written();
   assert.doesNotMatch(text, /[一-鿿]/);
-  assert.match(text, /1\) Bot name\s+ASD\n  2\) Role\s+Keep the current soul\n  3\) Workspace\s+~[\\/]ws\n[\s\S]*  6\) Feishu\/Lark app\s+the current app\n[\s\S]*  10\) Other settings\s+Woken in groups by: every line · all off\n  11\) Save\n  12\) Discard changes/);
+  assert.match(text, /1\) Bot name\s+ASD\n  2\) Role\s+Keep the current soul\n  3\) Workspace\s+~[\\/]ws\n[\s\S]*  6\) Feishu\/Lark app\s+the current app\n[\s\S]*  10\) Other settings\s+Group chats: every message · all off\n  11\) Save\n  12\) Discard changes/);
   // What a setting says shows above the list drawn after it.
   assert.doesNotMatch(text, /No OpenViking found|Stop using it/);
   assert.match(text, /11\) Save \(2 changes\)/);
@@ -2120,7 +2264,7 @@ test('meeting notes: on for the first colleague on Feishu, off for a Q&A bot and
   const h = harness(t, ['', '',  '',       '3',    '1', '',    '',          'y']);
   assert.equal(await setupCommand(h.options), 0);
   assert.equal(h.manifest().agents[0].meetingNotes, true);
-  assert.match(h.written(), /其他设置\s+群里叫醒它：被找时 · 开着：会议纪要入库（以后在修改实例里调）/);
+  assert.match(h.written(), /其他设置\s+群聊回应：有人找它时 · 开着：会议纪要入库（以后在修改实例里调）/);
 
   const second = harness(t, ['1', '', 'Second', '', '', '3', '1', '', '', 'y']);
   fs.mkdirSync(path.join(second.home, '.ov-superagent'), { recursive: true });
@@ -2147,7 +2291,7 @@ test('meeting notes are read as the owner, so a bot-only Feishu/Lark bot never s
 
   // Switching them on is refused, and nothing changes.
   //                          change asd  other  notes  done  discard
-  const refused = harness(t, ['2',        '10',  '1',   '5',  '12']);
+  const refused = harness(t, ['2',        '10',  '1',   '4',  '12']);
   const before = existing(refused, { larkMessageAccess: 'bot' });
   assert.equal(await setupCommand(refused.options), 0);
   assert.match(refused.written(), /会议纪要要以你的身份读取：仅机器人权限下不能开\n[\s\S]*1\) 会议纪要入库\s+关 · /);
@@ -2166,7 +2310,7 @@ test('meeting notes are read as the owner, so a bot-only Feishu/Lark bot never s
 
 test('会议纪要入库 is one instance\'s: refused while another has it, switched on like any other setting', async (t) => {
   //                    change asd  other  notes  done  discard
-  const h = harness(t, ['2',        '10',  '1',   '5',  '12']);
+  const h = harness(t, ['2',        '10',  '1',   '4',  '12']);
   const asd = existing(h, {});
   const bee = { ...asd, id: 'bee', displayName: 'BEE', profile: 'superagent-bee', port: 3739, dataDir: path.join(h.home, '.ov-superagent', 'data', 'bee'),
     workspace: path.join(h.home, 'ws-bee'), ovConfig: path.join(h.home, '.ov-superagent', 'ov', 'bee.json'), meetingNotes: true };
@@ -2178,7 +2322,7 @@ test('会议纪要入库 is one instance\'s: refused while another has it, switc
   assert.deepEqual(h.calls, []);
 
   //                     change asd  other  notes  done  save
-  const on = harness(t, ['2',        '10',  '1',   '5',  '11']);
+  const on = harness(t, ['2',        '10',  '1',   '4',  '11']);
   const before = existing(on, {});
   assert.equal(await setupCommand(on.options), 0);
   assert.deepEqual(on.manifest().agents, [{ ...before, meetingNotes: true }]);
@@ -2213,6 +2357,14 @@ test('an instance whose app has everything but whose owner has to authorize agai
   h.options.detect.larkApps = async ({ manifest }) => [{ agent: manifest.agents[0], count: 1, missing: none, login: ['vc:note:read'] }];
   assert.equal(await setupCommand(h.options), 0);
   assert.match(h.written(), /2\) 修改 ASD \(asd\)\s+飞书  ▲ 飞书需重新授权\n/);
+});
+
+test('settings this version ignores are not listed in setup', async (t) => {
+  //                   change asd  save (nothing changed)
+  const h = harness(t, ['2',        '11']);
+  existing(h, { stagedReplies: true });
+  assert.equal(await setupCommand(h.options), 0);
+  assert.doesNotMatch(h.written(), /已忽略|stagedReplies/);
 });
 
 test('what an instance lacks: the app\'s scopes, events and callback, and scopes the owner\'s login does not carry yet', async (t) => {

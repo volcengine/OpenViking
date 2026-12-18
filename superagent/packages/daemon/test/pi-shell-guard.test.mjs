@@ -115,7 +115,7 @@ describe('Pi worker task inputs', () => {
   }
 
   it('brings what is routed to the task into a running worker, after a step and before its run settles', async (t) => {
-    const { socketPath, calls } = await actionSocket(t, [null, 'New inputs for your task, oldest first:\n[chat=oc_a msg=om_2 event=e2] 只看上周']);
+    const { socketPath, calls } = await actionSocket(t, [null, 'New inputs for your task, oldest first:\n[chat=oc_a message_id=om_2 event=e2] 只看上周']);
     const handlers = load({ PERSONAL_AGENT_TASK_INPUTS: '1' });
     const saved = { ...process.env };
     Object.assign(process.env, { PERSONAL_AGENT_SOCKET: socketPath, PERSONAL_AGENT_AUTHORITY: 'worker-token' });
@@ -125,7 +125,7 @@ describe('Pi worker task inputs', () => {
     assert.equal(result.continue, true);
     assert.equal(result.entries.length, 1);
     assert.deepEqual({ ...result.entries[0], content: undefined }, { type: 'custom_message', customType: 'task_input', display: true, content: undefined });
-    assert.match(result.entries[0].content, /^\[task input\] New inputs for your task, oldest first:\n\[chat=oc_a msg=om_2 event=e2\] 只看上周\nHandle what changes or answers your task; hand back with task_handback what does not belong to it\.$/);
+    assert.match(result.entries[0].content, /^\[task input\] New inputs for your task, oldest first:\n\[chat=oc_a message_id=om_2 event=e2\] 只看上周\nHandle what changes or answers your task; hand back with task_handback what does not belong to it\.$/);
     assert.deepEqual(calls.map((call) => [call.tool, call.authority]), [['task_check', 'worker-token'], ['task_check', 'worker-token']]);
   });
 

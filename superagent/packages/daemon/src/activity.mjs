@@ -77,10 +77,12 @@ export function cleanActivityText(value, limit = 4000) {
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
+export const ACTIVITY_METADATA_TEXT_LIMIT = 4000;
+
 function cleanMetadataValue(value, depth = 0) {
   if (value === null || value === undefined) return value ?? null;
   if (depth >= 4) return '[TRUNCATED]';
-  if (typeof value === 'string') return cleanActivityText(value, 4000);
+  if (typeof value === 'string') return cleanActivityText(value, ACTIVITY_METADATA_TEXT_LIMIT);
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   if (typeof value === 'boolean') return value;
   if (typeof value === 'bigint') return Number(value);

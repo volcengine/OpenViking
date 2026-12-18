@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
 import { terminateProcessTree } from './process-utils.mjs';
-import { agentToolEnv, agentToolServer } from './actions/api.mjs';
+import { agentToolEnv, agentToolServer, toolCallTimeoutMs } from './actions/api.mjs';
 import { assembleWorkerPolicy, workerPreferencesContext } from './conversation-policy.mjs';
 import { sanitizePiEnv } from './pi-runtime.mjs';
 import { sanitizeClaudeEnv } from './claude-runtime.mjs';
@@ -155,11 +155,19 @@ function rolloutFile(root, threadId) {
 }
 
 // agy keeps a conversation's transcript in its own home, which a worker's
-// config home links (prepareAgyGeminiDir).
-function agySessionFile(env, conversationId) {
-  const file = path.join(env.HOME || os.homedir(), '.gemini', 'antigravity-cli', 'brain', conversationId,
-    '.system_generated', 'logs', 'transcript_full.jsonl');
-  return fs.existsSync(file) ? file : null;
+// config home links (prepareAgyGeminiDir). When a worker created its own
+// antigravity-cli directory before ~/.gemini/antigravity-cli existed, check
+// the task's isolated config home as well.
+function agySessionFile(config, env, taskId, conversationId) {
+  const roots = [path.join(env.HOME || os.homedir(), '.gemini', 'antigravity-cli')];
+  if (config?.dataDir && taskId) roots.push(path.join(config.dataDir, 'workers', taskId, 'gemini', 'antigravity-cli'));
+  for (const root of roots) {
+    for (const name of ['transcript_full.jsonl', 'transcript.jsonl']) {
+      const file = path.join(root, 'brain', conversationId, '.system_generated', 'logs', name);
+      if (fs.existsSync(file)) return file;
+    }
+  }
+  return null;
 }
 
 // agy cuts off a rule's ending past 24 KB, and preferences in Chinese can take
@@ -181,7 +189,7 @@ export function sessionFile(config, env, runtime, taskId, sessionId) {
   if (runtime === 'qoder') return qoderSessionFile(config, env, sessionId);
   if (runtime === 'codex') return codexSessionFile(env, sessionId);
   if (runtime === 'traex') return traexSessionFile(env, sessionId);
-  if (runtime === 'agy') return agySessionFile(env, sessionId);
+  if (runtime === 'agy') return agySessionFile(config, env, taskId, sessionId);
   return piSessionFile(config, taskId, sessionId);
 }
 
@@ -211,7 +219,7 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
         '-c', `mcp_servers.personal_agent.command=${JSON.stringify(tools.command)}`,
         '-c', `mcp_servers.personal_agent.args=${JSON.stringify(tools.args)}`,
         '-c', 'mcp_servers.personal_agent.startup_timeout_sec=10',
-        '-c', `mcp_servers.personal_agent.tool_timeout_sec=${Math.max(10, Math.ceil(config.sendTimeoutMs / 1_000) + 5)}`,
+        '-c', `mcp_servers.personal_agent.tool_timeout_sec=${Math.ceil(toolCallTimeoutMs(config.sendTimeoutMs) / 1_000)}`,
         ...(model ? ['-m', model] : []),
         ...(effort ? ['-c', `model_reasoning_effort=${JSON.stringify(effort)}`] : []),
         // The thread id is the CLI's own; the first turn reports it.
@@ -247,7 +255,7 @@ const RUNTIMES = {
       const env = sanitizePiEnv(process.env, config.profile, agentToolEnv(config, authority), config);
       env.PERSONAL_AGENT_MCP_CONFIG = JSON.stringify({
         ...agentToolServer(config, authority),
-        timeout: Math.max(10, Math.ceil(config.sendTimeoutMs / 1_000) + 5),
+        timeout: Math.ceil(toolCallTimeoutMs(config.sendTimeoutMs) / 1_000),
       });
       // New task inputs reach the running worker (pi-mcp-extension.mjs).
       env.PERSONAL_AGENT_TASK_INPUTS = '1';
@@ -515,7 +523,7 @@ export class WorkerExecutor {
     return { model: model && model !== runtime ? model : null, effort: effort || null };
   }
 
-  start({ task, prompt, authority, fork = null }) {
+  start({ task, prompt, authority, fork = null, onSession = null }) {
     const definition = RUNTIMES[task.runtime];
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
     let child = null;
@@ -547,20 +555,25 @@ export class WorkerExecutor {
       });
       if (stopped) return { text: '', error: 'stopped' };
       const reader = definition.reader(this.onAgentUsage && ((usage) => this.onAgentUsage(task.runtime, usage)));
+      let reportedSession = task.native_session || null;
+      const notifySession = (sessionId) => {
+        if (!sessionId || sessionId === reportedSession) return;
+        reportedSession = sessionId;
+        this.onAgentSession?.(task.runtime, sessionId);
+        try { onSession?.(sessionId); } catch { /* best-effort live visibility */ }
+      };
+      if (!task.native_session && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) {
+        notifySession(task.session_id);
+      }
       let stderr = '';
       return await new Promise((resolve) => {
         child = this.spawn(command, args, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
-        let sessionId = task.native_session;
-        if (sessionId) this.onAgentSession?.(task.runtime, sessionId);
+        if (task.native_session) this.onAgentSession?.(task.runtime, task.native_session);
         jsonLines(child.stdout, (event) => {
           reader.line(event);
-          const nativeSession = reader.state.nativeSession;
-          if (nativeSession && nativeSession !== sessionId) {
-            sessionId = nativeSession;
-            this.onAgentSession?.(task.runtime, sessionId);
-          }
+          if (reader.state.nativeSession) notifySession(reader.state.nativeSession);
         });
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });

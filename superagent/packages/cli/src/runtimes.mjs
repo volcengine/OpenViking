@@ -23,6 +23,10 @@ import {
   qoderDefaultCli,
   qoderTokenEnvVars,
 } from '../../daemon/src/qoder-runtime.mjs';
+import {
+  resolveDeerflowConfigPath,
+  resolveDeerflowPython,
+} from '../../daemon/src/deerflow-runtime.mjs';
 import { t } from './i18n.mjs';
 import { probeAcp, probeAgyAcp, probeAppServer, probeCopilotHeadless, probeDroidJsonRpc, probeDsh } from './runtime-probe.mjs';
 
@@ -249,6 +253,7 @@ export async function detectRuntimes({
   runtimes.push(await detectDsh({ env, execFileImpl, probe: dshProbe }));
   runtimes.push(await detectCopilot({ env, execFileImpl, probe: copilotProbe }));
   runtimes.push(await detectDroid({ env, execFileImpl, probe: droidProbe }));
+  runtimes.push(await detectDeerflow({ env: spawnEnv, execFileImpl }));
   return runtimes;
 }
 
@@ -571,5 +576,54 @@ export async function detectDroid({ env = process.env, execFileImpl = execFile, 
     result.available = true;
     result.note = t(`protocol 兼容（${version}），已登录`, `stream-jsonrpc compatible (${version}), logged in`);
   }
+  return result;
+}
+
+// DeerFlow runs embedded via deerflow-bridge.py using the Python environment
+// where `deerflow-harness` is installed (`DEERFLOW_PYTHON` or `DEERFLOW_BIN`'s shebang).
+export async function detectDeerflow({ env = process.env, execFileImpl = execFile } = {}) {
+  const result = {
+    id: 'deerflow',
+    label: 'DeerFlow',
+    model: 'deerflow',
+    bin: null,
+    binEnv: 'DEERFLOW_PYTHON',
+    available: false,
+    note: '',
+  };
+  const python = resolveDeerflowPython({}, env);
+  if (!python) {
+    result.note = t(
+      '未安装：请安装 deerflow-harness 或设置 DEERFLOW_PYTHON / DEERFLOW_BIN',
+      'not installed: install deerflow-harness or set DEERFLOW_PYTHON / DEERFLOW_BIN',
+    );
+    return result;
+  }
+  result.bin = python;
+  const check = await run(execFileImpl, python, [
+    '-c',
+    'import importlib.metadata, deerflow.client, langgraph.checkpoint.sqlite; print(importlib.metadata.version("deerflow-harness"))',
+  ], env);
+  if (!check.ok) {
+    result.note = t(
+      'Python 环境缺少 deerflow-harness 或 langgraph-checkpoint-sqlite',
+      'Python environment is missing deerflow-harness or langgraph-checkpoint-sqlite',
+    );
+    return result;
+  }
+  const version = check.stdout.trim().split(/\r?\n/)[0] || 'dev';
+  const cfgPath = resolveDeerflowConfigPath({}, env);
+  if (!cfgPath) {
+    result.note = t(
+      `已安装（${version}），但未找到 config.yaml：请设置 DEERFLOW_CONFIG 或 DEER_FLOW_CONFIG_PATH`,
+      `installed (${version}), but config.yaml not found: set DEERFLOW_CONFIG or DEER_FLOW_CONFIG_PATH`,
+    );
+    return result;
+  }
+  result.available = true;
+  result.note = t(
+    `已就绪（${version}），配置：${path.basename(cfgPath)}`,
+    `ready (${version}), config: ${path.basename(cfgPath)}`,
+  );
   return result;
 }

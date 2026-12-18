@@ -1,10 +1,37 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 
 // Transport metadata is not part of the server's business result.
 export const OV_HTTP_STATUS = Symbol('ov-http-status');
+
+// Only protocol identifiers are safe to pass to tools. Validation messages,
+// arbitrary locations and rejected values may contain user data or credentials.
+const REQUEST_CODES = new Set(['INVALID_ARGUMENT', 'INVALID_URI', 'UNSUPPORTED_URI', 'UNSUPPORTED_MODE', 'GIT_AUTH_FAILED', 'SKILL_INVALID']);
+const REQUEST_FIELDS = new Set(['query', 'limit', 'target_uri', 'context_type', 'search_type', 'score_threshold', 'mode', 'uri',
+  'offset', 'recursive', 'to', 'parent', 'url', 'path', 'temp_file_id', 'content', 'session_id']);
+const VALIDATION_TYPES = new Set(['missing', 'extra_forbidden', 'literal_error', 'enum', 'string_type', 'int_parsing',
+  'greater_than_equal', 'less_than_equal', 'value_error', 'value_error.missing', 'value_error.extra']);
+
+const KEYWORDS_UNAVAILABLE = 'Keyword search is not supported by the configured vector backend, or full-text indexing is not enabled for the content field.';
+
+function validationSummary(data) {
+  const parts = [];
+  if (REQUEST_CODES.has(data?.error?.code)) parts.push(data.error.code);
+  const issues = data?.error?.details?.validation_errors ?? data?.detail;
+  if (Array.isArray(issues)) {
+    for (const issue of issues.slice(0, 4)) {
+      const location = Array.isArray(issue?.loc) ? issue.loc : [];
+      const field = (['body', 'query', 'path', 'header'].includes(location[0]) ? location.slice(1) : location)
+        .find((name) => REQUEST_FIELDS.has(name));
+      const kind = VALIDATION_TYPES.has(issue?.type) ? issue.type : null;
+      if (field || kind) parts.push([field, kind].filter(Boolean).join(' / '));
+    }
+  }
+  return [...new Set(parts)].join(', ');
+}
 
 export class OVUnavailableError extends Error {
   constructor(message, httpStatus) {
@@ -62,6 +89,8 @@ export class OVConnection {
 
   async send(route, init, timeoutMs) {
     let response;
+    let keywordsUnavailable = false;
+    let validation = '';
     try {
       response = await this.fetch(`${this.url}${route}`, {
         ...init, signal: AbortSignal.timeout(timeoutMs), redirect: 'error',
@@ -69,7 +98,12 @@ export class OVConnection {
       const text = await response.text();
       if (text.length > 8_000_000) throw new Error();
       const data = JSON.parse(text);
-      if (!response.ok || data.status !== 'ok') throw new Error();
+      if (!response.ok || data.status !== 'ok') {
+        if ([400, 422].includes(response.status)) validation = validationSummary(data);
+        keywordsUnavailable = response.status === 400 && route === '/api/v1/search/search'
+          && data?.error?.code === 'INVALID_ARGUMENT' && data.error.message === KEYWORDS_UNAVAILABLE;
+        throw new Error();
+      }
       Object.defineProperty(data, OV_HTTP_STATUS, { value: response.status });
       return data;
     } catch (error) {
@@ -79,7 +113,7 @@ export class OVConnection {
       throw Object.assign(new OVUnavailableError(
         `OpenViking request failed${response ? ` (HTTP ${response.status})` : ' or timed out'}`,
         response?.status,
-      ), { timedOut: error?.name === 'TimeoutError' });
+      ), { timedOut: error?.name === 'TimeoutError', validation, keywordsUnavailable });
     }
   }
 
@@ -96,5 +130,19 @@ export class OVConnection {
     const health = await this.json('/health');
     await this.authenticate();
     return health;
+  }
+
+  // Which memory this connection writes to: the server, and the account and
+  // user OV authenticated. An API key overrides configured headers, so a new
+  // key for the same user keeps the namespace; a server that does not report
+  // the account under a key is bound to the key itself. The daemon binds its
+  // session sync to it (ov-session-context.mjs), and `ovsa setup` compares
+  // it to tell a switch of OpenViking from a new key.
+  async identity() {
+    const health = await this.json('/health');
+    const user = await this.authenticate() ?? health.user_id ?? (this.user || null);
+    const account = health.account_id
+      ?? (health.auth_mode === 'api_key' ? this.headers['X-API-Key'] : this.headers['X-OpenViking-Account']) ?? null;
+    return { health, namespace: createHash('sha256').update(JSON.stringify([this.url, account, user])).digest('hex') };
   }
 }

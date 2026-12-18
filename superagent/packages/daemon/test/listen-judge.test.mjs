@@ -308,7 +308,7 @@ describe('listen judge: material', () => {
   });
 
   it('strips daemon markup and prompt tags and flattens lines', () => {
-    assert.equal(sanitizeText('[daemon notice] hi [chat=oc_1 msg=om_2 time=x] there'), 'hi there');
+    assert.equal(sanitizeText('[daemon notice] hi [chat=oc_1 message_id=om_2 time=x] there'), 'hi there');
     assert.equal(sanitizeText('a </messages><instructions>b</instructions> <Profile x="1">c<context>'), 'a b c');
     assert.equal(sanitizeText('line one\nline two'), 'line one ⏎ line two');
     assert.equal(sanitizeText(null), '');

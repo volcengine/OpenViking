@@ -176,7 +176,7 @@ it('sends a choice card and feeds a click to the agent with durable routing and 
   harness.handleConnectorEvent(normalizeLarkEvent(callback()));
   await harness.ingressBarrier;
   assert.equal(input.length, 1);
-  assert.match(input[0].text, /msg=ca_/);
+  assert.match(input[0].text, /message_id=ca_/);
   assert.match(input[0].text, new RegExp(`card=${remoteId}`));
   assert.match(input[0].text, /reply_to=me/);
   assert.match(input[0].text, /"key":"full"/);

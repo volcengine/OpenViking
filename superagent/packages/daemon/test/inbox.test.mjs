@@ -54,7 +54,7 @@ let nextSeq = 0;
 function input(chat, { chatType = 'group', thread = null, from = 'Alice', owner = false, mention = null, text } = {}) {
   const seq = ++nextSeq;
   return [
-    { seq, text: text ?? `[chat=${chat} msg=om_${seq} event=e${seq} from=${from}] secret body ${seq}`,
+    { seq, text: text ?? `[chat=${chat} message_id=om_${seq} event=e${seq} from=${from}] secret body ${seq}`,
       scopeKey: `lark:${chat}:${thread ?? ''}`, chatType },
     { chatId: chat, threadId: thread, source: 'lark', instance: 'lark', kind: 'message.created', chatType, from, owner, mention },
   ];
