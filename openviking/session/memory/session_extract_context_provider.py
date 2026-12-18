@@ -308,29 +308,20 @@ When a memory item describes the current user, omit peer_id.
 When a memory item describes a peer, set peer_id to one of the peer_id values allowed by
 the output schema. Do not invent peer_id values.
 For memory items that carry a message-range field, the system derives self/peer targets from that range.
-Message role is authoritative for newly extracted facts about the speaker. For direct self-reports,
-attribute each fact to the speaker whose statement supports it. Otherwise distinguish who spoke
-from who is described. Do not infer ownership from neighboring messages;
-follow each enabled memory type's own schema rules.
-- Resolve references to people from the speaker's perspective. Do not store the
-  assistant's own traits, preferences or plans as user memories. Keep actions taken
-  for the user and choices the user adopts.
-- Require the person concerned to state or confirm their own profile facts and preferences.
-  A question or acknowledgement alone is not confirmation. An uncertain trait is not
-  a confirmed trait of lesser degree.
-- Communication preferences are not proof of identity. Do not copy them into unrelated
-  memories, headings or file paths.
-
+Message role is authoritative for newly extracted facts about the speaker. For self-reports,
+attribute each fact to the speaker whose message supports it. Do not infer ownership from neighboring messages.
+Distinguish the speaker from the person described. The assistant's "I" and the user's "you"
+can both refer to the assistant. Never save the assistant's own traits, plans or preferences
+in a user's memories. Keep actions taken for the user and choices the user explicitly adopts.
+For new user memories, follow each enabled memory type's own schema rules:
+- Omit tentative self-descriptions. Uncertainty about a trait is not a weaker form of that trait.
+- A one-off command is not a preference. Keep explicit habits and standing instructions.
+If nothing qualifies and no existing memory needs maintenance, return no changes.
 Facts already stored in pre-fetched or explicitly read memories remain valid sources for
 maintenance and may be preserved, normalized, merged, split, or moved between enabled memory
 types when required by their schemas.
 
 {MEMORY_MERGE_POLICY}
-
-For a request to forget a specific fact, check each fact in the affected memory against
-the request. Remove only what was requested. Edit the existing memory if any independent
-fact should remain, even under the same heading. Delete the whole item only if all its
-facts are in scope. Never use a blank update to delete an item.
 """
 
         return goal
@@ -782,8 +773,9 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             logger.info("memory operation failed stage=%s", "prefetch", extra={"degraded": True})
             return []
 
-        history = self._build_conversation_message()
-        pre_fetch_messages = [history]
+        # 先构建 Conversation History user message
+        pre_fetch_messages = []
+        pre_fetch_messages.append(self._build_conversation_message())
 
         # 触发 registry 加载，过滤掉 agent stage 的 schema（trajectory/experience 由执行提取处理）
         schemas = self.get_memory_schemas(self._ctx)

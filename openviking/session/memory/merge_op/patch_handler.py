@@ -226,30 +226,9 @@ def unescape_markers(content: str) -> str:
 # ============================================================================
 
 
-def _removal_start(content: str, search: str) -> int:
-    start = content.find(search)
-    if not search or start < 0:
-        raise PatchParseError("Removal must match exactly")
-    # count() misses overlapping matches, e.g. two adjacent repeated lines.
-    if content.find(search, start + 1) >= 0:
-        raise PatchParseError("Removal matched 2 locations or more; expected unique text")
-    return start
-
-
-def check_removed_anchor(original: str, current: str, search: str) -> None:
-    """Do not redirect a later edit to a similar line after removing its anchor."""
-    if search not in current and search in original:
-        raise PatchParseError("An earlier block removed the edit target")
-
-
 def _delete_complete_lines(content: str, delete_content: str) -> str:
     """Delete a unique block of complete lines, including one adjacent line ending."""
-    # The caller may copy adjacent line endings. Preserve indentation and
-    # internal line breaks, and check uniqueness *after* removing delimiters.
-    delete_content = delete_content.strip("\r\n")
-    if not delete_content.strip():
-        raise PatchParseError("DELETE content must contain non-empty complete lines")
-    start = _removal_start(content, delete_content)
+    start = content.index(delete_content)
     end = start + len(delete_content)
 
     starts_at_line_boundary = start == 0 or content[start - 1] == "\n"
@@ -286,27 +265,6 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
     if not patch.blocks:
         return original_content
 
-    # The fuzzy fallback replays the entire patch as replacements. Keep deletes
-    # out of it, even when a neighbouring edit needs fuzzy matching.
-    if any(not block.replace.strip() for block in patch.blocks):
-        result = original_content
-        for block in patch.blocks:
-            if isinstance(block, DeleteBlock):
-                result = _delete_complete_lines(result, unescape_markers(block.delete))
-            else:
-                # An edit to an empty string can remove a fragment, but never
-                # let a near match turn it into a whole-line deletion.
-                search = unescape_markers(block.search)
-                if not block.replace.strip():
-                    _removal_start(result, search)
-                else:
-                    check_removed_anchor(original_content, result, search)
-                result = _apply_replacements(result, StrPatch(blocks=[block]))
-        return result
-    return _apply_replacements(original_content, patch)
-
-
-def _apply_replacements(original_content: str, patch: StrPatch) -> str:
     # First try simple substring replacement - this handles the common case
     result_content = original_content
     all_applied = True
@@ -334,7 +292,10 @@ def _apply_replacements(original_content: str, patch: StrPatch) -> str:
                 "to make sure it is unique."
             )
 
-        result_content = result_content.replace(search_content, replace_content, 1)
+        if isinstance(block, DeleteBlock):
+            result_content = _delete_complete_lines(result_content, search_content)
+        else:
+            result_content = result_content.replace(search_content, replace_content, 1)
 
     if all_applied:
         return result_content

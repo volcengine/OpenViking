@@ -273,13 +273,7 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
             "person and section for this peer_id into that one content argument."
             for peer_id in scope.peer_ids
         ]
-        if not self_rules and not peer_rules:
-            return []
-        return [
-            "Only for identities with qualifying facts that need a NEW record (skip all others):",
-            *self_rules,
-            *peer_rules,
-        ]
+        return [*self_rules, *peer_rules]
 
     def render_reference_rules(self, context: ExtractionOutputContext) -> str:
         if context.add_only:
@@ -369,25 +363,14 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
     def describe_empty_response(self) -> str | None:
         return "The model returned an empty Python program"
 
-    def render_preference_deletion_review(self, cards: dict[str, list[str]]) -> str:
-        bound = {self.binding_name(uri) or uri: lines for uri, lines in cards.items()}
-        return super().render_preference_deletion_review(bound) + (
-            "\nUse a short Python comment with KEEP or REMOVE labels for each line. "
-            "If any line must survive, use the bound object's content.update(complete_new_value) "
-            "with the surviving facts. Return only the complete Python program."
-        )
-
     def render_patch_repair(self, patch_errors: list[dict[str, Any]]) -> str:
         details = json.dumps(patch_errors, ensure_ascii=False, indent=2)
         return (
-            "An update could not be applied to the target memory object. "
-            "Empty content keeps the old text. Do not create an empty replacement. "
-            "Keep surviving facts or, only if all facts are in scope for removal, "
-            "call delete() on the existing object without a replacement. "
+            "An obj.field.edit()/drop() change could not be applied to the target memory object. "
             "The search= (and drop text=) must be copied verbatim from the current field value shown "
             "in that object's existing-memory context record, and must occur exactly once. "
-            "Decode JSON string escapes when copying the text. For drop(), copy only complete "
-            "lines without leading or trailing newlines. Never add unrelated lines to drop(). Do not "
+            "Decode JSON string escapes when copying the text. If it occurs "
+            "more than once, include enough contiguous surrounding context to make it unique. Do not "
             "use text from the conversation or the new facts you intend to add as a search anchor. "
             "If you copy from numbered read output, exclude the `line_number<TAB>` prefix. If the "
             "change is too broad for a clean snippet, use obj.field.update(complete_new_value) instead. "

@@ -2,17 +2,12 @@ memory_type: events
 description: |
   # Guidelines
   - Each event must be atomic: capture exactly one real-world occurrence, decision, commitment, arrangement, proposal, progress update, or result.
-  - Record user-reported progress even without a date or a finished result. Keep the task,
-    completed steps, outstanding steps and overall status as stated. Never turn a pending
-    step or a plan into a completed action, or partial progress into overall completion.
   - Prefer precise, small events over comprehensive narratives. Do not merge independent sub-events just because they appear in the same chat.
   - The summary must include the key fact that makes the event worth remembering, especially commitments, agreements, proposals, confirmations, schedule changes, ownership assignments, and outcomes that may be referenced later.
   - If there is a time expression (such as "yesterday"), convert it to a specific year-month-day date based on when the event occurred.
   - Convert dialogue into indirect speech and preserve the concrete facts, who said/did what, and the outcome.
   - Use a third-person perspective.
   - Record content that mentions time.
-  - Record what happened to or for the user, not the assistant's own plans or
-    unrelated instructions about how to communicate.
   - Each event should represent a REAL-WORLD occurrence discussed in the conversation (e.g., a pottery class, a road trip, a meteor shower), NOT the conversation itself. A conversation is the medium, not the event.
   - Split multi-topic conversations into separate events by topic.
   - Even within one continuous topic, create separate events when ANY of the following changes:
@@ -145,9 +140,7 @@ fields:
   - name: summary
     type: string
     description: |
-      Summarize the event from its supporting messages only. Preserve each step's
-      stated outcome and distinguish it from the overall result. Use a neutral role
-      unless a name is necessary to distinguish participants.
+      Based on the content of the above fields, compile a description to outline the complete Fact content.
       Use specific year-month-day dates instead of vague terms such as yesterday, last week, and tomorrow.
 
   - name: ranges

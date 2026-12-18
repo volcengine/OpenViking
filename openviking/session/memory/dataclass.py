@@ -192,7 +192,6 @@ class MemoryOperationSkipCode(str, Enum):
     INVALID_PEER_ID = "invalid_peer_id"
     PEER_NOT_ALLOWED = "peer_not_allowed"
     INVALID_RANGES = "invalid_ranges"
-    INVALID_PATCH = "invalid_patch"
     AMBIGUOUS_TARGET = "ambiguous_target"
     NO_WRITABLE_TARGET = "no_writable_target"
     PAGE_ID_TYPE_MISMATCH = "page_id_type_mismatch"

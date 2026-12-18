@@ -8,15 +8,13 @@ description: |
 
   Use the same language as the user's conversation. Extract only facts explicitly stated
   or confirmed by that participant. Never infer attributes from assistant text, jokes,
-  hypotheticals, or role-play. Do not record tentative self-descriptions or create
-  a profile without qualifying facts.
+  hypotheticals, or role-play.
 
   # Profile inclusion rule: current durable states only
   A fact belongs in PROFILE only when it describes a current state that is expected to
   remain true across future conversations. Allowed examples:
   - Basic identity: name, nickname, age, birthday, gender, hometown, current residence,
-    nationality, and similarly durable identity facts. A preferred form of address
-    alone does not establish a name or nickname.
+    nationality, and similarly durable identity facts.
   - Current education and career state: current school/degree status, current profession,
     concrete employer when explicitly named, durable qualifications, and established skills.
   - Current real-world relationship/family state: marital/relationship status, parents,
@@ -35,7 +33,7 @@ description: |
     from profile; do not infer personality from behavior.
   - A fact primarily about a pet, place, organization, work, product, or non-participant
     person -> ENTITIES.
-  - A temporary mood/state, speculative inference, role-play, assistant-only
+  - A temporary mood/state, current task, speculative inference, role-play, assistant-only
     claim, or trivial detail -> discard.
 
   A date is only supporting evidence; it does not automatically make a fact an event:
@@ -47,10 +45,7 @@ description: |
   - "Graduated on 2023-06-09" -> EVENTS.
 
   # Incremental update and schema normalization
-  Apply targeted removals to both headings and bullets. Keep a name only when it
-  is independently confirmed. Preserve unrelated facts and other participants.
-  Remove empty sections; delete the profile only when no facts remain.
-  For other updates, process the existing profile in this order:
+  When an existing profile is provided, process it in this order:
 
   1. Normalize the existing profile first.
      - The required Markdown shape is one H1 per participant followed directly by bullets;
@@ -77,7 +72,7 @@ description: |
        not repeat them. Do not rebuild a profile from only the latest conversation.
 
   # Required Markdown format
-  - One H1 per participant with a confirmed name or a neutral role, followed by bullets.
+  - One H1 heading with only the participant's name, followed directly by bullet statements.
   - Repeat the H1 + bullet structure for each participant in the same profile.md.
   - Do not output H2/H3 headings, JSON, prose paragraphs, tables, labels, or category names.
   - Every bullet MUST end with the latest confirmation date in the exact form
@@ -100,7 +95,7 @@ fields:
 
       Preserve this exact shape for every participant:
 
-      # <Confirmed name or neutral role>
+      # <Person name>
       - <Current stable fact> (as of YYYY-MM-DD)
       - <Current stable fact> (as of YYYY-MM-DD)
 
@@ -108,8 +103,8 @@ fields:
       JSON, prose paragraphs, category labels, event timelines, historical narratives,
       goals/plans, preferences, personality judgments, entity details, or temporary states.
 
-      For normalization outside targeted removals, use obj.content.update(...) to replace
-      a noncompliant field in full. Preserve all untouched valid current-state
+      If existing content violates this schema, use obj.content.update(...) to replace the
+      COMPLETE field with a normalized version. Preserve all untouched valid current-state
       facts, but delete non-profile content, merge semantic duplicates, and replace stale
       conflicting states with the latest confirmed state.
 

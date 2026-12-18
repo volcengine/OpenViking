@@ -44,7 +44,6 @@ from openviking.session.memory.merge_op import (
 )
 from openviking.session.memory.page_id_map import ResponsePageIdAllocator
 from openviking.session.memory.schema_model_generator import SchemaModelGenerator
-from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
 from openviking.session.memory.tools import (
     MEMORY_TOOLS_REGISTRY,
     discardable_memory_directory_file,
@@ -223,8 +222,6 @@ class ExtractLoop:
         # Reset format retry counter for each run
         self._format_retry_count = 0
         patch_repair_count = 0
-        repair_target: MemoryFile | None = None
-        reviewed_deletion = False
         resolution_repair_count = 0
         directory_candidates: list[DirectoryOperation] | None = None
         directory_inspection_base: Optional[Tuple[ResolvedOperations, List]] = None
@@ -388,27 +385,6 @@ class ExtractLoop:
                         ranges_only=resolution_repair_ranges_only,
                     )
                 candidate_operations, candidate_links = await self.resolve_operations(operations)
-                if repair_target is not None and (
-                    candidate_links
-                    or getattr(operations, "directory_merges", None)
-                    or not self._within_review_scope(candidate_operations, repair_target)
-                ):
-                    # Never fall back to the original whole-card delete on a bad review.
-                    # An errors-only result has no streaming group and loses its diagnostic.
-                    skipped = ResolvedOperation(
-                        page_id=self._extract_context.page_id_map.get_page_id(repair_target.uri),
-                        old_memory_file_content=repair_target,
-                        memory_type=repair_target.memory_type or "unknown",
-                        memory_fields={},
-                        uris=[],
-                        resolution_skip=MemoryOperationSkip(
-                            reason_code=MemoryOperationSkipCode.INVALID_PATCH,
-                            reason="Single-card memory repair changed its target",
-                        ),
-                    )
-                    return ResolvedOperations(
-                        upsert_operations=[skipped], delete_file_contents=[], errors=[]
-                    ), tools_used
                 if pending_resolution_repair is not None:
                     base_operations, base_links = pending_resolution_repair
                     final_operations = self._merge_event_resolution_repair(
@@ -438,23 +414,7 @@ class ExtractLoop:
 
                     continue
                 patch_errors = await self._validate_patch_operations(final_operations)
-                # A deletion retry must not regenerate an independent write or
-                # authorize removal of another card. Only retry a standalone edit.
-                session = type(self.context_provider) is SessionExtractContextProvider
-                retry_patch = bool(patch_errors) and patch_repair_count == 0
-                if session and any(error.get("removal") for error in patch_errors):
-                    retry_patch = (
-                        retry_patch
-                        and len(final_operations.upsert_operations) == 1
-                        and not final_operations.delete_file_contents
-                        and not final_operations.errors
-                        and not directory_candidates
-                        and not raw_links
-                    )
-                    if retry_patch:
-                        (edit,) = final_operations.upsert_operations
-                        repair_target = edit.old_memory_file_content
-                if retry_patch:
+                if patch_errors and patch_repair_count == 0:
                     resolution_repair_ranges_only = False
                     patch_repair_count += 1
                     max_iterations += 1
@@ -469,27 +429,6 @@ class ExtractLoop:
                         f"Extended max_iterations to {max_iterations} for retry patch repair"
                     )
                     continue
-                if session and patch_errors:
-                    await self.finalize_operations(final_operations, raw_links)
-                    self._skip_invalid_patches(final_operations, patch_errors)
-                    return final_operations, tools_used
-                # Never regenerate unrelated writes, links or directory operations
-                # just to confirm the scope of a single deletion.
-                if not reviewed_deletion and not raw_links:
-                    review = self._preference_deletion_review(final_operations)
-                    # An invalid directory proposal cannot turn a standalone
-                    # deletion into a mixed plan and bypass its scope check.
-                    if review and not (
-                        directory_candidates
-                        and self.context_provider.select_directory_operations(directory_candidates)
-                    ):
-                        directory_candidates = []
-                        reviewed_deletion = True
-                        repair_target = final_operations.delete_file_contents[0]
-                        max_iterations += 1
-                        self._disable_tools_for_iteration = True
-                        messages.append({"role": "user", "content": review})
-                        continue
                 # Only cache a fallback after reads and patch validation have completed.
                 resolution_issues = self._retryable_resolution_issues(final_operations)
                 if not patch_errors and resolution_issues and resolution_repair_count == 0:
@@ -1914,10 +1853,7 @@ class ExtractLoop:
             SearchReplaceBlock,
             StrPatch,
         )
-        from openviking.session.memory.merge_op.patch_handler import (
-            check_removed_anchor,
-            unescape_markers,
-        )
+        from openviking.session.memory.merge_op.patch_handler import unescape_markers
 
         def field_value(memory_file: MemoryFile, field_name: str) -> str:
             value = (
@@ -1932,38 +1868,12 @@ class ExtractLoop:
         patch_op = PatchOp(FieldType.STRING)
         read_files = self.context_provider.read_file_contents or {}
         for operation in operations.upsert_operations:
-            if operation.old_memory_file_content is None or operation.resolution_skip is not None:
+            if operation.old_memory_file_content is None:
                 continue
             target_uri = (
                 operation.uris[0] if operation.uris else operation.old_memory_file_content.uri
             )
             for field_name, patch_value in operation.memory_fields.items():
-                if (
-                    field_name == "content"
-                    and type(self.context_provider) is SessionExtractContextProvider
-                    and isinstance(patch_value, str)
-                    and not patch_value.strip()
-                    and operation.old_memory_file_content.plain_content().strip()
-                    and any(
-                        field.name == "content"
-                        and field.field_type == FieldType.STRING
-                        and field.merge_op == MergeOp.PATCH
-                        for schema in self._output_context.schemas
-                        if schema.memory_type == operation.memory_type
-                        for field in schema.fields
-                    )
-                ):
-                    # PatchOp treats an empty replacement as "keep", not a deletion.
-                    errors.append(
-                        {
-                            "uri": target_uri,
-                            "page_id": operation.page_id,
-                            "field": field_name,
-                            "reason": "empty_content",
-                            "removal": True,
-                        }
-                    )
-                    continue
                 blocks = []
                 if isinstance(patch_value, StrPatch):
                     blocks = patch_value.blocks
@@ -1975,9 +1885,7 @@ class ExtractLoop:
                             blocks.extend(StrPatch.model_validate({"blocks": [raw_block]}).blocks)
                 if not blocks:
                     continue
-                original_content = field_value(operation.old_memory_file_content, field_name)
-                working_content = original_content
-                has_removal = any(not block.replace.strip() for block in blocks)
+                working_content = field_value(operation.old_memory_file_content, field_name)
                 for block_index, block in enumerate(blocks, start=1):
                     search = block.search or ""
                     if not search or search == block.replace:
@@ -1986,10 +1894,6 @@ class ExtractLoop:
                     match_count = working_content.count(effective_search)
                     apply_failed = False
                     try:
-                        if has_removal and block.replace.strip():
-                            check_removed_anchor(
-                                original_content, working_content, effective_search
-                            )
                         applied_content = await patch_op.apply(
                             working_content,
                             StrPatch(blocks=[block]),
@@ -2025,102 +1929,13 @@ class ExtractLoop:
                             "found_in_other_uris": found_in,
                         }
                     )
-                    if has_removal:
-                        errors[-1]["removal"] = True
                     break
         if errors:
             tracer.info(f"String patch validation failed before apply: {errors}")
         return errors
 
-    @staticmethod
-    def _skip_invalid_patches(operations: ResolvedOperations, errors: list[dict]) -> None:
-        """Keep independent writes, but never apply a delete or link through a failed edit."""
-        from openviking.session.memory.memory_updater import detect_split_replacements
-
-        failed = {error["page_id"] for error in errors}
-        dependents: dict[str, set[str]] = {}
-        for source, targets in detect_split_replacements(operations).items():
-            for target in targets:
-                dependents.setdefault(target, set()).add(source)
-        for source, target in operations.delete_replacements.items():
-            dependents.setdefault(target, set()).add(source)
-        blocked = set()
-        for op in operations.upsert_operations:
-            if op.page_id not in failed:
-                continue
-            blocked.update(op.uris)
-            if op.old_memory_file_content and op.old_memory_file_content.uri:
-                blocked.add(op.old_memory_file_content.uri)
-            op.uris = []
-            op.resolution_skip = MemoryOperationSkip(
-                reason_code=MemoryOperationSkipCode.INVALID_PATCH,
-                reason="Invalid memory edit; original content preserved",
-            )
-        # Streaming groups deletes separately from unresolved upserts.
-        # Protect sources transitively, including split and chained replacements.
-        pending = list(blocked)
-        while pending:
-            for source in dependents.get(pending.pop(), ()):
-                if source not in blocked:
-                    blocked.add(source)
-                    pending.append(source)
-        operations.delete_file_contents = [
-            card for card in operations.delete_file_contents if card.uri not in blocked
-        ]
-        operations.delete_replacements = {
-            src: dst
-            for src, dst in operations.delete_replacements.items()
-            if src not in blocked and dst not in blocked
-        }
-        operations.resolved_links = [
-            link
-            for link in operations.resolved_links
-            if link.from_uri not in blocked and link.to_uri not in blocked
-        ]
-
-    @staticmethod
-    def _within_review_scope(operations: ResolvedOperations, card: MemoryFile) -> bool:
-        """A single-card deletion repair may keep, edit or delete only the original."""
-        if operations.delete_replacements or operations.errors:
-            return False
-        edits = operations.upsert_operations
-        deletes = operations.delete_file_contents
-        if not edits:
-            return not deletes or (len(deletes) == 1 and deletes[0].uri == card.uri)
-        return (
-            not deletes
-            and len(edits) == 1
-            and edits[0].uris == [card.uri]
-            and edits[0].memory_type == card.memory_type
-        )
-
-    def _preference_deletion_review(self, operations: ResolvedOperations) -> str | None:
-        """Only ordinary sessions can review a deletion against the original request."""
-        if (
-            len(operations.delete_file_contents) != 1
-            or operations.upsert_operations
-            or operations.delete_replacements
-            or operations.errors
-            or type(self.context_provider) is not SessionExtractContextProvider
-            or not self.context_provider.messages
-        ):
-            return None
-        card = operations.delete_file_contents[0]
-        if not card.uri or card.memory_type != "preferences":
-            return None
-        lines = card.plain_content().splitlines()
-        if sum(line.lstrip().startswith(("- ", "* ", "+ ")) for line in lines) < 2:
-            return None
-        return self._output_protocol.render_preference_deletion_review({card.uri: lines})
-
     def _build_patch_repair_instruction(self, patch_errors: List[Dict[str, Any]]) -> str:
-        instruction = self._output_protocol.render_patch_repair(patch_errors)
-        if any(error.get("reason") == "empty_content" for error in patch_errors):
-            return (
-                "A correction is not a request to forget. Replace the superseded value "
-                "with the corrected one and preserve unrelated facts. " + instruction
-            )
-        return instruction
+        return self._output_protocol.render_patch_repair(patch_errors)
 
     async def _add_refetch_results_to_messages(
         self,
