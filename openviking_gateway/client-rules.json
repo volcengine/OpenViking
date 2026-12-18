@@ -122,7 +122,8 @@
     "This is a periodic heartbeat. The instructions below are from your heartbeat.md file",
     "You are an AI question rephraser. Your role is to rephrase follow-up queries",
     "Extract relevant facts and preferences ABOUT THE USER from this conversation",
-    "Below is the current content of my memory which I have collected till now"
+    "Below is the current content of my memory which I have collected till now",
+    "\\A\\s*Reply with (?:only )?one word: ok\\.?\\s*\\Z"
   ],
   "noise_patterns": [
     "\\A\\s*Attached image\\(s\\) from tool result:\\s*\\Z",

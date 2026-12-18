@@ -24,6 +24,7 @@ Use this page when a client gets an error, memory or saving is missing, or Studi
 | The **First-call cache hit rate** dropped, or Overview warns about cache misses | Memory could not be replayed, the conversation switched upstreams, or the client or relay changes the request prefix. | [The first-call cache hit rate dropped](#the-first-call-cache-hit-rate-dropped) |
 | The provider rejects a long conversation as too long | The gateway does not know the model's real window and compacts too late. | [Long conversations hit the context limit](#long-conversations-hit-the-context-limit) |
 | A file import or download link fails | `public_url` is missing or wrong, or the proxy does not forward the file paths. | [File imports or downloads fail](#file-imports-or-downloads-fail) |
+| Many `gateway-…` sessions hold only a one-line health check | A probe client sends its check as an ordinary request, so the gateway treats it as a conversation and saves it. | [Many one-message probe sessions](#probe-sessions) |
 | A request is flagged with an issue label | The gateway could not fully handle that request. | [Issues on degraded requests](#issues-on-degraded-requests) |
 
 ## The gateway does not start {#the-gateway-does-not-start}
@@ -174,6 +175,18 @@ A message whose search failed never gets memory later; the next message searches
 | Only part of the conversation is in the session | After **Resync conversation…** (`manual_reset`), or after the gateway lost the conversation's saving state, the next finished turn writes the whole history to a new `gateway-…` session; earlier turns stay in the older session. A conversation may also have moved to a new session under an earlier gateway version (for example with the reason `history_changed`). | Look in the older session too; see [Saving status](10-overview-and-requests.md#saving-status). |
 | No `gateway-…` sessions at all | You are looking as a different OpenViking user from the one behind the gateway key. | Sign in as that user. |
 | Sessions appear, but no memories come from them | OpenViking extracts memories only after the session is committed, and then in the background. By default the gateway commits: at once when a turn ends with **Commit after** or more uncommitted tokens; otherwise **Commit when idle for** (1800 seconds by default) after the last finished turn, a minute or two late when the gateway restarted in between. When no commit comes, the commit may keep failing (a `could not commit` warning with the reason in the gateway log; the gateway tries again every minute, and drops a commit that OpenViking refuses with 401, 403 or 404), or the key used to save the conversation was revoked or expired before the idle commit was made, so the commit finds no stored key record and is dropped. With `openviking_auto_commit: true`, OpenViking commits; the idle commit runs only when the server has `memory.session_auto_commit.enabled: true`, never sooner than 300 seconds and, with the server's `local` idle backend, up to `check_interval_seconds` (600 by default) late. | Wait for the commit and extraction to finish. When the commit fails, fix the cause shown in the log; when the key was revoked or expired, the conversation's next finished turn starts the idle commit again. With `openviking_auto_commit: true`, set `memory.session_auto_commit.enabled: true` in the server's `ov.conf` and restart it. See [Save conversations](08-context-profiles.md#save-conversations). |
+
+## Many one-message probe sessions {#probe-sessions}
+
+When OpenViking fills up with `gateway-…` sessions that hold one short exchange such as `Reply with one word: ok` → `ok`, a health check is going through the gateway as an ordinary request. Each check is logged as **New message**, recalls memory, opens a session and is saved and mined like a conversation, so the user's memory gains nothing while tokens and sessions pile up.
+
+Find the source: in the **Requests** tab, filter by **New message** and search for the probe text; the key and model on those rows name the client, and a request every few seconds or minutes points at a load balancer, orchestrator or agent platform rather than a person. Then, in order of preference:
+
+1. Have the probe client send `X-OpenViking-Task: health` on the check only; the gateway then treats it as [housekeeping](10-overview-and-requests.md#request-types) and saves nothing. See [Keep health probes out of memory](03-connect-clients.md#health-probes).
+2. If the probe text is a fixed prompt the gateway does not already recognize, add it to `client_rules.auxiliary_patterns` as a whole-message pattern ([Client rules](13-configuration.md#client-rules)).
+3. If the check does not need a model answer at all, point it at a cheap upstream or a non-gateway endpoint.
+
+What is already saved stays; delete those sessions in OpenViking if they are not wanted.
 
 ## The first-call cache hit rate dropped {#the-first-call-cache-hit-rate-dropped}
 

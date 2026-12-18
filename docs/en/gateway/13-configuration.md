@@ -179,6 +179,7 @@ In `gateway.conf`, `client_rules` sits at the root, without the `gateway` wrappe
 
 - **`add` appends to the packaged list and `remove` takes entries out of it.** Write a removal exactly as it appears in `client-rules.json`. A removal that matches nothing, for example after an upgrade changed the entry, is ignored with a startup warning. The packaged list cannot be replaced as a whole, so entries added in later releases keep working.
 - **Match text only the client writes.** Use a full sentence from the client's own prompt rather than a short phrase. A user message that matches makes its whole turn housekeeping, so none of it is searched for or saved; a pattern that also matches the main conversation's system prompt does this to every request. Anchor a noise pattern to the whole message (`"\\A…\\Z"` in JSON) so it never cuts text out of a real message.
+- **Probes are better declared than matched.** The packaged list already recognizes the fixed prompts `Reply with one word: ok` and `Reply with only one word: OK` as whole messages, so health checks that send them stop creating sessions even before their client is upgraded. A probe client that can set a header should send `X-OpenViking-Task: health` instead; see [Keep health probes out of memory](03-connect-clients.md#health-probes). Add a pattern only for a prompt the packaged list lacks, and anchor it to the whole message as above.
 - **Changes take effect at startup.** Restart the server or the standalone gateway after editing.
 
 ## Context profile settings {#context-profile-settings}

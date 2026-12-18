@@ -432,7 +432,13 @@ def classify(body: dict, headers: dict, messages: list[dict]) -> tuple[str, int]
             "x-claude-code-agent-type",
         )
     )
-    if re.search(r"compact|summar|title|classif|heartbeat|suggest|permission", hints, re.I):
+    # A declared health, liveness or readiness check is housekeeping too: it must not open a
+    # conversation, recall for its probe text, or be saved and mined as a conversation turn.
+    if re.search(
+        r"compact|summar|title|classif|heartbeat|suggest|permission|health|liveness|readiness",
+        hints,
+        re.I,
+    ):
         return "auxiliary", anchor
     # Codex sends the whole turn metadata (workspace paths, remotes, tool names) on every
     # request; only its request_kind says what the request is.

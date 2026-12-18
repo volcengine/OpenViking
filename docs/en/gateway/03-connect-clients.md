@@ -77,6 +77,20 @@ The headers above go on every request. To add one:
 | OpenAI and Anthropic SDKs | `default_headers` on the client, or `extra_headers` on each request |
 | Open WebUI | Add it to the connection's custom headers, next to the session headers |
 
+## Keep health probes out of memory {#health-probes}
+
+Load balancers, orchestrators and agent platforms often check that the model answers by sending a small request such as `Reply with one word: ok` through the gateway. Every such request is a model request like any other, so without a hint the gateway treats it as a conversation: it recalls memory for the probe text, opens a session and, when the reply arrives, saves the exchange. Over a day of frequent checks that fills OpenViking with one-message sessions and spends recall tokens on every check.
+
+A probe client should declare the request with an `X-OpenViking-Task` header, for example:
+
+```
+X-OpenViking-Task: health
+```
+
+The value is free-form; the gateway treats a value containing `health`, `liveness` or `readiness` as a probe. A declared probe is [housekeeping](10-overview-and-requests.md#request-types): its reply is forwarded to the client, but the request opens no OpenViking session, recalls no memory and is never saved. The header, like every `X-OpenViking-*` header, is not forwarded to the provider, so the same client works against any upstream. Where a client lets you set a header only per connection, a dedicated probe connection is fine.
+
+Clients that cannot send a header still stop creating sessions for the two probe prompts AgentTeams sends, `Reply with one word: ok` and `Reply with only one word: OK`: the gateway's packaged client rules recognize them as [housekeeping](13-configuration.md#client-rules) on their own. Operators can add other probe prompts with the `auxiliary_patterns` setting; a whole-message pattern is safest, so a real conversation that merely quotes the probe text is still saved.
+
 ## Claude Code {#claude-code}
 
 Claude Code uses Anthropic Messages with the base URL `https://ov.example.com/gateway`. Set three environment variables before you start it:
