@@ -1858,6 +1858,8 @@ class ResourceService:
         **kwargs,
     ) -> Dict[str, Any]:
         """Accept and route a new resource-add request."""
+        if watch_interval > 0:
+            ctx.require_native_roots()
         normalized_item_attrs = validate_item_declaration(as_item, item_attrs)
         kwargs["as_item"] = as_item
         if normalized_item_attrs is not None:
@@ -2132,12 +2134,12 @@ class ResourceService:
                 "sitemap / RSS source instead, or re-add the resource when the "
                 "source changes."
             )
-        if not to and not parent:
+        if not kwargs.pop("target_pinned", False) and not to and not parent:
             from openviking.server.dependencies import get_server_config
 
             default_parent = await effective_resource_add_target(
                 viking_fs=self._viking_fs,
-                ctx=ctx,
+                ctx=replace(ctx, view=None) if ctx.view else ctx,
                 server_config=get_server_config(),
             )
             if default_parent:
@@ -2145,6 +2147,9 @@ class ResourceService:
                 kwargs["create_parent"] = True
 
         self._ensure_single_resource_target(to=to, parent=parent)
+        if ctx.view:
+            ctx.require_native(to or parent or "viking://resources")
+            ctx = replace(ctx, view=None)
         target_to = to or ""
         target_parent = parent or ""
         for target in (target_to, target_parent):
@@ -2906,6 +2911,7 @@ class ResourceService:
             Processing result
         """
         self._ensure_initialized()
+        ctx.require_native_roots()
         validate_item_declaration(as_item)
         if as_item:
             await self.require_item_support(ctx)
@@ -2914,9 +2920,14 @@ class ResourceService:
 
             target_uri = await effective_skill_add_target(
                 viking_fs=self._viking_fs,
-                ctx=ctx,
+                ctx=replace(ctx, view=None) if ctx.view else ctx,
                 server_config=get_server_config(),
             )
+        if ctx.view:
+            from openviking.utils.skill_processor import SkillProcessor
+
+            ctx.require_native(SkillProcessor._resolve_skill_root_uri(ctx, target_uri))
+            ctx = replace(ctx, view=None)
         from openviking.service.task.tracker import get_task_tracker
         from openviking.service.task.tracker_concurrency import run_to_completion
         from openviking.service.task.work_index import bind_task_context

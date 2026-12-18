@@ -23,7 +23,10 @@ from mcp.types import CallToolResult, Implementation, Tool
 
 from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
-from openviking.core.uri_validation import validate_request_viking_uri
+from openviking.core.uri_validation import (
+    validate_request_viking_uri,
+    validate_visible_uri,
+)
 from openviking.privacy.operations import require_privacy_owner, resolve_privacy_field
 from openviking.privacy.reference import PrivacyFieldReference, parse_privacy_field_selector
 from openviking.privacy.rules import prepare_privacy_extractor
@@ -226,10 +229,15 @@ class MCPService:
         cls,
         ctx: RequestContext,
         target_uri: str | None,
+        *,
+        require_native_root: bool = True,
     ) -> str:
         if target_uri is None:
+            if require_native_root:
+                ctx.require_native(cls._user_tools_root(ctx))
             return cls._user_tools_root(ctx)
-        normalized = validate_request_viking_uri(
+        validate = validate_request_viking_uri if require_native_root else validate_visible_uri
+        normalized = validate(
             resolve_path_variables(target_uri),
             ctx,
             field_name="target_uri",
@@ -245,8 +253,56 @@ class MCPService:
             )
         return normalized
 
+    @staticmethod
+    def _server_dir(tools_root: str, server_name: str) -> str:
+        return f"{tools_root}/{server_name}"
+
     @classmethod
-    def _registry_path_for_root(cls, ctx: RequestContext, tools_root: str) -> str:
+    def _server_allowed(cls, ctx: RequestContext, tools_root: str, server_name: str) -> bool:
+        if ctx.view is None:
+            return True
+        return ctx.view.can_read_native(cls._server_dir(tools_root, server_name))
+
+    @classmethod
+    def _require_server_scope(cls, ctx: RequestContext, tools_root: str, server_name: str) -> None:
+        if ctx.view is not None:
+            ctx.require_native(cls._server_dir(tools_root, server_name))
+
+    @classmethod
+    def _find_targets_for_root(cls, ctx: RequestContext, tools_root: str) -> list[str]:
+        if ctx.view is None or ctx.view.can_read_native(tools_root):
+            return [tools_root]
+        prefix = f"{tools_root}/"
+        targets: list[str] = []
+        for mount in ctx.view.table.descendants(tools_root):
+            if not mount.native or not mount.target.startswith(prefix):
+                continue
+            rel = mount.target[len(prefix) :]
+            if "/" not in rel and _SERVER_NAME_RE.fullmatch(rel):
+                targets.append(mount.target)
+        return targets
+
+    @classmethod
+    def _has_scoped_tools_in_root(cls, ctx: RequestContext, tools_root: str) -> bool:
+        return bool(cls._find_targets_for_root(ctx, tools_root))
+
+    @classmethod
+    def _discovery_roots(cls, ctx: RequestContext, target_uri: str | None) -> tuple[str, ...]:
+        if target_uri is not None:
+            root = cls._resolve_tools_root(ctx, target_uri, require_native_root=False)
+            if not cls._has_scoped_tools_in_root(ctx, root):
+                ctx.require_native(root)
+            return (root,)
+        return tuple(
+            root for root in cls._tools_roots(ctx) if cls._has_scoped_tools_in_root(ctx, root)
+        )
+
+    @classmethod
+    def _registry_path_for_root(
+        cls, ctx: RequestContext, tools_root: str, *, check_root: bool = True
+    ) -> str:
+        if check_root:
+            ctx.require_native(tools_root)
         if tools_root == _AGENT_TOOLS_ROOT:
             return cls._registry_path(ctx.account_id)
         return cls._registry_path(ctx.account_id, ctx.user.user_id)
@@ -280,8 +336,12 @@ class MCPService:
         self,
         ctx: RequestContext,
         tools_root: str = _AGENT_TOOLS_ROOT,
+        *,
+        check_root: bool = True,
     ) -> dict[str, Any]:
-        registry = await self._read_document(self._registry_path_for_root(ctx, tools_root))
+        registry = await self._read_document(
+            self._registry_path_for_root(ctx, tools_root, check_root=check_root)
+        )
         for server in registry["servers"].values():
             if isinstance(server, dict):
                 server.pop("tools", None)
@@ -292,14 +352,30 @@ class MCPService:
         name: str,
         ctx: RequestContext,
         target_uri: str | None,
+        *,
+        scoped: bool = False,
     ) -> tuple[str, dict[str, Any]]:
         """Resolve a server by name, preferring the user's registry unless scoped explicitly."""
         name = self._validate_server_name(name)
         roots = (
-            (self._resolve_tools_root(ctx, target_uri),)
+            (self._resolve_tools_root(ctx, target_uri, require_native_root=not scoped),)
             if target_uri is not None
             else self._tools_roots(ctx)
         )
+        if scoped:
+            denied = False
+            for tools_root in roots:
+                if target_uri is not None:
+                    self._require_server_scope(ctx, tools_root, name)
+                elif not self._server_allowed(ctx, tools_root, name):
+                    denied = True
+                    continue
+                registry = await self._load(ctx, tools_root, check_root=False)
+                if name in registry["servers"]:
+                    return tools_root, registry
+            if denied:
+                raise PermissionDeniedError("Path is outside the selected view", resource=name)
+            raise NotFoundError(name, "MCP server")
         for tools_root in roots:
             registry = await self._load(ctx, tools_root)
             if name in registry["servers"]:
@@ -764,9 +840,9 @@ class MCPService:
             documents.append({"uri": uri, **document})
         return documents
 
-    async def _tool(self, uri: str, ctx: RequestContext) -> dict[str, Any]:
+    async def _tool(self, uri: str, ctx: RequestContext, *, scoped: bool = True) -> dict[str, Any]:
         uri, tools_root, server_name, tool_name = self._parse_tool_uri(uri, ctx)
-        await self._registered(server_name, ctx, target_uri=tools_root)
+        await self._registered(server_name, ctx, target_uri=tools_root, scoped=scoped)
         return await self._read_tool_document(uri, server_name, tool_name, ctx)
 
     async def _read_tool_document(
@@ -828,6 +904,8 @@ class MCPService:
         rows: list[LiveContextMountRecord],
         ctx: RequestContext,
     ) -> list[LiveContextMountRecord]:
+        if ctx.view:
+            rows = [r for r in rows if ctx.view.can_read_native(r.node_uri, r.tool_uri)]
         if not rows:
             return []
         access = await self._service.fs.can_read_many(
@@ -1061,16 +1139,15 @@ class MCPService:
         *,
         target_uri: str | None = None,
     ) -> dict[str, Any]:
-        roots = (
-            (self._resolve_tools_root(ctx, target_uri),)
-            if target_uri is not None
-            else self._tools_roots(ctx)
+        roots = self._discovery_roots(ctx, target_uri)
+        registries = await asyncio.gather(
+            *(self._load(ctx, root, check_root=False) for root in roots)
         )
-        registries = await asyncio.gather(*(self._load(ctx, root) for root in roots))
         entries = [
             (root, name, server)
             for root, registry in zip(roots, registries, strict=True)
             for name, server in sorted(registry["servers"].items())
+            if self._server_allowed(ctx, root, name)
         ]
         counts = await asyncio.gather(
             *(self._catalog_names(name, ctx, root) for root, name, _ in entries)
@@ -1093,7 +1170,9 @@ class MCPService:
         *,
         target_uri: str | None = None,
     ) -> dict[str, Any]:
-        tools_root, registry = await self._resolve_server_registry(name, ctx, target_uri)
+        tools_root, registry = await self._resolve_server_registry(
+            name, ctx, target_uri, scoped=True
+        )
         server = registry["servers"][name]
         tools = await self._catalog(name, ctx, tools_root)
         return {
@@ -1114,21 +1193,18 @@ class MCPService:
         if not query:
             raise InvalidArgumentError("Tool search query must not be empty")
 
-        roots = (
-            (self._resolve_tools_root(ctx, target_uri),)
-            if target_uri is not None
-            else self._tools_roots(ctx)
-        )
+        roots = self._discovery_roots(ctx, target_uri)
+        root_targets = [self._find_targets_for_root(ctx, root) for root in roots]
         search_results = await asyncio.gather(
             *(
                 self._service.search.find(
                     query=query,
                     ctx=ctx,
-                    target_uri=root,
+                    target_uri=targets[0] if len(targets) == 1 else targets,
                     limit=limit,
                     level=[2],
                 )
-                for root in roots
+                for targets in root_targets
             )
         )
         results: list[dict[str, Any]] = []
@@ -1142,7 +1218,12 @@ class MCPService:
             for hit in result_dict.get("resources", []):
                 uri = hit.get("uri")
                 match = _TOOL_URI_RE.fullmatch(uri) if isinstance(uri, str) else None
-                if match is None or not uri.startswith(f"{root}/") or uri in seen:
+                if (
+                    match is None
+                    or not uri.startswith(f"{root}/")
+                    or uri in seen
+                    or not self._server_allowed(ctx, root, match.group("server"))
+                ):
                     continue
                 try:
                     document = await self._tool(uri, ctx)
@@ -1178,8 +1259,9 @@ class MCPService:
         ctx: RequestContext,
         *,
         target_uri: str | None = None,
+        scoped: bool = True,
     ) -> tuple[dict[str, Any], dict[str, str]]:
-        _, registry = await self._resolve_server_registry(name, ctx, target_uri)
+        _, registry = await self._resolve_server_registry(name, ctx, target_uri, scoped=scoped)
         server = registry["servers"][name]
         return server, server.get("headers", {})
 
@@ -1386,7 +1468,7 @@ class MCPService:
             raise InvalidArgumentError("Live context node timeout_seconds must be positive")
         node_uri = self._validate_node_uri(node_uri, ctx)
         async with self._lock(ctx.account_id):
-            tool_document = await self._tool(tool_uri, ctx)
+            tool_document = await self._tool(tool_uri, ctx, scoped=False)
             self._validate_tool_arguments(tool_document, arguments)
             tool_uri, _, server_name, tool_name = self._parse_tool_uri(tool_uri, ctx)
 
@@ -1562,7 +1644,7 @@ class MCPService:
             raise InvalidArgumentError("Live context node timeout_seconds must be positive")
         tool_document = tool_documents.get(mount.tool_uri)
         if tool_document is None:
-            tool_document = await self._tool(mount.tool_uri, ctx)
+            tool_document = await self._tool(mount.tool_uri, ctx, scoped=False)
             tool_documents[mount.tool_uri] = tool_document
         self._validate_tool_arguments(tool_document, mount.arguments)
         tool_uri, _, server_name, tool_name = self._parse_tool_uri(mount.tool_uri, ctx)
@@ -1935,17 +2017,25 @@ class MCPService:
         """Resolve a short reference in the user space before the shared space."""
         if uri.startswith("viking://"):
             return uri
-        if _TOOL_REFERENCE_RE.fullmatch(uri) is None:
+        match = _TOOL_REFERENCE_RE.fullmatch(uri)
+        if match is None:
             raise InvalidArgumentError(
                 "Tool reference must match <server>/<tool>.json or be a full Tool URI"
             )
+        server_name = match.group("server")
+        denied = False
         for tools_root in self._tools_roots(ctx):
+            if not self._server_allowed(ctx, tools_root, server_name):
+                denied = True
+                continue
             candidate = f"{tools_root}/{uri}"
             try:
                 await self._tool(candidate, ctx)
             except NotFoundError:
                 continue
             return candidate
+        if denied:
+            raise PermissionDeniedError("Path is outside the selected view", resource=uri)
         raise NotFoundError(uri, "MCP tool")
 
     async def invoke(

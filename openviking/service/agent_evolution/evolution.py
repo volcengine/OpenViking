@@ -130,6 +130,7 @@ class AgentEvolutionService:
             raise NotInitializedError("VikingDB")
 
         trajectory_root = f"viking://user/{ctx.user.user_id}/memories/trajectories"
+        ctx.require_native(canonical_uri, trajectory_root)
         return canonical_uri, trajectory_root, self._vikingdb
 
     async def list_trajectories_by_experience(
