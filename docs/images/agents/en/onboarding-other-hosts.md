@@ -14,6 +14,7 @@ The import script reads Claude Code and Codex history directly. On other hosts, 
    |---|---|---|
    | TraeCode CLI 2.0 | `trae-cli` | `~/.trae/cli/sessions/`, the same rollout format as Codex |
    | Kimi Code | `kimicode` | `~/.kimi-code/sessions/` (under `$KIMI_CODE_HOME` if set); each session's `state.json` has the cwd, the messages are in `agents/main/wire.jsonl` |
+   | Antigravity (`agy`) | `antigravity` | Use the hook’s `transcriptPath` to locate a transcript. Prefer `transcript_full.jsonl` in the same directory when available to avoid truncated messages. |
    | OpenCode | `opencode` | the SQLite database `~/.local/share/opencode/opencode.db`; without `sqlite3`, Node 22's `node:sqlite` can open it read-only; `synthetic` text is injected content, and sessions with a non-empty `parent_id` are sub-agents |
    | pi | `pi` | `~/.pi/agent/sessions/*/*.jsonl`; the first line of each file, `{"type":"session"}`, has the id and cwd |
    | DeepSeek Harness | `dsh` | `~/.dsh/sessions/` |

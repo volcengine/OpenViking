@@ -27,18 +27,29 @@ test('network errors and timeouts use the matching snapshot until a remote refre
   await initI18n('zh');
   const view = createElement(AgentConnect, { apiKey: 'synthetic-key' });
   let host = await mount(view);
-  const checkSnapshot = (language) => {
+  const checkSnapshot = async (language) => {
     assert.equal(host.container.querySelector('[role="alert"]'), null);
     assert.match(
       host.container.querySelector('code').textContent,
       new RegExp(`--lang ${language} --harness codex,cli`),
     );
+    await host.render(
+      createElement(AgentConnect, {
+        apiKey: 'synthetic-key',
+        selectedId: 'antigravity',
+      }),
+    );
+    assert.match(
+      host.container.querySelector('code').textContent,
+      new RegExp(`--lang ${language} --harness antigravity,cli`),
+    );
+    await host.render(view);
   };
   try {
-    checkSnapshot('zh');
+    await checkSnapshot('zh');
     await act(() => initI18n('en'));
     await settle();
-    checkSnapshot('en');
+    await checkSnapshot('en');
 
     await host.unmount();
     now += 5 * 60_000 + 1;

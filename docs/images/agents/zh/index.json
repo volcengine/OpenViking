@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-10-13",
+  "updatedAt": "2026-12-12",
   "cdnBaseUrl": "https://docs.openviking.net/",
   "accessMethods": [
     {
@@ -163,6 +163,14 @@
       "logo": "https://docs.openviking.net/agents/image/kimi-code/logo.png",
       "summary": "Kimi Code 原生插件，自动召回上下文、捕获对话，并提供 OpenViking MCP 工具",
       "detailPath": "https://docs.openviking.net/agents/zh/kimi-code.md"
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "tags": ["Plugin"],
+      "logo": "https://docs.openviking.net/agents/image/antigravity/logo.png",
+      "summary": "Antigravity 桌面应用和 agy CLI 共用同一插件，自动召回上下文、捕获对话，并提供 OpenViking MCP 工具",
+      "detailPath": "https://docs.openviking.net/agents/zh/antigravity.md"
     }
   ]
 }
