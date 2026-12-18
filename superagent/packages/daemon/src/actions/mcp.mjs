@@ -20,7 +20,7 @@ const MAX_REQUEST_BYTES = 1_000_000;
 // agent called.
 const DEFAULT_WRITE_TOOLS = Object.freeze([
   'send_message', 'notify_owner', 'reply_message', 'react_to_message', 'retract_message',
-  'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'read_meeting_inbox',
+  'review_new_inputs', 'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'read_meeting_inbox',
   'listen_set',
 ]);
 
@@ -38,6 +38,9 @@ function decodeArguments(value) {
 
 export function createMcpHandler(endpoint, { readOnly = false, writeTools = DEFAULT_WRITE_TOOLS } = {}) {
   const withheld = readOnly ? new Set(writeTools) : null;
+  if (withheld && ['reply_message', 'stay_silent'].some(name => withheld.has(name))) {
+    withheld.add('review_new_inputs');
+  }
   const isWithheld = (name) => Boolean(withheld && withheld.has(String(name ?? '')));
   return async function handle(message, { signal } = {}) {
     signal?.throwIfAborted();

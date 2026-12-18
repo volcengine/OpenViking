@@ -286,6 +286,7 @@ export class MessageInbox {
       && (!source || entry.meta.source === source || entry.meta.instance === source));
     const taken = matches.slice(0, Math.max(1, Math.min(CHECK_LIMIT, limit)));
     if (taken.length === 0) return { delivered: 0, waiting: this.entries.length };
+    const now = this.canNotify() || !this.busy();
     let result;
     try {
       result = this.runtime.submit(taken.map((entry) => entry.item), { admission: 'enqueue' });
@@ -299,7 +300,7 @@ export class MessageInbox {
       delivered: taken.length,
       waiting: this.entries.length,
       // Whether they reach the model in this turn or when it ends.
-      now: this.canNotify() || !this.busy(),
+      now,
     };
   }
 

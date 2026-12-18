@@ -42,6 +42,10 @@ export class GroupBurstRouter {
     return this.pending.size;
   }
 
+  hasPendingInput(seq, scopeKey) {
+    return this.pending.get(scopeKey)?.items.some((item) => item.seq === seq) === true;
+  }
+
   route(item) {
     if (this.stopped) return false;
     const key = item?.scopeKey ?? item?.conversationKey;
