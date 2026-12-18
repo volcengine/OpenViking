@@ -78,14 +78,16 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 
 Queues an asynchronous Compile execution (`202 Accepted`) from a saved `compile_name` (recommended), or runs a deprecated one-off full compile (`from`, `to`, `skill`, optional `instruction`/`args`; returns RFC 9745 `Deprecation` and `Link` headers without modifying saved configs). Also supports in-place `skill="memory"` mode without `from`. Poll status via `GET /api/v1/tasks/{task_id}`.
 
+For [rule compilation](rules.md), set `to` to `viking://~/memories/rules` and supply `instruction` or `from`. Omit `skill`, `args` and `compile_name`. Rule requests with `Idempotency-Key` return HTTP 400 (`INVALID_ARGUMENT`) without creating a task. Rule tasks cannot be retrieved via `/api/v1/compile/submissions/{key}`. Use `GET /api/v1/tasks/{task_id}` for status and `POST /api/v1/tasks/{task_id}/cancel` to request cancellation.
+
 **Parameters**
 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
-| `Idempotency-Key` | Header | string | No | `null` | 16–128 chars `[A-Za-z0-9:._-]` for safe retry and lookup via `/submissions/{key}` (`409` on parameter mismatch) |
+| `Idempotency-Key` | Header | string | No | `null` | Except for rule compilation, use 16–128 chars `[A-Za-z0-9:._-]` for safe retry and lookup via `/submissions/{key}` (`409` on parameter mismatch) |
 | `X-Request-Id` | Header | string | No | `null` | Request correlation ID forwarded to Runtime as `X-Tt-Logid` |
 | `compile_name` | Body | string | Conditional | `null` | Saved configuration name (send only `compile_name` and optional `args`) |
-| `from` / `to` / `skill` / `instruction` | Body | array / string | Conditional | `null` | Deprecated one-off full-input fields (cannot be combined with `compile_name`) |
+| `from` / `to` / `skill` / `instruction` | Body | array / string | Conditional | `null` | [Rule inputs](rules.md) or deprecated one-off full inputs (cannot be combined with `compile_name`) |
 | `args` | Body | object | No | `null` | Optional `session-id` (resume local conversation), `loop_turn` (Simple mode max rounds `max(150, loop_turn)`), and GLOBAL-only `owner_user_id`; rejects schedule controls and server-owned keys (`mode`, `last_compile_time`, `changes`) |
 
 **Request**

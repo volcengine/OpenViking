@@ -5,32 +5,35 @@ status: beta
 
 # 规则 API（Beta）
 
-本页提供将强约束编译为持久 Rule 及按任务上下文召回适用 active 规则的 HTTP 与 Python HTTP SDK 契约。当前无专用 CLI、TypeScript SDK 或 Go SDK 方法。所有操作作用于当前认证用户的规则库 `viking://user/<user_id>/memories/rules/`，遵循[标准响应格式](overview.md)。
+本页提供将强约束编译为持久 Rule 及按任务上下文召回适用 active 规则的 HTTP 与 Python HTTP SDK 契约。[CLI](../cli/ov.md#ov-compile) 支持规则编译，TypeScript 与 Go SDK 暂无专用规则方法。所有操作作用于当前认证用户的规则库 `viking://user/<user_id>/memories/rules/`，遵循[标准响应格式](overview.md)。
 
 ## 端点总览
 
 | 方法 | 路径 | 状态码 | 用途 |
 |---|---|---|---|
-| `POST` | `/api/v1/rules/compile` | `202 Accepted` | 提交规则指令或文本来源进行后台编译 |
+| `POST` | `/api/v1/compile` | `202 Accepted` | 提交规则指令或文本来源进行后台编译 |
 | `POST` | `/api/v1/rules/search` | `200 OK` | 按任务上下文召回适用的 active 规则 |
 
 ## 规则接口
 
 ### 编译规则
 
-`POST /api/v1/rules/compile` · 权限：`USER / ADMIN`
+`POST /api/v1/compile` · 权限：`USER / ADMIN`
 
 提交异步规则编译任务（`202 Accepted`），从指令或来源材料中提炼强约束并在当前用户的 `active` 与 `paused` 规则集合上规划变更。需要可用的 Compiler 模型（默认复用服务端 VLM，可通过 `rules.compiler` 覆盖）；普通会话提交不会触发编译。
+
+将 `to` 设为当前用户的规则根目录（`viking://~/memories/rules` 或 `viking://user/<user_id>/memories/rules`），不传 `skill`、`args` 和 `compile_name`。每次受理都会创建独立任务。携带 `Idempotency-Key` 时返回 HTTP 400（`INVALID_ARGUMENT`），不创建任务。
 
 **请求参数**
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
-| `instruction` | Body | `string \| null` | 条件必填 | `null` | 规则正文或明确变更指令（≤ 64,000 字符；无 `sources` 时去空白后不可为空） |
-| `sources` | Body | `object[]` | 条件必填 | `[]` | 最多 16 个可解析文本来源（与 `instruction` 至少提供一项；拒绝多模态媒体；Python SDK 支持在 `options["sources"]` 传入 `viking://`、URL 或本地路径字符串） |
+| `to` | Body | string | 是 | — | 当前用户的规则根目录 `viking://~/memories/rules` |
+| `instruction` | Body | `string \| null` | 条件必填 | `null` | 规则正文或明确变更指令（≤ 64,000 字符；无 `from` 时去空白后不可为空） |
+| `from` | Body | `array` | 条件必填 | `[]` | 最多 16 个可解析文本来源（与 `instruction` 至少提供一项；拒绝多模态媒体；Python SDK 支持在 `options["sources"]` 传入 `viking://`、URL 或本地路径字符串） |
 
-HTTP `sources[]` 每项采用以下三种形式之一：
-- 已有资源：`{"resource_uri": "viking://resources/standards"}`
+HTTP `from[]` 每项采用以下三种形式之一：
+- 已有资源：`"viking://resources/standards"` 或 `{"resource_uri": "viking://resources/standards"}`
 - 新远程来源：`{"path": "https://example.com/standards.md"}`（字段见[资源与 Watch API](resources.md)）
 - 新本地来源：`{"temp_file_id": "upload-id", "source_name": "standards.md"}`（先调用 `POST /api/v1/resources/temp_upload` 上传，目录须先打包为 ZIP）
 
@@ -39,10 +42,10 @@ HTTP `sources[]` 每项采用以下三种形式之一：
 **请求示例**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/rules/compile \
+curl -X POST http://localhost:1933/api/v1/compile \
   -H "Content-Type: application/json" \
   -H "X-API-Key: your-key" \
-  -d '{"instruction":"仓库声明开源时，必须提供完整的项目许可证文本。"}'
+  -d '{"to":"viking://~/memories/rules","instruction":"仓库声明开源时，必须提供完整的项目许可证文本。"}'
 ```
 
 **返回示例**（`202 Accepted`）

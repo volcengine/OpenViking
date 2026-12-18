@@ -185,6 +185,7 @@ class OpenVikingService:
             self._fs_service,
         )
         self._external_task_service.register(self._compile_service)
+        self._compile_service.configure_rules(self._rule_service)
 
         # State
         self._initialized = False
@@ -876,9 +877,7 @@ class OpenVikingService:
         compile_lifecycle = CompileLifecycle(compile_store, self._viking_fs)
         self._compile_service.configure_lifecycle(compile_lifecycle)
         get_task_tracker().compile_history_cleanup = compile_lifecycle.delete_expired
-        get_task_tracker().compile_oneoff_cleanup = (
-            compile_lifecycle.delete_oneoff_snapshots
-        )
+        get_task_tracker().compile_oneoff_cleanup = compile_lifecycle.delete_oneoff_snapshots
         if compile_config.scheduler_enabled:
             self._compile_scheduler = CompileScheduler(
                 self._compile_service,

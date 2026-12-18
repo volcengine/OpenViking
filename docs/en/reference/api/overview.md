@@ -216,7 +216,6 @@ Catalog of all routes mounted by `openviking-server`. Each heading links to its 
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/api/v1/rules/compile` | Submit a background rule compilation task |
 | POST | `/api/v1/rules/search` | Retrieve applicable active rules for task context |
 
 ### [Snapshots](snapshots.md)
@@ -380,6 +379,16 @@ Embedded gateways share the server port; standalone gateways use their own port.
 | POST | `/bot/v1/compile` | Retired; returns migration guidance for the new Compile endpoint |
 | GET | `/bot/v1/compile/{task_id}` | Retired; returns Task API migration guidance |
 | POST | `/bot/v1/compile/{task_id}/cancel` | Retired; returns Task cancellation migration guidance |
+
+For `POST /api/v1/compile` without `compile_name`, `to` and `skill` select the compilation mode.
+
+| Target directory (`to`) | `skill` | Mode |
+|---|---|---|
+| `viking://~/memories/rules` | Omit | [Rule compilation](rules.md) |
+| `viking://~/memories` or a memory type directory under it | `memory` | [Memory consolidation](../../features/memory-consolidation.md) |
+| A supported resource, memory type, or skills directory | Skill URI | [Skill compilation](agents-and-bot.md) |
+
+Rule compilation requires the current user's rules root. Other modes cannot write to this directory or its subdirectories.
 
 ## Related Pages
 
