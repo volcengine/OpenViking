@@ -31,10 +31,13 @@
 //
 // What it sends, per session: the user and assistant text only (tool calls and
 // tool output are dropped, secrets are redacted), with the original
-// timestamps, under the session id `import__<harness>__<native id>` that
-// `openviking-server ingest` uses as well, then one commit. The peer is derived
-// from the session's working directory the way the memory plugins derive it,
-// so imported history and live sessions of the same repository share one peer.
+// timestamps, under the session id that `openviking-server ingest` uses as
+// well, then one commit. Normal ids stay `import__<harness>__<native id>`;
+// lossy ids are encoded as `-ext-<base64url>` (or `-ext-h.<digest>` when a
+// target would exceed the 255-byte path-component limit) on both importers so
+// distinct source sessions cannot share one target. The peer is derived from
+// the session's working directory the way the memory plugins derive it, so
+// imported history and live sessions of the same repository share one peer.
 // A session that was already imported, or that the plugin already captured,
 // is skipped, so running it twice imports nothing the second time.
 //
@@ -56,6 +59,8 @@ import { pathToFileURL } from "node:url";
 export const VERSION = "1.1.0";
 const USER_AGENT = `openviking-import-history/${VERSION}`;
 const BATCH_LIMIT = 100;
+// VikingFS shortens path components longer than this with a hash suffix.
+const MAX_SESSION_ID_BYTES = 255;
 
 // The id the live plugin gives a session, so `classify` can tell one it
 // already captured. The hook hosts (Cursor, TRAE, ZCode, Kimi Code, CodeBuddy
@@ -1016,10 +1021,7 @@ export function readInputSessions(path) {
     if (!Array.isArray(record.messages)) return problem('"messages" must be an array');
     const cwd = record.cwd ?? "";
     if (typeof cwd !== "string" || (cwd && !isAbsolute(cwd))) return problem('"cwd" must be an absolute directory');
-    // Keyed on what the session id keeps of it: "abc:1" and "abc/1" would
-    // both be import__<harness>__abc-1 and land in one server session.
     const part = sessionIdPart(id);
-    if (part === "unknown" && id !== "unknown") return problem('"id" has no letter, digit or ._@- a session id can keep');
     if (seen.has(part)) {
       const first = seen.get(part);
       return problem(first.id === id ? `repeats the id of line ${first.line}` : `id becomes the same session id as line ${first.line} (${part})`);
@@ -1096,10 +1098,25 @@ export function mergeTurns(messages) {
   return out;
 }
 
-const sessionIdPart = (value) => String(value || "").trim().replace(/[^a-zA-Z0-9_.@-]+/g, "-").replace(/-{2,}/g, "-").replace(/^[-.]+|[-.]+$/g, "") || "unknown";
+const legacySessionIdPart = (value) => String(value || "").trim().replace(/[^a-zA-Z0-9_.@-]+/g, "-").replace(/-{2,}/g, "-").replace(/^[-.]+|[-.]+$/g, "") || "unknown";
+
+const sessionIdPart = (value) => {
+  const raw = String(value || "");
+  const legacy = legacySessionIdPart(raw);
+  if (raw === legacy) return raw;
+  return `-ext-${Buffer.from(raw, "utf8").toString("base64url")}`;
+};
 
 export function sessionId(harness, nativeId) {
-  return ["import", harness, nativeId].map(sessionIdPart).join("__");
+  const raws = ["import", harness, nativeId].map((value) => String(value || ""));
+  const parts = (compact) => raws.map((raw) => {
+    const legacy = legacySessionIdPart(raw);
+    if (raw === legacy) return raw;
+    if (compact) return `-ext-h.${createHash("sha256").update(raw).digest("base64url")}`;
+    return `-ext-${Buffer.from(raw, "utf8").toString("base64url")}`;
+  });
+  const target = parts(false).join("__");
+  return Buffer.byteLength(target, "utf8") > MAX_SESSION_ID_BYTES ? parts(true).join("__") : target;
 }
 
 export function liveSessionId(harness, liveId) {
