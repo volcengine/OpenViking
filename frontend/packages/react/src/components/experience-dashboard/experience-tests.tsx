@@ -1,5 +1,5 @@
 import { ArrowUpRightIcon } from '../../icons/index.js';
-import { Tooltip } from '../../shared/primitives/tooltip/tooltip.js';
+import { Tooltip } from '@arco-design/web-react';
 import { ExperienceCopyAction } from './experience-copy-action.js';
 import type {
   ExperienceDashboardData,
@@ -80,7 +80,12 @@ export function ExperienceTests({
                   <code title={item.uri}>{item.uri ?? '—'}</code>
                   <span className="ov-experience-dashboard__path-actions">
                     <ExperienceCopyAction value={item.uri} labels={t} />
-                    <Tooltip content={t.open} placement="top">
+                    <Tooltip
+                      trigger={['hover', 'focus']}
+                      escToClose
+                      content={t.open}
+                      position="top"
+                    >
                       <button
                         type="button"
                         className="ov-experience-dashboard__icon-button"
@@ -98,7 +103,12 @@ export function ExperienceTests({
                     <span className="ov-experience-dashboard__test-meta-label">
                       {t.task}
                     </span>
-                    <Tooltip content={item.taskQuery} placement="top">
+                    <Tooltip
+                      trigger={['hover', 'focus']}
+                      escToClose
+                      content={item.taskQuery}
+                      position="top"
+                    >
                       <span className="ov-experience-dashboard__test-task">
                         {item.taskQuery}
                       </span>

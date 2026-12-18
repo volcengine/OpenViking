@@ -72,7 +72,7 @@ return redis.call("HGET", KEYS[1], ARGV[2])
             now_ns: u128,
             _stale_before_ns: u128,
             _source: Option<&str>,
-        ) -> PathLockResult<Option<AtomicAcquisitionResult>> {
+        ) -> PathLockResult<AtomicAcquisitionResult> {
             match self.fault {
                 AtomicFault::WriteThenIo => {
                     let request = &requests[0];

@@ -56,7 +56,7 @@ class _CopyAGFS:
             "owned": True,
         }
 
-    async def stat(self, path, fs_ctx=None):
+    async def stat(self, path, fs_ctx=None, bypass_cache=False):
         self.events.append(("stat", path, fs_ctx))
         if path.endswith("/source") or path.endswith("/source.md"):
             return {"isDir": self.source_is_dir}
@@ -100,7 +100,7 @@ class _DirectoryCopyAGFS(_CopyAGFS):
         }
         self.exact_leases: list[tuple[str, dict]] = []
 
-    async def stat(self, path, fs_ctx=None):
+    async def stat(self, path, fs_ctx=None, bypass_cache=False):
         self.events.append(("stat", path, fs_ctx))
         if path in self.directories:
             return {"isDir": True}
@@ -195,7 +195,7 @@ class _MoveRollbackAGFS(_CopyAGFS):
         self.paths = {"/local/acct/resources/source.md"}
         self.fail_source_delete = True
 
-    async def stat(self, path, fs_ctx=None):
+    async def stat(self, path, fs_ctx=None, bypass_cache=False):
         self.events.append(("stat", path, fs_ctx))
         if path == "/local/acct/resources":
             return {"isDir": True}

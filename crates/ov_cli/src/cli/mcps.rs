@@ -2,9 +2,24 @@
 
 use clap::Subcommand;
 
+const MCP_CONFIG_EXAMPLE: &str = r#"JSON argument example:
+  '{
+    "mcpServers": {
+      "mcp_server_example": {
+        "url": "https://mcp.example.com/mcp",
+        "headers": {
+          "Authorization": "Bearer <token>"
+        }
+      }
+    }
+  }'
+
+Pass the quoted JSON as one argument. Replace the URL and <token> with your MCP server values."#;
+
 #[derive(Subcommand)]
 pub(crate) enum McpCommands {
     /// Register a Streamable HTTP MCP server
+    #[command(after_long_help = MCP_CONFIG_EXAMPLE)]
     Add {
         /// MCP configuration JSON containing an mcpServers object
         #[arg(value_name = "json")]
@@ -21,7 +36,7 @@ pub(crate) enum McpCommands {
         /// MCP server name
         #[arg(value_name = "name")]
         name: String,
-        /// Resolve the server under a specific tools root URI
+        /// Restrict to this tools root; defaults to private first, then shared
         #[arg(short = 'p', long = "uri", value_name = "uri")]
         target_uri: Option<String>,
     },
@@ -50,6 +65,7 @@ pub(crate) enum McpCommands {
         target_uri: Option<String>,
     },
     /// Validate connectivity and tool discovery
+    #[command(after_long_help = MCP_CONFIG_EXAMPLE)]
     Validate {
         /// MCP configuration JSON containing an mcpServers object
         #[arg(value_name = "json")]
@@ -60,7 +76,7 @@ pub(crate) enum McpCommands {
         /// MCP server name
         #[arg(value_name = "name")]
         name: String,
-        /// Resolve the server under a specific tools root URI
+        /// Restrict to this tools root; defaults to private first, then shared
         #[arg(short = 'p', long = "uri", value_name = "uri")]
         target_uri: Option<String>,
     },
@@ -72,7 +88,7 @@ pub(crate) enum McpCommands {
         /// Wait until tool processing is complete
         #[arg(short = 'w', long)]
         wait: bool,
-        /// Resolve the server under a specific tools root URI
+        /// Restrict to this tools root; defaults to private first, then shared
         #[arg(short = 'p', long = "uri", value_name = "uri")]
         target_uri: Option<String>,
     },
@@ -81,7 +97,7 @@ pub(crate) enum McpCommands {
         /// Registered MCP server name
         #[arg(value_name = "name")]
         name: String,
-        /// Resolve the server under a specific tools root URI
+        /// Restrict to this tools root; defaults to private first, then shared
         #[arg(short = 'p', long = "uri", value_name = "uri")]
         target_uri: Option<String>,
     },
@@ -118,15 +134,34 @@ pub(crate) enum McpCommands {
         #[arg(short = 'w', long)]
         wait: bool,
     },
-    /// List live context nodes mounted from an MCP server
+    /// List all live context mounts, optionally filtered by MCP server
     Mounts {
-        /// Registered MCP server name
+        /// Filter by MCP server name; defaults to all servers
         #[arg(long = "mcp", value_name = "name")]
-        mcp: String,
+        mcp: Option<String>,
+        /// Filter by one or more comma-separated mount statuses; defaults to all
+        #[arg(
+            long,
+            value_name = "status",
+            value_delimiter = ',',
+            value_parser = ["VALID", "REVIEW", "INVALID", "REMOVED", "UNKNOWN"],
+            ignore_case = true,
+            hide_possible_values = true,
+            long_help = concat!(
+                "Filter by comma-separated statuses (case-insensitive); defaults to all.\n\n",
+                "Available statuses:\n",
+                "  VALID    Tool input definition matches the mounted version\n",
+                "  REVIEW   Tool input definition changed; preset arguments are still valid\n",
+                "  INVALID  Tool input definition changed; preset arguments are no longer valid\n",
+                "  REMOVED  Local tool definition no longer exists\n",
+                "  UNKNOWN  Local tool definition cannot be read or is corrupt"
+            )
+        )]
+        status: Vec<String>,
         /// Optional MCP tool name
         #[arg(long = "tool", value_name = "tool")]
         tool: Option<String>,
-        /// Resolve the server under a specific tools root URI
+        /// Restrict to this tools root; without --mcp, defaults to both spaces
         #[arg(short = 'p', long = "uri", value_name = "uri")]
         target_uri: Option<String>,
     },
@@ -138,5 +173,8 @@ pub(crate) enum McpCommands {
         /// Tool arguments as a JSON object
         #[arg(long = "args", default_value = "{}", value_name = "json")]
         arguments: String,
+        /// Per-call timeout in seconds; use the Live Context node's value when present
+        #[arg(long, value_name = "seconds")]
+        timeout_seconds: Option<f64>,
     },
 }

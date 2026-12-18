@@ -15,7 +15,7 @@ function runDoctor(home, extra = {}) {
   const run = spawnSync(process.execPath, [DOCTOR, "--offline", "--json"], {
     cwd: home,
     // Only node on PATH, so the `dsh --version` probe never starts a real dsh.
-    env: { ...env, ...extra, HOME: home, PATH: dirname(process.execPath) },
+    env: { ...env, ...extra, HOME: home, USERPROFILE: home, PATH: dirname(process.execPath) },
     encoding: "utf8",
   });
   const out = JSON.parse(run.stdout);

@@ -528,12 +528,15 @@ async def write_abstract_overview(
     lock: Optional[Dict[str, Any]] = None,
     log_prefix: str = "[Semantic]",
     existing_raw: Optional[Mapping[int, str | bytes]] = None,
+    abstract_source: Optional[Mapping[str, str]] = None,
 ) -> AbstractOverviewWriteResult:
     """Render and atomically write sidecars while preserving source metadata.
 
     Exact equality is checked under the lock so stable refreshes do not touch
     modification times or create noisy Git diffs. A missing abstract input
     allows a directory to publish an overview without creating an empty L0.
+    An abstract-specific source takes precedence over the existing overview's
+    source, including on later refreshes of the abstract.
     """
 
     if is_stale is not None and await is_stale():
@@ -579,10 +582,10 @@ async def write_abstract_overview(
                 merged_metadata["maintenance"] = "manual"
                 if abstract is not None:
                     abstract = existing_abstract.body.strip()
-        for existing in (existing_overview, existing_abstract):
-            if existing and "source" in existing.metadata and "source" not in merged_metadata:
-                merged_metadata["source"] = existing.metadata["source"]
-                break
+        if existing_overview and "source" in existing_overview.metadata:
+            merged_metadata.setdefault("source", existing_overview.metadata["source"])
+        if abstract_source is None and existing_abstract is not None:
+            abstract_source = existing_abstract.metadata.get("source")
 
         # A refresh consumes only the counter observed when that refresh
         # started. Changes arriving during generation remain pending.
@@ -616,8 +619,11 @@ async def write_abstract_overview(
             if overview is not None
             else None
         )
+        abstract_metadata = merged_metadata
+        if abstract_source is not None and "source" not in (metadata or {}):
+            abstract_metadata = {**merged_metadata, "source": abstract_source}
         rendered_abstract = (
-            render_abstract_overview(ContextLevel.ABSTRACT, dir_uri, abstract, merged_metadata)
+            render_abstract_overview(ContextLevel.ABSTRACT, dir_uri, abstract, abstract_metadata)
             if abstract is not None
             else None
         )

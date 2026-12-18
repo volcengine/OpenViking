@@ -129,6 +129,13 @@ pub trait IndexStore: Send + Sync + 'static {
         branch: &str,
         index: &CommitIndex,
     ) -> Result<(), IndexStoreError>;
+
+    /// Delete the saved index of every branch of `account`; used when the account is deleted.
+    async fn remove_account(&self, _account: &str) -> Result<(), IndexStoreError> {
+        Err(IndexStoreError::Backend(
+            "account removal unsupported".into(),
+        ))
+    }
 }
 
 // ---- Wire format ---------------------------------------------------------

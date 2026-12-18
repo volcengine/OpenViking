@@ -1,0 +1,13 @@
+:where(.ov-resource-link[href]) {
+  color: var(--ov-ui-color-primary, var(--ov-ui-conversation-link-default));
+  text-decoration: none;
+}
+
+:where(.ov-resource-link[href]):hover {
+  text-decoration: underline;
+}
+
+:where(.ov-resource-link[href]):focus-visible {
+  outline: 2px solid var(--ov-ui-color-focus, var(--ov-ui-focus-default));
+  outline-offset: 2px;
+}

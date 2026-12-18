@@ -13,6 +13,7 @@ from loguru import logger
 from vikingbot.config.schema import SandboxConfig, SessionKey
 from vikingbot.sandbox.backends import register_backend
 from vikingbot.sandbox.base import SandboxBackend
+from vikingbot.sandbox.winpath import extended_path
 
 # On Windows the shell path uses COMSPEC (cmd.exe), which cannot parse the POSIX
 # commands Compile runs: `mkdir -m 700 --`, `chmod 600`, and the
@@ -91,22 +92,43 @@ def _resolve_windows_path(target: str, base: str) -> str:
     return target if os.path.isabs(target) else os.path.join(base, target)
 
 
+def _windows_acl_arguments(path: str, *, directory: bool) -> list[str] | None:
+    """Build the icacls arguments that approximate POSIX 0700/0600.
+
+    Returns None when no account principal can be derived from the environment.
+    """
+    suffix = ":(OI)(CI)F" if directory else ":F"
+    user = os.environ.get("USERNAME") or ""
+    domain = os.environ.get("USERDOMAIN") or ""
+    principal = f"{domain}\\{user}" if domain and user else user
+    if not principal:
+        return None
+    grants = [principal + suffix, "*S-1-5-18" + suffix, "*S-1-5-32-544" + suffix]
+    if user.endswith("$"):
+        # A LocalSystem service exposes USERNAME as the machine account
+        # `<HOSTNAME>$`, which icacls cannot map to a SID (Win32 error 1332,
+        # ERROR_NONE_MAPPED). The service already runs as SYSTEM, so the
+        # well-known SID grants below cover it; drop the unmappable
+        # account-name grant and de-duplicate the remainder. Interactive
+        # users keep their account-name grant because /inheritance:r removes
+        # inherited owner access.
+        grants = grants[1:]
+    grants = list(dict.fromkeys(grants))
+    arguments = ["icacls", path, "/inheritance:r"]
+    for grant in grants:
+        arguments += ["/grant:r", grant]
+    return arguments
+
+
 async def _restrict_windows_acl(path: str, *, directory: bool) -> str | None:
     """Approximate POSIX 0700/0600 with an owner/SYSTEM/Administrators NTFS ACL.
 
     Inherited entries are removed first (for example sandbox helper groups), then
     explicit grants are applied. Returns error text on failure, None on success.
     """
-    user = os.environ.get("USERNAME") or ""
-    domain = os.environ.get("USERDOMAIN") or ""
-    principal = f"{domain}\\{user}" if domain and user else user
-    if not principal:
+    arguments = _windows_acl_arguments(path, directory=directory)
+    if arguments is None:
         return "STDERR:\nUSERNAME is not set\nExit code: 1"
-    suffix = ":(OI)(CI)F" if directory else ":F"
-    grants = [principal + suffix, "*S-1-5-18" + suffix, "*S-1-5-32-544" + suffix]
-    arguments = ["icacls", path, "/inheritance:r"]
-    for grant in grants:
-        arguments += ["/grant:r", grant]
     process = await asyncio.create_subprocess_exec(
         *arguments,
         stdin=asyncio.subprocess.DEVNULL,
@@ -301,9 +323,10 @@ class DirectBackend(SandboxBackend):
         if not sandbox_path.is_absolute():
             sandbox_path = self._workspace / path
         self._check_path_restriction(sandbox_path)
-        if not sandbox_path.exists():
+        local = extended_path(sandbox_path)
+        if not os.path.exists(local):
             raise FileNotFoundError(f"File not found: {path}")
-        if not sandbox_path.is_file():
+        if not os.path.isfile(local):
             raise IOError(f"Not a file: {path}")
         return sandbox_path
 
@@ -327,8 +350,10 @@ class DirectBackend(SandboxBackend):
             sandbox_path = self._workspace / path
 
         self._check_path_restriction(sandbox_path)
-        sandbox_path.parent.mkdir(parents=True, exist_ok=True)
-        sandbox_path.write_text(content, encoding="utf-8")
+        local = extended_path(sandbox_path)
+        os.makedirs(os.path.dirname(local), exist_ok=True)
+        with open(local, "w", encoding="utf-8") as stream:
+            stream.write(content)
 
     async def list_dir(self, path: str) -> list[tuple[str, bool]]:
         sandbox_path = Path(path)
@@ -336,15 +361,15 @@ class DirectBackend(SandboxBackend):
             sandbox_path = self._workspace / path
 
         self._check_path_restriction(sandbox_path)
-        if not sandbox_path.exists():
+        local = extended_path(sandbox_path)
+        if not os.path.exists(local):
             raise FileNotFoundError(f"Directory not found: {path}")
-        if not sandbox_path.is_dir():
+        if not os.path.isdir(local):
             raise IOError(f"Not a directory: {path}")
 
-        items = []
-        for item in sorted(sandbox_path.iterdir()):
-            items.append((item.name, item.is_dir()))
-        return items
+        with os.scandir(local) as stream:
+            entries = sorted(stream, key=lambda entry: entry.name)
+        return [(entry.name, entry.is_dir()) for entry in entries]
 
     def _check_path_restriction(self, path: Path) -> None:
         """Check if path is within workspace (if restricted).

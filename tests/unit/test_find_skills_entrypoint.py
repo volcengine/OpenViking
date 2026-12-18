@@ -8,7 +8,7 @@ import pytest
 
 from openviking.retrieve import skill_package_retriever
 from openviking.server.identity import RequestContext, Role
-from openviking.service.search_service import SearchService
+from openviking.service.search.service import SearchService
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 

@@ -6,6 +6,7 @@
 import httpx
 import pytest
 
+from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.pyagfs.exceptions import (
     AGFSClientError,
     AGFSDirectoryNotEmptyError,
@@ -144,6 +145,56 @@ def test_wrapped_upstream_401_maps_to_unauthenticated():
     assert mapped.code == "UNAUTHENTICATED"
     assert mapped.details["upstream_status_code"] == 401
 
+    for model_err, expected_code, expected_status in (
+        (
+            ModelError(
+                ModelErrorKind.AUTHENTICATION_ERROR,
+                "MiniMax error 1004: invalid key",
+                provider="minimax",
+            ),
+            "UNAUTHENTICATED",
+            401,
+        ),
+        (
+            ModelError(
+                ModelErrorKind.QUOTA_EXHAUSTED,
+                "MiniMax error 1008: insufficient balance",
+                provider="minimax",
+            ),
+            "RESOURCE_EXHAUSTED",
+            429,
+        ),
+        (
+            ModelError(
+                ModelErrorKind.CONTENT_SAFETY,
+                "Model output was filtered (finish_reason=content_filter).",
+                provider="openai",
+            ),
+            "INVALID_ARGUMENT",
+            400,
+        ),
+        (
+            ModelError(
+                ModelErrorKind.INPUT_TOO_LARGE,
+                "input (8192 tokens) is too large to process",
+                provider="openai",
+                status_code=500,
+            ),
+            "INVALID_ARGUMENT",
+            400,
+        ),
+        (
+            RuntimeError("Volcengine embedding failed: Error code: 429 - quota"),
+            "RESOURCE_EXHAUSTED",
+            429,
+        ),
+    ):
+        mapped_model = map_exception(model_err)
+        assert mapped_model is not None
+        assert mapped_model.code == expected_code
+        assert ERROR_CODE_TO_HTTP_STATUS[mapped_model.code] == expected_status
+    assert map_exception(RuntimeError("Volcengine embedding failed: request req-401-abcd")) is None
+
 
 def test_upstream_provider_payload_message_is_not_duplicated():
     provider_error = (
@@ -209,25 +260,6 @@ def test_upstream_status_survives_circuit_breaker(status, message, expected_code
 
 
 @pytest.mark.parametrize(
-    ("message", "expected_code"),
-    [
-        ("Cohere API error: 403 Forbidden", "PERMISSION_DENIED"),
-        ("Volcengine embedding failed: Error code: 429 - quota exhausted", "RESOURCE_EXHAUSTED"),
-        ("Embedding HTTP 503: api_key is required", "UNAVAILABLE"),
-        ("Volcengine embedding failed: request req-401-abcd ended unexpectedly", None),
-        ("Embedding failed for 429 tokens", None),
-    ],
-)
-def test_upstream_text_status_requires_status_context(message, expected_code):
-    mapped = map_exception(RuntimeError(message))
-    if expected_code is None:
-        assert mapped is None
-    else:
-        assert mapped is not None
-        assert mapped.code == expected_code
-
-
-@pytest.mark.parametrize(
     ("errors", "expected_code", "expected_status"),
     [
         (
@@ -235,7 +267,11 @@ def test_upstream_text_status_requires_status_context(message, expected_code):
             "RESOURCE_EXHAUSTED",
             429,
         ),
-        ([RuntimeError("Volcengine embedding failed: HTTP 502 Bad Gateway")], "UNAVAILABLE", 503),
+        (
+            [ModelError(ModelErrorKind.TRANSIENT_SERVICE_ERROR, "Bad Gateway", status_code=502)],
+            "UNAVAILABLE",
+            503,
+        ),
         (
             [httpx.ReadTimeout("Request timed out."), httpx.ConnectTimeout("Request timed out.")],
             "DEADLINE_EXCEEDED",

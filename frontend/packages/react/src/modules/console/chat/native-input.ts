@@ -1,5 +1,6 @@
 import { OvClientError } from '../../../client/errors.js';
 import type { VikingBotChatInput } from './types.js';
+import { buildVikingBotMessage } from './viking-bot-message.js';
 
 /** Uploads belong to the host; native Bot accepts image URLs, not browser Files. */
 export function nativeChatInput({
@@ -24,9 +25,8 @@ export function nativeChatInput({
   });
   return {
     session_id: sessionId,
-    message: [text, ...(references ?? []).map((reference) => reference.uri)]
-      .filter(Boolean)
-      .join('\n\n'),
+    // Keep the full reference envelope in the request; the UI shows only the query.
+    message: buildVikingBotMessage(text, references),
     images,
     stream: true,
   };

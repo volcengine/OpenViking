@@ -1,0 +1,86 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../token.less';
+@import (reference) '../../shared/code-text.less';
+
+.@{agentic-prefix}-file-viewer-code {
+  .file-viewer-code-palette();
+  .file-viewer-code-tokens();
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  color: var(--code-text);
+  background: var(--code-bg);
+}
+
+.@{agentic-prefix}-file-viewer-code__partial {
+  padding: @agentic-file-viewer-code__partial-padding;
+  border-bottom: 1px solid var(--code-border);
+  font-size: @agentic-file-viewer-code__partial-font-size;
+}
+
+.@{agentic-prefix}-file-viewer-code__scroll {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.@{agentic-prefix}-file-viewer-code__lines {
+  width: max-content;
+  min-width: 100%;
+  padding: @agentic-file-viewer-code__lines-padding;
+}
+
+.@{agentic-prefix}-file-viewer-code__line {
+  display: flex;
+  min-height: @agentic-file-viewer-code__line-min-height;
+  align-items: flex-start;
+  .file-viewer-code-font();
+}
+
+.@{agentic-prefix}-file-viewer-code__gutter {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 52px;
+  flex: 0 0 52px;
+  padding-right: @agentic-file-viewer-code__gutter-padding-right;
+  color: var(--code-gutter);
+  text-align: right;
+  user-select: none;
+  background: var(--code-bg);
+  border-right: 1px solid var(--code-border);
+}
+
+.@{agentic-prefix}-file-viewer-code__content {
+  min-width: 0;
+  padding: @agentic-file-viewer-code__content-padding;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.@{agentic-prefix}-file-viewer-code__hit {
+  padding: 0;
+  color: inherit;
+  background: var(
+    --agentic-file-viewer-search-hit-color,
+    var(--color-border-3)
+  );
+}
+
+.@{agentic-prefix}-file-viewer-code__hit.is-current {
+  background: var(
+    --agentic-file-viewer-search-current-color,
+    rgb(var(--warning-6))
+  );
+  box-shadow: @agentic-file-viewer-shadow-geometry-1
+    var(
+      --agentic-file-viewer-search-current-border-color,
+      rgb(var(--warning-6))
+    );
+}

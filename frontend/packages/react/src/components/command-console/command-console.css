@@ -540,7 +540,7 @@
   content: '';
 }
 .ov-command-console__search-item
-  :is(button:not(.ov-button), a:not(.ov-command-console__search-open)) {
+  :is(button:not(.arco-btn), a:not(.ov-command-console__search-open)) {
   position: relative;
   z-index: 1;
 }
@@ -694,6 +694,51 @@
 .ov-command-console__search-content {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.ov-command-console__search-items[data-compact='true'] {
+  gap: 0;
+}
+
+.ov-command-console__search-items[data-compact='true']
+  > .ov-command-console__search-item {
+  border: 0;
+  border-radius: 0;
+  padding: 10px;
+}
+
+.ov-command-console__search-items[data-compact='true']
+  > .ov-command-console__search-item:first-child {
+  padding-block-start: 0;
+}
+
+.ov-command-console__search-items[data-compact='true']
+  > .ov-command-console__search-item:not(:last-child) {
+  border-block-end: 1px solid var(--ov-ui-command-console-card-border);
+}
+
+.ov-command-console__search-items[data-compact='true']
+  .ov-command-console__search-main {
+  align-items: center;
+}
+
+.ov-command-console__search-items[data-compact='true']
+  :is(.ov-command-console__search-title, .ov-command-console__search-type) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-command-console__search-items[data-compact='true']
+  .ov-command-console__search-type {
+  display: block;
+  max-inline-size: 45%;
+  flex: none;
+}
+
+.ov-command-console__search-items[data-compact='true']
+  .ov-command-console__search-content {
+  font-size: 12px;
+  line-height: 18px;
 }
 
 /* 资源树与写入结果。 */
@@ -1282,6 +1327,27 @@
     -webkit-text-fill-color: CanvasText;
     caret-color: CanvasText;
   }
+}
+
+.ov-tooltip.ov-command-console__quick-tooltip {
+  max-width: 280px;
+  padding: 10px 12px;
+  border: 1px solid var(--ov-ui-color-border-2, #e5e6eb);
+  border-radius: 10px;
+  background: var(--ov-ui-color-bg-2, #ffffff);
+  color: var(--ov-ui-color-text-1, #1d2129);
+  font-size: 12px;
+  line-height: 1.6;
+  box-shadow:
+    0 4px 12px rgba(15, 23, 42, 0.08),
+    0 10px 24px -8px rgba(15, 23, 42, 0.1);
+}
+
+html.dark .ov-tooltip.ov-command-console__quick-tooltip {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: var(--ov-ui-color-bg-3, #232631);
+  color: var(--ov-ui-color-text-1, #f2f3f5);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
 .ov-command-console__input:focus {

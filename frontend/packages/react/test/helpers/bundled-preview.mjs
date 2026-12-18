@@ -7,7 +7,15 @@ import { pluginReact } from '@rsbuild/plugin-react';
 import { JSDOM, ResourceLoader } from 'jsdom';
 
 /** Exercise lazy browser renderers through the bundled public preview entry. */
-export async function withBundledPreview(fixture, run, search = '') {
+export async function withBundledPreview(
+  fixture,
+  run,
+  searchOrConfig = '',
+  { holdViewer = false } = {},
+) {
+  const search = typeof searchOrConfig === 'string' ? searchOrConfig : '';
+  const config =
+    searchOrConfig && typeof searchOrConfig === 'object' ? searchOrConfig : {};
   const output = await mkdtemp(join(tmpdir(), 'ov-preview-'));
   let dom;
   try {
@@ -15,12 +23,13 @@ export async function withBundledPreview(fixture, run, search = '') {
       cwd: fileURLToPath(new URL('../../../..', import.meta.url)),
       rsbuildConfig: {
         mode: 'production',
-        plugins: [pluginReact()],
         performance: { printFileSize: false, buildCache: false },
         source: {
           entry: { index: `./packages/react/test/fixtures/${fixture}.tsx` },
         },
         output: { distPath: { root: output }, cleanDistPath: false },
+        ...config,
+        plugins: [pluginReact(), ...(config.plugins ?? [])],
       },
     });
     await builder.build();
@@ -31,6 +40,11 @@ export async function withBundledPreview(fixture, run, search = '') {
       resources: new (class extends ResourceLoader {
         fetch(url) {
           const { origin, pathname } = new URL(url);
+          if (holdViewer && pathname.startsWith('/static/js/async/')) {
+            const pending = new Promise(() => {});
+            pending.abort = () => {};
+            return pending;
+          }
           return origin === 'https://preview.test' &&
             pathname.startsWith('/static/js/')
             ? super.fetch(pathToFileURL(join(output, pathname)).href)
@@ -47,6 +61,8 @@ export async function withBundledPreview(fixture, run, search = '') {
         window.structuredClone = structuredClone;
         window.Blob = Blob;
         window.Response = Response;
+        window.fetch = (input) =>
+          Promise.reject(new Error(`Unexpected browser fetch: ${input}`));
         window.CSS = { escape: (value) => value };
         window.HTMLElement.prototype.scrollIntoView = () => {};
         window.ResizeObserver = class {

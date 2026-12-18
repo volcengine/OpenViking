@@ -13,10 +13,13 @@ for (const [scenario, payload] of [
   ['cleared prefill', { current_value: 'Keep citations' }],
 ]) {
   test(`optional instruction submits an empty value: ${scenario}`, async () => {
-    const view = await mountHitl([
-      card('compile_name', '名称'),
-      card('compile_instruction', '补充要求（可选）', payload),
-    ]);
+    const view = await mountHitl(
+      [
+        card('compile_name', '名称'),
+        card('compile_instruction', '补充要求（可选）', payload),
+      ],
+      { prompt: 'Create a configuration' },
+    );
     const submitButton = () =>
       view.container.querySelector('button[type=submit]');
     try {

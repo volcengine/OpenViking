@@ -25,9 +25,12 @@ const source = {
 beforeEach(() => {
   vi.clearAllMocks()
 })
-it('accepts only the workbench destination and ignores arbitrary redirect targets', () => {
+it('accepts workbench destinations and ignores arbitrary redirect targets', () => {
   expect(validateUserKeySearch({ returnTo: '/home' })).toEqual({
     returnTo: '/home',
+  })
+  expect(validateUserKeySearch({ returnTo: '/filesystem' })).toEqual({
+    returnTo: '/filesystem',
   })
   for (const returnTo of [
     '/admin',

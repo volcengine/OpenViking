@@ -19,27 +19,31 @@
 .ov-console__mode {
   display: inline-flex;
   box-sizing: border-box;
+  min-width: 36px;
   height: 28px;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 0;
   border: 0;
   border-radius: 20px;
   background: transparent;
-  padding: 0 10px 0 12px;
+  padding: 0 11px;
   color: var(--ov-ui-console-muted);
   font: 500 12px/20px var(--ov-ui-font-family, 'PingFang SC', sans-serif);
   white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color 160ms ease,
-    color 160ms ease,
-    box-shadow 160ms ease;
+    padding 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 220ms ease,
+    color 220ms ease,
+    box-shadow 220ms ease,
+    transform 140ms ease;
 }
-.ov-console__mode[aria-pressed='false'] {
-  width: 36px;
+.ov-console__mode:active {
+  transform: scale(0.96);
 }
 .ov-console__mode[aria-pressed='true'] {
+  padding: 0 12px;
   color: var(--ov-ui-console-text);
   background: var(--ov-ui-console-bg);
   box-shadow: 0 2px 6px
@@ -48,6 +52,25 @@
       var(--ov-ui-color-shadow, var(--ov-ui-shadow-default)) 5%,
       transparent
     );
+}
+.ov-console__mode-label {
+  display: inline-grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  margin-inline-start: 0;
+  transition:
+    grid-template-columns 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease,
+    margin-inline-start 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ov-console__mode-label > span {
+  overflow: hidden;
+  white-space: nowrap;
+}
+.ov-console__mode[aria-pressed='true'] .ov-console__mode-label {
+  grid-template-columns: 1fr;
+  opacity: 1;
+  margin-inline-start: 4px;
 }
 .ov-console__mode:hover {
   color: var(--ov-ui-console-text);
@@ -77,7 +100,7 @@
   box-sizing: border-box;
   list-style: none;
 }
-.ov-console__action.ov-button {
+.ov-console__action.arco-btn {
   width: 24px;
   height: 24px;
   border: 0;
@@ -85,11 +108,11 @@
     background-color 160ms ease,
     color 160ms ease;
 }
-.ov-console .ov-console__action.ov-button:not(:disabled) {
+.ov-console .ov-console__action.arco-btn:not(:disabled) {
   color: var(--ov-ui-console-secondary);
 }
 /* 悬停与 VikingBot 的会话按钮一致：浅底，图标转为主文字色。 */
-.ov-console .ov-console__action.ov-button:not(:disabled):hover {
+.ov-console .ov-console__action.arco-btn:not(:disabled):hover {
   background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
   color: var(--ov-ui-console-text);
 }
@@ -112,7 +135,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ov-console__mode,
-  .ov-console__action.ov-button {
+  .ov-console__action.arco-btn {
     transition: none;
   }
 }

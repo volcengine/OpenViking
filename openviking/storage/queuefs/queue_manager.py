@@ -8,6 +8,7 @@ All queues are managed through NamedQueue.
 import asyncio
 import atexit
 import threading
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, Set, Union
 
 from openviking.observability.log_safety import safe_path_for_log, short_hash
@@ -21,6 +22,8 @@ from .semantic_queue import SemanticQueue
 
 if TYPE_CHECKING:
     from openviking.config.vlm import VLMResolver
+
+    from .semantic_processor import SemanticProcessor
 
 logger = get_logger(__name__)
 
@@ -95,6 +98,7 @@ class QueueManager:
     EXTERNAL_PARSE = "ExternalParse"
     ADD_RESOURCE = "AddResource"
     REINDEX = "Reindex"
+    PACK = "Pack"
     CONTENT_WRITE = "ContentWrite"
     COMPILE_TARGET_TAG = "CompileTargetTag"
     SESSION_COMMIT = "SessionCommit"
@@ -137,10 +141,11 @@ class QueueManager:
         self._queue_stop_events: Dict[str, threading.Event] = {}
         self._embedding_worker_stopped = threading.Event()
         self._poll_interval = 0.2
+        self.semantic_processor: Optional[SemanticProcessor] = None
         self._vlm_resolver: Optional["VLMResolver"] = None
         self._runtime_config_manager: Any = None
         # Import at composition time to avoid a service <-> queue package cycle.
-        from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
+        from openviking.service.task.queue_middleware import TaskWorkQueueMiddleware
 
         self._middlewares: tuple[QueueMiddleware, ...] = (
             TaskWorkQueueMiddleware(),
@@ -171,8 +176,8 @@ class QueueManager:
 
     async def prepare_task_tracking(self, tracker: Any) -> list[Any]:
         """Bootstrap Work only for stores that reconstruct it from QueueFS."""
-        from openviking.service.task_domain import WorkRecoveryMode
-        from openviking.service.task_work_index import extract_task_metadata
+        from openviking.service.task.domain import WorkRecoveryMode
+        from openviking.service.task.work_index import extract_task_metadata
 
         if tracker.work_recovery_mode is WorkRecoveryMode.DURABLE_STORE:
             return []
@@ -193,32 +198,6 @@ class QueueManager:
                     user_id=metadata.user_id,
                 )
         return await tracker.restore_work_tasks(owners)
-
-    async def get_queued_tasks(self, tracker: Any, queue_name: str) -> list[Any]:
-        """Read Tasks referenced by a queue's unacknowledged deliveries."""
-        from openviking.service.task_work_index import extract_task_metadata
-
-        queue = self._queues.get(queue_name)
-        if queue is None:
-            return []
-        tasks = []
-        seen: set[tuple[str, str, str]] = set()
-        for message in await queue.snapshot():
-            metadata = extract_task_metadata(message)
-            if metadata is None or not metadata.account_id or not metadata.user_id:
-                continue
-            key = (metadata.task_id, metadata.account_id, metadata.user_id)
-            if key in seen:
-                continue
-            seen.add(key)
-            task = await tracker.get(
-                metadata.task_id,
-                account_id=metadata.account_id,
-                user_id=metadata.user_id,
-            )
-            if task is not None:
-                tasks.append(task)
-        return tasks
 
     def setup_standard_queues(
         self,
@@ -252,6 +231,7 @@ class QueueManager:
 
         # Semantic Queue
         semantic_processor = SemanticProcessor(
+            write_embedding=embedding_handler.write_embedding,
             max_concurrent_llm=self._max_concurrent_semantic,
             embedding_worker_stopped=self._embedding_worker_stopped.is_set,
             vlm_resolver=self._vlm_resolver,
@@ -264,6 +244,7 @@ class QueueManager:
         )
         logger.info("Semantic queue initialized with SemanticProcessor")
 
+        self.semantic_processor = semantic_processor
         if start:
             self.start()
 
@@ -275,21 +256,11 @@ class QueueManager:
 
     def set_vlm_resolver(self, resolver: "VLMResolver") -> None:
         """Bind the owning service's resolver before queue workers start."""
-        from openviking.storage.queuefs import SemanticProcessor
-
         if self._started:
             raise RuntimeError("Cannot replace the VLM resolver after queue workers start")
         self._vlm_resolver = resolver
-        queue = self._queues.get(self.SEMANTIC)
-        if queue is not None:
-            queue.set_dequeue_handler(
-                SemanticProcessor(
-                    max_concurrent_llm=self._max_concurrent_semantic,
-                    embedding_worker_stopped=self._embedding_worker_stopped.is_set,
-                    vlm_resolver=resolver,
-                    runtime_config_manager=self._runtime_config_manager,
-                )
-            )
+        if self.semantic_processor is not None:
+            self.semantic_processor.set_vlm_resolver(resolver)
 
     def _start_queue_worker(self, queue: NamedQueue) -> None:
         """Start a dedicated worker thread for a queue if not already running."""
@@ -313,7 +284,7 @@ class QueueManager:
 
     def _max_concurrent_for_queue(self, queue_name: str) -> int:
         """Return the worker concurrency limit for a named queue."""
-        if queue_name == self.DATA_CLEANUP:
+        if queue_name in {self.DATA_CLEANUP, self.PACK}:
             return 1
         if queue_name == self.COMPILE_TARGET_TAG:
             return 2
@@ -412,6 +383,7 @@ class QueueManager:
         )
         sem = asyncio.Semaphore(max_concurrent)
         active_tasks: Set[asyncio.Task] = set()
+        task_done_event = asyncio.Event()
 
         async def process_one(data: Dict[str, Any]) -> None:
             async with sem:
@@ -426,26 +398,38 @@ class QueueManager:
                         type(e).__name__,
                     )
 
+        def _on_task_done(task: asyncio.Task) -> None:
+            active_tasks.discard(task)
+            task_done_event.set()
+
         while not stop_event.is_set():
-            # Prune completed tasks
-            active_tasks = {t for t in active_tasks if not t.done()}
+            task_done_event.clear()
 
             # While capacity remains, keep draining the queue
+            queue_empty = False
             while len(active_tasks) < max_concurrent:
                 if not queue.has_dequeue_handler():
+                    queue_empty = True
                     break
                 data = await queue.dequeue_raw()
                 if data is None:
+                    queue_empty = True
                     break
                 task = asyncio.create_task(process_one(data))
                 active_tasks.add(task)
+                task.add_done_callback(_on_task_done)
                 logger.debug(
                     "Dispatched concurrent task for %s (active=%s)",
                     short_hash(str(queue.name)),
                     len(active_tasks),
                 )
 
-            await asyncio.sleep(poll_interval)
+            if not queue_empty and len(active_tasks) >= max_concurrent:
+                # Wake immediately as soon as any in-flight task frees a slot.
+                with suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(task_done_event.wait(), timeout=poll_interval)
+            else:
+                await asyncio.sleep(poll_interval)
 
         # Drain remaining in-flight tasks on shutdown (with timeout)
         if active_tasks:
@@ -594,7 +578,7 @@ class QueueManager:
             queues = self._queues
         statuses = {name: await q.get_status(account_id) for name, q in queues.items()}
         if account_id is not None and statuses:
-            from openviking.service.task_tracker import get_task_tracker
+            from openviking.service.task.tracker import get_task_tracker
 
             counts = await get_task_tracker().get_queue_work_counts(account_id=account_id)
             for name, status in statuses.items():

@@ -221,7 +221,7 @@ impl PathLockProvider for DelayedAdoptProvider {
         now: u128,
         stale_before: u128,
         source: Option<&str>,
-    ) -> PathLockResult<Option<AtomicAcquisitionResult>> {
+    ) -> PathLockResult<AtomicAcquisitionResult> {
         let result = self
             .inner
             .try_acquire_holders_atomic(requests, owner, holder, now, stale_before, source)

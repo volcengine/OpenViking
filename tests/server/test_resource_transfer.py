@@ -2,9 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Shared-resource copy and move boundary tests."""
 
+from types import SimpleNamespace
+
 import httpx
 import pytest
 
+from openviking.observability.events import register_event_subscriber, unregister_event_subscriber
+from openviking.observability.reporting import runtime
 from openviking.server.identity import RequestContext, Role
 from openviking_cli.exceptions import NotFoundError
 
@@ -47,6 +51,7 @@ async def test_resource_transfer_rejects_non_shared_source_or_target(
 async def test_resource_transfer_http_copy_and_move_preserves_file_contents(
     client: httpx.AsyncClient,
     service,
+    monkeypatch,
 ):
     ctx = RequestContext(user=service.user, role=Role.ROOT)
     source = "viking://resources/transfer-source"
@@ -55,21 +60,50 @@ async def test_resource_transfer_http_copy_and_move_preserves_file_contents(
     child = "nested/readme.md"
     content = "# Resource transfer\n\nKeep this file intact."
     await service.viking_fs.write_file(f"{source}/{child}", content, ctx=ctx)
+    await service.viking_fs.write_file(f"{source}/new.md", "New file", ctx=ctx)
+    await service.viking_fs.write_file(f"{copied}/{child}", "Previous contents", ctx=ctx)
 
-    copy_response = await client.post(
-        "/api/v1/resources/cp",
-        json={"from_uri": f"{source}/", "to_uri": f"{copied}/", "recursive": True},
+    monkeypatch.setattr(runtime, "is_reporting_enabled", lambda: True)
+    rows = []
+    register_event_subscriber(
+        "resource-transfer",
+        runtime.make_subscriber(
+            SimpleNamespace(report=rows.append),
+            {"telemetry": {"deployment": {"collection_version": "test-library"}}},
+        ),
     )
-    assert copy_response.status_code == 200, copy_response.text
-    assert await service.fs.read(f"{source}/{child}", ctx=ctx) == content
-    assert await service.fs.read(f"{copied}/{child}", ctx=ctx) == content
+    try:
+        copy_response = await client.post(
+            "/api/v1/resources/cp",
+            json={"from_uri": f"{source}/", "to_uri": f"{copied}/", "recursive": True},
+            headers={"X-OpenViking-User": "publisher"},
+        )
+        assert copy_response.status_code == 200, copy_response.text
+        assert await service.fs.read(f"{source}/{child}", ctx=ctx) == content
+        assert await service.fs.read(f"{copied}/{child}", ctx=ctx) == content
 
-    move_response = await client.post(
-        "/api/v1/resources/mv",
-        json={"from_uri": copied, "to_uri": moved},
-    )
+        move_response = await client.post(
+            "/api/v1/resources/mv",
+            json={"from_uri": copied, "to_uri": moved},
+        )
+    finally:
+        unregister_event_subscriber("resource-transfer")
     assert move_response.status_code == 200, move_response.text
     with pytest.raises(NotFoundError):
         await service.fs.stat(copied, ctx=ctx)
     assert await service.fs.read(f"{moved}/{child}", ctx=ctx) == content
     assert await service.fs.read(f"{source}/{child}", ctx=ctx) == content
+    copies = {row["uri"]: row for row in rows if row.get("operation") == "copy"}
+    assert {uri: row["change_type"] for uri, row in copies.items()} == {
+        f"{copied}/{child}": "modified",
+        f"{copied}/new.md": "added",
+    }
+    added = copies[f"{copied}/new.md"]
+    assert added["first_contributor_user_id"] == "publisher"
+    (moved_child,) = [
+        row
+        for row in rows
+        if row["event_name"] == "file_index_move" and row["uri"] == f"{moved}/{child}"
+    ]
+    assert moved_child["old_uri"] == f"{copied}/{child}"
+    assert moved_child["collection_version"] == "test-library"

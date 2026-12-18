@@ -5,6 +5,7 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from typing import NamedTuple
 from urllib.parse import quote, unquote_plus
@@ -59,6 +60,9 @@ PATH_PROTOCOL = {
     "/v1/chat/completions": "chat",
     "/v1/responses": "responses",
 }
+PREFIX_HEADER = "X-OpenViking-Session-Prefix"
+# Well inside what OpenViking accepts as a session id; the gateway adds "-<uuid hex>".
+SESSION_PREFIX = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 # Each bookkeeping step after a reply gets this long; the record is written either way.
 BOOKKEEPING_SECONDS = 30
 PRIMARY_PATH = {
@@ -221,6 +225,17 @@ def context_error(detail, status=400, reason="context_override_invalid"):
     return GatewayError(reason, detail, status=status)
 
 
+# Profile limits on what one request may spend; None, where allowed, means no limit.
+LOWER_ONLY_LIMITS = (
+    "tool_max_rounds",
+    "tool_timeout_seconds",
+    "tool_result_bytes",
+    "tool_total_seconds",
+    "tool_total_tokens",
+    "recall_timeout",
+)
+
+
 def context_override(policy, header):
     """The stored policy with the fields of an ``X-OpenViking-Context`` header applied."""
     if not policy.get("client_overrides", True):
@@ -252,6 +267,11 @@ def context_override(policy, header):
     # Tool access only narrows: the header cannot offer a tool the profile withholds.
     merged.gateway_tools = merged.gateway_tools and saved.gateway_tools
     merged.disabled_tools = list(dict.fromkeys([*saved.disabled_tools, *merged.disabled_tools]))
+    # So do limits: the header can lower them, never raise or remove (null) the profile's.
+    for name in LOWER_ONLY_LIMITS:
+        limit, value = getattr(saved, name), getattr(merged, name)
+        if limit is not None:
+            setattr(merged, name, limit if value is None else min(value, limit))
     return {**policy, **merged.model_dump()}, sorted(override)
 
 
@@ -270,6 +290,18 @@ def request_peer(headers, credential):
             reason="peer_invalid",
         ) from None
     return peer or credential.get("default_peer_id")
+
+
+def session_prefix(headers):
+    """The ``X-OpenViking-Session-Prefix`` header, else None; a blank one is no prefix."""
+    prefix = (headers.get(PREFIX_HEADER) or "").strip()
+    if prefix and not SESSION_PREFIX.fullmatch(prefix):
+        raise context_error(
+            PREFIX_HEADER + " must be 1 to 32 letters, digits, '_' and '-', "
+            "starting with a letter or digit.",
+            reason="session_prefix_invalid",
+        )
+    return prefix or None
 
 
 def fill_key(url, key):
@@ -302,6 +334,26 @@ def check_coding_plan(upstream):
         raise GatewayError(
             "coding_plan_disabled", "Coding Plan upstreams are disabled; configure a model API key"
         )
+
+
+OVERDUE_CODES = {"AccountOverdueError", "OperationDenied.ServiceOverdue", "InvalidSubscription"}
+
+
+def failed_status(status, body=None):
+    """Provider failures that allow another upstream, before any client response starts."""
+    return (
+        status in {402, 429}
+        or 500 <= status < 600
+        or (status == 403 and error_code(body) in OVERDUE_CODES)
+    )
+
+
+def failover_target(upstream):
+    return (
+        upstream.get("auth_mode") != "passthrough"
+        and bool(upstream.get("api_key"))
+        and not (upstream.get("coding_plan") and not upstream.get("allow_coding_plan"))
+    )
 
 
 def matches(upstream, protocol, model):
@@ -385,6 +437,7 @@ class ProxyRequest:
         self.metrics.setdefault("kind", "passthrough")
         self.billing = UpstreamBilling(self.metrics)
         self.model_call = None
+        self.started = None
 
     async def run(self):
         if self.request.headers.get("upgrade", "").lower() == "websocket":
@@ -400,46 +453,83 @@ class ProxyRequest:
             self.body = await asyncio.to_thread(parse_body, self.raw) if raw else None
         if isinstance(self.body, dict):
             self.metrics["stream"] = bool(self.body.get("stream"))
-        original = self.body
+        original, original_raw = self.body, self.raw
         with self.record.stage("route"):
             await self.route()
-        with self.record.stage("prepare"):
-            await self.prepare()
-        if self.body != original:
-            self.raw = await asyncio.to_thread(orjson.dumps, self.body)
-        self.target = self.url(self.upstream)
-        self.headers = upstream_headers(self.upstream, self.request.headers)
-        if self.raw:
-            self.headers.setdefault("content-type", "application/json")
-        self.started = time.monotonic()
-        self.metrics["added_ms"] = elapsed_ms(self.record.started)
-        self.record.attempted = True
-        self.model_call = self.begin_call(
+        # Only a model call may fail over; every other path is forwarded once.
+        self.call_kind = (
             "model"
             if self.request.method == "POST"
             and self.path in {"/v1/responses", "/v1/messages", "/v1/chat/completions"}
-            else "passthrough",
-            self.upstream,
-            self.body,
-            self.headers,
+            else "passthrough"
         )
-        try:
-            self.response = await open_upstream(
-                self.app.state.http,
-                self.request.method,
-                self.target,
-                self.config.upstream_timeout_seconds,
-                data=self.raw or None,
-                headers=self.headers,
-                allow_redirects=False,
+        kept = {}
+        while True:
+            with self.record.stage("prepare"):
+                await self.prepare()
+            # A replay reports zero recalls; the tool loop merges prepared.metrics again.
+            if self.prepared:
+                for name in ("recall_count", "recall_ms"):
+                    kept[name] = kept.get(name, 0) + self.prepared.metrics.get(name, 0)
+                self.prepared.metrics.update(kept)
+            self.record.merge(kept)
+            if self.body != original:
+                self.raw = await asyncio.to_thread(orjson.dumps, self.body)
+            self.target = self.url(self.upstream)
+            self.headers = upstream_headers(self.upstream, self.request.headers)
+            if self.raw:
+                self.headers.setdefault("content-type", "application/json")
+            if self.started is None:
+                self.started = time.monotonic()
+                self.metrics["added_ms"] = elapsed_ms(self.record.started)
+            self.record.attempted = True
+            self.model_call = self.begin_call(
+                self.call_kind, self.upstream, self.body, self.headers
             )
-        except asyncio.CancelledError:
-            self.billing.end(self.model_call, error="client_disconnected")
-            raise
-        except (aiohttp.ClientError, asyncio.TimeoutError) as error:
-            self.billing.end(self.model_call, error=upstream_failure(error).detail["reason"])
-            self.metrics["duration_ms"] = elapsed_ms(self.started)
-            raise upstream_failure(error) from None
+            self.response, failure, retry = None, None, False
+            rest = self.fallbacks(self.upstream)
+            try:
+                self.response = await open_upstream(
+                    self.app.state.http,
+                    self.request.method,
+                    self.target,
+                    self.config.upstream_timeout_seconds,
+                    data=self.raw or None,
+                    headers=self.headers,
+                    allow_redirects=False,
+                )
+                if rest:
+                    # read() caches the body, so a 403 that does not qualify is relayed as is.
+                    stream = "text/event-stream" in self.response.headers.get("content-type", "")
+                    content = None
+                    if self.response.status == 403 and not stream:
+                        content = await self.response.read()
+                    retry = failed_status(self.response.status, content)
+            except asyncio.CancelledError:
+                self.billing.end(self.model_call, error="client_disconnected")
+                raise
+            except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+                failure = upstream_failure(error)
+                # Once a status has arrived, a broken body read is that status's failure.
+                retry = self.response is None and failure.detail["reason"] != "upstream_timeout"
+            if not (rest and retry):
+                if failure:
+                    status = None
+                    if self.response is not None:
+                        status = self.response.status
+                        self.response.close()
+                    self.billing.end(self.model_call, status=status, error=failure.detail["reason"])
+                    self.metrics["duration_ms"] = elapsed_ms(self.started)
+                    raise failure from None
+                break
+            status = self.response.status if self.response is not None else None
+            reason = failure.detail["reason"] if failure else "upstream_error"
+            self.billing.end(self.model_call, status=status, error=reason)
+            if self.response is not None:
+                self.response.close()
+            self.record_failover(self.upstream, status, reason)
+            self.candidates, self.upstream = rest, rest[0]
+            self.body, self.raw = original, original_raw
         self.metrics.update(
             status=self.response.status,
             upstream_status=self.response.status,
@@ -498,6 +588,8 @@ class ProxyRequest:
         self.peer = request_peer(self.request.headers, self.credential)
         if self.peer:
             self.metrics["peer"] = self.peer
+        # Checked on every request too, though only a conversation's first capture keeps it.
+        self.session_prefix = session_prefix(self.request.headers)
         self.upstreams = binding.upstreams
         # A host in front of the gateway may pick the upstream, but only an allowed one.
         url = self.request.headers.get("x-openviking-upstream-url")
@@ -540,13 +632,30 @@ class ProxyRequest:
         if all(u.get("auth_mode") == "passthrough" for u in candidates):
             upstream_key(self.upstream, self.request.headers)
 
+    def fallbacks(self, current):
+        if not current.get("failover") or self.call_kind != "model":
+            return []
+        return [
+            upstream
+            for upstream in self.candidates
+            if upstream["id"] != current["id"] and failover_target(upstream)
+        ]
+
+    def record_failover(self, upstream, status, reason, *, kind=None):
+        entry = {"upstream_id": upstream["id"], "status": status, "reason": reason}
+        if kind:
+            entry["kind"] = kind
+        self.metrics.setdefault("failover", []).append(entry)
+
     async def prepare(self):
         # Read from the current profile, never the session's copy; the context header
         # cannot set it.
         self.sealing = bool(self.policy and self.policy.get("seal_secrets"))
         temporary, replaced = [], False
         if self.sealing:
-            self.secrets = self.app.state.sealer.session(self.credential, self.metrics)
+            self.secrets = self.secrets or self.app.state.sealer.session(
+                self.credential, self.metrics
+            )
             original = self.body
             self.body, temporary = await inbound(
                 self.secrets,
@@ -578,6 +687,7 @@ class ProxyRequest:
                 self.candidates,
                 self.summarize,
                 peer=self.peer,
+                session_prefix=self.session_prefix,
                 budget=Budget(self.config.prepare_timeout_seconds),
                 sealed=self.sealing,
                 temporary=temporary,
@@ -626,8 +736,21 @@ class ProxyRequest:
             raise error(failure) from None
 
     async def summarize(self, prepared, body):
-        """Send the kernel's summary request to the session's upstream and parse the reply."""
-        upstream = prepared.upstream
+        """Send the kernel's summary request, failing over like the main request."""
+        upstream, tried = prepared.upstream, set()
+        while True:
+            try:
+                return await self.summary_call(prepared, body, upstream)
+            except SummaryError as error:
+                tried.add(upstream["id"])
+                rest = [u for u in self.fallbacks(upstream) if u["id"] not in tried]
+                if not (rest and error.switch):
+                    raise
+                self.record_failover(upstream, *error.switch, kind="summary")
+                upstream = rest[0]
+
+    async def summary_call(self, prepared, body, upstream):
+        """Send one summary request to ``upstream`` and parse the reply."""
         try:
             check_coding_plan(upstream)
             headers = upstream_headers(upstream, self.request.headers)
@@ -654,6 +777,9 @@ class ProxyRequest:
                 allow_redirects=False,
             ) as response:
                 status = response.status
+                # Every status but 403 qualifies on its own, so do not wait on its body.
+                if status >= 300 and failed_status(status):
+                    raise SummaryError(f"summary_http_{status}", (status, "upstream_error"))
                 raw = await response.read()
                 try:
                     value = orjson.loads(raw)
@@ -661,14 +787,21 @@ class ProxyRequest:
                     if response.status < 300:
                         raise
                 if response.status >= 300:
-                    raise SummaryError(f"summary_http_{response.status}")
+                    switch = (status, "upstream_error") if failed_status(status, raw) else None
+                    raise SummaryError(f"summary_http_{response.status}", switch)
                 try:
                     tool_protocol(upstream["protocol"]).summary_text(value)
                     complete = True
                 except SummaryError as error:
                     failure = str(error)
                 return value
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as error:
+        except (aiohttp.ClientError, asyncio.TimeoutError) as error:
+            failure = "summary_unavailable"
+            reason = upstream_failure(error).detail["reason"]
+            # Only a request that never got a status may be resent elsewhere.
+            switch = (None, reason) if status is None and reason != "upstream_timeout" else None
+            raise SummaryError("summary_unavailable", switch) from error
+        except ValueError as error:
             failure = "summary_unavailable"
             raise SummaryError("summary_unavailable") from error
         except BaseException as error:

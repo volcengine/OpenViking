@@ -20,21 +20,21 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 # <plugin directory>:<manifest holding the version>
+# Magpie versions are set when preparing an explicit npm release. Shared
+# changes still run Magpie's tests without forcing a bump in every PR.
 PLUGINS=(
-  "examples/claude-code-memory-plugin:examples/claude-code-memory-plugin/.claude-plugin/plugin.json"
-  "examples/codex-memory-plugin:examples/codex-memory-plugin/.codex-plugin/plugin.json"
+  "examples/agent-hook-plugin:examples/agent-hook-plugin/.claude-plugin/plugin.json"
+  "examples/agent-hook-plugin:examples/agent-hook-plugin/.codex-plugin/plugin.json"
   "examples/agent-hook-plugin:examples/agent-hook-plugin/plugin.json"
   "examples/opencode-plugin:examples/opencode-plugin/package.json"
   "examples/dsh-memory-plugin:examples/dsh-memory-plugin/package.json"
   "examples/pi-coding-agent-extension:examples/pi-coding-agent-extension/package.json"
-  "examples/magpie-memory-plugin:examples/magpie-memory-plugin/package.json"
+  "examples/hermes-plugin/node:examples/hermes-plugin/node/package.json"
 )
 
-# A change to the shared library reaches every plugin, and it no longer reaches
-# them through a vendored copy inside their directory: the config-driven hook
-# hosts have the runtime assembled at install time, and the packaged plugins
-# build their copies at pack time. So the library counts as a change to all.
-SHARED_LIB="examples/memory-plugin-shared/lib"
+# For the plugins listed above, treat shared library changes as plugin changes.
+# Packaged plugins build their vendored copies at pack time.
+SHARED_LIB=("examples/agent-hook-plugin/lib" "examples/memory-plugin-shared/lib")
 
 read_version() { # read_version <ref-or-empty> <path>
   local ref="$1" path="$2" json
@@ -58,9 +58,12 @@ process.stdin.on("end", () => {
 # CodeBuddy and Qoder resolve an installed plugin by the manifest version, so
 # keep them aligned with the integration and root manifests.
 PAIRED=(
+  "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/.claude-plugin/plugin.json"
+  "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/.codex-plugin/plugin.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/cursor/openviking.integration.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/trae/openviking.integration.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/zcode/openviking.integration.json"
+  "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/copilot/openviking.integration.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/kimicode/openviking.integration.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/kimicode/kimi.plugin.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/codebuddy/plugin.json"
@@ -80,13 +83,32 @@ for entry in "${PAIRED[@]}"; do
   fi
 done
 
+# Hermes installs its Node bridge from npm at the exact version the plugin's
+# package.json pins, and the release publishes the bridge at its own version,
+# so one Hermes plugin version names all four.
+hermes="$(node -e '
+const { readFileSync } = require("node:fs");
+const read = (path) => readFileSync("examples/hermes-plugin/" + path, "utf8");
+const versions = {
+  "plugin.yaml": read("plugin.yaml").match(/^version:\s*"?([^"\s]+)/m)?.[1],
+  "pyproject.toml": read("pyproject.toml").match(/^version\s*=\s*"([^"]+)"/m)?.[1],
+  "package.json dependency": JSON.parse(read("package.json")).dependencies?.["@openviking/hermes-plugin"],
+  "node/package.json": JSON.parse(read("node/package.json")).version,
+};
+if (new Set(Object.values(versions)).size !== 1) console.log(JSON.stringify(versions));
+')"
+if [ -n "$hermes" ]; then
+  echo "::error file=examples/hermes-plugin/plugin.yaml::Hermes plugin versions differ: $hermes"
+  failed=1
+fi
+
 for entry in "${PLUGINS[@]}"; do
   dir="${entry%%:*}"
   manifest="${entry#*:}"
 
-  # Test-only edits do not change the distributed plugin runtime.
-  changed="$(git diff --name-only "$BASE_REF...HEAD" -- "$dir" "$SHARED_LIB" \
-    ':(exclude)**/*.test.mjs' ':(exclude)**/tests/**' | grep -v '/node_modules/' || true)"
+  # Tests and type declarations do not change the distributed plugin runtime.
+  changed="$(git diff --name-only "$BASE_REF...HEAD" -- "$dir" "${SHARED_LIB[@]}" \
+    ':(exclude)**/*.test.mjs' ':(exclude)**/tests/**' ':(exclude)**/*.d.mts' | grep -v '/node_modules/' || true)"
   [ -n "$changed" ] || continue
 
   # A plugin added in this branch has no baseline version to compare against.

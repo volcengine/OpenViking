@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from openviking.scheduling.expiry.config import ExpiryConfig
 from openviking.server.config import AccountStoreConfig, ServerConfig
 from openviking.service.core import OpenVikingService
 from openviking.storage.queuefs import get_queue_manager
@@ -18,8 +19,22 @@ from openviking_cli.utils.config.open_viking_config import (
 from openviking_cli.utils.config.vlm_config import VLMConfig
 
 
+@pytest.mark.parametrize("sections", [{"embedding"}, {"vectordb"}])
+async def test_vector_config_refresh_releases_both_resources(sections):
+    from openviking.config.manager import ConfigChangeReason
+
+    service = SimpleNamespace(release_account_vector_resources=AsyncMock())
+    event = SimpleNamespace(
+        scope=SimpleNamespace(key="acct"),
+        changed_sections=sections,
+        reason=ConfigChangeReason.UPDATE,
+    )
+    await OpenVikingService._on_account_vector_config_change(service, event)
+    service.release_account_vector_resources.assert_awaited_once_with("acct")
+
+
 async def test_service_applies_configured_queue_worker_limits(tmp_path, monkeypatch) -> None:
-    from openviking.service.task_tracker import set_task_tracker
+    from openviking.service.task.tracker import set_task_tracker
 
     config_file = tmp_path / "ov.conf"
     config_file.write_text(
@@ -51,6 +66,8 @@ async def test_service_applies_configured_queue_worker_limits(tmp_path, monkeypa
     OpenVikingConfigSingleton.reset_instance()
     service = OpenVikingService()
     try:
+        assert service.pack._mount_store is service._live_context_mount_store
+        assert service._mcp_service._mount_store is service._live_context_mount_store
         manager = get_queue_manager()
         assert manager._max_concurrent_for_queue(manager.EXTERNAL_PARSE) == 9
         assert manager._max_concurrent_for_queue(manager.ADD_RESOURCE) == 7
@@ -61,6 +78,61 @@ async def test_service_applies_configured_queue_worker_limits(tmp_path, monkeypa
         await service.close()
         set_task_tracker(None)
         OpenVikingConfigSingleton.reset_instance()
+
+
+async def test_prepare_background_wires_all_consumers_to_sqlite_expiry(
+    tmp_path, monkeypatch
+) -> None:
+    scheduler = object()
+    created = []
+
+    class Runtime:
+        def __init__(self, config, *, cache_runtime, roles):
+            assert config.sqlite is not None
+            assert cache_runtime is None
+            assert roles.report and roles.publish and roles.consume
+            self.scheduler = scheduler
+            self.start_storage = AsyncMock()
+            created.append(self)
+
+    session = SimpleNamespace(configure_expiry=Mock())
+    compile_scheduler = SimpleNamespace(install_expiry=Mock())
+    expiry = ExpiryConfig(
+        service_name="test",
+        shard_count=1,
+        publisher_separate_process=False,
+        sqlite={"path": str((tmp_path / "expiry.db").resolve())},
+    )
+    config = SimpleNamespace(
+        expiry=expiry,
+        memory=SimpleNamespace(
+            session_auto_commit=SimpleNamespace(enabled=True, idle_backend="sqlite")
+        ),
+        uses_snapshot_gc_expiry=lambda: False,
+    )
+    service = OpenVikingService.__new__(OpenVikingService)
+    service._background_prepared = False
+    service._shared_initialized = True
+    service._compile_scheduler = compile_scheduler
+    service._agfs_client = None
+    service._session_service = session
+    service._expiry_runtime = None
+    service._config = SimpleNamespace(
+        pdf=SimpleNamespace(strategy="auto", mineru_endpoint=None, mineru_token=None)
+    )
+
+    monkeypatch.setattr("openviking.service.core.get_openviking_config", lambda: config)
+    monkeypatch.setattr("openviking.scheduling.expiry.runtime.ExpiryRuntime", Runtime)
+
+    await service.prepare_background(queue_worker=True, scheduler=True)
+
+    assert len(created) == 1
+    session.configure_expiry.assert_called_once_with(
+        scheduler,
+        consumer_concurrency=expiry.session_consumer_concurrency,
+    )
+    compile_scheduler.install_expiry.assert_called_once_with(scheduler)
+    created[0].start_storage.assert_awaited_once()
 
 
 @pytest.mark.parametrize("source", ["file", "registered", "registered-over-file"])
@@ -109,47 +181,10 @@ def test_service_loads_account_store_runtime_from_config_file(tmp_path, monkeypa
     assert cache["instances"]["accountstore"]["redis"]["endpoints"] == ["redis://127.0.0.1:6380"]
 
 
-def test_service_requires_ttl_runtime_from_registered_config(monkeypatch) -> None:
-    """Select the enabled Directory TTL CacheRuntime before constructing AGFS."""
-    service = OpenVikingService.__new__(OpenVikingService)
-    service._config = object()
-    calls = []
-    server_config = SimpleNamespace(
-        account_store=SimpleNamespace(provider="file", params={}),
-        ttl_adapter=SimpleNamespace(
-            enabled=True,
-            cache=SimpleNamespace(instance="ttl"),
-        ),
-    )
-
-    monkeypatch.setattr(
-        "openviking.service.core.OpenVikingConfigSingleton.get_config_file",
-        lambda: None,
-    )
-    monkeypatch.setattr("openviking.server.dependencies._server_config", server_config)
-    monkeypatch.setattr(
-        "openviking.service.core.build_runtime_ragfs_binding_config",
-        lambda config, **kwargs: (calls.append((config, kwargs)) or (object(), None)),
-    )
-
-    service._build_ragfs_binding_config()
-
-    assert calls == [
-        (service._config, {"required_cache_instances": {"Directory TTL": "ttl"}})
-    ]
-
-
 @pytest.mark.asyncio
 async def test_close_stops_queue_manager_before_ragfs_binding(monkeypatch) -> None:
-    from openviking.ttl import wiring
-
     events: list[str] = []
 
-    async def close_ttl():
-        events.append("ttl")
-
-    adapter = SimpleNamespace(aclose=close_ttl)
-    monkeypatch.setattr(wiring, "_adapter", adapter)
     monkeypatch.setattr(
         "openviking.service.core.get_task_tracker", lambda: SimpleNamespace(close=AsyncMock())
     )
@@ -160,7 +195,6 @@ async def test_close_stops_queue_manager_before_ragfs_binding(monkeypatch) -> No
 
     class QueueManager:
         def stop_workers(self) -> None:
-            assert wiring.get_ttl_adapter() is adapter
             events.append("queue_manager")
 
         def stop(self) -> None:
@@ -174,7 +208,6 @@ async def test_close_stops_queue_manager_before_ragfs_binding(monkeypatch) -> No
     service._resource_service = ResourceService()
     service._config = SimpleNamespace(vlm=VLMConfig())
     service._compile_scheduler = None
-    service._ttl_adapter = adapter
     service._expiry_runtime = SimpleNamespace(
         stop_roles=AsyncMock(side_effect=lambda **_: events.append("expiry_roles")),
         close=AsyncMock(side_effect=lambda: events.append("expiry_storage")),
@@ -189,7 +222,7 @@ async def test_close_stops_queue_manager_before_ragfs_binding(monkeypatch) -> No
     service._queue_manager = QueueManager()
     service._vikingdb_manager = None
     service._agfs_client = RagfsClient()
-    service._viking_fs = SimpleNamespace(set_post_write_hook=Mock())
+    service._viking_fs = SimpleNamespace(set_snapshot_gc_reporter=Mock())
     service._resource_processor = object()
     service._skill_processor = object()
     service._session_compressor = object()
@@ -205,8 +238,7 @@ async def test_close_stops_queue_manager_before_ragfs_binding(monkeypatch) -> No
     await service.close()
 
     assert events.index("queue_manager") < events.index("ragfs_binding")
-    assert wiring.get_ttl_adapter() is None
     assert events.index("expiry_roles") < events.index("queue_manager")
-    assert events.index("queue_manager") < events.index("ttl") < events.index("expiry_storage")
+    assert events.index("queue_manager") < events.index("expiry_storage")
     assert events.index("expiry_storage") < events.index("ragfs_binding")
     assert events[-1] == "data_dir_lock"

@@ -1,11 +1,68 @@
-import { CopyAction } from './copy-action.js';
+import { CopyAction, copyToClipboard } from './copy-action.js';
 import { messageText } from './message-groups.js';
+import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
+import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
+import { getBuiltInLabels as getFeedbackLabels } from '../../shared/feedback/built-in-labels.js';
 import type { VikingBotLabels, VikingBotMessage } from './model.js';
+
+/**
+ * 消息日期。传入 `debugText` 时双击复制排查信息，与控制台 VikingBot 一致。
+ * 这是内部排查入口：日期是纯文本，不提示、不改变外观，也不进入 Tab 顺序；
+ * 只有复制之后才显示结果反馈。
+ */
+function MessageTime({
+  message,
+  time,
+  debugText,
+  debugSource,
+  labels,
+  onCopy,
+}: {
+  message: VikingBotMessage;
+  time: string;
+  debugText: () => string;
+  debugSource?: string;
+  labels: VikingBotLabels;
+  onCopy?: (text: string) => void;
+}) {
+  useI18nRevision();
+  const { status, copy } = useCopyFeedback(debugSource ?? message.id);
+  const copied = status === 'copied';
+  const feedback =
+    status === 'idle'
+      ? undefined
+      : copied
+        ? labels.debugCopied
+        : (labels.debugCopyFailed ?? getFeedbackLabels().copyFailed);
+  const date = (
+    <time
+      dateTime={message.createdAt}
+      onDoubleClick={() =>
+        void copy(async () => {
+          if (!onCopy) return copyToClipboard(debugText());
+          await Promise.resolve(onCopy(debugText()));
+          return true;
+        })
+      }
+    >
+      {time}
+    </time>
+  );
+  // 平时不渲染浮层：CopyFeedbackPopover 在没有反馈时会显示悬停提示。
+  if (!feedback) return date;
+  return (
+    <CopyFeedbackPopover label={labels.debugCopied ?? ''} feedback={feedback}>
+      {date}
+    </CopyFeedbackPopover>
+  );
+}
 
 export function MessageFooter({
   message,
   showTime,
   debugText,
+  debugSource,
   labels,
   locale,
   onCopy,
@@ -13,6 +70,7 @@ export function MessageFooter({
   message: VikingBotMessage;
   showTime?: boolean;
   debugText?: () => string;
+  debugSource?: string;
   labels: VikingBotLabels;
   locale?: string;
   onCopy?: (text: string) => void;
@@ -36,20 +94,13 @@ export function MessageFooter({
     <div className="ov-viking-bot__message-footer">
       {time ? (
         debugText ? (
-          <CopyAction
-            className="ov-viking-bot__message-time"
-            text={debugText}
-            labels={{
-              ...labels,
-              copy:
-                message.role === 'user'
-                  ? labels.copySessionDebug
-                  : labels.copyMessageDebug,
-              copied: labels.debugCopied,
-            }}
-            failureLabel={labels.debugCopyFailed}
+          <MessageTime
+            message={message}
+            time={time}
+            debugText={debugText}
+            debugSource={debugSource}
+            labels={labels}
             onCopy={onCopy}
-            icon={() => <time dateTime={message.createdAt}>{time}</time>}
           />
         ) : (
           <time dateTime={message.createdAt}>{time}</time>
@@ -59,7 +110,11 @@ export function MessageFooter({
         <CopyAction
           className="ov-viking-bot__copy"
           text={text}
-          labels={labels}
+          labels={{
+            ...labels,
+            copy: labels.copyMessage ?? labels.copy,
+            copied: labels.messageCopied ?? labels.copied,
+          }}
           onCopy={onCopy}
         />
       ) : null}

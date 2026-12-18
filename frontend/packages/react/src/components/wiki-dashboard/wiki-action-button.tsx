@@ -1,5 +1,5 @@
-import { Button } from '../../shared/primitives/button/button.js';
-import { Tooltip } from '../../shared/primitives/tooltip/tooltip.js';
+import { Button, Tooltip } from '@arco-design/web-react';
+
 import type { WikiDashboardAction } from './types.js';
 
 export function WikiActionButton({
@@ -10,7 +10,7 @@ export function WikiActionButton({
 }: Omit<WikiDashboardAction, 'key'>) {
   const inactive = disabled || !onClick;
   return (
-    <Tooltip content={tooltip}>
+    <Tooltip trigger={['hover', 'focus']} escToClose content={tooltip}>
       <Button
         size="mini"
         type="text"
@@ -19,7 +19,7 @@ export function WikiActionButton({
         aria-label={tooltip}
         aria-disabled={inactive || undefined}
         icon={icon}
-        onClick={onClick}
+        onClick={inactive ? undefined : onClick}
       />
     </Tooltip>
   );

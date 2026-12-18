@@ -35,10 +35,10 @@ export const PROFILE_DEFAULTS: ProfileSettings = {
   query_max_chars: 8000,
   recall_peer_scope: 'all',
   show_recall: false,
-  commit_tokens: 20000,
+  commit_tokens: 100000,
   keep_recent_messages: 10,
   capture_memory_types: null,
-  idle_seconds: 600,
+  idle_seconds: 1800,
   compaction: true,
   compaction_threshold: 0.9,
   summary_max_tokens: 8000,
@@ -172,11 +172,27 @@ export function validateProfile(settings: ProfileSettings): ValidationErrors {
   return errors
 }
 
+/** Expand old deletion restrictions before a user toggles either permission. */
+export function disabledToolNames(names: string[]): Set<string> {
+  const disabled = new Set(names)
+  if (disabled.delete('forget')) {
+    disabled.add('rm')
+    disabled.add('mv')
+  }
+  return disabled
+}
+
+/** Older MCP servers still list the delete tool as forget. */
+export function toolPermission(tool: GatewayTool): string {
+  return tool.name === 'forget' ? 'rm' : tool.name
+}
+
 /** OpenViking tools a new conversation can be offered under these settings. */
 export function offeredTools(
   settings: ProfileSettings,
   tools: GatewayTool[],
 ): GatewayTool[] {
   if (!settings.gateway_tools) return []
-  return tools.filter((tool) => !settings.disabled_tools.includes(tool.name))
+  const disabled = disabledToolNames(settings.disabled_tools)
+  return tools.filter((tool) => !disabled.has(toolPermission(tool)))
 }
