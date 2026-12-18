@@ -4,7 +4,11 @@
 
 from datetime import datetime, timedelta, timezone
 
-from openviking.retrieve.memory_lifecycle import DEFAULT_HALF_LIFE_DAYS, hotness_score
+from openviking.retrieve.memory_lifecycle import (
+    DEFAULT_HALF_LIFE_DAYS,
+    FREQ_HALF_COUNT,
+    hotness_score,
+)
 
 NOW = datetime(2026, 2, 26, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -13,9 +17,26 @@ class TestHotnessScore:
     """Unit tests for hotness_score()."""
 
     def test_zero_active_count_just_now(self):
-        """active_count=0, just updated -> sigmoid(log1p(0))=0.5, decay≈1.0."""
+        """active_count=0 must sit in the cold band, not at the sigmoid midpoint.
+
+        Regression for the collapsed distribution: with an offset-free sigmoid,
+        ``hotness_score(0, now)`` was 0.5 — warm — so every freshly written
+        memory scored identically to one served a few times, and the store's
+        cold/warm/hot split could only ever report one bucket.
+        """
         score = hotness_score(0, NOW, now=NOW)
-        assert 0.49 < score < 0.51  # sigmoid(0) = 0.5
+        assert score < 0.2  # below the cold threshold
+        assert 0.17 < score < 0.19  # sigmoid(-log1p(FREQ_HALF_COUNT))
+
+    def test_half_count_is_the_midpoint(self):
+        """At FREQ_HALF_COUNT retrievals the frequency term is exactly 0.5."""
+        score = hotness_score(FREQ_HALF_COUNT, NOW, now=NOW)
+        assert 0.49 < score < 0.51
+
+    def test_frequent_access_reaches_hot_band(self):
+        """Ten retrievals on a fresh record must clear the hot threshold."""
+        score = hotness_score(10, NOW, now=NOW)
+        assert score > 0.6
 
     def test_high_active_count_just_now(self):
         """active_count=1000, just updated -> close to 1.0."""
@@ -40,10 +61,14 @@ class TestHotnessScore:
         assert score == 0.0
 
     def test_half_life_decay(self):
-        """At exactly half_life_days, recency component should be ~0.5."""
+        """At exactly half_life_days, recency component should be ~0.5.
+
+        Pinned to the frequency midpoint so the assertion isolates the decay
+        term rather than the frequency term.
+        """
         at_half = NOW - timedelta(days=DEFAULT_HALF_LIFE_DAYS)
-        score = hotness_score(0, at_half, now=NOW)
-        # freq = sigmoid(0) = 0.5, recency ≈ 0.5 => score ≈ 0.25
+        score = hotness_score(FREQ_HALF_COUNT, at_half, now=NOW)
+        # freq = 0.5, recency ≈ 0.5 => score ≈ 0.25
         assert 0.24 < score < 0.26
 
     def test_custom_half_life(self):
