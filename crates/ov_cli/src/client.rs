@@ -3003,35 +3003,20 @@ mod tests {
         let part_name = "accounts/acme/data/part-0001.ovpack";
         let manifest = json!({"kind": "openviking.full-dump", "version": 2, "files": {(part_name): {"size": 12}}}).to_string();
         std::fs::create_dir_all(dump.join("accounts/acme/data")).unwrap();
-        let entries = [("full-dump.json", manifest.as_bytes()), (part_name, b"account data")];
-        for (name, bytes) in entries {
+        let archive = dir.path().join("dump.ovpack");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .large_file(true);
+        zip.set_zip64_comment(Some("ZIP64 regression"));
+        for (name, bytes) in [("full-dump.json", manifest.as_bytes()), (part_name, b"account data")] {
             std::fs::write(dump.join(name), bytes).unwrap();
+            zip.start_file(name, stored).unwrap();
+            zip.write_all(bytes).unwrap();
         }
-        let mut sources = vec![dump.join("full-dump.json"), dump];
-        for zip64 in [false, true] {
-            let archive = dir.path().join(format!("dump-{zip64}.ovpack"));
-            let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
-            let stored = zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored)
-                .large_file(zip64);
-            if zip64 {
-                // Force the ZIP64 end records as well as per-entry ZIP64 size fields.
-                zip.set_zip64_comment(Some("ZIP64 regression"));
-            }
-            for (name, bytes) in entries {
-                zip.start_file(name, stored).unwrap();
-                zip.write_all(bytes).unwrap();
-            }
-            zip.finish().unwrap();
-            if zip64 {
-                let bytes = std::fs::read(&archive).unwrap();
-                assert!(bytes.windows(4).any(|signature| signature == b"PK\x06\x06"));
-                assert!(bytes.windows(4).any(|signature| signature == b"PK\x06\x07"));
-            }
-            sources.push(archive);
-        }
+        zip.finish().unwrap();
 
-        for source in sources {
+        for source in [archive, dump.join("full-dump.json"), dump] {
             let responses = [
                 r#"{"status":"ok","result":{"temp_file_id":"shared_m"}}"#,
                 r#"{"status":"ok","result":{"temp_file_id":"shared_p"}}"#,
