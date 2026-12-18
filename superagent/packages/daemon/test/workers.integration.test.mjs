@@ -53,7 +53,7 @@ describe('workers scheduler end to end', () => {
       await env.waitForReply(/Verified one public finding/);
       const reply = env.replies().find((args) => args.includes('om-progress'));
       assert.ok(reply?.includes('--reply-in-thread'));
-      assert.equal(reply[reply.indexOf('--text') + 1], 'Verified one public finding');
+      assert.equal(reply[reply.indexOf('--text') + 1], '【任务中途进展】\nVerified one public finding');
       const calls = invoke.mock.calls.map(({ arguments: args }) => args);
       assert.deepEqual(calls.map((args) => args[1]), ['message.reply']);
       assert.equal(calls[0][2].timeout_ms, 5_000);
@@ -95,11 +95,11 @@ describe('workers scheduler end to end', () => {
       const [root, reply] = env.replies();
       assert.ok(root.includes('+messages-send'));
       assert.equal(root[root.indexOf('--chat-id') + 1], 'oc_test');
-      assert.equal(root[root.indexOf('--text') + 1], '任务 t1 进展：Verified the first public finding');
+      assert.equal(root[root.indexOf('--text') + 1], '【任务中途进展】\n任务 t1 进展：Verified the first public finding');
       assert.ok(reply.includes('+messages-reply'));
       assert.equal(reply[reply.indexOf('--message-id') + 1], 'om_mock_send');
       assert.ok(reply.includes('--reply-in-thread'));
-      assert.ok(reply.includes('--text'));
+      assert.equal(reply[reply.indexOf('--text') + 1], '【任务中途进展】\nVerified the second public finding');
       const calls = invoke.mock.calls.map(({ arguments: args }) => args);
       assert.deepEqual(calls.map((args) => [args[1], args[2].timeout_ms, args[3]]),
         [['message.send', 5_000, 8_000], ['message.reply', 5_000, 8_000]]);

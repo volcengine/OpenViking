@@ -235,6 +235,7 @@ export function createAppServerDriver(dialect, { config, logger, host, timeouts 
       // The last model call: what it sent is the context so far.
       if (last) {
         host.usage({
+          inputScope: 'lastCall',
           inputTokens: last.inputTokens,
           cachedInputTokens: last.cachedInputTokens,
           outputTokens: last.outputTokens,

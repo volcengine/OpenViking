@@ -78,6 +78,7 @@ const TRANSIENT_RETRIES = 2;
 // two runtimes that both fail are not tried back and forth.
 const MOVES_PER_ROUND = 2;
 const SUMMARY_CHARS = 600;
+const LEGACY_OWNER_REPORT_NOTE = 'for the owner: report to them privately';
 const REPORT_RETRY_MS = 1_000;
 const CANDIDATES = 3;
 // Tasks of one thread an input's hint may draw on past the working set.
@@ -252,6 +253,8 @@ const COLUMNS = [
   ['tasks', 'parent_id', 'TEXT'],
   // What the router's memory lookups turned up, for the worker to start from.
   ['tasks', 'leads', "TEXT NOT NULL DEFAULT ''"],
+  // NULL means the task predates explicit report routing.
+  ['tasks', 'report_to_owner', 'INTEGER'],
   ['task_inputs', 'handed_back_at_ms', 'INTEGER'],
   ['task_inputs', 'seen_at_ms', 'INTEGER'],
   ['task_report_deliveries', 'settled_at_ms', 'INTEGER'],
@@ -789,7 +792,7 @@ export class TaskManager {
 
   // rows: accepted connector_events rows (oldest first); the first one is the
   // origin the result answers.
-  create({ rows, title, note = '', leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null }) {
+  create({ rows, title, note = '', reportToOwner = false, leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null }) {
     if (!rows.length) throw new Error('a task needs at least one input');
     if (parent && !this.get(parent)) throw new Error(`no task ${parent} to follow`);
     const [origin] = rows;
@@ -804,12 +807,12 @@ export class TaskManager {
     const settings = this.settingsFor(runtime, asked);
     this.transaction(() => {
       this.db.prepare(`INSERT INTO tasks(id, title, status, origin_seq, origin_event, origin_instance, origin_scope, origin_chat,
-        origin_thread, origin_message, origin_chat_type, origin_source, requester_id, requester_name, note, leads, runtime, model, effort,
+        origin_thread, origin_message, origin_chat_type, origin_source, requester_id, requester_name, note, report_to_owner, leads, runtime, model, effort,
         asked_model, asked_effort, asked_runtime, asked_model_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
-        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         id, clip(title, 120), origin.seq, origin.event_id, origin.connector_instance, origin.scope_key, origin.chat_id ?? null,
         origin.thread_id ?? null, origin.message_id ?? null, origin.chat_type ?? null, origin.source, origin.sender_id ?? null,
-        requester, clip(note, 400), clip(String(leads ?? '').trim(), 3000), runtime, settings.model, settings.effort,
+        requester, clip(note, 400), reportToOwner ? 1 : 0, clip(String(leads ?? '').trim(), 3000), runtime, settings.model, settings.effort,
         asked.asked_model, asked.asked_effort, askedRuntime || null, asked.asked_model_runtime, randomUUID(), workdir, parent, time, time,
       );
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
@@ -1237,7 +1240,18 @@ export class TaskManager {
     });
   }
 
+  reportsToOwner(task) {
+    return task.report_to_owner === 1 || Boolean(task.note?.trim().toLowerCase().startsWith(LEGACY_OWNER_REPORT_NOTE));
+  }
+
+  allowsProgressRoute(task, chatType) {
+    if (this.reportsToOwner(task)) return false;
+    // Older notes could be the only place a private route was recorded.
+    return chatType !== 'group' || task.report_to_owner != null || !task.note?.trim();
+  }
+
   allowsPublicCheckpoint(task, event) {
+    if (!this.allowsProgressRoute(task, event.chatType)) return false;
     // A task's inputs, including those from earlier rounds, must belong to
     // the reply scope. Earlier work is background for a shareable checkpoint.
     return !this.db.prepare(`SELECT 1 FROM task_inputs i LEFT JOIN connector_events e ON e.seq = i.seq
@@ -1349,6 +1363,7 @@ export class TaskManager {
             ...this.roundLines(task, owner)]
           : [`Requested by ${task.requester_name ?? 'unknown'}${where}. The request, as the agent received it:`, ...owner.map((row) => row.text)]),
         ...(context.length ? ['Context:', ...context.map((row) => row.text)] : []),
+        ...(this.reportsToOwner(task) ? ['Report only to the owner; this task stays silent in its origin chat.'] : []),
         ...(task.note ? [`Routing note from the agent: ${task.note}`] : []),
         // Where the router's memory lookups led: a start, never findings.
         ...(task.leads ? ['Leads from the agent\'s memory lookups. They may be incomplete or out of date: read their sources, search again as you need, and check what matters before you rely on it.', quoted(task.leads)] : []),
@@ -1486,7 +1501,8 @@ export class TaskManager {
     const token = randomUUID();
     const fork = this.forkSource(task);
     const inputs = this.undelivered(task.id);
-    const origin = this.progress ? this.progress.originFor(this.roundOf(task)) : null;
+    const round = this.progress ? this.roundOf(task) : null;
+    const origin = round && this.allowsProgressRoute(task, round.origin_chat_type) ? this.progress.originFor(round) : null;
     const brief = this.brief(task, inputs);
     const prompt = origin && this.allowsPublicCheckpoint(task, origin) ? `${brief}\n\n${PROGRESS_BRIEF}` : brief;
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
@@ -1512,7 +1528,7 @@ export class TaskManager {
         allowsCheckpoint: (event) => this.allowsPublicCheckpoint(task, event),
       });
     }
-    this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, turn: task.turns + 1, inputs: inputs.length } });
+    this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, round: task.round ?? 1, turn: task.turns + 1, inputs: inputs.length } });
     let result;
     let sending;
     try {
@@ -1573,7 +1589,8 @@ export class TaskManager {
     this.recordActivity('task.turn_completed', {
       summary: `${taskId} ${result.error ? `failed${final ? ' after its report' : ''}: ${result.error}` : 'turn ended'}`,
       status: result.error ? 'failed' : 'completed',
-      metadata: { task: taskId, durationMs: this.now() - slot.startedAt, ...(result.usage ?? {}) },
+      metadata: { ...(result.usage ?? {}), task: taskId, round: task.round ?? 1,
+        runtime: task.runtime, durationMs: this.now() - slot.startedAt },
     });
     // A runtime whose quota or usage limit ran out is out for every task for a
     // while (worker-settings.mjs), whether or not this turn reported first; a
@@ -1688,6 +1705,7 @@ export class TaskManager {
       `origin: ${origin.origin_chat ? `chat=${chatTag(metadataTag(origin.origin_chat), origin.origin_thread)} ` : ''}source=${origin.origin_source}${chatTypeTag(origin.origin_chat_type)} message_id=${metadataTag(origin.origin_message ?? '')} event=${metadataTag(origin.origin_event ?? '')}`,
       // The router's own routing note, such as where the result goes.
       ...(task.note ? [`note: ${oneLine(task.note)}`] : []),
+      ...(this.reportsToOwner(task) ? ['report_to: owner'] : []),
       // The worker did not run as task_create asked: the requester should know.
       ...(report.worker ? [`worker: ran ${oneLine(report.worker)}. Say so when you relay this.`] : []),
       ...(working ? [`The requester kept adding to ${task.id} while its worker wrote this, and the worker is on their latest input now: relay this as the result so far with task_ids=["${task.id}"], and say the rest follows in a later [task report].`] : []),

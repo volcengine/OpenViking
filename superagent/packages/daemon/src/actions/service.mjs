@@ -397,7 +397,8 @@ export class ActionService {
       throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
     }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
-    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
+    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
+      leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null });
     this.routedDecisions(rows);
     // What was asked, and how the worker starts when that is not it: off a
@@ -405,8 +406,11 @@ export class ActionService {
     const asked = [askedRuntime && `runtime ${askedRuntime}`, task.asked_model && `model ${task.asked_model}`,
       task.asked_effort && `effort ${task.asked_effort}`].filter(Boolean);
     const unlike = tasks.workerLine(task);
+    const delivery = tasks.reportsToOwner(task)
+      ? 'Keep its origin chat silent, including reactions. Relay the [task report] privately with notify_owner.'
+      : `${unlike ? `Its worker starts ${unlike}: tell the person. ` : ''}Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`;
     return {
-      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
+      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}. ${delivery}`,
       data: { task_id: task.id, status: task.status },
     };
   }
@@ -1359,8 +1363,8 @@ export class ActionService {
     return { connector, owner };
   }
 
-  // An interim finding while the work on a request goes on:
-  // text, landing in the decision's own conversation (`convKey`: the chat, or
+  // An interim delivery while work on the request goes on or more parts follow:
+  // text or a sticker, landing in the decision's own conversation (`convKey`: the chat, or
   // the thread there; null when where it lands is unknown), where the target's
   // action `spec` allows one (a Lark document comment does not). It is not the
   // final delivery, so it records no decision and leaves the temporary OnIt
@@ -1371,7 +1375,9 @@ export class ActionService {
       throw blocked('unsupported', 'No interim message here: this conversation takes only the result. Do not send this message at all, '
         + `with or without interim; finish the work, then give the result in one final reply. ${NO_ACTION}`);
     }
-    if (input.markdown === undefined) throw blocked('invalid_input', `An interim message is text only: use markdown. ${NO_ACTION}`);
+    if (input.markdown === undefined && input.sticker === undefined) {
+      throw blocked('invalid_input', `Only text and stickers can be interim: send this file, card or choices again without interim. ${NO_ACTION}`);
+    }
     if (connector !== fence.connector_instance || !convKey || convKey !== fence.conv_key) {
       throw blocked('invalid_input', `An interim message goes only where decision_id is: the same chat, and inside its thread when it has one (reply to its message_id=). ${NO_ACTION}`);
     }

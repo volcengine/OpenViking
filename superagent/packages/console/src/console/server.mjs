@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gzip as gzipCallback } from 'node:zlib';
 import { createConsoleApi } from './api.mjs';
+import { historyRoute } from './history-service.mjs';
 import { createRemoteSources } from './remote-sources.mjs';
 
 const gzip = promisify(gzipCallback);
@@ -138,6 +139,9 @@ export async function createConsoleServer({
   env = process.env,
   apiKey = consoleAccess(env).apiKey,
   host = consoleAccess(env).host,
+  // Offline snapshots reuse the web server and API without enabling actions.
+  readOnly = false, archiveWindow = null,
+  qualityAnalysis = readOnly ? null : {},
   fetchImpl = globalThis.fetch,
   gzipImpl = gzip,
   publicDir = env.OV_SUPERAGENT_CONSOLE_PUBLIC_DIR || PUBLIC_DIR,
@@ -153,7 +157,7 @@ export async function createConsoleServer({
   remoteSources = createRemoteSources({ env, file: env.OV_SUPERAGENT_CONSOLE_SOURCES_FILE ||
     path.join(path.dirname(resolveDeploymentManifestPath(env)), 'console-sources.json') }),
 } = {}) {
-  const api = createConsoleApi({ env, fetchImpl, lark: larkReader, writable: Boolean(apiKey), jobs,
+  const api = createConsoleApi({ env, archiveWindow, qualityAnalysis, fetchImpl, lark: larkReader, writable: !readOnly && Boolean(apiKey), jobs,
     ...(setup ? { setup } : {}), ...(service ? { service } : {}),
     ...(channelFlows ? { channelFlows } : {}), ...(instanceCreator ? { instanceCreator } : {}) });
   const frontendDir = path.join(path.resolve(publicDir), path.sep);
@@ -168,8 +172,12 @@ export async function createConsoleServer({
 
   async function respond(request) {
     if (!apiKey && !isLocalRequest(request, server.address().port)) return { status: 403, body: { error: 'forbidden' } };
-    if (!['GET', 'HEAD', 'POST'].includes(request.method)) return { status: 405, body: { error: 'method_not_allowed' } };
     const url = new URL(request.url, 'http://localhost');
+    const analysis = historyRoute.test(url.pathname);
+    const localAnalysis = analysis && qualityAnalysis && LOOPBACK.includes(host === '::1' ? '[::1]' : host);
+    if (request.method !== 'GET' && request.method !== 'HEAD' && ((readOnly && !localAnalysis) || request.method !== 'POST')) {
+      return { status: 405, body: { error: 'method_not_allowed' } };
+    }
     const sourceRoute = url.pathname === '/api/sources' || url.pathname.startsWith('/api/sources/');
     const sourceChange = url.pathname === '/api/sources' || /^\/api\/sources\/[a-z][a-z0-9-]{0,31}\/delete$/.test(url.pathname);
     const post = request.method === 'POST' && (sourceChange || url.pathname.startsWith('/api/setup/') || url.pathname.startsWith('/api/instances/'));
@@ -177,14 +185,25 @@ export async function createConsoleServer({
     if (url.pathname === '/ready') return { status: 200, body: { status: 'ready' } };
     if (url.pathname.startsWith('/api/')) {
       if (apiKey && !hasKey(request)) return { status: 401, headers: { 'www-authenticate': 'Bearer' }, body: { error: 'unauthorized' } };
-      if (sourceRoute) {
+      if (sourceRoute || analysis) {
         const peer = request.socket.remoteAddress;
         const forwarded = Object.keys(request.headers).some((name) => name === 'forwarded' || name.startsWith('x-forwarded-'));
         // A proxy can rewrite Host and omit forwarding headers. A Console
         // configured for shared access must never borrow the local SSH identity.
-        if (apiKey || forwarded || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer)) {
+        if ((sourceRoute && apiKey) || forwarded || !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer)) {
           return { status: 403, body: { error: 'forbidden' } };
         }
+      }
+      // Analysis can send selected data to an external model. It is never
+      // proxied or offered on a shared listener. Only dedicated local actions
+      // are allowed to POST in an explicitly enabled read-only archive.
+      if (analysis) {
+        if (!localAnalysis || !isLocalRequest(request,server.address().port) ||
+            (request.method === 'POST' && !request.headers.origin)) return {status:403,body:{error:'forbidden'}};
+        if (url.search) return {status:400,body:{error:'invalid_query'}};
+        if (request.method !== 'POST') return {status:405,body:{error:'method_not_allowed'}};
+      }
+      if (sourceRoute) {
         if (request.method === 'GET') return remoteSources.handle(url);
         if (request.method !== 'POST' || !sourceChange) return { status: 405, body: { error: 'method_not_allowed' } };
         const body = await readBody(request);
@@ -201,7 +220,7 @@ export async function createConsoleServer({
         for await (const chunk of request) {
           chunks.push(chunk);
           size += chunk.length;
-          if (size > 65536) return { status: 413, body: { error: 'body_too_large' } };
+          if (size > BODY_LIMIT) return { status: 413, body: { error: 'body_too_large' } };
         }
         let body;
         try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return { status: 400, body: { error: 'invalid_json' } }; }
@@ -282,6 +301,9 @@ export async function createConsoleServer({
     server,
     port: boundPort,
     url: `http://127.0.0.1:${boundPort}/`,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: async () => {
+      await new Promise((resolve) => server.close(resolve));
+      await api.close();
+    },
   };
 }

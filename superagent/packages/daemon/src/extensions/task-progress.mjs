@@ -119,23 +119,35 @@ export class TaskProgress {
       elapsed_ms: Math.max(0, this.now() - entry.startedAt), interval_ms: this.intervalMs };
   }
 
-  schedule(entry) {
+  schedule(entry, minTick = 1) {
     if (!entry.active) return;
-    const age = Math.max(0, this.now() - entry.startedAt);
-    const tick = Math.floor(age / this.intervalMs) + 1;
-    entry.timer = this.setTimer(() => {
-      entry.timer = null;
-      this.offer(entry, tick);
-      this.schedule(entry);
-    }, Math.max(1, tick * this.intervalMs - age));
-    entry.timer?.unref?.();
+    const now = this.now();
+    const tick = Math.max(minTick, Math.floor((now - entry.startedAt) / this.intervalMs) + 1);
+    const dueAt = entry.startedAt + tick * this.intervalMs;
+    const arm = (delay) => {
+      entry.timer = this.setTimer(() => {
+        entry.timer = null;
+        if (!entry.active) return;
+        const remaining = dueAt - this.now();
+        if (remaining > 0) {
+          // An early wake re-arms this deadline without changing an active review.
+          arm(remaining);
+          return;
+        }
+        this.offer(entry, tick);
+        this.schedule(entry, tick + 1);
+      }, Math.min(this.intervalMs, Math.max(1, delay)));
+      entry.timer?.unref?.();
+    };
+    arm(dueAt - now);
   }
 
   offer(entry, tick) {
+    if (!entry.active || entry.admittedTick === tick) return;
     this.takeReview(entry.reviewId);
     entry.reminder = null;
     entry.waitingCheckpoint = null;
-    if (!entry.active || entry.inFlight || entry.admittedTick === tick) return;
+    if (entry.inFlight) return;
     const id = REVIEW_PREFIX + randomUUID();
     try {
       const event = entry.currentOrigin();

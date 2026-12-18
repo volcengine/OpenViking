@@ -101,7 +101,7 @@ unless the owner set another on the `/runtime` card). The worker never talks to
 people; it reports, and the router relays the final report where the request was
 made. Final reports and external actions go through the router's normal delivery
 checks, including authority, freshness, placement, approvals and outbox idempotency.
-The daemon can send opt-in periodic group updates as described below.
+The daemon can send opt-in progress updates in Lark groups and direct chats as described below.
 
 ```
 input ─▶ inbox ─▶ router ──task_create / task_route──▶ task (SQLite) ──▶ worker turn
@@ -687,7 +687,8 @@ tick can offer the still-current checkpoint; reviews are never queued or replaye
 By default (`OV_SUPERAGENT_TASK_PROGRESS_DESTINATION=origin`), approved updates reply to the round's original message or
 thread. Set `separate-thread` to post the first approved **group** update as a new root in the same group, then reply in that
 thread on later ticks of the same worker turn. If the first send might have landed but its root cannot be confirmed, further
-updates for that turn are skipped. Direct chats always use the original reply route. The final report's route does not change.
+updates for that turn are skipped. Direct chats always use the original reply route. Approved progress starts with `【任务中途进展】` on its own line.
+The final report's route and format do not change.
 
 With an explicit progress brief or self-check, the worker should promptly submit a materially new, verified `public_progress`
 with `task_report(state="progress")` when it would help the requester decide or act before the final answer, then continue
@@ -697,6 +698,9 @@ safe to share even outside the organization. Only that text can be approved, nev
 Routing notes, memory leads and earlier task context are background for the worker. Following another task does not
 suppress progress; use only shareable findings about the current request. The review does not include the earlier task or
 its artifacts. Workers with cross-scope or unverifiable inputs do not produce eligible candidates.
+Tasks created with `report_to_owner: true` report privately and have no public progress or reminders. Ordinary notes
+do not suppress progress for newly created tasks. Older group tasks with only a routing note and no recorded route
+stay silent for interim progress; their final report still follows the routing note.
 
 The scope check includes earlier rounds because a reopened task can carry their context forward. Reopening the same task
 in another chat or topic, including another topic in the same group, suppresses progress updates even when every new

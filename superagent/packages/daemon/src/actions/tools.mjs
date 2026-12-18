@@ -78,7 +78,7 @@ const DELIVERY_FIELDS = { ...DECISION_FIELDS, decision_id: FENCE, covers: COVERS
 const INTERIM = {
   interim: {
     type: 'boolean', default: false,
-    description: 'true for an intermediate finding while you keep working on the request: not your final delivery, so your temporary OnIt stays and no decision is recorded. markdown only, landing where decision_id is: its chat, or its thread there (reply to its message_id= with reply_in_thread). Leave it out for the result, a question you wait on, or anything after which you stop working.',
+    description: 'true for a text progress update or a sticker before the final part of a requested multi-message reply. Your temporary OnIt stays and no decision is recorded. Use markdown or sticker where the connector supports it, landing where decision_id is: its chat, or its thread there (reply to its message_id= with reply_in_thread). Leave it out for the result, a question you wait on, or anything after which you stop working.',
   },
 };
 const IDEMPOTENCY = {
@@ -232,6 +232,7 @@ export const TOOLS = [
         description: 'event= values of the input lines that make up the request, oldest first; the first is the one the result answers.' },
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'A short title, in the request\'s language.' },
       note: { type: 'string', maxLength: 400, description: 'Optional, at most 30 words: routing facts only (who asked, constraints the person stated). Never a plan.' },
+      report_to_owner: { type: 'boolean', description: 'Set true for work that must stay silent in its origin chat and be reported privately to the owner. It disables public progress for this task; relay its final report with notify_owner.' },
       leads: { type: 'string', maxLength: 3000, description: 'What your memory lookups for this request turned up, for the worker to start from: one line per useful hit (its viking:// URI and what it says), then the queries you ran. Omit it when they found nothing.' },
       follows: { ...TASK_ID, description: 'The task whose result this separate work builds on: the new worker starts from what that task produced. Not for changing that result itself: that is task_route to that task.' },
       decision_instance: DECISION_INSTANCE,

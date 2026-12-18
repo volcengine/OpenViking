@@ -306,7 +306,7 @@ describe('app-server driver: a turn', () => {
       ['toolCalled', { id: 'item-1', title: 'openviking · read_resource', name: 'read_resource', label: 'openviking · read_resource', server: 'openviking', input: { uri: 'viking://user/path' } }],
       ['toolEnded', { id: 'item-1', failed: false, output: [{ type: 'text', text: 'resource body' }] }],
       ['modelWorking', false],
-      ['usage', { inputTokens: 900, cachedInputTokens: 800, outputTokens: 40, reasoningTokens: 10, contextWindow: 200_000 }],
+      ['usage', { inputScope: 'lastCall', inputTokens: 900, cachedInputTokens: 800, outputTokens: 40, reasoningTokens: 10, contextWindow: 200_000 }],
     ]);
   });
 

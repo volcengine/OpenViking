@@ -143,18 +143,20 @@ describe('Pi worker task inputs', () => {
   it('adds a progress check during work but lets the worker settle without another step', async (t) => {
     const text = '[task progress check]\nAssess verified findings for a new public_progress checkpoint.';
     const check = { text, data: { count: 0, progress_check: { tick: 1 } } };
-    const { socketPath, calls } = await actionSocket(t, [check, null, check]);
+    const { socketPath, calls } = await actionSocket(t, [check, check, check, check]);
     const handlers = load({ PERSONAL_AGENT_TASK_INPUTS: '1' });
     const saved = Object.fromEntries(['PERSONAL_AGENT_SOCKET', 'PERSONAL_AGENT_AUTHORITY'].map((key) => [key, process.env[key]]));
     Object.assign(process.env, { PERSONAL_AGENT_SOCKET: socketPath, PERSONAL_AGENT_AUTHORITY: 'worker-token' });
     t.after(() => { for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     } });
-    const result = await handlers.get('turn_end')({});
-    assert.deepEqual(result, { entries: [{ type: 'custom_message', customType: 'task_progress_check', display: true, content: text }], continue: true });
-    assert.equal(await handlers.get('turn_end')({}), undefined);
+    const onTurnEnd = handlers.get('turn_end');
+    const toolStep = { outcome: 'completed', message: { stopReason: 'toolUse' }, toolResults: [{}] };
+    assert.deepEqual(await onTurnEnd(toolStep), { entries: [{ type: 'custom_message', customType: 'task_progress_check', display: true, content: text }] });
+    assert.equal(await onTurnEnd({ ...toolStep, message: { stopReason: 'length' } }), undefined);
+    assert.equal(await onTurnEnd({ ...toolStep, message: { stopReason: 'stop' }, toolResults: [] }), undefined);
     assert.equal(await handlers.get('agent_before_settle')({}), undefined, 'a check alone never prevents settlement');
-    assert.deepEqual(calls.map((call) => [call.tool, call.authority]), Array(3).fill(['task_check', 'worker-token']));
+    assert.deepEqual(calls.map((call) => [call.tool, call.authority]), Array(4).fill(['task_check', 'worker-token']));
   });
 
   it('is off for the router and when the daemon cannot be reached', async () => {

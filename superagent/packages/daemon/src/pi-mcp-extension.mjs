@@ -71,11 +71,10 @@ export default function personalAgentMcp(pi) {
       let result;
       try { result = await callTool(actionEndpoint('mcp'), 'task_check', {}); } catch { return undefined; }
       if (!result?.data?.count) {
-        // Like PostToolUse for other workers: add a check during work, never
-        // prevent settlement just to produce a progress report.
+        // A tool step can carry the check into its next model step, but a
+        // progress check must never request another step by itself.
         return allowProgress && result?.data?.progress_check ? {
           entries: [{ type: 'custom_message', customType: 'task_progress_check', display: true, content: result.text }],
-          continue: true,
         } : undefined;
       }
       return {
@@ -84,7 +83,7 @@ export default function personalAgentMcp(pi) {
         continue: true,
       };
     };
-    pi.on('turn_end', () => pull(true));
+    pi.on('turn_end', (event) => pull(event?.outcome === 'completed' && event.message?.stopReason !== 'length' && Boolean(event.toolResults?.length)));
     pi.on('agent_before_settle', () => pull());
     // Every worker's system prompt names the same working directory. A task
     // that follows another starts from a copy of that task's session, in its

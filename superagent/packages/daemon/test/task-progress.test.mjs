@@ -22,9 +22,11 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 function clock() {
   let current = 1_790_000_000_000;
+  let wallOffset = 0;
   const timers = new Set();
   return {
-    now: () => current,
+    now: () => current + wallOffset,
+    setWallOffset: (offset) => { wallOffset = offset; },
     setTimer: (call, delay) => {
       const timer = { call, at: current + delay };
       timers.add(timer);
@@ -131,6 +133,60 @@ test('dispatch context permits approved progress in the original thread and pres
     decision_id: s.accepted.eventId, markdown: 'Final answer', task_ids: [id] });
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
   assert.equal(body(s.connectors.calls[1]), 'Final answer');
+});
+
+for (const separateThread of [false, true]) {
+  test(`owner-only group tasks do not get reminders or progress reviews (${separateThread ? 'separate thread' : 'origin'})`, async (t) => {
+    const s = setup(t, { separateThread, eventFields: { external: true } });
+    const created = await s.call('task_create', { trigger_ids: [s.accepted.eventId], title: 'Review privately',
+      report_to_owner: true, note: 'Check only the public fixture' });
+    const id = created.data.task_id;
+    const task = s.tasks.get(id);
+    assert.equal(task.report_to_owner, 1);
+    assert.match(created.text, /Keep its origin chat silent/);
+    assert.doesNotMatch(created.text, /Acknowledge/);
+    assert.doesNotMatch(s.turns[0].prompt, /public_progress/);
+    assert.equal(s.tasks.allowsPublicCheckpoint(task, s.accepted), false);
+
+    await s.time.advance(300_000);
+    assert.equal((await s.call('task_check', {}, s.turns[0].authority)).data.progress_check, undefined);
+    await s.report({ state: 'progress', public_progress: 'Verified a public fixture' });
+    await s.time.advance(300_000);
+    assert.equal(s.reviews.length, 0);
+    assert.equal(s.connectors.calls.length, 0);
+
+    await s.report({ state: 'done', draft: 'Final answer' });
+    s.turns[0].finish({ text: '' });
+    await settle();
+    const report = s.store.db.prepare(`SELECT p.item_json FROM task_report_deliveries d
+      JOIN inbox_pending p ON p.id = d.inbox_id`).get();
+    assert.match(JSON.parse(report.item_json).text, /^report_to: owner$/m);
+    assert.match(JSON.parse(report.item_json).text, /Final answer/);
+  });
+}
+
+test('a legacy owner-only note cannot be made public by the default route', async (t) => {
+  const s = setup(t);
+  const id = await s.start({ note: 'for the owner: report to them privately', report_to_owner: false });
+  assert.equal(s.tasks.allowsPublicCheckpoint(s.tasks.get(id), s.accepted), false);
+  await s.report({ state: 'progress', public_progress: 'Verified a public fixture' });
+  await s.time.advance(300_000);
+  assert.equal(s.reviews.length, 0);
+  assert.equal(s.connectors.calls.length, 0);
+});
+
+test('an older group task with an unclassified routing note stays silent', async (t) => {
+  const s = setup(t, { slots: 0 });
+  const id = await s.start({ note: 'Output goes only to the owner, via DM' });
+  assert.equal(s.turns.length, 0);
+  s.store.db.prepare('UPDATE tasks SET report_to_owner = NULL WHERE id = ?').run(id);
+  s.tasks.slots = 1;
+  s.tasks.pump();
+  assert.doesNotMatch(s.turns[0].prompt, /public_progress/);
+  await s.report({ state: 'progress', public_progress: 'Verified a public fixture' });
+  await s.time.advance(300_000);
+  assert.equal(s.reviews.length, 0);
+  assert.equal(s.connectors.calls.length, 0);
 });
 
 test('the router can skip minor progress and approve a newer checkpoint exactly once', async (t) => {
@@ -337,6 +393,55 @@ for (const ending of ['done', 'needs_user', 'stopped', 'shutdown']) {
     assert.equal(s.connectors.calls.length, 0);
   });
 }
+
+test('an early progress timer waits until the scheduled tick before offering a review', async (t) => {
+  const s = setup(t, { autoApprove: false });
+  await s.start();
+  await s.report({ state: 'progress', public_progress: 'A verified checkpoint' });
+  s.time.setWallOffset(-1);
+  await s.time.advance(300_000);
+  assert.equal(s.reviews.length, 0);
+  await s.time.advance(1);
+  assert.equal(s.reviews.length, 1);
+  await s.time.advance(2_000);
+  assert.equal((await s.approve()).data.sent, true);
+  assert.equal(s.connectors.calls.length, 1);
+});
+
+test('a wall clock rollback during a review offer does not schedule the same tick again', async (t) => {
+  const s = setup(t, { autoApprove: false, admit: () => { s.time.setWallOffset(-1); return true; } });
+  await s.start();
+  await s.report({ state: 'progress', public_progress: 'A verified checkpoint' });
+  await s.time.advance(300_000);
+  assert.equal(s.reviews.length, 1);
+  await s.time.advance(1);
+  await s.time.advance(2_000);
+  assert.equal((await s.approve()).data.sent, true);
+  assert.equal(s.connectors.calls.length, 1);
+});
+
+test('an early next tick does not revoke an unexpired review', async (t) => {
+  const s = setup(t, { autoApprove: false });
+  await s.start();
+  await s.report({ state: 'progress', public_progress: 'A verified checkpoint' });
+  await s.time.advance(300_000);
+  assert.equal(s.reviews.length, 1);
+  s.time.setWallOffset(-1);
+  await s.time.advance(300_000);
+  assert.equal((await s.approve()).data.sent, true);
+  assert.equal(s.connectors.calls.length, 1);
+});
+
+test('a duplicate admitted tick cannot revoke its own unexpired review', async (t) => {
+  const s = setup(t, { autoApprove: false });
+  const id = await s.start();
+  await s.report({ state: 'progress', public_progress: 'A verified checkpoint' });
+  await s.time.advance(300_000);
+  const progress = s.tasks.progress;
+  progress.offer(progress.turns.get(id), 1);
+  assert.equal(s.reviews.length, 1);
+  assert.equal((await s.approve()).data.sent, true);
+});
 
 test('a busy router can consider the latest checkpoint at the next tick', async (t) => {
   let busy = true;
