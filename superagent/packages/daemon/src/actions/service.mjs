@@ -122,15 +122,15 @@ function profileProblem(profile, worker) {
   }
   if (worker.problem === 'model') {
     return { what: 'model', reason: `${runtime} here does not list its model ${profile.model}`,
-      notice: `本机 ${runtime} 的模型列表里没有「${profile.model}」`, recovery: `把它的模型改成列表里有的；${runtime} 列出这个模型后也会自动恢复。` };
+      notice: `本机 ${runtime} 的模型列表里没有「${profile.model}」`, recovery: `在实例设置里把它的模型改成列表里有的即可恢复；${runtime} 列出这个模型后也会自动恢复。` };
   }
   if (worker.problem === 'effort') {
     const on = worker.entry ? `${worker.entry.id} on ${runtime}` : runtime;
     return { what: 'effort', reason: `${on} has no effort ${worker.effort}`,
-      notice: `${runtime} ${worker.entry ? `的「${worker.entry.id}」` : ''}不支持档位「${worker.effort}」`, recovery: '把它的档位改成支持的；支持后也会自动恢复。' };
+      notice: `${runtime} ${worker.entry ? `的「${worker.entry.id}」` : ''}不支持档位「${worker.effort}」`, recovery: '在实例设置里把它的档位改成支持的即可恢复；模型支持这个档位后也会自动恢复。' };
   }
   const why = worker.problem === 'model_id' ? worker.modelProblem : `workers do not run on ${runtime}`;
-  return { what: 'model', reason: why, notice: `它的设置在本机用不了（${why}）`, recovery: '改好它的设置后即可恢复。' };
+  return { what: 'model', reason: why, notice: `它的设置在本机用不了（${why}）`, recovery: '在实例设置里改好它的设置即可恢复。' };
 }
 
 // What task_create says of a runtime, model or effort asked for a task's
@@ -374,7 +374,7 @@ export class ActionService {
     this.profileOutages += 1;
     this.logger.warn('worker_profile_unavailable', { profile: id, reason: problem.reason });
     this.tellOwner('worker-profile', [id, String(this.clock()), String(this.profileOutages)],
-      `Worker Profile「${id}」暂时用不了：${problem.notice}。这期间本该用它的任务改用默认 worker；${problem.recovery}`);
+      `Worker Profile「${id}」暂时用不了：${problem.notice}。这期间本该用它的任务改用默认 worker。${problem.recovery}`);
   }
 
   // agents[].taskWorkerChoice: whether task_create may choose a task's own

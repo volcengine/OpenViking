@@ -3182,7 +3182,7 @@ describe('workers scheduler', () => {
     assert.deepEqual(turns.map(({ task }) => [task.id, task.worker_profile, task.runtime]), [['t1', null, 'pi'], ['t2', null, 'pi']]);
     const notices = await ownerNotices(connectors);
     assert.deepEqual(notices, [
-      'Worker Profile「offline」暂时用不了：本机的 traex 现在启动不了。这期间本该用它的任务改用默认 worker；traex 能启动后会自动恢复。',
+      'Worker Profile「offline」暂时用不了：本机的 traex 现在启动不了。这期间本该用它的任务改用默认 worker。traex 能启动后会自动恢复。',
     ], 'once per outage, not once per task');
     // A profile nobody configured is still refused.
     store.ingest(chatEvent({ messageId: 'om_profileOffline03', chatType: 'p2p', senderId: OWNER.id }));
@@ -3214,6 +3214,7 @@ describe('workers scheduler', () => {
     assert.equal(notices.length, 2);
     assert.ok(notices.some((text) => text.includes('「absent」暂时用不了：本机 codex 的模型列表里没有「gone」。')), notices.join('\n'));
     assert.ok(notices.some((text) => text.includes('「heavy」暂时用不了：codex 的「here」不支持档位「high」。')), notices.join('\n'));
+    assert.ok(notices.some((text) => text.endsWith('这期间本该用它的任务改用默认 worker。在实例设置里把它的模型改成列表里有的即可恢复；codex 列出这个模型后也会自动恢复。')), notices.join('\n'));
   });
 
   it('checks the profiles at startup and while it runs: one notice per outage, back on offer once it can run', async (t) => {
@@ -3236,7 +3237,7 @@ describe('workers scheduler', () => {
     await service.checkWorkerProfiles();
     assert.deepEqual(offered(), ['dev', 'deep']);
     assert.deepEqual(await told('sql'), [
-      'Worker Profile「sql」暂时用不了：读不到它引用的文件（missing skill sql-review）。这期间本该用它的任务改用默认 worker；补上文件后重启实例即可恢复。',
+      'Worker Profile「sql」暂时用不了：读不到它引用的文件（missing skill sql-review）。这期间本该用它的任务改用默认 worker。补上文件后重启实例即可恢复。',
     ]);
     assert.equal((await told('fast')).length, 1);
     efforts = ['low'];
