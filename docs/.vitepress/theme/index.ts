@@ -7,7 +7,6 @@ import AgentPrompt from './components/AgentPrompt.vue'
 import DesktopDownloads from './components/DesktopDownloads.vue'
 import ArchitectureDiagram from './components/ArchitectureDiagram.vue'
 import CompileOverviewDiagram from './components/CompileOverviewDiagram.vue'
-import ConfigSchemaExplorer from './components/ConfigSchemaExplorer.vue'
 import ContextLayersDiagram from './components/ContextLayersDiagram.vue'
 import IngestionPipelineDiagram from './components/IngestionPipelineDiagram.vue'
 import MemoryExtractionDiagram from './components/MemoryExtractionDiagram.vue'
@@ -284,7 +283,6 @@ export default {
     app.component('DesktopDownloads', DesktopDownloads)
     app.component('ArchitectureDiagram', ArchitectureDiagram)
     app.component('CompileOverviewDiagram', CompileOverviewDiagram)
-    app.component('ConfigSchemaExplorer', ConfigSchemaExplorer)
     app.component('ContextLayersDiagram', ContextLayersDiagram)
     app.component('IngestionPipelineDiagram', IngestionPipelineDiagram)
     app.component('MemoryExtractionDiagram', MemoryExtractionDiagram)

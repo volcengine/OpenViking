@@ -1,5 +1,5 @@
 ---
-description: OpenViking 服务端配置（ov.conf）的最小示例、高频模块配置与全量 Schema 交互检索参考。
+description: OpenViking 服务端配置（ov.conf）的最小示例与各模块 JSON 配置参考。
 ---
 
 # 服务端配置（`ov.conf`）
@@ -14,7 +14,7 @@ openviking-server --config /path/to/ov.conf
 
 - **环境变量**：`${NAME}` 在加载时替换为进程环境变量值，缺失时中止启动并仅提示变量名与键路径；`$NAME` 与 `${NAME:-default}` 原样保留。
 - **修改生效**：`ov.conf` 仅在启动时读取；单 worker 服务支持在 Studio「服务端配置」点击**保存并重启**（含 `${NAME}`/`%VAR%` 时切文件模式编辑），多 worker 需通过部署平台重启。未知字段打印 `WARNING` 并忽略，**`gateway` 段除外**（校验失败）。
-- **查阅方式**：上半部分提供最小示例与高频模块配置；下半部分提供与 Pydantic 模型自动同步的[全量字段参考](#全量字段参考)（支持搜索与筛选）。
+- **完整 JSON Schema**：[`ov.conf.schema.json`](/schemas/ov.conf.schema.json)（由 Pydantic 自动导出并受 CI 校验，可在编辑器 `json.schemas` 中关联获取全部字段补全）。
 
 ## 最小示例
 
@@ -45,9 +45,7 @@ openviking-server --config /path/to/ov.conf
 }
 ```
 
-## 高频模块配置
-
-### 模型配置（`embedding` / `vlm` / `query_planner` / `rerank`）
+## 模型配置（`embedding` / `vlm` / `query_planner` / `rerank`）
 
 四个模型段各自独立校验，未配置 `query_planner` 时回退 `vlm`，配置有效凭据即自动启用 `rerank`：
 
@@ -92,7 +90,7 @@ openviking-server --config /path/to/ov.conf
 }
 ```
 
-- **混合检索与音视频**：开启稠密 + 稀疏混合检索时，将 `embedding.dense` 换为 `embedding.hybrid` 并设 `storage.vectordb.sparse_weight > 0`；开启方舟音视频理解设 `vlm.media.enabled: true`（详见下方[全量字段参考](#全量字段参考)）。
+- **混合检索与音视频**：开启稠密 + 稀疏混合检索时，将 `embedding.dense` 换为 `embedding.hybrid` 并设 `storage.vectordb.sparse_weight > 0`；开启方舟音视频理解设 `vlm.media.enabled: true`（`video_fps` 默认 `1.0`）。
 - **主备凭据故障转移**：`embedding.{dense,sparse,hybrid}`、`vlm` 与 `query_planner` 均支持有序 `credentials` 数组（索引 `0` 最高优先；`rerank` 不支持）：
 
 ```json
@@ -126,22 +124,14 @@ openviking-server --config /path/to/ov.conf
 
 </details>
 
-### 存储、向量库与缓存（`storage` / `cache`）
+## 存储与缓存（`storage` / `cache`）
 
-为避免与运维文档重复，各后端的完整搭建与调优请直达对应专题页：
-
-| 能力 | 推荐配置 | 专题与说明 |
-|---|---|---|
-| **对象存储（AGFS S3）** | 火山引擎 TOS（`use_path_style: false`、`directory_marker_mode: "nonempty"`） | 多进程设 `cache_enabled: false`；MinIO / AWS S3 保持 `use_path_style: true`；本地挂载 NAS 用 `backend: "local_to_nas"` |
-| **向量数据库** | 火山引擎 VikingDB（`backend: "volcengine"`） | BytePlus Host、`pgvector`、NVIDIA `cuVS` 示例见[向量后端](../../operate/storage/vector-backends.md)；远端集合须预建 ACL 标量字段 |
-| **缓存、多写、锁与队列** | 共享 Redis `cache` / PostgreSQL PathLock & QueueFS | V2 主备多写、CacheFS、PostgreSQL QueueFS 建表与权限见[存储、缓存与队列](../../operate/storage/storage-and-cache.md)（SQLite 锁/队列禁放 NFS） |
-| **元数据统一存储** | `storage.meta_store`（`sqlite` 或 `http`） | 一次托管 Account / Task / Watch / Compile；独立拆分关系型存储建表 SQL 见 `openviking/service/sql/` |
-
-**火山引擎 TOS 对象存储示例（`storage.agfs.backend: "s3"`）：**
+默认本地文件与本地向量库（`backend: "local"`）。生产云上推荐使用 **火山引擎 TOS** + **火山引擎 VikingDB**：
 
 ```json
 {
   "storage": {
+    "workspace": "./data",
     "agfs": {
       "backend": "s3",
       "s3": {
@@ -154,41 +144,135 @@ openviking-server --config /path/to/ov.conf
         "directory_marker_mode": "nonempty",
         "cache_enabled": false
       }
+    },
+    "vectordb": {
+      "backend": "volcengine",
+      "name": "openviking_context",
+      "index_name": "context_index",
+      "project": "default",
+      "distance_metric": "cosine",
+      "sparse_weight": 0.3,
+      "volcengine": {
+        "region": "cn-beijing",
+        "ak": "${VOLCENGINE_AK}",
+        "sk": "${VOLCENGINE_SK}"
+      }
     }
   }
 }
 ```
 
-### HTTP 服务、角色与默认策略（`server`）
+- **对象存储 / NAS**：MinIO、AWS S3 等保持 `use_path_style: true`、`directory_marker_mode: "empty"`；本地挂载 NAS 用 `agfs.backend: "local_to_nas"`。
+- **其他向量后端**：BytePlus VikingDB、`pgvector`、NVIDIA `cuVS` 示例见[向量后端](../../operate/storage/vector-backends.md)；远端集合须预建 ACL 标量字段。
+- **缓存、多写、锁与队列**：共享 Redis `cache`、V2 主备多写、PostgreSQL PathLock 与 QueueFS 详见[存储、缓存与队列](../../operate/storage/storage-and-cache.md)（SQLite 锁/队列禁放 NFS）。
+- **元数据与任务存储**：可用 `storage.meta_store`（`sqlite` 或 `http`）统一托管 Account / Task / Watch / Compile，或分别配置 `task_store`、`compile_store`、`watch_store`（支持 `file`/`sqlite`/`mysql`/`postgres`，建表 SQL 见 `openviking/service/sql/`）。
 
-> `server` 段由 `ServerConfig` 校验（独立于下方的 `ov.conf.schema.json`），核心字段与子配置集中如下。
+## HTTP 服务、角色与默认策略（`server`）
 
-| 字段 | 默认值 | 作用 |
-|---|---|---|
-| `server.host` / `port` / `workers` | `"127.0.0.1"` / `1933` / `1` | 监听地址、端口与 Uvicorn worker 数（各 worker 加载相同 `roles`） |
-| `server.roles` | `["api", "queue_worker", "scheduler"]` | 可通过 `--roles` 拆分进程；OAuth 与内嵌网关须**三角色同进程** |
-| `server.auth_mode` / `root_api_key` | 自动推断 / `null` | `"dev"`、`"api_key"`、`"trusted"`、`"oidc"`、`"ldap"`（见[身份认证](../../operate/security/authentication.md)） |
-| `server.public_base_url` / `upload_signed_ttl_seconds` | `null` / `600` | MCP 上传/下载对外基准 URL（`OPENVIKING_PUBLIC_BASE_URL` 优先）与签名有效期 |
-| `server.temp_upload.default_mode` | `"local"` | 多副本须设 `"shared"`（单次上限 `512 MiB`、保留 `12 h`） |
-| `server.executor_threads` / `timeout_keep_alive` | `64` / `5` | 线程池上限与空闲 keep-alive（应高于上游 LB 超时） |
-| `server.with_bot` / `bot_api_url` | `false` / `"http://localhost:18790"` | 托管 VikingBot 代理及地址 |
-| `server.enable_task_history_cleanup` / `gc_freeze_on_startup` | `true` / `true` | 每 5 分钟清理过期任务历史（只读副本设 `false`）；启动后执行 `gc.freeze()` |
-| `server.account_store` | `{"provider": "file"}` | 账号库支持 `file`（只读副本 `read_only: true`）、`postgres`、`mysql`、`redis_mysql`、`sqlite`（SQL 见 `openviking/server/account_stores/sql/`） |
-| `server.user_config_defaults` | 内置默认 | 部署级用户默认项：`add_targets.{resource_uri, skill_uri}`、`memory_policy`、`privacy.{mode, restore}`、`auto_commit_policy`（`pending_token_threshold: 150000`、`message_count_threshold: 100`、`idle_timeout_seconds: 86400`、`keep_recent_count: 0`、`min_commit_interval_seconds: 0`） |
-| `server.tool_output_externalization` | `enabled: true` | 超长工具输出外置到 `tool-results/`：`threshold_chars: 20000`、`preview_chars: 2000`、`assistant_turn_inline_budget_chars: 100000`、`assistant_turn_preview_budget_chars: 10000`、`min_preview_chars: 1000`、`failure_mode: "preserve_raw"` |
-| `server.observability.usage_audit` | `backend: "sqlite"` | 切 `"postgres"` 须先执行 `openviking/observability/usage_audit/sql/001_usage_audit_postgres.sql`（升级执行 `002_*`） |
-| `server.usage_reporter` | `enabled: false` | 记忆使用事件上报：内置 `file_log`（`path`、`resource_id_env`、`rotation_interval_hours: 1`、`backup_count: 168`）或 `custom`（`class_path`），下游按 `(tenant_id, object_id)` 去重 |
+```json
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 1933,
+    "workers": 1,
+    "roles": ["api", "queue_worker", "scheduler"],
+    "auth_mode": "api_key",
+    "root_api_key": "${OV_ROOT_API_KEY}",
+    "public_base_url": "https://ov.your-domain.com",
+    "cors_origins": ["*"],
+    "temp_upload": { "default_mode": "local" },
+    "account_store": { "provider": "file" },
+    "user_config_defaults": {
+      "privacy": { "mode": "off", "restore": true },
+      "auto_commit_policy": {
+        "pending_token_threshold": 150000,
+        "message_count_threshold": 100,
+        "idle_timeout_seconds": 86400,
+        "keep_recent_count": 0
+      }
+    },
+    "tool_output_externalization": {
+      "enabled": true,
+      "threshold_chars": 20000,
+      "preview_chars": 2000,
+      "failure_mode": "preserve_raw"
+    }
+  }
+}
+```
 
-**角色职责（`server.roles`）**：`api` 承载 HTTP / MCP / Studio / `--with-bot`；`queue_worker` 消费 QueueFS 与到期回调；`scheduler` 执行 Watch / Compile / Session idle / 归档清理扫描与到期发布。所有节点均注册 `/health`、`/ready` 及鉴权的 `/api/v1/system/{status,wait,consistency}`；停机时先停生产者、排空消费者与写入再关依赖。
+- **鉴权与角色**：`auth_mode` 支持 `"dev"`、`"api_key"`、`"trusted"`、`"oidc"`、`"ldap"`（见[身份认证](../../operate/security/authentication.md)）；`roles` 可通过 `--roles` 拆分为 `api`（HTTP/MCP/Studio/`--with-bot`）、`queue_worker`（队列消费）、`scheduler`（定时扫描），OAuth 与内嵌网关须**三角色同进程**。
+- **账号与审计存储**：`account_store` 另支持 `postgres`、`mysql`、`redis_mysql`、`sqlite`（SQL 见 `openviking/server/account_stores/sql/`；只读副本设 `params.read_only: true`）；`observability.usage_audit` 默认 `sqlite`，切 `postgres` 需预执行 `openviking/observability/usage_audit/sql/001_usage_audit_postgres.sql`；`usage_reporter` 支持 `file_log` 或 `custom`（按 `(tenant_id, object_id)` 去重）。
+- **多副本与调优**：多副本须设 `temp_upload.default_mode: "shared"`；只读副本设 `enable_task_history_cleanup: false`；`timeout_keep_alive`（默认 `5` 秒）应高于上游 LB 空闲超时。
 
-### 检索、解析器、加密与日志要点
+## 检索、记忆与解析器（`retrieval` / `grep` / `memory` / `parsers`）
 
-- **检索与全文 Grep**：`retrieval.enable_intent` 控制带 `session_id` 的意图规划；`grep.engine` 默认 `"auto"`（达 `10000` 条切远端全文筛选，失败回退文件系统）；VikingDB 全文 Grep 将索引 `content` 截断至 **1 MB**（源文件完整保留）。
-- **解析器与网络防护**：自建 GitHub Enterprise / GitLab 须加入 `parsers.code.{github_domains, gitlab_domains, azure_devops_domains, code_hosting_domains}`（亦支持顶层 `code`）。无 GitHub 外网时可设置环境变量 `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` 指向内置代理清单或自建镜像；`bot.compile` 并发受 `vlm.max_concurrent` 约束。
-- **静态加密**：生产推荐 `encryption.provider: "volcengine_kms"`，Local / HashiCorp Vault 配置与存量迁移见[加密与公网代理](../../operate/security/encryption-and-proxy.md)。
-- **日志格式**：`log` 统一控制 Python / Rust / C++ 输出（原生改动须重启），`output: "file"` 写入 `{storage.workspace}/log/openviking.log`，公共 `format` 精确值为 `%(asctime)s %(levelname)s %(name)s pid=%(process)d request_id=%(request_id)s trace_id=%(trace_id)s message=%(message)s`。
+```json
+{
+  "retrieval": {
+    "enable_intent": true,
+    "apply_rerank_to_context": false
+  },
+  "grep": { "engine": "auto", "switch_to_remote_threshold": 10000 },
+  "glob": { "engine": "fs", "switch_to_remote_threshold": 100 },
+  "memory": {
+    "extraction_enabled": true,
+    "eager_prefetch": true,
+    "session_skill_extraction_enabled": false,
+    "session_auto_commit": { "enabled": false, "idle_backend": "local" }
+  },
+  "queue_workers": {
+    "add_resource": { "max_concurrent": 4 },
+    "external_parse": { "max_concurrent": 4 },
+    "reindex": { "max_concurrent": 4 },
+    "session_commit": { "max_concurrent": 4 },
+    "external_task": { "max_concurrent": 10 }
+  },
+  "parsers": {
+    "pdf": { "strategy": "auto", "mineru_endpoint": null, "mineru_token": null },
+    "code": { "github_domains": ["github.com", "github.example.com"] },
+    "directory": { "preserve_structure": true, "max_depth": 10, "max_concurrent": 4 },
+    "feishu": { "app_id": "${FEISHU_APP_ID}", "app_secret": "${FEISHU_APP_SECRET}", "domain": "https://open.feishu.cn" },
+    "anydoc": { "enabled": true }
+  }
+}
+```
 
-### 运行时动态配置作用域
+- **全文 Grep**：`grep.engine: "auto"` 在范围内记录数达阈值时切远端全文筛选（失败回退文件系统）；VikingDB 全文 Grep 将索引 `content` 截断至 **1 MB**（源文件完整保留）。
+- **分布式自动提交**：`memory.session_auto_commit.idle_backend: "redis"` 须配顶层 `expiry`（引用 `default_ttl_seconds: 0` 的 Redis `cache` 实例）。
+- **代码托管与离线语法包**：自建 GitLab / Azure DevOps 加入 `parsers.code.{gitlab_domains, azure_devops_domains, code_hosting_domains}`；无 GitHub 外网时设置 `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` 指向内置代理清单或自建镜像。
+- **外部扩展服务**：支持外部 `parser_api`（Understanding 解析）、`compile_api`（远程 Compile Runtime）、`bot.compile`（并发受 `vlm.max_concurrent` 约束）及 `rules`（Compiled Rule，见[规则（Beta）](../../features/rules.md)）。
+
+## 加密与日志（`encryption` / `log`）
+
+```json
+{
+  "encryption": {
+    "enabled": true,
+    "provider": "volcengine_kms",
+    "volcengine_kms": {
+      "key_id": "d926aa0d-xxxx-xxxx-xxxx-xxxxxxxxxxxx",
+      "region": "cn-beijing",
+      "access_key": "${VOLCENGINE_AK}",
+      "secret_key": "${VOLCENGINE_SK}",
+      "key_file": "~/.openviking/openviking-volcengine-root-key.enc"
+    },
+    "api_key_hashing": { "enabled": true }
+  },
+  "log": {
+    "level": "INFO",
+    "output": "file",
+    "rotation": true,
+    "rotation_days": 3,
+    "rotation_interval": "midnight"
+  }
+}
+```
+
+- **加密提供方**：生产推荐 `volcengine_kms`；Local / HashiCorp Vault 配置及存量明文迁移见[加密与公网代理](../../operate/security/encryption-and-proxy.md)。
+- **日志格式**：`log` 统一控制 Python / Rust / C++ 输出（原生改动须重启），`output: "file"` 写入 `{storage.workspace}/log/openviking.log`，固定格式为 `%(asctime)s %(levelname)s %(name)s pid=%(process)d request_id=%(request_id)s trace_id=%(trace_id)s message=%(message)s`。
+
+## 运行时动态配置作用域
 
 通过管理接口（`PATCH /api/v1/admin/configuration` 或账号级接口，三态语义：省略 = 不变，具体值 = 写入，`null` = 清除覆盖）仅可动态修改以下配置项，永不改写 `ov.conf`（详见[管理员 API](../api/admin.md)）：
 
@@ -202,12 +286,6 @@ openviking-server --config /path/to/ov.conf
 | 账号 | `embedding` | 混合 | 仅 ROOT；凭据/重试/并发/熔断动态更新，模型与向量空间仅创建账号时指定 |
 | 账号 | `vectordb` | 仅创建时 | 仅 ROOT 创建账号时设置；仅支持远端 `volcengine`、`vikingdb`、`http` 且须预建集合 |
 
-## 全量字段参考
-
-下表直接由 CI 校验的 [`ov.conf.schema.json`](/schemas/ov.conf.schema.json) 自动渲染，涵盖全部 `OpenVikingConfig` 字段、类型、默认值与说明（零手工遗漏）。按模块切换或输入关键词即时过滤，点击字段路径可复制：
-
-<ConfigSchemaExplorer />
-
 ## 常见配置排障
 
 | 现象 | 排查项 |
@@ -220,6 +298,6 @@ openviking-server --config /path/to/ov.conf
 
 ## 相关文档
 
-- [客户端配置（`ovcli.conf`）](./client.md) · [网关配置](./gateway.md)
+- [客户端配置（`ovcli.conf`）](./client.md) · [网关配置](./gateway.md) · [完整 JSON Schema](/schemas/ov.conf.schema.json)
 - [`openviking-server` CLI 参考](../cli/openviking-server.md) · [云服务接入](../../operate/deployment/cloud-providers.md)
 - [向量后端](../../operate/storage/vector-backends.md) · [存储与缓存](../../operate/storage/storage-and-cache.md) · [加密与公网代理](../../operate/security/encryption-and-proxy.md)
