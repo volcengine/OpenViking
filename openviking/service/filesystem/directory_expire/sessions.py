@@ -14,8 +14,6 @@ from openviking.service.filesystem.directory_expire.scopes import ScopeStats
 from openviking.service.task.domain import ACTIVE_TASK_STATUSES
 from openviking.service.task.tracker import get_task_tracker
 from openviking.session.archive_store import is_storage_not_found
-from openviking.storage.errors import LockAcquisitionError
-from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import LS_ALL_NODES
 from openviking.utils.time_utils import parse_iso_datetime
 from openviking_cli.utils import get_logger
@@ -28,7 +26,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-PAGE_SIZE = 256
 _META_FILENAME = ".meta.json"
 _MESSAGES_FILENAME = "messages.jsonl"
 _META_ACTIVITY_FIELDS = (
@@ -71,17 +68,11 @@ class SessionCleanup:
         sessions: "SessionService",
         *,
         tracker: Any = None,
-        page_size: int = PAGE_SIZE,
     ) -> None:
-        if page_size <= 0:
-            raise ValueError("page_size must be positive")
         self._fs = fs
         self._viking_fs = viking_fs
         self._sessions = sessions
         self._tracker = tracker
-        # Sessions are listed in one pass. page_size now bounds how many
-        # session tree locks and active-task snapshots are processed together.
-        self._batch_size = page_size
 
     def _get_tracker(self) -> Any:
         return self._tracker if self._tracker is not None else get_task_tracker()
@@ -108,85 +99,48 @@ class SessionCleanup:
                 continue
             candidates.append((session_id, session_uri, entry_mod_time))
 
-        for start in range(0, len(candidates), self._batch_size):
-            await self._clean_batch(
-                candidates[start : start + self._batch_size],
-                ctx,
-                cutoff_ms,
-                stats,
-            )
+        if not candidates:
+            return
 
-    async def _clean_batch(
-        self,
-        candidates: list[tuple[str, str, Any]],
-        ctx: "RequestContext",
-        cutoff_ms: int,
-        stats: ScopeStats,
-    ) -> None:
-        agfs = self._viking_fs._async_agfs
-        locked: list[tuple[str, str, Any, PathLockGuard]] = []
         try:
-            for session_id, session_uri, entry_mod_time in candidates:
-                path = self._viking_fs._uri_to_path(session_uri, ctx=ctx)
-                guard = PathLockGuard(agfs)
-                try:
-                    await guard.acquire(lambda path=path: agfs.pathlock_acquire_tree(path))
-                except LockAcquisitionError:
-                    await guard.close()
+            active_session_ids = await self._active_session_commit_ids(ctx)
+        except Exception as exc:
+            for _, session_uri, _ in candidates:
+                self._record_error(stats, session_uri, exc)
+            return
+
+        for session_id, session_uri, entry_mod_time in candidates:
+            try:
+                if active_session_ids is not None:
+                    if session_id in active_session_ids:
+                        stats.skipped += 1
+                        continue
+                elif await self._get_tracker().has_running(
+                    "session_commit",
+                    session_id,
+                    account_id=ctx.account_id,
+                    user_id=ctx.user.user_id,
+                ):
                     stats.skipped += 1
                     continue
-                except BaseException:
-                    await guard.close()
-                    raise
-                locked.append((session_id, session_uri, entry_mod_time, guard))
 
-            if not locked:
-                return
+                # Best-effort recheck immediately before deletion. This
+                # cleanup deliberately holds no session tree lock.
+                activity = await self._last_activity_ms(session_uri, entry_mod_time, ctx)
+                if activity is None or activity > cutoff_ms:
+                    stats.skipped += 1
+                    continue
 
-            try:
-                active_session_ids = await self._active_session_commit_ids(ctx)
-            except Exception as exc:
-                for _, session_uri, _, _ in locked:
-                    self._record_error(stats, session_uri, exc)
-                return
-
-            for session_id, session_uri, entry_mod_time, guard in locked:
                 try:
-                    if active_session_ids is not None:
-                        if session_id in active_session_ids:
-                            stats.skipped += 1
-                            continue
-                    elif await self._get_tracker().has_running(
-                        "session_commit",
-                        session_id,
-                        account_id=ctx.account_id,
-                        user_id=ctx.user.user_id,
-                    ):
-                        stats.skipped += 1
-                        continue
-
-                    # Recheck under the tree lock: a message or archive may have
-                    # landed between the initial scan and this batch's locks.
-                    activity = await self._last_activity_ms(session_uri, entry_mod_time, ctx)
-                    if activity is None or activity > cutoff_ms:
-                        stats.skipped += 1
-                        continue
-
-                    try:
-                        await self._sessions.delete(session_id, ctx, lease_ref=guard.lease)
-                    except Exception as exc:
-                        if is_storage_not_found(exc):
-                            stats.skipped += 1
-                            continue
-                        raise
-                    stats.deleted += 1
+                    await self._sessions.delete(session_id, ctx)
                 except Exception as exc:
-                    self._record_error(stats, session_uri, exc)
-                finally:
-                    await guard.close()
-        finally:
-            for _, _, _, guard in locked:
-                await guard.close()
+                    if is_storage_not_found(exc):
+                        stats.skipped += 1
+                        continue
+                    raise
+                stats.deleted += 1
+            except Exception as exc:
+                self._record_error(stats, session_uri, exc)
 
     async def _active_session_commit_ids(self, ctx: "RequestContext") -> Optional[set[str]]:
         tracker = self._get_tracker()
@@ -194,17 +148,23 @@ class SessionCleanup:
         if not callable(list_tasks):
             # Lightweight/legacy trackers expose only per-resource has_running().
             return None
-        tasks = await list_tasks(
-            "session_commit",
-            limit=None,
-            account_id=ctx.account_id,
-            user_id=ctx.user.user_id,
-        )
-        return {
-            task.resource_id
-            for task in tasks
-            if task.resource_id and task.status in ACTIVE_TASK_STATUSES
-        }
+        active_ids: set[str] = set()
+        # list_tasks accepts one status per call; query only active statuses so
+        # completed/failed history is not part of the scan set.
+        for status in ACTIVE_TASK_STATUSES:
+            tasks = await list_tasks(
+                "session_commit",
+                status=status.value,
+                limit=None,
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+            )
+            active_ids.update(
+                task.resource_id
+                for task in tasks
+                if task.resource_id and task.status in ACTIVE_TASK_STATUSES
+            )
+        return active_ids
 
     @staticmethod
     def _record_error(stats: ScopeStats, session_uri: str, exc: Exception) -> None:

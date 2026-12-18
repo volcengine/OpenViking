@@ -389,19 +389,12 @@ class SessionService:
 
         return list(sessions_by_id.values())
 
-    async def delete(
-        self,
-        session_id: str,
-        ctx: RequestContext,
-        *,
-        lease_ref: Optional[Dict[str, Any]] = None,
-    ) -> bool:
+    async def delete(self, session_id: str, ctx: RequestContext) -> bool:
         """Delete a session.
 
         Args:
             session_id: Session ID to delete
             ctx: Request context
-            lease_ref: Caller-held tree lease covering the session directory
 
         Returns:
             True if deleted successfully
@@ -414,13 +407,7 @@ class SessionService:
             self._record_lifecycle_metric("delete", "error")
             raise NotFoundError(session_id, "session")
 
-        await self._viking_fs.rm(
-            session_uri,
-            recursive=True,
-            ctx=ctx,
-            lease_ref=lease_ref,
-            no_vector=True,
-        )
+        await self._viking_fs.rm(session_uri, recursive=True, ctx=ctx, no_vector=True)
         if self._session_expiry_adapter is not None:
             from openviking.scheduling.expiry import SESSION_ITEM_TYPE, ItemIdentity
 
