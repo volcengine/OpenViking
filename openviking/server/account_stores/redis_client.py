@@ -10,7 +10,10 @@ from typing import Any
 from urllib.parse import urlparse
 
 from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.utils import get_logger
 from openviking_cli.utils.config.agfs_config import RedisCacheConfig
+
+logger = get_logger(__name__)
 
 
 def _secret(value: str, env_name: str, field_name: str) -> str | None:
@@ -69,7 +72,7 @@ class RedisClientHandle:
                     await close()
 
 
-def create_redis_client(raw_params: dict[str, object]) -> RedisClientHandle:
+def create_redis_client(raw_params: dict[str, object], **options: Any) -> RedisClientHandle:
     """Create a redis-py client for standalone, cluster, or Sentinel Redis."""
     try:
         config = RedisCacheConfig.model_validate(raw_params)
@@ -83,6 +86,12 @@ def create_redis_client(raw_params: dict[str, object]) -> RedisClientHandle:
         "cache.params.sentinel_password",
     )
     scheme = urlparse(config.endpoints[0]).scheme
+    if scheme == "rediss" and config.tls_insecure_skip_verify:
+        logger.info(
+            "redis tls certificate verification disabled by config "
+            "(tls_insecure_skip_verify=true); rediss:// connections are exposed "
+            "to man-in-the-middle attacks"
+        )
     common: dict[str, Any] = {
         "decode_responses": True,
         "socket_connect_timeout": config.connect_timeout_ms / 1000,
@@ -90,6 +99,7 @@ def create_redis_client(raw_params: dict[str, object]) -> RedisClientHandle:
         "username": config.username or None,
         "password": password,
         "max_connections": config.pool_size,
+        **options,
     }
 
     if config.mode == "standalone":
@@ -105,10 +115,12 @@ def create_redis_client(raw_params: dict[str, object]) -> RedisClientHandle:
         )
 
     if config.mode == "cluster":
-        from redis.asyncio.cluster import ClusterNode, RedisCluster
+        from redis.asyncio.cluster import ClusterNode
+
+        from openviking.scheduling.redis_cluster import SeededRedisCluster
 
         return RedisClientHandle(
-            RedisCluster(
+            SeededRedisCluster(
                 startup_nodes=[ClusterNode(host, port) for host, port in _endpoint_parts(config)],
                 db=0,
                 **common,

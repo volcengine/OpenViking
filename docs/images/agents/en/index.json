@@ -45,7 +45,7 @@
       "name": "Claude Code",
       "tags": ["Plugin"],
       "logo": "https://docs.openviking.net/agents/image/claude-code/logo.png",
-      "summary": "Adds long-term memory to Claude Code across projects and sessions. Install once; recall and capture run automatically.",
+      "summary": "Adds persistent context to Claude Code across projects and sessions. Install once; recall and capture run automatically.",
       "detailPath": "https://docs.openviking.net/agents/en/claude-code.md"
     },
     {
@@ -53,7 +53,7 @@
       "name": "Codex",
       "tags": ["Plugin"],
       "logo": "https://lf3-static.bytednsdoc.com/obj/eden-cn/lm_sth/ljhwZthlaukjlkulzlp/agent_logo/codex.png",
-      "summary": "Adds persistent cross-session memory to Codex through lifecycle hooks and the OpenViking MCP endpoint.",
+      "summary": "Adds persistent cross-session context to Codex through lifecycle hooks and the OpenViking MCP endpoint.",
       "detailPath": "https://docs.openviking.net/agents/en/codex.md"
     },
     {
@@ -61,7 +61,7 @@
       "name": "Doubao Work",
       "tags": ["MCP"],
       "logo": "https://docs.openviking.net/agents/image/doubao-work/logo.png",
-      "summary": "Connect through the built-in connector to give Doubao Work persistent context memory, with automatic recall and capture during conversations.",
+      "summary": "Connect through the built-in connector to give Doubao Work persistent context, with automatic recall and capture during conversations.",
       "detailPath": "https://docs.openviking.net/agents/en/doubao-work.md"
     },
     {
@@ -83,9 +83,9 @@
     {
       "id": "cursor",
       "name": "Cursor",
-      "tags": ["Plugin", "Memory"],
+      "tags": ["Plugin", "Context"],
       "logo": "https://docs.openviking.net/agents/image/cursor/logo.png",
-      "summary": "One command installs Cursor lifecycle hooks, MCP tools, rules, and skills for automatic memory recall and capture.",
+      "summary": "One command installs Cursor lifecycle hooks, MCP tools, rules, and skills for automatic context recall and capture.",
       "detailPath": "https://docs.openviking.net/agents/en/cursor.md"
     },
     {
@@ -117,7 +117,7 @@
       "name": "DeepSeek Harness",
       "tags": ["Plugin"],
       "logo": "https://docs.openviking.net/agents/image/deepseek-harness/logo.png",
-      "summary": "Give DeepSeek Harness long-term memory across projects and sessions, with automatic recall, capture, OpenViking tools, and the openviking-memory skill.",
+      "summary": "Give DeepSeek Harness persistent context across projects and sessions, with automatic recall, capture, OpenViking tools, and the openviking-memory skill.",
       "detailPath": "https://docs.openviking.net/agents/en/deepseek-harness.md"
     },
     {
@@ -145,7 +145,7 @@
       "name": "pi",
       "tags": ["Plugin"],
       "logo": "https://docs.openviking.net/agents/image/pi/logo.png",
-      "summary": "Give pi cross-session long-term memory with automatic recall, turn capture, and context takeover; the server's MCP tools are registered as native pi tools.",
+      "summary": "Give pi persistent cross-session context with automatic recall, turn capture, and context takeover; the server's MCP tools are registered as native pi tools.",
       "detailPath": "https://docs.openviking.net/agents/en/pi.md"
     },
     {
@@ -161,7 +161,7 @@
       "name": "Kimi Code",
       "tags": ["Plugin"],
       "logo": "https://docs.openviking.net/agents/image/kimi-code/logo.png",
-      "summary": "A native Kimi Code plugin for automatic memory recall and turn capture, with OpenViking MCP tools.",
+      "summary": "A native Kimi Code plugin for automatic context recall and turn capture, with OpenViking MCP tools.",
       "detailPath": "https://docs.openviking.net/agents/en/kimi-code.md"
     }
   ]

@@ -15,10 +15,15 @@
 **任务状态**：
 - `pending`: 任务等待执行
 - `running`: 任务执行中
-- `cancelling`: 已请求取消，正在等待该任务的持久化队列消息和进程内工作结束
+- `cancelling`: 已请求取消，正在等待执行中的队列工作退出
 - `completed`: 任务成功完成
 - `failed`: 任务失败
 - `cancelled`: 任务已取消
+
+取消会立即结算待执行的 Work 和 Inline Work。Inline 没有队列消息，执行进程
+退出后无法通过消息恢复，因此它不阻塞 Task 进入 cancelled。仍存活的远端进程
+会继续轮询本地活跃任务的取消状态，收到信号可能延迟一个轮询周期（当前为 30 秒）；
+协程清理还可能需要更长时间。取消不会回滚已经完成的业务写入。
 
 **代码入口**：
 - `openviking/server/routers/tasks.py:get_task()` - HTTP 路由
@@ -152,7 +157,7 @@ ov task status uuid-xxx
 
 ::: details 扩展事件与版本回滚兼容性
 
-扩展执行事件时，在 `openviking/service/task_events.py` 注册事件类型、补充 Studio 翻译，然后在实际执行点调用 `await tracker.record_event(task_id, kind, account_id=..., user_id=..., operation=...)`。这个内部接口不修改任务状态或阶段，只接受有长度限制的操作标识，不接受任意日志内容。现有生命周期方法会自动记录它们接受的状态变化。
+扩展执行事件时，在 `openviking/service/task/events.py` 注册事件类型、补充 Studio 翻译，然后在实际执行点调用 `await tracker.record_event(task_id, kind, account_id=..., user_id=..., operation=...)`。这个内部接口不修改任务状态或阶段，只接受有长度限制的操作标识，不接受任意日志内容。现有生命周期方法会自动记录它们接受的状态变化。
 
 持久化任务文件新增 `execution_events` 字段。回滚目标需要具备未知任务字段的保留能力（提交 `a5166386` 或之后的版本）；更早的读取实现可能拒绝这些文件。回滚期间也会停止上报事件，因此跨降级执行的任务历史可能不完整。
 
@@ -217,7 +222,7 @@ ov task status uuid-xxx
 
 **代码入口**：
 - `openviking/server/routers/tasks.py:cancel_task()` - HTTP 路由
-- `openviking/service/task_tracker.py:TaskTracker.cancel()` - 任务生命周期
+- `openviking/service/task/tracker.py:TaskTracker.cancel()` - 任务生命周期
 - `crates/ov_cli/src/commands/task.rs:cancel()` - CLI 命令
 
 #### 2. 接口和参数说明
@@ -316,7 +321,7 @@ ov task cancel uuid-xxx
 | task_type | str | 否 | None | 按任务类型过滤，例如 `session_commit` |
 | status | str | 否 | None | 按任务状态过滤：`pending`、`running`、`cancelling`、`completed`、`failed`、`cancelled` |
 | resource_id | str | 否 | None | 按资源 ID 过滤，例如会话 ID |
-| include_internal | bool | 否 | false | 是否包含 Connector 导入产生的内部子任务 |
+| include_internal | bool | 否 | false | 是否包含 Connector 导入和 Compile 产生的内部任务 |
 | limit | int | 否 | 50 | 每次最多返回的任务条数，范围 1～200 |
 | pagination | str | 否 | None | 仅 HTTP；传 `cursor` 后以分页对象返回 |
 | cursor | str | 否 | None | 仅 HTTP；上一页的 `next_cursor`，与 `pagination=cursor` 一起使用 |
@@ -324,7 +329,7 @@ ov task cancel uuid-xxx
 
 使用 `pagination=cursor` 时，`result` 是包含 `items`、`has_more` 和 `next_cursor` 的对象，而不是数组。请求下一页时原样传入 `next_cursor`，并保持相同的过滤条件和身份。未使用 cursor 模式时，`q` 和 `cursor` 不影响结果。
 
-默认仅返回用户可见任务；排查 Connector 导入时可传 `include_internal=true` 查看其内部 `add_resource` 子任务。
+默认仅返回用户可见任务；可传 `include_internal=true` 查看 Connector 导入产生的内部 `add_resource` 任务，以及 Compile 产生的内部 `ensure_directory_index` 任务。
 
 #### 3. 使用示例
 

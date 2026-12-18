@@ -15,10 +15,16 @@ Query background task status for APIs that return `task_id`, such as session com
 **Task Statuses:**
 - `pending`: Task waiting to execute
 - `running`: Task in progress
-- `cancelling`: Cancellation requested; waiting for the task's durable queue messages and in-process work to settle
+- `cancelling`: Cancellation requested; waiting for running queue work to exit
 - `completed`: Task successfully completed
 - `failed`: Task failed
 - `cancelled`: Task cancelled
+
+Cancellation immediately settles pending work and Inline work, which has no queue
+message to recover after its process exits. Inline work does not block the task's
+cancelled state. A live remote process still polls cancellation for its local active
+tasks and may take up to one polling interval (currently 30 seconds) to receive the
+signal; coroutine cleanup can take longer. Completed business writes are not rolled back.
 
 **Code Entries:**
 - `openviking/server/routers/tasks.py:get_task()` - HTTP route
@@ -152,7 +158,7 @@ History retains at most 64 events and 32 KiB of serialized event data. Older ent
 
 ::: details Extending events and downgrade compatibility
 
-To instrument another execution point, register its kind in `openviking/service/task_events.py`, add Studio translations, and call `await tracker.record_event(task_id, kind, account_id=..., user_id=..., operation=...)`. This internal API records a fact without changing status or stage; it accepts bounded operation identifiers, not arbitrary log payloads. Existing lifecycle methods automatically record their accepted transitions.
+To instrument another execution point, register its kind in `openviking/service/task/events.py`, add Studio translations, and call `await tracker.record_event(task_id, kind, account_id=..., user_id=..., operation=...)`. This internal API records a fact without changing status or stage; it accepts bounded operation identifiers, not arbitrary log payloads. Existing lifecycle methods automatically record their accepted transitions.
 
 Persisted task files now contain `execution_events`. Rolling back requires a version that preserves unknown task fields (commit `a5166386` or later); older readers may reject these files. Rolling back also stops event reporting, so history for tasks active during a downgrade may be incomplete.
 
@@ -219,7 +225,7 @@ Repeated cancellation of a task in `cancelling` or `cancelled` is idempotent.
 
 **Code Entries:**
 - `openviking/server/routers/tasks.py:cancel_task()` - HTTP route
-- `openviking/service/task_tracker.py:TaskTracker.cancel()` - task lifecycle
+- `openviking/service/task/tracker.py:TaskTracker.cancel()` - task lifecycle
 - `crates/ov_cli/src/commands/task.rs:cancel()` - CLI command
 
 #### 2. Interface and Parameter Description
@@ -318,7 +324,7 @@ List background tasks visible to the current caller, supporting filtering by typ
 | task_type | str | No | None | Filter by task type, for example `session_commit` |
 | status | str | No | None | Filter by task status: `pending`, `running`, `cancelling`, `completed`, `failed`, `cancelled` |
 | resource_id | str | No | None | Filter by task resource ID, for example a session ID |
-| include_internal | bool | No | false | Include internal child tasks created by Connector imports |
+| include_internal | bool | No | false | Include internal tasks for Connector imports and Compile directory indexing |
 | limit | int | No | 50 | Maximum records per response, 1–200 |
 | pagination | str | No | None | HTTP-only; `cursor` returns a paginated result object |
 | cursor | str | No | None | HTTP-only; continuation token from `next_cursor`, used with `pagination=cursor` |
@@ -326,7 +332,7 @@ List background tasks visible to the current caller, supporting filtering by typ
 
 With `pagination=cursor`, `result` contains `items`, `has_more`, and `next_cursor` instead of an array. Pass `next_cursor` unchanged on the next request and keep the same filters and identity. Without cursor mode, `q` and `cursor` do not affect the result.
 
-By default, only user-visible tasks are returned. Pass `include_internal=true` when diagnosing a Connector import to include its internal `add_resource` child tasks.
+By default, only user-visible tasks are returned. Pass `include_internal=true` to inspect internal `add_resource` tasks for Connector imports and `ensure_directory_index` tasks for Compile directory indexing.
 
 #### 3. Usage Examples
 

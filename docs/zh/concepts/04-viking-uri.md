@@ -24,8 +24,7 @@ viking://{scope}/{path}
 | **upload** | 临时上传文件 | 临时 | 内部 |
 
 公开 API 和 CLI 的文件系统/内容操作接受公开作用域 `resources`、`user` 和 `agent`，
-以及根 URI `viking://`。`session` 保留为 user session 路径的向后兼容别名；
-新 session 数据位于 `viking://user/{user_id}/sessions`。
+以及根 URI `viking://`。Session 数据位于 `viking://user/{user_id}/sessions`。
 `temp`、`queue` 和 `upload` 是内部实现作用域，不能通过公开 API 的 URI 参数直接访问。
 
 ### Home 别名 `~`
@@ -141,12 +140,10 @@ viking://user/{user_id}/peers/{peer_id}/resources/
 ```
 viking://agent/skills/search-web                    # 某个技能定义
 viking://agent/skills/                              # 所有技能定义
-viking://agent/endpoints/                           # 通信端点（a2a, anp 等）（规划中）
-viking://agent/tools/mcp/                           # MCP 工具配置（规划中）
-viking://agent/payments/ap2/                        # 支付配置（规划中）
+viking://agent/tools/                               # 共享的 MCP 工具定义
 ```
 
-`viking://agent/...` 是 account 内公共能力与配置目录，可包含 skills、endpoints、tools、payments 等子目录。
+`viking://agent/...` 是账号内共享的能力与配置目录，预设 `skills` 和 `tools` 两个子目录。
 目录名不表示 Agent 身份，`actor_peer_id` 不过滤该目录；共享范围限于当前账号。
 Peer 数据使用 `viking://user/<user_id>/peers/<peer_id>/...`。
 
@@ -160,8 +157,7 @@ viking://user/{user_id}/sessions/{session_id}/history   # 归档历史
 viking://~/sessions/{session_id}/                       # 自己的会话（家目录别名写法）
 ```
 
-`viking://session/{session_id}` 会作为当前用户 session 路径的向后兼容别名被接受。
-它不是新会话数据的独立存储根。
+旧 URI `viking://session/{session_id}` 不再接受。
 
 ## 路径变量
 

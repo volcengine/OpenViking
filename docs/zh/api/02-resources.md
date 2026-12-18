@@ -49,7 +49,7 @@ OpenViking 支持多种资源类型，按照功能分类如下：
 
 | 类型 | 说明 |
 |------|------|
-| 飞书/Lark | URL 方式，支持 doc/docx、wiki、sheets、bitable、mindnote/mindnotes、Drive 文件和目录集。Wiki 默认仅导入入口文档，设置 `args.feishu_recursive=true` 可递归导入子节点。默认使用 FEISHU_APP_ID 和 FEISHU_APP_SECRET 应用凭证；用户 token 导入可传 `args.feishu_access_token`，用户 token watch 还需传 `args.feishu_refresh_token`，并可选传入 `args.feishu_app_id` / `args.feishu_app_secret`。Mindnote 及 Wiki 中的 Mindnote 要求本次使用的 token 具备 `mindnote:node:read` |
+| 飞书/Lark | URL 方式，支持 doc/docx、wiki、sheets、bitable、mindnote/mindnotes、slides、Drive 文件和目录集。Wiki 默认仅导入入口文档，设置 `args.feishu_recursive=true` 可递归导入子节点。默认使用服务端 FEISHU_APP_ID 和 FEISHU_APP_SECRET 应用凭证；请求级应用身份导入只传 `args.feishu_app_id`，并要求宿主注入 Client Assertion Provider。用户 token 导入可传 `args.feishu_access_token`，用户 token watch 还需传 `args.feishu_refresh_token`，并可选传入 `args.feishu_app_id` / `args.feishu_app_secret`。Mindnote 及 Wiki 中的 Mindnote 要求本次使用的 token 具备 `mindnote:node:read` |
 
 **网页类（递归网页爬虫）**
 
@@ -129,8 +129,8 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 
 #### 目标占用规则
 
-- 同一账户内，原生 Watch 独占解析后的目标，暂停后仍然占用。新建原生 Watch 要求目标未被占用，Connector Watch 也不能与原生 Watch 共享目标。
-- 多个 Connector Watch 可以共享目标。重复导入相同来源和目标会创建新的独立 Watch，不会更新或恢复已有任务；同一来源导入不同目标也会创建独立 Watch。
+- 同一账户内，同一个解析后的目标只允许一个原生 Watch，暂停后仍然占用。Connector Watch 不参与目标互斥。
+- Connector Watch 可以与任意 Watch 共享目标。重复导入相同来源和目标会创建新的独立 Watch，不会更新或恢复已有任务；同一来源导入不同目标也会创建独立 Watch。
 - Connector Watch 在首次导入前创建，调度器会等待首次导入记录结果后再执行定时任务。
 
 #### 任务调度执行
@@ -168,7 +168,7 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 **代码入口**：
 - `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.add_resource` - Python SDK 入口
 - `openviking/server/routers/resources.py:add_resource` - HTTP 路由
-- `openviking/service/resource_service.py` - 核心服务实现
+- `openviking/service/resource/service.py` - 核心服务实现
 - `crates/ov_cli/src/handlers.rs:handle_add_resource` - CLI 处理
 
 #### 2. 接口和参数说明
@@ -181,13 +181,16 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 | temp_file_id | string | 否 | - | 临时上传文件 ID。与 `path` 二选一 |
 | to | string | 否 | - | 本次导入的最终保存位置。目标已存在时会覆盖该目标；与 `parent` 互斥 |
 | parent | string | 否 | - | 父级 Viking URI（资源放入此目录下）。与 `to` 互斥 |
+| as_item | bool | 否 | False | 将新导入目录声明为 [Item](06-retrieval.md#item-search-preview)，或复用已有 Item 根。仅商业版 VikingDB 支持，目标须为目录 |
+| item_attrs | object | 否 | 省略 | Item 根的字符串键值对。要求 `as_item=true` |
 | create_parent | bool | 否 | False | 如果父目录不存在，自动创建父目录（服务端标志） |
 | add_type | string | 否 | None | 显式指定 Connector 类型；要求同时传 `path` 和精确的 `to`，不能与 `parent` 或 `temp_file_id` 组合 |
 | source_name | string | 否 | None | 来源显示名；上传文件省略时使用原始文件名 |
 | reason | string | 否 | "" | 添加资源的原因；非空时会随资源 URI 进入常规 session 记忆抽取链路，并在生成的记忆中记录资源引用 |
 | instruction | string | 否 | "" | 语义提取的处理指令（实验特性） |
-| wait | bool | 否 | False | 是否等待语义处理和向量化完成才返回；不支持单独的 `timeout` 参数，HTTP 超时使用客户端配置 |
-| strict | bool | 否 | False | 是否使用严格模式 |
+| wait | bool | 否 | False | 是否等待语义处理和向量化完成才返回 |
+| timeout | float | 否 | None | 已废弃：仅为兼容旧请求保留，传入值会被忽略；HTTP 超时使用客户端配置 |
+| strict | bool | 否 | False | 严格扫描/解析；false 仅首次原生导入可部分成功，更新不完整始终失败 |
 | ignore_dirs | string | 否 | None | 要忽略的目录名（逗号分隔） |
 | include | string | 否 | None | 包含的文件模式（glob） |
 | exclude | string | 否 | None | 排除的文件模式（glob） |
@@ -206,10 +209,38 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 
 - 原生 HTTPS Git 导入和 Watch 可通过 `args.auth_config={"username":"oauth2","token":"..."}` 在 TLS 上传递 HTTP Basic 凭据；`username` 默认为 `oauth2`。Git 的 `branch` 或 `commit` 仍放在 `args` 顶层。
 - 通过 HTTP(S) URL 导入私有 TOS 对象时，二选一传入非空字符串：`args.tos_signature`（映射为 `X-Tos-Signature`）或 `args.tos_access`（映射为 `X-Tos-Access`）。TOS 凭证只用于当前 HEAD/GET 抓取；资源会先保存为快照，凭证不会写入资源元数据或队列任务。
-- `args.parse_mode` 支持 `default`（保持现有拆分行为）和 `no_split`（正常解析并将每个源文档正文保存为一个 Markdown 文件）。
+- `args.parse_mode` 支持 `default`（保持现有解析和拆分行为）、`no_split`（正常解析并将每个源文档正文保存为一个 Markdown 文件）和 `none`（直接导入已完成的 Understanding 结果 ZIP）。
+- `args.parse_mode="none"` 可使用 ZIP URL，或先上传 ZIP 再传 `temp_file_id`；CLI 和 SDK 通过现有 `args` 参数传入。该模式复用正常 Understanding 链路的解包和 `ParseResult` 构建，跳过 Understanding 上传、提交与轮询，不会用内置 Parser 再处理 Markdown 或图片。后续资源树、内容提交、摘要、向量、ACL、标签和任务等待沿用标准流程。
+- `none` 不能与 `args.site=true`、网页爬取参数（如 `args.depth`、`args.max_pages`）或 `parser_backend` 同用。
+- 结果 ZIP 的解压总量最多为 1 GiB（`1024³` 字节），文件与目录的总条目数最多为 1024（包括隐式父目录）；解压前检查声明大小，复制过程中检查实际字节数。没有非空内容文件的包会被拒绝。
+- 结果 ZIP 不能夹带 `.abstract.md`、`.overview.md`、`.relations.json`、`.artifact_manifest.json`、`.source.json` 或存储内部控制文件，包括嵌套路径中的同名条目。包内 `.image_mappings.json` 按大小写一致的规则忽略并重新生成；无有效文档名的 ZIP（如 `..zip`、`...zip`）会被拒绝。
+- 原始格式由文件名或已有的 `args.resource_name` 推断，例如 `report.pdf.zip`、`report.docx.zip` 或 `resource_name="report.docx"`；无法识别原始扩展名时按 PDF 处理。媒体产物会按对应媒体类别预留默认目标。此模式不支持 Connector 来源。
 - `args.site=true/false` 强制/禁用整站（sitemap/RSS）导入，`args.max_pages` 等可覆盖 `webfeed` 配置；递归网页爬虫支持 `args.depth`、`args.max_pages`、`args.include_paths`、`args.exclude_paths`、`args.allow_external_links`、`args.skip_download_links`。
 - 飞书用户 token 导入传 `args.feishu_access_token`。
+- 应用身份导入只传 `args.feishu_app_id`，需要宿主通过 `set_feishu_client_assertion_provider_factory` 注入可用的 Client Assertion Provider。独立 Core 未注入 Provider 时会报缺少应用凭据。显式 App ID 不会与 Account 默认 Secret 拼接。
+- 显式 tenant token 使用 `args.lark_file={"tenant_access_token":"..."}`，仅用于原生单文档抓取。用户 token 与 tenant token 不能同时提供；目录与自动刷新请使用应用凭据。
+- `feishu.oauth_base_url` 控制 OAuth Token 接口，未指定时公网域名沿用 SDK 默认 OAuth 地址；私有域名需要显式设置。应用身份与认证来源随异步任务和 Watch 私有状态保存，恢复时重新获取 Token。
 - `path`、`to`、`watch_interval`、`include` 等 `add_resource` 核心字段不能放入 `args`。原生导入也拒绝 `args.exclude`；TOS Connector 导入允许它与 `args.tos_prefix` 一起使用。
+
+`none` 是字符串取值，不是 `null` 或 Python 的 `None`。它仅跳过格式解析，仍接收解析结果 ZIP 并继续后续语义和向量处理。
+
+**跳过格式解析的产物导入示例**：
+
+`report.zip` 包含原有 Markdown、图片和章节目录。导入时通过 `args` 声明它已经完成 Understanding 解析：
+
+```bash
+ov add-resource ./report.zip --to 'viking://~/resources/report' \
+  --args '{"parse_mode":"none"}' --wait
+```
+
+```python
+result = await client.add_resource(
+    "./report.zip",
+    to="viking://~/resources/report",
+    wait=True,
+    options={"args": {"parse_mode": "none"}},
+)
+```
 
 **补充说明**：
 - `to` 和 `parent` 不能同时使用。`to` 是最终保存位置：目标不存在就创建，目标已存在就覆盖该目标；如果目标是目录，目录里本次导入没有生成的旧文件或子目录会被删除。`parent` 是保存目录，适合向已有目录追加新资源；父目录不存在时使用 `create_parent=true` 或 CLI 的 `--parent-auto-create`。当导入后的 `root_uri` 与 `to` 相同时，语义与向量处理会复用未变化内容，只处理变化部分。
@@ -224,27 +255,59 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 - 原生 HTTPS Git 的 `args.auth_config` 在 `watch_interval <= 0` 时只用于本次请求；当 `watch_interval > 0` 时，OpenViking 会把与仓库 URL 绑定的 username/token 保存到 Watch 私有鉴权状态，并只在后续 Git 拉取时恢复使用。凭据不会进入普通持久队列，也不会出现在 Watch API/MCP/CLI 返回中。Git PAT 没有通用刷新流程，过期或撤销后需要重建 Watch 来更换 token。为兼容已有用法，系统仍接受 `https://user:token@host/repo.git` 形式的 URL 内嵌凭据并原样传递；由于该 URL 同时也是资源来源标识，它可能被记录到进程参数、日志、队列、资源元数据和 Watch 状态中。新接入建议使用 `args.auth_config`。`args.auth_config` 的明文 HTTP 鉴权和带鉴权重定向仍会被拒绝。
 - token 会放在 HTTPS 请求体中传输。生产环境应保持诊断请求体 dump 关闭；显式启用该功能可能记录秘密。
 - `reason` 触发的记忆生成复用 `session.commit` 的抽取链路，只使用 `reason`、资源 URI、可用的资源名称和目录摘要，不会读取或展开完整资源正文；系统会写入 `entities`、`events`、`preferences` 等已有记忆类型，不创建独立的资源记忆目录。
-- 删除资源时，系统会在删除前扫描本次上下文对应的 self 或 peer 记忆中的 `resource_refs`，清理对应资源 URI 和由该 `reason` 引入的内容，并重新刷新相关记忆的语义索引。
+- 删除资源后，已生成的记忆内容及其资源引用会保留。
 - 其他来源在 `wait=false` 时会在响应前完成来源解析、目标解析和 AGFS 写入，仅 semantic 与 embedding 队列继续异步处理。
 - `processing_mode=vectors_only` 不调用 VLM 语义理解阶段，也不会生成或刷新 `.abstract.md` / `.overview.md`。对已存在目标，它会保留旧的语义产物和旧的语义向量；仍会更新资源树，在 `build_index=true` 时向量化当前非隐藏文件，并清理由本次刷新删除的文件 detail 向量。
 - `processing_mode` 只属于 `add_resource`。管理员维护已有数据时，`reindex` API/CLI 仍使用 `mode`（`vectors_only`、`semantic_and_vectors`）。
 - `watch_interval > 0` 时，如果指定了 `to`，监控任务绑定该目标；如果未指定 `to`，监控任务绑定本次导入返回的 `root_uri`。如果无法得到稳定 `root_uri`，请求会报错并要求显式传 `to`。
 - Connector 导入设置 `is_active=false` 时会在提交前创建暂停状态的 Watch；原生飞书和 Git 导入会通过资源队列透传 `is_active`，解析出最终资源 URI 后再创建 Watch。两种情况下首次导入均执行一次，周期调度保持关闭。
 - 飞书/Lark 应用 token 导入不传 `args.feishu_access_token`。OpenViking 保持原有应用凭证流程，由 SDK 使用 `app_id` 和 `app_secret` 自动获取 app/tenant token。该模式支持一次性导入和 `watch_interval > 0`。
+- Wiki 导入先解析底层对象类型，再决定处理方式。Wiki 指向的普通文件先下载，再按文件格式解析。原生 Slides（`/slides/{token}` 或指向 Slides 的 Wiki）先导出为 PPTX，再使用配置的原生或 Understanding 后端解析；递归 Wiki 和云盘目录中的 Slides 同样适用。调用身份需具备导出/下载权限，仅能读取 Wiki 元数据并不足够。Slides 导出超时为 120 秒。 普通文件和 Slides 导出文件均分块下载，超过 `args.feishu_max_download_bytes` 即停止（默认每次导入 1 GiB，目录导入由所有成员共享额度）。
 - 飞书/Lark Mindnote URL 支持 `/mindnote/{token}` 和 `/mindnotes/{token}`；Wiki URL 若解析为 `obj_type=mindnote` 也走同一读取流程。Mindnote 使用与其他飞书导入一致的认证选择：传入 `args.feishu_access_token` 时使用用户 token，否则回退到配置的 app/tenant token。本次使用的 token 需具备 `mindnote:node:read`。
 - Mindnote 节点图片通过飞书 Drive 素材接口下载，并沿用本次 Mindnote 导入的 token 类型。用户 token 导入会向媒体下载透传用户 token；app-token 导入使用配置的应用凭证。本次使用的 token 需具备 `docs:document.media:download`。媒体下载不可用时，正文仍会成功导入并保留原始图片引用。
 - 飞书/Lark 一次性用户 token 导入通过 `args={"feishu_access_token": "u-..."}` 传入，且 `watch_interval <= 0`。OpenViking 只在本次导入使用该用户 token，不保存。
-- 飞书/Lark 用户 token watch 通过 `args={"feishu_access_token": "u-...", "feishu_refresh_token": "r-..."}` 传入，且 `watch_interval > 0`。还可同时传入 `feishu_app_id` 和 `feishu_app_secret`；OpenViking 会将其保存在 watch task 私有状态中，并用于刷新该 watch 的用户 token。
-- 请求未传应用凭证时，用户 token watch 回退使用 `FEISHU_APP_ID` 和 `FEISHU_APP_SECRET`，或 `ov.conf` 中的 `feishu.app_id` 和 `feishu.app_secret`。飞书 refresh token 绑定签发它的应用，因此实际使用的应用凭证必须与传入的用户 token 匹配。
-- Watch task 的 token 状态和请求传入的应用凭证保存在内部控制文件 `viking://resources/.watch_tasks.json` 中，不会出现在 watch API/MCP/CLI 返回里。若启用了 VikingFS 文件加密，该控制文件会静态加密；否则服务端控制文件中会包含这些明文私有状态。
+- 飞书/Lark 用户 token watch 通过 `args={"feishu_access_token": "u-...", "feishu_refresh_token": "r-..."}` 传入，且 `watch_interval > 0`；也可同时传入 `feishu_app_id` 和 `feishu_app_secret` 保存于私有状态用于续期，否则使用服务端应用凭证。
+- 请求未传应用凭证时，用户 token watch 使用 `FEISHU_APP_ID` 和 `FEISHU_APP_SECRET`，或 `ov.conf` 中的 `feishu.app_id` 和 `feishu.app_secret`。飞书 refresh token 绑定签发它的应用，因此实际使用的应用凭证必须与传入的用户 token 匹配。
+- Watch task 的 token 状态和私有应用身份保存在内部控制文件 `viking://resources/.watch_tasks.json` 中，不会出现在 watch API/MCP/CLI 返回里。若启用了 VikingFS 文件加密，该控制文件会静态加密；否则服务端控制文件中会包含这些明文私有状态。
 - 本地目录输入会遵循 `.gitignore`（根目录和子目录，标准 Git 语义）；`ignore_dirs`、`include`、`exclude` 会在此基础上进一步过滤。
-- 目录导入仅在至少一个入选文件成功时采用 best-effort：失败文件写入 `meta.failed_files`，成功文件正常提交。嵌套 ZIP 的叶子失败使用 `bundle.zip/path/to/file` 形式的归档限定路径，并保留远端任务 ID。如果没有任何文件成功，或筛选后没有可处理文件，任务会失败且不会保留空资源目录。
+- 首次非严格原生目录导入仅在至少一个入选文件成功时允许部分成功：失败文件写入 `meta.failed_files`，成功文件正常提交。嵌套 ZIP 的叶子失败使用 `bundle.zip/path/to/file` 形式的归档限定路径，并保留远端任务 ID。如果没有任何文件成功，或筛选后没有可处理文件，任务会失败且不会保留空资源目录。
 - `args.parse_mode=no_split` 仍调用正常的格式 Parser。PDF、Word、PowerPoint、HTML 等受支持文档会转换为 Markdown，但跳过按标题、段落和长度拆分。目录导入会对每个受支持文档分别应用该规则，并继续遵循 `.gitignore`、筛选参数和 `preserve_structure`。该模式下，配置为走 Understanding 的目录文件会回退到对应的原生 Parser；没有原生解析能力的文件会写入 `meta.failed_files`，但不会阻止其他入选文件成功导入。
 - 对单文件输入使用 `no_split` 时，如果解析结果恰好只有一个可见文件且未指定 `to`，该文件会直接放到解析出的父目录下（例如 `guide.md` 写入 `viking://resources/guide.md`），不会创建同名上层目录，也不会生成目录级 `.abstract.md` / `.overview.md`。如果解析结果还包含图片等其他可见文件，则保留上层目录。显式指定的 `to` 始终作为最终 URI 原样保留。
 - `no_split` 只改变 Markdown 正文的存储布局，不改变语义处理、文件向量化和内部 embedding 分块。Markdown 相对链接会按同一个 no-split 输出布局解析，不会再指向仅拆分模式存在的路径。该模式下不会为目录文件调用 Understanding。
 - 如果要直接创建或更新纯文本内容，请使用 [content/write](12-content.md#write)，不要使用 `add_resource`。资源导入和内容写入后都会自动刷新语义与 embedding。
 
 #### 3. 使用示例
+
+##### 非严格首次导入
+
+仅对新目标的首次原生导入，`strict=false`（默认）允许部分文档失败时提交成功部分，
+返回 `status="partial"`、`import_complete=false`、`failed_files`。
+`strict=true` 拒绝残缺首次导入；主动过滤和不支持格式沿用既有扫描语义，不新增策略参数。
+
+**已有资源更新保持原规则：**存在实际读取/解析失败项时，即使 strict=false 也不提交
+本轮成功部分，不删除、隔离或重建旧目录及索引；旧正文、标签、目标/子项 ACL 和祖先
+摘要保持不变。完整更新走原流程。本次不提供源撤权后的自动旧数据清理。
+
+首次判定针对最终目标 URI，在目标锁内核对：本次任务拥有新预约、目标无业务/摘要内容、
+当前账户目标范围无残留索引/ACL。不查询已完成 Task 或 Watch 既往执行记录；
+旧正文、元数据及索引/ACL 全部删除后，同 URI 可重新预约并部分导入。
+旧空目录、文件已删但索引还在、上次部分成功后的补齐都属于更新；索引查询失败不放行，
+build_index=false 同样检查。
+
+认证失败、根节点不可访问、零成功文档仍失败。异步受理不等于导入完成，需要读取 Task。
+Watch 首次部分成功不推进源 checkpoint；后续刷新属于更新，不完整就失败。
+不承诺跨存储原子事务或回滚；委托 Connector 继续沿用既有外部处理行为。
+
+```python
+await client.add_resource(
+    "https://example.feishu.cn/wiki/your_node",
+    to="viking://resources/new-docs",
+    options={"strict": False, "args": {"feishu_recursive": True},
+             "watch_interval": 60},
+)
+```
+
+CLI 默认非严格首次导入，--strict 要求完整；REST 用既有 strict 字段，MCP 默认非严格。
 
 以下示例使用默认异步模式，不设置等待参数。提交后保存 `task_id`，通过 [任务 API](17-tasks.md) 查询状态；只有任务为 `completed` 时，才读取摘要或检索本次导入的内容。
 
@@ -502,6 +565,11 @@ fmt.Println(result["task_id"])
 
 **CLI**
 
+`ov add-resource --wait` 只提交一次，再轮询任务，不设置整体等待期限。
+状态查询超时、网络错误及 HTTP 429/502/503/504 会重试；连续 10 次失败后
+退出并提供任务查询命令。Ctrl+C 仅停止等待，不取消任务，退出码为 130。
+完成后 CLI 结果保留 `task_id`。
+
 ```bash
 # 添加本地文件
 ov add-resource ./documents/guide.md --reason "User guide"
@@ -676,7 +744,7 @@ task_id      uuid-xxx
 
 **代码入口**：
 - `openviking/server/routers/resources.py:temp_upload` - HTTP 路由
-- `openviking/service/resource_service.py` - 服务实现
+- `openviking/service/resource/service.py` - 服务实现
 
 #### 2. 接口和参数说明
 
@@ -688,8 +756,12 @@ task_id      uuid-xxx
 | telemetry | bool | 否 | False | 是否返回遥测数据 |
 | upload_mode | string | 否 | `"local"` | 临时上传模式。`local` 保持现有单机行为；`shared` 将文件上传到共享临时存储，适用于分布式部署。 |
 
+`api_key` 模式下，该租户数据接口须使用 user/admin API Key；ROOT API Key 在解析
+上传正文前即返回 HTTP 403。`dev` 模式下，默认 ROOT 身份仍支持普通 local 或 shared 上传。
+
 说明：
 
+- [全量恢复](14-ovpack.md#全量备份-仅-root)须通过独立 ROOT 接口 `/api/v1/admin/full-restore/upload` 上传文件。
 - 默认值是 `local`，所以现有客户端在不改动的情况下仍保持原有行为。
 - 只有在你明确需要分布式共享临时上传时，才应显式使用 `upload_mode=shared`。
 - `shared` 模式下返回的 `temp_file_id` 形如 `shared_<upload_id>`；同一 account 在文件保留期间可以重复消费。
@@ -758,6 +830,94 @@ shared 模式的响应示例：
   }
 }
 ```
+
+---
+
+### 共享资源操作
+
+这些 HTTP 接口将对应的[文件系统操作](03-filesystem.md)限制在 `viking://resources/` 的子路径中。共享根目录本身、其他命名空间以及包含 `.` 或 `..` 路径段的 URI 均被拒绝。复制和移动会同时校验源路径与目标路径，并执行身份认证和文件系统 ACL 检查。
+
+### 复制共享资源
+
+复制文件或目录及其向量记录。覆盖、合并和回滚行为与文件系统的复制操作一致。
+
+**HTTP**
+
+```http
+POST /api/v1/resources/cp
+```
+
+| 请求体参数 | 类型 | 必填 | 默认值 | 说明 |
+|------------|------|------|--------|------|
+| `from_uri` | string | 是 | - | 源共享资源 URI |
+| `to_uri` | string | 是 | - | 目标共享资源 URI |
+| `recursive` | boolean | 否 | `false` | 复制目录时必须为 true |
+
+```bash
+curl -X POST http://localhost:1933/api/v1/resources/cp \
+  -H "X-API-Key: your-key" \
+  -H "Content-Type: application/json" \
+  --data '{"from_uri":"viking://resources/guide.md","to_uri":"viking://resources/guide-copy.md","recursive":false}'
+```
+
+成功响应的 `status` 为 `"ok"`，`result` 包含 `from`、`to` 和
+`recursive`。
+
+### 移动或重命名共享资源
+
+在共享资源子树内移动资源。源 URI 和目标 URI 都必须位于
+`viking://resources/` 子树下，命名空间限制与复制接口一致。
+
+**HTTP**
+
+```http
+POST /api/v1/resources/mv
+```
+
+| 请求体参数 | 类型 | 必填 | 说明 |
+|------------|------|------|------|
+| `from_uri` | string | 是 | 源共享资源 URI |
+| `to_uri` | string | 是 | 目标共享资源 URI |
+
+```bash
+curl -X POST http://localhost:1933/api/v1/resources/mv \
+  -H "X-API-Key: your-key" \
+  -H "Content-Type: application/json" \
+  --data '{"from_uri":"viking://resources/guide-copy.md","to_uri":"viking://resources/guide-renamed.md"}'
+```
+
+成功响应的 `status` 为 `"ok"`，`result` 包含 `from` 和 `to`。
+
+### 删除共享资源
+
+删除 `viking://resources/` 下的资源。此操作要求 MANAGE 权限，
+会删除关联向量记录、刷新父目录语义元数据，并同步受影响的 Watch。
+
+已有记忆会保留原有内容和 `resource_refs`，包括导入时由 `reason` 生成的记忆。
+
+**HTTP**
+
+```http
+DELETE /api/v1/resources?uri={uri}
+```
+
+| 查询参数 | 类型 | 必填 | 默认值 | 说明 |
+|----------|------|------|--------|------|
+| `uri` | string | 是 | - | 要删除的共享资源 URI；不允许删除共享资源根 |
+| `recursive` | boolean | 否 | `false` | 递归删除目录 |
+| `wait` | boolean | 否 | `true` | 确认本次删除任务完成 |
+
+```bash
+curl -X DELETE "http://localhost:1933/api/v1/resources" \
+  -H "X-API-Key: your-key" \
+  --get \
+  --data-urlencode "uri=viking://resources/guide-renamed.md" \
+  --data-urlencode "recursive=false" \
+  --data-urlencode "wait=true"
+```
+
+成功响应的 `result` 包含被删除的 `uri`。设置 `wait=false` 时，响应中若包含 `task_id`，可通过
+[Task API](17-tasks.md) 跟踪完成状态。
 
 ---
 

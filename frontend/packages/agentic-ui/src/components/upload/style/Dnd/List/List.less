@@ -1,0 +1,18 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../token.less';
+
+.@{agentic-prefix}-upload-dnd-list-list-list {
+  display: flex;
+  gap: @agentic-upload-dnd-list-list-list-gap;
+  transition: background-color 350ms ease;
+}
+.@{agentic-prefix}-upload-dnd-list-list-list:after {
+  content: '';
+  height: 10px;
+}
+.@{agentic-prefix}-upload-dnd-list-list-list.@{agentic-prefix}-upload-dnd-list-list-horizontal {
+  width: 100%;
+}

@@ -2,7 +2,7 @@
 // This manifest owns grouping and order; article labels come from Markdown H1.
 // Top navigation, sidebars, breadcrumbs, the homepage and llms.txt share this structure.
 export type Locale = 'en' | 'zh'
-export type DocPage = { path: string }
+export type DocPage = { path: string; reference?: boolean; en?: string; zh?: string }
 export type DocGroup = { en: string; zh: string; pages: DocPage[] }
 export type DocSection = {
   id: string; en: string; zh: string; enNote: string; zhNote: string
@@ -10,36 +10,51 @@ export type DocSection = {
   nextSteps?: DocGroup[]
 }
 const p = (path: string): DocPage => ({ path })
+const reference = (path: string, en: string, zh: string): DocPage => ({ path, reference: true, en, zh })
 const g = (en: string, zh: string, pages: DocPage[]): DocGroup => ({ en, zh, pages })
 
 export const sections: DocSection[] = [
   {
     id: 'getting-started', en: 'Quickstart', zh: '开始使用',
     enNote: 'Get a first result, evaluate it on your tasks, and choose what to connect.', zhNote: '完成首次体验，用自己的任务验证效果，再选择接入路径。',
-    entry: 'getting-started/01-introduction', aliases: [],
+    entry: 'getting-started/02-quickstart', aliases: [],
     groups: [
-      g('Get your first result', '先完成一次体验', [
-        p('getting-started/01-introduction'),
+      g('Start', '开始', [
         p('getting-started/02-quickstart'),
-        p('getting-started/05-cli-setup')
+        p('getting-started/01-introduction'),
+        p('getting-started/07-agent-onboarding'),
+        p('getting-started/05-cli-setup'),
+        p('getting-started/07-options')
       ]),
-      g('Evaluate the result', '验证实际效果', [
+      g('Studio', 'Studio', [
+        p('getting-started/23-studio')
+      ]),
+      g('Features', '功能', [
+        p('getting-started/08-resources'),
+        p('getting-started/09-memory'),
+        p('getting-started/10-skills'),
+        p('getting-started/24-live-context'),
+        p('getting-started/16-rules'),
         p('getting-started/06-evaluate')
-      ])
-    ],
-    // Cross-section exits aid onboarding without changing article ownership.
-    nextSteps: [
-      g('Use it in your work', '接入你的工作', [
-        p('agent-integrations/01-overview'),
-        p('workflows/01-overview'),
-        p('context-compilation/01-overview'),
-        p('guides/17-vikingbot'),
-        p('guides/15-gateway')
       ]),
-      g('Learn, deploy and troubleshoot', '深入与排障', [
-        p('concepts/00-overview'),
-        p('guides/00-overview'),
-        p('guides/05-observability')
+      g('Integrations', '集成', [
+        reference('agent-integrations/01-overview', 'Agent integration', 'Agent 接入'),
+        reference('workflows/01-overview', 'Application development', '应用开发'),
+        p('getting-started/11-vikingbot'),
+        p('getting-started/12-gateway')
+      ]),
+      g('Data management', '数据管理', [
+        p('getting-started/13-compile'),
+        p('getting-started/14-versions'),
+        p('getting-started/15-transfer')
+      ]),
+      g('Team management', '团队管理', [
+        p('getting-started/17-authentication'),
+        p('getting-started/18-accounts'),
+        p('getting-started/19-users'),
+        p('getting-started/20-peers'),
+        p('getting-started/21-access-control'),
+        p('getting-started/22-sharing')
       ])
     ]
   },
@@ -57,7 +72,8 @@ export const sections: DocSection[] = [
       g('Processing and memory', '处理与记忆', [
         p('concepts/06-extraction'),
         p('concepts/07-retrieval'),
-        p('concepts/08-session')
+        p('concepts/08-session'),
+        p('concepts/17-rule-scenarios')
       ]),
       g('Architecture and reliability', '架构与可靠性', [
         p('concepts/01-architecture'),
@@ -80,19 +96,25 @@ export const sections: DocSection[] = [
   },
   {
     id: 'agent-integrations', en: 'Agents', zh: '接入 Agent',
-    enNote: 'Choose an integration, connect it, and verify memory behavior.', zhNote: '选择集成，完成接入，验证记忆行为。',
+    enNote: 'Choose an integration, connect it, and verify recall and capture.', zhNote: '选择集成，完成接入，验证召回与捕获。',
     entry: 'agent-integrations/01-overview', aliases: [],
     groups: [
       g('Choose an integration', '选择接入方式', [
         p('agent-integrations/01-overview'),
         p('agent-integrations/16-capability-reference'),
-        p('agent-integrations/14-openviking-helper')
+        p('agent-integrations/14-openviking-desktop')
       ]),
       g('Coding tools', '编程工具', [
         p('agent-integrations/02-claude-code'),
         p('agent-integrations/04-codex'),
         p('agent-integrations/12-cursor'),
         p('agent-integrations/13-trae'),
+        p('agent-integrations/20-codebuddy'),
+        p('agent-integrations/21-qoder'),
+        p('agent-integrations/22-copilot'),
+        p('agent-integrations/23-zcode'),
+        p('agent-integrations/24-kimicode'),
+        p('agent-integrations/25-antigravity'),
         p('agent-integrations/10-opencode'),
         p('agent-integrations/17-dsh')
       ]),
@@ -140,7 +162,8 @@ export const sections: DocSection[] = [
       ]),
       g('Memory and tools', '记忆与工具', [
         p('gateway/04-openviking-tools'),
-        p('gateway/05-long-conversations')
+        p('gateway/05-long-conversations'),
+        p('gateway/14-seal-secrets')
       ]),
       g('Manage in Studio', '在 Studio 中管理', [
         p('gateway/06-manage-in-studio'),
@@ -169,12 +192,52 @@ export const sections: DocSection[] = [
     ]
   },
   {
+    id: 'superagent', en: 'SuperAgent', zh: 'SuperAgent',
+    enNote: 'A team agent on your own machine that remembers what the team said and knows when to speak.', zhNote: '跑在你自己机器上的团队 Agent：记得住团队的事，也懂得何时开口。',
+    entry: 'superagent/01-overview', aliases: [],
+    groups: [
+      g('Understand SuperAgent', '了解 SuperAgent', [
+        p('superagent/01-overview')
+      ]),
+      g('Get started', '上手与接入', [
+        p('superagent/02-install'),
+        p('superagent/03-channels')
+      ]),
+      g('In conversations', '在对话中', [
+        p('superagent/04-groups-and-boundaries'),
+        p('superagent/05-memory'),
+        p('superagent/06-timers-meetings-email')
+      ]),
+      g('Operate', '运维', [
+        p('superagent/07-operations')
+      ]),
+      g('Design and implementation', '设计与实现', [
+        p('superagent/08-deepseek-comparison'),
+        p('superagent/09-memory-continuity'),
+        p('superagent/10-freshness-and-decisions'),
+        p('superagent/11-router-and-workers'),
+        p('superagent/12-message-gating'),
+        p('superagent/13-prompts-and-cache')
+      ])
+    ],
+    nextSteps: [
+      g('Related docs', '相关文档', [
+        p('agent-integrations/01-overview'),
+        p('guides/15-gateway'),
+        p('getting-started/02-quickstart')
+      ])
+    ]
+  },
+  {
     id: 'build', en: 'Develop', zh: '开发应用',
     enNote: 'Turn resources and sessions into reusable context and outputs.', zhNote: '把资源和会话用于检索、记忆与内容产出。',
     entry: 'workflows/01-overview', aliases: ['context-compilation'],
     groups: [
       g('Choose a workflow', '选择开发任务', [
         p('workflows/01-overview')
+      ]),
+      g('Rule validation (Beta)', '规则校验（Beta）', [
+        p('workflows/02-rule-validation')
       ]),
       g('Manage context', '组织与维护上下文', [
         p('guides/23-data-organize'),
@@ -190,6 +253,9 @@ export const sections: DocSection[] = [
         p('context-compilation/04-daily-report'),
         p('context-compilation/05-knowledge-distillation'),
         p('context-compilation/06-memory-consolidation')
+      ]),
+      g('Live context integration and arrangement', '实时上下文接入和编排', [
+        p('guides/24-live-context-arrangement')
       ])
     ]
   },
@@ -203,7 +269,9 @@ export const sections: DocSection[] = [
         p('guides/03-deployment'),
         p('getting-started/04-setup-for-agent'),
         p('guides/01-configuration'),
-        p('guides/02-volcengine-purchase-guide')
+        p('guides/02-volcengine-purchase-guide'),
+        p('guides/27-byteplus-setup'),
+        p('guides/28-byteplus-vikingdb')
       ]),
       g('Enterprise deployment', '企业私有化部署', [
         p('guides/19-deployment-checklist'),
@@ -223,9 +291,13 @@ export const sections: DocSection[] = [
         p('faq/faq')
       ]),
       g('Storage and performance', '存储与性能', [
+        p('guides/ovpack-backup-runbook'),
         p('guides/13-multi-write-storage'),
         p('guides/14-ragfs-cache'),
-        p('guides/16-cuvs')
+        p('guides/15-postgres-queuefs'),
+        p('guides/16-cuvs'),
+        p('guides/25-pgvector'),
+        p('guides/26-pgvector-directory-filtering')
       ])
     ]
   },
@@ -238,6 +310,7 @@ export const sections: DocSection[] = [
         p('reference/01-overview'),
         p('api/01-overview'),
         p('configuration/01-server'),
+        p('configuration/03-server-roles'),
         p('configuration/02-client'),
         p('guides/06-mcp-integration')
       ]),
@@ -254,7 +327,11 @@ export const sections: DocSection[] = [
         p('api/04-skills'),
         p('api/19-agent-evolution')
       ]),
+      g('Rules (Beta)', '规则（Beta）', [
+        p('api/26-rules')
+      ]),
       g('Data and extension APIs', '数据与扩展 API', [
+        p('api/26-mcp-live-context'),
         p('api/11-snapshot'),
         p('api/14-ovpack'),
         p('api/22-openviking-assets'),
@@ -292,13 +369,14 @@ export const sections: DocSection[] = [
   }
 ]
 
-// This retired page is kept for inbound links, but is not a second tutorial.
+// These retired pages are kept for inbound links, not listed in navigation.
 export const legacyPages: Record<string, string> = {
-  'getting-started/03-quickstart-server': 'getting-started'
+  'getting-started/03-quickstart-server': 'getting-started',
+  'agent-integrations/14-openviking-helper': 'agent-integrations'
 }
 
 export function sectionForPage(relativePath: string): DocSection | undefined {
   const path = relativePath.replace(/^(en|zh)\//, '').replace(/\.md$/, '')
-  return sections.find(section => section.groups.some(group => group.pages.some(page => page.path === path)))
+  return sections.find(section => section.groups.some(group => group.pages.some(page => !page.reference && page.path === path)))
     || sections.find(section => section.id === legacyPages[path])
 }

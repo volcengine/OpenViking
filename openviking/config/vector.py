@@ -27,6 +27,7 @@ PROVIDER_BINDING = frozenset(
         "api_version",
         "ak",
         "sk",
+        "session_token",
         "region",
         "host",
         "extra_headers",
@@ -38,8 +39,10 @@ PROVIDER_BINDING = frozenset(
 # binding. Cluster-maintained runtime switches (encoding_format, cache_dir,
 # enable_fusion, res_level, max_video_frames) are intentionally not listed: they
 # are behavior/infra defaults, not tenant routing or credentials.
-PROVIDER_SPECIFIC_ISOLATED = frozenset({"extra_body", "model_path"})
-BACKEND_CONNECTIONS = frozenset({"path", "url", "volcengine", "vikingdb", "cuvs", "custom_params"})
+PROVIDER_SPECIFIC_ISOLATED = frozenset({"extra_body", "model_path", "request_format"})
+BACKEND_CONNECTIONS = frozenset(
+    {"path", "url", "volcengine", "vikingdb", "cuvs", "opengauss", "pgvector", "custom_params"}
+)
 
 
 def _account_values(section: Any) -> dict:
@@ -67,9 +70,7 @@ def resolve_effective_embedding(cluster: EmbeddingConfig, account: Any) -> Embed
     override = _account_values(account)
     base = cluster.model_dump(exclude_unset=True)
     # The default local section is synthesized by the model validator.
-    account_modes = {
-        mode for mode in MODEL_SECTIONS if isinstance(override.get(mode), dict)
-    }
+    account_modes = {mode for mode in MODEL_SECTIONS if isinstance(override.get(mode), dict)}
     if account_modes:
         # A declared Account mode replaces the Cluster mode set. Keeping an
         # unrelated Cluster mode would make valid hybrid/sparse overrides fail
@@ -90,9 +91,7 @@ def resolve_effective_embedding(cluster: EmbeddingConfig, account: Any) -> Embed
             # Account request. Cluster-maintained runtime switches remain.
             dropped = PROVIDER_BINDING | PROVIDER_SPECIFIC_ISOLATED
             base[mode] = {
-                key: value
-                for key, value in (base.get(mode) or {}).items()
-                if key not in dropped
+                key: value for key, value in (base.get(mode) or {}).items() if key not in dropped
             }
             for index, credential in enumerate(supplied.get("credentials") or []):
                 if not isinstance(credential, dict) or not credential.get("provider"):
@@ -109,16 +108,23 @@ def resolve_effective_embedding(cluster: EmbeddingConfig, account: Any) -> Embed
                     "model", independent.get("model")
                 )
                 EmbeddingModelConfig.model_validate(independent)
-    return EmbeddingConfig.model_validate(_overlay(base, override))
+    values = _overlay(base, override)
+    if not any(values.get(mode) for mode in MODEL_SECTIONS):
+        raise ValueError(
+            "Account requires an embedding model in settings.embedding or cluster embedding"
+        )
+    return EmbeddingConfig.model_validate(values)
 
 
 def resolve_effective_vectordb(
-    cluster: VectorDBBackendConfig, account: Any
+    cluster: VectorDBBackendConfig | None, account: Any
 ) -> VectorDBBackendConfig:
     """Keep index defaults; an Account owns its complete connection and auth."""
     if isinstance(account, dict):
         account = AccountVectorDBConfig.model_validate(account)
-    base = cluster.model_dump(by_alias=True)
+    if cluster is None and account is None:
+        raise ValueError("Account requires settings.vectordb or cluster storage.vectordb")
+    base = cluster.model_dump(by_alias=True) if cluster is not None else {}
     override = _account_values(account)
     if "project_name" in override:
         override["project"] = override.pop("project_name")
@@ -188,16 +194,18 @@ class AccountVectorConfigResolver:
             raise ValueError("account_id is required for vector configuration")
         return await self._manager.resolve_account(account_id, vector_settings_from_view)
 
+    async def resolve_restore(
+        self, account_id: str, settings: dict, *, creating: bool = False
+    ) -> VectorRuntimeSettings:
+        return await self._manager.resolve_account_restore(
+            account_id, settings, vector_settings_from_view, creating=creating
+        )
+
 
 def resolve_account_vector_settings(account: Any, cluster: Any) -> VectorRuntimeSettings:
-    # Account and Cluster remain independent publications. Choosing Cluster
-    # when an Account section is absent is vector-domain behavior, not generic
-    # RuntimeField fallback. This path also keeps pre-materialization Account
-    # documents working; new Account provisioning should snapshot defaults into
-    # Account-owned settings instead of adding further runtime Cluster coupling.
     embedding = resolve_effective_embedding(cluster.embedding, account.embedding)
     vectordb = resolve_effective_vectordb(cluster.storage.vectordb, account.vectordb)
-    if account.vectordb is None:
+    if account.vectordb is None and cluster.embedding.dimension > 0:
         vectordb = validate_vector_settings(cluster.embedding, vectordb)
     vectordb = validate_vector_settings(embedding, vectordb)
     identity = {}
@@ -235,14 +243,28 @@ def vector_settings_from_view(view) -> VectorRuntimeSettings:
 
 def validate_account_vector_candidate(context: AccountCandidateContext) -> None:
     """Check the effective pair and preserve an existing Account's vector contract."""
-    after = vector_settings_from_view(context.new_view).embedding
+    if not context.creating and not any(
+        getattr(view.account, section) is not None
+        for view in (context.new_view, context.old_view)
+        if view is not None
+        for section in ("embedding", "vectordb")
+    ):
+        return
+    new_settings = vector_settings_from_view(context.new_view)
+    after = new_settings.embedding
     if context.creating or context.old_view is None:
         return
     if context.changed_sections is not None and "embedding" not in context.changed_sections:
         return
-    before = vector_settings_from_view(context.old_view).embedding
+    old_settings = vector_settings_from_view(context.old_view)
+    before = old_settings.embedding
     for mode in MODEL_SECTIONS:
         if (getattr(before, mode) is None) != (getattr(after, mode) is None):
             raise ConfigPatchError("embedding mode is create-only", path=("embedding", mode))
     if before.dimension != after.dimension:
         raise ConfigPatchError("embedding dimension is create-only", path=("embedding",))
+    if context.restoring and old_settings.embedding_profile != new_settings.embedding_profile:
+        raise ConfigPatchError(
+            "embedding contract differs from target; migrate the target before restore",
+            path=("embedding",),
+        )

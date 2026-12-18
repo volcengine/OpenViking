@@ -21,8 +21,8 @@ from .models import (
     StoreOperationError,
     bucket_minute_ms,
 )
-from .redis_store import RedisExpiryStore
 from .shard_runner import ShardExecution, ShardRunner
+from .store import ExpiryStore
 
 
 async def _wait_until_next_round(stop: asyncio.Event, delay: float) -> None:
@@ -35,7 +35,7 @@ async def _wait_until_next_round(stop: asyncio.Event, delay: float) -> None:
 class ExpiryPublisher:
     def __init__(
         self,
-        store: RedisExpiryStore,
+        store: ExpiryStore,
         runner: ShardRunner,
         config: ExpiryConfig,
         metrics: ExpiryMetrics,

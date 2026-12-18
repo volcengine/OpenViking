@@ -37,6 +37,8 @@ MAX_EXCLUDE_URIS = 200
 MAX_PLANNED_QUERIES = 3
 READ_CONCURRENCY = 8
 OTHER_PEER_OVERFETCH = 4
+# Candidates reranked per served slot, as HierarchicalRetriever.RERANK_CANDIDATE_MULTIPLIER.
+RERANK_CANDIDATE_MULTIPLIER = 2
 
 ORIGIN_ORDER: Tuple[str, ...] = ("actor_peer", "self", "other_peer")
 
@@ -161,12 +163,15 @@ def normalize_quotas(
 
     resolved: Dict[str, int] = {}
     for key, value in quotas.items():
-        if key not in CATEGORY_KEYS:
+        if not isinstance(key, str):
+            continue
+        stripped = key.strip()
+        if stripped not in CATEGORY_KEYS:
             continue
         try:
-            resolved[key] = max(0, int(value))
+            resolved[stripped] = max(0, int(value))
         except (TypeError, ValueError):
-            resolved[key] = 0
+            resolved[stripped] = 0
     return resolved
 
 

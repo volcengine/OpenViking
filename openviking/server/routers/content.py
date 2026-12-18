@@ -13,6 +13,7 @@ from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     may_include_hidden_actor_peers,
     resolve_uri,
+    uri_leaf_name,
 )
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
@@ -26,12 +27,12 @@ from openviking.server.auth import (
 from openviking.server.dependencies import get_service
 from openviking.server.error_mapping import map_exception
 from openviking.server.identity import RequestContext, Role
-from openviking.server.models import Response
+from openviking.server.models import ReadResponse, Response
 from openviking.server.telemetry import run_operation
 from openviking.storage.acl import AclSpec
 from openviking.storage.vector_ids import is_vector_record_id
 from openviking.telemetry import TelemetryRequest
-from openviking_cli.exceptions import NotFoundError, PermissionDeniedError
+from openviking_cli.exceptions import NotFoundError, OpenVikingError, PermissionDeniedError
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -46,13 +47,21 @@ class WriteContentRequest(BaseModel):
     content: str
     mode: str = "replace"
     wait: bool = False
+    use_snapshot: bool = False
+    timeout: float | None = Field(
+        default=None,
+        deprecated=True,
+        description="Deprecated compatibility parameter; accepted and ignored.",
+    )
     telemetry: TelemetryRequest = False
     processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE
     tags: list[str] | None = None
     tag_mode: Literal["replace", "append", "clear"] = "replace"
     acl: AclSpec | None = None
-    # Who made the edit; versions of Compile outputs record it (console edit = manual).
-    edit_source: Literal["manual", "agent", "compile"] = "agent"
+    # Mark this edit as conflict resolution.
+    resolve_conflicts: bool = False
+    defer_processing: bool = False
+    expected_timestamp_version: int | None = Field(default=None, strict=True, ge=0)
 
 
 class BatchWriteOperation(BaseModel):
@@ -64,6 +73,10 @@ class BatchWriteOperation(BaseModel):
     mode: Literal["replace", "append", "create", "upsert"] = "replace"
     # Optional byte revision, checked under the existing file locks before any writes.
     expected_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    expected_timestamp_version: int | None = Field(default=None, strict=True, ge=0)
+    # Atomically create only when the target does not exist.
+    if_absent: bool = False
+    resolve_conflicts: bool = False
     tags: list[str] | None = None
     tag_mode: Literal["replace", "append", "clear"] = "replace"
     acl: AclSpec | None = None
@@ -72,6 +85,12 @@ class BatchWriteOperation(BaseModel):
     def validate_content_shape(self) -> "BatchWriteOperation":
         if (self.content is None) == (self.content_base64 is None):
             raise ValueError("exactly one of content or content_base64 is required")
+        if self.if_absent and self.expected_sha256 is not None:
+            raise ValueError("if_absent cannot be combined with expected_sha256")
+        if self.if_absent and self.expected_timestamp_version is not None:
+            raise ValueError("if_absent cannot be combined with expected_timestamp_version")
+        if self.if_absent and self.mode == "append":
+            raise ValueError("if_absent cannot be combined with append mode")
         return self
 
 
@@ -81,13 +100,18 @@ class BatchWriteRequest(BaseModel):
     root_uri: str
     operations: list[BatchWriteOperation]
     wait: bool = True
+    use_snapshot: bool = False
+    timeout: float | None = Field(
+        default=None,
+        deprecated=True,
+        description="Deprecated compatibility parameter; accepted and ignored.",
+    )
     telemetry: TelemetryRequest = False
     # Preserve conflicting target files and return their URI/reason while writing other files.
     skip_conflicts: bool = False
     # Save content without semantic or vector work; the caller schedules processing.
     defer_processing: bool = False
     processing_mode: ProcessingMode = DEFAULT_PROCESSING_MODE
-    edit_source: Literal["manual", "agent", "compile"] = "agent"
 
 
 class SetTagsRequest(BaseModel):
@@ -99,6 +123,31 @@ class SetTagsRequest(BaseModel):
     tags: list[str] | None = None
     mode: str = "replace"
     recursive: bool = False
+    telemetry: TelemetryRequest = False
+
+
+class BatchSetTagsRequest(BaseModel):
+    """Request to update retrieval tags for a batch of files or directories."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    uris: list[str] = Field(min_length=1, max_length=50)
+    tags: list[str] | None = None
+    mode: str = "replace"
+    recursive: bool = False
+    telemetry: TelemetryRequest = False
+
+
+class EnsureDirectoryIndexRequest(BaseModel):
+    """Ensure one existing directory has semantic indexes, preserving stored summaries."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    uri: str = Field(min_length=1, description="URI of an existing directory")
+    fallback_abstract: str = Field(
+        min_length=1, description="L0 body used only when both L0 and L1 are absent"
+    )
+    wait: bool = Field(default=True, description="Wait until semantic indexes are readable")
     telemetry: TelemetryRequest = False
 
 
@@ -134,15 +183,22 @@ def _authorize_reindex_uri(uri: str, ctx: RequestContext) -> str:
     return uri
 
 
-@router.get("/read")
+@router.get("/read", response_model=ReadResponse)
 async def read(
     uri: str = Query(..., description="Viking URI"),
     offset: int = Query(0, description="Starting line number (0-indexed)"),
     limit: int = Query(-1, description="Number of lines to read, -1 means read to end"),
-    raw: bool = Query(False, description="Return raw stored content without memory-field cleanup"),
+    with_meta: bool = Query(
+        False,
+        description="Read fresh stored metadata, including timestamp_version, before the content",
+    ),
+    raw: bool = Query(
+        False,
+        description="When true, return stored content without memory-field cleanup or live tool execution",
+    ),
     _ctx: RequestContext = Depends(get_request_context),
 ):
-    """Read file content (L2)."""
+    """Read file content (L2), including the node definition before live tool results."""
     service = get_service()
     # If the argument is a raw 32-hex vector record id, skip URI validation
     # (id lookup + access check happens inside VikingFS.read_file).
@@ -152,9 +208,22 @@ async def read(
         resolved = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
         if raw:
-            result = await service.fs.read(resolved, ctx=_ctx, offset=offset, limit=limit)
+            read_result = await service.fs.read(
+                resolved, ctx=_ctx, offset=offset, limit=limit, with_meta=with_meta
+            )
         else:
-            result = await service.fs.read_visible(resolved, ctx=_ctx, offset=offset, limit=limit)
+            read_result = await service.fs.read_visible(
+                resolved, ctx=_ctx, offset=offset, limit=limit, with_meta=with_meta
+            )
+        result = read_result.content if with_meta else read_result
+        meta = read_result.meta if with_meta else None
+        if not raw:
+            if offset == 0 and limit == -1:
+                live_result = await service.mcps.read_live_context(result, _ctx)
+                if live_result is not None:
+                    result = live_result
+                    if with_meta:
+                        meta = {"timestamp_version": None}
     except AGFSNotFoundError:
         raise NotFoundError(uri, "file")
     except AGFSClientError as e:
@@ -163,15 +232,15 @@ async def read(
             raise mapped from e
         raise
 
-    return Response(status="ok", result=result)
+    return ReadResponse(status="ok", result=result, meta=meta)
 
 
 @router.get("/abstract")
 async def abstract(
-    uri: str = Query(..., description="Viking URI"),
+    uri: str = Query(..., description="File or directory Viking URI"),
     _ctx: RequestContext = Depends(get_request_context),
 ):
-    """Read L0 abstract."""
+    """Read a directory's L0 summary or a file's stored index abstract."""
     service = get_service()
     uri = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
@@ -234,15 +303,7 @@ async def download(
             raise mapped from e
         raise
 
-    # Try to get filename from stat
-    filename = "download"
-    try:
-        stat = await service.fs.stat(uri, ctx=_ctx, skip_count=True)
-        if stat and "name" in stat:
-            filename = stat["name"]
-    except Exception:
-        pass
-    filename = quote(filename)
+    filename = quote(uri_leaf_name(uri) or "download")
     return FastAPIResponse(
         content=content,
         media_type="application/octet-stream",
@@ -271,7 +332,10 @@ async def write(
             tags=request.tags,
             tag_mode=request.tag_mode,
             acl=request.acl,
-            edit_source=request.edit_source,
+            resolve_conflicts=request.resolve_conflicts,
+            use_snapshot=request.use_snapshot,
+            defer_processing=request.defer_processing,
+            expected_timestamp_version=request.expected_timestamp_version,
         ),
     )
     return Response(
@@ -304,8 +368,8 @@ async def batch_write(
             wait=request.wait,
             skip_conflicts=request.skip_conflicts,
             defer_processing=request.defer_processing,
+            use_snapshot=request.use_snapshot,
             processing_mode=request.processing_mode,
-            edit_source=request.edit_source,
         ),
     )
     return Response(
@@ -320,18 +384,77 @@ async def set_tags(
     request: SetTagsRequest = Body(...),
     _ctx: RequestContext = Depends(get_request_context),
 ):
-    """Set explicit k=v retrieval tags metadata for a file or directory."""
+    """Set explicit retrieval tags metadata for one file or directory."""
     service = get_service()
     uri = validate_request_viking_uri(resolve_path_variables(request.uri), _ctx)
     tags = [] if request.mode == "clear" else request.tags or []
-    execution = await run_operation(
-        operation="content.set_tags",
-        telemetry=request.telemetry,
-        fn=lambda: service.fs.set_tags(
-            uri=uri,
+
+    async def update_tags():
+        result = await service.fs.batch_set_tags(
+            uris=[uri],
             tags=tags,
             mode=request.mode,
             recursive=request.recursive,
+            ctx=_ctx,
+        )
+        if result["failed"]:
+            error = result["failed"][0]["error"]
+            raise OpenVikingError(error["message"], code=error["code"])
+        return result["items"][0]
+
+    execution = await run_operation(
+        operation="content.set_tags",
+        telemetry=request.telemetry,
+        fn=update_tags,
+    )
+    return Response(
+        status="ok",
+        result=execution.result,
+        telemetry=execution.telemetry,
+    ).model_dump(exclude_none=True)
+
+
+@router.post("/batch_set_tags")
+async def batch_set_tags(
+    request: BatchSetTagsRequest = Body(...),
+    _ctx: RequestContext = Depends(get_request_context),
+):
+    """Set explicit retrieval tags metadata for a batch of files or directories."""
+    service = get_service()
+    tags = [] if request.mode == "clear" else request.tags or []
+    execution = await run_operation(
+        operation="content.batch_set_tags",
+        telemetry=request.telemetry,
+        fn=lambda: service.fs.batch_set_tags(
+            uris=request.uris,
+            tags=tags,
+            mode=request.mode,
+            recursive=request.recursive,
+            ctx=_ctx,
+        ),
+    )
+    return Response(
+        status="ok",
+        result=execution.result,
+        telemetry=execution.telemetry,
+    ).model_dump(exclude_none=True)
+
+
+@router.post("/ensure_directory_index")
+async def ensure_directory_index(
+    request: EnsureDirectoryIndexRequest = Body(...),
+    _ctx: RequestContext = Depends(get_request_context),
+):
+    """Seed L0 only when both summaries are absent and ensure existing levels are indexed."""
+    service = get_service()
+    uri = validate_request_viking_uri(resolve_path_variables(request.uri), _ctx)
+    execution = await run_operation(
+        operation="content.ensure_directory_index",
+        telemetry=request.telemetry,
+        fn=lambda: service.fs.ensure_directory_index(
+            uri=uri,
+            fallback_abstract=request.fallback_abstract,
+            wait=request.wait,
             ctx=_ctx,
         ),
     )

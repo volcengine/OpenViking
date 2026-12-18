@@ -6,13 +6,15 @@
 
 ### abstract()
 
-读取 L0 摘要，不包括 OKF 文件头。目录摘要的默认字符上限为 256；字符数不等于 token 数。
+读取目标对象的摘要：目录返回 `.abstract.md` 中的 L0 摘要，不包括 OKF 文件头；文件返回向量库 L2 记录中已存储的 `abstract`，不读取正文或现场生成摘要。目录摘要的默认字符上限为 256；字符数不等于 token 数。
+
+文件 URI 返回文件自身的摘要，不再回退到父目录。已索引文件的摘要为空或未设置时返回空字符串；文件不存在或没有 L2 索引记录时返回 `NOT_FOUND`。文件摘要可能滞后于当前正文。
 
 **参数**
 
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
-| uri | str | 是 | - | Viking URI（必须是目录） |
+| uri | str | 是 | - | 文件或目录的 Viking URI |
 
 
 **Python SDK**
@@ -55,6 +57,7 @@ curl -X GET "http://localhost:1933/api/v1/content/abstract?uri=viking://resource
 
 ```bash
 ov abstract viking://resources/docs/
+ov abstract viking://resources/docs/report.md
 ```
 
 
@@ -144,14 +147,17 @@ ov overview viking://resources/docs/
 | uri | str | 是 | - | Viking URI（如 `viking://resources/docs/api.md`）或 32 字符十六进制向量记录 `id`（由 `stat()` 返回） |
 | offset | int | 否 | 0 | 起始行号（0 开始） |
 | limit | int | 否 | -1 | 读取的行数，`-1` 表示读到结尾 |
-| raw | bool | 否 | false | 跳过默认脱敏和 MEMORY_FIELDS 过滤，并尝试还原占位符；Python 中使用 `client.read_raw(uri)`。 |
+| with_meta | bool | 否 | false | 读取包含 `timestamp_version` 的存储元信息；Python 用 `with_meta`，TypeScript 用 `withMeta`，Go 用 `ReadMeta()`，CLI 用 `--with-meta` |
+| raw | bool | 否 | false | 跳过默认脱敏和 MEMORY_FIELDS 过滤，并按 Privacy 配置还原 Skill、Session 占位符；实时上下文节点只返回已存储的定义，不执行工具。Python 中使用 `client.read_raw(uri)`。 |
 
 **说明**
 
+- 完整读取实时上下文（`raw=false`、`offset=0`、`limit=-1`）时，返回节点定义和正文指引，并在 `## Live Result` 下追加工具执行结果；分页读取不执行工具。
 - `read()` 只接受文件 URI。传入已存在的目录时返回 `INVALID_ARGUMENT`（HTTP `400`）。HTTP 响应的 `details` 包含 `expected: "file"`、`actual: "directory"` 和目标 `resource` URI，客户端可据此改用目录列表接口，无需解析错误消息。
+- `read()`（含 `raw=true`）会按常见二进制拓展名拦截二进制文件（图片、音视频、PDF、Office 文档、压缩包、可执行文件等），返回 `INVALID_ARGUMENT`（HTTP `400`）与 `details: {"resource": "<uri>", "expected": "text", "actual": "binary"}`，并提示改用 `GET /api/v1/content/download` 或 `ov get` 下载原文件。文本格式（如 `.svg` 和 `.ts`）不受影响。
 - 除 Viking URI 外，还可以传入 `stat()` 返回的 32 字符十六进制文件 `id`。服务端通过向量索引查找对应 URI 并执行相同的权限校验。由于索引是异步生成的，新返回的 ID 可能暂时无法解析；对应向量记录被删除后，按 ID 查询也会失败。这两种情况下，服务端都会返回 `NOT_FOUND`，并提示数据可能尚未索引或已经删除。
-- 公开 URI 参数接受 `resources`、`user` 和 `agent` 作用域。访问 session 文件时，使用 `viking://user/{user_id}/sessions/{session_id}/messages.jsonl`，也可以使用向后兼容的 `viking://session/{session_id}/messages.jsonl` 别名。`temp`、`queue` 等内部作用域会返回 `INVALID_URI`。
-- 敏感信息的处理：默认读取（`raw=false`）保留已有占位符，并对残留的已登记明文脱敏；`raw=true` 跳过默认脱敏，返回加载还原后的内容，该还原只影响返回内容，不修改存储文件，详见[隐私配置](../concepts/13-privacy.md)。
+- 公开 URI 参数接受 `resources`、`user` 和 `agent` 作用域。访问 session 文件时，使用 `viking://user/{user_id}/sessions/{session_id}/messages.jsonl`，或表示当前用户的 `viking://~/sessions/{session_id}/messages.jsonl`。旧的 `viking://session/...` 以及 `temp`、`queue` 等内部作用域会返回 `INVALID_URI`。
+- 敏感信息的处理：默认读取（`raw=false`）保留已有占位符，并按 `privacy.mode` 对残留的已登记明文脱敏；普通文件仅在 `auto_strict` 下自动脱敏。当 `raw=true` 时，跳过自动脱敏，并在 `privacy.restore=true` 时自动还原 Skill、Session 中的占位符（只影响返回内容，不修改存储文件），详见[隐私配置](../concepts/13-privacy.md)。
 
 **Python SDK**
 
@@ -192,6 +198,8 @@ curl -X GET "http://localhost:1933/api/v1/content/read?uri=viking://resources/do
 
 ```bash
 ov read viking://resources/docs/api.md
+ov read viking://resources/docs/api.md --with-meta -o json
+ov write viking://resources/docs/api.md --content "Updated." --expected-timestamp-version 1796601600123
 ```
 
 
@@ -203,6 +211,10 @@ ov read viking://resources/docs/api.md
   "result": "# API Documentation\n\nFull content of the file..."
 }
 ```
+
+HTTP 返回新增 `meta`（默认 `null`）；`with_meta=true` 时先绕过缓存 stat，再读取正文，返回 `{"timestamp_version":1796601600123}`。普通读取不增加版本 stat；按行截取和 Privacy 投影保留版本，实时 MCP 输出或版本不可用时为 `null`。
+Python/TypeScript 的 `read()` 默认仍返回字符串；`with_meta=True` / `withMeta: true` 返回 `{content, meta}`，版本分别为 `meta["timestamp_version"]` / `meta.timestampVersion`。Go 使用 `ReadMeta()` 的 `Meta.TimestampVersion`。
+版本由底层修改时间派生为 Unix 毫秒整数，`modTime` 不变。S3 保留秒级精度；读取不锁定写入，版本不是唯一修订号，元数据和正文也不是原子快照。需要字节一致性时可在批量写入中同时使用 `expected_sha256`。
 
 ---
 
@@ -218,19 +230,31 @@ ov read viking://resources/docs/api.md
 | content | str | 是 | - | 要写入的新内容 |
 | mode | str | 否 | `replace` | `replace` 覆盖已有文件、缺失时创建；`append` 追加已有文件、缺失时创建；`create` 是 `replace` 的兼容别名 |
 | wait | bool | 否 | `false` | 是否等待后台语义/向量刷新完成 |
+| use_snapshot | bool | 否 | `false` | 在内容锁内为写入文件保存快照|
+| defer_processing | bool | 否 | `false` | 对支持索引的命名空间，只保存正文，不派发语义或向量处理；FILE_ONLY 处理行为不变 |
+| timeout | float | 否 | None | 已废弃：仅为兼容旧请求保留，传入值会被忽略；HTTP 超时使用客户端配置 |
 | tags | string[] | 否 | 未设置 | 写入文件的显式检索标签，例如 `["team=search", "env=prod"]` |
 | tag_mode | string | 否 | `replace` | 标签更新方式：`replace` 覆盖、`append` 按 key 合并、`clear` 清空已有标签且不要求传 `tags` |
+| resolve_conflicts | bool | 否 | false | 解决冲突 |
+| expected_timestamp_version | integer | 否 | None | 写入前要求版本匹配带版本读取返回的时间戳版本 |
 
 **说明**
 
-- `replace`、`append` 和作为兼容别名的 `create` 都会在目标缺失时创建文件；`append` 会以传入内容作为新文件的初始内容，其他情况下 `create` 与 `replace` 完全相同。目录始终会被拒绝。
+- `expected_timestamp_version` 在写锁内通过绕过缓存的后端 stat 校验。版本变化或文件目标缺失时返回 `CONFLICT`（HTTP 409），不会写正文、快照或索引任务。不传或 `null` 时保持原有逻辑；`0` 是有效版本。空字符串、数字字符串、布尔值、浮点数和负数均会被拒绝。
+- 时间戳 CAS 失败的 `details` 包含 `conflict_type="timestamp_version_mismatch"`、`expected_timestamp_version` 和 `actual_timestamp_version`（目标缺失或版本不可用时为 null）。批量返回的 `conflicts` 也保留这些信息。
+- CacheFS 查询元信息在 `v2` 缓存命名空间中保留毫秒精度。滚动升级期间，旧写入节点只会使 `v1` 缓存失效，因此应绕过查询缓存，直到所有写入节点均使用 `v2`。配置了 TTL 的旧缓存会过期；无过期时间的旧缓存及旧索引需要在升级完成后单独清理。
+- 已安装 Skill 的文件通过 Skill 专用接口修改，包括包内 `resources/` 和 `memories/` 目录下的文件。此规则适用于 `wait` 和 `defer_processing` 的全部组合。
+- `replace`、`append` 和作为兼容别名的 `create` 都会在目标缺失时创建文件；`append` 会以传入内容作为新文件的初始内容，其他情况下 `create` 与 `replace` 完全相同。目录目标在比较时间戳版本之前返回 `INVALID_ARGUMENT`（HTTP 400）。
 - 使用任意模式创建缺失文件时，都只允许以下文本类扩展名：`.md`、`.txt`、`.json`、`.yaml`、`.yml`、`.toml`、`.py`、`.js`、`.ts`。所有写入模式都会自动创建父目录。
 - 已存在的 `.abstract.md` / `.overview.md` 可以修改正文，但不能通过公共 API 创建；只提交正文时会保留现有 OKF metadata，提交完整 OKF 时 metadata 必须与存量值一致。未知 metadata 字段会静默丢弃。sidecar 正文写入只重建该目录实际存在的 L0/L1 向量，不触发语义重新生成。
-- 文件内容会在 API 返回前完成更新；`wait` 只控制是否等待语义/向量刷新完成。
-- 正文提交后，如果后续语义/向量任务入队失败，不会回滚已写正文；接口会返回错误，调用方应重试同一次 write 以重新派发派生维护。显式 write 始终重新提交最终字节，因此在向量索引暂时落后于文件时也能安全重试。
-- 公共 API 已不再接受 `regenerate_semantics` 或 `revectorize`；写入后会自动调度相关语义与向量处理。
-- 资源写入附带的父目录 L0/L1 刷新采用尽力更新：父目录锁冲突时跳过本次目录刷新，保留原文写入及文件自身的摘要、向量处理。跳过 L0/L1 写回时也跳过目录向量更新，不保证自动补刷；原文文件本身的锁冲突仍报错。提交任务前发现冲突时返回 `semantic_status: "skipped"`；后台运行期间的跳过记录在日志中，`wait=true` 也不保证父目录摘要更新。
+- 只有 `wait=false` 且 `defer_processing=false` 时，单文件写入才会登记文件写入任务。接口保存正文后返回任务编号 `task_id`。
+- 设置 `wait=true` 后，接口在本次请求内保存文件、生成该文件的摘要并更新搜索索引，完成后返回。目录摘要沿用原有的累计变化阈值。达到阈值时，接口将父目录刷新作为独立任务提交到语义队列。入队后即可返回，由后台更新目录摘要。
+- `defer_processing=true` 优先于 `wait`。接口只保存正文，并在指定 `use_snapshot=true` 时在同一写锁内保存快照。支持索引的目录会返回 `semantic_status=deferred` 和 `vector_status=deferred`。需要通过搜索找到新内容时，可执行 `reindex()`。推迟处理不能与实际生效的标签或访问权限更新、`resolve_conflicts=true` 合用。
+- 两种直接写入方式都省略 `task_id`。`viking://system/` 等只保存文件的目录会将两项索引状态都标记为 `skipped`，此类目录不支持重建索引。
+- 可通过 `processing_mode` 选择要执行的索引工作。接口会拒绝已经移除的 `regenerate_semantics` 和 `revectorize` 参数。
+- 如果正文已保存，随后刷新文件自身的索引失败，接口会返回错误，已写入的正文仍可读取。
 - 提供非空 `tags` 时，标签会在该文件首次向量 upsert 时写入，而非在处理完成后再单独更新。省略 `tags`，或显式传 `tags: []` 配合 `tag_mode: "replace"`，都不会修改已有标签。使用 `tag_mode: "clear"` 可清空全部已有标签，且 `clear` 会忽略同时传入的标签值。
+- `resolve_conflicts=true` 表示编辑目的是进行冲突解决。
 
 
 **Python SDK**
@@ -316,18 +340,7 @@ ov write viking://resources/docs/api.md \
     "content_updated": true,
     "semantic_status": "complete",
     "vector_status": "complete",
-    "queue_status": {
-      "Semantic": {
-        "processed": 1,
-        "error_count": 0,
-        "errors": []
-      },
-      "Embedding": {
-        "processed": 2,
-        "error_count": 0,
-        "errors": []
-      }
-    }
+    "queue_status": null
   }
 }
 ```
@@ -345,9 +358,12 @@ ov write viking://resources/docs/api.md \
 | `root_uri` | string | 是 | - | 包含所有写入目标的已存在 Resource 或 Memory 目录 |
 | `operations` | array | 是 | - | 要校验并执行的文件写入 |
 | `wait` | boolean | 否 | `true` | 是否等待语义/向量刷新 |
+| `use_snapshot` | boolean | 否 | `false` | 释放内容锁前，将成功写入的文件合并保存为一个快照 |
+| timeout | float | 否 | None | 已废弃：仅为兼容旧请求保留，传入值会被忽略；HTTP 超时使用客户端配置 |
 | `telemetry` | boolean/object | 否 | `false` | 是否返回操作遥测信息 |
 | `processing_mode` | string | 否 | `semantic_and_vectors` | 整批统一的处理模式：`semantic_and_vectors` 或 `vectors_only` |
-| `defer_processing` | boolean | 否 | `false` | 只保存文件，不派发语义和向量处理；后处理由调用方安排 |
+| `defer_processing` | boolean | 否 | `false` | 对支持索引的命名空间，只保存文件，不派发语义和向量处理；后处理由调用方安排。FILE_ONLY 处理行为不变 |
+| `skip_conflicts` | boolean | 否 | `false` | 保留 revision 或存在性校验冲突的目标，返回冲突详情，同时继续执行兼容的 operation |
 
 每个 operation 包含：
 
@@ -357,6 +373,10 @@ ov write viking://resources/docs/api.md \
 | `content` | string | 条件必填 | UTF-8 文本；与 `content_base64` 必须且只能提供一个 |
 | `content_base64` | string | 条件必填 | Base64 编码的字节；Memory 目标不支持 |
 | `mode` | string | 否 | `replace`（默认）、`append`、`create` 或 `upsert` |
+| `expected_sha256` | string | 否 | 要求已有文件字节匹配指定的小写 SHA-256 digest |
+| `expected_timestamp_version` | integer | 否 | 在批量锁内、任何写入之前校验文件时间戳版本；不传或 `null` 时不校验，否则必须为非负整数 |
+| `if_absent` | boolean | 否 | 仅在目标不存在时创建；不能与 `expected_sha256`、`expected_timestamp_version` 或 `append` 同时使用 |
+| `resolve_conflicts` | boolean | 否 | 将这次替换标记为对已有 Resource Markdown 的人工冲突解决 |
 | `tags` | string[] | 否 | - | 该文件的显式检索标签 |
 | `tag_mode` | string | 否 | `replace` | 该文件标签写入方式：`replace`、`append` 或 `clear` |
 | `acl` | object | 否 | - | 该文件的直接 ACL；需要该文件的 manage 权限 |
@@ -369,11 +389,18 @@ ov write viking://resources/docs/api.md \
 - `create`、`replace`、`upsert` 是“写成请求最终正文”的兼容写法：文件存在时覆盖，缺失时创建。`append` 在文件存在时追加，文件缺失时以请求正文创建文件。
 - `processing_mode` 对整个 batch 生效，不能在不同 operation 中混用语义模式；`vectors_only` 不刷新父目录语义，只维护变化文件的向量。
 - `tags`、`tag_mode` 与 `acl` 按 operation 生效；tags 会随该文件首次向量 upsert 写入，`clear` 不要求传 `tags` 并会忽略同时传入的标签值。
-- 整批先获取所有目标文件的精确锁，再校验文件状态并写入；同一目录下不涉及相同文件的写入可以并行，重叠文件的写入或父目录删除、移动仍会冲突。未启用延迟模式时，异步处理持有文件锁直到关联工作结束，统一刷新受影响的 `.overview.md` / `.abstract.md`。
-- 资源父目录刷新与 `write()` 一样采用尽力更新：L0/L1 锁冲突时跳过目录刷新及对应目录向量更新，保留原文和文件自身的处理，不保证自动补刷。
+- `expected_sha256` 和 `if_absent` 会在整批目标锁持有期间校验。设置 `skip_conflicts=true` 后，校验失败的目标会进入 `conflicts` 且不会被覆盖；权限、传输和实际写入失败仍然报错。
+- `expected_timestamp_version` 使用相同的冲突处理方式，整批校验完成后才开始写入；可与 `expected_sha256` 合用，要求两项校验都通过。
+- 目录目标在比较时间戳版本之前识别：默认返回 `INVALID_ARGUMENT`；设置 `skip_conflicts=true` 后记录目录冲突并跳过该 operation。
+- `resolve_conflicts=true` 会比较新旧 Markdown、保留冲突历史，并更新 `has_conflict` 与 `conflict_num` 标签。它对 `replace` 及其兼容别名 `create` 生效，只接受文本正文，且不能与 `defer_processing` 同时使用；目标不存在、不是 Resource Markdown，或 mode 为 `append` / `upsert` 时仍按普通写入处理。
+- 整批先获取所有目标文件的精确锁，再校验并写入。同一目录下不同文件的写入可以并行，同一文件的写入以及父目录删除、移动仍会冲突。文件锁保护批量写入及其关联的处理，目录刷新另行执行。
+- 批量写入按直接父目录安排独立刷新。同一批对同一父目录的变更合计一次提交。父目录刷新沿用 `write()` 的规则。
 - 底层 I/O 中途失败时，本批次较早完成的写入仍可能已经可见。
 - 已存在的 `.abstract.md` / `.overview.md` 可以 replace 或 append；系统会保留并校验受保护的 OKF metadata，并只重建对应目录实际存在的 L0/L1 向量。
-- 响应体中，通过 `semantic_status`（`queued`、`complete`、`deferred` 或 `skipped`）表达按直接父目录聚合的状态；只有所有父目录都未入队时才为 `skipped`，某一个目录因锁冲突跳过不会掩盖其他目录已入队的工作。`vector_status` 表达变化文件的向量维护状态。
+- `semantic_status` 和 `vector_status` 表达此次批量写入所跟踪的语义和向量工作。父目录刷新在独立的后台任务中完成。
+- 每个成功请求都会创建一个持久化 `content_batch_write` Task。未启用延迟处理时，会向 QueueFS 的 `ContentWrite` 队列写入一条根消息；默认 SQLite QueueFS 会持久化该消息，显式配置 `backend=memory` 时进程退出后不保留。`wait=false` 在入队后返回 `task_id`，`wait=true` 等待 Task 终态并移除 `task_id`。
+- 对支持索引的命名空间，设置 `defer_processing=true` 后不会产生 `ContentWrite`、`Semantic` 或 `Embedding` QueueFS 消息；正文提交后 Task 会被直接完成。`wait=false` 返回已经处于终态的 `task_id`，`wait=true` 读取相同终态结果并移除 `task_id`。同时设置 `use_snapshot=true` 时，会在 Task 完成前为成功写入的文件生成一次快照。调用方需另行安排后处理，例如执行 `reindex()`；该模式拒绝实际的 tags/ACL 更新及 `resolve_conflicts=true`。
+- FILE_ONLY 批写在 `defer_processing` 为 true 或 false 时都保持原有行为：语义/向量状态为 `skipped`，仍通过一条 `ContentWrite` 根消息完成 Task，不执行索引处理。`wait=false` 在入队后返回，`wait=true` 等待该 Task 完成。命名空间及参数校验仍然生效，FILE_ONLY 目标不支持 reindex。
 - 若正文已提交但异步刷新入队失败，正文不会回滚。可使用相同最终正文通过 `replace`、`create` 或 `upsert` 重写；不要直接重放已经成功过的 `append`，否则会重复追加。
 
 **Python SDK**
@@ -390,7 +417,8 @@ result = client.batch_write(
         {
             "uri": "viking://resources/wiki/existing.md",
             "content": "# 更新后的页面\n",
-            "mode": "upsert",
+            "mode": "replace",
+            "resolve_conflicts": True,
         },
     ],
     wait=True,
@@ -548,9 +576,62 @@ Content-Disposition: attachment; filename*=UTF-8''logo.png
 
 ---
 
+### ensure_directory_index()
+
+确保一个既有目录的语义索引就绪，保留已有 L0/L1 内容和标签。仅当 `.abstract.md` 和 `.overview.md` 都不存在时，使用 `fallback_abstract` 创建 L0。已有摘要保持不变，只补缺失索引，不调用 LLM。目标为文件、namespace 不支持语义索引、摘要为空或格式损坏、无权限时返回错误。
+
+**Python SDK**
+
+```python
+result = client.ensure_directory_index(
+    uri="viking://resources/project/",
+    fallback_abstract="This is the compile generated folder",
+    wait=True,
+)
+client.set_tags(
+    uri="viking://resources/project/",
+    tags=["compile_target=true"],
+    mode="append",
+    recursive=False,
+)
+```
+
+TypeScript 对应 `client.ensureDirectoryIndex(uri, fallbackAbstract, { wait: true })`；Go 对应 `client.EnsureDirectoryIndex(ctx, uri, fallbackAbstract, nil)`，默认等待索引就绪。
+
+**HTTP API**
+
+```http
+POST /api/v1/content/ensure_directory_index
+Content-Type: application/json
+
+{
+  "uri": "viking://resources/project/",
+  "fallback_abstract": "This is the compile generated folder",
+  "wait": true
+}
+```
+
+`uri` 和非空的 `fallback_abstract` 必填。`wait` 默认 `true`，返回时确认已有摘要对应的全部索引层可读取。`wait=false` 时缺失索引进入队列，结果包含 `task_id`；`indexed_levels` 只列出响应时已经可读取的层。接口检查目录写权限，不处理子目录。
+
+**响应**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "uri": "viking://resources/project",
+    "created_abstract": true,
+    "indexed_levels": [0],
+    "vector_status": "complete"
+  }
+}
+```
+
+---
+
 ### set_tags()
 
-设置用于检索过滤的显式 `k=v` 标签。`replace` 替换已有标签，`append` 追加标签，`clear` 显式清空已有标签；对目录设置 `recursive=true` 时会更新目录下的文件。省略 `tags` 或传入空数组配合 `replace` 都是 no-op；只有 `clear` 会清空，且会忽略同时传入的标签值。
+设置用于检索过滤的显式标签。`replace` 替换已有标签，`append` 按输入顺序执行 `k=v`、`k+=number`、`k-=number`，`clear` 清空已有标签。算术操作使用有限十进制数，key 不存在时按 0 处理，结果允许为负数；该过程是读改写，不保证并发原子性。对目录设置 `recursive=true` 时会更新目录下的文件。
 
 **Python SDK**
 
@@ -561,6 +642,12 @@ result = client.set_tags(
     mode="replace",
     recursive=True,
 )
+
+batch = client.batch_set_tags(
+    ["viking://resources/project/a.md", "viking://resources/project/b.md"],
+    ["used_count+=1"],
+    mode="append",
+)
 ```
 
 **TypeScript SDK**
@@ -570,6 +657,11 @@ const result = await client.setTags(
   "viking://resources/project/",
   ["team=search", "env=prod"],
   { mode: "replace", recursive: true },
+);
+const batch = await client.batchSetTags(
+  ["viking://resources/project/a.md", "viking://resources/project/b.md"],
+  ["used_count+=1"],
+  { mode: "append" },
 );
 ```
 
@@ -582,12 +674,19 @@ result, err := client.SetTags(
     []string{"team=search", "env=prod"},
     &openviking.SetTagsOptions{Mode: "replace", Recursive: true},
 )
+batch, err := client.BatchSetTags(
+    ctx,
+    []string{"viking://resources/project/a.md", "viking://resources/project/b.md"},
+    []string{"used_count+=1"},
+    &openviking.SetTagsOptions{Mode: "append"},
+)
 ```
 
 **HTTP API**
 
 ```http
 POST /api/v1/content/set_tags
+POST /api/v1/content/batch_set_tags
 Content-Type: application/json
 ```
 
@@ -605,6 +704,8 @@ curl -X POST http://localhost:1933/api/v1/content/set_tags \
 
 `POST /api/v1/fs/attrs/set_tags` 是等价兼容路径，当前 Python、TypeScript、Go SDK 和 CLI 使用该路径。
 
+批量接口接受 1～50 个 URI，返回 `items` 和 `failed`。目标没有语义记录时仍属于成功项，`tags_updated=false`；只有真实异常进入 `failed`。
+
 **CLI**
 
 ```bash
@@ -612,6 +713,10 @@ ov set-tags viking://resources/project/ \
   --tags team=search,env=prod \
   --mode replace \
   --recursive
+
+ov attrs batch-set-tags \
+  viking://resources/project/a.md viking://resources/project/b.md \
+  --tags used_count+=1 --mode append
 ```
 
 **响应**
@@ -645,7 +750,7 @@ ov set-tags viking://resources/project/ \
 
 ### reindex()
 
-对已经存储在 OpenViking 中的现有内容，校验并修复语义产物和/或向量索引。resource 和 skill 默认使用 RFV（Request / Formal / Vector）增量收敛：文件内容指纹、目录 L0/L1 可见正文指纹和请求标量都未变化时直接跳过。需要无条件重建时使用 `force=true`。
+对已经存储在 OpenViking 中的现有内容，校验并修复语义产物和/或向量索引。对于 resource 和 skill，reindex 会比较正式内容与已有向量记录：缺失或过期的记录会被重建，内容已不存在的孤儿向量会被删除，状态一致的记录会被跳过。只有完整读取两边状态后才允许删除；需要无条件重建现有内容时使用 `force=true`，但完整性检查仍会执行。
 
 这个接口面向已有的 `viking://...` 内容，不负责导入新文件。常规导入请使用 [Resources](02-resources.md)。
 
@@ -683,20 +788,28 @@ HTTP 请求体会忽略未知字段，便于客户端与服务端在字段演进
 `viking://user/<user_id>/sessions/...` 会被拒绝；重建更大的 user 命名空间时，
 session 子树会被跳过。
 
+具体 user 根的 namespace reindex 会处理 `resources`、skill package、memory shard、peer 的 resources/memories，以及其他已索引的直属文件和自定义一级目录。宽范围操作使用分页浅层发现，跳过 session、privacy、内部 settings 与存储控制子树。带 actor-peer 视图的请求应指定明确可见的内容目标，因为更大的 namespace 无法提供完整的正式内容视图。
+
+namespace 会结合正式内容和已有向量记录发现目标，并按受支持的 URI 前缀一次读取、复用完整的轻量向量记录清单，因此可以清理已经缺失的内容根。可重试错误或记录数量变化最多触发三次整份重读；读取不完整时不执行删除。直接请求已经缺失的目标仍返回 `NOT_FOUND`，应从仍存在的父范围或 namespace 清理其残留向量；具体内容请求不会扩大到兄弟范围。
+
+memory 使用原文件的 L2，不再生成虚拟 `#chunk_NNNN` 记录。reindex 会清理全部孤儿记录和历史 chunk；显式文件请求也会清理自身旧 chunk。原 memory 文件处理失败时保留其已有 L2，名称类似 chunk URI 的真实文件也不会被误删。
+
+memory 目录 L0/L1 分别要求有效且非空的 `.abstract.md`/`.overview.md` 来源。确认来源缺失或为空时删除该 level 的旧记录；IO 或格式错误时保留旧记录，增加 `failed_records` 并报告 warning。另一 level 与健康文件继续处理。
+
+`semantic_and_vectors` 模式中，memory 目录目标先清理孤儿记录，再复用与 `add_resources` 相同的处理流程，并等待相关语义和向量任务完成。精确 memory 文件目标只重建自身 L2 和清理历史 chunk，不重新生成目录语义。
+
 **模式说明**
 
-- `vectors_only`：通过 RFV 对比当前 source MD5 与向量记录 MD5，只重建缺失或过期的 L0/L1/L2；不会重写 `.abstract.md` 和 `.overview.md`
-- `semantic_and_vectors`：通过同一 RFV 状态和 `ContextUpdatePlan` 驱动语义修复及 L0/L1/L2 向量更新，不再执行第二次手工向量扫描
+- `vectors_only`：比较当前内容指纹与向量记录指纹，只重建缺失或过期的 L0/L1/L2；不会重写 `.abstract.md` 和 `.overview.md`
+- `semantic_and_vectors`：先修复语义产物，再更新对应的 L0/L1/L2 向量
 
-对于 `resource` 和 `skill`，`semantic_and_vectors` 会刷新目录/文件语义产物，包括 `.abstract.md` 和 `.overview.md`。对于 `memory`，它会重建当前已持久化 memory 子树的语义和向量，但不会回放历史记忆抽取顺序。
+对于 `resource` 和 `skill`，`semantic_and_vectors` 会刷新目录/文件语义产物，包括 `.abstract.md` 和 `.overview.md`。对于 `memory`，它会重建当前已持久化 memory 子树的语义和向量。
 
-resource/skill 的 `vectors_only` 和 `semantic_and_vectors` 共用一次 F 遍历和一次窄字段 V inventory。每个 source 在状态解析时读取一次，实际处理复用本次读取结果，不会为了执行 Plan 再读取一次 F。`force=true` 会跳过 MD5 相等判断并重新处理作用域内全部可用 level；完整性检查仍然执行。
+resource/skill 的两种模式共用一次正式内容扫描和一次轻量向量记录读取。每个来源只读取一次，并在后续处理中复用。`force=true` 会跳过指纹相等判断并重新处理范围内全部可用 level；完整性检查仍然执行。
 
-对 resource/skill 目录设置 `recursive=false` 时，两种模式都只处理目标目录自身的 L0/L1。直接 children 只作为目标聚合的既有 REUSE 输入读取，不扫描或重建下级内容。namespace 容器自身没有索引记录，因此 namespace 目标不接受 `recursive=false`，避免请求静默成为 no-op。memory 仍使用原有 reindex 链路。
+对 resource/skill 目录设置 `recursive=false` 时，两种模式都只处理目标目录自身的 L0/L1。直接子项只用于聚合目标目录，不会被扫描或重建。namespace 重建按子树执行，使用目录中已有的摘要和概览补建命名空间根目录的 L0/L1，并要求 `recursive=true`。memory 仍使用原有 reindex 链路。
 
-F snapshot 完整时，RFV 差分会把 V 中存在但 F 中不存在的记录识别为 orphan，并在同一次 reindex 中清理；F snapshot 不完整时 fail-closed，不执行删除。
-
-传入非空 `tags` 时，标签会随 reindex 生成的向量记录在同一次 upsert 中写入，不会在完成后额外调用 `set_tags`。目录或 namespace reindex 会把标签应用到本次成功重建的目录 L0/L1 和叶子 L2 记录。`replace` 覆盖已有标签，`append` 按 key 合并；`replace` 配合空数组时不修改已有标签。`clear` 不要求传 `tags`，会清空已有标签；即使同时传入标签值也会忽略。
+传入非空 `tags` 时，标签会随 reindex 生成的向量记录在同一次写入中保存，不会在完成后额外调用 `set_tags`。目录或 namespace reindex 会把标签应用到本次成功重建的目录 L0/L1 和叶子 L2 记录。`replace` 覆盖已有标签，`append` 按 key 合并；`replace` 配合空数组时不修改已有标签。`clear` 不要求传 `tags`，会清空已有标签；即使同时传入标签值也会忽略。
 
 子树 reindex 不是事务性操作。如果部分记录因缺少语义来源或 embedding 失败而未重建，只有成功写入的记录会更新标签。
 
@@ -832,7 +945,7 @@ GET /api/v1/tasks?task_type=admin_reindex&resource_id=viking://resources
 | mode | 实际执行的 reindex 模式 |
 | scanned_records | 被检查的记录或语义源数量 |
 | rebuilt_records | 成功重建的向量记录数量 |
-| deleted_records | RFV 差分确认并删除的 orphan 向量记录数量 |
+| deleted_records | 已确认没有对应内容并删除的向量记录数量 |
 | unsupported_records | 因没有可用向量来源而跳过的记录数量 |
 | failed_records | 重建失败的记录数量 |
 | duration_ms | 同步执行耗时，单位毫秒 |
@@ -841,11 +954,7 @@ GET /api/v1/tasks?task_type=admin_reindex&resource_id=viking://resources
 
 **行为说明**
 
-- `vectors_only` 和 `semantic_and_vectors` 是非破坏式的，采用重建/覆盖写入，不需要先 drop 向量集合。
-- 对 `viking://` 发起 reindex 时，会向下分发到支持的顶层命名空间，并显式排除 `session`。
-- 命名空间级 reindex，例如 `viking://user`，会继续传播到其支持的子内容类型。
-- 如果只是 embedding 模型或向量索引需要刷新，应使用 `vectors_only`。
-- 如果语义产物本身也需要重建，再做重向量化，应使用 `semantic_and_vectors`。
+- Reindex 不会删除整个向量集合；它覆盖有效内容的向量记录，并只删除已确认没有对应内容的记录。
 - 同一个 URI 和 owner 同时只能运行一个 reindex 任务。对同一目标的并发请求会返回 conflict。
 - 对 resource 文件，文本文件在没有 summary 时可以使用文件正文；非文本文件需要已生成的 summary 或已有向量记录 fallback，否则会计为 unsupported。
 

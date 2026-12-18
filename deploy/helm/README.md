@@ -139,6 +139,31 @@ OpenViking expands environment variables inside `ov.conf` at startup, so the
 ConfigMap can contain placeholders while the actual secrets stay in Kubernetes
 Secrets.
 
+### Read-only root filesystem
+
+The server can run with `securityContext.readOnlyRootFilesystem: true`. Its state
+lives under `persistence.mountPath` (`/app/.openviking`). Temporary files go to
+`/tmp`: staged and downloaded resources, extracted archives, and uploads. When `/tmp`
+is not writable, Python falls back to the working directory, which is the data
+volume, so temporary files then land on the PVC. Mount an `emptyDir` at `/tmp` to keep
+them off it:
+
+```yaml
+securityContext:
+  readOnlyRootFilesystem: true
+
+extraVolumes:
+  - name: tmp
+    emptyDir: {}
+extraVolumeMounts:
+  - name: tmp
+    mountPath: /tmp
+```
+
+The image only reads its tree-sitter grammar cache (`/app/.cache`). The optional local
+embedding models are downloaded to `~/.cache/openviking/models` (`/app/.cache/openviking/models`)
+unless `cache_dir` is set; if you use them, mount a writable volume there.
+
 ### OpenViking Gateway
 
 Set `gateway.enabled: true` to run [OpenViking Gateway](https://docs.openviking.ai/en/guides/15-gateway)
@@ -148,7 +173,7 @@ sidecar and no extra Service port: clients use `/gateway` on the server port, an
 forwards every path to OpenViking.
 
 Model requests stream, so the Ingress must turn off response buffering and allow request
-bodies of at least 32 MiB and timeouts of 600 seconds. The chart does not set these
+bodies of at least 256 MiB and timeouts of 600 seconds. The chart does not set these
 annotations for you. With NGINX:
 
 ```yaml
@@ -166,7 +191,7 @@ ingress:
   annotations:
     nginx.ingress.kubernetes.io/proxy-buffering: "off"
     nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-body-size: 32m
+    nginx.ingress.kubernetes.io/proxy-body-size: 256m
     nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
   hosts:
@@ -226,6 +251,54 @@ setting only after switching to a remote vectordb backend such as VikingDB.
 For deployment, Studio management, backups and troubleshooting, see
 [OpenViking Gateway deployment and operations](https://docs.openviking.ai/en/guides/22-gateway-operations).
 
+## Standalone OpenViking Gateway
+
+Use `deploy/helm/openviking-gateway` when the gateway needs independent replicas,
+rollouts and a Service. The `openviking` chart's `gateway.enabled` runs inside the
+OpenViking Server and follows its single-replica lifecycle; it is still the
+simplest choice when you operate both together.
+
+The standalone chart targets unreleased gateway features: until `appVersion`
+names a published release, `image.tag` is required and must name a compatible build.
+To release the chart, set `appVersion` to the release without the `v` and bump `version`,
+then run `PYTHONPATH=. python scripts/gateway_chart_check.py` and the gateway kind suite
+(`tests/gateway/e2e`) against that release image.
+
+```bash
+helm upgrade --install gateway ./deploy/helm/openviking-gateway \
+  --set-string image.tag='<gateway-image-tag>' \
+  --set-string config.openviking_url=https://ov.example.com
+```
+
+By default this creates a single SQLite replica, PVC, and ClusterIP Service on
+port 80, forwarding to 1935. `config` renders a JSON `gateway.conf`; `host`, `port`
+and `storage_path` are fixed by the chart. The OpenViking endpoint must use API-key
+authentication. A default StorageClass is sufficient, or select one with
+`persistence.storageClass` or use `persistence.existingClaim`.
+
+Set both `config.storage.kernel` and `config.storage.management` to `redis`, and
+set `config.storage.redis` (endpoints, `password_env: OPENVIKING_GATEWAY_REDIS_PASSWORD`),
+before increasing `replicaCount`. Redis deployments use RollingUpdate and do
+not create a PVC; multiple replicas get a PDB. SQLite uses Recreate and rejects
+multiple replicas. Disabling persistence uses emptyDir and loses SQLite state
+when the Pod is replaced. PVCs are retained after uninstall.
+
+Use `existingSecret` entries `management-key`, `redis-password` and `root-key`
+for the management credential, Redis password and encryption root key. Local
+and KMS encryption require a pre-generated root key, shared read-only by all
+replicas. Other credentials use `$VAR` references in `config` and `extraEnv`
+with `secretKeyRef`. External Secret changes require a Deployment restart.
+
+The chart provides no Ingress. Its Service and Deployment share a name; use
+`fullnameOverride` to pin it. The stable selectors are `app.kubernetes.io/name`
+and `app.kubernetes.io/instance`. `service.type`, `service.loadBalancerSourceRanges`,
+and optional `networkPolicy.ingressFrom` support external routing. All probes
+use `/health`; startup allows 300 seconds, preStop sleeps 15 seconds, and the
+default termination grace is 660 seconds.
+
+For Redis settings, encryption key creation, a complete multi-replica values
+example, shutdown timing and operations, see the [gateway operations guide](../../docs/en/guides/22-gateway-operations.md#helm).
+
 ## Configuration
 
 | Parameter | Description | Default |
@@ -247,9 +320,14 @@ For deployment, Studio management, backups and troubleshooting, see
 | `resources.requests.cpu` | CPU request | `500m` |
 | `resources.requests.memory` | Memory request | `1Gi` |
 | `ingress.enabled` | Enable ingress | `false` |
+| `startupProbe` | Startup probe guarding slow initialization. Liveness and readiness run only after it passes | See `values.yaml` |
+| `livenessProbe` | Liveness probe | See `values.yaml` |
+| `readinessProbe` | Readiness probe | See `values.yaml` |
 | `config.server.root_api_key` | API key required when server binds to 0.0.0.0 | `""` |
 | `config` | Full ov.conf configuration object | See `values.yaml` |
 | `extraEnv` | Additional environment variables | `[]` |
+| `extraVolumes` | Additional pod volumes | `[]` |
+| `extraVolumeMounts` | Additional container volume mounts | `[]` |
 | `gateway.enabled` | Run OpenViking Gateway inside the server container, under `/gateway` on the server port | `false` |
 | `gateway.existingSecret` | Optional Secret with optional entries `management-key` (required to change upstreams and context profiles) and `encryption-key` (v0.5.0 key, read once for migration) | `""` |
 
@@ -261,6 +339,17 @@ helm upgrade openviking ./deploy/helm/openviking -f my-values.yaml
 
 The deployment uses a `Recreate` strategy to avoid data corruption from
 multiple pods accessing the same RocksDB volume simultaneously.
+
+The chart adds a `startupProbe` with a 300-second window. If you previously
+overrode `livenessProbe` or `readinessProbe` in your values, merge the new
+defaults and remove `initialDelaySeconds`: startup protection makes those
+delays redundant, since liveness and readiness run only after the startup
+probe passes.
+
+Do not disable the startup probe (`startupProbe: {}`) without a replacement:
+liveness now starts probing immediately on container start and would kill a
+slow-starting pod within roughly 60 seconds. If you must disable it, restore
+`livenessProbe.initialDelaySeconds` yourself.
 
 ## Uninstalling
 

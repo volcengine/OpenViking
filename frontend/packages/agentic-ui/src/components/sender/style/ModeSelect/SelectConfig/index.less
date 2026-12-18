@@ -1,0 +1,79 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../token.less';
+
+.@{agentic-prefix}-sender-mode-select-select-config--select-config.@{arco-prefix}-select {
+  width: unset;
+}
+.@{agentic-prefix}-sender-mode-select-select-config--select-config
+  .@{arco-prefix}-select-view {
+  padding: @agentic-sender-mode-select-select-config--select-config-padding;
+  border: none;
+  border-radius: @agentic-sender-mode-select-select-config--select-config-border-radius;
+  background-color: transparent;
+  color: var(--color-text-1);
+}
+.@{agentic-prefix}-sender-mode-select-select-config--select-config:hover
+  .@{arco-prefix}-select-view {
+  background-color: var(--color-bg-5);
+}
+.@{agentic-prefix}-sender-mode-select-select-config--select-config.@{arco-prefix}-select-focused
+  .@{arco-prefix}-select-view {
+  background-color: var(--color-bg-5);
+  border-color: var(--color-border-2);
+}
+.@{agentic-prefix}-sender-mode-select-select-config--select-config.@{arco-prefix}-select-focused:not(
+    .@{arco-prefix}-select-no-border
+  )
+  .@{arco-prefix}-select-view {
+  box-shadow: unset !important;
+}
+.@{agentic-prefix}-sender-mode-select-select-config--select-config
+  .@{arco-prefix}-select-prefix {
+  color: currentColor;
+}
+.@{agentic-prefix}-sender-mode-select-select-config--select-config
+  .@{arco-prefix}-select-arrow-icon {
+  font-size: @agentic-sender-mode-select-select-config--select-config-font-size;
+}
+.@{agentic-prefix}-sender-mode-select-select-config--popup-wrapper
+  .@{arco-prefix}-select-popup {
+  border-radius: @agentic-sender-mode-select-select-config--popup-wrapper-border-radius;
+  border: @agentic-border-width solid var(--color-border-2);
+  padding: @agentic-sender-mode-select-select-config--popup-wrapper-padding !important;
+}
+.@{agentic-prefix}-sender-mode-select-select-config--popup-wrapper
+  .@{arco-prefix}-select-option {
+  padding: @agentic-sender-mode-select-select-config--popup-wrapper-padding-2;
+  line-height: @agentic-sender-mode-select-select-config--popup-wrapper-line-height;
+  border-radius: @agentic-sender-mode-select-select-config--popup-wrapper-border-radius-2;
+}
+.@{agentic-prefix}-sender-mode-select-select-config--popup-wrapper
+  .@{arco-prefix}-select-option-selected {
+  color: rgb(var(--primary-6));
+  background-color: var(--color-primary-light-1);
+  font-weight: @agentic-sender-mode-select-select-config--popup-wrapper-font-weight;
+}
+.@{agentic-prefix}-sender-mode-select-select-config--popup-wrapper
+  .@{arco-prefix}-select-option-selected.@{arco-prefix}-select-option-selected.@{arco-prefix}-select-option-hover:not(
+    .@{arco-prefix}-select-option-selected
+  ) {
+  color: var(--color-text-1);
+}
+.@{agentic-prefix}-sender-mode-select-select-config--popup-wrapper
+  .@{arco-prefix}-select-option-selected.@{arco-prefix}-select-option-selected.@{arco-prefix}-select-option-hover {
+  color: rgb(var(--primary-6)) !important;
+}
+.@{agentic-prefix}-sender-mode-select-select-config--popup-wrapper
+  .@{arco-prefix}-select-option-hover:not(
+    .@{arco-prefix}-select-option-selected
+  ) {
+  background-color: var(--color-bg-4);
+}
+.@{agentic-prefix}-sender-mode-select-select-config--popup-wrapper
+  .@{arco-prefix}-select-option-selected.@{arco-prefix}-select-option-hover {
+  background-color: var(--color-primary-light-1);
+  color: rgb(var(--primary-6));
+}

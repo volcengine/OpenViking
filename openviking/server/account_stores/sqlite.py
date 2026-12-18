@@ -1,0 +1,167 @@
+# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+# SPDX-License-Identifier: AGPL-3.0
+"""Local SQLite account storage with WAL and serialized write transactions."""
+
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any, AsyncGenerator
+
+from sqlalchemy import event, exists, func, literal, select, text
+from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.engine import URL
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.pool import AsyncAdaptedQueuePool
+
+from openviking.server.account_stores.sql import _DEFAULT_ACCOUNT_ID, SQLAccountStore
+from openviking.server.account_stores.sql_schema import Account, Base
+from openviking_cli.exceptions import InvalidArgumentError
+
+
+class SQLiteAccountStore(SQLAccountStore):
+    """Durable account storage for processes sharing a local database."""
+
+    provider_name = "SQLite"
+    dependency_extra = "sqlite"
+    SCHEMA_VERSION = 1
+
+    @staticmethod
+    def _connection_options(values: dict[str, object]) -> tuple[URL, dict[str, object]]:
+        unknown = values.keys() - {"path", "busy_timeout_ms", "maxsize"}
+        if unknown:
+            raise InvalidArgumentError(
+                f"Unknown SQLite account store parameters: {', '.join(sorted(unknown))}"
+            )
+        path = values.get("path")
+        if not isinstance(path, (str, Path)) or not str(path).strip() or str(path) == ":memory:":
+            raise InvalidArgumentError("SQLite account store requires a persistent database path")
+        timeout = values.get("busy_timeout_ms", 5000)
+        maxsize = values.get("maxsize", 10)
+        for name, value in (("busy_timeout_ms", timeout), ("maxsize", maxsize)):
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise InvalidArgumentError(
+                    f"SQLite account store {name} must be a positive integer"
+                )
+        return URL.create("sqlite+aiosqlite", database=str(Path(path).expanduser().resolve())), {
+            "poolclass": AsyncAdaptedQueuePool,
+            "pool_size": maxsize,
+            "max_overflow": 0,
+            "connect_args": {"timeout": timeout / 1000},
+        }
+
+    def _configure_engine(self, engine: AsyncEngine) -> None:
+        self._write_lock = asyncio.Lock()
+
+        @event.listens_for(engine.sync_engine, "connect")
+        def configure_connection(connection: Any, _record: Any) -> None:
+            connection.isolation_level = None
+            cursor = connection.cursor()
+            try:
+                cursor.execute("PRAGMA foreign_keys=ON")
+                # Unlike SQLite's default LIKE, identity filters must be case-sensitive.
+                cursor.execute("PRAGMA case_sensitive_like=ON")
+            finally:
+                cursor.close()
+
+        @event.listens_for(engine.sync_engine, "begin")
+        def begin(connection: Any) -> None:
+            write = connection.get_execution_options().get("sqlite_account_write", False)
+            connection.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
+
+    async def _initialize_schema(self, engine: AsyncEngine) -> None:
+        assert self._url.database is not None
+        await asyncio.to_thread(Path(self._url.database).parent.mkdir, parents=True, exist_ok=True)
+        async with engine.connect() as connection:
+            # journal_mode cannot change inside an explicit transaction.
+            def enable_wal(sync_connection: Any) -> str:
+                cursor = sync_connection.connection.dbapi_connection.cursor()
+                try:
+                    cursor.execute("PRAGMA journal_mode=WAL")
+                    return cursor.fetchone()[0]
+                finally:
+                    cursor.close()
+
+            # Switching a new database to WAL can return BUSY without honoring
+            # SQLite's busy handler when multiple processes initialize together.
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + self._engine_options["connect_args"]["timeout"]
+            while True:
+                try:
+                    mode = await connection.run_sync(enable_wal)
+                    break
+                except sqlite3.OperationalError as exc:
+                    code = getattr(exc, "sqlite_errorcode", None)
+                    # Error constants/attributes are absent on Python 3.10.
+                    busy = code is not None and (code & 0xFF) in {5, 6}  # BUSY / LOCKED
+                    if not busy and str(exc) not in {
+                        "database is locked",
+                        "database table is locked",
+                    }:
+                        raise
+                    remaining = deadline - loop.time()
+                    if remaining <= 0:
+                        raise
+                    await asyncio.sleep(min(0.05, remaining))
+            if str(mode).lower() != "wal":
+                raise RuntimeError("SQLite account store could not enable WAL")
+            await connection.execution_options(sqlite_account_write=True)
+            async with connection.begin():
+                # Keep versioning separate from PRAGMA user_version used by other stores.
+                await connection.execute(
+                    text(
+                        "CREATE TABLE IF NOT EXISTS ov_account_store_schema "
+                        "(id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)"
+                    )
+                )
+                version = await connection.scalar(
+                    text("SELECT version FROM ov_account_store_schema WHERE id = 1")
+                )
+                if version not in (None, self.SCHEMA_VERSION):
+                    raise RuntimeError(f"Unsupported SQLite account schema version: {version}")
+                await connection.run_sync(Base.metadata.create_all)
+                if version is None:
+                    await connection.execute(
+                        text(
+                            "INSERT INTO ov_account_store_schema (id, version) VALUES (1, :version)"
+                        ),
+                        {"version": self.SCHEMA_VERSION},
+                    )
+
+    def _default_account_insert(self):
+        return (
+            insert(Account)
+            .from_select(
+                ["service_name", "account_id"],
+                select(literal(self._service_name), literal(_DEFAULT_ACCOUNT_ID)).where(
+                    ~exists().where(Account.service_name == self._service_name)
+                ),
+            )
+            .on_conflict_do_nothing(index_elements=["service_name", "account_id"])
+        )
+
+    def _revocation_timestamp(self):
+        return func.strftime("%Y-%m-%d %H:%M:%f", "now")
+
+    async def _bootstrap_account(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        async with self._write_lock:
+            async with sessions() as session:
+                async with session.begin():
+                    await session.connection(execution_options={"sqlite_account_write": True})
+                    await session.execute(self._default_account_insert())
+
+    async def _begin_read_snapshot(self, session: AsyncSession) -> None:
+        # The engine's BEGIN hook gives rows and counts a real SQLite read snapshot.
+        await session.connection()
+
+    @asynccontextmanager
+    async def _transaction(self) -> AsyncGenerator[AsyncSession, None]:
+        # Serialize local writers before taking a connection; the SQLite busy timeout
+        # handles writers from other stores/processes. BEGIN IMMEDIATE precedes reads.
+        async with self._write_lock:
+            async with self._session_factory() as session:
+                async with session.begin():
+                    await session.connection(execution_options={"sqlite_account_write": True})
+                    yield session

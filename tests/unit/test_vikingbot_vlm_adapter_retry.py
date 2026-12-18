@@ -1,13 +1,10 @@
 import json
-from collections import Counter
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 import vikingbot.providers.vlm_adapter as vlm_adapter
-from vikingbot.compile.models import CompileLimits
-from vikingbot.compile.pipeline_io import JsonModel, ModelCallError
 from vikingbot.providers.vlm_adapter import VLMProviderAdapter
 from volcenginesdkarkruntime._exceptions import (
     ArkAPITimeoutError,
@@ -15,7 +12,7 @@ from volcenginesdkarkruntime._exceptions import (
 )
 from volcenginesdkarkruntime._streaming import AsyncStream
 
-from openviking.models.model_error import ModelError, ModelErrorKind, model_error_kind
+from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.models.vlm.backends.litellm_vlm import LiteLLMVLMProvider
 from openviking.models.vlm.backends.openai_vlm import OpenAIVLM
 from openviking.models.vlm.backends.volcengine_vlm import (
@@ -69,15 +66,21 @@ class _FakeStreamingCompletions:
 
 
 class _FakeStreamingVLM:
+    _create_chat_completion = VolcEngineVLM._create_chat_completion
+    temperature = None
     provider = "volcengine"
     model = "test-model"
     thinking = False
 
     def __init__(self, completions: _FakeStreamingCompletions, max_retries: int = 2):
         self.max_retries = max_retries
-        self._client = SimpleNamespace(
-            chat=SimpleNamespace(completions=completions),
-        )
+
+        async def post(path, *, body, options, **_kwargs):
+            assert path == "/chat/completions"
+            assert "temperature" not in body
+            return await completions.create(**body, extra_headers=options.get("headers"))
+
+        self._client = SimpleNamespace(chat=SimpleNamespace(completions=completions), post=post)
 
     def get_async_client(self):
         return self._client
@@ -92,13 +95,20 @@ class _CaptureLogger:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("max_retries,expected_calls", [(0, 1), (2, 3)])
-async def test_chat_preserves_model_retry_budget(monkeypatch, max_retries, expected_calls):
+@pytest.mark.parametrize(
+    "kind,max_retries,expected_calls",
+    [
+        (ModelErrorKind.RATE_LIMIT_ERROR, 0, 1),
+        (ModelErrorKind.RATE_LIMIT_ERROR, 2, 3),
+        (ModelErrorKind.INPUT_TOO_LARGE, 2, 1),
+    ],
+)
+async def test_chat_preserves_model_retry_budget(monkeypatch, kind, max_retries, expected_calls):
     monkeypatch.setattr("openviking.utils.model_retry.asyncio.sleep", AsyncMock())
     backend = VolcEngineVLM(
         {"provider": "volcengine", "model": "test-model", "max_retries": max_retries}
     )
-    error = ModelError(ModelErrorKind.RATE_LIMIT_ERROR, "rate limited", status_code=429)
+    error = ModelError(kind, kind.value)
     completion = AsyncMock(side_effect=error)
     monkeypatch.setattr(backend, "get_completion_async", completion)
     adapter = VLMProviderAdapter(
@@ -108,22 +118,8 @@ async def test_chat_preserves_model_retry_budget(monkeypatch, max_retries, expec
     response = await adapter.chat(messages=[{"role": "user", "content": "hello"}])
 
     assert response.finish_reason == "error"
-    assert response.error_kind is ModelErrorKind.RATE_LIMIT_ERROR
+    assert response.error_kind is kind
     assert completion.await_count == expected_calls
-
-
-@pytest.mark.asyncio
-async def test_chat_preserves_input_error_for_compile_without_retry():
-    fake_vlm = _FakeVLM([ModelError(ModelErrorKind.INPUT_TOO_LARGE, "Input rejected")])
-    adapter = VLMProviderAdapter(fake_vlm, "test-model", langfuse_client=_DisabledLangfuse())
-    files = SimpleNamespace(put=AsyncMock())
-    model = JsonModel(adapter, "test-model", 0.0, files, CompileLimits(), {}, Counter())
-
-    with pytest.raises(ModelCallError) as raised:
-        await model.call("reduce", [{"role": "user", "content": "hello"}], [], max_tokens=128)
-
-    assert model_error_kind(raised.value) is ModelErrorKind.INPUT_TOO_LARGE
-    assert fake_vlm.calls == 1
 
 
 @pytest.mark.asyncio
@@ -184,8 +180,14 @@ async def test_chat_without_tools_preserves_clean_content_and_metadata(
         assert "tools" not in kwargs
         return raw_response
 
+    async def post(path, *, body, **_kwargs):
+        assert path == "/chat/completions"
+        assert "temperature" not in body
+        return await create(**body)
+
     client = SimpleNamespace(
         chat=SimpleNamespace(completions=SimpleNamespace(create=create)),
+        post=post,
     )
     vlm = vlm_type({"model": "gpt-5.6-terra", "api_key": "test-key"})
     if vlm_type is LiteLLMVLMProvider:
@@ -271,7 +273,7 @@ async def test_chat_stream_obeys_retry_policy(monkeypatch, code, expected_calls,
         create = AsyncMock(
             side_effect=[AsyncStream(cast_to=dict, response=r, client=client) for r in responses]
         )
-        monkeypatch.setattr(client.chat.completions, "create", create)
+        monkeypatch.setattr(client, "post", create)
         adapter = VLMProviderAdapter(vlm, "test-model", langfuse_client=_DisabledLangfuse())
         events = [event async for event in adapter.chat_stream(messages=[])]
     assert create.await_count == expected_calls
@@ -440,15 +442,16 @@ async def test_volcengine_request_settings_and_ids(monkeypatch, thinking, effort
             "reasoning_effort": "low",
         }
     )
+
+    def post(path, *, body, options, **_kwargs):
+        assert path == "/chat/completions"
+        assert "temperature" not in body
+        return create(**body, extra_headers=options.get("headers"))
+
     monkeypatch.setattr(
-        vlm,
-        "get_async_client",
-        lambda: SimpleNamespace(
-            chat=SimpleNamespace(completions=SimpleNamespace(create=AsyncMock(side_effect=create)))
-        ),
+        vlm, "get_async_client", lambda: SimpleNamespace(post=AsyncMock(side_effect=post))
     )
-    vlm._sync_client = vlm.get_async_client()
-    vlm._sync_client.chat.completions.create = create
+    vlm._sync_client = SimpleNamespace(post=post)
 
     for _ in range(2):
         assert await vlm.get_completion_async("hi", reasoning_effort=effort) == "ok"

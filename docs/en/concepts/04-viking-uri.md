@@ -24,8 +24,7 @@ viking://{scope}/{path}
 | **upload** | Temporary upload files | Temporary | Internal |
 
 Public API and CLI filesystem/content operations accept the public scopes
-`resources`, `user`, and `agent`, plus the root URI `viking://`. `session` is retained
-as a backward-compatible alias for user session paths; new session data lives
+`resources`, `user`, and `agent`, plus the root URI `viking://`. Session data lives
 under `viking://user/{user_id}/sessions`.
 `temp`, `queue`, and `upload` are internal implementation
 scopes and cannot be addressed directly through public API URI parameters.
@@ -137,13 +136,11 @@ viking://user/{user_id}/peers/{peer_id}/resources/
 ```
 viking://agent/skills/search-web                    # A specific skill definition
 viking://agent/skills/                              # All skill definitions
-viking://agent/endpoints/                           # Communication endpoints (a2a, anp, etc.) (planned)
-viking://agent/tools/mcp/                           # MCP tool configuration (planned)
-viking://agent/payments/ap2/                        # Payment configuration (planned)
+viking://agent/tools/                               # Shared MCP tool definitions
 ```
 
 `viking://agent/...` is an account-shared directory for capabilities and configuration,
-including skills, endpoints, tools, payments, and other subdirectories. Directory names
+with preset `skills` and `tools` subdirectories. Directory names
 do not identify agents, and `actor_peer_id` does not filter this scope. Sharing is limited
 to the current account. Peer data belongs under `viking://user/<user_id>/peers/<peer_id>/...`.
 
@@ -170,9 +167,7 @@ viking://user/{user_id}/sessions/{session_id}/history   # Archived history
 viking://~/sessions/{session_id}/                       # Your own session, via the home alias
 ```
 
-`viking://session/{session_id}` is accepted as a backward-compatible alias for
-the current user's session path. It is not a separate storage root for new
-session data.
+The old `viking://session/{session_id}` URI is no longer accepted.
 
 ## Path Variables
 
