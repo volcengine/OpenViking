@@ -247,6 +247,32 @@ test('unified workspace shell covers all remaining pages with dual-theme tokens,
   assert.doesNotMatch(js, /h\('img', \{ alt: '' \}\)/, 'avatarImg must never mount an empty <img> without src');
 });
 
+test('narrow and short embedded viewports protect flex bands, auto-stack dense grids, and prevent header/label overflow', async () => {
+  const css = await readFile(new URL('../console/console.css', import.meta.url), 'utf8');
+  // Sidebar locks to 100% of .app (100dvh) on desktop rather than 100vh
+  assert.match(css, /\.sidebar\s*\{\s*height:\s*100%;\s*min-height:\s*0;/);
+  // Flex-column scrollable workspaces prevent overflow:hidden / top summary bands from vertically shrinking on short viewports
+  assert.match(css, /\.page-workspace\[data-view-page="status"\]\s*\.page-workspace-body\s*>\s*\*\s*\{\s*flex:\s*none;\s*\}/);
+  assert.match(css, /\.page-workspace\[data-view-page="status"\]\s*\.hero\s*\{[^}]*flex:\s*none;/);
+  assert.match(css, /\.page-workspace\[data-view-page="activity"\]\s*\.conv-summary\s*\{[^}]*flex:\s*none;/);
+  assert.match(css, /\.page-workspace\[data-view-page="openviking"\]\s*\.memory-cards\s*\{[^}]*flex:\s*none;/);
+  // Overview Runtime & Model sub-cards auto-stack below 220px per column and contain long model IDs
+  assert.match(css, /\.kv-cols\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(220px,\s*100%\),\s*1fr\)\);/);
+  assert.match(css, /\.kv-col\s*\{[^}]*min-width:\s*0;\s*overflow:\s*hidden;/);
+  assert.match(css, /\.kv-title\s*\{[^}]*white-space:\s*nowrap;/);
+  assert.match(css, /\.kv-role\s*\{[^}]*white-space:\s*nowrap;/);
+  assert.match(css, /\.kv\s+\.mono,\s*\.kv\s+\.chip\s*\{[^}]*overflow:\s*hidden;\s*text-overflow:\s*ellipsis;/);
+  // Channels, Settings, Memory, Timers, and Conversations narrow-desktop breakpoints prevent cramping and overlap
+  assert.match(css, /@media\s*\(max-width:\s*1240px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="channels"\]\s*\.channel-grid\s*\{[\s\S]*?repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(css, /@media\s*\(max-width:\s*820px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="channels"\]\s*\.channel-grid\s*\{[\s\S]*?minmax\(0,\s*1fr\)/);
+  assert.match(css, /@media\s*\(max-width:\s*1120px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="settings"\]\s*\.settings-bento\s*\{[\s\S]*?grid-template-columns:\s*1fr;/);
+  assert.match(css, /\.page-workspace\[data-view-page="settings"\]\s*\.worker-settings\s*\{[^}]*repeat\(auto-fit,\s*minmax\(min\(185px,\s*100%\),\s*1fr\)\)/);
+  assert.match(css, /\.page-workspace\[data-view-page="openviking"\]\s*\.memory-card-box\s*\.version-pill\s*\{[^}]*text-overflow:\s*ellipsis;/);
+  assert.match(css, /\.conv-main-head-left\s*\{[^}]*flex:\s*1;[^}]*overflow:\s*hidden;/);
+  assert.match(css, /\.conv-channel-pill\s*\{[^}]*flex:\s*0 1 auto;[^}]*text-overflow:\s*ellipsis;/);
+  assert.match(css, /\.conv-seg-btn\s*\{[^}]*white-space:\s*nowrap;[^}]*text-overflow:\s*ellipsis;/);
+});
+
 test('createAvatarCache deduplicates preloads, expires by TTL with revokeObjectURL, and preserves valid profiles on failure', async () => {
   let clock = 1_000;
   let seq = 0;
