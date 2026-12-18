@@ -2,9 +2,6 @@
 
 Lightweight Python HTTP SDK for OpenViking.
 
-ROOT clients submit a full backup with `backup_full_ovpack()` and check it with
-`get_task`.
-
 `openviking-sdk` is the small package for users who only need to call an existing OpenViking server over HTTP. It avoids the heavier local-runtime, server, and CLI dependencies from the main `openviking` package.
 
 ## Installation

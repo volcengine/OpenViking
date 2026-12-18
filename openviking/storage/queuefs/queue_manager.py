@@ -8,6 +8,7 @@ All queues are managed through NamedQueue.
 import asyncio
 import atexit
 import threading
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, Set, Union
 
 from openviking.observability.log_safety import safe_path_for_log, short_hash
@@ -382,6 +383,7 @@ class QueueManager:
         )
         sem = asyncio.Semaphore(max_concurrent)
         active_tasks: Set[asyncio.Task] = set()
+        task_done_event = asyncio.Event()
 
         async def process_one(data: Dict[str, Any]) -> None:
             async with sem:
@@ -396,26 +398,38 @@ class QueueManager:
                         type(e).__name__,
                     )
 
+        def _on_task_done(task: asyncio.Task) -> None:
+            active_tasks.discard(task)
+            task_done_event.set()
+
         while not stop_event.is_set():
-            # Prune completed tasks
-            active_tasks = {t for t in active_tasks if not t.done()}
+            task_done_event.clear()
 
             # While capacity remains, keep draining the queue
+            queue_empty = False
             while len(active_tasks) < max_concurrent:
                 if not queue.has_dequeue_handler():
+                    queue_empty = True
                     break
                 data = await queue.dequeue_raw()
                 if data is None:
+                    queue_empty = True
                     break
                 task = asyncio.create_task(process_one(data))
                 active_tasks.add(task)
+                task.add_done_callback(_on_task_done)
                 logger.debug(
                     "Dispatched concurrent task for %s (active=%s)",
                     short_hash(str(queue.name)),
                     len(active_tasks),
                 )
 
-            await asyncio.sleep(poll_interval)
+            if not queue_empty and len(active_tasks) >= max_concurrent:
+                # Wake immediately as soon as any in-flight task frees a slot.
+                with suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(task_done_event.wait(), timeout=poll_interval)
+            else:
+                await asyncio.sleep(poll_interval)
 
         # Drain remaining in-flight tasks on shutdown (with timeout)
         if active_tasks:

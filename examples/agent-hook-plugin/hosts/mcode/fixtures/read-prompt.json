@@ -1,0 +1,18 @@
+{
+  "what": "UserPromptSubmit: the session, the prompt as typed and the transcript path",
+  "read": {
+    "event": "user-prompt-submit",
+    "payload": {
+      "prompt": "ctx injection test",
+      "hook_event_name": "UserPromptSubmit",
+      "session_id": "mvs_00000000000000000000000000000004",
+      "transcript_path": "/tmp/minimax-plugin-hooks/transcripts/08e5a2c807056ce7c7fc37e635eff8cb.compatible.jsonl"
+    }
+  },
+  "expect": {
+    "sessionId": "mvs_00000000000000000000000000000004",
+    "prompt": "ctx injection test",
+    "transcript": "/tmp/minimax-plugin-hooks/transcripts/08e5a2c807056ce7c7fc37e635eff8cb.compatible.jsonl",
+    "resumed": ""
+  }
+}

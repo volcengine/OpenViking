@@ -165,6 +165,9 @@ class OpenVikingService:
         self._pack_service = PackService(mount_store=self._live_context_mount_store)
         self._pack_tasks = PackTasks(self._pack_service)
         self._pack_tasks.full_dump_factory = self._create_full_dump
+        self._pack_tasks.full_restore_exclusive = lambda: (
+            self._config.storage.agfs.backend == "local" and bool(self._data_dir_lock_path)
+        )
         self._search_service = SearchService()
         self._resource_memory_link_service = ResourceMemoryLinkService()
         self._resource_service = ResourceService()
@@ -182,6 +185,7 @@ class OpenVikingService:
             self._fs_service,
         )
         self._external_task_service.register(self._compile_service)
+        self._compile_service.configure_rules(self._rule_service)
 
         # State
         self._initialized = False
@@ -874,9 +878,7 @@ class OpenVikingService:
         compile_lifecycle = CompileLifecycle(compile_store, self._viking_fs)
         self._compile_service.configure_lifecycle(compile_lifecycle)
         get_task_tracker().compile_history_cleanup = compile_lifecycle.delete_expired
-        get_task_tracker().compile_oneoff_cleanup = (
-            compile_lifecycle.delete_oneoff_snapshots
-        )
+        get_task_tracker().compile_oneoff_cleanup = compile_lifecycle.delete_oneoff_snapshots
         if compile_config.scheduler_enabled:
             self._compile_scheduler = CompileScheduler(
                 self._compile_service,

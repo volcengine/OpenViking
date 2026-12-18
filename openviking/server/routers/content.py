@@ -138,19 +138,6 @@ class BatchSetTagsRequest(BaseModel):
     telemetry: TelemetryRequest = False
 
 
-class EnsureDirectoryIndexRequest(BaseModel):
-    """Ensure one existing directory has semantic indexes, preserving stored summaries."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    uri: str = Field(min_length=1, description="URI of an existing directory")
-    fallback_abstract: str = Field(
-        min_length=1, description="L0 body used only when both L0 and L1 are absent"
-    )
-    wait: bool = Field(default=True, description="Wait until semantic indexes are readable")
-    telemetry: TelemetryRequest = False
-
-
 class ReindexRequest(BaseModel):
     uri: str
     mode: str = "vectors_only"
@@ -430,31 +417,6 @@ async def batch_set_tags(
             tags=tags,
             mode=request.mode,
             recursive=request.recursive,
-            ctx=_ctx,
-        ),
-    )
-    return Response(
-        status="ok",
-        result=execution.result,
-        telemetry=execution.telemetry,
-    ).model_dump(exclude_none=True)
-
-
-@router.post("/ensure_directory_index")
-async def ensure_directory_index(
-    request: EnsureDirectoryIndexRequest = Body(...),
-    _ctx: RequestContext = Depends(get_request_context),
-):
-    """Seed L0 only when both summaries are absent and ensure existing levels are indexed."""
-    service = get_service()
-    uri = validate_request_viking_uri(resolve_path_variables(request.uri), _ctx)
-    execution = await run_operation(
-        operation="content.ensure_directory_index",
-        telemetry=request.telemetry,
-        fn=lambda: service.fs.ensure_directory_index(
-            uri=uri,
-            fallback_abstract=request.fallback_abstract,
-            wait=request.wait,
             ctx=_ctx,
         ),
     )

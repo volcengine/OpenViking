@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Optional
 
-from openviking.core.namespace import classify_uri, uri_parts
+from openviking.core.namespace import classify_uri, is_rules_uri, uri_parts
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.server.error_mapping import mapped_error_result
@@ -220,6 +220,8 @@ class MemoryCompileRunner:
             ctx,
             field_name="to",
         ).rstrip("/")
+        if is_rules_uri(uri):
+            raise InvalidArgumentError("Compile target must not be inside the user rules directory")
         memory_type = _memory_type_from_target(uri)
         await self._fs.ensure_write_access(uri, ctx)
         stat = await self._fs.stat(uri, ctx)
