@@ -168,9 +168,10 @@ function runEnv(stage, url, extra = {}) {
   };
 }
 
-// MiniMax Code hands its hooks an allowlisted environment without OPENVIKING_*: they read ovcli.conf in the profile.
+// MiniMax Code hands its hooks an allowlisted environment without OPENVIKING_*: they find the server through
+// ovcli.conf in the profile. The per-run state directories stay, so two runs of one prompt do not share state.
 const hookEnv = (host, env) => (host !== "mcode" ? env
-  : Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith("OPENVIKING_"))));
+  : Object.fromEntries(Object.entries(env).filter(([name]) => !/^OPENVIKING_(URL|HOME|(CLI_)?CONFIG_FILE)$/u.test(name))));
 
 /**
  * The POSIX CodeBuddy manifest names its root unquoted (`node ${CODEBUDDY_PLUGIN_ROOT}/...`),

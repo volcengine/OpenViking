@@ -16,7 +16,7 @@ Legend: **verified** = observed in a run · *bundle* = read from the 0.8.9 JavaS
 | User hooks `hooks.json` | fire in `mcode exec` and the TUI **only with top-level `"enabled": true`**; with `false` or the key missing no user hook fires (**verified**). The installer sets it and records the earlier value for the uninstall |
 | `mcp.json` (`{"mcpServers":{…}}`) | a server with `command` / `args` and no `type` loads as stdio (**verified**) |
 | `skills/<name>/SKILL.md` | listed in the model's skill catalog (**verified**) |
-| Platforms | Linux verified, macOS untested; Windows in §10 |
+| Platforms | Linux and Windows verified (§10), macOS untested |
 
 Hook file shape: `{"enabled":true,"hooks":{"<Event>":[{"matcher":"…","hooks":[{"type":"command","command":"…","timeout":10}]}]}}`; the command runs through a shell.
 
@@ -93,7 +93,7 @@ MiniMax Code also loads a local plugin from `$MINIMAX_DATA_DIR/plugins/<dir>/` (
 
 ## 10. Windows
 
-Read from the 0.8.9 *bundle*; not yet observed on Windows.
+Read from the 0.8.9 *bundle*, then observed on `windows-2025` (2026-12-18): a real `mcode exec` turn with the plugin installed by `install.ps1`, in a profile named `Jane O'Doe 张三`, with and without Git, from PowerShell 5.1 and 7. Every hook process was a `node.exe` started by `cmd.exe /d /s /c ""<node>" "%USERPROFILE%/…/hook.mjs" <event> mcode"`; the profile read, the recall reaching the model and the capture at Stop arrived with CJK text intact. Not observed there: the TUI, compaction, SessionEnd.
 
 - A handler's `commandWindows` replaces `command` on win32; `args` and `shell` make it `HOOK_HANDLER_UNSUPPORTED`, and other keys such as `env` are ignored. The installer writes `command` only: the file is per machine.
 - The command runs with Node's `shell: true`: `%ComSpec% /d /s /c "<command>"` (verbatim arguments, hidden window, cwd the session directory), stdin and stdout UTF-8. A timeout kills the tree with `taskkill /T /F`.
