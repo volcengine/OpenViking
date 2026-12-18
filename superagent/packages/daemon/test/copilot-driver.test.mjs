@@ -350,8 +350,8 @@ describe('Copilot driver: the sends of a turn', () => {
       cli.event('session.idle', { mode: 'interactive' }),
     );
     assert.deepEqual(seen.filter(([name]) => name === 'usage' || name === 'ended').map(([name, value]) => (name === 'usage' ? value : name)), [
-      { inputTokens: 39104, contextWindow: 200000, outputTokens: 300, reasoningTokens: 221 },
-      { inputTokens: 39484, contextWindow: 200000, outputTokens: 316, reasoningTokens: 225 },
+      { inputScope: 'lastCall', inputTokens: 39104, cachedInputTokens: 0, contextWindow: 200000, outputTokens: 300, reasoningTokens: 221 },
+      { inputScope: 'lastCall', inputTokens: 39484, cachedInputTokens: 37055, contextWindow: 200000, outputTokens: 316, reasoningTokens: 225 },
       'ended',
     ]);
   });

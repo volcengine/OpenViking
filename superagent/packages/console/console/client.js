@@ -92,7 +92,6 @@ export class ConsoleError extends Error {
  * @typedef {object} Round  One inbound message and what the router did with it.
  * @property {number} id  The activity id; what `before` pages by.
  * @property {number | null} seq  Open its turn with activity({ seq }).
- * @property {string | null} [eventId]  The connector event id, used to correlate browser review annotations.
  * @property {number} at
  * @property {string} chat  A key for grouping consecutive rounds of one chat.
  * @property {string | null} chatId
@@ -304,6 +303,14 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
     instance(id) {
       const base = `/api/instances/${encodeURIComponent(id)}`;
       return {
+        quality: range => get(`${base}/quality`, {
+          ...(range && typeof range === 'object' ? {start:range.start,end:range.end} : {days:range}),
+          // Older remote Consoles may otherwise attach stored model reports.
+          mode:source ? 'rules' : undefined,
+        }),
+        analysis: source ? null : {
+          history: options => get(`${base}/quality/analysis/history`,null,options),
+        },
         /** @returns {Promise<Status>} */
         status: () => get(`${base}/status`),
         /** @returns {Promise<Runtime>} */

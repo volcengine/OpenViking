@@ -27,7 +27,6 @@ function sampleConversation(overrides = {}) {
       {
         id: 201,
         seq: 9995,
-        eventId: 'ev_9995',
         decision: 'task',
         outcome: 'delivered',
         decidedAt: 1_700_000_001_000,
@@ -143,7 +142,7 @@ test('conversation auto-refresh enforces 10s interval, ETag/304, fingerprint ded
   assert.equal(r2.status, 'unchanged');
   assert.equal(updates.length, 0);
 
-  // 3) Paused (drawer/modal/older page open or hidden tab) sends zero requests.
+  // 3) Paused (open drawer, settings, older page or hidden tab) sends zero requests.
   allowed = false;
   const r3 = await ctrl.poll();
   assert.equal(r3.status, 'paused');

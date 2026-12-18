@@ -177,6 +177,14 @@ test('console.css defines valid dual-theme light-dark tokens, non-clipping topic
   assert.match(css, /\.conv-workspace\.has-review\s*\{/);
 });
 
+test('decision drawer scrolls long traces without collapsing steps or overlapping tool labels', async () => {
+  const css = await readFile(new URL('../console/console.css', import.meta.url), 'utf8');
+  assert.match(css, /\.conv-drawer-body\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(css, /\.conv-debug-details\s*\{[^}]*flex:\s*none/);
+  assert.match(css, /\.conv-debug-summary:has\(\.chip\.tool\)\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /\.conv-trace-step-head \.chip\.tool\s*\{[^}]*overflow-wrap:\s*anywhere/);
+});
+
 test('console.js route() clears previous page refresh before calling render()', async () => {
   const source = await readFile(new URL('../console/console.js', import.meta.url), 'utf8');
   const routeMatch = /function route\(\)\s*\{([\s\S]*?)\n\}/.exec(source);
@@ -188,12 +196,12 @@ test('console.js route() clears previous page refresh before calling render()', 
   assert.ok(clearIdx < renderIdx, 'route() must call clearPageRefresh() BEFORE render() so synchronous views keep their cleanup/timers');
 });
 
-test('router-review.js maps modal round contract cleanly and avoids replaceChildren(null)', async () => {
+test('decision drawer preserves the inbound evidence and avoids replaceChildren(null)', async () => {
   const source = await readFile(new URL('../console/router-review.js', import.meta.url), 'utf8');
-  assert.match(source, /worker:\s*'task'/);
-  assert.match(source, /action:\s*'message\.reply'/);
-  assert.match(source, /sourceType:/);
-  assert.match(source, /sourceName:/);
+  assert.match(source, /anchor:\s*drawerCaseBefore\.anchor/);
+  assert.match(source, /cutoff:\s*drawerCaseBefore\.decisionPoint\?\.ts/);
+  assert.match(source, /observedRuntimeExcerpts:\s*drawerCaseBefore\.router\?\.observed/);
+  assert.doesNotMatch(source, /openReviewModal|renderHumanReviewBtn/);
   assert.doesNotMatch(source, /replaceChildren\([^)]*:\s*null\)/);
   assert.match(source, /\?\.workers\?\.length\s*>\s*0/);
 });
@@ -221,8 +229,8 @@ test('unified workspace shell covers all remaining pages with dual-theme tokens,
   assert.match(css, /@media\s*\(max-width:\s*860px\)\s*\{[\s\S]*?\.app:has\(>\s*\.main\s*>\s*\.conv-workspace\)\s*\{[\s\S]*?height:\s*auto;[\s\S]*?overflow:\s*visible;/);
   assert.match(css, /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.app\s*\{[\s\S]*?height:\s*auto;[\s\S]*?overflow:\s*visible;/);
   assert.match(css, /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="tasks"\]\s*\.board\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\);/);
-  // Activity verdict buttons retain semantic styles; Settings worker-cell has full border; System dialog scrolls on short viewports
-  assert.match(css, /:where\(\.page-workspace\[data-view-page="activity"\]\)\s*\.review-action-btn:not\(\.verdict-reasonable/);
+  // Activity highlights the open drawer. Settings retains borders and scrolling.
+  assert.match(css, /\.drawer-trigger\.active\s*\{[^}]*color:\s*var\(--conv-accent-text\)/);
   assert.match(css, /\.page-workspace\[data-view-page="settings"\]\s*\.worker-cell\s*\{[^}]*border:\s*1px solid var\(--conv-border-hairline\)/);
   assert.match(css, /#system-dialog\s*\{[^}]*overflow-y:\s*auto;/);
   // Timers empty and filtered-empty states pin footer to bottom
