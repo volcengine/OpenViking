@@ -207,6 +207,55 @@ Persisted task files now contain `execution_events`. Rolling back requires a ver
 
 ---
 
+### emit_task()
+
+#### 1. API Implementation Introduction
+
+The Task management family provides a generic task-emission interface; the currently supported `task_type` is `directory_expire`, which creates a single-run directory cleanup task. A task always targets only the authenticated caller's own directory and accepts no target account or target user parameter. Outside dev mode, ROOT API keys and trusted-mode requests without a tenant identity cannot submit this task. `events` cleans the caller's event-memory calendar directories under `YYYY/MM/DD`, including those under the caller's own peers; only day directories strictly earlier than the cutoff date are deleted, while the cutoff day is retained as a whole so records from that day that have not reached the threshold are not removed early. `sessions` cleans whole caller-owned session directories, including archives under `history`; `all` expands to every currently available scope. `scope` defaults to `all`.
+
+`older_than` accepts only a positive whole number of days (for example, `1d`). The cutoff is calculated and frozen when the task is submitted, so worker retries do not recalculate it. Tasks do not maintain a TTL index and do not rely on a built-in scheduler; callers trigger them through this endpoint or `ov task emit`. Execution is asynchronous, and the existing task query and cancellation APIs provide progress.
+
+On completion, `result.scopes.<scope>` reports `scanned`, `deleted`, `skipped`, and `failed`, with at most 20 `errors` entries when failures occur. One failed directory or session does not stop the remaining cleanup.
+
+**Code Entries:**
+- `openviking/server/routers/tasks.py:emit_task()` - HTTP route
+- `openviking/service/filesystem/service.py:FSService.emit_directory_expire()` - task creation and enqueue
+- `openviking/service/filesystem/service.py:FSService.execute_directory_expire()` - cleanup execution
+- `openviking/service/filesystem/directory_expire/processor.py:DirectoryTaskProcessor.on_dequeue()` - queue consumption and result reporting
+- `crates/ov_cli/src/commands/task.rs:emit_directory_expire()` - CLI implementation
+
+#### 2. Interface and Parameter Description
+
+**Request body**
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| task_type | str | Yes | - | Fixed to `directory_expire` |
+| scope | str | No | `all` | Scope to clean: `events`, `sessions`, or `all` |
+| older_than | str | Yes | - | Positive whole days in `Nd` format, for example `1d` |
+
+**Response**: HTTP 202 with the task record; use `result.task_id` for later status queries or cancellation.
+
+#### 3. Usage Examples
+
+**HTTP API**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/tasks/emit \
+  -H "X-API-Key: your-key" \
+  -H "Content-Type: application/json" \
+  -d '{"task_type":"directory_expire","scope":"all","older_than":"1d"}'
+```
+
+**CLI**
+
+```bash
+ov task emit directory_expire --older_than 1d --scope all
+ov task status <task_id>
+```
+
+`--scope` defaults to `all` when omitted. `--older_than` uses the underscore spelling because that is the command contract.
+
 ### cancel_task()
 
 #### 1. API Implementation Introduction
@@ -222,6 +271,7 @@ Repeated cancellation of a task in `cancelling` or `cancelled` is idempotent.
 - `session_commit`
 - `admin_reindex`
 - `snapshot_restore_reindex`
+- `directory_expire`
 
 **Code Entries:**
 - `openviking/server/routers/tasks.py:cancel_task()` - HTTP route

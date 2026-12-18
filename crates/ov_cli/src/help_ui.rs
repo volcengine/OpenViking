@@ -1053,11 +1053,39 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
                 label: "ov task cancel <task-id>",
                 description: "Cancel one task, including a cmp_ Compile task.",
             },
+            HelpItem {
+                label: "ov task emit directory_expire --older_than 1d",
+                description: "Emit a single-run directory cleanup task.",
+            },
         ],
         next_steps: &[HelpItem {
             label: "ov wait",
             description: "Wait for queued work.",
         }],
+    },
+    CommandHelpSpec {
+        path: &["task", "emit"],
+        purpose: "Emit a durable background task.",
+        examples: &[
+            HelpItem {
+                label: "ov task emit directory_expire --older_than 1d",
+                description: "Delete expired caller-owned event and session data.",
+            },
+            HelpItem {
+                label: "ov task emit directory_expire --scope sessions --older_than 7d",
+                description: "Clean only caller-owned sessions older than seven days.",
+            },
+        ],
+        next_steps: &[
+            HelpItem {
+                label: "ov task status <task-id>",
+                description: "Inspect the emitted task.",
+            },
+            HelpItem {
+                label: "ov task emit directory_expire --help",
+                description: "Show exact arguments for directory cleanup.",
+            },
+        ],
     },
     CommandHelpSpec {
         path: &["task", "watch"],
@@ -3263,6 +3291,20 @@ mod tests {
         assert!(task.contains("status <task-id>"));
         assert!(task.contains("cancel <task-id>"));
         assert!(task.contains("list"));
+        assert!(task.contains("emit <COMMAND>"));
+
+        let emit = strip_ansi(
+            &render_command_help_request(&os_args(&["ov", "task", "emit", "--help"]))
+                .expect("task emit help should render"),
+        );
+        assert!(emit.contains("Subcommands"));
+        assert!(emit.contains("directory_expire"));
+        assert!(
+            !emit
+                .lines()
+                .any(|line| line.trim_start().starts_with("help ")),
+            "curated nested help must not advertise the unsupported plain-help command"
+        );
     }
 
     #[test]

@@ -535,6 +535,7 @@ This catalog follows the routes actually mounted by the server. Each group headi
 | POST | `/api/v1/compile` | Create an OV-owned Compile task |
 | GET | `/api/v1/compile/capabilities` | Check Compile availability |
 | GET | `/api/v1/compile/submissions/{key}` | Find a task by submission key |
+| POST | `/api/v1/tasks/emit` | Emit a task (currently `directory_expire`) |
 | GET | `/api/v1/tasks/{task_id}` | Get a background task |
 | POST | `/api/v1/tasks/{task_id}/cancel` | Cancel a background task |
 | GET | `/api/v1/tasks` | List background tasks |
