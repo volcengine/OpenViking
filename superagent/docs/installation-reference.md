@@ -430,6 +430,15 @@ permissions in that group nor lets members read the owner's private
 conversation or send to other private accounts. A successful `/primary status`
 may show `dingtalk` as the raw
 channel name. Prefer a fresh private message after a binding change.
+
+If the private subscription is not ready or the binding has no verified
+incoming message in the last seven days, the connector rejects a proactive
+private send before contacting DingTalk. It does not queue the message for
+redelivery when the subscription or binding becomes ready. In particular,
+if DingTalk is primary, an `ovsa restart` completion notice can be missed
+even when the restart succeeded. Use `ovsa job <id>` or `ovsa status` to check
+the restart instead of relying on that notice.
+
 Private delivery is Markdown-only. The connector advertises file actions
 for DWS user groups; those capabilities do not extend to private chats.
 

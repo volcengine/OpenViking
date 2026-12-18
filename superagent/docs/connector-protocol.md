@@ -739,8 +739,13 @@ The private receiver holds at most 64 early lines and 512 KiB until DWS
 reports its subscription ready; this covers stdout arriving before the
 stderr readiness notice without an unbounded queue. It forwards those early
 lines in order only after readiness and drops the queue on overflow by
-failing the subscription instead of admitting unverified events. A send
-requires readiness and is held back while transport health is down. The
+failing the subscription instead of admitting unverified events. If the private
+subscription is not ready, or a proactive send has no verified inbound receipt
+in that binding within seven days, the connector rejects the send before
+contacting DingTalk. The outbound message is not buffered. Once Core has
+invoked the connector, it records the error as `UNCERTAIN` and does not
+automatically retry the same delivery after readiness recovers. This can leave
+a restart completion notice undelivered when DingTalk is the primary IM. The
 connector logs rejection reasons for matching private events at most once
 per reason per minute, without account identifiers or message contents.
 If the send receipt omits the conversation, the connector checks the same
