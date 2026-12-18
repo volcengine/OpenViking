@@ -35,7 +35,6 @@ description: |
     from profile; do not infer personality from behavior.
   - A fact primarily about a pet, place, organization, work, product, or non-participant
     person -> ENTITIES.
-  - Progress on a current task -> EVENTS.
   - A temporary mood/state, speculative inference, role-play, assistant-only
     claim, or trivial detail -> discard.
 

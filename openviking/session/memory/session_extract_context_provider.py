@@ -783,12 +783,6 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return []
 
         history = self._build_conversation_message()
-        history["content"] += (
-            "\n\nCheck each topic independently, including unfinished work. "
-            "Match each action to its own object and status. Explicit negation takes "
-            "precedence over an inference from adjacent text. If the object or outcome "
-            "is unclear, leave it unspecified."
-        )
         pre_fetch_messages = [history]
 
         # 触发 registry 加载，过滤掉 agent stage 的 schema（trajectory/experience 由执行提取处理）
