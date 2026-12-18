@@ -314,7 +314,7 @@ curl -X POST http://localhost:1933/api/v1/tasks/uuid-xxx/cancel \
 | `task_type` | Query | string | 否 | `null` | 按任务类型过滤（如 `session_commit`、`add_resource`、`compile`） |
 | `status` | Query | string | 否 | `null` | 按状态过滤（`pending`、`running`、`cancelling`、`completed`、`failed`、`cancelled`） |
 | `resource_id` | Query | string | 否 | `null` | 按目标 URI 或会话 ID 过滤 |
-| `include_internal` | Query | boolean | 否 | `false` | 包含 Connector（`add_resource`）和 Compile（`ensure_directory_index`）内部任务 |
+| `include_internal` | Query | boolean | 否 | `false` | 包含 Connector（`add_resource`）和 Compile（`compile_target_tag`）内部任务 |
 | `limit` | Query | integer | 否 | `50` | 每页最大条数（`1`–`200`） |
 | `pagination` | Query | string | 否 | `null` | 仅 HTTP；传 `"cursor"` 返回 `{items, has_more, next_cursor}` 分页对象 |
 | `cursor` | Query | string | 否 | `null` | 仅 HTTP（≤ 2,048 字符）；上一页返回的 `next_cursor`（翻页须保持过滤条件与身份一致） |

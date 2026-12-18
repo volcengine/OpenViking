@@ -1,10 +1,10 @@
 ---
-description: 读取 L0/L1/L2 内容、下载原始字节、带 CAS 校验的单文件与批量写入，以及管理目录索引与检索标签的 HTTP API 与 SDK 参考。
+description: 读取 L0/L1/L2 内容、下载原始字节、带 CAS 校验的单文件与批量写入，以及管理检索标签的 HTTP API 与 SDK 参考。
 ---
 
 # 内容 API
 
-读取 L0/L1/L2 内容、下载原始二进制文件、使用乐观并发控制（CAS）执行单文件或批量写入，以及维护目录语义索引与显式检索标签。认证请求头、客户端初始化、标准响应格式、错误码与异步任务轮询（`GET /api/v1/tasks/{task_id}`）见[HTTP API 与 SDK 约定](overview.md)。
+读取 L0/L1/L2 内容、下载原始二进制文件、使用乐观并发控制（CAS）执行单文件或批量写入，以及维护显式检索标签。认证请求头、客户端初始化、标准响应格式、错误码与异步任务轮询（`GET /api/v1/tasks/{task_id}`）见[HTTP API 与 SDK 约定](overview.md)。
 
 ## 端点总览
 
@@ -16,7 +16,6 @@ description: 读取 L0/L1/L2 内容、下载原始字节、带 CAS 校验的单�
 | GET | `/api/v1/content/download?uri={uri}` | 下载文件原始字节流（`application/octet-stream`） |
 | POST | `/api/v1/content/write` | 写入单个 UTF-8 文本文件，支持 CAS 与索引刷新 |
 | POST | `/api/v1/content/batch-write` | 在同一目录下批量写入文件，支持 CAS 与合并索引刷新 |
-| POST | `/api/v1/content/ensure_directory_index` | 摘要缺失时写入兜底 L0，并确保目录已有摘要层已建索引 |
 | POST | `/api/v1/content/set_tags` | 为单个文件或目录设置显式检索标签 |
 | POST | `/api/v1/content/batch_set_tags` | 为 1–50 个 URI 批量设置显式检索标签 |
 
@@ -326,55 +325,7 @@ curl -X POST http://localhost:1933/api/v1/content/batch-write \
 
 **SDK**：Python `client.batch_write(root_uri, operations, wait=..., options=...)` · TypeScript `client.batchWrite(rootUri, operations, options)` · Go `client.BatchWrite(ctx, rootURI, operations, opts)`
 
-## 目录索引与标签
-
-### 确保目录索引
-
-`POST /api/v1/content/ensure_directory_index` · 权限：`USER / ADMIN`（需目录写权限）
-
-仅当 `.abstract.md` 与 `.overview.md` 均缺失时用 `fallback_abstract` 创建兜底 L0，随后不调用 LLM 为当前目录已有摘要层补齐向量索引，不改动已有摘要与标签，也不处理子目录。
-
-**请求参数**
-
-| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
-|---|---|---|---|---|---|
-| `uri` | Body | string | 是 | — | 已存在的 Resource、Memory 或 Skill 目录 URI（拒绝会话与只保存文件命名空间） |
-| `fallback_abstract` | Body | string | 是 | — | 非空 L0 文本，仅在 `.abstract.md` 与 `.overview.md` 均缺失时写入 |
-| `wait` | Body | boolean | 否 | `true` | 是否等待所有已有摘要层可读（`false` 将缺失索引入队并返回 `task_id`） |
-| `telemetry` | Body | boolean/object | 否 | `false` | 是否返回操作遥测数据 |
-
-**请求示例**
-
-```bash
-curl -X POST http://localhost:1933/api/v1/content/ensure_directory_index \
-  -H "Authorization: Bearer your-key" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "uri": "viking://resources/project/",
-    "fallback_abstract": "Compiled project documentation",
-    "wait": true
-  }'
-```
-
-**返回示例**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "uri": "viking://resources/project",
-    "created_abstract": true,
-    "indexed_levels": [0],
-    "vector_status": "complete"
-  }
-}
-```
-
-**返回字段**：`uri`、`created_abstract`（是否写入了兜底 L0）、`indexed_levels`（响应时已可读的摘要层，如 `[0]` 或 `[0, 1]`）、`vector_status`；`wait=false` 且有索引入队时附带 `task_id`（通过 `GET /api/v1/tasks/{task_id}` 轮询）。常见错误：`400 INVALID_ARGUMENT`（非目录、不支持的命名空间、空或格式非法摘要）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
-
-**SDK**：Python `client.ensure_directory_index(uri, fallback_abstract, wait=...)` · TypeScript `client.ensureDirectoryIndex(uri, fallbackAbstract, options)` · Go `client.EnsureDirectoryIndex(ctx, uri, fallbackAbstract, opts)`
-
----
+## 检索标签
 
 ### 设置检索标签
 

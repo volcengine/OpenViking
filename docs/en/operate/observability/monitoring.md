@@ -44,7 +44,7 @@ curl -X POST http://localhost:1933/api/v1/search/find \
 
 For multipart uploads (`POST /api/v1/resources/temp_upload`), pass `-F "telemetry=true"` (optional `-F "upload_mode=shared"` for distributed temp uploads; Python clients can set `upload.mode: "shared"` in `ovcli.conf`, Rust CLI uses `OPENVIKING_UPLOAD_MODE=shared`).
 
-Supported endpoints include `/api/v1/search/{find,search}`, `/api/v1/resources`, `/api/v1/resources/temp_upload`, `/api/v1/skills`, `/api/v1/skills/find`, `/api/v1/skills/{skill_name}`, `/api/v1/sessions*` (create, messages, batch, commit, config), and `/api/v1/content/{write,batch-write,set_tags,batch_set_tags,ensure_directory_index}`. High-level Python SDK methods return only `result`; issue a direct HTTP request (for example via `httpx`) to read `payload["telemetry"]["summary"]`. Note that `session.commit` telemetry covers synchronous archiving/submission, not background memory extraction; resource imports with `wait=false` similarly continue in the background.
+Supported endpoints include `/api/v1/search/{find,search}`, `/api/v1/resources`, `/api/v1/resources/temp_upload`, `/api/v1/skills`, `/api/v1/skills/find`, `/api/v1/skills/{skill_name}`, `/api/v1/sessions*` (create, messages, batch, commit, config), and `/api/v1/content/{write,batch-write,set_tags,batch_set_tags}`. High-level Python SDK methods return only `result`; issue a direct HTTP request (for example via `httpx`) to read `payload["telemetry"]["summary"]`. Note that `session.commit` telemetry covers synchronous archiving/submission, not background memory extraction; resource imports with `wait=false` similarly continue in the background.
 
 ### Summary Groups
 

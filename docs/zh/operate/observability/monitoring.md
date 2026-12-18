@@ -44,7 +44,7 @@ curl -X POST http://localhost:1933/api/v1/search/find \
 
 对于 multipart 上传接口（`POST /api/v1/resources/temp_upload`），通过表单字段 `-F "telemetry=true"` 开启（分布式临时上传传 `-F "upload_mode=shared"`；Python 客户端可在 `ovcli.conf` 设 `upload.mode: "shared"`，Rust CLI 设 `OPENVIKING_UPLOAD_MODE=shared`）。
 
-支持接口包括 `/api/v1/search/{find,search}`、`/api/v1/resources`、`/api/v1/resources/temp_upload`、`/api/v1/skills`、`/api/v1/skills/find`、`/api/v1/skills/{skill_name}`、`/api/v1/sessions*`（创建、消息、批量、提交、配置）以及 `/api/v1/content/{write,batch-write,set_tags,batch_set_tags,ensure_directory_index}`。Python SDK 高层方法只返回 `result`，需要读取 `payload["telemetry"]["summary"]` 时请直接发 HTTP 请求（如 `httpx`）。注意 `session.commit` 的 telemetry 仅覆盖同步归档与提交，不含后台记忆提取；`wait=false` 的资源导入同理。
+支持接口包括 `/api/v1/search/{find,search}`、`/api/v1/resources`、`/api/v1/resources/temp_upload`、`/api/v1/skills`、`/api/v1/skills/find`、`/api/v1/skills/{skill_name}`、`/api/v1/sessions*`（创建、消息、批量、提交、配置）以及 `/api/v1/content/{write,batch-write,set_tags,batch_set_tags}`。Python SDK 高层方法只返回 `result`，需要读取 `payload["telemetry"]["summary"]` 时请直接发 HTTP 请求（如 `httpx`）。注意 `session.commit` 的 telemetry 仅覆盖同步归档与提交，不含后台记忆提取；`wait=false` 的资源导入同理。
 
 ### 常见摘要（Summary）分组
 

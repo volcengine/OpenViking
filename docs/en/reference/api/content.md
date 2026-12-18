@@ -1,10 +1,10 @@
 ---
-description: HTTP API and SDK reference for reading L0/L1/L2 content, downloading raw bytes, writing and batch-writing files with CAS, and managing directory indexes and tags.
+description: HTTP API and SDK reference for reading L0/L1/L2 content, downloading raw bytes, writing and batch-writing files with CAS, and managing retrieval tags.
 ---
 
 # Content API
 
-Read L0/L1/L2 content, download raw binary files, write or batch-write files with optimistic concurrency control (CAS), ensure directory semantic indexes, and manage explicit retrieval tags. See [HTTP API & SDK Conventions](overview.md) for authentication headers, client setup, standard response envelopes, error codes, and async task polling (`GET /api/v1/tasks/{task_id}`).
+Read L0/L1/L2 content, download raw binary files, write or batch-write files with optimistic concurrency control (CAS), and manage explicit retrieval tags. See [HTTP API & SDK Conventions](overview.md) for authentication headers, client setup, standard response envelopes, error codes, and async task polling (`GET /api/v1/tasks/{task_id}`).
 
 ## Endpoints
 
@@ -16,7 +16,6 @@ Read L0/L1/L2 content, download raw binary files, write or batch-write files wit
 | GET | `/api/v1/content/download?uri={uri}` | Download raw file bytes (`application/octet-stream`) |
 | POST | `/api/v1/content/write` | Write a UTF-8 text file with optional CAS and index refresh |
 | POST | `/api/v1/content/batch-write` | Write multiple files under one root with CAS and consolidated refresh |
-| POST | `/api/v1/content/ensure_directory_index` | Seed fallback L0 if absent and ensure existing directory summaries are indexed |
 | POST | `/api/v1/content/set_tags` | Set explicit retrieval tags on one file or directory |
 | POST | `/api/v1/content/batch_set_tags` | Set explicit retrieval tags on 1–50 URIs |
 
@@ -326,55 +325,7 @@ curl -X POST http://localhost:1933/api/v1/content/batch-write \
 
 **SDK**: Python `client.batch_write(root_uri, operations, wait=..., options=...)` · TypeScript `client.batchWrite(rootUri, operations, options)` · Go `client.BatchWrite(ctx, rootURI, operations, opts)`
 
-## Directory Index & Tags
-
-### Ensure Directory Index
-
-`POST /api/v1/content/ensure_directory_index` · Auth: `USER / ADMIN` (requires write access on directory)
-
-Seeds L0 with `fallback_abstract` only when both `.abstract.md` and `.overview.md` are absent, then indexes all existing summary levels for that single directory without calling an LLM or modifying existing summaries or tags.
-
-**Parameters**
-
-| Parameter | In | Type | Required | Default | Description |
-|---|---|---|---|---|---|
-| `uri` | Body | string | Yes | — | URI of an existing Resource, Memory, or Skill directory (sessions and file-only namespaces rejected) |
-| `fallback_abstract` | Body | string | Yes | — | Non-empty L0 text used only when both `.abstract.md` and `.overview.md` are absent |
-| `wait` | Body | boolean | No | `true` | Wait until all existing summary levels are readable (`false` queues missing levels and returns `task_id`) |
-| `telemetry` | Body | boolean/object | No | `false` | Return operation telemetry |
-
-**Request**
-
-```bash
-curl -X POST http://localhost:1933/api/v1/content/ensure_directory_index \
-  -H "Authorization: Bearer your-key" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "uri": "viking://resources/project/",
-    "fallback_abstract": "Compiled project documentation",
-    "wait": true
-  }'
-```
-
-**Response**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "uri": "viking://resources/project",
-    "created_abstract": true,
-    "indexed_levels": [0],
-    "vector_status": "complete"
-  }
-}
-```
-
-**Response fields**: `uri`, `created_abstract` (whether fallback L0 was written), `indexed_levels` (summary levels readable at response time, e.g. `[0]` or `[0, 1]`), `vector_status`, plus `task_id` when `wait=false` and missing indexes were queued (poll `GET /api/v1/tasks/{task_id}`). Common errors: `400 INVALID_ARGUMENT` (non-directory, unsupported namespace, empty/malformed summary), `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
-
-**SDK**: Python `client.ensure_directory_index(uri, fallback_abstract, wait=...)` · TypeScript `client.ensureDirectoryIndex(uri, fallbackAbstract, options)` · Go `client.EnsureDirectoryIndex(ctx, uri, fallbackAbstract, opts)`
-
----
+## Retrieval Tags
 
 ### Set Retrieval Tags
 

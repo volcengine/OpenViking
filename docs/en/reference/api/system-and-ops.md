@@ -314,7 +314,7 @@ Lists visible background tasks ordered newest-first, with optional filtering and
 | `task_type` | Query | string | No | `null` | Filter by task type (e.g. `session_commit`, `add_resource`, `compile`) |
 | `status` | Query | string | No | `null` | Filter by status (`pending`, `running`, `cancelling`, `completed`, `failed`, `cancelled`) |
 | `resource_id` | Query | string | No | `null` | Filter by target URI or session ID |
-| `include_internal` | Query | boolean | No | `false` | Include internal Connector (`add_resource`) and Compile (`ensure_directory_index`) tasks |
+| `include_internal` | Query | boolean | No | `false` | Include internal Connector (`add_resource`) and Compile (`compile_target_tag`) tasks |
 | `limit` | Query | integer | No | `50` | Max tasks per page (`1`–`200`) |
 | `pagination` | Query | string | No | `null` | HTTP-only; set `"cursor"` to return `{items, has_more, next_cursor}` instead of an array |
 | `cursor` | Query | string | No | `null` | HTTP-only (≤ 2,048 chars); opaque `next_cursor` token from the previous page (keep filters and identity unchanged) |
