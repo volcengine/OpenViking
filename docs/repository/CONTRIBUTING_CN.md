@@ -93,8 +93,9 @@ OpenViking 重视聚焦且经过充分理解的改动。无论是否使用 AI �
 - 支持 C++17 的编译器：GCC 9+ 或 Clang 11+
 - CMake 3.15+
 
-Linux 请安装 `build-essential`，部分环境还需要 `pkg-config`。macOS 请安装 Xcode
-Command Line Tools。Windows 本地原生构建请安装 CMake 和 MinGW。
+Linux 请安装 `build-essential`、`pkg-config` 和 OpenSSL 开发头文件（Debian/Ubuntu
+上为 `libssl-dev`）。RAGFS Rust 绑定需要链接 OpenSSL，缺少这些依赖时源码安装会失败。
+macOS 请安装 Xcode Command Line Tools。Windows 本地原生构建请安装 CMake 和 MinGW。
 
 ### 安装
 

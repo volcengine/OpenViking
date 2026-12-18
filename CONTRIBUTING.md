@@ -108,9 +108,10 @@ area first, then mention `@qin-ctx`, `@ZaynJarvis`, or `@zhoujh01`.
 - A C++17 compiler: GCC 9+ or Clang 11+
 - CMake 3.15+
 
-On Linux, install `build-essential` and, where needed, `pkg-config`. On macOS,
-install Xcode Command Line Tools. On Windows, install CMake and MinGW for local
-native builds.
+On Linux, install `build-essential`, `pkg-config`, and OpenSSL development
+headers (`libssl-dev` on Debian/Ubuntu). The RAGFS Rust binding links against
+OpenSSL, so a source install fails without them. On macOS, install Xcode Command
+Line Tools. On Windows, install CMake and MinGW for local native builds.
 
 ### Install
 

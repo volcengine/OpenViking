@@ -289,9 +289,11 @@ class OpenVikingBuildExt(build_ext):
         native extension into ``openviking/lib/`` so it ships inside the
         openviking wheel.
 
-        ``OV_SKIP_RAGFS_BUILD=1`` skips every Rust native artifact (the
-        historical env name predates the second crate and now covers both);
-        ``OV_REQUIRE_RAGFS_BUILD`` (or any wheel build) makes failures fatal.
+        Native artifacts are required by default, including for source and
+        editable installs: without the binding the server cannot start.
+        ``OV_SKIP_RAGFS_BUILD=1`` (or ``OV_REQUIRE_RAGFS_BUILD=0``) explicitly
+        opts out of every Rust native artifact; ``OV_REQUIRE_RAGFS_BUILD=1``
+        makes failures fatal even when a skip was requested.
         """
         require_artifact = self._should_require_ragfs_artifact()
         lib_dir = Path("openviking/lib").resolve()
@@ -306,7 +308,7 @@ class OpenVikingBuildExt(build_ext):
         if os.environ.get("OV_SKIP_RAGFS_BUILD") == "1":
             message = f"Skipping {label} build (OV_SKIP_RAGFS_BUILD=1)"
             if require_artifact:
-                raise RuntimeError(f"{message} is incompatible with required wheel artifacts.")
+                raise RuntimeError(f"{message} is incompatible with required build artifacts.")
             print(f"[OK] {message}")
             return
 
@@ -408,17 +410,31 @@ class OpenVikingBuildExt(build_ext):
                     error_message = f"Failed to build {label}: {exc}"
                     if error_detail:
                         error_message += f"\n{error_detail}"
+                    if "openssl" in error_detail.lower():
+                        error_message += (
+                            "\nHint: building the RAGFS binding needs OpenSSL development "
+                            "headers. Install libssl-dev and pkg-config (Debian/Ubuntu) or "
+                            "openssl (macOS), then rebuild. Set OV_SKIP_RAGFS_BUILD=1 to "
+                            "build without the native binding."
+                        )
                     raise RuntimeError(error_message) from exc
                 print(f"[Warning] Failed to build {label}: {exc}")
                 if error_detail:
                     print(error_detail)
 
     def _should_require_ragfs_artifact(self) -> bool:
-        """Fail wheel builds closed when ragfs-python cannot be bundled."""
+        """Fail builds closed when ragfs-python cannot be bundled.
+
+        The native binding is needed at runtime, so source and editable
+        installs require it too. Callers must opt out explicitly with
+        ``OV_SKIP_RAGFS_BUILD=1`` or ``OV_REQUIRE_RAGFS_BUILD=0``.
+        """
         required = os.environ.get("OV_REQUIRE_RAGFS_BUILD")
         if required is not None:
             return required == "1"
-        return "bdist_wheel" in sys.argv
+        if os.environ.get("OV_SKIP_RAGFS_BUILD") == "1":
+            return False
+        return True
 
     def build_extension(self, ext):
         """Build a single Python native extension artifact using CMake."""

@@ -100,9 +100,11 @@ OpenVikingでは、焦点が絞られ、十分に理解された変更を重視�
 - C++17対応コンパイラ：GCC 9以上またはClang 11以上
 - CMake 3.15以上
 
-Linuxでは`build-essential`をインストールし、必要に応じて`pkg-config`も追加してください。
-macOSではXcode Command Line Toolsをインストールしてください。Windowsでのローカル
-ネイティブビルドにはCMakeとMinGWをインストールしてください。
+Linuxでは`build-essential`、`pkg-config`、OpenSSL開発ヘッダー（Debian/Ubuntuでは
+`libssl-dev`）をインストールしてください。RAGFSのRustバインディングはOpenSSLにリンクする
+ため、これらがないとソースインストールは失敗します。macOSではXcode Command Line Toolsを
+インストールしてください。WindowsでのローカルネイティブビルドにはCMakeとMinGWを
+インストールしてください。
 
 ### インストール
 
