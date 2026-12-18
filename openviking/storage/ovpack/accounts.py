@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 from openviking.core.identifiers import (
@@ -216,11 +215,9 @@ class AccountRestore:
         return current_users
 
     async def _write_batches(self, write, records) -> None:
-        """Commit at most 100 records; pause outside transactions only between batches."""
+        """Commit at most 100 records per batch, serially."""
         for offset in range(0, len(records), ACCOUNT_WRITE_BATCH_SIZE):
             await write(records[offset : offset + ACCOUNT_WRITE_BATCH_SIZE])
-            if offset + ACCOUNT_WRITE_BATCH_SIZE < len(records):
-                await asyncio.sleep(0.1)
 
     async def restore_frozen_files(self, current_users: dict[str, AccountUserState]) -> None:
         """Remove obsolete restrictions before restoring missing paths in atomic batches."""
