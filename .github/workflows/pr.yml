@@ -270,7 +270,7 @@ jobs:
     env:
       # Give tagless fork CI a dependency-compatible local test artifact version.
       # Release workflows continue deriving versions from their release tags.
-      SETUPTOOLS_SCM_PRETEND_VERSION_FOR_OPENVIKING_SDK: "0.1.1"
+      SETUPTOOLS_SCM_PRETEND_VERSION_FOR_OPENVIKING_SDK: "0.1.18"
     strategy:
       fail-fast: false
       matrix:

@@ -613,6 +613,9 @@ class OpenVikingContextMiddleware(AgentMiddleware[OpenVikingCaptureState]):
         except RuntimeError:
             config = {}
         resolved = _normalize_session_id(_nested_get(config, "configurable", "thread_id"))
+        if not resolved:
+            # Python 3.10 async tasks may not inherit the runnable config context.
+            resolved = _normalize_session_id(_nested_get(runtime, "execution_info", "thread_id"))
         if resolved:
             return resolved
         raise ValueError(_SESSION_ID_ERROR)
