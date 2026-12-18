@@ -1350,9 +1350,9 @@ Storage configuration for context data, including file storage (RAGFS) and vecto
 | `skip_process_lock` | bool | Skip the exclusive `.openviking.lock` file lock on `storage.workspace` for embedded vector backends (`local`, `cuvs`). Other backends do not acquire this lock. Skipping it does not make embedded vector storage safe for multiple processes. | `false` |
 | `agfs` | object | RAGFS (Rust-based AGFS) configuration | {} |
 | `vectordb` | object | Vector database storage configuration | {} |
-| `task_store` | object | Durable Task/Work backend configuration | `{"provider":"file"}` |
-| `watch_store` | object | Watch store: `file` (single process), `sqlite` (one host), or `mysql` / `postgres` (shared) | `{"provider":"file"}` |
-| `compile_store` | object | Compile configuration and run history storage | `{"provider":"file"}` |
+| `task_store` | object | **Deprecated**. Durable Task/Work backend configuration | `{"provider":"file"}` |
+| `watch_store` | object | **Deprecated**. Watch store: `file` (single process), `sqlite` (one host), or `mysql` / `postgres` (shared) | `{"provider":"file"}` |
+| `compile_store` | object | **Deprecated**. Compile configuration and run history storage | `{"provider":"file"}` |
 
 
 ```json
@@ -2448,10 +2448,6 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
     "port": 1933,
     "auth_mode": "api_key",
     "root_api_key": "your-secret-root-key",
-    "account_store": {
-      "provider": "file",
-      "params": {}
-    },
     "profile_enabled": false,
     "cors_origins": ["*"],
     "public_base_url": "https://ov.example.com",
@@ -2483,7 +2479,7 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 | `port` | int | Bind port | `1933` |
 | `auth_mode` | str / null | Built-in modes: `"dev"`, `"api_key"`, `"trusted"`, `"oidc"`, `"ldap"`. When omitted/null, infer `api_key` from a non-empty `root_api_key`; otherwise infer `dev`. | `null` |
 | `root_api_key` | str | Root API key for multi-tenant auth in `api_key` mode. In `trusted` mode it is required on every deployment, including localhost; it does not become the source of user identity | `null` |
-| `account_store.provider` | str | Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, `"sqlite"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"sqlite"` uses a local durable database. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
+| `account_store.provider` | str | **Deprecated**. Complete Account store provider. Built-in values are `"file"`, `"mysql"`, `"postgres"`, `"sqlite"`, and `"redis_mysql"`; it owns account, user, group, and API-key records. `"file"` preserves the existing AGFS JSON registry and owns its process-local lookup indexes. `"postgres"` uses PostgreSQL directly. `"sqlite"` uses a local durable database. `"redis_mysql"` keeps MySQL authoritative and adds a shared Redis cache for authentication and request identity reads. | `"file"` |
 | `account_store.params` | object | Provider-specific startup parameters. Framework-owned filesystem and File-provider API-key hashing dependencies cannot be overridden here. | `{}` |
 | `account_store.params.read_only` | bool | File provider only. Load an existing writer-created registry without locks, bootstrap, or credential migrations, and reject identity mutations. Keep the replica's data mount read-only and set `reconcile_system_assets_on_startup=false`; enable `api_key_watch_enabled` to observe writer changes. A missing registry prevents startup. Configure [task history cleanup](#task-history-cleanup) separately. | `false` |
 | `enable_task_history_cleanup` | bool | Periodically delete expired Task and Compile history on this node. | `true` |
@@ -2523,8 +2519,7 @@ The lookup key must also remain stable until all credentials have been migrated
 or rotated. Converting legacy hash material changes its fingerprint and
 invalidates OAuth tokens authorized by that fingerprint.
 
-If Account, Task/Work, Watch and Compile all use File, replace their individual backend selectors
-with a single setting. Keep the same `storage.workspace`, `service_name` and encryption settings.
+File mode configures Account, Task/Work, Watch and Compile to use File storage together:
 
 ```json
 {
@@ -2534,23 +2529,12 @@ with a single setting. Keep the same `storage.workspace`, `service_name` and enc
 }
 ```
 
-File uses the existing AGFS files, takes no provider parameters and performs no migration.
-Keep account policy in `server.account_store.bootstrap_default_account` and the
-`read_only`, `watch_enabled` and `watch_interval_seconds` fields of `server.account_store.params`.
+File mode uses AGFS file storage and rejects non-empty `params`. Configure account policy through
+`server.account_store.bootstrap_default_account` and `server.account_store.params`;
+the latter supports `read_only`, `watch_enabled` and `watch_interval_seconds`.
 
-`meta_store.provider=file` is a transitional configuration. It logs an `ERROR`-level deprecation notice
-in this release and is planned for removal in a future version. Migrate existing File data
-before switching to SQLite or HTTP.
-
-**Check the active Task backend before upgrading.** Without an explicit selector, Task still
-detects legacy task directories and chooses File or SQLite. Selecting `file` explicitly forces
-all four stores to use File, which would hide existing SQLite tasks. Mixed deployments can keep
-their current configuration during the transition.
-
-Separate backend settings in `server.account_store.provider`, `storage.task_store`,
-`storage.watch_store` and `storage.compile_store` remain supported in this release.
-They log `ERROR`-level deprecation notices and are planned for removal in the next version.
-Never combine them with `storage.meta_store`.
+Do not combine `storage.meta_store` with separate Store backend configurations.
+File storage is deprecated; use SQLite or HTTP.
 
 Configure HTTP Task, Watch, Compile and Account storage together:
 
@@ -2622,26 +2606,6 @@ when switching to the unified entrypoint. Do not configure separate Store
 backends. The only account policy is `server.account_store.bootstrap_default_account`;
 `read_only: true` is unsupported. Use this mode for one service instance on one
 host, with databases on local disk.
-
-To migrate local File data, stop all writers and back up the workspace. Prepare a separate
-`sqlite.conf` using the SQLite example above. Set `storage.workspace` explicitly and keep
-the original `service_name` and file decryption settings. Run preflight from the repository root.
-
-```bash
-python -m scripts.maintenance.meta_store.migrate_file_to_sqlite --config sqlite.conf
-```
-
-Check the row counts for all four stores, then repeat the command with `--execute`.
-Enable the new configuration only after success. The tool keeps the source files and
-stops on conflicting data. Legacy File Argon2id credentials are imported unchanged,
-preserving their fingerprints. SQLite locates the user's single active credential using
-the account/user segments of the original API key and verifies the complete key; no
-original key is required during migration. Authentication does not rewrite the hash.
-Malformed or unsupported hashes stop preflight without publishing databases. Check the
-original keys and existing OAuth tokens after upgrading; OAuth storage stays in the
-original workspace. Completed Work history never persisted by File cannot be recovered;
-persisted tasks, events and queued Work are migrated.
-See `scripts/maintenance/meta_store/README.md` in the repository.
 
 Install the MySQL extra and configure the top-level `service_name`. Its value is
 stored in the `service_name` column on every account-store table and is the

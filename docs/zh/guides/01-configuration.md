@@ -1358,9 +1358,9 @@ Glob 引擎配置，用于路径模式匹配。这些设置为服务端配置，
 | `skip_process_lock` | bool | 是否跳过本地向量后端（`local`、`cuvs`）对 `storage.workspace` 的 `.openviking.lock` 独占文件锁。其他后端不会获取此锁。跳过检查不代表本地向量存储支持多进程共享。 | `false` |
 | `agfs` | object | RAGFS（Rust 实现的 AGFS）配置 | {} |
 | `vectordb` | object | 向量库存储配置 | {} |
-| `task_store` | object | 持久化 Task/Work 后端配置 | `{"provider":"file"}` |
-| `watch_store` | object | Watch 存储：`file`（单进程）、`sqlite`（同机）或 `mysql` / `postgres`（多节点共享） | `{"provider":"file"}` |
-| `compile_store` | object | Compile 配置和运行历史的存储后端 | `{"provider":"file"}` |
+| `task_store` | object | **已弃用**。持久化 Task/Work 后端配置 | `{"provider":"file"}` |
+| `watch_store` | object | **已弃用**。Watch 存储：`file`（单进程）、`sqlite`（同机）或 `mysql` / `postgres`（多节点共享） | `{"provider":"file"}` |
+| `compile_store` | object | **已弃用**。Compile 配置和运行历史的存储后端 | `{"provider":"file"}` |
 
 
 ```json
@@ -2390,10 +2390,6 @@ ov add-resource ./docs --exclude "*.tmp"
     "port": 1933,
     "auth_mode": "api_key",
     "root_api_key": "your-secret-root-key",
-    "account_store": {
-      "provider": "file",
-      "params": {}
-    },
     "profile_enabled": false,
     "cors_origins": ["*"],
     "public_base_url": "https://ov.example.com",
@@ -2425,7 +2421,7 @@ ov add-resource ./docs --exclude "*.tmp"
 | `port` | int | 绑定端口 | `1933` |
 | `auth_mode` | str / null | 内置模式：`"dev"`、`"api_key"`、`"trusted"`、`"oidc"`、`"ldap"`。省略或设为 null 时，有非空 `root_api_key` 则推导为 `api_key`，否则为 `dev`。 | `null` |
 | `root_api_key` | str | `api_key` 模式必填的 Root API Key；`trusted` 模式在所有部署中均必填，包括 localhost，不负责解析普通用户身份 | `null` |
-| `account_store.provider` | str | 完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"`、`"sqlite"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"sqlite"` 使用本地持久化数据库。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
+| `account_store.provider` | str | **已弃用**。完整 Account Store Provider。内置 `"file"`、`"mysql"`、`"postgres"`、`"sqlite"` 和 `"redis_mysql"`；统一持久化 Account、User、Group 和 API Key。`"file"` 兼容现有 AGFS JSON 注册表，并由 Provider 自身维护进程内查询索引。`"postgres"` 直接使用 PostgreSQL。`"sqlite"` 使用本地持久化数据库。`"redis_mysql"` 保持 MySQL 为权威存储，并增加共享 Redis 认证和请求身份读取缓存。 | `"file"` |
 | `account_store.params` | object | Provider 启动参数。不能通过这里覆盖框架注入的 VikingFS 和 File Provider API Key Hash 配置。 | `{}` |
 | `account_store.params.read_only` | bool | 仅 File Provider。只读取 writer 已创建的注册表，启动时不写锁、不初始化、不迁移凭据，并拒绝身份变更。副本数据盘仍保持只读挂载，设置 `reconcile_system_assets_on_startup=false`；开启 `api_key_watch_enabled` 感知 writer 的变更。注册表缺失时拒绝启动。[任务历史清理](#task-history-cleanup)需另行配置。 | `false` |
 | `enable_task_history_cleanup` | bool | 是否在本节点定期清理过期的 Task 和 Compile 历史。 | `true` |
@@ -2460,7 +2456,7 @@ prefix；加密模式可为同一列表工作流解密展示 key。`credential_s
 查询密钥也应保持稳定，直到全部凭证完成迁移或轮换。转换旧哈希 material 会改变
 指纹，使由该指纹授权的 OAuth token 失效。
 
-如果 Account、Task/Work、Watch 和 Compile 目前都用 File，可以把四处后端配置合并为一个入口。保留原来的 `storage.workspace`、`service_name` 和加密设置。
+File 模式下，Account、Task/Work、Watch 和 Compile 统一使用 File 后端：
 
 ```json
 {
@@ -2470,20 +2466,12 @@ prefix；加密模式可为同一列表工作流解密展示 key。`credential_s
 }
 ```
 
-File 使用原有 AGFS 文件，不需要 `params`，也不会迁移数据。账号策略仍可放在
-`server.account_store.bootstrap_default_account` 和 `server.account_store.params`
-中的 `read_only`、`watch_enabled`、`watch_interval_seconds`。
+File 模式使用 AGFS 文件存储，不接受非空 `params`。账号策略通过
+`server.account_store.bootstrap_default_account` 和 `server.account_store.params` 配置，
+后者支持 `read_only`、`watch_enabled` 和 `watch_interval_seconds`。
 
-`meta_store.provider=file` 是过渡配置，本版启动时输出 `ERROR` 级别弃用提示，计划在后续版本移除。
-切换到 SQLite 或 HTTP 前，应先完成已有 File 数据的迁移。
-
-**升级前先确认 Task 的实际后端。** 未选择后端时，Task 仍根据历史任务目录自动选择 File 或 SQLite。
-显式选择 `file` 会固定四类存储为 File。如果 Task 已在使用 SQLite，直接切到 File 会看不到原任务。
-混合部署请暂时沿用原配置。
-
-`server.account_store.provider`、`storage.task_store`、`storage.watch_store` 和
-`storage.compile_store` 本版继续可用，启动时输出 `ERROR` 级别弃用提示，计划在下一版本移除。
-不要把独立后端选择与 `storage.meta_store` 同时配置。
+`storage.meta_store` 不可与各 Store 的独立后端配置同时使用。
+File 后端已弃用，推荐使用 SQLite 或 HTTP。
 
 HTTP 模式下，Task、Watch、Compile 和 Account 统一配置：
 
@@ -2545,22 +2533,6 @@ Account 保持默认哈希存储。`busy_timeout_ms` 可选，须为正整数，
 沿用原路径、Watch 密钥和 `service_name`。不要同时配置各 Store 后端；账号策略保留
 `server.account_store.bootstrap_default_account`，不支持 `read_only: true`。
 此模式用于单机单服务实例，数据库应放在本地磁盘。
-
-迁移本地 File 数据到 SQLite 时，先停止所有写入并备份工作目录。
-用上文的 SQLite 配置准备一份独立的 `sqlite.conf`，显式指定原 `storage.workspace`，
-保留原 `service_name` 和源文件解密设置。在仓库根目录执行预检查。
-
-```bash
-python -m scripts.maintenance.meta_store.migrate_file_to_sqlite --config sqlite.conf
-```
-
-核对四类记录数后，在同一命令后加 `--execute`。迁移成功后再启用新配置。
-迁移工具保留源文件，遇到目标数据冲突会停止。旧 File 的 Argon2id 凭据原样导入并保持指纹，
-迁移时无需原 Key。SQLite 根据原 Key 中的账号、用户定位该用户唯一活动凭据，再验证完整 Key；
-登录不会改写哈希。损坏或不支持的哈希会使预检查停止，不发布数据库。
-升级后验证原 Key 和已有 OAuth token；OAuth 存储沿用原工作目录。
-File 从未持久化的已完成 Work 历史无法恢复，已保存的任务、事件和队列中的 Work 会迁移。详见仓库中的
-`scripts/maintenance/meta_store/README.md`。
 
 安装 MySQL extra 后，通过顶层 `service_name` 配置部署名称。该值会写入每张
 Account Store 表的 `service_name` 列，并在多个 OpenViking 集群共用一个数据库时
