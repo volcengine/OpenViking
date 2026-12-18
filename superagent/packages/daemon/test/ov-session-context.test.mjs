@@ -131,7 +131,8 @@ test('history is the newest journal lines up to the token budget OV kept live, w
   assert.doesNotMatch(prefix, /slash command/);
   assert.ok(estimateTokens(prefix) <= HISTORY_TOKENS + 200, 'within the budget, but for the header and footer');
   assert.ok(estimateTokens(prefix) > HISTORY_TOKENS - 1_000, 'and no shorter than it has to be');
-  assert.match(prefix, /Earlier history of this epoch is in OpenViking archives/);
+  assert.doesNotMatch(prefix, /epoch/i);
+  assert.match(prefix, /read_openviking_session_context with query.*include_past_sessions=true/);
 });
 
 test("the read tool's context never carries an older OV's Working Memory", () => {
@@ -272,6 +273,10 @@ test('archives are read, listed and searched as raw messages, never as Working M
       return Response.json({ status: 'ok', result: { matches: [
         { uri: `${uri}/history/archive_001/messages.jsonl`, line: 1, content: 'hello' },
         { uri: `${uri}/history/archive_001/.overview.md`, line: 3, content: 'hello, summarized' },
+        { uri: `${uri}/messages.jsonl`, line: 2, content: 'hello again' },
+        { uri: `${uri}/messages.jsonl`, line: 3, content: '{"message_kind":"checkpoint"}' },
+        { uri: `${uri}/tools/messages.jsonl`, line: 4, content: 'tool result' },
+        { uri: `${uri}2/messages.jsonl`, line: 5, content: 'another session' },
       ] } });
     }
     return Response.json({ status: 'ok', result: content });
@@ -281,8 +286,11 @@ test('archives are read, listed and searched as raw messages, never as Working M
   assert.deepEqual(requests.map(({ url }) => url),
     [`https://ov.invalid/api/v1/content/read?uri=${encodeURIComponent(`${uri}/history/archive_002/messages.jsonl`)}&offset=0&limit=-1&raw=true`]);
   assert.deepEqual(await client.archives(uri), [{ uri: `${uri}/history/archive_001`, isDir: true }]);
-  assert.deepEqual(await client.grep(uri, 'hello'), { matches: [{ uri: `${uri}/history/archive_001/messages.jsonl`, line: 1, content: 'hello' }] });
-  assert.deepEqual(requests.at(-1).body, { uri: `${uri}/history`, pattern: 'hello', case_insensitive: true });
+  assert.deepEqual(await client.grep(uri, 'hello'), { truncated: false, matches: [
+    { uri: `${uri}/history/archive_001/messages.jsonl`, line: 1, content: 'hello' },
+    { uri: `${uri}/messages.jsonl`, line: 2, content: 'hello again' },
+  ] });
+  assert.deepEqual(requests.at(-1).body, { uri, pattern: 'hello', case_insensitive: true, node_limit: 256 });
   content = 'private {not json';
   await assert.rejects(client.archive(uri, 'archive_002'), (error) => {
     assert.match(error.message, /malformed/);

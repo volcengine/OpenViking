@@ -219,10 +219,18 @@ export class OVSessionClient extends OVConnection {
     const entries = await this.request(`/fs/ls?uri=${encodeURIComponent(`${sessionUri}/history`)}`);
     return (entries ?? []).map(({ abstract: _abstract, ...entry }) => entry);
   }
-  // Matches in archived messages only, not in Working Memory files.
+  // Search live and archived message files together. Never return summaries or tool results.
   async grep(sessionUri, pattern) {
-    const result = await this.request('/search/grep', { uri: `${sessionUri}/history`, pattern, case_insensitive: true });
-    return { matches: (result?.matches ?? []).filter(({ uri }) => String(uri).endsWith('/messages.jsonl')) };
+    const limit = 256;
+    const result = await this.request('/search/grep', { uri: sessionUri, pattern, case_insensitive: true, node_limit: limit });
+    if (!Array.isArray(result?.matches)) throw new Error('Invalid OpenViking search response');
+    const matches = result.matches.filter(({ uri, content }) => {
+      if (typeof uri !== 'string' || !uri.startsWith(`${sessionUri}/`)) return false;
+      const path = uri.slice(sessionUri.length + 1);
+      if (!/^(?:history\/archive_[^/]+\/)?messages\.jsonl$/.test(path)) return false;
+      return !/"message_kind"\s*:\s*"checkpoint"/.test(content);
+    });
+    return { matches, truncated: result.truncated === true || result.matches.length >= limit };
   }
   read(uri, offset = 0, limit = 100) {
     return this.request(`/content/read?uri=${encodeURIComponent(uri)}&offset=${offset}&limit=${limit}&raw=true`);
@@ -265,6 +273,11 @@ export class OVSessionContext {
     // The journal head when a switch of OpenViking started this session:
     // rows through it were never sent here (the console counts from it).
     if (!columns.has('skipped_seq')) store.db.exec('ALTER TABLE ov_session_sync ADD COLUMN skipped_seq INTEGER NOT NULL DEFAULT 0');
+    // Only sessions this daemon already bound to the active OV identity.
+    store.ovSessionsThrough = (epoch) => this.identity
+      ? store.db.prepare(`SELECT epoch, session_id, uri FROM ov_session_sync
+          WHERE identity=? AND epoch<=? AND uri IS NOT NULL AND uri<>'' ORDER BY epoch DESC`).all(this.identity, epoch)
+      : [];
     // The epoch's session in the namespace this connection writes to, once
     // it exists there; null before binding and for another connection's.
     // Recall and the archive tool use nothing else, so neither reaches into

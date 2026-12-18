@@ -11,7 +11,8 @@ import { chunkOffset, mailArchiveRoot, readStoredText, readTarget } from '../ema
 import { meetingFolder, meetingNotesRoot, meetingReadTarget } from '../meeting/note-archive.mjs';
 import { meetingContextLines } from '../meeting/index.mjs';
 import { OVUnavailableError } from '../ov-connection.mjs';
-import { OVSessionClient, withoutWorkingMemory } from '../ov-session-context.mjs';
+import { OVSessionClient } from '../ov-session-context.mjs';
+import { OVHistoryReader } from './ov-history.mjs';
 import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, readMetadataTag, senderLabel } from '../runtime-input.mjs';
@@ -239,6 +240,7 @@ export class ActionService {
     this.reactionRemovals = new Set();
     // Cards on their way after an owner notice (ownerCard), waited for at close.
     this.ownerCards = new Set();
+    this.ovHistory = new OVHistoryReader(store);
     // Query context may identify a reply target, but never an input/decision.
     this.queryTargets = new Map();
     // The inbox scheduler's waiting inputs (inbox.mjs), attached once the
@@ -2167,32 +2169,9 @@ export class ActionService {
   }
 
   async readOVSession(input, caller) {
-    const current = this.store.getCognitionState().epoch;
-    const epoch = input.epoch ?? current;
-    const state = this.store.ovSessionFor?.(epoch);
-    if (!state) {
-      const hint = epoch === current ? '' : ' Omit epoch to read the current session.';
-      throw new Error(`No OpenViking session is linked to epoch ${epoch} on this connection.${hint}`);
-    }
     const client = this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath);
-    let result;
-    if (input.archive_id) result = await client.archive(state.uri, input.archive_id);
-    else if (input.list_archives) result = await client.archives(state.uri);
-    else if (input.query) result = await client.grep(state.uri, input.query);
-    else result = withoutWorkingMemory(await client.context(state.session_id));
-    const text = JSON.stringify(result);
-    const digest = createHash('sha256').update(text).digest('hex');
-    if (input.expected_digest && input.expected_digest !== digest) throw new Error('OV result changed; restart pagination at offset zero');
-    const offset = input.offset ?? 0;
-    if (offset > 0 && !input.expected_digest) throw new Error('OV continuation requires expected_digest');
-    if (offset > text.length) throw new Error('Invalid OV page cursor');
-    const limit = input.max_chars ?? 8_000;
-    // The remote read may have outlived this runtime's authority.
+    const data = await this.ovHistory.read(client, input, caller.task);
     this.assertAuthority(caller.authority);
-    const data = {
-      epoch, session_id: state.session_id, expected_digest: digest, text: text.slice(offset, offset + limit),
-      total_chars: text.length, next_offset: offset + limit < text.length ? offset + limit : null,
-    };
     return { text: JSON.stringify(data), data };
   }
 
