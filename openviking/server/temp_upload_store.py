@@ -404,12 +404,6 @@ class TempUploadStore:
             raise InvalidArgumentError("Invalid shared upload size.")
         return meta
 
-    @asynccontextmanager
-    async def hold_pack_upload(self, temp_file_id: str, ctx: RequestContext):
-        """Serialize task admission with expiration of the shared upload."""
-        async with self.hold_pack_uploads([temp_file_id], ctx) as leases:
-            yield leases[0]
-
     async def record_pack_task(
         self, uri: str, task_id: str, ctx: RequestContext, *, lease_ref: dict
     ) -> None:
