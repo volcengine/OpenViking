@@ -256,9 +256,7 @@ async def test_restore_acl_and_reindex_identity(client_with_resource, service, m
     extra_uri = f"{root}/remove.md"
 
     await service.fs.mkdir(root, ctx=admin)
-    await service.fs.ensure_directory_index(
-        root, admin, fallback_abstract="Snapshot ACL restore", wait=True
-    )
+    await service.resources.wait_processed()
     await service.fs.set_acl(
         root,
         [

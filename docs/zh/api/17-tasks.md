@@ -329,7 +329,7 @@ ov task cancel uuid-xxx
 
 使用 `pagination=cursor` 时，`result` 是包含 `items`、`has_more` 和 `next_cursor` 的对象，而不是数组。请求下一页时原样传入 `next_cursor`，并保持相同的过滤条件和身份。未使用 cursor 模式时，`q` 和 `cursor` 不影响结果。
 
-默认仅返回用户可见任务；可传 `include_internal=true` 查看 Connector 导入产生的内部 `add_resource` 任务，以及 Compile 产生的内部 `ensure_directory_index` 任务。
+默认仅返回用户可见任务。传入 `include_internal=true` 可查看 Connector 导入产生的内部 `add_resource` 任务，以及为 Compile 输出目录添加标签的内部 `compile_target_tag` 任务。
 
 #### 3. 使用示例
 

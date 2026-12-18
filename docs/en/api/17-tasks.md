@@ -324,7 +324,7 @@ List background tasks visible to the current caller, supporting filtering by typ
 | task_type | str | No | None | Filter by task type, for example `session_commit` |
 | status | str | No | None | Filter by task status: `pending`, `running`, `cancelling`, `completed`, `failed`, `cancelled` |
 | resource_id | str | No | None | Filter by task resource ID, for example a session ID |
-| include_internal | bool | No | false | Include internal tasks for Connector imports and Compile directory indexing |
+| include_internal | bool | No | false | Include internal tasks for Connector imports and Compile target tagging |
 | limit | int | No | 50 | Maximum records per response, 1–200 |
 | pagination | str | No | None | HTTP-only; `cursor` returns a paginated result object |
 | cursor | str | No | None | HTTP-only; continuation token from `next_cursor`, used with `pagination=cursor` |
@@ -332,7 +332,7 @@ List background tasks visible to the current caller, supporting filtering by typ
 
 With `pagination=cursor`, `result` contains `items`, `has_more`, and `next_cursor` instead of an array. Pass `next_cursor` unchanged on the next request and keep the same filters and identity. Without cursor mode, `q` and `cursor` do not affect the result.
 
-By default, only user-visible tasks are returned. Pass `include_internal=true` to inspect internal `add_resource` tasks for Connector imports and `ensure_directory_index` tasks for Compile directory indexing.
+By default, only user-visible tasks are returned. Pass `include_internal=true` to inspect internal `add_resource` tasks for Connector imports and `compile_target_tag` tasks for tagging Compile output directories.
 
 #### 3. Usage Examples
 
