@@ -126,17 +126,6 @@ FETCH_BY_URI_OUTPUT_FIELDS = [
     "owner_user_id",
 ]
 
-# Fields an incremental diff needs from existing target records. md5 is listed
-# explicitly because the default lookup projection omits it; a missing value
-# means "unknown" and the caller falls back to reading file bytes.
-INCREMENTAL_DIFF_OUTPUT_FIELDS = [
-    "id",
-    "uri",
-    "level",
-    "abstract",
-    "md5",
-]
-
 INCREMENTAL_INVENTORY_OUTPUT_FIELDS = ["id", "uri", "level", "md5"]
 
 INCREMENTAL_HYDRATION_OUTPUT_FIELDS = [
@@ -2606,44 +2595,6 @@ class VikingVectorIndexBackend:
             for uri, record in records_by_uri.items()
             if uri in requested_by_canonical
         }
-
-    async def get_l2_diff_records_under_uri(
-        self,
-        uri: str,
-        *,
-        ctx: RequestContext,
-        batch_size: int = 100,
-    ) -> Dict[str, Dict[str, Any]]:
-        """Strictly load every L2 diff record below one target directory."""
-        canonical_uri = resolve_uri(uri).uri.rstrip("/")
-        scope = And(
-            [
-                Eq("account_id", ctx.account_id),
-                PathScope("uri", canonical_uri, depth=-1),
-                Eq("level", 2),
-            ]
-        )
-        records: Dict[str, Dict[str, Any]] = {}
-        what = f"Vector scan under {canonical_uri}"
-        async for record in self._strict_scan(
-            ctx,
-            scope,
-            output_fields=INCREMENTAL_DIFF_OUTPUT_FIELDS,
-            batch_size=batch_size,
-            what=what,
-        ):
-            record_uri = str(record.get("uri") or "")
-            if not record_uri or not uri_in_transfer_scope(
-                record_uri, canonical_uri, recursive=True
-            ):
-                raise RuntimeError(f"{what} returned invalid L2 URI: {record_uri or '<missing>'}")
-            if record_uri in records:
-                raise RuntimeError(f"{what} returned duplicate L2 URI: {record_uri}")
-            records[record_uri] = {
-                "md5": str(record.get("md5") or ""),
-                "abstract": str(record.get("abstract") or ""),
-            }
-        return records
 
     async def _timestamp_scan_pages(
         self,

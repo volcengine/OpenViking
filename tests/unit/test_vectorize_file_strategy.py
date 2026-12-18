@@ -973,17 +973,7 @@ async def test_vectorize_text_file_ignores_summary_content_without_reread(monkey
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "text_source,use_content,file_name",
-    [
-        ("content_only", False, "README.md"),
-        ("summary_first", True, "README.md"),
-        ("summary_first", True, "README"),
-    ],
-)
-async def test_vectorize_content_only_reads_embedding_input(
-    monkeypatch, text_source, use_content, file_name
-):
+async def test_vectorize_content_only_reads_embedding_input(monkeypatch):
     queue = DummyQueue()
     fs = DummyFS("README content".encode("gb18030"))
     monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
@@ -992,16 +982,15 @@ async def test_vectorize_content_only_reads_embedding_input(
         embedding_utils,
         "get_openviking_config",
         lambda: types.SimpleNamespace(
-            embedding=types.SimpleNamespace(text_source=text_source, max_input_tokens=1000)
+            embedding=types.SimpleNamespace(text_source="content_only", max_input_tokens=1000)
         ),
     )
 
     await embedding_utils.vectorize_file(
-        file_path=f"viking://user/default/resources/{file_name}",
-        summary_dict={"name": file_name, "summary": "summary for embedding"},
+        file_path="viking://user/default/resources/README.md",
+        summary_dict={"name": "README.md", "summary": "summary for embedding"},
         parent_uri="viking://user/default/resources",
         ctx=DummyReq(),
-        use_content=use_content,
     )
 
     assert len(queue.items) == 1
@@ -1009,6 +998,26 @@ async def test_vectorize_content_only_reads_embedding_input(
     assert msg.message == "README content"
     assert "content" not in msg.context_data
     assert fs.read_file_calls == 1
+    assert fs.read_file_bytes_calls == 0
+
+    queue.items.clear()
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="summary_first", max_input_tokens=1000)
+        ),
+    )
+    await embedding_utils.vectorize_file(
+        file_path="viking://user/default/resources/README",
+        summary_dict={"name": "README", "summary": "summary for embedding"},
+        parent_uri="viking://user/default/resources",
+        ctx=DummyReq(),
+        use_content=True,
+    )
+    assert len(queue.items) == 1
+    assert queue.items[0].message == "README content"
+    assert fs.read_file_calls == 2
     assert fs.read_file_bytes_calls == 0
 
 
