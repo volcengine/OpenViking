@@ -474,8 +474,16 @@ JSON 输出 - 错误：
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/api/v1/compile` | 当 `to` 为用户规则目录时提交规则编译后台任务 |
+| POST | `/api/v1/compile` | 根据 `to` 和 `skill` 提交对应的编译任务 |
 | POST | `/api/v1/rules/search` | 按任务上下文召回适用的 active 规则 |
+
+| `to` 目标目录 | `skill` | 功能 |
+|---------------|---------|------|
+| `viking://~/memories/rules` | 不传 | [规则编译](26-rules.md) |
+| `viking://~/memories` 或其记忆类型目录 | `memory` | [记忆整理](../context-compilation/06-memory-consolidation.md) |
+| 支持的资源、记忆类型或技能目录 | Skill URI | [按指定 Skill 编译](23-agent-runtime.md) |
+
+> 规则编译的 `to` 只能是当前用户的规则根目录。其他编译模式不能写入该目录及其子目录。
 
 ### [检索](06-retrieval.md)
 

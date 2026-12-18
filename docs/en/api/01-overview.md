@@ -481,8 +481,16 @@ This catalog follows the routes actually mounted by the server. Each group headi
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/v1/compile` | Submit a background rule compilation task when `to` is the user's rules directory |
+| POST | `/api/v1/compile` | Submit a compilation task based on `to` and `skill` |
 | POST | `/api/v1/rules/search` | Retrieve applicable active rules for task context |
+
+| Target directory (`to`) | `skill` | Function |
+|-------------------------|---------|----------|
+| `viking://~/memories/rules` | Omit | [Rule compilation](26-rules.md) |
+| `viking://~/memories` or a memory type directory under it | `memory` | [Memory consolidation](../context-compilation/06-memory-consolidation.md) |
+| A supported resource, memory type, or skills directory | Skill URI | [Compile with the specified Skill](23-agent-runtime.md) |
+
+> Rule compilation requires `to` to point to the current user's rules root. Other compilation modes cannot write to this directory or its subdirectories.
 
 ### [Retrieval](06-retrieval.md)
 
