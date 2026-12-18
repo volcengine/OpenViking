@@ -550,7 +550,7 @@ class PackTasks(DequeueHandlerBase):
 
         return stream()
 
-    async def _read_full_index(self, task, ctx: RequestContext):
+    async def _read_full_index(self, task):
         ctx = RequestContext(UserIdentifier(task.account_id, task.user_id), Role.ROOT)
         root = f"{FULL_DUMP_ARTIFACT_DIR}/{task.task_id}"
         vfs = self._pack._ensure_initialized()
@@ -558,7 +558,7 @@ class PackTasks(DequeueHandlerBase):
 
     async def _artifact_index(self, task, ctx):
         if task.task_type == "pack_backup_full":
-            return await self._read_full_index(task, ctx)
+            return await self._read_full_index(task)
         if task.result.get("kind") != OVPACK_BUNDLE_KIND:
             return None
         result = task.result
@@ -615,7 +615,7 @@ class PackTasks(DequeueHandlerBase):
     ) -> tuple[str, int, AsyncIterator[bytes]]:
         task = await self._load_completed_archive_task(task_id, ctx)
         if task.task_type == "pack_backup_full":
-            index = await self._read_full_index(task, ctx)
+            index = await self._read_full_index(task)
             size, stream = await self._download_full_file(task, index, 0, ctx)
             return "full-dump.json", size, stream
         if task.result.get("kind") != OVPACK_BUNDLE_KIND:
@@ -634,7 +634,7 @@ class PackTasks(DequeueHandlerBase):
     ) -> tuple[str, int, AsyncIterator[bytes]]:
         task = await self._load_completed_archive_task(task_id, ctx)
         if task.task_type == "pack_backup_full":
-            index = await self._read_full_index(task, ctx)
+            index = await self._read_full_index(task)
             if not 1 <= part_index < len(index["files"]):
                 raise NotFoundError(str(part_index), "OVPack part")
             size, stream = await self._download_full_file(task, index, part_index, ctx)
