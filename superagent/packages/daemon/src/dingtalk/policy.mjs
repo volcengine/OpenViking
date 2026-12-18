@@ -54,6 +54,12 @@ export function parsePolicy(value, cliBin = 'dws', configDir) {
   }
   const directPeer = dws?.directPeerOpenId;
   const directConversation = dws?.directConversationId;
+  if (dws?.directPeerIsOwner !== undefined && typeof dws.directPeerIsOwner !== 'boolean') {
+    throw new Error('DingTalk directPeerIsOwner must be a boolean');
+  }
+  if (dws?.directPeerIsOwner === true && directPeer == null) {
+    throw new Error('DingTalk directPeerIsOwner requires a bound private route');
+  }
   if (directPeer != null && (!enabled || sendAs !== 'user')) {
     throw new Error('DingTalk private mode requires a DWS user profile');
   }

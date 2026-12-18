@@ -18,6 +18,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { pruneDwsMedia } from '../src/dingtalk/media.mjs';
 import { ProcessRegistry } from '../src/process-utils.mjs';
 import { spawn } from '../src/platform/index.mjs';
+import { ConnectorManager } from '../src/connectors/process.mjs';
+import { normalizeEvent } from '../src/event.mjs';
 import { invokeOperation } from '../src/connectors/operations.mjs';
 import { getConnectorManifest } from '../src/connectors/catalog.mjs';
 
@@ -797,4 +799,87 @@ test('DingTalk restores only exact verified private receipts after restarting th
   try { await assert.rejects(reply(client), /private reply is not allowed/); } finally { await client.stop(); }
   client = create(original);
   try { await assert.rejects(reply(client), /private reply is not allowed/); } finally { await client.stop(); }
+});
+
+test('owner recognition is opt-in, private to one binding, and paired with a verified outbound address', async t => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'ovsa-dingtalk-owner-'));
+  const dws = { ...config, allGroups: true, sendAs: 'user', userOpenId: 'self',
+    directPeerOpenId: 'peer', directConversationId: 'private-chat' };
+  const calls = [];
+  const registry = { async run(_bin, args, opts) {
+    if (args.includes('status')) return { code: 0, stdout: '{"authenticated":true}' };
+    calls.push({ args, input: opts.input });
+    return { code: 0, stdout: JSON.stringify({ deliveryStatus: 'delivered',
+      openConversationId: dws.directConversationId, openMessageId: 'receipt' }) };
+  } };
+  const client = new DingTalkClient({ dataDir: directory }, registry, { warn() {}, info() {} });
+  t.after(async () => {
+    try { await client.stop(); } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+  client.policy = parsePolicy({ dws });
+  assert.equal((await client.preflight()).owner, undefined);
+  assert.throws(() => parsePolicy({ dws: { ...config, directPeerIsOwner: true } }), /bound private route/);
+  assert.throws(() => parsePolicy({ dws: { ...dws, directPeerIsOwner: 'true' } }), /boolean/);
+  client.policy = parsePolicy({ dws: { ...dws, directPeerIsOwner: true } });
+  const { owner } = await client.preflight();
+  const manager = new ConnectorManager({ connectors: [] }, null, null);
+  manager.connectors.set('dingtalk', { owner });
+  t.mock.method(DwsSubscription.prototype, 'start', function () {});
+  t.mock.method(DwsSubscription.prototype, 'startDirect', function () {});
+  t.mock.getter(DwsSubscription.prototype, 'ready', () => true);
+  const seen = [];
+  client.startSubscription(line => seen.push(normalizeEvent(JSON.parse(line))));
+  const content = { type: 'markdown', text: 'owner notice' };
+  const notify = (target = owner.target, body = content) => client.sendMessage({
+    ...target, content: body, idempotency_key: 'fixture-notice' });
+  await assert.rejects(notify(), /recent bound private message/);
+
+  const dm = { type: 'user_im_message_receive_o2o', conversation_id: dws.directConversationId,
+    sender_open_dingtalk_id: 'peer', message_id: 'incoming', content: 'fixture', event_time: Date.now() };
+  const incoming = raw => client.directDws.onEvent(raw, null, 'verified-subscription');
+  incoming({ ...dm, conversation_id: 'different-chat' });
+  incoming({ ...dm, sender_open_dingtalk_id: 'different-peer' });
+  incoming({ ...dm, tenant_id: 'different-tenant' });
+  assert.equal(seen.length, 0);
+  incoming(dm);
+  await client.receiveDws({ ...fixture, sender_open_dingtalk_id: 'peer' }, group);
+  assert.deepEqual(seen.map(event => [event.chatType, manager.isOwner(event)]), [['p2p', true], ['group', false]]);
+  assert.equal(seen[0].chatId, directChatId(dws.directConversationId));
+  assert.equal(seen[1].senderId, 'peer');
+  await assert.rejects(notify({ user_id: 'peer' }), /not authorized/);
+  await assert.rejects(notify({ ...owner.target, chat_id: chatId(group) }), /not authorized/);
+  await assert.rejects(notify(owner.target, { type: 'file', path: 'unused' }), /Markdown text only/);
+  await assert.rejects(client.getMedia({ message_id: seen[0].messageId }), /private media/);
+  assert.equal(calls.length, 0);
+  assert.equal((await notify()).chat_id, seen[0].chatId);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].args[calls[0].args.indexOf('--open-dingtalk-id') + 1], 'peer');
+  assert.equal(calls[0].input, content.text);
+
+  // A persisted old target cannot be reused after revocation or a tenant change.
+  for (const changes of [{ directPeerIsOwner: false }, { tenantId: 'another-tenant' }]) {
+    client.policy = parsePolicy({ dws: { ...dws, directPeerIsOwner: true, ...changes } });
+    await assert.rejects(notify(), /not authorized/);
+  }
+  assert.equal(calls.length, 1);
+});
+
+test('raw group actors and staged Stream rows cannot occupy the internal owner namespace', () => {
+  const ownerActor = '~dingtalk-owner:reserved-fixture';
+  const groupEvent = normalizeDwsMessage(fixture, { group, ...config });
+  assert.equal(normalizeDwsMessage({ ...fixture, sender_open_dingtalk_id: ownerActor }, { group, ...config }), null);
+  const stream = { conversationId: group, conversationType: '2', msgId: 'fixture', msgtype: 'text',
+    createAt: fixture.event_time, text: { content: 'hello' } };
+  for (const field of ['senderStaffId', 'senderId']) {
+    assert.equal(normalizeMessage({ data: JSON.stringify({ ...stream, [field]: ownerActor }) }, { botId: 'bot' }), null);
+  }
+  const client = new DingTalkClient({}, {}, {});
+  client.policy = parsePolicy({});
+  const rows = [ownerActor, 'ordinary-user'].map((id, seq) => ({ seq,
+    envelope: JSON.stringify({ ...groupEvent, actor: { type: 'user', id } }) }));
+  client.state = { pending: () => rows, deliveredMany: seqs => rows.splice(0, seqs.length) };
+  const delivered = [];
+  client.onLine = line => delivered.push(JSON.parse(line).actor.id);
+  client.drain();
+  assert.deepEqual(delivered, ['ordinary-user']);
 });

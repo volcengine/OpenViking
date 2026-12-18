@@ -8,7 +8,7 @@ import { safeError, opaqueRef } from '../logger.mjs';
 import { chatId, normalizeDwsMessage, messageId, normalizeMessage, parseChatId, parseMessageTarget } from './events.mjs';
 import { requestDingTalk, sendGroup } from './api.mjs';
 import { checkDws, downloadDwsMedia, DwsSubscription, queryDws, sendDws, sendDwsDirect } from './dws.mjs';
-import { directChatId, directMessageId, parseDirectMessageTarget, normalizeDirectMessage } from './direct.mjs';
+import { directChatId, directMessageId, directOwner, reservedOwnerId, parseDirectMessageTarget, normalizeDirectMessage } from './direct.mjs';
 import { DWS_MEDIA_TIMEOUT_MS } from './limits.mjs';
 import { pruneDwsMedia } from './media.mjs';
 import { loadPolicy } from './policy.mjs';
@@ -108,7 +108,8 @@ export class DingTalkClient {
     // In mixed mode, configuration remains required and remote authentication
     // runs in each transport so one remote outage cannot block the other.
     if (this.policy.dws && !mixed) await checkDws(this.registry, this.policy.dws);
-    return { self: { id: this.#credentials?.robotCode ?? this.policy.dws.selfOpenId } };
+    const owner = directOwner(this.directRoute());
+    return { self: { id: this.#credentials?.robotCode ?? this.policy.dws.selfOpenId }, ...(owner && { owner }) };
   }
 
   async #accessToken() {
@@ -210,6 +211,7 @@ export class DingTalkClient {
   }
 
   async getMedia({ message_id: id }) {
+    if (typeof id === 'string' && id.startsWith('dtp_')) throw new Error('DingTalk private media downloads are not supported');
     const { group, message } = parseMessageTarget(id);
     if (this.policy.route(group).channel !== 'dws') {
       throw new Error('DingTalk attachment downloads require a group enabled for DWS');
@@ -229,7 +231,7 @@ export class DingTalkClient {
 
   directRoute() {
     const config = this.policy.dws;
-    return config?.directPeerOpenId ? { conversationId: config.directConversationId,
+    return config?.directPeerOpenId ? { profile: config.profile, isOwner: config.directPeerIsOwner, conversationId: config.directConversationId,
       peerOpenId: config.directPeerOpenId, selfOpenId: config.selfOpenId, tenantId: config.tenantId } : null;
   }
 
@@ -313,20 +315,25 @@ export class DingTalkClient {
 
   async replyDirect(id, content, key) {
     const { conversationId } = parseDirectMessageTarget(id);
-    const config = this.policy.dws;
     const route = this.directRoute();
-    if (!route || route.conversationId !== conversationId || content?.type !== 'markdown' ||
-        typeof content.text !== 'string' || !this.state?.hasDirectInbound(route, id)) {
+    if (!route || route.conversationId !== conversationId || !this.state?.hasDirectInbound(route, id)) {
       throw new Error('DingTalk private reply is not allowed');
     }
+    return this.#sendDirect(route, content, key);
+  }
+
+  async #sendDirect(route, content, key) {
+    if (content?.type !== 'markdown' || typeof content.text !== 'string') {
+      throw new Error('DingTalk private messages support Markdown text only');
+    }
     if (!this.directDws?.ready) throw new Error('DingTalk private subscription is not ready');
-    const chat = directChatId(conversationId);
+    const chat = directChatId(route.conversationId);
     if (this.config.dryRun) return { dry_run: true, chat_id: chat };
-    const remote = await sendDwsDirect(this.registry, config, {
+    const remote = await sendDwsDirect(this.registry, this.policy.dws, {
       route, text: content.text.replace(/^<!-- dingtalk:card -->\r?\n/u, ''), key, cwd: this.config.projectDir,
       timeoutMs: this.config.sendTimeoutMs ?? 30_000,
     });
-    return { chat_id: chat, message_id: directMessageId(conversationId, remote) };
+    return { chat_id: chat, message_id: directMessageId(route.conversationId, remote) };
   }
 
   noteDwsFailure() {
@@ -406,8 +413,9 @@ export class DingTalkClient {
       const done = [];
       try {
         for (const { seq, envelope } of rows) {
-          const { channel } = this.policy.route(parseChatId(JSON.parse(envelope).conversation.id));
-          if (channel === 'stream') this.onLine(envelope);
+          const event = JSON.parse(envelope);
+          const { channel } = this.policy.route(parseChatId(event.conversation.id));
+          if (channel === 'stream' && !reservedOwnerId(event.actor?.id)) this.onLine(envelope);
           done.push(seq);
         }
       } finally {
@@ -416,7 +424,13 @@ export class DingTalkClient {
     }
   }
 
-  sendMessage({ chat_id: chat, content, idempotency_key: key }) {
+  async sendMessage({ chat_id: chat, user_id: user, content, idempotency_key: key }) {
+    if (user !== undefined) {
+      const route = this.directRoute();
+      if (chat != null || !user || user !== directOwner(route)?.id) throw new Error('DingTalk private target is not authorized');
+      if (!this.state?.hasVerifiedDirectRoute(route)) throw new Error('DingTalk owner notification requires a recent bound private message');
+      return this.#sendDirect(route, content, key);
+    }
     return this.#sendToGroup(chat, parseChatId(chat), content, key);
   }
 
