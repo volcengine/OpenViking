@@ -85,6 +85,8 @@ def _run_crawl_worker_with_environment(
 def _build_settings(config: CrawlConfig):
     from scrapy.settings import Settings
 
+    from openviking.parse.accessors.http_accessor import resolve_http_user_agent
+
     depth_limit = 0 if config.depth < 0 else config.depth
     return Settings(
         {
@@ -105,7 +107,7 @@ def _build_settings(config: CrawlConfig):
             "ROBOTSTXT_OBEY": True,
             "LOG_ENABLED": False,
             "TELNETCONSOLE_ENABLED": False,
-            "USER_AGENT": "OpenViking/0.4 (+recursive-web-crawler)",
+            "USER_AGENT": config.user_agent or resolve_http_user_agent(),
             "DOWNLOADER_MIDDLEWARES": {
                 "openviking.parse.accessors.web_crawler.middlewares.RequestValidatorMiddleware": 50,
                 "openviking.parse.accessors.web_crawler.middlewares.ParserNetworkProxyMiddleware": 100,

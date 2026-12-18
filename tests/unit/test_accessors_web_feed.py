@@ -49,6 +49,8 @@ def _make_fake_client(routes):
     """routes: dict url -> _FakeResponse (missing urls -> 404)."""
 
     class _FakeClient:
+        seen_headers: list[tuple[str, dict[str, str]]] = []
+
         def __init__(self, **kwargs):
             self.kwargs = kwargs
 
@@ -59,6 +61,7 @@ def _make_fake_client(routes):
             return False
 
         async def get(self, url, headers=None):
+            self.seen_headers.append((url, dict(headers or {})))
             resp = routes.get(url)
             if resp is None:
                 return _FakeResponse(404, b"not found", "text/plain")
@@ -74,7 +77,9 @@ def patch_httpx(monkeypatch):
     def _apply(routes):
         import httpx
 
-        monkeypatch.setattr(httpx, "AsyncClient", _make_fake_client(routes))
+        fake_cls = _make_fake_client(routes)
+        monkeypatch.setattr(httpx, "AsyncClient", fake_cls)
+        return fake_cls
 
     return _apply
 
@@ -551,6 +556,40 @@ class TestDiscoverHint:
     async def test_no_hint_for_non_html_extension(self, patch_httpx):
         patch_httpx({})
         assert await discover_feed_hint("https://x.com/file.pdf", timeout=5) is None
+
+    async def test_web_feed_and_hint_forward_configured_user_agent(self, patch_httpx, monkeypatch):
+        base = "https://blog.example.com"
+        routes = {
+            f"{base}/sitemap.xml": _FakeResponse(content=_urlset([(f"{base}/p0/", None)])),
+            f"{base}/p0/": _FakeResponse(content=_page("P0")),
+            f"{base}/robots.txt": _FakeResponse(
+                content=f"User-agent: *\nSitemap: {base}/sitemap.xml\n",
+                content_type="text/plain",
+            ),
+            f"{base}/article": _FakeResponse(content=_page("Article")),
+        }
+        fake_cls = patch_httpx(routes)
+        monkeypatch.setenv("OPENVIKING_USER_AGENT", "CustomFeedAgent/1.0")
+
+        acc = WebFeedAccessor()
+        resource = await acc.access(f"{base}/sitemap.xml", respect_robots=True, politeness_delay=0)
+        try:
+            assert fake_cls.seen_headers
+            assert all(
+                headers.get("User-Agent") == "CustomFeedAgent/1.0"
+                for _url, headers in fake_cls.seen_headers
+            )
+        finally:
+            resource.cleanup()
+
+        fake_cls.seen_headers.clear()
+        hint = await discover_feed_hint(f"{base}/article", timeout=5)
+        assert hint is not None
+        assert fake_cls.seen_headers
+        assert all(
+            headers.get("User-Agent") == "CustomFeedAgent/1.0"
+            for _url, headers in fake_cls.seen_headers
+        )
 
 
 # --------------------------------------------------------------------------- #

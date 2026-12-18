@@ -12,7 +12,8 @@ import pytest
 from openviking.parse.accessors import AccessorRegistry, GitAccessor, HTTPAccessor
 from openviking.parse.accessors.http_accessor import URLType
 from openviking.server.models import ERROR_CODE_TO_HTTP_STATUS
-from openviking_cli.exceptions import OpenVikingError
+from openviking_cli.exceptions import OpenVikingError, UnavailableError
+from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 
 
 def _mock_config():
@@ -53,6 +54,11 @@ class TestHTTPAccessor:
             (socket.gaierror(socket.EAI_NONAME, "host does not exist"), "INVALID_ARGUMENT", 400),
             (socket.gaierror(socket.EAI_AGAIN, "temporary DNS failure"), "UNAVAILABLE", 503),
             (httpx.ConnectError("connection refused"), "UNAVAILABLE", 503),
+            (
+                httpx.RemoteProtocolError("Server disconnected without sending a response."),
+                "UNAVAILABLE",
+                503,
+            ),
             (httpx.ReadTimeout("read timed out"), "DEADLINE_EXCEEDED", 504),
             (httpx.InvalidURL("invalid host"), "INVALID_ARGUMENT", 400),
             (403, "PERMISSION_DENIED", 403),
@@ -80,6 +86,109 @@ class TestHTTPAccessor:
 
         assert caught.value.code == expected_code
         assert ERROR_CODE_TO_HTTP_STATUS[caught.value.code] == expected_status
+
+    def test_default_user_agent_is_honest_identifier(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import openviking
+        from openviking.parse.accessors.http_accessor import _build_default_user_agent
+
+        expected = (
+            f"OpenViking/{openviking.__version__} (+https://github.com/volcengine/OpenViking)"
+        )
+        assert HTTPAccessor.DEFAULT_USER_AGENT == expected
+        assert "Chrome/" not in HTTPAccessor.DEFAULT_USER_AGENT
+        assert "Mozilla/" not in HTTPAccessor.DEFAULT_USER_AGENT
+        assert HTTPAccessor().user_agent == expected
+
+        monkeypatch.setattr(openviking, "__version__", "")
+        assert _build_default_user_agent() == (
+            "OpenViking/unknown (+https://github.com/volcengine/OpenViking)"
+        )
+        with pytest.raises(ValueError, match="user_agent"):
+            OpenVikingConfig.from_dict({"parsers": {"user_agent": "Bad\r\nHeader"}})
+
+    async def test_user_agent_override_from_config_and_env_is_forwarded(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen_headers: list[tuple[str, str | None]] = []
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            seen_headers.append((request.method, request.headers.get("User-Agent")))
+            return httpx.Response(
+                200,
+                headers={"Content-Type": "text/plain"},
+                content=b"ok",
+                request=request,
+            )
+
+        client_type = httpx.AsyncClient
+        monkeypatch.setattr(
+            httpx,
+            "AsyncClient",
+            lambda **kwargs: client_type(transport=httpx.MockTransport(handler), **kwargs),
+        )
+        monkeypatch.delenv("OPENVIKING_USER_AGENT", raising=False)
+
+        # Instantiate once (matching AccessorRegistry singleton lifecycle) before overrides.
+        accessor = HTTPAccessor()
+
+        config = OpenVikingConfig.from_dict({"parsers": {"user_agent": "ConfigAgent/1.0"}})
+        assert config.parser.user_agent == "ConfigAgent/1.0"
+        monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda: config)
+
+        resource = await accessor.access("https://example.com/data")
+        try:
+            assert seen_headers == [("HEAD", "ConfigAgent/1.0"), ("GET", "ConfigAgent/1.0")]
+        finally:
+            resource.cleanup()
+
+        seen_headers.clear()
+        monkeypatch.setenv("OPENVIKING_USER_AGENT", "EnvAgent/2.0")
+        resource = await accessor.access("https://example.com/data")
+        try:
+            assert seen_headers == [("HEAD", "EnvAgent/2.0"), ("GET", "EnvAgent/2.0")]
+        finally:
+            resource.cleanup()
+
+        from openviking.parse.accessors.web_crawler.config import CrawlConfig
+        from openviking.parse.accessors.web_crawler.web_crawler import _build_settings
+
+        assert _build_settings(CrawlConfig()).get("USER_AGENT") == "EnvAgent/2.0"
+
+        seen_headers.clear()
+        explicit_accessor = HTTPAccessor(user_agent="ExplicitAgent/3.0")
+        resource = await explicit_accessor.access("https://example.com/data")
+        try:
+            assert seen_headers == [("HEAD", "ExplicitAgent/3.0"), ("GET", "ExplicitAgent/3.0")]
+        finally:
+            resource.cleanup()
+
+    async def test_remote_protocol_error_includes_host_and_user_agent_hint(
+        self, accessor: HTTPAccessor, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cause = httpx.RemoteProtocolError("Server disconnected without sending a response.")
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            raise cause
+
+        client_type = httpx.AsyncClient
+        monkeypatch.setattr(
+            httpx,
+            "AsyncClient",
+            lambda **kwargs: client_type(transport=httpx.MockTransport(handler), **kwargs),
+        )
+
+        with pytest.raises(UnavailableError) as caught:
+            await accessor.access("https://otexts.com/fpp3/")
+
+        err = caught.value
+        assert err.code == "UNAVAILABLE"
+        assert err.__cause__ is cause
+        assert "Server disconnected without sending a response." in str(err)
+        assert "otexts.com" in str(err)
+        assert "OPENVIKING_USER_AGENT" in str(err)
+        assert "parsers.user_agent" in str(err)
+        assert err.details["host"] == "otexts.com"
+        assert "OPENVIKING_USER_AGENT" in err.details["hint"]
 
     @pytest.mark.parametrize(
         "source",
@@ -126,7 +235,12 @@ class TestHTTPAccessor:
         ],
     )
     async def test_tos_auth_is_sent_for_head_and_get(
-        self, accessor: HTTPAccessor, monkeypatch: pytest.MonkeyPatch, tos_args, header_name, header_value
+        self,
+        accessor: HTTPAccessor,
+        monkeypatch: pytest.MonkeyPatch,
+        tos_args,
+        header_name,
+        header_value,
     ) -> None:
         seen: list[tuple[str, str | None]] = []
 
@@ -422,6 +536,7 @@ class TestHTTPAccessorPriorityRouting:
         accessor = registry.get_accessor(test_url)
         assert accessor is not None
         assert accessor.__class__.__name__ == "HTTPAccessor"
+
 
 class TestHTTPAccessorRawUrlConversion:
     """Tests for HTTPAccessor._convert_to_raw_url (GitHub/GitLab blob -> raw)."""
