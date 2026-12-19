@@ -870,23 +870,118 @@ describe('agent tools', () => {
     assert.match((await call('read_meeting_inbox', {})).text, /Meeting inbox is empty/);
   });
 
-  it('pages OV session context consistently and fences authority after the remote read', async (t) => {
-    let value = 'abcdef';
-    const ovClient = { async context() { return { overview: value }; } };
+  it('searches only the current OV session by default and pages older sessions on request', async (t) => {
+    const tool = 'read_openviking_session_context';
+    const seen = [];
+    const ovClient = { async grep(uri, query) {
+      seen.push(uri);
+      assert.equal(query, 'release');
+      return { matches: [{ uri }] };
+    } };
     const { store, call } = setup(t, { ovClient });
-    const { epoch } = store.getCognitionState();
-    store.ovSessionFor = (requested) => (requested === epoch ? { session_id: 'test-session', uri: 'viking://session/test' } : null);
-    const first = (await call('read_openviking_session_context', { epoch, max_chars: 4 })).data;
-    const next = (await call('read_openviking_session_context', { epoch, offset: first.next_offset, expected_digest: first.expected_digest })).data;
-    assert.equal(first.text + next.text, JSON.stringify({ overview: value }));
-    await assert.rejects(() => call('read_openviking_session_context', { epoch, offset: 4 }), /requires expected_digest/);
-    value = 'changed';
-    await assert.rejects(() => call('read_openviking_session_context', { epoch, offset: 4, expected_digest: first.expected_digest }), /result changed/);
+    for (let i = 1; i < 6; i++) store.bumpCognitionEpoch('codex', TOKEN);
+    const session = epoch => ({ epoch, session_id: String(epoch), uri: 'viking://session/' + epoch });
+    store.ovSessionFor = session;
+    store.ovSessionsThrough = epoch => Array.from({ length: epoch }, (_, i) => session(epoch - i));
+    const current = (await call(tool, { query: 'release' })).data;
+    assert.deepEqual(seen, [session(6).uri]);
+    assert.equal(current.next_cursor, null);
+    const first = (await call(tool, { query: 'release', include_past_sessions: true })).data;
+    assert.equal(first.remaining_sessions, 2);
+    assert.deepEqual(JSON.parse(first.text).matches.map(m => m.uri), [6, 5, 4, 3].map(i => session(i).uri));
+    store.bumpCognitionEpoch('codex', TOKEN);
+    const last = (await call(tool, {
+      cursor: first.next_cursor, query: 'release', include_past_sessions: true, max_chars: 8000,
+    })).data;
+    assert.equal(last.next_cursor, null);
+    assert.deepEqual(seen, [6, 6, 5, 4, 3, 2, 1].map(i => session(i).uri));
+    await assert.rejects(() => call(tool, { epoch: 1 }), /unknown field/);
+    await assert.rejects(() => call(tool, { include_past_sessions: true, list_archives: true }), /requires query/);
+    await assert.rejects(() => call(tool, { query: '  ', include_past_sessions: true }), /non-empty/);
+    await assert.rejects(() => call(tool, { query: 'a', archive_id: 'archive_001' }), /only one/);
+    await assert.rejects(() => call(tool, { cursor: first.next_cursor, query: 'b' }), /query conflicts/);
+    await assert.rejects(() => call(tool, { cursor: first.next_cursor, include_past_sessions: false }), /include_past_sessions conflicts/);
+  });
+
+  it('skips empty OV batches in one tool call with bounded concurrency and keeps partial failures', async (t) => {
+    const sessions = Array.from({ length: 29 }, (_, i) => ({
+      epoch: 29 - i, session_id: String(i), uri: 'viking://session/' + i,
+    }));
+    let active = 0, peak = 0, calls = 0;
+    const ovClient = { async grep(uri, query) {
+      calls++;
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active--;
+      if (uri === sessions[1].uri) throw new Error('unavailable');
+      const hit = query === 'old' && uri === sessions.at(-1).uri;
+      return { matches: hit ? [{ uri }] : [], truncated: uri === sessions[0].uri };
+    } };
+    const { store, call } = setup(t, { ovClient });
+    store.ovSessionsThrough = () => sessions;
+    store.ovSessionFor = epoch => sessions[29 - epoch];
+    for (const query of ['old', 'missing']) {
+      calls = 0;
+      const { data } = await call('read_openviking_session_context', { query, include_past_sessions: true });
+      assert.equal(peak, 4);
+      assert.equal(calls, 29);
+      assert.equal(data.next_cursor, null);
+      assert.equal(data.remaining_sessions, 0);
+      assert.deepEqual(JSON.parse(data.text), {
+        matches: query === 'old' ? [{ uri: sessions.at(-1).uri }] : [],
+        searched_sessions: 28, failed_sessions: 1, truncated: true,
+      });
+    }
+  });
+
+  it('distinguishes incomplete OV search from no matches and can search before the new session binds', async (t) => {
+    const tool = 'read_openviking_session_context';
+    const sessions = [{ epoch: 2, session_id: 'b', uri: 'viking://session/b' },
+      { epoch: 1, session_id: 'a', uri: 'viking://session/a' }];
+    const ovClient = { async grep(uri) {
+      if (uri.endsWith('/a')) throw new Error('OV unavailable');
+      return { matches: [], truncated: true };
+    } };
+    const { store, call } = setup(t, { ovClient });
+    store.bumpCognitionEpoch('codex', TOKEN);
+    store.bumpCognitionEpoch('codex', TOKEN);
+    store.ovSessionFor = epoch => sessions.find(s => s.epoch === epoch);
+    store.ovSessionsThrough = () => sessions;
+    await assert.rejects(() => call(tool, { query: 'release' }), /No OpenViking session/);
+    const request = { query: 'release', include_past_sessions: true };
+    const result = await call(tool, request);
+    assert.deepEqual(JSON.parse(result.data.text), { matches: [], searched_sessions: 1, failed_sessions: 1, truncated: true });
+    sessions.shift();
+    await assert.rejects(() => call(tool, request), /OV unavailable/);
+  });
+
+  it('pins OV pages across session rotation and checks links and authority before returning data', async (t) => {
+    const tool = 'read_openviking_session_context';
+    let reads = 0;
+    const ovClient = { async context() { reads++; return { messages: ['original'] }; } };
+    const { store, call } = setup(t, { ovClient });
+    const session = epoch => ({ session_id: String(epoch), uri: 'viking://session/' + epoch });
+    store.ovSessionFor = session;
+    const first = (await call(tool, { max_chars: 8 })).data;
+    store.bumpCognitionEpoch('codex', TOKEN);
+    let text = first.text;
+    let cursor = first.next_cursor;
+    while (cursor) {
+      const page = (await call(tool, { cursor, include_past_sessions: false, max_chars: 8 })).data;
+      text += page.text;
+      cursor = page.next_cursor;
+    }
+    assert.deepEqual(JSON.parse(text), { messages: ['original'] });
+    assert.equal(reads, 1);
+    await assert.rejects(() => call(tool, { cursor: 'unknown' }), /expired/);
+    store.ovSessionFor = () => null;
+    await assert.rejects(() => call(tool, { cursor: first.next_cursor }), /session changed/);
+    store.ovSessionFor = session;
     ovClient.context = async () => {
       store.initializeCognition('claude', 'new-owner');
       return { overview: 'must not escape' };
     };
-    await assert.rejects(() => call('read_openviking_session_context', { epoch }), /no longer owns/);
+    await assert.rejects(() => call(tool, {}), /no longer owns/);
   });
 
   it('reads OV archives within the session of its epoch and never returns Working Memory', async (t) => {
@@ -900,10 +995,10 @@ describe('agent tools', () => {
     const { store, call } = setup(t, { ovClient });
     const { epoch } = store.getCognitionState();
     store.ovSessionFor = (requested) => (requested === epoch ? { session_id: 'test-session', uri: 'viking://session/test' } : null);
-    const result = (await call('read_openviking_session_context', { epoch, archive_id: 'archive_002' })).data;
+    const result = (await call('read_openviking_session_context', { archive_id: 'archive_002' })).data;
     assert.deepEqual(seen, ['viking://session/test', 'archive_002']);
     assert.equal(result.text, JSON.stringify({ archive_id: 'archive_002', messages: [] }));
-    assert.equal((await call('read_openviking_session_context', { epoch })).data.text, JSON.stringify({ messages: [] }));
+    assert.equal((await call('read_openviking_session_context', {})).data.text, JSON.stringify({ messages: [] }));
   });
   it('keeps a thread\'s answer in its thread: a send back to that chat is refused with the reply that fits', async (t) => {
     const { call, connectors, inbound, store } = setup(t, { ids: ['lark', 'slack'] });

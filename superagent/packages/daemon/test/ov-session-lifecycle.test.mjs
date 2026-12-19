@@ -242,6 +242,7 @@ for (const changed of [{ user: 'owner.primary' }, { account: 'other-team' }, { u
     // The daemon binds its identity at startup; what comes after is after the switch.
     await next.bindIdentity();
     assert.equal(store.ovSessionFor(2), null, 'recall and read tools never use the old identity link');
+    assert.deepEqual(store.ovSessionsThrough(2), [], 'a new identity cannot search either old session');
     append('later current fact');
     await next.checkpoint(2);
     const current = row(2);
@@ -260,6 +261,7 @@ for (const changed of [{ user: 'owner.primary' }, { account: 'other-team' }, { u
     assert.equal(notice.kind, 'ov-switch');
     assert.match(notice.text, /之前的 2 条对话没有写进去[^]*ovsa setup/);
     assert.equal(store.ovSessionFor(2).session_id, current.session_id);
+    assert.deepEqual(store.ovSessionsThrough(2).map(s => s.session_id), [current.session_id]);
     assert.equal(store.ovSessionFor(1), null);
     await assert.rejects(syncNow(next, 1), /another OpenViking connection/);
     assert.equal(retired.archives.length, 1, 'old archives stay in the original identity');
