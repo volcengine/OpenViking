@@ -151,6 +151,19 @@ export const TOOLS = [
     annotations: WRITE,
   },
   {
+    name: 'update_card',
+    action: 'card.update',
+    title: 'Update a Lark card in place',
+    description: 'Replace an ordinary bot card in the same Lark chat/thread. Use the original card= om_ ID, never the callback ID. Affects all viewers. Set config.update_multi=true on both original and replacement. Send the full replacement with optional card_images. Never edit approval or choices cards.',
+    inputSchema: schema({
+      source: SOURCE, message_id: { type: 'string', pattern: '^om_[A-Za-z0-9_-]{8,}$' },
+      card: CONTENT_PROPERTIES.card, card_images: CONTENT_PROPERTIES.card_images,
+      ...DELIVERY_FIELDS, idempotency_key: IDEMPOTENCY,
+    }, ['message_id', 'card', 'decision_id']),
+    workersInput: TASK_IDS,
+    annotations: WRITE,
+  },
+  {
     name: 'reply_message',
     action: 'message.reply',
     title: 'Reply to a message',
