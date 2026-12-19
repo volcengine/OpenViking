@@ -61,7 +61,7 @@
         },
         "dedup_turns": { "type": "integer", "minimum": 0, "maximum": 20 },
         "max_items": { "type": "integer", "minimum": 1, "maximum": 50 },
-        "score_threshold": { "type": "number", "minimum": 0, "maximum": 1 }
+        "score_threshold": { "type": "number" }
       }
     },
     "capture": {

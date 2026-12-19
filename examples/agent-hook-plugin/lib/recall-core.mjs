@@ -208,11 +208,6 @@ export function downgradeToRecallBody(contextBody = {}, cfg = {}) {
   return body;
 }
 
-function clampScore(v) {
-  if (typeof v !== "number" || Number.isNaN(v)) return 0;
-  return Math.max(0, Math.min(1, v));
-}
-
 function buildQueryProfile(query) {
   const text = query.trim();
   const allTokens = text.toLowerCase().match(QUERY_TOKEN_RE) || [];
@@ -234,7 +229,7 @@ function lexicalOverlapBoost(tokens, text) {
 }
 
 function rankItem(item, profile) {
-  const base = clampScore(item.score);
+  const base = Number.isFinite(item.score) ? item.score : 0;
   const abstract = (item.abstract || item.overview || "").trim();
   const cat = (item.category || "").toLowerCase();
   const uri = (item.uri || "").toLowerCase();
@@ -319,7 +314,8 @@ async function searchOneSource(fetchJSON, cfg, query, source, limit, options) {
     ? [`viking://user/${cfg.user}/${source.bucket}`, home] : [home])];
   const sessionId = String(options.sessionId || "").trim();
   const search = async (target, session) => {
-    const body = { query, target_uri: target, limit, score_threshold: 0 };
+    const scoreThreshold = Number.isFinite(Number(cfg.scoreThreshold)) ? Number(cfg.scoreThreshold) : 0.35;
+    const body = { query, target_uri: target, limit, score_threshold: scoreThreshold };
     if (session) body.session_id = session;
     const init = { method: "POST", body: JSON.stringify(body) };
     // Session-aware retrieval may decide no context is needed. Only after all
@@ -394,12 +390,14 @@ function formatFallback(items, cfg, log = () => {}) {
   let hintCount = 0;
   const maxChars = Math.max(50, Number(cfg.recallMaxContentChars || 500));
   for (const item of items) {
-    const score = (clampScore(item.score) * 100).toFixed(0);
+    const score = Number.isFinite(item.score)
+      ? (item.score >= 0 && item.score <= 1 ? `${(item.score * 100).toFixed(0)}%` : String(item.score))
+      : "?";
     const kind = item._sourceType || item.category || "memory";
-    const uriLine = `- [${kind} ${score}%] ${item.uri}`;
+    const uriLine = `- [${kind} ${score}] ${item.uri}`;
     const text = String(item.text || item.uri);
     const content = text.length > maxChars ? `${text.slice(0, maxChars)}...` : text;
-    const contentLine = `- [${kind} ${score}%] ${content}`;
+    const contentLine = `- [${kind} ${score}] ${content}`;
     if (estimateTokens(wrapContext([...lines, uriLine, contentLine].join("\n"))) <= budgetTotal) {
       lines.push(uriLine, contentLine);
       contentCount += 1;
@@ -734,14 +732,14 @@ async function recallForPeer(fetchJSON, cfg, query, options = {}) {
 
   const profile = buildQueryProfile(trimmed);
   const scoreThreshold = Number.isFinite(Number(cfg.scoreThreshold)) ? Number(cfg.scoreThreshold) : 0.35;
-  const filtered = raw.filter((it) => clampScore(it.score) >= scoreThreshold);
+  const filtered = raw.filter((it) => Number.isFinite(it.score) && it.score >= scoreThreshold);
   filtered.sort((a, b) => rankItem(b, profile) - rankItem(a, profile));
   const picked = dedupeItems(filtered).slice(0, recallLimit);
   log("recall_picked", {
     rawCount: raw.length,
     filteredCount: filtered.length,
     pickedCount: picked.length,
-    items: picked.map((it) => ({ type: it._sourceType, uri: it.uri, score: clampScore(it.score) })),
+    items: picked.map((it) => ({ type: it._sourceType, uri: it.uri, score: it.score })),
   });
 
   if (picked.length === 0) return emptyRecall("filtered_out");
