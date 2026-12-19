@@ -83,6 +83,7 @@ async function boot(branch = [], names = ["find", "session_history"], header = {
     turn: async () => (await handlers.get("before_agent_start")(
       { type: "before_agent_start", prompt: "hello", systemPrompt: "BASE" }, ctx))?.systemPrompt ?? "BASE",
     compact: () => handlers.get("session_compact")({ type: "session_compact", reason: "manual" }, ctx),
+    context: (messages = []) => handlers.get("context")({ type: "context", messages }, ctx),
   };
 }
 
@@ -103,4 +104,30 @@ test("the note follows a compaction and a resume, not a fork", async () => {
   assert.match(await fresh.turn(), /what the compaction summary replaced/);
   assert.match(await (await boot(earlier)).turn(), /your context no longer holds/);
   assert.doesNotMatch(await (await boot(earlier, undefined, { parentSession: "parent" })).turn(), /session-history/);
+});
+
+test("mid-run compaction injects the session-history block into context before the next prompt", async () => {
+  const session = await boot();
+  await session.turn();
+
+  const before = await session.context([
+    { role: "compactionSummary", content: "summary" },
+    { role: "user", content: "before compact" },
+  ]);
+  assert.equal(before.messages.length, 2);
+  assert.doesNotMatch(JSON.stringify(before.messages), /source="session-history"/);
+
+  await session.compact();
+
+  const after = await session.context([
+    { role: "compactionSummary", content: "summary" },
+    { role: "user", content: "next" },
+  ]);
+  assert.equal(after.messages.length, 3);
+  assert.equal(after.messages[0].role, "compactionSummary");
+  assert.equal(after.messages[1].role, "user");
+  const injected = after.messages[1].content[0].text;
+  assert.match(injected, /source="session-history"/);
+  assert.match(injected, /what the compaction summary replaced/);
+  assert.doesNotMatch(injected, /source="session-start"/);
 });
