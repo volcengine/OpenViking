@@ -151,6 +151,29 @@ def test_callbacks_preserve_turn_author_and_session_boundaries(external_provider
     assert calls[-1][0] == "end"
 
 
+def test_bot_turn_author_omits_peer_id(external_provider, monkeypatch):
+    _, provider, _ = wired(external_provider)
+    provider._gateway_platform = "kanban"
+    calls = []
+    monkeypatch.setattr(provider._flow, "run", lambda event, payload, **_: calls.append((event, payload)) or "context")
+
+    provider.on_turn_start(1, "dispatch card", author_id="kanban:dispatcher", author_is_bot=True)
+    assert provider.prefetch("dispatch card") == "context"
+    assert calls[-1][1]["sender"] == ""
+
+    messages = [{"role": "user", "content": "dispatch card"}, {"role": "assistant", "content": "done"}]
+    provider.sync_turn(
+        "dispatch card",
+        "done",
+        messages=messages,
+        turn_author={"id": "kanban:dispatcher", "name": "Kanban dispatcher", "is_bot": True},
+    )
+    assert calls[-1][1]["sender"] == ""
+
+    provider.sync_turn("human msg", "ok", messages=messages, turn_author={"id": "alice", "is_bot": False})
+    assert calls[-1][1]["sender"] == "kanban.alice"
+
+
 def test_capture_takes_user_words_without_skill_body(external_provider, monkeypatch):
     _, provider, _ = wired(external_provider)
     calls = []
