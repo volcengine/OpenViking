@@ -340,10 +340,11 @@ test('deployment manifest accepts the timer occurrence check delay env', () => {
   });
 });
 
-test('deployment manifest passes the worker slot counts to every instance', () => {
+test('deployment manifest passes the worker slot counts and the onboarding switch to every instance', () => {
   const manifest = validManifest();
   manifest.env.OV_SUPERAGENT_WORKER_SLOTS = '8';
   manifest.env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS = '2';
+  manifest.env.OV_SUPERAGENT_ONBOARDING = 'off';
   withManifest(manifest, (manifestPath) => {
     const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
     assert.deepEqual(deployment.ignoredFields, []);
@@ -353,6 +354,7 @@ test('deployment manifest passes the worker slot counts to every instance', () =
       applyDeploymentAgentEnv(env, deployment, id);
       assert.equal(env.OV_SUPERAGENT_WORKER_SLOTS, '8');
       assert.equal(env.OV_SUPERAGENT_WORKER_RESERVED_SLOTS, '2');
+      assert.equal(env.OV_SUPERAGENT_ONBOARDING, 'off');
     }
   });
 });
@@ -799,17 +801,39 @@ test('the scheduler is workers unless an instance picks legacy or the inbox, and
   });
 });
 
-test('a task chooses its own worker only on an instance that turns it on, always pinned in the daemon env', () => {
+test('worker profiles are validated and scoped to one instance', () => {
   const manifest = validManifest();
-  manifest.agents[1].taskWorkerChoice = true;
+  const profile = { id: 'dev', runtime: 'claude', model: 'opus', description: 'Implement features', effort: 'high' };
+  manifest.agents[1].workerProfiles = [profile];
   withManifest(manifest, (manifestPath) => {
-    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_TASK_WORKER_CHOICE: 'true' };
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath };
     const deployment = loadDeploymentManifest(env);
-    assert.equal(selectDeploymentAgent(deployment, 'alpha').taskWorkerChoice, false);
-    applyDeploymentAgentEnv(env, deployment, 'alpha');
-    assert.equal(env.OV_SUPERAGENT_TASK_WORKER_CHOICE, 'false', 'neither the shell nor another instance leaks in');
     applyDeploymentAgentEnv(env, deployment, 'beta');
-    assert.equal(env.OV_SUPERAGENT_TASK_WORKER_CHOICE, 'true');
+    assert.deepEqual(JSON.parse(env.OV_SUPERAGENT_WORKER_PROFILES_JSON), [profile]);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_WORKER_PROFILES_JSON, '[]');
+  });
+  for (const invalid of [[profile, profile], [{ ...profile, runtime: 'opencode' }], [{ ...profile, id: 'bad id' }],
+    [{ ...profile, effort: 'ultra' }], [{ ...profile, model: '--help' }], [{ ...profile, runtime: 'codex' }],
+    [{ ...profile, skills: ['../etc'] }], [{ ...profile, instruction: 'typo' }]]) {
+    manifest.agents[1].workerProfiles = invalid;
+    withManifest(manifest, (manifestPath) => {
+      assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[1\]\.workerProfiles/);
+    });
+  }
+});
+
+test('a task chooses its own worker unless the instance turns it off, always pinned in the daemon env', () => {
+  const manifest = validManifest();
+  manifest.agents[1].taskWorkerChoice = false;
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_TASK_WORKER_CHOICE: 'false' };
+    const deployment = loadDeploymentManifest(env);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').taskWorkerChoice, true);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_TASK_WORKER_CHOICE, 'true', 'neither the shell nor another instance leaks in');
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_TASK_WORKER_CHOICE, 'false');
   });
   const broken = validManifest();
   broken.agents[0].taskWorkerChoice = 'on';

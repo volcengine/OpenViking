@@ -177,6 +177,14 @@ test('console.css defines valid dual-theme light-dark tokens, non-clipping topic
   assert.match(css, /\.conv-workspace\.has-review\s*\{/);
 });
 
+test('decision drawer scrolls long traces without collapsing steps or overlapping tool labels', async () => {
+  const css = await readFile(new URL('../console/console.css', import.meta.url), 'utf8');
+  assert.match(css, /\.conv-drawer-body\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(css, /\.conv-debug-details\s*\{[^}]*flex:\s*none/);
+  assert.match(css, /\.conv-debug-summary:has\(\.chip\.tool\)\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /\.conv-trace-step-head \.chip\.tool\s*\{[^}]*overflow-wrap:\s*anywhere/);
+});
+
 test('console.js route() clears previous page refresh before calling render()', async () => {
   const source = await readFile(new URL('../console/console.js', import.meta.url), 'utf8');
   const routeMatch = /function route\(\)\s*\{([\s\S]*?)\n\}/.exec(source);
@@ -188,12 +196,12 @@ test('console.js route() clears previous page refresh before calling render()', 
   assert.ok(clearIdx < renderIdx, 'route() must call clearPageRefresh() BEFORE render() so synchronous views keep their cleanup/timers');
 });
 
-test('router-review.js maps modal round contract cleanly and avoids replaceChildren(null)', async () => {
+test('decision drawer preserves the inbound evidence and avoids replaceChildren(null)', async () => {
   const source = await readFile(new URL('../console/router-review.js', import.meta.url), 'utf8');
-  assert.match(source, /worker:\s*'task'/);
-  assert.match(source, /action:\s*'message\.reply'/);
-  assert.match(source, /sourceType:/);
-  assert.match(source, /sourceName:/);
+  assert.match(source, /anchor:\s*drawerCaseBefore\.anchor/);
+  assert.match(source, /cutoff:\s*drawerCaseBefore\.decisionPoint\?\.ts/);
+  assert.match(source, /observedRuntimeExcerpts:\s*drawerCaseBefore\.router\?\.observed/);
+  assert.doesNotMatch(source, /openReviewModal|renderHumanReviewBtn/);
   assert.doesNotMatch(source, /replaceChildren\([^)]*:\s*null\)/);
   assert.match(source, /\?\.workers\?\.length\s*>\s*0/);
 });
@@ -221,8 +229,8 @@ test('unified workspace shell covers all remaining pages with dual-theme tokens,
   assert.match(css, /@media\s*\(max-width:\s*860px\)\s*\{[\s\S]*?\.app:has\(>\s*\.main\s*>\s*\.conv-workspace\)\s*\{[\s\S]*?height:\s*auto;[\s\S]*?overflow:\s*visible;/);
   assert.match(css, /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.app\s*\{[\s\S]*?height:\s*auto;[\s\S]*?overflow:\s*visible;/);
   assert.match(css, /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="tasks"\]\s*\.board\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\);/);
-  // Activity verdict buttons retain semantic styles; Settings worker-cell has full border; System dialog scrolls on short viewports
-  assert.match(css, /:where\(\.page-workspace\[data-view-page="activity"\]\)\s*\.review-action-btn:not\(\.verdict-reasonable/);
+  // Activity highlights the open drawer. Settings retains borders and scrolling.
+  assert.match(css, /\.drawer-trigger\.active\s*\{[^}]*color:\s*var\(--conv-accent-text\)/);
   assert.match(css, /\.page-workspace\[data-view-page="settings"\]\s*\.worker-cell\s*\{[^}]*border:\s*1px solid var\(--conv-border-hairline\)/);
   assert.match(css, /#system-dialog\s*\{[^}]*overflow-y:\s*auto;/);
   // Timers empty and filtered-empty states pin footer to bottom
@@ -245,6 +253,32 @@ test('unified workspace shell covers all remaining pages with dual-theme tokens,
   assert.match(js, /function preloadAvatar\(/);
   assert.match(js, /function decodeImageSrc\(/);
   assert.doesNotMatch(js, /h\('img', \{ alt: '' \}\)/, 'avatarImg must never mount an empty <img> without src');
+});
+
+test('narrow and short embedded viewports protect flex bands, auto-stack dense grids, and prevent header/label overflow', async () => {
+  const css = await readFile(new URL('../console/console.css', import.meta.url), 'utf8');
+  // Sidebar locks to 100% of .app (100dvh) on desktop rather than 100vh
+  assert.match(css, /\.sidebar\s*\{\s*height:\s*100%;\s*min-height:\s*0;/);
+  // Flex-column scrollable workspaces prevent overflow:hidden / top summary bands from vertically shrinking on short viewports
+  assert.match(css, /\.page-workspace\[data-view-page="status"\]\s*\.page-workspace-body\s*>\s*\*\s*\{\s*flex:\s*none;\s*\}/);
+  assert.match(css, /\.page-workspace\[data-view-page="status"\]\s*\.hero\s*\{[^}]*flex:\s*none;/);
+  assert.match(css, /\.page-workspace\[data-view-page="activity"\]\s*\.conv-summary\s*\{[^}]*flex:\s*none;/);
+  assert.match(css, /\.page-workspace\[data-view-page="openviking"\]\s*\.memory-cards\s*\{[^}]*flex:\s*none;/);
+  // Overview Runtime & Model sub-cards auto-stack below 220px per column and contain long model IDs
+  assert.match(css, /\.kv-cols\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(min\(220px,\s*100%\),\s*1fr\)\);/);
+  assert.match(css, /\.kv-col\s*\{[^}]*min-width:\s*0;\s*overflow:\s*hidden;/);
+  assert.match(css, /\.kv-title\s*\{[^}]*white-space:\s*nowrap;/);
+  assert.match(css, /\.kv-role\s*\{[^}]*white-space:\s*nowrap;/);
+  assert.match(css, /\.kv\s+\.mono,\s*\.kv\s+\.chip\s*\{[^}]*overflow:\s*hidden;\s*text-overflow:\s*ellipsis;/);
+  // Channels, Settings, Memory, Timers, and Conversations narrow-desktop breakpoints prevent cramping and overlap
+  assert.match(css, /@media\s*\(max-width:\s*1240px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="channels"\]\s*\.channel-grid\s*\{[\s\S]*?repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(css, /@media\s*\(max-width:\s*820px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="channels"\]\s*\.channel-grid\s*\{[\s\S]*?minmax\(0,\s*1fr\)/);
+  assert.match(css, /@media\s*\(max-width:\s*1120px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="settings"\]\s*\.settings-bento\s*\{[\s\S]*?grid-template-columns:\s*1fr;/);
+  assert.match(css, /\.page-workspace\[data-view-page="settings"\]\s*\.worker-settings\s*\{[^}]*repeat\(auto-fit,\s*minmax\(min\(185px,\s*100%\),\s*1fr\)\)/);
+  assert.match(css, /\.page-workspace\[data-view-page="openviking"\]\s*\.memory-card-box\s*\.version-pill\s*\{[^}]*text-overflow:\s*ellipsis;/);
+  assert.match(css, /\.conv-main-head-left\s*\{[^}]*flex:\s*1;[^}]*overflow:\s*hidden;/);
+  assert.match(css, /\.conv-channel-pill\s*\{[^}]*flex:\s*0 1 auto;[^}]*text-overflow:\s*ellipsis;/);
+  assert.match(css, /\.conv-seg-btn\s*\{[^}]*white-space:\s*nowrap;[^}]*text-overflow:\s*ellipsis;/);
 });
 
 test('createAvatarCache deduplicates preloads, expires by TTL with revokeObjectURL, and preserves valid profiles on failure', async () => {

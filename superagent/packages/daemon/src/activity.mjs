@@ -10,6 +10,7 @@ const DEFINITIONS = Object.freeze({
   'listen.judged': { category: 'message', severity: 'info', priority: 35, title: '判断群消息是否叫醒' },
   'agent.turn_started': { category: 'agent', severity: 'info', priority: 60, title: '开始一轮' },
   'agent.turn_completed': { category: 'agent', severity: 'info', priority: 62, title: '完成一轮' },
+  'agent.context_compacted': { category: 'agent', severity: 'info', priority: 40, title: '上下文已压缩' },
   'agent.steered': { category: 'agent', severity: 'info', priority: 58, title: '中途追加' },
   'timer.completed': { category: 'system', severity: 'success', priority: 45, title: '定时任务完成' },
   'agent.note': { category: 'agent', severity: 'info', priority: 45, title: 'Agent 输出' },

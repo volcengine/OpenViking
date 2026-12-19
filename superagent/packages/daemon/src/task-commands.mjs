@@ -125,6 +125,7 @@ function extras(task) {
     ...(task.parent_id ? [`跟进 ${task.parent_id}`] : []),
     // What task_create asked its worker to run on, a runtime it had to leave,
     // and what a worker's CLI refused of it.
+    ...(task.worker_profile ? [`Worker 配置 ${task.worker_profile}`] : []),
     ...(task.movedFrom ? [moved(task)] : task.asked_runtime ? [`指定 ${task.asked_runtime}`] : []),
     ...(task.asked_model ? [`模型 ${task.asked_model}`] : []),
     ...(task.asked_effort ? [`档位 ${task.asked_effort}`] : []),
@@ -322,6 +323,7 @@ function detailCard(task, parts, now, { live, publicView = false }) {
     ...(task.parent_id ? [['跟进自', task.parent_id]] : []),
     ...(parts.children ? [['后续任务', parts.children]] : []),
     ...(parts.runtime ? [['Runtime', parts.runtime]] : []),
+    ...(task.worker_profile ? [['Profile', task.worker_profile]] : []),
     ...(task.note ? [['Router 备注', oneLine(task.note, 400)]] : []),
     ...(parts.artifacts.length ? [['产出', parts.artifacts.join('、')]] : []),
     ...(task.lastError ? [['最近一次失败', `${clock(task.lastError.occurred_at_ms)} ${oneLine(task.lastError.summary, 400)}`]] : []),
@@ -433,6 +435,7 @@ function detailText(task, parts) {
     ...(task.parent_id ? [`跟进自：${task.parent_id}`] : []),
     ...(parts.children ? [`后续任务：${parts.children}`] : []),
     ...(task.note ? [`router 备注：${oneLine(task.note, 120)}`] : []),
+    ...(task.worker_profile ? [`Profile：${task.worker_profile}`] : []),
     ...(parts.runtime ? [`Runtime：${parts.runtime}`] : []),
     ...parts.handovers.slice(-5).map((handover) => `  ${clock(handover.at)} 第 ${handover.round} 轮从 ${handover.from} 交接到 ${handover.to}（${handover.reason}${handover.pending ? '；新 worker 还没完成一次运行' : ''}）`),
     '请求：',
@@ -494,9 +497,9 @@ export function executeWorkerCommand(command, { event, connectors, tasks, settin
     ['备选 Runtime', fallback ?? '未设置'],
     ['模型', supported ? model.model ?? 'CLI 默认' : '—'],
     ['推理档位', supported ? model.effort ?? 'CLI 默认' : '—'],
-    // agents[].taskWorkerChoice (setup's 其他设置): whether the router may ask
-    // a task's own.
-    ['按任务指定模型', settings.taskChoice?.() ? '开：router 可为单个任务指定 Runtime、模型和档位' : '关（ovsa setup 的其他设置里可开）'],
+    // agents[].taskWorkerChoice (on unless config.json turns it off; setup
+    // does not ask it): whether the router may ask a task's own.
+    ['按任务指定模型', settings.taskChoice?.() ? '开：router 可为单个任务指定 Runtime、模型和档位' : '关（config.json 里该实例的 taskWorkerChoice 为 false）'],
   ];
   const counts = [
     ['常规槽位', `${slots.used} / ${slots.of}`],

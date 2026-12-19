@@ -27,8 +27,10 @@ import { unsendableVideoError } from '../lark-video.mjs';
 import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
+import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
-import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntime } from '../runtime-catalog.mjs';
+import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
+import { listedModel, workerModelProblem } from '../worker-profiles.mjs';
 import { updateListenFile } from '../listen-config.mjs';
 
 const NO_ACTION = 'No action was taken.';
@@ -81,48 +83,13 @@ const HANDLERS = {
   openviking_remember: 'openvikingRemember',
   openviking_write: 'openvikingWrite',
   listen_set: 'listenSet',
+  onboarding_scan: 'onboardingScan',
+  onboarding_finish: 'onboardingFinish',
 };
 
 // What answers for a task's report (workers scheduler): a final delivery or a
 // silence that names the task (task_ids) or is made on its origin.
 const SETTLING = new Set(['send_message', 'notify_owner', 'reply_message', 'stay_silent']);
-
-// A model id goes to a worker's CLI as an argument (task_create): never one
-// that reads as an option, and no longer than the tool's schema allows.
-const WORKER_MODEL = /^[A-Za-z0-9].{0,99}$/;
-
-// Why `runtime` cannot take `model` for a task's worker, or null, with what
-// the router does instead: the id rule /model applies to that runtime, then
-// the runtime catalogue. A runtime with a fixed catalogue takes its listed
-// models only; the others take any id, except a name the catalogue lists for
-// another runtime. That one is never a reason to pass a runtime the person
-// did not name.
-function workerModelProblem(model, runtime) {
-  if (!WORKER_MODEL.test(model) || modelIdProblem(model, runtime)) {
-    return `model must be a model id (letters, digits and ${modelIdSymbols(runtime).join('')}, starting with a letter or digit, at most 100 characters). Pass a model ${runtime} takes, or omit model for the workers' own`;
-  }
-  const definition = getRuntimeDefinition(runtime);
-  const owner = staticModelRuntime(model);
-  if (owner === runtime) return null;
-  const names = definition?.models ?? [];
-  if (definition?.capabilities.modelCatalog === 'static') return `${runtime} runs only ${names.join(', ')}; got "${model}". Pass one of those, or omit model for the workers' own`;
-  if (owner) {
-    return `"${model}" is a ${owner} model, and this task's worker runs on ${runtime}${names.length ? `, which names ${names.join(', ')} or takes a full model id` : ''}. Do not pass runtime ${owner} for it unless the person named that runtime: ask them whether to run it on ${owner}, or create the task without model and tell them ${runtime} does not run "${model}"`;
-  }
-  return null;
-}
-
-// The entry of a runtime's model list that `name` names: its id, in any
-// case, or for a provider/model id (Pi) the model part when only one
-// provider lists it.
-function listedModel(list, name) {
-  const wanted = String(name ?? '').toLowerCase();
-  if (!wanted) return null;
-  const exact = list.find((entry) => String(entry.id).toLowerCase() === wanted);
-  if (exact) return exact;
-  const tails = list.filter((entry) => String(entry.id).includes('/') && String(entry.id).split('/').slice(1).join('/').toLowerCase() === wanted);
-  return tails.length === 1 ? tails[0] : null;
-}
 
 // At most `count` names of a list, and how many there are in all.
 function someOf(names, count = 20) {
@@ -136,13 +103,63 @@ function blocked(code, message, detail = null) {
   return Object.assign(new Error(message), { code, ...(detail ? { detail } : {}) });
 }
 
+// Why a worker profile cannot run here: `reason` for the router, in the
+// task_create result; `notice` and `recovery` for the owner, in the one
+// message an outage sends (ActionService.profileOutage). `what` is what
+// fails: a runtime that cannot start is checked live as well
+// (ActionService.workerProfiles).
+function fileProblem(reason) {
+  return { what: 'files', reason: `a file it uses cannot be read: ${reason}`,
+    notice: `读不到它引用的文件（${reason}）`, recovery: '补上文件后重启实例即可恢复。' };
+}
+
+// The same for a profile that loaded, from what resolveWorker found.
+function profileProblem(profile, worker) {
+  const { runtime } = worker;
+  if (worker.problem === 'runtime') {
+    return { what: 'runtime', reason: `its runtime ${worker.askedRuntime} cannot start here`,
+      notice: `本机的 ${worker.askedRuntime} 现在启动不了`, recovery: `${worker.askedRuntime} 能启动后会自动恢复。` };
+  }
+  if (worker.problem === 'model') {
+    return { what: 'model', reason: `${runtime} here does not list its model ${profile.model}`,
+      notice: `本机 ${runtime} 的模型列表里没有「${profile.model}」`, recovery: `在实例设置里把它的模型改成列表里有的即可恢复；${runtime} 列出这个模型后也会自动恢复。` };
+  }
+  if (worker.problem === 'effort') {
+    const on = worker.entry ? `${worker.entry.id} on ${runtime}` : runtime;
+    return { what: 'effort', reason: `${on} has no effort ${worker.effort}`,
+      notice: `${runtime} ${worker.entry ? `的「${worker.entry.id}」` : ''}不支持档位「${worker.effort}」`, recovery: '在实例设置里把它的档位改成支持的即可恢复；模型支持这个档位后也会自动恢复。' };
+  }
+  const why = worker.problem === 'model_id' ? worker.modelProblem : `workers do not run on ${runtime}`;
+  return { what: 'model', reason: why, notice: `它的设置在本机用不了（${why}）`, recovery: '在实例设置里改好它的设置即可恢复。' };
+}
+
+// What task_create says of a runtime, model or effort asked for a task's
+// worker that resolveWorker found does not fit here.
+function workerRefusal(worker) {
+  const { runtime } = worker;
+  switch (worker.problem) {
+    case 'runtime':
+      return blocked('invalid_input', `Not created: workers cannot run on "${oneLine(worker.askedRuntime)}" here. Pass one of ${worker.here.join(', ') || 'none'}, or omit runtime for the workers' own, and tell the person if they named it. ${NO_ACTION}`);
+    case 'unsupported':
+      return blocked('unsupported', `Workers run on ${WORKER_RUNTIMES.join(', ')}; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
+    case 'model_id':
+      return blocked('invalid_input', `Not created: ${worker.modelProblem}. ${NO_ACTION}`);
+    case 'model':
+      return blocked('invalid_input', `Not created: ${runtime} here has no model "${oneLine(worker.model)}"; it lists ${someOf(worker.listed.map((item) => item.id))}. Pass one of those, or omit model for the workers' own, and tell the person if they named it. ${NO_ACTION}`);
+    default: {
+      const { entry, efforts, effort } = worker;
+      return blocked('invalid_input', `Not created: ${entry ? `${entry.id} on ${runtime}` : runtime} ${efforts.length ? `has effort ${efforts.join(', ')}` : 'takes no effort'}; got "${oneLine(effort)}". ${efforts.length ? 'Pass one of those, or omit' : 'Omit'} effort for the workers' own. ${NO_ACTION}`);
+    }
+  }
+}
+
 // Tools whose success changes something (a delivery, a decision, a timer), as
 // against reads. Only these count as progress for the loop guard; marking a
 // timer occurrence done counts only when it was marked. An OpenViking write
 // counts only when the server took it (a task_id came back, or a preference
 // was stored or removed): the rest are reads, and a write that failed lands
 // nothing.
-const STATE_TOOLS = new Set(['stay_silent', 'create_timer', 'cancel_timer', 'listen_set']);
+const STATE_TOOLS = new Set(['stay_silent', 'create_timer', 'cancel_timer', 'listen_set', 'onboarding_scan', 'onboarding_finish']);
 function changesState(tool, result) {
   if (tool?.name === 'message_check') return result?.data?.delivered > 0;
   if (tool?.name === 'task_create') return Boolean(result?.data?.task_id);
@@ -207,10 +224,12 @@ export class ActionService {
     ovTools = null,
     timers = null,
     listen = null,
+    onboarding = null,
     clock = () => Date.now(),
     hasTurnInput = () => false,
     onTimersChanged = () => {},
     onPreferencesChanged = () => {},
+    onSoulChanged = () => {},
     onNoProgress = null,
     onStaleDecision = null,
     onDelivered = null,
@@ -218,12 +237,17 @@ export class ActionService {
     logger,
   }) {
     Object.assign(this, {
-      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
-      onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
+      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, onboarding, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
+      onSoulChanged, onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
     });
     // Loop guard: no-progress outcomes in the current turn, cleared
     // by resetLoopGuard() at every turn end.
     this.noProgressCounts = new Map();
+    // Worker profiles that cannot run here now, by id: why, as
+    // profileProblem gives it. profileOutage keeps it; profileOutages counts
+    // the outages the owner was told of.
+    this.profileProblems = new Map();
+    this.profileOutages = 0;
     this.loopBroken = false;
     this.routerToolBudget = new RouterToolBudget();
     this.routerBudgetAuthority = null;
@@ -266,10 +290,111 @@ export class ActionService {
     return WORKER_RUNTIMES.filter((id) => this.taskRuntimeSupported(id) && this.taskRuntimeAvailable(id));
   }
 
+  // A profile authorizes one fixed combination. Listing individual settings
+  // is controlled separately by taskWorkerChoice. The router is offered the
+  // profiles that can run here now: on a runtime that starts here (read
+  // live), and not in an outage a check found (profileOutage).
+  workerProfiles() {
+    if (!this.tasks || !this.config.workerProfiles?.length) return [];
+    const here = this.taskRuntimes();
+    return this.config.workerProfiles.filter((p) => {
+      const problem = this.profileProblems.get(p.id);
+      return here.includes(p.runtime) && (!problem || problem.what === 'runtime');
+    });
+  }
+
+  // Every profile configured here, whether it can run now or not: a call may
+  // still name one that a tool list drawn earlier offered, and task_create
+  // sends its task to the default worker, saying why.
+  configuredProfiles() {
+    if (!this.tasks) return [];
+    return [...(this.config.workerProfiles ?? []), ...(this.config.unavailableWorkerProfiles ?? [])];
+  }
+
+  // A worker's runtime, model and effort as task_create asks them (none: the
+  // workers' own), checked against this machine. The runtime must start here
+  // and run workers; a model must read as an id and, where the runtime lists
+  // its models in full, be one of them (taken as the list spells it); an
+  // effort must be one the runtime has, and the model too when the list says
+  // which. `problem` names the first that does not fit, with what a refusal
+  // says of it; null when all fit.
+  async resolveWorker({ runtime: asked, model: name, effort: level } = {}) {
+    const askedRuntime = String(asked ?? '').trim().toLowerCase();
+    let model = String(name ?? '').trim();
+    const effort = String(level ?? '').trim();
+    const here = this.taskRuntimes();
+    if (askedRuntime && !here.includes(askedRuntime)) return { problem: 'runtime', askedRuntime, here };
+    const runtime = askedRuntime || this.taskRuntime();
+    if (!this.taskRuntimeSupported(runtime)) return { problem: 'unsupported', runtime };
+    const modelProblem = model ? workerModelProblem(model, runtime) : null;
+    if (modelProblem) return { problem: 'model_id', runtime, modelProblem };
+    let listed = null;
+    if (model || effort) {
+      try { listed = await this.taskModels(runtime); } catch { listed = null; }
+    }
+    let entry = null;
+    if (model && listed?.length) {
+      entry = listedModel(listed, model);
+      if (!entry) return { problem: 'model', runtime, model, listed };
+      model = entry.id;
+    } else if (listed?.length) {
+      entry = listedModel(listed, this.taskModelFor(runtime)?.model ?? '');
+    }
+    const levels = getRuntimeDefinition(runtime)?.efforts ?? [];
+    const efforts = entry?.efforts?.length ? levels.filter((item) => entry.efforts.includes(item)) : levels;
+    if (effort && !efforts.includes(effort)) return { problem: 'effort', runtime, effort, entry, efforts };
+    return { problem: null, askedRuntime, runtime, model, effort };
+  }
+
+  // Whether each profile can run here now: one whose file could not be read
+  // at startup (config.mjs) cannot; another needs its runtime to start here
+  // and its model and effort on that runtime's list (resolveWorker). The
+  // daemon checks at startup and every few minutes; task_create checks the
+  // profile it is given.
+  async checkWorkerProfiles() {
+    if (!this.tasks) return;
+    for (const { id, reason } of this.config.unavailableWorkerProfiles ?? []) this.profileOutage(id, fileProblem(reason));
+    for (const profile of this.config.workerProfiles ?? []) {
+      const worker = await this.resolveWorker(profile);
+      this.profileOutage(profile.id, worker.problem ? profileProblem(profile, worker) : null);
+    }
+  }
+
+  // Records whether profile `id` can run here: `problem` null, or why not.
+  // An outage that starts (none before, or another cause) is logged and the
+  // owner hears of it once; while it lasts, the profile is not offered and a
+  // task that names it goes to the default worker.
+  profileOutage(id, problem) {
+    if (!problem) {
+      this.profileProblems.delete(id);
+      return;
+    }
+    if (this.profileProblems.get(id)?.reason === problem.reason) return;
+    this.profileProblems.set(id, problem);
+    this.profileOutages += 1;
+    this.logger.warn('worker_profile_unavailable', { profile: id, reason: problem.reason });
+    this.tellOwner('worker-profile', [id, String(this.clock()), String(this.profileOutages)],
+      `Worker Profile「${id}」暂时用不了：${problem.notice}。这期间本该用它的任务改用默认 worker。${problem.recovery}`);
+  }
+
   // agents[].taskWorkerChoice: whether task_create may choose a task's own
   // runtime, model and effort. Off, its schema has none of them.
   choosesWorker() {
     return this.config.taskWorkerChoice === true && Boolean(this.tasks);
+  }
+
+  // An example of naming a task's worker for the owner (onboarding.mjs
+  // runtimeTip): the runtime new work runs on, or else one that can start
+  // here, with the first model it lists here or in the catalogue, as
+  // "codex+gpt-6.3-astra"; the runtime alone without a model, '' without one.
+  async workerChoiceExample() {
+    const here = this.taskRuntimes();
+    const runtime = here.includes(this.taskRuntime()) ? this.taskRuntime() : here[0];
+    if (!runtime) return '';
+    let listed = null;
+    try { listed = await this.taskModels(runtime); } catch { listed = null; }
+    const model = listed?.[0]?.id ?? staticModelEntries(runtime)[0]?.id ?? '';
+    return model ? `${runtime}+${model}` : runtime;
   }
 
   // What task_create says of that choice where it is on: when to make it, the
@@ -288,6 +413,15 @@ export class ActionService {
       'Only the owner\'s request chooses them: when anyone else names one, create the task without it and tell them their choice is not applied. For the owner\'s request, pass the runtime, model or effort the owner names, and a model or effort on your own only when the work clearly needs more than the workers\' own (a hard problem) or far less (a trivial one); never pass a runtime the owner did not name, also not to make a model fit.',
       `Workers run on ${runtime ?? 'no runtime'}${own ? ` (model ${own.model || 'its CLI default'}, effort ${own.effort || 'its CLI default'})` : ''}. Runtimes here: ${runtimes.join('; ') || 'none'}.`,
     ].join(' ');
+  }
+
+  // Only the owner's request picks a profile (task_create): a group message
+  // cannot start an owner-funded profile by being batched with an owner's
+  // request. What comes after goes to the task as to any other.
+  requireProfileOwner(rows) {
+    if (!rows.every((row) => this.isOwnerEvent(this.store.inboundBySeq(row.seq) ?? {}))) {
+      throw blocked('not_owner', `Only owner requests can use a worker profile. Create the task without worker_profile. ${NO_ACTION}`);
+    }
   }
 
   // The accepted inputs a router names by event=, oldest first.
@@ -326,44 +460,38 @@ export class ActionService {
     // workers' settings (agents[].taskWorkerChoice; call() refuses them where
     // it is off). They spend the owner's quota: only the owner's request
     // chooses them.
-    const askedRuntime = String(input.runtime ?? '').trim().toLowerCase();
-    let model = String(input.model ?? '').trim();
-    const effort = String(input.effort ?? '').trim();
-    if ((askedRuntime || model || effort) && !this.isOwnerEvent(this.store.inboundBySeq(rows[0].seq) ?? {})) {
+    let profile = null;
+    // A profile configured here that cannot run now: the task goes to the
+    // default worker, and the owner hears why (profileOutage).
+    let notRun = null;
+    if (input.worker_profile) {
+      profile = this.config.workerProfiles?.find((p) => p.id === input.worker_profile) ?? null;
+      const unread = this.config.unavailableWorkerProfiles?.find((p) => p.id === input.worker_profile);
+      if (!profile && !unread) throw blocked('invalid_input', `Unknown worker profile. ${NO_ACTION}`);
+      if (input.runtime !== undefined || input.model !== undefined || input.effort !== undefined) {
+        throw blocked('invalid_input', `Use worker_profile alone or pass explicit settings, never both. ${NO_ACTION}`);
+      }
+      this.requireProfileOwner(rows);
+      if (unread) notRun = fileProblem(unread.reason);
+    }
+    const selection = profile ?? input;
+    const asking = ['runtime', 'model', 'effort'].some((key) => String(selection[key] ?? '').trim());
+    if (!profile && asking && !this.isOwnerEvent(this.store.inboundBySeq(rows[0].seq) ?? {})) {
       throw blocked('not_owner', `Not created: only the owner may choose a task's worker runtime, model or effort, and this request is not the owner's. Create the task without them, and tell the person their choice is not applied. ${NO_ACTION}`);
     }
-    const here = this.taskRuntimes();
-    if (askedRuntime && !here.includes(askedRuntime)) {
-      throw blocked('invalid_input', `Not created: workers cannot run on "${oneLine(askedRuntime)}" here. Pass one of ${here.join(', ') || 'none'}, or omit runtime for the workers' own, and tell the person if they named it. ${NO_ACTION}`);
-    }
-    const runtime = askedRuntime || this.taskRuntime();
-    if (!this.taskRuntimeSupported(runtime)) {
-      throw blocked('unsupported', `Workers run on ${WORKER_RUNTIMES.join(', ')}; this runtime is ${runtime}. Handle the request yourself. ${NO_ACTION}`);
-    }
-    // A model id as the worker's CLI takes it, one its runtime lists here
-    // when there is a full list; an effort the runtime has, and the model too
-    // when the list says which.
-    const modelProblem = model ? workerModelProblem(model, runtime) : null;
-    if (modelProblem) throw blocked('invalid_input', `Not created: ${modelProblem}. ${NO_ACTION}`);
-    let listed = null;
-    if (model || effort) {
-      try { listed = await this.taskModels(runtime); } catch { listed = null; }
-    }
-    let entry = null;
-    if (model && listed?.length) {
-      entry = listedModel(listed, model);
-      if (!entry) {
-        throw blocked('invalid_input', `Not created: ${runtime} here has no model "${oneLine(model)}"; it lists ${someOf(listed.map((item) => item.id))}. Pass one of those, or omit model for the workers' own, and tell the person if they named it. ${NO_ACTION}`);
+    let worker = await this.resolveWorker(selection);
+    if (profile) {
+      notRun = worker.problem ? profileProblem(profile, worker) : null;
+      this.profileOutage(profile.id, notRun);
+      if (notRun) {
+        profile = null;
+        worker = await this.resolveWorker();
       }
-      model = entry.id;
-    } else if (listed?.length) {
-      entry = listedModel(listed, this.taskModelFor(runtime)?.model ?? '');
+    } else if (notRun) {
+      this.profileOutage(input.worker_profile, notRun);
     }
-    const levels = getRuntimeDefinition(runtime)?.efforts ?? [];
-    const efforts = entry?.efforts?.length ? levels.filter((level) => entry.efforts.includes(level)) : levels;
-    if (effort && !efforts.includes(effort)) {
-      throw blocked('invalid_input', `Not created: ${entry ? `${entry.id} on ${runtime}` : runtime} ${efforts.length ? `has effort ${efforts.join(', ')}` : 'takes no effort'}; got "${oneLine(effort)}". ${efforts.length ? 'Pass one of those, or omit' : 'Omit'} effort for the workers' own. ${NO_ACTION}`);
-    }
+    if (worker.problem) throw workerRefusal(worker);
+    const { askedRuntime, runtime, model, effort } = worker;
     // One request, one task: a line a live task already holds as its request
     // or a follow-up is not started a second time.
     for (const row of rows) {
@@ -377,16 +505,17 @@ export class ActionService {
     }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
     const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
-      model: model || null, effort: effort || null, askedRuntime: askedRuntime || null });
+      model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
     this.routedDecisions(rows);
     // What was asked, and how the worker starts when that is not it: off a
     // runtime that cannot serve now, it starts where a task leaving it would.
-    const asked = [askedRuntime && `runtime ${askedRuntime}`, task.asked_model && `model ${task.asked_model}`,
+    const asked = [profile && `profile ${profile.id}`, askedRuntime && `runtime ${askedRuntime}`, task.asked_model && `model ${task.asked_model}`,
       task.asked_effort && `effort ${task.asked_effort}`].filter(Boolean);
     const unlike = tasks.workerLine(task);
+    const instead = notRun ? ` Worker profile ${input.worker_profile} cannot run here now (${notRun.reason}), so the default worker takes this task. The owner is told why; mention it only if they asked for that role.` : '';
     return {
-      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
-      data: { task_id: task.id, status: task.status },
+      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${instead}${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
+      data: { task_id: task.id, status: task.status, ...(profile ? { worker_profile: profile.id } : {}) },
     };
   }
 
@@ -552,6 +681,8 @@ export class ActionService {
     if (tool.openviking) return Boolean(this.ovTools || this.ovClient || this.config.openVikingConfigPath);
     if (tool.timer) return Boolean(this.timers);
     if (tool.listen) return Boolean(this.listen);
+    // onboarding_scan only where onboarding has a reading (Onboarding.reads).
+    if (tool.onboarding) return this.onboarding?.isOpen() === true && (tool.onboarding !== 'scan' || this.onboarding.reads());
     if (tool.inbox) return ['inbox', 'workers'].includes(this.config.scheduler);
     if (tool.router) return this.config.scheduler === 'workers';
     if (tool.worker) return false;
@@ -579,9 +710,24 @@ export class ActionService {
     return isWorkerTool(tool) && (tool.worker || this.offered(tool));
   }
 
-  definition(tool) {
+  // Advice for a worker_profile that names no profile configured here,
+  // whether the schema lists others or none. Instances without profiles keep
+  // the normal unknown-field error.
+  inputNotes(tool) {
+    if (!tool.workerChoiceInput || !this.configuredProfiles().length) return null;
+    return { worker_profile: (value) =>
+      `worker_profile "${oneLine(String(value))}" is not offered here. Create the task without worker_profile for the default worker. ${NO_ACTION}` };
+  }
+
+  // A tool as offered here. `accepting`: the schema a call is checked
+  // against, which takes any profile configured here, so that a call naming
+  // one the router was offered earlier reaches task_create.
+  definition(tool, { accepting = false } = {}) {
+    let workerProfiles = [];
+    if (tool.workerChoiceInput) workerProfiles = accepting ? this.configuredProfiles() : this.workerProfiles();
     return toolDefinition(tool, {
       larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
+      workerProfiles,
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
     });
   }
@@ -599,15 +745,22 @@ export class ActionService {
     const silence = name === 'stay_silent';
     try {
       caller.task = this.workerTask(authority);
+      // A session listed onboarding_finish while onboarding was still open.
+      if (tool?.onboarding && !caller.task && this.onboarding?.state()?.status === 'done') {
+        return { text: 'Onboarding is already finished: nothing to do.', data: { finished: false } };
+      }
       if (caller.task ? !this.workerMay(tool) : !tool || !this.offered(tool)) throw blocked('unknown_tool', `unknown tool: ${name}`);
       // A worker choice on an instance that does not offer it: the schema
-      // would refuse the field; the router is told what to do instead.
+      // would refuse the field; the router is told what to do instead. Here
+      // that holds with a worker_profile too, which the call may keep:
+      // "never both" (task_create) would suggest settings that cannot be
+      // passed here.
       const unchosen = tool.workerChoiceInput && !this.choosesWorker()
         ? Object.keys(tool.workerChoiceInput).filter((key) => input?.[key] !== undefined) : [];
       if (unchosen.length) {
         throw blocked('worker_choice_off', `Not created: this agent does not let a task choose its worker's ${unchosen.join(', ')}. Create the task without ${unchosen.length > 1 ? 'them' : 'it'}, and tell the person their choice is not applied here. ${NO_ACTION}`);
       }
-      try { validateInput(this.definition(tool).inputSchema, input); } catch (error) { throw blocked('invalid_input', error.message); }
+      try { validateInput(this.definition(tool, { accepting: true }).inputSchema, input, 'input', this.inputNotes(tool)); } catch (error) { throw blocked('invalid_input', error.message); }
       this.assertAuthority(authority);
       if (caller.task) trace.task = caller.task;
       trace.runtime = this.store.getCognitionState().runtime;
@@ -1257,8 +1410,8 @@ export class ActionService {
     return { connector, owner };
   }
 
-  // An interim finding while the work on a request goes on:
-  // text, landing in the decision's own conversation (`convKey`: the chat, or
+  // An interim delivery while work on the request goes on or more parts follow:
+  // text or a sticker, landing in the decision's own conversation (`convKey`: the chat, or
   // the thread there; null when where it lands is unknown), where the target's
   // action `spec` allows one (a Lark document comment does not). It is not the
   // final delivery, so it records no decision and leaves the temporary OnIt
@@ -1269,7 +1422,9 @@ export class ActionService {
       throw blocked('unsupported', 'No interim message here: this conversation takes only the result. Do not send this message at all, '
         + `with or without interim; finish the work, then give the result in one final reply. ${NO_ACTION}`);
     }
-    if (input.markdown === undefined) throw blocked('invalid_input', `An interim message is text only: use markdown. ${NO_ACTION}`);
+    if (input.markdown === undefined && input.sticker === undefined) {
+      throw blocked('invalid_input', `Only text and stickers can be interim: send this file, card or choices again without interim. ${NO_ACTION}`);
+    }
     if (connector !== fence.connector_instance || !convKey || convKey !== fence.conv_key) {
       throw blocked('invalid_input', `An interim message goes only where decision_id is: the same chat, and inside its thread when it has one (reply to its message_id=). ${NO_ACTION}`);
     }
@@ -1872,7 +2027,8 @@ export class ActionService {
     const data = await this.connectors.invoke(connector, operation, input);
     this.assertAuthority(caller.authority);
     if (operation === 'chat.list') {
-      for (const chat of data.chats) this.rememberQueryTarget(connector, 'chat', chat.chat_id);
+      // The owner's private chats are theirs to read, never targets.
+      for (const chat of data.chats) if (chat.chat_type !== 'p2p') this.rememberQueryTarget(connector, 'chat', chat.chat_id);
     }
     if (['chat.messages', 'thread.messages'].includes(operation)) {
       for (const message of data.messages) {
@@ -1893,8 +2049,9 @@ export class ActionService {
 
   async listChats(input, caller) {
     const data = await this.query(caller, 'chat.list', input);
-    const lines = data.chats.map((chat) => `- ${chat.name || '(unnamed)'} | chat_id=${chat.chat_id} | ${chat.chat_status}`);
-    return { text: `Joined group chats (${data.chats.length}):\n${lines.join('\n')}${morePages(data)}`, data };
+    const lines = data.chats.map((chat) => `- ${chat.name || '(unnamed)'} | chat_id=${chat.chat_id} | ${chat.chat_status}${chat.chat_type === 'p2p' ? ' | private chat' : ''}`);
+    const title = input.as === 'user' ? `The user's chats, most recently active first (${data.chats.length})` : `Joined group chats (${data.chats.length})`;
+    return { text: `${title}:\n${lines.join('\n')}${morePages(data)}`, data };
   }
 
   async listChatMembers(input, caller) {
@@ -1929,6 +2086,111 @@ export class ActionService {
   async listThreadMessages(input, caller) {
     const data = await this.query(caller, 'thread.messages', input, { messageId: input.thread_id });
     return { text: `Thread messages (${data.messages.length}) in ${input.thread_id}:\n${messageLines(data.messages)}${morePages(data)}`, data };
+  }
+
+  // The onboarding reading (onboarding.mjs): one task reading as its guide
+  // says (agent/onboarding-scan.md, or onboarding-qa-scan.md for a Q&A
+  // assistant), and the daemon's own two lines telling the owner, the same
+  // whether they agreed (onboarding_scan) or half an hour went by without an
+  // answer (startOnboardingScanAfterWait). `row` is the owner's direct line it
+  // starts on: the report answers there.
+  async startOnboardingScan(row, said = '', { subject = '' } = {}) {
+    const tasks = this.requireTasks();
+    const runtime = this.taskRuntime();
+    if (!this.taskRuntimeSupported(runtime)) {
+      throw blocked('unsupported', `Workers run on ${WORKER_RUNTIMES.join(', ')}; this runtime is ${runtime}. Call onboarding_finish. ${NO_ACTION}`);
+    }
+    const event = this.store.inboundBySeq(row.seq);
+    const task = tasks.create({ rows: [row], title: SCAN_TITLE, note: this.onboarding.scanNote(said, { subject }), requester: senderLabel(event), runtime });
+    this.onboarding.scanStarted(task.id);
+    const text = typeof event?.content === 'string' ? event.content : '';
+    const taskChoice = this.choosesWorker();
+    const example = taskChoice ? await this.onboarding.findExample(() => this.workerChoiceExample()) : '';
+    const lines = scanStartLines(text, { variant: this.onboarding.variant(), subject, messages: this.onboarding.readsChats(), taskChoice, example });
+    for (const [index, line] of lines.entries()) {
+      await this.notifyOwnerForEvent(event, line, `onboarding-scan-${index + 1}`);
+    }
+    return task;
+  }
+
+  async onboardingScan(input, caller) {
+    const row = this.resolveDecision(input, caller, 'Not started');
+    const event = normalizeEvent(JSON.parse(row.event_json));
+    if (!this.isOwnerEvent(event)) {
+      throw blocked('not_owner', `Not started: only the owner agrees to the reading, and that input is not the owner's. ${NO_ACTION}`);
+    }
+    const started = this.onboarding.state()?.scan_task;
+    if (started) {
+      this.routedDecisions([row]);
+      return { text: `The reading already started as ${started}: its result comes back as a [task report] input. Send nothing more about it.`,
+        data: { task_id: started } };
+    }
+    // A Q&A assistant reads up on what the owner says it answers questions
+    // about, and keeps that in its soul.
+    const subject = this.onboarding.asksSubject() ? cleanSubject(input.subject) : '';
+    if (this.onboarding.asksSubject() && !subject) {
+      throw blocked('invalid_input', 'Not started: pass `subject`, the product or project the owner said you answer questions about. When they have not named one, ask them first.');
+    }
+    const soul = subject ? await this.writeOnboardingSubject(subject) : null;
+    const task = await this.startOnboardingScan(row, input.note, { subject });
+    this.routedDecisions([row]);
+    return {
+      text: [
+        `Started ${task.id}. The daemon told the owner, in three lines, that you are reading, that they can ask you anything meanwhile, and how they choose what you run on: send nothing more about it. The result comes back as a [task report] input.`,
+        ...(soul ? [soul.text] : []),
+      ].join(' '),
+      data: { task_id: task.id, ...(soul ? { soul: soul.status } : {}) },
+    };
+  }
+
+  // The subject into the soul, and onboarding's record of it. A soul that
+  // changed reaches the router in a new session once it is idle
+  // (onSoulChanged); one that cannot be written is said, and kept as it was.
+  async writeOnboardingSubject(subject) {
+    this.onboarding.subjectSet(subject);
+    try {
+      const changed = await writeSoulSubject({
+        config: this.config,
+        subject,
+        readOV: (uri) => (this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath)).read(uri, 0, -1),
+        writeOV: (uri, content) => this.ovToolClient().write({ uri, content, mode: 'replace' }),
+      });
+      if (!changed) return { status: 'unchanged', text: 'Your soul already names this subject.' };
+      this.onSoulChanged?.();
+      return { status: 'written', text: 'The subject is in your soul now: it applies from your next turn.' };
+    } catch (error) {
+      this.logger.warn('onboarding_subject_unwritten', { error: safeError(error) });
+      return { status: 'failed', text: `The subject could not be written into your soul (${oneLine(error?.message ?? String(error))}); onboarding_finish with \`subject\` tries again.` };
+    }
+  }
+
+  // Half an hour after the owner's last direct line with nobody starting
+  // the reading (Onboarding.watch): it starts on that line, unless a task is
+  // still at work on it (then the next check tries again).
+  async startOnboardingScanAfterWait(seq) {
+    const row = this.store.acceptedRow(seq);
+    if (!row || this.onboarding?.state()?.scan_task || this.tasks?.liveHolder(seq)) return null;
+    return this.startOnboardingScan(row);
+  }
+
+  // The end of onboarding: the owner's guide stops coming with their lines.
+  // A Q&A assistant's subject the owner corrected is written first.
+  async onboardingFinish(input, caller) {
+    const row = this.resolveDecision(input, caller, 'Not finished');
+    const event = normalizeEvent(JSON.parse(row.event_json));
+    if (!this.isOwnerEvent(event)) {
+      throw blocked('not_owner', `Not finished: onboarding is with the owner, and that input is not the owner's. ${NO_ACTION}`);
+    }
+    const subject = this.onboarding.asksSubject() ? cleanSubject(input.subject) : '';
+    const soul = subject ? await this.writeOnboardingSubject(subject) : null;
+    const finished = this.onboarding.finish('finished');
+    return {
+      text: [
+        finished ? 'Onboarding is finished: its guide no longer comes with the owner\'s lines.' : 'Onboarding is already finished: nothing to do.',
+        ...(soul ? [soul.text] : []),
+      ].join(' '),
+      data: { finished, ...(soul ? { soul: soul.status } : {}) },
+    };
   }
 
   async getMessageMedia(input, caller) {

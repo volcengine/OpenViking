@@ -31,7 +31,6 @@ export function conversationFingerprint(data) {
     rounds: rounds.map((round) => ([
       round.id ?? null,
       round.seq ?? null,
-      round.eventId ?? null,
       round.decision ?? null,
       round.outcome ?? null,
       round.decidedAt ?? null,

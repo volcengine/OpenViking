@@ -5,6 +5,7 @@
 
 const fs = require('node:fs');
 const { versions: dshVersions, managedDshBin } = require('./managed-dsh.cjs');
+const { validateWorkerProfiles } = require('./packages/daemon/src/worker-profiles.mjs');
 const { homeDir } = require('./packages/daemon/src/platform/index.mjs');
 const path = require('node:path');
 
@@ -48,6 +49,7 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_TASK_DORMANT_DAYS',
   'OV_SUPERAGENT_WORKER_SLOTS',
   'OV_SUPERAGENT_WORKER_RESERVED_SLOTS',
+  'OV_SUPERAGENT_ONBOARDING',
   'OV_SUPERAGENT_CODEX_EFFORT',
   'OV_SUPERAGENT_TRAEX_EFFORT',
   'OV_SUPERAGENT_CLAUDE_EFFORT',
@@ -138,6 +140,7 @@ const AGENT_FIELDS = Object.freeze([
   'groupAddressedOnly',
   'scheduler',
   'taskWorkerChoice',
+  'workerProfiles',
   'model',
   'primaryRuntime',
   'fallbackRuntime',
@@ -592,8 +595,10 @@ function parseAgent(value, index, ignored) {
     soulUri: value.soulUri ?? null,
     scheduler: value.scheduler ?? 'workers',
     // Whether the router may ask a task's own worker runtime, model and
-    // effort (workers scheduler). Off unless the owner turns it on.
-    taskWorkerChoice: value.taskWorkerChoice ?? false,
+    // effort (workers scheduler), when the owner names one. On unless the
+    // manifest turns it off; setup does not ask it.
+    taskWorkerChoice: value.taskWorkerChoice ?? true,
+    workerProfiles: validateWorkerProfiles(value.workerProfiles, `${label}.workerProfiles`),
     // Legacy: when on, the daemon writes "*": "mention" into a listen.json
     // without "*" at start. Setup moves it into listen.json and drops it.
     // TODO(2027-03-01): Remove no later than this date, with OV_SUPERAGENT_GROUP_ADDRESSED_ONLY.
@@ -914,6 +919,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   // TODO(2027-03-01): Remove no later than this date, with the field: it only seeds listen.json's "*".
   env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;
+  env.OV_SUPERAGENT_WORKER_PROFILES_JSON = JSON.stringify(agent.workerProfiles);
   env.OV_SUPERAGENT_TASK_WORKER_CHOICE = agent.taskWorkerChoice ? 'true' : 'false';
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
   // Set or removed, so another instance's consent never leaks in.

@@ -14,6 +14,7 @@ import { managedPiBin } from './pi-runtime.mjs';
 import { OV_SOUL_URI } from './conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
 import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
+import { loadUsableWorkerProfiles } from './worker-profiles.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
 
 // A deployment manifest may name its storage directories with POSIX paths even
@@ -256,6 +257,7 @@ export function getConfig() {
   // (FailurePolicy tells them how).
   const fallbackRuntime = process.env.OV_SUPERAGENT_FALLBACK_RUNTIME
     ? enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', '', RUNTIME_IDS) : '';
+  const workerProfiles = loadUsableWorkerProfiles(process.env.OV_SUPERAGENT_WORKER_PROFILES_JSON);
   const configuredTempDir = (process.env.OV_SUPERAGENT_TEMP_DIR ?? '').trim();
   if (configuredTempDir && !path.isAbsolute(configuredTempDir)) {
     throw new Error('OV_SUPERAGENT_TEMP_DIR must be an absolute path');
@@ -458,10 +460,21 @@ export function getConfig() {
     // the main session hands longer work to (tasks.mjs), and is the default.
     // Read at start only.
     scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'workers', ['legacy', 'inbox', 'workers']),
+    // Worker profiles are available independently of taskWorkerChoice. One
+    // whose file cannot be read here is left out, and listed with why in
+    // unavailableWorkerProfiles for the owner to hear of (actions/service.mjs).
+    workerProfiles: workerProfiles.profiles,
+    unavailableWorkerProfiles: workerProfiles.unavailable,
     // agents[].taskWorkerChoice: with the workers scheduler, whether the router
-    // may ask a task's own runtime, model and effort (task_create). Off, they
-    // are not in the tool at all, and the workers' settings decide.
-    taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', false),
+    // may ask a task's own runtime, model and effort (task_create). On unless
+    // the manifest turns it off; off, they are not in the tool at all, and the
+    // workers' settings decide.
+    taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', true),
+    // Whether a new instance gets to know its owner (onboarding.mjs): auto
+    // on a Lark instance that reads as the owner; off never; on also with
+    // another Connector (tests) or on an instance used before (trying it
+    // out). Decided once, at the first start with this version.
+    onboarding: enumEnv('OV_SUPERAGENT_ONBOARDING', 'auto', ['auto', 'on', 'off']),
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
     // RESERVED_SLOTS these defaults must equal; worker-settings.mjs

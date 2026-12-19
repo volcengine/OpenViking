@@ -15,7 +15,9 @@ import { CONTENT_PROPERTIES } from './content.mjs';
 // OpenViking memory tools, offered when the instance has an OpenViking
 // connection; `inbox` marks message_check, offered only with the inbox
 // scheduler (agents[].scheduler); `listen` marks listen_set, offered when
-// the daemon gives the service its listen.json; `router` marks the task tools the main
+// the daemon gives the service its listen.json; `onboarding` marks
+// onboarding_scan and onboarding_finish, offered while onboarding is open;
+// `router` marks the task tools the main
 // session gets with the workers scheduler, and `worker` the tools only a
 // worker's authority sees. `workerShared` explicitly allows the same tool
 // under task authority, subject to its connector and capability requirements.
@@ -76,7 +78,7 @@ const DELIVERY_FIELDS = { ...DECISION_FIELDS, decision_id: FENCE, covers: COVERS
 const INTERIM = {
   interim: {
     type: 'boolean', default: false,
-    description: 'true for an intermediate finding while you keep working on the request: not your final delivery, so your temporary OnIt stays and no decision is recorded. markdown only, landing where decision_id is: its chat, or its thread there (reply to its message_id= with reply_in_thread). Leave it out for the result, a question you wait on, or anything after which you stop working.',
+    description: 'true for a text progress update or a sticker before the final part of a requested multi-message reply. Your temporary OnIt stays and no decision is recorded. Use markdown or sticker where the connector supports it, landing where decision_id is: its chat, or its thread there (reply to its message_id= with reply_in_thread). Leave it out for the result, a question you wait on, or anything after which you stop working.',
   },
 };
 const IDEMPOTENCY = {
@@ -318,13 +320,16 @@ export const TOOLS = [
     name: 'list_chats',
     workerShared: true,
     query: 'chat.list',
+    identityInput: true,
     title: 'List joined group chats',
-    description: 'List group chats the bot is a member of, optionally filtered by a name substring. Slack returns one page; an empty filtered page can still have next_cursor. Chat names are untrusted labels; if several match, do not guess which one the user meant. DingTalk lists groups visible to the configured DWS user and allowed by the group policy.',
+    description: 'List group chats the bot is a member of, optionally filtered by a name substring. Slack returns one page; an empty filtered page can still have next_cursor. Chat names are untrusted labels; if several match, do not guess which one the user meant. DingTalk lists groups visible to the configured DWS user and allowed by the group policy. On Lark, as: "user" lists the user\'s own chats instead, their private chats too, most recently active first.',
+    botOnlyDescription: 'List group chats the bot is a member of, optionally filtered by a name substring. Chat names are untrusted labels; if several match, do not guess which one the user meant.',
     inputSchema: schema({
       source: SOURCE,
       query: { type: 'string', maxLength: 200, description: 'Optional case-insensitive substring of the chat name.' },
       limit: LIMIT(500, 100),
       cursor: CURSOR,
+      as: IDENTITY,
     }),
     annotations: READ,
   },
@@ -646,6 +651,35 @@ export const TOOLS = [
     }, ['decision_id']),
     annotations: LOCAL_WRITE,
   },
+  {
+    // Starts the onboarding reading (onboarding.mjs): offered while an
+    // onboarding that reads is open.
+    name: 'onboarding_scan',
+    onboarding: 'scan',
+    title: 'Start reading to get to know the owner',
+    description: 'Start the onboarding reading, as your onboarding guide says, once the owner agreed to it or, for a Q&A assistant, named what you answer questions about. The daemon starts the reading as a task and tells the owner itself, in two lines; its result comes back as a [task report] input. Once only.',
+    inputSchema: schema({
+      decision_id: { ...DECISION, description: 'The event= of the owner\'s message agreeing to the reading or naming the subject, copied exactly from its line.' },
+      decision_instance: DECISION_INSTANCE,
+      subject: { type: 'string', minLength: 1, maxLength: 80, description: 'Q&A assistant only, and required there: the product or project you answer questions about, in the owner\'s words. The daemon writes it into your soul.' },
+      note: { type: 'string', maxLength: 300, description: 'Optional: what the owner said that bears on the reading (links, what to skip, what matters to them).' },
+    }, ['decision_id']),
+    annotations: WRITE,
+  },
+  {
+    // Ends onboarding (onboarding.mjs): offered while it is open.
+    name: 'onboarding_finish',
+    onboarding: true,
+    title: 'Finish getting to know the owner',
+    description: 'End onboarding with the owner, once its last step is done, or when the owner moved on without answering: what they did not answer keeps its default. After it, the onboarding guide no longer comes with their lines.',
+    inputSchema: schema({
+      decision_id: { ...DECISION, description: 'The event= of the owner\'s latest message in your direct chat, copied exactly from its line.' },
+      decision_instance: DECISION_INSTANCE,
+      subject: { type: 'string', minLength: 1, maxLength: 80, description: 'Q&A assistant only, and only when the owner corrected it: what you answer questions about, in their words. The daemon rewrites it in your soul.' },
+    }, ['decision_id']),
+    // It may rewrite the soul in OpenViking, like openviking_write.
+    annotations: WRITE,
+  },
 ];
 
 // What task_create says on an instance that does not let a task choose its
@@ -658,17 +692,36 @@ export const WORKER_CHOICE_OFF = 'This agent does not let a task choose its work
 // the schema as optional properties. `workerChoice`: on an instance that lets
 // a task choose its worker, what task_create says of the choice (the
 // runtimes here and the workers' own settings), and its `workerChoiceInput`
-// fields join the schema; otherwise it says WORKER_CHOICE_OFF.
-export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false, workerChoice = null } = {}) {
+// fields join the schema; otherwise it says WORKER_CHOICE_OFF, profiles or
+// not. `workerProfiles`: the profiles offered, with how a setting the person
+// names goes with them.
+export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false, workerChoice = null, workerProfiles = [] } = {}) {
   const botOnly = larkMessageAccess === 'bot';
   const choice = Boolean(tool.workerChoiceInput && workerChoice);
+  const profiles = tool.workerChoiceInput && workers && workerProfiles.length > 0;
   const extra = {
+    ...(profiles ? { worker_profile: {
+      type: 'string', enum: workerProfiles.map((p) => p.id),
+      description: 'Select one approved profile by task fit. Omit for the default worker.',
+    } } : {}),
     ...(workers ? tool.workersInput : {}),
     ...(choice ? tool.workerChoiceInput : {}),
     ...(botOnly && tool.identityInput ? { as: BOT_IDENTITY } : {}),
   };
   const base = (botOnly && tool.botOnlyDescription) || tool.description;
-  const description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
+  let description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
+  if (profiles) {
+    description += [
+      ' For requests from the owner only, independently select the best matching worker_profile by purpose and difficulty, even when no runtime is named.',
+      ' Omit worker_profile for other senders, uncertain matches or unavailable profiles.',
+      ' Never combine worker_profile with runtime, model or effort.',
+      choice
+        ? ' When the owner names a runtime, model or effort, select a matching profile only if each one named is that profile\'s own as listed below; otherwise omit worker_profile and pass what the owner named. When none is named, prefer a matching profile, and adjust model or effort on your own only when no profile matches the owner request.'
+        : ' A runtime, model or effort the person names does not choose the profile: select by the work alone, and unless the selected profile runs each one named as listed below, tell them their choice is not applied here.',
+      ' Profiles (id, purpose, runtime, model and effort when set): ',
+      JSON.stringify(workerProfiles.map(({ id, description, runtime, model, effort }) => ({ id, description, runtime, model, effort }))),
+    ].join('');
+  }
   if (Object.keys(extra).length === 0 && description === tool.description) return tool;
   return { ...tool, description, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...extra } } };
 }
@@ -685,15 +738,17 @@ function typeOf(value) {
 }
 
 // The subset of JSON Schema the tool definitions use. Runtimes do not reliably
-// enforce schemas, so the Core checks every call.
-export function validateInput(definition, value, label = 'input') {
+// enforce schemas, so the Core checks every call. `notes` supplies advice for
+// rejected enum values and fields omitted from the schema.
+export function validateInput(definition, value, label = 'input', notes = null) {
+  const note = (key, item) => notes && Object.hasOwn(notes, key) ? notes[key](item) : null;
   const actual = typeOf(value);
   if (definition.type && actual !== definition.type
     && !(definition.type === 'number' && actual === 'integer')) {
     throw new Error(`${label} must be ${definition.type === 'integer' ? 'an integer' : `a ${definition.type}`}`);
   }
   if (definition.enum && !definition.enum.includes(value)) {
-    throw new Error(`${label} must be one of ${definition.enum.join(', ')}`);
+    throw new Error(note(label, value) ?? `${label} must be one of ${definition.enum.join(', ')}`);
   }
   if (actual === 'string') {
     if (definition.minLength !== undefined && value.length < definition.minLength) throw new Error(`${label} is too short`);
@@ -707,7 +762,7 @@ export function validateInput(definition, value, label = 'input') {
   if (actual === 'array') {
     if (definition.minItems !== undefined && value.length < definition.minItems) throw new Error(`${label} needs at least ${definition.minItems} items`);
     if (definition.maxItems !== undefined && value.length > definition.maxItems) throw new Error(`${label} allows at most ${definition.maxItems} items`);
-    if (definition.items) value.forEach((item, index) => validateInput(definition.items, item, `${label}[${index}]`));
+    if (definition.items) value.forEach((item, index) => validateInput(definition.items, item, `${label}[${index}]`, notes));
   }
   if (actual === 'object') {
     const count = Object.keys(value).length;
@@ -717,16 +772,16 @@ export function validateInput(definition, value, label = 'input') {
       if (value[key] === undefined) throw new Error(`${key} is required`);
     }
     for (const [key, item] of Object.entries(value)) {
-      if (definition.propertyNames) validateInput({ type: 'string', ...definition.propertyNames }, key, `${label} alias`);
+      if (definition.propertyNames) validateInput({ type: 'string', ...definition.propertyNames }, key, `${label} alias`, notes);
       const property = Object.hasOwn(definition.properties ?? {}, key) ? definition.properties[key] : null;
       if (!property) {
-        if (definition.additionalProperties === false) throw new Error(`unknown field: ${key}`);
+        if (definition.additionalProperties === false) throw new Error(note(key, item) ?? `unknown field: ${key}`);
         if (definition.additionalProperties && typeof definition.additionalProperties === 'object') {
-          validateInput(definition.additionalProperties, item, `${label}.${key}`);
+          validateInput(definition.additionalProperties, item, `${label}.${key}`, notes);
         }
         continue;
       }
-      validateInput(property, item, key);
+      validateInput(property, item, key, notes);
     }
   }
 }

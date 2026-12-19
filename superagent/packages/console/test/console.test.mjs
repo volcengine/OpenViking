@@ -150,7 +150,7 @@ const HEALTHY = (request, response) => {
 };
 
 // `service`: given the console's env and its temporary root, the service the API uses.
-async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined, apiKey = undefined, setup = undefined, service = undefined, jobs = null } = {}) {
+async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fetchImpl = undefined, apiKey = undefined, setup = undefined, service = undefined, jobs = null, readOnly = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-console-'));
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(dataDir);
@@ -171,7 +171,7 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   const before = fs.statSync(path.join(dataDir, 'superagent.sqlite3')).mtimeMs;
   const env = { OV_SUPERAGENT_CONFIG: manifest, HOME: root };
   const server = await createConsoleServer({ port: 0, env, host: '127.0.0.1', ...(apiKey ? { apiKey } : {}),
-    jobs, ...(fetchImpl ? { fetchImpl } : {}), ...(setup ? { setup } : {}), ...(service ? { service: service(env, root) } : {}),
+    jobs, readOnly, ...(fetchImpl ? { fetchImpl } : {}), ...(setup ? { setup } : {}), ...(service ? { service: service(env, root) } : {}),
     larkReader: createLarkReader({ env, runner: larkRunner ?? (async () => ({ code: 1, stdout: '' })) }) });
   const get = async (route, headers = {}) => {
     const response = await fetch(`${server.url.replace(/\/$/, '')}${route}`, { headers });
@@ -191,6 +191,57 @@ async function withConsole(callback, { onHealth = HEALTHY, larkRunner = null, fe
   }
 }
 
+test('a read-only console serves history and disables actions even with an API key', async () => {
+  await withConsole(async ({ get, post }) => {
+    const headers = { authorization: 'Bearer snapshot-key' };
+    assert.equal((await get('/api/instances/alpha/conversation', headers)).status, 200);
+    assert.equal((await get('/api/instances/alpha/tasks', headers)).body.writable, false);
+    assert.deepEqual(await post('/api/instances/alpha/dsh'), {
+      status: 405, body: { error: 'method_not_allowed' },
+    });
+    assert.equal((await post('/api/setup/sessions')).status, 405);
+  }, { apiKey: 'snapshot-key', readOnly: true });
+});
+
+test('the overview reads usage alongside Router settings and prefers the live Router model', async () => {
+  let liveRouter = null;
+  const agentInformation = {
+    runtime: 'codex', model: 'live-model',
+    usage: [{
+      runtime: 'codex', startedAt: NOW - 90_000, status: 'available', totalTokens: 123,
+      primary: { requests: 2, input: 100, cachedInput: 90, output: 8 },
+      worker: { requests: 1, input: 12, cachedInput: 8, output: 3 },
+    }],
+  };
+  await withConsole(async ({ get, dataDir }) => {
+    const url = '/api/instances/alpha/status';
+    const { status, body } = await get(url);
+    assert.equal(status, 200);
+    assert.deepEqual(body.agentInformation, agentInformation);
+    assert.equal(body.router.model, 'gpt-5.6-sol');
+    assert.equal(body.router.resolvedModel, null);
+
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    db.prepare('DELETE FROM meta WHERE key = ?').run('setting:codex_model');
+    db.close();
+    const { body: fallback } = await get(url);
+    assert.equal(fallback.router.model, null);
+    assert.equal(fallback.router.resolvedModel, 'live-model');
+
+    liveRouter = { runtime: 'codex', resolvedModel: 'current-model', defaultEffort: 'high' };
+    const { body: live } = await get(url);
+    assert.equal(live.router.resolvedModel, 'current-model');
+    assert.equal(live.router.defaultEffort, 'high');
+    assert.equal(live.worker.resolvedModel, 'current-model');
+    assert.equal(live.worker.defaultEffort, 'high');
+    assert.deepEqual(live.agentInformation, agentInformation);
+  }, { onHealth(request, response) {
+    if (request.url !== '/api/usage' && !liveRouter) return HEALTHY(request, response);
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(request.url === '/api/usage' ? agentInformation : { status: 'ready', router: liveRouter }));
+  } });
+});
+
 test('console reads an instance\'s status, conversation, tasks, settings, channels and timers from its database', async () => {
   await withConsole(async ({ get, dataDir, before }) => {
     const { body: list } = await get('/api/instances');
@@ -202,6 +253,7 @@ test('console reads an instance\'s status, conversation, tasks, settings, channe
     assert.equal(status.queued, 1);
     assert.equal(status.router.runtime, 'codex');
     assert.equal(status.router.model, 'gpt-5.6-sol');
+    assert.equal(status.agentInformation, null);
     assert.equal(status.context.remaining, 128000);
     assert.equal(status.tasks.waitingPreview, null);
     assert.deepEqual(status.tasks.slots, { used: 1, of: 3, reserved: 0, reservedOf: 1 });
@@ -1212,8 +1264,10 @@ test('console router controls use the instance daemon, reject stale edits, and g
     };
     const config = { dataDir, host: '127.0.0.1', port: 0, scheduler: 'workers' };
     const recorded = [];
+    const agentInformation = { runtime: 'codex', model, usage: [] };
     const daemon = await startHttpApi({
-      config, logger, store: {}, consoleRouter: createConsoleRouter({
+      config, logger, store: {}, agentInformation: () => agentInformation,
+      consoleRouter: createConsoleRouter({
         config, runtime, logger, ready: () => true, available: () => ({ codex: { available: true } }),
         record: (command, ok) => recorded.push([command, ok]),
       }),
@@ -1224,6 +1278,11 @@ test('console router controls use the instance daemon, reject stale edits, and g
       manifestValue.agents[0].port = port;
       fs.writeFileSync(manifest, JSON.stringify(manifestValue));
       assert.equal((await fetch(`http://127.0.0.1:${port}${CONSOLE_ROUTER_PATH}`)).status, 403);
+      const usageUrl = `http://127.0.0.1:${port}/api/usage`;
+      const usage = await fetch(usageUrl);
+      assert.equal(usage.status, 200);
+      assert.deepEqual(await usage.json(), agentInformation);
+      assert.equal((await fetch(usageUrl, { method: 'POST' })).status, 405);
       const base = '/api/instances/alpha/router';
       assert.equal((await post(base, {}, { 'content-type': 'application/json' })).status, 401);
       const headers = { authorization: `Bearer ${apiKey}` };
@@ -1288,6 +1347,94 @@ test('scheduler edits reserve the restart job and compare the latest manifest se
     assert.equal((await post(route, { ...change, scheduler: 'legacy' })).body.error, 'router_settings_changed');
     assert.equal(read().agents[0].scheduler, 'inbox');
   }, { jobs, apiKey: 'console-test-key' });
+});
+
+test('console profiles are revision checked, validated and saved only with a reserved restart', async () => {
+  const apiKey = 'test-profile-key';
+  const headers = { authorization: 'Bearer ' + apiKey };
+  const route = '/api/instances/alpha/worker-profiles';
+  let busy = true;
+  let restarts = 0;
+  const jobs = {
+    start(action, target, { beforeStart }) {
+      assert.equal(action, 'restart');
+      assert.equal(target, 'alpha');
+      if (busy) return { refused: 'busy' };
+      beforeStart();
+      restarts++;
+      return { job: { id: 'restart', target, action, status: 'running', createdAt: new Date().toISOString() } };
+    },
+  };
+  await withConsole(async ({ get, post, manifest, root }) => {
+    const read = () => JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    const initial = read();
+    const settings = async () => (await get(route, headers)).body;
+    const { revision: expected, runtimes, editable } = await settings();
+    assert.ok(editable);
+    assert.ok(runtimes.some((runtime) => runtime.id === 'claude' && runtime.models.includes('sonnet')));
+    const profile = { id: 'data', description: 'Check metrics', runtime: 'codex', instructions: 'Explain rates.' };
+    const create = { profiles: [profile], expected };
+    assert.equal((await get(route)).status, 401);
+    assert.equal((await post(route, create)).body.error, 'busy');
+    busy = false;
+    for (const profiles of [[profile, profile], [{ ...profile, effort: 'unknown' }], [{ ...profile, tags: [] }]]) {
+      assert.equal((await post(route, { expected, profiles })).body.error, 'invalid_worker_profiles');
+    }
+    const file = path.join(root, 'role.md');
+    fs.writeFileSync(file, 'Text stays local');
+    for (const patch of [{ instructions: undefined, instructionsFile: file }, { skills: ['~/example/SKILL.md'] }]) {
+      assert.equal((await post(route, { expected, profiles: [{ ...profile, ...patch }] })).body.error, 'local_profile_path');
+    }
+    assert.equal((await post(route, { expected, profiles: [{ ...profile, skills: ['missing-skill-7654321'] }] })).body.error,
+      'worker_profile_files');
+    assert.deepEqual(read(), initial);
+    assert.equal((await post(route, create)).body.job.status, 'running');
+    const created = await settings();
+    assert.deepEqual(created.profiles, [profile]);
+    assert.equal((await post(route, { expected, profiles: [] })).body.error, 'router_settings_changed');
+    const edited = { ...profile, runtime: 'claude', model: 'sonnet', effort: 'high' };
+    assert.equal((await post(route, { expected: created.revision, profiles: [edited] })).status, 200);
+    assert.deepEqual(read().agents[0].workerProfiles, [edited]);
+    assert.equal((await post(route, { expected: (await settings()).revision, profiles: [] })).status, 200);
+    assert.deepEqual(read(), initial);
+    assert.equal(restarts, 3);
+
+    // Paths already trusted by the operator survive edits. No resolved text crosses the API.
+    initial.agents[0].workerProfiles = [{ ...profile, instructions: undefined, instructionsFile: file }];
+    fs.writeFileSync(manifest, JSON.stringify(initial));
+    const existing = await settings();
+    assert.ok(!JSON.stringify(existing).includes('Text stays local'));
+    existing.profiles[0].description = 'Compare cohorts';
+    assert.equal((await post(route, { expected: existing.revision, profiles: existing.profiles })).status, 200);
+    assert.equal(read().agents[0].workerProfiles[0].instructionsFile, file);
+    const changed = read();
+    changed.agents[0].scheduler = 'inbox';
+    fs.writeFileSync(manifest, JSON.stringify(changed));
+    assert.equal((await settings()).editable, false);
+    assert.equal((await post(route, { expected: (await settings()).revision, profiles: [] })).status, 409);
+    assert.deepEqual(read(), changed);
+    assert.equal(restarts, 4);
+  }, { apiKey, jobs });
+});
+
+test('read-only console exposes profile summaries and selected task IDs without role text or paths', async () => {
+  await withConsole(async ({ get, post, manifest, dataDir }) => {
+    const config = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+    const summary = { id: 'backend', runtime: 'claude', description: 'API work' };
+    config.agents[0].workerProfiles = [{ ...summary, instructions: 'private', skills: ['~/private/SKILL.md'] }];
+    fs.writeFileSync(manifest, JSON.stringify(config));
+    const base = '/api/instances/alpha';
+    const { body } = await get(base + '/worker-profiles');
+    assert.deepEqual(body.profiles, [summary]);
+    assert.equal(body.editable, false);
+    assert.equal((await post(base + '/worker-profiles', { profiles: [] })).status, 403);
+    assert.equal((await get(base + '/tasks/t2')).body.workerProfile, null);
+    const db = new DatabaseSync(path.join(dataDir, 'superagent.sqlite3'));
+    db.exec("ALTER TABLE tasks ADD COLUMN worker_profile TEXT; UPDATE tasks SET worker_profile = 'backend' WHERE id = 't2'");
+    db.close();
+    assert.equal((await get(base + '/tasks')).body.tasks.find((task) => task.id === 't2').workerProfile, 'backend');
+    assert.equal((await get(base + '/tasks/t2')).body.workerProfile, 'backend');
+  });
 });
 
 test('console surfaces resolved default models, default efforts, and worker inheritance from router', async () => {
@@ -1742,14 +1889,5 @@ test('console exposes latest roundOpenedAt on tasks list and detail for duration
     assert.equal(list.tasks.find((item) => item.id === 't2').roundOpenedAt, null);
     const { body: detail } = await get('/api/instances/alpha/tasks/t1');
     assert.equal(detail.roundOpenedAt, NOW - 15_000);
-  });
-});
-
-test('console conversation rounds expose connector eventId for review correlation', async () => {
-  await withConsole(async ({ get }) => {
-    const { body: conversation } = await get('/api/instances/alpha/conversation');
-    const bySeq = new Map(conversation.rounds.map((item) => [item.seq, item]));
-    assert.equal(bySeq.get(7)?.eventId, 'e7');
-    assert.equal(bySeq.get(9)?.eventId, 'e9');
   });
 });

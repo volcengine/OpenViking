@@ -421,6 +421,7 @@ describe('SessionRuntime: turns', () => {
     assert.equal(env.runtime.modelWorking, false);
     host.toolEnded({ id: 'tool-1', failed: false, output: 'a.txt' });
     assert.equal(env.runtime.modelWorking, true);
+    host.usage({ inputScope: 'lastCall', inputTokens: 1_000, cachedInputTokens: 800 });
     host.usage({ inputTokens: 1_200, contextWindow: 200_000 });
     host.usage({ outputTokens: 34, reasoningTokens: 5 });
     host.interactionDeclined('session/request_permission');
@@ -741,6 +742,27 @@ describe('[contract] SessionRuntime: input during a live turn', () => {
     turn.ended({});
     assert.deepEqual(env.succeeded, [{ inboundSeqs: [1, 2] }]);
     assert.equal(env.store.published.syncedThroughSeq, 2);
+    await env.runtime.stop();
+  });
+
+  it('records report IDs only on the prompt or accepted steer that carried them', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'system report', receiptId: 'task-report:17' },
+      { text: 'other', receiptId: 'another-kind:99' }]);
+    const { turn } = await env.script.next('prompt');
+    const first = rows(env, 'agent.turn_started')[0].metadata;
+    assert.deepEqual(first.inboundSeqs, []);
+    assert.deepEqual(first.taskReportIds, [17]);
+    env.runtime.submit([{ text: '[task report] task=t1 state=done', seq: 1 }]);
+    (await env.script.next('steer')).steer.taken();
+    assert.deepEqual(rows(env, 'agent.steered')[0].metadata.taskReportIds, []);
+    env.runtime.submit([{ text: 'next report', receiptId: 'task-report:18' }]);
+    const { steer } = await env.script.next('steer');
+    assert.equal(rows(env, 'agent.steered').length, 1);
+    steer.taken();
+    assert.deepEqual(rows(env, 'agent.steered')[1].metadata.taskReportIds, [18]);
+    turn.ended({});
     await env.runtime.stop();
   });
 

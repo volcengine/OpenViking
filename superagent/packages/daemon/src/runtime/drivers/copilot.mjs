@@ -298,7 +298,10 @@ export function createCopilotDriver({ config, logger, host, timeouts }) {
       // context so far; the output adds up over the turn.
       turn.output.outputTokens += data.outputTokens;
       turn.output.reasoningTokens += data.reasoningTokens;
-      host.usage({ inputTokens: data.inputTokens, contextWindow: data.maxPromptTokens, ...turn.output });
+      host.usage({
+        inputScope: 'lastCall', inputTokens: data.inputTokens, cachedInputTokens: data.cacheReadTokens,
+        contextWindow: data.maxPromptTokens, ...turn.output,
+      });
     } else if (type === 'tool.execution_complete') {
       const failed = data.success === false;
       host.toolEnded({

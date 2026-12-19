@@ -220,14 +220,48 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_SCHEDULER must be one of: legacy, inbox, workers/);
     setEnv('OV_SUPERAGENT_SCHEDULER', undefined);
   });
+  it('loads profile instructions and local skill references only for the configured daemon', (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-profile-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const instructionsFile = path.join(dir, 'role.md');
+    const skill = path.join(dir, 'SKILL.md');
+    fs.writeFileSync(instructionsFile, 'Check for data skew.');
+    fs.writeFileSync(skill, 'Local skill');
+    const key = 'OV_SUPERAGENT_WORKER_PROFILES_JSON';
+    setEnv(key, undefined);
+    assert.deepEqual(getConfig().workerProfiles, []);
+    setEnv(key, 'bad');
+    assert.throws(() => getConfig(), /WORKER_PROFILES_JSON/);
+    setEnv(key, JSON.stringify([{ id: 'data', description: 'SQL', runtime: 'codex', instructionsFile, skills: [skill] }]));
+    const [profile] = getConfig().workerProfiles;
+    assert.equal(profile.instructions, 'Check for data skew.');
+    assert.deepEqual(profile.skills, [skill]);
+    assert.deepEqual(getConfig().unavailableWorkerProfiles, []);
+    // A file removed after the profile was saved disables that profile; the
+    // daemon still starts, and says why (actions/service.mjs).
+    fs.unlinkSync(skill);
+    const config = getConfig();
+    assert.deepEqual(config.workerProfiles, []);
+    assert.deepEqual(config.unavailableWorkerProfiles, [{ id: 'data', reason: `missing skill ${skill}` }]);
+  });
+
   it('lets a task choose its own worker only on an instance that turns it on', () => {
     setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', undefined);
-    assert.equal(getConfig().taskWorkerChoice, false);
+    assert.equal(getConfig().taskWorkerChoice, true);
     setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', 'true');
     assert.equal(getConfig().taskWorkerChoice, true);
     setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', 'false');
     assert.equal(getConfig().taskWorkerChoice, false);
     setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', undefined);
+  });
+  it('decides onboarding automatically unless the deployment turns it on or off', () => {
+    setEnv('OV_SUPERAGENT_ONBOARDING', undefined);
+    assert.equal(getConfig().onboarding, 'auto');
+    setEnv('OV_SUPERAGENT_ONBOARDING', 'off');
+    assert.equal(getConfig().onboarding, 'off');
+    setEnv('OV_SUPERAGENT_ONBOARDING', 'always');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_ONBOARDING must be one of: auto, on, off/);
+    setEnv('OV_SUPERAGENT_ONBOARDING', undefined);
   });
   it('takes the worker slots from the instance, the built-in counts by default', () => {
     setEnv('OV_SUPERAGENT_WORKER_SLOTS', undefined);

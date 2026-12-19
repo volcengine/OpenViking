@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { addInputUsage } from '../usage.mjs';
 import { dshInvocation } from '../../../../../managed-dsh.cjs';
 import { dshHost } from '../../dsh-host/manager.mjs';
 import { randomUUID } from 'node:crypto';
@@ -8,8 +9,8 @@ import { agentToolEnv } from '../../actions/api.mjs';
 import { agentCliCommands } from '../../agent-clis.mjs';
 import { dshHostHome } from '../../dsh-config.mjs';
 import {
-  assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports,
-  DSH_BRIDGE_DAEMON_METHODS, DSH_DEFAULT_MODEL, DSH_EFFORTS,
+  assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports, isTestedDshVersion,
+  DSH_BRIDGE_DAEMON_METHODS, DSH_DEFAULT_MODEL, DSH_EFFORTS, DSH_TESTED,
   dshProfilePatchHash, dshVersionText, parseDshModel,
   retryDshNotReady, sanitizeDshEnv,
 } from '../../dsh-runtime.mjs';
@@ -72,11 +73,10 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       }
       if (data.usage) {
         const counts = turn.usage;
-        counts.inputTokens += number(data.usage.inputTokens) + number(data.usage.cacheReadTokens);
-        counts.cachedInputTokens += number(data.usage.cacheReadTokens);
+        addInputUsage(counts, data.usage.inputTokens, data.usage.cacheReadTokens);
         counts.outputTokens += number(data.usage.outputTokens);
         counts.reasoningTokens += number(data.usage.reasoningTokens);
-        host.usage(counts);
+        host.usage({ inputScope: 'turn', ...counts });
       }
     } else if (type === 'tool/call') {
       host.modelWorking(false);
@@ -182,7 +182,10 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       const invocation = dshInvocation(config.dshBin || 'dsh', ['--version']);
       const answer = await probe(invocation.command, invocation.args, environment());
       version = dshVersionText(answer.stdout, answer.stderr);
-      if (version) assertSupportedDshVersion(version);
+      if (version) {
+        assertSupportedDshVersion(version);
+        if (!isTestedDshVersion(version)) logger.warn('dsh_version_untested', { version, tested: DSH_TESTED.join(', ') });
+      }
       await dshHost(config).prepare();
     },
     launch({ dir, systemPrompt, authorityToken, model, effort }) {
@@ -274,7 +277,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     prompt(body, handle) {
       const attached = link;
       const turn = { handle, entries: [], seen: new Set(), cancelled: false, reason: null,
-        usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningTokens: 0 } };
+        usage: { outputTokens: 0, reasoningTokens: 0 } };
       attached.turn = turn;
       send(attached, turn, body, handle, true);
       void settle(attached, turn);

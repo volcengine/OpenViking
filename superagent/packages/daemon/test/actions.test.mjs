@@ -27,6 +27,8 @@ import { personDirectory, personId } from '../src/ov-person.mjs';
 import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
 import { ListenFile } from '../src/listen-config.mjs';
+import { Onboarding, runtimeTip, scanStartLines } from '../src/onboarding.mjs';
+import { rolePresetText } from '../src/conversation-policy.mjs';
 import { LarkClient } from '../src/lark.mjs';
 import { ChatRoster } from '../src/roster.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
@@ -2288,7 +2290,7 @@ describe('staged replies', () => {
     assert.deepEqual(delivered, [row.conversationKey]);
   });
 
-  it('an interim message is text, lands where its decision is, inside its thread, and is never a mail draft', async (t) => {
+  it('an interim message validates the body type, lands where its decision is, inside its thread, and is never a mail draft', async (t) => {
     const { store, call, connectors, inbound, workspace } = setup(t, { ids: ['lark', 'email'] });
     inbound({ messageId: 'om_here123456789', chatId: 'oc_here123456789' });
     inbound({ messageId: 'om_there12345678', chatId: 'oc_there12345678' });
@@ -2298,11 +2300,11 @@ describe('staged replies', () => {
     const main = { decision_id: 'message:om_here123456789', interim: true };
     const thread = { decision_id: 'message:om_threadA123456', interim: true };
     fs.writeFileSync(path.join(workspace, 'report.txt'), 'x');
-    const textOnly = /text only: use markdown/;
+    const unsupportedBody = /Only text and stickers can be interim: send this file, card or choices again without interim/;
     const elsewhere = /goes only where decision_id is/;
     const refusals = [
-      ['send_message', { chat_id: 'oc_here123456789', file_path: 'report.txt', ...main }, textOnly],
-      ['send_message', { chat_id: 'oc_here123456789', choices: { prompt: 'A or B?', options: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }] }, ...main }, textOnly],
+      ['send_message', { chat_id: 'oc_here123456789', file_path: 'report.txt', ...main }, unsupportedBody],
+      ['send_message', { chat_id: 'oc_here123456789', choices: { prompt: 'A or B?', options: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }] }, ...main }, unsupportedBody],
       ['send_message', { chat_id: 'oc_there12345678', markdown: 'another chat', ...main }, elsewhere],
       ['reply_message', { message_id: 'om_there12345678', markdown: 'another chat', ...main }, elsewhere],
       // Where a reply to a message nobody has seen lands is unknown.
@@ -2323,6 +2325,30 @@ describe('staged replies', () => {
     await call('reply_message', { message_id: 'om_threadA123456', markdown: 'in its thread', reply_in_thread: true, ...thread });
     assert.equal(connectors.calls.length, 3);
   });
+
+  for (const [tool, action, destination, threadId] of [
+    ['send_message', 'message.send', { chat_id: 'oc_sticker123456' }, null],
+    ['reply_message', 'message.reply', { message_id: 'om_sticker123456', reply_in_thread: true }, 'omt_sticker123456'],
+  ]) {
+    it(`${tool} delivers interim stickers and settles only on the final sticker`, async (t) => {
+      const { store, call, connectors, inbound } = setup(t);
+      const row = inbound({ chatId: 'oc_sticker123456', messageId: 'om_sticker123456', threadId });
+      const input = { ...destination, decision_id: row.eventId };
+
+      await call(tool, { ...input, sticker: 'v3_firstSticker123', interim: true });
+      await call(tool, { ...input, sticker: 'v3_secondSticker123', interim: true });
+      assert.equal(store.decisionOutcome(row.seq), null);
+      assert.deepEqual(interimRows(store), ['[sticker]', '[sticker]']);
+
+      await call(tool, { ...input, sticker: 'v3_finalSticker123' });
+      assert.equal(store.decisionOutcome(row.seq), 'delivered');
+      assert.deepEqual(connectors.calls.map(({ action: operation, input: sent }) => [operation, sent.content]), [
+        [action, { type: 'sticker', key: 'v3_firstSticker123' }],
+        [action, { type: 'sticker', key: 'v3_secondSticker123' }],
+        [action, { type: 'sticker', key: 'v3_finalSticker123' }],
+      ]);
+    });
+  }
 
   it('a turn that ends takes every OnIt down, and forgets each before it returns', async (t) => {
     const { service, call, connectors, inbound } = setup(t, { run: reactions() });
@@ -2548,6 +2574,131 @@ describe('workers scheduler', () => {
     assert.match((await call('task_list', { task_id: 't1' }, token)).text, /^t1 \[[a-z]+\] "mine"[\s\S]*\ndirectory: /);
     assert.match((await call('task_list', { task_id: 't2' }, token)).text, /^No such task asked for by your requester here\./);
     assert.match((await call('task_list', {})).text, /t2 /, 'the router still sees every task');
+  });
+
+  it('gives an example of naming a task\'s worker from what runs here: the workers\' runtime and the first model it lists', async (t) => {
+    const { service, store, workspace } = setup(t, { scheduler: 'workers', taskWorkerChoice: true });
+    const codex = async (id) => (id === 'codex' ? [{ id: 'gpt-6.3-astra', efforts: [] }, { id: 'gpt-6.2-astra', efforts: [] }] : null);
+    attachTasks(service, store, workspace, 'codex', { models: codex });
+    assert.equal(await service.workerChoiceExample(), 'codex+gpt-6.3-astra');
+    // Claude Code lists no models here: the catalogue's own names.
+    attachTasks(service, store, workspace, 'claude');
+    assert.equal(await service.workerChoiceExample(), 'claude+sonnet');
+    // A list that cannot be read, and no catalogue names: the runtime alone.
+    attachTasks(service, store, workspace, 'codex', { models: async () => { throw new Error('unreadable'); } });
+    assert.equal(await service.workerChoiceExample(), 'codex');
+    // A runtime that cannot start here gives way to one that can.
+    attachTasks(service, store, workspace, 'qoder', { supports: (id) => ['pi', 'qoder'].includes(id), available: (id) => id !== 'qoder' });
+    assert.equal(await service.workerChoiceExample(), 'pi');
+    // Nothing runs here: no example.
+    attachTasks(service, store, workspace, 'pi', { supports: () => false });
+    assert.equal(await service.workerChoiceExample(), '');
+  });
+
+  it('onboarding_scan\'s third line offers a task\'s own choice where the instance lets a task choose, with an example of what runs here', async (t) => {
+    const { service, store, workspace, call, connectors } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', taskWorkerChoice: true });
+    attachTasks(service, store, workspace, 'codex', { models: async (id) => (id === 'codex' ? [{ id: 'gpt-6.3-astra', efforts: [] }] : null) });
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', created_at: Date.now() });
+    store.ingest(chatEvent({ messageId: 'om_ownerYes654321', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: '好' }));
+    await call('onboarding_scan', { decision_id: 'message:om_ownerYes654321' });
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content.text),
+      [...scanStartLines('好').slice(0, 2), runtimeTip({ taskChoice: true, example: 'codex+gpt-6.3-astra' })]);
+  });
+
+  it('onboarding_scan starts the reading once, as a task on the owner\'s line, and the daemon tells the owner', async (t) => {
+    const { service, store, workspace, call, connectors } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json' });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', created_at: Date.now() });
+    assert.ok(service.tools().some((tool) => tool.name === 'onboarding_scan'));
+    const yes = store.ingest(chatEvent({ messageId: 'om_ownerYes123456', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: '好，看吧' })).inbound;
+    store.ingest(chatEvent({ messageId: 'om_lisiYes1234567', chatId: 'oc_lidm123456789', senderId: 'ou_lisi' }));
+    await assert.rejects(call('onboarding_scan', { decision_id: 'message:om_lisiYes1234567' }), { code: 'not_owner' });
+    const started = await call('onboarding_scan', { decision_id: 'message:om_ownerYes123456', note: '别看家里群' });
+    assert.match(started.text, /^Started t1\. The daemon told the owner, in three lines/);
+    assert.equal(tasks.get('t1').title, 'Onboarding scan');
+    assert.match(turns[0].prompt, /Follow the onboarding scan guide at .*onboarding-scan\.md\. What the owner said about it: 别看家里群/);
+    assert.equal(service.onboarding.state().scan_task, 't1');
+    assert.equal(store.decisionOutcome(yes.seq), 'silent');
+    assert.deepEqual(connectors.calls.map(({ input }) => [input.user_id, input.content.text]),
+      [[OWNER.id, '好，我开始看了，大概要几分钟，看完来找你 👌'], [OWNER.id, scanStartLines('好')[1]], [OWNER.id, runtimeTip()]]);
+    // Once only, and not again after half an hour.
+    assert.match((await call('onboarding_scan', { decision_id: 'message:om_ownerYes123456' })).text, /^The reading already started as t1/);
+    assert.equal(await service.startOnboardingScanAfterWait(yes.seq), null);
+    assert.equal(connectors.calls.length, 3);
+  });
+
+  it('starts the reading on the owner\'s last line when half an hour went by without an answer, unless a task holds it', async (t) => {
+    const { service, store, workspace, connectors } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json' });
+    const { tasks } = attachTasks(service, store, workspace);
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', created_at: Date.now() });
+    const held = store.ingest(chatEvent({ messageId: 'om_ownerAsk123456', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: 'look into X' })).inbound;
+    tasks.create({ rows: [store.acceptedRow(held.seq)], title: 'X', runtime: 'pi' });
+    assert.equal(await service.startOnboardingScanAfterWait(held.seq), null, 'that line is a live task\'s');
+    const quiet = store.ingest(chatEvent({ messageId: 'om_ownerHi1234567', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: 'hi there' })).inbound;
+    const task = await service.startOnboardingScanAfterWait(quiet.seq);
+    assert.equal(task.title, 'Onboarding scan');
+    assert.equal(service.onboarding.state().scan_task, task.id);
+    assert.match(connectors.calls[0].input.content.text, /^OK, I'm reading now/);
+  });
+
+  it('a Q&A assistant\'s reading needs the subject: it goes into the soul, the task note and the owner\'s lines', async (t) => {
+    const { service, store, workspace, call, connectors, directory } = setup(t, {
+      scheduler: 'workers', openVikingConfigPath: '/ov.json', privacyConsent: ['ownerDocs'],
+    });
+    const { turns } = attachTasks(service, store, workspace);
+    const soul = path.join(directory, 'SOUL.md');
+    fs.writeFileSync(soul, rolePresetText('qa'));
+    service.config.soulUri = soul;
+    const changes = [];
+    service.onSoulChanged = () => changes.push('soul');
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', variant: 'qa', created_at: Date.now() });
+    store.ingest(chatEvent({ messageId: 'om_ownerQa1234567', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: '负责 OpenViking 的答疑' }));
+    await assert.rejects(call('onboarding_scan', { decision_id: 'message:om_ownerQa1234567' }), { code: 'invalid_input', message: /pass `subject`/ });
+    assert.equal(turns.length, 0);
+    const started = await call('onboarding_scan', { decision_id: 'message:om_ownerQa1234567', subject: ' OpenViking\n', note: '文档在官网' });
+    assert.match(started.text, /^Started t1\. .* The subject is in your soul now: it applies from your next turn\.$/);
+    assert.equal(started.data.soul, 'written');
+    assert.deepEqual(changes, ['soul'], 'a new session takes it');
+    assert.ok(fs.readFileSync(soul, 'utf8').includes('You answer questions about: OpenViking\n'));
+    assert.equal(service.onboarding.state().subject, 'OpenViking');
+    assert.match(turns[0].prompt, /Follow the onboarding scan guide at .*onboarding-qa-scan\.md\. The subject: OpenViking\. Chats: not allowed; documents only\. What the owner said about it: 文档在官网/);
+    assert.deepEqual(connectors.calls.map(({ input }) => input.content.text),
+      scanStartLines('负责 OpenViking 的答疑', { variant: 'qa', subject: 'OpenViking', messages: false }));
+    // A subject the owner corrects at the end is rewritten.
+    store.ingest(chatEvent({ messageId: 'om_ownerQaFix1234', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: '其实是火山版' }));
+    const fixed = await call('onboarding_finish', { decision_id: 'message:om_ownerQaFix1234', subject: 'OpenViking 火山版' });
+    assert.deepEqual([fixed.data.finished, fixed.data.soul], [true, 'written']);
+    assert.ok(fs.readFileSync(soul, 'utf8').includes('You answer questions about: OpenViking 火山版\n'));
+    assert.deepEqual(changes, ['soul', 'soul']);
+  });
+
+  it('starts a Q&A assistant\'s reading even when its soul cannot be written, and says so', async (t) => {
+    const down = { read: async () => { throw Object.assign(new Error('OpenViking is down'), { httpStatus: 503 }); } };
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', ovClient: down });
+    attachTasks(service, store, workspace);
+    const changes = [];
+    service.onSoulChanged = () => changes.push('soul');
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', variant: 'qa', created_at: Date.now() });
+    store.ingest(chatEvent({ messageId: 'om_ownerQa7654321', chatId: 'oc_dm1234567890', senderId: OWNER.id, content: 'OpenViking' }));
+    const started = await call('onboarding_scan', { decision_id: 'message:om_ownerQa7654321', subject: 'OpenViking' });
+    assert.equal(started.data.task_id, 't1');
+    assert.equal(started.data.soul, 'failed');
+    assert.match(started.text, /The subject could not be written into your soul \(the soul could not be read\); onboarding_finish with `subject` tries again\./);
+    assert.deepEqual(changes, []);
+  });
+
+  it('offers no reading where onboarding shows the owner around instead', (t) => {
+    const { service, store } = setup(t, { scheduler: 'workers', openVikingConfigPath: '/ov.json', privacyConsent: ['ownerDocs'] });
+    service.onboarding = new Onboarding({ store, config: service.config });
+    store.setMetaJson('onboarding', { status: 'open', variant: 'colleague-tour', created_at: Date.now() });
+    const names = service.tools().map((tool) => tool.name);
+    assert.ok(names.includes('onboarding_finish'));
+    assert.ok(!names.includes('onboarding_scan'));
   });
 
   it('task_create hands the named inputs to a worker and counts as the decision on them', async (t) => {
@@ -2840,9 +2991,14 @@ describe('workers scheduler', () => {
     assert.deepEqual(['runtime', 'model', 'effort'].filter((key) => key in definition.inputSchema.properties), []);
     assert.match(definition.description, /does not let a task choose its worker's runtime, model or effort: when the person asks for one, create the task without it and tell them/);
     store.ingest(chatEvent({ messageId: 'om_choiceOff12345', chatType: 'p2p', senderId: OWNER.id, content: '用 claude 的 opus 跑' }));
+    await assert.rejects(call('task_create', { trigger_ids: ['message:om_choiceOff12345'], title: '重构', worker_profile: 'dev' }),
+      { code: 'invalid_input', message: 'unknown field: worker_profile' });
+    // Without profiles, a call's errors read as before profiles existed.
+    await assert.rejects(call('task_create', ['not', 'an', 'object']), { code: 'invalid_input', message: 'input must be a object' });
     for (const [input, fields] of [
       [{ runtime: 'claude' }, 'runtime'],
       [{ model: 'opus', effort: 'max' }, 'model, effort'],
+      [{ worker_profile: 'dev', runtime: 'claude' }, 'runtime'],
     ]) {
       await assert.rejects(call('task_create', { trigger_ids: ['message:om_choiceOff12345'], title: '重构', ...input }),
         (error) => error.code === 'worker_choice_off'
@@ -2901,6 +3057,236 @@ describe('workers scheduler', () => {
     store.ingest(chatEvent({ messageId: 'om_runtimeOrigin2', chatType: 'p2p', senderId: OWNER.id, content: '用 codex 的 GPT-6-Astra' }));
     await call('task_create', { trigger_ids: ['message:om_runtimeOrigin2'], title: '另一件', runtime: 'codex', model: 'GPT-6-Astra', effort: 'ultra' });
     assert.deepEqual(['runtime', 'model', 'effort'].map((key) => tasks.get('t2')[key]), ['codex', 'gpt-6-astra', 'ultra']);
+  });
+
+  it('routes concurrent owner tasks to distinct approved profiles with free-form choices disabled', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const { tasks, turns } = attachTasks(service, store, workspace, 'pi', { available: (id) => id !== 'traex' });
+    const tool = () => service.tools().find((item) => item.name === 'task_create');
+    assert.equal(tool().inputSchema.properties.worker_profile, undefined);
+    service.config.workerProfiles = [
+      { id: 'dev', description: 'Implement features', runtime: 'claude', model: 'opus', effort: 'high', instructions: 'Private role' },
+      { id: 'data', description: 'Analyze experiments', runtime: 'codex', effort: 'medium', skills: ['/private/skill/SKILL.md'] },
+      { id: 'offline', description: 'Offline role', runtime: 'traex' },
+    ];
+    assert.deepEqual(tool().inputSchema.properties.worker_profile.enum, ['dev', 'data']);
+    assert.equal(tool().inputSchema.properties.runtime, undefined);
+    assert.match(tool().description, /independently select.*Implement features.*Analyze experiments/);
+    // A runtime the person names still cannot be chosen, and does not choose
+    // the profile: the router says so unless the profile runs it anyway.
+    assert.match(tool().description, /does not let a task choose its worker's runtime, model or effort: when the person asks for one, create the task without it and tell them/);
+    assert.match(tool().description, /names does not choose the profile: select by the work alone, and unless the selected profile runs each one named as listed below, tell them their choice is not applied here/);
+    assert.doesNotMatch(tool().description, /overrides are disabled|takes precedence/);
+    assert.doesNotMatch(JSON.stringify(tool()), /Private role|private\/skill|Offline role/);
+    const create = (id, options) => call('task_create', { trigger_ids: ['message:' + id], title: 'Work', ...options });
+    for (const messageId of ['om_profileOwner01', 'om_profileOwner02']) {
+      store.ingest(chatEvent({ messageId, chatType: 'group', senderId: OWNER.id }));
+    }
+    store.ingest(chatEvent({ messageId: 'om_profileOther01', chatType: 'group' }));
+    // A profile nobody configured is refused; one configured that cannot run
+    // here goes to the default worker (below, with the owner told).
+    await assert.rejects(create('om_profileOwner01', { worker_profile: 'unknown' }), (error) => error.code === 'invalid_input'
+      && /is not offered here\. Create the task without worker_profile for the default worker\./.test(error.message));
+    await assert.rejects(create('om_profileOther01', { worker_profile: 'dev' }), { code: 'not_owner' });
+    // A setting with a profile is refused as any setting is here: create the
+    // task without it, not "pass explicit settings" this instance refuses.
+    for (const [input, fields] of [[{ runtime: 'pi' }, 'runtime'], [{ model: 'opus', effort: 'high' }, 'model, effort']]) {
+      await assert.rejects(create('om_profileOwner01', { worker_profile: 'dev', ...input }), (error) => error.code === 'worker_choice_off'
+        && error.message.includes(`does not let a task choose its worker's ${fields}. Create the task without`)
+        && !/never both/.test(error.message));
+    }
+    await assert.rejects(create('om_profileOwner01', { worker_profile: 'dev',
+      trigger_ids: ['message:om_profileOwner01', 'message:om_profileOther01'] }), { code: 'not_owner' });
+    assert.equal(tasks.get('t1'), null);
+    const dev = await create('om_profileOwner01', { worker_profile: 'dev' });
+    assert.equal(dev.data.worker_profile, 'dev');
+    await create('om_profileOwner02', { worker_profile: 'data' });
+    await create('om_profileOther01', {});
+    assert.deepEqual(turns.map(({ task }) => [task.worker_profile, task.runtime, task.model, task.effort]), [
+      ['dev', 'claude', 'opus', 'high'], ['data', 'codex', null, 'medium'], [null, 'pi', null, null],
+    ]);
+    assert.match(tasks.card(tasks.get('t1')), /profile dev/);
+    assert.equal(tasks.get('t2').asked_runtime, 'codex');
+    await assert.rejects(create('om_profileOwner01', { worker_profile: 'data' }), { code: 'task_exists' });
+  });
+
+  it('keeps the catalog ID of a profile model through the first worker turn', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', taskWorkerChoice: true });
+    service.config.workerProfiles = [
+      { id: 'data', description: 'Analyze', runtime: 'pi', model: 'gpt-6-luna' },
+      { id: 'dev', description: 'Code', runtime: 'codex', model: 'GPT-6-Astra' },
+    ];
+    const { tasks, turns } = attachTasks(service, store, workspace, 'pi', {
+      models: async (runtime) => [{ id: runtime === 'pi' ? 'openai/gpt-6-luna' : 'gpt-6-astra' }],
+    });
+    tasks.config.workerProfiles = service.config.workerProfiles;
+    const changes = [];
+    tasks.recordActivity = (kind) => { if (kind === 'task.profile_changed') changes.push(kind); };
+    for (const { id } of service.config.workerProfiles) {
+      const messageId = 'om_profileCatalog_' + id;
+      store.ingest(chatEvent({ messageId, chatType: 'p2p', senderId: OWNER.id }));
+      await call('task_create', { trigger_ids: ['message:' + messageId], title: 'Work', worker_profile: id });
+    }
+    assert.deepEqual(turns.map(({ task }) => [task.asked_model, task.model]), [
+      ['openai/gpt-6-luna', 'openai/gpt-6-luna'], ['gpt-6-astra', 'gpt-6-astra'],
+    ]);
+    assert.deepEqual(changes, []);
+  });
+
+  it('routes group replies to a profile task like any other task, a new round included', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    service.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude' }];
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const input = (messageId, senderId = 'ou_member1234567', chatId = 'oc_group12345678') => {
+      store.ingest(chatEvent({ messageId, chatType: 'group', senderId, chatId }));
+      return 'message:' + messageId;
+    };
+    const route = (...trigger_ids) => call('task_route', { task_id: 't1', role: 'owner', trigger_ids });
+    await call('task_create', { trigger_ids: [input('om_profileStart01', OWNER.id)], title: 'Code', worker_profile: 'dev' });
+    await assert.rejects(route(input('om_profileOther02', 'ou_member1234567', 'oc_other12345678')), { code: 'other_chat' });
+    tasks.report('t1', { state: 'needs_user', question: 'Which version?' });
+    turns[0].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(tasks.get('t1').status, 'waiting');
+    await route(input('om_profileAnswer01'));
+    assert.equal(turns[1].task.worker_profile, 'dev');
+    assert.equal(tasks.get('t1').status, 'running');
+    await route(input('om_profileEdit01'));
+    tasks.report('t1', { state: 'done', draft: 'Done' });
+    turns[1].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(turns.length, 3, 'the worker catches up with the correction before delivery');
+    tasks.report('t1', { state: 'done', draft: 'Corrected' });
+    turns[2].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(tasks.get('t1').status, 'done');
+    // Only choosing the profile is the owner's: more work on what the task
+    // delivered reopens it whoever in its chat asks, on the same profile.
+    await route(input('om_profileRetry01'));
+    assert.equal(tasks.get('t1').round, 2);
+    assert.equal(turns.at(-1).task.worker_profile, 'dev');
+    assert.doesNotMatch(service.tools().find((item) => item.name === 'task_route').description, /profile/i);
+  });
+
+  // The notices the daemon sent the owner (tellOwner), once the deliveries
+  // under way have gone out.
+  async function ownerNotices(connectors) {
+    for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    return connectors.calls.filter(({ action, input }) => action === 'message.send' && input.user_id === OWNER.id)
+      .map(({ input }) => input.content.text);
+  }
+
+  it('sends a task to the default worker when a configured profile cannot run here, and tells the owner once', async (t) => {
+    const { service, store, workspace, call, connectors } = setup(t, { scheduler: 'workers' });
+    service.config.workerProfiles = [{ id: 'offline', description: 'Offline role', runtime: 'traex' }];
+    const { turns } = attachTasks(service, store, workspace, 'pi', { available: (id) => id !== 'traex' });
+    const tool = service.tools().find((item) => item.name === 'task_create');
+    assert.equal(tool.inputSchema.properties.worker_profile, undefined);
+    assert.doesNotMatch(JSON.stringify(tool), /offline|Offline role/);
+    // A router whose tool list was drawn while the profile could still run.
+    for (const messageId of ['om_profileOffline01', 'om_profileOffline02']) {
+      store.ingest(chatEvent({ messageId, chatType: 'p2p', senderId: OWNER.id }));
+      const created = await call('task_create', { trigger_ids: ['message:' + messageId], title: 'Work', worker_profile: 'offline' });
+      assert.match(created.text, /Worker profile offline cannot run here now \(its runtime traex cannot start here\), so the default worker takes this task\. The owner is told why; mention it only if they asked for that role\./);
+      assert.equal(created.data.worker_profile, undefined);
+    }
+    assert.deepEqual(turns.map(({ task }) => [task.id, task.worker_profile, task.runtime]), [['t1', null, 'pi'], ['t2', null, 'pi']]);
+    const notices = await ownerNotices(connectors);
+    assert.deepEqual(notices, [
+      'Worker Profile「offline」暂时用不了：本机的 traex 现在启动不了。这期间本该用它的任务改用默认 worker。traex 能启动后会自动恢复。',
+    ], 'once per outage, not once per task');
+    // A profile nobody configured is still refused.
+    store.ingest(chatEvent({ messageId: 'om_profileOffline03', chatType: 'p2p', senderId: OWNER.id }));
+    await assert.rejects(call('task_create', { trigger_ids: ['message:om_profileOffline03'], title: 'Work', worker_profile: 'ghost' }), {
+      code: 'invalid_input',
+      message: 'worker_profile "ghost" is not offered here. Create the task without worker_profile for the default worker. No action was taken.',
+    });
+  });
+
+  it('sends a task to the default worker when the live list lacks a profile model or effort, and stops offering it', async (t) => {
+    const { service, store, workspace, call, connectors } = setup(t, { scheduler: 'workers' });
+    service.config.workerProfiles = [
+      { id: 'absent', description: 'Investigate', runtime: 'codex', model: 'gone' },
+      { id: 'heavy', description: 'Plan', runtime: 'codex', model: 'here', effort: 'high' },
+    ];
+    const { tasks } = attachTasks(service, store, workspace, 'pi', { models: async () => [{ id: 'here', efforts: ['low'] }] });
+    const offered = () => service.tools().find((item) => item.name === 'task_create').inputSchema.properties.worker_profile?.enum ?? [];
+    assert.deepEqual(offered(), ['absent', 'heavy'], 'the list is read when a task asks for one, or at the next check');
+    for (const [id, why] of [['absent', 'codex here does not list its model gone'], ['heavy', 'here on codex has no effort high']]) {
+      const messageId = `om_liveCatalog_${id}`;
+      store.ingest(chatEvent({ messageId, chatType: 'p2p', senderId: OWNER.id }));
+      const created = await call('task_create', { trigger_ids: ['message:' + messageId], title: 'Plan', worker_profile: id });
+      assert.ok(created.text.includes(`Worker profile ${id} cannot run here now (${why}), so the default worker takes this task.`), created.text);
+      const task = tasks.get(created.data.task_id);
+      assert.deepEqual([task.worker_profile, task.runtime, task.asked_model, task.asked_effort], [null, 'pi', null, null]);
+    }
+    assert.deepEqual(offered(), [], 'not offered while the outage lasts');
+    const notices = await ownerNotices(connectors);
+    assert.equal(notices.length, 2);
+    assert.ok(notices.some((text) => text.includes('「absent」暂时用不了：本机 codex 的模型列表里没有「gone」。')), notices.join('\n'));
+    assert.ok(notices.some((text) => text.includes('「heavy」暂时用不了：codex 的「here」不支持档位「high」。')), notices.join('\n'));
+    assert.ok(notices.some((text) => text.endsWith('这期间本该用它的任务改用默认 worker。在实例设置里把它的模型改成列表里有的即可恢复；codex 列出这个模型后也会自动恢复。')), notices.join('\n'));
+  });
+
+  it('checks the profiles at startup and while it runs: one notice per outage, back on offer once it can run', async (t) => {
+    const { service, store, workspace, connectors, logs } = setup(t, { scheduler: 'workers' });
+    let traex = false;
+    let efforts = ['low', 'high'];
+    service.config.workerProfiles = [
+      { id: 'dev', description: 'Code', runtime: 'claude' },
+      { id: 'fast', description: 'Quick fixes', runtime: 'traex' },
+      { id: 'deep', description: 'Plan', runtime: 'codex', model: 'gpt-6-astra', effort: 'high' },
+    ];
+    // A skill removed after its profile was saved: config.mjs left it out.
+    service.config.unavailableWorkerProfiles = [{ id: 'sql', reason: 'missing skill sql-review' }];
+    attachTasks(service, store, workspace, 'pi', {
+      available: (id) => id !== 'traex' || traex,
+      models: async (runtime) => (runtime === 'codex' ? [{ id: 'gpt-6-astra', efforts }] : null),
+    });
+    const offered = () => service.tools().find((item) => item.name === 'task_create').inputSchema.properties.worker_profile?.enum ?? [];
+    const told = async (id) => (await ownerNotices(connectors)).filter((text) => text.includes(`「${id}」`));
+    await service.checkWorkerProfiles();
+    assert.deepEqual(offered(), ['dev', 'deep']);
+    assert.deepEqual(await told('sql'), [
+      'Worker Profile「sql」暂时用不了：读不到它引用的文件（missing skill sql-review）。这期间本该用它的任务改用默认 worker。补上文件后重启实例即可恢复。',
+    ]);
+    assert.equal((await told('fast')).length, 1);
+    efforts = ['low'];
+    await service.checkWorkerProfiles();
+    await service.checkWorkerProfiles();
+    assert.deepEqual(offered(), ['dev']);
+    assert.equal((await ownerNotices(connectors)).length, 3, 'a check that finds the same outage tells nobody again');
+    assert.match((await told('deep'))[0], /codex 的「gpt-6-astra」不支持档位「high」/);
+    traex = true;
+    efforts = ['low', 'high'];
+    await service.checkWorkerProfiles();
+    assert.deepEqual(offered(), ['dev', 'fast', 'deep']);
+    traex = false;
+    await service.checkWorkerProfiles();
+    assert.equal((await told('fast')).length, 2, 'a new outage is told again');
+    assert.equal(logs.filter((entry) => entry.message === 'worker_profile_unavailable').length, 4);
+  });
+
+  it('keeps a profile through quota fallback and rejects mixed choices even with taskWorkerChoice on', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', taskWorkerChoice: true });
+    service.config.workerProfiles = [{ id: 'dev', description: 'Code', runtime: 'claude', model: 'opus' }];
+    const settings = new WorkerSettings({ store, router: () => ({ runtime: 'pi', model: 'openai/gpt-6-luna' }) });
+    settings.markUnavailable('claude', 'Claude AI usage limit reached');
+    const { tasks } = attachTasks(service, store, workspace, 'pi', { runtimes: settings });
+    const description = service.tools().find((item) => item.name === 'task_create').description;
+    // A named setting keeps a matching profile that runs it, and wins over
+    // one that does not.
+    assert.match(description, /When the owner names a runtime, model or effort, select a matching profile only if each one named is that profile's own as listed below; otherwise omit worker_profile and pass what the owner named\. When none is named, prefer a matching profile.*only when no profile matches/);
+    assert.doesNotMatch(description, /does not choose the profile/);
+    store.ingest(chatEvent({ messageId: 'om_profileQuota01', chatType: 'p2p', senderId: OWNER.id }));
+    const input = { trigger_ids: ['message:om_profileQuota01'], title: 'Code', worker_profile: 'dev' };
+    for (const override of [{ runtime: 'pi' }, { effort: 'low' }, { model: 'opus' }]) {
+      await assert.rejects(call('task_create', { ...input, ...override }), /never both/);
+    }
+    const created = await call('task_create', input);
+    assert.match(created.text, /profile dev.*starts on pi/);
+    const task = tasks.get(created.data.task_id);
+    assert.deepEqual([task.worker_profile, task.asked_runtime, task.runtime, task.model], ['dev', 'claude', 'pi', 'openai/gpt-6-luna']);
   });
 
   it('task_create says where a task asked onto a runtime that cannot serve starts instead, for the person', async (t) => {
@@ -2992,5 +3378,47 @@ describe('listen_set', () => {
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directory, 'listen.json'), 'utf8')),
       { chats: { oc_team123456789: { level: 'smart', focus: '发版' } } });
     assert.equal(listenFile.level('oc_team123456789'), 'smart');
+  });
+});
+
+describe('reads as the owner and onboarding', () => {
+  const CHATS = [
+    { chat_id: 'oc_team12345678', name: 'Team', chat_status: 'normal', chat_type: 'group' },
+    { chat_id: 'oc_lisi12345678', name: 'Li Si', chat_status: 'normal', chat_type: 'p2p' },
+  ];
+  const run = (connector, action) => (action === 'chat.list' ? { chats: CHATS, has_more: false } : {});
+  const owner = (state) => {
+    state.store.ingest(chatEvent({ messageId: 'om_ownerdm123456', chatId: 'oc_dm1234567890', senderId: OWNER.id }));
+    state.store.ingest(chatEvent({ messageId: 'om_lisidm1234567', chatId: 'oc_lidm123456789', senderId: 'ou_lisi' }));
+    return { decision_id: 'message:om_ownerdm123456' };
+  };
+
+  it('lists the owner\'s own chats as them, never taking their private chats as targets', async (t) => {
+    const { call, service, connectors } = setup(t, { run });
+    const listed = await call('list_chats', { as: 'user' });
+    assert.equal(connectors.calls[0].input.as, 'user');
+    assert.match(listed.text, /^The user's chats, most recently active first \(2\):\n.*\n- Li Si \| chat_id=oc_lisi12345678 \| normal \| private chat$/);
+    assert.equal(service.queryOwner('chat', 'oc_lisi12345678'), null, 'a private chat of the owner is never a target');
+    assert.equal(service.queryOwner('chat', 'oc_team12345678'), 'lark');
+    // Where the owner did not allow reads as them, there is no such list.
+    await assert.rejects(setup(t, { run, larkMessageAccess: 'bot' }).call('list_chats', { as: 'user' }), { code: 'invalid_input', message: /as must be one of bot/ });
+  });
+
+  it('offers onboarding_finish while onboarding is open, to the owner only', async (t) => {
+    const state = setup(t, { run, scheduler: 'workers', openVikingConfigPath: '/ov.json' });
+    const { call, service, store } = state;
+    assert.ok(!service.tools().some((tool) => tool.name === 'onboarding_finish'), 'no onboarding here');
+    // As a new instance's first start leaves it (this store has a runtime already).
+    store.setMetaJson('onboarding', { status: 'open', created_at: Date.now() });
+    service.onboarding = new Onboarding({ store, config: service.config });
+    assert.equal(service.onboarding.init().status, 'open');
+    assert.ok(service.tools().some((tool) => tool.name === 'onboarding_finish'));
+    const asOwner = owner(state);
+    await assert.rejects(call('onboarding_finish', { decision_id: 'message:om_lisidm1234567' }), { code: 'not_owner' });
+    assert.equal((await call('onboarding_finish', asOwner)).data.finished, true);
+    assert.equal(service.onboarding.state().reason, 'finished');
+    assert.ok(!service.tools().some((tool) => tool.name === 'onboarding_finish'));
+    // A session that still lists it is told it is done.
+    assert.equal((await call('onboarding_finish', asOwner)).text, 'Onboarding is already finished: nothing to do.');
   });
 });

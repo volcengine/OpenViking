@@ -673,6 +673,24 @@ export class AgentRuntime {
           this._goOn(cut);
         }
       }
+      if (request.kind === 'reload-soul') {
+        // The soul changed under a running instance (onboarding wrote the Q&A
+        // subject into it). Only an idle runtime takes it, checked before
+        // anything is awaited: a live turn would lose its authority while the
+        // session is replaced, so the caller waits (whenIdle) and asks again
+        // on `busy`. From here admission stays closed. A soul that reads the
+        // same changes nothing; another one takes a new session that goes on
+        // with the conversation, like the loop breaker's reset.
+        if (!this._idle()) return { ok: false, kind: request.kind, reason: 'busy', runtime: this.runtime };
+        const config = { ...this.config };
+        await this.refreshPolicy?.(config, { keepLastOnError: true });
+        if (this.stopping) throw new Error('agent runtime stopped during session transition');
+        if (config.soulText === this.config.soulText && config.soulUri === this.config.soulUri) {
+          return { ok: true, kind: request.kind, runtime: this.runtime, unchanged: true };
+        }
+        const threadId = await this._replaceSession({ config, catchUp: true });
+        return { ok: true, kind: request.kind, runtime: this.runtime, threadId };
+      }
       if (request.kind === 'select-model') {
         const result = await this._selectModel(request.selector);
         return { ok: true, kind: request.kind, ...result };

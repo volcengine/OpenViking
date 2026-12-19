@@ -9,6 +9,7 @@ import { chatTag, chatTypeTag, metadataTag, oneLine } from './runtime-input.mjs'
 import { safeError } from './logger.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
 import { classifyWorkerFailure, refusedSetting } from './worker-settings.mjs';
+import { listedModel } from './worker-profiles.mjs';
 import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
 
 // Workers (agents[].scheduler = workers). The main session is the router: it
@@ -284,6 +285,7 @@ const COLUMNS = [
   ['tasks', 'asked_effort', 'TEXT'],
   // The runtime task_create asked for this task. It stays for good: a round
   // that starts a fresh session goes back to it, unless it cannot serve then.
+  ['tasks', 'worker_profile', 'TEXT'],
   ['tasks', 'asked_runtime', 'TEXT'],
   ['tasks', 'asked_model_runtime', 'TEXT'],
   // What a worker's CLI refused of what was asked (JSON [{what, value,
@@ -368,11 +370,14 @@ export class TaskManager {
     // effort new work takes, and where a task goes when its runtime cannot
     // serve. Without them a task keeps the runtime it was created on.
     runtimes = null,
+    // A daemon note for the router on a report, by the round's origin (the
+    // onboarding guide on reports that answer the owner's direct chat).
+    reportNote = () => '',
   }) {
     if (!db) throw new TypeError('db is required');
     if (!executor) throw new TypeError('executor is required');
     if (!inbox || inbox.db !== db) throw new TypeError('inbox must share the task database');
-    Object.assign(this, { db, config, executor, inbox, lineFor, logger, recordActivity, slots, reservedSlots, now, runtimes });
+    Object.assign(this, { db, config, executor, inbox, lineFor, logger, recordActivity, slots, reservedSlots, now, runtimes, reportNote });
     this.db.exec(SCHEMA);
     for (const [table, column, type] of COLUMNS) {
       if (this.db.prepare(`PRAGMA table_info(${table})`).all().some((row) => row.name === column)) continue;
@@ -528,7 +533,7 @@ export class TaskManager {
     const delivery = this.delivery(task);
     const rounds = task.round > 1 ? ` (${task.round} rounds)` : '';
     // What task_create asked its worker to run on, and what a CLI refused of it.
-    const asked = [task.asked_runtime && `runtime ${task.asked_runtime}`, task.asked_model && `model ${task.asked_model}`,
+    const asked = [task.worker_profile && `profile ${task.worker_profile}`, task.asked_runtime && `runtime ${task.asked_runtime}`, task.asked_model && `model ${task.asked_model}`,
       task.asked_effort && `effort ${task.asked_effort}`,
       ...refusals(task).map((entry) => `${entry.what} ${entry.value} refused by ${entry.runtime}`)].filter(Boolean);
     const from = this.movedFrom(task);
@@ -773,7 +778,7 @@ export class TaskManager {
 
   // rows: accepted connector_events rows (oldest first); the first one is the
   // origin the result answers.
-  create({ rows, title, note = '', leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null }) {
+  create({ rows, title, note = '', leads = '', requester = null, runtime = null, parent = null, model = null, effort = null, askedRuntime = null, workerProfile = null }) {
     if (!rows.length) throw new Error('a task needs at least one input');
     if (parent && !this.get(parent)) throw new Error(`no task ${parent} to follow`);
     const [origin] = rows;
@@ -789,12 +794,12 @@ export class TaskManager {
     this.transaction(() => {
       this.db.prepare(`INSERT INTO tasks(id, title, status, origin_seq, origin_event, origin_instance, origin_scope, origin_chat,
         origin_thread, origin_message, origin_chat_type, origin_source, requester_id, requester_name, note, leads, runtime, model, effort,
-        asked_model, asked_effort, asked_runtime, asked_model_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
-        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+        worker_profile, asked_model, asked_effort, asked_runtime, asked_model_runtime, session_id, workdir, parent_id, created_at_ms, updated_at_ms)
+        VALUES (?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
         id, clip(title, 120), origin.seq, origin.event_id, origin.connector_instance, origin.scope_key, origin.chat_id ?? null,
         origin.thread_id ?? null, origin.message_id ?? null, origin.chat_type ?? null, origin.source, origin.sender_id ?? null,
         requester, clip(note, 400), clip(String(leads ?? '').trim(), 3000), runtime, settings.model, settings.effort,
-        asked.asked_model, asked.asked_effort, askedRuntime || null, asked.asked_model_runtime, randomUUID(), workdir, parent, time, time,
+        workerProfile, asked.asked_model, asked.asked_effort, askedRuntime || null, asked.asked_model_runtime, randomUUID(), workdir, parent, time, time,
       );
       this.insertRound(id, 1, origin, requester, { firstTurn: 1 });
       for (const row of rows) this.addInput(id, row, 'owner', 1);
@@ -805,7 +810,7 @@ export class TaskManager {
         this.handOver(this.get(id), start, { reason: 'exhausted', detail: this.runtimes?.unavailable?.(askedRuntime)?.reason ?? '' });
       }
     });
-    this.recordActivity('task.created', { summary: `${id} ${title}`, inboundSeq: origin.seq, metadata: { task: id, ...(parent ? { parent } : {}) } });
+    this.recordActivity('task.created', { summary: `${id} ${title}`, inboundSeq: origin.seq, metadata: { task: id, ...(workerProfile ? { workerProfile } : {}), ...(parent ? { parent } : {}) } });
     this.request(id);
     return this.get(id);
   }
@@ -1436,12 +1441,55 @@ export class TaskManager {
     if (!task.parent_id || task.turns > 0) return null;
     const parent = this.get(task.parent_id);
     if (!parent || parent.runtime !== task.runtime || parent.runtime === 'agy') return null;
+    if ((parent.worker_profile ?? null) !== (task.worker_profile ?? null)) return null;
     const sessionId = parent.native_session ?? (parent.turns > 0 && parent.runtime !== 'codex' ? parent.session_id : null);
     return sessionId ? { taskId: parent.id, runtime: parent.runtime, sessionId } : null;
   }
 
+  // A profile task takes the model and effort of its profile as that
+  // definition stands now, the same way its next turn already takes a
+  // changed role and skill list (worker-executor): editing the profile in
+  // the console or config.json changes both together. Only while the profile
+  // still names the runtime the task was asked onto: a profile moved to
+  // another runtime leaves existing tasks on theirs. On quota fallback,
+  // settingsFor keeps the model local and can carry over a supported effort.
+  refreshProfile(task) {
+    if (!task.worker_profile) return task;
+    const profile = this.config.workerProfiles?.find((p) => p.id === task.worker_profile);
+    if (!profile) return task;
+    const runtime = task.asked_runtime ?? task.runtime;
+    if (profile.runtime !== runtime) return task;
+    // A model or effort this runtime already refused for the task stays
+    // refused: asking it again every turn would only fail it again. An edit
+    // that names another value is tried once more.
+    const refused = refusals(task);
+    // Effort can also be refused on the fallback runtime. Do not put it
+    // straight back after dropAsked cleared it for the retry.
+    const effortRefused = refused.some((entry) => entry.what === 'effort' && entry.value === profile.effort
+      && (entry.runtime === runtime || entry.runtime === task.runtime));
+    // task_create resolved the profile against the live catalog. Preserve
+    // its spelling (including Pi's provider) for both accepted and refused IDs.
+    const matches = (id) => id && listedModel([{ id }], profile.model);
+    const modelRefused = refused.some((entry) => entry.what === 'model' && entry.runtime === runtime && matches(entry.value));
+    const resolved = matches(task.asked_model) ? task.asked_model : profile.model;
+    const model = modelRefused ? null : resolved;
+    const effort = effortRefused ? null : profile.effort;
+    const asked = { asked_model: model || null, asked_model_runtime: model ? runtime : null, asked_effort: effort || null };
+    if (asked.asked_model === (task.asked_model ?? null) && asked.asked_effort === (task.asked_effort ?? null)
+      && asked.asked_model_runtime === (task.asked_model_runtime ?? null)) return task;
+    const settings = this.settingsFor(task.runtime, { ...task, ...asked });
+    this.db.prepare('UPDATE tasks SET asked_model = ?, asked_model_runtime = ?, asked_effort = ?, model = ?, effort = ?, updated_at_ms = ? WHERE id = ?')
+      .run(asked.asked_model, asked.asked_model_runtime, asked.asked_effort, settings.model, settings.effort, this.now(), task.id);
+    this.recordActivity('task.profile_changed', {
+      summary: `${task.id} profile ${task.worker_profile}: model ${oneLine(profile.model ?? 'default')}, effort ${oneLine(profile.effort ?? 'default')}`,
+      metadata: { task: task.id, profile: task.worker_profile },
+    });
+    return this.get(task.id);
+  }
+
   async runTurn(task, { reserved = false } = {}) {
     task = this.leaveUnavailable(task);
+    task = this.refreshProfile(task);
     const token = randomUUID();
     const fork = this.forkSource(task);
     const inputs = this.undelivered(task.id);
@@ -1455,7 +1503,7 @@ export class TaskManager {
     this.tokens.set(token, task.id);
     const slot = { handle: null, reserved, startedAt: this.now() };
     this.running.set(task.id, slot);
-    this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, turn: task.turns + 1, inputs: inputs.length } });
+    this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, round: task.round ?? 1, turn: task.turns + 1, inputs: inputs.length } });
     let result;
     try {
       slot.handle = this.executor.start({
@@ -1498,7 +1546,8 @@ export class TaskManager {
     this.recordActivity('task.turn_completed', {
       summary: `${taskId} ${result.error ? `failed${final ? ' after its report' : ''}: ${result.error}` : 'turn ended'}`,
       status: result.error ? 'failed' : 'completed',
-      metadata: { task: taskId, durationMs: this.now() - slot.startedAt, ...(result.usage ?? {}) },
+      metadata: { ...(result.usage ?? {}), task: taskId, round: task.round ?? 1,
+        runtime: task.runtime, durationMs: this.now() - slot.startedAt },
     });
     // A runtime whose quota or usage limit ran out is out for every task for a
     // while (worker-settings.mjs), whether or not this turn reported first; a
@@ -1623,6 +1672,7 @@ export class TaskManager {
       ...(artifacts.length ? ['artifacts:', ...artifacts.map((artifact) => quoted(artifact))] : []),
       ...(report.draft ? ['draft:', quoted(report.draft)] : []),
       ...(report.question ? ['question:', quoted(clip(report.question, SUMMARY_CHARS))] : []),
+      ...[this.reportNote(origin)].filter(Boolean),
     ].join('\n');
   }
 

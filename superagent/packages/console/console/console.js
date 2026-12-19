@@ -2,9 +2,15 @@ import { createTraceDebug } from './trace-debug.js';
 import { timelineScroll } from './timeline-scroll.js';
 import { inputSections, inputSummary, messageMemoryExcerpts, readableText, routerInputView } from './router-input.js';
 import { routerFeedback } from './router-feedback.js';
+import { qualityView, ruleLabels } from './quality.js';
+import { datePicker } from './quality-dates.js';
+import { historyView } from './quality-history.js';
+import { clearArkSession, modelSettings } from './quality-settings.js';
+import { defaultDays, historyHref, historyRange, legacyQualityHref, pageRange, rangeFields, returnTaskHref, switchRange, withTask } from './quality-range.js';
 import { routerReviewView } from './router-review.js';
 import { createReviewCasePage, filteredReactionHint, reviewLookup } from './review-cases.js';
-import { createActivityInspector, expectedActionLabel, renderHighlightedJson, renderReviewButton } from './activity-inspector.js';
+import { createTaskHistoryDrawer, shouldInterceptTaskHistoryClick } from './task-history-drawer.js';
+import { createActivityInspector, renderHighlightedJson } from './activity-inspector.js';
 import { clipPreviewText, parseInboundContent, resolveDecisionPresentation, splitReplySegments } from './activity-card.js';
 import { formatTaskModelSummary, parseTaskInput, resolveTimelineStepMeta } from './task-detail.js';
 import { avatarInitial } from './session-feed.js';
@@ -20,6 +26,7 @@ import { AVATAR_DECODE_WAIT_MS, AVATAR_WAIT_MS, createAvatarCache, waitBriefly }
 // Everything is built with DOM calls; no server text is ever parsed as HTML.
 
 import { ConsoleError, createConsoleClient } from './client.js';
+import { workerProfilePanel } from './worker-profiles.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
 import { createChannelAddPage } from './channel-add.js';
@@ -64,7 +71,7 @@ function clearPageRefresh() {
   state.cleanup = null;
   cleanup?.();
 }
-const REMOTE_PAGES = new Set(['activity', 'tasks', 'logs', 'openviking', 'router-review']);
+const REMOTE_PAGES = new Set(['activity', 'tasks', 'logs', 'openviking', 'router-review', 'task-history', 'quality']);
 const sourceState = { id: '', options: [], request: 0, pending: false, error: null, activityOnly: false };
 const supportsConversationView = () => !sourceState.id || !sourceState.activityOnly;
 const sourceAllows = (page) => !sourceState.id || (sourceState.activityOnly ? page === 'activity' : REMOTE_PAGES.has(page));
@@ -231,12 +238,6 @@ function runtimeIcon(runtime) {
   return h('span', { class: 'brand-ico', 'aria-hidden': 'true' }, h('img', { src: `/brand/${brand}`, alt: '' }));
 }
 
-function runtimeInline(runtime, suffix = null) {
-  if (!runtime) return '—';
-  const pair = h('span', { class: 'inline-brand-pair' }, runtimeIcon(runtime), h('span', {}, runtimeLabel(runtime)));
-  return suffix ? h('span', { class: 'inline-brand' }, pair, suffix) : pair;
-}
-
 function modelInline(item, defaultLabel = t("Runtime 默认")) {
   const model = item?.model || '';
   const resolved = item?.resolvedModel || '';
@@ -323,6 +324,7 @@ const activeClient = () => sourceState.id ? createConsoleClient({ apiKey, source
 const api = () => activeClient().instance(state.instance);
 
 function errorText(error) {
+  if (sourceState.id && state.page === 'quality' && error?.code === 'not_found') return t("该远端版本不支持质量分析，请更新远端控制台。");
   const remote = {
     remote_config_invalid: t("远程来源配置无效，请检查本机的 console-sources.json。"),
     remote_source_not_found: t("这个远程来源已从本机配置移除。"),
@@ -339,7 +341,7 @@ function errorText(error) {
     remote_console_auth: t("远端管理台需要有效的 API key，请检查本机来源配置。"),
     remote_console_invalid: t("远端端口没有返回可识别的 Vika 管理台 API 响应。"),
     remote_response_too_large: t("远端返回的数据超过单次读取上限。"),
-    remote_review_unavailable: t("远端管理台暂不支持 IM 会话回放，仍可查看运行轨迹。"),
+    remote_review_unavailable: t("远端管理台暂不支持查看 IM 会话，仍可查看运行轨迹。"),
     remote_activity_only: t("这台远端的管理台只提供实时活动接口。"),
     remote_activity_focus_unavailable: t("远端只支持浏览实时轨迹和历史分页。"),
     invalid_remote_source: t("请填写有效的显示名称、SSH 别名和远端管理台端口。"),
@@ -434,6 +436,32 @@ function validStatus(data) {
 }
 const SERVICE_STATE = localized(() => ({ ready: [t("就绪"), 'ok'], degraded: [t("部分渠道异常"), 'warn'], starting: [t("启动中"), 'info'], unhealthy: [t("不可用"), 'bad'] }));
 
+function usageGroup({ runtime, status, totalTokens, primary, worker }, showSource) {
+  const format = new Intl.NumberFormat(language).format;
+  const label = t("本次启动用量");
+  const title = h('h3', { class: 'kv-title' }, h('span', { class: 'ico usage-icon', 'aria-hidden': 'true' }),
+    showSource ? `${label} · ${runtimeLabel(runtime)}` : label);
+  if (totalTokens === null) {
+    return h('section', { class: 'agent-usage kv-col' }, title,
+      h('p', { class: 'usage-note muted' }, t("本次启动尚无可读取的用量记录。")));
+  }
+  const primaryTokens = primary.input + primary.output;
+  const workerTokens = worker.input + worker.output;
+  return h('section', { class: 'agent-usage kv-col' },
+    h('div', { class: 'kv-col-head' }, title,
+      h('span', { class: 'kv-title num' }, t("{0} Token", format(totalTokens)))),
+    h('div', { class: 'kv-cols num' },
+      h('div', {},
+        kv(t("输入"), format(primary.input + worker.input)),
+        kv(t("缓存命中"), format(primary.cachedInput + worker.cachedInput)),
+        kv(t("输出"), format(primary.output + worker.output))),
+      h('div', {},
+        kv(t("请求次数"), format(primary.requests + worker.requests)),
+        kv(t("主会话"), format(primaryTokens)),
+        kv('Worker', format(workerTokens)))),
+    status === 'partial' ? h('p', { class: 'usage-note muted' }, t("用量统计不完整，已显示可确认的用量。")) : null);
+}
+
 async function renderStatus(seq) {
   const instance = state.instance;
   let data;
@@ -496,10 +524,14 @@ async function renderStatus(seq) {
       h('div', { class: 'panel-head' }, h('div', { class: 'panel-head-title' }, h('span', { class: 'panel-icon warn' }, svgIcon(ICON_TASKS)), h('h2', {}, t("后台任务")))),
       h('div', { class: 'panel-body muted' }, t("这个实例的调度模式是 {0}，没有启用 Workers。", data.instance.scheduler)));
 
-  const worker = data.worker;
+  const { worker, agentInformation } = data;
+  const runtime = data.router.runtime ?? agentInformation?.runtime;
+  const usage = agentInformation?.usage ?? [];
+  const coverage = !agentInformation ? t("当前实例未提供运行用量。")
+    : !usage.some((entry) => entry.runtime === runtime) ? t("当前运行时未接入用量统计。") : null;
   const runtimePanel = h('section', { class: 'panel overview-card' },
     h('div', { class: 'panel-head' },
-      h('div', { class: 'panel-head-title' }, h('span', { class: 'panel-icon orange' }, svgIcon(ICON_CUBE)), h('h2', {}, t("Runtime 与模型"))),
+      h('div', { class: 'panel-head-title' }, h('span', { class: 'panel-icon orange' }, svgIcon(ICON_CUBE)), h('h2', {}, t("Agent 信息"))),
       h('a', { class: 'link', href: '#/settings' }, t("查看设置 ›"))),
     h('div', { class: 'overview-card-body' },
       h('div', { class: `kv-cols ${worker ? '' : 'single'}`.trim() },
@@ -517,7 +549,9 @@ async function renderStatus(seq) {
           kv('Runtime', h('span', { class: 'inline-value' }, runtimeChip(worker.runtime), worker.followsRouter ? h('span', { class: 'muted' }, t("跟随")) : null)),
           kv(t("模型"), modelInline(worker, 'CLI')),
           kv(t("推理档位"), effortInline(worker, 'CLI', { compactFollow: true })),
-          worker.unavailable ? kv(t("状态"), h('span', { class: 'chip warn' }, t("暂不可用 · {0} 恢复", time(worker.unavailable.until, { date: true })))) : null) : null)));
+          worker.unavailable ? kv(t("状态"), h('span', { class: 'chip warn' }, t("暂不可用 · {0} 恢复", time(worker.unavailable.until, { date: true })))) : null) : null),
+      coverage ? h('p', { class: 'kv-col usage-note muted' }, coverage) : null,
+      usage.map((entry) => usageGroup(entry, usage.length > 1 || runtime !== entry.runtime))));
 
   const channelStatusMeta = (item) => {
     const map = { connected: [t("已连接"), 'ok'], offline: [t("实例未运行"), 'bad'], unknown: [t("未知"), 'muted'], stopped: [t("未连接"), 'warn'], reconnecting: [t("重连中"), 'warn'] };
@@ -604,7 +638,33 @@ function updateDot(tone) {
 // ---------------------------------------------------------------- Router conversation
 
 function reviewHref(kind, value, round) {
-  return '#/router-review/' + [kind, value, round].filter(Boolean).map(encodeURIComponent).join('/');
+  return '#/task-history/' + [kind, value, round].filter(Boolean).map(encodeURIComponent).join('/');
+}
+
+// Activity ids and task ids are not message ids. Link each received
+// message independently, including when several shared one Router turn.
+function journeyHref(seq, at) {
+  if (!sourceAllows('task-history') || !Number.isSafeInteger(seq) || seq<=0) return null;
+  return at ? historyHref(defaultDays,{seq,at}) : reviewHref('seq',seq);
+}
+
+function journeyLink(seq,at,numbered=false) {
+  const href=journeyHref(seq,at);
+  return href && h('a',{class:'activity-journey',href,'data-message-seq':seq,
+    'aria-label':t("打开消息 #{0} 的任务历程",seq),onclick:e=>{e.stopPropagation();interceptTaskHistoryLink(e);}},
+    numbered ? '#'+seq+' · '+t("任务历程") : t("任务历程"),h('span',{'aria-hidden':'true'},' ↗'));
+}
+
+// Keep expand/collapse buttons outside the link, even on long messages.
+function linkMessageBody(node,seq,at) {
+  const href=journeyHref(seq,at);
+  if (!href) return node;
+  const text=node.matches('.bubble-body') ? node : node.querySelector('.bubble-body');
+  if (!text) return node;
+  const link=h('a',{class:'journey-message',href,title:t("打开消息 #{0} 的任务历程",seq)});
+  if (node!==text) text.replaceWith(link);
+  link.append(text);
+  return node===text ? link : node;
 }
 
 function readReviewSelection() {
@@ -639,8 +699,8 @@ function reviewSelectionHref(scope, channel, message) {
   return '#/router-review' + (query.size ? '?' + query : '');
 }
 
-function writeReviewSelection(scope, channel, message) {
-  const hash = reviewSelectionHref(scope, channel, message);
+function writeReviewSelection(scope, channel, message, task) {
+  const hash = withTask(reviewSelectionHref(scope, channel, message), task);
   if (location.hash !== hash) history.replaceState(history.state, '', hash);
 }
 
@@ -670,7 +730,7 @@ async function renderConversation(seq) {
   ).catch((error) => {
     if (error.code === 'conversation_trace_unavailable') {
       missingText = t("消息 #{0} 仍有留存。用于定位的活动轨迹已不可用。", focusSeq);
-      detailsLink = h('a', { class: 'btn small', href: reviewHref('seq', focusSeq) }, t("查看消息详情"));
+      detailsLink = h('a', { class: 'btn small', href: reviewHref('seq', focusSeq) }, t("任务历程"));
     } else if (error.code === 'conversation_lookup_unavailable') {
       missingText = t("无法定位消息 #{0}。当前来源无法确认是否仍有留存。", focusSeq);
     } else throw error;
@@ -806,17 +866,12 @@ async function renderConversation(seq) {
           render();
         } }, t("返回当前会话"))));
     }
-    const reviewIndex = activityInspector.buildReviewIndex();
-    const reviewOf = (round) => (round.seq != null ? reviewIndex.get(round.seq) ?? null : null);
     const p2pCount = rounds.filter((r) => r.sourceType === 'p2p').length;
     const groupCount = rounds.filter((r) => r.sourceType === 'group').length;
-    const reviewedCount = rounds.filter((r) => Boolean(reviewOf(r)?.decision)).length;
-    if (filter === 'reviewed' && !reviewedCount) filter = 'all';
     const filterItems = [
       ['all', t("全部"), rounds.length],
       ...(p2pCount ? [['p2p', t("私聊"), p2pCount]] : []),
       ...(groupCount ? [['group', t("群聊"), groupCount]] : []),
-      ...(reviewedCount ? [['reviewed', t("已评审"), reviewedCount]] : []),
     ];
     tabs.replaceChildren(...filterItems.map(([key, label, n]) => h('button', {
       class: `pill-tab ${filter === key ? 'active' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(filter === key),
@@ -826,13 +881,9 @@ async function renderConversation(seq) {
     olderButton.hidden = !cursor;
     olderButton.classList.toggle('is-down', sortDesc);
 
-    const filtered = rounds.filter((round) => {
-      if (filter === 'reviewed') return Boolean(reviewOf(round)?.decision);
-      return filter === 'all' ? true : round.sourceType === filter;
-    });
+    const filtered = rounds.filter((round) => filter === 'all' || round.sourceType === filter);
     const ordered = sortDesc ? [...filtered].reverse() : filtered;
     const activeDrawer = activityInspector.getActiveDrawer();
-    const resolveReviewTrigger = (targetSeq) => listWrap.querySelector(`.conv-row[data-seq="${targetSeq}"] .review-action-btn`);
     const nodes = [];
     let lastGroup = '';
     let lastEpoch;
@@ -855,40 +906,27 @@ async function renderConversation(seq) {
       const next = ordered[index + 1];
       const joinsPrev = round.group && prev?.group === round.group && prev.chat === round.chat;
       const joinsNext = round.group && next?.group === round.group && next.chat === round.chat;
-      const openDrawerFor = (targetRound, tab, triggerEl) => {
+      const openDrawerFor = (tab, triggerEl) => {
         activityInspector.openActivityDrawer({
-          round: targetRound,
+          round,
           rounds: ordered.filter((item) => item.seq != null),
           initialTab: tab,
           triggerEl,
-          resolveReviewTrigger,
           onStateChange: () => { if (seq === state.seq) syncActiveRowState(); },
-          onReviewChange: () => { if (seq === state.seq) drawList(); },
           onClose: () => { if (seq === state.seq) syncActiveRowState(); },
         });
         syncActiveRowState();
-      };
-      const openReviewFor = (targetRound, triggerEl) => {
-        activityInspector.openReviewModal({
-          round: targetRound,
-          triggerEl,
-          restoreFocus: () => resolveReviewTrigger(targetRound.seq),
-          onSaved: () => { if (seq === state.seq) drawList(); },
-          onOpenDrawer: openDrawerFor,
-        });
       };
       nodes.push(roundView(round, {
         joinsPrev,
         joinsNext,
         focused: focusSeq != null && round.seq === focusSeq,
         activeDrawer: activeDrawer?.seq === round.seq ? activeDrawer : null,
-        review: reviewOf(round),
         expandedTexts,
-        onOpenDrawer: (tab, triggerEl) => openDrawerFor(round, tab, triggerEl),
-        onOpenReview: (triggerEl) => openReviewFor(round, triggerEl),
+        onOpenDrawer: openDrawerFor,
       }));
     });
-    if (!ordered.length) nodes.push(h('div', { class: 'empty' }, filter === 'reviewed' ? t("当前筛选下暂无活动记录") : t("还没有收到消息。")));
+    if (!ordered.length) nodes.push(h('div', { class: 'empty' }, t("还没有收到消息。")));
     if (cursor) {
       if (sortDesc) nodes.push(olderWrap);
       else nodes.unshift(olderWrap);
@@ -950,7 +988,6 @@ async function renderConversation(seq) {
     return;
   }
   clearPageRefresh();
-  const reviewModalEl = document.getElementById('review-modal');
   const autoRefresh = createConversationAutoRefresh({
     intervalMs: CONVERSATION_POLL_MS,
     initialEtag,
@@ -958,7 +995,6 @@ async function renderConversation(seq) {
     canPoll: () => seq === state.seq
       && !document.hidden
       && drawer.hidden
-      && !reviewModalEl?.open
       && !settingsDialog?.open
       && !loadedOlder
       && !olderButton.disabled,
@@ -1198,7 +1234,7 @@ function renderScopeChip(round) {
 
 function roundView(round, {
   joinsPrev = false, joinsNext = false, focused = false,
-  activeDrawer = null, review = null, expandedTexts = null, onOpenDrawer = null, onOpenReview = null,
+  activeDrawer = null, expandedTexts = null, onOpenDrawer = null,
 } = {}) {
   const [, label] = roundDecisionMeta(round);
   const presentation = resolveDecisionPresentation(round);
@@ -1253,31 +1289,6 @@ function roundView(round, {
       ? h('div', { class: 'conv-status-note' }, statusText)
       : null);
 
-  let correctionStrip = null;
-  if (review && (review.decision === 'unreasonable' || review.decision === 'insufficient') && onOpenReview) {
-    const isAmber = review.decision === 'insufficient';
-    const expLabel = review.expectedAction ? expectedActionLabel(review.expectedAction) : '';
-    const prefix = isAmber ? t("评审备注")
-      : expLabel ? t("人工纠正 · 期望「{0}」", expLabel) : t("人工纠正");
-    correctionStrip = h('button', {
-      type: 'button',
-      class: `review-note-strip${isAmber ? ' tone-amber' : ''}`,
-      title: t("点击编辑评审"),
-      onclick: (event) => onOpenReview(event.currentTarget),
-    },
-    h('strong', {}, prefix),
-    h('span', { class: 'review-note-text' }, review.note || t("未填写详细依据")),
-    h('span', { class: 'review-edit-hint' }, t("编辑 ›")));
-  }
-
-  const reviewBtn = round.seq != null && onOpenReview
-    ? renderReviewButton(h, review, {
-      compact: true,
-      seq: round.seq,
-      onClick: (event) => onOpenReview(event.currentTarget),
-    })
-    : null;
-
   const execParts = [
     round.tools ? t("{0} 次工具调用", round.tools) : '',
     reactions.length && responseItems.length ? t("表情回应") : '',
@@ -1287,13 +1298,11 @@ function roundView(round, {
   const isTraceActive = Boolean(activeDrawer && activeDrawer.tab === 'trace');
   const showDrawerTriggers = Boolean(round.seq != null && onOpenDrawer && !(joinsNext && round.decision === 'covered'));
 
-  const footBar = (execParts.length || reviewBtn || showDrawerTriggers)
+  const footBar = (execParts.length || showDrawerTriggers)
     ? h('div', { class: 'decision-foot' },
       h('span', { class: 'exec-summary num' }, execParts.join(' · ')),
-      (reviewBtn || showDrawerTriggers) ? h('div', { class: 'conv-card-actions' },
-        reviewBtn,
-        reviewBtn && showDrawerTriggers ? h('span', { class: 'trigger-sep', 'aria-hidden': 'true' }) : null,
-        showDrawerTriggers ? h('div', { class: 'drawer-triggers' },
+      showDrawerTriggers ? h('div', { class: 'conv-card-actions' },
+        h('div', { class: 'drawer-triggers' },
           h('button', {
             type: 'button',
             class: `drawer-trigger${isBasisActive ? ' active' : ''}`,
@@ -1307,7 +1316,7 @@ function roundView(round, {
             'data-drawer-tab': 'trace',
             'aria-expanded': String(isTraceActive),
             onclick: (event) => onOpenDrawer('trace', event.currentTarget),
-          }, svgIcon(ICON_ACTIVITY, 'drawer-trigger-ico'), h('span', {}, t("执行轨迹 ›")))) : null) : null)
+          }, svgIcon(ICON_ACTIVITY, 'drawer-trigger-ico'), h('span', {}, t("执行轨迹 ›"))))) : null)
     : null;
 
   const headTimeText = [
@@ -1315,7 +1324,7 @@ function roundView(round, {
     round.durationMs ? duration(round.durationMs) : '',
   ].filter(Boolean).join(' · ');
 
-  const hasAnswerBody = Boolean(round.tasks.length || responseStack || correctionStrip);
+  const hasAnswerBody = Boolean(round.tasks.length || responseStack);
   const isCompactCard = !hasAnswerBody;
 
   const right = h('div', { class: 'decision' },
@@ -1331,8 +1340,7 @@ function roundView(round, {
       round.tasks.map((task) => h('button', { class: 'task-link', type: 'button', onclick: (event) => openTask(task.id, event.currentTarget) },
         h('div', {}, h('b', {}, task.title), h('div', { class: 'task-link-meta num' }, [task.id, task.reopened === true ? t("给已有任务开启新一轮") : task.reopened === false ? t("新建 Worker") : null, runtimeLabel(task.runtime)].filter(Boolean).join(' · '))),
         taskChip(task), h('span', { class: 'muted' }, '›'))),
-      responseStack,
-      correctionStrip));
+      responseStack));
 
   const senderLabel = round.sender || '—';
   const left = h('div', { class: 'incoming' },
@@ -1344,8 +1352,9 @@ function roundView(round, {
       h('b', {}, senderLabel),
       renderScopeChip(round),
       round.at ? h('span', { class: 'conv-meta-sep', 'aria-hidden': 'true' }, '·') : null,
-      round.at ? h('span', { class: 'when num' }, time(round.at)) : null),
-    h('div', { class: 'incoming-body' }, renderInboundBody(round, { expandedTexts, roundKey })));
+      round.at ? h('span', { class: 'when num' }, time(round.at)) : null,
+      journeyLink(round.seq,round.at)),
+    h('div', { class: 'incoming-body' }, linkMessageBody(renderInboundBody(round, { expandedTexts, roundKey }),round.seq,round.at)));
 
   const bridgeTone = presentation.bridgeTone ? ` ${presentation.bridgeTone}` : '';
   const bridge = h('div', { class: `conv-bridge${bridgeTone}`, 'aria-hidden': 'true' },
@@ -1510,7 +1519,7 @@ async function renderTasks(seq) {
       savedScroll.set(listEl.dataset.colKey, listEl.scrollTop);
     }
     const matched = query
-      ? currentData.tasks.filter((task) => `${task.id} ${task.title} ${task.requester ?? ''} ${runtimeLabel(task.runtime)} ${task.model ?? ''} ${task.question ?? ''} ${task.summary ?? ''}`.toLowerCase().includes(query))
+      ? currentData.tasks.filter((task) => `${task.id} ${task.title} ${task.workerProfile ?? ''} ${task.requester ?? ''} ${runtimeLabel(task.runtime)} ${task.model ?? ''} ${task.question ?? ''} ${task.summary ?? ''}`.toLowerCase().includes(query))
       : currentData.tasks;
     const allCounts = Object.fromEntries(BOARD.map(([key, , statuses]) => [key, bucketTasks(currentData.tasks, key, statuses).length]));
     if (filter !== 'all' && filter !== 'done' && !allCounts[filter]) filter = 'all';
@@ -1560,14 +1569,12 @@ async function renderTasks(seq) {
     h('div', { class: 'filter-bar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search)),
     boardWrap);
 
-  const reviewModalEl = document.getElementById('review-modal');
   const autoRefresh = createTasksAutoRefresh({
     intervalMs: TASKS_POLL_MS,
     initialData: currentData,
     canPoll: () => seq === state.seq
       && !document.hidden
       && drawer.hidden
-      && !reviewModalEl?.open
       && !settingsDialog?.open,
     fetchSnapshot: () => apiInstance.tasks(),
     onUpdate: (nextData) => {
@@ -1646,6 +1653,9 @@ function taskCard(task, key, { writable = false } = {}) {
     pills.push(h('span', { class: 'card-pill info' }, statusText));
   } else if (key === 'other') {
     pills.push(h('span', { class: `card-pill ${statusTone || ''}`.trim() }, statusText));
+  }
+  if (task.workerProfile) {
+    pills.push(h('span', { class: 'card-pill card-pill-model info', title: task.workerProfile }, 'Profile · ', task.workerProfile));
   }
   if (task.runtime) {
     pills.push(h('span', { class: 'card-pill card-pill-runtime' }, runtimeIcon(task.runtime), h('span', {}, runtimeLabel(task.runtime))));
@@ -1898,6 +1908,9 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
       metaItems.push(h('span', { class: 'task-meta-item' },
         svgIcon(ICON_USER, 'task-meta-ico'), h('span', {}, task.requester)));
     }
+    if (task.workerProfile) {
+      metaItems.push(h('span', { class: 'chip info profile-chip' }, 'Profile · ', task.workerProfile));
+    }
     if (task.runtime) {
       metaItems.push(runtimeChip(task.runtime));
     }
@@ -1930,7 +1943,7 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
             ? h('div', { class: 'task-drawer-foot-actions' },
               h('a', { class: 'btn small task-evidence-link', href: reviewHref('task', task.id) },
                 svgIcon(ICON_ROUTER, 'task-foot-ico'),
-                h('span', {}, t("查看 Router 决策证据")),
+                h('span', {}, t("任务历程")),
                 h('span', { class: 'task-link-arrow', 'aria-hidden': 'true' }, '›')))
             : null)
         : null);
@@ -2203,6 +2216,22 @@ function routerChoiceField(label, options, initial, onChange, note = '') {
   return field;
 }
 
+async function followRestart(client, id, form, feedback, refresh) {
+  for (let step = 0; step < 120 && form.isConnected; step++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (!form.isConnected) return;
+    let data;
+    try { data = await client.service.read(); } catch { continue; }
+    if (data.job?.id !== id || data.job.status === 'running') continue;
+    const succeeded = data.job.status === 'succeeded';
+    feedback.classList.add(succeeded ? 'ok' : 'bad');
+    feedback.textContent = succeeded ? t("实例已重启。") : t("配置已保存，但实例重启失败。请在概览查看任务结果和实例日志。");
+    if (succeeded && form.isConnected) void refresh?.();
+    return;
+  }
+  if (form.isConnected) feedback.textContent = t("配置已保存。请到概览查看重启进度。");
+}
+
 function routerSettingsPanel(data, initialRouter, client, onChange) {
   const fallback = { writable: false, restartAvailable: false, configuredScheduler: data.scheduler, live: null };
   let current = fallback;
@@ -2420,7 +2449,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
           current = { ...current, configuredScheduler: value };
           draw();
           feedback.textContent = t("配置已保存，正在重启实例…");
-          await followRestart(job.id, form, feedback);
+          await followRestart(client, job.id, form, feedback, refresh);
         } else {
           const live = current.live;
           const result = await client.updateRouter({ command: key, value, generation: live.generation, revision: live.revision });
@@ -2440,22 +2469,6 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
         if (form.isConnected) void refresh({ preserveStatus: true });
       }
     }
-  }
-
-  async function followRestart(id, form, feedback) {
-    for (let step = 0; step < 120 && form.isConnected; step++) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      if (!form.isConnected) return;
-      let data;
-      try { data = await client.service.read(); } catch { continue; }
-      if (data.job?.id !== id || data.job.status === 'running') continue;
-      const succeeded = data.job.status === 'succeeded';
-      feedback.classList.add(succeeded ? 'ok' : 'bad');
-      feedback.textContent = succeeded ? t("实例已重启。") : t("配置已保存，但实例重启失败。请在概览查看任务结果和实例日志。");
-      if (succeeded && form.isConnected) void refresh();
-      return;
-    }
-    if (form.isConnected) feedback.textContent = t("配置已保存。请到概览查看重启进度。");
   }
 
   draw();
@@ -2522,7 +2535,10 @@ async function renderSettings(seq) {
       effortSource,
     };
   }
+  const profiles = workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip, openDrawer, closeDrawer,
+    followRestart, errors: ROUTER_SETTING_ERRORS, errorText });
   function syncRelated(routerState, mode) {
+    profiles.sync(mode);
     const runtimeId = routerState.runtime;
     runtimeList.replaceChildren(...data.runtimes.map((runtime) => h('div', { class: `item ${runtime.id === runtimeId ? 'current' : ''}`.trim() },
       logo(runtime.id, 'xs'), h('b', {}, runtimeLabel(runtime.id)),
@@ -2574,7 +2590,7 @@ async function renderSettings(seq) {
     h('div', { class: 'settings-bento' },
       h('div', { class: 'settings-col' },
         routerSettingsPanel(data, initialRouter, api(), syncRelated),
-        workerPanel),
+        workerPanel, profiles.panel),
       h('div', { class: 'settings-col' },
         card(t("基本信息"), null,
           kvRow(t("显示名称"), basics.displayName),
@@ -3038,7 +3054,7 @@ function openMemoryRecord(row, button) {
       hits.length ? hits : h('p', { class: 'muted' }, RECALL_STATE[row.search]?.[2] ?? t("没有可显示的命中项。"))),
     canLocate && h('div', { class: 'section' },
       h('div', { class: 'memory-excerpt-meta' }, h('h4', {}, t("留存的记忆正文")),
-        h('a', { class: 'btn small', href: reviewHref('seq', row.seq) }, t("查看消息详情"))),
+        h('a', { class: 'btn small', href: reviewHref('seq', row.seq) }, t("任务历程"))),
       excerpts)),
   button, 'medium');
   if (!canLocate) return;
@@ -3602,7 +3618,21 @@ function turnView(turn, openKeys, { focus = false, defaultOpen = false } = {}) {
       : h('span', { class: `chip ${failed ? 'bad' : issue ? 'warn' : 'ok'}` }, failed ? t("失败") : `${issue ? t("有异常 · ") : ''}${duration(meta.durationMs ?? (turn.endAt - turn.at))}`),
     !focus && !sourceState.activityOnly && seq != null ? h('a', { class: 'trace-focus', href: `#/activity/${seq}`, title: t("单独查看这一轮"), onclick: (e) => e.stopPropagation() }, '↗') : null);
   const messages = turn.messages.map((row) => h('div', { class: 'trace-msg' },
-    h('span', { class: 'when num' }, clock(row.at)), h('span', { class: 'trace-tag in' }, t("收到")), h('div', { class: 'trace-text' }, longText(row.summary || '', 400, 6))));
+    h('span', { class: 'when num' }, clock(row.at)), h('span', { class: 'trace-tag in' }, t("收到")),
+    h('div', { class: 'trace-text trace-incoming' },
+      linkMessageBody(longText(row.summary || '', 400, 6),row.inboundSeq,row.at), journeyLink(row.inboundSeq,row.at,true))));
+  // The receive event may be outside the current page of activities.
+  const seen=new Set(turn.messages.map(row=>row.inboundSeq));
+  for (const row of [turn.start,...turn.steps.filter(step=>step.type==='input').map(step=>step.row)]) {
+    if (!row) continue;
+    for (const id of Array.isArray(row.detail?.inboundSeqs) ? row.detail.inboundSeqs : [row.inboundSeq]) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const link=journeyLink(id,null,true);
+      if (link) messages.push(h('div',{class:'trace-msg'},h('span',{class:'when num'},clock(row.at)),
+        h('span',{class:'trace-tag in'},t("输入")),link));
+    }
+  }
   const isStartInput = (step) => step.type === 'input' && !step.steered;
   const input = turn.steps.filter(isStartInput);
   const isOutput = (step) => step.type === 'delivery' ||
@@ -3655,6 +3685,11 @@ function looseView(item, openKeys) {
     h('span', { class: 'when num' }, time(row.at)),
     h('span', { class: `trace-tag ${warn ? 'warn' : tone}` }, label),
     h('b', {}, row.kind === 'message.received' ? chatLabel({ name: row.sourceName, type: row.sourceType }) : reaction ? t("表情已过滤") : EVENT_TITLE[row.kind] ?? row.title),
+    row.kind.startsWith('message.') && !reaction && journeyHref(row.inboundSeq,row.at) ?
+      h('div',{class:'trace-text trace-incoming'},
+        linkMessageBody(longText(row.summary || row.kind,220,3),row.inboundSeq,row.at),
+        journeyLink(row.inboundSeq,row.at,true),
+        traceDetails('raw-'+row.id,openKeys,t("原始记录"),h('pre',{},pretty(row)))) :
     traceDetails('raw-' + row.id, openKeys, h('span', { class: 'trace-preview' }, reaction || oneLine(row.summary, 220) || row.kind),
       reaction && row.inboundSeq && h('a', { class: 'link', href: reviewHref('seq', row.inboundSeq) }, t("查看表情详情")),
       h('pre', {}, pretty(row))));
@@ -3901,7 +3936,7 @@ async function renderActivityEvents(seq) {
     [instanceName(), sub],
     h('div', { class: 'head-actions' },
       focused ? h('a', { class: 'btn', href: '#/activity/events' }, t("‹ 全部轨迹")) : liveButton,
-      focusSeq && !sourceState.activityOnly ? h('a', { class: 'btn', href: reviewHref('seq', focusSeq) }, t("查看 Router 决策证据")) : null,
+      focusSeq && !sourceState.activityOnly ? h('a', { class: 'btn', href: reviewHref('seq', focusSeq) }, t("任务历程")) : null,
       focused ? null : h('button', { class: 'btn', type: 'button', onclick: scroll.latest }, t("↓ 最新")),
       focused ? null : refreshButton(() => render())),
     focused ? null : debug.timeline,
@@ -3958,9 +3993,33 @@ async function renderActivityEvents(seq) {
 }
 
 function openReviewCase(kind, value, round) {
-  location.hash = reviewHref(kind, value, round);
+  const href = reviewHref(kind, value, round);
+  if (state.page !== 'task-history') {
+    const active = document.activeElement instanceof Element ? document.activeElement : null;
+    const trigger = active && drawer.contains(active) ? state.drawerReturn : active;
+    if (taskHistoryDrawer.open(href, trigger)) return;
+  }
+  location.hash = href;
 }
-const renderReviewPage = createReviewCasePage({ h, errorText, select: openReviewCase, channelLabel: reviewChannelLabel, createSelect });
+const renderReviewPage = createReviewCasePage({ h, errorText, select: openReviewCase, channelLabel: reviewChannelLabel });
+const taskHistoryDrawer = createTaskHistoryDrawer({
+  h,
+  api,
+  getInstanceId: () => state.instance,
+  getSourceId: () => sourceState.id || 'local',
+  time,
+  errorText,
+  reviewSelectionHref,
+  renderReviewPage,
+  historyView,
+  ruleLabels,
+  datePicker,
+  openRawDrawer: openDrawer,
+  closeRawDrawer: closeDrawer,
+  onStudyListChanged: () => {
+    if (state.page === 'quality') void render();
+  },
+});
 const activityInspector = createActivityInspector({
   h,
   api,
@@ -3978,29 +4037,92 @@ const activityInspector = createActivityInspector({
   decisionMeta: roundDecisionMeta,
   openRawDrawer: openDrawer,
   closeRawDrawer: closeDrawer,
-  reviewModalEl: document.getElementById('review-modal'),
 });
 
-function renderRouterReview(seq) {
-  const instance = api();
-  const sourceId = sourceState.id || 'local';
-  const alive = () => seq === state.seq;
-  const [kind, value, round] = state.path;
-  const detail = Boolean(kind || value);
-  if (detail) {
-    const header = pageHead(t("会话"), [
-      instanceName(), t("消息详情"),
-    ], reviewLookup(h, openReviewCase, value));
-    const back = h('a', { class: 'link router-back', href: '#/router-review' }, t("‹ 返回会话"));
-    show(header, back,
-      renderReviewPage({ identity: { kind, value, round: round ? Number(round) : undefined },
-        instance, sourceId, alive, onLoad: ({ scope, anchor }) => {
-          if (!scope.connector || !scope.chatId || !anchor.at) return;
-          back.href = reviewSelectionHref({ connector: scope.connector, chat: scope.chatId,
-            thread: scope.threadId, view: scope.threadId ? 'thread' : 'all' }, '', anchor);
-        } }));
-    return;
+async function renderTaskHistory(seq) {
+  const instance=api();
+  const alive=()=>state.seq===seq;
+  const query=new URLSearchParams(location.hash.split('?')[1]);
+  const [kind,value,round]=state.path;
+  const client=instance.analysis?.history;
+  const back=h('a',{class:'qa-link th-original',href:'#/router-review'},t("原会话"));
+  const empty=message=>show(pageHead(t("任务历程"),[instanceName()],back),
+    h('div',{class:'panel qa-run-body',role:'alert'},message));
+  const identity=kind ? {kind,value,round:round?Number(round):undefined} :
+    query.has('seq') ? {kind:'seq',value:query.get('seq')} : null;
+  let result;
+  if (client && kind && value) {
+    const lookup=kind==='task' ? {task:value,round:identity.round} : {seq:value};
+    try { result=await instance.reviewCase({...lookup,phase:'before'}); }
+    catch { /* The evidence reader reports missing or invalid identities. */ }
+    if (!alive()) return;
+    const origin=result?.anchor;
+    if (origin?.seq) {
+      query.set('seq',origin.seq);
+      if (origin.knownAt) query.set('at',origin.knownAt);
+      if (kind==='task') {
+        query.set('worker',value);
+        const selected=round || result.selectedTask?.round;
+        if (selected) query.set('round',selected);
+        query.set('evidence',origin.seq);
+      }
+    }
   }
+  function showRecords() {
+    if (!identity) {
+      return show(
+        pageHead(t("任务历程"), [instanceName()], back),
+        h('div', { class: 'panel qa-run-body th-fallback-empty', role: 'status' },
+          h('p', {}, t("此来源仅支持查看决策记录。请从活动轨迹、会话或质量分析中选择具体消息，在右侧抽屉查看其任务历程。")),
+          h('div', { class: 'qa-flex' },
+            h('a', { class: 'btn small primary', href: '#/activity' }, t("前往活动轨迹")),
+            h('a', { class: 'btn small', href: '#/quality' }, t("前往质量分析")))));
+    }
+    const record=renderReviewPage({instance,identity,alive,initialResult:result,onLoad:({scope,anchor})=>{
+      if (scope.connector && scope.chatId && anchor.at) back.href=reviewSelectionHref({
+        connector:scope.connector,chat:scope.chatId,thread:scope.threadId,view:scope.threadId?'thread':'all',
+      },'',anchor);
+    }});
+    show(pageHead(t("任务历程"),[instanceName(),t("已有记录")],back),record);
+  }
+  if (!client || kind && !result?.anchor) return showRecords();
+  let range = pageRange(query);
+  if (!range) return empty(t("日期范围无效，请检查开始日期和结束日期。"));
+  let initial;
+  try {
+    initial = await client({action:'list', ...rangeFields(range)});
+    if (!alive()) return;
+    if (query.has('at') && query.has('seq') && !query.has('days') && !query.has('from')) {
+      range = historyRange(Number(query.get('at')),initial.window);
+      if (range !== defaultDays) initial = await client({action:'list', ...rangeFields(range)});
+    }
+  } catch (err) {
+    if (!alive()) return;
+    // Shared listeners and older Consoles still allow reading decision records.
+    if ([403,404,405].includes(err.status)) return showRecords();
+    return empty(errorText(err));
+  }
+  if (!alive()) return;
+  const actions=h('div',{class:'th-page-actions'},back);
+  const view=historyView({
+    h,initial,range,time,query,names:ruleLabels(),client,isCurrent:alive,reviewSelectionHref,actions,
+    renderEvidence:(input,options)=>renderReviewPage({
+      instance,identity:{kind:'seq',value:input},...options,
+      initialResult:result?.anchor?.seq===input && (!options.identity || options.identity.value===value) ? result : null,
+    }),
+    loadSamples:()=>instance.quality(range),
+    onAnchor:href=>{ back.href=href; },
+  });
+  actions.append(datePicker(h,range,initial.window,true));
+  show(pageHead(t("任务历程"),[instanceName()],actions),h('div',{class:'qa num'},view));
+}
+
+async function renderRouterReview(seq) {
+  const instance=api();
+  const alive=()=>seq===state.seq;
+  const selection=readReviewSelection();
+  const returnTask=returnTaskHref(new URLSearchParams(location.hash.split('?')[1]));
+  const fromTask=item=>item && item.seq===selection.initialMessage?.seq ? returnTask : null;
   clearPageRefresh();
   const syncMeta = h('span', { class: 'conv-sync-meta', title: t("每 60 秒静默同步最新消息") },
     h('span', { class: 'conv-sync-dot', 'aria-hidden': 'true' }),
@@ -4020,11 +4142,11 @@ function renderRouterReview(seq) {
       h('button', { class: 'conv-head-btn', type: 'button', onclick: () => render() },
         svgIcon(ICON_REFRESH, 'btn-icon'), h('span', {}, t("刷新")))));
   show(header, routerReviewView({
-    h, instance, instanceId: state.instance, sourceId, errorText, alive, createSelect,
-    reviewLookup: () => reviewLookup(h, openReviewCase),
-    ...readReviewSelection(), channelLabel: reviewChannelLabel,
-    onScopeChange: writeReviewSelection,
-    activityInspector,
+    h, instance, sourceId: sourceState.id || 'local', errorText, alive, createSelect,
+    taskLink:item=>item && (fromTask(item) || journeyHref(item.seq,item.knownAt)),
+    reviewLookup:()=>reviewLookup(h,openReviewCase),
+    ...selection,channelLabel:reviewChannelLabel,
+    onScopeChange:(scope,channel,message)=>writeReviewSelection(scope,channel,message,fromTask(message)),
     buildTrace,
     shortTool,
     duration,
@@ -4096,6 +4218,7 @@ function renderSystemSettings() {
       storage.setItem('superagent-console-theme', value);
     });
   const signOut = storage.getItem(KEY_STORE) ? h('button', { type: 'button', class: 'btn', onclick: () => {
+    clearArkSession();
     storage.removeItem(KEY_STORE);
     location.reload();
   } }, t("退出登录")) : null;
@@ -4107,6 +4230,8 @@ function renderSystemSettings() {
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': t("关闭"), onclick: () => settingsDialog.close() }, '×')),
     h('div', { class: 'preferences' },
       kvRow(t("界面语言"), languagePicker(changeLanguage)), kvRow(themeLabel, themes)),
+    ...(['localhost','127.0.0.1','[::1]'].includes(location.hostname)
+      ? [h('div', {class:'qa-run qa-system-model'}, modelSettings({h}).panel)] : []),
     h('footer', { class: 'settings-dialog-foot' },
       signOut,
       h('p', { class: 'muted' }, signOut
@@ -4121,6 +4246,8 @@ settingsDialog.addEventListener('click', (event) => {
   if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) settingsDialog.close();
 });
 settingsDialog.addEventListener('close', () => {
+  if (settingsDialog.open) return;
+  settingsDialog.replaceChildren();
   if (!document.querySelector('.app').classList.contains('locked')) settingsTrigger.focus({ preventScroll: true });
 });
 
@@ -4129,6 +4256,31 @@ const PAGES = localized(() => ({
   activity: [t("活动轨迹"), renderActivity],
   tasks: [t("后台任务"), renderTasks],
   'router-review': [t("会话"), renderRouterReview],
+  'task-history': [t("任务历程"), renderTaskHistory],
+  quality: [t("质量分析"), async (seq) => {
+    const query = new URLSearchParams(location.hash.split('?')[1]);
+    const range = pageRange(query);
+    const invalid = message => show(pageHead(t("质量分析"),[instanceName()]),
+      h('div',{class:'panel qa-run-body',role:'alert'},message,
+        h('a',{class:'qa-link',href:switchRange(defaultDays,query)},t("查看最近 {0} 天",defaultDays))));
+    if (!range) return invalid(t("日期范围无效，请检查开始日期和结束日期。"));
+    const instance = api();
+    const historyClient = instance.analysis?.history;
+    const [data, savedAnalyses] = await Promise.all([
+      instance.quality(range),
+      historyClient
+        ? historyClient({ action: 'list', ...rangeFields(range) }).catch((err) => (
+          [403, 404, 405].includes(err?.status) ? null : { error: err }
+        ))
+        : Promise.resolve(null),
+    ]);
+    if (seq !== state.seq) return;
+    if (typeof range === 'object' && !Number.isFinite(data.availableEnd)) {
+      return invalid(t("当前实例的控制台版本不支持自定义日期。"));
+    }
+    show(qualityView({ h, pageHead, instanceName: instanceName(), reviewSelectionHref, time, duration,
+      data, query, range, savedAnalyses, errorText }));
+  }],
   channels: [t("消息渠道"), renderChannels],
   timers: [t("定时任务"), renderTimers],
   openviking: [t("记忆"), renderOpenViking],
@@ -4212,6 +4364,15 @@ async function render() {
 
 function route() {
   const [page = 'status', ...rest] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
+  const query = new URLSearchParams(location.hash.split('?')[1]);
+  if (page === 'router-review' && rest.length) {
+    history.replaceState(history.state,'',location.hash.replace('#/router-review/','#/task-history/'));
+    return route();
+  }
+  if (page === 'quality' || page === 'router-review' && query.get('view')==='history') {
+    const target = legacyQualityHref(query);
+    if (target) { history.replaceState(history.state, '', target); return route(); }
+  }
   if (page === 'system') {
     history.replaceState(history.state, '', '#/status');
     route();
@@ -4229,7 +4390,6 @@ function route() {
     return;
   }
   closeDrawer();
-  activityInspector.closeReviewModal();
   setupPage.leave();
   channelAddPage.leave();
   instanceNewPage.leave();
@@ -4473,7 +4633,6 @@ function pickInstance(id) {
   updateDot('');
   updateWaitingBadge(0);
   closeDrawer();
-  activityInspector.closeReviewModal();
   activityInspector.invalidateCache();
   clearPageRefresh();
   main.dataset.page = '';
@@ -4543,8 +4702,18 @@ function drawerFocusables() {
   });
 }
 
+function interceptTaskHistoryLink(event) {
+  const anchor = event.target?.closest?.('a[href^="#/task-history"]');
+  if (!shouldInterceptTaskHistoryClick(event, anchor, { currentPage: state.page })) return;
+  event.preventDefault();
+  const returnFocus = drawer.contains(anchor) ? state.drawerReturn : anchor;
+  taskHistoryDrawer.open(anchor.getAttribute('href'), returnFocus);
+}
+main.addEventListener('click', interceptTaskHistoryLink);
+drawer.addEventListener('click', interceptTaskHistoryLink);
+
 function trapDrawerFocus(event) {
-  if (drawer.hidden || event.key !== 'Tab') return;
+  if (drawer.hidden || event.key !== 'Tab' || drawer.querySelector('dialog[open]')) return;
   const focusables = drawerFocusables();
   if (!focusables.length) {
     event.preventDefault();
@@ -4567,19 +4736,20 @@ function trapDrawerFocus(event) {
 
 backdrop.addEventListener('click', closeDrawer);
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') closeDrawer();
-  else trapDrawerFocus(event);
+  if (event.key === 'Escape') {
+    if (!drawer.querySelector('dialog[open]') && !settingsDialog.open) closeDrawer();
+  } else trapDrawerFocus(event);
 });
 window.addEventListener('hashchange', route);
 
 // The key form, in place of the page. A key that was saved and is refused has
 // been replaced on the server.
 function showLogin(refused = Boolean(storage.getItem(KEY_STORE)), draftKey = '') {
+  clearArkSession();
   if (settingsDialog.open) settingsDialog.close();
   state.seq += 1;
   clearPageRefresh();
   closeDrawer();
-  activityInspector.closeReviewModal();
   document.querySelector('.app').classList.add('locked');
   main.dataset.page = '';
   const input = h('input', { type: 'password', name: 'key', autocomplete: 'current-password', required: true, 'aria-label': 'API key', placeholder: 'API key' });

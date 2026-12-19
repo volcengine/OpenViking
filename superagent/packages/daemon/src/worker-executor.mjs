@@ -9,8 +9,10 @@ import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
 import { terminateProcessTree } from './process-utils.mjs';
 import { agentToolEnv, agentToolServer, toolCallTimeoutMs } from './actions/api.mjs';
 import { assembleWorkerPolicy, workerPreferencesContext } from './conversation-policy.mjs';
+import { addInputUsage } from './runtime/usage.mjs';
 import { sanitizePiEnv } from './pi-runtime.mjs';
 import { sanitizeClaudeEnv } from './claude-runtime.mjs';
+import { createClaudeUsageRecorder } from './claude-usage.mjs';
 import { sanitizeCodexEnv, sanitizeTraexEnv } from './codex-runtime.mjs';
 import { sanitizeRuntimeEnv } from './runtime/child-env.mjs';
 import { qoderCliBin, qoderConfigDirEnv, qoderDefaultConfigDir, qoderDefaultCli, qoderLaunchEnv, qoderResultError, qoderToken, qoderTokenEnvVars } from './qoder-runtime.mjs';
@@ -127,7 +129,7 @@ function qoderSessionFile(config, env, sessionId) {
 
 // Codex keeps a thread as sessions/YYYY/MM/DD/rollout-<time>-<thread id>.jsonl
 // in its home; TraeX the same way, under its home's cli/.
-function codexSessionFile(env, threadId) {
+export function codexSessionFile(env, threadId) {
   return rolloutFile(path.join(env.CODEX_HOME || path.join(env.HOME || os.homedir(), '.codex'), 'sessions'), threadId);
 }
 
@@ -331,16 +333,18 @@ const RUNTIMES = {
       ];
       return { command: config.claudeBin, args, env: sanitizeClaudeEnv(process.env, config.profile, agentToolEnv(config, authority), config) };
     },
-    reader() {
-      const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null };
+    reader(onUsage) {
+      const usage = onUsage ? createClaudeUsageRecorder(onUsage) : null;
+      const state = { text: '', usage: { outputTokens: 0 }, error: null };
       return {
         state,
+        close: usage?.close,
         line(event) {
+          usage?.line(event);
           if (event.type !== 'result') return;
           if (typeof event.result === 'string') state.text = event.result.trim();
           if (event.is_error) state.error = String(event.result || event.subtype || 'claude turn failed');
-          state.usage.inputTokens += Number(event.usage?.input_tokens ?? 0);
-          state.usage.cachedInputTokens += Number(event.usage?.cache_read_input_tokens ?? 0);
+          addInputUsage(state.usage, event.usage?.input_tokens, event.usage?.cache_read_input_tokens, event.usage?.cache_creation_input_tokens);
           state.usage.outputTokens += Number(event.usage?.output_tokens ?? 0);
         },
       };
@@ -382,8 +386,7 @@ const RUNTIMES = {
       return { command: qoderCliBin(config, process.env) || config.qoderBin || process.env.QODERCLI_PATH || qoderDefaultCli(config), args, env };
     },
     reader() {
-      const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
-        error: null, nativeSession: null };
+      const state = { text: '', usage: { outputTokens: 0 }, error: null, nativeSession: null };
       let failure = null;
       let completed = false;
       return {
@@ -404,9 +407,7 @@ const RUNTIMES = {
           const error = qoderResultError(event);
           state.error = error?.message ?? null;
           failure = error ? { ...failure, ...error.failure } : null;
-          state.usage.inputTokens += Number(event.usage?.input_tokens ?? 0)
-            + Number(event.usage?.cache_read_input_tokens ?? 0) + Number(event.usage?.cache_creation_input_tokens ?? 0);
-          state.usage.cachedInputTokens += Number(event.usage?.cache_read_input_tokens ?? 0);
+          addInputUsage(state.usage, event.usage?.input_tokens, event.usage?.cache_read_input_tokens, event.usage?.cache_creation_input_tokens);
           state.usage.outputTokens += Number(event.usage?.output_tokens ?? 0);
         },
       };
@@ -466,8 +467,8 @@ export class WorkerExecutor {
   // a model of its own follows on the router's runtime (tasks from before
   // workers had settings of their own). preferences(task): the owner's and
   // the requester's preferences for the turn's policy (daemon.mjs), or null.
-  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null }) {
-    Object.assign(this, { config, logger, settings, spawn, preferences });
+  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, onAgentSession = null, onAgentUsage = null }) {
+    Object.assign(this, { config, logger, settings, spawn, preferences, onAgentSession, onAgentUsage });
   }
 
   // Read for every turn, so a preference changed while the task works counts
@@ -528,7 +529,17 @@ export class WorkerExecutor {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
       fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
       fs.mkdirSync(task.workdir, { recursive: true });
-      const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime });
+      const profile = task.worker_profile && this.config.workerProfiles?.find((p) => p.id === task.worker_profile);
+      if (task.worker_profile && !profile) {
+        // Still configured, but left out at startup for a file it cannot read
+        // (config.mjs), or gone from the configuration.
+        const unread = this.config.unavailableWorkerProfiles?.find((p) => p.id === task.worker_profile);
+        const error = unread
+          ? `Worker profile ${task.worker_profile} cannot be used here: ${unread.reason}. Restore the file and restart, or start a new task.`
+          : `Worker profile ${task.worker_profile} is no longer configured. Restore it or start a new task.`;
+        return { text: '', error, transient: false };
+      }
+      const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime, profile });
       const policyFile = path.join(scratch, 'worker-policy.md');
       const cachedPolicy = (taskId) => {
         try { return fs.readFileSync(path.join(this.config.dataDir, 'workers', taskId, 'worker-policy.md'), 'utf8'); }
@@ -550,11 +561,12 @@ export class WorkerExecutor {
         config: this.config, task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,
       });
       if (stopped) return { text: '', error: 'stopped' };
-      const reader = definition.reader();
+      const reader = definition.reader(this.onAgentUsage && ((usage) => this.onAgentUsage(task.runtime, usage)));
       let reportedSession = task.native_session || null;
       const notifySession = (sessionId) => {
         if (!sessionId || sessionId === reportedSession) return;
         reportedSession = sessionId;
+        this.onAgentSession?.(task.runtime, sessionId);
         try { onSession?.(sessionId); } catch { /* best-effort live visibility */ }
       };
       if (!task.native_session && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) {
@@ -565,6 +577,7 @@ export class WorkerExecutor {
         child = this.spawn(command, args, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
+        if (task.native_session) this.onAgentSession?.(task.runtime, task.native_session);
         jsonLines(child.stdout, (event) => {
           reader.line(event);
           if (reader.state.nativeSession) notifySession(reader.state.nativeSession);
@@ -575,6 +588,7 @@ export class WorkerExecutor {
         // exit can precede the last stdout/stderr data. Wait for both pipes
         // to close so the final result or model error is included.
         child.once('close', (code, signal) => {
+          reader.close?.();
           const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? reader.incompleteError ?? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
           const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
           resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && (TRANSIENT.test(failed) || classifyModelError(reader.failure).retryable)), ...(sessionLost ? { sessionLost } : {}) });
