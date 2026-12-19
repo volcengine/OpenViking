@@ -9,7 +9,7 @@ Once your Compile Runtime and sandbox are configured (see [Context Compilation](
 | Built-in Skill | Output Shape | Best For |
 | --- | --- | --- |
 | **LLM Wiki** | Interlinked Markdown pages (`entity/`, `concept/`, `method/`…) + `index.md` | Team-searchable knowledge bases with source citations |
-| **Knowledge Graph** | `entities/*.md` nodes + `relations.jsonl` directed edges | Typed entity and relationship traversal |
+| **Knowledge Graph** | `entities/*.md` nodes + edges in `relations.jsonl` or `relations/*.md` | Typed entity and relationship traversal |
 | **Daily Report** | One `<YYYY-MM-DD>.md` page per date | Reconstructing daily work and decisions from logs and sessions |
 | **Knowledge Distillation** | `<topic>/<conclusion>.md` pages (no `index.md` by default) | Cross-source findings, trends, and structural comparisons |
 
@@ -45,11 +45,13 @@ python examples/compile/graph-show/llm-wiki/wiki_graph.py \
 
 ## 2. Knowledge Graph
 
-Extracts typed `entities/<entity-id>.md` nodes and directed edges in `relations.jsonl`, merging evidence incrementally across reruns:
+Extracts typed `entities/<entity-id>.md` nodes and directed edges, merging evidence incrementally across reruns:
 
 ```json
 {"from": "sun-wukong", "relation": "member_of", "label": "belongs to", "to": "pilgrimage-team", "evidence": ["viking://resources/source.md"]}
 ```
+
+By default, edges share one `relations.jsonl`. For large graphs, add `Shard edges by source entity` to `--instruction` on a fresh target. Markdown-only workers also use this layout. Each `relations/<from-id>.md` holds one fenced `jsonl` block of outgoing edges. Refreshes preserve the existing layout. Use only one layout per target.
 
 - Skill source: [knowledge-graph](https://github.com/volcengine/OpenViking/tree/main/examples/compile/ov-compile-skills/knowledge-graph)
 
@@ -64,7 +66,7 @@ ov compile create --compile-name research-graph \
 ov compile --compile-name research-graph
 ```
 
-`knowledge_graph.py` reads from a local directory and validates JSON syntax, entity IDs, and edge endpoints before generating HTML. Download `entities/*.md` and `relations.jsonl` to a fresh directory (`ov get` does not overwrite existing local files), then render:
+`knowledge_graph.py` reads from a local directory and validates JSON syntax, entity IDs, and edge endpoints before generating HTML. Download `entities/*.md` and either `relations.jsonl` or `relations/*.md` to a fresh directory (`ov get` does not overwrite existing local files), then render:
 
 ```bash
 SRC="viking://resources/journal-kg"
@@ -72,7 +74,7 @@ DST="./journal-kg"
 mkdir -p "$DST"
 ov ls -r -s "$SRC" | while read -r uri; do
   case "$uri" in
-    "$SRC"/entities/*.md|"$SRC"/relations.jsonl) ;;
+    "$SRC"/entities/*.md|"$SRC"/relations.jsonl|"$SRC"/relations/*.md) ;;
     *) continue ;;
   esac
   rel="${uri#$SRC/}"

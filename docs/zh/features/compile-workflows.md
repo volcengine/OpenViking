@@ -9,7 +9,7 @@ description: 使用 OpenViking 内置编译 Skill 将资源与会话编译为 LL
 | 内置 Skill | 产物形态 | 适用场景 |
 | --- | --- | --- |
 | **LLM Wiki** | 互相链接的 Markdown 页面（`entity/`、`concept/`、`method/`…）+ `index.md` | 人与 Agent 均可检索、溯源的团队知识库 |
-| **Knowledge Graph** | `entities/*.md` 节点 + `relations.jsonl` 有向边表 | 按实体类型与关系遍历的结构化知识图谱 |
+| **Knowledge Graph** | `entities/*.md` 节点 + `relations.jsonl` 或 `relations/*.md` 有向边表 | 按实体类型与关系遍历的结构化知识图谱 |
 | **日报（Daily Report）** | 每天一页 `<YYYY-MM-DD>.md` | 从日志、会话与会议纪要还原每日产出与决策 |
 | **知识蒸馏（Knowledge Distillation）** | 按主题组织的 `<topic>/<conclusion>.md`（默认无 `index.md`） | 跨来源提炼高层发现、趋势与结构性对比 |
 
@@ -45,11 +45,13 @@ python examples/compile/graph-show/llm-wiki/wiki_graph.py \
 
 ## 2. Knowledge Graph（知识图谱）
 
-抽取带类型的 `entities/<entity-id>.md` 节点与 `relations.jsonl` 有向边，增量重跑时保留既有节点并合并证据：
+抽取带类型的 `entities/<entity-id>.md` 节点与有向边，增量重跑时保留既有节点并合并证据：
 
 ```json
 {"from": "孙悟空", "relation": "member_of", "label": "属于", "to": "取经队伍", "evidence": ["viking://resources/source.md"]}
 ```
+
+默认将边写入 `relations.jsonl`。大图谱可选择新目标目录，在 `--instruction` 中加入 `按源实体对边分片`。仅支持 Markdown 的工作节点也使用这种布局。每个 `relations/<from-id>.md` 用一个 `jsonl` 代码块保存该实体的出边。刷新时沿用原布局，同一目标不要混用两种格式。
 
 - Skill 源码：[knowledge-graph](https://github.com/volcengine/OpenViking/tree/main/examples/compile/ov-compile-skills/knowledge-graph)
 
@@ -64,7 +66,7 @@ ov compile create --compile-name research-graph \
 ov compile --compile-name research-graph
 ```
 
-`knowledge_graph.py` 读取本地目录并在渲染前校验 JSON 格式、实体 ID 与边端点有效性。先下载 `entities/*.md` 和 `relations.jsonl` 到新目录（`ov get` 不会覆盖已有本地文件），再生成 HTML：
+`knowledge_graph.py` 读取本地目录并在渲染前校验 JSON 格式、实体 ID 与边端点有效性。先下载 `entities/*.md` 以及 `relations.jsonl` 或 `relations/*.md` 到新目录（`ov get` 不会覆盖已有本地文件），再生成 HTML：
 
 ```bash
 SRC="viking://resources/journal-kg"
@@ -72,7 +74,7 @@ DST="./journal-kg"
 mkdir -p "$DST"
 ov ls -r -s "$SRC" | while read -r uri; do
   case "$uri" in
-    "$SRC"/entities/*.md|"$SRC"/relations.jsonl) ;;
+    "$SRC"/entities/*.md|"$SRC"/relations.jsonl|"$SRC"/relations/*.md) ;;
     *) continue ;;
   esac
   rel="${uri#$SRC/}"
