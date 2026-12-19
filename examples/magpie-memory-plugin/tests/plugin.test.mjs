@@ -482,6 +482,66 @@ for (const protocol of ["chat", "responses", "anthropic", "gemini"]) {
   });
 }
 
+for (const protocol of ["chat", "anthropic"]) {
+  test(`${protocol}: ignores trailing harness <system-reminder> and clock context while keeping real user query`, async (t) => {
+    const queries = [];
+    const f = await fixture(t, (call) => {
+      queries.push(call.body.query);
+      return { rendered: `memory-${queries.length}` };
+    });
+    const reminder = "<system-reminder>\nWorkspace instructions and available skills.\n</system-reminder>";
+    const clock = [
+      "Time sampled while preparing turn 1, step 1: 2026-12-11T06:11:35+08:00[Asia/Shanghai]",
+      "Browser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.",
+      "Elapsed since the preceding model-visible message: unavailable.",
+    ].join("\n");
+    const wrap = (text) => ({ role: "user", content: [{ type: "text", text }] });
+    const first = conversationWire(protocol, [wrap("question one"), wrap(reminder), wrap(clock)]);
+    const firstReports = [];
+    // Simulate a gateway that derives ctx.query from the trailing user-role clock item.
+    const firstOut = await recallRequest(first, context({
+      protocol,
+      session: `harness-${protocol}`,
+      query: clock,
+      report: (s) => firstReports.push(s),
+    }), f.env);
+    assert.deepEqual(firstReports, ["ready"]);
+    assert.deepEqual(queries, ["question one"]);
+    assert.match(JSON.stringify(messagesOf(firstOut, protocol)[0]), /memory-1/);
+    assert.deepEqual(messagesOf(firstOut, protocol).slice(1), [wrap(reminder), wrap(clock)]);
+
+    // Tool continuation + step 2 clock item replays the first decision without re-searching.
+    const toolTail = protocol === "anthropic"
+      ? [{ role: "assistant", content: [{ type: "tool_use", id: "c1", name: "ls", input: {} }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "c1", content: "ok" }] }]
+      : [{ role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "ls", arguments: "{}" } }] }, { role: "tool", tool_call_id: "c1", content: "ok" }];
+    const step2Clock = "Time sampled while preparing turn 1, step 2: 2026-12-11T06:11:40+08:00[Asia/Shanghai]";
+    const contOut = await recallRequest(conversationWire(protocol, [...messagesOf(first, protocol), ...toolTail, wrap(step2Clock)]), context({
+      protocol,
+      session: `harness-${protocol}`,
+      query: step2Clock,
+    }), f.env);
+    assert.equal(queries.length, 1, "tool continuation with trailing clock item must not search again");
+    assert.deepEqual(messagesOf(contOut, protocol)[0], messagesOf(firstOut, protocol)[0]);
+
+    // Human prompts that merely quote <system-reminder> or ask about Time sampled remain real turns.
+    const quoted = "Why does <system-reminder>foo</system-reminder> appear in logs?";
+    const askedAboutClock = "Time sampled while preparing turn 3 — what does this line mean?";
+    const quotedOut = await recallRequest(conversationWire(protocol, [wrap(quoted)]), context({
+      protocol,
+      session: `harness-quoted-${protocol}`,
+      query: quoted,
+    }), f.env);
+    assert.match(JSON.stringify(messagesOf(quotedOut, protocol)[0]), /memory-2/);
+    const askedOut = await recallRequest(conversationWire(protocol, [wrap(askedAboutClock)]), context({
+      protocol,
+      session: `harness-clock-q-${protocol}`,
+      query: askedAboutClock,
+    }), f.env);
+    assert.match(JSON.stringify(messagesOf(askedOut, protocol)[0]), /memory-3/);
+    assert.deepEqual(queries, ["question one", quoted, askedAboutClock]);
+  });
+}
+
 test("concurrent retries share one decision and later anchors preserve the flow recall cache", async (t) => {
   let count = 0;
   const f = await fixture(t, async () => { const n = ++count; await new Promise((r) => setTimeout(r, 30)); return { rendered: `fixed-${n}` }; });
