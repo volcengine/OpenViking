@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import shutil
+import sys
 import textwrap
 from dataclasses import dataclass, field
 from enum import Enum
@@ -258,7 +259,9 @@ class _ContextArrangerBase:
         try:
             entries = await self._client.tree(
                 self.root_uri,
-                level_limit=20,
+                # Inventory every owned mount that fits the resource-count
+                # limit, including paths deeper than a fixed traversal depth.
+                level_limit=sys.maxsize,
                 include_tags=True,
                 tags=[self.owner_tag],
                 node_limit=self.max_managed_resources,
