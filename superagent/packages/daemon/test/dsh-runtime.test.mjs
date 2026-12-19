@@ -39,7 +39,7 @@ test('DSH semver accepts the minimum and anything newer, and rejects older or ma
   for (const value of ['0.2.2-rc.1', '0.2.2-rc.4', '0.2.1', '0.1.9', '', 'v0.2.2', '0.2', '0.2.2-01', '0.2.2-rc..1']) {
     assert.throws(() => assertSupportedDshVersion(value));
   }
-  assert.throws(() => assertSupportedDshVersion('0.2.2-rc.4'), /requires 0\.2\.2-rc\.5 or newer/);
+  assert.throws(() => assertSupportedDshVersion('0.2.2-rc.4'), /requires 0\.2\.2-rc\.5 or newer \(npm i -g @deepseek-ai\/dsh\)/);
 });
 
 test('DSH tested releases are the ones the live suites passed on', () => {

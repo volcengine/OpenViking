@@ -7,7 +7,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnDetached, terminateProcessTree } from '../platform/index.mjs';
-import { sanitizeDshEnv, dshProfilePatchHash, dshCommand } from '../dsh-runtime.mjs';
+import { sanitizeDshEnv, dshProfilePatchHash, dshCommand, DSH_TESTED } from '../dsh-runtime.mjs';
 import { agentCliCommands } from '../agent-clis.mjs';
 import { agentToolEnv } from '../actions/api.mjs';
 import { dshSkillDirectories, dshHostHome } from '../dsh-config.mjs';
@@ -102,7 +102,7 @@ export class DshHost {
       const lines = (partial + chunk).split('\n');
       partial = lines.pop().slice(-HOST_LOAD_FAILURE_CHARS);
       const failure = lines.map(line => line.trim()).find(line => HOST_LOAD_FAILURE.test(line));
-      if (failure) this.failHost(new Error(`DSH did not load the OVSA host plugin: ${failure.slice(0, HOST_LOAD_FAILURE_CHARS)}`), child);
+      if (failure) this.failHost(new Error(`DSH did not load the OVSA host plugin: ${failure.slice(0, HOST_LOAD_FAILURE_CHARS)} (tested DSH releases: ${DSH_TESTED.join(', ')})`), child);
     });
     const framer = new DshBridgeFramer({ onFrame: ({ text }) => {
       let message; try { message = JSON.parse(text); } catch { return; }

@@ -23,6 +23,8 @@ const DSH_MINIMUM = '0.2.2-rc.5';
 // Releases the live DSH suites (OV_SUPERAGENT_REQUIRE_DSH=1) passed on. Any
 // other release at or above the minimum starts with a warning.
 export const DSH_TESTED = Object.freeze(['0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-rc.4']);
+// What setup and the docs tell people to run: npm's current release, not a pin.
+export const DSH_INSTALL_COMMAND = 'npm i -g @deepseek-ai/dsh';
 // The full set DSH understands for a route (`llm-pi-ai/src/catalog.ts`); which
 // of them a model offers is answered per model by `superagent/llm/model/info`.
 export const DSH_EFFORTS = RUNTIME?.efforts
@@ -202,7 +204,7 @@ export function compareDshVersions(left, right) {
 export function assertSupportedDshVersion(value) {
   const version = parseDshVersion(value);
   if (compareDshVersions(version, DSH_MINIMUM) < 0) {
-    throw new Error(`unsupported DSH version ${version.raw}; requires ${DSH_MINIMUM} or newer`);
+    throw new Error(`unsupported DSH version ${version.raw}; requires ${DSH_MINIMUM} or newer (${DSH_INSTALL_COMMAND})`);
   }
   return version.raw;
 }

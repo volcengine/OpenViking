@@ -102,7 +102,8 @@ test('a host whose OVSA plugin did not load fails waiting channels at once with 
   assert.ok(host.child, 'an unrelated entry does not fail the host');
   children[0].stderr.write("port: Error: Cannot find module '@deepseek-ai/dsh-skill-filesystem'\n    at secret-stack-frame (caller.mjs:1:1)\n");
   const frame = JSON.parse((await first.closed).trim());
-  assert.match(frame.error.message, /^DSH did not load the OVSA host plugin: ovsa-host \(\/opt\/ovsa\/plugin\.mjs\): failed to import: Error: Cannot find module '@deepseek-ai\/dsh-skill-filesystem'$/);
+  assert.match(frame.error.message, /^DSH did not load the OVSA host plugin: ovsa-host \(\/opt\/ovsa\/plugin\.mjs\): failed to import: Error: Cannot find module '@deepseek-ai\/dsh-skill-filesystem' \(tested DSH releases: 0\.2\.2-rc\.5, /);
+  assert.doesNotMatch(frame.error.message, /secret-stack-frame/);
   assert.equal(host.child, null);
   assert.equal(host.clients.size, 0);
 
