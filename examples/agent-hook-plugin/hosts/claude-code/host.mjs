@@ -12,7 +12,7 @@ import {
 } from "../../lib/uri-guard.mjs";
 import { bindCurrentSession, currentSessionId } from "./binding.mjs";
 import { createHostCompressor } from "./compressor.mjs";
-import { decode } from "./decode.mjs";
+import { decode, readTranscriptRecords } from "./decode.mjs";
 import { OV_HOME, readJsonState, writeJsonState } from "./state.mjs";
 
 // The MCP proxy imports this module once, when Claude Code starts it.
@@ -179,6 +179,7 @@ export default {
     };
   },
   decode,
+  readTranscriptRecords,
   toolHints,
   tool(payload) {
     const { toolName, toolInput } = readToolEvent(payload);
