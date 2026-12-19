@@ -21,10 +21,11 @@
  * costs one cache miss per historical message; alignment resumes on the next
  * turn because re-injection re-records as it goes.
  */
-import { mkdirSync, readFileSync, writeFileSync, renameSync, chmodSync } from "node:fs";
+import { mkdirSync, readFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
+import { writeFileAtomicSync } from "../shared/atomic-write.mjs";
 
 const LEDGER_DIR_MODE = 0o700;
 const LEDGER_FILE_MODE = 0o600;
@@ -108,9 +109,7 @@ export class RecallLedger {
         version: LEDGER_VERSION,
         entries: [...this.entries].map(([key, block]) => ({ key, block })),
       });
-      const tmp = this.filePath() + ".tmp";
-      writeFileSync(tmp, payload, { mode: LEDGER_FILE_MODE });
-      renameSync(tmp, this.filePath());
+      writeFileAtomicSync(this.filePath(), payload, { mode: LEDGER_FILE_MODE });
       this.dirty = false;
     } catch {
       // Best effort; persistence failure degrades to the pre-ledger behaviour.
