@@ -38,6 +38,7 @@ import openviking as ov
 
 _T = TypeVar("_T")
 
+_WEB_PREFIXES = ("https://", "http://")
 _LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+[\"'][^)]*[\"'])?\s*\)")
 _FRONTMATTER_RE = re.compile(r"\A---\s*\r?\n(.*?)\r?\n---\s*(?:\r?\n|\Z)", re.DOTALL)
 _FENCE_RE = re.compile(r"^\s*```([^`]*)$")
@@ -282,6 +283,8 @@ def _clean_link_target(target: str) -> str:
     value = html.unescape(target.strip())
     if value.startswith("<") and value.endswith(">"):
         value = value[1:-1]
+    if value.startswith(_WEB_PREFIXES):
+        return value
     value = unquote(value)
     return value.split("#", 1)[0].split("?", 1)[0]
 
@@ -295,7 +298,7 @@ def _normalized_page_uri(uri: str) -> str:
 
 def _resolve_link(target: str, page: WikiPage, pages: Mapping[str, WikiPage]) -> str | None:
     clean = _clean_link_target(target)
-    if not clean.lower().endswith(".md"):
+    if clean.startswith(_WEB_PREFIXES) or not clean.lower().endswith(".md"):
         return None
 
     candidates: list[str] = []
@@ -349,7 +352,7 @@ def _render_inline(text: str, page: WikiPage, pages: Mapping[str, WikiPage]) -> 
             rendered = (
                 f'<span class="src" title="{html.escape(target, quote=True)}">{safe_label}</span>'
             )
-        elif target.startswith(("https://", "http://")):
+        elif target.startswith(_WEB_PREFIXES):
             rendered = (
                 f'<a href="{html.escape(target, quote=True)}" target="_blank" '
                 f'rel="noopener noreferrer">{safe_label}</a>'
