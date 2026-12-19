@@ -136,6 +136,34 @@ function modelOptions(models, unset, selected, saved) {
   return unset === null ? options : [[DEFAULT, unset], ...options.filter(([id]) => id !== DEFAULT)];
 }
 
+// Option labels count towards the shared card element limit. Bound both
+// dropdowns, including on redraw, and leave space for long provider/model ids.
+function pageModels(options, initial, side, draft, value, controls) {
+  const unique = [...new Map(options.map(pair => [pair[0], pair])).values()];
+  const pinned = unique.filter(([id]) => id === DEFAULT || id === initial);
+  const pages = [[]];
+  let bytes = 0;
+  for (const pair of unique) {
+    if (pinned.includes(pair)) continue;
+    const size = Buffer.byteLength(JSON.stringify(pair)) + 64;
+    if (pages.at(-1).length && (pages.at(-1).length >= 30 || bytes + size > 7500)) {
+      pages.push([]);
+      bytes = 0;
+    }
+    pages.at(-1).push(pair);
+    bytes += size;
+  }
+  if (pages.length === 1) return unique;
+  const page = Math.min(draft[side + 'Page'] ?? 0, pages.length - 1);
+  const move = (label, delta) => ({
+    tag: 'button', type: 'default', width: 'fill', text: plain(label),
+    behaviors: [{ type: 'callback', value: value('runtime', { side, page: (page + delta + pages.length) % pages.length }) }],
+  });
+  controls.push(row([[2, [label((side === 'router' ? 'Router' : 'Worker') + ' 模型 ' + (page + 1) + '/' + pages.length)]],
+    [1, [move('上一页', -1)]], [1, [move('下一页', 1)]]]));
+  return [...pinned, ...pages[page]];
+}
+
 // What a dropdown may offer: the runtimes this machine can start, plus the ones
 // already chosen. A runtime in use stays listed even when the probe no longer finds
 // it, because the card has to be able to name where the agent actually runs.
@@ -191,7 +219,9 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
   // and effort.
   const routerRuntime = select(routerIds.map((id) => [id, id]), draft.router,
     { name: 'router_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'router' }) }] });
-  const routerModel_ = select(modelOptions(routerModels, kept.model ? null : 'Runtime 默认', routerSelection, kept.model), routerModel,
+  const controls = [];
+  const page = (options, initial, side) => pageModels(options, initial, side, draft, value, controls);
+  const routerModel_ = select(page(modelOptions(routerModels, kept.model ? null : 'Runtime 默认', routerSelection, kept.model), routerModel, 'router'), routerModel,
     { name: 'router_model', placeholder: plain('模型') });
   const routerEffort_ = select(routerEfforts.map((level) => [level, level]), routerEffort,
     { name: 'router_effort', placeholder: plain('推理档位'), ...(routerEfforts.length ? {} : { disabled: true }) });
@@ -214,7 +244,7 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
     runtimes.push([1, field('Worker', select(workerIds.map((id) => [draft.worker === FOLLOW && id === draft.router ? FOLLOW : id, id]), draft.worker,
       { name: 'worker_runtime', behaviors: [{ type: 'callback', value: value('runtime', { side: 'worker' }) }] }))]);
     rows.push(row([
-      [2, field('Worker 模型', select(modelOptions(workerModels, unset(kept.model), workerSelection, own.model), own.model || DEFAULT,
+      [2, field('Worker 模型', select(page(modelOptions(workerModels, unset(kept.model), workerSelection, own.model), own.model || DEFAULT, 'worker'), own.model || DEFAULT,
         { name: 'worker_model', placeholder: plain('模型'), ...(runs ? {} : { disabled: true }) }))],
       [1, field('Worker 推理档位', select([[DEFAULT, unset(routerEffort)], ...efforts.map((level) => [level, level])], own.effort || DEFAULT,
         { name: 'worker_effort', placeholder: plain('推理档位'), ...(runs && efforts.length ? {} : { disabled: true }) }))]]));
@@ -227,6 +257,8 @@ export function settingsCard({ snapshot, settings = null, draft = null, seen = n
     heading('Runtime'),
     row(runtimes),
     heading('模型与推理档位'),
+    ...controls,
+    ...(controls.length ? [note('翻页会重置未提交的表单选项，请先翻页再选择。')] : []),
     {
       tag: 'form', name: 'settings',
       elements: [...rows, ...notes.map(note), row([[1, [{
@@ -256,8 +288,16 @@ export function nextDraft(interaction, settings, base = null) {
   const option = interaction.option;
   const valid = side === 'router' ? RUNTIME_IDS.includes(option) : side === 'worker' && settings ? [FOLLOW, ...WORKER_RUNTIMES].includes(option) : false;
   const from = base ?? draft;
-  if (!valid || !from) return null;
-  return { ...from, [side]: option };
+  if (!from) return null;
+  const page = interaction.value?.page;
+  if (Number.isSafeInteger(page) && page >= 0 && (side === 'router' || (side === 'worker' && settings))) {
+    return { ...from, [side + 'Page']: page };
+  }
+  if (!valid) return null;
+  const next = { ...from, [side]: option };
+  delete next[side + 'Page'];
+  if (side === 'router' && next.worker === FOLLOW) delete next.workerPage;
+  return next;
 }
 
 // A runtime chosen above the form: the card again, with that choice.
