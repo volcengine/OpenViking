@@ -25,7 +25,7 @@ test('headless reader requires final completed event, accumulates step usage', (
   assert.equal(reader.state.error, null);
   assert.equal(reader.state.text, 'finished');
   assert.equal(reader.state.nativeSession, 's1');
-  assert.deepEqual(reader.state.usage, { inputTokens: 15, cachedInputTokens: 4, outputTokens: 5, reasoningTokens: 0 });
+  assert.deepEqual(reader.state.usage, { inputTokens: 15, outputTokens: 5, reasoningTokens: 0 });
 });
 
 test('headless failure and missing terminal reason never count as successful work', () => {

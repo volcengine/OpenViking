@@ -177,6 +177,9 @@ export class Harness {
       result = this.store.ingest(event, command ? 'slash_command' : approval ? 'approval_reply' : filterReason,
         Date.now(), {
           journal: !handler,
+          // Keep the authenticated address even when a runtime omits, clips
+          // or reformats its input. Never persist the quote in activity metadata.
+          ...(input && event.chatId ? { address: { mention, replyToBot: replyTo?.kind === 'me' } } : {}),
           ...(verdict ? { listen: verdict.listen, listenMeta: { level: verdict.level, reasons: verdict.reasons } } : {}),
         });
     } catch (error) {
@@ -336,7 +339,6 @@ export class Harness {
     const recall = this.recall ? await this.recall.forEvent(event, {
       owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
     }) : '';
-    await this.runtime.prepareInputContext?.();
     const line = formatInboundLine(event, null, {
       ...(idleHint ?? {}),
       owner,
@@ -346,7 +348,7 @@ export class Harness {
       ...(BOT_SENDERS.has(event.senderType)
         ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, inbound.seq) } : {}),
     });
-    const hint = event.chatId ? this.taskHint?.(event, { owner }) ?? '' : '';
+    const hint = event.chatId ? this.taskHint?.(event, { owner, seq: inbound.seq }) ?? '' : '';
     const block = context ? scopeContext(this.store, event, inbound.seq, {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event),
     }) : '';
@@ -388,7 +390,6 @@ export class Harness {
   // inbound rather than being one, so it carries no seq.
   deliverNote(event, content) {
     return this.enqueueIngress(async () => {
-      await this.runtime.prepareInputContext?.();
       const owner = this.isOwner(event);
       this.route(eventDeliveryItem(event, null, {
         text: formatInboundLine({ ...event, content }, null, { owner, replyTo: { kind: 'me' } }),
@@ -406,7 +407,6 @@ export class Harness {
   // inputs, and when the daemon is stopping.
   redeliverUndecided(row, { seq = null, undecided = true } = {}) {
     return this.enqueueIngress(async () => {
-      await this.runtime.prepareInputContext?.();
       if (undecided && this.store.decisionOutcome(row.seq)) return false;
       const { item, meta } = this.redelivery(row, { seq, undecided });
       this.route(item, meta);

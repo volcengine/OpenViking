@@ -39,7 +39,7 @@ function makeStore({ published = {}, runtime = 'agy' } = {}) {
       sessionId: null, policyHash: null, runtime: null, epoch: 0, syncedThroughSeq: 0, sessionReady: false, ...published,
     },
     activities: [],
-    contextFetches: 0,
+    historyReads: 0,
     getGlobalSession: () => store.published,
     publishOwnedSession({ sessionId, policyHash, acceptedThroughSeq, sessionReady, ...owner }) {
       if (!owns(owner)) return false;
@@ -62,11 +62,11 @@ function makeStore({ published = {}, runtime = 'agy' } = {}) {
     recordActivity: (activity) => store.activities.push(activity),
     cognitionJournalBeforeInbound: (seq) => (seq === null ? 0 : seq - 1),
     cognitionJournalSeqForInbound: (seq) => seq,
-    async prepareOVContext() {
-      store.contextFetches += 1;
-      store.context = { sessionId: 'ov-1', messages: [{ parts: [{ type: 'text', text: CATCH_UP }] }] };
+    // One line the journal held before any of a test's inputs.
+    recentCognitionJournal(epoch) {
+      store.historyReads += 1;
+      return [{ seq: 0, epoch, kind: 'outbound', status: 'COMMITTED', atMs: 0, chatId: 'oc-old', actor: 'me', text: CATCH_UP }];
     },
-    getOVContext: () => store.context,
   };
   return store;
 }
@@ -228,7 +228,7 @@ describe('SessionRuntime: launch and start', () => {
       assert.equal(env.script.count('resume'), 0, JSON.stringify(mismatch));
       assert.equal(env.store.published.sessionId, 'ses-new');
       env.runtime.submit([{ text: 'hello', seq: 8 }]);
-      assert.ok((await env.script.next('prompt')).body.startsWith('--- daemon OpenViking context'));
+      assert.ok((await env.script.next('prompt')).body.startsWith('--- daemon recent history'));
       await env.runtime.stop();
     }
   });
@@ -247,7 +247,6 @@ describe('SessionRuntime: launch and start', () => {
       await started;
       assert.equal(logged(env, 'agy_session_load_failed_fresh_start').length, 1);
       assert.equal(env.store.published.sessionId, 'ses-new');
-      assert.equal(env.store.contextFetches, 1);
       env.runtime.submit([{ text: 'hello', seq: 8 }]);
       assert.match((await env.script.next('prompt')).body, new RegExp(`${CATCH_UP}[^]*\nhello$`));
       await env.runtime.stop();
@@ -422,6 +421,7 @@ describe('SessionRuntime: turns', () => {
     assert.equal(env.runtime.modelWorking, false);
     host.toolEnded({ id: 'tool-1', failed: false, output: 'a.txt' });
     assert.equal(env.runtime.modelWorking, true);
+    host.usage({ inputScope: 'lastCall', inputTokens: 1_000, cachedInputTokens: 800 });
     host.usage({ inputTokens: 1_200, contextWindow: 200_000 });
     host.usage({ outputTokens: 34, reasoningTokens: 5 });
     host.interactionDeclined('session/request_permission');
@@ -742,6 +742,27 @@ describe('[contract] SessionRuntime: input during a live turn', () => {
     turn.ended({});
     assert.deepEqual(env.succeeded, [{ inboundSeqs: [1, 2] }]);
     assert.equal(env.store.published.syncedThroughSeq, 2);
+    await env.runtime.stop();
+  });
+
+  it('records report IDs only on the prompt or accepted steer that carried them', async () => {
+    const env = newRuntime();
+    await start(env);
+    env.runtime.submit([{ text: 'system report', receiptId: 'task-report:17' },
+      { text: 'other', receiptId: 'another-kind:99' }]);
+    const { turn } = await env.script.next('prompt');
+    const first = rows(env, 'agent.turn_started')[0].metadata;
+    assert.deepEqual(first.inboundSeqs, []);
+    assert.deepEqual(first.taskReportIds, [17]);
+    env.runtime.submit([{ text: '[task report] task=t1 state=done', seq: 1 }]);
+    (await env.script.next('steer')).steer.taken();
+    assert.deepEqual(rows(env, 'agent.steered')[0].metadata.taskReportIds, []);
+    env.runtime.submit([{ text: 'next report', receiptId: 'task-report:18' }]);
+    const { steer } = await env.script.next('steer');
+    assert.equal(rows(env, 'agent.steered').length, 1);
+    steer.taken();
+    assert.deepEqual(rows(env, 'agent.steered')[1].metadata.taskReportIds, [18]);
+    turn.ended({});
     await env.runtime.stop();
   });
 
@@ -1165,17 +1186,15 @@ describe('SessionRuntime: losing the process, and stop', () => {
     await answer(env.script, 'connect', { version: '1.2.3', steer: true });
     await answer(env.script, 'resume', session('ses-old'));
     await started;
-    // The catch-up fetch of the fresh session that replaces a lost transcript.
-    let fetched;
-    env.store.prepareOVContext = () => new Promise((resolve) => { fetched = resolve; });
     env.children[0].exit(0, null);
     await answer(env.script, 'connect', { version: '1.2.3', steer: true });
     await refuse(env.script, 'resume', new Error('session not found'));
-    await flush();
+    // The fresh session that replaces a lost transcript.
+    const open = await env.script.next('open');
     // The child dies while the handshake waits; the next start is attached.
     env.children[1].exit(1, null);
     await env.script.next('connect');
-    fetched();
+    open.resolve(session('ses-new'));
     await flush();
     const attached = env.script.calls.findLastIndex((call) => call.method === 'attach');
     assert.deepEqual(env.script.calls.slice(attached).map((call) => call.method), ['attach', 'launch', 'connect']);
@@ -1243,9 +1262,9 @@ describe('SessionRuntime: losing the process, and stop', () => {
   it('keeps the session of a runtime that repairs an open turn, and resumes it after an exit', async () => {
     const env = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
     await start(env);
-    const fetches = env.store.contextFetches;
     env.runtime.submit([{ text: 'one', seq: 1 }]);
     (await env.script.next('prompt')).turn.acknowledged();
+    const reads = env.store.historyReads;
     env.runtime.submit([{ text: 'a steer it took', seq: 2 }]);
     (await env.script.next('steer')).steer.taken();
     env.runtime.submit([{ text: 'a steer it never took', seq: 3 }]);
@@ -1273,7 +1292,7 @@ describe('SessionRuntime: losing the process, and stop', () => {
     // would repeat in the prompt what the session already has.
     const queued = await env.script.next('prompt');
     assert.match(queued.body, /a steer it never took$/);
-    assert.equal(env.store.contextFetches, fetches, 'the session has the rest already');
+    assert.equal(env.store.historyReads, reads, 'the session has the rest already');
     queued.turn.ended({});
     env.runtime.submit([{ text: 'four', seq: 4 }]);
     assert.equal((await env.script.next('prompt')).body, 'four');
@@ -1285,9 +1304,9 @@ describe('SessionRuntime: losing the process, and stop', () => {
   it('keeps that session when the prompt was never acknowledged, and owes the catch-up too', async () => {
     const env = newRuntime({ id: 'dsh', store: makeStore({ runtime: 'dsh' }) });
     await start(env);
-    const fetches = env.store.contextFetches;
     env.runtime.submit([{ text: 'one', seq: 1 }]);
     await env.script.next('prompt');
+    const reads = env.store.historyReads;
     env.children[0].exit(1, null);
     // Nothing of that turn is in the transcript: the session stays, and the next
     // prompt reads the journal again or the input would be gone for good.
@@ -1299,7 +1318,7 @@ describe('SessionRuntime: losing the process, and stop', () => {
     await until(() => env.runtime.state.connected);
     env.runtime.submit([{ text: 'two', seq: 2 }]);
     assert.match((await env.script.next('prompt')).body, new RegExp(`${CATCH_UP}[^]*two$`));
-    assert.equal(env.store.contextFetches, fetches + 1);
+    assert.equal(env.store.historyReads, reads + 1);
     await env.runtime.stop();
   });
 

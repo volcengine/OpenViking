@@ -369,11 +369,14 @@ export class TaskManager {
     // effort new work takes, and where a task goes when its runtime cannot
     // serve. Without them a task keeps the runtime it was created on.
     runtimes = null,
+    // A daemon note for the router on a report, by the round's origin (the
+    // onboarding guide on reports that answer the owner's direct chat).
+    reportNote = () => '',
   }) {
     if (!db) throw new TypeError('db is required');
     if (!executor) throw new TypeError('executor is required');
     if (!inbox || inbox.db !== db) throw new TypeError('inbox must share the task database');
-    Object.assign(this, { db, config, executor, inbox, lineFor, store, logger, recordActivity, slots, reservedSlots, now, runtimes });
+    Object.assign(this, { db, config, executor, inbox, lineFor, store, logger, recordActivity, slots, reservedSlots, now, runtimes, reportNote });
     this.db.exec(SCHEMA);
     for (const [table, column, type] of COLUMNS) {
       if (this.db.prepare(`PRAGMA table_info(${table})`).all().some((row) => row.name === column)) continue;
@@ -1480,7 +1483,7 @@ export class TaskManager {
     this.tokens.set(token, task.id);
     const slot = { handle: null, reserved, startedAt: this.now() };
     this.running.set(task.id, slot);
-    this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, turn: task.turns + 1, inputs: inputs.length } });
+    this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, round: task.round ?? 1, turn: task.turns + 1, inputs: inputs.length } });
     let result;
     try {
       slot.handle = this.executor.start({
@@ -1523,7 +1526,8 @@ export class TaskManager {
     this.recordActivity('task.turn_completed', {
       summary: `${taskId} ${result.error ? `failed${final ? ' after its report' : ''}: ${result.error}` : 'turn ended'}`,
       status: result.error ? 'failed' : 'completed',
-      metadata: { task: taskId, durationMs: this.now() - slot.startedAt, ...(result.usage ?? {}) },
+      metadata: { ...(result.usage ?? {}), task: taskId, round: task.round ?? 1,
+        runtime: task.runtime, durationMs: this.now() - slot.startedAt },
     });
     // A runtime whose quota or usage limit ran out is out for every task for a
     // while (worker-settings.mjs), whether or not this turn reported first; a
@@ -1648,6 +1652,7 @@ export class TaskManager {
       ...(artifacts.length ? ['artifacts:', ...artifacts.map((artifact) => quoted(artifact))] : []),
       ...(report.draft ? ['draft:', quoted(report.draft)] : []),
       ...(report.question ? ['question:', quoted(clip(report.question, SUMMARY_CHARS))] : []),
+      ...[this.reportNote(origin)].filter(Boolean),
     ].join('\n');
   }
 

@@ -11,7 +11,10 @@ import { AgentRuntime } from './agent-runtime.mjs';
 import { Harness } from './harness.mjs';
 import { MessageInbox } from './inbox.mjs';
 import { TaskManager } from './tasks.mjs';
-import { WorkerExecutor } from './worker-executor.mjs';
+import { WorkerExecutor, codexSessionFile } from './worker-executor.mjs';
+import { AgentInformation } from './agent-information.mjs';
+import { CodexUsage } from './codex-usage.mjs';
+import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
@@ -50,6 +53,7 @@ import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
 import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
+import { Onboarding } from './onboarding.mjs';
 import { OVTimerRepository } from './ov-timers.mjs';
 import { updateRuntimePreference } from './runtime-preference.mjs';
 import {
@@ -96,6 +100,10 @@ export class PersonalAgentDaemon {
     this.decisionPolicy = null;
     this.httpServer = null;
     this.startedAt = Date.now();
+    this.agentInformation = new AgentInformation({
+      codex: new CodexUsage({ startedAt: this.startedAt, findRollout: (id) => codexSessionFile(process.env, id) }),
+      claude: new ClaudeUsage({ startedAt: this.startedAt }),
+    });
     this.ready = false;
     this.shuttingDown = false;
     // The /tasks cards being redrawn by their refresh button (refreshCard).
@@ -110,6 +118,9 @@ export class PersonalAgentDaemon {
     this.ovContext = null;
     this.ovSyncTimer = null;
     this.ovSyncBusy = false;
+    // A soul reload waiting for the router to be idle (reloadSoulWhenIdle).
+    this.soulReload = null;
+    this.soulStale = false;
   }
 
   // A turn's end takes its OnIt reactions down, except where a task's worker
@@ -117,6 +128,32 @@ export class PersonalAgentDaemon {
   keepReactions() {
     const live = this.tasks?.liveScopes();
     return live?.size ? { keep: (scope) => live.has(scope) } : {};
+  }
+
+  // The soul changed under the running router (onboarding wrote the Q&A
+  // subject into it): once the router is idle it reloads it, in a new session
+  // that goes on with the conversation (AgentRuntime reload-soul). A turn that
+  // started meanwhile makes it wait again; a change made while one reload is
+  // under way is read by another after it.
+  reloadSoulWhenIdle() {
+    this.soulStale = true;
+    const runtime = this.agentRuntime;
+    if (this.soulReload || !runtime) return this.soulReload ?? null;
+    this.soulReload = (async () => {
+      while (this.soulStale && !this.shuttingDown) {
+        await runtime.whenIdle();
+        if (this.shuttingDown) return;
+        this.soulStale = false;
+        const result = await runtime.transition({ kind: 'reload-soul' });
+        if (result?.reason === 'busy') this.soulStale = true;
+        else this.logger.info('soul_reloaded', { unchanged: result?.unchanged === true });
+      }
+    })().catch((error) => {
+      this.logger.warn('soul_reload_failed', { error: safeError(error) });
+    }).finally(() => {
+      this.soulReload = null;
+    });
+    return this.soulReload;
   }
 
   recordSystemActivity(kind, fields = {}, eventSuffix = null) {
@@ -175,11 +212,27 @@ export class PersonalAgentDaemon {
   async start() {
     fs.mkdirSync(this.config.dataDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.config.workspace, { recursive: true, mode: 0o700 });
-    this.lock.acquire();
+    const replaced = this.lock.acquire();
+    if (replaced) {
+      this.logger.info('daemon_lock_reclaimed', {
+        reason: replaced.reason,
+        holder: replaced.record ? { pid: replaced.record.pid, startedAt: replaced.record.startedAt } : null,
+      });
+    }
     try {
       this.store = new Store(this.config.databasePath, this.logger.child({ component: 'store' }));
+      // Whether this instance still gets to know its owner: decided on the
+      // first start, before anything is taken in or set up.
+      this.onboarding = new Onboarding({
+        store: this.store,
+        config: this.config,
+        isOwner: (event) => this.connectors?.isOwner(event) === true,
+        logger: this.logger.child({ component: 'onboarding' }),
+        recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
+      });
+      this.onboarding.init();
       const ovClient = this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath);
-      this.ovContext = new OVSessionContext(this.store, ovClient, this.logger);
+      this.ovContext = new OVSessionContext(this.store, ovClient, this.logger, { dataDir: this.config.dataDir });
       this.recordSystemActivity('system.starting', {
         summary: `本机 Personal Agent 正在启动（${this.connectorIds.join('、')}）`,
         status: 'STARTING',
@@ -292,10 +345,12 @@ export class PersonalAgentDaemon {
         ovClient,
         timers: this.timers,
         listen: this.listenFile,
+        onboarding: this.onboarding,
         hasTurnInput: (seq) => this.agentRuntime?.hasTurnInput(seq) === true,
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),
+        onSoulChanged: () => { void this.reloadSoulWhenIdle(); },
         // A model that keeps redoing a settled decision: end its turn so the
         // inputs it holds go on (AgentRuntime.breakLoop).
         onNoProgress: (info) => this.agentRuntime?.breakLoop(info),
@@ -343,6 +398,8 @@ export class PersonalAgentDaemon {
         },
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         onAvailable: () => { this.harness?.onAvailable(); },
+        onAgentSession: ({ runtime, sessionId }) => this.agentInformation.track(runtime, 'primary', sessionId),
+        onAgentUsage: ({ runtime, usage }) => this.agentInformation.record(runtime, 'primary', usage),
         onRuntimeSelected: (runtime) => this.failurePolicy?.onRuntimeSelected(runtime),
         refreshPolicy: (config, { keepLastOnError = false } = {}) => loadSoul(config, ovClient, {
           logger: this.logger, keepLastOnError, ...(keepLastOnError ? { attempts: 1 } : {}),
@@ -398,6 +455,8 @@ export class PersonalAgentDaemon {
           logger: this.logger.child({ component: 'worker' }),
           settings: router,
           preferences: (task) => this.workerPreferences(task),
+          onAgentSession: (runtime, sessionId) => this.agentInformation.track(runtime, 'worker', sessionId),
+          onAgentUsage: (runtime, usage) => this.agentInformation.record(runtime, 'worker', usage),
         });
         // What workers run on, apart from the router.
         this.workerSettings = new WorkerSettings({
@@ -421,6 +480,7 @@ export class PersonalAgentDaemon {
           },
           logger: this.logger.child({ component: 'tasks' }),
           recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
+          reportNote: (origin) => this.onboarding.reportHint(origin),
         });
         this.actions.attachTasks(this.tasks, {
           runtime: () => this.workerSettings.forNewWork(),
@@ -429,6 +489,8 @@ export class PersonalAgentDaemon {
           modelFor: (id) => this.workerSettings.modelFor(id),
           models: (id) => workerModels(id, this.config),
         });
+        // The onboarding scan nobody started, half an hour on.
+        this.onboarding.watch((seq) => this.actions.startOnboardingScanAfterWait(seq));
       }
       this.harness = new Harness({
         listen: new Listen({
@@ -452,7 +514,10 @@ export class PersonalAgentDaemon {
         canListMessages: (event) => this.actions.supporting(event.threadId ? 'thread.messages' : 'chat.messages', 'queries')
           .includes(event.connectorInstance),
         inbox: this.inbox,
-        taskHint: this.tasks ? (event, options) => this.tasks.hintFor(event, options) : null,
+        // Lines that may belong to a task, and the onboarding guide on the
+        // owner's direct lines while it is open.
+        taskHint: (event, options) => [this.tasks?.hintFor(event, options), this.onboarding.hint(event, options)]
+          .filter(Boolean).join('\n'),
         config: this.config,
         store: this.store,
         logger: this.logger,
@@ -517,6 +582,13 @@ export class PersonalAgentDaemon {
       });
       this.meeting.attachHarness({ runtime: this.agentRuntime });
       await this.agentRuntime.start();
+      // The example onboarding's tip on what it runs on names: looked up now
+      // that the router runs on its own runtime, which new work follows (until
+      // start it reports a placeholder), and while nothing waits on it (the
+      // tour's guide reads it).
+      if (this.onboarding.isOpen() && this.actions?.choosesWorker?.()) {
+        void this.onboarding.findExample(() => this.actions.workerChoiceExample());
+      }
       // Inputs the previous daemon accepted but never handed to the model,
       // and tasks whose worker it was running.
       this.inbox?.restore();
@@ -560,6 +632,9 @@ export class PersonalAgentDaemon {
           logger: this.logger,
           serviceSnapshot: (options) => this.serviceSnapshot(options),
           consoleRouter,
+          agentInformation: () => this.agentInformation.snapshot({
+            runtime: this.agentRuntime.runtime, model: this.agentRuntime.model,
+          }),
         });
       }
       await this.connectors.startSubscription(
@@ -996,6 +1071,7 @@ export class PersonalAgentDaemon {
         metadata: { reason: safeError(reason), exitCode },
       }, 'stopping');
       if (this.maintenanceTimer) clearInterval(this.maintenanceTimer);
+      this.onboarding?.stop();
       // Before the actions close: a notice being sent finishes first.
       try { await this.ownerNotices?.stop(); } catch {}
       this.failurePolicy?.stop();

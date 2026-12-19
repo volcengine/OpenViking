@@ -15,6 +15,9 @@
 import { createChannelFlows, FlowError } from './channel-flow.mjs';
 import { createInstanceCreator } from './instance-create.mjs';
 import { readDshSettings, saveDshSettings } from './dsh.mjs';
+import { qualityReader } from './quality.mjs';
+import { requestRange } from '../../console/quality-range.js';
+import { historyRoute, historyService } from './history-service.mjs';
 import { readActivity } from './activity.mjs';
 import { readChat, readChats } from './chats.mjs';
 import { readConversation } from './conversation.mjs';
@@ -61,6 +64,11 @@ const PARAMS = {
 // { agent, params, query, env, fetchImpl, lark } and returns the JSON body, or
 // { type, body } for an image.
 const ROUTES = [
+  ['quality', async ({ agent, query, quality }) => {
+    const range = requestRange(query);
+    if (!range) throw new ApiError(400, 'invalid_query');
+    return quality(agent, range);
+  }],
   ['status', ({ agent, fetchImpl }) => readStatus(agent, { fetchImpl })],
   ['runtime', ({ agent, env }) => readRuntime(agent, { env })],
   ['conversation', ({ agent, query }) => readConversation(agent, { before: int(query, 'before') })],
@@ -106,7 +114,13 @@ const ROUTES = [
   ['channels', ({ agent, fetchImpl }) => readChannels(agent, { fetchImpl })],
   ['channels/lark', ({ agent, lark }) => lark.read(agent)],
   // The bot's avatar, or with ?chat= that group's.
-  ['channels/lark/avatar', async ({ agent, query, lark, fetchImpl }) => found(await lark.avatar(agent, query.get('chat'), fetchImpl))],
+  ['channels/lark/avatar', async ({ agent, query, lark, fetchImpl }) => {
+    const image = found(await lark.avatar(agent, query.get('chat'), fetchImpl));
+    return {
+      ...image,
+      headers: { 'cache-control': 'private, max-age=300', vary: 'authorization' },
+    };
+  }],
   ['chats', ({ agent }) => readChats(agent)],
   ['chats/:chat', ({ agent, params, query }) => {
     let chatId;
@@ -214,12 +228,21 @@ async function setupRoute(url, { method, body, setup, writable, channelFlows, in
 // `writable`: whether the web setup wizard may run; it requires an API key.
 // DSH settings retain the server's local-origin/Bearer protection.
 export function createConsoleApi({
+  archiveWindow = null, qualityAnalysis = null,
   env = process.env, fetchImpl = globalThis.fetch, lark = createLarkReader({ env }),
   writable = false, setup = createSetupSessions({ env }), jobs = null, service = createService({ env, jobs }),
   channelFlows = createChannelFlows({ env, fetchImpl, jobs, setup }),
   instanceCreator = createInstanceCreator({ env, fetchImpl, jobs, channelFlows }),
 } = {}) {
+  const quality = qualityReader(archiveWindow);
+  const history = qualityAnalysis && historyService({...qualityAnalysis,archive:archiveWindow});
   async function route(url, { method, body }) {
+    const task = historyRoute.exec(url.pathname);
+    if (task) {
+      if (!history || method !== 'POST') throw new ApiError(404,'not_found');
+      const agent = found(listInstances(env).find(item => item.id === task[1]),'instance_not_found');
+      return history.handle(agent,body);
+    }
     if (url.pathname === '/api/setup' || url.pathname.startsWith('/api/setup/')) {
       return setupRoute(url, { method, body, setup, writable, channelFlows, instanceCreator });
     }
@@ -282,12 +305,13 @@ export function createConsoleApi({
       const match = pattern.exec(url.pathname);
       if (!match) continue;
       const agent = found(listInstances(env).find((item) => item.id === match[1]), 'instance_not_found');
-      return handler({ agent, params: match.slice(2), query: url.searchParams, env, fetchImpl, lark, service, writable });
+      return handler({ agent, quality, params: match.slice(2), query: url.searchParams, env, fetchImpl, lark, service, writable });
     }
     throw new ApiError(404, 'not_found');
   }
 
   return {
+    close: () => history?.close(),
     async handle(url, { method = 'GET', body: sent = null } = {}) {
       try {
         const body = await route(url, { method, body: sent });

@@ -255,17 +255,6 @@ export class AgentRuntime {
     this.onAvailable?.();
   }
 
-  // A session that has read none of the journal opens its first prompt with
-  // OpenViking's recent history, which the runtime composes synchronously
-  // from the last fetch (cognition.mjs). The runtime fetches when its session
-  // becomes fresh. That can be long before the first input, and the fetch can
-  // fail: so the harness has the history fetched again ahead of each input,
-  // for as long as the session has accepted nothing.
-  async prepareInputContext() {
-    const session = this.backend?.sessionDescriptor;
-    if (session?.syncedThroughSeq === 0) await this.store.prepareOVContext?.(session.epoch);
-  }
-
   submit(items, { admission = 'enqueue' } = {}) {
     if (this.stopping) return { accepted: false, reason: 'stopping' };
     if (this.admissionHolds.size > 0) return { accepted: false, reason: 'switching' };
@@ -633,6 +622,24 @@ export class AgentRuntime {
         } finally {
           this._goOn(cut);
         }
+      }
+      if (request.kind === 'reload-soul') {
+        // The soul changed under a running instance (onboarding wrote the Q&A
+        // subject into it). Only an idle runtime takes it, checked before
+        // anything is awaited: a live turn would lose its authority while the
+        // session is replaced, so the caller waits (whenIdle) and asks again
+        // on `busy`. From here admission stays closed. A soul that reads the
+        // same changes nothing; another one takes a new session that goes on
+        // with the conversation, like the loop breaker's reset.
+        if (!this._idle()) return { ok: false, kind: request.kind, reason: 'busy', runtime: this.runtime };
+        const config = { ...this.config };
+        await this.refreshPolicy?.(config, { keepLastOnError: true });
+        if (this.stopping) throw new Error('agent runtime stopped during session transition');
+        if (config.soulText === this.config.soulText && config.soulUri === this.config.soulUri) {
+          return { ok: true, kind: request.kind, runtime: this.runtime, unchanged: true };
+        }
+        const threadId = await this._replaceSession({ config, catchUp: true });
+        return { ok: true, kind: request.kind, runtime: this.runtime, threadId };
       }
       if (request.kind === 'select-model') {
         const result = await this._selectModel(request.selector);

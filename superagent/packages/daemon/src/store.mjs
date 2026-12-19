@@ -409,6 +409,25 @@ export class Store {
     if (!decisionColumns.has('covered_by')) this.db.exec('ALTER TABLE decisions ADD COLUMN covered_by TEXT');
     const eventColumns = new Set(this.db.prepare('PRAGMA table_info(connector_events)').all().map(({ name }) => name));
     if (!eventColumns.has('listen')) this.db.exec('ALTER TABLE connector_events ADD COLUMN listen TEXT');
+    // Repair both copies of the normalized event once, including ignored clicks
+    // that never entered the journal. Leave delivery and sync positions intact.
+    this.transaction(() => {
+      const marker = this.db.prepare("INSERT OR IGNORE INTO meta(key, value) VALUES ('lark_card_time_ms_v1', '1')").run();
+      if (!marker.changes) return;
+      this.db.exec(`
+        UPDATE connector_events
+        SET create_time_ms = create_time_ms / 1000,
+            event_json = json_set(event_json, '$.occurred_at', create_time_ms / 1000)
+        WHERE create_time_ms > 1e14 AND source = 'lark' AND kind = 'message.action';
+
+        UPDATE cognition_journal
+        SET at_ms = at_ms / 1000,
+            detail_json = json_set(detail_json, '$.event.occurred_at', at_ms / 1000)
+        WHERE at_ms > 1e14 AND kind = 'inbound'
+          AND json_extract(detail_json, '$.source') = 'lark'
+          AND json_extract(detail_json, '$.event.kind') = 'message.action';
+      `);
+    });
     migrateMeetingStore(this.db);
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS activities_source
@@ -794,7 +813,7 @@ export class Store {
   // canonical envelope, not a separate message ledger. No provider raw is stored.
   // `listen` is the gate's verdict for a gated group line ('pending', 'judge' or 'held';
   // null = routed); `listenMeta` ({ level, reasons }) goes into its activity.
-  ingest(event, filterReason = null, now = Date.now(), { journal = true, listen = null, listenMeta = null } = {}) {
+  ingest(event, filterReason = null, now = Date.now(), { journal = true, listen = null, listenMeta = null, address = null } = {}) {
     return this.transaction(() => {
       const existing = this.getInboundByEvent.get(event.connectorInstance, event.eventId);
       if (existing) return { inserted: false, inbound: rowToInbound(existing), filterReason: existing.filter_reason };
@@ -864,6 +883,10 @@ export class Store {
             source: event.source || 'lark',
             eventKind: event.kind,
             filterReason,
+            ...(address ? { address: {
+              mention: ['me', 'other', 'mixed'].includes(address.mention) ? address.mention : null,
+              replyToBot: address.replyToBot === true,
+            } } : {}),
             ...(listenMeta ? { listen: listen ?? 'routed', level: listenMeta.level, reasons: listenMeta.reasons } : {}),
             ...(Number.isFinite(event.createTimeMs) ? { latencyMs: Math.max(0, now - event.createTimeMs) } : {}),
           },
@@ -1145,6 +1168,18 @@ export class Store {
     `).all(epoch, afterSeq, throughSeq).map(rowToCognitionJournal);
   }
 
+  // One page of the history a fresh session opens with: the newest rows of
+  // the epoch up to `throughSeq`, newest first. Control rows (slash commands
+  // and their notices) steer the runtime and are left out, as from OV.
+  recentCognitionJournal(epoch, throughSeq, limit) {
+    return this.db.prepare(`
+      SELECT * FROM cognition_journal
+      WHERE epoch = ? AND seq <= ? AND kind != 'control'
+        AND status IN ('PENDING', 'COMMITTED', 'UNCERTAIN')
+      ORDER BY seq DESC LIMIT ?
+    `).all(epoch, throughSeq, limit).map(rowToCognitionJournal);
+  }
+
   cognitionJournalHead(epoch = this.getCognitionState().epoch) {
     const row = this.db.prepare(`
       SELECT MAX(seq) AS seq FROM cognition_journal
@@ -1378,6 +1413,25 @@ export class Store {
     this.setMetaStatement.run(`setting:${key}`, String(value));
   }
 
+  // Daemon state kept as one JSON value in the meta table (onboarding.mjs);
+  // null when unset or unreadable.
+  getMetaJson(key) {
+    const raw = this.getMetaStatement.get(key)?.value;
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch { return null; }
+  }
+
+  setMetaJson(key, value) {
+    this.setMetaStatement.run(key, JSON.stringify(value));
+  }
+
+  // Whether this database was used before: a runtime was ever set up here, or
+  // a line taken in. Retention may have pruned every line of an old
+  // instance, never its runtime.
+  hasHistory() {
+    return this.hasCognitionRuntime() || Boolean(this.db.prepare('SELECT 1 FROM connector_events LIMIT 1').get());
+  }
+
   setRuntimeSettings(runtime, { model, effort }) {
     return this.transaction(() => {
       this.setSetting(`${runtime}_model`, model);
@@ -1465,6 +1519,11 @@ export class Store {
   }
 
   // Accepted inbound events with this event id: at most one per instance.
+  // One accepted inbound row by its seq, as acceptedEvents returns them.
+  acceptedRow(seq) {
+    return this.db.prepare("SELECT * FROM connector_events WHERE seq = ? AND status = 'DONE'").get(seq) ?? null;
+  }
+
   acceptedEvents(eventId, instance = null) {
     return this.db.prepare("SELECT * FROM connector_events WHERE event_id = ? AND status = 'DONE' ORDER BY seq")
       .all(eventId).filter((row) => instance === null || row.connector_instance === instance);

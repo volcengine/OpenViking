@@ -86,6 +86,6 @@ test('DSH pins its binary like every other runtime and probes with the manifest 
   ], 'the two host skill roots stay unchecked in isolated mode');
   assert.equal(manifest.agents[0].displayName, '小V');
   assert.equal(probeEnv.DSH_BIN, undefined, 'nothing is pinned yet on the first run');
-  assert.deepEqual(manifest.agents[0].privacyConsent.capabilities, ['ownerDocs', 'ownerCalendar'],
-    'Enter keeps the conservative defaults: no reads of chat history as the owner, no group grants');
+  assert.deepEqual(manifest.agents[0].privacyConsent.capabilities, ['ownerMessages', 'ownerDocs', 'ownerCalendar'],
+    'Enter keeps the defaults: an AI colleague reads chat history as the owner, no group grants');
 });

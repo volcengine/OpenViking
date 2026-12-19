@@ -24,8 +24,9 @@ import {
   ROLE_PRESETS, WEB_PORT, allocatePort, availableInstanceOvConfig, detectionEnv, instanceIdProblem, readManifest, suggestInstanceId, validateManifest, superagentCommand,
   superagentHome, withChangedInstance, withDefaultTempDir, withInstance, writeManifest,
 } from './manifest.mjs';
-import { OVRegistrations, detectOpenViking, instanceOvConfig, writeInstanceOvConfig } from './ov.mjs';
+import { OVRegistrationError, OVRegistrations, detectOpenViking, instanceOvConfig, writeInstanceOvConfig } from './ov.mjs';
 import { configureOpenViking, prepareInstanceOpenViking, readOVSoul, saveOVConnection, takenIdentities, writeOVSoul } from './ov-setup.mjs';
+import { askOVSwitch, ovSwitchCost, saveOVSwitch } from './ov-switch.mjs';
 import { detectDsh, detectRuntimes, which } from './runtimes.mjs';
 import {
   collectDshModelDraft, dshSettingsDocument, validateDshModelDraft, writeDshModelDraft,
@@ -33,6 +34,7 @@ import {
 import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
 import { ListenFile, parseListenConfig, updateListenFile } from '../../daemon/src/listen-config.mjs';
+import { onboardingApplies, onboardingVariant, writeOnboardingSeed } from '../../daemon/src/onboarding.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
@@ -46,7 +48,7 @@ import { LANGUAGES, languageChoice, list, saveLanguage, setLanguage, t, tags } f
 import { releaseInfo } from './version.mjs';
 import { EmailCancelled, askEmail, emailAccountPath, emailInstanceId, mailboxesOf, writeEmailAccount } from './email.mjs';
 import { GoBack } from './prompt.mjs';
-import { IM_LABELS, connectorsOf, ignoredFieldsNotice, imLabel, imList, imNames, instanceName, primaryMeaning } from './instances.mjs';
+import { IM_LABELS, connectorsOf, imLabel, imList, imNames, instanceName, primaryMeaning } from './instances.mjs';
 import { connectTelegram } from './telegram.mjs';
 import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
@@ -423,9 +425,9 @@ function soulExcerpt(text, { lines = 12, chars = 800 } = {}) {
 
 // The chosen persona and bundled habits seed one Soul as the instance's OV
 // user. A Soul with text is shown and replaced only when the owner says so.
-// Nothing here stops a save.
+// Nothing here stops a save. Resolves whether the role's text is the soul now.
 async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }) {
-  if (!role) return;
+  if (!role) return false;
   const label = ROLE_CHOICES()[role].label;
   let text;
   try {
@@ -433,7 +435,7 @@ async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }
   } catch (error) {
     prompter.warn(t(`读不到 soul（${uri}），没有改它：${error.message}`,
       `Could not read the soul (${uri}), so it is left unchanged: ${error.message}`));
-    return;
+    return false;
   }
   if (text.trim()) {
     prompter.info(t(`soul（${uri}）已经有内容：\n${soulExcerpt(text)}`,
@@ -444,16 +446,18 @@ async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }
     ], { initial: 0, label: 'Soul', back: false });
     if (choice !== 'replace') {
       prompter.info(t('soul 保持不变', 'The soul is left unchanged'));
-      return;
+      return false;
     }
   }
   try {
     await step(prompter, t(`把「${label}」写入 soul`, `Writing ${label} into the soul`),
       () => soul.write({ configPath, uri, content: substitutePromptPlaceholders(rolePresetText(role), { agentName }) }),
       () => t(`角色已写入 ${uri}`, `The role is in ${uri}`));
+    return true;
   } catch (error) {
     prompter.warn(t(`没能写入 soul：${error.message}；之后再运行 setup 选角色`,
       `Could not write the soul: ${error.message}; run setup again and choose the role later`));
+    return false;
   }
 }
 
@@ -710,11 +714,11 @@ async function askMailboxes(ctx, state) {
 
 // The instance's on/off settings, under 其他设置, and what each is when the
 // manifest does not say. OpenViking memory has no switch here: OpenViking SuperAgent always
-// owns it (agents[].ovAutoRecall stays a config-file-only option).
-const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false, taskWorkerChoice: false });
+// owns it (agents[].ovAutoRecall stays a config-file-only option), and nor does
+// the per-task worker choice (agents[].taskWorkerChoice, on unless config.json
+// turns it off): a value already saved stays as written.
+const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false });
 // Switching one of these changes the model's policy: a new session.
-// taskWorkerChoice changes only task_create's fields, which the model gets
-// with its tools after the restart on save; its session stays.
 const POLICY_SWITCHES = new Set(['meetingNotes']);
 
 // The default listen levels setup offers; `smart` needs a judge backend.
@@ -880,14 +884,11 @@ const SWITCHES = () => [
   { key: 'meetingNotes', label: t('会议纪要入库', 'Meeting notes'),
     hint: t('你参加的飞书会议，智能纪要和文字记录存进 OpenViking；一台机器上只有一个实例能开',
       'the Feishu/Lark AI notes and transcripts of your meetings go into OpenViking; one instance per machine') },
-  { key: 'taskWorkerChoice', label: t('按任务指定模型', 'Per-task model'), workers: true,
-    hint: t('开：任务可按你点名换 Runtime、模型和档位（只认你本人），活很重或很轻时也会自己调模型和档位；关：都按 /worker 的设置跑',
-      'on: a task runs on the runtime, model or effort you name (only yours), and on a stronger or lighter model or effort when the work clearly calls for it; off: every task runs on the /worker settings') },
 ];
 
-// The switches an instance has: the per-task worker choice only where it runs
-// the workers scheduler, as a saved instance says (workers when it does not)
-// or as build() sets it for a new one.
+// The switches an instance has: one marked `workers` only where it runs the
+// workers scheduler, as a saved instance says (workers when it does not) or
+// as build() sets it for a new one.
 function switchesOf(state, current) {
   const workers = current ? (current.scheduler ?? 'workers') === 'workers' : WORKER_RUNTIMES.includes(state.runtime?.id);
   return SWITCHES().filter((entry) => !entry.workers || workers);
@@ -966,7 +967,7 @@ async function askSwitches(ctx, state) {
 // capabilities to allow, and a typed agreement. Nothing for other IMs.
 async function askConsent({ prompter, current, consent = askPrivacyConsent }, state) {
   if (!state.connectors.includes('lark')) return;
-  state.privacyConsent = await consent(prompter, { current: state.privacyConsent, botOnly: larkBotOnly(state, current) });
+  state.privacyConsent = await consent(prompter, { current: state.privacyConsent, botOnly: larkBotOnly(state, current), role: state.role });
 }
 
 const privacyShown = (state, { current } = {}) => consentShown(state.privacyConsent, { botOnly: larkBotOnly(state, current) });
@@ -1221,6 +1222,11 @@ export async function registerApp({
   } finally {
     scan?.stop();
   }
+}
+
+// Why OV did not make the instance's user, and what to do instead.
+function warnRegistration(prompter, error) {
+  prompter.warn(t(`${error.message}。请换一个连接或 Key。`, `${error.message}. Choose another connection or key.`));
 }
 
 // A step with a spinner: it ends in a tick, or a cross and the error.
@@ -1500,12 +1506,9 @@ export async function checkLarkApps({ prompter, env, manifest }) {
   const checked = await Promise.all(agents.map((agent) => larkNeeds({ agent, larkCli }).then(
     (needs) => (needs.count ? { agent, ...needs } : null), () => null)));
   const lacking = checked.filter(Boolean);
-  if (lacking.length) {
-    spinning.warn(t(`${list(lacking.map(({ agent }) => instanceName(agent)))} 的飞书应用缺这个版本要的权限或事件：修改实例 →「飞书应用」里扫码补齐`,
-      `The Feishu/Lark app of ${list(lacking.map(({ agent }) => instanceName(agent)))} lacks permissions or events this release needs: change the instance and complete it under Feishu/Lark app`));
-  } else {
-    spinning.succeed(t('飞书应用的权限和事件都齐了', 'The Feishu/Lark apps have every permission and event they need'));
-  }
+  // What is missing shows only beside the instance in the menu, not as a warning up front.
+  if (lacking.length) spinning.stop();
+  else spinning.succeed(t('飞书应用的权限和事件都齐了', 'The Feishu/Lark apps have every permission and event they need'));
   return lacking;
 }
 
@@ -1670,9 +1673,11 @@ const receivingChecklist = (id, cli) => [
 
 // The owner replies on Feishu/Lark and setup waits to see it arrive, a few
 // minutes at most; s skips. Resolves true when it arrived.
-async function confirmReceiving({ prompter, listener, greeted, name, id, cli, timeoutMs = 180_000 }) {
+async function confirmReceiving({ prompter, listener, greeted, asked = null, name, id, cli, timeoutMs = 180_000 }) {
   prompter.info(greeted
-    ? t('在飞书里回它一句（说什么都行），确认它收得到你的消息', 'Reply to it on Feishu/Lark (anything will do) to check it gets your messages')
+    ? asked
+      ? onboardingAsks(asked).confirm
+      : t('在飞书里回它一句（说什么都行），确认它收得到你的消息', 'Reply to it on Feishu/Lark (anything will do) to check it gets your messages')
     : t(`在飞书里搜「${name}」给它发一句，确认它收得到你的消息`, `Search for "${name}" on Feishu/Lark and message it, to check it gets your messages`));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -1699,9 +1704,49 @@ async function confirmReceiving({ prompter, listener, greeted, name, id, cli, ti
   return false;
 }
 
+// What the terminal says of the hello of each onboarding (daemon
+// onboarding.mjs VARIANTS): while setup waits for the owner's answer
+// (`confirm`), and in what to do next (`next`).
+function onboardingAsks(variant) {
+  if (variant === 'colleague-tour') {
+    return {
+      confirm: t('它在飞书里问你有没有活想交给它：回它一句（比如“你先演示一下”），也确认它收得到你的消息',
+        'On Feishu/Lark it asks whether you have something to hand it: answer it ("show me" will do), which also checks it gets your messages'),
+      next: t('它在私聊里问你有没有活想交给它，回它就行', 'In your chat it asks whether you have something to hand it; just answer'),
+    };
+  }
+  if (variant === 'qa') {
+    return {
+      confirm: t('它在飞书里问你它负责哪个产品的答疑：回它一句（比如产品名），也确认它收得到你的消息',
+        'On Feishu/Lark it asks which product it answers questions about: answer it (the name will do), which also checks it gets your messages'),
+      next: t('它在私聊里问你它负责哪个产品的答疑，回它就行', 'In your chat it asks which product it answers questions about; just answer'),
+    };
+  }
+  return {
+    confirm: t('它在飞书里问你要不要先看看你最近在做什么：回它一句（比如“好”），也确认它收得到你的消息',
+      'On Feishu/Lark it asks whether to look at what you have been working on: answer it ("sure" will do), which also checks it gets your messages'),
+    next: t('它在私聊里问你要不要先看看你最近在做什么，回它就行', 'In your chat it asks whether to look at what you have been working on; just answer'),
+  };
+}
+
 // What the bot says on Feishu when it is newly connected; on the primary IM,
-// also that it reaches the owner there.
-function greeting({ name, newInstance, primary }) {
+// also that it reaches the owner there. A new instance that will get to know
+// its owner (daemon onboarding.mjs) opens with its onboarding's first lines
+// instead (daemon agent/onboarding*.md): the owner's reply answers them.
+// `onboarding`: that onboarding (VARIANTS), or null.
+export function greeting({ name, newInstance, primary, onboarding = null }) {
+  if (onboarding === 'colleague-tour') {
+    return t(`你好，我是 ${name}，你的 AI 搭档 👋 我能一边在后台帮你干活，一边接着陪你聊。有什么想交给我的吗？查资料、读文档、写脚本都行；暂时没有的话，回我一句「你先演示一下」，我给自己派个小活给你看。`,
+      `Hi, I'm ${name}, your AI partner 👋 I can work on things in the background and keep chatting with you meanwhile. Anything you'd like to hand me? Research, reading a doc, writing a script all work; if nothing comes to mind, reply "show me" and I'll give myself a small job to show you.`);
+  }
+  if (onboarding === 'qa') {
+    return t(`你好，我是 ${name}，你的答疑助手 👋 我主要负责哪个产品或项目的答疑？有相关文档的链接也可以一起发我。`,
+      `Hi, I'm ${name}, your Q&A assistant 👋 Which product or project do I answer questions about? Links to its documents are welcome too.`);
+  }
+  if (onboarding) {
+    return t(`你好，我是 ${name}，你的 AI 搭档 👋 要不要我花上几分钟看看你最近在做什么？`,
+      `Hi, I'm ${name}, your AI partner 👋 Shall I take a few minutes to look at what you've been working on lately?`);
+  }
   const hello = newInstance
     ? t(`你好，我是 ${name}，已经在你的电脑上跑起来了。直接给我发消息就行；把我拉进群，我也能参与群聊。`,
       `Hi, I'm ${name}, now running on your computer. Just message me here; add me to a group and I can join in there too.`)
@@ -2054,7 +2099,7 @@ async function setupFlow({
   const cli = displayCommand(env);
   // The manifest is read before detection: a binary path pinned there is what the
   // daemon runs, so the probe has to see it too.
-  const { path: configPath, value: manifest, ignored } = readManifest(env);
+  const { path: configPath, value: manifest } = readManifest(env);
   const probeEnv = detectionEnv(env, manifest);
   if (!memo.runtimes) {
     if (!prompter.fancy) out(t('OpenViking SuperAgent setup：添加、修改或删除这台机器上的 agent 实例。\n\n', 'OpenViking SuperAgent setup: add, change or remove the agent instances on this machine.\n\n'));
@@ -2068,10 +2113,8 @@ async function setupFlow({
   // The connection this run chose (a new instance's, or a changed one), kept
   // for the next instance once the manifest is saved.
   let ov = null;
-  const notice = ignoredFieldsNotice(ignored, configPath);
-  if (notice) prompter.warn(notice);
   // Before anything is asked: which Feishu/Lark apps lack what this release
-  // needs (after an upgrade, say), to say so and complete them.
+  // needs (after an upgrade, say), to mark them in the menu and complete them.
   if (detect.larkApps && manifest?.agents?.length) memo.lacking ??= await detect.larkApps({ prompter, env, manifest });
   // ← and → move between the questions, until the scans begin.
   prompter.navigable = prompter.tty;
@@ -2112,16 +2155,27 @@ async function setupFlow({
   const state = initialState({ id: current?.id ?? suggestInstanceId(manifest), env, homeDir, current, runtimes, kept });
   const port = current ? current.port : await allocate(manifest);
   ctx.editOV = async () => {
-    const detected = await configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking,
-      preferredConfigPath: state.ovConfig, title: `OpenViking · ${current.id}`, canGoBack: true,
-      leaveTo: t('返回实例设置', 'Back to instance settings'),
-      taken: takenIdentities({ agents: manifest.agents, exclude: current.id, homeDir }), instanceId: current.id });
     const pending = new Set();
     try {
-      const target = await prepareInstanceOpenViking({
-        agent: { ...current, ovConfig: state.ovConfig }, detected, pending, env, homeDir, fetchImpl, registrations,
-        detect: detect.openViking, reserved: new Set(manifest.agents.map(({ ovConfig }) => ovConfig)),
-      });
+      let detected;
+      let target;
+      // A user OV would not make sends the owner back to the connections.
+      for (;;) {
+        detected = await configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking,
+          preferredConfigPath: state.ovConfig, title: `OpenViking · ${current.id}`, canGoBack: true,
+          leaveTo: t('返回实例设置', 'Back to instance settings'),
+          taken: takenIdentities({ agents: manifest.agents, exclude: current.id, homeDir }), instanceId: current.id });
+        try {
+          target = await prepareInstanceOpenViking({
+            agent: { ...current, ovConfig: state.ovConfig }, detected, pending, env, homeDir, fetchImpl, registrations,
+            detect: detect.openViking, reserved: new Set(manifest.agents.map(({ ovConfig }) => ovConfig)),
+          });
+          break;
+        } catch (error) {
+          if (!(error instanceof OVRegistrationError)) throw error;
+          warnRegistration(prompter, error);
+        }
+      }
       if (target !== state.ovConfig && pendingOV.has(state.ovConfig)) {
         fs.rmSync(state.ovConfig, { force: true });
         pendingOV.delete(state.ovConfig);
@@ -2130,6 +2184,10 @@ async function setupFlow({
       pending.clear();
       if (target !== state.ovConfig) ov = detected;
       state.ovConfig = target;
+      // Another OpenViking, not only another key: whether the conversation so
+      // far goes along is asked every time (ov-switch.mjs).
+      const cost = target === current.ovConfig ? null : await ovSwitchCost({ dataDir: current.dataDir, configPath: target, fetchImpl });
+      state.ovSwitch = cost ? { identity: cost.identity, history: await askOVSwitch(prompter, cost) } : null;
     } finally {
       for (const file of pending) fs.rmSync(file, { force: true });
     }
@@ -2147,7 +2205,20 @@ async function setupFlow({
   };
   ctx.checkOV = checkOV;
   // The instance is a user of its own in OV (instanceOvConfig), said once here.
-  const prepareOV = () => step(prompter, t('准备并验证实例的 OpenViking 配置', 'Preparing and checking this instance’s OpenViking config'), async () => {
+  const prepareOV = async () => {
+    // A user OV would not make sends the owner back to the connections, now
+    // with the instance's name to show who it would be.
+    for (;;) {
+      try {
+        return await prepareOVOnce();
+      } catch (error) {
+        if (!(error instanceof OVRegistrationError)) throw error;
+        warnRegistration(prompter, error);
+        ov = await pickOV(state.id);
+      }
+    }
+  };
+  const prepareOVOnce = () => step(prompter, t('准备并验证实例的 OpenViking 配置', 'Preparing and checking this instance’s OpenViking config'), async () => {
     if (prepared?.id !== state.id || prepared?.ov !== ov) {
       for (const file of pendingOV) fs.rmSync(file, { force: true });
       pendingOV.clear();
@@ -2165,10 +2236,12 @@ async function setupFlow({
       `OpenViking is ready; next, connect your IMs (this instance is the OpenViking user ${user})`)
     : t('OpenViking 已就绪，接下来接入 IM', 'OpenViking is ready; next, connect your IMs')));
   // The section heading comes from the wizard; ← goes back to 要做什么, if there was a choice.
+  // Until the instance is named (the name is asked after the connection), who
+  // it would be in OV is shown with the name still to come.
+  const pickOV = (instanceId = null) => configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking, title: null,
+    canGoBack: others, previous: ov, taken: takenIdentities({ agents: manifest?.agents ?? [], homeDir }), instanceId });
   const chooseOV = async () => {
-    ov = await configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking, title: null, canGoBack: others, previous: ov,
-      // Not named yet: the name is asked after the connection.
-      taken: takenIdentities({ agents: manifest?.agents ?? [], homeDir }) });
+    ov = await pickOV();
   };
 
   // The instance as the manifest will hold it.
@@ -2437,7 +2510,10 @@ async function setupFlow({
   const id = state.id;
   const mail = mailPlan(state);
   for (const { config, account } of mail.write) writeEmailAccount(config, account);
-  await seedSoul(ctx, { role: state.role, configPath: agent.ovConfig, uri: agent.soulUri ?? OV_SOUL_URI, agentName: agent.displayName || agent.id });
+  const seeded = await seedSoul(ctx, { role: state.role, configPath: agent.ovConfig, uri: agent.soulUri ?? OV_SOUL_URI, agentName: agent.displayName || agent.id });
+  // The role a new instance's onboarding goes by (daemon onboarding.mjs):
+  // the one now in its soul, none when the soul was kept.
+  const seededRole = seeded ? state.role : null;
 
   fs.mkdirSync(state.workspace, { recursive: true, mode: 0o700 });
   // The DSH route stayed in memory until here: this is where the instance is
@@ -2480,6 +2556,8 @@ async function setupFlow({
     }
   }
   writeManifest(configPath, manifestWith(agent), { expected: manifest });
+  if (current && agent.ovConfig !== current.ovConfig) saveOVSwitch(state.dataDir, state.ovSwitch);
+  if (!current) writeOnboardingSeed(state.dataDir, { role: seededRole });
   pendingOV.delete(agent.ovConfig);
   registrations?.keep(agent.ovConfig);
   if (ov && agent.ovConfig !== current?.ovConfig) saveOVConnection(ov, { env, homeDir });
@@ -2519,8 +2597,10 @@ async function setupFlow({
   if (!current) {
     // The instance is up. The console, which also runs upgrades (it reads
     // the manifest on every request, so it needs no restart), is a helper: report, go on.
-    for (const [action, target, label] of capabilities.upgrade
-      ? [['start', 'console', t(`控制台 http://127.0.0.1:${WEB_PORT} 和自动升级服务`, `Console http://127.0.0.1:${WEB_PORT} and auto-upgrade service`)]] : []) {
+    for (const [action, target, label] of capabilities.console
+      ? [['start', 'console', capabilities.upgrade
+        ? t(`控制台 http://127.0.0.1:${WEB_PORT} 和自动升级服务`, `Console http://127.0.0.1:${WEB_PORT} and auto-upgrade service`)
+        : t(`控制台 http://127.0.0.1:${WEB_PORT}`, `Console http://127.0.0.1:${WEB_PORT}`)]] : []) {
       const spinning = prompter.spin(t(`启动${label}`, `Starting the ${label.toLowerCase()}`));
       const errors = capture();
       let code = 0;
@@ -2556,8 +2636,15 @@ async function setupFlow({
   // Only someone at a terminal can write to the bot while setup waits; where
   // the feed stood before the hello, so a quick reply still counts.
   const listener = lark && prompter.tty ? await listen({ port, fetchImpl }) : null;
+  // A new instance that gets to know its owner, and how, as its daemon
+  // decides it at the first start (onboarding.mjs).
+  const reads = { larkMessageAccess: agent.larkMessageAccess, privacyConsent: agent.privacyConsent?.capabilities ?? null };
+  const onboarding = !current && state.channel === 'lark' && onboardingApplies({
+    channel: agent.channel, scheduler: agent.scheduler, openVikingConfigPath: agent.ovConfig, ...reads,
+    onboarding: manifest?.env?.OV_SUPERAGENT_ONBOARDING,
+  }) ? onboardingVariant(reads, seededRole) : null;
   if (lark) {
-    const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark' });
+    const text = greeting({ name: state.displayName, newInstance: !current, primary: state.channel === 'lark', onboarding });
     const spinning = prompter.spin(t('在飞书里跟你打个招呼', 'Saying hello on Feishu/Lark'));
     await connect.greet({ larkCliBin, profile: lark.profile, userId: lark.ownerOpenId, text }).then(
       () => { greeted = true; spinning.succeed(t('已在飞书私聊里跟你打了招呼', 'Said hello in your Feishu/Lark chat')); },
@@ -2565,13 +2652,14 @@ async function setupFlow({
     );
   }
   const received = listener
-    ? await confirmReceiving({ prompter, listener, greeted, name: state.displayName, id, cli })
+    ? await confirmReceiving({ prompter, listener, greeted, asked: onboarding, name: state.displayName, id, cli })
     : false;
 
   // What to do next, one line per thing; on Weixin the owner has to write first.
   const next = [];
   if (lark) {
     next.push([IM_LABELS.lark, received ? t('已经收到你的消息，接着聊就行', 'Your message got through; carry on there')
+      : greeted && onboarding ? onboardingAsks(onboarding).next
       : greeted ? t('私聊里它已经跟你打了招呼，直接回它', 'It said hello in your chat; just reply')
         : t(`在飞书里搜「${state.displayName}」，给它发消息`, `Search for "${state.displayName}" and message it`)]);
   }
@@ -2598,8 +2686,8 @@ async function setupFlow({
           `Message the account in a private QQ chat; groups ${policy} does not name are "${kept}", and a group it names follows its own entry`)]);
   }
   if (!current) {
-    if (capabilities.upgrade) next.push([t('控制台', 'Console'), t(`http://127.0.0.1:${WEB_PORT}  每一轮在做什么都在这里`, `http://127.0.0.1:${WEB_PORT}  what every turn did`)]);
-    if (capabilities.upgrade && env.SSH_CONNECTION) {
+    if (capabilities.console) next.push([t('控制台', 'Console'), t(`http://127.0.0.1:${WEB_PORT}  每一轮在做什么都在这里`, `http://127.0.0.1:${WEB_PORT}  what every turn did`)]);
+    if (capabilities.console && env.SSH_CONNECTION) {
       next.push(['', t(`远程机器：本地 ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} 再打开，或 ovsa console auth 设 API key 后直接打开`,
         `Remote machine: ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} first, or ovsa console auth for an API key and open it directly`)]);
     }

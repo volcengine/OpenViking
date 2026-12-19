@@ -51,6 +51,34 @@ describe('Store', () => {
     removeTempDir(directory);
   });
 
+  it('repairs only microsecond Lark card timestamps in stored events and journal copies on upgrade', () => {
+    const ms = 1_794_644_646_108;
+    const us = ms * 1000 + 987;
+    const card = { kind: 'message.action', messageType: 'card_action', createTimeMs: us };
+    const insert = (id, fields, reason) => store.ingest(event(id, id, fields), reason).inbound.seq;
+    const affected = insert('card', card);
+    const ignored = insert('ignored', card, 'ignored');
+    const valid = insert('valid', { ...card, createTimeMs: ms });
+    const other = insert('other', { ...card, source: 'slack' });
+    const message = insert('message', { createTimeMs: us });
+    store.db.exec("DELETE FROM meta WHERE key = 'lark_card_time_ms_v1'");
+    for (let start = 0; start < 2; start++) {
+      store.close();
+      store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+      for (const [seq, expected] of [[affected, ms], [ignored, ms], [valid, ms], [other, us], [message, us]]) {
+        const row = store.db.prepare('SELECT create_time_ms, event_json FROM connector_events WHERE seq=?').get(seq);
+        assert.equal(row.create_time_ms, expected);
+        assert.equal(JSON.parse(row.event_json).occurred_at, expected);
+        const journal = store.db.prepare('SELECT at_ms, detail_json FROM cognition_journal WHERE inbound_seq=?').get(seq);
+        if (seq === ignored) assert.equal(journal, undefined);
+        else {
+          assert.equal(journal.at_ms, expected);
+          assert.equal(JSON.parse(journal.detail_json).event.occurred_at, expected);
+        }
+      }
+    }
+  });
+
   it('shows a group line the last lines before it in its chat, or its thread, from the journal', () => {
     let at = Date.parse('2026-11-19T09:00:00Z');
     const say = (fields) => {
@@ -304,10 +332,10 @@ describe('Store', () => {
     const emptyDelta = cognitionHistoryPrefix(store, epoch, 2, 1);
     assert.equal(emptyDelta.text, '');
     assert.equal(emptyDelta.throughSeq, 2);
-    // An unprepared context fails closed, never replaying the local ledger.
-    store.getOVContext = () => undefined;
-    assert.throws(() => cognitionHistoryPrefix(store, epoch, head), /OpenViking context is not prepared/);
-    // Even with a complete local ledger, an OV handoff is never reconstructed from it.
+    // A fresh session reads every sent line back, its own too, but no control row.
+    const fresh = cognitionHistoryPrefix(store, epoch, head).text;
+    assert.match(fresh, /question[^]*own committed answer[^]*own uncertain send[^]*other runtime send/);
+    assert.doesNotMatch(fresh, /effort changed/);
   });
 
   it('atomically advances cognition and publishes a prepared session', () => {

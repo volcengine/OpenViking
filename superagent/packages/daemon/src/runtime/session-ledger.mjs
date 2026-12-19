@@ -17,8 +17,8 @@ export function inboundSeqsOf(items) {
 //   session has accepted input. It moves at the end of a turn and is what the
 //   store publishes with the session.
 // - `catchUpOwed`: the session does not hold the journal yet (it is fresh, or
-//   was never prompted), so its next prompt starts with the catch-up, OpenViking's
-//   recent history (cognition.mjs).
+//   was never prompted), so its next prompt starts with the catch-up, the
+//   journal's recent history (cognition.mjs).
 // - `ready`: the CLI holds a transcript for the session. Most CLIs create one
 //   with the session; one that only names it until the first prompt arrives
 //   (Claude's `--session-id`) has nothing to resume before a prompt was
@@ -164,19 +164,12 @@ export class SessionLedger {
 
   // ---- prompts ---------------------------------------------------------------
 
-  // OpenViking's recent history is fetched ahead of the prompt that carries
-  // it, so composing a prompt stays synchronous. The store has the method
-  // when the OpenViking context transport is running (ov-session-context.mjs).
-  async prepareContext() {
-    await this.store.prepareOVContext?.(this.epoch);
-  }
-
   // The next prompt for `items`: the catch-up when it is owed, then the input
   // lines. It takes the catch-up, which `putBack` returns if the CLI never had
   // the prompt. `afterSeq` is how far
   // the journal is already in the session: the watermark for a prompt that
   // opens a turn, and what the turn has been given so far for a steer.
-  // Throws, taking nothing, when the catch-up is owed but was not prepared.
+  // Throws, taking nothing, when the journal cannot be read.
   compose(items, afterSeq) {
     const seqs = inboundSeqsOf(items);
     const input = items.map((item) => item.text).join('\n');

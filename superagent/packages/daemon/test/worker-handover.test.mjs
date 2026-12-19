@@ -250,6 +250,8 @@ describe('worker runtime handover', () => {
     assert.deepEqual(['asked_model', 'asked_effort'].map((key) => tasks.get('t1')[key]), [null, 'max']);
     assert.deepEqual(tasks.facts(tasks.get('t1')).refused.map(({ what, value, runtime, round }) => [what, value, runtime, round]), [['model', 'claude-opus-9', 'claude', 1]]);
     assert.ok(activities.some((activity) => activity.kind === 'task.asked_refused' && /^t1 claude refused model claude-opus-9: There's an issue/.test(activity.summary)));
+    const failed = activities.find(activity => activity.kind === 'task.turn_completed' && activity.status === 'failed');
+    assert.deepEqual([failed.metadata.task, failed.metadata.round, failed.metadata.runtime], ['t1', 1, 'claude']);
     tasks.report('t1', { state: 'done', draft: 'done' });
     executor.turns[1].finish({ text: '' });
     await settle();

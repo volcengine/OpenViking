@@ -792,7 +792,7 @@ describe('delivering a decision', () => {
     const text = assembleConversationPolicy({ ...base, connectors: ['lark'] });
     assert.match(text, /Open with your view, finding or result/);
     assert.match(text.slice(0, text.indexOf("## Role\n")), /use `react_to_message` with `emoji_type: "OnIt"` and `temporary: true` where the connector supports it/);
-    assert.match(text, /`interim: true` means you go on working after the message\. It is the only delivery that is not final/);
+    assert.match(text, /`interim: true` keeps the request open while you continue working or have more parts to deliver\. It never counts as your decision/);
     assert.match(text, /removes a temporary `OnIt` after a final delivery or `stay_silent` there that settles its newest input, or when your turn ends/);
     assert.match(text, /A question required to continue is a final delivery/);
     assert.match(text, /Silence is never consent, however long it lasts\./);

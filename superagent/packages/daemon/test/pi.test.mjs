@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { PI_BUILTIN_EXTENSIONS } from '../src/ov-isolation.mjs';
-import { ovFixture } from './ov-fixture.mjs';
+import { journalFixture } from './ov-fixture.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -138,7 +138,7 @@ function makeStore({ globalOverride = {} } = {}) {
   ];
   return {
     activities,
-    getOVContext: () => ovFixture(rows),
+    recentCognitionJournal: journalFixture(rows),
     getGlobalSession: () => global,
     publishOwnedSession({ runtime, sessionId, policyHash, epoch, acceptedThroughSeq, sessionReady }) {
       global = {
@@ -287,7 +287,7 @@ describe('Pi runtime: start', () => {
 
     await deliver(agent, '[chat=oc_now12345678 message_id=om_now12345678] current request', 7);
     const [prompt] = persistent[0].prompts;
-    assert.match(prompt, /daemon OpenViking context/);
+    assert.match(prompt, /daemon recent history/);
     assert.match(prompt, /earlier question/);
     assert.match(prompt, /earlier answer/);
     assert.match(prompt, /history above, new messages below/);
@@ -478,7 +478,23 @@ describe('Pi runtime: turns', () => {
     assert.deepEqual([row('agent.tool_called').summary, row('agent.tool_called').metadata.input], ['bash', '{"command":"ls"}']);
     assert.deepEqual([row('agent.tool_completed').status, row('agent.tool_completed').metadata.output], ['COMPLETED', 'a.txt']);
     const { durationMs, ...usage } = row('agent.turn_completed').metadata;
-    assert.deepEqual(usage, { runtime: 'pi', inboundSeqs: [7], inputTokens: 950, cachedInputTokens: 800, outputTokens: 20, costUsd: 0.01 });
+    assert.deepEqual(usage, { runtime: 'pi', inboundSeqs: [7], inputScope: 'lastCall', inputTokens: 950, cachedInputTokens: 800, outputTokens: 20, costUsd: 0.01 });
+    await agent.stop();
+  });
+
+  it('records only completed compactions without copying the summary', async () => {
+    const { agent, persistent, store } = harness();
+    await agent.start();
+    const child = persistent[0];
+    await deliver(agent, 'request', 7);
+    child.feed({ type: 'compaction_end', aborted: true });
+    child.feed({ type: 'compaction_end', errorMessage: 'failure' });
+    child.feed({ type: 'compaction_end', result: { summary: 'private text' }, aborted: false });
+    child.settle();
+    const rows = store.activities.filter((a) => a.kind === 'agent.context_compacted');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].inboundSeq, 7);
+    assert.deepEqual(rows[0].metadata, { runtime: 'pi' });
     await agent.stop();
   });
 

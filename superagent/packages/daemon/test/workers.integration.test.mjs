@@ -44,4 +44,19 @@ describe('workers scheduler end to end', () => {
       await env.stop();
     }
   });
+
+  it('names in onboarding\'s example of choosing a task\'s worker the runtime the router started on', async () => {
+    // TraeX, which the fake codex serves: until the router has started, the
+    // runtime it reports is a placeholder (codex), which the workers would
+    // follow.
+    const env = await startMockEnv({ config: { scheduler: 'workers', onboarding: 'on', initialModel: 'traex', taskWorkerChoice: true } });
+    try {
+      assert.equal(env.daemon.agentRuntime.runtime, 'traex');
+      assert.equal(env.daemon.onboarding.isOpen(), true);
+      await env.waitFor(() => env.daemon.onboarding.example !== null);
+      assert.match(env.daemon.onboarding.example, /^traex(\+|$)/);
+    } finally {
+      await env.stop();
+    }
+  });
 });

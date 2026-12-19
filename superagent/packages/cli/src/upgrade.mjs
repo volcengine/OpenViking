@@ -40,7 +40,7 @@ export async function upgradeCommand(args, {
   pollIntervalMs,
 } = {}) {
   if (!capabilities.upgrade) {
-    stderr.write('Automatic release upgrades are not available on this platform. Stop OpenViking SuperAgent and update the installation manually.\n');
+    stderr.write('Automatic release upgrades are not available on this platform. Run the installer again, then run ovsa restart.\n');
     return 1;
   }
   const wait = args.includes('--wait');

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { decisionTime, routingReceipt, toolSucceeded } from './decision-time.mjs';
 import { namesFromTurns } from './chats.mjs';
 import { ACTIVITY_METADATA_TEXT_LIMIT } from '../../../daemon/src/activity.mjs';
 import { redactSensitive } from '../../../daemon/src/logger.mjs';
@@ -40,7 +41,7 @@ const normalizedTool = (value) => String(value ?? '').split('__').at(-1);
 function message(row, limit = 12000) {
   const event = parseJson(row.event_json, {});
   return {
-    source: 'connector_events', seq: row.seq, eventId: row.event_id, messageId: row.message_id,
+    source: 'connector_events', seq: row.seq, chatType: row.chat_type, eventId: row.event_id, messageId: row.message_id,
     parentId: row.parent_id, rootId: row.thread_root_id ?? row.root_id, threadId: row.thread_id,
     at: row.create_time_ms || row.received_at_ms, knownAt: row.received_at_ms,
     sender: event?.actor?.name ?? null, senderId: row.sender_id, senderType: row.sender_type,
@@ -126,22 +127,25 @@ function topicScope(anchor) {
 function readLocalContext(reader, anchor, scope, cutoff, phase, offset) {
   if (!scope.chatId) return { phase, offset, nextOffset: null, entries: [] };
   const thread = scope.kind === 'thread' ? "AND (thread_id = ? OR message_id = ?)" : "";
-  const params = [scope.connector, scope.chatId, ...(thread ? [scope.threadId, scope.rootId] : [])];
+  const params = [scope.chatId, scope.connector, ...(thread ? [scope.threadId, scope.rootId] : [])];
   const before = phase === 'before';
   const comparison = before ? '<' : '>=';
   const order = before ? 'DESC' : 'ASC';
   const queries = `
-    WITH same_scope AS (SELECT * FROM connector_events WHERE connector_instance=? AND chat_id=? ${thread}),
+    WITH same_scope AS MATERIALIZED (
+      SELECT seq, kind, received_at_ms FROM connector_events
+      WHERE chat_id=? AND +connector_instance=? ${thread}
+    ),
     timeline AS (
       SELECT 'in' AS dir, seq AS id, received_at_ms AS known_at FROM same_scope WHERE kind='message.created' AND seq != ?
       UNION ALL
       SELECT 'out', o.id, o.sent_at_ms
-      FROM outbox o WHERE o.connector=? AND o.chat_id=? AND o.status='SENT' AND o.sent_at_ms IS NOT NULL
+      FROM outbox o WHERE o.chat_id=? AND +o.connector=? AND o.status='SENT' AND o.sent_at_ms IS NOT NULL
         AND o.action IN ('message.send','message.reply')
         AND (${thread ? 'o.inbound_seq IN (SELECT seq FROM same_scope) OR (o.conv_key IS NOT NULL AND o.conv_key=?)' : '1'})
     )
     SELECT * FROM timeline WHERE known_at ${comparison} ? ORDER BY known_at ${order},dir ${order},id ${order} LIMIT ? OFFSET ?`;
-  const rows = reader.all(queries, ...params, anchor.seq, scope.connector, scope.chatId, ...(thread ? [anchor.conv_key] : []),
+  const rows = reader.all(queries, ...params, anchor.seq, scope.chatId, scope.connector, ...(thread ? [anchor.conv_key] : []),
     cutoff, CONTEXT_PAGE + 1, offset);
   const nextOffset = rows.length > CONTEXT_PAGE ? offset + CONTEXT_PAGE : null;
   const page = rows.slice(0, CONTEXT_PAGE);
@@ -172,23 +176,16 @@ function toolReturn(call, events) {
 
 function successfulReturn(call, events) {
   const result = toolReturn(call, events);
-  return ['completed', 'success', 'succeeded'].includes(String(result?.status).toLowerCase()) ? result : null;
+  return toolSucceeded(result?.status) ? result : null;
 }
 
 function matchesRouting(call, target, anchor, events) {
   const args = parseJson(call.input?.text);
   if (!Array.isArray(args?.trigger_ids) || !args.trigger_ids.includes(anchor.event_id)) return false;
   const output = successfulReturn(call, events)?.output?.text;
-  if (!output) return false;
-  if (target.relation === 'create') {
-    return call.tool === 'task_create' && /^Created (t\d+)[:,]/.exec(output)?.[1] === target.id;
-  }
-  if (call.tool !== 'task_route' || args.task_id !== target.id) return false;
-  if (target.relation === 'reopen') {
-    const reopened = /^Reopened (t\d+) for round (\d+):/.exec(output);
-    return reopened?.[1] === target.id && Number(reopened[2]) === target.round;
-  }
-  return /^Routed \d+ input\(s\) to (t\d+) as /.exec(output)?.[1] === target.id;
+  const receipt = routingReceipt(call.tool, args.task_id, output);
+  return receipt?.id === target.id && receipt.relation === target.relation &&
+    (receipt.round == null || receipt.round === target.round);
 }
 
 const promptKinds = "a.kind IN ('agent.turn_started','agent.steered')";
@@ -223,10 +220,7 @@ function readFromDatabase(reader, options) {
     const receipt = toolReturn(event, direct);
     return receipt ? Boolean(successfulReturn(event, direct)) : event.at <= recordedAt;
   });
-  // More than one matching attempt cannot identify a unique decision.
-  const action = candidates.length === 1 ? candidates[0] : null;
-  const useToolTime = action && (recordedAt == null || action.at <= recordedAt);
-  const cutoff = useToolTime ? action.at : recordedAt ?? anchor.received_at_ms;
+  const { action, useToolTime, cutoff } = decisionTime(candidates, recordedAt, anchor.received_at_ms);
   const connectedTurn = action?.turnId ?? reader.get(`
     SELECT a.turn_id FROM activities a
     WHERE ${promptKinds} AND a.turn_id IS NOT NULL AND a.occurred_at_ms <= ?
@@ -247,7 +241,6 @@ function readFromDatabase(reader, options) {
   const sideEffects = reader.all('SELECT * FROM outbox WHERE inbound_seq=? ORDER BY id LIMIT 101', seq).map(outbound);
   const disposition = target?.relation ?? decision?.outcome ?? 'unsettled';
   const timestampSource = useToolTime ? 'tool_call' : recordedAt == null ? 'ingress' : target ? 'task_link' : 'ledger';
-  // Keep the original default IDs so browser annotations remain readable.
   const caseId = [options.instanceId, seq, target ? 'routing' : 'decision', target?.id ?? '-', target?.round ?? '-'].join(':');
   return {
     version: 1, instanceId: options.instanceId, caseId, scope, anchor: anchorMessage, decisionPoint: {
@@ -296,10 +289,10 @@ function latestScopeEntry(reader, scope, latestInbound, schema) {
   const thread = scope.thread || null;
   const root = thread && rootSql ? reader.get(`
     SELECT ${rootSql} AS id FROM connector_events
-    WHERE connector_instance=? AND chat_id=? AND thread_id=? AND ${rootSql} IS NOT NULL
-    ORDER BY seq LIMIT 1`, scope.connector, scope.chat, thread)?.id ?? null : null;
+    WHERE chat_id=? AND +connector_instance=? AND thread_id=? AND ${rootSql} IS NOT NULL
+    ORDER BY seq LIMIT 1`, scope.chat, scope.connector, thread)?.id ?? null : null;
   const inboundScope = thread ? 'AND (e.thread_id=? OR e.message_id=?)' : "AND NULLIF(e.thread_id,'') IS NULL";
-  const inboundParams = [scope.connector, scope.chat, ...(thread ? [thread, root] : [])];
+  const inboundParams = [scope.chat, scope.connector, ...(thread ? [thread, root] : [])];
   if (hasOutbox) {
     const threadOfOutbox = hasOutboxConvKey && hasOutboxInboundSeq
       ? `CASE WHEN json_valid(o.conv_key) THEN NULLIF(json_extract(o.conv_key, '$[4]'),'') ELSE NULLIF(linked.thread_id,'') END`
@@ -310,22 +303,26 @@ function latestScopeEntry(reader, scope, latestInbound, schema) {
           : 'NULL';
     const outboxJoin = hasOutboxInboundSeq ? 'LEFT JOIN connector_events linked ON linked.seq=o.inbound_seq' : '';
     const outboundScope = thread ? `AND (${threadOfOutbox}=? OR o.remote_message_id=?)` : `AND ${threadOfOutbox} IS NULL`;
+    // Materialize `sent` once and steer both tables to their `chat_id` indexes:
+    // without MATERIALIZED, SQLite inlines `sent` into a correlated scan for
+    // every inbound row (O(inbound * outbox) per chat) and may pick the broader
+    // connector_events_sender index over connector_events_chat.
     const winner = reader.get(`
-      WITH sent AS (
+      WITH sent AS MATERIALIZED (
         SELECT o.id, o.remote_message_id, COALESCE(o.sent_at_ms,o.created_at_ms) AS at
         FROM outbox o ${outboxJoin}
-        WHERE o.connector=? AND o.chat_id=? AND o.action IN ('message.reply','message.send')
+        WHERE o.chat_id=? AND +o.connector=? AND o.action IN ('message.reply','message.send')
           AND o.status IN ('SENT','UNCERTAIN') ${outboundScope}
       ), timeline AS (
         SELECT COALESCE(NULLIF(e.create_time_ms,0),e.received_at_ms) AS at, 0 AS direction, e.seq AS id
-        FROM connector_events e WHERE e.connector_instance=? AND e.chat_id=? AND e.kind='message.created' ${inboundScope}
-          AND NOT EXISTS (SELECT 1 FROM sent WHERE sent.remote_message_id=e.message_id)
+        FROM connector_events e WHERE e.chat_id=? AND +e.connector_instance=? AND e.kind='message.created' ${inboundScope}
+          AND (e.message_id IS NULL OR e.message_id NOT IN (SELECT remote_message_id FROM sent WHERE remote_message_id IS NOT NULL))
         UNION ALL
         SELECT at,1,id FROM sent
       )
       SELECT at,direction,id FROM timeline WHERE at IS NOT NULL
       ORDER BY at DESC,direction DESC,id DESC LIMIT 1
-    `, scope.connector, scope.chat, ...(thread ? [thread, root] : []), ...inboundParams);
+    `, scope.chat, scope.connector, ...(thread ? [thread, root] : []), ...inboundParams);
     if (winner?.direction === 1) {
       const row = reader.get('SELECT * FROM outbox WHERE id=?', winner.id);
       const reply = outboxText(parseJson(row?.payload_json, {})).replace(/\s+/g, ' ').trim();
@@ -340,7 +337,7 @@ function latestScopeEntry(reader, scope, latestInbound, schema) {
     const winner = reader.get(`
       SELECT COALESCE(NULLIF(e.create_time_ms,0),e.received_at_ms) AS at, e.seq AS id
       FROM connector_events e
-      WHERE e.connector_instance=? AND e.chat_id=? AND e.kind='message.created' ${inboundScope}
+      WHERE e.chat_id=? AND +e.connector_instance=? AND e.kind='message.created' ${inboundScope}
         AND COALESCE(NULLIF(e.create_time_ms,0),e.received_at_ms) IS NOT NULL
       ORDER BY at DESC, e.seq DESC LIMIT 1
     `, ...inboundParams);
@@ -413,21 +410,35 @@ export function readReviewInbox(agent, { before = null, connector = null, chat =
       `);
       return { scopes, nextBefore, connectors };
     }
-    const rows = reader.all(`${reviewSignals}
-      WHERE e.kind='message.created' AND e.connector_instance=? AND e.chat_id=?
+    const rows = reader.all(`${reviewSignalsDirect}
+      WHERE e.kind='message.created' AND e.chat_id=? AND +e.connector_instance=?
         AND NULLIF(e.thread_id,'') IS ? AND e.seq<COALESCE(?,9223372036854775807)
       ORDER BY e.seq DESC LIMIT ?
-    `, connector, chat, thread, before, REVIEW_PAGE + 1);
-    const entries = rows.slice(0, REVIEW_PAGE).map((row) => reviewMessage(reader, row, 360));
+    `, chat, connector, thread, before, REVIEW_PAGE + 1);
+    const pageRows = attachBatchRouterInput(reader, rows.slice(0, REVIEW_PAGE));
+    const entries = pageRows.map((row) => reviewMessage(reader, row, 360));
     return { entries, nextBefore: rows.length > REVIEW_PAGE ? entries.at(-1).seq : null };
   });
 }
 
-const reviewSignals = `SELECT e.*, d.outcome AS ledger, d.covered_by AS coveredBy,
-        (EXISTS(SELECT 1 FROM activities a WHERE a.inbound_seq=e.seq AND ${promptKinds})
-          OR e.seq IN (SELECT m.value FROM activities a, ${batchMembers} m WHERE ${promptKinds})) AS routerInput,
+const reviewSignalsDirect = `SELECT e.*, d.outcome AS ledger, d.covered_by AS coveredBy,
+        EXISTS(SELECT 1 FROM activities a WHERE a.inbound_seq=e.seq AND ${promptKinds}) AS routerInput,
         EXISTS(SELECT 1 FROM activities a WHERE a.inbound_seq=e.seq AND a.kind='agent.decision_missing') AS missingDecision
       FROM connector_events e LEFT JOIN decisions d ON d.connector_instance=e.connector_instance AND d.event_id=e.event_id`;
+
+// Only scan batched `inboundSeqs` in `activities.detail_json` for rows that had
+// no direct `inbound_seq` match, avoiding a full JSON scan on single-message pages.
+function attachBatchRouterInput(reader, rows) {
+  const unresolved = rows.filter((row) => !row.routerInput).map((row) => row.seq);
+  if (!unresolved.length) return rows;
+  const batched = new Set(reader.all(`
+    SELECT DISTINCT CAST(m.value AS INTEGER) AS seq
+    FROM activities a, ${batchMembers} m
+    WHERE ${promptKinds} AND m.value IN (${marks(unresolved)})
+  `, ...unresolved).map(({ seq }) => seq));
+  if (!batched.size) return rows;
+  return rows.map((row) => (batched.has(row.seq) ? { ...row, routerInput: 1 } : row));
+}
 
 function reviewMessage(reader, row, limit) {
   const hasTasks = reader.has('task_inputs') && reader.has('task_rounds') && reader.has('tasks');
@@ -450,9 +461,9 @@ export function readReviewFlow(agent, { connector, chat, thread, main, cursor })
   return withDatabase(agent, (reader) => {
     const root = thread ? reader.get(`
       SELECT COALESCE(NULLIF(thread_root_id,''),NULLIF(root_id,'')) AS id FROM connector_events
-      WHERE connector_instance=? AND chat_id=? AND thread_id=?
+      WHERE chat_id=? AND +connector_instance=? AND thread_id=?
         AND COALESCE(NULLIF(thread_root_id,''),NULLIF(root_id,'')) IS NOT NULL
-      ORDER BY seq LIMIT 1`, connector, chat, thread)?.id ?? null : null;
+      ORDER BY seq LIMIT 1`, chat, connector, thread)?.id ?? null : null;
     const threadOfOutbox = `CASE
       WHEN json_valid(o.conv_key) THEN NULLIF(json_extract(o.conv_key, '$[4]'),'')
       ELSE NULLIF(linked.thread_id,'') END`;
@@ -460,29 +471,30 @@ export function readReviewFlow(agent, { connector, chat, thread, main, cursor })
     const outboundScope = thread ? `AND (${threadOfOutbox}=? OR o.remote_message_id=?)`
       : main ? `AND ${threadOfOutbox} IS NULL` : '';
     const page = reader.all(`
-      WITH sent AS (
+      WITH sent AS MATERIALIZED (
         SELECT o.id, o.remote_message_id, COALESCE(o.sent_at_ms,o.created_at_ms) AS at
         FROM outbox o LEFT JOIN connector_events linked ON linked.seq=o.inbound_seq
-        WHERE o.connector=? AND o.chat_id=? AND o.action IN ('message.reply','message.send')
+        WHERE o.chat_id=? AND +o.connector=? AND o.action IN ('message.reply','message.send')
           AND o.status IN ('SENT','UNCERTAIN') ${outboundScope}
       ), timeline AS (
         SELECT COALESCE(NULLIF(e.create_time_ms,0),e.received_at_ms) AS at, 0 AS direction, e.seq AS id
-        FROM connector_events e WHERE e.connector_instance=? AND e.chat_id=? AND e.kind='message.created' ${inboundScope}
-          AND NOT EXISTS (SELECT 1 FROM sent WHERE sent.remote_message_id=e.message_id)
+        FROM connector_events e WHERE e.chat_id=? AND +e.connector_instance=? AND e.kind='message.created' ${inboundScope}
+          AND (e.message_id IS NULL OR e.message_id NOT IN (SELECT remote_message_id FROM sent WHERE remote_message_id IS NOT NULL))
         UNION ALL
         SELECT at,1,id FROM sent
       )
       SELECT at,direction,id FROM timeline WHERE at IS NOT NULL
         AND (? IS NULL OR (at,direction,id)<(?,?,?))
       ORDER BY at DESC,direction DESC,id DESC LIMIT ?
-    `, connector, chat, ...(thread ? [thread,root] : []), connector, chat, ...(thread ? [thread,root] : []),
+    `, chat, connector, ...(thread ? [thread,root] : []), chat, connector, ...(thread ? [thread,root] : []),
     cursor?.[0] ?? null, ...(cursor ?? [null,null,null]), FLOW_PAGE + 1);
     const rows = page.slice(0, FLOW_PAGE);
     const oldest = rows.at(-1);
     const inputIds = rows.filter(({ direction }) => direction === 0).map(({ id }) => id);
-    const inputs = new Map(inputIds.length
-      ? reader.all(`${reviewSignals} WHERE e.seq IN (${marks(inputIds)})`, ...inputIds).map((row) => [row.seq, row])
-      : []);
+    const inputRows = inputIds.length
+      ? attachBatchRouterInput(reader, reader.all(`${reviewSignalsDirect} WHERE e.seq IN (${marks(inputIds)})`, ...inputIds))
+      : [];
+    const inputs = new Map(inputRows.map((row) => [row.seq, row]));
     const names = oldest ? namesFromTurns(reader, chat, { connector, since: oldest.at - 60000, until: rows[0].at + 30 * 60000 }) : new Map();
     const entries = rows.reverse().map(({ at, direction, id }) => {
       if (direction === 1) {

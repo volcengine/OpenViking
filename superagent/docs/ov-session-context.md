@@ -1,27 +1,32 @@
 # OV session context
 
 Native sessions retain provider-owned transcripts and compaction. A fresh native
-session (including a hard runtime switch) receives OpenViking's recent raw
-messages on the first real inbound turn. After a `/runtime` that interrupted
-work, that first turn is the interrupted inputs themselves, handed on by the
-switch: the history ends before the first of them, and what the stopped turn
-sent after it is quoted in the switch notice instead (usage reference). Older history stays in OV archives,
-which the model reads on demand with `read_openviking_session_context`. There
-is no SQLite history fallback and no local summary generator. Whether the
-handoff carries enough history is not checked here; a fuller cross-runtime
-handoff is expected from OV itself.
+session (including a hard runtime switch, a restart that cannot resume and a
+switch of OpenViking) receives the epoch's recent lines on the first real
+inbound turn, read from SQLite's cognition journal (`cognitionHistoryPrefix` in
+`cognition.mjs`): the newest rows up to 48,000 tokens, as OV's estimator counts
+them, each formatted exactly as the sync sends it, control rows left out. They
+are the raw messages OV's `/context` returned before, without its Working Memory,
+and they are there whether or not OV has caught up: neither the start of a
+session nor an inbound message waits for OpenViking. After a `/runtime` that
+interrupted work, that first turn is the interrupted inputs themselves, handed
+on by the switch: the history ends before the first of them, and what the
+stopped turn sent after it is quoted in the switch notice instead (usage
+reference). Older history stays in OV archives, which the model reads on demand
+with `read_openviking_session_context`, as far as the sync has brought it there.
+There is no local summary generator. Whether the handoff carries enough history
+is not checked here; a fuller cross-runtime handoff is expected from OV itself.
 
 OpenViking is required. Installation and setup verify it with public health plus
 a protected `GET /api/v1/system/status`, which passes the same identity check as
 the session API at a cost that does not grow with the user's sessions. At daemon startup a config or credential
 OV rejects (4xx) stops the daemon; an OV that cannot be reached yet only records
 `system.ov_unavailable`, so boot order or a blip during a restart cannot use up
-pm2's restarts. Any failure while preparing history (unreachable OV, an invalid
-or malformed response) starts the fresh native session without history, without
-stopping message delivery or sending a failure notice to chat. Cached history is
-discarded on that failure; transport cursors and uncertain writes remain durable
-and the idle checkpoint retries. Recovery does not inject history into an
-already-running native transcript.
+pm2's restarts. An OV that fails or cannot be reached costs a fresh session
+nothing (its history is local) and stops neither message delivery nor sends a
+failure notice to chat; transport cursors and uncertain writes remain durable
+and the idle checkpoint retries the sync. Recovery does not inject history into
+an already-running native transcript.
 
 Recall (`ov-recall.mjs`) is the same for every runtime. After every line the
 daemon appends `[daemon preferences …]`: the owner's preferences (the owner's
@@ -87,8 +92,18 @@ clients are unaffected. How to add a runtime, and how to verify its switch
 against the real CLI, is in [OpenViking belongs to OpenViking SuperAgent](openviking-ownership.md).
 
 Each cognition epoch owns a stable, private-to-this-daemon OV session. Switching
-providers keeps that session; `/new` starts a new epoch. Existing local ledger rows
-are uploaded on first use, in sequence. Only observable inbound Connector events,
+providers keeps that session; `/new` starts a new epoch. Rows reach it from the
+idle checkpoint, in sequence, one append at a time, each waiting for its Task: in
+the background, so a long backlog (rows kept while OV was out of reach, or a
+whole journal sent to a new OpenViking) holds up nothing the agent does. Such a
+backlog is archived as it goes: once the tokens sent since OV's pending count was
+last read reach 24,000, the sync asks OV and commits as the checkpoint does,
+about one archive and one memory extraction per 24,000 tokens instead of one
+extraction of the whole backlog at the end. A sync that runs longer than 30
+seconds logs `ov_sync_progress` (`syncedSeq`, `throughSeq`, `remaining` rows)
+every 30 seconds and `ov_sync_caught_up` at the end; the console's memory page
+says how many rows are left once 100 or more are, since memory of new messages
+waits behind them too. Only observable inbound Connector events,
 outbound actions (including uncertain outcomes), and controls are mirrored.
 Every line someone sent is a `user` message, whoever sent it: its `from=`
 names the speaker, and extraction files a person's preferences under that
@@ -114,8 +129,21 @@ writes to (server, and the account and user OV authenticated; rotating a key
 for the same user keeps it), and persists the acknowledged sequence, uncertain
 append intent, pending asynchronous Task receipt and finalization watermark. Recall and the archive tool use only
 sessions of the current namespace (`ovSessionFor`). Changing the connection's
-identity starts the current epoch over in a fresh session, replaying its journal;
-an old identity's pending write is never reconciled against the new connection,
+identity (a switch of OpenViking) starts the current epoch over in a fresh
+session. By default that session starts at the switch: `skipped_seq` (and the
+first `synced_seq`) is the journal head when the daemon first bound the new
+identity, at startup, so the rows before it stay local and the rest of the
+epoch follows as usual. `ovsa setup` asks the owner each time OpenViking is
+edited to another identity (`packages/cli/src/ov-switch.mjs`, the same
+identity as `OVConnection.identity()`), with how many rows the current epoch
+would send, an estimate of their tokens and how long the sync would take, and
+leaves the answer in `<dataDir>/ov-switch.json`: `from-now` (recommended) or
+`all`, which replays the whole journal of the epoch in the background as above.
+The daemon acts on an answer only for the identity it names, then removes it
+(`ov_identity_switched` logs the outcome). A switch made anywhere else (a hand
+edit, the console) starts from the switch too, and leaves the owner a notice
+when rows stayed behind. Rows left out stay in the local journal. An old
+identity's pending write is never reconciled against the new connection,
 and older epochs and archives stay under the identity they were created in. At
 first binding, a row from before rows were bound is this namespace's only if its
 session is found here under the same URI (or its exact session ID is verified
@@ -123,9 +151,8 @@ when the legacy row has no URI); any other is logged once
 (`ov_epochs_left_behind`) and left alone. Older epochs that were never mirrored
 are not imported: their identity is unknown.
 SQLite's cognition journal remains the durable source for this
-sync and the outbound delivery ledger; the `outbox` table guards the external
-side effects themselves. Neither is read to assemble historical prompts. This
-intentionally separates context storage from external side-effect reliability.
+sync, the outbound delivery ledger and the recent history of a fresh session;
+the `outbox` table guards the external side effects themselves.
 
 The daemon never uses OV's Working Memory. It is off by default since it became
 opt-in after v0.4.23: a completed archive has no overview, and `/context`
@@ -143,7 +170,8 @@ raw messages on every release. A checkpoint (at most 1,024 tokens, one turn)
 still counts against the context budget before it is dropped. The daemon disables OV auto-commit. At idle boundaries, once
 OV reports 24,000 pending tokens, it commits with `retention_mode=turn_budget`,
 keeping the newest complete turns, up to 24,000 tokens, live as raw messages.
-Assembly requests 48,000 tokens, so the live session fits whole. OV's pending
+The live session thus holds up to 48,000 tokens, the budget of a fresh
+session's local history. OV's pending
 tokens decide commits of the active epoch. A synchronous commit with a lost
 response can be retried because one that landed leaves nothing pending; an
 accepted asynchronous commit instead resumes its original Task. A commit

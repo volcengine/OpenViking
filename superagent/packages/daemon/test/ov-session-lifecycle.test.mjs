@@ -8,10 +8,16 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { AgentRuntime } from '../src/agent-runtime.mjs';
 import { fakeRuntime } from './helpers/fake-runtime.mjs';
-import { OVSessionClient, OVSessionContext } from '../src/ov-session-context.mjs';
+import { cognitionHistoryPrefix } from '../src/cognition.mjs';
+import { OV_SWITCH_FILE, OVSessionClient, OVSessionContext } from '../src/ov-session-context.mjs';
+import { OWNER_NOTICE_DIR } from '../src/owner-notices.mjs';
 import { Store } from '../src/store.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
+// Writes the epoch's journal to OV as the idle checkpoint does, without its commit.
+const syncNow = (service, epoch) => service.run(async () => {
+  await service.sync(await service.session(epoch), epoch, service.store.cognitionJournalHead(epoch));
+});
 
 // HTTP-shaped OV with account/user-scoped sessions and synchronous archiving.
 // A lost append/commit response can happen after the remote write has landed.
@@ -83,7 +89,7 @@ function fixture(t) {
     return ok({});
   };
   const mirrors = [];
-  const connect = ({ account = 'team', user = 'owner', key = `${account}-${user}-key`, url = 'https://ov.test', timeoutMs } = {}) => {
+  const connect = ({ account = 'team', user = 'owner', key = `${account}-${user}-key`, url = 'https://ov.test', timeoutMs, dataDir } = {}) => {
     remote.keys.set(key, { account, user });
     const config = path.join(directory, `config-${mirrors.length}.json`);
     // Stale configured headers must not override the key's authenticated identity.
@@ -92,7 +98,7 @@ function fixture(t) {
     const mirror = new OVSessionContext(store, client, { ...logger, warn: (event, fields) => {
       remote.warnings.push(event);
       remote.warned.push({ event, ...fields });
-    } });
+    } }, { dataDir });
     mirrors.push(mirror);
     return mirror;
   };
@@ -104,7 +110,7 @@ function fixture(t) {
   const append = (text, fields = {}) => store.appendCognitionJournal({ kind: 'inbound', actor: 'owner', text, ...fields });
   const row = (epoch = store.getCognitionState().epoch) => store.db.prepare('SELECT * FROM ov_session_sync WHERE epoch=?').get(epoch);
   const session = (id) => [...remote.sessions.values()].find((s) => s.session_id === id);
-  return { store, remote, connect, append, row, session };
+  return { store, remote, connect, append, row, session, directory };
 }
 
 test('/new finalizes a short conversation once, including after daemon restart', async (t) => {
@@ -208,51 +214,104 @@ for (const timing of ['before', 'after']) test(`a final commit that fails ${timi
   assert.equal(old.archives.length, 1, 'an empty-session retry does not duplicate the archive');
 });
 
+// The instance's conversation under the first identity: a retired epoch, the
+// current one synced, and an append OV took but never acknowledged.
+async function beforeSwitch({ store, remote, connect, append, row, session }) {
+  const first = connect();
+  append('old archived history');
+  store.bumpCognitionEpoch('codex', 'owner');
+  append('earlier current fact');
+  await first.checkpoint(2);
+  const retired = session(row(1).session_id);
+  const previous = row(2);
+  append('accepted remotely with no acknowledgement');
+  remote.appendTimeout = true;
+  await assert.rejects(syncNow(first, 2));
+  assert.ok(row(2).pending_seq);
+  first.stop();
+  return { retired, previous };
+}
+
 for (const changed of [{ user: 'owner.primary' }, { account: 'other-team' }, { url: 'https://other-ov.test' }]) {
-  test(`changing ${Object.keys(changed)[0]} replays the current epoch and abandons the old uncertain cursor`, async (t) => {
-    const { store, remote, connect, append, row, session } = fixture(t);
-    const first = connect();
-    append('old archived history');
-    store.bumpCognitionEpoch('codex', 'owner');
-    append('earlier current fact');
-    await first.checkpoint(2);
-    const retired = session(row(1).session_id);
-    const previous = row(2);
-    append('accepted remotely with no acknowledgement');
-    remote.appendTimeout = true;
-    await assert.rejects(first.prepare(2));
-    assert.ok(row(2).pending_seq);
-    first.stop();
-    const next = connect(changed);
+  test(`changing ${Object.keys(changed)[0]} starts the current epoch over from the switch, tells the owner, and abandons the old cursor`, async (t) => {
+    const f = fixture(t);
+    const { store, remote, connect, append, row, session, directory } = f;
+    const { retired, previous } = await beforeSwitch(f);
+    const head = store.cognitionJournalHead(2);
+    const next = connect({ ...changed, dataDir: directory });
+    // The daemon binds its identity at startup; what comes after is after the switch.
+    await next.bindIdentity();
     assert.equal(store.ovSessionFor(2), null, 'recall and read tools never use the old identity link');
     append('later current fact');
-    const context = await next.prepare(2);
+    await next.checkpoint(2);
     const current = row(2);
     assert.notEqual(current.session_id, previous.session_id);
     assert.notEqual(current.identity, previous.identity);
     assert.equal(current.pending_seq, null);
-    assert.equal(context.messages.length, 3);
-    assert.match(context.messages[0].content, /earlier current fact/);
-    assert.match(context.messages[2].content, /later current fact/);
+    assert.equal(current.skipped_seq, head);
+    assert.deepEqual(session(current.session_id).messages.map(({ content }) => content.replace(/^\[[^\]]*\] /, '')),
+      ['later current fact'], 'only what came after the switch');
+    // The agent still picks up from the whole conversation.
+    assert.match(cognitionHistoryPrefix(store, 2, store.cognitionJournalHead(2)).text,
+      /earlier current fact[^]*accepted remotely[^]*later current fact/);
+    const notices = fs.readdirSync(path.join(directory, OWNER_NOTICE_DIR));
+    assert.equal(notices.length, 1);
+    const notice = JSON.parse(fs.readFileSync(path.join(directory, OWNER_NOTICE_DIR, notices[0]), 'utf8'));
+    assert.equal(notice.kind, 'ov-switch');
+    assert.match(notice.text, /之前的 2 条对话没有写进去[^]*ovsa setup/);
     assert.equal(store.ovSessionFor(2).session_id, current.session_id);
     assert.equal(store.ovSessionFor(1), null);
-    await assert.rejects(next.prepare(1), /another OpenViking connection/);
-    await next.checkpoint(2);
+    await assert.rejects(syncNow(next, 1), /another OpenViking connection/);
     assert.equal(retired.archives.length, 1, 'old archives stay in the original identity');
     assert.equal(session(previous.session_id).messages.length, 2, 'old live session is untouched');
     assert.deepEqual(remote.reads, [], 'never reconcile against the old forbidden URI');
     next.stop();
     await connect(changed).checkpoint(2);
-    assert.equal(session(current.session_id).messages.length, 3, 'restart must not replay again');
+    assert.equal(session(current.session_id).messages.length, 1, 'restart must not replay');
+    assert.equal(fs.readdirSync(path.join(directory, OWNER_NOTICE_DIR)).length, 1, 'told once');
   });
 }
+
+test('the owner\'s answer in setup sends the whole current epoch along, and is used once', async (t) => {
+  const f = fixture(t);
+  const { store, connect, append, row, session, directory } = f;
+  const { previous } = await beforeSwitch(f);
+  // What `ovsa setup` leaves for the identity it switched to (cli/src/ov-switch.mjs).
+  const next = connect({ user: 'owner.primary', dataDir: directory });
+  await next.bindIdentity();
+  fs.writeFileSync(path.join(directory, OV_SWITCH_FILE), JSON.stringify({ version: 1, identity: next.client.namespace, history: 'all' }));
+  append('later current fact');
+  await next.checkpoint(2);
+  const current = row(2);
+  assert.notEqual(current.session_id, previous.session_id);
+  assert.equal(current.skipped_seq, 0);
+  const contents = session(current.session_id).messages.map(({ content }) => content);
+  assert.equal(contents.length, 3);
+  assert.match(contents[0], /earlier current fact/);
+  assert.match(contents[2], /later current fact/);
+  assert.equal(fs.existsSync(path.join(directory, OV_SWITCH_FILE)), false, 'the answer is used once');
+  assert.equal(fs.existsSync(path.join(directory, OWNER_NOTICE_DIR)), false, 'the owner chose it: nothing to tell');
+});
+
+test('an answer left for another identity is not used', async (t) => {
+  const f = fixture(t);
+  const { connect, append, row, session, directory } = f;
+  await beforeSwitch(f);
+  fs.writeFileSync(path.join(directory, OV_SWITCH_FILE), JSON.stringify({ version: 1, identity: 'someone-else', history: 'all' }));
+  const next = connect({ user: 'owner.primary', dataDir: directory });
+  await next.bindIdentity();
+  append('later current fact');
+  await next.checkpoint(2);
+  assert.equal(session(row(2).session_id).messages.length, 1);
+  assert.equal(fs.readdirSync(path.join(directory, OWNER_NOTICE_DIR)).length, 1);
+});
 
 test('rotating a key for the same identity keeps the cursor and reconciles its pending append', async (t) => {
   const { store, remote, connect, append, row, session } = fixture(t);
   const first = connect({ key: 'old-secret' });
   append('only once');
   remote.appendTimeout = true;
-  await assert.rejects(first.prepare(1));
+  await assert.rejects(syncNow(first, 1));
   const previous = row();
   first.stop();
   const rotated = connect({ key: 'new-secret' });
@@ -271,7 +330,7 @@ for (const same of [true, false]) test(`a legacy cursor is ${same ? 'adopted aft
   const first = connect();
   append('legacy message');
   remote.appendTimeout = true;
-  await assert.rejects(first.prepare(1));
+  await assert.rejects(syncNow(first, 1));
   const previous = row();
   first.stop();
   store.db.exec(`DELETE FROM meta WHERE key='ov_session_identity';
@@ -279,14 +338,15 @@ for (const same of [true, false]) test(`a legacy cursor is ${same ? 'adopted aft
     ALTER TABLE ov_session_sync DROP COLUMN finalized_seq;`);
   const upgraded = connect({ user: same ? 'owner' : 'owner.primary' });
   remote.offline = true;
-  assert.deepEqual(await store.prepareOVContext(1), { messages: [] });
+  await assert.rejects(upgraded.checkpoint(1));
   assert.equal(row().pending_seq, previous.pending_seq, 'an outage must preserve recovery intent');
   remote.offline = false;
   await upgraded.checkpoint(1);
   assert.equal(row().session_id === previous.session_id, same);
   assert.equal(row().pending_seq, null);
   assert.ok(row().identity);
-  assert.equal(session(row().session_id).messages.length, 1);
+  // A session that is not there is another OpenViking's: the new one starts from now.
+  assert.equal(session(row().session_id).messages.length, same ? 1 : 0);
 });
 
 // A pre-upgrade daemon recorded sync rows with no identity. After the instance
@@ -313,7 +373,7 @@ test('a pre-upgrade retired epoch another connection cannot verify is marked onc
   assert.equal(remote.commits.length, 0, 'nothing committed into either user');
   assert.equal(session(row(1).session_id).archives.length, 0, 'the old session is left as it was');
   assert.match(session(row(2).session_id).messages[0].content, /under the new user/);
-  await assert.rejects(after.prepare(1), /another OpenViking connection/);
+  await assert.rejects(syncNow(after, 1), /another OpenViking connection/);
   assert.equal(store.ovSessionFor(1), null);
 });
 
@@ -386,7 +446,7 @@ test('one retired session timing out does not stop the next from being finalized
   assert.equal(session(row(1).session_id).archives.length, 1, 'retried on the next check');
 });
 
-test('finalizing retired epochs does not hold up the history a fresh session needs after /new', async (t) => {
+test('the history a fresh session needs after /new never waits for OV, a retired epoch\'s commit included', async (t) => {
   const { store, remote, connect, append, row, session } = fixture(t);
   const mirror = connect();
   append('retired conversation');
@@ -397,11 +457,7 @@ test('finalizing retired epochs does not hold up the history a fresh session nee
   let open;
   remote.commitGate = new Promise((go) => { open = go; });
   const checkpoint = mirror.checkpoint(2);
-  let timer;
-  const context = await Promise.race([mirror.prepare(2), new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error('history waited for the retired epoch')), 2_000);
-  })]).finally(() => clearTimeout(timer));
-  assert.match(context.messages.at(-1).content, /first message after \/new/, 'history is ready while the commit waits');
+  assert.match(cognitionHistoryPrefix(store, 2, store.cognitionJournalHead(2)).text, /first message after \/new/);
   assert.equal(session(row(1).session_id).archives.length, 0, 'the retired epoch is still being finalized');
   open();
   await checkpoint;

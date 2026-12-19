@@ -275,7 +275,11 @@ export function createDroidDriver({ config, logger, host, timeouts }) {
       // cache; with it they are the context so far. A count that is missing
       // must not fail the turn it only measures.
       const call = notification.lastCallTokenUsage;
-      if (call) host.usage({ inputTokens: call.inputTokens + call.cacheReadTokens });
+      if (call) host.usage({
+        inputScope: 'lastCall',
+        inputTokens: Number.isFinite(call.inputTokens) ? call.inputTokens + call.cacheReadTokens : undefined,
+        cachedInputTokens: call.cacheReadTokens,
+      });
     } else if (kind === 'agent_turn_completed') {
       loopCompleted(turn, notification);
     }

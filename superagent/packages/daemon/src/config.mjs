@@ -467,9 +467,15 @@ export function getConfig() {
     // Read at start only.
     scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'workers', ['legacy', 'inbox', 'workers']),
     // agents[].taskWorkerChoice: with the workers scheduler, whether the router
-    // may ask a task's own runtime, model and effort (task_create). Off, they
-    // are not in the tool at all, and the workers' settings decide.
-    taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', false),
+    // may ask a task's own runtime, model and effort (task_create). On unless
+    // the manifest turns it off; off, they are not in the tool at all, and the
+    // workers' settings decide.
+    taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', true),
+    // Whether a new instance gets to know its owner (onboarding.mjs): auto
+    // on a Lark instance that reads as the owner; off never; on also with
+    // another Connector (tests) or on an instance used before (trying it
+    // out). Decided once, at the first start with this version.
+    onboarding: enumEnv('OV_SUPERAGENT_ONBOARDING', 'auto', ['auto', 'on', 'off']),
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
     // RESERVED_SLOTS these defaults must equal; worker-settings.mjs
