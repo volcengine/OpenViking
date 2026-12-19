@@ -18,7 +18,14 @@ const OPERATIONS = {
   'thread.messages': (client, input) => client.listThreadMessages(input),
   'chat.members.list': (client, input) => client.listChatMembers(input.chat_id, input),
   'chat.get': (client, input) => client.getChatName(input.chat_id),
-  'card.update': (client, input) => client.updateCard(input.message_id, input.card, input.header_icon),
+  'card.update': async (client, input) => {
+    // Internal edits already have resolved keys and their own retry loop.
+    if (!input.content) return client.updateCard(input.message_id, input.card, input.header_icon);
+    const { editCard } = await import('../card-messages.mjs');
+    const card = input.content.card_images ? await client.cardWithImages(input.content) : input.content.card;
+    await editCard(client, input.message_id, card);
+    return { message_id: input.message_id };
+  },
   'meeting.join': (client, input) => client.joinMeeting(input),
   'meeting.leave': (client, input) => client.leaveMeeting(input.meeting_id),
   'meeting.events.list': (client, input) => client.listMeetingEvents(input),
