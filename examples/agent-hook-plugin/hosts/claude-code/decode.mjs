@@ -6,11 +6,14 @@
  * output in a content array of text blocks and names the call it answers by id,
  * so it is flattened before the part builder sees it.
  *
- * The cursor is `{ capturedTurnCount }`: an index into every user/assistant
- * record that yields a part. Host-authored records in the user's role (the
- * compaction summary, `isMeta` skill bodies and command caveats) are counted
- * but never sent, so a cursor written before they were recognised still lines
- * up.
+ * The cursor is `{ capturedTurnCount, turnScheme }`: an index into every
+ * user/assistant record that yields a part. Host-authored records in the
+ * user's role (the compaction summary, `isMeta` skill bodies and command
+ * caveats) are counted but never sent, so a cursor written before they were
+ * recognised still lines up. Cursors adopted from the pre-shared-flow state
+ * file (marked scheme 1) counted `api-request-blob` rows too, so they are
+ * remapped once through that old counting rule whether or not they exceed the
+ * decoded length; new cursors carry scheme 2.
  */
 
 import {
@@ -18,6 +21,10 @@ import {
   extractPartsFromPayload,
   normalizeCaptureRole,
 } from "../../lib/capture-utils.mjs";
+
+export const TURN_SCHEME = 2;
+// The state file written before the shared capture flow counted api-request-blob rows.
+export const LEGACY_TURN_SCHEME = 1;
 
 export function parseTranscript(text) {
   try {
@@ -51,7 +58,7 @@ function normalizeBlock(block) {
   };
 }
 
-function normalizeRecord(record) {
+function normalizeRecord(record, { includeBookkeeping = false } = {}) {
   if (!record || typeof record !== "object") return null;
   let role = record.role;
   let content;
@@ -61,7 +68,7 @@ function normalizeRecord(record) {
   } else if (record.message && typeof record.message === "object") {
     // Bookkeeping records (e.g. `api-request-blob`) repeat a message already in
     // the transcript; only user/assistant records are the conversation.
-    if (record.type !== undefined && record.type !== "user" && record.type !== "assistant") return null;
+    if (!includeBookkeeping && record.type !== undefined && record.type !== "user" && record.type !== "assistant") return null;
     hostAuthored = record.isCompactSummary === true || record.isMeta === true;
     role = record.message.role || role;
     content = record.message.content;
@@ -73,19 +80,50 @@ function normalizeRecord(record) {
   };
 }
 
-/** Every turn the cursor counts, in order: `{ role, payload, parts, hostAuthored }`. */
-export function transcriptTurns(records) {
-  const payloads = (records || []).map(normalizeRecord);
+function payloadTurn(payload, toolNames) {
+  if (!payload) return null;
+  const role = normalizeCaptureRole(payload.role);
+  if (!role) return null;
+  const parts = extractPartsFromPayload(payload, { toolMaxChars: Infinity, toolNameById: toolNames });
+  if (parts.length === 0) return null;
+  return { role, payload: { role, content: payload.content }, parts, hostAuthored: payload.hostAuthored };
+}
+
+function compileTranscript(records) {
+  const payloads = (records || []).map((record) => normalizeRecord(record));
   const toolNames = collectToolNamesByIdFromEntries(payloads.filter(Boolean));
   const turns = [];
+  const flags = [];
   for (const payload of payloads) {
-    const role = payload && normalizeCaptureRole(payload.role);
-    if (!role) continue;
-    const parts = extractPartsFromPayload(payload, { toolMaxChars: Infinity, toolNameById: toolNames });
-    if (parts.length === 0) continue;
-    turns.push({ role, payload: { role, content: payload.content }, parts, hostAuthored: payload.hostAuthored });
+    const turn = payloadTurn(payload, toolNames);
+    flags.push(Boolean(turn));
+    if (turn) turns.push(turn);
   }
-  return { turns, toolNames };
+  return { turns, toolNames, flags };
+}
+
+function bookkeepingTurn(record) {
+  if (!record || typeof record !== "object" || !record.message || typeof record.message !== "object") return false;
+  if (record.type === undefined || record.type === "user" || record.type === "assistant") return false;
+  const payload = normalizeRecord(record, { includeBookkeeping: true });
+  return payload ? payloadTurn(payload, {}) !== null : false;
+}
+
+/**
+ * Map a count from the old rule (which also counted `api-request-blob` rows) to
+ * the current turn index, or null when the transcript never held that many old turns.
+ */
+function legacyCursorStart(records, newFlags, saved) {
+  let oldCount = 0;
+  let newCount = 0;
+  for (let index = 0; index < records.length; index += 1) {
+    if (newFlags[index]) newCount += 1;
+    if (newFlags[index] || bookkeepingTurn(records[index])) {
+      oldCount += 1;
+      if (oldCount === saved) return newCount;
+    }
+  }
+  return null;
 }
 
 const textOf = (parts) => parts.filter((part) => part.type === "text").map((part) => part.text);
@@ -100,8 +138,15 @@ function holdsAnswer(turns, answer) {
 
 /** @param {import("../../lib/flow/host.d.mts").DecodeInput} input */
 export function decode({ text, cursor, payload = {}, cfg = {} }) {
-  const { turns: all, toolNames } = transcriptTurns(parseTranscript(text));
-  const start = Math.min(Math.max(0, Number(cursor?.capturedTurnCount) || 0), all.length);
+  const records = parseTranscript(text);
+  const { turns: all, toolNames, flags } = compileTranscript(records);
+  const rawCount = Number(cursor?.capturedTurnCount);
+  const saved = Number.isInteger(rawCount) && rawCount >= 0 ? rawCount : 0;
+  let start = Math.min(saved, all.length);
+  if (cursor?.turnScheme === LEGACY_TURN_SCHEME) {
+    const migrated = legacyCursorStart(records, flags, saved);
+    if (migrated !== null) start = migrated;
+  }
   const turns = all.slice(start).map((turn) => (turn.hostAuthored
     ? { role: turn.role, content: "", payload: { role: turn.role, content: [] } }
     : { role: turn.role, content: textOf(turn.parts).join("\n\n"), payload: turn.payload }));
@@ -119,6 +164,9 @@ export function decode({ text, cursor, payload = {}, cfg = {} }) {
   return {
     turns,
     toolNames,
-    cursorAfter: (count) => ({ capturedTurnCount: start + Math.min(count, counted) }),
+    cursorAfter: (count) => ({
+      capturedTurnCount: start + Math.min(count, counted),
+      turnScheme: TURN_SCHEME,
+    }),
   };
 }

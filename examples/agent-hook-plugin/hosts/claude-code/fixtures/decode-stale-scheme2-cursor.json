@@ -1,0 +1,15 @@
+{
+  "what": "a scheme-2 cursor ahead of a shortened transcript is clamped, not remapped as legacy",
+  "decode": {
+    "transcript": "stale-cursor.jsonl",
+    "cursor": {
+      "capturedTurnCount": 9,
+      "turnScheme": 2
+    }
+  },
+  "cursor": {
+    "capturedTurnCount": 8,
+    "turnScheme": 2
+  },
+  "messages": []
+}

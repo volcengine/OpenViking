@@ -1,0 +1,33 @@
+{
+  "what": "an unversioned cursor from the current decoder is clamped, not remapped as legacy",
+  "decode": {
+    "transcript": "stale-cursor.jsonl",
+    "cursor": {
+      "capturedTurnCount": 6
+    }
+  },
+  "cursor": {
+    "capturedTurnCount": 8,
+    "turnScheme": 2
+  },
+  "messages": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "type": "text",
+          "text": "Q4"
+        }
+      ]
+    },
+    {
+      "role": "assistant",
+      "parts": [
+        {
+          "type": "text",
+          "text": "A4"
+        }
+      ]
+    }
+  ]
+}

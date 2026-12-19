@@ -12,7 +12,7 @@ import {
 } from "../../lib/uri-guard.mjs";
 import { bindCurrentSession, currentSessionId } from "./binding.mjs";
 import { createHostCompressor } from "./compressor.mjs";
-import { decode } from "./decode.mjs";
+import { decode, LEGACY_TURN_SCHEME } from "./decode.mjs";
 import { OV_HOME, readJsonState, writeJsonState } from "./state.mjs";
 
 // The MCP proxy imports this module once, when Claude Code starts it.
@@ -36,7 +36,10 @@ const safeName = (id) => String(id).replace(/[^a-zA-Z0-9_-]/g, "_");
 function capturedTurnCount(file) {
   try {
     const count = JSON.parse(readFileSync(file, "utf8")).capturedTurnCount;
-    return Number.isInteger(count) && count >= 0 ? { capturedTurnCount: count } : undefined;
+    // Mark files adopted from the pre-shared-flow plugin so decode remaps their old turn count.
+    return Number.isInteger(count) && count >= 0
+      ? { capturedTurnCount: count, turnScheme: LEGACY_TURN_SCHEME }
+      : undefined;
   } catch {
     return undefined;
   }
