@@ -1757,14 +1757,21 @@ class OpenVikingMemoryProvider(MemoryProvider):
 
     # -- prompt / prefetch ---------------------------------------------------
 
-    def _sender_peer(self, author_id: Any) -> str:
+    def _sender_peer(self, author_id: Any, *, is_bot: Any = False) -> str:
+        if is_bot:
+            return ""
         sender = str(author_id or "").strip()
         if sender and sender in {self._gateway_user_id, self._gateway_user_id_alt}:
             sender = self._gateway_user_id_alt or sender
         return _gateway_peer_id(self._gateway_platform, sender)
 
     def on_turn_start(self, turn_number: int, message: str, **kwargs) -> None:
-        self._turn_peer.set(self._sender_peer(kwargs["author_id"]) if "author_id" in kwargs else self._user_id)
+        if kwargs.get("author_is_bot"):
+            self._turn_peer.set("")
+        elif "author_id" in kwargs:
+            self._turn_peer.set(self._sender_peer(kwargs["author_id"]))
+        else:
+            self._turn_peer.set(self._user_id)
 
     def _current_sender_peer(self) -> str:
         current = self._turn_peer.get()
@@ -2204,7 +2211,10 @@ class OpenVikingMemoryProvider(MemoryProvider):
         first_user = next((message for message in selected if message.get("role") == "user"), None)
         if first_user is not None:
             first_user["content"] = user_content  # the transcript still holds the expanded skill body
-        sender = self._sender_peer(turn_author.get("id")) if turn_author is not None else self._current_sender_peer()
+        if turn_author is not None:
+            sender = self._sender_peer(turn_author.get("id"), is_bot=turn_author.get("is_bot"))
+        else:
+            sender = self._current_sender_peer()
         message_ids = self._message_ids(messages)[start:start + len(selected)] if start is not None else []
         payload = self._flow_payload(session_id=session_id, messages=selected, message_start=start,
                                      message_ids=message_ids, event_id=uuid.uuid4().hex, sender=sender)

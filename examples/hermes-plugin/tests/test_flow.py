@@ -151,6 +151,36 @@ def test_callbacks_preserve_turn_author_and_session_boundaries(external_provider
     assert calls[-1][0] == "end"
 
 
+def test_bot_authors_are_not_attributed_as_peers(external_provider, monkeypatch):
+    _, provider, _ = wired(external_provider)
+    provider._gateway_platform = "kanban"
+    calls = []
+    monkeypatch.setattr(provider._flow, "run", lambda event, payload, **_: calls.append((event, payload)) or "context")
+    messages = [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi"}]
+
+    # A dispatcher turn carries is_bot through both callback shapes. Neither may
+    # create a synthetic contact, so the bridge falls back to the OpenViking user.
+    provider.on_turn_start(1, "hello", author_id="kanban:dispatcher", author_is_bot=True)
+    provider.prefetch("hello")
+    assert calls[-1][1]["sender"] == ""
+    provider.sync_turn("hello", "hi", messages=messages,
+                       turn_author={"id": "kanban:dispatcher", "is_bot": True})
+    assert calls[-1][1]["sender"] == ""
+
+    # A bot turn without an author_id must not inherit a previously cached peer either.
+    provider.on_turn_start(2, "hello", author_is_bot=True)
+    provider.prefetch("hello")
+    assert calls[-1][1]["sender"] == ""
+
+    # Real contacts keep their peer attribution.
+    provider.on_turn_start(3, "hello", author_id="alice", author_is_bot=False)
+    provider.prefetch("hello")
+    assert calls[-1][1]["sender"] == "kanban.alice"
+    provider.sync_turn("hello", "hi", messages=messages,
+                       turn_author={"id": "alice", "is_bot": False})
+    assert calls[-1][1]["sender"] == "kanban.alice"
+
+
 def test_capture_takes_user_words_without_skill_body(external_provider, monkeypatch):
     _, provider, _ = wired(external_provider)
     calls = []
