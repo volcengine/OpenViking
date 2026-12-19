@@ -53,8 +53,17 @@ std::vector<std::string> PersistStore::get_data(
     const std::vector<std::string>& keys) {
   std::vector<std::string> values(keys.size());
   leveldb::ReadOptions options;
-  const leveldb::Snapshot* snapshot = db_->GetSnapshot();
-  options.snapshot = snapshot;
+  struct SnapshotReleaser {
+    leveldb::DB* db;
+    void operator()(const leveldb::Snapshot* snapshot) const {
+      if (db != nullptr && snapshot != nullptr) {
+        db->ReleaseSnapshot(snapshot);
+      }
+    }
+  };
+  std::unique_ptr<const leveldb::Snapshot, SnapshotReleaser> snapshot(
+      db_->GetSnapshot(), SnapshotReleaser{db_});
+  options.snapshot = snapshot.get();
 
   for (size_t i = 0; i < keys.size(); ++i) {
     auto status = db_->Get(options, keys[i], &values[i]);
@@ -62,11 +71,12 @@ std::vector<std::string> PersistStore::get_data(
       if (!status.IsNotFound()) {
         SPDLOG_WARN("Failed to get data for key {}: {}", keys[i],
                     status.ToString());
+        throw std::runtime_error("PersistStore::get_data failed: " +
+                                 summarize_leveldb_status(status));
       }
       continue;
     }
   }
-  db_->ReleaseSnapshot(snapshot);
   return values;
 }
 
@@ -120,7 +130,8 @@ int PersistStore::clear_data() {
 std::vector<std::pair<std::string, std::string>> PersistStore::seek_range(
     const std::string& start_key, const std::string& end_key) {
   std::vector<std::pair<std::string, std::string>> key_values;
-  leveldb::Iterator* it = db_->NewIterator(leveldb::ReadOptions());
+  std::unique_ptr<leveldb::Iterator> it(
+      db_->NewIterator(leveldb::ReadOptions()));
   for (it->Seek(start_key); it->Valid() && it->key().ToString() < end_key;
        it->Next()) {
     key_values.push_back({it->key().ToString(), it->value().ToString()});
@@ -128,8 +139,9 @@ std::vector<std::pair<std::string, std::string>> PersistStore::seek_range(
   if (!it->status().ok()) {
     SPDLOG_WARN("PersistStore::seek_range iterate error: {}",
                 it->status().ToString());
+    throw std::runtime_error("PersistStore::seek_range failed: " +
+                             summarize_leveldb_status(it->status()));
   }
-  delete it;
   return key_values;
 }
 
@@ -164,8 +176,8 @@ PersistStore::seek_range_page(const std::string& start_key,
     page_bytes += item_bytes;
   }
   if (!it->status().ok()) {
-    throw std::runtime_error("PersistStore::seek_range_page iterate error: " +
-                             it->status().ToString());
+    throw std::runtime_error("PersistStore::seek_range_page failed: " +
+                             summarize_leveldb_status(it->status()));
   }
   return key_values;
 }
