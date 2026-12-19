@@ -18,7 +18,7 @@ import host from "./host.mjs";
 const loadConfig = (cwd) => loadAgentHookConfig("claude-code", cwd, host.config);
 const startCfg = loadConfig();
 if (startCfg.enabled === false || startCfg.configured === false) {
-  process.stdout.write(stringifyHookJson({ decision: "approve" }) + "\n");
+  process.stdout.write(stringifyHookJson({}) + "\n");
   process.exit(0);
 }
 
@@ -33,7 +33,9 @@ function output(obj) {
 }
 
 function approve(additionalContext) {
-  const out = { decision: "approve" };
+  // No "approve" decision: Claude Code hooks only accept "block" or no
+  // decision, and "approve" can override a sibling hook's "block".
+  const out = {};
   if (additionalContext) {
     out.hookSpecificOutput = {
       hookEventName: "PostToolUse",
@@ -150,3 +152,4 @@ runHookStage({
   log("done", { skillName, count: items.length });
   return context;
 }).catch((err) => { logError("uncaught", err); approve(); });
+
