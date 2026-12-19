@@ -3,7 +3,11 @@
 
 import pytest
 
-from openviking.utils.path_safety import safe_join_viking_uri, sanitize_relative_viking_path
+from openviking.utils.path_safety import (
+    safe_join_viking_uri,
+    sanitize_relative_viking_path,
+    validate_safe_viking_uri_path,
+)
 
 
 def test_sanitize_relative_viking_path_normalizes_windows_separators():
@@ -73,3 +77,15 @@ def test_safe_join_viking_uri_preserves_posix_relative_path():
         )
         == "viking://user/default/skills/pdf/scripts/check_bounding_boxes.py"
     )
+
+
+@pytest.mark.parametrize(
+    ("uri", "expected"),
+    [
+        ("viking://", "viking://"),
+        ("viking://resources/", "viking://resources"),
+        ("viking://resources", "viking://resources"),
+    ],
+)
+def test_validate_safe_viking_uri_path_root_and_trailing_slash(uri, expected):
+    assert validate_safe_viking_uri_path(uri) == expected
