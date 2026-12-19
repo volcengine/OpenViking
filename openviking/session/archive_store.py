@@ -261,13 +261,10 @@ class ArchiveStore:
     async def _read_archive_state(self, archive: Dict[str, Any]) -> tuple[ArchiveState, int]:
         """Read one archive's state exclusively from its directory markers."""
         degraded = 0
-        done_uri = f"{archive['archive_uri']}/.done"
-        try:
-            done_exists = await self._viking_fs.exists(done_uri, ctx=self._ctx)
-        except Exception:
-            done_exists = False
+        state = await self.terminal_state(archive["archive_uri"])
         done: Dict[str, Any] = {}
-        if done_exists:
+        if state == "completed":
+            done_uri = f"{archive['archive_uri']}/.done"
             try:
                 raw_done = await self._viking_fs.read_file(done_uri, ctx=self._ctx)
                 parsed_done = json.loads(raw_done or "{}")
@@ -324,12 +321,9 @@ class ArchiveStore:
             )
 
         failed: Dict[str, Any] = {}
-        failed_uri = f"{archive['archive_uri']}/.failed.json"
-        try:
-            failed_exists = await self._viking_fs.exists(failed_uri, ctx=self._ctx)
-        except Exception:
-            failed_exists = False
+        failed_exists = state == "failed"
         if failed_exists:
+            failed_uri = f"{archive['archive_uri']}/.failed.json"
             try:
                 parsed_failed = json.loads(
                     await self._viking_fs.read_file(failed_uri, ctx=self._ctx) or "{}"
@@ -426,10 +420,14 @@ class ArchiveStore:
     async def read_done(self, archive_uri: str) -> Dict[str, Any]:
         """Read completion metadata without changing the terminal boundary."""
         try:
-            done = json.loads(
-                await self._viking_fs.read_file(f"{archive_uri}/.done", ctx=self._ctx)
-            )
-        except Exception:
+            raw_done = await self._viking_fs.read_file(f"{archive_uri}/.done", ctx=self._ctx)
+        except Exception as exc:
+            if is_storage_not_found(exc):
+                return {}
+            raise
+        try:
+            done = json.loads(raw_done)
+        except (json.JSONDecodeError, UnicodeDecodeError, TypeError):
             return {}
         return self.normalize_done(done) if isinstance(done, dict) else {}
 
