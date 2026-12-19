@@ -13,6 +13,7 @@ from typing import Any, Awaitable, Callable, Iterable
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.compile.hashing import digest
 from vikingbot.compile.models import CompileFailure
 from vikingbot.compile.pipeline_io import bounded_jobs
@@ -145,7 +146,7 @@ async def describe_documents(
     """Return a description of every document, from its L0 or L1 when it has one.
 
     The description keeps the abstract or overview of the document's directory. A directory
-    without either is described by the head of its first file.
+    without either uses its first text file or, for images alone, a filename.
     """
     files: dict[str, list[str]] = {}
     for uri in dict.fromkeys(uris):
@@ -174,20 +175,23 @@ async def describe_documents(
                 else:
                     overview = text
         summary = abstract or overview
-        if not summary:
+        first_text = next(
+            (uri for uri in members if VikingMultiReadTool._media_kind(uri) != "image"), None
+        )
+        if not summary and first_text:
             try:
-                summary = await client.read_raw(members[0], limit=max(head_chars // 40, 5))
+                summary = await client.read_raw(first_text, limit=max(head_chars // 40, 5))
             except Exception as error:  # noqa: BLE001 - reported with the document
                 raise CompileFailure(
                     "SOURCE_READ_FAILED",
-                    f"{members[0]}: {str(error)[:200]}",
+                    f"{first_text}: {str(error)[:200]}",
                     stage="pipeline",
                 ) from error
         description = {
             "abstract": abstract.strip(),
             "overview": overview.strip(),
             "head": summary[:head_chars].strip() if not abstract and not overview else "",
-            "title": document_title(summary, members[0]),
+            "title": document_title(summary, first_text or members[0]),
             "files": len(members),
             "size": sum(await asyncio.gather(*(chars_of(member) for member in members))),
         }
@@ -366,6 +370,7 @@ async def split_oversize_pages(
     documents: dict[str, dict[str, Any]],
     *,
     budget: int = PAGE_SOURCE_CHARS,
+    concurrency: int = 1,
 ) -> PagePlan:
     """Return the plan with every page over the budget replaced by smaller pages.
 
@@ -376,7 +381,9 @@ async def split_oversize_pages(
     """
     sizes = {key: int(details.get("size") or 0) for key, details in documents.items()}
     replaced: dict[str, list[Page]] = {}
-    for page in oversize_pages(plan, sizes, budget):
+
+    async def split(page: Page) -> None:
+        """Replace a page only if the planner preserves its document set exactly once."""
         numbers = {f"d{index}": key for index, key in enumerate(page.documents, 1)}
         parts: list[Page] = []
         for _ in range(2):
@@ -405,7 +412,16 @@ async def split_oversize_pages(
                     parts.append(part.model_copy(update={"documents": kept}))
         # A page the planner keeps whole stays as planned; the worker budget still splits
         # its sources when the page is written.
-        replaced[page.path] = parts if len(parts) > 1 else [page]
+        assigned = [key for part in parts for key in part.documents]
+        if len(parts) > 1 and sorted(assigned) == sorted(page.documents):
+            replaced[page.path] = parts
+
+    # Only multi-document pages can be subdivided by the planner. Independent pages
+    # share the same worker budget as the Map stage.
+    candidates = [p for p in oversize_pages(plan, sizes, budget) if len(p.documents) > 1]
+    if not candidates:
+        return plan
+    await bounded_jobs(candidates, split, concurrency=concurrency)
     if not replaced:
         return plan
     return PagePlan.model_validate(

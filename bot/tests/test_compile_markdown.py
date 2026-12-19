@@ -17,6 +17,7 @@ from vikingbot.compile import pipeline as compile_pipeline
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.loop import CompileLoop
 from vikingbot.compile.models import (
+    CompileFailure,
     CompileLimits,
     CompileRequest,
     SanitizedCompileRequest,
@@ -586,6 +587,46 @@ def compile_service_for_test(pipeline, task):
     service._record_result = AsyncMock()
     service._set_state = AsyncMock()
     return service
+
+
+async def test_mixed_sources_skip_only_unsupported_content(pipeline, monkeypatch):
+    await configure_pipeline(pipeline, monkeypatch)
+    task = SimpleNamespace(status="running", meta={}, result=None)
+    service = compile_service_for_test(pipeline, task)
+    root = pipeline.request.from_[0]
+    pipeline.client.read_raw.side_effect = ["source fact", "binary\x00bytes"]
+    await service._run_pipeline(
+        "test", pipeline, [f"{root}/one.md", f"{root}/data", f"{root}/a.tif"]
+    )
+    assert task.result.completion_status is None
+    assert task.result.warnings[0].startswith("Skipped 2 unsupported")
+    with pytest.raises(CompileFailure, match="Skipped 1 unsupported"):
+        await service._run_pipeline("test", pipeline, [f"{root}/a.tif"])
+
+
+async def test_page_plan_keeps_oversized_document_in_bounded_ranges(pipeline):
+    pipeline.limits = pipeline.limits.model_copy(update={"shard_chars": 5})
+    uri = pipeline.request.from_[0] + "/one.md"
+    pipeline.page_plan = compile_pipeline.PagePlan.model_validate(
+        {
+            "pages": [
+                {
+                    "path": "topic.md",
+                    "title": "Topic",
+                    "type": "concept",
+                    "documents": [pipeline.request.from_[0]],
+                }
+            ]
+        }
+    )
+
+    async def batches():
+        for part in split_source(uri, "abcdefghij", 5):
+            yield [part]
+
+    seeded = await pipeline.seed(batches())
+    assert pipeline.plan_shards(seeded) == seeded
+    assert [page[0]["path"] for page in pipeline.shard_pages] == ["topic.md", "topic.md"]
 
 
 @pytest.mark.parametrize("case", ["normal", "cancelled", "conflict", "source", "worker", "sibling"])

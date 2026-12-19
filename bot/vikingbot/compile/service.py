@@ -51,6 +51,7 @@ from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.sandbox import CompileSandboxManager
 from vikingbot.compile.sources import (
     SourceShards,
+    UnsupportedSource,
     read_source,
     verify_recovery_sources,
 )
@@ -839,10 +840,12 @@ class BotCompileService:
         recovery = (request.changes or {}).get("recovery_sources")
         source_hashes: dict[str, str] = {}
         packer = SourceShards(source_limits)
+        unsupported: set[str] = set()
 
         async def source_shards():
-            """Yield shards of at most shard_chars; one read group never ends a shard."""
+            """Seed bounded shards, then plan pages from the successfully read inputs."""
             ordered = await source_inventory()
+            readable = []
             for start in range(0, len(ordered), 8):
                 uris = ordered[start : start + 8]
                 contents = await asyncio.gather(
@@ -850,22 +853,33 @@ class BotCompileService:
                     return_exceptions=True,
                 )
                 for uri, content in zip(uris, contents, strict=True):
-                    if isinstance(content, Exception):
+                    if isinstance(content, UnsupportedSource):
+                        unsupported.add(uri)
+                    elif isinstance(content, Exception):
                         pipeline.failures.append(f"Source read failed: {uri}: {str(content)[:400]}")
                     elif isinstance(content, BaseException):
                         raise content
                     else:
+                        readable.append(uri)
                         if recovery and isinstance(content, str):
                             source_hashes[uri] = content_hash(content)
                         for shard in packer.add(uri, content):
                             yield shard
+            if unsupported:
+                warning = (
+                    f"Skipped {len(unsupported)} unsupported binary or media sources: "
+                    + ", ".join(sorted(unsupported)[:3])
+                )
+                if len(unsupported) == len(ordered):
+                    raise CompileFailure("SOURCE_READ_FAILED", warning, stage="pipeline")
+                pipeline.warnings.append(warning)
             for shard in packer.flush():
                 yield shard
+            await pipeline.plan_pages(readable)
 
         try:
-            await pipeline.plan_pages(await source_inventory())
             rendered = await pipeline.run(source_shards())
-            expected = await source_inventory()
+            expected = set(await source_inventory()) - unsupported
             # Cancellation must stop recovery before any write, including a queued cancel.
             current = await self.store.get(task_id)
             if current.status in TERMINAL_STATUSES or current.status == "cancelling":

@@ -39,6 +39,7 @@ from vikingbot.compile.page_plan import (
     covers,
     describe_documents,
     document_id,
+    pages_for,
     plan_digest,
     plan_from_json,
     plan_pages,
@@ -544,7 +545,9 @@ class Pipeline:
         existing = await self.existing_pages()
         plan = await plan_pages(self.ask, described, existing=existing)
         try:
-            plan = await split_oversize_pages(self.ask, plan, described)
+            plan = await split_oversize_pages(
+                self.ask, plan, described, concurrency=self.limits.source_concurrency
+            )
         except Exception as exc:  # noqa: BLE001 - a page the split leaves is written as planned
             logger.error(
                 "Oversized pages stay unsplit, the split request failed: task={} error={}",
@@ -591,32 +594,33 @@ class Pipeline:
                 break
         return pages
 
-    def plan_shards(self, sources: list[Source]) -> list[list[Source]]:
-        """Regroup seeded sources into shards that follow the page plan.
+    def plan_shards(self, seeded: list[list[Source]]) -> list[list[Source]]:
+        """Pack pages by document, preserving seed boundaries for oversized or image inputs.
 
-        The sources of one planned page sit on one shard, in the page's document order, and
-        pages are packed up to the shard budget. Each shard records the pages it holds so a
-        worker writes those pages. A source whose document the plan does not list keeps its
-        seeded shard.
+        Only the seed packer accounts for image bytes and counts. A document spanning
+        multiple shards contributes to the same planned page in each of them.
         """
         assert self.page_plan is not None
         by_document: dict[str, list[Source]] = {}
         unplanned: list[Source] = []
-        for source in sources:
-            document = document_id(self.evidence[source.source_id]["uri"])
-            if self.page_plan.assigned(document) is None:
+        assignment = self.page_plan.assignment
+        for source in (item for batch in seeded for item in batch):
+            document = document_id(source.metadata["uri"])
+            if document not in assignment:
                 unplanned.append(source)
             else:
                 by_document.setdefault(document, []).append(source)
         sizes = {
             document: sum(
-                self.evidence[source.source_id]["end_char"]
-                - self.evidence[source.source_id]["start_char"]
+                source.metadata["end_char"]
+                - source.metadata["start_char"]
+                + source.metadata.get("context_chars", 0)
                 for source in members
             )
             for document, members in by_document.items()
         }
         self.page_sizes = sizes
+        seed_index = {item.source_id: index for index, batch in enumerate(seeded) for item in batch}
         shards: list[list[Source]] = []
         self.shard_pages = []
         for group in shard_pages(self.page_plan.pages, sizes, self.limits.shard_chars):
@@ -626,8 +630,22 @@ class Pipeline:
                 for document in page["documents"]
                 for source in by_document[document]
             ]
-            shards.append(shard)
-            self.shard_pages.append(group)
+            if any(
+                sizes[document_id(item.metadata["uri"])] > self.limits.shard_chars
+                or item.metadata.get("media_kind")
+                for item in shard
+            ):
+                parts: dict[int, list[Source]] = {}
+                for item in shard:
+                    parts.setdefault(seed_index[item.source_id], []).append(item)
+                for batch in parts.values():
+                    shards.append(batch)
+                    self.shard_pages.append(
+                        pages_for(self.page_plan, [item.metadata["uri"] for item in batch])
+                    )
+            else:
+                shards.append(shard)
+                self.shard_pages.append(group)
         if unplanned:
             self.failures.append(f"Sources without a planned page: {len(unplanned)}")
         return shards
@@ -660,7 +678,7 @@ class Pipeline:
             shards = await self.seed(batches)
             sources = [source for shard in shards for source in shard]
             if self.page_plan is not None:
-                shards = self.plan_shards(sources)
+                shards = self.plan_shards(shards)
 
             self.profile = CompileProfile.from_skill(self.skill)
             if proposal is None:
@@ -883,6 +901,8 @@ class Pipeline:
                     "continues_before": part.continues_before,
                     "continues_after": part.continues_after,
                 }
+                if part.context:
+                    metadata["context_chars"] = len(part.context)
                 if part.image:
                     metadata["media_kind"] = "image"
                 source_id = digest(metadata)[:24]

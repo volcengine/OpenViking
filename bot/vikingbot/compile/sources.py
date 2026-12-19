@@ -12,7 +12,9 @@ from urllib.parse import urlsplit
 from loguru import logger
 
 from openviking.parse.parsers.media.utils import get_media_type
+from openviking.service.filesystem.service import is_binary_read_error
 from openviking.utils.compile_recovery import source_set_digest
+from openviking_cli.exceptions import InvalidArgumentError
 from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import CompileFailure, CompileLimits
@@ -62,12 +64,25 @@ class CompileSourceRange:
         return len(self.content) + len(self.context)
 
 
+class UnsupportedSource(CompileFailure):
+    """Input with no Compile reader. Transport, access and decoding failures remain errors."""
+
+
 async def read_source(client, uri) -> str | CompileSourceRange:
     """Keep text reads intact; consume image sources through multi-read's native reader."""
     if get_media_type(urlsplit(uri).path, None) != "image":
-        return await client.read_raw(uri)
+        try:
+            text = await client.read_raw(uri)
+        except InvalidArgumentError as exc:
+            if not is_binary_read_error(exc):
+                raise
+            raise UnsupportedSource(exc.code, str(exc), stage="pipeline") from exc
+        # The storage decoder can return arbitrary bytes as Latin-1 for unknown formats.
+        if "\x00" in text:
+            raise UnsupportedSource("INVALID_ARGUMENT", f"Binary content: {uri}", stage="pipeline")
+        return text
     if VikingMultiReadTool._media_kind(uri) != "image":
-        raise CompileFailure(
+        raise UnsupportedSource(
             "INVALID_ARGUMENT", f"Unsupported Compile image format: {uri}", stage="pipeline"
         )
     result = await VikingMultiReadTool._read_image(client, uri, for_compile=True)
