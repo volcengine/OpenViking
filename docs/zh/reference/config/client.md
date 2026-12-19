@@ -297,7 +297,7 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
       <td>字符串：显式固定 peer，优先于 <code>peer.source</code></td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="5"><code>recall</code></td>
+      <td class="ov-group" rowspan="6"><code>recall</code></td>
       <td class="ov-key"><code>enabled</code></td>
       <td>boolean：是否启用召回</td>
     </tr>
@@ -312,6 +312,10 @@ export OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf
     <tr>
       <td class="ov-key"><code>max_items</code></td>
       <td>integer（<code>1</code>–<code>50</code>）：召回最大条数</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>quotas</code></td>
+      <td>仅用于 <code>mode="context"</code> 自动召回。设置 <code>ovcli.conf</code> 的 <code>plugin.recallQuotas</code> 或工作区的 <code>recall.quotas</code>，例如 <code>{"preferences": 3, "resources": 0}</code>。优先于 <code>max_items</code> 分配，各项为非负整数，上限 50。停用服务端配置中保留的类别请设为 0。回退到旧版 <code>/recall</code> 或原始搜索时配额不生效。主动 MCP 搜索不受影响。</td>
     </tr>
     <tr>
       <td class="ov-key"><code>score_threshold</code></td>
