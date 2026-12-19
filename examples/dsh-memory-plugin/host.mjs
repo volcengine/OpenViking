@@ -65,6 +65,7 @@ const dsh = {
   budgets: { "session/dispose": 3000 },
   facts: {
     transcript: false,
+    sessionOnCapture: true,
     compactionDropsProfile: true,
     historySession: "default",
     historyTool: mcp("session_history"),
