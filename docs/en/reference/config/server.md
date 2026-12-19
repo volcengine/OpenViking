@@ -507,7 +507,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
     "enable_intent": true,
     "apply_rerank_to_context": false
   },
-  "grep": { "engine": "auto", "switch_to_remote_threshold": 10000 },
+  "grep": { "engine": "auto", "switch_to_remote_threshold": 10000, "fallback_on_empty": false },
   "glob": { "engine": "fs", "switch_to_remote_threshold": 100 },
   "memory": {
     "extraction_enabled": true,
@@ -549,10 +549,15 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td>Intent and digest rewrite timeouts (graceful fallback on timeout)</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="2"><code>grep</code> / <code>glob</code></td>
+      <td class="ov-group" rowspan="3"><code>grep</code> / <code>glob</code></td>
       <td class="ov-key"><code>grep.engine</code> / <code>threshold</code></td>
       <td class="ov-def"><code>"auto"</code> / <code>10000</code></td>
       <td><code>"auto"</code> / <code>"fulltext"</code> / <code>"fs"</code>; VikingDB truncates indexed <code>content</code> at <strong>1 MB</strong> (source intact)</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>grep.fallback_on_empty</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>In <code>"auto"</code> mode, scan the same scope on the filesystem if the index returns zero candidates. This can recover matches during index lag but adds a scan on genuine misses. Filtering out candidates or finding no regex match does not trigger a scan.</td>
     </tr>
     <tr>
       <td class="ov-key"><code>glob.engine</code> / <code>threshold</code></td>

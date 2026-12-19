@@ -507,7 +507,7 @@ openviking-server --config /path/to/ov.conf
     "enable_intent": true,
     "apply_rerank_to_context": false
   },
-  "grep": { "engine": "auto", "switch_to_remote_threshold": 10000 },
+  "grep": { "engine": "auto", "switch_to_remote_threshold": 10000, "fallback_on_empty": false },
   "glob": { "engine": "fs", "switch_to_remote_threshold": 100 },
   "memory": {
     "extraction_enabled": true,
@@ -549,10 +549,15 @@ openviking-server --config /path/to/ov.conf
       <td>意图分析与召回改写超时（超时优雅回退）</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="2"><code>grep</code> / <code>glob</code></td>
+      <td class="ov-group" rowspan="3"><code>grep</code> / <code>glob</code></td>
       <td class="ov-key"><code>grep.engine</code> / <code>threshold</code></td>
       <td class="ov-def"><code>"auto"</code> / <code>10000</code></td>
       <td><code>"auto"</code> / <code>"fulltext"</code> / <code>"fs"</code>；VikingDB 索引 <code>content</code> 截断至 <strong>1 MB</strong>（原文保留）</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>grep.fallback_on_empty</code></td>
+      <td class="ov-def"><code>false</code></td>
+      <td>仅在 <code>"auto"</code> 模式下，索引返回零个候选时改为扫描同一范围的文件。可找回索引延迟导致的漏查，但确实没有匹配时也会多一次扫描。候选被过滤或正则未命中均不会触发回退。</td>
     </tr>
     <tr>
       <td class="ov-key"><code>glob.engine</code> / <code>threshold</code></td>

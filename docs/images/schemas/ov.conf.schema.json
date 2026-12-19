@@ -2431,6 +2431,12 @@
           "title": "Engine",
           "type": "string"
         },
+        "fallback_on_empty": {
+          "default": false,
+          "description": "In 'auto' mode, scan files when full-text recall returns no candidates.",
+          "title": "Fallback On Empty",
+          "type": "boolean"
+        },
         "switch_to_remote_threshold": {
           "default": 10000,
           "description": "Record-count threshold under the search URI in 'auto' mode; 0 skips the count check. Ignored in 'fs' and 'fulltext' modes.",
