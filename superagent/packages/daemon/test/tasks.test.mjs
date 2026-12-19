@@ -12,7 +12,9 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { TaskManager } from '../src/tasks.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
+import { Store } from '../src/store.mjs';
 import { moveToTrash, scanDir, unsavedWork } from '../src/task-dirs.mjs';
+import { chatEvent } from './event-fixture.mjs';
 import { directoryLink } from './symlink-fixture.mjs';
 
 // A worker that finishes when the test says so, after doing what the test
@@ -68,6 +70,53 @@ function setup(t, options = {}) {
 function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 describe('TaskManager', () => {
+  it('gives a new or rebuilt worker brief only preceding human messages from the request scope', (t) => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'task-history-'));
+    const store = new Store(path.join(workspace, 'state.sqlite3'));
+    const { db } = store;
+    const inbox = { db };
+    const executor = fakeExecutor();
+    const config = { workspace, workerHistoryMessages: 2 };
+    const tasks = new TaskManager({ db, store, config, inbox, executor,
+      lineFor: (input) => input.content });
+    t.after(() => { tasks.shutdown(); store.close(); fs.rmSync(workspace, { recursive: true, force: true }); });
+    const say = (messageId, content, fields = {}, ignored = null) => {
+      store.ingest(chatEvent({ messageId, content, threadId: 'design', ...fields }), ignored);
+      return db.prepare('SELECT * FROM connector_events WHERE message_id = ?').get(messageId);
+    };
+    say('old', 'older than the limit');
+    say('first', 'Use XML');
+    const correction = say('second', 'Correction: use JSON');
+    say('neighbor', 'other thread', { threadId: 'release' });
+    say('elsewhere', 'other chat', { chatId: 'other-chat' });
+    say('other-instance', 'different connector', { connectorInstance: 'other-lark' });
+    say('bot', 'bot message', { senderType: 'bot' });
+    say('ignored', 'ignored message', {}, 'filtered');
+    const origin = say('request', 'Apply the agreed format');
+    say('later', 'later message');
+    const task = tasks.create({ rows: [origin], title: 'Update the config', runtime: 'pi' });
+    const rebuild = () => tasks.brief({ ...tasks.get(task.id), native_session: null }, []);
+    for (const prompt of [executor.turns[0].prompt, rebuild()]) {
+      assert.match(prompt, /Earlier messages were omitted/);
+      assert.match(prompt, /\| \[.*message_id=first .*\] Use XML\n\| \[.*message_id=second .*\] Correction: use JSON/);
+      assert.equal(prompt.match(/Apply the agreed format/g)?.length, 1);
+      assert.doesNotMatch(prompt, /message_id=(old|neighbor|elsewhere|other-instance|bot|ignored|later) /);
+    }
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM task_inputs').get().n, 1);
+    config.workerHistoryChars = 1;
+    const overBudget = rebuild();
+    assert.match(overBudget, /Earlier messages were omitted/);
+    assert.doesNotMatch(overBudget, /Use XML|use JSON/);
+    config.workerHistoryChars = 0;
+    assert.doesNotMatch(rebuild(), /Context only: earlier messages|Earlier messages were omitted/);
+
+    config.workerHistoryChars = 4000;
+    tasks.route(task.id, [correction], 'context');
+    const withExplicitContext = rebuild();
+    assert.equal(withExplicitContext.match(/Correction: use JSON/g)?.length, 1);
+    assert.match(withExplicitContext, /\| \[.*message_id=first .*\] Use XML/);
+  });
+
   it('does not leave a runnable task with a partially recorded request', (t) => {
     const { tasks, db, executor } = setup(t);
     db.exec("CREATE TRIGGER fail_input BEFORE INSERT ON task_inputs WHEN NEW.text LIKE '%FAIL_INPUT%' BEGIN SELECT RAISE(ABORT, 'injected input failure'); END;");
