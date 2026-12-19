@@ -77,7 +77,11 @@ daemon handshake decides compatibility.
   to forget it (`cancel_async_message`) — left alone, the worker runs them as a
   turn of their own, whose output would land after the input was thought settled.
   `/model` sends `set_model` to the live session. `daemon.get_models` answers the
-  account's catalogue, and `available_models_update` keeps it current. Qoder has
+  account's catalogue, and `available_models_update` keeps it current. When
+  another runtime is active, the `/runtime` settings card discovers Qoder's
+  catalogue through a short-lived `qoderclicn --sdk` probe (using an ephemeral
+  `--no-session-persistence` session when `daemon.get_models` is empty before
+  session initialization) and closes it immediately. Qoder has
   no separate effort option, so `/effort` is not offered; thinking levels belong
   to the model.
 - Transcripts live in `<config home>/projects/<encoded cwd>/<session id>.jsonl`,

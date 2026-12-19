@@ -130,9 +130,14 @@ function listedModel(models, saved) {
 // `unset`) when given one. Claude's own catalogue lists a model whose id is
 // `default` as well: the same choice under the same value, so it is folded into
 // that leading option instead of appearing twice.
+function modelOptionLabel(entry) {
+  const name = typeof entry.displayName === 'string' ? entry.displayName.trim() : '';
+  return name && name.toLowerCase() !== entry.id.toLowerCase() ? `${entry.id}（${name}）` : entry.id;
+}
+
 function modelOptions(models, unset, selected, saved) {
   // A proven alias keeps the saved form value while displaying the catalogue entry.
-  const options = models.map((entry) => [entry === selected ? saved : entry.id, entry.id]);
+  const options = models.map((entry) => [entry === selected ? saved : entry.id, modelOptionLabel(entry)]);
   return unset === null ? options : [[DEFAULT, unset], ...options.filter(([id]) => id !== DEFAULT)];
 }
 
