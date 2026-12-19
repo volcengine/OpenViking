@@ -673,7 +673,8 @@ class MarkdownParser(BaseParser):
     def _smart_split_content(self, content: str, max_size: int) -> List[str]:
         """Split by character budget, preserving an indivisible Markdown table row."""
         max_chars = min(max_size, self.config.max_section_chars)
-        paragraphs = content.split("\n\n")
+        # Accept both LF and CRLF blank lines as paragraph separators.
+        paragraphs = re.split(r"\r?\n\s*\r?\n", content)
         parts = []
         current = ""
 
