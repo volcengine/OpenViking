@@ -51,7 +51,7 @@ it('shows capacity and the effective worker fallback only to the direct-chat own
   parseCommand(`/worker ${arg}`), { chatType, chatId: 'oc_worker', senderType: 'user' }, null, '/worker');
   const result = await query('p2p', true);
   assert.equal(result.card.header.template, 'orange');
-  assert.equal(result.card.header.title.content, 'Worker 概览');
+  assert.equal(result.card.header.title.content, 'Worker 设置');
   const { elements } = result.card.body;
   // The slots side by side on the grey strip, the routing a line per fact.
   const strip = elements.find(({ tag }) => tag === 'column_set');

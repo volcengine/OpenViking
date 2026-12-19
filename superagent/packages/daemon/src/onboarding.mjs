@@ -80,14 +80,14 @@ export const SUBJECT_END = '<!-- /onboarding:subject -->';
 // the owner's work clearly heavy or light it picks the model and effort.
 export function runtimeTip({ english = false, taskChoice = false, example = '' } = {}) {
   if (english) {
-    const base = 'You can choose the agent and model I use in the foreground and in the background with /runtime';
+    const base = 'You can choose the agent and model I use in the foreground with /runtime and in the background with /worker';
     if (!taskChoice) return `${base}.`;
     const named = example
       ? `${base}, or name them for one piece of work in plain words, like "use ${example} to look at this MR".`
       : `${base}, or name them for one piece of work in plain words.`;
     return `${named} Only your own naming counts; when work you give me is clearly heavy or light, I also adjust its model and effort myself.`;
   }
-  const base = '你可以通过 /runtime 来指定前后台使用的 agent 和模型';
+  const base = '你可以通过 /runtime 指定前台使用的 agent 和模型，通过 /worker 指定后台使用的 agent 和模型';
   if (!taskChoice) return base;
   const named = example
     ? `${base}，也可以用自然语言给某个任务指定，比如「用 ${example} 看下这个 MR」`

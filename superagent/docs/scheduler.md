@@ -12,7 +12,7 @@ restart the instance.
 |---|---|
 | `legacy` | Every input goes into the running turn as soon as it arrives (Codex/TraeX `turn/steer`, Pi `steer`, ...); an idle runtime starts a turn with it. Group lines that arrive within 400 ms start one turn together. |
 | `inbox` | While the model works, inputs wait and the model is told they are there; it reads them at a checkpoint. |
-| `workers` (default) | The inbox, and the main session becomes a router: it hands longer work to worker sessions (on the router's runtime unless the owner selects another on the `/runtime` card) and relays their results. |
+| `workers` (default) | The inbox, and the main session becomes a router: it hands longer work to worker sessions (on the router's runtime unless the owner selects another on the `/worker` card) and relays their results. |
 
 With `legacy`, the prompt, the tool list, the policyHash and the database schema
 are exactly what they were before the setting existed.
@@ -97,7 +97,7 @@ through the inbox above, and answers what is quick. A request that needs real
 work (running or changing code, investigating, research, writing a document)
 becomes a **task** (`packages/daemon/src/tasks.mjs`), and a **worker** does it:
 a separate session, on the runtime the workers' settings name (the router's
-unless the owner set another on the `/runtime` card). The worker never talks to
+unless the owner set another on the `/worker` card). The worker never talks to
 people; it reports, and the router relays the report where the request was
 made. The router stays the only outlet, so every check on the delivery path
 (authority, freshness fence, thread placement, bot fuse, approvals, outbox
@@ -414,12 +414,15 @@ outside actions are not guaranteed to run exactly once.
 ### Runtime, model and effort
 
 Workers have settings of their own, apart from the router's
-(`worker-settings.mjs`, kept in SQLite): the runtime, and per runtime the
-model and effort. The owner sets them on the worker side of the `/runtime` card in a direct chat. Unset, they follow the router, as workers did before: the router's
-runtime, and its model and effort when the worker runs on the same runtime
-(the CLI's own default on another). So the router can run where workers
-cannot (DSH) and hand work to workers on Codex, or the two can use
-different models on one runtime.
+(`worker-settings.mjs`, kept in SQLite): the runtime, fallback runtime, slots
+and per runtime the model and effort. The owner sets them on the owner-only
+`/worker` card in a direct chat (`worker-card.mjs`). Unset, the runtime, model
+and effort follow the router, as workers did before: the router's runtime, and
+its model and effort when the worker runs on the same runtime (the CLI's own
+default on another). So the router can run where workers cannot (DSH) and hand
+work to workers on Codex, or the two can use different models on one runtime.
+The fallback follows the router's `fallbackRuntime` unless the card sets one or
+turns it off.
 
 A task takes its runtime, model and effort when it starts, and keeps them as
 long as its session goes on. Changing a setting, or the router's runtime,
@@ -437,7 +440,7 @@ that is another runtime. The one exception is a runtime that cannot serve:
   on that runtime. While a runtime is out, new tasks and new rounds start on
   the fallback, and a queued task about to take a turn there moves before it
   runs. After the pause, the first task to try the runtime finds out whether
-  it is back. Selecting the worker runtime on the `/runtime` card lifts its pause.
+  it is back. Selecting the worker runtime or fallback on the `/worker` card lifts its pause.
 - **Still failing.** A turn that fails for a passing reason (5xx, overloaded,
   a reset connection, a dropped stream: what the CLI calls transient or the
   router's failure policy calls recoverable) runs again on its runtime twice,
@@ -615,12 +618,15 @@ already in, so at most the sum runs at once (4 by default); a reserved count of 
 makes every slot equal. Both are daemon env, read at start: `env` in
 `config.json` sets them for every instance of the deployment.
 
-Configure slot counts through the daemon environment. Existing per-instance
-slot overrides in SQLite still take precedence over the environment and survive
-restart. `/tasks` shows the counts in force. The `/workers` command, including
-its settings subcommands, is no longer available. Existing fallback overrides
-also remain effective; without one, workers use the router's `fallbackRuntime`,
-and have no fallback when it is not configured.
+The environment sets the instance defaults. The owner changes the concurrent
+worker count and follow-up reserved slots on the `/worker` card in a direct
+chat; those per-instance overrides are stored in SQLite, survive restart and
+take precedence over the environment. A changed count applies to queued tasks
+at once by starting what now fits; running turns are not interrupted, and a
+lowered count drains as they finish. `/tasks` and `/worker` show the counts in
+force. The `/workers` command, including its settings subcommands, is no
+longer available; the `/worker` card also sets the fallback runtime (the router's
+`fallbackRuntime`, a chosen runtime, or off).
 
 The default is the old 3 and 1. More slots buy more concurrent turns only
 while the endpoint, the machine and the router can carry them: each turn is
@@ -845,7 +851,7 @@ the answer go as a new card; a card still busy at the last try is being pressed
 again, and any other refusal is logged, with nothing sent. Each press logs what
 became of it (`command_card_refresh`). The owner stops a task with
 `/tasks stop t12`; `/status` counts the tasks
-at work. `/runtime` offers the owner worker Runtime, model and effort settings. The Core answers these without the model.
+at work. `/worker` offers the owner worker Runtime, model, effort, fallback and slot settings. The Core answers these without the model.
 
 A Lark group uses the same task cards. A user must @mention only the bot:
 `/tasks` lists tasks whose `origin_chat` is this group, and `/task <id>` opens

@@ -15,7 +15,7 @@
 
 import { formatBytes } from './task-dirs.mjs';
 import { TONE, cardText, commandCard, commandSummary, factLines, factStrip, heading, markdown, md, note } from './command-cards.mjs';
-import { isWorkerRuntime } from './worker-settings.mjs';
+import { workerCard, workerOverview } from './worker-card.mjs';
 
 const TASK_ID = /^t[0-9]{1,6}$/;
 const USAGE = '用法：/tasks 查看任务；/tasks <编号> 查看详情；/tasks stop <编号> [原因] 停止任务';
@@ -473,51 +473,23 @@ function detail(tasks, taskId, now, { chatId = null } = {}) {
   return { ok: true, text: detailText(task, parts), card: detailCard(task, parts, now, { live: tasks.isLive(task), publicView: chatId !== null }) };
 }
 
-export function executeWorkerCommand(command, { event, connectors, tasks, settings }) {
+export function executeWorkerCommand(command, { event, connectors, tasks, settings, snapshot = null, availability = null, defaults = null }) {
   if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !connectors.isOwner(event)) {
     return { ok: false, text: '仅限已绑定的 owner 在私聊中使用 /worker。' };
   }
-  if (command.arg) return { ok: false, text: '用 /worker 查看概览，或用 /runtime 修改设置。' };
+  if (command.arg) return { ok: false, text: '用 /worker 打开 Worker 设置卡片。' };
   if (!tasks || !settings) {
     return { ok: true, text: '这个实例没有启用 workers 调度。',
       card: commandSummary('Worker 概览', [['调度', '未启用 workers']]) };
   }
-
-  const { live, slots } = tasks.overview({ recent: 0 });
-  const preferred = settings.preferred();
-  const effective = settings.forNewWork();
-  const fallback = settings.fallback();
-  const supported = isWorkerRuntime(effective);
-  const model = supported ? settings.modelFor(effective) : null;
-  const paused = settings.unavailable(preferred);
-  const preference = settings.configuredRuntime() ? preferred : `跟随 Router（${preferred ?? '—'}）`;
-  const routing = [
-    ['新任务 Runtime', effective === preferred ? preference : effective ?? '—'],
-    ...(effective !== preferred ? [['首选 Runtime', preference]] : []),
-    ['备选 Runtime', fallback ?? '未设置'],
-    ['模型', supported ? model.model ?? 'CLI 默认' : '—'],
-    ['推理档位', supported ? model.effort ?? 'CLI 默认' : '—'],
-    // agents[].taskWorkerChoice (on unless config.json turns it off; setup
-    // does not ask it): whether the router may ask a task's own.
-    ['按任务指定模型', settings.taskChoice?.() ? '开：router 可为单个任务指定 Runtime、模型和档位' : '关（config.json 里该实例的 taskWorkerChoice 为 false）'],
-  ];
-  const counts = [
-    ['常规槽位', `${slots.used} / ${slots.of}`],
-    ['跟进预留', `${slots.reserved} / ${slots.reservedOf}`],
-    ...liveCounts(live),
-  ];
-  const warning = !supported ? '请用 /runtime 为 Worker 选择可用的 Runtime。'
-    : paused ? (effective === preferred ? '首选 Runtime 暂停接单，目前没有可用备选。' : '首选 Runtime 暂停接单，新任务优先使用备选。') : '';
-  const footer = '/tasks 查看任务 · /runtime 修改配置';
+  const router = settings.router?.() ?? {};
+  const state = snapshot ?? { runtime: settings.preferred(), model: router.model ?? '', effort: router.effort ?? '' };
+  const overview = workerOverview({ snapshot: state, settings, tasks });
+  const footer = '/tasks 查看任务 · /worker 修改设置';
   return {
     ok: true,
-    text: ['Worker 概览', ...[...routing, ...counts].map(([key, value]) => `${key}：${value}`), warning, footer].filter(Boolean).join('\n'),
-    card: commandCard({ title: 'Worker 概览', template: warning ? TONE.attention : TONE.neutral, elements: [
-      ...(warning ? [markdown(`<font color='orange'>${warning}</font>`)] : []),
-      factStrip(counts.slice(0, 2)),
-      markdown(counts.slice(2).map(([label, n]) => `${label} **${n}**`).join(' · ')),
-      heading('新任务配置'), factLines(routing), note(footer),
-    ] }),
+    text: ['Worker 概览', ...[...overview.routing, ...overview.counts].map(([key, value]) => `${key}：${value}`), overview.warning, footer].filter(Boolean).join('\n'),
+    card: workerCard({ snapshot: state, settings, tasks, availability, defaults }),
   };
 }
 

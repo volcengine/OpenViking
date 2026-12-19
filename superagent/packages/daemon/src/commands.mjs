@@ -153,7 +153,7 @@ function helpContent(snapshot, publicView) {
         ['/new', '清除上下文，开启新会话'],
       ]],
       ['后台任务 · 仅限 owner 私聊', [
-        ['/worker', '查看 Worker 配置、槽位和排队情况'],
+        ['/worker', '打开 Worker 设置卡片：概览、Runtime、模型、备选与槽位'],
         ['/tasks [编号 | stop 编号]', '查看或停止后台任务'],
         ['/task <编号>', '查看后台任务详情'],
       ]],
