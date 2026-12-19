@@ -1433,8 +1433,10 @@ class TestFinalOperationsHydration:
         context_provider.instruction.return_value = "test instruction"
         context_provider._get_registry.return_value = Mock()
 
+        from openviking.session.memory.memory_isolation_handler import RoleScope
+
         isolation_handler = Mock()
-        isolation_handler.get_read_scope.return_value = "user://Caroline"
+        isolation_handler.get_read_scope.return_value = RoleScope(user_ids=["Caroline"])
         isolation_handler.fill_identity_fields.side_effect = lambda item, role_scope=None: item
 
         loop = ExtractLoop(

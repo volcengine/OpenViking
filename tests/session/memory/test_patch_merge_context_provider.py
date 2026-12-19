@@ -483,7 +483,10 @@ def test_patch_merge_context_provider_detects_language_from_patch_content(monkey
     )
 
     assert provider.get_output_language() == "en"
-    assert "All memory content must be written in en." in provider.instruction()
+    assert (
+        "All memory content must be written in the target output language specified in the session context."
+        in provider.instruction()
+    )
 
 
 def test_patch_merge_context_provider_empty_patches_fallback_to_english(monkeypatch):

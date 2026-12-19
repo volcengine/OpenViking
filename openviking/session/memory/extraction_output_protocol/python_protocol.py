@@ -256,24 +256,16 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
     def _render_singleton_identity_rules(
         context: ExtractionOutputContext, type_alias: str, identity_fields: tuple[str, ...]
     ) -> list[str]:
-        scope = context.role_scope
-        if scope is None or "peer_id" not in identity_fields:
+        del context
+        if "peer_id" not in identity_fields:
             return []
-        self_rules = (
-            [
-                f"  - Current self identity: exactly one sdk.set_{type_alias}() call "
-                "without peer_id; combine all content sections into its single content argument."
-            ]
-            if scope.user_ids
-            else []
-        )
-        peer_rules = [
-            f"  - Current identity peer_id={peer_id!r}: exactly one "
-            f"sdk.set_{type_alias}(peer_id={peer_id!r}, ...) call; combine every "
-            "person and section for this peer_id into that one content argument."
-            for peer_id in scope.peer_ids
+        return [
+            f"  - For the current user (self): at most one sdk.set_{type_alias}() call "
+            "without peer_id; combine all content sections into its single content argument.",
+            f"  - For each allowed peer_id listed in the session context: at most one "
+            f"sdk.set_{type_alias}(peer_id=..., ...) call; combine every person and section "
+            "for that peer_id into that one content argument.",
         ]
-        return [*self_rules, *peer_rules]
 
     def render_reference_rules(self, context: ExtractionOutputContext) -> str:
         if context.add_only:

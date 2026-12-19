@@ -122,8 +122,8 @@ fields:
     description: |
       Output a concise name for exactly one atomic real-world event.
       Rules:
-      1. Must be written in {{ language }};
-      2. {% if language == 'en' %}Use lowercase with underscores instead of spaces, maximum 3 words;{% else %}Keep it concise and natural in {{ language }};{% endif %}
+      1. Must be written in the target output language;
+      2. If the target output language is English (`en`), use lowercase with underscores instead of spaces, maximum 3 words; otherwise keep it concise and natural in the target output language;
       3. Never include any date, time, year or number;
       4. Must name one specific proposal, decision, commitment, arrangement, progress update, or result — not a broad topic bucket;
       5. Names ending with _chat, _talk, _conversation, _catchup, _discussion are forbidden;

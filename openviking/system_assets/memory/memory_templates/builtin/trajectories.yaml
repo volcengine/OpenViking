@@ -23,8 +23,8 @@ fields:
     type: string
     description: |
       Name the complete task directly and stably, not an individual tool effect or a generalized rule.
-      Must be written in {{ language }}.
-      {% if language == 'en' %}Use lowercase snake_case, max 5 words.{% else %}Use a concise noun phrase, max 15 characters.{% endif %}
+      Must be written in the target output language.
+      If the target output language is English (`en`), use lowercase snake_case, max 5 words; otherwise use a concise noun phrase, max 15 characters.
       Do not create near-duplicate names for the same task.
       Good: "duplicate_request_resolution", "async_task_hang_fix", "重复请求处理".
     merge_op: immutable
@@ -58,7 +58,7 @@ fields:
       - Preserve non-secret concrete inputs such as the requested topic, time range, and target object when they are required to rerun the task. Never include credentials, tokens, or authentication secrets.
       - Remove conversational references such as "above", "continue", or "why did it stop" by resolving them into explicit task context.
       - Do not include the assistant's solution, tool results, execution outcome, or trajectory analysis.
-      - Write concisely in the user's voice and in {{ language }}.
+      - Write concisely in the user's voice and in the target output language.
     merge_op: immutable
 
   - name: retrieval_anchor
@@ -78,7 +78,7 @@ fields:
   - name: content
     type: string
     description: |
-      A factual Markdown execution record, written in {{ language }}.
+      A factual Markdown execution record, written in the target output language.
 
       Global rules:
       - Keep one complete dependent task chain in one record, including prerequisite reads, clarifications, confirmations, writes, verification, and final response. Split only independent tasks; do not add a duplicate whole-session summary.

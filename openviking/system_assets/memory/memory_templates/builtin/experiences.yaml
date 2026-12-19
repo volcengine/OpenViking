@@ -16,14 +16,14 @@ fields:
     type: string
     description: |
       Name the generalizable pattern, not the specific instance.
-      Must be written in {{ language }}.
-      {% if language == 'en' %}Use lowercase snake_case, max 5 words.{% else %}Use a concise noun phrase, max 15 characters.{% endif %}
+      Must be written in the target output language.
+      If the target output language is English (`en`), use lowercase snake_case, max 5 words; otherwise use a concise noun phrase, max 15 characters.
     merge_op: immutable
 
   - name: reasoning
     type: string
-    description: |
-      Write before content in {{ language }}. Use three short items, each 1–2 sentences:
+    description: |-
+      Write before content in the target output language. Use three short items, each 1–2 sentences:
       - Evidence: identify unverified assumptions first, then relevant facts supported by policy, user input, or tool observations. Assistant claims and loaded memories are not independent proof.
         Identify the information and authorization required by key actions and how they were obtained, including user additions or corrections.
       - Comparison: compare the same decision point across trajectories using the state, known information, constraints, and available options at that step; match evaluation feedback to actual steps and subsequent observations. Distinguish assistant choices from differences in user requirements or tool state; do not infer causation from outcome differences alone.
@@ -35,7 +35,7 @@ fields:
   - name: content
     type: string
     description: |
-      The title and body must be written in {{ language }}.
+      The title and body must be written in the target output language.
       Keep the English headings below exactly as written, even when the body uses another language.
       Follow the conclusions in reasoning. A one-sentence title, Situation, and Procedure are required; Anti-pattern is optional. Use only the sections below, in order, and omit empty or redundant sections.
 
