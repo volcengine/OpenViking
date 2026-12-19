@@ -14,6 +14,10 @@ const OLD_KEY: &str = "YWNtZQ.YWxpY2U.b2xkLXNlY3JldA";
 const NEW_KEY: &str = "YWNtZQ.YWxpY2U.bmV3LXNlY3JldA";
 
 fn run(dir: &Path, args: &[&str]) -> Output {
+    run_with_env(dir, args, &[])
+}
+
+fn run_with_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     let home = dir.join("home");
     let settings_dir = home.join(".openviking");
     fs::create_dir_all(&settings_dir).unwrap();
@@ -24,6 +28,7 @@ fn run(dir: &Path, args: &[&str]) -> Output {
     .unwrap();
     Command::new(env!("CARGO_BIN_EXE_ov"))
         .current_dir(dir)
+        .envs(env.iter().copied())
         .env("HOME", &home)
         .env("USERPROFILE", &home)
         .env("OPENVIKING_CLI_CONFIG_FILE", "selected.json")
@@ -110,10 +115,11 @@ fn self_rotation_updates_only_selected_api_key_and_announces_it() {
         || {},
     );
     let dir = tempfile::tempdir().unwrap();
-    let mut expected = seed(dir.path(), &url);
-    let result = run(
+    let mut expected = seed(dir.path(), "${OV_TEST_URL}");
+    let result = run_with_env(
         dir.path(),
         &["admin", "regenerate-key", "acme", "alice", "-o", "json"],
+        &[("OV_TEST_URL", &url)],
     );
     let request = server.join().unwrap();
     assert!(request.contains("POST /api/v1/admin/accounts/acme/users/alice/key"));
@@ -325,19 +331,30 @@ fn rotation_updates_the_effective_credential_and_matching_custom_headers() {
 }
 
 #[test]
-fn conflicting_header_credentials_fail_before_rotation() {
+fn conflicting_or_env_managed_credentials_fail_before_rotation() {
     let dir = tempfile::tempdir().unwrap();
-    let mut config = seed(dir.path(), "http://127.0.0.1:1");
-    config["extra_headers"] = json!({"X-API-Key": OLD_KEY, "x-api-key": NEW_KEY});
     let path = dir.path().join("selected.json");
-    fs::write(&path, config.to_string()).unwrap();
-    let result = run(
-        dir.path(),
-        &["admin", "regenerate-key", "acme", "alice", "-o", "json"],
-    );
-    assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("Conflicting X-API-Key headers"));
-    assert_eq!(fs::read_to_string(path).unwrap(), config.to_string());
+    for (field, value, expected) in [
+        (
+            "extra_headers",
+            json!({"X-API-Key": OLD_KEY, "x-api-key": NEW_KEY}),
+            "Conflicting X-API-Key headers",
+        ),
+        ("api_key", json!("${OV_TEST_KEY}"), "environment variable"),
+    ] {
+        let mut config = seed(dir.path(), "http://127.0.0.1:1");
+        config[field] = value;
+        fs::write(&path, config.to_string()).unwrap();
+        let result = run_with_env(
+            dir.path(),
+            &["admin", "regenerate-key", "acme", "alice", "-o", "json"],
+            &[("OV_TEST_KEY", OLD_KEY)],
+        );
+        assert!(!result.status.success());
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(err.contains(expected) && !err.contains(OLD_KEY), "{err}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), config.to_string());
+    }
 }
 
 #[cfg(unix)]
@@ -411,4 +428,48 @@ fn retargeting_config_symlink_during_rotation_preserves_both_files() {
         NEW_KEY
     );
     assert!(String::from_utf8_lossy(&result.stderr).contains("Config changed during key rotation"));
+}
+
+#[test]
+fn only_direct_compile_warns_and_stdout_is_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let inputs =
+        "--from viking://resources/a --to viking://resources/b --skill viking://agent/skills/w";
+    let name = "--compile-name wiki";
+    let args = r#"{"owner_user_id":"alice"}"#;
+    let delegated = format!("{name} --args {args}");
+    let create = format!("create {name} {inputs}");
+    let saved = json!({"compile_name": "wiki"});
+    let task = json!({"task_id": "cmp_1", "status": "pending"});
+    for form in [
+        inputs,
+        &create,
+        name,
+        &delegated,
+        "memory",
+        "--skill memory",
+    ] {
+        let result = if form == create { &saved } else { &task };
+        let (url, server) = serve(200, json!({"status": "ok", "result": result}), || {});
+        seed(dir.path(), &url);
+        let command = format!("-o json compile {form}");
+        let output = run(dir.path(), &command.split_whitespace().collect::<Vec<_>>());
+        assert!(output.status.success(), "{command}: {output:?}");
+        let request = server.join().unwrap();
+        if form == delegated {
+            let body: Value =
+                serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+            assert_eq!(
+                body,
+                json!({"compile_name": "wiki", "args": {"owner_user_id": "alice"}})
+            );
+        }
+        assert!(serde_json::from_slice::<Value>(&output.stdout).unwrap()["ok"] == true);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr.contains("is no longer recommended"),
+            form == inputs,
+            "{stderr}"
+        );
+    }
 }

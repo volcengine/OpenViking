@@ -27,10 +27,12 @@ class _StateFS:
             raise result
         return bool(result)
 
-    async def ls(self, uri, ctx=None):
+    async def ls(self, uri, ctx=None, **kwargs):
         return [{"name": "archive_001", "isDir": True}]
 
     async def exists(self, uri, ctx=None):
+        if uri == ARCHIVE_URI:
+            return True
         if uri.endswith("/.done"):
             return self._answer(self.done)
         if uri.endswith("/.failed.json"):
@@ -50,8 +52,6 @@ def _store(fs) -> ArchiveStore:
 async def test_done_probe_transient_error_propagates():
     store = _store(_StateFS(done=AGFSTimeoutError("storage hiccup")))
 
-    # A completed archive must not be reclassified as pending because its
-    # ``.done`` probe failed transiently.
     with pytest.raises(AGFSTimeoutError):
         await store.scan_states()
 
@@ -63,13 +63,21 @@ async def test_failed_probe_transient_error_propagates():
         await store.scan_states()
 
 
-async def test_missing_markers_still_mean_pending():
-    store = _store(_StateFS(done=False, failed=False))
+@pytest.mark.parametrize("missing", [False, FileNotFoundError("no marker")])
+async def test_missing_markers_still_mean_pending(missing):
+    store = _store(_StateFS(done=missing, failed=missing))
 
     states = await store.scan_states()
 
     assert len(states) == 1
     assert states[0].state == "pending"
+
+
+async def test_direct_archive_read_propagates_probe_failure():
+    store = _store(_StateFS(done=AGFSTimeoutError("storage hiccup")))
+
+    with pytest.raises(AGFSTimeoutError):
+        await store.read_state("archive_001")
 
 
 async def test_read_done_transient_error_propagates():

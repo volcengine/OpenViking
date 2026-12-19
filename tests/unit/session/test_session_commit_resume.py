@@ -2,9 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 
 import asyncio
-import inspect
 import json
-from dataclasses import fields
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -12,8 +10,8 @@ import pytest
 
 from openviking.message import Message, TextPart, ToolPart
 from openviking.pyagfs.exceptions import AGFSConnectionError
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskStatus, TaskTracker, set_task_tracker
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskStatus, TaskTracker, set_task_tracker
 from openviking.session.memory_policy import MemoryPolicy
 from openviking.session.session import Session, SessionMeta
 from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
@@ -53,7 +51,7 @@ def test_legacy_queued_work_keeps_old_default_without_migrating_user_policy():
     assert message.memory_policy["memory_types"] == policy["memory_types"]
 
 
-class _TaskStore(PersistentTaskStore):
+class _TaskStore(FileTaskWorkStore):
     def __init__(self):
         super().__init__(_FakeAgfs())
 
@@ -81,12 +79,12 @@ class _MemoryVikingFS:
     async def exists(self, uri, ctx=None):
         return uri in self.files or any(path.startswith(f"{uri}/") for path in self.files)
 
-    async def stat(self, uri, ctx=None, skip_count=False):
+    async def stat_raw(self, uri, ctx=None):
         if not await self.exists(uri, ctx):
             raise FileNotFoundError(uri)
         return {"path": uri}
 
-    async def ls(self, uri, ctx=None):
+    async def ls(self, uri, ctx=None, **_):
         prefix = f"{uri}/"
         names = {
             path[len(prefix) :].split("/")[0] for path in self.files if path.startswith(prefix)
@@ -128,10 +126,11 @@ async def test_commit_retention_boundary_and_pending_tokens_after_reload(
     storage = VikingFS(agfs=agfs)
     tracker = TaskTracker(_TaskStore())
     monkeypatch.setattr("openviking.session.session._enabled_memory_types", lambda: set())
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
+    queue_manager = SimpleNamespace(enqueue=AsyncMock())
     monkeypatch.setattr(
         "openviking.storage.queuefs.get_queue_manager",
-        lambda: SimpleNamespace(enqueue=AsyncMock()),
+        lambda: queue_manager,
     )
     try:
         session = Session(viking_fs=storage, session_id="session-1", session_uri=session_uri)
@@ -147,6 +146,10 @@ async def test_commit_retention_boundary_and_pending_tokens_after_reload(
             else {}
         )
         result = await session.commit_async(keep_recent_count=keep_count, **turn_options)
+        queued_message = SessionCommitMsg.from_dict(queue_manager.enqueue.await_args.args[1])
+        assert queue_manager.enqueue.await_args.kwargs == {
+            "group_key": queued_message.queue_group_key
+        }
         archived = await session._archives.read_messages(result["archive_uri"])
         saved = await session._merge_and_save_commit_meta(archive_count, {"events": 1}, None)
         assert saved is not None and saved.memories_extracted["events"] == 1
@@ -174,25 +177,6 @@ async def test_commit_retention_boundary_and_pending_tokens_after_reload(
         agfs.close()
 
 
-def test_phase2_auto_commit_policy_parameters_are_appended():
-    signature = inspect.signature(Session._run_memory_extraction)
-
-    assert list(signature.parameters)[-4:] == [
-        "auto_commit_policy",
-        "session_window_context",
-        "summary_token_ratio",
-        "reasoning_effort",
-    ]
-    # New snapshot metadata is appended after the existing positional fields.
-    assert [item.name for item in fields(SessionCommitMsg)[-5:]] == [
-        "auto_commit_policy",
-        "session_window_context",
-        "summary_token_ratio",
-        "reasoning_effort",
-        "memory_policy_version",
-    ]
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cancellation_requested", [False, True])
 async def test_phase2_cancellation_marks_archive_only_when_requested(
@@ -212,7 +196,7 @@ async def test_phase2_cancellation_marks_archive_only_when_requested(
     else:
         await tracker.start("task-1", account_id="default", user_id="default")
 
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     files = {}
     session = Session(
         viking_fs=_MemoryVikingFS(files),
@@ -283,7 +267,7 @@ async def test_resume_queued_commit_preserves_live_state_when_statistics_are_una
     # Neither persisted statistics nor a stale instance may supply the fallback.
     session.meta.llm_token_usage["total_tokens"] = 999
     tracker = TaskTracker(_TaskStore())
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     monkeypatch.setattr(session, "_generate_archive_summary_async", summarize)
     monkeypatch.setattr(
         "openviking.session.session.get_openviking_config",

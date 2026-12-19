@@ -35,6 +35,7 @@ export function createResourceAclApi(
   useAccountAdminCredential = false,
 ) {
   const { client } = createOvClient({
+    apiKeyStorageKey: '',
     baseUrl: connection.baseUrl,
     connection: {
       ...connection,
@@ -42,6 +43,7 @@ export function createResourceAclApi(
         ? connection.adminApiKey
         : connection.apiKey,
       identityHeaders: trusted,
+      trustedAuth: trusted,
     },
   })
   const configuration = '/api/v1/admin/accounts/{account_id}/configuration'

@@ -7,17 +7,41 @@ from abc import ABC, abstractmethod
 from typing_extensions import deprecated
 
 from openviking.server.account_stores.models import (
+    AccountStateExport,
     AccountSummary,
     AuthSnapshot,
     DeletionRecord,
+    FrozenFileChange,
+    GroupCreate,
     GroupSummary,
+    TrustedAuthSnapshot,
+    UserCreate,
+    UserRoleChange,
     UsersPage,
     UserSummary,
+    _FrozenFilePolicy,
 )
 
 
 class AccountStore(ABC):
     """Nominal contract implemented by every complete account store provider."""
+
+    @property
+    def read_only(self) -> bool:
+        """Whether management writes must be rejected before acquiring locks."""
+        return False
+
+    @abstractmethod
+    async def create_users(self, account_id: str, users: list[UserCreate]) -> None:
+        """Create at most 100 identities atomically, without credentials."""
+
+    @abstractmethod
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        """Update at most 100 roles atomically, protecting the last active admin."""
+
+    @abstractmethod
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        """Create at most 100 empty groups atomically."""
 
     @abstractmethod
     async def load(self) -> None: ...
@@ -28,6 +52,46 @@ class AccountStore(ABC):
     # Account
     @abstractmethod
     async def get_account(self, account_id: str) -> AccountSummary | None: ...
+
+    @abstractmethod
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        """Read credential-free state; missing returns None, deleting skips scans."""
+        ...
+
+    async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
+        """Read one user's write restrictions."""
+        return ()
+
+    async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
+        """Return all registered user snapshots, including empty lists, for account-wide checks."""
+        return {}
+
+    async def set_frozen_file(
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
+    ) -> tuple[str, ...]:
+        """Atomically change one path; providers without this capability reject it."""
+        from openviking_cli.exceptions import FailedPreconditionError
+
+        raise FailedPreconditionError("Account store does not support frozen files")
+
+    async def set_frozen_files(
+        self,
+        account_id: str,
+        changes: list[FrozenFileChange],
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
+    ) -> None:
+        """Apply at most 100 frozen-file changes atomically."""
+        from openviking.server.account_stores.models import validate_frozen_file_changes
+        from openviking_cli.exceptions import FailedPreconditionError
+
+        validate_frozen_file_changes(changes)
+        if changes:
+            raise FailedPreconditionError("Account store does not support frozen files")
 
     @abstractmethod
     async def create_account(
@@ -64,9 +128,7 @@ class AccountStore(ABC):
     @abstractmethod
     async def get_user(self, account_id: str, user_id: str) -> UserSummary | None: ...
 
-    async def get_user_membership(
-        self, account_id: str, user_id: str
-    ) -> UserSummary | None:
+    async def get_user_membership(self, account_id: str, user_id: str) -> UserSummary | None:
         """Point-read one user for the admin membership probe.
 
         Mirrors ``get_account``: stores whose in-memory state can lag a peer
@@ -125,9 +187,7 @@ class AccountStore(ABC):
     async def get_user_group_ids(self, account_id: str, user_id: str) -> tuple[str, ...]: ...
 
     @abstractmethod
-    async def add_group_members(
-        self, account_id: str, group_id: str, user_ids: list[str]
-    ) -> bool:
+    async def add_group_members(self, account_id: str, group_id: str, user_ids: list[str]) -> bool:
         """Atomically add existing active users, ignoring duplicate memberships."""
         ...
 
@@ -185,6 +245,19 @@ class AccountStore(ABC):
     ) -> list[tuple[str, str | None, DeletionRecord]]: ...
 
     # Authentication
+    async def get_trusted_auth_snapshot(self, account_id: str, user_id: str) -> TrustedAuthSnapshot:
+        """Read gateway authorization live; providers may combine these reads."""
+        user = await self.get_user(account_id, user_id)
+        groups = await self.get_user_group_ids(account_id, user_id)
+        deletion = await self.get_deletion(account_id, user_id)
+        return TrustedAuthSnapshot(
+            account_id=account_id,
+            user_id=user_id,
+            user=user,
+            group_ids=tuple(groups),
+            deletion=deletion,
+        )
+
     async def get_auth_snapshot(
         self,
         api_key: str,

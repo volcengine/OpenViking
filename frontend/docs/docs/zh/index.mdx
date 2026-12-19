@@ -2,20 +2,20 @@
 pageType: home
 hero:
   name: OpenViking UI
-  text: 构建上下文交互界面。
-  tagline: 面向 OpenViking 应用的 React 模块、交互示例与集成指南。
+  text: OpenViking 的 React 组件库
+  tagline: 文件树、文件预览、命令控制台、对话、登录表单和看板，用来搭建 OpenViking 应用的界面。
   actions:
     - theme: brand
       text: 快速开始
-      link: /zh/guide/getting-started
+      link: /guide/getting-started
     - theme: alt
-      text: 浏览组件
-      link: /zh/components/
+      text: 浏览业务组件
+      link: /components/
 features:
-  - title: React + TypeScript
-    details: 提供类型化导出和独立样式文件，React 作为 peer dependency 使用。
-  - title: 在文档中体验
-    details: 直接操作交互示例，查看并复制同一份可运行源码。
-  - title: 逐步扩展的基础
-    details: 当前提供一个示例模块。文件树、预览和 TUI 将在后续变更中逐步迁入。
+  - title: 业务组件
+    details: FileTree、FilePreview、CommandConsole、VikingBot、认证表单和看板等纯视图，数据由你传入，组件不发起请求。
+  - title: 区块
+    details: FileBrowser 和 Console 在 OpenVikingProvider 内读取 OpenViking 原生 API，直接得到文件浏览和命令面板。
+  - title: 按需引入
+    details: 执行 npm install @openviking/react，再引入需要的组件和样式；每个业务组件和区块都有独立的子路径，支持 React 18.2 和 19。
 ---

@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="700" viewBox="0 0 1480 700" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="698.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Per-Message Decision Ledger: decision_id, covers &amp; Turn-End Audit</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">decision_id fences freshness, covers names the settled inputs, and unsettled chat inputs are redelivered at turn end with their original seq</text>
+<rect x="40" y="108" width="340" height="354" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.5"/>
+<text x="210" y="138" font-size="15" font-weight="700" fill="#3370FF" text-anchor="middle">3 Messages Arriving in One 400ms Burst</text>
+<rect x="62" y="160" width="296" height="76" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.8"/>
+<text x="210.0" y="190.225" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">evt_A (seq=201)</text>
+<text x="210.0" y="211.225" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">Alice: Does it support DingTalk?</text>
+<rect x="62" y="254" width="296" height="76" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.8"/>
+<text x="210.0" y="284.225" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">evt_B (seq=202)</text>
+<text x="210.0" y="305.225" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">Alice: Does it run on Windows?</text>
+<rect x="62" y="348" width="296" height="76" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.8"/>
+<text x="210.0" y="378.225" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">evt_C (seq=203)</text>
+<text x="210.0" y="399.225" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">Bob: Recall keeps timing out (log)</text>
+<rect x="424" y="108" width="520" height="354" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.5"/>
+<text x="684" y="138" font-size="15" font-weight="700" fill="#7F3BF5" text-anchor="middle">Router Handles &amp; Settles Each Line Explicitly</text>
+<rect x="448" y="160" width="472" height="118" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
+<text x="468" y="186" font-size="14" font-weight="700" fill="#1D9358" text-anchor="start">Action 1: reply_message (answers both of Alice&#x27;s)</text>
+<text x="468" y="210" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">message_id = om_A (quote Alice)   decision_id = evt_C (fence)</text>
+<text x="468" y="231" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">covers = [evt_A, evt_B]   →  settles A &amp; B as delivered</text>
+<text x="468" y="252" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">(evt_C is omitted from covers and stays unsettled)</text>
+<rect x="448" y="296" width="472" height="146" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+<text x="468" y="322" font-size="14" font-weight="700" fill="#D97706" text-anchor="start">Action 2: If evt_C Was Missed → Turn-End Reminder</text>
+<text x="468" y="346" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">• Turn ends; DecisionPolicy audits every inboundSeq</text>
+<text x="468" y="367" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">• evt_C unsettled → redelivered with same seq + undecided=1</text>
+<text x="468" y="388" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">• Up to 2 reminders (+1 after 60s if stale-blocked)</text>
+<text x="468" y="409" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">• Router calls task_create(evt_C) → silent → delivered on relay</text>
+<rect x="988" y="108" width="452" height="354" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.5"/>
+<text x="1214" y="138" font-size="15" font-weight="700" fill="#0A7C93" text-anchor="middle">Final SQLite decisions Ledger</text>
+<rect x="1010" y="160" width="408" height="34" rx="6" fill="#0A7C93"/>
+<text x="1056" y="182" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">event</text>
+<text x="1176" y="182" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">outcome</text>
+<text x="1322" y="182" font-size="12.5" font-weight="700" fill="#FFFFFF" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">covered_by</text>
+<rect x="1010" y="202" width="408" height="44" rx="6" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.2"/>
+<text x="1056" y="229" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">evt_A</text>
+<rect x="1106" y="211" width="140" height="26" rx="13.0" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1176.0" y="228.025" font-size="11.5" font-weight="600" fill="#1D9358" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">delivered</text>
+<text x="1332" y="229" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">evt_C</text>
+<rect x="1010" y="254" width="408" height="44" rx="6" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.2"/>
+<text x="1056" y="281" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">evt_B</text>
+<rect x="1106" y="263" width="140" height="26" rx="13.0" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1176.0" y="280.025" font-size="11.5" font-weight="600" fill="#1D9358" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">delivered</text>
+<text x="1332" y="281" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">evt_C</text>
+<rect x="1010" y="306" width="408" height="44" rx="6" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.2"/>
+<text x="1056" y="333" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">evt_C</text>
+<rect x="1106" y="315" width="140" height="26" rx="13.0" fill="#FFF8EB" stroke="#D97706" stroke-width="1.2"/>
+<text x="1176.0" y="332.025" font-size="11.5" font-weight="600" fill="#D97706" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">silent → delivered</text>
+<text x="1332" y="333" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">NULL (task t42)</text>
+<rect x="1010" y="370" width="408" height="72" rx="8" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.4"/>
+<text x="1214" y="394" font-size="13" font-weight="700" fill="#0A7C93" text-anchor="middle">Monotonic Outcome Lattice (Never Downgrades)</text>
+<rect x="1028" y="406" width="98" height="26" rx="13.0" fill="#FEF2F2" stroke="#E53935" stroke-width="1.2"/>
+<text x="1077.0" y="423.2" font-size="12" font-weight="600" fill="#E53935" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">missing</text>
+<text x="1140" y="424" font-size="16" font-weight="700" fill="#646A73" text-anchor="middle">&lt;</text>
+<rect x="1156" y="406" width="104" height="26" rx="13.0" fill="#FFF8EB" stroke="#D97706" stroke-width="1.2"/>
+<text x="1208.0" y="423.2" font-size="12" font-weight="600" fill="#D97706" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">silent</text>
+<text x="1274" y="424" font-size="16" font-weight="700" fill="#646A73" text-anchor="middle">&lt;</text>
+<rect x="1290" y="406" width="114" height="26" rx="13.0" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.2"/>
+<text x="1347.0" y="423.2" font-size="12" font-weight="600" fill="#1D9358" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">delivered</text>
+<polyline points="380,285 422,285" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="422.0,285.0 413.0,289.7 413.0,280.3" fill="#3370FF"/>
+<polyline points="944,285 986,285" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="986.0,285.0 977.0,289.7 977.0,280.3" fill="#0A7C93"/>
+<rect x="40" y="496" width="1400" height="168" rx="14" fill="#F5F7FA" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="68" y="528" font-size="16" font-weight="700" fill="#1F2329" text-anchor="start">Separation of Responsibilities Across the Four Fields</text>
+<rect x="68" y="546" width="322" height="98" rx="10" fill="#FFFFFF" stroke="#E53935" stroke-width="1.6"/>
+<rect x="82" y="558" width="134" height="24" rx="12.0" fill="#F5F7FA" stroke="#E53935" stroke-width="1.2"/>
+<text x="149.0" y="574.2" font-size="12" font-weight="700" fill="#E53935" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">decision_id</text>
+<text x="228" y="575" font-size="13" font-weight="700" fill="#1F2329" text-anchor="start">Freshness Fence</text>
+<text x="84" y="606" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">Newest seen event= in scope;</text>
+<text x="84" y="626" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">blocks if newer arrived</text>
+<rect x="408" y="546" width="322" height="98" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.6"/>
+<rect x="422" y="558" width="134" height="24" rx="12.0" fill="#F5F7FA" stroke="#7F3BF5" stroke-width="1.2"/>
+<text x="489.0" y="574.2" font-size="12" font-weight="700" fill="#7F3BF5" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">covers</text>
+<text x="568" y="575" font-size="13" font-weight="700" fill="#1F2329" text-anchor="start">Settlement List</text>
+<text x="424" y="606" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">Explicit event= list settled</text>
+<text x="424" y="626" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">by this reply or silence</text>
+<rect x="748" y="546" width="322" height="98" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<rect x="762" y="558" width="134" height="24" rx="12.0" fill="#F5F7FA" stroke="#0A7C93" stroke-width="1.2"/>
+<text x="829.0" y="574.2" font-size="12" font-weight="700" fill="#0A7C93" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">response_to_id</text>
+<text x="908" y="575" font-size="13" font-weight="700" fill="#1F2329" text-anchor="start">Primary Target</text>
+<text x="764" y="606" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">Default settled event when</text>
+<text x="764" y="626" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">covers is omitted</text>
+<rect x="1088" y="546" width="322" height="98" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<rect x="1102" y="558" width="134" height="24" rx="12.0" fill="#F5F7FA" stroke="#3370FF" stroke-width="1.2"/>
+<text x="1169.0" y="574.2" font-size="12" font-weight="700" fill="#3370FF" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">message_id</text>
+<text x="1248" y="575" font-size="13" font-weight="700" fill="#1F2329" text-anchor="start">IM Quote Target</text>
+<text x="1104" y="606" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">Platform msg ID (om_...);</text>
+<text x="1104" y="626" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">controls UI quote &amp; thread</text>
+</svg>

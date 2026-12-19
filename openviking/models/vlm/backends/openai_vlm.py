@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0
 """OpenAI VLM backend implementation"""
 
-import base64
 import json
 import re
 import time
@@ -20,7 +19,7 @@ from openviking.models.network import (
 from openviking.telemetry import tracer
 from openviking.utils.async_client_cache import LoopScopedAsyncClientCache
 from openviking.utils.message_format import format_messages, sanitize_openai_messages
-from openviking.utils.multimodal import redact_image_data_urls
+from openviking.utils.multimodal import detect_image_format, prepare_image, redact_image_data_urls
 from openviking_cli.utils import get_logger
 
 try:
@@ -75,6 +74,8 @@ def _build_openai_client_kwargs(
 
 class OpenAIVLM(VLMBase):
     """OpenAI / Azure OpenAI VLM backend"""
+
+    _default_usage_model = "gpt-4o-mini"
 
     def __init__(self, config: Dict[str, Any]):
         super().__init__(config)
@@ -216,32 +217,6 @@ class OpenAIVLM(VLMBase):
         if extra_body:
             kwargs["extra_body"] = extra_body
 
-    def _update_token_usage_from_response(
-        self,
-        response,
-        duration_seconds: float = 0.0,
-    ):
-        if hasattr(response, "usage") and response.usage:
-            tracer.info(f"response.usage={response.usage}")
-            prompt_tokens = response.usage.prompt_tokens
-            completion_tokens = response.usage.completion_tokens
-            prompt_tokens_details = getattr(response.usage, "prompt_tokens_details", None)
-            completion_tokens_details = getattr(response.usage, "completion_tokens_details", None)
-            prompt_cached_tokens = getattr(prompt_tokens_details, "cached_tokens", 0) or 0
-            completion_reasoning_tokens = (
-                getattr(completion_tokens_details, "reasoning_tokens", 0) or 0
-            )
-            self.update_token_usage(
-                model_name=self.model or "gpt-4o-mini",
-                provider=self.provider,
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
-                duration_seconds=duration_seconds,
-                prompt_cached_tokens=prompt_cached_tokens,
-                completion_reasoning_tokens=completion_reasoning_tokens,
-            )
-        return
-
     def _parse_tool_calls(self, message) -> List[ToolCall]:
         """Parse tool calls from OpenAI response message."""
         tool_calls = []
@@ -347,12 +322,12 @@ class OpenAIVLM(VLMBase):
         return kwargs
 
     def _extract_completion_content(self, response, elapsed: float) -> str:
-        self._update_token_usage_from_response(response, duration_seconds=elapsed)
+        self._handle_chat_completion(response, duration_seconds=elapsed)
         content = self._extract_content_from_response(response)
         return self._clean_response(content)
 
     async def _extract_completion_content_async(self, response, elapsed: float) -> str:
-        self._update_token_usage_from_response(response, duration_seconds=elapsed)
+        self._handle_chat_completion(response, duration_seconds=elapsed)
         content = self._extract_content_from_response(response)
         return self._clean_response(content)
 
@@ -375,7 +350,7 @@ class OpenAIVLM(VLMBase):
             response = client.chat.completions.create(**kwargs)
             elapsed = time.perf_counter() - t0
             if tools is not None:
-                self._update_token_usage_from_response(response, duration_seconds=elapsed)
+                self._handle_chat_completion(response, duration_seconds=elapsed)
                 return self._build_vlm_response(response, has_tools=True)
             return self._extract_completion_content(response, elapsed)
 
@@ -410,7 +385,7 @@ class OpenAIVLM(VLMBase):
             response = await client.chat.completions.create(**kwargs)
             elapsed = time.perf_counter() - t0
             if tools is not None:
-                self._update_token_usage_from_response(response, duration_seconds=elapsed)
+                self._handle_chat_completion(response, duration_seconds=elapsed)
                 result = self._build_vlm_response(response, has_tools=True)
                 if not tools:
                     result.content = self._clean_response(result.content or "")
@@ -426,55 +401,10 @@ class OpenAIVLM(VLMBase):
         return await _call()
 
     def _detect_image_format(self, data: bytes) -> str:
-        """Detect image format from magic bytes.
-
-        Supported formats: PNG, JPEG, GIF, WebP
-        """
-        if len(data) < 8:
-            logger.warning(f"[OpenAIVLM] Image data too small: {len(data)} bytes")
-            return "image/png"
-
-        if data[:8] == b"\x89PNG\r\n\x1a\n":
-            return "image/png"
-        if data[:2] == b"\xff\xd8":
-            return "image/jpeg"
-        if data[:6] in (b"GIF87a", b"GIF89a"):
-            return "image/gif"
-        if data[:4] == b"RIFF" and len(data) >= 12 and data[8:12] == b"WEBP":
-            return "image/webp"
-
-        logger.warning(f"[OpenAIVLM] Unknown image format, magic bytes: {data[:8].hex()}")
-        return "image/png"
+        return detect_image_format(data, logger)
 
     def _prepare_image(self, image: Union[str, Path, bytes]) -> Dict[str, Any]:
-        """Prepare image data for vision completion."""
-        if isinstance(image, bytes):
-            b64 = base64.b64encode(image).decode("utf-8")
-            mime_type = self._detect_image_format(image)
-            return {
-                "type": "image_url",
-                "image_url": {"url": f"data:{mime_type};base64,{b64}"},
-            }
-        if isinstance(image, Path) or (
-            isinstance(image, str) and not image.startswith(("http://", "https://"))
-        ):
-            path = Path(image)
-            suffix = path.suffix.lower()
-            mime_type = {
-                ".png": "image/png",
-                ".jpg": "image/jpeg",
-                ".jpeg": "image/jpeg",
-                ".gif": "image/gif",
-                ".webp": "image/webp",
-            }.get(suffix, "image/png")
-            with open(path, "rb") as f:
-                data = f.read()
-            b64 = base64.b64encode(data).decode("utf-8")
-            return {
-                "type": "image_url",
-                "image_url": {"url": f"data:{mime_type};base64,{b64}"},
-            }
-        return {"type": "image_url", "image_url": {"url": image}}
+        return prepare_image(image, self._detect_image_format)
 
     @model_error_boundary
     def get_vision_completion(
@@ -498,7 +428,7 @@ class OpenAIVLM(VLMBase):
             response = client.chat.completions.create(**kwargs)
             elapsed = time.perf_counter() - t0
             if tools is not None:
-                self._update_token_usage_from_response(response, duration_seconds=elapsed)
+                self._handle_chat_completion(response, duration_seconds=elapsed)
                 return self._build_vlm_response(response, has_tools=True)
             return self._extract_completion_content(response, elapsed)
 
@@ -526,7 +456,7 @@ class OpenAIVLM(VLMBase):
             response = await client.chat.completions.create(**kwargs)
             elapsed = time.perf_counter() - t0
             if tools is not None:
-                self._update_token_usage_from_response(response, duration_seconds=elapsed)
+                self._handle_chat_completion(response, duration_seconds=elapsed)
                 return self._build_vlm_response(response, has_tools=True)
             return await self._extract_completion_content_async(response, elapsed)
 

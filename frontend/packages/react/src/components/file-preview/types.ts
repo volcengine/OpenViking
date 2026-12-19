@@ -1,5 +1,32 @@
-import type { FileViewerResource } from '@ark-design/ui/file-viewer/core';
+import type { FilePreviewBreadcrumbMenuProps } from './file-preview-breadcrumb-menu.js';
+import type { FilePreviewLabels } from './label-types.js';
+export type { FilePreviewLabels } from './label-types.js';
+import type { ErrorFallback } from '../../shared/error-boundary/types.js';
+import type { FilePreviewActionSource } from './action-types.js';
+import type { FilePreviewEditing } from './editing-types.js';
+export type * from './editing-types.js';
+export type {
+  FilePreviewAction,
+  FilePreviewActionItems,
+  FilePreviewActionSource,
+} from './action-types.js';
+import type { Locale } from '../../shared/locale.js';
+import type { FilePreviewToolbarOptions } from './toolbar-types.js';
+export type { FilePreviewToolbarOptions } from './toolbar-types.js';
 import type {
+  ConfirmSlotProps,
+  DownloadSlotProps,
+  FileViewerResource,
+  ViewerHandle,
+} from './viewer-types.js';
+export type {
+  ConfirmSlotProps,
+  DownloadSlotProps,
+  FileViewerResource,
+  ViewerHandle,
+} from './viewer-types.js';
+import type {
+  ComponentType,
   ForwardRefExoticComponent,
   HTMLAttributes,
   PropsWithoutRef,
@@ -8,25 +35,15 @@ import type {
 } from 'react';
 
 /**
- * 要预览的内容。宿主只给出内容本身与文件名，格式识别与渲染器加载都在内部完成。
- *
- * 组件会把这里的三种来源归一化成 FileViewer 的 `FileSource`：`content` 会被
- * 包成以 `fileName` 命名的 `File`，`file` 与 `url` 直接透传。三者按
- * `content`、`file`、`url` 的顺序取第一个有值的。
- *
- * The content to preview. The host only supplies the content and the file
- * name; format detection and renderer loading happen inside the component.
- *
- * The component normalizes these three sources into FileViewer's `FileSource`:
- * `content` is wrapped into a `File` named after `fileName`, while `file` and
- * `url` pass through. The first one that is set wins in the order `content`,
- * `file`, `url`.
+ * 要预览的内容及文件信息。提供多个来源时，按 `content`、`file`、`url`
+ * 的顺序使用第一个有值的来源。
+ * The content and file information to preview. When multiple sources are
+ * provided, the first available one is used in the order `content`, `file`, `url`.
  */
 export interface FilePreviewSource {
   /**
    * 文本内容，适用于 Markdown、JSON、代码等可内联的格式。
-   * Text content, for formats that can be inlined such as Markdown, JSON and
-   * code.
+   * Text content, for formats that can be inlined such as Markdown, JSON and code.
    */
   content?: string;
   /**
@@ -48,8 +65,9 @@ export interface FilePreviewSource {
    */
   fileName: string;
   /**
-   * 完整路径，显示在标题下方。省略时只显示文件名。
-   * Full path shown under the title. Only the file name is shown when omitted.
+   * 完整路径，显示为面包屑。省略时面包屑退化为文件名，不渲染祖先按钮。
+   * Full path, rendered as the breadcrumb. When omitted the breadcrumb falls
+   * back to the file name and renders no ancestor buttons.
    */
   path?: string;
   /**
@@ -57,22 +75,20 @@ export interface FilePreviewSource {
    * Explicit format hint, taking precedence over extension and MIME.
    */
   fileType?: string;
+  /**
+   * 正文是否被截断。宿主按读取上限取回部分内容时置为 `true`，组件在正文
+   * 下方提示，避免把「只读了一部分」当作完整文件。
+   * Whether the body was truncated. A host that read only part of the content
+   * sets this so the component can say so instead of passing a partial file off
+   * as complete.
+   */
+  truncated?: boolean;
 }
 
 /**
- * 所有页签的公共字段：页签行的标识与展示，以及内容区标题行里与内容无关的
- * 部分（路径面包屑、复制路径、标题行插槽）。
- *
- * 预览/源码切换只属于文件页签：它由组件按文件格式决定是否可用，内容页签的
- * 正文由宿主自己渲染，需要两种视图时由宿主在 `content` 里自行切换。
- *
- * Fields shared by every tab: the tab row's identity and display, plus the parts
- * of the content header row that do not depend on the content — path breadcrumb,
- * copy path and the header slots.
- *
- * The preview/source switch belongs to file tabs only: the component decides
- * whether a file format has both views, while a content tab's body is rendered
- * by the host, which switches between its own views inside `content`.
+ * 所有页签的公共配置，包括标识、标题、图标、文案及标题行操作。
+ * Configuration shared by every tab, including identity, title, icon, copy and
+ * header actions.
  */
 export interface FilePreviewTabBase {
   /**
@@ -82,14 +98,25 @@ export interface FilePreviewTabBase {
   key: string;
   /**
    * 页签行显示的内容。可以是纯文本，也可以是带样式或图标的节点。
-   * What the tab row shows. It can be plain text or a node with styling or
-   * icons.
+   * What the tab row shows. It can be plain text or a node with styling or icons.
    */
   title?: ReactNode;
+  /** Positive count shown beside the title, capped at 99+. The label explains its unit. */
+  badge?: { count: number; label: string };
   /**
-   * 页签图标。省略时按文件格式自动选择，内容页签使用内置的看板图标。
-   * Tab icon. Chosen from the file format when omitted; a content tab uses the
-   * built-in dashboard icon.
+   * 页签图标，由宿主提供；省略时该页签只显示标题，不占图标位。
+   *
+   * 组件不按文件名推断类型：格式识别属于上层职责，内置图标集会把整包图标
+   * 拖进产物。需要按格式取图标的宿主可从 `@openviking/react/icons` 引入
+   * `getFileTypeIcon`，把结果传进来。
+   *
+   * The tab icon, supplied by the host. Omit it and the tab shows only its title,
+   * with no icon slot.
+   *
+   * The component does not infer a type from the file name: format detection
+   * belongs to the caller, and bundling the icon set would pull every icon into
+   * the output. A host that wants a per-format icon can import
+   * `getFileTypeIcon` from `@openviking/react/icons` and pass the result in.
    */
   icon?: ReactNode;
   /**
@@ -103,73 +130,34 @@ export interface FilePreviewTabBase {
    * Whether the tab is disabled.
    */
   disabled?: boolean;
+  /** 内置工具栏的逐项开关。Visibility of individual built-in toolbar controls. */
+  toolbar?: FilePreviewToolbarOptions;
   /**
-   * 跳转到上级目录。内容区标题行的路径面包屑据此渲染返回入口。
-   *
-   * 与 `onCopyPath` 一样作用于路径行，因此两类页签都可以传。
-   *
-   * Navigates to the parent directory. The path breadcrumb in the content
-   * header row renders a back entry from it.
-   *
-   * Like `onCopyPath` it acts on the path row, so both tab kinds can pass it.
+   * 祖先导航成功打开后触发，参数为被点击那一级的完整 URI；失败时不触发。
+   * Called after an ancestor opens, with the full URI of the clicked level;
+   * not called on failure.
    */
-  onOpenParent?: (path: string) => void;
+  onOpenParent?: (uri: string) => void;
   /**
-   * 复制当前节点路径。取值来自文件页签的 `source.path`；内容页签没有路径，
-   * 传了也不会渲染按钮。
-   *
-   * Copies the current node path. The value comes from a file tab's
-   * `source.path`; a content tab has no path, so passing it renders nothing.
+   * 路径复制成功后触发，参数为已复制的路径；复制失败时不触发。
+   * 省略回调不影响复制。文件页签提供 `source.path` 时显示复制路径按钮。
+   * Called after path copying succeeds, with the copied path; not called on
+   * failure. Omitting it does not affect copying. File tabs with `source.path`
+   * show the copy-path button.
    */
   onCopyPath?: (path: string) => void;
-  /**
-   * 是否显示预览/源码切换，默认 `true`。格式本身没有源码视图时自动隐藏。
-   *
-   * 只在文件页签上生效。内容页签的正文由宿主渲染，组件没有可切换的两种视图，
-   * 传了也不会渲染切换按钮；宿主需要两种视图时在 `content` 里自行实现。
-   *
-   * Whether to show the preview/source switch, `true` by default. Hidden
-   * automatically when the format has no source view.
-   *
-   * Only meaningful on file tabs. A content tab's body is rendered by the host,
-   * so the component has no second view to switch to and renders no control;
-   * a host that needs two views implements the switch inside `content`.
-   */
-  showViewModeSwitch?: boolean;
-  /**
-   * 内容区标题行的插槽。页签行本身只显示标题与图标，其余元素都在这一层。
-   * Slots of the content header row. The tab row itself shows only a title and
-   * an icon; everything else renders in this layer.
-   */
-  slots?: FilePreviewHeaderSlots;
 }
 
 /**
- * 一个页签。页签的集合由宿主给出，当前激活哪个由组件内部维护，宿主不感知。
- *
- * 两类页签的渲染路径完全不同：
- *
- * - `kind: 'file'` 走 FileViewer：组件按 `source` 的扩展名与 `fileType` 选
- *   渲染器，带视图切换、编辑与各类状态兜底。
- * - `kind: 'content'` 不走 FileViewer：组件直接把 `content` 渲染出来，
- *   用于看板、图谱这类宿主完全自定义的内容。
- *
- * A tab. The host supplies the list and the component tracks which one is
- * active; the host does not.
- *
- * The two kinds render through completely different paths:
- *
- * - `kind: 'file'` goes through FileViewer: the component picks a renderer from
- *   `source`'s extension and `fileType`, and offers view switching, editing and
- *   the state fallbacks.
- * - `kind: 'content'` bypasses FileViewer: the component renders `content`
- *   directly, for dashboards and graphs the host fully owns.
+ * 文件预览页签或宿主自定义内容页签。
+ * A file-preview tab or a tab with host-provided content.
  */
-export type FilePreviewTab = FilePreviewFileTab | FilePreviewContentTab;
+export type FilePreviewTab =
+  FilePreviewFileTab | FilePreviewContentTab | FilePreviewDirectoryTab;
 
 /**
- * 文件页签，经 FileViewer 按格式渲染 `source`。
- * A file tab rendered by FileViewer according to `source`'s format.
+ * 按文件格式预览 `source` 的页签。
+ * A tab that previews `source` according to its file format.
  */
 export interface FilePreviewFileTab extends FilePreviewTabBase {
   /**
@@ -177,73 +165,118 @@ export interface FilePreviewFileTab extends FilePreviewTabBase {
    * Tab kind discriminator, always `file`.
    */
   kind: 'file';
+  /** Overrides the empty body label for this tab. */
+  emptyLabel?: string;
+  /** Injected commands; no copy/download/delete commands are supplied by default. */
+  actions?: FilePreviewActionSource;
   /**
-   * 要渲染的内容与文件名。组件按扩展名与 `fileType` 选择渲染器，内部会归一化
-   * 成 FileViewer 的来源类型。
-   * The content and file name to render. The component picks a renderer from the
-   * extension and `fileType`, normalizing the value into FileViewer's source
-   * type internally.
+   * 正文是否还在读取。为真时组件渲染加载态而不是正文，外壳（页签行、路径行）
+   * 照常显示——宿主切换文件时外壳因此不闪，只有正文区在等。
+   *
+   * `source` 在加载中可以为空；组件不会把它判成「空文件」。
+   *
+   * Whether the body is still being read. When true the component renders its
+   * loading state instead of the body while the shell — tab row, path row — stays
+   * put, so a host switching files does not flash the whole area. `source` may be
+   * empty while loading; it is not treated as an empty file.
+   */
+  loading?: boolean;
+  /**
+   * 要预览的内容及文件信息。
+   * The content and file information to preview.
    */
   source: FilePreviewSource;
+  /**
+   * 文件操作的执行能力；省略对应方法时该操作不可用。
+   * File operation capabilities; omitting a method makes its operation unavailable.
+   */
+  operations?: FilePreviewOperations;
   /**
    * 主文件之外、按 key 读取的伴随资源，例如 3D 模型的贴图。
    * Companion resources read by key alongside the main file, for example
    * textures of a 3D model.
    */
   resources?: readonly FileViewerResource[];
+  /** Load sibling image descriptors when the lightbox opens. */
+  loadImageGallery?: (signal: AbortSignal) => Promise<
+    readonly {
+      key: string;
+      name: string;
+      load: (signal: AbortSignal) => Promise<Blob>;
+    }[]
+  >;
+  /** Optional transcript and extracted frames supplied by the video host. */
+  videoDetails?: {
+    segments: readonly {
+      startMs: number;
+      endMs: number;
+      text: string;
+      speaker?: string;
+    }[];
+    frames: readonly {
+      id: string;
+      name: string;
+      src?: string;
+      failed?: boolean;
+    }[];
+    framesLoading?: boolean;
+    onLoadFrames?: () => void;
+    /** Report an image load/decode failure; the host invalidates the matching source. */
+    onFrameError?: (frameId: string, src: string) => void;
+  };
+  /** 可选的分级内容，宿主提供 L0/L1/L2 等视图与内容。 Optional host-supplied content levels. */
+  levels?: readonly FilePreviewLevel[];
+  /** 受控分级 key。 Controlled content-level key. */
+  activeLevelKey?: string;
+  /** Markdown 图片地址解析；宿主负责相对路径、鉴权与 URL 生命周期。
+   * Resolves Markdown images; the host owns relative paths, authentication and URL lifetime. */
+  resolveImage?: (src: string, source: FilePreviewSource) => Promise<string>;
+  /** 分级切换意图；受控时宿主更新 activeLevelKey。 Content-level selection intent. */
+  onLevelChange?: (key: string) => void;
   /**
-   * 编辑能力；不传即为只读。编辑态与草稿由组件内部维护。
-   * Editing capability; omit for a read-only preview. The editing state and
-   * draft are owned by the component.
+   * 文件编辑配置；省略时只读。
+   * File-editing options; omit them for a read-only preview.
    */
   editing?: FilePreviewEditing;
   /**
    * 文件页签的标题行插槽，在基类之上增加三类状态兜底。
-   * Header slots of a file tab, adding the three state fallbacks on top of the
-   * base ones.
+   * Header slots of a file tab, adding the three state fallbacks on top of the base ones.
    */
   slots?: FilePreviewFileTabSlots;
   /**
-   * 复制正文内容。取值来自 `source`（`content` 或 `file` 的文本），不传时
-   * 不显示该按钮。
+   * 正文中的链接成功打开后触发，参数为被点击的 URI；失败时不触发。只有
+   * Markdown 正文会触发。
    *
-   * 内容页签的正文由宿主渲染，组件拿不到纯文本，因此这个回调只在文件页签上
-   * 有效；内容页签需要复制时由宿主在 `content` 里自行实现。
-   *
-   * Copies the body content. The value comes from `source` (the text of
-   * `content` or `file`); no such button is rendered when omitted.
-   *
-   * A content tab's body is rendered by the host and the component has no plain
-   * text for it, so this only applies to file tabs. Implement copying inside
-   * `content` when a content tab needs it.
-   */
-  onCopyContent?: (text: string) => void;
-  /**
-   * 请求下载当前文件。不传时不显示下载按钮。
-   * Requests downloading this file. No download button is rendered when
-   * omitted.
-   */
-  onDownload?: () => void;
-  /**
-   * 跳转到内容中出现的资源 URI。
-   * Navigates to a resource URI found in the rendered content.
+   * Called after a link inside the body opens, with the clicked URI; not called on
+   * failure. Only Markdown bodies fire this.
    */
   onOpenUri?: (uri: string) => void;
 }
 
+/** 一个资源的内容层级，使用独立 source 与资源表。 One content level with its own source and resources. */
+export interface FilePreviewLevel {
+  key: string;
+  label: ReactNode;
+  source: FilePreviewSource;
+  resources?: readonly FileViewerResource[];
+  disabled?: boolean;
+  /** 摘要默认只读；只有明确提供此能力时才可编辑。 Summaries are read-only unless explicitly editable. */
+  editing?: FilePreviewEditing;
+}
+
 /**
- * 内容页签，由宿主完全自定义渲染，不经过 FileViewer。
+ * 展示宿主自定义内容的页签，例如看板或图谱。
  *
- * 它同样有内容区标题行（路径面包屑、权限标记、复制路径与标题行插槽），但没有
- * `source`、`resources`、`editing`、预览/源码切换与三类状态兜底——这些都属于
- * 格式渲染的范畴，加载与失败由宿主在 `content` 里自行处理。
+ * 这类页签只有页签行由组件负责，正文整块交给宿主——组件不渲染内容区标题行，
+ * 也不在中间套任何容器。宿主想加工具栏、标题或状态提示，都写在自己的
+ * `content` 里，按需要怎么排就怎么排。
  *
- * A content tab fully rendered by the host, bypassing FileViewer.
+ * A tab with host-provided content, such as a dashboard or graph.
  *
- * It still has the content header row (path breadcrumb, permission tag, copy
- * path and the header slots), but no `source`, `resources`, `editing`, the
- * preview/source switch or state fallbacks — those belong to format rendering,
- * and loading and failure are handled by the host inside `content`.
+ * The component only renders the tab row for these; the whole body belongs to the
+ * host. No content header row is rendered and no wrapper is placed in between, so
+ * a host that wants a toolbar, a title or a status line puts it inside `content`
+ * and lays it out however it needs.
  */
 export interface FilePreviewContentTab extends FilePreviewTabBase {
   /**
@@ -251,128 +284,241 @@ export interface FilePreviewContentTab extends FilePreviewTabBase {
    * Tab kind discriminator, always `content`.
    */
   kind: 'content';
+  /** 编辑文件时隐藏页签。Hide the tab while a file is being edited. */
+  hideWhileEditing?: boolean;
   /**
-   * 页签行显示的内容。内容页签没有 `source.fileName` 可以回落，因此这里是
-   * 必填。
+   * 页签行显示的内容。内容页签没有 `source.fileName` 可以回落，因此这里是必填。
    * What the tab row shows. A content tab has no `source.fileName` to fall back
    * to, so it is required here.
    */
   title: ReactNode;
   /**
-   * 页签正文，由宿主渲染。
-   * The tab body, rendered by the host.
+   * 页签正文，由宿主渲染，铺满页签行以下的整个区域。
+   * The tab body, rendered by the host and filling everything below the tab row.
    */
   content: ReactNode;
 }
 
 /**
- * 编辑能力。不传即为只读。
+ * 目录页签：一个目录的若干级摘要，例如 L0 摘要与 L1 总览。
  *
- * 编辑态、草稿与保存中状态都由组件内部维护，宿主不需要也不应该感知；
- * 宿主只负责两件事：进入编辑前提供内容，以及收到保存请求时落盘。
+ * 它和文件页签的区别在于**正文的层级**：文件页签只有正文；目录页签在标题行
+ * 之下、正文之上还有一层同级视图切换（下划线页签），每一级各自是一份
+ * Markdown。这一层属于目录这种实体，不属于所有文件页签，因此单独开一类，
+ * 而不是给文件页签加一个通用插槽——那样每个文件页签都会多一个它用不到的
+ * 空位。
  *
- * Editing capability. Omit it for a read-only preview.
+ * A tab for a directory's summary levels, for example its L0 abstract and L1
+ * overview.
  *
- * The editing state, the draft and the saving state all live inside the
- * component; the host neither sees nor controls them. The host only provides
- * the content before editing starts and persists it when a save is requested.
+ * It differs from a file tab in the layering of the body: a file tab has a body
+ * and nothing else, while a directory tab has one more level between the header
+ * and the body — an underlined switch between sibling views, each holding its own
+ * Markdown. That level belongs to the directory entity rather than to every file
+ * tab, so it gets its own kind instead of a generic slot on file tabs, which would
+ * leave every file tab with an empty space it never uses.
  */
-export interface FilePreviewEditing {
+export interface FilePreviewDirectoryTab extends FilePreviewTabBase {
   /**
-   * 用户点击编辑时调用，返回进入编辑所需的完整内容。
-   *
-   * 不传时组件直接用页签里已有的内容进入编辑：`content` 直接使用，
-   * `file` 读取其文本，`url` 因无法在浏览器端直接读取而视为不可编辑。
-   *
-   * 传入后组件改用返回值，适用于预览内容被截断、需要另行拉取全文的场景；
-   * 返回 `undefined` 表示放弃本次编辑，组件保持预览态。
-   *
-   * Invoked when the user starts editing, returning the full content to edit.
-   *
-   * When omitted the component edits what the tab already holds: `content`
-   * is used as is, `file` is read as text, and `url` counts as not editable
-   * because the browser cannot read it directly.
-   *
-   * When provided the return value wins, which suits truncated previews that
-   * need the full text fetched elsewhere. Returning `undefined` abandons the
-   * edit and the component stays in the preview state.
+   * 页签类型标记，固定为 `directory`。
+   * Tab kind discriminator, always `directory`.
    */
-  onRequestEdit?: (
-    source: FilePreviewSource,
-  ) => Promise<string | undefined> | string | undefined;
+  kind: 'directory';
+  /** Commands for the current summary level; content tabs do not have actions. */
+  actions?: FilePreviewActionSource;
   /**
-   * 保存草稿时调用。抛错或 reject 时组件展示失败提示并保留草稿。
-   * Invoked when the draft is saved. A thrown error or rejection keeps the
-   * draft and shows a failure message.
+   * 摘要是否还在读取。与文件页签同义：为真时正文区显示加载态，外壳照常。
+   * Whether the summary is still being read. Same as a file tab: the body shows
+   * the loading state while the shell stays put.
    */
-  onSave: (value: string) => Promise<void> | void;
+  loading?: boolean;
   /**
-   * 退出编辑且草稿被丢弃时调用，参数是丢弃的草稿内容。
-   *
-   * 用户点取消、切换到其他页签、关闭预览都会触发。草稿只在组件内部维护，
-   * 宿主通过这里才能拿到未保存的内容，用于提示或记录。
-   *
-   * 保存成功不属于取消，不会触发该回调。
-   *
-   * Invoked when editing ends and the draft is discarded; the argument is the
-   * discarded draft.
-   *
-   * Triggered by the cancel control, by switching to another tab and by
-   * closing the preview. The draft lives inside the component, so this is the
-   * only way the host can see unsaved content, for a warning or a log entry.
-   *
-   * A successful save is not a cancellation and does not trigger it.
+   * 可切换的摘要层级，至少一级。每级用 `source` 交给组件按格式渲染，与文件
+   * 页签的正文同一条渲染路径。
+   * The summary levels to switch between, at least one. Each level's `source` goes
+   * through the same rendering path as a file tab's body.
    */
-  onCancel?: (value: string) => void;
+  levels: readonly [FilePreviewDirectoryLevel, ...FilePreviewDirectoryLevel[]];
+  /**
+   * 受控的当前层级 key。传入时由宿主决定层级，组件只上报切换意图。
+   * The controlled active level key. When given, the host owns the level and the
+   * component only reports switch intent.
+   */
+  activeLevelKey?: string;
+  /**
+   * 非受控时的初始层级 key，省略时选中第一级。
+   * Initial level key when uncontrolled; the first level is selected when omitted.
+   */
+  defaultLevelKey?: string;
+  /** 目录摘要的伴随图片资源。 Companion images shared by directory summary levels. */
+  resources?: readonly FileViewerResource[];
+  /** 宿主解析当前摘要的 Markdown 图片。 Host resolution of Markdown images in the active summary. */
+  resolveImage?: FilePreviewFileTab['resolveImage'];
+  /**
+   * 当前层级变化后触发，参数为新的层级 key。
+   * Called after the active level changes, with the new level key.
+   */
+  onActiveLevelChange?: (key: string) => void;
+  /**
+   * 目录操作的执行能力，例如打开祖先目录或摘要中的资源链接。
+   * 省略对应方法时该操作不可用。
+   * Directory operation capabilities, such as opening an ancestor or a resource
+   * link in a summary. Omitting a method makes its operation unavailable.
+   */
+  operations?: FilePreviewOperations;
+  /**
+   * 目录页签的插槽。标题行动作与状态兜底与文件页签一致。
+   * Slots of a directory tab. Header actions and state fallbacks match a file tab.
+   */
+  slots?: FilePreviewFileTabSlots;
 }
 
 /**
- * 内容区标题行的插槽，所有页签共用。
+ * 目录的一级摘要。One summary level of a directory.
+ */
+export interface FilePreviewDirectoryLevel {
+  /** Overrides the empty body label for this directory level. */
+  emptyLabel?: string;
+  /**
+   * 层级唯一标识，用于切换与受控状态。
+   * Unique level key, used for switching and controlled state.
+   */
+  key: string;
+  /**
+   * 页签行显示的名称，例如「L0 摘要」。
+   * What the level switch shows, for example "L0 Summary".
+   */
+  label: ReactNode;
+  /**
+   * 该级的正文来源，与文件页签的 `source` 同形，交给组件按格式渲染。
+   * The body source of this level, the same shape as a file tab's `source`, handed
+   * to the component for format rendering.
+   */
+  source: FilePreviewSource;
+  /** 该级独立的伴随资源。 Companion resources specific to this level. */
+  resources?: readonly FileViewerResource[];
+}
+
+/**
+ * 文件操作的执行能力。方法返回的 Promise 完成后才触发对应的成功通知。
+ * File operation capabilities. The matching success notification fires only
+ * after the returned promise resolves.
+ */
+export interface FilePreviewOperations {
+  /**
+   * 打开给定的祖先 URI，参数可能指向任意一级目录，不限于当前文件的直接父级。
+   * Opens the given ancestor URI. The argument may point at any level, not only
+   * the immediate parent of the current file.
+   */
+  openParent?: (uri: string) => Promise<void>;
+  /**
+   * 打开 Markdown 链接，参数为原始目标，完成后返回；地址解析由宿主负责。
+   * 文件页签传入后由宿主接管所有链接，包括外链，组件阻止默认跳转。
+   * 目录摘要只将 Viking URI 和相对资源链接交给宿主；HTTP(S)、mailto、tel 和
+   * // 外链保留浏览器原生行为。指向带显式 id 的 HTML 标题的同文档锚点在目录预览内定位，
+   * 无需此回调；普通 Markdown 标题不会自动生成 ID。
+   *
+   * 目前只有 Markdown 正文会触发：其它格式的渲染器不提供链接点击回调。
+   *
+   * Opens a Markdown link and resolves on completion. The host receives and resolves
+   * the original target. In file tabs, supplying it takes over all links, including
+   * external links, and prevents default navigation. Directory summaries only pass
+   * Viking URIs and relative resource links to the host; HTTP(S), mailto, tel and //
+   * external links retain native behavior. Same-document anchors targeting HTML
+   * headings with explicit IDs scroll within the directory preview without this callback; plain
+   * Markdown headings do not generate IDs.
+   *
+   * Only Markdown bodies fire this today: the other renderers expose no link-click
+   * callback.
+   */
+  openUri?: (uri: string) => Promise<void>;
+}
+
+/**
+ * 交给宿主的动作上下文：组件持有的视图与编辑状态，以及改变它们的方法。
  *
- * 注意这里与 FileViewer 自带的 `FileViewerSlots` 不是同一组：那一组是
- * `confirm` / `downloadFallback` / `error` / `loading` 的状态覆盖，由本组件
- * 内部转接。
+ * 默认工具栏与宿主自定义的 `slots.actions` 共用此上下文。
  *
- * Slots of the content header row, shared by every tab.
+ * The action context handed to the host: the view and editing state the component
+ * owns, plus the methods that change it.
  *
- * These are not the same as FileViewer's own `FileViewerSlots`, which covers the
- * `confirm`, `downloadFallback`, `error` and `loading` states and is forwarded
- * internally by this component.
+ * The default toolbar and host overrides in `slots.actions` share this context.
+ */
+export interface FilePreviewActions {
+  /** Active source/path for host commands; changing levels updates these values. */
+  source?: FilePreviewSource;
+  path?: string;
+  /** Key of the active preview level, when the tab has levels. */
+  levelKey?: string;
+  /** 当前视图模式。The current view mode. */
+  viewMode: FilePreviewViewMode;
+  /** 切换到指定视图模式。Switches to the given view mode. */
+  setViewMode: (mode: FilePreviewViewMode) => void;
+  /**
+   * 该页签的格式是否同时支持预览与源码。为 `false` 时不该渲染切换控件。
+   * Whether the format supports both preview and source. Do not render a switch
+   * when it is `false`.
+   */
+  canSwitchView: boolean;
+  /** 是否处于编辑态。Whether the tab is being edited. */
+  editing: boolean;
+  /** 当前编辑草稿，可为空字符串；未进入编辑态时省略。The current draft, which may be empty; omitted outside editing. */
+  draft?: string;
+  /** 是否有保存或读取在进行中。Whether a save or load is in flight. */
+  busy: boolean;
+  /** 该页签是否可编辑，即可提供 `editing`。Whether the tab is editable. */
+  canEdit: boolean;
+  /** 进入编辑态。Enters editing. */
+  startEditing: () => void;
+  /** 保存草稿，成功返回 `true`。Saves the draft, resolving to `true` on success. */
+  saveEditing: () => Promise<boolean>;
+  /** 放弃草稿并退出编辑态。Discards the draft and leaves editing. */
+  cancelEditing: () => void;
+  /** 该页签是否有可复制的路径。Whether the tab has a copyable path. */
+  canCopyPath: boolean;
+  /** 复制路径，成功返回 `true`。Copies the path, resolving to `true` on success. */
+  copyPath: () => Promise<boolean>;
+}
+
+/**
+ * 文件页签内容区标题行的插槽。内容页签不消费这些——它整块正文由宿主渲染，
+ * 没有组件提供的标题行可言。
+ *
+ * Slots of a file tab's content header. Content tabs do not use them: their whole
+ * body is the host's, so there is no component-provided header to fill.
  */
 export interface FilePreviewHeaderSlots {
+  /** Replaces the menu for collapsed URI ancestors with the host's design-system menu. */
+  hiddenPathMenu?: ComponentType<FilePreviewBreadcrumbMenuProps>;
+  /** Delays the path reveal while the host is still resolving adjacent controls. */
+  breadcrumbPending?: boolean;
+  /** 替换默认工具栏。Replaces the default toolbar; use null to hide it. */
+  actions?: ReactNode | ((actions: FilePreviewActions) => ReactNode);
+  /** 追加到默认工具栏的宿主操作。Host actions appended to the default toolbar. */
+  extraActions?: ReactNode;
   /**
-   * 标题行右侧的额外动作，例如权限设置或删除。
-   *
-   * 复制与下载不从这里放——它们由 `onCopyContent`、`onCopyPath` 与
-   * `onDownload` 控制内置按钮，避免同一入口出现两个按钮。
-   *
-   * Extra actions on the right of the header, for example permissions or
-   * delete.
-   *
-   * Copy and download do not belong here — the built-in buttons are driven by
-   * `onCopyContent`, `onCopyPath` and `onDownload`, so the same entry never
-   * shows twice.
-   */
-  actions?: ReactNode;
-  /**
-   * 标题旁的额外内容。宿主想放在文件名之后的任何东西都可以从这里注入，
-   * 例如权限标记、状态徽标或版本号；不需要时不传。
-   * Extra content next to the title. Anything the host wants after the file
-   * name can go here, for example a permission tag, a status badge or a
-   * version label; omit it when not needed.
+   * 标题旁的额外内容，例如权限标记、状态徽标或版本号；不需要时不传。
+   * Extra content next to the title, for example a permission tag, a status badge
+   * or a version label; omit it when not needed.
    */
   titleExtra?: ReactNode;
+  /**
+   * 正文下方的补充信息，例如字符数、更新时间或保留策略控件。渲染在正文与
+   * 滚动容器之外，不随正文滚动。
+   * Supplementary information under the body, for example a character count, an
+   * update time or retention controls. Rendered outside the scrolling body.
+   */
+  footer?: ReactNode;
 }
 
 /**
- * 文件页签的标题行插槽。在公共插槽之上增加三类状态兜底，因为只有文件页签
- * 经 FileViewer 渲染，才存在加载、失败与格式不支持这三种状态。
- *
- * Header slots of a file tab. Adds the three state fallbacks on top of the
- * shared ones, because only a file tab renders through FileViewer and therefore
- * has loading, failure and unsupported states.
+ * 文件页签的标题行插槽，以及加载、失败或格式不支持时的替代内容。
+ * Header slots of a file tab and replacement content for loading, failure or
+ * unsupported formats.
  */
 export interface FilePreviewFileTabSlots extends FilePreviewHeaderSlots {
+  /** Replaces the body of an empty file or directory level. */
+  emptyFallback?: ReactNode;
   /**
    * 内容读取中的兜底内容。不传时使用内置加载态。
    * Fallback while the content is being read. A built-in loading state is used
@@ -380,200 +526,141 @@ export interface FilePreviewFileTabSlots extends FilePreviewHeaderSlots {
    */
   loadingFallback?: ReactNode;
   /**
-   * 读取失败时的兜底内容。不传时使用内置错误态与重试入口。
-   * Fallback when reading failed. A built-in error state with a retry entry is
-   * used when omitted.
+   * 替换读取失败或当前正文的渲染错误；渲染错误时优先于组件级配置。
+   * Replaces read failures or body-rendering errors; overrides the component
+   * slot for rendering errors.
+   * 渲染函数接收当前正文的重试方法：读取失败时重试读取，渲染异常时重试渲染。
+   * Render functions receive the current body's retry action: retry loading
+   * after a read failure, or retry rendering after a rendering failure.
    */
-  errorFallback?: ReactNode;
+  errorFallback?: ErrorFallback;
   /**
-   * 格式不支持时的兜底内容。不传时使用内置提示。
-   * Fallback when the format cannot be previewed. A built-in message is used
-   * when omitted.
+   * 格式不支持时的兜底内容。格式是否可预览由底座判定，因此这个节点会交给
+   * 底座，而不是在组件这边提前判断。传了就由它接管整个不支持态（含底座原本
+   * 会给出的下载入口）；有来源时不传则保留底座默认下载兜底。
+   *
+   * Fallback when the format cannot be previewed. Whether a format can be
+   * previewed is the base component's call, so this node is handed to it rather
+   * than decided here. Supplying it takes over the whole unsupported state,
+   * including the download entry the base would otherwise offer; omit it for the
+   * base download fallback when a source is available.
    */
   unsupportedFallback?: ReactNode;
+  /**
+   * 大文件确认态的替代内容。需要拿到确认与取消回调，因此是组件而不是节点。
+   * 不传时使用内置确认态与底座文案。
+   * Replacement for the large-file confirmation state. It receives the confirm
+   * and cancel callbacks, so it is a component rather than a node. A built-in
+   * state with base copy is used when omitted.
+   */
+  confirmFallback?: ComponentType<ConfirmSlotProps>;
+  /**
+   * 无法内联预览时的替代内容，通常包含下载入口。需要拿到下载与重试回调，
+   * 因此是组件而不是节点。不传时使用内置提示与底座文案。
+   * Replacement for the state where inline preview is impossible, usually with a
+   * download entry. It receives the download and retry callbacks, so it is a
+   * component rather than a node. A built-in message with base copy is used when
+   * omitted.
+   */
+  downloadFallback?: ComponentType<DownloadSlotProps>;
 }
 
 /**
- * 可替换文案，组件内置英文默认值。
- * Replaceable copy; the component ships English defaults.
+ * 可替换文案，组件内置中英文文案。
+ * Replaceable copy with built-in Chinese and English defaults.
  */
-export interface FilePreviewLabels {
-  /**
-   * 复制内容按钮的文案。
-   * Label of the copy-content button.
-   */
-  copyContent?: string;
-  /**
-   * 复制内容成功后的提示。
-   * Message shown after the content was copied.
-   */
-  copyContentSuccess?: string;
-  /**
-   * 没有内容可复制时的提示。
-   * Message shown when there is no content to copy.
-   */
-  copyContentEmpty?: string;
-  /**
-   * 复制路径按钮的文案。
-   * Label of the copy-path button.
-   */
-  copyPath?: string;
-  /**
-   * 复制路径成功后的提示。
-   * Message shown after the path was copied.
-   */
-  copyPathSuccess?: string;
-  /**
-   * 打开上级目录的按钮文案。
-   * Label of the control that opens the parent directory.
-   */
-  openParent?: string;
-  /**
-   * 进入编辑状态的按钮文案。
-   * Label of the control that enters editing.
-   */
-  edit?: string;
-  /**
-   * 保存按钮文案。
-   * Save button label.
-   */
-  save?: string;
-  /**
-   * 取消编辑的按钮文案。
-   * Label of the control that leaves editing.
-   */
-  cancel?: string;
-  /**
-   * 预览视图的文案。
-   * Label of the preview view.
-   */
-  preview?: string;
-  /**
-   * 源码视图的文案。
-   * Label of the source view.
-   */
-  source?: string;
-  /**
-   * 重试按钮文案。
-   * Retry button label.
-   */
-  retry?: string;
-  /**
-   * 读取失败时的提示。
-   * Message shown when reading failed.
-   */
-  loadFailed?: string;
-  /**
-   * 保存失败时的提示。
-   * Message shown when saving failed.
-   */
-  saveFailed?: string;
-  /**
-   * 无法预览该格式时的提示。
-   * Message shown when the format cannot be previewed.
-   */
-  unsupported?: string;
-  /**
-   * 取回正文时的加载提示。
-   * Message shown while the text is being fetched.
-   */
-  loading?: string;
-  /**
-   * 下载按钮文案。
-   * Label of the download button.
-   */
-  download?: string;
-  /**
-   * 二进制文件尚未接入渲染器时的提示。
-   * Message shown while binary rendering is not wired up yet.
-   */
-  binaryUnsupported?: string;
-}
-
 /**
- * 组件通过 ref 暴露的命令式能力，用于从外部切换页签。
- *
- * 页签的激活项由组件内部维护，因此外部要跳到某个页签时通过这里触发，而不是
- * 受控 props。典型场景是点击文件树里的看板指示器后切到对应的看板页签。
- *
- * Imperative capabilities exposed through the ref, used to switch tabs from
- * outside.
- *
- * The active tab lives inside the component, so switching to a tab from outside
- * goes through here rather than a controlled prop. A typical case is clicking a
- * dashboard indicator in the file tree and landing on that dashboard tab.
+ * 通过组件 ref 切换或查询当前页签，并透传底座的命令式能力。
+ * Switches or queries the active tab through the component ref, and exposes the
+ * base component's imperative capabilities.
  */
 export interface FilePreviewHandle {
   /**
-   * 切到指定 key 的页签。该页签不存在或被禁用时返回 `false`。
-   * Switches to the tab with the given key. Returns `false` when the tab does
-   * not exist or is disabled.
+   * 切到指定 key 的页签。等待放弃草稿确认时返回 `false`，确认后继续切换。
+   * Switches to the tab with the given key. Returns `false` when the tab does not
+   * exist, is disabled, or awaits discard confirmation. A confirmed discard resumes the switch.
    */
   setActiveTab: (key: string) => boolean;
-  /**
-   * 取当前激活页签的 key。
-   * Returns the key of the active tab.
-   */
+  /** 取当前激活页签的 key。Returns the key of the active tab. */
   getActiveTab: () => string;
+  /** Ask before leaving a dirty draft. Returns false while a save is pending. */
+  confirmLeave: () => boolean | Promise<boolean>;
+  /**
+   * 取当前文件页签的底座句柄，用于翻页、搜索、缩放等命令式操作。
+   * 当前页签不是文件页签、或底座尚未就绪时返回 `null`。
+   * Returns the base handle of the active file tab for page, search and zoom
+   * commands. Returns `null` when the active tab is a content tab or the base is
+   * not ready yet.
+   */
+  getViewerHandle: () => ViewerHandle | null;
 }
 
 /**
- * 文件预览的公开接口。
- * Public interface of the file viewer.
- *
- * 内容由页签驱动：每个页签用 `source` 交给组件按格式渲染，或用 `content`
- * 完全自定义渲染。当前激活哪个页签由组件内部维护，宿主不感知。
- *
- * 页签行与内容区标题行都由组件内置：页签行显示标题与图标；标题行显示路径
- * 面包屑、权限标记、复制与下载按钮，以及文件页签的预览/源码切换与编辑入口。
- * 除页签列表本身与默认文案外，其余能力都挂在页签上。
- *
- * 格式识别、渲染器按需加载、加载与失败的分支、文件页签的视图切换与编辑态都在
- * 内部处理，以 FileViewer 作为渲染底座，内置支持的格式集合固定，不对外开放。
- *
- * Content is driven by tabs: each tab either hands `source` to the component
- * for format rendering or renders fully custom `content`. Which tab is active
- * is handled inside the component.
- *
- * The tab row and the content header row are both built in: the tab row shows
- * a title and an icon, while the header row shows the path breadcrumb,
- * permission tag, copy and download buttons, plus the preview/source switch and
- * the edit entry for file tabs. Apart from the tab list and the default copy,
- * everything hangs off a tab.
- *
- * Format detection, lazy renderer loading, the loading and failure branches,
- * file-tab view switching and the editing state are all handled inside, with
- * FileViewer as the rendering base. The supported format set is built in and
- * not exposed for override.
+ * 文件预览配置，支持文件页签与自定义内容页签。
+ * 通过页签配置内容与操作，文件页签可提供编辑能力与状态提示。
+ * File-preview options supporting file tabs and custom-content tabs. Configure
+ * content and actions per tab; file tabs also support editing options and status
+ * content.
  */
 export interface FilePreviewProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   'children'
 > {
   /**
-   * 页签列表，至少一个。每个页签用 `source` 交给组件按格式渲染，或用
-   * `content` 完全自定义渲染。
+   * 页签列表，至少一个。每个页签用 `source` 交给组件按格式渲染，或用 `content`
+   * 完全自定义渲染。
    * The tab list, at least one entry. Each tab either hands `source` to the
    * component for format rendering or renders fully custom `content`.
    */
   tabs: readonly [FilePreviewTab, ...FilePreviewTab[]];
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
+  locale?: Locale;
   /**
-   * 所有页签的默认文案，缺省为英文。页签可以逐项覆盖。
-   * Default copy for every tab, English by default. A tab can override it field
+   * 受控的当前页签 key。传入时由宿主决定当前页签，组件只上报切换意图。
+   * The controlled active tab key. When given, the host owns the active tab and
+   * the component only reports switch intent.
+   */
+  activeKey?: string;
+  /**
+   * 非受控时的初始页签 key，省略时选中第一个。
+   * Initial tab key when uncontrolled; the first tab is selected when omitted.
+   */
+  defaultActiveKey?: string;
+  /** Host visibility switches, true by default when supported. False hides the
+   * control for every tab, even when that tab enables it. */
+  toolbar?: FilePreviewToolbarOptions;
+  /**
+   * 当前页签变化后触发，参数为新的页签 key。
+   * Called after the active tab changes, with the new tab key.
+   */
+  onActiveKeyChange?: (key: string) => void;
+  /** Reports editing state to hosts that guard navigation outside this component. */
+  onEditingStateChange?: (editing: boolean, dirty: boolean) => void;
+  /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
+  slots?: { errorFallback?: ErrorFallback };
+  /**
+   * 所有页签的默认文案，跟随 locale。页签可以逐项覆盖。
+   * Default copy for every tab, following locale. A tab can override it field
    * by field.
    */
   labels?: FilePreviewLabels;
 }
 
 /**
- * 文件预览组件类型。组件以 `forwardRef` 实现，`ref` 通过第二个参数接收，
- * 因此 React 18 与 19 都能拿到 `FilePreviewHandle`；React 19 里写成普通
- * `ref` prop 也照常工作。
- *
- * Component type. The implementation uses `forwardRef`, so the ref arrives as
- * the second parameter and yields a `FilePreviewHandle` on both React 18 and
- * 19; on React 19 passing it as a plain `ref` prop works as well.
+ * 文件预览组件，可通过 ref 切换或查询当前页签。
+ * A file-preview component whose ref supports switching and querying tabs.
  */
 export type FilePreviewComponent = ForwardRefExoticComponent<
   PropsWithoutRef<FilePreviewProps> & RefAttributes<FilePreviewHandle>
 >;
+
+/**
+ * 文件页签的视图模式。底座的 `ViewerViewMode` 是不透明的字符串，这里只收
+ * 组件自己会切换的两种；其它格式的私有模式（Word 版式/阅读、CAD 2D/3D）
+ * 由底座与 Adapter 自行管理，不经过组件。
+ *
+ * View modes of a file tab. The base `ViewerViewMode` is an opaque string; only
+ * the two the component switches between are listed here. Format-private modes
+ * (Word layout/reading, CAD 2D/3D) are managed by the base and its adapters.
+ */
+export type FilePreviewViewMode = 'preview' | 'source';

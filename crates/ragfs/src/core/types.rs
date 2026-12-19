@@ -35,16 +35,21 @@ pub struct GrepOptions<'a> {
     pub recursive: bool,
     /// Whether matching is case-insensitive.
     pub case_insensitive: bool,
-    /// Maximum number of matches to return.
-    pub node_limit: Option<usize>,
     /// Optional path prefix to exclude.
     pub exclude_path: Option<&'a str>,
-    /// Optional maximum depth relative to the query root.
-    pub level_limit: Option<usize>,
+    /// Return at most one match per file; context lines are omitted.
+    pub files_with_matches: bool,
     /// Number of lines to include before each match.
     pub before_context: usize,
     /// Number of lines to include after each match.
     pub after_context: usize,
+    /// Maximum number of matches to return.
+    pub node_limit: Option<usize>,
+    /// Optional maximum depth relative to the query root.
+    pub level_limit: Option<usize>,
+    /// Optional upper bound on parallel directory walk threads, estimated by
+    /// the caller from the amount of work under the query root.
+    pub max_threads: Option<usize>,
 }
 
 impl Default for GrepOptions<'_> {
@@ -52,11 +57,13 @@ impl Default for GrepOptions<'_> {
         Self {
             recursive: false,
             case_insensitive: false,
-            node_limit: None,
             exclude_path: None,
-            level_limit: None,
+            files_with_matches: false,
             before_context: 0,
             after_context: 0,
+            node_limit: None,
+            level_limit: None,
+            max_threads: None,
         }
     }
 }
@@ -68,6 +75,9 @@ impl Default for GrepOptions<'_> {
 pub struct GrepMatch {
     /// File path where the match was found
     pub file: String,
+
+    /// Complete file content size in bytes (after decryption).
+    pub size: u64,
 
     /// Line number (1-based)
     pub line: u64,
@@ -98,6 +108,7 @@ impl GrepMatch {
     /// Build a grep match and slice optional context from already-read lines.
     pub fn from_lines(
         file: String,
+        size: u64,
         lines: &[&str],
         line_index: usize,
         before_context: usize,
@@ -124,6 +135,7 @@ impl GrepMatch {
 
         Self {
             file,
+            size,
             line: (line_index + 1) as u64,
             content: lines[line_index].to_string(),
             before_context: before,
@@ -214,9 +226,10 @@ impl GrepResult {
     }
 
     /// Add a match to the result
-    pub fn add_match(&mut self, file: String, line: u64, content: String) {
+    pub fn add_match(&mut self, file: String, size: u64, line: u64, content: String) {
         self.matches.push(GrepMatch {
             file,
+            size,
             line,
             content,
             before_context: None,
@@ -562,6 +575,9 @@ impl ConfigValue {
 pub struct BackendsConfig {
     /// OpenViking instance name used by cache-backed metadata.
     pub service_name: String,
+    /// Named Runtime selected when the metadata provider is cache.
+    #[serde(default = "default_cache_instance")]
+    pub instance: String,
     /// Initial number of metadata partitions.
     #[serde(default = "default_initial_partitions")]
     pub initial_partitions: u32,
@@ -594,6 +610,11 @@ fn default_backups_provider() -> String {
     "filesystem".to_string()
 }
 
+/// Return the default named cache Runtime instance.
+fn default_cache_instance() -> String {
+    "default".to_string()
+}
+
 /// Single backup backend item configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackendItemConfig {
@@ -624,7 +645,7 @@ pub enum BackendRole {
     Backup,
 }
 
-/// Custom serde module for SystemTime
+/// Serialize file modification times as Unix milliseconds.
 mod systemtime_serde {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -636,15 +657,16 @@ mod systemtime_serde {
         let duration = time
             .duration_since(UNIX_EPOCH)
             .map_err(serde::ser::Error::custom)?;
-        duration.as_secs().serialize(serializer)
+        let millis = u64::try_from(duration.as_millis()).map_err(serde::ser::Error::custom)?;
+        millis.serialize(serializer)
     }
 
     pub fn deserialize<'de, D>(deserializer: D) -> Result<SystemTime, D::Error>
     where
         D: Deserializer<'de>,
     {
-        let secs = u64::deserialize(deserializer)?;
-        Ok(UNIX_EPOCH + std::time::Duration::from_secs(secs))
+        let millis = u64::deserialize(deserializer)?;
+        Ok(UNIX_EPOCH + std::time::Duration::from_millis(millis))
     }
 }
 
@@ -673,14 +695,6 @@ mod tests {
         let val = ConfigValue::Int(42);
         assert_eq!(val.as_int(), Some(42));
         assert_eq!(val.as_string(), None);
-    }
-
-    #[test]
-    fn test_config_parameter() {
-        let param = ConfigParameter::required_string("host", "Database host");
-        assert_eq!(param.name, "host");
-        assert!(param.required);
-        assert_eq!(param.param_type, "string");
     }
 
     #[test]

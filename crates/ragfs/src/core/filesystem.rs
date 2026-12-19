@@ -174,9 +174,8 @@ pub(crate) fn relative_depth(rel: &str) -> usize {
 
 /// Compile a grep pattern into a `Regex`, applying the case-insensitive `(?i)` prefix.
 ///
-/// Shared by the trait's default `grep` and by `EncryptionWrappedFS::grep`, so the regex setup
-/// lives in exactly one place (no copy-paste drift between the two call sites).
-pub(crate) fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Result<Regex> {
+/// Shared by filesystem grep and the matcher for already-read text.
+pub fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Result<Regex> {
     let regex_pattern = if case_insensitive {
         format!("(?i){}", pattern)
     } else {
@@ -570,12 +569,24 @@ pub trait FileSystem: Send + Sync + Any {
             if re.is_match(line) {
                 result.matches.push(GrepMatch::from_lines(
                     rel_file.clone(),
+                    content.len() as u64,
                     &lines,
                     line_index,
-                    options.before_context,
-                    options.after_context,
+                    if options.files_with_matches {
+                        0
+                    } else {
+                        options.before_context
+                    },
+                    if options.files_with_matches {
+                        0
+                    } else {
+                        options.after_context
+                    },
                 ));
                 result.count += 1;
+                if options.files_with_matches {
+                    break;
+                }
             }
         }
 
@@ -832,71 +843,6 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    // Mock filesystem for testing
-    struct MockFS;
-
-    #[async_trait]
-    impl FileSystem for MockFS {
-        async fn create(&self, _path: &str) -> Result<()> {
-            Ok(())
-        }
-
-        async fn mkdir(&self, _path: &str, _mode: u32) -> Result<()> {
-            Ok(())
-        }
-
-        async fn remove(&self, _path: &str) -> Result<()> {
-            Ok(())
-        }
-
-        async fn remove_all(&self, _path: &str) -> Result<()> {
-            Ok(())
-        }
-
-        async fn read(&self, _path: &str, _offset: u64, _size: u64) -> Result<Vec<u8>> {
-            Ok(vec![])
-        }
-
-        async fn write(
-            &self,
-            _path: &str,
-            _data: &[u8],
-            _offset: u64,
-            _flags: WriteFlag,
-        ) -> Result<u64> {
-            Ok(_data.len() as u64)
-        }
-
-        async fn read_dir(
-            &self,
-            _path: &str,
-            _offset: Option<usize>,
-            _limit: Option<usize>,
-            _sort_by: Option<ListSortBy>,
-            _sort_order: Option<SortOrder>,
-        ) -> Result<Vec<FileInfo>> {
-            Ok(vec![])
-        }
-
-        async fn stat(&self, _path: &str) -> Result<FileInfo> {
-            Ok(FileInfo::new_file("test".to_string(), 0, 0o644))
-        }
-
-        async fn rename(&self, _old_path: &str, _new_path: &str) -> Result<()> {
-            Ok(())
-        }
-
-        async fn chmod(&self, _path: &str, _mode: u32) -> Result<()> {
-            Ok(())
-        }
-    }
-
-    #[tokio::test]
-    async fn test_filesystem_trait() {
-        let fs = MockFS;
-        assert!(fs.exists("/test").await);
-    }
-
     #[derive(Default)]
     struct TreeFS {
         /// Map: directory path -> entries (name, is_dir)
@@ -1045,6 +991,7 @@ mod tests {
 
         assert_eq!(out.count, 1);
         let matched = &out.matches[0];
+        assert_eq!(matched.size, b"first\nbefore\nhit\nafter\n".len() as u64);
         assert_eq!(matched.line, 3);
         let before = matched.before_context.as_ref().unwrap();
         assert_eq!(before.len(), 2);

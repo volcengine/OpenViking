@@ -33,6 +33,25 @@ Go SDK 发送的身份请求头与 Python HTTP client 一致：
 
 Go SDK 不保留旧 `agent_id` 兼容路径。
 
+## 请求级配置
+
+复用基础 client，并为每个业务请求派生轻量视图，用于日志串联或在 `trusted` / 网关透传场景下按请求切换 `User` 和 `ActorPeerID`：
+
+```go
+requestClient := client.WithOptions(openviking.ClientOptions{
+    RequestID:   businessRequestID,
+    User:        agentUserID,
+    ActorPeerID: actorPeerID,
+})
+
+results, err := requestClient.Find(ctx, "部署文档", nil)
+```
+
+该视图会在所有 OpenViking 调用中按需覆盖 `X-Request-ID`、`X-OpenViking-User` 和
+`X-OpenViking-Actor-Peer`。它与基础 client 共享 `http.Client` 和连接池，不修改基础
+client。只需在基础 client 上调用 `CloseIdleConnections`。
+字段为空串或纯空白时，不设置请求级覆盖，保留基础 client 原有配置（包括 `ExtraHeaders`）。
+
 ## 图片检索示例
 
 `FindOptions.Image` 和 `SearchOptions.Image` 支持本地路径、`viking://`、`http(s)://` 或 `data:image` URI；本地图片会在 SDK 内转成 base64 data URI，HTTP 请求体仍发送服务端字段 `image_url`。
@@ -76,6 +95,8 @@ _, _, _ = imageResults, storedImageResults, similarPosters
 | 系统和 observer | `Health`, `CheckConsistency`, `GetStatus`, `IsHealthy`, `QueueStatus`, `VikingDBStatus`, `ModelsStatus` |
 | 管理接口 | `AdminCreateAccount`, `AdminCreateAccountWithOptions`, `AdminListAccounts`, `AdminGetAccount`, `AdminDeleteAccount`, `AdminRegisterUser`, `AdminRegisterUserWithOptions`, `AdminListUsers`, `AdminGetUser`, `AdminRemoveUser`, `AdminSetRole`, `AdminRegenerateKey`, `AdminRegenerateKeyWithOptions` |
 
+`Grep` 和 `GrepMulti` 保留每条命中的 `size`，表示解密后完整文件的字节数。返回 map 中的 JSON 数字解码为 `float64`；大小未知时为 `nil`，旧版服务可能省略字段。
+
 ## 暂未实现接口
 
 Go SDK v1 的边界是对齐当前 Python HTTP client，不覆盖所有 server 路由。
@@ -115,6 +136,7 @@ _, err = client.AdminRegenerateKeyWithOptions(ctx, "acme", "alice", &openviking.
 ## 技能和 Watch 示例
 
 导入默认返回 `task_id`。通过 `client.GetTask(ctx, taskID)` 查询状态。
+`AddSkill` 和 `UpdateSkill` 也接受内联 Markdown 字符串，内容可以超过本地文件名长度限制。
 
 ```go
 skill, err := client.AddSkill(ctx, "./skills/search-web", nil)

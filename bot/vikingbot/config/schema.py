@@ -434,17 +434,31 @@ class ChannelsConfig(BaseModel):
 
 
 class CompileConfig(BaseModel):
-    """Per-task Compile batching and worker limits; unset concurrency inherits vlm.max_concurrent.
+    """Compile executor selection and complex-mode worker limits.
 
-    Limits apply to direct model jobs and agent jobs. Model calls across Compile
-    tasks also share the service-wide capacity from vlm.max_concurrent.
+    Map, Shuffle and Reduce have per-task concurrency limits. Model requests in
+    both modes share the service-wide capacity from vlm.max_concurrent.
     """
 
+    mode: Literal["simple", "complex"] = Field(
+        default="simple",
+        description="Simple runs one AgentLoop per task. Complex runs one per pipeline assignment.",
+    )
+    worker_concurrency: int = Field(
+        default=3,
+        ge=1,
+        strict=True,
+        description=(
+            "Maximum concurrent assignments per compile task. Map, Shuffle and Reduce "
+            "inherit it unless they set their own; vlm.max_concurrent still bounds the "
+            "requests of all tasks together."
+        ),
+    )
     map_concurrency: int | None = Field(
         default=None,
         ge=1,
         strict=True,
-        description="Maximum concurrent Map jobs per task; None inherits vlm.max_concurrent.",
+        description="Maximum concurrent Map jobs per task; None inherits worker_concurrency.",
     )
     shuffle_batch_size: int = Field(
         default=4,
@@ -458,7 +472,7 @@ class CompileConfig(BaseModel):
         strict=True,
         description=(
             "Maximum concurrent Shuffle routing jobs and embedding batches per task; "
-            "None inherits vlm.max_concurrent."
+            "None inherits worker_concurrency."
         ),
     )
     reduce_concurrency: int | None = Field(
@@ -467,7 +481,7 @@ class CompileConfig(BaseModel):
         strict=True,
         description=(
             "Maximum concurrent Reduce jobs per task, also used for same-path merges; "
-            "None inherits vlm.max_concurrent."
+            "None inherits worker_concurrency."
         ),
     )
 

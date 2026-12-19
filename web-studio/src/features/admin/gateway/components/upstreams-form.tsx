@@ -25,12 +25,14 @@ import {
 import { KeyValueEditor } from '#/features/admin/gateway/components/key-value-editor'
 import { Notice } from '#/features/admin/gateway/components/notice'
 import { NumberInput } from '#/features/admin/gateway/components/number-input'
+import { PriceEditor } from '#/features/admin/gateway/components/price-editor'
 import { useReadOnly } from '#/features/admin/gateway/components/read-only'
 import { SettingField } from '#/features/admin/gateway/components/setting-field'
 import { SettingSection } from '#/features/admin/gateway/components/setting-section'
 import { ToneBadge } from '#/features/admin/gateway/components/status-badges'
 import { TagInput } from '#/features/admin/gateway/components/tag-input'
 import { ToggleRow } from '#/features/admin/gateway/components/toggle-row'
+import { FetchModels } from '#/features/admin/gateway/components/upstreams-actions'
 import type {
   AuthMode,
   KeyHeader,
@@ -91,7 +93,8 @@ export const UPSTREAM_FIELD_LABELS: Partial<Record<UpstreamField, string>> = {
   headers: 'headers',
   aliases: 'aliases',
   context_windows: 'contextWindows',
-  priority: 'priority',
+  prices: 'prices',
+  currency: 'currency',
   cache_min_tokens: 'cacheMinTokens',
 }
 
@@ -99,6 +102,7 @@ export type UpstreamFormProps = {
   draft: UpstreamInput
   /** The saved upstream when editing; its secrets count as kept when left blank. */
   stored?: Upstream
+  dirty?: boolean
   onChange: <TField extends UpstreamField>(
     field: TField,
     value: UpstreamInput[TField],
@@ -207,6 +211,7 @@ function CheckRow({
 export function UpstreamForm({
   draft,
   stored,
+  dirty,
   onChange,
   onFill,
   onBlur,
@@ -608,6 +613,14 @@ export function UpstreamForm({
             aria-label={t('upstreams.form.models.label')}
             onChange={(models) => onChange('models', models)}
           />
+          {!readOnly ? (
+            <FetchModels
+              upstream={stored}
+              dirty={dirty}
+              models={draft.models}
+              onChange={(models) => onChange('models', models)}
+            />
+          ) : null}
         </SettingField>
         <SettingField
           label={t('upstreams.form.aliases.label')}
@@ -638,6 +651,37 @@ export function UpstreamForm({
             onChange={(windows) => onChange('context_windows', windows)}
           />
         </SettingField>
+        <SettingField
+          label={t('upstreams.form.prices.label')}
+          description={t('upstreams.form.prices.description')}
+          error={error('prices')}
+        >
+          <PriceEditor
+            value={draft.prices ?? UPSTREAM_DEFAULTS.prices!}
+            aria-invalid={Boolean(error('prices'))}
+            onChange={(prices) => onChange('prices', prices)}
+          />
+        </SettingField>
+        <SettingField
+          label={t('upstreams.form.currency.label')}
+          htmlFor="upstream-currency"
+          description={t('upstreams.form.currency.description')}
+          error={error('currency')}
+        >
+          <Input
+            {...PLAIN_INPUT_PROPS}
+            id="upstream-currency"
+            value={draft.currency ?? ''}
+            maxLength={16}
+            className="sm:max-w-xs"
+            aria-invalid={Boolean(error('currency'))}
+            onChange={(event) => onChange('currency', event.target.value)}
+            onBlur={() => onBlur('currency')}
+          />
+        </SettingField>
+        {draft.coding_plan ? (
+          <Notice tone="info">{t('upstreams.form.prices.codingPlan')}</Notice>
+        ) : null}
       </SettingSection>
 
       <SettingSection
@@ -646,32 +690,19 @@ export function UpstreamForm({
         description={t('upstreams.sections.routing.description')}
         docs="routing"
       >
-        <SettingField
-          label={t('upstreams.form.priority.label')}
-          htmlFor="upstream-priority"
-          description={t('upstreams.form.priority.description')}
-          defaultValue={formatNumber(
-            UPSTREAM_DEFAULTS.priority,
-            i18n.resolvedLanguage,
-          )}
-          error={error('priority')}
-        >
-          <NumberInput
-            id="upstream-priority"
-            value={draft.priority}
-            step={1}
-            aria-invalid={Boolean(error('priority'))}
-            className="sm:max-w-xs"
-            onChange={(priority) => onChange('priority', priority)}
-            onBlur={() => onBlur('priority')}
-          />
-        </SettingField>
         <ToggleRow
           id="upstream-enabled"
           label={t('upstreams.form.enabled.label')}
           description={t('upstreams.form.enabled.description')}
           checked={draft.enabled}
           onCheckedChange={(enabled) => onChange('enabled', enabled)}
+        />
+        <ToggleRow
+          id="upstream-failover"
+          label={t('upstreams.form.failover.label')}
+          description={t('upstreams.form.failover.description')}
+          checked={draft.failover ?? false}
+          onCheckedChange={(failover) => onChange('failover', failover)}
         />
         <ToggleRow
           id="upstream-gateway-tools"

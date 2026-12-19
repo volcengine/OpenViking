@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0
 """LiteLLM VLM Provider implementation with multi-provider support."""
 
-import base64
 import json
 import os
 import time
@@ -14,14 +13,13 @@ os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 
 import litellm
 from litellm import acompletion, completion
-from litellm.llms.base_llm.completion.transformation import BaseTextCompletionConfig
 from litellm.types.utils import LlmProviders, all_litellm_params
 from litellm.utils import ProviderConfigManager
 
 from openviking.models.model_error import model_error_boundary
 from openviking.telemetry import tracer
 from openviking.utils.message_format import format_messages, sanitize_openai_messages
-from openviking.utils.multimodal import redact_image_data_urls
+from openviking.utils.multimodal import detect_image_format, prepare_image, redact_image_data_urls
 from openviking_cli.utils import get_logger
 
 from ..base import ToolCall, ToolResultMediaMode, VLMBase, VLMResponse
@@ -168,6 +166,7 @@ class LiteLLMVLMProvider(VLMBase):
         self._provider_name = config.get("provider")
         self._extra_headers = config.get("extra_headers") or {}
         self._thinking = config.get("thinking", False)
+        self.reasoning_effort = config.get("reasoning_effort")
         self._forward_api_key = config.get("forward_api_key")
         self._detected_provider: str | None = None
 
@@ -238,53 +237,27 @@ class LiteLLMVLMProvider(VLMBase):
             return resolved_model.split("/", 1)[0].lower()
         return self._detected_provider or detect_provider_by_model(resolved_model) or self.provider
 
-    def tool_result_media_mode(self) -> ToolResultMediaMode | None:
-        """Select a verified image transport without resolving credentials."""
+    def tool_result_media_mode(self) -> ToolResultMediaMode:
+        """Select message placement, never infer a model's vision capability."""
         provider = self._declared_provider(self.model)
         if provider is None or not self.model:
-            return None
+            return "user_message"
         resolved = self._resolve_model(self.model)
         actual_provider, separator, model = resolved.partition("/")
         if not separator or actual_provider != provider:
-            return None
+            return "user_message"
         try:
             config = ProviderConfigManager.get_provider_chat_config(
                 model=model, provider=LlmProviders(provider)
             )
         except ValueError:
-            return None
-        config_type = config if isinstance(config, type) else type(config)
-        if issubclass(config_type, BaseTextCompletionConfig):
-            return None
-        image_protocols = (
-            "OpenAIGPTConfig",
-            "AzureOpenAIConfig",
-            "DashScopeChatConfig",
-            "MoonshotChatConfig",
-            "ZAIChatConfig",
-            "OpenrouterConfig",
-            "NvidiaNimConfig",
-            "HostedVLLMChatConfig",
-            "GithubCopilotConfig",
-            "DatabricksConfig",
-            "MinimaxChatConfig",
-            "MistralConfig",
-            "CohereV2ChatConfig",
-            "GroqChatConfig",
-            "VertexGeminiConfig",
-            "GoogleAIStudioGeminiConfig",
-            "OllamaConfig",
-            "OllamaChatConfig",
-            "AmazonConverseConfig",
-        )
-        # Match exact converters: subclasses may discard images or use another protocol.
-        if config_type in tuple(getattr(litellm, name, None) for name in image_protocols):
             return "user_message"
+        config_type = config if isinstance(config, type) else type(config)
         native_protocols = ("AnthropicConfig", "AzureAnthropicConfig", "VertexAIAnthropicConfig")
         return (
             "native"
             if config_type in tuple(getattr(litellm, name, None) for name in native_protocols)
-            else None
+            else "user_message"
         )
 
     def _should_forward_api_key(self, model: str) -> bool:
@@ -295,55 +268,10 @@ class LiteLLMVLMProvider(VLMBase):
         return not _has_litellm_prefix(model, NATIVE_AUTH_LITELLM_PREFIXES)
 
     def _detect_image_format(self, data: bytes) -> str:
-        """Detect image format from magic bytes.
-
-        Supported formats: PNG, JPEG, GIF, WebP
-        """
-        if len(data) < 8:
-            logger.warning(f"[LiteLLMVLM] Image data too small: {len(data)} bytes")
-            return "image/png"
-
-        if data[:8] == b"\x89PNG\r\n\x1a\n":
-            return "image/png"
-        if data[:2] == b"\xff\xd8":
-            return "image/jpeg"
-        if data[:6] in (b"GIF87a", b"GIF89a"):
-            return "image/gif"
-        if data[:4] == b"RIFF" and len(data) >= 12 and data[8:12] == b"WEBP":
-            return "image/webp"
-
-        logger.warning(f"[LiteLLMVLM] Unknown image format, magic bytes: {data[:8].hex()}")
-        return "image/png"
+        return detect_image_format(data, logger)
 
     def _prepare_image(self, image: Union[str, Path, bytes]) -> Dict[str, Any]:
-        """Prepare image data for vision completion."""
-        if isinstance(image, bytes):
-            b64 = base64.b64encode(image).decode("utf-8")
-            mime_type = self._detect_image_format(image)
-            return {
-                "type": "image_url",
-                "image_url": {"url": f"data:{mime_type};base64,{b64}"},
-            }
-        if isinstance(image, Path) or (
-            isinstance(image, str) and not image.startswith(("http://", "https://"))
-        ):
-            path = Path(image)
-            suffix = path.suffix.lower()
-            mime_type = {
-                ".png": "image/png",
-                ".jpg": "image/jpeg",
-                ".jpeg": "image/jpeg",
-                ".gif": "image/gif",
-                ".webp": "image/webp",
-            }.get(suffix, "image/png")
-            with open(path, "rb") as f:
-                data = f.read()
-            b64 = base64.b64encode(data).decode("utf-8")
-            return {
-                "type": "image_url",
-                "image_url": {"url": f"data:{mime_type};base64,{b64}"},
-            }
-        return {"type": "image_url", "image_url": {"url": image}}
+        return prepare_image(image, self._detect_image_format)
 
     def _build_kwargs(
         self,
@@ -366,8 +294,11 @@ class LiteLLMVLMProvider(VLMBase):
         effective_max_tokens = max_tokens if max_tokens is not None else self.max_tokens
         if effective_max_tokens is not None:
             kwargs["max_tokens"] = effective_max_tokens
-        if reasoning_effort is not None:
-            kwargs["reasoning_effort"] = reasoning_effort
+        effective_reasoning_effort = (
+            self.reasoning_effort if reasoning_effort is None else reasoning_effort
+        )
+        if effective_reasoning_effort is not None:
+            kwargs["reasoning_effort"] = effective_reasoning_effort
 
         if self._should_forward_api_key(model):
             kwargs["api_key"] = self.api_key
@@ -551,7 +482,7 @@ class LiteLLMVLMProvider(VLMBase):
             t0 = time.perf_counter()
             response = completion(**kwargs)
             elapsed = time.perf_counter() - t0
-            self._update_token_usage_from_response(response, duration_seconds=elapsed)
+            self._handle_chat_completion(response, duration_seconds=elapsed)
             tracer.info(f"response={response}")
             if tools is not None:
                 result = self._build_vlm_response(response, has_tools=True)
@@ -593,7 +524,7 @@ class LiteLLMVLMProvider(VLMBase):
             t0 = time.perf_counter()
             response = await acompletion(**kwargs)
             elapsed = time.perf_counter() - t0
-            self._update_token_usage_from_response(response, duration_seconds=elapsed)
+            self._handle_chat_completion(response, duration_seconds=elapsed)
             tracer.info(f"response={response}")
             if tools is not None:
                 result = self._build_vlm_response(response, has_tools=True)
@@ -621,7 +552,7 @@ class LiteLLMVLMProvider(VLMBase):
             t0 = time.perf_counter()
             response = completion(**kwargs)
             elapsed = time.perf_counter() - t0
-            self._update_token_usage_from_response(response, duration_seconds=elapsed)
+            self._handle_chat_completion(response, duration_seconds=elapsed)
             if tools is not None:
                 result = self._build_vlm_response(response, has_tools=True)
                 if not tools:
@@ -648,7 +579,7 @@ class LiteLLMVLMProvider(VLMBase):
             t0 = time.perf_counter()
             response = await acompletion(**kwargs)
             elapsed = time.perf_counter() - t0
-            self._update_token_usage_from_response(response, duration_seconds=elapsed)
+            self._handle_chat_completion(response, duration_seconds=elapsed)
             if tools is not None:
                 result = self._build_vlm_response(response, has_tools=True)
                 if not tools:
@@ -657,24 +588,3 @@ class LiteLLMVLMProvider(VLMBase):
             return self._clean_response(self._extract_content_from_response(response))
 
         return await _call()
-
-    def _update_token_usage_from_response(
-        self,
-        response,
-        duration_seconds: float = 0.0,
-    ) -> None:
-        """Update token usage from response."""
-        if hasattr(response, "usage") and response.usage:
-            prompt_tokens = response.usage.prompt_tokens
-            completion_tokens = response.usage.completion_tokens
-            prompt_details = getattr(response.usage, "prompt_tokens_details", None)
-            completion_details = getattr(response.usage, "completion_tokens_details", None)
-            self.update_token_usage(
-                model_name=self.model or "unknown",
-                provider=self.provider,
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
-                duration_seconds=duration_seconds,
-                prompt_cached_tokens=getattr(prompt_details, "cached_tokens", 0) or 0,
-                completion_reasoning_tokens=getattr(completion_details, "reasoning_tokens", 0) or 0,
-            )

@@ -1,27 +1,21 @@
-import styles from './viking-bot.module.css';
+import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
+import { useRenderErrors } from './labels.js';
+import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
+import { VikingBotContent } from './viking-bot-content.js';
+import type { VikingBotProps } from './types.js';
 
-export type {
-  VikingBotAttachment,
-  VikingBotAttachmentPart,
-  VikingBotComposerProps,
-  VikingBotComposerRef,
-  VikingBotContextPart,
-  VikingBotDraft,
-  VikingBotImagePart,
-  VikingBotIterationPart,
-  VikingBotLabels,
-  VikingBotMessage,
-  VikingBotMessageListProps,
-  VikingBotMessagePart,
-  VikingBotProps,
-  VikingBotReasoningPart,
-  VikingBotStreamingState,
-  VikingBotTextPart,
-  VikingBotToolPart,
-  VikingBotToolResultPart,
-} from './types.js';
-
-/** 占位组件：仅渲染固定尺寸的空壳，真实实现按 props 契约重写。 */
-export function VikingBot() {
-  return <div className={styles.root}>VikingBot</div>;
+function VikingBotView(props: VikingBotProps) {
+  const { slots, ...contentProps } = props;
+  return (
+    <ErrorBoundary
+      fallback={slots?.errorFallback}
+      message={useRenderErrors().bot}
+      locale={props.locale}
+      resetKeys={[props.listKey]}
+    >
+      <VikingBotContent {...contentProps} />
+    </ErrorBoundary>
+  );
 }
+
+export const VikingBot = withMonitoring(VikingBotView, 'VikingBot');

@@ -1,95 +1,199 @@
 # 快速开始
 
-OpenViking UI 是 OpenViking 仓库中的 React 组件库 workspace。当前版本提供构建和文档基础设施，并以 `StatusBadge` 作为示例模块。
+`@openviking/react` 是 OpenViking 的 React 组件库，提供文件树、文件预览、命令控制台、对话、登录表单和看板等[业务组件](../components/)，以及自带数据加载的[区块](../modules/)。文档里的「宿主」指嵌入这些组件的你的应用。
 
-该包目前为私有包，尚未发布到 npm。文件树、预览和 TUI 尚未迁入。
+组件在浏览器中挂载，当前仅支持客户端渲染（CSR）。
 
-## 本地运行
-
-使用 Node.js 22.12 或更新版本。在仓库根目录执行：
+## 安装
 
 ```bash
-cd frontend
-npm ci
-npm run dev
+npm install @openviking/react @arco-design/web-react@2.66.15
 ```
 
-打开 Rspress 输出的 `/ui/` 地址。使用顶部语言菜单切换为简体中文，或直接访问 `/ui/zh/`。本地和生产环境使用相同的部署前缀。
+`react` 和 `react-dom` 是 peer 依赖，版本范围是 `^18.2.0 || ^19.0.0`。包只提供 ESM 入口。
 
-## 使用示例
+FilePreview 与 VikingBot 已内置所需的 Agentic UI 组件，不再需要安装可选的 `@ark-design/ui` peer 依赖。
 
-在此 workspace 内，从公开包入口导入组件及样式：
+## 引入样式
 
-```tsx
-import { StatusBadge } from '@openviking/react';
+在应用入口加载一份 Arco 样式。使用 AML 时，从 npm 安装 `@ark-design/ui@0.0.0-beta.7` 并引入 `@ark-design/ui/styles/aml-theme.css`，文档站也使用这份样式。使用 Arco 默认主题的宿主可以引入 `@arco-design/web-react/dist/css/arco.css`。
+
+JavaScript 导入不会自动加载 OpenViking CSS，按需选择一个样式入口：
+
+```ts
+// 整个组件库：全部业务组件、区块和主题
 import '@openviking/react/style.css';
 
-export default function Example() {
-  return <StatusBadge status="ready">已连接</StatusBadge>;
+// 全部业务组件，或全部区块
+import '@openviking/react/components/style.css';
+import '@openviking/react/modules/style.css';
+
+// 单个业务组件或区块
+import '@openviking/react/components/file-tree/style.css';
+import '@openviking/react/modules/file-browser/style.css';
+```
+
+每个入口都可以单独使用，并已包含所用组件的样式。图标（`@openviking/react/icons`）不需要样式表。
+
+## 使用一个业务组件
+
+业务组件是纯视图：数据由你传入，用户的操作通过回调交给宿主，组件不发起请求。下面的 FileTree 把你提供的行渲染成文件树：
+
+```tsx
+import { useState } from 'react';
+import {
+  FileTree,
+  type FileTreeRow,
+} from '@openviking/react/components/file-tree';
+import '@openviking/react/components/file-tree/style.css';
+
+const rows: FileTreeRow[] = [
+  {
+    kind: 'entry',
+    id: 'viking://resources',
+    uri: 'viking://resources',
+    name: 'resources',
+    type: 'directory',
+    depth: 0,
+    expanded: true,
+  },
+  {
+    kind: 'entry',
+    id: 'viking://resources/intro.md',
+    uri: 'viking://resources/intro.md',
+    name: 'intro.md',
+    type: 'file',
+    depth: 1,
+  },
+];
+
+export function Tree() {
+  const [selectedId, setSelectedId] = useState<string>();
+  return (
+    <div style={{ height: 320 }}>
+      <FileTree
+        rows={rows}
+        selectedId={selectedId}
+        search={false}
+        refresh={false}
+        operations={{ select: async (row) => setSelectedId(row.id) }}
+      />
+    </div>
+  );
 }
 ```
 
-React 和 ReactDOM 为 peer dependencies，声明支持 React 18.2 和 React 19；文档应用使用 React 19。
+FileTree 的高度是父容器的 100%，所以外层要设置高度。示例没有提供搜索和刷新的实现，用 `search={false}` 和 `refresh={false}` 隐藏了这两个入口。
 
-官方 workspace 开发插件会在文档服务器启动前运行组件库的 Rslib watch。开发与生产示例都通过公开包入口消费构建产物，验证应用将使用的 JavaScript 和样式。Rslib 将 ESM JavaScript、TypeScript 类型声明和 `style.css` 输出到 `packages/react/dist/`；公开样式入口仍为 `@openviking/react/style.css`。
+导入规则：
 
-## 构建与检查
+- 组件和它的类型从 `@openviking/react/components/<名称>` 导入，例如 `file-tree`，每个组件的确切路径见它页面的「引入」。
+- 根入口 `@openviking/react` 也导出组件本体和主 Props 类型，例如 `FileTree` 和 `FileTreeProps`；其余类型只从子路径导入。
+- FilePreview 是例外：只从 `@openviking/react/components/file-preview` 子路径导出，不在根入口里。
 
-```bash
-npm run lint
-npm run lint:fix
-npm run typecheck
-npm run build
-npm run preview
-```
+## 使用一个区块
 
-静态站点输出到 `frontend/docs/doc_build/`。也可以通过 `npm run build:lib` 单独构建组件库。检查命令会先构建组件库，让示例能够解析其声明。`npm run lint` 通过 Rslint 检查代码规则与类型，并使用 Prettier 检查格式。`npm run lint:fix` 应用可用的 lint 修复并格式化文件。`npm run typecheck` 使用 TypeScript 的 `tsc --noEmit` 检查组件库、构建配置和文档项目，不运行格式检查和 lint 规则。TypeScript 也用于生成组件库的类型声明。
-
-在 `--` 后传入文件、目录或加引号的 glob，即可限定格式检查和 lint 规则的目标。不传参数时，`lint` 和 `lint:fix` 检查整个前端 workspace。类型检查始终覆盖配置的完整 TypeScript 项目，即使 lint 指定了文件。类型错误需要手动修正。
-
-JavaScript 和 TypeScript 文件（含 JSX、TSX）每个文件最多 200 行，不计空行和纯注释行，超出时 lint 报错。
-
-```bash
-npm run lint -- packages/react/src/index.ts
-npm run lint -- packages/react/src/index.ts docs/rspress.config.ts
-npm run lint:fix -- 'docs/docs/_demos/**/*.tsx'
-```
-
-## 公开入口
-
-从 `@openviking/react` 或 `@openviking/react/components/<模块>` 导入已实现能力。不提供 `components`、`pages` 分类聚合 JS 入口。原 `/tree`、`/preview`、`/console`、`/tui`、`/viking-bot` 路径已替换为分层组件路径。
-
-目前预留 `file-tree`、`file-preview`、`tui`、`viking-bot`、`scope-switcher`、`agent-connect`、`search` 七个业务模块，其中前六个导出 props 类型与占位组件；`search` 目前只导出占位组件，props 契约仍在定稿中。页面及公共 Hook 尚无实现或导出，首个页面暂未定义。
-
-## 样式
-
-按需选择整包、组件集合或单组件样式，各入口可独立使用，JS 不自动加载 CSS。业务占位模块目前提供空样式文件。
+FileBrowser 和 Console 自己读取 OpenViking 原生 API，需要放在 `OpenVikingProvider` 内，由 Provider 提供服务地址和凭证。下面以 FileBrowser 为例：
 
 ```tsx
-import { StatusBadge } from '@openviking/react/components/status-badge';
-import '@openviking/react/components/status-badge/style.css';
-// 也可选择 @openviking/react/components/style.css 或 @openviking/react/style.css
+import { OpenVikingProvider } from '@openviking/react/client';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
+import '@openviking/react/modules/file-browser/style.css';
+
+export function Browser({ apiKey }: { apiKey: string }) {
+  return (
+    <OpenVikingProvider baseURL="https://ov.example.com" apiKey={apiKey}>
+      <div style={{ height: 600 }}>
+        <FileBrowser />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
-页面实现后再提供 `pages/style.css` 和 `pages/<页面>/style.css`，单页面样式包含所需组件样式；当前尚无页面 CSS 导出。
+- `baseURL` 是服务地址，不含 `/api/v1`。
+- FileBrowser 的高度是父容器的 100%，外层要设置高度。
+- FileBrowser 通过内置的 [FilePreview](../components/file-preview) 预览文件内容，无需额外安装 peer 依赖。
+- 登录、账号作用域和路由由宿主负责。
+- 其余身份字段、`requestOptions` 和各区块的规则见[区块](../modules/)。
 
-模块通过 CSS Modules 隔离样式，不依赖 Tailwind、Arco 或全局 reset。可以在容器元素上覆盖主题颜色：
+## 自定义错误展示
+
+FilePreview、CommandConsole、VikingBot 及其消息列表、输入区和交互表单、两个看板，以及 FileBrowser、Console 和 ScopeCascade 区块，均支持可选的 `slots.errorFallback: ReactNode | ((reset: () => void) => ReactNode)`。它替换渲染异常后的整个错误展示，宿主可在传入的内容上设置 `className`、`style` 和自己的交互。
+
+```tsx
+<FileBrowser
+  slots={{
+    errorFallback: (reset) => (
+      <div className="my-error" role="alert">
+        文件区域暂不可用
+        <Button onClick={reset}>重新显示</Button>
+      </div>
+    ),
+  }}
+/>
+```
+
+- 不传或传 `undefined`：继承外层组件或区块的配置；没有外层配置时使用内置的区域文案和“重试显示”。
+- 内部区域：默认继承，子组件显式设置的插槽优先；FilePreview 的页签 `slots.errorFallback` 优先于组件级配置。
+- 传 `null`：隐藏对应渲染错误展示；自定义内容会替换内置提示和重试按钮。
+
+渲染函数在失败时收到当前区域的 `reset`。调用它会清除该区域的错误状态并重新渲染，不会重置外层状态或主动重发业务请求；原因仍未消除时，会再次显示 fallback。函数继承到内部区域时，收到的是该内部区域自己的 `reset`。
+
+插槽变化只更新失败展示，不会自动重试或清空边界外的状态。它仅影响渲染异常；普通请求失败继续使用各组件原有的错误态配置。错误边界本身仍是库内实现。
+
+## 主题
+
+组件的颜色读取 `--ov-ui-color-*` 变量。库本身不定义这些变量：在应用根节点或任意祖先元素上设置它们，组件就使用你的值；没有设置时，组件使用内置的默认色。
 
 ```css
 .my-workbench {
-  --ov-ui-status-ready: #187347;
-  --ov-ui-status-processing: #2563c5;
-  --ov-ui-status-error: #c43838;
-  --ov-ui-radius: 6px;
+  --ov-ui-color-primary: #0f766e;
+  --ov-ui-color-bg-5: #eef5f4;
+  --ov-ui-color-border-2: #d4e4e1;
 }
 ```
 
-文档提供亮色与暗色主题下的示例。应用需根据自身背景选择合适的颜色。
+写在 `:root` 上则对整个应用生效。带有「主题变量」一节的组件页会列出该组件读取的变量。
 
-## 部署
+每个文档挂载一个 `OpenVikingThemeProvider`。传 `light` 或 `dark` 固定主题，传 `system` 跟随系统。
 
-`frontend/` 下的变更会触发 UI 检查工作流。在 `main` 分支上，现有产品文档部署流程会构建 UI 站点，并将其放入同一产物或存储桶的 `/ui/` 路径。
+```tsx
+import { OpenVikingThemeProvider } from '@openviking/react/theme';
 
-GitHub Pages 发布完整站点产物，因此部署前会合并组件站与产品文档。TOS 部署复用仓库现有凭证。npm 发布属于后续独立步骤。
+<OpenVikingThemeProvider theme="light">
+  <App />
+</OpenVikingThemeProvider>;
+```
 
-使用方式与交互示例见 [StatusBadge 状态徽标](../components/status-badge)。
+Provider 在 `<html>` 上设置 `.dark`，供 OpenViking 组件和浮层读取。已经自行管理该类的宿主可以省略 Provider。宿主要同步切换 Arco 控件时，可设置 `<body>` 上的 `arco-theme`。
+
+在 `.dark` 外设置的 OpenViking 变量在亮暗两种模式下都生效。需要暗色专用的值时，在 `.dark` 下声明：
+
+```css
+.dark .my-workbench {
+  --ov-ui-color-primary: #5eead4;
+}
+```
+
+只想调整单个组件时，覆盖它的 `--ov-ui-<组件>-*` 变量。这些变量声明在组件的根元素上，设置在祖先元素上不会生效，要写在组件自己的选择器上：
+
+```css
+.my-workbench .ov-file-tree {
+  --ov-ui-file-tree-row-height: 28px;
+}
+```
+
+## 下一步
+
+- [业务组件总览](../components/)：全部业务组件的简介和用法。
+- [区块](../modules/)：`OpenVikingProvider`、`requestOptions` 和各区块。
+- [国际化](./i18n)：用 `locale` 切换语言，用 `labels` 覆盖文案。
+
+操作与曝光埋点的接入方式见[埋点指南](./analytics)。
+
+## 复制错误信息
+
+通过 `OpenVikingProvider` 发起的区块请求默认由共享请求适配层发布错误，视图层统一订阅并展示 Notification，无需逐个调用点配置提示。通知使用「请求失败」标题，保留后端错误原文；已有区域加载状态、任务状态和聊天消息错误继续在所属区域展示。
+
+操作失败的 Notification 提供「复制错误信息」，一键复制操作名称、完整错误信息及已有的错误码、HTTP 状态码和 Request ID，方便提交 Oncall。复制成功后显示「已复制」；剪贴板访问失败时用 Toast 提示，可再次点击复制。

@@ -2,15 +2,26 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Server configuration for OpenViking HTTP Server."""
 
+import re
 import sys
-from typing import Any, Dict, List, Literal, Optional
+from collections.abc import Mapping
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StrictStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
-# Import auth plugin registry for config validation
 from openviking.server.auth.ldap_config import LDAPConfig
 from openviking.server.auth.oidc_config import OIDCConfig
-from openviking.server.auth.registry import get_registry
 from openviking.server.identity import AuthMode
 from openviking_cli.utils import get_logger
 from openviking_cli.utils.config.agent_evolution_config import AgentEvolutionConfig
@@ -30,7 +41,8 @@ from openviking_cli.utils.config.consts import (
     OPENVIKING_CONFIG_ENV,
     SYSTEM_CONFIG_DIR,
 )
-from openviking_cli.utils.config.ttl_config import TTLConfig
+from openviking_cli.utils.config.meta_store_config import HTTPMetaStoreParams, MetaStoreConfig
+from openviking_cli.utils.config.pack_config import PackConfig as PackConfig
 
 logger = get_logger(__name__)
 
@@ -43,34 +55,12 @@ def _normalize_config_uri(value: Optional[str], field_name: str) -> Optional[str
     uri = value.strip().rstrip("/")
     if not uri:
         raise ValueError(f"{field_name} must not be empty")
+    # Preserve pre-home-alias add-target configurations when upgrading.
+    if uri in {"viking://user/resources", "viking://user/skills"} or uri.startswith(
+        "viking://user/resources/"
+    ):
+        uri = "viking://~/" + uri.removeprefix("viking://user/")
     return uri
-
-
-def _rewrite_legacy_current_user_uri(uri: str, field_name: str) -> str:
-    """Rewrite legacy uid-less current-user spellings to the ``~`` home alias.
-
-    ``viking://user/resources[/...]`` and ``viking://user/skills`` are no longer
-    expanded at request boundaries, but stored configurations (ov.conf
-    ``user_config_defaults.add_targets``, persisted ``user_config.json``, old
-    PATCH bodies) may still carry them. Their intent was unambiguous, so
-    normalize them here instead of breaking existing deployments.
-    """
-    from openviking.core.namespace import uri_parts
-
-    try:
-        parts = uri_parts(uri.rstrip("/"))
-    except ValueError:
-        return uri
-    if parts[:2] not in (["user", "resources"], ["user", "skills"]):
-        return uri
-    rewritten = f"viking://~/{'/'.join(parts[1:])}"
-    logger.info(
-        "Rewrote legacy current-user %s %r to %r; use the viking://~ home alias instead.",
-        field_name,
-        uri,
-        rewritten,
-    )
-    return rewritten
 
 
 class AddTargetsConfig(BaseModel):
@@ -85,27 +75,28 @@ class AddTargetsConfig(BaseModel):
         uri = _normalize_config_uri(value, "resource_uri")
         if uri is None:
             return None
-        from openviking.core.namespace import classify_uri, uri_parts
+        from openviking.core.namespace import uri_parts
+        from openviking.core.peer_id import normalize_peer_id
         from openviking.core.uri_validation import validate_viking_uri
 
-        uri = _rewrite_legacy_current_user_uri(uri, "resource_uri")
         validate_viking_uri(uri, field_name="resource_uri")
         normalized = uri.rstrip("/")
         parts = uri_parts(normalized)
-        classification = classify_uri(normalized)
         if (
             parts[:1] == ["resources"]
             or parts[:2] == ["~", "resources"]
             or (
-                parts[:1] == ["user"]
-                and classification.context_type == "resource"
-                and classification.content_index is not None
+                len(parts) >= 4
+                and parts[:2] == ["~", "peers"]
+                and parts[3] == "resources"
+                and normalize_peer_id(parts[2]) is not None
             )
         ):
             return normalized
         raise ValueError(
             "resource_uri must be a resource directory URI: viking://resources/..., "
-            "viking://~/resources[/...], or viking://user/{user_id}/resources[/...]"
+            "viking://~/resources[/...], or viking://~/peers/{peer_id}/resources[/...]. "
+            "Explicit user IDs are not allowed in add-target configuration."
         )
 
     @field_validator("skill_uri")
@@ -117,18 +108,24 @@ class AddTargetsConfig(BaseModel):
         from openviking.core.namespace import uri_parts
         from openviking.core.uri_validation import validate_viking_uri
 
-        uri = _rewrite_legacy_current_user_uri(uri, "skill_uri")
         validate_viking_uri(uri, field_name="skill_uri")
         normalized = uri.rstrip("/")
         parts = uri_parts(normalized)
-        if parts in (["~", "skills"], ["agent", "skills"]) or (
-            len(parts) == 3 and parts[0] == "user" and parts[2] == "skills"
-        ):
+        if parts in (["~", "skills"], ["agent", "skills"]):
             return normalized
         raise ValueError(
-            "skill_uri must be viking://~/skills, viking://user/{user_id}/skills, "
-            "or viking://agent/skills"
+            "skill_uri must be viking://~/skills or viking://agent/skills. "
+            "Explicit user IDs are not allowed in add-target configuration."
         )
+
+
+def _normalize_user_memory_policy(value: Any) -> dict[str, Any]:
+    from openviking.session.memory_policy import MemoryPolicy
+
+    return MemoryPolicy.from_dict(value).to_dict()
+
+
+UserMemoryPolicy = Annotated[Dict[str, Any], BeforeValidator(_normalize_user_memory_policy)]
 
 
 class DeprecatedUserAgentEvolutionConfig(BaseModel):
@@ -137,30 +134,98 @@ class DeprecatedUserAgentEvolutionConfig(BaseModel):
     enabled: Optional[bool] = None
 
 
+class PrivacyRuleConfig(BaseModel):
+    """A credential prefix or a Rust regular expression."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: StrictStr
+    prefix: Optional[StrictStr] = None
+    min_length: Optional[StrictInt] = None
+    regex: Optional[StrictStr] = None
+
+
+class PrivacyConfig(BaseModel):
+    """Sparse privacy overrides; unset fields inherit deployment defaults."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Optional[Literal["off", "registered", "auto", "auto_strict"]] = None
+    restore: Optional[StrictBool] = None
+    custom_rules: Optional[list[PrivacyRuleConfig]] = None
+    never_mask: Optional[list[StrictStr]] = Field(default=None, max_length=1024)
+
+    @field_validator("custom_rules")
+    @classmethod
+    def validate_custom_rules(
+        cls, value: Optional[list[PrivacyRuleConfig]]
+    ) -> Optional[list[PrivacyRuleConfig]]:
+        if value is not None:
+            from openviking.privacy.rules import validate_custom_rules
+
+            validate_custom_rules([rule.model_dump(exclude_none=True) for rule in value])
+        return value
+
+
 class UserConfig(BaseModel):
     """User configuration values that can be defaulted or initialized."""
 
     add_targets: AddTargetsConfig = Field(default_factory=AddTargetsConfig)
-    memory_policy: Optional[Dict[str, Any]] = None
-    ttl: Optional[TTLConfig] = None
+    memory_policy: Optional[UserMemoryPolicy] = None
+    privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
+    team_compile_status: Literal["open", "closed", "suspend"] = "closed"
     agent_evolution: DeprecatedUserAgentEvolutionConfig = Field(
         default_factory=DeprecatedUserAgentEvolutionConfig,
         exclude=True,
     )
 
-    @field_validator("memory_policy", mode="before")
     @classmethod
-    def validate_memory_policy(cls, value: Any) -> Optional[Dict[str, Any]]:
-        if value is None:
-            return None
-        from openviking.session.memory_policy import MemoryPolicy
+    def from_stored(cls, payload: dict[str, Any]) -> "UserConfig":
+        """Restore persisted values without applying configuration input validators."""
+        config = cls.model_construct(**payload)
+        config.add_targets = AddTargetsConfig.model_construct(**payload.get("add_targets", {}))
+        config.privacy = PrivacyConfig.model_construct(**payload.get("privacy", {}))
+        if config.privacy.custom_rules is not None:
+            config.privacy.custom_rules = [
+                PrivacyRuleConfig.model_construct(**rule) for rule in config.privacy.custom_rules
+            ]
+        return config
 
-        return MemoryPolicy.from_dict(value).to_dict()
+
+class UserSettingsPatch(BaseModel):
+    """Validate only fields supplied by a user-settings PATCH."""
+
+    model_config = {"extra": "forbid"}
+
+    add_targets: Optional[AddTargetsConfig] = None
+    memory_policy: Optional[UserMemoryPolicy] = None
+    privacy: Optional[PrivacyConfig] = None
+    team_compile_status: Literal["open", "closed", "suspend"] = "closed"
+
+
+def validate_config_input(
+    settings: Mapping[str, Any] | UserConfig | UserSettingsPatch | None = None,
+) -> None:
+    """Check submitted configuration against the running server's capabilities."""
+    if isinstance(settings, (UserConfig, UserSettingsPatch)):
+        settings = settings.model_dump(by_alias=True, exclude_unset=True)
+        memory_types = (settings.get("memory_policy") or {}).get("memory_types")
+        if memory_types is not None:
+            from openviking.session.memory.memory_type_registry import get_default_registry
+            from openviking.session.memory_policy import MemoryPolicy
+
+            MemoryPolicy(memory_types=set(memory_types)).validate_memory_types(
+                set(get_default_registry().list_names(include_disabled=False))
+            )
 
 
 class UserConfigDefaults(UserConfig):
     """Deployment defaults for users without persisted overrides."""
 
+    preset_global_policy: bool = Field(
+        default=False,
+        description="Create the packaged GLOBAL_POLICY.md during user initialization.",
+    )
     auto_commit_policy: Optional[Dict[str, Any]] = None
 
     @field_validator("auto_commit_policy", mode="before")
@@ -235,8 +300,9 @@ class UsageAuditConfig(BaseModel):
     """Product usage and audit projection configuration."""
 
     enabled: bool = True
-    backend: Literal["sqlite"] = "sqlite"
+    backend: Literal["sqlite", "postgres"] = "sqlite"
     sqlite_path: Optional[str] = None
+    postgres: Dict[str, object] = Field(default_factory=dict)
     queue_size: int = Field(10_000, gt=0)
     batch_size: int = Field(500, gt=0)
     flush_interval_seconds: float = Field(1.0, gt=0)
@@ -246,6 +312,29 @@ class UsageAuditConfig(BaseModel):
     audit_retention_per_account: int = Field(1000, ge=0)
     timezone: str = "local"
     inventory_ttl_seconds: float = Field(10.0, ge=0)
+
+    @field_validator("postgres")
+    @classmethod
+    def validate_postgres(cls, value: Dict[str, object]) -> Dict[str, object]:
+        if value:
+            from openviking.observability.usage_audit.postgres_schema import (
+                DEFAULT_SCHEMA,
+                validate_lock_timeout,
+                validate_schema,
+            )
+            from openviking.storage.postgres_config import postgres_connection_options
+
+            values = dict(value)
+            validate_schema(values.pop("schema", DEFAULT_SCHEMA))
+            validate_lock_timeout(values.pop("lock_timeout_ms", 1000))
+            postgres_connection_options(values, context="usage/audit")
+        return value
+
+    @model_validator(mode="after")
+    def require_postgres_connection(self) -> "UsageAuditConfig":
+        if self.enabled and self.backend == "postgres" and not self.postgres:
+            raise ValueError("PostgreSQL usage/audit requires postgres connection settings")
+        return self
 
 
 class UsageReporterSinkConfig(BaseModel):
@@ -264,22 +353,6 @@ class UsageReporterConfig(BaseModel):
     sinks: List[UsageReporterSinkConfig] = Field(default_factory=list)
 
 
-class TTLAdapterConfig(BaseModel):
-    """Opt-in Redis-backed directory TTL configuration.
-
-    Uses the built-in implementation, supplied with its ResourceID, Redis
-    connection and writer/reader role through ``config``. No external Python
-    package is required. Unset or disabled leaves all TTL hooks inactive.
-    """
-
-    enabled: bool = False
-    config: Dict[str, object] = Field(default_factory=dict)
-
-    @property
-    def writer_enabled(self) -> bool:
-        return self.enabled and bool(self.config.get("writer", True))
-
-
 class TraceDumpBodyConfig(BaseModel):
     """HTTP body dump configuration.
 
@@ -292,6 +365,14 @@ class TraceDumpBodyConfig(BaseModel):
     max_bytes: int = 4096
 
 
+class EventReportingConfig(BaseModel):
+    """Dashboard JSONL reporting configuration."""
+
+    enabled: bool = False
+    file_log: Dict[str, Any] = Field(default_factory=dict)
+    telemetry: Dict[str, Any] = Field(default_factory=dict)
+
+
 class ObservabilityConfig(BaseModel):
     """Server-side observability configuration."""
 
@@ -300,6 +381,7 @@ class ObservabilityConfig(BaseModel):
     traces: OTelExporterConfig = Field(default_factory=OTelExporterConfig)
     logs: OTelExporterConfig = Field(default_factory=OTelExporterConfig)
     dump_body: TraceDumpBodyConfig = Field(default_factory=TraceDumpBodyConfig)
+    reporting: EventReportingConfig = Field(default_factory=EventReportingConfig)
 
 
 class TempUploadConfig(BaseModel):
@@ -331,27 +413,56 @@ class ToolOutputExternalizationConfig(BaseModel):
 class AccountStoreConfig(BaseModel):
     """Startup-only selection of the complete account store provider."""
 
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     provider: str = "file"
     params: Dict[str, Any] = Field(default_factory=dict)
+    bootstrap_default_account: bool = Field(
+        default=True,
+        description="Create the default account record on startup when cluster resources are valid.",
+    )
 
     @field_validator("provider")
     @classmethod
     def _validate_provider(cls, value: str) -> str:
         normalized = value.strip().lower()
-        supported = {"file", "mysql", "redis_mysql"}
+        supported = {"file", "mysql", "redis_mysql", "postgres", "sqlite", "http"}
         if normalized not in supported:
             raise ValueError(
                 "account_store.provider must be one of: " + ", ".join(sorted(supported))
             )
         return normalized
 
+    @model_validator(mode="after")
+    def _validate_http_params(self) -> "AccountStoreConfig":
+        if self.provider == "http":
+            from openviking.server.account_stores.http import HTTPAccountStoreConfig
+
+            try:
+                HTTPAccountStoreConfig.model_validate(self.params)
+            except ValidationError:
+                raise ValueError(
+                    "HTTP account storage requires valid base_url, token, credential_storage "
+                    "and a base64-encoded 32-byte credential_encryption_key for encrypted "
+                    "storage in params"
+                ) from None
+        return self
+
 
 class ServerConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 1933
-    workers: int = 1
+    workers: int = Field(default=1, ge=1)
+    gc_freeze_on_startup: StrictBool = True
+    roles: List[Literal["api", "queue_worker", "scheduler"]] = Field(
+        default_factory=lambda: ["api", "queue_worker", "scheduler"], min_length=1
+    )
+    enable_task_history_cleanup: bool = Field(
+        default=True,
+        description="Periodically delete expired Task and Compile history on this node.",
+    )
     executor_threads: int = Field(
-        default=0,
+        default=64,
         ge=0,
         description=(
             "Maximum number of threads in each server process's default asyncio "
@@ -389,8 +500,6 @@ class ServerConfig(BaseModel):
     trusted_identity_pending_max_size: int = Field(10_000, gt=0)
     observability: ObservabilityConfig = Field(default_factory=ObservabilityConfig)
     usage_reporter: UsageReporterConfig = Field(default_factory=UsageReporterConfig)
-    # Built-in Redis TTL; disabled unless explicitly configured.
-    ttl_adapter: Optional[TTLAdapterConfig] = None
     # Public-facing base URL emitted in MCP-issued upload instructions. See
     # ``openviking.server.mcp_endpoint._resolve_public_base_url`` for the full
     # resolution chain: env var > this field > X-Forwarded-Host/Proto > Host header
@@ -399,6 +508,7 @@ class ServerConfig(BaseModel):
     public_base_url: Optional[str] = None
     upload_signed_ttl_seconds: int = 600
     temp_upload: TempUploadConfig = Field(default_factory=TempUploadConfig)
+    pack: PackConfig = Field(default_factory=PackConfig)
     user_config_defaults: UserConfigDefaults = Field(default_factory=UserConfigDefaults)
     agent_evolution: AgentEvolutionConfig = Field(default_factory=AgentEvolutionConfig)
     tool_output_externalization: ToolOutputExternalizationConfig = Field(
@@ -409,6 +519,11 @@ class ServerConfig(BaseModel):
     @classmethod
     def normalize_user_config_defaults(cls, value: Any) -> Any:
         return value.model_dump() if isinstance(value, UserConfig) else value
+
+    @field_validator("roles")
+    @classmethod
+    def unique_roles(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(value))
 
     def get_effective_auth_mode(self) -> str:
         """Get effective auth mode, auto-detecting if not explicitly set.
@@ -492,6 +607,20 @@ def _inherit_otel_service_names(server_data: Dict[str, Any], service_name: str) 
         exporters["otel"]["service_name"] = service_name
 
 
+def _load_event_reporting(reporting: Any) -> EventReportingConfig:
+    if not isinstance(reporting, dict) or reporting.get("enabled") is not True:
+        return EventReportingConfig()
+    try:
+        return EventReportingConfig(
+            enabled=True,
+            file_log=reporting.get("file_log", {}),
+            telemetry=reporting.get("telemetry", {}),
+        )
+    except ValidationError:
+        logger.error("Invalid Dashboard reporting metadata")
+        return EventReportingConfig()
+
+
 def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
     """Load server configuration from ov.conf.
 
@@ -530,6 +659,67 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
     if not isinstance(server_data, dict):
         raise ValueError(f"Invalid server config in {path}: 'server' section must be an object")
     server_data = dict(server_data)
+    storage_data = data.get("storage")
+    account_store = server_data.get("account_store", {})
+    if isinstance(storage_data, dict) and storage_data.get("meta_store") is not None:
+        try:
+            meta_store = MetaStoreConfig.model_validate(storage_data["meta_store"])
+        except ValidationError as exc:
+            raise ValueError(
+                format_validation_error(
+                    root_model=MetaStoreConfig, error=exc, path_prefix="storage.meta_store"
+                )
+            ) from None
+        if not isinstance(account_store, dict) or account_store.keys() - {
+            "bootstrap_default_account",
+            "params",
+        }:
+            raise ValueError(
+                "storage.meta_store allows only account policy in server.account_store"
+            )
+        account_params = account_store.get("params", {})
+        allowed_params = {"read_only"}
+        if meta_store.provider == "file":
+            allowed_params.update({"watch_enabled", "watch_interval_seconds"})
+        if not isinstance(account_params, dict) or account_params.keys() - allowed_params:
+            raise ValueError(
+                f"storage.meta_store allows only {', '.join(sorted(allowed_params))} "
+                "in server.account_store.params"
+            )
+        if meta_store.provider == "http":
+            meta = HTTPMetaStoreParams.model_validate(meta_store.params)
+            params = {
+                **account_params,
+                **meta.model_dump(include={"base_url", "token", "http_timeout_seconds"}),
+                "credential_encryption_key": meta.encryption_key,
+            }
+        elif meta_store.provider == "file":
+            params = account_params
+        else:
+            if account_params.get("read_only", False) is not False:
+                backend = "SQL" if meta_store.provider in {"mysql", "postgres"} else "SQLite"
+                raise ValueError(f"{backend} meta storage does not support account read_only")
+            params = meta_store.store_params("account", storage_data.get("workspace", "./data"))
+        server_data["account_store"] = {
+            **account_store,
+            "provider": meta_store.provider,
+            "params": params,
+        }
+    elif (
+        isinstance(account_store, dict)
+        and str(account_store.get("provider")).strip().lower() == "http"
+    ):
+        raise ValueError("HTTP account storage must be configured through storage.meta_store")
+    elif isinstance(account_store, dict) and "provider" in account_store:
+        logger.error(
+            "server.account_store.provider is deprecated and will be removed "
+            "in the next version; use storage.meta_store instead"
+        )
+    reporting = None
+    if isinstance(server_data.get("observability"), dict):
+        observability = dict(server_data["observability"])
+        reporting = observability.pop("reporting", None)
+        server_data["observability"] = observability
     service_name = normalize_service_name(data.get("service_name", DEFAULT_SERVICE_NAME))
     _inherit_otel_service_names(server_data, service_name)
 
@@ -582,16 +772,11 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
         update={
             "encryption_enabled": encryption_enabled,
             "api_key_hashing_enabled": api_key_hashing_enabled,
+            "observability": config.observability.model_copy(
+                update={"reporting": _load_event_reporting(reporting)}
+            ),
         }
     )
-
-
-_LOCALHOST_HOSTS = {"127.0.0.1", "localhost", "::1"}
-
-
-def _is_localhost(host: str) -> bool:
-    """Return True if *host* resolves to a loopback address."""
-    return host in _LOCALHOST_HOSTS
 
 
 def load_bot_gateway_token(config_path: Optional[str] = None) -> str:
@@ -626,11 +811,29 @@ def validate_server_config(config: ServerConfig) -> None:
     """
     # Check for empty root_api_key
     if config.root_api_key == "":
-        logger.error(
+        print(
             "Invalid server.root_api_key: empty string is not allowed. "
             "Set a non-empty server.root_api_key in ov.conf and restart. "
             "Only remove this setting if the selected auth mode does not require a root key; "
-            "trusted and api_key modes require it even on localhost."
+            "trusted and api_key modes require it even on localhost.",
+            file=sys.stderr,
+            flush=True,
+        )
+        sys.exit(1)
+
+    # Reject keys that look like unresolved environment references. expandvars leaves
+    # unset ${NAME} and $NAME as literal text; accepting them would make the placeholder
+    # the live ROOT key.
+    root_key = config.root_api_key
+    if isinstance(root_key, str) and (
+        "${" in root_key or re.fullmatch(r"\$[A-Za-z_][A-Za-z0-9_]*", root_key.strip())
+    ):
+        print(
+            "Invalid server.root_api_key: the value looks like an unresolved environment "
+            "reference (${NAME} or $NAME). Set the environment variable before starting, "
+            "or replace the reference with the real key.",
+            file=sys.stderr,
+            flush=True,
         )
         sys.exit(1)
 
@@ -640,6 +843,7 @@ def validate_server_config(config: ServerConfig) -> None:
     # If a non-built-in plugin has already claimed a built-in mode name,
     # log a security warning and forcefully override it.
     from openviking.server.auth.plugins import ApiKeyAuthPlugin, DevAuthPlugin, TrustedAuthPlugin
+    from openviking.server.auth.registry import get_registry
 
     registry = get_registry()
     _BUILTIN_PLUGINS = {
@@ -663,10 +867,11 @@ def validate_server_config(config: ServerConfig) -> None:
 
     plugin_cls = registry.get(effective_auth_mode)
     if plugin_cls is None:
-        logger.error(
-            "Unknown auth_mode: %r. No auth plugin registered for this mode. Registered modes: %s.",
-            effective_auth_mode,
-            ", ".join(registry.list_modes()),
+        print(
+            "No auth plugin registered for the configured auth mode. "
+            "Check server.auth_mode and the installed authentication plugins.",
+            file=sys.stderr,
+            flush=True,
         )
         sys.exit(1)
 

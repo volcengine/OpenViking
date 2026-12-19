@@ -1,0 +1,143 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) './theme/global.less';
+.@{agentic-prefix}-scrollbar {
+  overflow: auto;
+  scrollbar-color: var(--color-border-3) transparent;
+  scrollbar-width: thin;
+}
+.@{agentic-prefix}-hoverFeature:hover {
+  background: var(--color-bg-4);
+}
+.@{agentic-prefix}-hoverBtn:hover {
+  background: rgb(var(--primary-5));
+}
+@keyframes ~"@{agentic-prefix}-spin" {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ~"@{agentic-prefix}-pulse" {
+  50% {
+    opacity: 0.5;
+  }
+}
+@keyframes ~"@{agentic-prefix}-shine" {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+:where([class^='@{agentic-prefix}-'], [class*=' @{agentic-prefix}-']) {
+  box-sizing: border-box;
+}
+:where(button, input, textarea, select):where(
+  [class^='@{agentic-prefix}-'],
+  [class*=' @{agentic-prefix}-']
+) {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+button:where([class^='@{agentic-prefix}-'], [class*=' @{agentic-prefix}-']) {
+  padding: 0;
+  border: 0 solid;
+  background: transparent;
+}
+:where(h1, h2, h3, h4, h5, h6, p, ul, ol):where(
+  [class^='@{agentic-prefix}-'],
+  [class*=' @{agentic-prefix}-']
+) {
+  margin: 0;
+  padding: 0;
+}
+
+.@{agentic-prefix}-group:focus-within {
+  .@{agentic-prefix}-reveal-on-group-focus {
+    opacity: 1;
+  }
+  .@{agentic-prefix}-pointer-on-group-focus {
+    pointer-events: auto;
+  }
+  .@{agentic-prefix}-tabs-focus-padding {
+    padding-right: 28px;
+  }
+  .@{agentic-prefix}-quote-focus-width {
+    width: 60px;
+  }
+}
+.@{agentic-prefix}-group\/artifact-summary-group:hover {
+  .@{agentic-prefix}-summary-hover-text {
+    color: var(--color-text-2);
+  }
+  .@{agentic-prefix}-summary-hover-reveal {
+    opacity: 1;
+  }
+}
+
+// Compiler state stays on each owned element instead of leaking to descendants.
+:where([class^='@{agentic-prefix}-'], [class*=' @{agentic-prefix}-']) {
+  --agentic-internal-backdrop-blur: initial;
+  --agentic-internal-backdrop-brightness: initial;
+  --agentic-internal-backdrop-contrast: initial;
+  --agentic-internal-backdrop-grayscale: initial;
+  --agentic-internal-backdrop-hue-rotate: initial;
+  --agentic-internal-backdrop-invert: initial;
+  --agentic-internal-backdrop-opacity: initial;
+  --agentic-internal-backdrop-saturate: initial;
+  --agentic-internal-backdrop-sepia: initial;
+  --agentic-internal-blur: initial;
+  --agentic-internal-border-style: initial;
+  --agentic-internal-brightness: initial;
+  --agentic-internal-content: initial;
+  --agentic-internal-contrast: initial;
+  --agentic-internal-drop-shadow: initial;
+  --agentic-internal-drop-shadow-color: initial;
+  --agentic-internal-duration: initial;
+  --agentic-internal-ease: initial;
+  --agentic-internal-gradient-from: initial;
+  --agentic-internal-gradient-from-position: initial;
+  --agentic-internal-gradient-position: initial;
+  --agentic-internal-gradient-stops: initial;
+  --agentic-internal-gradient-to: initial;
+  --agentic-internal-gradient-to-position: initial;
+  --agentic-internal-gradient-via: initial;
+  --agentic-internal-gradient-via-position: initial;
+  --agentic-internal-gradient-via-stops: initial;
+  --agentic-internal-grayscale: initial;
+  --agentic-internal-hue-rotate: initial;
+  --agentic-internal-inset-ring-shadow: initial;
+  --agentic-internal-inset-shadow: initial;
+  --agentic-internal-invert: initial;
+  --agentic-internal-leading: initial;
+  --agentic-internal-numeric-figure: initial;
+  --agentic-internal-numeric-fraction: initial;
+  --agentic-internal-numeric-spacing: initial;
+  --agentic-internal-ordinal: initial;
+  --agentic-internal-outline-style: initial;
+  --agentic-internal-ring-color: initial;
+  --agentic-internal-ring-inset: initial;
+  --agentic-internal-ring-offset-color: initial;
+  --agentic-internal-ring-offset-shadow: initial;
+  --agentic-internal-ring-offset-width: initial;
+  --agentic-internal-ring-shadow: initial;
+  --agentic-internal-rotate-x: initial;
+  --agentic-internal-rotate-y: initial;
+  --agentic-internal-rotate-z: initial;
+  --agentic-internal-saturate: initial;
+  --agentic-internal-scale-x: initial;
+  --agentic-internal-scale-y: initial;
+  --agentic-internal-sepia: initial;
+  --agentic-internal-shadow: initial;
+  --agentic-internal-shadow-color: initial;
+  --agentic-internal-skew-x: initial;
+  --agentic-internal-skew-y: initial;
+  --agentic-internal-slashed-zero: initial;
+  --agentic-internal-translate-x: initial;
+  --agentic-internal-translate-y: initial;
+}

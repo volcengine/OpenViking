@@ -14,8 +14,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.pyagfs import AsyncAGFSClient
-from openviking.service.task_domain import WorkRecoveryMode
-from openviking.service.task_work_index import bind_task_context, record_enqueued_work
+from openviking.service.task.domain import WorkRecoveryMode
+from openviking.service.task.work_index import bind_task_context, record_enqueued_work
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase, NamedQueue
 from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.queuefs.queue_manager import QueueManager
@@ -83,9 +83,9 @@ def test_queue_worker_closes_loop_scoped_clients_before_closing_its_loop() -> No
 async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
     transport, monkeypatch, concurrency
 ):
-    from openviking.service.task_store import PersistentTaskStore
-    from openviking.service.task_tracker import TaskTracker
-    from openviking.service.task_tracker_concurrency import run_to_completion
+    from openviking.service.task.store_file import FileTaskWorkStore
+    from openviking.service.task.tracker import TaskTracker
+    from openviking.service.task.tracker_concurrency import run_to_completion
     from openviking.storage.queuefs.semantic_executor import SemanticTreeStats
     from openviking.storage.queuefs.semantic_msg import SemanticMsg
     from openviking.storage.queuefs.semantic_processor import SemanticProcessor
@@ -99,8 +99,8 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
     )
     started, queued, release = threading.Event(), threading.Event(), threading.Event()
     events = []
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     task = await tracker.create(
         "add_skill", task_id="skill-task", account_id="acc", user_id="alice"
     )
@@ -198,7 +198,7 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
     )
     monkeypatch.setattr(
         "openviking.storage.collection_schemas.TextEmbeddingHandler",
-        lambda *_: SimpleNamespace(),
+        lambda *_: SimpleNamespace(write_embedding=AsyncMock()),
     )
     manager = QueueManager(
         object(), max_concurrent_semantic=concurrency, max_concurrent_embedding=concurrency
@@ -270,42 +270,43 @@ def transport(monkeypatch):
     return client
 
 
-async def test_constructor_middlewares_apply_to_all_queues(transport):
-    calls = []
-
-    class Recorder(QueueMiddleware):
-        async def enqueue(self, ctx, call_next):
-            calls.append(ctx.queue)
-            return await call_next(ctx)
-
-    middlewares = [Recorder()]
-    manager = QueueManager(object(), middlewares=middlewares)
-    middlewares.clear()
-    existing = manager.get_queue("existing", allow_create=True)
-    await existing.enqueue({})
-    middlewares.append(Recorder())
-    future = manager.get_queue("future", allow_create=True)
-    await future.enqueue({})
-    assert calls == ["existing", "future"]
-    assert transport.write.await_count == 2
-
-
-async def test_init_queue_manager_forwards_constructor_middlewares(transport, monkeypatch):
+async def test_initialized_manager_preserves_middleware_for_each_new_queue(tmp_path, monkeypatch):
     from openviking.storage.queuefs import queue_manager as queue_module
+    from openviking.utils.agfs_utils import RagfsBindingConfig, create_agfs_client
+    from openviking_cli.utils.config.agfs_config import AGFSConfig
 
-    calls = []
-
-    class Recorder(QueueMiddleware):
+    class AddQueueName(QueueMiddleware):
         async def enqueue(self, ctx, call_next):
-            calls.append(ctx.queue)
+            ctx.payload = {"queue": ctx.queue, "body": ctx.payload}
             return await call_next(ctx)
 
+    class Replacement(QueueMiddleware):
+        async def enqueue(self, ctx, call_next):
+            raise AssertionError("mutating the caller's list changed the queue middleware")
+
+    client = create_agfs_client(
+        RagfsBindingConfig(agfs=AGFSConfig(path=str(tmp_path), backend="memory"))
+    )
     monkeypatch.setattr(queue_module, "_instance", None)
-    manager = queue_module.init_queue_manager(object(), middlewares=[Recorder()])
-    assert queue_module.get_queue_manager() is manager
-    await manager.get_queue("Test", allow_create=True).enqueue({})
-    assert calls == ["Test"]
-    transport.write.assert_awaited_once_with("/queue/Test/enqueue", b"{}")
+    try:
+        middlewares = [AddQueueName()]
+        initialized = queue_module.init_queue_manager(client, middlewares=middlewares)
+        manager = queue_module.get_queue_manager()
+        assert manager is initialized
+
+        original = manager.get_queue("original", allow_create=True)
+        middlewares[:] = [Replacement()]
+        future = manager.get_queue("future", allow_create=True)
+
+        for name, queue in [("original", original), ("future", future)]:
+            await queue.enqueue("payload")
+            message = await queue.dequeue_raw()
+            assert message is not None
+            assert json.loads(message["data"]) == {"queue": name, "body": "payload"}
+            await queue.ack(message["id"], message)
+            assert (await queue.get_status()).is_complete
+    finally:
+        client.close()
 
 
 @pytest.mark.parametrize("fail", [False, True])

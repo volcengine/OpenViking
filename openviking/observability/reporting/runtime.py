@@ -1,0 +1,263 @@
+"""Shared event-bus adapter. Raw OV identities are mapped only at the exporter."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import os
+import uuid
+
+from openviking.observability.events import (
+    build_event,
+    register_event_subscriber,
+    unregister_event_subscriber,
+)
+from openviking.telemetry import get_ingestion_source_type
+
+from .config import load_configuration
+from .file_reporter import FileEventReporter
+from .token_sources import get_dashboard_token_source_type
+
+logger = logging.getLogger(__name__)
+_reporter = None
+_reporting_subscriber = None
+_SUBSCRIBER = "remote_event_reporting"
+_NAMES = {
+    "http.request": "http_request",
+    "vlm.call": "vlm_call",
+    "embedding.call": "embedding_call",
+}
+_FIELDS = frozenset(
+    "task_id source_task_ids task_type mode uri old_uri skill_uri operation change_type registration_source is_dir is_new_file scope output_role visibility_scope owner_user_id context_type level memory_type memory_group template_id peer_id source_type usage_purpose cost_bearer status created_at updated_at model_name provider prompt_tokens completion_tokens error_code role first_contributor_user_id".split()
+)
+
+_REGISTRY_EVENTS = {"space_change", "membership_change"}
+_HTTP_TASK_TYPES = {"add_resource", "content_write", "add_skill", "session_commit", "compile"}
+
+
+def is_reporting_enabled():
+    return _reporter is not None
+
+
+def report_understanding_usage(response_id: str, response: dict) -> None:
+    """Send finalized usage to Dashboard from the response the importer already read."""
+    subscriber = _reporting_subscriber
+    if subscriber is None:
+        return
+    usage = response.get("usage")
+    if not isinstance(usage, dict) or usage.get("status") != "complete":
+        return
+    tokens = usage.get("total_tokens")
+    updated_at = response.get("updated_at")
+    if type(tokens) is not int or not 0 <= tokens <= 2**63 - 1:
+        return
+    if type(updated_at) is not int or not 0 < updated_at <= (2**63 - 1) // 1000:
+        return
+    try:
+        # Use the Dashboard subscriber directly to keep usage out of audit and monitoring.
+        name = "understanding_parse_usage"
+        identity = f"{name}|{response_id}"
+        subscriber(
+            build_event(
+                name,
+                {
+                    "event_id": "evt_" + hashlib.sha256(identity.encode()).hexdigest(),
+                    "response_id": response_id,
+                    "total_tokens": tokens,
+                    "timestamp": updated_at * 1000,
+                    "provider": "understanding_api",
+                    "usage_purpose": "resource_parse",
+                },
+            )
+        )
+    except Exception:
+        logger.info("Dashboard Understanding usage could not be reported")
+
+
+def _is_dashboard_http_task(fields):
+    task_id = fields.get("task_id")
+    return (
+        isinstance(task_id, str) and bool(task_id) and fields.get("task_type") in _HTTP_TASK_TYPES
+    )
+
+
+def make_subscriber(reporter, config):
+    deployment = config.get("telemetry", {}).get("deployment", {})
+    collection_version = deployment.get("collection_version")
+
+    def subscriber(event):
+        name = _NAMES.get(event.event_name, event.event_name)
+        if name not in _REGISTRY_EVENTS and name not in {
+            "http_request",
+            "vlm_call",
+            "embedding_call",
+            "understanding_call",
+            "understanding_parse_usage",
+            "task_terminal",
+            "file_mutation",
+            "skill_mutation",
+            "file_index_move",
+            "public_asset_attribution",
+        }:
+            return
+        source = event.payload
+        tasks = None
+        http_status = None
+        if name == "http_request":
+            if source.get("method") in {"GET", "HEAD", "OPTIONS"}:
+                return
+            http_status = int(source.get("status", 0))
+            if not 200 <= http_status <= 399:
+                return
+            request_tasks = source.get("metric_tasks")
+            if request_tasks:
+                tasks = [task for task in request_tasks if _is_dashboard_http_task(task)]
+                if not tasks:
+                    return
+            elif not _is_dashboard_http_task(source):
+                return
+        payload = {key: source[key] for key in _FIELDS if key in source}
+        payload.update(
+            schema_version="1.0",
+            event_name=name,
+            log_source="ov",
+            timestamp=int(event.timestamp.timestamp() * 1000),
+            account_id=deployment.get("account_id") or os.getenv("OV_METRICS_ACCOUNT_ID"),
+            resource_id=deployment.get("resource_id") or os.getenv("OV_RESOURCE_ID"),
+            region=deployment.get("region") or os.getenv("OV_REGION"),
+            ov_account_id=event.account_id,
+            ov_user_id=event.user_id,
+            request_id=event.request_id,
+        )
+        if (
+            name in {"file_mutation", "skill_mutation", "file_index_move"}
+            and isinstance(collection_version, str)
+            and collection_version
+        ):
+            payload["collection_version"] = collection_version
+        if http_status is not None:
+            payload.update(
+                http_method=source.get("method"),
+                http_route=source.get("route"),
+                http_status_code=http_status,
+                duration_ms=float(source.get("duration_seconds", 0)) * 1000,
+            )
+        elif "duration_seconds" in source:
+            payload["duration_ms"] = float(source["duration_seconds"]) * 1000
+        # Keep the original event id on retransmission. Task terminal ids are deterministic.
+        payload["event_id"] = source.get("event_id") or "evt_" + uuid.uuid4().hex
+        if name == "understanding_parse_usage":
+            if not event.account_id or not event.user_id:
+                return
+            payload.update(
+                response_id=source["response_id"],
+                total_tokens=source["total_tokens"],
+                timestamp=source["timestamp"],
+            )
+        elif name == "task_terminal" and source.get("task_id"):
+            identity = "|".join(
+                str(payload.get(k) or "")
+                for k in (
+                    "account_id",
+                    "resource_id",
+                    "ov_account_id",
+                    "task_id",
+                    "status",
+                    "updated_at",
+                )
+            )
+            payload["event_id"] = "evt_" + hashlib.sha256(identity.encode()).hexdigest()
+            payload["timestamp"] = int(source.get("updated_at") or payload["timestamp"])
+        elif name == "file_mutation" and source.get("operation") == "compile_commit":
+            payload["timestamp"] = int(source.get("updated_at") or payload["timestamp"])
+        if name in {"vlm_call", "embedding_call", "understanding_call"}:
+            source_type = payload.get("source_type")
+            if not isinstance(source_type, str) or not source_type.strip():
+                payload["source_type"] = (
+                    get_ingestion_source_type()
+                    or get_dashboard_token_source_type(source.get("task_type"))
+                    or "unknown"
+                )
+            payload["usage_purpose"] = _usage_purpose(name, payload)
+            payload["call_count"] = 1
+        if name in {"vlm_call", "embedding_call"} and payload.get("cost_bearer") not in (
+            "ov",
+            "customer",
+            "unknown",
+        ):
+            payload["cost_bearer"] = "unknown"
+        if tasks:
+            for task in tasks:
+                task_event_id = (
+                    "evt_"
+                    + hashlib.sha256(
+                        (payload["event_id"] + "|" + task["task_id"]).encode()
+                    ).hexdigest()
+                )
+                reporter.report({**payload, **task, "event_id": task_event_id})
+        else:
+            reporter.report(payload)
+
+    return subscriber
+
+
+def _usage_purpose(name, payload):
+    purpose = payload.get("usage_purpose")
+    if isinstance(purpose, str) and purpose.strip() and purpose != "unknown":
+        return purpose
+    source_type = payload["source_type"]
+    if source_type in {"semantic_search", "skill_search"}:
+        return "search_query"
+    if name == "embedding_call":
+        return {
+            "session_commit": "memory",
+            "add_skill": "skill",
+            "add_resource": "resource",
+            "content_write": "resource",
+        }.get(source_type, "unknown")
+    if name == "vlm_call":
+        return {
+            "session_commit": "memory_extract",
+            "add_resource": "resource_parse",
+            "content_write": "resource_parse",
+            "document": "resource_parse",
+            "repository": "resource_parse",
+            "compile": "compile",
+            "add_skill": "other",
+        }.get(source_type, "unknown")
+    return "unknown"
+
+
+async def start_reporting(settings):
+    global _reporter, _reporting_subscriber
+    if not settings.enabled:
+        return None
+    path = settings.file_log.get("path")
+    if not isinstance(path, str) or not path.strip():
+        logger.error("Dashboard reporting requires server.observability.reporting.file_log.path")
+        return None
+    try:
+        config = load_configuration(settings)
+        reporter = await asyncio.to_thread(FileEventReporter, config)
+        subscriber = make_subscriber(reporter, config)
+        register_event_subscriber(_SUBSCRIBER, subscriber)
+        _reporter = reporter
+        _reporting_subscriber = subscriber
+        return reporter
+    except Exception:
+        # Credentials and raw connection exceptions must not reach public logs.
+        logger.error("Remote reporting initialization failed; business service remains available")
+        return None
+
+
+async def stop_reporting():
+    global _reporter, _reporting_subscriber
+    _reporting_subscriber = None
+    unregister_event_subscriber(_SUBSCRIBER)
+    reporter, _reporter = _reporter, None
+    if reporter is not None:
+        try:
+            await asyncio.to_thread(reporter.close)
+        except Exception:
+            logger.error("Remote reporting shutdown did not finish flushing")
