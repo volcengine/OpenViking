@@ -137,6 +137,35 @@ function limitsCommand(settings, tasks, value) {
   return { ok: true, text: `worker 槽位已更新${counts ? `为${counts}` : ''}。新排队的任务会立即按新槽位启动，正在运行的任务不受影响。` };
 }
 
+function taskChoiceCommand(settings, arg) {
+  const lowered = arg.toLowerCase();
+  if (FOLLOW.has(lowered)) {
+    settings.setTaskChoice(null);
+    const on = settings.taskChoice();
+    return {
+      ok: true,
+      text: on
+        ? '按任务指定模型已恢复默认（开，来自 config.json）。Core 立即生效；当前 Router 会话若已缓存旧工具定义，新会话、切换 Runtime 或重启后会看到 task_create 的单任务参数。'
+        : '按任务指定模型已恢复默认（关，来自 config.json）。后续 task_create 传入的单任务 Runtime、模型或档位会立即被 Core 拒绝。',
+    };
+  }
+  if (['on', 'true', '开'].includes(lowered)) {
+    settings.setTaskChoice(true);
+    return {
+      ok: true,
+      text: '按任务指定模型已开启并持久化保存。Core 立即生效；当前 Router 会话若已缓存旧工具定义，新会话、切换 Runtime 或重启后会看到 task_create 的单任务参数。',
+    };
+  }
+  if (['off', 'false', '关'].includes(lowered)) {
+    settings.setTaskChoice(false);
+    return {
+      ok: true,
+      text: '按任务指定模型已关闭并持久化保存。后续 task_create 传入的单任务 Runtime、模型或档位会立即被 Core 拒绝。',
+    };
+  }
+  return { ok: false, text: `不支持的按任务指定模型选项：${arg}（可选：default、on、off）` };
+}
+
 export async function applyWorkerSetting(name, value, { settings, tasks, router = null }) {
   if (!settings) return { ok: false, text: '仅限 owner 在私聊的 /worker 卡片中修改 worker 设置。' };
   if (name === 'limits') {
@@ -153,6 +182,7 @@ export async function applyWorkerSetting(name, value, { settings, tasks, router 
     if (name === 'model') return await modelCommand(settings, tasks, router, arg);
     if (name === 'effort') return effortCommand(settings, arg);
     if (name === 'fallback') return fallbackCommand(settings, arg);
+    if (name === 'taskChoice') return taskChoiceCommand(settings, arg);
     return { ok: false, text: '不支持的 worker 设置。' };
   } catch (error) {
     return { ok: false, text: `设置失败：${error.message}` };

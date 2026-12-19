@@ -169,9 +169,24 @@ describe('WorkerSettings', () => {
     settings.clearUnavailable('codex');
     assert.equal(settings.forNewWork('opencode'), 'codex');
     // agents[].taskWorkerChoice as the config has it: the daemon's config
-    // carries it on unless the manifest turns it off (config.mjs).
+    // carries it on unless the manifest turns it off (config.mjs), and a
+    // persisted /worker override wins across restarts until reset.
+    assert.equal(settings.defaultTaskChoice(), false);
+    assert.equal(settings.taskChoiceValue(), '');
+    assert.equal(settings.taskChoiceSource(), 'config');
     assert.equal(settings.taskChoice(), false);
     assert.equal(settingsWith({ config: { taskWorkerChoice: true } }).settings.taskChoice(), true);
+
+    const persisted = settingsWith({ config: { taskWorkerChoice: false } });
+    persisted.settings.setTaskChoice(true);
+    assert.deepEqual([persisted.settings.taskChoice(), persisted.settings.taskChoiceValue(), persisted.settings.taskChoiceSource()], [true, 'on', 'on']);
+    const restarted = new WorkerSettings({ store: persisted.store, config: { taskWorkerChoice: false }, router: () => persisted.state.router });
+    assert.deepEqual([restarted.taskChoice(), restarted.taskChoiceValue(), restarted.taskChoiceSource()], [true, 'on', 'on']);
+    restarted.setTaskChoice('off');
+    assert.deepEqual([restarted.taskChoice(), restarted.taskChoiceValue(), restarted.taskChoiceSource()], [false, 'off', 'off']);
+    restarted.setTaskChoice(null);
+    assert.deepEqual([restarted.taskChoice(), restarted.taskChoiceValue(), restarted.taskChoiceSource()], [false, '', 'config']);
+    assert.throws(() => restarted.setTaskChoice('maybe'), /invalid task choice/);
   });
 });
 
@@ -233,6 +248,32 @@ describe('worker settings actions', () => {
     assert.equal(bad.ok, false);
     assert.match(bad.text, /worker 不能运行在 opencode 上/);
     assert.equal(settings.fallback(), 'pi');
+  });
+
+  it('toggles taskChoice and restores the config default', async () => {
+    const { settings, store, state } = settingsWith({ config: { taskWorkerChoice: false } });
+    const on = await applyWorkerSetting('taskChoice', 'on', { settings });
+    assert.equal(on.ok, true);
+    assert.match(on.text, /已开启并持久化/);
+    assert.deepEqual([settings.taskChoice(), settings.taskChoiceValue(), settings.taskChoiceSource()], [true, 'on', 'on']);
+
+    // Survives a new WorkerSettings reading the same store.
+    const reloaded = new WorkerSettings({ store, config: { taskWorkerChoice: false }, router: () => state.router });
+    assert.equal(reloaded.taskChoice(), true);
+
+    const off = await applyWorkerSetting('taskChoice', 'off', { settings: reloaded });
+    assert.equal(off.ok, true);
+    assert.match(off.text, /已关闭并持久化/);
+    assert.deepEqual([reloaded.taskChoice(), reloaded.taskChoiceValue(), reloaded.taskChoiceSource()], [false, 'off', 'off']);
+
+    const reset = await applyWorkerSetting('taskChoice', 'default', { settings: reloaded });
+    assert.equal(reset.ok, true);
+    assert.match(reset.text, /已恢复默认（关，来自 config\.json）/);
+    assert.deepEqual([reloaded.taskChoice(), reloaded.taskChoiceValue(), reloaded.taskChoiceSource()], [false, '', 'config']);
+
+    const bad = await applyWorkerSetting('taskChoice', 'maybe', { settings: reloaded });
+    assert.equal(bad.ok, false);
+    assert.match(bad.text, /不支持的按任务指定模型选项/);
   });
 
   it('says worker settings are owner-only and points at the /worker card', async () => {

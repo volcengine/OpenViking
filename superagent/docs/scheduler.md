@@ -458,12 +458,16 @@ runtime is only marked out.
 ### A task's own runtime, model and effort
 
 With `agents[].taskWorkerChoice` on (the default; `false` in `config.json`
-turns it off, and setup does not ask it), `task_create` takes a task's own `runtime`, `model` and
+turns it off, setup does not ask it, and the owner can also toggle it or reset
+it to the `config.json` default from the `/worker` card with SQLite
+persistence), `task_create` takes a task's own `runtime`, `model` and
 `effort` over the workers' settings. Off, the tool has no such fields: the
-Core refuses them in any call, so a runtime or model a person names takes no
-effect, and the tool tells the router to create the task without it and say
-so. Switching it changes only `task_create`, which the router gets with its
-tools after the restart, not its session. On:
+Core refuses them in any call immediately, so a runtime or model a person names
+takes no effect, and the tool tells the router to create the task without it
+and say so. Switching it changes only `task_create`, not the model's session:
+Core applies the change right away, and a running router session sees newly
+added fields on its next tool list (fresh session, runtime switch, or restart).
+On:
 
 - **When.** The router passes what the owner names for the work; it may pass
   a stronger or lighter model or effort when the work clearly calls for it,

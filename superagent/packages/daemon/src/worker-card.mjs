@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // The owner's /worker card: what the workers scheduler is doing, and the
-// settings that steer new and queued work. Runtime, model, effort, fallback
-// and both slot counts are edited here by the owner in a direct chat. Runtime
-// is chosen above the form and redraws it with that runtime's models and
-// efforts; the rest is submitted together, applying only what changed and
-// nothing when the settings changed since the card was drawn.
+// settings that steer new and queued work. Runtime, model, effort, fallback,
+// both slot counts and per-task worker choice are edited here by the owner in a
+// direct chat. Runtime is chosen above the form and redraws it with that
+// runtime's models and efforts; the rest is submitted together, applying only
+// what changed and nothing when the settings changed since the card was drawn.
 
 import { TONE, commandCard, factLines, factStrip, heading, markdown, md, note, plain } from './command-cards.mjs';
 import { isRuntimeDefaultModel } from './runtime-catalog.mjs';
@@ -74,6 +74,7 @@ export function workerCurrent(snapshot, settings) {
     fallback: settings.fallbackValue(),
     slots: overrides.slots,
     reservedSlots: overrides.reservedSlots,
+    taskChoice: settings.taskChoiceValue?.() ?? '',
   };
 }
 
@@ -86,13 +87,20 @@ export function workerOverview({ snapshot, settings, tasks }) {
   const model = supported ? settings.modelFor(effective) : null;
   const paused = settings.unavailable(preferred);
   const preference = settings.configuredRuntime() ? preferred : `跟随 Router（${preferred ?? '—'}）`;
+  const taskChoiceOn = settings.taskChoice?.() === true;
+  const taskChoiceSource = settings.taskChoiceSource?.() ?? 'config';
+  const taskChoiceLine = taskChoiceOn
+    ? '开：router 可为单个任务指定 Runtime、模型和档位'
+    : taskChoiceSource === 'off'
+      ? '关（已在 /worker 设置中关闭）'
+      : '关（config.json 里该实例的 taskWorkerChoice 为 false）';
   const routing = [
     ['新任务 Runtime', effective === preferred ? preference : effective ?? '—'],
     ...(effective !== preferred ? [['首选 Runtime', preference]] : []),
     ['备选 Runtime', fallback ?? '未设置'],
     ['模型', supported ? model.model ?? 'CLI 默认' : '—'],
     ['推理档位', supported ? model.effort ?? 'CLI 默认' : '—'],
-    ['按任务指定模型', settings.taskChoice?.() ? '开：router 可为单个任务指定 Runtime、模型和档位' : '关（config.json 里该实例的 taskWorkerChoice 为 false）'],
+    ['按任务指定模型', taskChoiceLine],
   ];
   const counts = [
     ['常规槽位', `${slots.used} / ${slots.of}`],
@@ -186,6 +194,9 @@ export function workerCard({ snapshot, settings, tasks = null, draft = null, see
   const overrides = settings.slotOverrides();
   const slotsSelected = overrides.slots === null ? DEFAULT : String(overrides.slots);
   const reservedSelected = overrides.reservedSlots === null ? DEFAULT : String(overrides.reservedSlots);
+  const taskChoiceValue = settings.taskChoiceValue?.() ?? '';
+  const taskChoiceSelected = taskChoiceValue || DEFAULT;
+  const taskChoiceDefault = settings.defaultTaskChoice?.() ?? (settings.taskChoice?.() === true);
 
   const runtimeSelect = select([[FOLLOW, `跟随 Router（${snapshot.runtime ?? '—'}）`], ...workerIds.map((id) => [id, id])], draft.runtime,
     { name: 'worker_runtime', behaviors: [{ type: 'callback', value: value('runtime') }] });
@@ -202,6 +213,11 @@ export function workerCard({ snapshot, settings, tasks = null, draft = null, see
     { name: 'worker_slots', placeholder: plain('并发数') });
   const reservedSelect = select(reservedOptions(base.reservedSlots, overrides.reservedSlots), reservedSelected,
     { name: 'worker_reserved', placeholder: plain('跟进预留') });
+  const taskChoiceSelect = select([
+    [DEFAULT, `默认（${taskChoiceDefault ? '开' : '关'}）`],
+    ['on', '开'],
+    ['off', '关'],
+  ], taskChoiceSelected, { name: 'worker_task_choice', placeholder: plain('按任务指定模型') });
 
   const notes = [];
   if (!runs) notes.push(`Worker 不能运行在 ${target} 上：请为 Worker 另选一个 Runtime`);
@@ -221,7 +237,7 @@ export function workerCard({ snapshot, settings, tasks = null, draft = null, see
       elements: [
         row([[2, field('Worker 模型', modelSelect)], [1, field('Worker 推理档位', effortSelect)]]),
         row([[2, field('Worker 备选 Runtime', fallbackSelect)], [1, field('并发 worker 数', slotsSelect)]]),
-        row([[1, field('跟进预留槽位', reservedSelect)], [1, []]]),
+        row([[1, field('跟进预留槽位', reservedSelect)], [1, field('按任务指定模型', taskChoiceSelect)]]),
         ...notes.map(note),
         ...(controls.length ? [note('翻页会重置未提交的表单选项，请先翻页再选择。')] : []),
         row([[1, [{
@@ -306,6 +322,11 @@ export async function applyWorkerCard({ interaction, snapshot, settings, tasks =
       slots: slotsValue ?? slotsNow,
       reservedSlots: reservedValue ?? reservedNow,
     }));
+  }
+  const taskChoice = typeof form.worker_task_choice === 'string' ? form.worker_task_choice : null;
+  const taskChoiceNow = (settings.taskChoiceValue?.() ?? '') || DEFAULT;
+  if (taskChoice && taskChoice !== taskChoiceNow) {
+    step('按任务指定模型', await runWorkers('taskChoice', taskChoice));
   }
   return { stale: false, steps, skipped };
 }

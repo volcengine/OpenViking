@@ -3168,6 +3168,30 @@ describe('workers scheduler', () => {
     assert.doesNotMatch(service.tools().find((item) => item.name === 'task_route').description, /profile/i);
   });
 
+  it('follows a live taskChoice getter for task_create schema and enforcement', async (t) => {
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers', taskWorkerChoice: false });
+    let allowed = false;
+    attachTasks(service, store, workspace, 'pi', { taskChoice: () => allowed });
+
+    assert.equal(service.choosesWorker(), false);
+    assert.equal(service.tools().find((tool) => tool.name === 'task_create').inputSchema.properties.runtime, undefined);
+    store.ingest(chatEvent({ messageId: 'om_liveChoiceOff01', chatType: 'p2p', senderId: OWNER.id }));
+    await assert.rejects(call('task_create', { trigger_ids: ['message:om_liveChoiceOff01'], title: 'Off', runtime: 'claude' }),
+      { code: 'worker_choice_off' });
+
+    allowed = true;
+    assert.equal(service.choosesWorker(), true);
+    assert.ok(service.tools().find((tool) => tool.name === 'task_create').inputSchema.properties.runtime);
+    const created = await call('task_create', { trigger_ids: ['message:om_liveChoiceOff01'], title: 'On', runtime: 'claude' });
+    assert.equal(created.data.task_id, 't1');
+
+    allowed = false;
+    assert.equal(service.choosesWorker(), false);
+    store.ingest(chatEvent({ messageId: 'om_liveChoiceOff02', chatType: 'p2p', senderId: OWNER.id }));
+    await assert.rejects(call('task_create', { trigger_ids: ['message:om_liveChoiceOff02'], title: 'Off again', runtime: 'claude' }),
+      { code: 'worker_choice_off' });
+  });
+
   // The notices the daemon sent the owner (tellOwner), once the deliveries
   // under way have gone out.
   async function ownerNotices(connectors) {
