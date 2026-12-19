@@ -10,8 +10,9 @@ blocks (text / tool_use / tool_result). cwd + gitBranch are per record.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from openviking.ingest.models import NormalizedMessage, SessionRef
 from openviking.ingest.registry import register_source
@@ -38,6 +39,40 @@ class ClaudeCodeSource(JsonlLogSource):
 
     def default_paths(self) -> List[Path]:
         return [Path.home() / ".claude" / "projects"]
+
+    def session_ref_for_file(self, path: Path) -> SessionRef:
+        return SessionRef(
+            harness=self.name,
+            native_session_id=path.stem,
+            locator=str(path),
+            started_at=self._first_timestamp(path),
+        )
+
+    @staticmethod
+    def _first_timestamp(path: Path) -> Optional[str]:
+        """Timestamp of the first user/assistant record in the log."""
+        try:
+            with open(path, "rb") as handle:
+                for raw in handle:
+                    stripped = raw.strip()
+                    if not stripped:
+                        continue
+                    try:
+                        obj = json.loads(stripped)
+                    except ValueError:
+                        continue
+                    if not isinstance(obj, dict):
+                        continue
+                    if obj.get("type") not in ("user", "assistant"):
+                        continue
+                    if obj.get("isSidechain") or obj.get("isMeta"):
+                        continue
+                    timestamp = obj.get("timestamp")
+                    if isinstance(timestamp, str) and timestamp.strip():
+                        return timestamp.strip()
+        except OSError:
+            return None
+        return None
 
     def parse_line(self, obj: Dict[str, Any], ref: SessionRef) -> List[NormalizedMessage]:
         if obj.get("type") not in ("user", "assistant"):
