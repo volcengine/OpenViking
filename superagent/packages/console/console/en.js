@@ -1,8 +1,6 @@
 // English messages keyed by their Chinese source. {0}, {1}, … are positional values.
 export default {
   "此 ID 已存在。": "This ID is already in use.",
-  "修改 Worker Profile 需要重启实例": "Changing a worker profile restarts this instance.",
-  "搜索任务或 Profile…": "Search tasks or profiles…",
   "新建 Profile": "New profile",
   "Router 按职责为 Owner 的任务选择 Profile，未匹配时使用默认 Worker。": "The router matches owner requests to profiles by role. Other tasks use the default worker.",
   "编辑 {0}": "Edit {0}",

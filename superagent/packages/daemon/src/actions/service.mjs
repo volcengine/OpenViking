@@ -751,18 +751,16 @@ export class ActionService {
       }
       if (caller.task ? !this.workerMay(tool) : !tool || !this.offered(tool)) throw blocked('unknown_tool', `unknown tool: ${name}`);
       // A worker choice on an instance that does not offer it: the schema
-      // would refuse the field; the router is told what to do instead.
+      // would refuse the field; the router is told what to do instead. Here
+      // that holds with a worker_profile too, which the call may keep:
+      // "never both" (task_create) would suggest settings that cannot be
+      // passed here.
       const unchosen = tool.workerChoiceInput && !this.choosesWorker()
         ? Object.keys(tool.workerChoiceInput).filter((key) => input?.[key] !== undefined) : [];
       if (unchosen.length) {
-        // A profile picks one fixed combination; pairing it with a single
-        // setting is a mixed choice whatever this instance allows.
-        if (input?.worker_profile !== undefined && ['runtime', 'model', 'effort'].some((key) => input?.[key] !== undefined)) {
-          throw blocked('invalid_input', `Use worker_profile alone or pass explicit settings, never both. ${NO_ACTION}`);
-        }
         throw blocked('worker_choice_off', `Not created: this agent does not let a task choose its worker's ${unchosen.join(', ')}. Create the task without ${unchosen.length > 1 ? 'them' : 'it'}, and tell the person their choice is not applied here. ${NO_ACTION}`);
       }
-      try { validateInput(this.definition(tool, { accepting: true }).inputSchema, input, this.inputNotes(tool)); } catch (error) { throw blocked('invalid_input', error.message); }
+      try { validateInput(this.definition(tool, { accepting: true }).inputSchema, input, 'input', this.inputNotes(tool)); } catch (error) { throw blocked('invalid_input', error.message); }
       this.assertAuthority(authority);
       if (caller.task) trace.task = caller.task;
       trace.runtime = this.store.getCognitionState().runtime;

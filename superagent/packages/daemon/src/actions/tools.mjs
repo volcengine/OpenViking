@@ -735,11 +735,9 @@ function typeOf(value) {
 }
 
 // The subset of JSON Schema the tool definitions use. Runtimes do not reliably
-// enforce schemas, so the Core checks every call. `notes` (the third argument
-// in place of a label) supplies advice for rejected enum values and fields
-// omitted from the schema.
+// enforce schemas, so the Core checks every call. `notes` supplies advice for
+// rejected enum values and fields omitted from the schema.
 export function validateInput(definition, value, label = 'input', notes = null) {
-  if (label && typeof label === 'object') { notes = label; label = 'input'; }
   const note = (key, item) => notes && Object.hasOwn(notes, key) ? notes[key](item) : null;
   const actual = typeOf(value);
   if (definition.type && actual !== definition.type

@@ -2993,9 +2993,12 @@ describe('workers scheduler', () => {
     store.ingest(chatEvent({ messageId: 'om_choiceOff12345', chatType: 'p2p', senderId: OWNER.id, content: '用 claude 的 opus 跑' }));
     await assert.rejects(call('task_create', { trigger_ids: ['message:om_choiceOff12345'], title: '重构', worker_profile: 'dev' }),
       { code: 'invalid_input', message: 'unknown field: worker_profile' });
+    // Without profiles, a call's errors read as before profiles existed.
+    await assert.rejects(call('task_create', ['not', 'an', 'object']), { code: 'invalid_input', message: 'input must be a object' });
     for (const [input, fields] of [
       [{ runtime: 'claude' }, 'runtime'],
       [{ model: 'opus', effort: 'max' }, 'model, effort'],
+      [{ worker_profile: 'dev', runtime: 'claude' }, 'runtime'],
     ]) {
       await assert.rejects(call('task_create', { trigger_ids: ['message:om_choiceOff12345'], title: '重构', ...input }),
         (error) => error.code === 'worker_choice_off'
@@ -3080,10 +3083,13 @@ describe('workers scheduler', () => {
     await assert.rejects(create('om_profileOwner01', { worker_profile: 'unknown' }), (error) => error.code === 'invalid_input'
       && /is not offered here\. Create the task without worker_profile for the default worker\./.test(error.message));
     await assert.rejects(create('om_profileOther01', { worker_profile: 'dev' }), { code: 'not_owner' });
-    await assert.rejects(create('om_profileOwner01', { worker_profile: 'dev', runtime: 'pi' }),
-      (error) => error.code === 'invalid_input' && /worker_profile alone or pass explicit settings, never both/.test(error.message));
-    await assert.rejects(create('om_profileOwner01', { worker_profile: 'dev', model: 'opus' }),
-      { code: 'invalid_input' }, 'a mixed choice is refused whatever taskWorkerChoice is');
+    // A setting with a profile is refused as any setting is here: create the
+    // task without it, not "pass explicit settings" this instance refuses.
+    for (const [input, fields] of [[{ runtime: 'pi' }, 'runtime'], [{ model: 'opus', effort: 'high' }, 'model, effort']]) {
+      await assert.rejects(create('om_profileOwner01', { worker_profile: 'dev', ...input }), (error) => error.code === 'worker_choice_off'
+        && error.message.includes(`does not let a task choose its worker's ${fields}. Create the task without`)
+        && !/never both/.test(error.message));
+    }
     await assert.rejects(create('om_profileOwner01', { worker_profile: 'dev',
       trigger_ids: ['message:om_profileOwner01', 'message:om_profileOther01'] }), { code: 'not_owner' });
     assert.equal(tasks.get('t1'), null);

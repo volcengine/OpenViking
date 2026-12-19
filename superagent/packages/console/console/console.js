@@ -83,7 +83,7 @@ const PAGE_FOOT_HINTS = localized(() => ({
   tasks: [t("点击任意任务卡片展开右侧执行详情与产物"), t("每 60 秒静默刷新")],
   channels: [t("会话和消息数来自实例本地记录，只含机器人收到和发出的消息。"), t("点击渠道卡片查看会话目录")],
   openviking: [t("点击任意记录“查看详情”展开完整召回片段与输入证据"), t("OpenViking 实时同步")],
-  settings: [t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。"), t("修改 Worker Profile 需要重启实例")],
+  settings: [t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。"), t("行内修改即时生效")],
   activity: [t("点击卡片底栏“决策依据”或“执行轨迹”展开右侧审查抽屉"), t("实时同步")],
   'activity-events': [t("点击回合展开详细推理与工具调用步骤"), t("实时同步")],
 }));
@@ -1464,7 +1464,7 @@ async function renderTasks(seq) {
   const countNode = h('span', {}, t("{0} 项近期任务", currentData.tasks.length));
   const tabs = h('div', { class: 'pill-tabs', role: 'tablist' });
   const search = h('input', {
-    type: 'search', placeholder: t("搜索任务或 Profile…"), 'aria-label': t("搜索任务或 Profile…"),
+    type: 'search', placeholder: t("搜索任务编号或标题…"), 'aria-label': t("搜索任务编号或标题…"),
     oninput: () => { query = search.value.trim().toLowerCase(); drawBoard(); },
   });
   const boardWrap = h('div', {});
