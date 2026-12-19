@@ -328,6 +328,8 @@ class Shuffle:
                 ]
         if rule.mode == "all":
             return [Group("all", documents, sorted({h["uri"] for hits in histories for h in hits}))]
+        if len(documents) == 1 and not node.against_target:
+            return [Group(digest(list(by_id))[:24], documents)]
         stop = Event()
         try:
             try:
