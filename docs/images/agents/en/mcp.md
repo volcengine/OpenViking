@@ -27,4 +27,4 @@ Get all the latest skill packages from https://github.com/volcengine/OpenViking/
 
 ### Step 3: Verify tool functionality
 
-After reloading, confirm that MCP tools are listed, call OpenViking's `health` tool to verify the connection and authentication, then use `list` to check the directories accessible to your account. Confirm that the installed skills are discoverable. `ov health` checks the CLI connection; it does not verify this client's MCP connection.
+After reloading, confirm that MCP tools are listed, then call OpenViking's read-only `list` tool to verify access to your account's directories. Confirm that the installed skills are discoverable. `ov health` checks the CLI connection; it does not verify this client's MCP connection.

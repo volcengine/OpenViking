@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useViewActive } from '../../shared/view-activity.js';
 import { useOverlayPosition } from '../../shared/primitives/overlay/use-overlay-position.js';
 import { navigatePopoverTab } from './popover-tab-navigation.js';
+import { usePortalTheme } from '../../shared/primitives/tooltip/use-portal-theme.js';
 
 /** Private non-modal popover shared by history and the reference toolbar. */
 export function BotPopover({
@@ -14,6 +15,7 @@ export function BotPopover({
   alignment = 'end',
   onOpen,
   hover = false,
+  disabled = false,
 }: {
   label: string;
   trigger: (props: ButtonHTMLAttributes<HTMLButtonElement>) => ReactNode;
@@ -22,12 +24,23 @@ export function BotPopover({
   alignment?: 'start' | 'end';
   onOpen?: () => void;
   hover?: boolean;
+  disabled?: boolean;
 }) {
   const active = useViewActive();
-  const native = 'popover' in HTMLElement.prototype;
+  const visible = active && !disabled;
   const [open, setOpen] = useState(false);
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
+  const [anchorNode, setAnchorNode] = useState<HTMLSpanElement | null>(null);
   const anchor = useRef<HTMLSpanElement>(null);
+  const setAnchor = useCallback((node: HTMLSpanElement | null) => {
+    anchor.current = node;
+    setAnchorNode(node);
+  }, []);
+  const native =
+    Boolean(anchorNode) &&
+    typeof HTMLElement !== 'undefined' &&
+    'popover' in HTMLElement.prototype;
+  const portalTarget = anchorNode?.ownerDocument.body ?? null;
   const dismissTimer = useRef<number | undefined>(undefined);
   const skipFocus = useRef(false);
   const id = useId();
@@ -38,7 +51,8 @@ export function BotPopover({
     placement,
     alignment,
   );
-  if (!active && open) setOpen(false);
+  usePortalTheme(open, anchor, surface);
+  if (!visible && open) setOpen(false);
   const cancelDismiss = () => window.clearTimeout(dismissTimer.current);
   const hide = () => {
     cancelDismiss();
@@ -46,7 +60,7 @@ export function BotPopover({
     else setOpen(false);
   };
   const show = () => {
-    if (!active) return;
+    if (!visible) return;
     cancelDismiss();
     if (native)
       surface?.showPopover({
@@ -60,7 +74,7 @@ export function BotPopover({
   const close = () => {
     skipFocus.current = true;
     hide();
-    if (active) anchor.current?.querySelector('button')?.focus();
+    if (visible) anchor.current?.querySelector('button')?.focus();
     skipFocus.current = false;
   };
   const interest: HTMLAttributes<HTMLElement> = hover
@@ -147,7 +161,11 @@ export function BotPopover({
   }, [native, open, surface]);
   const invoker = native ? { popovertarget: id } : {};
   return (
-    <span className="ov-viking-bot__popover-anchor" ref={anchor} {...interest}>
+    <span
+      className="ov-viking-bot__popover-anchor"
+      ref={setAnchor}
+      {...interest}
+    >
       {renderTrigger({
         ...invoker,
         'aria-haspopup': 'dialog',
@@ -165,7 +183,8 @@ export function BotPopover({
                 if (!open) onOpen?.();
               },
       })}
-      {active &&
+      {visible &&
+        portalTarget &&
         createPortal(
           <div
             ref={setSurface}
@@ -175,13 +194,13 @@ export function BotPopover({
             tabIndex={-1}
             aria-label={label}
             hidden={!native && !open}
-            className={`ov-viking-bot__popover ov-viking-bot__popover--${placement}`}
+            className={`ov-popover ov-viking-bot__popover ov-viking-bot__popover-content ov-viking-bot__popover--${placement}`}
             style={{ top: position.top, left: position.left }}
             {...interest}
           >
             {open ? children(close) : null}
           </div>,
-          document.body,
+          portalTarget,
         )}
     </span>
   );

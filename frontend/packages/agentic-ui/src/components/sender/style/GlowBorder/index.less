@@ -1,0 +1,65 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../token.less';
+
+.@{agentic-prefix}-sender-glow-border--host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.@{agentic-prefix}-sender-glow-border--svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: visible;
+}
+.@{agentic-prefix}-sender-glow-border--track {
+  opacity: 0;
+}
+.@{agentic-prefix}-sender-glow-border--loop {
+  animation: ~'@{agentic-prefix}-glow-border-loop' var(--glow-duration, 2.7s)
+    linear infinite;
+}
+.@{agentic-prefix}-sender-glow-border--flow {
+  animation: ~'@{agentic-prefix}-glow-border-flow' var(--glow-duration, 2.7s)
+    ease-in-out var(--glow-loops, 1) forwards;
+}
+@keyframes ~"@{agentic-prefix}-glow-border-loop" {
+  from {
+    stroke-dashoffset: calc(var(--glow-start, 0) * -1px);
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: calc(
+      (var(--glow-start, 0) + var(--glow-perimeter, 600)) * -1px
+    );
+    opacity: 1;
+  }
+}
+@keyframes ~"@{agentic-prefix}-glow-border-flow" {
+  0% {
+    stroke-dashoffset: calc(var(--glow-start, 0) * -1px);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: calc(
+      (var(--glow-start, 0) + var(--glow-perimeter, 600)) * -1px
+    );
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .@{agentic-prefix}-sender-glow-border--loop,
+  .@{agentic-prefix}-sender-glow-border--flow {
+    animation: none;
+  }
+}

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Empty } from '../../shared/primitives/empty/empty.js';
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
 
 import { FileTreeRowView } from './file-tree-entry-row.js';
 import { FileTreeStateRow } from './file-tree-state-row.js';
@@ -65,7 +65,11 @@ export function FileTreeBody({
     return (
       <div className="ov-file-tree__state">
         {emptyFallback ?? (
-          <Empty size="compact" illustration="folder" title={text.empty} />
+          <IllustratedEmpty
+            size="compact"
+            illustration="folder"
+            title={text.empty}
+          />
         )}
       </div>
     );

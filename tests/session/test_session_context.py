@@ -13,7 +13,7 @@ import pytest_asyncio
 from openviking.message import Message, TextPart
 from openviking.server.identity import RequestContext
 from openviking.service.core import OpenVikingService
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.task.tracker import get_task_tracker
 from openviking.session import Session
 from openviking.storage.abstract_overview import body_for_preview
 from openviking.storage.queuefs import QueueManager, SessionCommitMsg, get_queue_manager

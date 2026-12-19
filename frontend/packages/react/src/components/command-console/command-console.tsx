@@ -10,7 +10,7 @@ function CommandConsoleView(props: CommandConsoleProps) {
     <ErrorBoundary
       monitoringRegion="record"
       fallback={slots?.errorFallback}
-      message={useRenderErrors(props.locale).console}
+      message={useRenderErrors().console}
       locale={props.locale}
     >
       <CommandConsoleContent {...contentProps} />

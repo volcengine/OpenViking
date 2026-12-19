@@ -633,6 +633,37 @@ describe('profile editor', () => {
     ])
   })
 
+  it.each([
+    [['forget'], 'rm', false, ['mv', 'removed_tool']],
+    [['forget'], 'mv', false, ['rm', 'removed_tool']],
+    [['forget'], 'forget', false, ['removed_tool', 'mv']],
+    [['rm'], 'forget', false, ['removed_tool']],
+    [['forget'], 'read', true, ['forget', 'read', 'removed_tool']],
+    [['forget', 'read'], 'read', false, ['forget', 'removed_tool']],
+    [[], 'forget', true, ['forget', 'removed_tool']],
+  ])(
+    'preserves tool exclusions %j when toggling %s',
+    async (saved, listed, enabled, expected) => {
+      api.listProfiles.mockResolvedValue([
+        { ...coding, disabled_tools: [...saved, 'removed_tool'] },
+      ])
+      const catalog =
+        listed === 'rm' || listed === 'mv' ? ['rm', 'mv'] : ['forget', 'read']
+      api.listTools.mockResolvedValue(
+        catalog.map((name) => ({ name, description: name })),
+      )
+      renderAt('/admin/gateway/profiles/p1')
+      const box = await screen.findByRole('checkbox', {
+        name: toolName(listed),
+      })
+      expect(box.getAttribute('aria-checked')).toBe(String(enabled))
+      fireEvent.click(box)
+      fireEvent.click(saveButton())
+      await waitFor(() => expect(api.saveProfile).toHaveBeenCalledTimes(1))
+      expect(api.saveProfile.mock.calls[0][2].disabled_tools).toEqual(expected)
+    },
+  )
+
   it('allows disabling every tool', async () => {
     renderAt('/admin/gateway/profiles/p2')
     await screen.findByDisplayValue('Chat')
@@ -674,57 +705,31 @@ describe('profile editor', () => {
     expect(api.listTools).toHaveBeenCalledTimes(2)
   })
 
-  it('shows tool calls by default and saves the switch', async () => {
-    renderAt('/admin/gateway/profiles/p2')
-    await screen.findByDisplayValue('Chat')
-    fireEvent.click(sectionSwitch('tools'))
-    const showCalls = screen.getByRole('switch', {
-      name: 'profiles.tools.showCalls.label',
-    })
-    expect(showCalls.getAttribute('aria-checked')).toBe('true')
-
-    fireEvent.click(showCalls)
-    fireEvent.click(saveButton())
-
-    await waitFor(() => expect(api.saveProfile).toHaveBeenCalledTimes(1))
-    expect(api.saveProfile.mock.calls[0][2]).toMatchObject({
-      gateway_tools: true,
-      show_tool_calls: false,
-    })
-  })
-
-  it('hides the recall summary by default and saves the switch', async () => {
-    renderAt('/admin/gateway/profiles/p2')
-    await screen.findByDisplayValue('Chat')
-    const showRecall = screen.getByRole('switch', {
-      name: 'profiles.recall.showRecall.label',
-    })
-    expect(showRecall.getAttribute('aria-checked')).toBe('false')
-
-    fireEvent.click(showRecall)
-    fireEvent.click(saveButton())
-
-    await waitFor(() => expect(api.saveProfile).toHaveBeenCalledTimes(1))
-    expect(api.saveProfile.mock.calls[0][2]).toMatchObject({
-      recall: false,
-      show_recall: true,
-    })
-  })
-
-  it('recalls every peer by default and saves the current-peer scope', async () => {
-    // Profiles saved before the setting existed lack the field.
+  it('loads legacy profile display and peer defaults and saves changes together', async () => {
     const { recall_peer_scope: _, ...legacy } = chat
     api.listProfiles.mockResolvedValue([legacy as Profile])
     renderAt('/admin/gateway/profiles/p2')
     await screen.findByDisplayValue('Chat')
     expect(saveButton().disabled).toBe(true)
+
+    fireEvent.click(sectionSwitch('tools'))
+    const showCalls = screen.getByRole('switch', {
+      name: 'profiles.tools.showCalls.label',
+    })
+    const showRecall = screen.getByRole('switch', {
+      name: 'profiles.recall.showRecall.label',
+    })
+    expect(showCalls.getAttribute('aria-checked')).toBe('true')
+    expect(showRecall.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(showCalls)
+    fireEvent.click(showRecall)
+
     fireEvent.click(sectionSwitch('recall'))
     fireEvent.click(screen.getAllByText('field.advanced')[0])
     const scope = screen.getByRole('combobox', {
       name: 'profiles.recall.peerScope.label',
     })
     expect(scope.textContent).toContain('profiles.recall.peerScope.all')
-
     fireEvent.click(scope)
     const option = await screen.findByRole('option', {
       name: 'profiles.recall.peerScope.actor',
@@ -735,6 +740,10 @@ describe('profile editor', () => {
 
     await waitFor(() => expect(api.saveProfile).toHaveBeenCalledTimes(1))
     expect(api.saveProfile.mock.calls[0][2]).toMatchObject({
+      gateway_tools: true,
+      show_tool_calls: false,
+      recall: true,
+      show_recall: true,
       recall_peer_scope: 'actor',
     })
   })

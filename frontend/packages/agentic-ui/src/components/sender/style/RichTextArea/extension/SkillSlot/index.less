@@ -1,0 +1,32 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../../token.less';
+
+.@{agentic-prefix}-sender-rich-text-area-extension-skill-slot--skill-tag-slot-wrapper {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  height: 22px;
+  margin-right: @agentic-sender-rich-text-area-extension-skill-slot--skill-tag-slot-wrapper-margin-right;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-skill-slot--skill-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: @agentic-sender-rich-text-area-extension-skill-slot--skill-tag-padding;
+  border-radius: @agentic-sender-rich-text-area-extension-skill-slot--skill-tag-border-radius;
+  color: rgb(var(--primary-6));
+  font-size: @agentic-sender-rich-text-area-extension-skill-slot--skill-tag-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension-skill-slot--skill-tag-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension-skill-slot--skill-tag-line-height;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-skill-slot--clickable {
+  cursor: pointer;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-skill-slot--clickable:hover {
+  background-color: var(--color-primary-light-1);
+}

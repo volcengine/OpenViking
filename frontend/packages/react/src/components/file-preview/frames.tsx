@@ -1,5 +1,11 @@
+import { Button } from '@arco-design/web-react';
 import { useRef, useState } from 'react';
-import { Button } from '../../shared/primitives/button/button.js';
+
+import { FilePreviewImageDialogClose } from './image-dialog/close.js';
+import {
+  FilePreviewImageNavigation,
+  handleImageArrow,
+} from './image-dialog/navigation.js';
 import type { FilePreviewFileTab, FilePreviewLabels } from './types.js';
 
 type VideoDetails = NonNullable<FilePreviewFileTab['videoDetails']>;
@@ -21,7 +27,9 @@ export function VideoFrames({
     frame.failed || (!!frame.src && failures.get(frame.id) === frame.src);
   function fail(frame: Frame) {
     const { src } = frame;
-    if (!src) return;
+    if (!src) {
+      return;
+    }
     setFailures((previous) => new Map(previous).set(frame.id, src));
     if (selected?.id === frame.id && selected.src === frame.src) {
       dialog.current?.close();
@@ -29,8 +37,24 @@ export function VideoFrames({
     }
     details.onFrameError?.(frame.id, src);
   }
-  if (!details.frames.length)
+  if (!details.frames.length) {
     return <p className="ov-file-preview__video-empty">{text.videoNoFrames}</p>;
+  }
+
+  const available = details.frames.filter(
+    (frame) => frame.src && !failed(frame),
+  );
+  const selectedIndex = available.findIndex(
+    (frame) => frame.id === selected?.id,
+  );
+  const previous =
+    selectedIndex > 0
+      ? () => setSelected(available[selectedIndex - 1])
+      : undefined;
+  const next =
+    selectedIndex >= 0 && selectedIndex < available.length - 1
+      ? () => setSelected(available[selectedIndex + 1])
+      : undefined;
 
   return (
     <>
@@ -91,6 +115,7 @@ export function VideoFrames({
         ref={dialog}
         aria-label={selected?.name ?? text.previewImage}
         onClose={() => setSelected(undefined)}
+        onKeyDown={(event) => handleImageArrow(event, previous, next)}
       >
         {selected?.src && (
           <img
@@ -100,9 +125,18 @@ export function VideoFrames({
             onError={() => fail(selected)}
           />
         )}
-        <Button size="small" onClick={() => dialog.current?.close()}>
-          {text.closePreview}
-        </Button>
+        <FilePreviewImageDialogClose
+          label={text.closePreview}
+          onClose={() => dialog.current?.close()}
+        />
+        {available.length > 1 && (
+          <FilePreviewImageNavigation
+            previous={previous}
+            next={next}
+            previousLabel={text.previousImage}
+            nextLabel={text.nextImage}
+          />
+        )}
       </dialog>
     </>
   );

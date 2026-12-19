@@ -51,14 +51,34 @@ impl RAGFSBindingClient {
                             let legacy_provider = value
                                 .get("watch_leader_provider")
                                 .and_then(serde_json::Value::as_str)
-                                .unwrap_or("auto");
+                                .unwrap_or("");
+                            if legacy_provider == "auto" {
+                                return Err(PyValueError::new_err(
+                                    "watch_leader_provider='auto' is no longer supported; set storage.agfs.coordination.provider",
+                                ));
+                            }
                             let watch_store = value
                                 .pointer("/storage/watch_store/provider")
                                 .and_then(serde_json::Value::as_str)
                                 .unwrap_or("file");
-                            let provider = if legacy_provider == "cache"
-                                || (legacy_provider == "auto" && watch_store != "file")
+                            let meta_http = value
+                                .pointer("/storage/meta_store/provider")
+                                .and_then(serde_json::Value::as_str)
+                                .is_some_and(|provider| provider.trim().eq_ignore_ascii_case("http"));
+                            let scheduler_enabled = value
+                                .get("enable_watch_scheduler")
+                                .and_then(serde_json::Value::as_bool)
+                                .unwrap_or(true);
+                            if !config.contains_key("provider")
+                                && legacy_provider.is_empty()
+                                && scheduler_enabled
+                                && (meta_http || matches!(watch_store, "mysql" | "postgres" | "http"))
                             {
+                                return Err(PyValueError::new_err(
+                                    "Set storage.agfs.coordination.provider explicitly when scheduling Watch with a shared store; use cache for multiple nodes",
+                                ));
+                            }
+                            let provider = if legacy_provider == "cache" {
                                 "cache"
                             } else {
                                 "memory"
@@ -236,9 +256,19 @@ impl RAGFSBindingClient {
         // Build the git service from inline config when present; otherwise fall
         // back to loading the [git] section from a config file path.
         let (git_service, git_backend) = match inline_git_cfg {
-            Some(git_cfg) => build_git_from_cfg(git_cfg, &stack.mountable, &rt)?,
+            Some(git_cfg) => {
+                let service_name = service_name
+                    .as_deref()
+                    .ok_or_else(|| PyValueError::new_err("service_name is required"))?;
+                build_git_from_cfg(git_cfg, &stack.mountable, &rt, service_name)?
+            }
             None => match git_config_path {
-                Some(path) => load_git_from_config(path, &stack.mountable, &rt)?,
+                Some(path) => load_git_from_config(
+                    path,
+                    &stack.mountable,
+                    &rt,
+                    service_name.as_deref().unwrap_or("ragfs"),
+                )?,
                 None => (None, None),
             },
         };

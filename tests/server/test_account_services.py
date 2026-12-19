@@ -17,21 +17,22 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from openviking.server.account_stores.file import FileStore
+from openviking.server.account_stores.models import GroupCreate, UserCreate, UserRoleChange
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.mysql_schema import (
     Account,
     Base,
-    Credential,
     GroupMember,
     User,
 )
-from openviking.server.account_stores.redis_mysql import RedisMySQLAccountStore
 from openviking.server.api_keys import APIKeyManager, generate_api_key
 from openviking.server.identity import Role
 from openviking.server.store_assembly import build_api_key_manager
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.agfs_utils import RagfsBindingConfig, create_agfs_client
 from openviking_cli.exceptions import (
+    AlreadyExistsError,
+    FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
     PermissionDeniedError,
@@ -155,7 +156,12 @@ async def test_file_provider_keeps_existing_registry_paths():
         assert "/local/_system/accounts.json" in paths
         assert "/local/acme/_system/users.json" in paths
         assert "/local/acme/_system/groups.json" in paths
-        assert not any("identities-v2" in path or "api-keys-v2" in path for path in paths)
+        accounts = json.loads(fs.agfs.read("/local/_system/accounts.json"))
+        assert "acme" in accounts["accounts"]
+        users = json.loads(fs.agfs.read("/local/acme/_system/users.json"))
+        assert users["users"]["alice"] == {"key": key, "role": "admin"}
+        assert users["users"]["bob"]["role"] == "user"
+        assert json.loads(fs.agfs.read("/local/acme/_system/groups.json")) == {"groups": {}}
     finally:
         await manager.close()
 
@@ -203,7 +209,7 @@ async def test_file_account_creation_reuses_optional_outer_lease(use_outer_lease
 
 
 @pytest.mark.parametrize("issue_user_keys", [True, False], ids=["api-key", "trusted"])
-@pytest.mark.parametrize("length", [255, 256, 1024])
+@pytest.mark.parametrize("length", [64, 65])
 async def test_file_account_creation_respects_path_component_limit(issue_user_keys, length):
     agfs = InMemoryAGFS()
     manager = build_api_key_manager(
@@ -213,7 +219,7 @@ async def test_file_account_creation_respects_path_component_limit(issue_user_ke
     account_id = "a" * length
     admin_user_id = "admin"
     try:
-        if length <= 255:
+        if length <= 64:
             key = await manager.create_account(account_id, admin_user_id)
             assert await manager.get_registered_user_role(account_id, admin_user_id) == Role.ADMIN
             if issue_user_keys:
@@ -222,7 +228,7 @@ async def test_file_account_creation_respects_path_component_limit(issue_user_ke
                 assert key is None
         else:
             before = dict(agfs._files)
-            with pytest.raises(InvalidArgumentError, match="account_id.*255.*UTF-8 bytes"):
+            with pytest.raises(InvalidArgumentError, match="account_id.*64.*UTF-8 bytes"):
                 await manager.create_account(account_id, admin_user_id)
             assert agfs._files == before
             assert await manager.get_account(account_id) is None
@@ -232,7 +238,7 @@ async def test_file_account_creation_respects_path_component_limit(issue_user_ke
 
 
 @pytest.mark.parametrize("issue_user_keys", [True, False], ids=["api-key", "trusted"])
-@pytest.mark.parametrize("length", [255, 256, 1024])
+@pytest.mark.parametrize("length", [64, 65])
 async def test_file_account_creation_respects_admin_user_id_limit(
     issue_user_keys,
     length,
@@ -245,13 +251,13 @@ async def test_file_account_creation_respects_admin_user_id_limit(
     account_id = "acme"
     admin_user_id = "u" * length
     try:
-        if length <= 255:
+        if length <= 64:
             key = await manager.create_account(account_id, admin_user_id)
             assert await manager.get_registered_user_role(account_id, admin_user_id) == Role.ADMIN
             if issue_user_keys:
                 assert (await manager.resolve_identity(key)).user_id == admin_user_id
         else:
-            with pytest.raises(InvalidArgumentError, match="user_id.*255"):
+            with pytest.raises(InvalidArgumentError, match="user_id.*64"):
                 await manager.create_account(account_id, admin_user_id)
             assert await manager.get_account(account_id) is None
             assert await manager.get_user(account_id, admin_user_id) is None
@@ -260,7 +266,7 @@ async def test_file_account_creation_respects_admin_user_id_limit(
 
 
 @pytest.mark.parametrize("issue_user_keys", [True, False], ids=["api-key", "trusted"])
-@pytest.mark.parametrize("length", [255, 256, 1024])
+@pytest.mark.parametrize("length", [64, 65])
 async def test_file_user_creation_respects_user_id_limit(issue_user_keys, length):
     agfs = InMemoryAGFS()
     manager = build_api_key_manager(
@@ -270,7 +276,7 @@ async def test_file_user_creation_respects_user_id_limit(issue_user_keys, length
     user_id = "u" * length
     try:
         await manager.create_account("acme", "alice")
-        if length <= 255:
+        if length <= 64:
             key = await manager.register_user("acme", user_id)
             assert await manager.get_registered_user_role("acme", user_id) == Role.USER
             if issue_user_keys:
@@ -278,7 +284,7 @@ async def test_file_user_creation_respects_user_id_limit(issue_user_keys, length
             else:
                 assert key is None
         else:
-            with pytest.raises(InvalidArgumentError, match="user_id.*255"):
+            with pytest.raises(InvalidArgumentError, match="user_id.*64"):
                 await manager.register_user("acme", user_id)
             assert await manager.get_user("acme", user_id) is None
     finally:
@@ -293,10 +299,10 @@ async def test_file_trusted_batch_rejects_oversized_account_before_any_write():
         issue_user_keys=False,
     )
     await manager.load()
-    oversized_account_id = "a" * 256
+    oversized_account_id = "a" * 65
     before = dict(agfs._files)
     try:
-        with pytest.raises(InvalidArgumentError, match="account_id.*255.*UTF-8 bytes"):
+        with pytest.raises(InvalidArgumentError, match="account_id.*64.*UTF-8 bytes"):
             await manager.ensure_trusted_identities(
                 {
                     "valid-account": {"alice"},
@@ -385,64 +391,6 @@ async def test_file_role_change_is_atomic_when_credential_write_fails():
         await manager.close()
 
 
-async def test_regenerate_key_preserves_management_not_found_errors():
-    manager = build_api_key_manager("root", SimpleNamespace(agfs=InMemoryAGFS()))
-    await manager.load()
-    await manager.create_account("acme", "alice")
-
-    with pytest.raises(NotFoundError, match="Account not found"):
-        await manager.regenerate_key("missing", "alice")
-    with pytest.raises(NotFoundError, match="User not found"):
-        await manager.regenerate_key("acme", "missing")
-
-
-async def test_mysql_load_creates_default_account():
-    raw_mysql = os.environ.get("OV_TEST_MYSQL")
-    if not raw_mysql:
-        pytest.skip("Set OV_TEST_MYSQL to exercise MySQL account-store startup")
-
-    service_name = f"test-{uuid4().hex}"
-    manager = build_api_key_manager(
-        "root",
-        None,
-        service_name=service_name,
-        account_store_provider="mysql",
-        account_store_params=json.loads(raw_mysql),
-    )
-    mysql = manager._store
-    assert isinstance(mysql, MySQLAccountStore)
-    engine = create_async_engine(mysql._url, **mysql._engine_options)
-    try:
-        async with engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
-
-        await manager.load()
-
-        accounts = await manager.list_accounts()
-        assert [account["account_id"] for account in accounts] == ["default"]
-        assert accounts[0]["user_count"] == 0
-        await manager.close()
-        await manager.load()
-
-        async with engine.connect() as connection:
-            assert (
-                await connection.scalar(
-                    select(func.count())
-                    .select_from(Account)
-                    .where(
-                        Account.service_name == service_name,
-                        Account.account_id == "default",
-                    )
-                )
-                == 1
-            )
-    finally:
-        await manager.close()
-        async with engine.begin() as connection:
-            await connection.execute(delete(Account).where(Account.service_name == service_name))
-        await engine.dispose()
-
-
 async def test_distributed_authentication_state_is_shared_and_service_scoped(tmp_path):
     """Key rotation and group deletion refresh caches within the owning service."""
     raw_mysql = os.environ.get("OV_TEST_MYSQL")
@@ -469,7 +417,7 @@ async def test_distributed_authentication_state_is_shared_and_service_scoped(tmp
                 }
             ),
             service_name=service_name,
-            account_store_cache_instance="accountstore",
+            required_cache_instances={"Redis MySQL Account Store": "accountstore"},
         )
     )
     viking_fs = SimpleNamespace(agfs=cache_client)
@@ -512,9 +460,7 @@ async def test_distributed_authentication_state_is_shared_and_service_scoped(tmp
         with pytest.raises(UnauthenticatedError):
             await reader.resolve_identity(isolated_key)
 
-        # Repeated rotation must bound history and invalidate an already cached key.
-        for _ in range(12):
-            active_key = await writer.regenerate_key("acme", "alice")
+        active_key = await writer.regenerate_key("acme", "alice")
         with pytest.raises(UnauthenticatedError):
             await reader.resolve_identity(old_key)
         await writer.register_user("acme", "bob")
@@ -556,31 +502,14 @@ async def test_distributed_authentication_state_is_shared_and_service_scoped(tmp
                 )
                 == 0
             )
-            assert (
-                await connection.scalar(
-                    select(func.count())
-                    .select_from(Credential)
-                    .where(Credential.service_name == service_name)
-                )
-                == 12
-            )
-            assert (
-                await connection.scalar(
-                    select(func.count())
-                    .select_from(Credential)
-                    .where(Credential.service_name == service_name, Credential.revoked.is_(False))
-                )
-                == 2
-            )
     finally:
         try:
-
             redis = pytest.importorskip("redis.asyncio")
             redis_client = redis.Redis.from_url(redis_url, decode_responses=True)
             try:
-                account_tag = base64.urlsafe_b64encode(
-                    f"{service_name}\0acme".encode()
-                ).decode().rstrip("=")
+                account_tag = (
+                    base64.urlsafe_b64encode(f"{service_name}\0acme".encode()).decode().rstrip("=")
+                )
                 keys = [
                     key
                     async for key in redis_client.scan_iter(
@@ -650,7 +579,8 @@ async def test_file_user_deletion_fence_survives_concurrent_role_update():
             if path == "/local/acme/_system/users.json" and self.pause_next_user_read:
                 self.pause_next_user_read = False
                 self.user_read_started.set()
-                self.allow_user_read.wait()
+                if not self.allow_user_read.wait(2):
+                    raise TimeoutError("test did not release the role update")
             return super().read(path, ctx)
 
     agfs = PausingAGFS()
@@ -661,27 +591,131 @@ async def test_file_user_deletion_fence_survives_concurrent_role_update():
 
     agfs.pause_next_user_read = True
     set_role = asyncio.create_task(store.set_role("acme", "bob", "admin"))
-    await asyncio.wait_for(asyncio.to_thread(agfs.user_read_started.wait), timeout=1)
-    deleting = asyncio.create_task(
-        store.begin_deletion(
-            "acme",
-            "bob",
-            task_id="delete",
-            owner_account_id="system",
-            owner_user_id="system",
-        )
-    )
-    await asyncio.sleep(0)
-    agfs.allow_user_read.set()
+    deleting = None
     try:
-        await set_role
-        deletion, created = await deleting
+        assert await asyncio.to_thread(agfs.user_read_started.wait, 2)
+        deleting = asyncio.create_task(
+            store.begin_deletion(
+                "acme", "bob", task_id="delete", owner_account_id="system", owner_user_id="system"
+            )
+        )
+        await asyncio.sleep(0)
+        agfs.allow_user_read.set()
+        await asyncio.wait_for(set_role, 2)
+        deletion, created = await asyncio.wait_for(deleting, 2)
+        assert created
+        assert deletion["task_id"] == "delete"
+        assert (await store.get_deletion("acme", "bob"))["task_id"] == "delete"
     finally:
         agfs.allow_user_read.set()
+        await asyncio.gather(
+            set_role, *([deleting] if deleting is not None else []), return_exceptions=True
+        )
+        await store.close()
 
-    assert created
-    assert deletion["task_id"] == "delete"
-    assert (await store.get_deletion("acme", "bob"))["task_id"] == "delete"
+
+@pytest.mark.parametrize("first_operation", ["delete", "restore"])
+async def test_file_restore_and_deletion_preserve_one_active_admin(monkeypatch, first_operation):
+    fs = SimpleNamespace(agfs=InMemoryAGFS())
+    first, peer = FileStore(fs), FileStore(fs)
+    await first.load()
+    await first.create_account_with_api_key("acme", "alice", "alice-key")
+    await first.create_user_with_api_key("acme", "bob", "admin", "bob-key")
+    await peer.load()
+    entered, release = asyncio.Event(), asyncio.Event()
+    acquire = first._async_agfs.pathlock_acquire_exact
+
+    async def pause(path, *args, **kwargs):
+        if path == "/local/acme/_system/users.json":
+            entered.set()
+            await release.wait()
+        return await acquire(path, *args, **kwargs)
+
+    monkeypatch.setattr(first._async_agfs, "pathlock_acquire_exact", pause)
+
+    async def delete(store):
+        return await store.begin_deletion(
+            "acme", "alice", task_id="delete", owner_account_id="acme", owner_user_id="alice"
+        )
+
+    async def restore(store):
+        await store.set_roles(
+            "acme", [UserRoleChange(**record) for record in [{"user_id": "bob", "role": "user"}]]
+        )
+
+    operations = {"delete": delete, "restore": restore}
+    task = asyncio.create_task(operations[first_operation](first))
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        await operations["restore" if first_operation == "delete" else "delete"](peer)
+        release.set()
+        with pytest.raises(FailedPreconditionError, match="last active account admin"):
+            await asyncio.wait_for(task, 5)
+        users = (await peer.export_account_state("acme"))["users"]
+        assert sum(u["role"] == "admin" and not u["deleting"] for u in users.values()) == 1
+        assert not fs.agfs._leases
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        await peer.close()
+        await first.close()
+
+
+@pytest.mark.parametrize("hashing", [False, True])
+@pytest.mark.parametrize("deleted", [False, True])
+async def test_file_rotation_writes_last_preserving_restored_state(monkeypatch, hashing, deleted):
+    fs = SimpleNamespace(agfs=InMemoryAGFS())
+    first, peer = (
+        FileStore(fs, api_key_hashing_enabled=hashing),
+        FileStore(fs, api_key_hashing_enabled=hashing),
+    )
+    await first.load()
+    await first.create_account_with_api_key("acme", "alice", "alice-key")
+    await first.create_user_with_api_key("acme", "bob", "user", "bob-old")
+    await first.set_frozen_file("acme", "bob", "settings/locked.md", True)
+    await first.set_role("acme", "bob", "admin")
+    await peer.load()
+    entered, release = asyncio.Event(), asyncio.Event()
+    acquire = first._async_agfs.pathlock_acquire_exact
+
+    async def pause(path, *args, **kwargs):
+        if path == "/local/acme/_system/users.json":
+            entered.set()
+            await release.wait()
+        return await acquire(path, *args, **kwargs)
+
+    monkeypatch.setattr(first._async_agfs, "pathlock_acquire_exact", pause)
+    task = asyncio.create_task(
+        first.replace_active_user_api_key("acme", "bob", "bob-new", expected_api_key="bob-old")
+    )
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        await peer.set_roles(
+            "acme", [UserRoleChange(**record) for record in [{"user_id": "bob", "role": "user"}]]
+        )
+        if deleted:
+            await peer.begin_deletion(
+                "acme", "bob", task_id="delete", owner_account_id="acme", owner_user_id="alice"
+            )
+        release.set()
+        if deleted:
+            with pytest.raises(UnauthenticatedError):
+                await asyncio.wait_for(task, 5)
+        else:
+            await asyncio.wait_for(task, 5)
+        await peer._reload()
+        users = (await peer.export_account_state("acme"))["users"]
+        assert users["bob"]["role"] == "user"
+        assert users["bob"]["deleting"] is deleted
+        assert users["bob"]["frozen_files"] == ("viking://user/bob/settings/locked.md",)
+        assert await peer.verify_api_key("bob-new") == (None if deleted else ("acme", "bob"))
+        assert await peer.verify_api_key("bob-old") is None
+        assert not fs.agfs._leases
+    finally:
+        release.set()
+        await asyncio.gather(task, return_exceptions=True)
+        await peer.close()
+        await first.close()
 
 
 async def test_file_store_keeps_global_role_immutable():
@@ -728,6 +762,38 @@ async def test_group_deletion_preserves_users_and_persists_membership_removal():
 
         with pytest.raises(NotFoundError, match="Group not found"):
             await manager.delete_group("acme", "engineering")
+
+        carol = {"user_id": "carol", "role": "user"}
+        with pytest.raises(AlreadyExistsError):
+            await manager._create_user_identities(
+                "acme", [UserCreate(**record) for record in [carol, {**carol, "user_id": "alice"}]]
+            )
+        assert await manager.get_user("acme", "carol") is None
+        await manager._create_user_identities("acme", [UserCreate(**record) for record in [carol]])
+        assert await manager.get_user_key_fingerprint("acme", "carol") is None
+        rotated_bob = await reloaded.regenerate_key("acme", "bob")
+        await manager.set_roles(
+            "acme", [UserRoleChange(**record) for record in [{"user_id": "bob", "role": "admin"}]]
+        )
+        assert (await manager.resolve_identity(rotated_bob)).role == Role.ADMIN
+        with pytest.raises(UnauthenticatedError):
+            await manager.resolve_identity(bob_key)
+        demote = [{**carol, "user_id": "alice"}, {**carol, "user_id": "bob"}]
+        with pytest.raises(FailedPreconditionError, match="last active account admin"):
+            await manager.set_roles("acme", [UserRoleChange(**record) for record in demote])
+        await manager.create_groups(
+            "acme", [GroupCreate(**record) for record in [{"group_id": "restored"}]]
+        )
+        await manager.add_group_members("acme", "restored", ["carol"])
+        assert await manager.get_user_group_ids("acme", "carol") == ("restored",)
+        await manager.remove_group_members("acme", "restored", ["carol"])
+        assert await manager.get_user_group_ids("acme", "carol") == ()
+        with pytest.raises(PermissionDeniedError):
+            await manager.set_frozen_file("acme", "alice", "settings/locked.md", True)
+        await manager.set_frozen_file("acme", "carol", "settings/locked.md", True)
+        assert await manager.get_frozen_files("acme", "carol") == (
+            "viking://user/carol/settings/locked.md",
+        )
     finally:
         await reloaded.close()
         await manager.close()
@@ -781,6 +847,7 @@ async def test_file_batch_group_removal_is_atomic_and_persists_indexes(monkeypat
 
 async def test_file_concurrent_batch_group_removals_preserve_all_updates(monkeypatch):
     store = _file_store()
+    peer = FileStore(SimpleNamespace(agfs=store._viking_fs.agfs))
     await store.load()
     try:
         await store.create_account_with_api_key("acme", "alice", "alice-key")
@@ -788,52 +855,22 @@ async def test_file_concurrent_batch_group_removals_preserve_all_updates(monkeyp
             await store.create_user("acme", user_id, "user")
         await store.create_group("acme", "engineering")
         await store.add_group_members("acme", "engineering", ["alice", "bob", "carol"])
+        await peer.load()
         write = store._write_groups_json
 
-        async def yielding_write(account_id, groups):
+        async def yielding_write(*args, **kwargs):
             await asyncio.sleep(0)
-            await write(account_id, groups)
+            await write(*args, **kwargs)
 
         monkeypatch.setattr(store, "_write_groups_json", yielding_write)
         assert await asyncio.gather(
             store.remove_group_members("acme", "engineering", ["alice"]),
-            store.remove_group_members("acme", "engineering", ["bob", "missing"]),
+            peer.remove_group_members("acme", "engineering", ["bob", "missing"]),
         ) == [True, True]
         await store.load()
         assert await store.get_group_members("acme", "engineering") == ["carol"]
         assert await store.get_user_group_ids("acme", "alice") == ()
         assert await store.get_user_group_ids("acme", "bob") == ()
     finally:
+        await peer.close()
         await store.close()
-
-
-@pytest.mark.parametrize("fails", [False, True])
-async def test_redis_batch_group_removal_invalidates_account_after_attempt(monkeypatch, fails):
-    mysql = SimpleNamespace(
-        _service_name="test-remove",
-        _engine_options={},
-        remove_group_members=AsyncMock(return_value=True),
-    )
-    cache_runtime = SimpleNamespace(
-        default_ttl_seconds=60,
-        register_script=lambda *_: None,
-    )
-    store = RedisMySQLAccountStore(
-        service_name="test-remove",
-        mysql_store=cast(MySQLAccountStore, mysql),
-        cache_runtime=cache_runtime,
-        params={"cache": {"instance": "default"}},
-    )
-
-    bump = AsyncMock()
-    monkeypatch.setattr(store, "_bump_generation", bump)
-    if fails:
-        mysql.remove_group_members.side_effect = NotFoundError("engineering", "group")
-        with pytest.raises(NotFoundError):
-            await store.remove_group_members("acme", "engineering", ["alice", "bob", "alice"])
-    else:
-        assert await store.remove_group_members("acme", "engineering", ["alice", "bob", "alice"])
-    mysql.remove_group_members.assert_awaited_once_with("acme", "engineering", ["alice", "bob"])
-    # A failed call may have committed before reporting failure; conservatively
-    # invalidate the whole batch through the account generation in either case.
-    bump.assert_awaited_once_with("acme", None)

@@ -19,6 +19,7 @@ export function useConversationReferences({
   selection,
   directoryClient,
   searchSkills = false,
+  preloadDirectory = false,
 }: {
   enabled: boolean;
   requestOptions?: OvRequestOptions;
@@ -26,6 +27,7 @@ export function useConversationReferences({
   selection?: ConsoleChatOptions['referenceSelection'];
   directoryClient?: OvClient;
   searchSkills?: boolean;
+  preloadDirectory?: boolean;
 }) {
   const inheritedClient = useOvClient('local');
   const inheritedSignal = useOvSignal();
@@ -66,7 +68,7 @@ export function useConversationReferences({
   }, []);
   const [query, setQuery] = useState('');
   const { keyword, searchKey } = referenceSearchInput(query, searchSkills);
-  const opened = enabled && openCount > 0;
+  const opened = enabled && (preloadDirectory || openCount > 0);
   const tree = useDirectoryTree({
     client: opened ? client : null,
     rootUri: MENTION_ROOT,
@@ -88,7 +90,9 @@ export function useConversationReferences({
   // Picker and scope changes can happen outside input events, so an Effect owns the request.
   // Query/scope changes or unmount clear the timer and abort the old request.
   useEffect(() => {
-    if (!opened || !searchKey) return;
+    if (!opened || !searchKey) {
+      return;
+    }
     const controller = new AbortController();
     const requestSignal = signal
       ? AbortSignal.any([signal, controller.signal])
@@ -96,7 +100,9 @@ export function useConversationReferences({
     const timer = setTimeout(() => {
       void searchReferenceMatches(scope, searchKey, requestSignal, searchSkills)
         .then((results) => {
-          if (requestSignal.aborted) return;
+          if (requestSignal.aborted) {
+            return;
+          }
           const matches = results.flat();
           setSearch({
             scope,
@@ -105,7 +111,9 @@ export function useConversationReferences({
           });
         })
         .catch((error: unknown) => {
-          if (requestSignal.aborted) return;
+          if (requestSignal.aborted) {
+            return;
+          }
           setSearch({
             scope,
             key: searchKey,
@@ -118,8 +126,9 @@ export function useConversationReferences({
       controller.abort();
     };
   }, [opened, searchKey, scope, signal, attempt, searchSkills]);
-  if (!enabled)
+  if (!enabled) {
     return { references: undefined, clearReferences, prepareReferenceClear };
+  }
 
   const result =
     search?.scope === scope && search.key === searchKey ? search : undefined;
@@ -127,13 +136,17 @@ export function useConversationReferences({
   const expandDirectory = (uri: string) => {
     if (keyword) {
       const uris = new Set(hidden);
-      if (!uris.delete(uri)) uris.add(uri);
+      if (!uris.delete(uri)) {
+        uris.add(uri);
+      }
       setCollapsed({ result, uris });
     } else {
       const row = tree.rows.find(
         (item) => item.kind === 'entry' && item.uri === uri,
       );
-      if (row?.kind === 'entry') return tree.toggleExpand(row);
+      if (row?.kind === 'entry') {
+        return tree.toggleExpand(row);
+      }
     }
   };
   const references: VikingBotReferences = {
@@ -156,7 +169,9 @@ export function useConversationReferences({
     onExpand: (uri) => void expandDirectory(uri),
     onLoadMore: (uri) => tree.loadMore(uri),
     onRetry: (uri) => {
-      if (!keyword) return tree.retry(uri ?? MENTION_ROOT);
+      if (!keyword) {
+        return tree.retry(uri ?? MENTION_ROOT);
+      }
       setSearch(undefined);
       setAttempt((current) => current + 1);
     },
@@ -168,5 +183,6 @@ export function useConversationReferences({
     clearReferences,
     prepareReferenceClear,
     expandDirectory,
+    refreshDirectory: tree.refresh,
   };
 }

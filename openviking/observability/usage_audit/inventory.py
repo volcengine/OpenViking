@@ -62,7 +62,7 @@ class ContextInventoryProvider:
         if fs_service is None:
             return 0
         try:
-            stat = await fs_service.stat(uri, ctx=ctx)
+            stat = await fs_service.stat(uri, ctx=ctx, extra_fields=("count",))
             return max(int(stat.get("count") or 0), 0)
         except (FileNotFoundError, AGFSNotFoundError, NotFoundError):
             logger.debug("Usage/Audit inventory root does not exist: %s", uri)

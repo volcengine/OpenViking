@@ -71,27 +71,44 @@ fn parse_document(
             "default" => set_once(&mut default_value, value, "default")?,
             "rules" => set_once(&mut rules_value, value, "rules")?,
             _ => {
-                return Err(GlobalPolicyError::invalid(
-                    "policy fields must be type, schema_version, default and rules",
-                ));
+                return Err(GlobalPolicyError::invalid(format!(
+                    "policy field {} is not allowed; allowed fields are type, schema_version, default and rules",
+                    quoted(&key)
+                )));
             }
         }
     }
 
-    let policy_type = expect_string(type_value.ok_or_else(missing_fields)?, "type")?;
+    let policy_type = match type_value.ok_or_else(missing_fields)? {
+        StrictValue::Str(value) => value,
+        other => {
+            return Err(GlobalPolicyError::invalid(format!(
+                "policy field \"type\" must be a string, got {}",
+                yaml_type_name(&other)
+            )));
+        }
+    };
     if policy_type != POLICY_TYPE {
-        return Err(GlobalPolicyError::invalid("invalid policy type"));
+        return Err(GlobalPolicyError::invalid(format!(
+            "invalid policy type: expected {POLICY_TYPE:?}, got {}",
+            quoted(&policy_type)
+        )));
     }
     let schema_version = parse_schema_version(schema_value.ok_or_else(missing_fields)?)?;
-    let default = PolicyEffect::parse(&expect_string(
-        default_value.ok_or_else(missing_fields)?,
-        "default",
-    )?)
-    .ok_or_else(|| GlobalPolicyError::invalid("policy requires an allow/deny default"))?;
+    let default_text = expect_string(default_value.ok_or_else(missing_fields)?, "default")?;
+    let default = PolicyEffect::parse(&default_text).ok_or_else(|| {
+        GlobalPolicyError::invalid(format!(
+            "policy default must be \"allow\" or \"deny\", got {}",
+            quoted(&default_text)
+        ))
+    })?;
     let rules = match rules_value.ok_or_else(missing_fields)? {
         StrictValue::Seq(rules) => rules,
-        _ => {
-            return Err(GlobalPolicyError::invalid("policy requires a rules list"));
+        other => {
+            return Err(GlobalPolicyError::invalid(format!(
+                "policy rules must be a list, got {}",
+                yaml_type_name(&other)
+            )));
         }
     };
 
@@ -170,9 +187,10 @@ fn parse_schema_version(value: StrictValue) -> Result<u32, GlobalPolicyError> {
             let version = i128::try_from(version).unwrap_or(i128::MAX);
             schema_version(version)
         }
-        _ => Err(GlobalPolicyError::invalid(
-            "policy schema_version must be an integer",
-        )),
+        other => Err(GlobalPolicyError::invalid(format!(
+            "policy schema_version must be the integer 1, got {}",
+            describe_value(&other)
+        ))),
     }
 }
 
@@ -213,6 +231,45 @@ fn missing_fields() -> GlobalPolicyError {
 
 fn rule_missing_fields() -> GlobalPolicyError {
     GlobalPolicyError::invalid("policy rule fields must be effect, path and recursive")
+}
+
+/// Quote a user-controlled value for an error message, escaping control
+/// characters and bounding the output so logs stay intact.
+fn quoted(value: &str) -> String {
+    const MAX_CHARS: usize = 256;
+    let length = value.chars().count();
+    if length <= MAX_CHARS {
+        return format!("{value:?}");
+    }
+    let prefix: String = value.chars().take(MAX_CHARS).collect();
+    format!("{prefix:?}... (truncated, {length} chars)")
+}
+
+/// Human-readable YAML type name for one parsed value.
+fn yaml_type_name(value: &StrictValue) -> &'static str {
+    match value {
+        StrictValue::Null => "null",
+        StrictValue::Bool(_) => "boolean",
+        StrictValue::Int(_) | StrictValue::UInt(_) => "integer",
+        StrictValue::Float(_) => "number",
+        StrictValue::Str(_) => "string",
+        StrictValue::Seq(_) => "list",
+        StrictValue::Map(_) => "mapping",
+    }
+}
+
+/// Render a parsed value with its YAML type for an error message.
+fn describe_value(value: &StrictValue) -> String {
+    match value {
+        StrictValue::Str(value) => format!("{} (string)", quoted(value)),
+        StrictValue::Bool(value) => format!("{value} (boolean)"),
+        StrictValue::Int(value) => format!("{value} (integer)"),
+        StrictValue::UInt(value) => format!("{value} (integer)"),
+        StrictValue::Float(value) => format!("{value:?} (number)"),
+        StrictValue::Null => "null".to_string(),
+        StrictValue::Seq(_) => "a list".to_string(),
+        StrictValue::Map(_) => "a mapping".to_string(),
+    }
 }
 
 pub(super) fn hash_policy(text: &str) -> String {

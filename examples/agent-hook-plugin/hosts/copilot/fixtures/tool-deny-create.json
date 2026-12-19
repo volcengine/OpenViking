@@ -1,0 +1,19 @@
+{
+  "what": "create of a viking:// path is denied, naming openviking-write",
+  "tool": {
+    "payload": {
+      "sessionId": "c285a019-a144-4f74-8b8f-fb04514beea2",
+      "cwd": "/home/dev/proj",
+      "toolCallId": "call_5",
+      "toolName": "create",
+      "toolArgs": {
+        "path": "viking://user/me/memories/new.md",
+        "file_text": "hello"
+      }
+    }
+  },
+  "expect": {
+    "permissionDecision": "deny",
+    "permissionDecisionReason": "viking:// URIs are OpenViking virtual paths, not local filesystem paths.\nUse OpenViking MCP write instead.\nExample: openviking-write(uri=\"viking://user/me/memories/new.md\", content=\"...\")"
+  }
+}
