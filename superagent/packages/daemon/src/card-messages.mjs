@@ -62,7 +62,7 @@ function cardThreadId(data) {
 // delivering Connector. `inbound` is an accepted inbound in the destination chat
 // on that Connector (the replied-to message, or the decision when it sits
 // there); only it may vouch for the thread. `chat` supplies tenant and type.
-export function registerCard(db, { messageId, profile, question = null, instance, chatId, inbound = null, chat = null,
+export function registerCard(db, { messageId, profile, fastCard, question = null, instance, chatId, inbound = null, chat = null,
   replyInThread, replyTarget, data, now = Date.now() }) {
   if (!/^om_[A-Za-z0-9_-]{8,}$/.test(messageId ?? '')) throw new Error('card delivery returned no valid message id');
   const destination = findField(data, 'chat_id') || chatId;
@@ -70,6 +70,7 @@ export function registerCard(db, { messageId, profile, question = null, instance
   const threadId = replyInThread ? (cardThreadId(data) || inbound?.thread_id) : null;
   if (replyInThread && !threadId) throw new Error('delivered card thread could not be verified');
   const scope = {
+    ...(fastCard && !question ? { fastCard } : {}),
     instance,
     conversation: { id: destination, type: chat?.chat_type ?? 'group',
       tenant_id: chat?.tenant_key ?? null, thread_id: threadId },
@@ -122,6 +123,7 @@ export function resolveCardAction(db, event, profile) {
       content: { text: content },
       reply_route: { action: 'message.reply', input: { message_id: messageId } },
     }),
+    ...(scope.fastCard ? { fastCard: scope.fastCard } : {}),
     question, answer,
   };
 }

@@ -11,6 +11,7 @@ import { Store } from '../src/store.mjs';
 import { ActionService } from '../src/actions/service.mjs';
 import { MAX_FILE_BYTES } from '../src/actions/content.mjs';
 import { Harness } from '../src/harness.mjs';
+import { FastCards, registry, startCard } from '../src/fast-cards.mjs';
 import { normalizeEvent as normalizeConnectorEvent, deterministicFilter } from '../src/event.mjs';
 import { normalizeLarkMessage, normalizeLarkEvent } from '../src/connectors/lark-events.mjs';
 import { editCard, resolveCardAction, settledChoiceCard } from '../src/card-messages.mjs';
@@ -381,4 +382,59 @@ it('stops waiting out the lock when a newer edit of the card is coming', async (
   const now = cardEdits([LOCKED]);
   assert.deepEqual(await editCard(now.connectors, 'om_locked1234567', {}, { superseded: () => true }), { tries: 1, superseded: true },
     'a newer edit already waiting: no wait at all');
+});
+
+it('routes only registered callbacks, serializes actors, and stores successful edits across restarts', async t => {
+  const f = fixture(t);
+  await f.call('send_message', { chat_id: chatId, decision_id: decisionEvent, card: { fast_card: 'attendance' } });
+  const counts = [];
+  const core = { config, store: f.store, logger, connectors: {
+    isOwner: () => false,
+    async invoke(instance, method, { message_id, card }) {
+      assert.equal(instance, 'lark');
+      assert.equal(method, 'card.update');
+      assert.equal(message_id, remoteId);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.doesNotMatch(JSON.stringify(card), /ou_/);
+      counts.push(card.body.elements[0].content);
+    },
+  } };
+  let engine = new FastCards(core);
+  const raw = (actor, action, id) => normalizeLarkEvent(callback({ operator_id: actor, event_id: id,
+    action_value: { handler: 'attendance', action } }));
+  const resolve = e => resolveCardAction(f.store.db, normalizeConnectorEvent(e), profile);
+  const harness = new Harness({ config, store: f.store, logger, recordActivity() {},
+    runtime: { submit: () => assert.fail('unexpected model turn') },
+    onSlashCommand: () => assert.fail('unexpected command'),
+    prepareEvent: e => resolveCardAction(f.store.db, e, profile),
+    eventHandler: event => engine.handler(event),
+  });
+  const first = raw(userId, 'join', 'click-one');
+  harness.handleConnectorEvent(first);
+  harness.handleConnectorEvent(first);
+  harness.handleConnectorEvent(raw('ou_second1234', 'join', 'click-two'));
+  await harness.ingressBarrier;
+  await Promise.all(engine.pending.values());
+  assert.equal(counts.length, 2);
+  assert.match(counts[1], /2/);
+  engine = new FastCards(core);
+  await engine.enqueue(resolve(raw(userId, 'constructor', 'invalid')));
+  assert.equal(counts.length, 2);
+  const invoke = core.connectors.invoke;
+  core.connectors.invoke = async () => { throw Error('offline'); };
+  await assert.rejects(engine.enqueue(resolve(raw(userId, 'leave', 'failed'))), /offline/);
+  core.connectors.invoke = invoke;
+  await engine.enqueue(resolve(raw('ou_second1234', 'leave', 'retry')));
+  assert.match(counts.at(-1), /1/);
+  assert.equal(engine.pending.size, 0);
+});
+
+it('does not bind arbitrary JSON, unknown plugins or duplicate registrations', async t => {
+  const f = fixture(t);
+  const send = card => f.call('send_message', { chat_id: chatId, decision_id: decisionEvent, card });
+  await assert.rejects(send({ fast_card: 'unknown' }), /unknown fast card/);
+  await send(startCard('attendance'));
+  const event = normalizeCardAction(f.store.db, callback({ action_value: { handler: 'attendance', action: 'join' } }), profile);
+  assert.equal(new FastCards(f).handler(event), null);
+  assert.throws(() => registry([{ id: 'test' }, { id: 'test' }]), /invalid/);
 });

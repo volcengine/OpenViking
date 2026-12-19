@@ -39,6 +39,7 @@ import { InstanceLock } from './lock.mjs';
 import { pruneLarkMedia } from './lark-media.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
 import { approvalNote } from './actions/approval.mjs';
+import { FastCards } from './fast-cards.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
 import { LARK_MESSAGE_EVENT_KINDS, resolveLarkMessageEvent, withLastKnownName } from './lark-message-events.mjs';
 import { LarkMessageEdits } from './lark-message-edits.mjs';
@@ -497,6 +498,7 @@ export class PersonalAgentDaemon {
         // The onboarding scan nobody started, half an hour on.
         this.onboarding.watch((seq) => this.actions.startOnboardingScanAfterWait(seq));
       }
+      this.fastCards = new FastCards(this);
       this.harness = new Harness({
         listen: new Listen({
           file: this.listenFile,
@@ -535,6 +537,8 @@ export class PersonalAgentDaemon {
           event.kind === 'message.action' ? resolveCardAction(this.store.db, event, this.config.profile)
             : LARK_MESSAGE_EVENT_KINDS.has(event.kind) ? resolveLarkMessageEvent(this.store.db, event) : event),
         eventHandler: (event) => {
+          const fast = this.fastCards.handler(event);
+          if (fast) return fast;
           // A choice on the Runtime and model card: the Core redraws or
           // applies it (handleSettingsCard); it never reaches the model.
           if (event.messageType === 'card_action' && event.data?.interaction?.value?.[SETTINGS_CARD]) {
