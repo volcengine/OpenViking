@@ -105,6 +105,13 @@ git clone https://github.com/YOUR_USERNAME/OpenViking.git
 cd OpenViking
 ```
 
+在 Linux 和 macOS 上，从源码构建前可以先检查所需工具链版本（Python、CMake、Rust 和
+C++ 编译器）是否满足要求：
+
+```bash
+make check-deps
+```
+
 推荐使用 `uv`：
 
 ```bash

@@ -113,6 +113,13 @@ git clone https://github.com/YOUR_USERNAME/OpenViking.git
 cd OpenViking
 ```
 
+LinuxおよびmacOSでは、ソースからビルドする前に必要なツールチェーンのバージョン
+（Python、CMake、Rust、C++コンパイラ）を確認できます：
+
+```bash
+make check-deps
+```
+
 `uv`の使用を推奨します：
 
 ```bash
