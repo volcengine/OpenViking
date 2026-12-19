@@ -12,6 +12,7 @@ import path from 'node:path';
 import { redactSensitive } from './logger.mjs';
 import { sanitizeNonArkChildEnv, terminateProcessTree } from './process-utils.mjs';
 import { MEETING_EVENT_TYPES } from './meeting/index.mjs';
+import { assertPrivateDirectory } from './private-temp.mjs';
 import { prepareLarkMediaDirectory } from './lark-media.mjs';
 import { headerIconAsset, withHeaderIcon } from './card-icons.mjs';
 import { MAX_CARD_IMAGE_BYTES, cardImageFormat, checkCardImageTemplate, replaceCardImages, validImageKey } from './card-images.mjs';
@@ -748,11 +749,21 @@ export class LarkClient {
   // A sticker only downloads as type=file; a failed sticker read degrades to
   // a notice instead of failing the tool call. Whether a key is a sticker is
   // read from the message's msg_type, not guessed from the key's prefix.
-  async getMedia({ message_id: messageId, key }) {
+  async getMedia({ message_id: messageId, key, voice_folder: voiceFolder }) {
     if (!key) throw new Error('Lark media requires the image_key, file_key or sticker file_key from the message placeholder');
     const sticker = !/^(?:img|file)_/.test(key) && await this.isStickerMessage(messageId);
     const kind = key.startsWith('img_') ? 'image' : 'file';
-    const directory = prepareLarkMediaDirectory(this.config.tempDir);
+    // ASR owns an isolated download. Its cleanup must never remove a file
+    // another caller fetched through the shared media cache.
+    let directory;
+    if (voiceFolder !== undefined) {
+      if (!/^asr-[a-zA-Z0-9]{6}$/.test(voiceFolder)) throw new Error('Invalid voice directory');
+      const root = path.join(this.config.tempDir, 'voice-in');
+      directory = path.join(root, voiceFolder);
+      for (const dir of [this.config.tempDir, root, directory]) assertPrivateDirectory(dir);
+    } else {
+      directory = prepareLarkMediaDirectory(this.config.tempDir);
+    }
     const output = `lark-${createHash('sha256').update(`${messageId}:${key}`).digest('hex').slice(0, 24)}`;
     let saved;
     let size;

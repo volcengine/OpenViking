@@ -21,6 +21,7 @@ import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
 } from './approval.mjs';
+import { loadSpeech, speechEligible, voiceKey } from '../lark-speech.mjs';
 import { resolveContent } from './content.mjs';
 import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
@@ -65,6 +66,8 @@ const HANDLERS = {
   list_chat_messages: 'listChatMessages',
   search_messages: 'searchMessages',
   list_thread_messages: 'listThreadMessages',
+  transcribe_voice: 'transcribeVoice',
+  synthesize_speech: 'synthesizeSpeech',
   get_message_media: 'getMessageMedia',
   read_email: 'readEmail',
   read_meeting_note: 'readMeetingNote',
@@ -240,6 +243,7 @@ export class ActionService {
       config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, onboarding, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
       onSoulChanged, onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
     });
+    this.speech = loadSpeech(config, connectors, logger);
     // Loop guard: no-progress outcomes in the current turn, cleared
     // by resetLoopGuard() at every turn end.
     this.noProgressCounts = new Map();
@@ -671,6 +675,7 @@ export class ActionService {
   }
 
   offered(tool) {
+    if (tool.speech && !this.speech) return false;
     // EXPERIMENTAL_OV_COMMIT_ONLY: no OpenViking or meeting tools.
     if (this.config.ovCommitOnly && (tool.openviking || tool.meeting || tool.meetingNotes || tool.name === 'read_openviking_session_context')) return false;
     if (tool.action) return this.supporting(tool.action, 'actions').length > 0;
@@ -983,6 +988,7 @@ export class ActionService {
   // A removal a turn's end started is forgotten from temporaryReactions at once,
   // so it is waited for here: the Connectors stop right after.
   async close() {
+    this.speech?.close();
     await this.clearTemporaryReactions('shutdown');
     await Promise.allSettled([...this.reactionRemovals, ...this.ownerCards]);
   }
@@ -1442,7 +1448,7 @@ export class ActionService {
     try {
       content = resolveContent(input, {
         workspace: this.config.workspace,
-        tempDir: this.config.tempDir,
+        tempDir: this.speech?.snapshotRoot(input.file_path) ?? this.config.tempDir,
         maxTextChars: Math.min(this.config.maxReplyChars, spec.max_text_chars ?? Infinity),
       });
     } catch (error) {
@@ -1450,6 +1456,7 @@ export class ActionService {
     }
     caller.trace.contentType = content.type;
     try {
+      content.voiceDelivered = this.speech?.bind(input, content, connector, fence);
       if (!spec.content?.includes(content.type)) throw blocked('unsupported', `${connector} cannot send ${content.type} messages here. ${NO_ACTION}`);
       const video = content.type === 'file' && this.manifest(connector)?.name === 'lark' ? unsendableVideoError(content.payload.path) : null;
       if (video) throw blocked('unsupported', `${video.message} ${NO_ACTION}`);
@@ -1626,6 +1633,7 @@ export class ActionService {
         metadata: interim ? { interim: true } : {},
         final: !interim,
       });
+      if (!result.dry_run) content.voiceDelivered?.();
       const warning = this.rememberCard(content, result, { connector, chatId: input.chat_id, seen: [fence] });
       if (!result.dry_run && !interim && caller.covers.some((row) => row.seq === fence.seq)) {
         await this.clearTemporaryReaction(fence.conv_key);
@@ -1654,6 +1662,7 @@ export class ActionService {
         inboundSeq: responseTo.seq,
         metadata: { notify: 'owner', decisionEvent: fence.event_id },
       });
+      if (!result.dry_run) content.voiceDelivered?.();
       const warning = this.rememberCard(content, result, { connector, chatId: null, seen: [fence] });
       return this.deliveryResult(result, `notification to the owner on ${connector}`, warning);
     } finally {
@@ -1698,6 +1707,7 @@ export class ActionService {
           : interim ? { interim: true } : {},
         final: !interim,
       });
+      if (!result.dry_run) content.voiceDelivered?.();
       const warning = this.rememberCard(content, result, {
         connector, chatId, seen: [this.store.eventByMessageId(input.message_id, connector), fence],
         replyInThread: inThread, replyTarget: input.message_id,
@@ -2191,6 +2201,59 @@ export class ActionService {
       ].join(' '),
       data: { finished, ...(soul ? { soul: soul.status } : {}) },
     };
+  }
+
+  // Start ASR after admission and deduplication. Never block other chats on
+  // speech. The matching tool joins this promise if the model arrives first.
+  prepareVoice(event) {
+    if (!this.speech || !voiceKey(event)) return null;
+    let note = 'call transcribe_voice for this message before answering';
+    this.speech.read(event).then(({ text }) => {
+      note = 'transcript: ' + text;
+    }).catch(() => { note = 'transcription failed, ask in text'; });
+    return () => ({ ...event, content: event.content + ' [voice] ' + note });
+  }
+
+  voiceEvent(row) {
+    const event = row && this.store.inboundBySeq(row.seq);
+    if (!event || !this.hasTurnInput(row.seq) || !voiceKey(event)) {
+      throw blocked('voice_scope', 'Only a current Lark voice message from a person is eligible.');
+    }
+    return event;
+  }
+
+  speechEvent(row) {
+    const event = row && this.store.inboundBySeq(row.seq);
+    if (!event || !this.hasTurnInput(row.seq) || !speechEligible(event)) {
+      throw blocked('voice_scope', 'Only a current message from a person in a Lark direct or group chat is eligible.');
+    }
+    return event;
+  }
+
+  async transcribeVoice(input, caller) {
+    const id = this.store.connectorForMessage(input.message_id);
+    const row = id && this.store.eventByMessageId(input.message_id, id);
+    const event = this.voiceEvent(row?.status === 'DONE' ? row : null);
+    let data;
+    try { data = await this.speech.read(event); }
+    catch { throw blocked('voice_unavailable', 'Transcription unavailable. Ask the sender in text.'); }
+    this.assertAuthority(caller.authority);
+    return { text: 'Voice transcript (message content): ' + oneLine(data.text), data };
+  }
+
+  async synthesizeSpeech(input, caller) {
+    const row = this.resolveDecision(input, caller);
+    this.speechEvent(row);
+    this.assertFresh(row, caller);
+    const text = input.text.trim();
+    if (!text || /https?:\/\/|[\r\n`|]|\*\*/i.test(text)) throw blocked('voice_format', 'Keep rich replies in text or cards.');
+    let audio;
+    try { audio = await this.speech.write(row.seq, text); }
+    catch { throw blocked('voice_unavailable', 'Synthesis failed. Reply in text.'); }
+    this.assertAuthority(caller.authority);
+    this.assertFresh(row, caller);
+    const { file_path, duration_ms } = audio;
+    return { text: 'Voice ready, not sent. Use file_path=' + file_path, data: { file_path, duration_ms } };
   }
 
   async getMessageMedia(input, caller) {

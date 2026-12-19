@@ -71,6 +71,7 @@ export class Harness {
     approvalReply = () => null,
     onInboundChat = null,
     afterEvent = null,
+    prepareVoice = null,
     isOwner = () => false,
     mentionTarget = () => null,
     isStopping = () => false,
@@ -93,6 +94,7 @@ export class Harness {
     this.approvalReply = approvalReply;
     this.onInboundChat = onInboundChat;
     this.afterEvent = afterEvent;
+    this.prepareVoice = prepareVoice;
     this.isOwner = isOwner;
     this.mentionTarget = mentionTarget;
     this.isStopping = isStopping;
@@ -322,6 +324,7 @@ export class Harness {
   // Prepares an accepted line and routes it to the runtime. Runs on the
   // ingress queue.
   async deliver(event, inbound, { owner, mention, replyTo }, { context = true } = {}) {
+    const voice = this.prepareVoice?.(event, owner);
     const idleHint = event.chatId && event.replyRoute && this.liveness?.beforeInbound(event, inbound, {
       modelBusy: this.runtime.snapshot().work.turnInProgress,
     });
@@ -339,7 +342,7 @@ export class Harness {
     const recall = this.recall ? await this.recall.forEvent(event, {
       owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
     }) : '';
-    const line = formatInboundLine(event, null, {
+    const line = formatInboundLine(voice?.() ?? event, null, {
       ...(idleHint ?? {}),
       owner,
       mention,

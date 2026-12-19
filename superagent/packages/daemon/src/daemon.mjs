@@ -563,6 +563,7 @@ export class PersonalAgentDaemon {
             .catch((error) => this.logger.error('approval_answer_failed', { error: safeError(error) })) };
         },
         onInboundChat: (chatId) => this.chatNames.schedule(chatId),
+        prepareVoice: (event, owner) => this.actions.prepareVoice(event, owner),
         afterEvent: (event) => {
           const card = settledChoiceCard(event);
           if (card) return editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs });
