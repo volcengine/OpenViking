@@ -3,6 +3,7 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { conversationKeyFor, eventIdentity, normalizeEvent } from '../event.mjs';
+import { startCard } from '../fast-cards.mjs';
 import { editCard, registerCard } from '../card-messages.mjs';
 import {
   cancelApproval, claimApproval, createApproval, editApproval, finishApproval, getApproval, supersedeApprovals,
@@ -1440,11 +1441,21 @@ export class ActionService {
     }
     let content;
     try {
+      const fastCard = input.card?.fast_card;
+      if (fastCard !== undefined) {
+        if (this.manifest(connector)?.name !== 'lark' || !['message.send', 'message.reply'].includes(action)
+            || Object.keys(input.card).length !== 1) throw Error('Use a standalone Lark fast card on send/reply.');
+        input = { ...input, card: startCard(fastCard) };
+      }
       content = resolveContent(input, {
         workspace: this.config.workspace,
         tempDir: this.config.tempDir,
         maxTextChars: Math.min(this.config.maxReplyChars, spec.max_text_chars ?? Infinity),
       });
+      if (fastCard) {
+        content.fastCard = fastCard;
+        content.canonical = ['fast_card', fastCard, content.canonical];
+      }
     } catch (error) {
       throw blocked('invalid_content', error.message);
     }
@@ -1589,6 +1600,7 @@ export class ActionService {
     const inbound = seen.find((row) => row?.connector_instance === connector && row.chat_id === destination) ?? null;
     try {
       registerCard(this.store.db, {
+        fastCard: content.fastCard,
         messageId: result.message_id, profile: this.config.profile, question: content.question ?? null,
         instance: connector, chatId: destination, inbound, chat: inbound ?? this.store.chatContext(connector, destination),
         replyInThread, replyTarget, data: result,
