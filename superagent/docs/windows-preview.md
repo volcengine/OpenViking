@@ -199,6 +199,28 @@ runs `ov-superagent` but cannot be resolved as a release. Upgrade also needs the
 package's `scripts\windows\install-preview.ps1` and Windows PowerShell (5.1 is enough);
 it hands the publication to that script instead of downloading the ZIP itself.
 
+### Console access and Windows Firewall
+
+Windows asks once whether a program may accept connections from the network, and
+it remembers the answer for that program's exact path; a new path asks again, and
+an answer from a non-administrator is remembered as a block. Every release
+unpacks its own `runtime\node.exe`, so a console opened to the LAN with
+`ovsa console auth` used to ask after every upgrade.
+
+The installer now links `~\.ov-superagent\runtime\node.exe` to the installed
+release's Node (a hard link, or a copy on a volume without them), and the console
+runs on that fixed path. Windows' question - or an administrator's rule for that
+path - therefore covers later releases. Nothing here changes a firewall setting:
+the installer adds no rule, and `ovsa console auth` only says what Windows is
+about to ask. A console left on loopback needs neither. After upgrading from a
+release that predates this, Windows may ask once more for the fixed path; allow
+it once and later upgrades do not ask. Where the question is answered with
+`取消`, or cannot be answered as an administrator, an administrator can allow that
+one program by hand:
+
+```powershell
+netsh advfirewall firewall add rule name="OpenViking SuperAgent console" dir=in action=allow program="$env:USERPROFILE\.ov-superagent\runtime\node.exe" enable=yes profile=domain,private
+```
 
 ### Installer recovery and HOME overrides
 
