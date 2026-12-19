@@ -252,20 +252,20 @@ class PromptManager:
         Returns:
             List of prompt IDs
         """
+        # Mirror _resolve_template_path: a partial custom dir still falls back
+        # to the bundled templates and the builtin semantic templates, so
+        # listing must union all three sources (deduplicated by prompt ID).
         prompts = set()
-        for yaml_file in self.templates_dir.rglob("*.yaml"):
-            rel_path = yaml_file.relative_to(self.templates_dir)
-            category_name = rel_path.parent.name
-            file_stem = yaml_file.stem
-            prompt_id = f"{category_name}.{file_stem}"
+        for templates_dir in dict.fromkeys((self.templates_dir, self._get_bundled_templates_dir())):
+            for yaml_file in templates_dir.rglob("*.yaml"):
+                rel_path = yaml_file.relative_to(templates_dir)
+                category_name = rel_path.parent.name
+                prompt_id = f"{category_name}.{yaml_file.stem}"
 
-            if category is None or category_name == category:
-                prompts.add(prompt_id)
+                if category is None or category_name == category:
+                    prompts.add(prompt_id)
 
-        if self.templates_dir == self._get_bundled_templates_dir() and category in (
-            None,
-            "semantic",
-        ):
+        if category in (None, "semantic"):
             prompts.update(
                 f"semantic.{path.stem}" for path in BUILTIN_SEMANTIC_TEMPLATES_DIR.glob("*.yaml")
             )
