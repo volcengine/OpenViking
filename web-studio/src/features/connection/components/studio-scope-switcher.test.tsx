@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { StudioScopeSwitcher } from '#/features/connection/components/studio-scope-switcher'
 import { OvClientError } from '#/shared/api/ov-client/index'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -12,6 +14,12 @@ import {
 } from '@testing-library/react'
 import type { PropsWithChildren } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+const require = createRequire(import.meta.url)
+const scopeSwitcherCss = readFileSync(
+  require.resolve('@openviking/react/components/scope-switcher/style.css'),
+  'utf8',
+)
 
 const state = vi.hoisted(() => ({
   role: 'root',
@@ -587,4 +595,24 @@ it('allows switching custom Account and User IDs directly in dev mode', async ()
       }),
     ),
   )
+})
+
+it('keeps the header scope levels on one row by shrinking instead of wrapping', () => {
+  const style = document.createElement('style')
+  style.textContent = scopeSwitcherCss
+  document.head.append(style)
+  const view = mount()
+  try {
+    const switcher = view.container.querySelector('.ov-scope-switcher')
+    const levels = view.container.querySelectorAll('.ov-scope-switcher__level')
+    expect(switcher).toBeTruthy()
+    expect(levels.length).toBe(3)
+    expect(window.getComputedStyle(switcher!).flexWrap).toBe('nowrap')
+    for (const level of levels) {
+      expect(window.getComputedStyle(level).flexShrink).toBe('1')
+    }
+  } finally {
+    view.unmount()
+    style.remove()
+  }
 })

@@ -176,3 +176,19 @@ test('panel and row slots compose with default contents', () => {
   assert.match(html, /<section>Libraries/);
   assert.match(html, /Custom suffix/);
 });
+
+test('nowrap opts levels into a single row without changing the default wrapping', () => {
+  const html = renderMarkup(
+    createElement(
+      ScopeSwitcher,
+      { nowrap: true },
+      createElement(ScopeSelector, {
+        kind: 'fixed',
+        identity,
+        trigger,
+      }),
+    ),
+  );
+  assert.match(html, /class="ov-scope-switcher ov-scope-switcher--nowrap/);
+  assert.doesNotMatch(render(), /ov-scope-switcher--nowrap/);
+});
