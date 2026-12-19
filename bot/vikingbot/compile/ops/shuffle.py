@@ -297,11 +297,15 @@ class Shuffle:
         ]
         # shortcut: candidate ranking uses Markdown prefixes; use chunked embeddings if long drafts miss matches.
         texts = [body[:8000] for body in bodies]
-        histories = (
-            await bounded_jobs(texts, self.candidates, concurrency=r.limits.shuffle_concurrency)
-            if node.against_target
-            else [[] for _ in documents]
-        )
+        if node.against_target:
+            queries = dict.fromkeys(texts)
+            results = await bounded_jobs(
+                queries, self.candidates, concurrency=r.limits.shuffle_concurrency
+            )
+            history_by_query = dict(zip(queries, results, strict=True))
+            histories = [history_by_query[text] for text in texts]
+        else:
+            histories = [[] for _ in documents]
         by_id = {doc.workspace_path: doc for doc in documents}
         self.inputs_hash = digest(
             [
