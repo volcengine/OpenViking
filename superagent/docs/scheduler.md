@@ -274,7 +274,7 @@ pull request, a document), and it takes only what is about that result:
 
 | Tool | Does |
 |---|---|
-| `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one; with `agents[].taskWorkerChoice`, also the task's own `runtime`, `model` and `effort` (see A task's own runtime, model and effort). |
+| `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one; with [profiles](#worker-profiles), a `worker_profile` ID, or with `agents[].taskWorkerChoice`, the task's own `runtime`, `model` and `effort` (see A task's own runtime, model and effort). |
 | `task_route` | Lines for a task: `owner` (something on the result it works toward or delivered; for an ended task, a new round) or `context` (background for a task at work). Refused for a stopped task, and `context` for an ended one. |
 | `task_stop` | Stops a task and its worker; only when the requester or the owner asks. |
 | `task_list` | The working set (every live task but the dormant ones, named in one line, and the 32 most recently ended), one task in detail, the tasks one person asked for (`for_event`), or a search over titles, dormant tasks included. Each line says how long a task has been working and whether its latest result was sent (how long ago, as which message). |
@@ -503,6 +503,115 @@ human messages recorded before the request in the same chat or thread. This
 history is quoted as context. Set `OV_SUPERAGENT_WORKER_HISTORY_MESSAGES`
 (default 20) and `OV_SUPERAGENT_WORKER_HISTORY_CHARS` (default 4000) in the
 daemon environment to adjust the limits. Set either to `0` to disable it.
+
+### Worker profiles
+
+In the console, open **Instance settings → Worker Profiles** on an
+instance using the workers scheduler. A read-only console shows a summary.
+With console API key authentication and restart control, you can create,
+edit or delete profiles. Give each profile a stable ID, a description
+that distinguishes it from other roles and a runtime. Optionally set a
+model, effort, inline instructions or installed skill names. Saving reserves
+a restart of this instance. If someone else changed the list, reopen the
+editor with the latest settings. Check the selected ID on task cards and
+in task details, or search the task board by ID.
+
+To introduce local file paths, edit `workerProfiles` in the existing
+`agents[]` entry in `config.json` and restart the instance. The console
+preserves configured paths and never returns the loaded file contents.
+This example lets the router send implementation
+work to Claude Code and experiment analysis to Codex. No model settings
+are needed in the request.
+
+```json
+{
+  "scheduler": "workers",
+  "taskWorkerChoice": false,
+  "workerProfiles": [
+    {
+      "id": "backend",
+      "description": "Implement server changes and debug backend failures.",
+      "runtime": "claude",
+      "model": "sonnet",
+      "effort": "high",
+      "instructions": "Reproduce the failure first. Run the relevant regression tests."
+    },
+    {
+      "id": "data",
+      "description": "Analyze experiment metrics, SQL and data quality.",
+      "runtime": "codex",
+      "instructions": "State the cohort, time window and denominator for each rate."
+    }
+  ]
+}
+```
+
+- The owner defines the allowed profiles. Each needs a unique `id`, a
+  one-line `description` (up to 240 characters) and a worker `runtime`.
+  Give profiles distinct responsibilities. The router sees these fields
+  and optional `model` and `effort`, and chooses one `worker_profile` on
+  `task_create` by task fit. Its choice depends on the model. Omission
+  selects the existing default worker. An empty list preserves the original
+  tool schema. Only profiles that can run here are offered: the runtime
+  starts here, and lists the model and effort where it lists them in full.
+  The daemon checks this at startup and every 10 minutes. If none of the
+  configured profiles can run here, the schema omits `worker_profile`.
+- When the router passes a configured profile that cannot run now (for
+  example, from a tool list it received earlier), the Core still creates
+  the task, on the default worker, and the result says why. Each time a
+  profile becomes unusable, the owner gets one message with the reason and
+  how to restore it. Tasks go back to the profile once it can run again.
+  Passing a profile that is not configured creates no task.
+- Only owner requests can select a profile. Later inputs reach a profile
+  task as they reach any other task: members of the same chat can answer a
+  waiting worker, correct ongoing work or ask for a new round via
+  `task_route` with role `owner`. Only the owner can route inputs from
+  another chat.
+- Individual overrides are enabled by default. When the owner names a
+  runtime, model or effort, the router keeps a matching profile only if
+  every setting named is that profile's own; otherwise it passes what the
+  owner named without a profile. With nothing named, it chooses a matching
+  profile first and adjusts model or effort by difficulty only if no
+  profile fits. The Core rejects combining overrides with a profile.
+- Set `taskWorkerChoice` to `false` as above to allow only profiles and the
+  default worker. A runtime, model or effort a person names then does not
+  choose the profile: the router selects by the work, and unless the
+  profile it selects runs what they named, tells them their choice is not
+  applied. A call that still passes a setting, with a profile or without,
+  is refused as described above.
+- Role guidance can be inline `instructions` or an `instructionsFile`
+  (UTF-8, up to 16 KiB and 4096 characters). The optional `skills` list
+  accepts up to 12 skill names or paths to `SKILL.md`. For example,
+  `"skills": ["sql-review", "~/team/metrics/SKILL.md"]` looks up
+  `sql-review/SKILL.md` under `~/.agents/skills` then `~/.codex/skills`
+  and uses the second path directly. Use absolute or `~/` paths for files.
+  The daemon reads the files at startup. If one of them is missing or
+  unreadable, only that profile is disabled: the instance still starts, the
+  owner is told which file, and its tasks go to the default worker until the
+  file is restored and the instance restarts. The console refuses to save a
+  list with a file it cannot read. Only configure trusted
+  files. Each selected worker gets its role and the paths to consult on
+  demand. These are instructions, with no change to CLI or MCP permissions.
+  The fixed worker rules still apply. The router never needs the file contents.
+- Profiles are limited to 16 per instance and 32 KiB of serialized
+  configuration. The launcher sets `OV_SUPERAGENT_WORKER_PROFILES_JSON`
+  separately for each daemon. A standalone daemon accepts the same JSON array.
+- Check the selected ID in `/tasks`, `task_list` or the `task.created`
+  activity. The task keeps that ID and its requested runtime through new
+  rounds and quota fallback. Moving a profile to another runtime does not
+  migrate existing tasks or apply the new runtime's model and effort to them.
+- Saving in the console restarts the instance. If the profile still names
+  the task's requested runtime, the next turn picks up the current model
+  and effort under the [per-task rules](#a-tasks-own-runtime-model-and-effort).
+  A model or effort change alone allows session reuse. The task skips
+  values the runtime already refused.
+- A change to the worker policy text (including the profile description,
+  role instructions or resolved skill paths) makes the next turn rebuild
+  the session from the task record. A follow-up cannot fork a session with
+  incompatible policy text. Deleting a profile prevents tasks using it
+  from starting another turn. Restore the profile ID or start a new task.
+  A profile disabled at startup for a missing file stops its tasks the same
+  way until the file is restored.
 
 ### Slots
 

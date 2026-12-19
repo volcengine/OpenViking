@@ -60,6 +60,10 @@ import {
   MeetingPlugin,
 } from './meeting/index.mjs';
 
+// How often the daemon checks that each worker profile can run here: its
+// runtime starts, and lists its model and effort.
+const PROFILE_CHECK_MS = 10 * 60_000;
+
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -118,6 +122,8 @@ export class PersonalAgentDaemon {
     this.ovContext = null;
     this.ovSyncTimer = null;
     this.ovSyncBusy = false;
+    // Checks whether each worker profile can run here (start).
+    this.profileCheckTimer = null;
     // A soul reload waiting for the router to be idle (reloadSoulWhenIdle).
     this.soulReload = null;
     this.soulStale = false;
@@ -697,6 +703,18 @@ export class PersonalAgentDaemon {
         }, `owner-notice:${notice.id}`),
       });
       this.ownerNotices.start();
+      // Whether each worker profile can run here, now and every few minutes:
+      // the router is offered only those that can, and the owner hears once
+      // of each that stops (actions/service.mjs).
+      if (this.config.workerProfiles?.length || this.config.unavailableWorkerProfiles?.length) {
+        const checkProfiles = () => {
+          if (this.shuttingDown) return;
+          this.actions.checkWorkerProfiles().catch((error) => this.logger.warn('worker_profile_check_failed', { error: safeError(error) }));
+        };
+        checkProfiles();
+        this.profileCheckTimer = setInterval(checkProfiles, PROFILE_CHECK_MS);
+        this.profileCheckTimer.unref();
+      }
     } catch (error) {
       this.recordSystemActivity('system.startup_failed', {
         summary: safeError(error),
@@ -1076,6 +1094,8 @@ export class PersonalAgentDaemon {
       try { await this.ownerNotices?.stop(); } catch {}
       this.failurePolicy?.stop();
       if (this.ovSyncTimer) clearInterval(this.ovSyncTimer);
+      if (this.profileCheckTimer) clearInterval(this.profileCheckTimer);
+      this.profileCheckTimer = null;
       this.larkMessageEdits?.stop();
       this.timerConnector?.stop();
       this.ovContext?.stop();

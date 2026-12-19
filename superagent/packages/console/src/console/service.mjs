@@ -12,6 +12,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
+import { loadWorkerProfiles, validateWorkerProfiles } from '../../../daemon/src/worker-profiles.mjs';
+import { getRuntimeDefinition, RUNTIME_IDS } from '../../../daemon/src/runtime-catalog.mjs';
 import { updateManifest } from '../../../daemon/src/deployment-manifest.mjs';
 import * as platform from '../../../daemon/src/platform/index.mjs';
 import { redactSensitive } from '../../../daemon/src/logger.mjs';
@@ -44,6 +47,21 @@ export class ServiceError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+const profileRevision = (profiles) => createHash('sha256').update(JSON.stringify(profiles)).digest('hex');
+
+export function workerProfileSettings(agent, writable, restartAvailable) {
+  const profiles = agent.workerProfiles;
+  const editable = writable && restartAvailable && agent.scheduler === 'workers';
+  return {
+    writable, editable,
+    profiles: writable ? profiles : profiles.map(({ id, description, runtime, model, effort }) =>
+      ({ id, description, runtime, model, effort })),
+    revision: editable ? profileRevision(profiles) : null,
+    runtimes: RUNTIME_IDS.map((id) => getRuntimeDefinition(id)).filter((def) => def.capabilities.worker)
+      .map(({ id, models, efforts }) => ({ id, models, efforts })),
+  };
 }
 
 const appOf = (agent) => `superagent-${agent.id}`;
@@ -215,6 +233,27 @@ export function createService({
     env.PM2_HOME || path.join(baseDir, 'pm2'), 'logs', `${appOf(agent)}-${stream === 'err' ? 'error' : 'out'}.log`,
   );
 
+  function editAndRestart(agent, edit) {
+    if (!jobs) throw new ServiceError(503, 'control_unavailable');
+    const started = jobs.start('restart', agent.id, {
+      beforeStart: () => {
+        try {
+          updateManifest(resolveDeploymentManifestPath(env), (value, deployment) => {
+            const index = deployment.agents.findIndex(({ id }) => id === agent.id);
+            if (index < 0) throw new ServiceError(404, 'instance_not_found');
+            edit(value.agents[index], deployment.agents[index]);
+          });
+        } catch (error) {
+          if (error instanceof ServiceError) throw error;
+          throw new ServiceError(409, 'router_config_not_saved');
+        }
+      },
+    });
+    if (started.refused) throw new ServiceError(started.refused === 'busy' ? 409 : 503, started.refused === 'busy' ? 'busy' : 'console_restarting');
+    invalidateProcessCache();
+    return { job: jobView(started.job, appOf(agent)) };
+  }
+
   return {
     // { writable, controllable, process, installed, job, busy }.
     async read(agent, { writable = false } = {}) {
@@ -261,24 +300,39 @@ export function createService({
 
     changeScheduler(agent, { scheduler, expected }) {
       if (!SCHEDULERS.includes(scheduler) || !SCHEDULERS.includes(expected)) throw new ServiceError(400, 'invalid_body');
-      if (!jobs) throw new ServiceError(503, 'control_unavailable');
-      const started = jobs.start('restart', agent.id, {
-        beforeStart: () => {
-          try {
-            updateManifest(resolveDeploymentManifestPath(env), (value, deployment) => {
-              const index = deployment.agents.findIndex(({ id }) => id === agent.id);
-              if (deployment.agents[index]?.scheduler !== expected) throw new ServiceError(409, 'router_settings_changed');
-              value.agents[index].scheduler = scheduler;
-            });
-          } catch (error) {
-            if (error instanceof ServiceError) throw error;
-            throw new ServiceError(409, 'router_config_not_saved');
-          }
-        },
+      return editAndRestart(agent, (entry, current) => {
+        if (current.scheduler !== expected) throw new ServiceError(409, 'router_settings_changed');
+        entry.scheduler = scheduler;
       });
-      if (started.refused) throw new ServiceError(started.refused === 'busy' ? 409 : 503, started.refused === 'busy' ? 'busy' : 'console_restarting');
-      invalidateProcessCache();
-      return { job: jobView(started.job, appOf(agent)) };
+    },
+
+    changeWorkerProfiles(agent, { profiles, expected }) {
+      return editAndRestart(agent, (entry, current) => {
+        if (current.scheduler !== 'workers' || profileRevision(current.workerProfiles) !== expected) {
+          throw new ServiceError(409, 'router_settings_changed');
+        }
+        try {
+          validateWorkerProfiles(profiles);
+        } catch {
+          throw new ServiceError(400, 'invalid_worker_profiles');
+        }
+        // Only the local manifest may introduce file references. A web request
+        // must never cause the daemon to read an arbitrary file as role text.
+        for (const profile of profiles) {
+          const prior = current.workerProfiles.find((item) => item.id === profile.id);
+          if ((profile.instructionsFile && profile.instructionsFile !== prior?.instructionsFile)
+            || profile.skills?.some((skill) => /[\\/]/.test(skill) && !prior?.skills?.includes(skill))) {
+            throw new ServiceError(400, 'local_profile_path');
+          }
+        }
+        try {
+          loadWorkerProfiles(JSON.stringify(profiles));
+        } catch {
+          throw new ServiceError(400, 'worker_profile_files');
+        }
+        if (profiles.length) entry.workerProfiles = profiles;
+        else delete entry.workerProfiles;
+      });
     },
 
     // The end of one of the instance's two log files, or with `after` (the
