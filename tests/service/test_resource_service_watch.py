@@ -18,11 +18,11 @@ from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_runtime import WatchRuntime
 from openviking.resource.watch_types import WatchRunResult
 from openviking.server.identity import RequestContext, Role
-from openviking.service import resource_service as resource_service_module
-from openviking.service.resource_service import ResourceService
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskStatus, TaskTracker
-from openviking.service.task_work_index import TASK_WORK_ID_FIELD
+from openviking.service.resource import service as resource_service_module
+from openviking.service.resource.service import ResourceService
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskStatus, TaskTracker
+from openviking.service.task.work_index import TASK_WORK_ID_FIELD
 from openviking.storage.content_write import ContentWriteCoordinator
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
 from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
@@ -100,8 +100,8 @@ class NoopTaskTracker:
 
 async def run_watch_now(monkeypatch, resource_service, watch_vfs, task):
     """Release the first run, then submit a refresh with a real Task."""
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     monkeypatch.setattr("openviking.resource.watch_manager.get_task_tracker", lambda: tracker)
 
     async def enqueued(msg, **kwargs):
@@ -131,7 +131,7 @@ async def run_watch_now(monkeypatch, resource_service, watch_vfs, task):
 
 def disable_task_tracker(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
         lambda: NoopTaskTracker(),
     )
 
@@ -156,7 +156,7 @@ def runtime_config_manager():
 def isolate_service_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
     task_tracker = NoopTaskTracker()
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
         lambda: task_tracker,
     )
     monkeypatch.setattr(resource_service_module, "is_git_repo_url", lambda _path: False)
@@ -916,7 +916,7 @@ async def test_record_watch_execution_redacts_error_in_log(caplog):
 @pytest_asyncio.fixture
 async def native_watch_submission(monkeypatch, resource_service, watch_store, watch_vfs):
     """Real Task creation, queue consumer and Watch settlement with a stub parser."""
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     manager = WatchManager(
         watch_store, viking_fs=watch_vfs, tracker=tracker, resource_service=resource_service
     )
@@ -929,7 +929,7 @@ async def native_watch_submission(monkeypatch, resource_service, watch_store, wa
         resource_service
     )
     queue = SimpleNamespace(enqueue=AsyncMock(return_value="message-1"))
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     monkeypatch.setattr("openviking.resource.watch_manager.get_task_tracker", lambda: tracker)
     monkeypatch.setattr(
         "openviking.storage.queuefs.add_resource_processor.get_task_tracker", lambda: tracker

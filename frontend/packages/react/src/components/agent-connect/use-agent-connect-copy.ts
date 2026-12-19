@@ -1,5 +1,6 @@
 import { useTrack } from '../../shared/analytics/use-track.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { writeTextToClipboard } from '../../shared/clipboard.js';
 import { COPY_FEEDBACK_MS } from '../../shared/path-copy-button/use-copy-feedback.js';
 
 /** 提交阶段切断过期结果；每个复制按钮拥有独立的反馈和请求状态。 */
@@ -33,7 +34,7 @@ export function useAgentConnectCopy(
     clearTimeout(timer.current);
     setStatus('pending');
     try {
-      await navigator.clipboard.writeText(text);
+      await writeTextToClipboard(text);
     } catch {
       track(`agent_connect_${target}_copy_fail`);
       if (mounted.current) showFeedback('failed');

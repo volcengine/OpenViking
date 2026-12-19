@@ -154,7 +154,7 @@ async def test_batch_write_rejects_storage_internal_parent_before_writing(user_c
 
 @pytest.mark.parametrize("name", ["tasks", "_system", ".exact.ovlock", "x.exact.ovlock.foo"])
 def test_storage_name_policy_allows_user_directories(name):
-    from openviking.service.fs_service import FSService
+    from openviking.service.filesystem.service import FSService
 
     uri = f"viking://resources/project/{name}/notes.md"
     FSService._reject_storage_internal_target(uri)

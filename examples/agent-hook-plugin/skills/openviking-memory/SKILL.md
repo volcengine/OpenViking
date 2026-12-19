@@ -68,8 +68,16 @@ filesystem tools.
 - `write` / `edit` — only for files you author at a known URI. Never use them to
   store a file, URL, or skill the user hands you: that skips parsing and
   installation.
-- `forget` — permanently deletes. Confirm with the user and pass the exact URI;
-  never delete from a fuzzy match.
+- Use the names advertised by `tools/list` for file operations.
+  - `rm(uri, recursive=false)` (legacy `forget`) deletes immediately. Show the
+    exact URI and wait for the user's approval before calling it. If the user
+    cancels, skip the call. Set `recursive=true` only with explicit approval
+    to delete the whole subtree. Never delete from a fuzzy match.
+  - `mv(from_uri, to_uri)` moves a resource or memory. Include the new name in
+    the full destination URI. Like `ov mv`, this merges directories and
+    overwrites files at matching paths.
+- For skills, follow the `openviking-skills` deletion steps to verify the
+  exact installation before calling `ov skills remove`.
 
 ## Where memories are filed
 
@@ -129,27 +137,23 @@ owner, then the field. It stands for a value you are not meant to read.
   before `ov` runs, and is empty.
 
   Prefer `--env`: with `OPENVIKING_PRIVACY_RUN_STRICT=1` references in arguments are refused.
-- **Do not print values.** `privacy_resolve`, `ov privacy resolve`,
-  `ov privacy get` and `ov privacy version` print plain values; use them only
-  when the user asks to see a value. Do not print any part of a secret either
-  (a prefix, a suffix); to check a secret, print only its length.
+- **Do not print values.** `ov privacy resolve`, `ov privacy get` and
+  `ov privacy version` print plain values. Use them only when the user asks to
+  see a value. Do not print any part of a secret either (a prefix, a suffix).
+  To check a secret, print only its length.
   `ov privacy run` masks only complete values in its output.
-- **What exists** — `privacy_tree` lists targets, fields, their references and
-  descriptions, never values; on the CLI, `ov privacy tree --references` shows
-  the references and `ov privacy tree -o json` also the descriptions. The
-  description is how to tell similar credentials apart. `privacy_tree` leaves
-  the `auto` category out unless you ask for it with `category="auto"`; an
-  `auto/…` reference was created automatically and works like any other.
-- **Naming and rotating** — only when the `privacy_upsert` tool's own
-  description says that a reference can be passed as the value: then a whole
-  reference as a value copies that field's current value, so the secret never
-  passes through you; prefer it. On the CLI, under the same condition:
-  `ov privacy upsert credential <target> --field <field>='<reference>'`. Use it
-  to save an automatic entry under a proper name in `credential`, or to
-  replace a value. The automatic entry is removed once saved, so use the
-  reference the upsert returns from then on. Give a short description of what
-  the credential is for: `description` on `privacy_upsert`, or `--labels-json
-  '{"description":"…"}'` on the CLI, which replaces all of the target's labels.
+- **What exists** — `ov privacy tree --references` lists targets, fields and
+  references across all categories without showing values. Use
+  `ov privacy tree -o json` for descriptions that distinguish similar
+  credentials. An `auto/…` reference was created automatically and works like
+  any other.
+- **Naming and rotating** — if the `ov` CLI is configured for this account
+  and the server supports copying references, use
+  `ov privacy upsert credential <target> --field <field>='<reference>'`.
+  Pass the whole reference unchanged to save an automatic entry under a
+  proper name or replace a field without reading its value. Saving removes
+  the automatic entry, so use the returned reference from then on. Without
+  the CLI, keep using the original reference.
 
 ## Beyond the MCP tools
 

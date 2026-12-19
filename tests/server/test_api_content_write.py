@@ -186,7 +186,7 @@ async def test_single_write_bypasses_tasks_and_queues(
     from unittest.mock import AsyncMock, Mock
 
     from openviking.server.identity import RequestContext, Role
-    from openviking.service.task_tracker import TaskTracker
+    from openviking.service.task.tracker import TaskTracker
     from openviking.storage.queuefs.queue_manager import QueueManager
 
     create_task = AsyncMock(side_effect=AssertionError("unexpected task registration"))

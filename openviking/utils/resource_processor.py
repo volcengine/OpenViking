@@ -57,6 +57,7 @@ from openviking.utils.embedding_utils import (
 from openviking.utils.git_auth import is_git_https_url
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.log_correlation import log_correlation
+from openviking.utils.resource_account import resource_account_scope
 from openviking.utils.summarizer import Summarizer
 from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
 from openviking_cli.utils import VikingURI, get_logger
@@ -816,6 +817,7 @@ class ResourceProcessor:
             details.append(f"{path}: {reason[:120]}")
         return details
 
+    @resource_account_scope
     async def prepare_durable_source(
         self,
         path: str,
@@ -848,12 +850,14 @@ class ResourceProcessor:
     def should_use_understanding_directly(self, source: str, **kwargs) -> bool:
         return self._get_media_processor().should_use_understanding_directly(source, **kwargs)
 
+    @resource_account_scope
     async def submit_understanding(
         self, source: Union[str, "LocalResource"], *, ctx: RequestContext, **kwargs
     ) -> str:
         kwargs = await self._parser_api_config_kwargs(ctx, kwargs)
         return await self._get_media_processor().submit_understanding(source, **kwargs)
 
+    @resource_account_scope
     async def upload_understanding_file(
         self, source: Union[str, "LocalResource"], *, ctx: RequestContext
     ) -> str:
@@ -884,6 +888,7 @@ class ResourceProcessor:
         """Expose summarization as a standalone method."""
         return await (await self._summarizer_for(ctx)).summarize(resource_uris, ctx, **kwargs)
 
+    @resource_account_scope
     async def process_resource(
         self,
         path: str,

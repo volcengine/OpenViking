@@ -556,15 +556,6 @@ class _SemanticMixin:
         query_plan: Optional[QueryPlan] = None
         await self._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
 
-        # When target_uri exists, read its abstract as optional query-planning context.
-        target_abstract = ""
-        if primary_target_uri:
-            try:
-                with telemetry.measure("search.target_abstract"):
-                    target_abstract = await self.abstract(primary_target_uri, ctx=real_ctx)
-            except Exception:
-                target_abstract = ""
-
         retrieval_config = self.retrieval_config or RetrievalConfig()
         # The raw query remains usable if optional intent analysis times out or fails.
         typed_queries = [
@@ -591,6 +582,13 @@ class _SemanticMixin:
                 )
             ]
         elif retrieval_config.enable_intent and (session_summary or current_messages):
+            target_abstract = ""
+            if primary_target_uri:
+                try:
+                    with telemetry.measure("search.target_abstract"):
+                        target_abstract = await self.abstract(primary_target_uri, ctx=real_ctx)
+                except Exception:
+                    target_abstract = ""
             try:
                 if self._vlm_resolver is None:
                     raise RuntimeError(
@@ -661,7 +659,10 @@ class _SemanticMixin:
                 keywords_args=args,
             )
 
-        query_results = await asyncio.gather(*[_execute(tq) for tq in typed_queries])
+        from openviking.models.embedder.base import query_embed_cache_scope
+
+        async with query_embed_cache_scope():
+            query_results = await asyncio.gather(*[_execute(tq) for tq in typed_queries])
 
         # Aggregate results to FindResult
         memories, resources, skills = [], [], []

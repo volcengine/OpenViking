@@ -19,7 +19,7 @@ from pydantic import (
     ValidationError,
 )
 
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.field_encryption import FieldCipher
 from openviking_cli.utils.config.http_store_config import HTTPConnectionConfig
 from openviking_cli.utils.logger import get_log_request_id

@@ -15,9 +15,10 @@ from uuid import uuid4
 
 import pytest
 
-from openviking.service.task_domain import TaskPatch, TaskRetentionPolicy, TaskStatus, WorkState
-from openviking.service.task_store import PersistentTaskStore, WorkRegistration
-from openviking.service.task_tracker import TaskTracker
+from openviking.service.task.domain import TaskPatch, TaskRetentionPolicy, TaskStatus, WorkState
+from openviking.service.task.store_base import WorkRegistration
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
 from openviking_cli.exceptions import FailedPreconditionError
 from openviking_cli.utils.config.storage_config import StorageConfig
 from tests.storage.test_transfer_merge_binding import binding_fs as binding_fs
@@ -40,14 +41,14 @@ async def test_pack_partial_target_state_survives_persistence(
     binding_fs, monkeypatch, operation, outcome
 ):
     from openviking.server.identity import Role
-    from openviking.service.pack_tasks import PackTasks
-    from openviking.service.task_work_index import bind_task_context, prepare_task_payload
+    from openviking.service.pack.tasks import PackTasks
+    from openviking.service.task.work_index import bind_task_context, prepare_task_payload
 
     agfs = _FakeAgfs()
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     await tracker.create(f"pack_{operation}", task_id="pack", **OWNER)
     await tracker.start("pack", **OWNER)
-    monkeypatch.setattr("openviking.service.pack_tasks.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.pack.tasks.get_task_tracker", lambda: tracker)
     uri = "viking://resources/demo"
 
     async def apply(path, *, ctx, on_write, **kwargs):
@@ -93,19 +94,19 @@ async def test_pack_partial_target_state_survives_persistence(
     if outcome == "cancel":
         with pytest.raises(asyncio.CancelledError):
             await handler.on_dequeue(payload)
-        interrupted = await TaskTracker(PersistentTaskStore(agfs)).get("pack", **OWNER)
+        interrupted = await TaskTracker(FileTaskWorkStore(agfs)).get("pack", **OWNER)
         assert interrupted.stage == "writing"
         assert interrupted.result["target_may_be_partial"] is True
         await tracker.fail("pack", "Delivery cancelled", result=interrupted.result, **OWNER)
     else:
         await handler.on_dequeue(payload)
     if outcome == "index_failure":
-        pending = await TaskTracker(PersistentTaskStore(agfs)).get("pack", **OWNER)
+        pending = await TaskTracker(FileTaskWorkStore(agfs)).get("pack", **OWNER)
         assert pending.result["files_written"] is True
         assert pending.result["target_may_be_partial"] is True
         await tracker.mark_work_failed("pack", "embedding", "indexing interrupted", **OWNER)
 
-    restored = await TaskTracker(PersistentTaskStore(agfs)).get("pack", **OWNER)
+    restored = await TaskTracker(FileTaskWorkStore(agfs)).get("pack", **OWNER)
     if outcome == "success":
         assert restored.status is TaskStatus.COMPLETED
         assert "target_may_be_partial" not in restored.result
@@ -130,7 +131,7 @@ async def test_pack_partial_target_state_survives_persistence(
 def test_mysql_duplicate_detection_uses_driver_error_code(original, expected):
     from sqlalchemy.exc import IntegrityError
 
-    from openviking.service.task_store_mysql import MySQLTaskWorkStore
+    from openviking.service.task.store_mysql import MySQLTaskWorkStore
 
     # SQL and parameter text also appear in str(exc), independently of errno.
     error = IntegrityError("INSERT INTO duplicate_records", {"value": "duplicate"}, original)
@@ -141,18 +142,18 @@ def _relational_backend(provider, tmp_path=None):
     sqlalchemy = pytest.importorskip("sqlalchemy.ext.asyncio")
     if provider == "sqlite":
         pytest.importorskip("aiosqlite")
-        from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
+        from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 
         return sqlalchemy, SQLiteTaskWorkStore, {"path": str(tmp_path / "tasks.db")}, []
     if provider == "postgres":
         pytest.importorskip("psycopg")
-        from openviking.service.task_store_postgres import PostgresTaskWorkStore
+        from openviking.service.task.store_postgres import PostgresTaskWorkStore
 
         store_class = PostgresTaskWorkStore
         schema_names = ["task_store_postgres_init.sql"]
     else:
         pytest.importorskip("aiomysql")
-        from openviking.service.task_store_mysql import MySQLTaskWorkStore
+        from openviking.service.task.store_mysql import MySQLTaskWorkStore
 
         store_class = MySQLTaskWorkStore
         schema_names = ["task_store_init.sql", "changes/0001_task_store_service_name.sql"]
@@ -200,12 +201,12 @@ async def _provision_task_schema(admin, params, schema_names):
 @pytest.fixture(params=["file", "mysql", "postgres", "sqlite"])
 async def task_stores(request, tmp_path):
     if request.param == "file":
-        store = PersistentTaskStore(_FakeAgfs())
+        store = FileTaskWorkStore(_FakeAgfs())
         yield store, store
         return
     if request.param == "sqlite":
         pytest.importorskip("aiosqlite")
-        from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
+        from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 
         params = {"path": str(tmp_path / "tasks.db")}
         first, second = SQLiteTaskWorkStore(params=params), SQLiteTaskWorkStore(params=params)
@@ -310,7 +311,7 @@ async def test_duplicate_business_key_rechecks_after_conflict(task_stores, monke
 async def test_duplicate_task_id_deleted_before_recovery_is_retried(task_stores, monkeypatch):
     from sqlalchemy.exc import IntegrityError
 
-    from openviking.service.task_domain import TaskRecord
+    from openviking.service.task.domain import TaskRecord
 
     first, second = task_stores
     record = TaskRecord(task_id="same-id", task_type="content_write", **OWNER)
@@ -351,7 +352,7 @@ async def test_duplicate_task_id_deleted_before_recovery_is_retried(task_stores,
 async def test_duplicate_recovery_churn_has_bounded_retries(task_stores, monkeypatch):
     from sqlalchemy.exc import IntegrityError
 
-    from openviking.service.task_domain import TaskRecord
+    from openviking.service.task.domain import TaskRecord
 
     first, second = task_stores
     observer = TaskTracker(second)
@@ -399,7 +400,7 @@ async def test_duplicate_recovery_churn_has_bounded_retries(task_stores, monkeyp
 async def test_outcome_resource_conflict_preserves_task_and_work(task_stores, cancelled):
     from sqlalchemy import select
 
-    from openviking.service.task_store import TaskAlreadyActive
+    from openviking.service.task.store_base import TaskAlreadyActive
 
     first, second = task_stores
     writer, observer = TaskTracker(first), TaskTracker(second)
@@ -516,7 +517,7 @@ async def test_outcome_conflict_retries_if_destination_guard_is_released(task_st
 @pytest.mark.asyncio
 @pytest.mark.parametrize("task_stores", ["mysql", "postgres", "sqlite"], indirect=True)
 async def test_work_error_waits_for_task_lock_before_touching_work(task_stores, monkeypatch):
-    from openviking.service.task_store import StoreOperationCode
+    from openviking.service.task.store_base import StoreOperationCode
 
     first, second = task_stores
     writer = TaskTracker(first)
@@ -705,7 +706,7 @@ async def test_concurrent_events_preserve_history_and_lifecycle(task_stores, mon
 async def test_shared_event_history_retains_latest_metadata_after_truncation(
     task_stores, stage_prefix
 ):
-    from openviking.service.task_events import MAX_TASK_EVENT_BYTES, MAX_TASK_EVENTS
+    from openviking.service.task.events import MAX_TASK_EVENT_BYTES, MAX_TASK_EVENTS
 
     first, second = task_stores
     writer, observer = TaskTracker(first), TaskTracker(second)
@@ -766,7 +767,7 @@ async def test_withdrawal_is_atomic_with_work_registration(task_stores):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("postcheck", ["query-error", "refused"])
 async def test_creator_postcheck_preserves_or_cancels_accepted_task(monkeypatch, postcheck):
-    store = PersistentTaskStore(_FakeAgfs())
+    store = FileTaskWorkStore(_FakeAgfs())
     creator, replay = TaskTracker(store), TaskTracker(store)
     inserted, release = asyncio.Event(), asyncio.Event()
     create = store.create
@@ -928,7 +929,7 @@ async def test_remote_inline_execution_observes_terminal_cancellation(
         assert (await tracker.get("task", **OWNER)).status is TaskStatus.CANCELLED
         assert await tracker.get_work_state("task", work_ids[0], **OWNER) is WorkState.CANCELLED
         assert not worker.done()
-        monkeypatch.setattr("openviking.service.task_tracker._CANCEL_POLL_INTERVAL", 0)
+        monkeypatch.setattr("openviking.service.task.tracker._CANCEL_POLL_INTERVAL", 0)
         remote.start_cleanup_loop(cleanup_history=False)
         # Cancellation delivery precedes durable cleanup. MySQL commits during
         # unregister_running_task must settle before the worker propagates it;
@@ -954,7 +955,7 @@ async def test_remote_inline_execution_observes_terminal_cancellation(
 
 @pytest.fixture
 async def tracker():
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    tracker = TaskTracker(FileTaskWorkStore(_FakeAgfs()))
     await tracker.create("content_write", task_id="task", **OWNER)
     await tracker.start("task", **OWNER)
     return tracker
@@ -1003,8 +1004,8 @@ async def test_task_work_wait_includes_recovered_and_later_enqueued_work(tracker
 
 
 def test_mysql_task_store_schema_uses_service_name_partition():
-    from openviking.service.task_store_mysql import MySQLTaskWorkStore
-    from openviking.service.task_store_mysql_schema import make_task_store_models
+    from openviking.service.task.store_mysql import MySQLTaskWorkStore
+    from openviking.service.task.store_mysql_schema import make_task_store_models
 
     store = MySQLTaskWorkStore(
         params={
@@ -1097,7 +1098,7 @@ async def test_relational_requeue_and_concurrent_completion_are_durable(
     deletion, provider, tmp_path
 ):
     sqlalchemy, store_class, params, schema_names = _relational_backend(provider, tmp_path)
-    from openviking.service.task_store_sql import SQLTaskWorkStore
+    from openviking.service.task.store_sql import SQLTaskWorkStore
 
     config = StorageConfig.model_validate(
         {
@@ -1230,19 +1231,27 @@ async def test_relational_requeue_and_concurrent_completion_are_durable(
 @pytest.mark.asyncio
 async def test_terminal_work_result_is_monotonic_and_bounded():
     agfs = _FakeAgfs()
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     await tracker.create("content_write", task_id="task", **OWNER)
     await tracker.register_work("task", "work", "Embedding", **OWNER)
-    await tracker.complete("task", {"done": True}, **OWNER)
+    await tracker.complete("task", {"done": True, "warnings": ["existing warning"]}, **OWNER)
+    degradation = TaskPatch(
+        meta={"semantic_degradations": {"viking://resources/a.md": "content_safety"}}
+    )
+    await tracker.patch_task("task", degradation, **OWNER)
+    await tracker.patch_task("task", degradation, **OWNER)
     errors = [f"failure {index}" for index in range(150)]
 
     await tracker.mark_work_failed("task", "work", errors[0], errors=errors, **OWNER)
     await tracker.mark_work_done("task", "work", context_count_delta=3, **OWNER)
     await tracker.mark_work_failed("task", "work", "later failure", **OWNER)
 
-    restored = await TaskTracker(PersistentTaskStore(agfs)).get("task", **OWNER)
+    restored = await TaskTracker(FileTaskWorkStore(agfs)).get("task", **OWNER)
     assert restored.status is TaskStatus.FAILED
     assert restored.error == errors[0]
+    assert len(restored.result["warnings"]) == 2
+    assert restored.result["warnings"][0] == "existing warning"
+    assert "content_safety" in restored.result["warnings"][1]
     assert restored.result["queue_status"]["Embedding"] == {
         "processed": 0,
         "requeue_count": 0,
@@ -1255,7 +1264,7 @@ async def test_terminal_work_result_is_monotonic_and_bounded():
 @pytest.mark.asyncio
 async def test_finalization_write_failure_keeps_work_retryable(monkeypatch):
     agfs = _FakeAgfs()
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     await tracker.create("content_write", task_id="task", **OWNER)
     await tracker.start("task", **OWNER)
     await tracker.register_work("task", "work", "Embedding", **OWNER)
@@ -1271,7 +1280,7 @@ async def test_finalization_write_failure_keeps_work_retryable(monkeypatch):
 
     assert (await tracker.get("task", **OWNER)).status is TaskStatus.RUNNING
     assert await tracker.get_work_state("task", "work", **OWNER) is WorkState.PENDING
-    restored = await TaskTracker(PersistentTaskStore(agfs)).get("task", **OWNER)
+    restored = await TaskTracker(FileTaskWorkStore(agfs)).get("task", **OWNER)
     assert restored.status is TaskStatus.RUNNING
 
     monkeypatch.setattr(agfs, "write", write)
@@ -1283,7 +1292,7 @@ async def test_finalization_write_failure_keeps_work_retryable(monkeypatch):
 @pytest.mark.asyncio
 async def test_deleting_task_releases_retained_work_status(monkeypatch):
     agfs = _FakeAgfs()
-    tracker = TaskTracker(PersistentTaskStore(agfs))
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
     foreign = {"account_id": "other", "user_id": "user"}
     for task_id in ("first", "second"):
         await tracker.create("content_write", task_id=task_id, **OWNER)

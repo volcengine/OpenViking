@@ -13,6 +13,7 @@ pub use crate::base_client::{BaseClient, FileUploader, TimeoutConfig};
 use crate::base_client::ProgressGuard;
 use crate::error::{Error, Result};
 
+mod full_pack;
 mod pack_download;
 use pack_download::{DownloadLimiter, validate_download_mbps};
 pub(crate) use pack_download::parse_download_mbps;
@@ -170,7 +171,8 @@ struct CompileCreateRequest<'a> {
     #[serde(rename = "from")]
     from_uris: &'a [String],
     to: &'a str,
-    skill: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skill: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     instruction: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -438,7 +440,7 @@ impl HttpClient {
                 compile_name: Some(compile_name),
                 from_uris,
                 to,
-                skill,
+                skill: Some(skill),
                 instruction,
                 args,
             },
@@ -451,19 +453,28 @@ impl HttpClient {
         &self,
         compile_name: &str,
         args: Option<&serde_json::Map<String, Value>>,
+        idempotency_key: Option<&str>,
     ) -> Result<CompileAccepted> {
         let mut body = serde_json::json!({"compile_name": compile_name});
         if let Some(args) = args {
             body["args"] = serde_json::json!(args);
         }
-        self.post("/api/v1/compile", &body).await
+        let Some(key) = idempotency_key else {
+            return self.post("/api/v1/compile", &body).await;
+        };
+        // Override a configured header only for this submission, including gateway retries.
+        let mut client = self.base.clone();
+        let headers = client.extra_headers.get_or_insert_with(Default::default);
+        headers.retain(|name, _| !name.eq_ignore_ascii_case("Idempotency-Key"));
+        headers.insert("Idempotency-Key".into(), key.into());
+        client.post("/api/v1/compile", &body).await
     }
 
     pub async fn create_compile(
         &self,
         from_uris: &[String],
         to: &str,
-        skill: &str,
+        skill: Option<&str>,
         instruction: Option<&str>,
         args: Option<&serde_json::Map<String, Value>>,
     ) -> Result<CompileAccepted> {
@@ -1024,12 +1035,13 @@ impl HttpClient {
         exclude_uri: Option<String>,
         pattern: &str,
         ignore_case: bool,
-        after_context: i32,
+        tags: &[String],
+        files_with_matches: bool,
         before_context: i32,
+        after_context: i32,
+        include_tags: bool,
         node_limit: i32,
         level_limit: i32,
-        tags: &[String],
-        include_tags: bool,
         strict: bool,
     ) -> Result<serde_json::Value> {
         let mut body = serde_json::json!({
@@ -1037,12 +1049,13 @@ impl HttpClient {
             "exclude_uri": exclude_uri,
             "pattern": pattern,
             "case_insensitive": ignore_case,
-            "after_context": (after_context > 0).then_some(after_context),
+            "tags": (!tags.is_empty()).then(|| tags),
+            "files_with_matches": files_with_matches.then_some(true),
             "before_context": (before_context > 0).then_some(before_context),
+            "after_context": (after_context > 0).then_some(after_context),
+            "include_tags": include_tags.then_some(true),
             "node_limit": node_limit,
             "level_limit": level_limit,
-            "tags": (!tags.is_empty()).then(|| tags),
-            "include_tags": include_tags.then_some(true),
             "strict": strict.then_some(true),
         });
         compact_request_body(&mut body);
@@ -2115,6 +2128,14 @@ impl HttpClient {
         .await
     }
 
+    pub async fn backup_full_dump(&self, max_part_size: Option<u64>) -> Result<Value> {
+        let mut body = json!({});
+        if let Some(size) = max_part_size {
+            body["max_part_size"] = json!(size);
+        }
+        self.post("/api/v1/admin/full-backup", &body).await
+    }
+
     fn detect_pack_bundle(path: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
         if !path.exists() {
             return Err(Error::Client(format!(
@@ -2171,20 +2192,24 @@ impl HttpClient {
         show_progress: bool,
         body: &mut Value,
     ) -> Result<()> {
-        if let Some((manifest_path, part_paths)) = Self::detect_pack_bundle(path)? {
-            let manifest_id = self
-                .upload_pack_file(&manifest_path, wait, show_progress)
-                .await?;
-            let mut part_ids = Vec::with_capacity(part_paths.len());
-            for part_path in &part_paths {
-                part_ids.push(self.upload_pack_file(part_path, wait, show_progress).await?);
+        let bundle = Self::detect_pack_bundle(path)?;
+        if let Some((manifest_path, part_paths)) = bundle {
+            let mut uploads = Vec::with_capacity(part_paths.len() + 1);
+            for path in std::iter::once(&manifest_path).chain(&part_paths) {
+                uploads.push(self.upload_pack_file(path, wait, show_progress).await?);
             }
-            body["manifest_temp_file_id"] = json!(manifest_id);
-            body["part_temp_file_ids"] = json!(part_ids);
-            return Ok(());
+            return Self::set_pack_bundle_uploads(body, uploads);
         }
         let temp_file_id = self.upload_pack_file(path, wait, show_progress).await?;
         body["temp_file_id"] = json!(temp_file_id);
+        Ok(())
+    }
+
+    fn set_pack_bundle_uploads(body: &mut Value, uploads: Vec<String>) -> Result<()> {
+        let mut uploads = uploads.into_iter();
+        body["manifest_temp_file_id"] = json!(uploads.next()
+            .ok_or_else(|| Error::Parse("Missing OVPack manifest upload ID".into()))?);
+        body["part_temp_file_ids"] = json!(uploads.collect::<Vec<_>>());
         Ok(())
     }
 
@@ -2240,7 +2265,12 @@ impl HttpClient {
         .await
     }
 
-    async fn upload_pack_file(&self, path: &Path, wait: bool, show_progress: bool) -> Result<String> {
+    async fn upload_pack_file(
+        &self,
+        path: &Path,
+        wait: bool,
+        show_progress: bool,
+    ) -> Result<String> {
         if !path.exists() {
             return Err(Error::Client(format!(
                 "Local ovpack file not found: {}",
@@ -2949,6 +2979,100 @@ mod tests {
     use tokio::sync::oneshot;
 
     #[tokio::test]
+    async fn full_dump_backup_and_restore_submit_without_polling() {
+        use std::io::Write;
+
+        for max_part_size in [None, Some(2048)] {
+            let (base_url, request_rx) = spawn_request_capture_server().await;
+            let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+            client.backup_full_dump(max_part_size).await.unwrap();
+            let request = request_rx.await.unwrap();
+            assert!(request.starts_with("POST /api/v1/admin/full-backup HTTP/1.1\r\n"));
+            let (_, body) = request.split_once("\r\n\r\n").unwrap();
+            let mut expected = json!({});
+            if let Some(size) = max_part_size {
+                expected["max_part_size"] = json!(size);
+            }
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(body).unwrap(),
+                expected
+            );
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let dump = dir.path().join("dump");
+        let part_name = "accounts/acme/data/part-0001.ovpack";
+        let manifest = json!({"kind": "openviking.full-dump", "version": 2, "files": {(part_name): {"size": 12}}}).to_string();
+        std::fs::create_dir_all(dump.join("accounts/acme/data")).unwrap();
+        let archive = dir.path().join("dump.ovpack");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .large_file(true);
+        zip.set_zip64_comment(Some("ZIP64 regression"));
+        for (name, bytes) in [("full-dump.json", manifest.as_bytes()), (part_name, b"account data")] {
+            std::fs::write(dump.join(name), bytes).unwrap();
+            zip.start_file(name, stored).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap();
+
+        for source in [archive, dump.join("full-dump.json"), dump] {
+            let responses = [
+                r#"{"status":"ok","result":{"temp_file_id":"shared_m"}}"#,
+                r#"{"status":"ok","result":{"temp_file_id":"shared_p"}}"#,
+                r#"{"status":"ok","result":{"task_id":"restore","status":"accepted"}}"#,
+            ]
+            .map(|body| (body.as_bytes().to_vec(), std::time::Duration::ZERO));
+            let (url, server) = spawn_pack_download_server(responses.into()).await;
+            let client = HttpClient::new(url, Some("root-key".into()), None, None, None, 5.0, false, None);
+            assert_eq!(
+                client.restore_full_dump(source.to_str().unwrap()).await.unwrap(),
+                json!({"task_id": "restore", "status": "accepted"})
+            );
+            server.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn grep_matching_files_preserves_request_compatibility() {
+        for files_with_matches in [false, true] {
+            let (base_url, request_rx) = spawn_request_capture_server().await;
+            let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+            client
+                .grep(
+                    &["viking://resources".to_string()],
+                    None,
+                    "needle",
+                    false,
+                    &[],
+                    files_with_matches,
+                    3,
+                    4,
+                    true,
+                    2,
+                    10,
+                    false,
+                )
+                .await
+                .unwrap();
+            let request = request_rx.await.unwrap();
+            assert!(request.starts_with("POST /api/v1/search/grep "));
+            let (_, body) = request.split_once("\r\n\r\n").unwrap();
+            let body: serde_json::Value = serde_json::from_str(body).unwrap();
+            assert_eq!(
+                body.get("files_with_matches"),
+                files_with_matches.then_some(json!(true)).as_ref()
+            );
+            assert!(body.get("strict").is_none());
+            assert_eq!(body["node_limit"], 2);
+            assert_eq!(body["before_context"], 3);
+            assert_eq!(body["after_context"], 4);
+            assert_eq!(body["include_tags"], true);
+        }
+    }
+
+    #[tokio::test]
     async fn admin_group_members_send_singleton_json_to_collection_route() {
         for method in ["PUT", "DELETE"] {
             let (base_url, request_rx) = spawn_request_capture_server().await;
@@ -3288,7 +3412,11 @@ mod tests {
             .unwrap();
         assert_eq!(config.compile_name, compile_name);
         assert_eq!(
-            client.run_compile(compile_name, None).await.unwrap().task_id,
+            client
+                .run_compile(compile_name, None, None)
+                .await
+                .unwrap()
+                .task_id,
             "cmp_2"
         );
         server.await.unwrap();

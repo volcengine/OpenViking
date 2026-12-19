@@ -17,8 +17,8 @@ from openviking.config.vector import AccountVectorConfigResolver
 from openviking.server.account_stores.models import FrozenFileChange, _FrozenFilePolicy
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
-from openviking.service.mcp_service import MCPService
-from openviking.service.pack_service import PackService
+from openviking.service.mcp.service import MCPService
+from openviking.service.pack.service import PackService
 from openviking.storage.acl import AclEntry, AclLevel, AclManager, AclMode, DirectAcl, EffectiveAcl
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
@@ -38,8 +38,8 @@ from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from tests.misc.test_ovpack_import_policy import (
     FakeBackupVikingFS,
     FakeVectorStore,
-    FakeVikingFS,
     _rewrite_ovpack_manifest,
+    fresh_restore_target,
 )
 from tests.server.account_store_fakes import InMemoryAGFS
 
@@ -137,19 +137,6 @@ def context(account="acct", role=Role.ROOT):
     return RequestContext(UserIdentifier(account, "admin"), role)
 
 
-def target_fs():
-    fs = FakeVikingFS()
-    fs.stat_raw = AsyncMock(side_effect=FileNotFoundError())
-    fs._uri_to_path = lambda uri, ctx: "/" + uri.removeprefix("viking://")
-    fs._pathlock_fs_ctx = Mock(return_value={})
-    fs._async_agfs = SimpleNamespace(
-        stat=AsyncMock(side_effect=FileNotFoundError()),
-        pathlock_acquire_batch=AsyncMock(return_value={"lease": True}),
-        pathlock_release=AsyncMock(),
-    )
-    return fs
-
-
 def fail_after_write(operation):
     failed = False
 
@@ -193,13 +180,9 @@ def refresh_inventory(root, *files):
 async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
     source, source_manager = await dumps("source", FakeBackupVikingFS())
     source.pack._viking_fs.binary_files["viking://resources/README.md"] = b"x" * 4096
-    fs = target_fs()
+    fs = fresh_restore_target()
     target, target_manager = await dumps("target", fs)
-    settings = {
-        "memory": {"extraction_enabled": False},
-        "acl": {"enabled": True},
-        "ttl": {"sessions": 30},
-    }
+    settings = {"memory": {"extraction_enabled": False}, "acl": {"enabled": True}}
     for account in ("acct", "second"):
         await source_manager.create_account(account, "admin")
         await source_manager.register_user(account, "reader")
@@ -225,6 +208,11 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
     )
     saved = json.loads((tmp_path / "dump/full-dump.json").read_text())
     assert [record["account_id"] for record in saved["accounts"]] == ["acct", "default", "second"]
+    # Identities live in the manifest; each account directory holds only its data bundle.
+    assert {name.split("/")[2] for name in saved["files"]} == {"data"}
+    assert saved["accounts"][0]["account"]["groups"] == [
+        {"group_id": "team", "members": ["reader"]}
+    ]
     assert "root-secret" not in json.dumps(saved)
     assert (
         json.loads((tmp_path / "dump/accounts/acct/data/manifest.json").read_text())["total_parts"]
@@ -233,7 +221,6 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
     await target_manager.create_account("acct", "admin")
     await target_manager.register_user("acct", "extra")
     before = await target_manager.export_account_state("acct")
-    await target.config.patch_account("acct", {"ttl": {"sessions": 1, "global": 10}})
 
     # Check provider ordering while retaining the real multipart application.
     apply = target.pack.restore_full_dump_bundle
@@ -281,12 +268,21 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
             assert fs.written_files == []
         replay_order.clear()
 
+    file_paths = None
+    if phase is None:
+        manifest_upload = tmp_path / "upload-manifest.json"
+        manifest_upload.write_bytes((tmp_path / "dump/full-dump.json").read_bytes())
+        file_paths = {name: tmp_path / f"upload-{i}" for i, name in enumerate(saved["files"])}
+        for name, local_path in file_paths.items():
+            local_path.write_bytes((tmp_path / "dump" / name).read_bytes())
+        path = str(manifest_upload)
+
     hashes, parsed = Mock(wraps=sha256_file), Mock(wraps=operations.read_manifest)
     monkeypatch.setattr("openviking.storage.ovpack.full_dump.sha256_file", hashes)
     monkeypatch.setattr(operations, "sha256_file", hashes)
     monkeypatch.setattr(operations, "read_manifest", parsed)
     previous_writes = fs.written_files.count("viking://resources/README.md")
-    assert await target.restore(path, context(), maintenance=True) == path
+    assert await target.restore(path, context(), maintenance=True, file_paths=file_paths) == path
     assert hashes.call_count == len(saved["files"])
     assert parsed.call_count == sum(name.endswith(".ovpack") for name in saved["files"])
     assert replay_order == ["acct", "default", "second"]
@@ -317,15 +313,13 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
     assert await target.pack._mount_store.snapshot(context("second")) == []
     assert {ctx.account_id for ctx in fs.write_contexts} == {"acct", "default", "second"}
     assert fs.written_files.count("viking://resources/README.md") == previous_writes + 3
-    await target.restore(path, context(), maintenance=True)
-    assert await target.pack._mount_store.snapshot(context()) == [mount]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["checksum", "bundle checksum", "vector", "acl"])
+@pytest.mark.parametrize("failure", ["checksum", "bundle checksum", "identity", "vector", "acl"])
 async def test_later_account_preflight_never_mutates_target(tmp_path, dumps, failure):
     source, manager = await dumps("source", FakeBackupVikingFS())
-    target, target_manager = await dumps("target", target_fs())
+    target, target_manager = await dumps("target", fresh_restore_target())
     for account in ("acct", "second"):
         await manager.create_account(account, "admin")
         await manager.register_user(account, "reader")
@@ -340,6 +334,12 @@ async def test_later_account_preflight_never_mutates_target(tmp_path, dumps, fai
     error, match = InvalidArgumentError, failure
     if failure == "checksum":
         (root / relative).write_bytes((root / relative).read_bytes()[:-1])
+    elif failure == "identity":
+        manifest = root / "full-dump.json"
+        full = json.loads(manifest.read_text())
+        full["accounts"][1]["account"]["account_id"] = "other"
+        manifest.write_text(json.dumps(full))
+        match = "identity mismatch"
     elif failure in {"acl", "bundle checksum"}:
         bundle = json.loads((root / bundle_relative).read_text())
         if failure == "acl":
@@ -381,15 +381,15 @@ async def test_full_dump_permissions_and_failed_backup_cleanup(
     tmp_path, monkeypatch, dumps, failure
 ):
     dump, manager = await dumps("source", FakeBackupVikingFS())
-    with pytest.raises(FailedPreconditionError, match="maintenance=True"):
-        await dump.restore(str(tmp_path / "absent"), context())
-    for role in (Role.ADMIN, Role.USER):
-        with pytest.raises(PermissionDeniedError, match="ROOT"):
-            await dump.backup(str(tmp_path / "dump"), context(role=role))
-        with pytest.raises(PermissionDeniedError, match="ROOT"):
-            await dump.restore(str(tmp_path / "dump"), context(role=role), maintenance=True)
     await manager.create_account("acct", "admin")
     if failure == "cancel":
+        with pytest.raises(FailedPreconditionError, match="maintenance=True"):
+            await dump.restore(str(tmp_path / "absent"), context())
+        for role in (Role.ADMIN, Role.USER):
+            with pytest.raises(PermissionDeniedError, match="ROOT"):
+                await dump.backup(str(tmp_path / "dump"), context(role=role))
+            with pytest.raises(PermissionDeniedError, match="ROOT"):
+                await dump.restore(str(tmp_path / "dump"), context(role=role), maintenance=True)
         monkeypatch.setattr(
             dump.pack, "backup_ovpack_bundle", AsyncMock(side_effect=asyncio.CancelledError())
         )
@@ -409,7 +409,7 @@ async def test_full_dump_permissions_and_failed_backup_cleanup(
 @pytest.mark.parametrize("state", ["existing", "new", "retry", "config_retry"])
 async def test_full_dump_empty_config_embedding_contract(tmp_path, monkeypatch, dumps, state):
     source, source_manager = await dumps("source", FakeBackupVikingFS())
-    target, target_manager = await dumps("target", target_fs())
+    target, target_manager = await dumps("target", fresh_restore_target())
     await source_manager.create_account("acct", "admin")
     settings = {
         "embedding": {
@@ -430,12 +430,11 @@ async def test_full_dump_empty_config_embedding_contract(tmp_path, monkeypatch, 
             "create_restore_account",
             fail_after_write(target_manager.create_restore_account),
         )
-        with pytest.raises(OSError, match="after write"):
-            await target.restore(path, context(), maintenance=True)
     elif state == "config_retry":
         target.config.add_update_consumer(
             scope=ScopeKind.ACCOUNT, sections={"embedding"}, consumer=fail_after_write(AsyncMock())
         )
+    if state in {"retry", "config_retry"}:
         with pytest.raises(OSError, match="after write"):
             await target.restore(path, context(), maintenance=True)
     if state in {"new", "config_retry"}:

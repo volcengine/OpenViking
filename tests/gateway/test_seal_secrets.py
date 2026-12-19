@@ -93,18 +93,13 @@ async def logs(client, admin):
 def test_note_fills_list_and_upsert_example_only():
     first = privacy_reference("github-0001", category="auto")
     second = privacy_reference("github-0002", category="auto")
-    assert secret_note([first, second]) == (
-        "OpenViking stored a secret from the user's message and replaced it with a reference: "
-        f"{first}, {second}. You will not see the value. Unless it is clearly for one-off use, "
-        "save it under a proper name now with privacy_upsert (or `ov privacy upsert`), passing "
-        "the reference as the value and a short description of what it is for, for example "
-        'category="credential", target_key="github", values={"token": '
-        f'"{first}"}}, description="GitHub PAT for the acme org". The temporary entry is removed '
-        "once it is saved, so use the reference that privacy_upsert returns from then on. Write "
-        "the reference as is wherever the secret is needed, for example `ov privacy run --env "
-        "NAME='<reference>' -- sh -c '<command using \"$NAME\">'`; do not resolve it to plain "
-        "text or print any part of it. Tell the user what was stored and under which name."
-    )
+    note = secret_note([first, second])
+    assert f"{first}, {second}" in note
+    assert f"ov privacy upsert credential github --field token='{first}'" in note
+    assert "privacy_upsert" not in note
+    assert "ov privacy run --env NAME='<reference>'" in note
+    assert note.count(first) == 2
+    assert note.count(second) == 1
     assert secret_note([]) == ""
 
 

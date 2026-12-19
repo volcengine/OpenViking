@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import AsyncIterator, Iterator
 
 from openviking.server.identity import RequestContext
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking_cli.exceptions import NotInitializedError, OpenVikingError
 
 _DATABASE_RELATIVE_PATH = Path("_system") / "live_context" / "live_context_nodes.db"
