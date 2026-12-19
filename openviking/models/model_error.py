@@ -321,15 +321,18 @@ def _sdk_kind(error: BaseException) -> tuple[ModelErrorKind, str] | None:
 
 
 def model_error_from_status(
-    status_code: int,
+    status_code: int | None,
     message: str,
     *,
     provider: str,
     code: str | None = None,
 ) -> ModelError:
-    """Build a model error from a structured HTTP or provider status."""
+    """Build a model error from an HTTP status and/or structured provider code."""
     normalized = _normalized_code(code)
     kind = _CODE_KINDS.get(normalized) if normalized else None
+    # Responses API SSE failures use this code without an HTTP failure status.
+    if status_code is None and normalized == "SERVERERROR":
+        kind = ModelErrorKind.TRANSIENT_SERVICE_ERROR
     return ModelError(
         kind or _kind_from_status(status_code) or ModelErrorKind.UNKNOWN,
         message,
