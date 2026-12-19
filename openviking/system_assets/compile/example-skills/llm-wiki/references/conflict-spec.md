@@ -4,7 +4,7 @@ A conflict is a material disagreement: two claims that cannot both hold for the 
 
 ## What to compare
 
-Compare claims of any form, not only wording such as "not supported":
+Start from the statements that limit something: that an action is not possible or not supported, that a rule holds only under a condition, that a value has a limit. For each, look through the other sources for a statement about the same subject that says the opposite. Compare claims of any form, not only wording such as "not supported":
 
 - Capabilities and limits: one source says an action is unsupported, another gives steps for it.
 - Values, dates and defaults: different numbers, limits, windows or thresholds for one subject.
@@ -24,7 +24,7 @@ Align both claims on `subject`, `attribute` and `scope`. The scope is the versio
 | Replaced or withdrawn? | A source states that it replaces the other for this claim, or the content is marked as a draft or as withdrawn. |
 | Settled or incidental? | A discussion gives a final decision, or the difference comes from an example, a hypothesis, an external practice or a personal preference. |
 
-A statement that names no scope covers every scope. Judge scope from the wording of each statement. Do not invent a version, date or qualifier to explain a disagreement away. An unqualified "X is not available" conflicts with a guide that documents X.
+A statement that names no scope covers every scope. Judge scope from the wording of each statement alone: a version, date or plan that neither statement names does not separate them, and which source looks newer does not matter here. An unqualified "X is not available" conflicts with a guide that documents X. A request or FAQ that says a capability is unsupported is such a statement. Record its conflict with a guide that documents the capability, and leave to the reviewer which statement is current.
 
 ## Put a conflict on a page
 
