@@ -3,12 +3,13 @@
 """Semantic retrieval mixin for VikingFS."""
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import context_type_for_uri
-from openviking.core.retrieval_targets import resolve_retrieval_targets
+from openviking.core.retrieval_targets import ScopedTargets, resolve_retrieval_targets
 from openviking.core.retrieval_types import SearchType
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
 from openviking.server.error_mapping import is_not_found_error, map_exception
@@ -246,6 +247,7 @@ class _SemanticMixin:
         search_type: SearchType = "semantic",
         search_as_item: bool = False,
         args: Optional[Dict[str, Any]] = None,
+        scoped_targets: ScopedTargets | None = None,
     ):
         """Semantic search.
 
@@ -302,8 +304,6 @@ class _SemanticMixin:
 
         real_ctx = self.authorize_read(real_ctx, retrieval_targets.target_directories)
         if real_ctx.data_access is not None:
-            from dataclasses import replace
-
             retrieval_targets = replace(
                 retrieval_targets, target_directories=list(real_ctx.data_access.effective_targets)
             )
@@ -324,6 +324,7 @@ class _SemanticMixin:
 
         if filter_only:
             return await self._find_by_filter(
+                scoped_targets=scoped_targets,
                 filter=filter,
                 ctx=real_ctx,
                 target_directories=retrieval_targets.target_directories,
@@ -344,7 +345,7 @@ class _SemanticMixin:
         retriever = HierarchicalRetriever(
             storage=storage,
             embedder=embedder,
-            rerank_config=self.rerank_config,
+            rerank_config=None if scoped_targets else self.rerank_config,
         )
 
         typed_query = TypedQuery(
@@ -370,6 +371,7 @@ class _SemanticMixin:
             ctx=real_ctx,
             limit=limit,
             mode=RetrieverMode.QUICK,
+            scoped_targets=scoped_targets,
             score_threshold=score_threshold,
             has_explicit_target=bool(retrieval_targets.first_explicit_directory),
             scope_dsl=filter,
@@ -412,6 +414,7 @@ class _SemanticMixin:
         filter: Optional[Dict],
         ctx: Any,
         target_directories: Any,
+        scoped_targets: ScopedTargets | None,
         limit: int,
         level: Optional[List[int]] = None,
     ) -> Any:
@@ -438,7 +441,7 @@ class _SemanticMixin:
 
         proxy = VikingDBManagerProxy(store, ctx)
         records = await proxy.filter_in_tenant(
-            target_directories=list(target_directories or []),
+            target_directories=scoped_targets or list(target_directories or []),
             extra_filter=filter,
             level=level,
             limit=limit,
@@ -477,6 +480,110 @@ class _SemanticMixin:
         telemetry.set("vector.returned", find_result.total)
         return find_result
 
+    async def _plan_search(
+        self,
+        query,
+        real_ctx,
+        retrieval_targets,
+        session_info,
+        image_url,
+        context_types,
+        *,
+        plans=None,
+    ):
+        from openviking.retrieve.intent_analyzer import IntentAnalyzer
+        from openviking_cli.retrieve import QueryPlan, TypedQuery
+
+        telemetry = get_current_telemetry()
+
+        primary_target_uri = retrieval_targets.first_explicit_directory
+
+        session_summary = (
+            str(session_info.get("latest_archive_overview") or "") if session_info else ""
+        )
+        current_messages = session_info.get("current_messages") if session_info else None
+
+        query_plan: Optional[QueryPlan] = None
+
+        retrieval_config = self.retrieval_config or RetrievalConfig()
+        # The raw query remains usable if optional intent analysis times out or fails.
+        typed_queries = [
+            TypedQuery(
+                query=query,
+                context_type=None,
+                intent="",
+                priority=1,
+                target_directories=retrieval_targets.target_directories,
+            )
+        ]
+
+        # With session context: optional intent analysis
+        if image_url:
+            typed_queries = [
+                TypedQuery(
+                    query=query,
+                    context_type=None,
+                    intent="",
+                    priority=1,
+                    target_directories=retrieval_targets.target_directories,
+                    embedding_input=build_multimodal_embedding_input(query, image_url),
+                    image_query=True,
+                )
+            ]
+        elif retrieval_config.enable_intent and (session_summary or current_messages):
+            constraint = context_types[0] if context_types and len(context_types) == 1 else None
+            try:
+                if self._vlm_resolver is None:
+                    raise RuntimeError(
+                        "VikingFS requires a VLM resolver for account-owned intent analysis"
+                    )
+                analyzer = IntentAnalyzer(
+                    max_recent_messages=5,
+                    query_planner=await self._vlm_resolver.get_query_planner(real_ctx.account_id),
+                    plans=plans,
+                )
+                target_abstract = ""
+                if primary_target_uri and (
+                    plans is None or constraint or analyzer.uses_untyped_abstract()
+                ):
+                    try:
+                        with telemetry.measure("search.target_abstract"):
+                            target_abstract = await self.abstract(primary_target_uri, ctx=real_ctx)
+                    except Exception:
+                        pass
+                with telemetry.measure("search.intent_analysis"):
+                    query_plan = await asyncio.wait_for(
+                        analyzer.analyze(
+                            compression_summary=session_summary or "",
+                            messages=current_messages or [],
+                            current_message=query,
+                            context_type=constraint,
+                            target_abstract=target_abstract,
+                        ),
+                        timeout=retrieval_config.recall_intent_timeout_s,
+                    )
+            except Exception as exc:
+                logger.info(
+                    "Intent analysis failed (%s); using original query: %s",
+                    type(exc).__name__,
+                    type(exc).__name__,
+                )
+            else:
+                # The cached plan describes intent only. Bind a fresh scope for each reader.
+                typed_queries = [
+                    replace(tq, target_directories=list(retrieval_targets.target_directories))
+                    for tq in query_plan.queries
+                ]
+                query_plan = replace(query_plan, queries=typed_queries)
+                for tq in typed_queries:
+                    # Caller scope is authoritative even when the planner ignores its prompt.
+                    if constraint:
+                        tq.context_type = constraint
+                    elif context_types and tq.context_type not in context_types:
+                        # The existing scope filter searches only the caller's allowed types.
+                        tq.context_type = None
+        return typed_queries, query_plan
+
     async def search(
         self,
         query: str,
@@ -493,6 +600,7 @@ class _SemanticMixin:
         context_types: Optional[List[ContextType]] = None,
         args: Optional[Dict[str, Any]] = None,
         search_as_item: bool = False,
+        scoped_targets: ScopedTargets | None = None,
     ):
         """Complex search with session context.
 
@@ -522,8 +630,6 @@ class _SemanticMixin:
             real_ctx, retrieval_targets.target_directories
         )
         if real_ctx.data_access is not None:
-            from dataclasses import replace
-
             retrieval_targets = replace(
                 retrieval_targets, target_directories=list(real_ctx.data_access.effective_targets)
             )
@@ -543,90 +649,15 @@ class _SemanticMixin:
             )
 
         from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
-        from openviking.retrieve.intent_analyzer import IntentAnalyzer
-        from openviking_cli.retrieve import FindResult, QueryPlan, TypedQuery
+        from openviking_cli.retrieve import FindResult, TypedQuery
 
-        primary_target_uri = retrieval_targets.first_explicit_directory
-
-        session_summary = (
-            str(session_info.get("latest_archive_overview") or "") if session_info else ""
-        )
-        current_messages = session_info.get("current_messages") if session_info else None
-
-        query_plan: Optional[QueryPlan] = None
         await self._ensure_retrieval_scope(retrieval_targets.target_directories, real_ctx)
-
-        retrieval_config = self.retrieval_config or RetrievalConfig()
-        # The raw query remains usable if optional intent analysis times out or fails.
-        typed_queries = [
-            TypedQuery(
-                query=query,
-                context_type=None,
-                intent="",
-                priority=1,
-                target_directories=retrieval_targets.target_directories,
+        if scoped_targets and scoped_targets.planned_query:
+            typed_queries, query_plan = [scoped_targets.planned_query], None
+        else:
+            typed_queries, query_plan = await self._plan_search(
+                query, real_ctx, retrieval_targets, session_info, image_url, context_types
             )
-        ]
-
-        # With session context: optional intent analysis
-        if image_url:
-            typed_queries = [
-                TypedQuery(
-                    query=query,
-                    context_type=None,
-                    intent="",
-                    priority=1,
-                    target_directories=retrieval_targets.target_directories,
-                    embedding_input=build_multimodal_embedding_input(query, image_url),
-                    image_query=True,
-                )
-            ]
-        elif retrieval_config.enable_intent and (session_summary or current_messages):
-            target_abstract = ""
-            if primary_target_uri:
-                try:
-                    with telemetry.measure("search.target_abstract"):
-                        target_abstract = await self.abstract(primary_target_uri, ctx=real_ctx)
-                except Exception:
-                    target_abstract = ""
-            try:
-                if self._vlm_resolver is None:
-                    raise RuntimeError(
-                        "VikingFS requires a VLM resolver for account-owned intent analysis"
-                    )
-                analyzer = IntentAnalyzer(
-                    max_recent_messages=5,
-                    query_planner=await self._vlm_resolver.get_query_planner(real_ctx.account_id),
-                )
-                with telemetry.measure("search.intent_analysis"):
-                    query_plan = await asyncio.wait_for(
-                        analyzer.analyze(
-                            compression_summary=session_summary or "",
-                            messages=current_messages or [],
-                            current_message=query,
-                            context_type=context_types[0]
-                            if context_types and len(context_types) == 1
-                            else None,
-                            target_abstract=target_abstract,
-                        ),
-                        timeout=retrieval_config.recall_intent_timeout_s,
-                    )
-            except Exception as exc:
-                logger.info(
-                    "Intent analysis failed (%s); using original query: %s",
-                    type(exc).__name__,
-                    type(exc).__name__,
-                )
-            else:
-                typed_queries = query_plan.queries
-                for tq in typed_queries:
-                    tq.target_directories = retrieval_targets.target_directories
-                    # Caller scope is authoritative even when the planner ignores its prompt.
-                    if context_types and len(context_types) == 1:
-                        tq.context_type = context_types[0]
-                    elif context_types and tq.context_type not in context_types:
-                        # The existing scope filter searches only the caller's allowed types.
-                        tq.context_type = None
         telemetry.set("search.typed_queries_count", len(typed_queries))
 
         # Concurrent execution
@@ -635,7 +666,7 @@ class _SemanticMixin:
         retriever = HierarchicalRetriever(
             storage=storage,
             embedder=embedder,
-            rerank_config=self.rerank_config,
+            rerank_config=None if scoped_targets else self.rerank_config,
         )
 
         async def _execute(tq: TypedQuery):
@@ -648,6 +679,7 @@ class _SemanticMixin:
             return await retriever.retrieve(
                 tq,
                 ctx=real_ctx,
+                scoped_targets=scoped_targets,
                 limit=limit,
                 score_threshold=score_threshold,
                 has_explicit_target=bool(retrieval_targets.first_explicit_directory),

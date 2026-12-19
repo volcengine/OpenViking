@@ -11,11 +11,14 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 from openviking.core.item_search import validate_item_search_options
 from openviking.core.namespace_policy import is_system_uri
+from openviking.core.retrieval_targets import ScopedTargets
 from openviking.core.retrieval_types import SearchType
 from openviking.core.search_args import validate_search_args
 from openviking.models.rerank import RerankClient
 from openviking.retrieve.rerank_scoring import Reranker
 from openviking.server.identity import RequestContext
+from openviking.service.view.operations import operation
+from openviking.service.view.retrieval import retrieve
 from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs import VikingFS
 from openviking.utils.image_search import (
@@ -197,6 +200,7 @@ class SearchService:
         return normalized_args
 
     @model_retry_scope(0)
+    @operation(retrieve)
     async def search(
         self,
         query: str,
@@ -213,6 +217,7 @@ class SearchService:
         context_types: Optional[List[ContextType]] = None,
         args: Optional[Dict[str, Any]] = None,
         search_as_item: bool = False,
+        scoped_targets: ScopedTargets | None = None,
     ) -> Any:
         """Search with session context."""
         args = self._validate_options(
@@ -241,6 +246,7 @@ class SearchService:
             session_info = await session.get_context_for_search(query)
 
         return await viking_fs.search(
+            **({"scoped_targets": scoped_targets} if scoped_targets else {}),
             query=query,
             ctx=ctx,
             target_uri=target_uri,
@@ -258,6 +264,7 @@ class SearchService:
         )
 
     @model_retry_scope(0)
+    @operation(retrieve)
     async def find(
         self,
         query: str,
@@ -272,6 +279,7 @@ class SearchService:
         search_type: SearchType = "semantic",
         search_as_item: bool = False,
         args: Optional[Dict[str, Any]] = None,
+        scoped_targets: ScopedTargets | None = None,
     ) -> Any:
         """Search without session context."""
         args = self._validate_options(
@@ -288,6 +296,7 @@ class SearchService:
         _reject_system_targets(target_uri)
         viking_fs = self._ensure_initialized()
         return await viking_fs.find(
+            **({"scoped_targets": scoped_targets} if scoped_targets else {}),
             query=query,
             ctx=ctx,
             target_uri=target_uri,

@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any, AsyncIterator, Dict, List, Mapping, Optional, Tuple
 
+from openviking.core.retrieval_targets import ScopedTargets
 from openviking.server.identity import RequestContext
 from openviking.storage.expr import FilterExpr
 from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
@@ -415,7 +416,7 @@ class VikingDBManagerProxy:
         query_vector: Optional[List[float]],
         sparse_query_vector: Optional[Dict[str, float]] = None,
         context_type: Optional[str] = None,
-        target_directories: Optional[List[str]] = None,
+        target_directories: Optional[List[str] | ScopedTargets] = None,
         extra_filter: Optional[FilterExpr | Dict[str, Any]] = None,
         level: Optional[List[int]] = None,
         limit: int = 10,
@@ -444,7 +445,7 @@ class VikingDBManagerProxy:
         self,
         query: str,
         context_type: Optional[str] = None,
-        target_directories: Optional[List[str]] = None,
+        target_directories: Optional[List[str] | ScopedTargets] = None,
         extra_filter: Optional[FilterExpr | Dict[str, Any]] = None,
         level: Optional[List[int]] = None,
         limit: int = 10,
@@ -466,7 +467,7 @@ class VikingDBManagerProxy:
     async def filter_in_tenant(
         self,
         context_type: Optional[str] = None,
-        target_directories: Optional[List[str]] = None,
+        target_directories: Optional[List[str] | ScopedTargets] = None,
         extra_filter: Optional[FilterExpr | Dict[str, Any]] = None,
         level: Optional[List[int]] = None,
         limit: int = 10,

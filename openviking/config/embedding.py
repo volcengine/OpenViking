@@ -235,6 +235,11 @@ class AccountEmbeddingProvider:
         """Describe a query input without borrowing the account resource."""
         resource = await self._resource_for(account_id)
         prepared = resource.embedder.prepare_embedding_input(content)
+        from openviking.models.embedder.base import query_embed_cache_var
+
+        cache = query_embed_cache_var.get()
+        if cache is not None and cache.share_profiles:
+            return "query", resource.settings.embedding_profile, repr(prepared)
         return account_id, resource.fingerprint, repr(prepared)
 
     async def supports_multimodal(self, account_id: str) -> bool:

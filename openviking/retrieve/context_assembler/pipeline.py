@@ -167,7 +167,13 @@ async def assemble_context(
             raise InvalidArgumentError("image_url is not supported when search_type='keywords'")
         await service.search.ensure_keywords_search_supported(ctx)
     configured_buckets = None
-    quota_config = await load_retrieval_quota_config(service=service, ctx=ctx)
+    # Quota policy belongs to the account and its cache is shared across users.
+    policy_ctx = ctx
+    if getattr(ctx, "view", None) is not None:
+        from dataclasses import replace
+
+        policy_ctx = replace(ctx, view=None)
+    quota_config = await load_retrieval_quota_config(service=service, ctx=policy_ctx)
     if quota_config is not None:
         configured_buckets = quota_config.select_profile(params.purpose, ctx)
     if params.quotas is not None:

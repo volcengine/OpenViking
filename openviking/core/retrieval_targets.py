@@ -14,7 +14,7 @@ from openviking.core.namespace import (
 from openviking.core.peer_id import normalize_peer_id
 from openviking.server.identity import RequestContext, Role
 from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
-from openviking_cli.retrieve import ContextType
+from openviking_cli.retrieve import ContextType, TypedQuery
 
 
 @dataclass(frozen=True)
@@ -23,6 +23,14 @@ class ResolvedRetrievalTargets:
 
     target_directories: List[str]
     first_explicit_directory: str = ""
+
+
+@dataclass(frozen=True)
+class ScopedTargets:
+    """Alternative path sets, each bound to its own authorized reader."""
+
+    branches: tuple[tuple[RequestContext, list[str]], ...]
+    planned_query: TypedQuery | None = None
 
 
 def resolve_retrieval_targets(

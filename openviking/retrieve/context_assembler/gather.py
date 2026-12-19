@@ -210,6 +210,17 @@ async def _safe_find(
     caller mistake behind a 200 with an empty block, so it propagates and gets
     the same 400 ``mode="list"`` returns.
     """
+    ctx = kwargs["ctx"]
+    if getattr(ctx, "view", None) is not None:
+        from openviking.service.view.retrieval import native_targets
+
+        targets = native_targets(ctx, kwargs["target_uri"])
+        if targets is None:
+            return None
+        kwargs["target_uri"] = targets
+        if kwargs.get("image_url"):
+            kwargs["image_url"] = await service.search._resolve_image_url(kwargs["image_url"], ctx)
+        kwargs["ctx"] = replace(ctx, view=None)
     try:
         return await getattr(service.search, method)(**kwargs)
     except InvalidArgumentError:

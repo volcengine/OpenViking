@@ -34,8 +34,9 @@ class _SharedQueryEmbedding:
 class QueryEmbeddingCache(dict[Any, _SharedQueryEmbedding]):
     """Own in-flight query work for one request and track its waiters."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, share_profiles=False) -> None:
         super().__init__()
+        self.share_profiles = share_profiles
         self._pending_tasks: set[asyncio.Task] = set()
 
     async def run(
@@ -90,9 +91,13 @@ query_embed_cache_var: contextvars.ContextVar[Optional[QueryEmbeddingCache]] = (
 
 
 @asynccontextmanager
-async def query_embed_cache_scope() -> AsyncIterator[None]:
+async def query_embed_cache_scope(*, share_profiles=False) -> AsyncIterator[None]:
     """Install and clean up the request-scoped query embedding cache."""
-    cache = QueryEmbeddingCache()
+    parent = query_embed_cache_var.get()
+    if parent is not None and parent.share_profiles:
+        yield
+        return
+    cache = QueryEmbeddingCache(share_profiles=share_profiles)
     token = query_embed_cache_var.set(cache)
     try:
         yield
