@@ -38,8 +38,13 @@ class UsageObserver(BaseObserver):
         # Vector count from VikingDB
         if self._vikingdb is not None:
             try:
-                if await self._vikingdb.collection_exists():
-                    result["total_vectors"] = await self._vikingdb.count()
+                backend = (
+                    await self._vikingdb.get_account_backend(ctx.account_id)
+                    if ctx is not None
+                    else self._vikingdb
+                )
+                if await backend.collection_exists():
+                    result["total_vectors"] = await self._vikingdb.count(ctx=ctx)
             except Exception as e:
                 logger.warning(f"Failed to get vector count: {e}")
                 result["total_vectors"] = -1
