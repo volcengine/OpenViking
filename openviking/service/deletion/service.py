@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from typing import Any, Optional
+from typing import Any, AsyncIterator, Optional
 from uuid import uuid4
 
 from openviking.core.namespace import canonical_user_root
@@ -15,6 +15,7 @@ from openviking.observability.log_safety import safe_uri_for_log
 from openviking.pyagfs.exceptions import AGFSNotSupportedError
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
+from openviking.server.temp_upload_store import _shared_bucket_start, _split_shared_upload_id
 from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task.tracker import TaskStatus, get_task_tracker
 from openviking.service.task.tracker_concurrency import OwnerLoopDispatcher, run_to_completion
@@ -503,7 +504,7 @@ class DeletionService:
                 # A Task created concurrently with this deletion withdraws itself.
                 continue
 
-    async def _delete_uploads(self, ctx: RequestContext) -> None:
+    async def _shared_upload_uris(self, ctx: RequestContext) -> AsyncIterator[str]:
         viking_fs = self._service.viking_fs
         try:
             uploads = await viking_fs.ls(
@@ -515,19 +516,36 @@ class DeletionService:
         except NotFoundError:
             return
 
-        skipped_uploads = 0
         for upload in uploads:
             uri = str(upload.get("uri") or "").rstrip("/")
-            if not uri or uri == _SHARED_UPLOAD_ROOT:
+            parent, _, name = uri.rpartition("/")
+            if not upload.get("isDir") or parent != _SHARED_UPLOAD_ROOT or name in ("", ".", ".."):
                 continue
-            upload_id = uri.removeprefix(f"{_SHARED_UPLOAD_ROOT}/")
-            if (
-                not upload.get("isDir")
-                or not uri.startswith(f"{_SHARED_UPLOAD_ROOT}/")
-                or not upload_id
-                or "/" in upload_id
-            ):
+            if _shared_bucket_start(name) is None:
+                # Legacy flat uploads store their metadata directly here.
+                yield uri
                 continue
+            try:
+                leaves = await viking_fs.ls(
+                    uri, show_all_hidden=True, node_limit=LS_ALL_NODES, ctx=ctx
+                )
+            except NotFoundError:
+                continue
+            for leaf in leaves:
+                leaf_uri = str(leaf.get("uri") or "").rstrip("/")
+                bucket_uri, _, leaf_id = leaf_uri.rpartition("/")
+                if (
+                    leaf.get("isDir")
+                    and bucket_uri == uri
+                    and _split_shared_upload_id(f"{name}-{leaf_id}")
+                ):
+                    yield leaf_uri
+
+    async def _delete_uploads(self, ctx: RequestContext) -> None:
+        viking_fs = self._service.viking_fs
+        total = skipped_uploads = 0
+        async for uri in self._shared_upload_uris(ctx):
+            total += 1
             meta_uri = f"{uri}/meta"
             try:
                 meta = json.loads(await viking_fs.read_file(meta_uri, ctx=ctx))
@@ -547,7 +565,7 @@ class DeletionService:
         if skipped_uploads:
             logger.info(
                 "Shared uploads skipped during identity cleanup",
-                extra={"total": len(uploads), "skipped": skipped_uploads},
+                extra={"total": total, "skipped": skipped_uploads},
             )
 
 
