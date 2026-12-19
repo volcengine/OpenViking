@@ -266,6 +266,11 @@ by scanning the owner's meetings every 15 minutes. Nothing of it becomes a
 protocol EVENT or reaches the Core; the Core's `read_meeting_note` tool reads
 the stored notes.
 
+Chat pictures (`agents[].imageArchive`) are the Core's own: after it accepts a
+Lark image or rich-text message, it fetches each picture with the Connector's
+ordinary `message.media` query and stores it in OpenViking
+(`viking://~/resources/images/…`). The Connector does nothing more for it.
+
 An optional `instance=` is included when it differs from
 `source=`. Tag values percent-encode whitespace, brackets and `%`, so an id
 copied from a tag decodes back to the exact id. Untrusted content is

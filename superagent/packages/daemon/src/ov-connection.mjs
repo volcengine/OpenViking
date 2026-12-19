@@ -87,6 +87,32 @@ export class OVConnection {
     return this.send(route, { method: 'POST', headers, body: form }, timeoutMs);
   }
 
+  // One stored file's raw bytes (a picture), at most `maxBytes`. Fails like
+  // send(), without the body; `tooLarge` says the file was over the bound.
+  async download(uri, { maxBytes, timeoutMs = this.timeoutMs } = {}) {
+    let response;
+    let tooLarge = false;
+    try {
+      const { 'Content-Type': _json, ...headers } = this.headers;
+      response = await this.fetch(`${this.url}/api/v1/content/download?uri=${encodeURIComponent(uri)}`, {
+        method: 'GET', headers, signal: AbortSignal.timeout(timeoutMs), redirect: 'error',
+      });
+      if (!response.ok) throw new Error();
+      const declared = Number(response.headers.get('content-length'));
+      tooLarge = Number.isFinite(declared) && declared > maxBytes;
+      if (tooLarge) throw new Error();
+      const bytes = Buffer.from(await response.arrayBuffer());
+      tooLarge = bytes.length > maxBytes;
+      if (tooLarge) throw new Error();
+      return bytes;
+    } catch (error) {
+      throw Object.assign(new OVUnavailableError(
+        `OpenViking request failed${response ? ` (HTTP ${response.status})` : ' or timed out'}`,
+        response?.status,
+      ), { timedOut: error?.name === 'TimeoutError', tooLarge });
+    }
+  }
+
   async send(route, init, timeoutMs) {
     let response;
     let keywordsUnavailable = false;

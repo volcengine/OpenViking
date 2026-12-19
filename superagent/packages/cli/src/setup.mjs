@@ -592,6 +592,10 @@ async function askIms(ctx, state) {
     state.switches.meetingNotes = false;
     note(ctx, t('不再接飞书，会议纪要入库随之关掉', 'Without Feishu/Lark, meeting notes are switched off'));
   }
+  if (!connectors.includes('lark') && state.switches.imageArchive) {
+    state.switches.imageArchive = false;
+    note(ctx, t('不再接飞书，图片入库随之关掉', 'Without Feishu/Lark, chat pictures are no longer stored'));
+  }
   // When changing an instance, a newly ticked mailbox is connected right away,
   // and a newly ticked Feishu asks where its app comes from.
   if (ctx.menu && !hadEmail && connectors.includes('email')) await addMailboxes(ctx, state);
@@ -717,7 +721,7 @@ async function askMailboxes(ctx, state) {
 // owns it (agents[].ovAutoRecall stays a config-file-only option), and nor does
 // the per-task worker choice (agents[].taskWorkerChoice, on unless config.json
 // turns it off): a value already saved stays as written.
-const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false });
+const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false, imageArchive: false });
 // Switching one of these changes the model's policy: a new session.
 const POLICY_SWITCHES = new Set(['meetingNotes']);
 
@@ -851,6 +855,12 @@ function meetingNotesRefusal(ctx, state) {
     `${instanceName(holder)} stores the meeting notes already: only one instance on a machine can; switch it off there first`) : null;
 }
 
+// Why chat pictures cannot be stored here, or null.
+function imageArchiveRefusal(state) {
+  return state.connectors.includes('lark') ? null
+    : t('图片来自飞书聊天：先在「接入的 IM」里接上飞书', 'The pictures come from Feishu/Lark chats: connect it under Connected IMs first');
+}
+
 const LISTEN_SETTING = () => ({ label: t('群聊回应', 'Group chats'),
   hint: t('什么样的群消息会让它处理；其他消息它也看得到，但不会因此发言',
     'which group messages it acts on; it still sees the others, but does not speak up because of them') });
@@ -884,6 +894,9 @@ const SWITCHES = () => [
   { key: 'meetingNotes', label: t('会议纪要入库', 'Meeting notes'),
     hint: t('你参加的飞书会议，智能纪要和文字记录存进 OpenViking；一台机器上只有一个实例能开',
       'the Feishu/Lark AI notes and transcripts of your meetings go into OpenViking; one instance per machine') },
+  { key: 'imageArchive', label: t('图片入库', 'Chat pictures'),
+    hint: t('飞书聊天里收到的图片存进 OpenViking，之后能用文字或另一张图找回；每张图由 OpenViking 的视觉模型写一段描述',
+      'pictures received in Feishu/Lark chats go into OpenViking, to be found again by words or by another picture; OpenViking\'s vision model describes each') },
 ];
 
 // The switches an instance has: one marked `workers` only where it runs the
@@ -949,7 +962,9 @@ async function askSwitches(ctx, state) {
       }
       const { key } = switches[choice];
       cursor = choice;
-      notice = key === 'meetingNotes' && !state.switches[key] ? meetingNotesRefusal(ctx, state) : null;
+      notice = state.switches[key] ? null
+        : key === 'meetingNotes' ? meetingNotesRefusal(ctx, state)
+          : key === 'imageArchive' ? imageArchiveRefusal(state) : null;
       if (!notice) state.switches[key] = !state.switches[key];
     }
   } catch (error) {

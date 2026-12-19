@@ -16,6 +16,7 @@
 import { OVConnection, readOVConfig } from './ov-connection.mjs';
 import { OV_PREFERENCES, OWNER_DIRECTORY, directoryPerson, findPersonDirectory, topicFile } from './ov-person.mjs';
 import { readWorkspaceFile } from './workspace-file.mjs';
+import { imageArchivePlace } from './image-archive.mjs';
 
 // Where add_resource lands when the caller names no target: the instance's
 // private inbox, never the account-shared viking://resources/ root.
@@ -25,10 +26,10 @@ export const OV_DEFAULT_PARENT = 'viking://~/resources/inbox';
 export { OV_PREFERENCES } from './ov-person.mjs';
 
 // What add_resource never writes into: material the daemon itself keeps
-// (mail, meeting notes, timer state) and the memory, session and skill trees,
-// which only the daemon's sync and extraction write. A path under the user's
-// own root is checked in both spellings (~ and user/<id>).
-const RESERVED = ['resources/superagent', 'resources/emails', 'resources/meetings', 'memories', 'sessions', 'peers', 'skills'];
+// (mail, meeting notes, chat pictures, timer state) and the memory, session
+// and skill trees, which only the daemon's sync and extraction write. A path
+// under the user's own root is checked in both spellings (~ and user/<id>).
+const RESERVED = ['resources/superagent', 'resources/emails', 'resources/meetings', 'resources/images', 'memories', 'sessions', 'peers', 'skills'];
 
 const ABSTRACT_MAX_CHARS = 500;
 const FIND_TEXT_MAX_CHARS = 20_000;
@@ -120,7 +121,7 @@ function truncate(text, max) {
 
 // find and search share one answer: the ranked hits as short lines plus the
 // abstracts, deduplicated by the uri the agent would read.
-function formatHits(result) {
+export function formatHits(result) {
   const hits = [];
   const seen = new Map();
   for (const [type, category] of [['memory', 'memories'], ['resource', 'resources'], ['skill', 'skills']]) {
@@ -150,6 +151,30 @@ function formatHits(result) {
     text = `${text.slice(0, FIND_TEXT_MAX_CHARS - note.length - 1)}…${note}`;
   }
   return { text, data: { hits, total: Number(result?.total ?? hits.length) } };
+}
+
+// A search result with the stored chat pictures (image-archive.mjs) taken
+// out: the rest, cut to the `limit` best hits over all kinds (as OV's own
+// limit counts them), and the picture hits, each with where it sits in the
+// archive.
+export function splitImageHits(result, limit = Infinity) {
+  const rest = { ...result };
+  const images = [];
+  const kept = [];
+  for (const category of ['memories', 'resources', 'skills']) {
+    if (!Array.isArray(result?.[category])) continue;
+    result[category].forEach((entry, index) => {
+      const place = imageArchivePlace(entry?.uri);
+      if (place) images.push({ ...entry, place });
+      else kept.push({ category, index, score: Number(entry?.score ?? 0) });
+    });
+  }
+  const best = new Set(kept.sort((a, b) => b.score - a.score).slice(0, limit).map(({ category, index }) => `${category}:${index}`));
+  for (const category of ['memories', 'resources', 'skills']) {
+    if (!Array.isArray(result?.[category])) continue;
+    rest[category] = result[category].filter((_, index) => best.has(`${category}:${index}`));
+  }
+  return { rest, images };
 }
 
 export class OVToolClient {
@@ -186,8 +211,9 @@ export class OVToolClient {
     }
   }
 
-  searchBody({ query, limit, target_uri, context_type, min_score, search_type } = {}) {
+  searchBody({ query, limit, target_uri, context_type, min_score, search_type, image_url } = {}) {
     const body = { query: String(query ?? ''), limit: Number(limit ?? 10) };
+    if (image_url) body.image_url = String(image_url);
     if (target_uri) body.target_uri = String(target_uri);
     if (context_type) body.context_type = String(context_type);
     if (min_score !== undefined) body.score_threshold = Number(min_score);
@@ -195,14 +221,44 @@ export class OVToolClient {
     return body;
   }
 
-  async find(input = {}) {
-    return formatHits((await this.call('/api/v1/search/find', this.searchBody(input))).result);
+  // find and search leave the stored chat pictures out (they are searched on
+  // purpose, actions/service.mjs searchImages) and count them in
+  // data.pictures. `extra`: how many more hits to ask for, so the ones taken
+  // out do not leave the answer short.
+  async find(input = {}, { extra = 0 } = {}) {
+    return this.answer('find', input, extra);
   }
 
   // The wider search, in list mode: `peer_scope` and the other context-mode
   // arguments are refused there.
-  async search(input = {}) {
-    return formatHits((await this.call('/api/v1/search/search', this.searchBody(input))).result);
+  async search(input = {}, { extra = 0 } = {}) {
+    return this.answer('search', input, extra);
+  }
+
+  async answer(kind, input, extra) {
+    const limit = Number(input.limit ?? 10);
+    const result = await this.results(kind, extra ? { ...input, limit: Math.min(limit + extra, 50) } : input);
+    const { rest, images } = splitImageHits(result, limit);
+    const answer = formatHits(rest);
+    // One per picture; the archive's own directory overviews are no picture.
+    const pictures = new Set(images.map((hit) => hit.place.folder).filter(Boolean)).size;
+    if (pictures) answer.data.pictures = pictures;
+    return answer;
+  }
+
+  // The endpoint's own result of find or search, for a caller that formats it.
+  async results(kind, input = {}) {
+    return (await this.call(kind === 'search' ? '/api/v1/search/search' : '/api/v1/search/find', this.searchBody(input))).result;
+  }
+
+  // One stored picture's bytes, at most `maxBytes`.
+  async downloadImage(uri, { maxBytes }) {
+    try {
+      return await this.conn().download(uri, { maxBytes, timeoutMs: this.timeoutMs });
+    } catch (error) {
+      if (error?.tooLarge) throw ovError('openviking_too_large', `That picture is larger than ${Math.floor(maxBytes / 1024 / 1024)} MiB`);
+      throw toolError(error);
+    }
   }
 
   // One page of a stored text: `offset` is a 0-based line, `limit` the page
@@ -241,13 +297,18 @@ export class OVToolClient {
   }
 
   // One page of directory entries; entries keep the endpoint's own shapes.
-  async list({ uri, limit = 100, offset = 0, recursive = false } = {}) {
+  // `hide`: entries left out of the page (the stored chat pictures, above
+  // their own directory), counted in the text.
+  async list({ uri, limit = 100, offset = 0, recursive = false } = {}, { hide = null } = {}) {
     const data = await this.call(`/api/v1/fs/ls?uri=${encodeURIComponent(uri)}&recursive=${recursive ? 'true' : 'false'}`
       + `&node_limit=${Number(limit) || 100}&offset=${Math.max(0, Number(offset) || 0)}&output=original`,
     undefined, this.readTimeoutMs);
-    const page = (Array.isArray(data.result) ? data.result : []).slice(0, 200);
+    const all = (Array.isArray(data.result) ? data.result : []).slice(0, 200);
+    const page = hide ? all.filter((entry) => !hide(entry?.uri)) : all;
+    const hidden = all.length - page.length;
+    const hiddenNote = hidden ? `\n${hidden} entr${hidden === 1 ? 'y' : 'ies'} of the pictures people sent in chats left out; search them with images: true.` : '';
     const hasMore = Boolean(data.has_more);
-    if (page.length === 0) return { text: `(no entries under ${uri})`, data: { uri, entries: [], has_more: hasMore } };
+    if (page.length === 0) return { text: `(no entries under ${uri})${hiddenNote}`, data: { uri, entries: [], has_more: hasMore } };
     const lines = page.map((entry) => {
       const leaf = String(entry?.uri ?? '').split('/').filter(Boolean).pop() ?? '';
       const name = String(entry?.name ?? entry?.rel_path ?? leaf);
@@ -257,7 +318,7 @@ export class OVToolClient {
     });
     return {
       text: `Entries under ${uri} (${page.length}):\n${lines.join('\n')}`
-        + (hasMore ? '\nMore entries exist; repeat with a larger offset.' : ''),
+        + (hasMore ? '\nMore entries exist; repeat with a larger offset.' : '') + hiddenNote,
       data: { uri, entries: page, has_more: hasMore },
     };
   }

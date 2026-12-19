@@ -37,6 +37,7 @@ import { createConsoleRouter } from './console-router.mjs';
 import { resolveRouterModel } from './runtime-catalog.mjs';
 import { InstanceLock } from './lock.mjs';
 import { pruneLarkMedia } from './lark-media.mjs';
+import { ImageArchive, pruneOVMedia } from './image-archive.mjs';
 import { safeChatLookupError, safeError } from './logger.mjs';
 import { approvalNote } from './actions/approval.mjs';
 import { CARD_BUSY, CARD_TOO_OLD, editCard, resolveCardAction, settledChoiceCard } from './card-messages.mjs';
@@ -293,6 +294,21 @@ export class PersonalAgentDaemon {
         this.registry,
         this.logger.child({ component: 'connectors' }),
       );
+      // The pictures people send, stored in OV when the instance keeps them.
+      // A queue that cannot open leaves the daemon running without it.
+      this.imageArchive = null;
+      if (this.config.imageArchive) {
+        try {
+          this.imageArchive = new ImageArchive({
+            dataDir: this.config.dataDir,
+            ovConfigPath: this.config.openVikingConfigPath,
+            connectors: this.connectors,
+            logger: this.logger.child({ component: 'image-archive' }),
+          });
+        } catch (error) {
+          this.logger.warn('image_archive_unavailable', { error: safeError(error) });
+        }
+      }
       this.meeting = this.connectorIds.includes('lark')
         ? new MeetingPlugin({
           store: this.store,
@@ -349,6 +365,7 @@ export class PersonalAgentDaemon {
         liveness: this.liveness,
         meetingEnabled: this.connectorIds.includes('lark'),
         ovClient,
+        imageArchive: this.imageArchive,
         timers: this.timers,
         listen: this.listenFile,
         onboarding: this.onboarding,
@@ -564,6 +581,7 @@ export class PersonalAgentDaemon {
         },
         onInboundChat: (chatId) => this.chatNames.schedule(chatId),
         afterEvent: (event) => {
+          this.imageArchive?.observe(event);
           const card = settledChoiceCard(event);
           if (card) return editCard(this.connectors, event.parentId, card, { waitMs: this.cardEditWaitMs });
         },
@@ -670,6 +688,7 @@ export class PersonalAgentDaemon {
         });
         this.larkMessageEdits.start();
       }
+      this.imageArchive?.start();
       this.chatNames.refresh();
       this.maintenanceTimer = setInterval(() => this.runMaintenance(), 86_400_000);
       this.ovSyncTimer = setInterval(() => {
@@ -1007,6 +1026,11 @@ export class PersonalAgentDaemon {
     } catch (error) {
       this.logger.warn('lark_media_prune_failed', { error: safeError(error) });
     }
+    try {
+      removed.ovMedia = pruneOVMedia(this.config.tempDir, this.config.retentionMs);
+    } catch (error) {
+      this.logger.warn('ov_media_prune_failed', { error: safeError(error) });
+    }
     if (Object.values(removed).some((count) => count > 0)) {
       this.logger.info('state_maintenance_completed', { removed });
       this.recordSystemActivity('system.maintenance', {
@@ -1110,6 +1134,8 @@ export class PersonalAgentDaemon {
       }
       this.tasks?.shutdown();
       this.harness?.stop();
+      // After the harness: no accepted event queues a picture any more.
+      this.imageArchive?.stop();
       // Give an in-flight turn a bounded chance to finish before the backends
       // are killed. A mid-turn kill poisons the native transcript: resuming it
       // later patches the interrupted tool call, which mutates the message

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { isImageArchiveUri } from './image-archive.mjs';
 import { OVConnection, readOVConfig } from './ov-connection.mjs';
 import { OV_PREFERENCES, directoryPerson, findPersonDirectory, personDirectory, personId, scanPeople } from './ov-person.mjs';
 
@@ -15,8 +16,9 @@ import { OV_PREFERENCES, directoryPerson, findPersonDirectory, personDirectory, 
 //   the agent everywhere (what it may tell whom, whether and how it answers);
 // - the sender's preferences, when the sender is someone else.
 // With agents[].ovAutoRecall, also one context search on the line itself, as
-// `[daemon recall …]`. Anything else the agent looks up with the openviking_*
-// tools.
+// `[daemon recall …]`, never with the pictures people sent in chats
+// (image-archive.mjs): those are searched only on purpose, within the chat's
+// reach. Anything else the agent looks up with the openviking_* tools.
 //
 // Bounded like the roster warm-up beside it: past the deadline, or on any
 // failure, the line goes on with what arrived in time. The policy (boundaries.md)
@@ -84,7 +86,7 @@ export class OVRecall {
         return { entries: [], failed: true };
       }) : null,
     ]);
-    const entries = (found?.entries ?? []).filter((entry) => entry.uri);
+    const entries = (found?.entries ?? []).filter((entry) => entry.uri && !isImageArchiveUri(entry.uri));
     report?.({
       ownerFiles: ownerPreferences?.files ?? 0,
       senderFiles: senderPreferences?.files ?? 0,
