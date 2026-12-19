@@ -159,7 +159,9 @@ class Shuffle:
         self.reused = False
         self.inputs_hash = None
         self.r = runtime
-        self.search_cache, self.descriptions = {}, {}
+        self.search_cache = {}
+        self.history_metadata = {}
+        self.history_locks = {}
 
     async def embeddings(self, texts: list[str], *, expected_model: str | None = None) -> dict:
         """Request transient vectors; the routing stage handles failures with text matching."""
@@ -199,6 +201,19 @@ class Shuffle:
         if unavailable is not None:
             raise unavailable
         return [vectors[text] for text in texts]
+
+    async def _history(self, read, uri, **options):
+        """Share successful metadata reads within one Shuffle."""
+        key = (read, uri)
+        if key not in self.history_metadata:
+            async with self.history_locks.setdefault(key, asyncio.Lock()):
+                if key not in self.history_metadata:
+                    self.history_metadata[key] = await read(uri, **options)
+        return self.history_metadata[key]
+
+    async def _describe(self, uri, *, abstract):
+        description = str(abstract or "")[:800]
+        return description or (await self.r.client.read_raw(uri, limit=16))[:800]
 
     async def candidates(self, text: str, stable_uri=None) -> list[dict]:
         """Recall only inside to; coalesce section/derived hits to visible parent files.
@@ -255,12 +270,12 @@ class Shuffle:
                 continue
             if not relative_uri_path(r.target, uri):
                 raise ValueError(f"Search returned an out-of-scope URI: {uri}")
-            stat = await r.client.stat(uri)
+            stat = await self._history(r.client.stat, uri)
             if stat.get("isDir"):
                 children = (
                     [{"uri": uri + "/SKILL.md", "abstract": entry.get("abstract", "")}]
                     if r.skill_target
-                    else await r.client.list_resources(uri, node_limit=4)
+                    else await self._history(r.client.list_resources, uri, node_limit=4)
                 )
             else:
                 children = [{"uri": uri, "abstract": entry.get("abstract", "")}]
@@ -272,12 +287,10 @@ class Shuffle:
                     p.startswith(".") for p in relative_uri_path(r.target, page).split("/")
                 ):
                     continue
-                if page not in self.descriptions:
-                    abstract = str(child.get("abstract") or "")[:800]
-                    self.descriptions[page] = (
-                        abstract or (await r.client.read_raw(page, limit=16))[:800]
-                    )
-                seen[page] = {"uri": page, "description": self.descriptions[page]}
+                description = await self._history(
+                    self._describe, page, abstract=child.get("abstract")
+                )
+                seen[page] = {"uri": page, "description": description}
                 if len(seen) >= 4:
                     break
             if len(seen) >= 4:
