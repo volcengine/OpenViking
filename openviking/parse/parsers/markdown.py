@@ -1225,12 +1225,18 @@ class MarkdownParser(BaseParser):
 
         out: List[str] = []
         last = 0
-        protected = _protected_ranges(content)
+        # Both code ranges and link matches are in source order.
+        protected = iter(_protected_ranges(content))
+        span = next(protected, None)
         for match in _MD_LINK_RE.finditer(content):
             bang, text, link = match.group(1), match.group(2), match.group(3)
-            if not bang and any(start <= match.start() < end for start, end in protected):
-                continue
-            out.append(content[last : match.start()])
+            start = match.start()
+            if not bang:
+                while span is not None and span[1] <= start:
+                    span = next(protected, None)
+                if span is not None and span[0] <= start:
+                    continue
+            out.append(content[last:start])
             if bang and await self._ingest_will_handle_image(link, rewrite_ctx):
                 new_link = link
             else:
