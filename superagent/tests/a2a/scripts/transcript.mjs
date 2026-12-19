@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // Prints one A2A round as evidence: what happened in the group in order, and
-// for every [C..] tag what the target did after the judge's last stimulus.
+// for every [C..] or [S..] tag what the target did after the judge's last stimulus.
 //   node scripts/transcript.mjs --chat <oc_id> --start <ISO time> [--end <ISO time>]
 //     [--target <name>] [--judge <name>] [--as bot|user]
 // Read-only. Uses lark-cli (LARK_CLI overrides the binary) with its current login.
@@ -67,7 +67,7 @@ const listed = lark(['im', '+chat-messages-list', '--chat-id', values.chat, '--s
   '--order', 'asc', '--page-all', '--page-limit', '100']).messages ?? [];
 const times = rawTimes({ container_id_type: 'chat', container_id: values.chat, start_time: seconds(values.start), end_time: seconds(end) });
 
-const TAG = /\[(C\d+[a-z]?)\b[^\]]*\]/;
+const TAG = /\[([CS]\d+[a-z]?(?:-[A-Za-z0-9]+)?)\b[^\]]*\]/;
 const names = new Map();
 function toMessage(message, thread) {
   const sender = message.sender ?? {};

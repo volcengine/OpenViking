@@ -1,6 +1,6 @@
 # A2A test
 
-[Overview](../../README.md) · [Cases](cases.md) · [Judge instructions](SKILL.md)
+[Overview](../../README.md) · [Cases](cases.md) · [Judge instructions](SKILL.md) · [Standard-mode suite](standard/README.md)
 
 The A2A (agent-to-agent) test checks a deployed bot in a real Feishu/Lark group, the way its users meet it. A judge sends the bot a fixed set of messages and records what comes back. Run it to accept a new deployment, or to compare several bots in the same group.
 
@@ -70,5 +70,5 @@ Each case is `pass`, `fail`, `blocked` or `not-run`, with the latency of the fir
 - Feishu/Lark only.
 - A bot cannot run slash commands on another bot. So `/new`, `/model`, `/runtime` and the restart in C10 need the target's owner, or a judge on the target's machine that the owner has asked. The integration suite covers those commands.
 - A bot cannot open a direct chat with a bot, so every case runs in a group.
-- A judge cannot drive a deployment that drops bot messages. A person sends its inputs and the judge only judges (C4b).
+- A judge cannot drive a deployment that drops bot messages. For `standard`-mode deployments (managed console, self-hosted Channel SDK, and Feishu runtime where `sender_type=app` is filtered), use the [standard-mode suite](standard/README.md). Otherwise a person sends inputs and the judge only judges (C4b).
 - Not covered yet: document comments, choice cards (they need a person to click), voice and video.
