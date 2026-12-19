@@ -84,6 +84,34 @@ const AGY_TURN = [
 ];
 
 describe('WorkerExecutor', () => {
+  it('passes discovered Skills in the worker user input, not the system policy', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.piBin = fakeCli(dir, 'pi', [
+      { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } },
+      { type: 'agent_settled' },
+    ]);
+    const asked = [];
+    const executor = new WorkerExecutor({
+      config,
+      skills: async (_task, query) => {
+        asked.push(query);
+        return '<openviking_skills>\n- test-skill: test viking://~/skills/test-skill/SKILL.md\n</openviking_skills>';
+      },
+    });
+    // Pushed with the brief that starts the work, searched by what it asks.
+    await executor.start({ task: task(), prompt: 'Use the report workflow', skillQuery: 'Quarterly report\nwrite it', authority: 'x' }).done;
+    const argv = calls(dir, 'pi')[0].argv;
+    assert.match(argv.at(-1), /Use the report workflow[\s\S]*<openviking_skills>\n- test-skill: test viking:\/\/~\/skills\/test-skill\/SKILL\.md\n<\/openviking_skills>$/);
+    assert.deepEqual(asked, ['Quarterly report\nwrite it']);
+    const policy = fs.readFileSync(path.join(config.dataDir, 'workers', 't1', 'worker-policy.md'), 'utf8');
+    assert.doesNotMatch(policy, /test-skill: test/);
+    assert.match(policy, /openviking_download/);
+    // A turn without a query (one that goes on with a round) pushes nothing.
+    await executor.start({ task: task(), prompt: 'Continue your task.', authority: 'x' }).done;
+    assert.doesNotMatch(calls(dir, 'pi')[1].argv.at(-1), /openviking_skills/);
+    assert.equal(asked.length, 1);
+  });
+
   it('reads the remaining CLI output after process exit before completing a turn', async (t) => {
     const { config, task } = setup(t);
     config.piBin = 'fake-pi';

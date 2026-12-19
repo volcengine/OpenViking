@@ -26,7 +26,7 @@ import {
 // Default vocabulary for callers; command validation uses current model metadata.
 export const EFFORT_LEVELS = getRuntimeDefinition(DEFAULT_RUNTIME_ID).efforts;
 
-const COMMANDS = ['new', 'help', 'status', 'runtime', 'model', 'effort', 'primary', 'tasks', 'task', 'worker'];
+const COMMANDS = ['new', 'help', 'status', 'skills', 'runtime', 'model', 'effort', 'primary', 'tasks', 'task', 'worker'];
 
 // Group commands are queries; task-commands.mjs scopes their tasks to the chat.
 const PUBLIC_COMMANDS = new Set(['help', 'status', 'tasks', 'task']);
@@ -152,7 +152,8 @@ function helpContent(snapshot, publicView) {
         ['/status', '查看工作状态与耗时'],
         ['/new', '清除上下文，开启新会话'],
       ]],
-      ['后台任务 · 仅限 owner 私聊', [
+      ['后台任务与 Skills · 仅限 owner 私聊', [
+        ['/skills', '查看已安装的 OpenViking Skills'],
         ['/worker', '查看 Worker 配置、槽位和排队情况'],
         ['/tasks [编号 | stop 编号]', '查看或停止后台任务'],
         ['/task <编号>', '查看后台任务详情'],
@@ -326,7 +327,69 @@ function modelMenu(models, runtime) {
 // argument) and /status with a card too, where the caller can send one.
 // `availability` is what runtime-availability.mjs reports for this machine: /runtime
 // lists the runtimes it can start, not every runtime the catalogue knows.
-export async function executeCommand(command, runtime, { primary, tasks, worker, statusExtra = () => '', runtimeCard = null, statusCard = null, publicView = false, availability = null, expectedRevision } = {}) {
+// The owner's /skills: the private Skills, and whether each line also pushes
+// the ones that may fit (agents[].ovSkillRecall). Without the push, the work
+// still finds them where it looks things up (an openviking_find).
+export function skillsCommandReply({ skills = [], recallEnabled = false, error = null } = {}) {
+  const recallState = recallEnabled ? '已开启' : '关闭（查记忆时按需发现）';
+  if (error) {
+    const text = `获取 OpenViking Skills 失败：${error}`;
+    return {
+      ok: false,
+      text,
+      card: commandCard({
+        title: 'OpenViking Skills',
+        template: TONE.attention,
+        elements: [
+          factStrip([['自动推送', recallState]]),
+          markdown(text),
+        ],
+      }),
+    };
+  }
+  const items = Array.isArray(skills) ? skills : [];
+  if (!items.length) {
+    const text = `当前未安装任何 OpenViking Skill（自动推送：${recallState}）。`;
+    return {
+      ok: true,
+      text,
+      card: commandCard({
+        title: 'OpenViking Skills',
+        template: TONE.neutral,
+        elements: [
+          factStrip([['已安装', '0 个'], ['自动推送', recallState]]),
+          markdown('当前未安装任何私有 Skill。可发送 SKILL.md、Git 地址或 `.zip`/`.skill` 包让我安装（需 owner 发起或确认）。'),
+        ],
+      }),
+    };
+  }
+  const textLines = [`已安装 ${items.length} 个 OpenViking Skill（自动推送：${recallState}）：`];
+  const mdLines = [];
+  for (const skill of items) {
+    const name = String(skill.name ?? '').trim();
+    const description = String(skill.description ?? '').replace(/\s+/g, ' ').trim();
+    const short = description.length > 120 ? `${description.slice(0, 119)}…` : description;
+    const root = String(skill.root_uri || skill.uri || '').replace(/\/SKILL\.md$/, '').replace(/\/+$/, '');
+    const uri = root ? `${root}/SKILL.md` : '';
+    textLines.push(`- ${name}${short ? `：${short}` : ''}${uri ? ` (${uri})` : ''}`);
+    mdLines.push(`- **${name}**${short ? `　<font color='grey'>${short}</font>` : ''}`);
+  }
+  return {
+    ok: true,
+    text: textLines.join('\n'),
+    card: commandCard({
+      title: 'OpenViking Skills',
+      template: TONE.neutral,
+      elements: [
+        factStrip([['已安装', `${items.length} 个`], ['自动推送', recallState]]),
+        markdown(mdLines.join('\n')),
+        note('私有目录：viking://~/skills'),
+      ],
+    }),
+  };
+}
+
+export async function executeCommand(command, runtime, { primary, tasks, worker, skills, statusExtra = () => '', runtimeCard = null, statusCard = null, publicView = false, availability = null, expectedRevision } = {}) {
   // A group line reached the command layer only because it @mentioned the bot;
   // anything that is not one of the read-only views is answered here, before a
   // runtime call or a handler could change anything.
@@ -347,6 +410,9 @@ export async function executeCommand(command, runtime, { primary, tasks, worker,
   }
   if (command.name === 'worker') {
     return worker ? worker(command) : { ok: false, text: '当前环境不支持 /worker。' };
+  }
+  if (command.name === 'skills') {
+    return skills ? skills(command) : { ok: false, text: '当前环境未配置 OpenViking，不支持 /skills。' };
   }
   const cached = await runtime.snapshot({ catalog: 'cached' });
   if (expectedRevision !== undefined && expectedRevision !== cached.revision) {

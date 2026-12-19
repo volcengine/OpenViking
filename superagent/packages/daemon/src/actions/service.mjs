@@ -44,6 +44,15 @@ const LOOP_END_NOTICE = 'The daemon is ending this turn now: do nothing more in 
 // on, and all of it within the 2,000 characters the action API returns.
 const QUOTE_INPUTS = 5;
 const QUOTE_CHARS = 200;
+// How long a find waits for its Skill search past its own answer.
+const SKILL_SECTION_GRACE_MS = 1_000;
+
+// `promise`'s value, or null once `ms` have passed; the timer holds nothing open.
+function settleWithin(promise, ms) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, ms, null); timer.unref?.(); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
 
 const HANDLERS = {
   send_message: 'sendMessage',
@@ -79,7 +88,9 @@ const HANDLERS = {
   openviking_search: 'openvikingSearch',
   openviking_read: 'openvikingRead',
   openviking_list: 'openvikingList',
+  openviking_download: 'openvikingDownload',
   openviking_add_resource: 'openvikingAddResource',
+  openviking_manage_skill: 'openvikingManageSkill',
   openviking_remember: 'openvikingRemember',
   openviking_write: 'openvikingWrite',
   listen_set: 'listenSet',
@@ -164,7 +175,8 @@ function changesState(tool, result) {
   if (tool?.name === 'message_check') return result?.data?.delivered > 0;
   if (tool?.name === 'task_create') return Boolean(result?.data?.task_id);
   if (tool?.name === 'finish_timer_occurrence') return result?.data?.completed === true;
-  if (tool?.openviking) return Boolean(result?.data?.task_id || result?.data?.root_uri || result?.data?.stored || result?.data?.removed);
+  if (tool?.openviking) return Boolean(result?.data?.task_id || result?.data?.root_uri
+    || result?.data?.stored || result?.data?.removed || result?.data?.downloaded);
   return Boolean(tool?.action) || STATE_TOOLS.has(tool?.name);
 }
 
@@ -229,6 +241,10 @@ export class ActionService {
     hasTurnInput = () => false,
     onTimersChanged = () => {},
     onPreferencesChanged = () => {},
+    onSkillsChanged = () => {},
+    // (query) => { text, skills }: the `<openviking_skills>` block a general
+    // openviking_find attaches (OVRecall.skillSection); never rejects.
+    skillSection = null,
     onSoulChanged = () => {},
     onNoProgress = null,
     onStaleDecision = null,
@@ -237,8 +253,8 @@ export class ActionService {
     logger,
   }) {
     Object.assign(this, {
-      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, onboarding, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
-      onSoulChanged, onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
+      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, onboarding, clock, hasTurnInput, onTimersChanged, onPreferencesChanged, onSkillsChanged,
+      skillSection, onSoulChanged, onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
     });
     // Loop guard: no-progress outcomes in the current turn, cleared
     // by resetLoopGuard() at every turn end.
@@ -2535,11 +2551,25 @@ export class ActionService {
 
   // Reads re-check authority after the remote answer, like the other remote
   // reads: a runtime retired mid-call must not consume the result.
+  //
+  // A general find (no kind, no place) also shows up to three Skills that
+  // may fit, after the hits and apart from them: the hits themselves are
+  // memories and resources only (ov-tools.mjs). Every session's finds do,
+  // the router's too: under the workers scheduler a Skill that fits tells it
+  // the input is a task, and it passes the Skill on in the task's leads
+  // (agent/workers.md). The Skill search runs beside the find, which waits
+  // for it a short grace past its own answer; one that fails or runs later
+  // shows none.
   async openvikingFind(input, caller) {
     caller.trace.invoked = true;
+    const withSkills = Boolean(this.skillSection) && !input.context_type && !input.target_uri;
+    const pending = withSkills ? Promise.resolve().then(() => this.skillSection(input.query)).catch(() => null) : null;
     const result = await this.ovToolClient().find(input);
+    const section = pending ? await settleWithin(pending, SKILL_SECTION_GRACE_MS) : null;
     this.assertAuthority(caller.authority);
-    return result;
+    if (!section?.text) return result;
+    caller.trace.skills = section.skills;
+    return { ...result, text: `${result.text}\n\n${section.text}`, data: { ...result.data, skills: section.skills } };
   }
 
   async openvikingSearch(input, caller) {
@@ -2563,12 +2593,44 @@ export class ActionService {
     return result;
   }
 
+  async openvikingDownload(input, caller) {
+    if (Boolean(input.uri) === Boolean(input.skill)) {
+      throw blocked('invalid_input', 'Pass exactly one of uri or skill');
+    }
+    caller.trace.invoked = true;
+    return await this.ovToolClient().download({ ...input, workspace: this.config.workspace });
+  }
+
   // Writes check authority only before the request leaves, which call() did:
   // a write the server took must not be reported failed because the runtime
   // was retired while it landed. Neither is ever retried automatically.
   async openvikingAddResource(input, caller) {
     caller.trace.invoked = true;
     return await this.ovToolClient().addResource({ ...input, workspace: this.config.workspace });
+  }
+
+  async openvikingManageSkill(input, caller) {
+    const { check } = this.ownerOrTimerDecision(input, caller);
+    if (check) {
+      throw blocked('owner_required', 'Managing a Skill requires an authenticated owner request.');
+    }
+    if (input.action === 'remove') {
+      if (!String(input.skill ?? '').trim()) {
+        throw blocked('invalid_input', 'skill is required when action is remove');
+      }
+      caller.trace.invoked = true;
+      const result = await this.ovToolClient().removeSkill({ skill: input.skill, workspace: this.config.workspace });
+      this.onSkillsChanged?.();
+      return result;
+    }
+    const sources = [input.data, input.git_url, input.file_path].filter((value) => String(value ?? '').trim());
+    if (sources.length !== 1) {
+      throw blocked('invalid_input', 'Pass exactly one of data, git_url or file_path');
+    }
+    caller.trace.invoked = true;
+    const result = await this.ovToolClient().addSkill({ ...input, workspace: this.config.workspace });
+    this.onSkillsChanged?.();
+    return result;
   }
 
   // A preference of the person who sent the input decision_id names, kept in

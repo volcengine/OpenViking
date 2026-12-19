@@ -3,6 +3,7 @@
 
 import { cognitionHistoryPrefix } from '../cognition.mjs';
 import { safeError as safe } from '../logger.mjs';
+import { composeTurnSkills } from '../runtime-input.mjs';
 
 // The inbound seqs a turn-end callback and an activity row report for `items`.
 export function inboundSeqsOf(items) {
@@ -170,9 +171,10 @@ export class SessionLedger {
   // the journal is already in the session: the watermark for a prompt that
   // opens a turn, and what the turn has been given so far for a steer.
   // Throws, taking nothing, when the journal cannot be read.
-  compose(items, afterSeq) {
+  compose(items, afterSeq, { seenSkills = null } = {}) {
     const seqs = inboundSeqsOf(items);
-    const input = items.map((item) => item.text).join('\n');
+    const { text: input, skillKeys } = composeTurnSkills(items, { seen: seenSkills });
+    const hasSkills = skillKeys.length > 0;
     let throughSeq = afterSeq;
     let history = '';
     if (this.catchUpOwed) {
@@ -184,7 +186,7 @@ export class SessionLedger {
     for (const seq of seqs) {
       throughSeq = Math.max(throughSeq, this.store.cognitionJournalSeqForInbound(seq, this.epoch));
     }
-    const prompt = { items, seqs, input, throughSeq, catchUp: this.catchUpOwed };
+    const prompt = { items, seqs, input, throughSeq, catchUp: this.catchUpOwed, hasSkills, skillKeys };
     this.catchUpOwed = false;
     prompt.body = history ? `${history}\n${input}` : input;
     return prompt;

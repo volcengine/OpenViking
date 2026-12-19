@@ -3,6 +3,7 @@
 
 import { OVConnection, readOVConfig } from './ov-connection.mjs';
 import { OV_PREFERENCES, directoryPerson, findPersonDirectory, personDirectory, personId, scanPeople } from './ov-person.mjs';
+import { SKILLS_ROOT, SKILL_QUERY_MAX_CHARS, SKILL_SCORE_THRESHOLD, skillSummary, validSkills } from './ov-skills.mjs';
 
 // What the daemon shows of OpenViking memory after a line someone sent, the
 // same for every runtime. The instance is one OV user; everything it took part
@@ -15,14 +16,21 @@ import { OV_PREFERENCES, directoryPerson, findPersonDirectory, personDirectory, 
 //   the agent everywhere (what it may tell whom, whether and how it answers);
 // - the sender's preferences, when the sender is someone else.
 // With agents[].ovAutoRecall, also one context search on the line itself, as
-// `[daemon recall …]`. Anything else the agent looks up with the openviking_*
-// tools.
+// `[daemon recall …]`: memories and resources only, never Skills. With
+// agents[].ovSkillRecall (off by default), up to eight Skills that may fit
+// the line, as `<openviking_skills>`. Anything else the agent looks up with
+// the openviking_* tools; a general openviking_find shows a few Skills too
+// (skillSection, ov-skills.mjs).
 //
 // Bounded like the roster warm-up beside it: past the deadline, or on any
 // failure, the line goes on with what arrived in time. The policy (boundaries.md)
 // says what each part means for disclosure.
 
 const DEFAULT_TIMEOUT_MS = 3_000;
+const DEFAULT_SKILL_TIMEOUT_MS = 1_500;
+// A find's Skill search runs beside the find, which waits for it only a short
+// grace past its own answer (actions/service.mjs): its own deadline is longer.
+const SECTION_TIMEOUT_MS = 5_000;
 const MAX_TOKENS = 1_600;
 const SCORE_THRESHOLD = 0.35;
 // Entries served for the session's last few turns are not served again.
@@ -34,7 +42,16 @@ const OWNER_CHARS = 3_000;
 const PERSON_CHARS = 1_500;
 const READ_BATCH = 8;
 const CACHE_TTL_MS = 10 * 60_000;
+// How long "the instance has Skills" is believed: an empty Skills root skips
+// every Skill search until then, or until a Skill is added or removed.
+const SKILL_CACHE_TTL_MS = 3 * 60_000;
 const MIN_QUERY_CHARS = 2;
+// Skills pushed after a line or a worker brief, and attached to a find.
+const SKILL_LIMIT = 8;
+const FIND_SKILL_LIMIT = 3;
+// The context search is for memories and resources: Skills reach the model
+// through their own block, never as recalled memory.
+const MEMORY_CONTEXT_TYPES = Object.freeze(['memory', 'resource']);
 
 const escapeAttribute = (value) => String(value).replace(/[&"<>]/g, (char) => (
   { '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' }[char]));
@@ -44,15 +61,18 @@ const leaf = (uri) => String(uri).replace(/\/+$/, '').split('/').pop() ?? '';
 const withoutFields = (text) => String(text).replace(/\n*<!-- MEMORY_FIELDS[\s\S]*?-->\s*$/, '').trim();
 
 export class OVRecall {
-  constructor({ configPath, autoRecall = false, store = null, logger, fetchImpl = globalThis.fetch,
-    timeoutMs = DEFAULT_TIMEOUT_MS, clock = Date.now } = {}) {
+  constructor({ configPath, autoRecall = false, skillRecall = false, store = null, logger, fetchImpl = globalThis.fetch,
+    timeoutMs = DEFAULT_TIMEOUT_MS, skillTimeoutMs = null, skillCacheTtlMs = SKILL_CACHE_TTL_MS, clock = Date.now } = {}) {
     this.configPath = configPath;
     this.fetchImpl = fetchImpl;
     this.connectionValue = null;
     this.autoRecall = Boolean(autoRecall);
+    this.skillRecall = Boolean(skillRecall);
     this.store = store;
     this.logger = logger;
     this.timeoutMs = timeoutMs;
+    this.skillTimeoutMs = skillTimeoutMs ?? Math.min(timeoutMs, DEFAULT_SKILL_TIMEOUT_MS);
+    this.skillCacheTtlMs = skillCacheTtlMs;
     this.clock = clock;
     this.cache = new Map();
   }
@@ -69,13 +89,16 @@ export class OVRecall {
   // sender's preferences (another bot's line, a reaction), `search: false`
   // the search. `report`, when given, is told what was attached (the console's
   // memory page shows it): how many preference files of the owner and of the
-  // sender, and how the search went with what it found. Never rejects.
-  async forEvent(event, { owner = false, sender: withSender = true, search: withSearch = true, report = null } = {}) {
+  // sender, and how the search went with what it found. `skills: false` leaves
+  // out the pushed Skills (agents[].ovSkillRecall), which go apart from the
+  // line, in `skills`, for the turn to merge (runtime-input.mjs). Never rejects.
+  async forEventResult(event, { owner = false, sender: withSender = true, search: withSearch = true, skills: withSkills = true,
+    report = null } = {}) {
     const query = String(event.content ?? '').trim();
     const sender = owner || !withSender ? null : personId(event);
     const senderDirectory = sender ? personDirectory(event) : null;
     const searching = withSearch && this.autoRecall && query.length >= MIN_QUERY_CHARS;
-    const [ownerPreferences, senderPreferences, found] = await this.bounded([
+    const [ownerPreferences, senderPreferences, found, skills] = await this.bounded([
       this.preferences({ owner: true }),
       sender ? this.preferences({ id: sender, directory: senderDirectory }) : null,
       // A failed search is told apart from one the deadline cut off.
@@ -83,15 +106,26 @@ export class OVRecall {
         this.logger.debug('ov_recall_skipped', { status: error.httpStatus ?? null });
         return { entries: [], failed: true };
       }) : null,
+      withSkills && this.skillRecall && query.length >= MIN_QUERY_CHARS ? this.findSkills(query) : null,
     ]);
     const entries = (found?.entries ?? []).filter((entry) => entry.uri);
+    const skillCandidates = validSkills(skills ?? [], { limit: SKILL_LIMIT });
     report?.({
       ownerFiles: ownerPreferences?.files ?? 0,
       senderFiles: senderPreferences?.files ?? 0,
       search: !searching ? 'off' : !found ? 'timeout' : found.failed ? 'failed' : entries.length ? 'hits' : 'none',
       hits: entries.map((entry) => ({ uri: String(entry.uri), category: String(entry.category ?? ''), score: Number(entry.score) || 0 })),
+      ...(skillCandidates.length ? { skills: skillCandidates.map((skill) => String(skill.name)) } : {}),
     });
-    return this.render(event, { sender, ownerPreferences: ownerPreferences?.text, senderPreferences: senderPreferences?.text, entries });
+    return {
+      recall: this.render(event, { sender, ownerPreferences: ownerPreferences?.text, senderPreferences: senderPreferences?.text, entries }),
+      skills: skillSummary(skillCandidates, { limit: SKILL_LIMIT }) ?? '',
+    };
+  }
+
+  async forEvent(event, options = {}) {
+    const { recall, skills } = await this.forEventResult(event, options);
+    return [recall, skills].filter(Boolean).join('\n');
   }
 
   // A worker's Standing preferences (worker-executor.mjs): the owner's, and the
@@ -126,12 +160,80 @@ export class OVRecall {
   async search(query) {
     const session = this.sessionId();
     const body = {
-      query, mode: 'context', score_threshold: SCORE_THRESHOLD, max_tokens: MAX_TOKENS,
+      query, mode: 'context', context_type: MEMORY_CONTEXT_TYPES, score_threshold: SCORE_THRESHOLD, max_tokens: MAX_TOKENS,
       ...(session ? { session_id: session, dedup_turns: DEDUP_TURNS, query_expansion: 'off' } : {}),
     };
     const { result } = await this.connection.send('/api/v1/search/search',
       { method: 'POST', headers: this.connection.headers, body: JSON.stringify(body) }, this.timeoutMs);
     return Array.isArray(result?.entries) ? result.entries : [];
+  }
+
+  // Whether the private Skills root holds any Skill, believed for a few
+  // minutes (or until forgetSkills): an instance without Skills makes no
+  // Skill search at all. An OV without GET /api/v1/skills is taken to have
+  // some; a timeout or another failure throws, and nothing is cached.
+  async hasInstalledSkills({ timeoutMs = this.skillTimeoutMs } = {}) {
+    const hit = this.cache.get('skills-present');
+    if (hit && this.clock() - hit.atMs < this.skillCacheTtlMs) return hit.value;
+    try {
+      const { result } = await this.connection.json(
+        `/api/v1/skills?target_uri=${encodeURIComponent(SKILLS_ROOT)}`,
+        undefined,
+        { timeoutMs },
+      );
+      const present = !Array.isArray(result?.skills) || validSkills(result.skills).length > 0;
+      this.cache.set('skills-present', { value: present, atMs: this.clock() });
+      return present;
+    } catch (error) {
+      if (error?.httpStatus === 404 || error?.httpStatus === 405) {
+        this.cache.set('skills-present', { value: true, atMs: this.clock() });
+        return true;
+      }
+      throw error;
+    }
+  }
+
+  // The private Skills that may fit `query`, by package and in the server's
+  // relevance order, within the deadline (by default the short Skill one; the
+  // presence check included). Nothing is cached; a timeout or failure throws.
+  async findSkills(query, { limit = SKILL_LIMIT, timeoutMs = this.skillTimeoutMs } = {}) {
+    const startedAt = this.clock();
+    if (!(await this.hasInstalledSkills({ timeoutMs }))) return [];
+    const remainingMs = Math.max(1, timeoutMs - Math.max(0, this.clock() - startedAt));
+    const { result } = await this.connection.json('/api/v1/skills/find', {
+      query: String(query ?? '').slice(0, SKILL_QUERY_MAX_CHARS), limit, score_threshold: SKILL_SCORE_THRESHOLD, target_uri: SKILLS_ROOT,
+    }, { timeoutMs: remainingMs });
+    return Array.isArray(result?.skills) ? result.skills : [];
+  }
+
+  // The `<openviking_skills>` block a general openviking_find attaches
+  // (actions/service.mjs), with the names it shows: up to three Skills, apart
+  // from the find's own hits. Never rejects: on a timeout or a failure, no
+  // block.
+  async skillSection(query, { limit = FIND_SKILL_LIMIT, timeoutMs = SECTION_TIMEOUT_MS } = {}) {
+    const text = String(query ?? '').trim();
+    if (text.length < MIN_QUERY_CHARS) return { text: '', skills: [] };
+    try {
+      const skills = validSkills(await this.findSkills(text, { limit, timeoutMs }), { limit });
+      return { text: skillSummary(skills, { limit }) ?? '', skills: skills.map((skill) => String(skill.name)) };
+    } catch (error) {
+      this.logger.debug('ov_skill_section_skipped', { status: error?.httpStatus ?? null, timedOut: Boolean(error?.timedOut) });
+      return { text: '', skills: [] };
+    }
+  }
+
+  // The private Skills, by name, for the owner's /skills card.
+  async listSkills() {
+    const { result } = await this.connection.json(
+      `/api/v1/skills?target_uri=${encodeURIComponent(SKILLS_ROOT)}`,
+      undefined,
+      { timeoutMs: this.timeoutMs },
+    );
+    const items = Array.isArray(result?.skills) ? result.skills : [];
+    const skills = validSkills(items)
+      .sort((left, right) => String(left.name).localeCompare(String(right.name)));
+    this.cache.set('skills-present', { value: skills.length > 0, atMs: this.clock() });
+    return { skills, rootUri: result?.root_uri ?? SKILLS_ROOT };
   }
 
   // The OV session this daemon mirrors the conversation into, once OV has it:
@@ -144,6 +246,12 @@ export class OVRecall {
   // Preferences changed (openviking_remember): read them afresh next time.
   forgetPreferences() {
     for (const key of this.cache.keys()) if (key.startsWith('preferences:')) this.cache.delete(key);
+  }
+
+  // Skills added or removed (openviking_manage_skill): ask afresh whether
+  // the instance has any.
+  forgetSkills() {
+    this.cache.delete('skills-present');
   }
 
   // A cached read, a missing value too; a failure is not cached.

@@ -334,6 +334,12 @@ export function getConfig() {
     // the preferences it always shows, the daemon runs one OV search per line
     // someone sends (ov-recall.mjs).
     ovAutoRecall: boolEnv('OV_SUPERAGENT_OV_AUTO_RECALL', false),
+    // Opt-in per instance (agents[].ovSkillRecall, setup's other settings):
+    // the Skills that may fit pushed after each line likely to be answered,
+    // or, under the workers scheduler, after the brief that starts a task or
+    // a round. Without it, Skills still show where the work looks things up
+    // (an openviking_find).
+    ovSkillRecall: boolEnv('OV_SUPERAGENT_OV_SKILL_RECALL', false),
     // One OpenViking tool request, bounded for the model-facing tools (the
     // faster read/list paths get half of it).
     openVikingToolTimeoutMs: intEnv('OV_SUPERAGENT_OV_TOOL_TIMEOUT_MS', 20_000, { min: 1_000, max: 120_000 }),
