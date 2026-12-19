@@ -520,7 +520,7 @@ export class WorkerExecutor {
     return { model: model && model !== runtime ? model : null, effort: effort || null };
   }
 
-  start({ task, prompt, authority, fork = null, onSession = null }) {
+  start({ task, prompt, skillQuery = '', authority, fork = null, onSession = null }) {
     const definition = RUNTIMES[task.runtime];
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
     let child = null;
@@ -554,10 +554,12 @@ export class WorkerExecutor {
       // its native session predates this fixed policy; do not fork that policy.
       const compatibleFork = fork?.taskId && cachedPolicy(fork.taskId) === policy ? fork : null;
       const preferences = workerPreferencesContext(await this.preferencesFor(task));
+      // Skills that may fit the request, pushed after the brief of a turn
+      // that starts the task or a round (TaskManager.skillQuery).
       let skills = '';
-      if (this.skills) {
+      if (this.skills && skillQuery) {
         try {
-          skills = await this.skills(task, prompt) || '';
+          skills = await this.skills(task, skillQuery) || '';
         } catch (error) {
           this.logger?.warn?.('worker_skills_failed', { task: task.id, error: safeError(error) });
         }

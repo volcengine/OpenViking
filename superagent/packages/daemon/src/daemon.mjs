@@ -51,6 +51,7 @@ import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
+import { skillSummary } from './ov-skills.mjs';
 import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
 import { Onboarding } from './onboarding.mjs';
@@ -356,8 +357,9 @@ export class PersonalAgentDaemon {
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),
-        // An added or removed Skill drops cached per-conversation Skill recall.
-        onSkillsChanged: () => this.harness?.recall?.forgetSkills(),
+        // An added or removed Skill: ask OV afresh whether there are any.
+        onSkillsChanged: () => this.recall?.forgetSkills(),
+        skillSection: (query) => this.recall?.skillSection(query) ?? null,
         onSoulChanged: () => { void this.reloadSoulWhenIdle(); },
         // A model that keeps redoing a settled decision: end its turn so the
         // inputs it holds go on (AgentRuntime.breakLoop).
@@ -464,12 +466,12 @@ export class PersonalAgentDaemon {
           logger: this.logger.child({ component: 'worker' }),
           settings: router,
           preferences: (task) => this.workerPreferences(task),
-          skills: async (task, prompt) => {
+          // agents[].ovSkillRecall (off by default): Skills that may fit a
+          // task's request, after the brief that starts the task or a round.
+          skills: async (task, query) => {
             if (!this.recall?.skillRecall) return '';
-            const query = String(prompt ?? '').trim().slice(0, 2_000);
-            if (!query) return '';
             const [skills] = await this.recall.bounded([this.recall.findSkills(query)]);
-            return this.recall.skillSummary(skills ?? []) ?? '';
+            return skillSummary(skills ?? []) ?? '';
           },
           onAgentSession: (runtime, sessionId) => this.agentInformation.track(runtime, 'worker', sessionId),
           onAgentUsage: (runtime, usage) => this.agentInformation.record(runtime, 'worker', usage),

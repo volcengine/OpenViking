@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { deliveryItem, withTurnSkills } from '../src/runtime-input.mjs';
 import { OVConnection } from '../src/ov-connection.mjs';
 import { OVRecall } from '../src/ov-recall.mjs';
+import { skillSummary } from '../src/ov-skills.mjs';
 import { executeCommand, parseCommand, skillsCommandReply } from '../src/commands.mjs';
 import { SessionLedger } from '../src/runtime/session-ledger.mjs';
 
@@ -116,8 +117,11 @@ test('/skills slash command is private-chat only and filters out /skills root di
   assert.deepEqual(parseCommand('/sk'), { name: 'skills', arg: '' });
   const empty = skillsCommandReply({ skills: [], recallEnabled: true });
   assert.equal(empty.ok, true);
-  assert.match(empty.text, /未安装任何 OpenViking Skill/);
+  assert.match(empty.text, /未安装任何 OpenViking Skill（自动推送：已开启）/);
   assert.ok(empty.card);
+  // Off (the default), the card does not read as if Skills went unused.
+  assert.match(skillsCommandReply({ skills: [] }).text, /自动推送：关闭（查记忆时按需发现）/);
+  assert.match(JSON.stringify(skillsCommandReply({ skills: [] }).card), /查记忆时按需发现/);
 
   const listed = skillsCommandReply({
     skills: [{ name: 'mars-tax-calculator', description: 'Calculate Mars tax', root_uri: 'viking://user/default/skills/mars-tax-calculator' }],
@@ -163,7 +167,7 @@ test('/skills slash command is private-chat only and filters out /skills root di
   assert.equal(result.skills.length, 10, '/skills list must not truncate at the 8-item recall limit');
   assert.equal(result.skills[0].name, 'skill-00');
   assert.equal(result.skills[9].name, 'skill-09');
-  const summary = recall.skillSummary([
+  const summary = skillSummary([
     { name: 'skills', root_uri: 'viking://user/default/skills', description: '' },
     { name: 'mars-tax-calculator', root_uri: 'viking://user/default/skills/mars-tax-calculator', description: 'Calc' },
   ]);

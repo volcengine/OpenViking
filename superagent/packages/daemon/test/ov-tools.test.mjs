@@ -149,12 +149,48 @@ describe('OpenViking tool client', () => {
     const searched = await client(ov).search({ query: 'exact words', search_type: 'keywords' });
     assert.match(searched.text, /\[memory, ranking score=56\.4831\]/);
     assert.equal(searched.data.hits[0].score, 56.4831);
+    // Naming neither a kind nor a place: memories and resources, never Skills.
     assert.deepEqual(requests(ov, 'POST /api/v1/search/search').at(-1).body, {
-      query: 'exact words', limit: 10, search_type: 'keywords',
+      query: 'exact words', limit: 10, context_type: ['memory', 'resource'], search_type: 'keywords',
     });
 
     ov.state.searchResult = { memories: [], resources: [], skills: [], total: 0 };
     assert.equal((await client(ov).find({ query: 'nothing' })).text, 'No matching context found.');
+    assert.deepEqual(requests(ov, 'POST /api/v1/search/find').at(-1).body, { query: 'nothing', limit: 10, context_type: ['memory', 'resource'] });
+    // A place without a kind searches every kind there.
+    await client(ov).find({ query: 'there', target_uri: 'viking://resources/docs' });
+    assert.deepEqual(requests(ov, 'POST /api/v1/search/find').at(-1).body, { query: 'there', limit: 10, target_uri: 'viking://resources/docs' });
+  });
+
+  it('searches Skills apart, one hit per package, and matches their files by keywords', async (t) => {
+    const ov = await fakeOV(t);
+    ov.state.skills.push(
+      { name: 'quarterly-report', description: 'Write the quarterly report: sections, numbers, sign-off.', root_uri: 'viking://user/owner/skills/quarterly-report', score: 0.71 },
+      { name: 'release-check', description: '', root_uri: 'viking://user/owner/skills/release-check', score: 0.52 },
+    );
+    const finds = requests(ov, 'POST /api/v1/search/find').length;
+    const found = await client(ov).find({ query: '季度报告', context_type: 'skill', limit: 5, min_score: 0.4 });
+    assert.deepEqual(requests(ov, 'POST /api/v1/skills/find').at(-1).body, {
+      query: '季度报告', limit: 5, target_uri: 'viking://~/skills', score_threshold: 0.4,
+    });
+    assert.equal(requests(ov, 'POST /api/v1/search/find').length, finds, 'a Skill search is not a general find');
+    assert.match(found.text, /^Found 2 Skill\(s\):\n\n- \[skill quarterly-report, ranking score=0\.71\] viking:\/\/user\/owner\/skills\/quarterly-report\/SKILL\.md\n    Write the quarterly report/);
+    assert.match(found.text, /- \[skill release-check, ranking score=0\.52\] viking:\/\/user\/owner\/skills\/release-check\/SKILL\.md\n    \(no description\)/);
+    assert.match(found.text, /Read a Skill's SKILL\.md with openviking_read before you follow it\./);
+    assert.deepEqual(found.data.hits.map(({ name, uri }) => [name, uri]), [
+      ['quarterly-report', 'viking://user/owner/skills/quarterly-report/SKILL.md'],
+      ['release-check', 'viking://user/owner/skills/release-check/SKILL.md'],
+    ]);
+    // Semantic search is the same package search; a place stays as given.
+    await client(ov).search({ query: 'release', context_type: 'skill', target_uri: 'viking://agent/skills' });
+    assert.deepEqual(requests(ov, 'POST /api/v1/skills/find').at(-1).body, { query: 'release', limit: 10, target_uri: 'viking://agent/skills' });
+    // Keywords match the files of a package, each shown as its SKILL.md.
+    ov.state.searchResult = { skills: [{ uri: 'viking://user/owner/skills/release-check/references/steps.md', score: 3.2, abstract: 'steps' }], total: 1 };
+    const keywords = await client(ov).search({ query: 'changelog', context_type: 'skill', search_type: 'keywords' });
+    assert.deepEqual(requests(ov, 'POST /api/v1/search/search').at(-1).body, { query: 'changelog', limit: 10, context_type: 'skill', search_type: 'keywords' });
+    assert.match(keywords.text, /\[skill, ranking score=3\.2\] viking:\/\/user\/owner\/skills\/release-check\/SKILL\.md/);
+    ov.state.skills.length = 0;
+    assert.equal((await client(ov).find({ query: 'nothing', context_type: 'skill' })).text, 'No matching Skill found.');
   });
 
   it('truncates long abstracts and caps the whole find text', async (t) => {
@@ -319,9 +355,12 @@ describe('OpenViking tool client', () => {
       git_url: 'https://github.com/example/skills.git', skills: ['report'],
     });
     const event = chatEvent({ content: '生成报告', messageId: 'om-skill-visible' });
-    const recall = () => new OVRecall({ configPath, logger: { debug() {} }, timeoutMs: 2_000 });
+    const recall = () => new OVRecall({ configPath, logger: { debug() {} }, timeoutMs: 2_000, skillRecall: true });
     assert.match(await recall().forEvent(event), /report: Installed report .*\/report\/SKILL\.md/);
     assert.match(await recall().forEvent(event), /report: Installed report .*\/report\/SKILL\.md/);
+    // And in a find's block, push or not.
+    const off = new OVRecall({ configPath, logger: { debug() {} }, timeoutMs: 2_000 });
+    assert.deepEqual((await off.skillSection('生成报告')).skills, ['report']);
   });
 
   it('uploads a workspace Skill package before installing it', async (t) => {

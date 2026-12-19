@@ -45,7 +45,13 @@ describe('conversation policy assemble', () => {
       assert.match(policy, /at most three pages in total, including the first page/);
       assert.match(policy, /`offset=0`, `limit=200`/);
       assert.match(policy, /`openviking_download`/);
+      // Where Skills show: apart from general lookups, in a block a find or an input ends with.
+      assert.match(policy, /General lookups leave them out; `context_type: "skill"` searches them/);
+      assert.match(policy, /at the end of an `openviking_find` result or of a turn's input/);
     }
+    // Looking for a Skill on purpose is the worker's habit, not the router's.
+    assert.match(assembleWorkerPolicy({}), /no Skill was shown, look once with `openviking_find` and `context_type: "skill"`/);
+    assert.doesNotMatch(assembleConversationPolicy({}), /no Skill was shown/);
   });
 
   it('assembles one Core for every connector set, with a section per connector in use', () => {

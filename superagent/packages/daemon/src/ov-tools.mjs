@@ -20,6 +20,7 @@ import { unzipSync } from 'fflate';
 import { parse as parseYaml } from 'yaml';
 import { OVConnection, readOVConfig } from './ov-connection.mjs';
 import { OV_PREFERENCES, OWNER_DIRECTORY, directoryPerson, findPersonDirectory, topicFile } from './ov-person.mjs';
+import { SKILLS_ROOT, skillDefinitionUri, validSkills } from './ov-skills.mjs';
 import { readWorkspaceFile } from './workspace-file.mjs';
 
 // Where add_resource lands when the caller names no target: the instance's
@@ -120,6 +121,32 @@ function hitTypeUri(type, uri) {
   if (type !== 'skill') return uri;
   const match = uri.match(/^(viking:\/\/.*\/skills\/[^/]+)\//);
   return match ? `${match[1]}/SKILL.md` : uri;
+}
+
+// A general lookup, one that names neither a kind nor a place, returns
+// memories and resources: OpenViking ranks every kind in one list, so the
+// files of a Skill package would take places from them. Skills are searched
+// on their own (`context_type: "skill"`, by package), and a find by whoever
+// does the work shows a few beside its hits (actions/service.mjs).
+const GENERAL_CONTEXT_TYPES = Object.freeze(['memory', 'resource']);
+
+// The Skills an explicit Skill search found, one per package, best first.
+function formatSkills(result) {
+  const skills = validSkills(result?.skills).map((skill) => ({
+    type: 'skill',
+    name: String(skill.name),
+    uri: skillDefinitionUri(skill),
+    score: Number(skill.score ?? 0),
+    description: truncate(trimmed(skill.description), ABSTRACT_MAX_CHARS),
+  }));
+  if (skills.length === 0) return { text: 'No matching Skill found.', data: { hits: [], total: 0 } };
+  const lines = skills.map((skill) => `- [skill ${skill.name}, ranking score=${skill.score}] ${skill.uri}\n    ${skill.description || '(no description)'}`);
+  let text = `Found ${skills.length} Skill(s):\n\n${lines.join('\n')}\n\nRead a Skill's SKILL.md with openviking_read before you follow it.`;
+  if (text.length > FIND_TEXT_MAX_CHARS) {
+    const note = '\n\n(Result truncated; narrow the query or lower the limit.)';
+    text = `${text.slice(0, FIND_TEXT_MAX_CHARS - note.length - 1)}…${note}`;
+  }
+  return { text, data: { hits: skills, total: skills.length } };
 }
 
 function truncate(text, max) {
@@ -325,19 +352,32 @@ export class OVToolClient {
     const body = { query: String(query ?? ''), limit: Number(limit ?? 10) };
     if (target_uri) body.target_uri = String(target_uri);
     if (context_type) body.context_type = String(context_type);
+    else if (!target_uri) body.context_type = [...GENERAL_CONTEXT_TYPES];
     if (min_score !== undefined) body.score_threshold = Number(min_score);
     if (search_type) body.search_type = String(search_type);
     return body;
   }
 
   async find(input = {}) {
+    if (input.context_type === 'skill') return this.findSkills(input);
     return formatHits((await this.call('/api/v1/search/find', this.searchBody(input))).result);
   }
 
   // The wider search, in list mode: `peer_scope` and the other context-mode
-  // arguments are refused there.
+  // arguments are refused there. A semantic Skill search is the same as
+  // find's; keywords match the files of a package, each shown as its SKILL.md.
   async search(input = {}) {
+    if (input.context_type === 'skill' && input.search_type !== 'keywords') return this.findSkills(input);
     return formatHits((await this.call('/api/v1/search/search', this.searchBody(input))).result);
+  }
+
+  // Skills by meaning, one hit per package (OpenViking's /api/v1/skills/find
+  // takes no search_type), in the private Skills unless `target_uri` says
+  // where.
+  async findSkills({ query, limit, target_uri, min_score } = {}) {
+    const body = { query: String(query ?? ''), limit: Number(limit ?? 10), target_uri: String(target_uri || SKILLS_ROOT) };
+    if (min_score !== undefined) body.score_threshold = Number(min_score);
+    return formatSkills((await this.call('/api/v1/skills/find', body)).result);
   }
 
   // One page of a stored text: `offset` is a 0-based line, `limit` the page

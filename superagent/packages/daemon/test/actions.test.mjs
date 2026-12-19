@@ -2600,6 +2600,46 @@ describe('workers scheduler', () => {
     assert.equal(isWorkerTool(undefined), false);
   });
 
+  it('a general find shows its Skills to whoever does the work: a worker, or the main session without workers', async (t) => {
+    const finds = [];
+    const ovTools = {
+      find: async (input) => { finds.push(input); return { text: 'Found 1 item(s):\n\n- [memory, ranking score=0.8] viking://user/u/memories/a.md', data: { hits: [{ uri: 'viking://user/u/memories/a.md' }], total: 1 } }; },
+    };
+    const asked = [];
+    const skillSection = async (query) => {
+      asked.push(query);
+      return { text: '<openviking_skills>\n- report: Report viking://~/skills/report/SKILL.md\n</openviking_skills>', skills: ['report'] };
+    };
+    const { service, store, workspace, logs } = setup(t, { scheduler: 'workers', ovTools });
+    service.skillSection = skillSection;
+    // The router hands work on: its finds show hits only.
+    const routed = await service.call('openviking_find', { query: '季度报告' }, { authority: TOKEN });
+    assert.doesNotMatch(routed.text, /openviking_skills/);
+    assert.equal(asked.length, 0);
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    tasks.create({ rows: [store.ingest(chatEvent({ messageId: 'om_workerSkills12', chatType: 'group' })).inbound]
+      .map((inbound) => store.db.prepare('SELECT * FROM connector_events WHERE seq = ?').get(inbound.seq)), title: 'x', runtime: 'pi' });
+    const worker = { authority: turns[0].authority };
+    const found = await service.call('openviking_find', { query: '季度报告' }, worker);
+    assert.equal(found.text, 'Found 1 item(s):\n\n- [memory, ranking score=0.8] viking://user/u/memories/a.md\n\n'
+      + '<openviking_skills>\n- report: Report viking://~/skills/report/SKILL.md\n</openviking_skills>');
+    assert.deepEqual(found.data, { hits: [{ uri: 'viking://user/u/memories/a.md' }], total: 1, skills: ['report'] });
+    assert.deepEqual(asked, ['季度报告']);
+    assert.deepEqual(logs.findLast((entry) => entry.message === 'agent_tool').skills, ['report']);
+    // A find for one kind or in one place shows none.
+    await service.call('openviking_find', { query: 'x', context_type: 'memory' }, worker);
+    await service.call('openviking_find', { query: 'x', target_uri: 'viking://resources' }, worker);
+    assert.equal(asked.length, 1);
+    // A Skill lookup that fails leaves the find as it was.
+    service.skillSection = async () => { throw new Error('skills down'); };
+    assert.equal((await service.call('openviking_find', { query: 'y' }, worker)).text, found.text.split('\n\n<openviking_skills>')[0]);
+    // Without workers, the main session does the work itself.
+    const legacy = setup(t, { ovTools });
+    legacy.service.skillSection = skillSection;
+    assert.match((await legacy.call('openviking_find', { query: '季度报告' })).text, /\n\n<openviking_skills>\n- report: /);
+    assert.equal(finds.length, 6);
+  });
+
   it('a worker reports and reads under its own authority, and can deliver nothing', async (t) => {
     const { service, store, workspace, call, connectors } = setup(t, { scheduler: 'workers' });
     const { tasks, turns } = attachTasks(service, store, workspace);

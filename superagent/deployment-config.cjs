@@ -554,7 +554,7 @@ function parseAgent(value, index, ignored) {
     workspace: manifestAbsolutePath(value.workspace, `${label}.workspace`),
     ovConfig: manifestAbsolutePath(value.ovConfig, `${label}.ovConfig`),
     ovAutoRecall: value.ovAutoRecall ?? false,
-    ovSkillRecall: value.ovSkillRecall ?? true,
+    ovSkillRecall: value.ovSkillRecall ?? false,
     soulUri: value.soulUri ?? null,
     scheduler: value.scheduler ?? 'workers',
     // Whether the router may ask a task's own worker runtime, model and

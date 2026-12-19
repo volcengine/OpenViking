@@ -327,8 +327,11 @@ function modelMenu(models, runtime) {
 // argument) and /status with a card too, where the caller can send one.
 // `availability` is what runtime-availability.mjs reports for this machine: /runtime
 // lists the runtimes it can start, not every runtime the catalogue knows.
-export function skillsCommandReply({ skills = [], recallEnabled = true, error = null } = {}) {
-  const recallState = recallEnabled ? '已开启' : '已关闭';
+// The owner's /skills: the private Skills, and whether each line also pushes
+// the ones that may fit (agents[].ovSkillRecall). Without the push, the work
+// still finds them where it looks things up (an openviking_find).
+export function skillsCommandReply({ skills = [], recallEnabled = false, error = null } = {}) {
+  const recallState = recallEnabled ? '已开启' : '关闭（查记忆时按需发现）';
   if (error) {
     const text = `获取 OpenViking Skills 失败：${error}`;
     return {
@@ -338,7 +341,7 @@ export function skillsCommandReply({ skills = [], recallEnabled = true, error = 
         title: 'OpenViking Skills',
         template: TONE.attention,
         elements: [
-          factStrip([['自动召回', recallState]]),
+          factStrip([['自动推送', recallState]]),
           markdown(text),
         ],
       }),
@@ -346,7 +349,7 @@ export function skillsCommandReply({ skills = [], recallEnabled = true, error = 
   }
   const items = Array.isArray(skills) ? skills : [];
   if (!items.length) {
-    const text = `当前未安装任何 OpenViking Skill（自动召回：${recallState}）。`;
+    const text = `当前未安装任何 OpenViking Skill（自动推送：${recallState}）。`;
     return {
       ok: true,
       text,
@@ -354,13 +357,13 @@ export function skillsCommandReply({ skills = [], recallEnabled = true, error = 
         title: 'OpenViking Skills',
         template: TONE.neutral,
         elements: [
-          factStrip([['已安装', '0 个'], ['自动召回', recallState]]),
+          factStrip([['已安装', '0 个'], ['自动推送', recallState]]),
           markdown('当前未安装任何私有 Skill。可发送 SKILL.md、Git 地址或 `.zip`/`.skill` 包让我安装（需 owner 发起或确认）。'),
         ],
       }),
     };
   }
-  const textLines = [`已安装 ${items.length} 个 OpenViking Skill（自动召回：${recallState}）：`];
+  const textLines = [`已安装 ${items.length} 个 OpenViking Skill（自动推送：${recallState}）：`];
   const mdLines = [];
   for (const skill of items) {
     const name = String(skill.name ?? '').trim();
@@ -378,7 +381,7 @@ export function skillsCommandReply({ skills = [], recallEnabled = true, error = 
       title: 'OpenViking Skills',
       template: TONE.neutral,
       elements: [
-        factStrip([['已安装', `${items.length} 个`], ['自动召回', recallState]]),
+        factStrip([['已安装', `${items.length} 个`], ['自动推送', recallState]]),
         markdown(mdLines.join('\n')),
         note('私有目录：viking://~/skills'),
       ],

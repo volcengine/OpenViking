@@ -8,6 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { Harness } from '../src/harness.mjs';
 import { OVRecall } from '../src/ov-recall.mjs';
+import { skillSummary } from '../src/ov-skills.mjs';
 import { directoryPerson, personDirectory, personId } from '../src/ov-person.mjs';
 import { registerNameResolver } from '../src/roster.mjs';
 import { Store } from '../src/store.mjs';
@@ -120,7 +121,8 @@ test('a line from someone else shows the owner\'s standing preferences and the s
   const search = ov.calls.find(({ url }) => url.endsWith('/api/v1/search/search'));
   assert.equal(search.headers['X-OpenViking-User'], 'owner.asd');
   for (const call of ov.calls) assert.equal(call.headers['X-OpenViking-Actor-Peer'], undefined, 'no peer, ever');
-  assert.deepEqual(search.body, { query: '评审格式？', mode: 'context', score_threshold: 0.35, max_tokens: 1600 });
+  // Memories and resources only: Skills have their own switch and block.
+  assert.deepEqual(search.body, { query: '评审格式？', mode: 'context', context_type: ['memory', 'resource'], score_threshold: 0.35, max_tokens: 1600 });
   const zuwei = personDirectory(chatEvent({ senderId: 'ou_zuwei' }));
   assert.equal(block, [
     '[daemon preferences message_id=om-9: standing preferences for this line]',
@@ -183,14 +185,14 @@ test('the owner\'s own line shows the owner\'s preferences once; the line search
   assert.equal(ov.calls.slice(calls).some(({ url }) => url.includes('/search/')), false, 'no search when the line opts out');
 });
 
-test('every non-empty line receives up to eight relevance-ordered OpenViking Skill summaries', async (t) => {
+test('with ovSkillRecall a line pushes up to eight relevance-ordered OpenViking Skill summaries; without it, none', async (t) => {
   names(t);
   const skills = [
     { name: 'zeta', description: 'Most relevant', root_uri: 'viking://user/owner.asd/skills/zeta' },
     { name: 'alpha', description: 'Second relevant', root_uri: 'viking://user/owner.asd/skills/alpha' },
   ];
   const ov = fakeOV({ skills });
-  const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger });
+  const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger, skillRecall: true });
   const longQuery = `${'处理 PDF '.repeat(400)}结尾`;
   const block = await recall.forEvent(chatEvent({ senderId: 'ou_owner', messageId: 'om-skills', content: longQuery }), { owner: true });
   const request = ov.calls.find(({ url }) => url.endsWith('/api/v1/skills/find'));
@@ -207,17 +209,16 @@ test('every non-empty line receives up to eight relevance-ordered OpenViking Ski
   await recall.forEvent(chatEvent({ senderId: 'ou_owner', messageId: 'om-short', content: '查' }), { owner: true });
   assert.equal(ov.calls.filter(({ url }) => url.endsWith('/api/v1/skills/find')).length, beforeShort);
 
-  const disabledOV = fakeOV({ skills });
-  const disabled = new OVRecall({
-    configPath: configFile(t), fetchImpl: disabledOV.fetchImpl, logger, skillRecall: false,
-  });
-  assert.equal(await disabled.forEvent(chatEvent({ content: '处理 PDF' })), '');
-  assert.equal(disabledOV.calls.some(({ url }) => url.includes('/skills/find')), false);
+  // Off by default.
+  const offOV = fakeOV({ skills });
+  const off = new OVRecall({ configPath: configFile(t), fetchImpl: offOV.fetchImpl, logger });
+  assert.equal(off.skillRecall, false);
+  assert.equal(await off.forEvent(chatEvent({ content: '处理 PDF' })), '');
+  assert.equal(offOV.calls.some(({ url }) => url.includes('/skills')), false);
 });
 
 test('Skill description truncation preserves Unicode characters', () => {
-  const recall = new OVRecall({ logger });
-  const block = recall.skillSummary([{
+  const block = skillSummary([{
     name: 'unicode',
     description: `${'a'.repeat(198)}😀more`,
     root_uri: 'viking://~/skills/unicode',
@@ -233,7 +234,7 @@ test('Skill summaries preserve relevance order, keep top Chinese descriptions, a
     root_uri: `viking://user/owner.asd/skills/skill-${index}`,
   }));
   const ov = fakeOV({ skills });
-  const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger });
+  const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger, skillRecall: true });
   const block = await recall.forEvent(chatEvent({ senderId: 'ou_owner', messageId: 'om-many', content: '执行任务' }), { owner: true });
   const available = block.slice(block.indexOf('<openviking_skills>'), block.indexOf('</openviking_skills>') + '</openviking_skills>'.length);
   assert.ok(Buffer.byteLength(available, 'utf8') <= 3_200, `Skill block is ${Buffer.byteLength(available, 'utf8')} bytes`);
@@ -241,23 +242,22 @@ test('Skill summaries preserve relevance order, keep top Chinese descriptions, a
   assert.match(available, /more Skill\(s\) not shown/);
 
   const broken = fakeOV({ fail: true });
-  const failOpen = new OVRecall({ configPath: configFile(t), fetchImpl: broken.fetchImpl, logger });
+  const failOpen = new OVRecall({ configPath: configFile(t), fetchImpl: broken.fetchImpl, logger, skillRecall: true });
   assert.doesNotMatch(await failOpen.forEvent(chatEvent({ content: '执行任务' })), /<memory/);
   const empty = fakeOV({ skills });
-  const noQuery = new OVRecall({ configPath: configFile(t), fetchImpl: empty.fetchImpl, logger });
+  const noQuery = new OVRecall({ configPath: configFile(t), fetchImpl: empty.fetchImpl, logger, skillRecall: true });
   assert.equal(await noQuery.forEvent(chatEvent({ content: ' ' })), '');
   assert.equal(empty.calls.some(({ url }) => url.includes('/skills/find')), false);
 });
 
 test('four Chinese Skills fit with full descriptions in relevance order without stripping descriptions', () => {
-  const recall = new OVRecall({ logger });
   const skills = [
     { name: 'zz-expense-report', description: '报销单填报规范'.repeat(20), root_uri: 'viking://user/owner.asd/skills/zz-expense-report' },
     { name: 'aa-travel', description: '差旅申请流程'.repeat(20), root_uri: 'viking://user/owner.asd/skills/aa-travel' },
     { name: 'bb-meeting', description: '会议纪要整理'.repeat(20), root_uri: 'viking://user/owner.asd/skills/bb-meeting' },
     { name: 'cc-release', description: '发布核对清单'.repeat(20), root_uri: 'viking://user/owner.asd/skills/cc-release' },
   ];
-  const summary = recall.skillSummary(skills);
+  const summary = skillSummary(skills);
   assert.ok(Buffer.byteLength(summary, 'utf8') <= 3_200);
   assert.ok(summary.indexOf('zz-expense-report: 报销单填报规范') < summary.indexOf('aa-travel: 差旅申请流程'));
   assert.doesNotMatch(summary, /Descriptions omitted|more Skill/);
@@ -402,11 +402,12 @@ test('the harness shows preferences after every line and searches only where the
   await harness.groupBurst.flushAll();
   // Every line gets the owner's preferences. Another bot's line leaves out the
   // sender's; group chatter not addressed to the agent leaves out the search.
+  // Pushed Skills (with ovSkillRecall) go where the search goes.
   assert.deepEqual(asked, [
-    ['om-dm', { owner: true, sender: true, search: true, skills: true, freshSkills: true }],
-    ['om-mention', { owner: false, sender: true, search: true, skills: true, freshSkills: true }],
-    ['om-chatter', { owner: false, sender: true, search: false, skills: true, freshSkills: false }],
-    ['om-bot', { owner: false, sender: false, search: false, skills: false, freshSkills: true }],
+    ['om-dm', { owner: true, sender: true, search: true, skills: true }],
+    ['om-mention', { owner: false, sender: true, search: true, skills: true }],
+    ['om-chatter', { owner: false, sender: true, search: false, skills: false }],
+    ['om-bot', { owner: false, sender: false, search: false, skills: false }],
   ]);
   const dm = delivered.find((item) => item.text.includes('message_id=om-dm'));
   assert.match(dm.text, /message_id=om-dm[^\n]*\] hello\n\[daemon preferences message_id=om-dm: …\]$/);
@@ -421,10 +422,30 @@ test('the harness shows preferences after every line and searches only where the
   assert.deepEqual(attached[0][3].hits, [{ uri: 'viking://user/a/memories/events/x.md', category: 'events', score: 0.8 }]);
 });
 
-test('group Skill recall caches by chat and thread, refreshes on mention/DM, and invalidates on skill changes', async (t) => {
-  let now = 1_000;
-  let currentSkills = [];
-  let listResult = [{ name: 'mars-tax', description: 'Mars tax', root_uri: 'viking://user/owner.asd/skills/mars-tax' }];
+test('under the workers scheduler the router\'s lines push no Skills: the worker that takes the work is shown them', async (t) => {
+  const store = new Store(':memory:', logger);
+  store.initializeCognition('codex', 'owner');
+  const asked = [];
+  const harness = new Harness({
+    config: { maxEventBytes: 100_000, maxEventAgeMs: 60_000, ignoredSenderIds: new Set(), scheduler: 'workers' }, store, logger,
+    recordActivity: () => {},
+    runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }), submit: () => ({ accepted: true }) },
+    roster: { warm: async () => {} },
+    recall: { forEventResult: async (event, { report, ...scope }) => {
+      asked.push([event.messageId, scope]);
+      return { recall: '', skills: '' };
+    } },
+    isOwner: (event) => event.senderId === 'ou_owner',
+    mentionTarget: () => null,
+  });
+  t.after(() => { harness.stop(); store.close(); });
+  harness.handleConnectorEvent(chatEvent({ messageId: 'om-dm', chatType: 'p2p', senderId: 'ou_owner' }).envelope);
+  await harness.ingressBarrier;
+  assert.deepEqual(asked, [['om-dm', { owner: true, sender: true, search: true, skills: false }]]);
+});
+
+test('pushed Skills are asked for afresh on every line: no per-conversation cache', async (t) => {
+  let currentSkills = [{ name: 'mars-tax', description: 'Mars tax', root_uri: 'viking://user/owner.asd/skills/mars-tax' }];
   const findCalls = [];
   const fetchImpl = async (url, init) => {
     const body = init.body ? JSON.parse(init.body) : null;
@@ -433,58 +454,17 @@ test('group Skill recall caches by chat and thread, refreshes on mention/DM, and
       return Response.json({ status: 'ok', result: { skills: currentSkills, total: currentSkills.length } });
     }
     if (url.includes('/api/v1/skills?')) {
-      return Response.json({ status: 'ok', result: { skills: listResult, root_uri: 'viking://~/skills' } });
+      return Response.json({ status: 'ok', result: { skills: currentSkills, root_uri: 'viking://~/skills' } });
     }
     return Response.json({ status: 'error' }, { status: 404 });
   };
-  const recall = new OVRecall({
-    configPath: configFile(t), fetchImpl, logger, clock: () => now, skillCacheTtlMs: 180_000,
-  });
-
-  // 1. Unmentioned group chatter caches normal empty results within TTL.
-  const g1a = chatEvent({ chatType: 'group', chatId: 'oc-g1', messageId: 'om-1', content: '中午吃啥' });
-  const g1b = chatEvent({ chatType: 'group', chatId: 'oc-g1', messageId: 'om-2', content: '随便吃点' });
-  assert.equal((await recall.forEventResult(g1a, { freshSkills: false })).skills, '');
-  assert.equal((await recall.forEventResult(g1b, { freshSkills: false })).skills, '');
-  assert.deepEqual(findCalls, ['中午吃啥']);
-
-  // 2. A separate thread in the same group gets its own cache key.
-  currentSkills = [{ name: 'mars-tax', description: 'Mars tax', root_uri: 'viking://user/owner.asd/skills/mars-tax' }];
-  const g1Thread = chatEvent({ chatType: 'group', chatId: 'oc-g1', threadId: 'omt-1', messageId: 'om-3', content: '算火星税' });
-  assert.match((await recall.forEventResult(g1Thread, { freshSkills: false })).skills, /mars-tax/);
-  assert.equal((await recall.forEventResult(g1b, { freshSkills: false })).skills, '');
-  assert.deepEqual(findCalls, ['中午吃啥', '算火星税']);
-
-  // 3. Explicit @mention (freshSkills: true) bypasses the empty cache and refreshes it.
-  const g1Mention = chatEvent({ chatType: 'group', chatId: 'oc-g1', messageId: 'om-4', content: '@bot 算火星税' });
-  assert.match((await recall.forEventResult(g1Mention, { freshSkills: true })).skills, /mars-tax/);
-  assert.match((await recall.forEventResult(g1b, { freshSkills: false })).skills, /mars-tax/);
-  assert.deepEqual(findCalls, ['中午吃啥', '算火星税', '@bot 算火星税']);
-
-  // 4. forgetSkills() (e.g. after openviking_manage_skill) drops cached entries.
+  const recall = new OVRecall({ configPath: configFile(t), fetchImpl, logger, skillRecall: true });
+  const first = chatEvent({ chatType: 'p2p', chatId: 'oc-dm', messageId: 'om-1', content: '算火星税' });
+  const second = chatEvent({ chatType: 'p2p', chatId: 'oc-dm', messageId: 'om-2', content: '再算一次' });
+  assert.match((await recall.forEventResult(first)).skills, /mars-tax/);
   currentSkills = [{ name: 'lunar-tax', description: 'Lunar tax', root_uri: 'viking://user/owner.asd/skills/lunar-tax' }];
-  recall.forgetSkills();
-  assert.match((await recall.forEventResult(g1b, { freshSkills: false })).skills, /lunar-tax/);
-  assert.equal(findCalls.length, 4);
-
-  // 5. listSkills() invalidates cache when the observed skill list changes, and keeps cache when unchanged.
-  listResult = [{ name: 'lunar-tax', description: 'Lunar tax', root_uri: 'viking://user/owner.asd/skills/lunar-tax' }];
-  await recall.listSkills(); // first observation establishes baseline & clears pre-existing cache
-  assert.match((await recall.forEventResult(g1b, { freshSkills: false })).skills, /lunar-tax/);
-  assert.equal(findCalls.length, 5);
-  await recall.listSkills(); // unchanged list keeps cache
-  assert.match((await recall.forEventResult(g1b, { freshSkills: false })).skills, /lunar-tax/);
-  assert.equal(findCalls.length, 5);
-  listResult = [...listResult, { name: 'venus-tax', description: 'Venus tax', root_uri: 'viking://user/owner.asd/skills/venus-tax' }];
-  currentSkills = listResult;
-  await recall.listSkills(); // changed list invalidates cache
-  assert.match((await recall.forEventResult(g1b, { freshSkills: false })).skills, /venus-tax/);
-  assert.equal(findCalls.length, 6);
-
-  // 6. TTL expiry refreshes naturally.
-  now += 180_001;
-  await recall.forEventResult(g1b, { freshSkills: false });
-  assert.equal(findCalls.length, 7);
+  assert.match((await recall.forEventResult(second)).skills, /lunar-tax/);
+  assert.deepEqual(findCalls, ['算火星税', '再算一次']);
 });
 
 test('Skill recall uses its own short timeout and never caches timeouts or errors', async (t) => {
@@ -508,71 +488,42 @@ test('Skill recall uses its own short timeout and never caches timeouts or error
     return Response.json({ status: 'error' }, { status: 404 });
   };
   const recall = new OVRecall({
-    configPath: configFile(t), fetchImpl, logger, timeoutMs: 2_000, skillTimeoutMs: 40,
+    configPath: configFile(t), fetchImpl, logger, timeoutMs: 2_000, skillTimeoutMs: 40, skillRecall: true,
   });
-  const groupMsg = chatEvent({ chatType: 'group', chatId: 'oc-timeout', messageId: 'om-t1', content: '查一下技能' });
+  const line = chatEvent({ chatType: 'p2p', chatId: 'oc-timeout', messageId: 'om-t1', content: '查一下技能' });
 
-  // Slow skills/find times out quickly without caching.
+  // Slow skills/find times out quickly.
   const started = Date.now();
-  assert.equal((await recall.forEventResult(groupMsg, { freshSkills: false })).skills, '');
+  assert.equal((await recall.forEventResult(line)).skills, '');
   assert.ok(Date.now() - started < 200, 'skills/find should fail fast on its own short timeout');
+  const section = await recall.skillSection('查一下技能');
+  assert.deepEqual(section, { text: '', skills: [] });
 
-  // HTTP 500 error is not cached either.
+  // HTTP 500 error shows nothing either.
   mode = 'error';
-  assert.equal((await recall.forEventResult(groupMsg, { freshSkills: false })).skills, '');
+  assert.equal((await recall.forEventResult(line)).skills, '');
+  assert.deepEqual(await recall.skillSection('查一下技能'), { text: '', skills: [] });
 
-  // Next call recovers immediately and succeeds.
+  // The next call recovers immediately.
   mode = 'ok';
-  assert.match((await recall.forEventResult(groupMsg, { freshSkills: false })).skills, /fast-skill/);
-  assert.equal(findCalls, 3);
+  assert.match((await recall.forEventResult(line)).skills, /fast-skill/);
+  assert.equal(findCalls, 5);
 });
 
-test('forced Skill refresh falls back to unexpired cache on timeout or error without extending TTL', async (t) => {
-  let now = 10_000;
-  let mode = 'ok';
-  let findCalls = 0;
-  const fetchImpl = async (url, init) => {
-    if (url.includes('/api/v1/skills/find')) {
-      findCalls += 1;
-      if (mode === 'slow') {
-        await new Promise((resolve, reject) => {
-          const timer = setTimeout(resolve, 250);
-          init.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(init.signal.reason); });
-        });
-      }
-      if (mode === 'error') return Response.json({ status: 'error' }, { status: 500 });
-      return Response.json({
-        status: 'ok',
-        result: { skills: [{ name: 'cached-skill', description: 'Cached', root_uri: 'viking://user/owner.asd/skills/cached-skill' }], total: 1 },
-      });
-    }
-    return Response.json({ status: 'error' }, { status: 404 });
-  };
-  const recall = new OVRecall({
-    configPath: configFile(t), fetchImpl, logger, clock: () => now, timeoutMs: 2_000, skillTimeoutMs: 40, skillCacheTtlMs: 180_000,
-  });
-  const groupMsg = chatEvent({ chatType: 'group', chatId: 'oc-fallback', messageId: 'om-f1', content: '先缓存一下' });
-  const mentionMsg = chatEvent({ chatType: 'group', chatId: 'oc-fallback', messageId: 'om-f2', content: '@bot 帮我查下' });
-
-  // Populate cache with a normal group message.
-  assert.match((await recall.forEventResult(groupMsg, { freshSkills: false })).skills, /cached-skill/);
-  assert.equal(findCalls, 1);
-
-  // @mention forces a live lookup; on timeout it falls back to the unexpired cache.
-  now += 60_000;
-  mode = 'slow';
-  assert.match((await recall.forEventResult(mentionMsg, { freshSkills: true })).skills, /cached-skill/);
-  assert.equal(findCalls, 2);
-
-  // On HTTP 500 it also falls back to the unexpired cache.
-  mode = 'error';
-  assert.match((await recall.forEventResult(mentionMsg, { freshSkills: true })).skills, /cached-skill/);
-  assert.equal(findCalls, 3);
-
-  // Fallback did not extend TTL: once original TTL expires, error degrades to empty.
-  now += 120_001;
-  assert.equal((await recall.forEventResult(mentionMsg, { freshSkills: true })).skills, '');
-  assert.equal(findCalls, 4);
+test('a find\'s Skill block: up to three of the private Skills, by package, from the find\'s query', async (t) => {
+  const skills = Array.from({ length: 5 }, (_, index) => ({
+    name: `skill-${index}`, description: `Skill ${index}`, root_uri: `viking://user/owner.asd/skills/skill-${index}`,
+  }));
+  const ov = fakeOV({ skills });
+  // The push switch does not matter: the block is the find's.
+  const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger });
+  const section = await recall.skillSection('季度报告 模板');
+  const request = ov.calls.find(({ url }) => url.endsWith('/api/v1/skills/find'));
+  assert.deepEqual(request.body, { query: '季度报告 模板', limit: 3, score_threshold: 0.35, target_uri: 'viking://~/skills' });
+  assert.deepEqual(section.skills, ['skill-0', 'skill-1', 'skill-2']);
+  assert.match(section.text, /^<openviking_skills>\n- skill-0: Skill 0 viking:\/\/user\/owner\.asd\/skills\/skill-0\/SKILL\.md\n/);
+  assert.doesNotMatch(section.text, /skill-3|more Skill/);
+  assert.deepEqual(await recall.skillSection(' '), { text: '', skills: [] });
 });
 
 test('Skill recall skips /skills/find when private skills root is empty and resumes after forgetSkills', async (t) => {
@@ -590,12 +541,14 @@ test('Skill recall skips /skills/find when private skills root is empty and resu
     }
     return Response.json({ status: 'error' }, { status: 404 });
   };
-  const recall = new OVRecall({ configPath: configFile(t), fetchImpl, logger });
+  const recall = new OVRecall({ configPath: configFile(t), fetchImpl, logger, skillRecall: true });
   const dm = chatEvent({ chatType: 'p2p', chatId: 'oc-empty', messageId: 'om-e1', content: '查一下技能' });
 
-  // First call checks list (empty) and skips /skills/find; second call uses cached empty flag.
+  // First call checks list (empty) and skips /skills/find; later calls, the push's
+  // and a find's, use the cached empty flag.
   assert.equal((await recall.forEventResult(dm)).skills, '');
   assert.equal((await recall.forEventResult(dm)).skills, '');
+  assert.deepEqual(await recall.skillSection('查一下技能'), { text: '', skills: [] });
   assert.equal(listCalls, 1);
   assert.equal(findCalls, 0);
 

@@ -769,6 +769,23 @@ export class TaskManager {
     return text ? clip(text, HINT_REQUEST_CHARS).replace(/"/g, "'") : '';
   }
 
+  // What the Skills pushed with this turn's brief are searched by
+  // (agents[].ovSkillRecall): the task's title and what its current round
+  // asked, without the lines' metadata. Only for the turn that starts the
+  // task or a round, or that rebuilds a session the runtime lost; '' for the
+  // other turns, whose session already has its round's Skills.
+  skillQuery(task) {
+    const round = (task.round ?? 1) > 1 ? this.roundOf(task) : null;
+    const opening = round ? task.turns + 1 === round.first_turn : task.turns === 0;
+    const rebuilt = task.turns > 0 && !task.native_session;
+    if (!opening && !rebuilt) return '';
+    const asked = this.db.prepare(`SELECT text FROM task_inputs WHERE task_id = ? AND round = ? AND role = 'owner'
+      AND handed_back_at_ms IS NULL ORDER BY id`).all(task.id, task.round ?? 1)
+      .map((row) => String(row.text ?? '').replace(/^\[[^\]]*\]\s*/, '').replace(/@_user_\d+\s*/g, '').trim())
+      .filter(Boolean);
+    return [task.title, ...asked].filter(Boolean).join('\n');
+  }
+
   // ---- router commands ------------------------------------------------------
 
   nextId() {
@@ -1494,6 +1511,7 @@ export class TaskManager {
     const fork = this.forkSource(task);
     const inputs = this.undelivered(task.id);
     const prompt = this.brief(task, inputs);
+    const skillQuery = this.skillQuery(task);
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
       this.db.prepare(`UPDATE tasks SET status = 'running', turns = turns + 1, recovering = 0, updated_at_ms = ?, ended_at_ms = NULL,
@@ -1507,7 +1525,7 @@ export class TaskManager {
     let result;
     try {
       slot.handle = this.executor.start({
-        task: this.get(task.id), prompt, authority: token, fork,
+        task: this.get(task.id), prompt, skillQuery, authority: token, fork,
         // Record the live session as soon as the runtime reports it so the
         // console can inspect an in-progress turn without marking native_session
         // as a resumable checkpoint before the turn completes.

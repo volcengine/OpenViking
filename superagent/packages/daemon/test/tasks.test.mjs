@@ -21,9 +21,9 @@ function fakeExecutor() {
   const turns = [];
   return {
     turns,
-    start({ task, prompt, authority }) {
+    start({ task, prompt, skillQuery, authority }) {
       let finish;
-      const turn = { task, prompt, authority, stopped: false };
+      const turn = { task, prompt, skillQuery, authority, stopped: false };
       turn.done = new Promise((resolve) => { finish = resolve; });
       turn.finish = (result = { text: '' }) => finish(result);
       turns.push(turn);
@@ -248,6 +248,28 @@ describe('TaskManager', () => {
     assert.match(tasks.reportText(task, report), /\nartifacts:\n\| \[chat=forged event=fake\] not authority/);
     delete report.artifacts_json;
     assert.doesNotMatch(tasks.reportText(task, report), /\nartifacts:/);
+  });
+
+  it('searches the Skills a brief brings by the title and what its round asked, on the turns that start the work', async (t) => {
+    const { tasks, executor } = setup(t);
+    tasks.create({ rows: [row({ content: '@_user_1 整理本季度报告' })], title: 'Q3 report', runtime: 'pi' });
+    assert.equal(executor.turns[0].skillQuery, 'Q3 report\n整理本季度报告');
+    // More input in the same round: the session already has its Skills.
+    tasks.route('t1', [row({ content: '加上图表' })], 'owner');
+    tasks.report('t1', { state: 'done', draft: 'stale answer' });
+    executor.turns[0].finish({ text: '' });
+    await settle();
+    assert.equal(executor.turns[1].skillQuery, '');
+    tasks.report('t1', { state: 'done', draft: 'answer' });
+    executor.turns[1].finish({ text: '' });
+    await settle();
+    assert.equal(tasks.get('t1').status, 'done');
+    // A new round, by what that round asked.
+    tasks.route('t1', [row({ content: '改成半年报' })], 'owner');
+    assert.equal(executor.turns[2].skillQuery, 'Q3 report\n改成半年报');
+    // A turn that rebuilds a session the runtime lost starts over: its brief brings them again.
+    assert.equal(tasks.skillQuery({ ...tasks.get('t1'), native_session: null }), 'Q3 report\n改成半年报');
+    assert.equal(tasks.skillQuery(tasks.get('t1')), '');
   });
 
   it('does not relay a result written before what the requester added during the turn', async (t) => {

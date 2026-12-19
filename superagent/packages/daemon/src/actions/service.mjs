@@ -233,6 +233,9 @@ export class ActionService {
     onTimersChanged = () => {},
     onPreferencesChanged = () => {},
     onSkillsChanged = () => {},
+    // (query) => { text, skills }: the `<openviking_skills>` block a general
+    // openviking_find attaches (OVRecall.skillSection); never rejects.
+    skillSection = null,
     onSoulChanged = () => {},
     onNoProgress = null,
     onStaleDecision = null,
@@ -242,7 +245,7 @@ export class ActionService {
   }) {
     Object.assign(this, {
       config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, onboarding, clock, hasTurnInput, onTimersChanged, onPreferencesChanged, onSkillsChanged,
-      onSoulChanged, onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
+      skillSection, onSoulChanged, onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
     });
     // Loop guard: no-progress outcomes in the current turn, cleared
     // by resetLoopGuard() at every turn end.
@@ -2539,11 +2542,25 @@ export class ActionService {
 
   // Reads re-check authority after the remote answer, like the other remote
   // reads: a runtime retired mid-call must not consume the result.
+  //
+  // A general find (no kind, no place) made by whoever does the work, a
+  // worker or the main session of an instance without workers, also shows up
+  // to three Skills that may fit, after the hits and apart from them: the
+  // hits themselves are memories and resources only (ov-tools.mjs). Under
+  // the workers scheduler the router hands work on rather than doing it, so
+  // its finds show none. A Skill search that fails or runs late shows none.
   async openvikingFind(input, caller) {
     caller.trace.invoked = true;
-    const result = await this.ovToolClient().find(input);
+    const doesTheWork = Boolean(caller.task) || this.config.scheduler !== 'workers';
+    const withSkills = Boolean(this.skillSection) && doesTheWork && !input.context_type && !input.target_uri;
+    const [result, section] = await Promise.all([
+      this.ovToolClient().find(input),
+      withSkills ? Promise.resolve().then(() => this.skillSection(input.query)).catch(() => null) : null,
+    ]);
     this.assertAuthority(caller.authority);
-    return result;
+    if (!section?.text) return result;
+    caller.trace.skills = section.skills;
+    return { ...result, text: `${result.text}\n\n${section.text}`, data: { ...result.data, skills: section.skills } };
   }
 
   async openvikingSearch(input, caller) {
