@@ -201,10 +201,13 @@ curl "http://localhost:1933/api/v1/skills/search-web?include_content=true&includ
 | `temp_file_id` | Body | string | 条件必填 | `null` | 通过 `POST /api/v1/resources/temp_upload` 上传的替换包 ID |
 | `from_source` | Body | bool | 条件必填 | `false` | 按 `.source.json` 中记录的 Git 仓库、ref 和子目录重新拉取（不可与 `data` 或 `temp_file_id` 同时使用） |
 | `target_uri` | Body | string | 否 | `null` | 优先查找的 skills 根（与「获取技能详情」共用私有 → 共享回退顺序） |
+| `expected_revision` | Body | string | 否 | `null` | 仅在当前技能包与传入的 `revision` 一致时替换。不一致时返回 `409 CONFLICT`，保留原包。 |
 | `source_metadata` | Body | object | 否 | 自动生成 | 写入 `.source.json` 的更新后来源信息 |
 | `wait` | Body | bool | 否 | `false` | 等待后台摘要与索引完成；建议改为轮询 `task_id` |
 | `timeout` | Body | float | 否 | `null` | 已废弃：兼容保留并忽略 |
 | `telemetry` | Body | bool \| object | 否 | `false` | 是否返回操作遥测摘要 |
+
+编辑前在同一技能根下调用 `get_skill(..., include_files=True, include_integrity=True)`，再通过 `update_skill` 的 `options={"expected_revision": revision}` 传入返回的 `revision`。审计字段 `current_revision` 使用不同的哈希算法。上文的完整性限制仍适用，重新生成摘要也可能改变清单。发生冲突时，先重新读取并合并改动，再重试。省略该参数时仍可直接替换。
 
 **请求示例**
 
