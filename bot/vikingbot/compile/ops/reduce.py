@@ -24,6 +24,7 @@ async def run(runtime, node, groups):
                 {
                     "documents": [vars(doc) for doc in group.documents],
                     "historical_files": group.target_uris,
+                    "allow_draft_reuse": len(group.documents) == 1 and not group.target_uris,
                     "inputs": [{"payload": {"source_ranges": refs}}],
                 },
                 refs,
