@@ -17,6 +17,11 @@ const hosts = new Map();
 const plugin = fileURLToPath(new URL('./plugin.mjs', import.meta.url));
 const channel = fileURLToPath(new URL('./channel.mjs', import.meta.url));
 const send = (stream, frame) => { if (!stream.destroyed) stream.write(`${JSON.stringify(frame)}\n`); };
+// When the loader settles, DSH prints each plugin entry that did not activate
+// as `<id> (<name>): <reason>` on stderr; the plugin itself reports a preset it
+// could not register. Without these entries no channel can ever bind.
+const HOST_LOAD_FAILURE = /^(?:(?:ovsa-host|ovsa-agent-presets) \(.+\): |OVSA preset activation failed: )\S/;
+const HOST_LOAD_FAILURE_CHARS = 800;
 
 // One daemon-owned host per instance. The loopback listener accepts one-use
 // capabilities issued by trusted callers, never a model-supplied role/token.
@@ -86,7 +91,19 @@ export class DshHost {
     this.child = child;
     // Only the private pipe carries per-session authorities; none is global env.
     child.stdin.on('error', () => {});
-    child.stderr.on('data', () => {}); // Never forward plugin diagnostics containing caller data.
+    // Never forward plugin diagnostics containing caller data. Before the
+    // first bind there is none, and the one line saying the OVSA plugin did
+    // not load is the only reason a start could give; without it the channels
+    // would wait out their whole startup budget.
+    let partial = '';
+    child.stderr.setEncoding?.('utf8');
+    child.stderr.on('data', chunk => {
+      if (this.child !== child || this.profileReady) { partial = ''; return; }
+      const lines = (partial + chunk).split('\n');
+      partial = lines.pop().slice(-HOST_LOAD_FAILURE_CHARS);
+      const failure = lines.map(line => line.trim()).find(line => HOST_LOAD_FAILURE.test(line));
+      if (failure) this.failHost(new Error(`DSH did not load the OVSA host plugin: ${failure.slice(0, HOST_LOAD_FAILURE_CHARS)}`), child);
+    });
     const framer = new DshBridgeFramer({ onFrame: ({ text }) => {
       let message; try { message = JSON.parse(text); } catch { return; }
       const socket = this.clients.get(message.channel);
@@ -97,13 +114,18 @@ export class DshHost {
     }, onOversized: () => this.failHost(new Error('DSH host frame too large')) });
     child.stdout.on('data', data => framer.push(data));
     child.once('error', error => this.failHost(error, child));
-    child.once('exit', () => this.failHost(new Error('DSH host exited'), child));
+    child.once('exit', (code, signal) => this.failHost(new Error(`DSH host exited (code ${code}, signal ${signal})`), child));
   }
   failHost(error, child = this.child) {
     if (!child || this.child !== child) return;
     this.child = null;
+    // Until the first bind every client is still waiting for `host/bound`, and
+    // its channel reports an error frame as the reason the start failed.
+    const unbound = !this.profileReady;
     terminateProcessTree(child, 'SIGKILL');
-    for (const socket of this.clients.values()) socket.destroy();
+    for (const socket of this.clients.values()) {
+      if (unbound) { send(socket, { error: { message: error.message } }); socket.end(); } else socket.destroy();
+    }
     this.clients.clear();
   }
   accept(socket) {

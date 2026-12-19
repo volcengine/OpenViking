@@ -10,7 +10,8 @@ import test from 'node:test';
 import { supportsFileModes } from '../src/platform/index.mjs';
 import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_PATH, DSH_DEFAULT_MODEL,
-  DSH_EFFORTS, DSH_NOT_READY_CODE, assertDshNodeVersion, assertSupportedDshVersion,
+  DSH_EFFORTS, DSH_NOT_READY_CODE, DSH_TESTED, assertDshNodeVersion, assertSupportedDshVersion,
+  dshVersionText, isTestedDshVersion,
   bridgeHelloSupports, isDshNotReady, retryDshNotReady,
   buildDshPatch, compareDshVersions, dshCommand, dshProfilePatchHash, dshProfilePatchPath,
   escapeDshTemplate, parseDshModel, parseDshVersion, prepareDshEnvironment, sanitizeDshEnv,
@@ -24,16 +25,36 @@ function temp(t) {
   return directory;
 }
 
-test('DSH semver accepts prereleases and rejects out-of-range or malformed releases', () => {
+test('DSH semver accepts the minimum and anything newer, and rejects older or malformed releases', () => {
   assert.equal(assertSupportedDshVersion(' 0.2.2-rc.5\n'), '0.2.2-rc.5');
   assert.equal(assertSupportedDshVersion('0.2.3-alpha.4'), '0.2.3-alpha.4');
+  // No upper bound: a release nobody has tested yet still starts.
+  for (const value of ['0.2.2-rc.10', '0.2.2', '0.3.0-rc.1', '0.3.0-rc.4', '0.3.0', '0.2.99+private', '1.0.0']) {
+    assert.equal(assertSupportedDshVersion(value), value);
+  }
   assert.ok(compareDshVersions('0.2.2-rc.1', '0.2.2-alpha.11') > 0);
   assert.ok(compareDshVersions('0.2.2-rc.1', '0.2.2') < 0);
   assert.ok(compareDshVersions('0.2.2-rc.10', '0.2.2-rc.2') > 0);
   assert.deepEqual(parseDshVersion('0.2.2-alpha.1').prerelease, ['alpha', 1]);
-  for (const value of ['0.2.2-rc.1', '0.2.99+private', '', 'v0.2.2', '0.2', '0.3.0', '0.2.2-01', '1.0.0', '0.2.2-rc..1']) {
+  for (const value of ['0.2.2-rc.1', '0.2.2-rc.4', '0.2.1', '0.1.9', '', 'v0.2.2', '0.2', '0.2.2-01', '0.2.2-rc..1']) {
     assert.throws(() => assertSupportedDshVersion(value));
   }
+  assert.throws(() => assertSupportedDshVersion('0.2.2-rc.4'), /requires 0\.2\.2-rc\.5 or newer/);
+});
+
+test('DSH tested releases are the ones the live suites passed on', () => {
+  for (const value of DSH_TESTED) assert.equal(isTestedDshVersion(value), true);
+  assert.equal(isTestedDshVersion(' 0.3.0-rc.4\n'), true);
+  assert.equal(isTestedDshVersion('0.3.0'), false);
+  assert.equal(isTestedDshVersion(''), false);
+});
+
+test('DSH version text falls back to a 0.x release on stderr, never to part of another number', () => {
+  assert.equal(dshVersionText('0.2.3-alpha.4\n', 'ignored 0.2.2-rc.5'), '0.2.3-alpha.4');
+  assert.equal(dshVersionText('', 'dsh 0.3.0-rc.4\n'), '0.3.0-rc.4');
+  assert.equal(dshVersionText('', 'launcher 0.2.2-rc.5 (node 24.22.3)\n'), '0.2.2-rc.5');
+  assert.equal(dshVersionText('', 'Chrome/130.0.6723.58 Electron/33.2.1\n'), '');
+  assert.equal(dshVersionText('', 'no version here\n'), '');
 });
 
 test('DSH model parser preserves explicit provider routes', () => {
