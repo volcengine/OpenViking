@@ -39,6 +39,7 @@ from openviking.service.task.work_index import bind_task_context, get_task_conte
 from openviking.storage.abstract_overview import (
     ABSTRACT_OVERVIEW_FILENAMES,
     body_for_preview,
+    embedding_text_for_body,
 )
 from openviking.storage.errors import LockAcquisitionError, LockError
 from openviking.storage.index_action import FieldPatch, IndexAction
@@ -1471,18 +1472,18 @@ class ReindexExecutor:
         try:
             abstract = await self._read_directory_abstract(dir_uri, ctx=ctx)
             if level == ContextLevel.ABSTRACT:
-                vector_text = abstract
+                body = abstract
             else:
                 overview = await self._read_directory_overview(dir_uri, ctx=ctx)
-                vector_text = overview or abstract
+                body = overview or abstract
 
-            if not vector_text:
+            if not body:
                 await self.delete_uri_level(uri=dir_uri, level=level, ctx=ctx)
                 return
 
             # L1 abstract scalar carries the overview for Rerank.
             if level == ContextLevel.OVERVIEW:
-                abstract = _truncate_abstract_bytes(vector_text)
+                abstract = _truncate_abstract_bytes(body)
 
             owner_ctx = self._content_owner_ctx(dir_uri, ctx)
             context = Context(
@@ -1496,7 +1497,7 @@ class ReindexExecutor:
                 account_id=owner_ctx.account_id,
                 owner_space=owner_space_for_uri(dir_uri),
             )
-            context.set_vectorize(Vectorize(text=vector_text))
+            context.set_vectorize(Vectorize(text=embedding_text_for_body(level, dir_uri, body)))
             msg = EmbeddingMsgConverter.from_context(context)
             if msg is None:
                 raise OpenVikingError(

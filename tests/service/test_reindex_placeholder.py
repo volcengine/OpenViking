@@ -9,6 +9,7 @@ from openviking.core.context import ContextLevel
 from openviking.core.namespace import context_type_for_uri
 from openviking.server.identity import RequestContext, Role
 from openviking.service.search.reindex import ReindexExecutor
+from openviking.storage.abstract_overview import embedding_text_for_body
 
 
 @pytest.mark.asyncio
@@ -63,5 +64,6 @@ async def test_reindex_directory_marker_removes_placeholder_and_preserves_author
     await fs.write_file(f"{uri}/.{marker}.md", summary, ctx=ctx)
     await reindex.reindex_directory_marker(dir_uri=uri, level=level, ctx=ctx)
     assert [(message.context_data["uri"], message.message) for message in enqueue] == [
-        (uri, summary)
+        (uri, embedding_text_for_body(level, uri, summary))
     ]
+    assert enqueue[0].context_data["abstract"] == summary
