@@ -177,6 +177,8 @@ class TestRewriteRelativeLinks:
         source.write_text(
             f"[raw](./目录甲/目录乙/目录丙/big.md#{fragment})\n"
             f"[encoded](./目录甲/目录乙/目录丙/big.md#{encoded_fragment})\n"
+            f'[titled](./目录甲/目录乙/目录丙/big.md#{fragment} "Open guide")\n'
+            "[page](./目录甲/目录乙/目录丙/big.md  'Entire guide')\n"
             "[Logs](./目录甲/目录乙/目录丙/big.md#logs--metrics)",
             encoding="utf-8",
         )
@@ -194,11 +196,13 @@ class TestRewriteRelativeLinks:
         assert result.artifact_ref is not None
         assert list(output.iterdir()) == [Path(result.artifact_ref.root)]
         content = await store.read_bytes(result.artifact_ref, "文档/文档.md")
-        raw, encoded, logs = content.decode().splitlines()
+        raw, encoded, titled, page, logs = content.decode().splitlines()
         directory = "../目录甲/目录乙/目录丙/"
         section = "big/第3章_排查.md"
         assert raw == f"[raw]({directory}{section}#{fragment})"
         assert encoded == f"[encoded]({directory}{section}#{encoded_fragment})"
+        assert titled == f'[titled]({directory}{section}#{fragment} "Open guide")'
+        assert page == f"[page]({directory}big/  'Entire guide')"
         logs_prefix = f"[Logs]({directory}big/"
         assert logs.startswith(logs_prefix)
         logs_file, logs_fragment = logs.removeprefix(logs_prefix).removesuffix(")").split("#")
