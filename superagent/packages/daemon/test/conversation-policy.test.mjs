@@ -49,9 +49,15 @@ describe('conversation policy assemble', () => {
       assert.match(policy, /General lookups leave them out; `context_type: "skill"` searches them/);
       assert.match(policy, /at the end of an `openviking_find` result or of a turn's input/);
     }
-    // Looking for a Skill on purpose is the worker's habit, not the router's.
-    assert.match(assembleWorkerPolicy({}), /no Skill was shown, look once with `openviking_find` and `context_type: "skill"`/);
-    assert.doesNotMatch(assembleConversationPolicy({}), /no Skill was shown/);
+    // Whoever does work with a set form itself looks for a Skill first.
+    for (const policy of [assembleConversationPolicy({}), assembleWorkerPolicy({})]) {
+      assert.match(policy, /set form or procedure yourself .*check for a Skill: .*look once with `openviking_find` and `context_type: "skill"`/);
+    }
+    // A workers router does not: work a Skill fits is a task, with the Skill in its leads.
+    const router = assembleConversationPolicy({ scheduler: 'workers' });
+    assert.match(router, /OpenViking Skills are for workers\. .*the input is a task: put that Skill's name and SKILL\.md URI in `leads`\. Do not read, download or follow a Skill yourself/);
+    assert.doesNotMatch(assembleConversationPolicy({}), /OpenViking Skills are for workers/);
+    assert.doesNotMatch(assembleWorkerPolicy({ scheduler: 'workers' }), /OpenViking Skills are for workers/);
   });
 
   it('assembles one Core for every connector set, with a section per connector in use', () => {

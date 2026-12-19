@@ -126,8 +126,8 @@ function hitTypeUri(type, uri) {
 // A general lookup, one that names neither a kind nor a place, returns
 // memories and resources: OpenViking ranks every kind in one list, so the
 // files of a Skill package would take places from them. Skills are searched
-// on their own (`context_type: "skill"`, by package), and a find by whoever
-// does the work shows a few beside its hits (actions/service.mjs).
+// on their own (`context_type: "skill"`, by package), and a general find
+// shows a few beside its hits (actions/service.mjs).
 const GENERAL_CONTEXT_TYPES = Object.freeze(['memory', 'resource']);
 
 // The Skills an explicit Skill search found, one per package, best first.

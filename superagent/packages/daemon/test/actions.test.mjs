@@ -2600,7 +2600,7 @@ describe('workers scheduler', () => {
     assert.equal(isWorkerTool(undefined), false);
   });
 
-  it('a general find shows its Skills to whoever does the work: a worker, or the main session without workers', async (t) => {
+  it('a general find shows the Skills that may fit, to the router and its workers alike', async (t) => {
     const finds = [];
     const ovTools = {
       find: async (input) => { finds.push(input); return { text: 'Found 1 item(s):\n\n- [memory, ranking score=0.8] viking://user/u/memories/a.md', data: { hits: [{ uri: 'viking://user/u/memories/a.md' }], total: 1 } }; },
@@ -2612,10 +2612,11 @@ describe('workers scheduler', () => {
     };
     const { service, store, workspace, logs } = setup(t, { scheduler: 'workers', ovTools });
     service.skillSection = skillSection;
-    // The router hands work on: its finds show hits only.
+    // The router of the workers scheduler sees them too: one that fits makes the input a task.
     const routed = await service.call('openviking_find', { query: '季度报告' }, { authority: TOKEN });
-    assert.doesNotMatch(routed.text, /openviking_skills/);
-    assert.equal(asked.length, 0);
+    assert.match(routed.text, /\n\n<openviking_skills>\n- report: /);
+    assert.deepEqual(asked, ['季度报告']);
+    asked.length = 0;
     const { tasks, turns } = attachTasks(service, store, workspace);
     tasks.create({ rows: [store.ingest(chatEvent({ messageId: 'om_workerSkills12', chatType: 'group' })).inbound]
       .map((inbound) => store.db.prepare('SELECT * FROM connector_events WHERE seq = ?').get(inbound.seq)), title: 'x', runtime: 'pi' });
@@ -2633,11 +2634,33 @@ describe('workers scheduler', () => {
     // A Skill lookup that fails leaves the find as it was.
     service.skillSection = async () => { throw new Error('skills down'); };
     assert.equal((await service.call('openviking_find', { query: 'y' }, worker)).text, found.text.split('\n\n<openviking_skills>')[0]);
-    // Without workers, the main session does the work itself.
+    // Without workers, the main session's finds show them too.
     const legacy = setup(t, { ovTools });
     legacy.service.skillSection = skillSection;
     assert.match((await legacy.call('openviking_find', { query: '季度报告' })).text, /\n\n<openviking_skills>\n- report: /);
     assert.equal(finds.length, 6);
+  });
+
+  it('a find waits for its Skill search a short grace past its own answer, and no longer', async (t) => {
+    const hit = { text: 'Found 1 item(s):\n\n- [memory, ranking score=0.8] viking://user/u/memories/a.md', data: { hits: [], total: 1 } };
+    let findMs = 0;
+    const ovTools = { find: () => new Promise((resolve) => setTimeout(resolve, findMs, hit)) };
+    const block = { text: '<openviking_skills>\n- report: Report viking://~/skills/report/SKILL.md\n</openviking_skills>', skills: ['report'] };
+    let skillMs = 0;
+    const { service, call } = setup(t, { ovTools });
+    service.skillSection = () => new Promise((resolve) => setTimeout(resolve, skillMs, block));
+    // Slower than the find, within the grace: shown.
+    findMs = 20; skillMs = 300;
+    assert.match((await call('openviking_find', { query: '季度报告' })).text, /<openviking_skills>/);
+    // A slow find lends its time: a Skill search past 1.5 s still shows.
+    findMs = 1_700; skillMs = 1_800;
+    assert.match((await call('openviking_find', { query: '季度报告' })).text, /<openviking_skills>/);
+    // Past the grace: the find answers without it, at the grace.
+    findMs = 20; skillMs = 2_500;
+    const startedAt = Date.now();
+    assert.equal((await call('openviking_find', { query: '季度报告' })).text, hit.text);
+    const waited = Date.now() - startedAt;
+    assert.ok(waited >= 1_000 && waited < 2_000, `waited ${waited} ms`);
   });
 
   it('a worker reports and reads under its own authority, and can deliver nothing', async (t) => {

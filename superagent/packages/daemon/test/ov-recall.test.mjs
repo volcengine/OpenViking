@@ -422,7 +422,7 @@ test('the harness shows preferences after every line and searches only where the
   assert.deepEqual(attached[0][3].hits, [{ uri: 'viking://user/a/memories/events/x.md', category: 'events', score: 0.8 }]);
 });
 
-test('under the workers scheduler the router\'s lines push no Skills: the worker that takes the work is shown them', async (t) => {
+test('under the workers scheduler the router\'s lines push Skills too: one that fits makes the line a task', async (t) => {
   const store = new Store(':memory:', logger);
   store.initializeCognition('codex', 'owner');
   const asked = [];
@@ -440,8 +440,13 @@ test('under the workers scheduler the router\'s lines push no Skills: the worker
   });
   t.after(() => { harness.stop(); store.close(); });
   harness.handleConnectorEvent(chatEvent({ messageId: 'om-dm', chatType: 'p2p', senderId: 'ou_owner' }).envelope);
+  harness.handleConnectorEvent(chatEvent({ messageId: 'om-group', chatType: 'group', senderId: 'ou_owner' }).envelope);
   await harness.ingressBarrier;
-  assert.deepEqual(asked, [['om-dm', { owner: true, sender: true, search: true, skills: false }]]);
+  // A group line that does not call the agent gets neither the search nor Skills.
+  assert.deepEqual(asked, [
+    ['om-dm', { owner: true, sender: true, search: true, skills: true }],
+    ['om-group', { owner: true, sender: true, search: false, skills: false }],
+  ]);
 });
 
 test('pushed Skills are asked for afresh on every line: no per-conversation cache', async (t) => {
@@ -496,8 +501,10 @@ test('Skill recall uses its own short timeout and never caches timeouts or error
   const started = Date.now();
   assert.equal((await recall.forEventResult(line)).skills, '');
   assert.ok(Date.now() - started < 200, 'skills/find should fail fast on its own short timeout');
-  const section = await recall.skillSection('查一下技能');
-  assert.deepEqual(section, { text: '', skills: [] });
+  // A find's section runs beside the find, which bounds the wait (actions/service.mjs): its own deadline is
+  // longer than the push's, and a caller may give it another.
+  assert.deepEqual((await recall.skillSection('查一下技能')).skills, ['fast-skill']);
+  assert.deepEqual(await recall.skillSection('查一下技能', { timeoutMs: 40 }), { text: '', skills: [] });
 
   // HTTP 500 error shows nothing either.
   mode = 'error';
@@ -507,7 +514,7 @@ test('Skill recall uses its own short timeout and never caches timeouts or error
   // The next call recovers immediately.
   mode = 'ok';
   assert.match((await recall.forEventResult(line)).skills, /fast-skill/);
-  assert.equal(findCalls, 5);
+  assert.equal(findCalls, 6);
 });
 
 test('a find\'s Skill block: up to three of the private Skills, by package, from the find\'s query', async (t) => {

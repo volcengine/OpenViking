@@ -939,7 +939,7 @@ test('其他设置 switches each setting where it is, says what changes, and sav
   const listenFile = path.join(before.dataDir, 'listen.json');
   assert.deepEqual(JSON.parse(fs.readFileSync(listenFile, 'utf8')), { '*': 'mention' });
   const text = h.written();
-  assert.match(text, /1\) 会议纪要入库\s+关 · [^\n]+\n  2\) Skill 自动推送\s+关 · 找它的消息（交给 worker 的任务）自动附上可能用得上的 OpenViking Skill；关着时查记忆也会带出\n  3\) 群聊回应\s+每条消息 · 什么样的群消息[^\n]+但不会因此发言\n  4\) 隐私授权\s+以你的身份读文档、以你的身份看日历和通讯录\n  5\) 完成/);
+  assert.match(text, /1\) 会议纪要入库\s+关 · [^\n]+\n  2\) Skill 自动推送\s+关 · 找它的消息和交给 worker 的任务自动附上可能用得上的 OpenViking Skill；关着时查记忆也会带出\n  3\) 群聊回应\s+每条消息 · 什么样的群消息[^\n]+但不会因此发言\n  4\) 隐私授权\s+以你的身份读文档、以你的身份看日历和通讯录\n  5\) 完成/);
   assert.match(text, /1\) 会议纪要入库\s+开 · /, 'a switch shows its new value at once');
   assert.match(text, /10\) 其他设置\s+群聊回应：有人找它时 · 都关着（已改）/);
   assert.match(text, /将修改 ASD \(asd\)：\n  群聊回应：每条消息 → 有人找它时\n/, 'only what wakes it changes, not the session');

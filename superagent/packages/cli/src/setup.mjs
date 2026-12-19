@@ -887,8 +887,8 @@ const SWITCHES = () => [
       'the Feishu/Lark AI notes and transcripts of your meetings go into OpenViking; one instance per machine') },
   // Off, a Skill still shows where the work looks things up (openviking_find).
   { key: 'ovSkillRecall', label: t('Skill 自动推送', 'Skill push'),
-    hint: t('找它的消息（交给 worker 的任务）自动附上可能用得上的 OpenViking Skill；关着时查记忆也会带出',
-      'lines that ask for it (tasks handed to workers) come with the OpenViking Skills that may fit; off, lookups still show them') },
+    hint: t('找它的消息和交给 worker 的任务自动附上可能用得上的 OpenViking Skill；关着时查记忆也会带出',
+      'lines that ask for it, and tasks handed to workers, come with the OpenViking Skills that may fit; off, lookups still show them') },
 ];
 
 // The switches an instance has: one marked `workers` only where it runs the

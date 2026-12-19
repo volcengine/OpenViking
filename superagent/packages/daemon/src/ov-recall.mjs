@@ -19,8 +19,8 @@ import { SKILLS_ROOT, SKILL_QUERY_MAX_CHARS, SKILL_SCORE_THRESHOLD, skillSummary
 // `[daemon recall …]`: memories and resources only, never Skills. With
 // agents[].ovSkillRecall (off by default), up to eight Skills that may fit
 // the line, as `<openviking_skills>`. Anything else the agent looks up with
-// the openviking_* tools; an openviking_find made by whoever does the work
-// shows a few Skills too (skillSection, ov-skills.mjs).
+// the openviking_* tools; a general openviking_find shows a few Skills too
+// (skillSection, ov-skills.mjs).
 //
 // Bounded like the roster warm-up beside it: past the deadline, or on any
 // failure, the line goes on with what arrived in time. The policy (boundaries.md)
@@ -28,6 +28,9 @@ import { SKILLS_ROOT, SKILL_QUERY_MAX_CHARS, SKILL_SCORE_THRESHOLD, skillSummary
 
 const DEFAULT_TIMEOUT_MS = 3_000;
 const DEFAULT_SKILL_TIMEOUT_MS = 1_500;
+// A find's Skill search runs beside the find, which waits for it only a short
+// grace past its own answer (actions/service.mjs): its own deadline is longer.
+const SECTION_TIMEOUT_MS = 5_000;
 const MAX_TOKENS = 1_600;
 const SCORE_THRESHOLD = 0.35;
 // Entries served for the session's last few turns are not served again.
@@ -191,27 +194,27 @@ export class OVRecall {
   }
 
   // The private Skills that may fit `query`, by package and in the server's
-  // relevance order, within the short Skill deadline (the presence check
-  // included). Nothing is cached; a timeout or failure throws.
-  async findSkills(query, { limit = SKILL_LIMIT } = {}) {
+  // relevance order, within the deadline (by default the short Skill one; the
+  // presence check included). Nothing is cached; a timeout or failure throws.
+  async findSkills(query, { limit = SKILL_LIMIT, timeoutMs = this.skillTimeoutMs } = {}) {
     const startedAt = this.clock();
-    if (!(await this.hasInstalledSkills({ timeoutMs: this.skillTimeoutMs }))) return [];
-    const remainingMs = Math.max(1, this.skillTimeoutMs - Math.max(0, this.clock() - startedAt));
+    if (!(await this.hasInstalledSkills({ timeoutMs }))) return [];
+    const remainingMs = Math.max(1, timeoutMs - Math.max(0, this.clock() - startedAt));
     const { result } = await this.connection.json('/api/v1/skills/find', {
       query: String(query ?? '').slice(0, SKILL_QUERY_MAX_CHARS), limit, score_threshold: SKILL_SCORE_THRESHOLD, target_uri: SKILLS_ROOT,
     }, { timeoutMs: remainingMs });
     return Array.isArray(result?.skills) ? result.skills : [];
   }
 
-  // The `<openviking_skills>` block an openviking_find attaches for whoever
-  // does the work (actions/service.mjs), with the names it shows: up to three
-  // Skills, apart from the find's own hits. Never rejects: on a timeout or a
-  // failure, no block.
-  async skillSection(query, { limit = FIND_SKILL_LIMIT } = {}) {
+  // The `<openviking_skills>` block a general openviking_find attaches
+  // (actions/service.mjs), with the names it shows: up to three Skills, apart
+  // from the find's own hits. Never rejects: on a timeout or a failure, no
+  // block.
+  async skillSection(query, { limit = FIND_SKILL_LIMIT, timeoutMs = SECTION_TIMEOUT_MS } = {}) {
     const text = String(query ?? '').trim();
     if (text.length < MIN_QUERY_CHARS) return { text: '', skills: [] };
     try {
-      const skills = validSkills(await this.findSkills(text, { limit }), { limit });
+      const skills = validSkills(await this.findSkills(text, { limit, timeoutMs }), { limit });
       return { text: skillSummary(skills, { limit }) ?? '', skills: skills.map((skill) => String(skill.name)) };
     } catch (error) {
       this.logger.debug('ov_skill_section_skipped', { status: error?.httpStatus ?? null, timedOut: Boolean(error?.timedOut) });

@@ -44,6 +44,15 @@ const LOOP_END_NOTICE = 'The daemon is ending this turn now: do nothing more in 
 // on, and all of it within the 2,000 characters the action API returns.
 const QUOTE_INPUTS = 5;
 const QUOTE_CHARS = 200;
+// How long a find waits for its Skill search past its own answer.
+const SKILL_SECTION_GRACE_MS = 1_000;
+
+// `promise`'s value, or null once `ms` have passed; the timer holds nothing open.
+function settleWithin(promise, ms) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, ms, null); timer.unref?.(); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
 
 const HANDLERS = {
   send_message: 'sendMessage',
@@ -2543,20 +2552,20 @@ export class ActionService {
   // Reads re-check authority after the remote answer, like the other remote
   // reads: a runtime retired mid-call must not consume the result.
   //
-  // A general find (no kind, no place) made by whoever does the work, a
-  // worker or the main session of an instance without workers, also shows up
-  // to three Skills that may fit, after the hits and apart from them: the
-  // hits themselves are memories and resources only (ov-tools.mjs). Under
-  // the workers scheduler the router hands work on rather than doing it, so
-  // its finds show none. A Skill search that fails or runs late shows none.
+  // A general find (no kind, no place) also shows up to three Skills that
+  // may fit, after the hits and apart from them: the hits themselves are
+  // memories and resources only (ov-tools.mjs). Every session's finds do,
+  // the router's too: under the workers scheduler a Skill that fits tells it
+  // the input is a task, and it passes the Skill on in the task's leads
+  // (agent/workers.md). The Skill search runs beside the find, which waits
+  // for it a short grace past its own answer; one that fails or runs later
+  // shows none.
   async openvikingFind(input, caller) {
     caller.trace.invoked = true;
-    const doesTheWork = Boolean(caller.task) || this.config.scheduler !== 'workers';
-    const withSkills = Boolean(this.skillSection) && doesTheWork && !input.context_type && !input.target_uri;
-    const [result, section] = await Promise.all([
-      this.ovToolClient().find(input),
-      withSkills ? Promise.resolve().then(() => this.skillSection(input.query)).catch(() => null) : null,
-    ]);
+    const withSkills = Boolean(this.skillSection) && !input.context_type && !input.target_uri;
+    const pending = withSkills ? Promise.resolve().then(() => this.skillSection(input.query)).catch(() => null) : null;
+    const result = await this.ovToolClient().find(input);
+    const section = pending ? await settleWithin(pending, SKILL_SECTION_GRACE_MS) : null;
     this.assertAuthority(caller.authority);
     if (!section?.text) return result;
     caller.trace.skills = section.skills;

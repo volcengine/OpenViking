@@ -4,7 +4,7 @@
 // OpenViking Skills as the model sees them: candidates by name, description
 // and SKILL.md location in one bounded `<openviking_skills>` block. Three
 // places render it, so one rule in agent/openviking.md covers all of them:
-// - the block an `openviking_find` attaches for whoever does the work
+// - the block a general `openviking_find` attaches, in any session
 //   (actions/service.mjs), from the instance's private Skills only;
 // - an explicit Skill search, `context_type: "skill"` (ov-tools.mjs);
 // - the opt-in push after a line or a worker brief (agents[].ovSkillRecall,

@@ -17,15 +17,15 @@ import { isGated } from './listen.mjs';
 // line waits behind, so it runs only where the agent is likely to answer:
 // direct chats, lines that @mention it, document comments, and events outside
 // chats such as mail. Pushed Skills (agents[].ovSkillRecall) go the same
-// lines, and only to a session that does the work itself: under the workers
-// scheduler the router hands the work on, and the worker that takes it is
-// shown them with its brief.
-function recallScope(event, mention, { workers = false } = {}) {
+// lines, under the workers scheduler too: there a Skill that fits tells the
+// router to hand the line to a worker (agent/workers.md), which is shown them
+// again with its brief.
+function recallScope(event, mention) {
   const fromPerson = !BOT_SENDERS.has(event.senderType) && !['recall', 'reaction'].includes(event.messageType);
   const likelyAnswered = !event.chatId || event.chatType === 'p2p' || event.chatType === 'doc_comment'
     || mention === 'me' || mention === 'mixed';
   const humanMessage = fromPerson && event.messageType !== 'card_action';
-  return { sender: fromPerson, search: humanMessage && likelyAnswered, skills: humanMessage && likelyAnswered && !workers };
+  return { sender: fromPerson, search: humanMessage && likelyAnswered, skills: humanMessage && likelyAnswered };
 }
 
 // Whom a line calls, as far as the daemon can tell, for the event_delivered
@@ -342,7 +342,7 @@ export class Harness {
     // Bounded like the warm-up above, and never rejects.
     const { recall, skills } = this.recall
       ? await this.recall.forEventResult(event, {
-        owner, ...recallScope(event, mention, { workers: this.config.scheduler === 'workers' }),
+        owner, ...recallScope(event, mention),
         report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
       })
       : { recall: '', skills: '' };
