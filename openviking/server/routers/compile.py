@@ -16,12 +16,12 @@ from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext
 from openviking.server.models import Response
-from openviking.service.compile_service import (
+from openviking.service.compile.service import (
     CompileConfigUpdate,
     CompileCreateRequest,
     CompileRequest,
 )
-from openviking.service.compile_targets import CompileName
+from openviking.service.compile.targets import CompileName
 from openviking_cli.exceptions import InvalidArgumentError
 
 router = APIRouter(prefix="/api/v1", tags=["compile"])
@@ -62,7 +62,7 @@ async def create_compile(
         ctx=ctx,
         **({"idempotency_key": idempotency_key} if idempotency_key else {}),
     )
-    if body.compile_name is None and not body.is_memory_mode:
+    if body.skill is not None and not body.is_memory_mode:
         # RFC 9745 date for the full-input request form (2026-11-07 UTC).
         response.headers["Deprecation"] = "@1794009600"
         response.headers["Link"] = (
@@ -157,8 +157,8 @@ async def get_submission(
     key: str = Path(..., min_length=16, max_length=128, pattern=r"^[A-Za-z0-9:._-]+$"),
     ctx: RequestContext = Depends(get_request_context),
 ):
-    from openviking.service.external_task_service import submission_task_id
-    from openviking.service.task_tracker import get_task_tracker
+    from openviking.service.external_task.service import submission_task_id
+    from openviking.service.task.tracker import get_task_tracker
     from openviking_cli.exceptions import NotFoundError
 
     task_id = submission_task_id(ctx, "compile", "cmp_", key)

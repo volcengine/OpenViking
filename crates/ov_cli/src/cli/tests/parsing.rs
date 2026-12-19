@@ -3,6 +3,41 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
+fn download_commands_are_not_available() {
+    for command in ["download", "download-full"] {
+        assert!(Cli::try_parse_from(["ov", command, "task", "dump.ovpack"]).is_err());
+    }
+}
+
+#[test]
+fn full_dump_commands_support_sudo() {
+    for args in [
+        vec!["ov", "--sudo", "backup", "--full"],
+        vec!["ov", "--sudo", "restore", "dump.ovpack", "--full"],
+    ] {
+        let cli = Cli::try_parse_from(args).unwrap();
+        assert!(cli.sudo && cli.command.supports_sudo());
+    }
+    for command in ["backup", "restore"] {
+        assert!(
+            !Cli::try_parse_from(["ov", command, "dump.ovpack"])
+                .unwrap()
+                .command
+                .supports_sudo()
+        );
+    }
+    for args in [
+        vec!["ov", "restore", "dump", "--full", "--on-conflict=fail"],
+        vec!["ov", "backup", "--full", "--include-vectors=false"],
+        vec!["ov", "backup", "--full", "--wait=true"],
+        vec!["ov", "restore", "dump", "--full", "--wait=false"],
+        vec!["ov", "backup", "dump", "--full"],
+    ] {
+        assert!(Cli::try_parse_from(args).is_err());
+    }
+}
+
+#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",
@@ -216,6 +251,42 @@ fn cli_parses_grep_context_lines() {
 }
 
 #[test]
+fn cli_grep_parses_matching_files_and_preserves_defaults() {
+    for option in ["-l", "--files-with-matches"] {
+        let cli = Cli::try_parse_from([
+            "ov",
+            "grep",
+            "needle",
+            "--uri",
+            "viking://resources",
+            option,
+            "-n",
+            "2",
+        ])
+        .expect("matching files should parse");
+        assert!(matches!(
+            cli.command,
+            Commands::Grep {
+                files_with_matches: true,
+                node_limit: 2,
+                strict: false,
+                ..
+            }
+        ));
+    }
+    let cli = Cli::try_parse_from(["ov", "grep", "needle", "--uri", "viking://resources"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Grep {
+            files_with_matches: false,
+            node_limit: 256,
+            strict: false,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn cli_find_and_search_reject_removed_peer_id_flag() {
     assert!(Cli::try_parse_from(["ov", "find", "invoice", "--peer-id", "peer-a"]).is_err());
     assert!(Cli::try_parse_from(["ov", "search", "invoice", "--peer-id", "peer-a"]).is_err());
@@ -285,17 +356,15 @@ fn cli_compile_requires_skill_and_expands_source_flags() {
         _ => panic!("expected compile command"),
     }
 
-    assert!(
-        Cli::try_parse_from([
-            "ov",
-            "compile",
-            "--from",
-            "viking://resources/a",
-            "--to",
-            "viking://resources/wiki",
-        ])
-        .is_err()
+    let parse = |to| {
+        let args = crate::cli::tests::os_args(&["ov", "compile", "--to", to]);
+        crate::cli::preprocess::CliInvocation::parse(args).cli
+    };
+    assert_eq!(
+        parse("viking://resources/wiki").err().unwrap().exit_code(),
+        2
     );
+    assert!(parse("viking://~/memories/rules").is_ok());
 }
 
 #[test]
@@ -364,7 +433,6 @@ fn cli_compile_memory_modes_accept_optional_target_and_reject_conflicts() {
         }
     }
     for options in [
-        vec![],
         vec!["unknown"],
         vec!["memory", "--skill", "memory"],
         vec!["--skill", "memory", "memory"],
@@ -715,7 +783,7 @@ fn cli_import_rejects_removed_force_flag() {
         } => {
             assert_eq!(max_part_size, Some(268_435_456));
             assert_eq!(max_download_mbps, 0.0);
-            assert!(!include_vectors);
+            assert_eq!(include_vectors, None);
         }
         _ => panic!("expected backup command"),
     }
@@ -762,7 +830,10 @@ fn cli_import_rejects_removed_force_flag() {
         vec!["ov", "backup", "./out"],
         vec!["ov", "export", "viking://resources/demo", "./out"],
     ] {
-        match Cli::try_parse_from(command.iter().copied()).unwrap().command {
+        match Cli::try_parse_from(command.iter().copied())
+            .unwrap()
+            .command
+        {
             Commands::Backup {
                 max_download_mbps, ..
             }

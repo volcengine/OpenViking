@@ -62,15 +62,15 @@ from openviking.resource.processing_mode import (
     ProcessingMode,
 )
 from openviking.server.identity import RequestContext
-from openviking.service.external_task_service import (
+from openviking.service.external_task.service import (
     ExternalTaskCancellation,
     ExternalTaskError,
     ExternalTaskSnapshot,
     get_external_task_service,
 )
-from openviking.service.task_domain import TaskPatch
-from openviking.service.task_tracker import TaskRecord, TaskStatus, get_task_tracker
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.domain import TaskPatch
+from openviking.service.task.tracker import TaskRecord, TaskStatus, get_task_tracker
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.acl import AclUpdate
 from openviking.utils.tags import normalize_search_tags
 from openviking_cli.exceptions import InternalError, InvalidArgumentError

@@ -19,7 +19,7 @@ from openviking.scheduling.expiry import (
 )
 from openviking.server.identity import RequestContext
 from openviking.service.core import OpenVikingService
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.task.tracker import get_task_tracker
 from openviking.session import Session
 from openviking.session.memory.dataclass import ResolvedOperation, ResolvedOperations
 from openviking.session.memory.memory_updater import (

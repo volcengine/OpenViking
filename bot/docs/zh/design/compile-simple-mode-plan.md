@@ -29,9 +29,9 @@
 | OV SDK 已提供单文件 `write(uri, content, mode)` | [SDK client.py](../../../../sdk/python/openviking_sdk/client.py) | Bot 增加薄适配，继续调用已有 HTTP 单文件接口 |
 | OV diff 工具已有分页；list 的模型参数没有 offset | [agent/tools/ov_file.py](../../../vikingbot/agent/tools/ov_file.py) | 复用 diff；补充目录分页并保留已有调用的默认行为 |
 | 当前 Skill 目标通过整包校验及 `add_skill` / `update_skill` 发布 | [compile/service.py](../../../vikingbot/compile/service.py) | Skill 产物的支持范围列为评审项，避免把普通写入等同于完整安装 |
-| 内核管理开始/结束快照与失败回滚 | [compile_targets.py](../../../../openviking/service/compile_targets.py) | simple 提供真实 Runtime 状态，由内核完成收尾 |
+| 内核管理开始/结束快照与失败回滚 | [compile/targets.py](../../../../openviking/service/compile/targets.py) | simple 提供真实 Runtime 状态，由内核完成收尾 |
 
-内核在成功收尾时将本次输入快照保存为 `source_commit`，将请求的全部 `from` 保存为 `processed_roots`。下次增量按源快照间的变化选取输入。Runtime 的 warnings 不参与这两个判断。现有 complex 已有将部分产出作为 completed 并附 warnings 的路径。详见 [内核增量计划与基线](../../../../openviking/service/compile_targets.py) 和 [Bot 完成分支](../../../vikingbot/compile/service.py)。
+内核在成功收尾时将本次输入快照保存为 `source_commit`，将请求的全部 `from` 保存为 `processed_roots`。下次增量按源快照间的变化选取输入。Runtime 的 warnings 不参与这两个判断。现有 complex 已有将部分产出作为 completed 并附 warnings 的路径。详见 [内核增量计划与基线](../../../../openviking/service/compile/targets.py) 和 [Bot 完成分支](../../../vikingbot/compile/service.py)。
 
 ### 2.1 待确认的边界
 

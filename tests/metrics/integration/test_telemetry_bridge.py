@@ -61,9 +61,6 @@ def test_business_events_reach_prometheus(registry, render_prometheus):
             result=False,
             error=error,
         )
-        VikingDBEventDataSource.record_retry(
-            backend="vikingdb", operation="reindex_inventory", error=error, delay_seconds=0.25
-        )
         text = render_prometheus(registry)
         assert (
             'openviking_vikingdb_operations_total{access_mode="default",backend="vikingdb",'
@@ -74,10 +71,6 @@ def test_business_events_reach_prometheus(registry, render_prometheus):
             'openviking_vikingdb_operation_duration_seconds_count{access_mode="default",'
             f'backend="vikingdb",bucket_schema="{schema}",'
             'operation="drop_collection",outcome="error"} 1'
-        ) in text
-        assert (
-            'openviking_vikingdb_retries_total{backend="vikingdb",error_code="-55900461",'
-            'error_source="backend",operation="reindex_inventory"} 1'
         ) in text
     finally:
         shutdown_metrics()

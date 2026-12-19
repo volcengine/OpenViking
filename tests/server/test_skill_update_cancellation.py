@@ -7,8 +7,8 @@ import asyncio
 import threading
 import zipfile
 
-from openviking.service.task_tracker import get_task_tracker
-from openviking.service.task_work_index import get_task_context
+from openviking.service.task.tracker import get_task_tracker
+from openviking.service.task.work_index import get_task_context
 from openviking.storage.queuefs import get_queue_manager
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 from tests.server.test_api_skills import _add_skill, _skill_md

@@ -4,13 +4,19 @@ import { h, defineAsyncComponent, nextTick } from 'vue'
 import DefaultTheme, { VPButton } from 'vitepress/theme-without-fonts'
 import DocBreadcrumb from './components/DocBreadcrumb.vue'
 import AgentPrompt from './components/AgentPrompt.vue'
+import DesktopDownloads from './components/DesktopDownloads.vue'
 import ArchitectureDiagram from './components/ArchitectureDiagram.vue'
+import CompileOverviewDiagram from './components/CompileOverviewDiagram.vue'
+import ContextLayersDiagram from './components/ContextLayersDiagram.vue'
 import IngestionPipelineDiagram from './components/IngestionPipelineDiagram.vue'
 import MemoryExtractionDiagram from './components/MemoryExtractionDiagram.vue'
 import PathLockDiagram from './components/PathLockDiagram.vue'
+import RetrievalOverviewDiagram from './components/RetrievalOverviewDiagram.vue'
 import StorageLayersDiagram from './components/StorageLayersDiagram.vue'
+import TenantHierarchyDiagram from './components/TenantHierarchyDiagram.vue'
 import VikingBotOverviewDiagram from './components/VikingBotOverviewDiagram.vue'
 import SidebarFooter from './components/SidebarFooter.vue'
+import SidebarSectionSwitcher from './components/SidebarSectionSwitcher.vue'
 import NavScreenFooter from './components/NavScreenFooter.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
 import LocaleSwitch from './components/LocaleSwitch.vue'
@@ -264,6 +270,7 @@ export default {
       'doc-before': () => [h(DocBreadcrumb), h('div', { class: 'doc-page-actions' }, [
         h(CopyMarkdownButton)
       ])],
+      'sidebar-nav-before': () => h(SidebarSectionSwitcher),
       'sidebar-nav-after': () => h(SidebarFooter),
       'doc-after': () => [h(ApiExampleTabsEnhancer), h(DocImageLightbox)],
       'nav-bar-content-after': () => [h(OpenVikingSearch), h(LocaleSwitch), h(ThemeToggle)],
@@ -273,11 +280,16 @@ export default {
   enhanceApp({ app, router }: EnhanceAppContext) {
     app.component('VPButton', VPButton)
     app.component('AgentPrompt', AgentPrompt)
+    app.component('DesktopDownloads', DesktopDownloads)
     app.component('ArchitectureDiagram', ArchitectureDiagram)
+    app.component('CompileOverviewDiagram', CompileOverviewDiagram)
+    app.component('ContextLayersDiagram', ContextLayersDiagram)
     app.component('IngestionPipelineDiagram', IngestionPipelineDiagram)
     app.component('MemoryExtractionDiagram', MemoryExtractionDiagram)
     app.component('PathLockDiagram', PathLockDiagram)
+    app.component('RetrievalOverviewDiagram', RetrievalOverviewDiagram)
     app.component('StorageLayersDiagram', StorageLayersDiagram)
+    app.component('TenantHierarchyDiagram', TenantHierarchyDiagram)
     app.component('VikingBotOverviewDiagram', VikingBotOverviewDiagram)
     app.component('DocsHome', defineAsyncComponent(() => import('./components/DocsHome.vue')))
     if (import.meta.env.SSR || typeof window === 'undefined') return

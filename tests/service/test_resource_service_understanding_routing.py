@@ -6,8 +6,8 @@ import pytest
 
 from openviking.parse.accessors.base import LocalResource, SourceType
 from openviking.server.identity import RequestContext, Role
-from openviking.service import resource_service as resource_service_module
-from openviking.service.resource_service import ResourceService
+from openviking.service.resource import service as resource_service_module
+from openviking.service.resource.service import ResourceService
 from openviking.storage.queuefs import QueueManager
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
 from openviking_cli.exceptions import InvalidArgumentError
@@ -81,7 +81,7 @@ async def test_extensionless_remote_url_queues_frozen_understanding_route(
     queue_manager = SimpleNamespace(enqueue=AsyncMock())
     monkeypatch.setattr(resource_service_module, "is_git_repo_url", lambda _path: False)
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
         lambda: tracker,
     )
     monkeypatch.setattr(
@@ -197,7 +197,7 @@ async def test_remote_mpeg_ts_url_queues_understanding_after_prepare(
     queue_manager = SimpleNamespace(enqueue=AsyncMock())
     monkeypatch.setattr(resource_service_module, "is_git_repo_url", lambda _path: False)
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
         lambda: tracker,
     )
     monkeypatch.setattr(
@@ -305,7 +305,7 @@ async def test_temp_uploaded_file_queues_external_parse_with_file_id(
     queue_manager = SimpleNamespace(enqueue=AsyncMock())
     monkeypatch.setattr(resource_service_module, "is_git_repo_url", lambda _path: False)
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
         lambda: tracker,
     )
     monkeypatch.setattr(

@@ -411,6 +411,15 @@ impl S3FileSystem {
         re: &RegexMatcher,
         options: GrepOptions<'_>,
     ) -> Result<GrepResult> {
+        let options = if options.files_with_matches {
+            GrepOptions {
+                before_context: 0,
+                after_context: 0,
+                ..options
+            }
+        } else {
+            options
+        };
         let limit = options.node_limit.unwrap_or(usize::MAX);
         let result = Arc::new(Mutex::new(GrepResult::new()));
         let matched_count = Arc::new(AtomicUsize::new(0));
@@ -434,6 +443,11 @@ impl S3FileSystem {
                     }
 
                     let remaining = limit.saturating_sub(done);
+                    let remaining = if options.files_with_matches {
+                        remaining.min(1)
+                    } else {
+                        remaining
+                    };
                     let matches = if options.content_callbacks.is_empty() {
                         self.grep_one_file(
                             base_path,

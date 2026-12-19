@@ -45,7 +45,7 @@ from openviking.pyagfs.exceptions import AGFSConnectionError, AGFSNetworkError, 
 from openviking.server.config import ToolOutputExternalizationConfig
 from openviking.server.error_mapping import map_exception, mapped_error_result
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.task.work_index import bind_task_context
 from openviking.session import working_memory as wm
 from openviking.session.archive_store import (
     ArchiveStore,
@@ -584,6 +584,13 @@ class Session:
             await self._rebuild_pending_tokens()
             self._loaded = True
 
+    async def load_meta_only(self) -> None:
+        """Load persisted session metadata without reading messages.jsonl when available."""
+        if self._loaded:
+            return
+        if not await self._load_meta(require_pending_tokens=True):
+            await self.load()
+
     async def _reload(self) -> Optional[str]:
         """Restore live state from storage and return the original JSONL for rewriting.
 
@@ -606,14 +613,19 @@ class Session:
         self._meta.message_count = len(self._messages)
         return content
 
-    async def _load_meta(self) -> bool:
+    async def _load_meta(self, *, require_pending_tokens: bool = False) -> bool:
         """Restore persisted metadata, including supported pre-meta sessions."""
         found = True
+        has_pending_tokens = False
         try:
             meta_content = await self._viking_fs.read_file(
                 f"{self._session_uri}/.meta.json", ctx=self.ctx
             )
-            self._meta = SessionMeta.from_dict(json.loads(meta_content))
+            raw_meta = json.loads(meta_content)
+            has_pending_tokens = (
+                isinstance(raw_meta, dict) and raw_meta.get("pending_tokens") is not None
+            )
+            self._meta = SessionMeta.from_dict(raw_meta)
             self._compression.compression_index = max(0, int(self._meta.commit_count))
             self._stats.compression_count = self._compression.compression_index
         except Exception as exc:
@@ -654,7 +666,7 @@ class Session:
             self._meta.auto_commit_policy = AutoCommitPolicy.from_dict(
                 self._meta.auto_commit_policy
             ).to_dict()
-        return found
+        return found and (not require_pending_tokens or has_pending_tokens)
 
     async def _read_commit_meta(self) -> SessionMeta:
         """Read a valid root metadata snapshot under the caller's Session lock.
@@ -844,25 +856,23 @@ class Session:
         """
         session_path = self._viking_fs._uri_to_path(self._session_uri, ctx=self.ctx)
         agfs = self._viking_fs._async_agfs
-        session_lease = await agfs.pathlock_acquire_exact(
-            session_path, timeout_secs=_SESSION_PHASE1_LOCK_TIMEOUT_SECONDS
-        )
-        try:
-            if not filenames:
-                # Phase 1 writes different child files, each with its own lock.
-                yield session_lease
-                return
-            file_lease = await agfs.pathlock_acquire_exact_batch(
-                [f"{session_path}/{name}" for name in filenames],
-                timeout_secs=_SESSION_PHASE1_LOCK_TIMEOUT_SECONDS,
-                owner_lease_ref=session_lease,
+        if not filenames:
+            session_lease = await agfs.pathlock_acquire_exact(
+                session_path, timeout_secs=_SESSION_PHASE1_LOCK_TIMEOUT_SECONDS
             )
             try:
-                yield file_lease
+                yield session_lease
             finally:
-                await agfs.pathlock_release(file_lease)
+                await agfs.pathlock_release(session_lease)
+            return
+        batch_lease = await agfs.pathlock_acquire_exact_batch(
+            [session_path, *(f"{session_path}/{name}" for name in filenames)],
+            timeout_secs=_SESSION_PHASE1_LOCK_TIMEOUT_SECONDS,
+        )
+        try:
+            yield batch_lease
         finally:
-            await agfs.pathlock_release(session_lease)
+            await agfs.pathlock_release(batch_lease)
 
     async def _save_meta(self, lease_ref: Optional[Any] = None) -> None:
         """Persist .meta.json to storage using an optional held PathLock lease."""
@@ -1314,6 +1324,8 @@ class Session:
     async def _write_phase1_ready_marker(
         self,
         archive_uri: str,
+        *,
+        messages_sha256: Optional[str] = None,
     ) -> None:
         """Persist that Phase 1 is ready under the marker file's own lock."""
         phase1 = await self._read_phase1_meta(archive_uri)
@@ -1323,15 +1335,18 @@ class Session:
                 "ready_at": get_current_timestamp(),
             }
         )
-        # Hash the stored bytes, not the pre-write string: write_file() may
-        # replace registered privacy values. Retry callers read this back via
-        # get_session_archive() instead of needing raw filesystem access.
-        try:
-            stored = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self.ctx)
-            phase1["messages_sha256"] = hashlib.sha256(stored.encode("utf-8")).hexdigest()
-        except Exception as exc:
-            if not _is_storage_not_found(exc):
-                raise
+        if messages_sha256 is not None:
+            phase1["messages_sha256"] = messages_sha256
+        else:
+            # Hash the stored bytes when not supplied from a raw-bytes write.
+            try:
+                stored = await self._viking_fs.read_file(
+                    f"{archive_uri}/messages.jsonl", ctx=self.ctx
+                )
+                phase1["messages_sha256"] = hashlib.sha256(stored.encode("utf-8")).hexdigest()
+            except Exception as exc:
+                if not _is_storage_not_found(exc):
+                    raise
         await self._merge_archive_meta(archive_uri, {"phase1": phase1})
 
     async def _archive_file_exists(self, archive_uri: str, file_name: str) -> bool:
@@ -1371,7 +1386,7 @@ class Session:
 
             queue_message = marker.get("queue_message")
             task_id = queue_message.get("task_id") if isinstance(queue_message, dict) else None
-            from openviking.service.task_tracker import get_task_tracker
+            from openviking.service.task.tracker import get_task_tracker
 
             tracker = get_task_tracker()
             if not task_id or not await tracker.has_work(str(task_id)):
@@ -1549,7 +1564,7 @@ class Session:
 
         Returns a task_id for tracking Phase 2 progress.
         """
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
         from openviking.storage.queuefs import QueueManager, get_queue_manager
         from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
 
@@ -1820,16 +1835,19 @@ class Session:
                         agent_memory_skip_reason=agent_memory_skip_reason,
                     )
                 ]
+                archive_messages_sha256: Optional[str] = None
                 if self._viking_fs:
                     archive_bytes = await asyncio.to_thread(
                         self._serialize_messages_jsonl,
                         messages_to_archive,
                     )
+                    archive_messages_sha256 = hashlib.sha256(archive_bytes).hexdigest()
                     archive_persist_tasks.append(
                         self._viking_fs.write_file(
                             uri=f"{archive_uri}/messages.jsonl",
                             content=archive_bytes,
                             ctx=self.ctx,
+                            auto_pathlock=False,
                         )
                     )
                 archive_persist_results = await asyncio.gather(
@@ -1884,7 +1902,9 @@ class Session:
                     archive_path,
                     timeout_secs=_SESSION_PHASE1_LOCK_TIMEOUT_SECONDS,
                 )
-                await self._write_phase1_ready_marker(archive_uri)
+                await self._write_phase1_ready_marker(
+                    archive_uri, messages_sha256=archive_messages_sha256
+                )
                 if record_idle_commit_success:
                     previous_accepted_at = self._meta.last_idle_commit_accepted_at
                     previous_updated_at = self._meta.updated_at
@@ -2149,8 +2169,8 @@ class Session:
         caller must also bind the request to the exact raw message bytes so a
         dry-run inventory cannot be replayed after the archive changes.
         """
-        from openviking.service.task_tracker import TaskStatus, get_task_tracker
-        from openviking.service.task_work_index import bind_task_context
+        from openviking.service.task.tracker import TaskStatus, get_task_tracker
+        from openviking.service.task.work_index import bind_task_context
         from openviking.storage.queuefs import QueueManager, get_queue_manager
         from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
 
@@ -2166,7 +2186,10 @@ class Session:
             session_path, timeout_secs=_SESSION_PHASE1_LOCK_TIMEOUT_SECONDS
         )
         try:
-            states = await self._archives.scan_states()
+            target_index = self._archives.archive_index_from_uri(archive_id)
+            states = await self._archives.scan_states(
+                min_index=target_index if target_index > 0 else None
+            )
             if archive_id in self._archives.covered_archive_ids(states):
                 return {
                     "status": "skipped",
@@ -2176,14 +2199,18 @@ class Session:
             state = next((item for item in states if item.archive_id == archive_id), None)
             if state is None:
                 raise NotFoundError(archive_id, "archive")
-            if await fs.exists(f"{state.archive_uri}/.done", ctx=self.ctx):
+            if state.state == "completed" or await fs.exists(
+                f"{state.archive_uri}/.done", ctx=self.ctx
+            ):
                 raise FailedPreconditionError("Completed archives cannot be retried")
 
             raw_messages = await fs.read_file(f"{state.archive_uri}/messages.jsonl", ctx=self.ctx)
             actual_hash = hashlib.sha256(raw_messages.encode("utf-8")).hexdigest()
             if actual_hash != expected_hash:
                 raise FailedPreconditionError("Archive messages changed after recovery audit")
-            archive_messages = await self._archives.read_messages(state.archive_uri)
+            archive_messages = await asyncio.to_thread(
+                self._archives.parse_messages_jsonl, raw_messages
+            )
             if not archive_messages:
                 raise FailedPreconditionError("Archive has no messages")
             archive_message_ids = {message.id for message in archive_messages}
@@ -2391,7 +2418,7 @@ class Session:
 
     async def resume_queued_commit(self, msg: "SessionCommitMsg") -> bool:
         """Run one durable Phase 2 job from its archived messages."""
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
 
         tracker = get_task_tracker()
         task = await tracker.create(
@@ -2670,8 +2697,8 @@ class Session:
         reasoning_effort: Optional[str] = None,
     ) -> None:
         """Phase 2: Extract memories and enqueue semantic work in the background."""
-        from openviking.service.task_tracker import get_task_tracker
-        from openviking.service.task_work_index import get_task_context
+        from openviking.service.task.tracker import get_task_tracker
+        from openviking.service.task.work_index import get_task_context
         from openviking.telemetry import OperationTelemetry, bind_telemetry
         from openviking.telemetry.registry import register_telemetry, unregister_telemetry
 
@@ -3360,15 +3387,12 @@ class Session:
         ``failure`` and ``messages_sha256`` so a caller can pass the hash
         unchanged to ``retry_archive``.
         """
-        state = next(
-            (s for s in await self._archives.scan_states() if s.archive_id == archive_id),
-            None,
-        )
+        state = await self._archives.read_state(archive_id)
         if state is None:
             raise NotFoundError(archive_id, "session archive")
         overview = abstract = ""
         if state.state == "completed":
-            overview = await self._archives.read_overview(state.archive_uri)
+            overview = state.overview or await self._archives.read_overview(state.archive_uri)
             if not overview and state.done.get("enable_working_memory") is not False:
                 raise NotFoundError(archive_id, "session archive")
             if overview:
@@ -3507,7 +3531,7 @@ class Session:
         if not task_id:
             return False
 
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
 
         tracker = get_task_tracker()
         if await tracker.has_work(str(task_id)):

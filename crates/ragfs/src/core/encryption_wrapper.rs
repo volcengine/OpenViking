@@ -806,6 +806,22 @@ mod tests {
                     res.matches[0].size,
                     b"alpha\nNEEDLE here\nbeta".len() as u64
                 );
+                let files = enc
+                    .grep(
+                        "/mem",
+                        "alpha|NEEDLE",
+                        GrepOptions {
+                            recursive: true,
+                            files_with_matches: true,
+                            after_context: 1,
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(files.count, 1);
+                assert_eq!(files.matches[0].content, "alpha");
+                assert!(files.matches[0].after_context.is_none());
             })
             .await;
     }

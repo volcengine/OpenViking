@@ -574,10 +574,16 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     CommandHelpSpec {
         path: &["grep"],
         purpose: "Search resource content with a text pattern.",
-        examples: &[HelpItem {
-            label: "ov grep \"TODO\" -u viking://projects/acme -i",
-            description: "Find case-insensitive matches in a subtree.",
-        }],
+        examples: &[
+            HelpItem {
+                label: "ov grep \"TODO\" -u viking://projects/acme -i",
+                description: "Find case-insensitive matches in a subtree.",
+            },
+            HelpItem {
+                label: "ov grep \"TODO\" -u viking://resources -l",
+                description: "List unique matching file URIs.",
+            },
+        ],
         next_steps: &[HelpItem {
             label: "ov read <uri>",
             description: "Open a matching resource.",
@@ -879,15 +885,27 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["backup"],
-        purpose: "Create a restore-only backup .ovpack for public OpenViking scopes.",
-        examples: &[HelpItem {
-            label: "ov backup ./openviking-backup.ovpack --include-vectors",
-            description: "Create a backup with vectors when compatible.",
-        }],
-        next_steps: &[HelpItem {
-            label: "ov restore ./openviking-backup.ovpack",
-            description: "Restore this backup later.",
-        }],
+        purpose: "Back up public scopes as OVPack, or all accounts with --full (ROOT only; stop writers first).",
+        examples: &[
+            HelpItem {
+                label: "ov backup ./openviking-backup.ovpack --include-vectors",
+                description: "Create a backup with vectors when compatible.",
+            },
+            HelpItem {
+                label: "ov backup --full --sudo --max-part-size 256MB",
+                description: "Submit a full backup and return its task ID.",
+            },
+        ],
+        next_steps: &[
+            HelpItem {
+                label: "ov task status <task-id> --sudo",
+                description: "Check the full backup task status.",
+            },
+            HelpItem {
+                label: "ov restore ./openviking-backup.ovpack",
+                description: "Restore an ordinary OVPack backup.",
+            },
+        ],
     },
     CommandHelpSpec {
         path: &["import"],
@@ -909,11 +927,17 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["restore"],
-        purpose: "Restore a backup .ovpack to its original public scope roots.",
-        examples: &[HelpItem {
-            label: "ov restore ./openviking-backup.ovpack --on-conflict fail",
-            description: "Restore only if there are no conflicts.",
-        }],
+        purpose: "Restore public scopes, or all saved accounts with --full (ROOT only; stop writers first).",
+        examples: &[
+            HelpItem {
+                label: "ov restore ./openviking-backup.ovpack --on-conflict fail",
+                description: "Restore only if there are no conflicts.",
+            },
+            HelpItem {
+                label: "ov restore ./full-dump.ovpack --full --sudo",
+                description: "Keep writers stopped through success or retry; failures can partially apply.",
+            },
+        ],
         next_steps: &[
             HelpItem {
                 label: "ov status",
@@ -1754,7 +1778,7 @@ fn global_options_for(spec: &CommandHelpSpec) -> Vec<RenderedHelpItem> {
     );
     let include_sudo = matches!(
         spec.path,
-        ["admin"] | ["system"] | ["system", "backend"] | ["reindex"]
+        ["admin"] | ["system"] | ["system", "backend"] | ["reindex"] | ["backup"] | ["restore"]
     );
 
     let mut root = Cli::command();
@@ -1922,6 +1946,7 @@ fn localized_option_section_title(title: &str, language: Language) -> &str {
     match title {
         "Common options" => copy(language, "Common options", "常用选项"),
         "Advanced options" => copy(language, "Advanced options", "高级选项"),
+        "Output options" => copy(language, "Output options", "输出选项"),
         "Options" => copy(language, "Options", "选项"),
         _ => title,
     }
@@ -2322,7 +2347,7 @@ fn localized_global_option_description<'a>(
         "compact" => "紧凑输出",
         "account" => "覆盖账户",
         "user" => "覆盖用户",
-        "sudo" => "admin、system、reindex、task status/list 使用 root API Key",
+        "sudo" => "管理、全量备份恢复和任务查询命令使用 root API Key",
         _ => description,
     }
 }
@@ -2495,8 +2520,8 @@ fn localized_command_description<'a>(
         "session" => "管理会话",
         "import" => "导入 .ovpack",
         "export" => "导出为 .ovpack",
-        "backup" => "创建仅恢复备份",
-        "restore" => "恢复备份",
+        "backup" => "备份公共范围；--full 全量备份所有账号（仅 ROOT，先停止写入）",
+        "restore" => "恢复公共范围；--full 全量恢复所有账号（仅 ROOT，需先停止写入）",
         "snapshot" => "管理工作区快照",
         "tui" => "打开交互式浏览器",
         "chat" => "与 VikingBot 对话",
@@ -2845,7 +2870,7 @@ mod tests {
         assert!(rendered.contains("ov tui"));
         assert!(rendered.contains("-c, --compact <true|false>"));
         assert!(
-            rendered.contains("Use root API key for admin, system, reindex, and task status/list")
+            rendered.contains("Use root API key for admin, system, reindex, full-dump")
         );
     }
 

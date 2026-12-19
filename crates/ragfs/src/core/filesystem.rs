@@ -237,6 +237,11 @@ pub(crate) async fn grep_file_with_matcher(
     let content_str = String::from_utf8_lossy(&content);
     let rel_file = relative_match_file(base_path, path);
     let lines: Vec<_> = content_str.lines().collect();
+    let (before, after) = if options.files_with_matches {
+        (0, 0)
+    } else {
+        (options.before_context, options.after_context)
+    };
 
     for (line_index, line) in lines.iter().enumerate() {
         if options
@@ -252,10 +257,13 @@ pub(crate) async fn grep_file_with_matcher(
                 content.len() as u64,
                 &lines,
                 line_index,
-                options.before_context,
-                options.after_context,
+                before,
+                after,
             ));
             result.count += 1;
+            if options.files_with_matches {
+                break;
+            }
         }
     }
 

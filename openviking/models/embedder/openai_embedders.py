@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Literal, Optional, cast
 
 import httpx
 import openai
+from openai.types import CreateEmbeddingResponse
 
 from openviking.models.embedder.base import (
     DenseEmbedderBase,
@@ -87,6 +88,7 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
         configured_provider: Optional[str] = None,
         encoding_format: Optional[Literal["float", "base64"]] = None,
         extra_body: Optional[Dict[str, Any]] = None,
+        request_format: Literal["input", "messages"] = "input",
     ):
         """Initialize OpenAI-Compatible Dense Embedder
 
@@ -144,6 +146,7 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
         self._supports_multimodal = input_type == "multimodal"
         self.encoding_format = encoding_format
         self.extra_body = extra_body
+        self.request_format = request_format
         self._provider = provider.lower()
         self.provider = (configured_provider or provider).lower()
         self._client_kwargs: Dict[str, Any] = {
@@ -327,6 +330,8 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
         self, text: EmbeddingInput | List[str]
     ) -> EmbeddingInput | List[str]:
         if isinstance(text, list) and all(isinstance(item, str) for item in text):
+            if text and self.request_format == "messages":
+                raise ValueError("messages request format does not support text batches")
             if self.max_input_tokens is None:
                 return text
             text = cast(List[str], text)
@@ -336,13 +341,25 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
     def _build_kwargs(
         self, text_input: EmbeddingInput | List[str], is_query: bool = False
     ) -> Dict[str, Any]:
+        extra_body = self._build_extra_body(is_query=is_query)
+        if self.request_format == "messages":
+            content = (
+                [{"type": "text", "text": text_input}]
+                if isinstance(text_input, str)
+                else text_input
+            )
+            return {
+                **(extra_body or {}),
+                "model": self.model_name,
+                "messages": [{"role": "user", "content": content}],
+                "encoding_format": "float",
+            }
+
         kwargs: Dict[str, Any] = {"input": text_input, "model": self.model_name}
         if self.dimension and self._should_send_dimensions():
             kwargs["dimensions"] = self.dimension
         if self.encoding_format is not None:
             kwargs["encoding_format"] = self.encoding_format
-
-        extra_body = self._build_extra_body(is_query=is_query)
         if extra_body:
             kwargs["extra_body"] = extra_body
         return kwargs
@@ -388,8 +405,11 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
         embedding_input = self._prepare_embedding_input(text)
 
         def _call() -> EmbedResult:
-            response = self.client.embeddings.create(
-                **self._build_kwargs(embedding_input, is_query=is_query)
+            kwargs = self._build_kwargs(embedding_input, is_query=is_query)
+            response = (
+                self.client.post("/embeddings", body=kwargs, cast_to=CreateEmbeddingResponse)
+                if self.request_format == "messages"
+                else self.client.embeddings.create(**kwargs)
             )
             self._update_telemetry_token_usage(response)
             vector = response.data[0].embedding
@@ -418,8 +438,11 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
         embedding_input = self._prepare_embedding_input(text)
 
         async def _call() -> EmbedResult:
-            response = await client.embeddings.create(
-                **self._build_kwargs(embedding_input, is_query=is_query)
+            kwargs = self._build_kwargs(embedding_input, is_query=is_query)
+            response = (
+                await client.post("/embeddings", body=kwargs, cast_to=CreateEmbeddingResponse)
+                if self.request_format == "messages"
+                else await client.embeddings.create(**kwargs)
             )
             self._update_telemetry_token_usage(response)
             return EmbedResult(dense_vector=self._truncate_vector(response.data[0].embedding))

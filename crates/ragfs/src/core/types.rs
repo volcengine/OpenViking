@@ -43,16 +43,18 @@ pub struct GrepOptions<'a> {
     pub recursive: bool,
     /// Whether matching is case-insensitive.
     pub case_insensitive: bool,
-    /// Maximum number of matches to return.
-    pub node_limit: Option<usize>,
     /// Optional path prefix to exclude.
     pub exclude_path: Option<&'a str>,
-    /// Optional maximum depth relative to the query root.
-    pub level_limit: Option<usize>,
+    /// Return at most one match per file; context lines are omitted.
+    pub files_with_matches: bool,
     /// Number of lines to include before each match.
     pub before_context: usize,
     /// Number of lines to include after each match.
     pub after_context: usize,
+    /// Maximum number of matches to return.
+    pub node_limit: Option<usize>,
+    /// Optional maximum depth relative to the query root.
+    pub level_limit: Option<usize>,
     /// Optional upper bound on parallel directory walk threads, estimated by
     /// the caller from the amount of work under the query root.
     pub max_threads: Option<usize>,
@@ -65,11 +67,12 @@ impl Default for GrepOptions<'_> {
         Self {
             recursive: false,
             case_insensitive: false,
-            node_limit: None,
             exclude_path: None,
-            level_limit: None,
+            files_with_matches: false,
             before_context: 0,
             after_context: 0,
+            node_limit: None,
+            level_limit: None,
             max_threads: None,
             content_callbacks: &[],
         }
@@ -84,6 +87,7 @@ impl fmt::Debug for GrepOptions<'_> {
             .field("case_insensitive", &self.case_insensitive)
             .field("node_limit", &self.node_limit)
             .field("exclude_path", &self.exclude_path)
+            .field("files_with_matches", &self.files_with_matches)
             .field("level_limit", &self.level_limit)
             .field("before_context", &self.before_context)
             .field("after_context", &self.after_context)

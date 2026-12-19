@@ -32,7 +32,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
 from openviking.utils.content_hash import content_md5
-from openviking.utils.path_safety import safe_join_viking_uri, sanitize_relative_viking_path
+from openviking.utils.path_safety import (
+    normalize_storage_path_segments,
+    safe_join_viking_uri,
+    sanitize_relative_viking_path,
+)
 
 _BACKENDS = frozenset({"agfs", "local"})
 _ROOT_TYPES = frozenset({"dir", "file"})
@@ -187,7 +191,8 @@ class ParseArtifactWriter:
             return ""
         if value.startswith(root + "/"):
             value = value[len(root) + 1 :]
-        return _join_artifact_rel("", value)
+        rel = _join_artifact_rel("", value)
+        return normalize_storage_path_segments(rel) if rel else ""
 
     async def write_bytes(self, rel_path: str, content: bytes, *, md5: str | None = None) -> None:
         rel_path = self.relative_path(rel_path)
@@ -207,7 +212,7 @@ class ParseArtifactWriter:
         return ParseArtifactRef(
             backend=self.ref.backend,
             root=self.ref.root,
-            resource_rel=_join_artifact_rel("", resource_rel),
+            resource_rel=self.relative_path(resource_rel),
             root_type=self.ref.root_type,
         )
 
@@ -244,7 +249,7 @@ async def copy_artifact_tree(
 ) -> int:
     """Transfer one artifact subtree into another and return the file count."""
     source_rel = _join_artifact_rel("", source_rel)
-    target_rel = _join_artifact_rel("", target_rel)
+    target_rel = target.relative_path(target_rel)
     source_manifest = await read_artifact_manifest(source_store, source_ref)
     copied = 0
     source_entries = [
@@ -274,7 +279,7 @@ async def copy_artifact_tree(
                 continue
             if entry.name.startswith(".") and entry.name not in allowed_hidden:
                 continue
-            child_dst = _join_artifact_rel(dst_dir, entry.name)
+            child_dst = target.relative_path(_join_artifact_rel(dst_dir, entry.name))
             if entry.is_dir:
                 await _copy(entry.rel_path, child_dst)
             else:
@@ -340,9 +345,9 @@ class AgfsParseOutputStore(ParseOutputStore):
         uri = self._resolve(ref, rel_path)
         kwargs = {"ctx": self._ctx} if self._ctx is not None else {}
         if hasattr(fs, "write_file_bytes"):
-            await fs.write_file_bytes(uri, content, **kwargs)
+            await fs.write_file_bytes(uri, content, auto_pathlock=False, **kwargs)
         else:
-            await fs.write_file(uri, content.decode("utf-8"), **kwargs)
+            await fs.write_file(uri, content.decode("utf-8"), auto_pathlock=False, **kwargs)
 
     async def read_bytes(self, ref: ParseArtifactRef, rel_path: str) -> bytes:
         fs = self._fs()

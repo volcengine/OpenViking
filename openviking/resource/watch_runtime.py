@@ -11,8 +11,8 @@ from openviking.concurrency import AsyncSemaphore
 from openviking.observability.log_safety import safe_log_fields, short_hash
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_types import WatchRun, WatchRunning, WatchRunResult
-from openviking.service.task_domain import TERMINAL_TASK_STATUSES
-from openviking.service.task_tracker_concurrency import OwnerLoopDispatcher, run_to_completion
+from openviking.service.task.domain import TERMINAL_TASK_STATUSES
+from openviking.service.task.tracker_concurrency import OwnerLoopDispatcher, run_to_completion
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
