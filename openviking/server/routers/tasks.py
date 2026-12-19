@@ -9,15 +9,16 @@ endpoints to check completion, results, or errors.
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
-from openviking.service.task_domain import TaskRecord, TaskStatus
-from openviking.service.task_store import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.pack.full_dump import FULL_DUMP_TASK_TYPES
+from openviking.service.task.domain import TaskRecord, TaskStatus
+from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
+from openviking.service.task.tracker import get_task_tracker
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     OpenVikingError,
@@ -25,6 +26,27 @@ from openviking_cli.exceptions import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["tasks"])
+
+
+async def _list_user_tasks(tracker, ctx, *, before=None, limit, **filters):
+    """Skip ROOT tasks without consuming the caller's page or exposing a cursor for one."""
+    if filters.get("task_type") in FULL_DUMP_TASK_TYPES:
+        return []
+    visible: list[TaskRecord] = []
+    while len(visible) < limit:
+        page = await tracker.list_tasks(
+            account_id=ctx.account_id,
+            user_id=ctx.user.user_id,
+            limit=limit - len(visible),
+            **({"before": before} if before is not None else {}),
+            **filters,
+        )
+        remaining = limit - len(visible)
+        visible.extend(task for task in page if task.task_type not in FULL_DUMP_TASK_TYPES)
+        if len(page) < remaining:
+            break
+        before = (page[-1].created_at, page[-1].task_id)
+    return visible
 
 
 def _list_item(task: TaskRecord) -> dict:
@@ -38,13 +60,14 @@ def _list_item(task: TaskRecord) -> dict:
 @router.get("/tasks/{task_id}")
 async def get_task(
     task_id: str,
+    request: Request,
     include_events: bool = Query(False, description="Include recorded execution events"),
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """Get the status of a single background task."""
     tracker = get_task_tracker()
     get_task_record = tracker.get_with_events if include_events else tracker.get
-    if _ctx.role == Role.ROOT:
+    if _ctx.role == Role.ROOT and request.app.state.config.get_effective_auth_mode() != "trusted":
         task = await get_task_record(task_id)
         if task is None:
             task = await get_task_record(
@@ -62,7 +85,11 @@ async def get_task(
             account_id=_ctx.account_id,
             user_id=_ctx.user.user_id,
         )
-    if not task:
+        if task is None and _ctx.role == Role.ROOT:
+            candidate = await get_task_record(task_id)
+            if candidate is not None and candidate.task_type in FULL_DUMP_TASK_TYPES:
+                task = candidate
+    if not task or (_ctx.role != Role.ROOT and task.task_type in FULL_DUMP_TASK_TYPES):
         raise OpenVikingError(
             "Task not found or expired",
             code="NOT_FOUND",
@@ -80,6 +107,9 @@ async def cancel_task(
     if _ctx.role == Role.ROOT:
         raise PermissionDeniedError("ROOT may not cancel tasks")
     tracker = get_task_tracker()
+    existing = await tracker.get(task_id, account_id=_ctx.account_id, user_id=_ctx.user.user_id)
+    if existing is not None and existing.task_type in FULL_DUMP_TASK_TYPES:
+        raise OpenVikingError("Task not found or expired", code="NOT_FOUND")
     try:
         task = await tracker.cancel(
             task_id,
@@ -114,7 +144,7 @@ async def list_tasks(
     ),
     resource_id: Optional[str] = Query(None, description="Filter by resource ID (e.g. session_id)"),
     include_internal: bool = Query(
-        False, description="Include internal Connector and Compile directory indexing tasks"
+        False, description="Include internal Connector import and Compile target tagging tasks"
     ),
     limit: int = Query(50, ge=1, le=200, description="Max results"),
     pagination: Optional[str] = Query(None, pattern="^cursor$"),
@@ -125,7 +155,7 @@ async def list_tasks(
     """List background tasks with optional filters."""
     tracker = get_task_tracker()
     if pagination == "cursor":
-        from openviking.service.task_pagination import decode_cursor, encode_cursor, page_scope
+        from openviking.service.task.pagination import decode_cursor, encode_cursor, page_scope
 
         filters = {
             "task_type": task_type,
@@ -150,9 +180,9 @@ async def list_tasks(
                 q=q,
             )
             if _ctx.role == Role.ROOT
-            else tracker.list_tasks(
-                account_id=_ctx.account_id,
-                user_id=_ctx.user.user_id,
+            else _list_user_tasks(
+                tracker,
+                _ctx,
                 limit=limit + 1,
                 before=decode_cursor(cursor, scope),
                 task_type=task_type,
@@ -194,13 +224,13 @@ async def list_tasks(
         tasks_by_id.update({task.task_id: task for task in system_tasks})
         tasks = sorted(tasks_by_id.values(), key=lambda task: task.created_at, reverse=True)[:limit]
     else:
-        tasks = await tracker.list_tasks(
+        tasks = await _list_user_tasks(
+            tracker,
+            _ctx,
             task_type=task_type,
             status=status,
             resource_id=resource_id,
             limit=limit,
-            account_id=_ctx.account_id,
-            user_id=_ctx.user.user_id,
             include_internal=include_internal,
         )
     return Response(status="ok", result=[_list_item(t) for t in tasks])

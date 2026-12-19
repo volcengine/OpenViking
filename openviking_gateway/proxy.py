@@ -5,6 +5,7 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from typing import NamedTuple
 from urllib.parse import quote, unquote_plus
@@ -59,6 +60,9 @@ PATH_PROTOCOL = {
     "/v1/chat/completions": "chat",
     "/v1/responses": "responses",
 }
+PREFIX_HEADER = "X-OpenViking-Session-Prefix"
+# Well inside what OpenViking accepts as a session id; the gateway adds "-<uuid hex>".
+SESSION_PREFIX = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}")
 # Each bookkeeping step after a reply gets this long; the record is written either way.
 BOOKKEEPING_SECONDS = 30
 PRIMARY_PATH = {
@@ -221,6 +225,17 @@ def context_error(detail, status=400, reason="context_override_invalid"):
     return GatewayError(reason, detail, status=status)
 
 
+# Profile limits on what one request may spend; None, where allowed, means no limit.
+LOWER_ONLY_LIMITS = (
+    "tool_max_rounds",
+    "tool_timeout_seconds",
+    "tool_result_bytes",
+    "tool_total_seconds",
+    "tool_total_tokens",
+    "recall_timeout",
+)
+
+
 def context_override(policy, header):
     """The stored policy with the fields of an ``X-OpenViking-Context`` header applied."""
     if not policy.get("client_overrides", True):
@@ -252,6 +267,11 @@ def context_override(policy, header):
     # Tool access only narrows: the header cannot offer a tool the profile withholds.
     merged.gateway_tools = merged.gateway_tools and saved.gateway_tools
     merged.disabled_tools = list(dict.fromkeys([*saved.disabled_tools, *merged.disabled_tools]))
+    # So do limits: the header can lower them, never raise or remove (null) the profile's.
+    for name in LOWER_ONLY_LIMITS:
+        limit, value = getattr(saved, name), getattr(merged, name)
+        if limit is not None:
+            setattr(merged, name, limit if value is None else min(value, limit))
     return {**policy, **merged.model_dump()}, sorted(override)
 
 
@@ -270,6 +290,18 @@ def request_peer(headers, credential):
             reason="peer_invalid",
         ) from None
     return peer or credential.get("default_peer_id")
+
+
+def session_prefix(headers):
+    """The ``X-OpenViking-Session-Prefix`` header, else None; a blank one is no prefix."""
+    prefix = (headers.get(PREFIX_HEADER) or "").strip()
+    if prefix and not SESSION_PREFIX.fullmatch(prefix):
+        raise context_error(
+            PREFIX_HEADER + " must be 1 to 32 letters, digits, '_' and '-', "
+            "starting with a letter or digit.",
+            reason="session_prefix_invalid",
+        )
+    return prefix or None
 
 
 def fill_key(url, key):
@@ -556,6 +588,8 @@ class ProxyRequest:
         self.peer = request_peer(self.request.headers, self.credential)
         if self.peer:
             self.metrics["peer"] = self.peer
+        # Checked on every request too, though only a conversation's first capture keeps it.
+        self.session_prefix = session_prefix(self.request.headers)
         self.upstreams = binding.upstreams
         # A host in front of the gateway may pick the upstream, but only an allowed one.
         url = self.request.headers.get("x-openviking-upstream-url")
@@ -653,6 +687,7 @@ class ProxyRequest:
                 self.candidates,
                 self.summarize,
                 peer=self.peer,
+                session_prefix=self.session_prefix,
                 budget=Budget(self.config.prepare_timeout_seconds),
                 sealed=self.sealing,
                 temporary=temporary,

@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.resource_memory_link_service import (
+from openviking.service.resource.memory_link import (
     _RESOURCE_REASON_SESSION_ID,
     ResourceMemoryLinkService,
 )
@@ -269,7 +269,7 @@ async def test_on_resource_added_returns_once_reason_commit_is_queued(request_co
             await asyncio.Event().wait()
 
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker", lambda: NeverFinishingTracker()
+        "openviking.service.task.tracker.get_task_tracker", lambda: NeverFinishingTracker()
     )
     service = ResourceMemoryLinkService(
         viking_fs=_FakeVikingFS({}),

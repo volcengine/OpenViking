@@ -377,7 +377,7 @@ class TestVLMBackupConfig:
         assert VLMCredential.model_validate(credential.model_dump()).context_window == 32768
         for invalid in (0, -1, True, 1.0, "32768"):
             with pytest.raises(ValidationError):
-                VLMCredential(context_window=invalid)
+                VLMCredential.model_validate({"context_window": invalid})
 
     def test_context_windows_reach_multi_credential_runtime(self, monkeypatch):
         from openviking.models.vlm import VLMFactory

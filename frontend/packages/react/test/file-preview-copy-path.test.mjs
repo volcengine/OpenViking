@@ -68,6 +68,34 @@ test('path copying is independent of injected actions and host visibility is a m
   }
 });
 
+test('path copying still works where the async clipboard API is unavailable', async () => {
+  // 内网 http 地址上浏览器不暴露异步剪贴板，只能走降级路径。
+  // Plain-http origins hide the async API, so only the fallback can copy.
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: undefined,
+  });
+  const original = document.execCommand;
+  let copied;
+  document.execCommand = () => {
+    const field = document.activeElement;
+    copied = field instanceof HTMLTextAreaElement ? field.value : undefined;
+    return true;
+  };
+  const view = await mount(tree([]));
+  try {
+    await click(button('Copy path'));
+    assert.equal(copied, source.path);
+    assert.match(
+      document.querySelector('.ov-path-copy-status[role="status"]').textContent,
+      /Path copied/,
+    );
+  } finally {
+    document.execCommand = original;
+    await view.unmount();
+  }
+});
+
 for (const [path, expected] of [
   [
     'viking://resources/%E4%B8%AD%E6%96%87/报告.md',

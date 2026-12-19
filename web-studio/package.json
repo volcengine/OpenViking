@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#/*": "./src/*"
+    "#/*": "./src/*",
+    "#legacy/*": "./legacy/*"
   },
   "scripts": {
     "dev": "node script/dev-with-ui.mjs",

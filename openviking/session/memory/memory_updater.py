@@ -2029,6 +2029,9 @@ class MemoryUpdater:
 
             metadata["version"] = next_memory_version(old_content)
             metadata["memory_type"] = memory_type
+            if memory_type == "events" and metadata.get("no_conversation_source") is True:
+                # Replayed operations can bypass URI resolution; never render or store their ranges.
+                metadata["ranges"] = ""
 
             # Handle links/backlinks fields: merge with existing
             incoming_links_by_uri = getattr(resolved_op, "_incoming_links_by_uri", {})
@@ -2509,6 +2512,10 @@ class MemoryUpdater:
                 # Convert to embedding msg and enqueue
                 embedding_msg = EmbeddingMsgConverter.from_context(memory_context)
                 if embedding_msg:
+                    from openviking.utils.embedding_utils import _apply_file_info, _stat_source
+
+                    source_stat = await _stat_source(uri, viking_fs, ctx)
+                    _apply_file_info(embedding_msg, source_stat.get("size"))
                     if getattr(ingest_options, "search_tags", None) is not None:
                         embedding_msg.context_data["search_tags"] = list(ingest_options.search_tags)
                         embedding_msg.context_data["_upsert_options"] = {

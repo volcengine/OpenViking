@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service.reindex_executor import ReindexExecutor
+from openviking.service.search.reindex import ReindexExecutor
 from openviking.storage.index_consistency import build_index_expectations
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
@@ -17,7 +17,7 @@ async def test_file_only_namespace_skips_index_checks_and_rejects_reindex(monkey
     def unexpected_tracker():
         pytest.fail("file-only namespace must not create reindex tasks")
 
-    monkeypatch.setattr("openviking.service.reindex_executor.get_task_tracker", unexpected_tracker)
+    monkeypatch.setattr("openviking.service.search.reindex.get_task_tracker", unexpected_tracker)
     ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.ADMIN)
 
     uri = "viking://system/memory/memory_templates/custom/demo"

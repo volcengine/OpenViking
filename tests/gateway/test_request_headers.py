@@ -117,6 +117,37 @@ async def test_gateway_errors_carry_reason_origin_and_attempted(
     assert "retry-after" not in response.headers
 
 
+async def test_credential_is_one_key_from_x_api_key_or_bearer(running_gateway):
+    _, client, _, issued, seen, _ = running_gateway
+    chat = "/v1/chat/completions"
+    key = issued["key"]
+    for headers in ({"X-API-Key": key}, {"Authorization": "bearer " + key}):
+        assert (await client.post(chat, headers=headers, json=CHAT)).status_code == 200
+    same = {"X-API-Key": key, "Authorization": "Bearer " + key}
+    assert (await client.post(chat, headers=same, json=CHAT)).status_code == 200
+    # Another scheme names no key, also next to X-API-Key.
+    response = await client.post(chat, headers={"Authorization": key}, json=CHAT)
+    assert response.status_code == 401 and response.json()["reason"] == "gateway_key_invalid"
+    other = {"X-API-Key": key, "Authorization": "Basic b3RoZXI6"}
+    assert (await client.post(chat, headers=other, json=CHAT)).status_code == 200
+    sent = len(seen)
+    # Two different keys: neither is chosen, so a front end checking one cannot be bypassed.
+    for second in ("ovgw_other", "other-openviking-key"):
+        two = {"X-API-Key": key, "Authorization": "Bearer " + second}
+        response = await client.post(chat, headers=two, json=CHAT)
+        assert response.status_code == 401
+        assert response.json()["reason"] == "credential_conflict"
+        assert response.headers["x-openviking-error-origin"] == "gateway"
+        two = {"X-API-Key": second, "Authorization": "Bearer " + key}
+        response = await client.post(chat, headers=two, json=CHAT)
+        assert response.json()["reason"] == "credential_conflict"
+    assert len(seen) == sent
+    # The management API reads the same headers.
+    two = {"X-API-Key": "user-key", "Authorization": "Bearer root"}
+    response = await client.get("/admin/access", headers=two)
+    assert response.status_code == 401 and response.json()["reason"] == "credential_conflict"
+
+
 async def test_relayed_upstream_error_has_no_error_headers(running_gateway):
     _, client, _, issued, _, _ = running_gateway
     response = await client.post(

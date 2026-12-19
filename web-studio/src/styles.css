@@ -1,4 +1,4 @@
-@import 'tailwindcss';
+@import 'tailwindcss' source('.');
 /* Let Studio layout utilities override the global reset shipped with Arco. */
 @import '@arco-design/web-react/dist/css/arco.css' layer(components);
 

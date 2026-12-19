@@ -17,6 +17,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from openviking.server.account_stores.file import FileStore
+from openviking.server.account_stores.models import GroupCreate, UserCreate, UserRoleChange
 from openviking.server.account_stores.mysql import MySQLAccountStore
 from openviking.server.account_stores.mysql_schema import (
     Account,
@@ -638,7 +639,9 @@ async def test_file_restore_and_deletion_preserve_one_active_admin(monkeypatch, 
         )
 
     async def restore(store):
-        await store.restore_batch("acme", "set_role", [{"user_id": "bob", "role": "user"}])
+        await store.set_roles(
+            "acme", [UserRoleChange(**record) for record in [{"user_id": "bob", "role": "user"}]]
+        )
 
     operations = {"delete": delete, "restore": restore}
     task = asyncio.create_task(operations[first_operation](first))
@@ -687,7 +690,9 @@ async def test_file_rotation_writes_last_preserving_restored_state(monkeypatch, 
     )
     try:
         await asyncio.wait_for(entered.wait(), 5)
-        await peer.restore_batch("acme", "set_role", [{"user_id": "bob", "role": "user"}])
+        await peer.set_roles(
+            "acme", [UserRoleChange(**record) for record in [{"user_id": "bob", "role": "user"}]]
+        )
         if deleted:
             await peer.begin_deletion(
                 "acme", "bob", task_id="delete", owner_account_id="acme", owner_user_id="alice"
@@ -760,32 +765,32 @@ async def test_group_deletion_preserves_users_and_persists_membership_removal():
 
         carol = {"user_id": "carol", "role": "user"}
         with pytest.raises(AlreadyExistsError):
-            await manager.restore_batch(
-                "acme", "create_user", [carol, {**carol, "user_id": "alice"}]
+            await manager._create_user_identities(
+                "acme", [UserCreate(**record) for record in [carol, {**carol, "user_id": "alice"}]]
             )
         assert await manager.get_user("acme", "carol") is None
-        await manager.restore_batch("acme", "create_user", [carol])
+        await manager._create_user_identities("acme", [UserCreate(**record) for record in [carol]])
         assert await manager.get_user_key_fingerprint("acme", "carol") is None
         rotated_bob = await reloaded.regenerate_key("acme", "bob")
-        await manager.restore_batch("acme", "set_role", [{"user_id": "bob", "role": "admin"}])
+        await manager.set_roles(
+            "acme", [UserRoleChange(**record) for record in [{"user_id": "bob", "role": "admin"}]]
+        )
         assert (await manager.resolve_identity(rotated_bob)).role == Role.ADMIN
         with pytest.raises(UnauthenticatedError):
             await manager.resolve_identity(bob_key)
         demote = [{**carol, "user_id": "alice"}, {**carol, "user_id": "bob"}]
         with pytest.raises(FailedPreconditionError, match="last active account admin"):
-            await manager.restore_batch("acme", "set_role", demote)
-        member = [{"group_id": "restored", "user_id": "carol"}]
-        await manager.restore_batch("acme", "create_group", [{"group_id": "restored"}])
-        await manager.restore_batch("acme", "add_member", member)
+            await manager.set_roles("acme", [UserRoleChange(**record) for record in demote])
+        await manager.create_groups(
+            "acme", [GroupCreate(**record) for record in [{"group_id": "restored"}]]
+        )
+        await manager.add_group_members("acme", "restored", ["carol"])
         assert await manager.get_user_group_ids("acme", "carol") == ("restored",)
-        await manager.restore_batch("acme", "remove_member", member)
+        await manager.remove_group_members("acme", "restored", ["carol"])
         assert await manager.get_user_group_ids("acme", "carol") == ()
-        frozen = {"user_id": "carol", "path": "settings/locked.md", "frozen": True}
         with pytest.raises(PermissionDeniedError):
-            await manager.restore_batch(
-                "acme", "set_frozen_file", [frozen, {**frozen, "user_id": "alice"}]
-            )
-        await manager.restore_batch("acme", "set_frozen_file", [frozen])
+            await manager.set_frozen_file("acme", "alice", "settings/locked.md", True)
+        await manager.set_frozen_file("acme", "carol", "settings/locked.md", True)
         assert await manager.get_frozen_files("acme", "carol") == (
             "viking://user/carol/settings/locked.md",
         )

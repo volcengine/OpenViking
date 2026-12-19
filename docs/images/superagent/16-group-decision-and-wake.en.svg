@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="620" viewBox="0 0 1480 620" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="618.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Two-Step Group Flow: Deciding Whether to Wake, Then Whether to Reply</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Wake levels (listen.json) only control when the model wakes; every group line still syncs to OpenViking regardless</text>
+<rect x="40" y="108" width="660" height="476" rx="14" fill="#FFF8EB" stroke="#D97706" stroke-width="1.8"/>
+<text x="370" y="140" font-size="15.5" font-weight="700" fill="#D97706" text-anchor="middle">Step 1: Does This Group Line Wake the Model? (Per-Group)</text>
+<rect x="68" y="162" width="604" height="92" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="370.0" y="200.65" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Wakes Immediately (All Levels)</text>
+<text x="370.0" y="221.65" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">@mention · reply/quote/card click/reaction · calls it by name or alias</text>
+<rect x="68" y="272" width="604" height="120" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+<text x="370.0" y="306.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Waits for 3s Quiet Window, Up to 45s Max</text>
+<text x="370.0" y="327.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">• Person answered in last 30m  |  Thread active in last 8h</text>
+<text x="370.0" y="345.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">  (suppressed if the message @mentions or replies to someone else)</text>
+<text x="370.0" y="363.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">• Keyword (10m cooldown) · @owner · all messages in all-mode groups</text>
+<rect x="68" y="410" width="292" height="148" rx="10" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="214.0" y="458.725" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">smart: Small-Model Judge</text>
+<text x="214.0" y="479.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Up to 50 lines + 10 prior</text>
+<text x="214.0" y="497.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Uses role, tasks &amp; focus</text>
+<text x="214.0" y="515.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Wakes if relevant; 10s cap</text>
+<rect x="380" y="410" width="292" height="148" rx="10" fill="#F5F7FA" stroke="#4E5969" stroke-width="1.8"/>
+<text x="526.0" y="458.725" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Not Woken: Context Only</text>
+<text x="526.0" y="479.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Zero main-model tokens</text>
+<text x="526.0" y="497.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Still stored in OpenViking</text>
+<text x="526.0" y="515.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Last 20 lines shown next wake</text>
+<polyline points="700,320 776,320" fill="none" stroke="#7F3BF5" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="776.0,320.0 767.0,324.7 767.0,315.3" fill="#7F3BF5"/>
+<text x="738" y="306" font-size="12.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">Wake</text>
+<rect x="778" y="108" width="662" height="476" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="1109" y="140" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">Step 2: Once Awake, How It Decides (Per Message)</text>
+<rect x="806" y="162" width="606" height="114" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="1109.0" y="193.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">First: Figure Out Who Is Being Addressed</text>
+<text x="1109.0" y="214.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">For it → handle  |  For someone else → stay silent even if it knows</text>
+<text x="1109.0" y="232.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">For whole group → follow SOUL.md  |  Unclear → stay silent</text>
+<text x="1109.0" y="250.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Only exception: correcting a verified factual error</text>
+<polyline points="1109,276 1109,306" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1109.0,306.0 1104.3,297.0 1113.7,297.0" fill="#7F3BF5"/>
+<rect x="806" y="308" width="194" height="116" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<text x="903.0" y="350.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Reply Now</text>
+<text x="903.0" y="371.4" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Quick answers</text>
+<text x="903.0" y="388.9" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Freshness check first</text>
+<rect x="1012" y="308" width="194" height="116" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="1109.0" y="350.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Background Task</text>
+<text x="1109.0" y="371.4" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Logs / coding</text>
+<text x="1109.0" y="388.9" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">3 parallel Workers</text>
+<rect x="1218" y="308" width="194" height="116" rx="10" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.6"/>
+<text x="1315.0" y="350.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">stay_silent</text>
+<text x="1315.0" y="371.4" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Thanks / already answered</text>
+<text x="1315.0" y="388.9" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Missed lines reminded</text>
+<rect x="806" y="444" width="606" height="114" rx="10" fill="#FEF2F2" stroke="#E53935" stroke-width="1.8"/>
+<text x="1109.0" y="484.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Two Guards Against Stale Replies and Bot Loops</text>
+<text x="1109.0" y="505.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">• Freshness Fence: newer message in same chat pauses send to reconsider</text>
+<text x="1109.0" y="523.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">• Bot-reply fuse: stops after 20 consecutive replies to other bots without a human</text>
+</svg>
