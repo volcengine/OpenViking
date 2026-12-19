@@ -382,8 +382,8 @@ async def split_oversize_pages(
     sizes = {key: int(details.get("size") or 0) for key, details in documents.items()}
     replaced: dict[str, list[Page]] = {}
 
-    async def split(page: Page) -> None:
-        """Replace a page only if the planner preserves its document set exactly once."""
+    async def split_batch(page: Page) -> list[Page]:
+        """Keep the original assignment unless the split covers each document exactly once."""
         numbers = {f"d{index}": key for index, key in enumerate(page.documents, 1)}
         parts: list[Page] = []
         for _ in range(2):
@@ -414,6 +414,18 @@ async def split_oversize_pages(
         # its sources when the page is written.
         assigned = [key for part in parts for key in part.documents]
         if len(parts) > 1 and sorted(assigned) == sorted(page.documents):
+            return parts
+        return [page]
+
+    async def split(page: Page) -> None:
+        """Bound each request even when many planning batches share one output path."""
+        parts = []
+        for start in range(0, len(page.documents), PLAN_BATCH):
+            batch = page.model_copy(
+                update={"documents": page.documents[start : start + PLAN_BATCH]}
+            )
+            parts.extend(await split_batch(batch) if len(batch.documents) > 1 else [batch])
+        if len(parts) > 1:
             replaced[page.path] = parts
 
     # Only multi-document pages can be subdivided by the planner. Independent pages

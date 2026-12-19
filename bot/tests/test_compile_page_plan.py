@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from vikingbot.compile.models import CompileFailure, CompileLimits
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.page_plan import (
+    PLAN_BATCH,
     Page,
     PagePlan,
     describe_documents,
@@ -111,6 +112,16 @@ async def test_an_oversize_page_is_split_and_a_page_within_budget_is_kept():
         raise AssertionError("a page within the budget is not planned again")
 
     assert await split_oversize_pages(never, split, docs, budget=28_000) == split
+
+
+async def test_page_split_bounds_the_catalog_across_planning_batches():
+    docs = {f"{R}/doc-{i}": {"size": 1000} for i in range(PLAN_BATCH + 1)}
+    whole = PagePlan.model_validate({"pages": [page("entity/big.md", *docs)]})
+    seen = []
+    ask = asked(seen, [page("entity/big.md", *list(docs)[:PLAN_BATCH])])
+    split = await split_oversize_pages(ask, whole, docs)
+    assert list(split.assignment) == list(docs)
+    assert len(seen[0]["documents"]) == len(seen[0]["page"]["documents"]) == PLAN_BATCH
 
 
 async def test_a_large_group_is_merged_in_batches_without_a_source_list():
