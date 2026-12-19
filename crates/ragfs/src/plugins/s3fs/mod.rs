@@ -31,7 +31,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::core::context::FsContextView;
 use crate::core::filesystem::{
-    grep_file_with_matcher, relative_depth, relative_match_file, sort_directory_entries,
+    is_internal_grep_name, relative_depth, relative_match_file, sort_directory_entries,
 };
 use crate::core::glob::PreparedGlob;
 use crate::core::grep::{default_grep_concurrency, GrepLineCollector, GrepThreadReservation};
@@ -460,21 +460,31 @@ impl S3FileSystem {
                         )
                         .await?
                     } else {
-                        let mut local = GrepResult::new();
-                        let file_options = GrepOptions {
-                            node_limit: Some(remaining),
-                            ..options
-                        };
-                        grep_file_with_matcher(
-                            self,
-                            base_path,
-                            &path,
-                            |line| re.is_match(line.as_bytes()).unwrap_or(false),
-                            file_options,
-                            &mut local,
-                        )
-                        .await?;
-                        local.matches
+                        if is_internal_grep_name(path.rsplit('/').next().unwrap_or(&path)) {
+                            return Ok(());
+                        }
+                        let mut content = self.read(&path, 0, 0).await?;
+                        let callbacks = options.content_callbacks.to_vec();
+                        let re = re.clone();
+                        let file = relative_match_file(base_path, &path);
+                        let (before, after) = (options.before_context, options.after_context);
+                        // Keep the full-file transform and match on the same blocking worker.
+                        tokio::task::spawn_blocking(move || -> Result<Vec<GrepMatch>> {
+                            for callback in callbacks {
+                                content = callback(&path, content)?;
+                            }
+                            let text = String::from_utf8_lossy(&content);
+                            let lines: Vec<_> = text.lines().collect();
+                            Ok(lines.iter().enumerate()
+                                .filter(|(_, line)| re.is_match(line.as_bytes()).unwrap_or(false))
+                                .take(remaining)
+                                .map(|(index, _)| GrepMatch::from_lines(
+                                    file.clone(), content.len() as u64, &lines, index, before, after,
+                                ))
+                                .collect())
+                        })
+                        .await
+                        .map_err(|err| Error::internal(format!("grep content callback worker failed: {err}")))??
                     };
 
                     let mut r = result.lock().unwrap();
@@ -999,7 +1009,7 @@ impl FileSystem for S3FileSystem {
                 .exclude_path
                 .is_some_and(|exclude| s3_is_excluded_path(path, exclude))
         };
-        if limit == 0 || is_excluded(&normalized) {
+        if limit == 0 {
             return Ok(GrepResult::new());
         }
 
@@ -1011,6 +1021,10 @@ impl FileSystem for S3FileSystem {
             RegexMatcher::new_line_matcher(pattern)
         }
         .map_err(|e| Error::invalid_operation(format!("Invalid regex: {}", e)))?;
+
+        if is_excluded(&normalized) {
+            return Ok(GrepResult::new());
+        }
 
         if !info.is_dir {
             let files = vec![(normalized.clone(), info.size)];
