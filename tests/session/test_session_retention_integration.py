@@ -14,9 +14,9 @@ from openviking.message import Message, TextPart, ToolPart
 from openviking.models.vlm.base import ToolCall, VLMResponse
 from openviking.pyagfs import get_binding_client
 from openviking.pyagfs.exceptions import AGFSIoError
-from openviking.service.task_domain import TaskStatus
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker, get_task_tracker
+from openviking.service.task.domain import TaskStatus
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker, get_task_tracker
 from openviking.session import working_memory as wm
 from openviking.session.checkpoints import (
     CheckpointPlanner,
@@ -1906,8 +1906,8 @@ async def test_commit_publication_failure_does_not_block_following_archive(tmp_p
     agfs.mount("localfs", "/local", {"local_dir": str(tmp_path)})
     agfs.mount("queuefs", "/queue", {"backend": "memory"})
     fs = VikingFS(agfs=agfs)
-    tracker = TaskTracker(PersistentTaskStore(agfs))
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    tracker = TaskTracker(FileTaskWorkStore(agfs))
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     monkeypatch.setattr("openviking.session.session._enabled_memory_types", lambda: set())
     from openviking.storage.queuefs.queue_manager import QueueManager
 

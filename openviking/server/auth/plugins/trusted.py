@@ -172,10 +172,15 @@ class TrustedAuthPlugin(AuthPlugin):
         # parameters such as ``account_id`` identify the managed resource, so
         # they must not be mistaken for a partial caller identity.
         is_admin_path = _is_trusted_admin_path(request.url.path)
-        # A key-only health probe reports control-plane identity. Probes with
+        # Key-only probes and full-dump reads use control-plane identity. Requests with
         # tenant identity keep reporting the asserted/resolved data-plane role.
         is_control_probe = (
-            request.url.path == "/health"
+            (
+                request.url.path == "/health"
+                or request.url.path == "/api/v1/tasks"
+                or request.url.path.startswith("/api/v1/tasks/")
+                or request.url.path.startswith("/api/v1/pack/download/")
+            )
             and not effective_account_id
             and not effective_user_id
             and asserted_role is None

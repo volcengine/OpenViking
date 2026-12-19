@@ -34,7 +34,7 @@ async def test_vector_config_refresh_releases_both_resources(sections):
 
 
 async def test_service_applies_configured_queue_worker_limits(tmp_path, monkeypatch) -> None:
-    from openviking.service.task_tracker import set_task_tracker
+    from openviking.service.task.tracker import set_task_tracker
 
     config_file = tmp_path / "ov.conf"
     config_file.write_text(

@@ -236,8 +236,12 @@ async def test_resource_bucket_uses_actor_scope_without_other_peer_scan():
 
     async def fake_find(**kwargs):
         calls.append(kwargs)
-        target_uri = kwargs["target_uri"]
-        if target_uri.endswith("/peers/current/resources"):
+        targets = (
+            kwargs["target_uri"]
+            if isinstance(kwargs["target_uri"], list)
+            else [kwargs["target_uri"]]
+        )
+        if any(t.endswith("/peers/current/resources") for t in targets):
             return _FakeFindResult(
                 resources=[
                     {
@@ -267,7 +271,14 @@ async def test_resource_bucket_uses_actor_scope_without_other_peer_scan():
         ),
     )
 
-    targets = [call["target_uri"] for call in calls]
+    targets = [
+        t
+        for call in calls
+        for t in (
+            call["target_uri"] if isinstance(call["target_uri"], list) else [call["target_uri"]]
+        )
+    ]
+    assert len(calls) == 1
     assert f"{USER_ROOT}/peers/current/resources" in targets
     assert f"{USER_ROOT}/peers" not in targets
     assert [(entry.uri, entry.origin) for entry in result.entries] == [(actor_uri, "actor_peer")]
@@ -275,12 +286,18 @@ async def test_resource_bucket_uses_actor_scope_without_other_peer_scan():
 
 async def test_purpose_quotas_are_not_truncated_by_global_limit():
     async def fake_find(**kwargs):
-        target_uri = kwargs["target_uri"]
-        leaf = target_uri.rsplit("/", 1)[-1]
-        if leaf in ("events", "entities", "preferences", "experiences"):
-            count = 2 if leaf == "entities" else 1
-            return _FakeFindResult(
-                memories=[
+        targets = (
+            kwargs["target_uri"]
+            if isinstance(kwargs["target_uri"], list)
+            else [kwargs["target_uri"]]
+        )
+        memories = []
+        resources = []
+        for target_uri in targets:
+            leaf = target_uri.rsplit("/", 1)[-1]
+            if leaf in ("events", "entities", "preferences", "experiences"):
+                count = 2 if leaf == "entities" else 1
+                memories.extend(
                     {
                         "uri": f"{target_uri}/{index}.md",
                         "score": 0.9 - index * 0.01,
@@ -288,32 +305,27 @@ async def test_purpose_quotas_are_not_truncated_by_global_limit():
                         "level": 2,
                     }
                     for index in range(count)
-                ]
-            )
-        if target_uri == "viking://resources":
-            return _FakeFindResult(
-                resources=[
+                )
+            elif target_uri == "viking://resources":
+                resources.append(
                     {
                         "uri": f"{target_uri}/global.md",
                         "score": 0.88,
                         "abstract": "global resource",
                         "level": 2,
                     }
-                ]
-            )
-        if target_uri.endswith("/resources"):
-            scope = "actor" if "/peers/" in target_uri else "user"
-            return _FakeFindResult(
-                resources=[
+                )
+            elif target_uri.endswith("/resources"):
+                scope = "actor" if "/peers/" in target_uri else "user"
+                resources.append(
                     {
                         "uri": f"{target_uri}/{scope}.md",
                         "score": 0.87,
                         "abstract": f"{scope} resource",
                         "level": 2,
                     }
-                ]
-            )
-        return _FakeFindResult()
+                )
+        return _FakeFindResult(memories=memories, resources=resources)
 
     async def fake_find_skills(**kwargs):
         skills = []
@@ -518,7 +530,12 @@ async def test_only_candidates_that_can_deepen_are_read():
     reads = []
 
     async def fake_find(**kwargs):
-        category = kwargs["target_uri"].rsplit("/", 1)[-1]
+        targets = (
+            kwargs["target_uri"]
+            if isinstance(kwargs["target_uri"], list)
+            else [kwargs["target_uri"]]
+        )
+        category = targets[0].rsplit("/", 1)[-1]
         if category not in ("events", "entities"):
             return _FakeFindResult()
         return _FakeFindResult(
@@ -976,8 +993,8 @@ async def test_a_filter_only_query_stays_on_the_generic_path():
         service, query="", filter={"op": "must", "field": "search_tags", "conds": ["team=ops"]}
     )
 
-    assert [name for name, _ in calls] == ["find", "find"]
-    assert [target for _, target in calls] == [f"{USER_ROOT}/skills", "viking://agent/skills"]
+    assert [name for name, _ in calls] == ["find"]
+    assert [target for _, target in calls] == [[f"{USER_ROOT}/skills", "viking://agent/skills"]]
     assert [(entry.uri, entry.text) for entry in result.entries] == [
         (f"{DEPLOY}/SKILL.md", "name: deploy"),
     ]
@@ -1098,7 +1115,16 @@ def _bucket_service(hits_by_target, finds=None):
     async def fake_find(**kwargs):
         if finds is not None:
             finds.append(kwargs)
-        hits = hits_by_target.get(kwargs["target_uri"], [])[: kwargs["limit"]]
+        targets = (
+            kwargs["target_uri"]
+            if isinstance(kwargs["target_uri"], list)
+            else [kwargs["target_uri"]]
+        )
+        hits = sorted(
+            (hit for target in targets for hit in hits_by_target.get(target, [])),
+            key=lambda item: item["score"],
+            reverse=True,
+        )[: kwargs["limit"]]
         return _FakeFindResult(memories=list(hits), resources=list(hits))
 
     async def fake_find_skills(**kwargs):
@@ -1236,7 +1262,13 @@ async def test_backfill_never_exceeds_the_quota_total_or_reaches_zero_quota_buck
         f"{preferences}/0.md",
         f"{preferences}/1.md",
     ]
-    assert all("/entities" not in call["target_uri"] for call in finds)
+    assert all(
+        "/entities" not in t
+        for call in finds
+        for t in (
+            call["target_uri"] if isinstance(call["target_uri"], list) else [call["target_uri"]]
+        )
+    )
 
     # Malformed and system-URI-only quota configs fail open, negative-cache, and stay tenant-isolated.
     read_file = AsyncMock(return_value="{invalid json")
