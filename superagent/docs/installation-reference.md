@@ -384,6 +384,83 @@ at runtime. The installation UI still provisions DingTalk as a secondary
 connector. The Core's reply, task and authorization policies continue to apply
 in both modes. DWS reconnect does not establish missed-event replay.
 
+#### Bound DingTalk private chat
+
+**Experimental.** This binding covers private chat only when DWS both
+receives and sends as the user (`sendAs: "user"`). Private chat with the
+Stream robot, or with DWS receiving and the robot sending, is not supported.
+A later release may change this binding incompatibly, for example to support
+owner binding for those setups. The `directPeerOpenId`,
+`directConversationId` and `directPeerIsOwner` fields, the binding-specific
+owner ID and the seven-day receipt requirement may not remain. You may then
+need to bind again, and private tasks, pending approvals and personal
+preferences tied to the current owner ID may not carry over.
+
+With the DWS user transport enabled, opt in to one private chat alongside
+the existing group routes. Add these fields to the existing `dws` object in
+`<dataDir>/dingtalk-policy.json` (values below are placeholders; keep the
+existing `profile`, `tenantId`, and group routing settings):
+
+```json
+{
+  "sendAs": "user",
+  "userOpenId": "<authenticated DWS account's open DingTalk ID>",
+  "directPeerOpenId": "<private peer's sender_open_dingtalk_id>",
+  "directConversationId": "<same private chat's conversation_id>",
+  "directPeerIsOwner": false
+}
+```
+
+Use the exact values from the configured DWS profile and the
+[DWS 1.0.70 flattened private event](https://pkg.go.dev/github.com/DingTalk-Real-AI/dingtalk-workspace-cli@v1.0.70/internal/event/personal#MessageEventOutput), not a display name or group ID.
+The peer must differ from `userOpenId`, and the private conversation must not
+be in `groups`. Omit the binding fields to leave private mode disabled.
+A bound peer is not an owner unless you explicitly set
+`"directPeerIsOwner": true`. This only grants owner identity in the bound
+private conversation. A peer listed by raw open ID in
+`OV_SUPERAGENT_IGNORED_SENDER_IDS` cannot be processed, receive replies, or
+receive proactive messages. Set this comma-separated list in the deployment
+`env` block (`~/.ov-superagent/config.json` for setups using the default
+location), not the DingTalk policy file. An existing process environment
+value takes precedence over the deployment setting. The connector inherits
+the daemon environment at launch. Restart affected instances after editing
+the list.
+Restart the instance after changing or removing the binding or owner
+setting (`ovsa restart <instance-id>`).
+
+The setup wizard still provisions DingTalk as a secondary connector. To
+make it the primary IM at runtime, first enable the owner opt-in, restart, then
+send `/primary` from the configured peer in the bound private chat. Proactive
+owner notices and regular Markdown sends to the bound private chat both
+require owner opt-in and a verified message in that binding within the last
+seven days. Opting in also makes this one private address a possible
+destination for Core-authorized sends originating in a group, such as asking
+the agent to forward a message to the owner. It neither grants owner
+permissions in that group nor lets members read the owner's private
+conversation or send to other private accounts. A successful `/primary status`
+may show `dingtalk` as the raw
+channel name. Prefer a fresh private message after a binding change.
+
+If the private subscription is not ready or the binding has no verified
+incoming message in the last seven days, the connector rejects a proactive
+private send before contacting DingTalk. It does not queue the message for
+redelivery when the subscription or binding becomes ready. In particular,
+if DingTalk is primary, an `ovsa restart` completion notice can be missed
+even when the restart succeeded. Use `ovsa job <id>` or `ovsa status` to check
+the restart instead of relying on that notice.
+
+Private delivery is Markdown-only. The connector advertises file actions
+for DWS user groups; those capabilities do not extend to private chats.
+
+Changing owner opt-in or changing the binding can change the private sender
+identity. Finish in-progress private tasks and settle old email approvals
+before the change. A task awaiting the old requester or a pending DingTalk
+approval tied to the old owner cannot automatically transfer; re-create the
+request or draft from the appropriate authorized channel if still needed.
+Personal preferences tied to the prior sender remain separate; owner-wide
+preferences keep their existing scope. There is no automatic migration or
+impersonation. Group identities and other connectors are unchanged.
+
 Install DWS CLI 1.0.70 for DingTalk group discovery, recent text history,
 keyword search, and member lookup. These Core tools read with the configured
 DWS profile and follow the same group routes as the subscription. History always uses the configured DWS user; pass a group `chat_id` for history, search, and
