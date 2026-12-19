@@ -65,7 +65,14 @@ KNOWN_EXTENSIONS.update(IGNORE_EXTENSIONS)
 # NOTE: `[^)]+` stops at the first ")", so a target whose filename literally
 # contains ")" is captured truncated; it then fails the on-disk existence check
 # and is left unchanged (conservative). Such filenames are unsupported.
-_MD_LINK_RE = re.compile(r"(!?)\[([^\]]*)\]\(([^)]+)\)")
+# Link text may hold [brackets] or an image (a linked badge). The last text branch is the
+# older, looser form, so a link with an unbalanced "[" in its text still matches.
+# Plain text is consumed in runs: a group that repeats per character needs far more memory.
+_MD_LINK_RE = re.compile(
+    r"(!?)\["
+    r"([^\[\]!]*(?:(?:!\[[^\[\]]*\]\([^)]*\)|\[[^\[\]]*\](?!\()|!)[^\[\]!]*)*|[^\]]*)"
+    r"\]\(([^)]+)\)"
+)
 # Keep the original query and fragment spelling while resolving the local path.
 _MD_DESTINATION_RE = re.compile(r"([^#?\r\n]*)(\?[^#\r\n]*)?(#[^\r\n]*)?")
 # Extensions whose targets become directories on ingest (see _rewrite_single_link).
@@ -1223,6 +1230,13 @@ class MarkdownParser(BaseParser):
         else:
             source_new_dir = posixpath.join(source_parent, rewrite_ctx.doc_name, section_subpath)
 
+        async def new_target(bang: str, link: str) -> str:
+            if bang and await self._ingest_will_handle_image(link, rewrite_ctx):
+                return link
+            return await self._rewrite_single_link(
+                link, src_dir, import_root_abs, source_new_dir, rewrite_ctx
+            )
+
         out: List[str] = []
         last = 0
         protected = _protected_ranges(content)
@@ -1231,13 +1245,11 @@ class MarkdownParser(BaseParser):
             if not bang and any(start <= match.start() < end for start, end in protected):
                 continue
             out.append(content[last : match.start()])
-            if bang and await self._ingest_will_handle_image(link, rewrite_ctx):
-                new_link = link
-            else:
-                new_link = await self._rewrite_single_link(
-                    link, src_dir, import_root_abs, source_new_dir, rewrite_ctx
-                )
-            out.append(f"{bang}[{text}]({new_link})")
+            if not bang:  # an image inside the link text has its own target
+                for image in reversed(list(_MD_LINK_RE.finditer(text))):
+                    start, end = image.span(3)
+                    text = text[:start] + await new_target(image[1], image[3]) + text[end:]
+            out.append(f"{bang}[{text}]({await new_target(bang, link)})")
             last = match.end()
         out.append(content[last:])
         rewritten = "".join(out)
