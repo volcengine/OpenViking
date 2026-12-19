@@ -559,12 +559,18 @@ are needed in the request.
   waiting worker, correct ongoing work or ask for a new round via
   `task_route` with role `owner`. Only the owner can route inputs from
   another chat.
-- Individual overrides are enabled by default. An explicit owner choice of
-  runtime, model or effort takes priority. Otherwise the router chooses a
-  matching profile first and adjusts model or effort by difficulty only if
-  no profile fits. The Core rejects combining overrides with a profile.
-  Set `taskWorkerChoice` to `false` as above to allow only profiles and the
-  default worker.
+- Individual overrides are enabled by default. When the owner names a
+  runtime, model or effort, the router keeps a matching profile only if
+  every setting named is that profile's own; otherwise it passes what the
+  owner named without a profile. With nothing named, it chooses a matching
+  profile first and adjusts model or effort by difficulty only if no
+  profile fits. The Core rejects combining overrides with a profile.
+- Set `taskWorkerChoice` to `false` as above to allow only profiles and the
+  default worker. A runtime, model or effort a person names then does not
+  choose the profile: the router selects by the work, and unless the
+  profile it selects runs what they named, tells them their choice is not
+  applied. A call that still passes a setting, with a profile or without,
+  is refused as described above.
 - Role guidance can be inline `instructions` or an `instructionsFile`
   (UTF-8, up to 16 KiB and 4096 characters). The optional `skills` list
   accepts up to 12 skill names or paths to `SKILL.md`. For example,

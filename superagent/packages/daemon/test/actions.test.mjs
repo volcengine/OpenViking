@@ -3072,6 +3072,11 @@ describe('workers scheduler', () => {
     assert.deepEqual(tool().inputSchema.properties.worker_profile.enum, ['dev', 'data']);
     assert.equal(tool().inputSchema.properties.runtime, undefined);
     assert.match(tool().description, /independently select.*Implement features.*Analyze experiments/);
+    // A runtime the person names still cannot be chosen, and does not choose
+    // the profile: the router says so unless the profile runs it anyway.
+    assert.match(tool().description, /does not let a task choose its worker's runtime, model or effort: when the person asks for one, create the task without it and tell them/);
+    assert.match(tool().description, /names does not choose the profile: select by the work alone, and unless the selected profile runs each one named as listed below, tell them their choice is not applied here/);
+    assert.doesNotMatch(tool().description, /overrides are disabled|takes precedence/);
     assert.doesNotMatch(JSON.stringify(tool()), /Private role|private\/skill|Offline role/);
     const create = (id, options) => call('task_create', { trigger_ids: ['message:' + id], title: 'Work', ...options });
     for (const messageId of ['om_profileOwner01', 'om_profileOwner02']) {
@@ -3269,7 +3274,10 @@ describe('workers scheduler', () => {
     settings.markUnavailable('claude', 'Claude AI usage limit reached');
     const { tasks } = attachTasks(service, store, workspace, 'pi', { runtimes: settings });
     const description = service.tools().find((item) => item.name === 'task_create').description;
-    assert.match(description, /explicit owner choice.*takes precedence.*only when no profile matches/i);
+    // A named setting keeps a matching profile that runs it, and wins over
+    // one that does not.
+    assert.match(description, /When the owner names a runtime, model or effort, select a matching profile only if each one named is that profile's own as listed below; otherwise omit worker_profile and pass what the owner named\. When none is named, prefer a matching profile.*only when no profile matches/);
+    assert.doesNotMatch(description, /does not choose the profile/);
     store.ingest(chatEvent({ messageId: 'om_profileQuota01', chatType: 'p2p', senderId: OWNER.id }));
     const input = { trigger_ids: ['message:om_profileQuota01'], title: 'Code', worker_profile: 'dev' };
     for (const override of [{ runtime: 'pi' }, { effort: 'low' }, { model: 'opus' }]) {
