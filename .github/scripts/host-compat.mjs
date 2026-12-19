@@ -65,11 +65,58 @@ function releasesUnderTest(host) {
   return [...releases].map(([version, names]) => ({ version, tags: names }));
 }
 
-function retarget(manifest, pattern, version) {
+function manifestField(spec, field) {
+  const output = execFileSync("npm", ["view", spec, field, "--json"], { encoding: "utf8" }).trim();
+  return output ? JSON.parse(output) : {};
+}
+
+/** Lowest published version matching a range. */
+function minSatisfying(name, range) {
+  const versions = JSON.parse(execFileSync("npm", ["view", `${name}@${range}`, "version", "--json"], { encoding: "utf8" }));
+  const version = Array.isArray(versions) ? versions[0] : versions;
+  if (!version) throw new Error(`no published version of ${name} matches ${range}`);
+  return version;
+}
+
+/**
+ * Non-probe packages in the host's npm scope that the release pulls in
+ * transitively (cordis, cosmokit, schemastery, ...). Their ranges float within
+ * a minor line, so a later release can require a package version not yet
+ * published; pin them to the version the host release itself accepts.
+ */
+function hostFamilyVersions(host, release, pattern) {
+  const scope = host.probe.startsWith("@") ? host.probe.split("/")[0] : "";
+  if (!scope) return {};
+  const prefix = `${scope}/`;
+  const versions = {};
+  const queue = [[host.probe, release.version]];
+  const seen = new Set();
+  while (queue.length > 0) {
+    const [name, version] = queue.shift();
+    const spec = `${name}@${version}`;
+    if (seen.has(spec)) continue;
+    seen.add(spec);
+    for (const field of ["dependencies", "peerDependencies"]) {
+      for (const [dep, range] of Object.entries(manifestField(spec, field))) {
+        if (!dep.startsWith(prefix) || pattern.test(dep) || versions[dep]) continue;
+        const resolved = minSatisfying(dep, range);
+        versions[dep] = resolved;
+        queue.push([dep, resolved]);
+      }
+    }
+  }
+  return versions;
+}
+
+function retarget(manifest, pattern, version, familyVersions) {
   for (const field of ["devDependencies", "overrides"]) {
     for (const name of Object.keys(manifest[field] ?? {})) {
       if (pattern.test(name)) manifest[field][name] = version;
     }
+  }
+  if (Object.keys(familyVersions).length > 0) {
+    manifest.overrides ??= {};
+    Object.assign(manifest.overrides, familyVersions);
   }
 }
 
@@ -89,7 +136,8 @@ function checkRelease(host, release) {
     cpSync(source, work, { recursive: true, filter: (path) => basename(path) !== "node_modules" });
     const manifestPath = join(work, "package.json");
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-    retarget(manifest, pattern, release.version);
+    const familyVersions = hostFamilyVersions(host, release, pattern);
+    retarget(manifest, pattern, release.version, familyVersions);
     writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     rmSync(join(work, "package-lock.json"), { force: true });
 
@@ -105,7 +153,7 @@ function checkRelease(host, release) {
     const files = globSync(host.tests, { cwd: work }).filter((file) => !skip.has(file)).sort();
     const tests = run(process.execPath, ["--test", ...files], work);
     if (!tests.ok) return { stage: "tests", log: tail(tests.output) };
-    return host.smoke ? smoke(host, release, work) : undefined;
+    return host.smoke ? smoke(host, release, work, familyVersions) : undefined;
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -117,13 +165,20 @@ function checkRelease(host, release) {
  * {version}, {tarball} and {root} (this repository); a step with `expect` must
  * print a line matching it.
  */
-function smoke(host, release, work) {
+function smoke(host, release, work, familyVersions) {
   const dir = mkdtempSync(join(tmpdir(), `host-compat-${host.id}-smoke-`));
   try {
     const home = join(dir, "home");
     const hostDir = join(dir, "host");
     mkdirSync(home);
     mkdirSync(hostDir);
+    if (Object.keys(familyVersions).length > 0) {
+      writeFileSync(join(hostDir, "package.json"), `${JSON.stringify({
+        name: `host-compat-${host.id}`,
+        private: true,
+        overrides: familyVersions,
+      }, null, 2)}\n`);
+    }
     const pack = run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", dir], work);
     if (!pack.ok) return { stage: "smoke: pack", log: tail(pack.output) };
     const tarball = join(dir, JSON.parse(pack.output.slice(pack.output.indexOf("[")))[0].filename);
