@@ -8,8 +8,10 @@ import { executeCommand } from './commands.mjs';
 import { redactSensitive, safeError } from './logger.mjs';
 import { getRuntimeDefinition, modelIdPattern, resolveRouterModel, RUNTIME_IDS, supportedModelEfforts } from './runtime-catalog.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
+import { MAX_WORKER_SLOTS } from './worker-settings.mjs';
 
 export const CONSOLE_ROUTER_PATH = '/api/console/router';
+export const CONSOLE_WORKER_SLOTS_PATH = '/api/console/workers/slots';
 export const CONSOLE_TASK_STOP = /^\/api\/console\/tasks\/(t\d{1,6})\/stop$/;
 export const CONSOLE_ROUTER_HEADER = 'x-superagent-router-token';
 export const CONSOLE_ROUTER_TOKEN = 'console-router.token';
@@ -27,7 +29,7 @@ async function readRequest(request) {
   try { return parseUniqueJson(Buffer.concat(chunks).toString('utf8')); } catch { return null; }
 }
 
-export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null }) {
+export function createConsoleRouter({ config, runtime, available, ready, record, logger, tasks = null, workers = null }) {
   const token = randomBytes(32);
   const generation = randomUUID();
   const file = path.join(config.dataDir, CONSOLE_ROUTER_TOKEN);
@@ -80,6 +82,39 @@ export function createConsoleRouter({ config, runtime, available, ready, record,
       const stopped = tasks.stop(stopTaskId, reason ? `console: ${reason}` : 'console');
       record?.(`tasks stop ${stopTaskId}`, true);
       return { status: 200, body: { ok: true, id: stopped.id, status: stopped.status, endedAt: stopped.ended_at_ms } };
+    }
+    if (pathname === CONSOLE_WORKER_SLOTS_PATH) {
+      if (!workers) return { status: 409, body: { error: 'workers_disabled' } };
+      const view = () => {
+        const defaults = { slots: config.workerSlots, reservedSlots: config.workerReservedSlots };
+        const limits = workers.limits(defaults);
+        return {
+          slots: limits.slots,
+          reservedSlots: limits.reservedSlots,
+          defaults,
+          // Whether an instance-level override is in place, so the console can offer the way back.
+          custom: Boolean(workers.read('slots') || workers.read('reserved_slots')),
+        };
+      };
+      if (request.method === 'GET') return { status: 200, body: view() };
+      if (request.method !== 'POST') return { status: 405, body: { error: 'method_not_allowed' } };
+      const body = await readRequest(request);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return { status: 400, body: { error: 'invalid_body' } };
+      }
+      if (body.default === true) {
+        workers.clearSlots();
+      } else if (!Number.isInteger(body.slots) || body.slots < 1 || body.slots > MAX_WORKER_SLOTS
+        || !Number.isInteger(body.reservedSlots) || body.reservedSlots < 0 || body.reservedSlots > MAX_WORKER_SLOTS) {
+        return { status: 400, body: { error: 'invalid_slots' } };
+      } else {
+        const set = workers.setSlots(body.slots, body.reservedSlots);
+        if (!set.ok) return { status: 400, body: { error: 'invalid_slots' } };
+      }
+      // Queued work may take a slot that just opened; a lower count leaves running turns alone.
+      tasks?.pump?.();
+      record?.('workers slots', true);
+      return { status: 200, body: { ok: true, ...view() } };
     }
     if (request.method === 'GET') {
       return { status: 200, body: settings(await runtime.snapshot({ catalog: 'refresh' }).catch(() => runtime.snapshot({ catalog: 'cached' }))) };
