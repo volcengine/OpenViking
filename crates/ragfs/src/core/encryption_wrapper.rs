@@ -9,11 +9,13 @@
 //! to `self.inner` so plugin-native behavior/optimizations are preserved.
 
 use std::collections::HashMap;
+use std::io::{Read, Write};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures::{stream, FutureExt, StreamExt};
+use lz4::{BlockMode, BlockSize, ContentChecksum, Decoder, EncoderBuilder};
 use sha2::{Digest, Sha256};
 use tracing::{debug, warn};
 
@@ -36,6 +38,22 @@ use super::types::{
 const SYSTEM_ACCOUNT_ID: &str = "_system";
 const TEMP_ROOT_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 const TEMP_ROOT_CACHE_CAP: usize = 1024;
+#[cfg(test)]
+const LZ4_FRAME_MAGIC: &[u8; 4] = &[0x04, 0x22, 0x4d, 0x18];
+
+/// Reject premature EOF because the frame decoder otherwise accepts missing end markers.
+struct Lz4FrameBytes<'a>(&'a [u8]);
+
+impl Read for Lz4FrameBytes<'_> {
+    /// Fill `buf` from frame bytes, returning a count or an error on premature EOF.
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let count = self.0.read(buf)?;
+        if count == 0 && !buf.is_empty() {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "incomplete LZ4 frame"));
+        }
+        Ok(count)
+    }
+}
 
 /// A `FileSystem` wrapper that applies envelope encryption to file content.
 pub struct EncryptionWrappedFS {
@@ -133,12 +151,70 @@ impl EncryptionWrappedFS {
         crypto::aes_gcm_decrypt(&file_key, data_iv, ct)
     }
 
-    /// Decode `data` for `path` and `account_id` with `account_key`, returning readable bytes.
+    /// Check `path` without I/O, returning whether compression should be skipped.
+    fn should_skip_compress(path: &str) -> bool {
+        let ext = std::path::Path::new(path).extension().and_then(|ext| ext.to_str()).unwrap_or("");
+        if ["lz4", "zst", "zstd", "cab", "deb", "rpm", "gzip", "bzip2"]
+            .iter().any(|skip| ext.eq_ignore_ascii_case(skip))
+        {
+            return true;
+        }
+        mime_guess::from_ext(ext).iter().any(|mime| {
+            matches!(mime.type_().as_str(), "image" | "audio" | "video")
+                || matches!(
+                    mime.essence_str(),
+                    "application/zip" | "application/gzip" | "application/x-gzip"
+                        | "application/x-bzip2" | "application/x-7z-compressed"
+                        | "application/x-rar-compressed" | "application/x-xz"
+                        | "application/x-tar" | "application/x-compressed"
+                )
+        })
+    }
+
+    /// Compress eligible `data` for `path`, returning a frame only when it saves bytes.
+    fn compress_content(path: &str, data: &[u8]) -> Result<Option<Vec<u8>>> {
+        if Self::should_skip_compress(path) {
+            return Ok(None);
+        }
+        let block_size = match data.len() {
+            0..=65536 => BlockSize::Max64KB,
+            65537..=262144 => BlockSize::Max256KB,
+            262145..=1048576 => BlockSize::Max1MB,
+            _ => BlockSize::Max4MB,
+        };
+        let mut encoder = EncoderBuilder::new()
+            .block_size(block_size)
+            .block_mode(BlockMode::Independent)
+            .checksum(ContentChecksum::NoChecksum)
+            .block_checksum(lz4::liblz4::BlockChecksum::NoBlockChecksum)
+            .build(Vec::new())
+            .map_err(|err| Error::internal(format!("LZ4 compression failed: {err}")))?;
+        encoder.write_all(data).map_err(|err| Error::internal(format!("LZ4 compression failed: {err}")))?;
+        let (compressed, result) = encoder.finish();
+        result.map_err(|err| Error::internal(format!("LZ4 compression failed: {err}")))?;
+        Ok((compressed.len() < data.len()).then_some(compressed))
+    }
+
+    /// Decode `data` for `path` and `account_id` with `account_key`, returning bytes or LZ4 fallback.
     fn decrypt_content(
         path: &str, account_id: &str, account_key: &[u8; 32], data: Vec<u8>,
     ) -> Result<Vec<u8>> {
         match Self::decrypt_envelope(account_key, &data) {
-            Ok(plaintext) => Ok(plaintext),
+            Ok(plaintext) => {
+                // ponytail: suffix rules assume stable filenames; explicit format metadata can remove that limit.
+                if Self::should_skip_compress(path) {
+                    return Ok(plaintext);
+                }
+                let mut decoded = Vec::new();
+                // ponytail: frame errors return original bytes; format metadata is needed to distinguish corruption.
+                if Decoder::new(Lz4FrameBytes(&plaintext)).and_then(|mut decoder| {
+                    decoder.read_to_end(&mut decoded)?;
+                    decoder.finish().1
+                }).is_err() {
+                    return Ok(plaintext);
+                }
+                Ok(decoded)
+            }
             Err(err) => {
                 if !crypto::is_encrypted(&data) {
                     // ponytail: retain plaintext fallback until existing files are migrated.
@@ -346,6 +422,7 @@ impl FileSystem for EncryptionWrappedFS {
         Ok(slice_bytes(plaintext, offset, size))
     }
 
+    /// Write `data` to `path` with `offset` and `flags`, returning the stored envelope size.
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
         if Self::should_passthrough_content(path) {
             return self.inner.write(path, data, offset, flags).await;
@@ -370,7 +447,8 @@ impl FileSystem for EncryptionWrappedFS {
         let data_iv: [u8; 12] = rand::random();
         let key_iv: [u8; 12] = rand::random();
 
-        let ct = crypto::aes_gcm_encrypt(&file_key, &data_iv, data)?;
+        let compressed = Self::compress_content(path, data)?;
+        let ct = crypto::aes_gcm_encrypt(&file_key, &data_iv, compressed.as_deref().unwrap_or(data))?;
         let enc_key = crypto::aes_gcm_encrypt(&account_key, &key_iv, &file_key)?;
         let envelope = crypto::build_envelope(self.provider_type, &enc_key, &key_iv, &data_iv, &ct);
         let temp_root = Self::encrypted_temp_root(path);
@@ -774,6 +852,96 @@ mod tests {
 
     fn ctx(account: &str) -> Arc<FsContextInner> {
         Arc::new(FsContextInner::new(account))
+    }
+
+    /// Verify frame block sizes at plaintext length boundaries and lossless decoding.
+    #[test]
+    fn compression_selects_frame_block_size() {
+        for (size, block_id) in [
+            (64 * 1024, 4), (64 * 1024 + 1, 5),
+            (256 * 1024, 5), (256 * 1024 + 1, 6),
+            (512 * 1024, 6), (1024 * 1024, 6), (1024 * 1024 + 1, 7),
+        ] {
+            let data = vec![b'x'; size];
+            let frame = EncryptionWrappedFS::compress_content("note.md", &data).unwrap().unwrap();
+            assert_eq!((frame[5] >> 4) & 7, block_id, "plaintext size {size}");
+            let mut decoded = Vec::new();
+            Decoder::new(frame.as_slice()).unwrap().read_to_end(&mut decoded).unwrap();
+            assert_eq!(decoded, data);
+        }
+    }
+
+    /// Verify an encrypted frame written by lz4_flex still yields its original bytes.
+    #[test]
+    fn compression_reads_legacy_frame() {
+        let frame = [
+            4, 34, 77, 24, 96, 64, 130, 24, 0, 0, 0, 223, 108, 101, 103, 97, 99, 121,
+            32, 102, 114, 97, 109, 101, 10, 13, 0, 1, 96, 102, 114, 97, 109, 101, 10, 0, 0, 0, 0,
+        ];
+        let key = [9; 32];
+        let enc_key = crypto::aes_gcm_encrypt(&key, &[0; 12], &key).unwrap();
+        let ct = crypto::aes_gcm_encrypt(&key, &[0; 12], &frame).unwrap();
+        let raw = crypto::build_envelope(crypto::PROVIDER_LOCAL, &enc_key, &[0; 12], &[0; 12], &ct);
+        assert_eq!(
+            EncryptionWrappedFS::decrypt_content("old.md", "t", &key, raw).unwrap(),
+            b"legacy frame\nlegacy frame\nlegacy frame\n",
+        );
+    }
+
+    /// Check compression eligibility for paths and bytes, returning no value.
+    #[tokio::test]
+    async fn compression_preserves_content() {
+        let inner = memfs_stack().await;
+        let manager = memfs_pathlock_manager(inner.clone()).await;
+        let enc = EncryptionWrappedFS::new(
+            inner.clone(), [9u8; 32], crypto::PROVIDER_LOCAL, manager, "/mem".to_string(),
+        );
+        let text = b"# title\n".repeat(1024);
+        let binary = vec![0xff; 4096];
+        let key = crypto::hkdf_sha256(&[9u8; 32], b"t");
+        FS_CTX.scope(ctx("t"), async {
+            for (path, data, compressed) in [
+                ("/mem/note.md", text.as_slice(), true),
+                ("/mem/bytes.MD", binary.as_slice(), true),
+                ("/mem/note.txt", text.as_slice(), true),
+                ("/mem/note.json", text.as_slice(), true), ("/mem/unknown.custom", text.as_slice(), true),
+                ("/mem/image.PNG", text.as_slice(), false), ("/mem/audio.mp3", text.as_slice(), false),
+                ("/mem/video.MP4", text.as_slice(), false), ("/mem/archive.ZIP", text.as_slice(), false),
+                ("/mem/archive.gz", text.as_slice(), false), ("/mem/archive.bz2", text.as_slice(), false),
+                ("/mem/archive.7z", text.as_slice(), false), ("/mem/archive.rar", text.as_slice(), false),
+                ("/mem/archive.xz", text.as_slice(), false), ("/mem/archive.tar", text.as_slice(), false),
+                ("/mem/archive.lz4", text.as_slice(), false), ("/mem/archive.zst", text.as_slice(), false),
+                ("/mem/package.cab", text.as_slice(), false), ("/mem/package.deb", text.as_slice(), false),
+                ("/mem/package.rpm", text.as_slice(), false), ("/mem/archive.gzip", text.as_slice(), false),
+                ("/mem/archive.bzip2", text.as_slice(), false), ("/mem/archive.zstd", text.as_slice(), false),
+                ("/mem/short.md", b"x".as_slice(), false),
+                ("/mem/empty.md", b"".as_slice(), false),
+            ] {
+                enc.write(path, data, 0, WriteFlag::Create).await.unwrap();
+                let raw = inner.read(path, 0, 0).await.unwrap();
+                let payload = EncryptionWrappedFS::decrypt_envelope(&key, &raw).unwrap();
+                assert_eq!(payload.starts_with(&[0x04, 0x22, 0x4d, 0x18]), compressed);
+                assert_eq!(enc.read(path, 0, 0).await.unwrap(), data);
+            }
+            assert_eq!(enc.read("/mem/note.md", 2, 5).await.unwrap(), b"title");
+            let matches = enc.grep("/mem/note.md", "title", GrepOptions::default()).await.unwrap();
+            assert_eq!(matches.count, 1024);
+            assert_eq!(matches.matches[0].content, "# title");
+            assert_eq!(matches.matches[0].size, text.len() as u64);
+            let matches = enc.grep("/mem/note.txt", "title", GrepOptions::default()).await.unwrap();
+            assert_eq!(matches.count, 1024);
+            let enc_key = crypto::aes_gcm_encrypt(&key, &[0; 12], &key).unwrap();
+            let frame = EncryptionWrappedFS::compress_content("note.md", &text).unwrap().unwrap();
+            for (path, payload) in [
+                ("old.md", b"old".as_slice()), ("bad.md", LZ4_FRAME_MAGIC.as_slice()),
+                ("old.lz4", frame.as_slice()), ("truncated.md", &frame[..frame.len() - 4]),
+            ] {
+                let ct = crypto::aes_gcm_encrypt(&key, &[0; 12], payload).unwrap();
+                let raw = crypto::build_envelope(crypto::PROVIDER_LOCAL, &enc_key, &[0; 12], &[0; 12], &ct);
+                let out = EncryptionWrappedFS::decrypt_content(path, "t", &key, raw);
+                assert_eq!(out.unwrap(), payload);
+            }
+        }).await;
     }
 
     #[tokio::test]
