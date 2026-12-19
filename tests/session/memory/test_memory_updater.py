@@ -2124,6 +2124,45 @@ class TestMemoryUpdater:
         updater._apply_delete.assert_not_awaited()
 
     @pytest.mark.asyncio
+    async def test_link_update_preserves_plain_text_case(self, request_context):
+        case_uri = "viking://user/default/memories/cases/refund.md"
+        experience_uri = "viking://user/default/memories/experiences/retry.md"
+        body = "Keep the original invoice number when retrying a refund."
+        fs = _FakeFS(
+            {
+                case_uri: MemoryFileUtils.write(MemoryFile(uri=case_uri, content=body)),
+                experience_uri: "Retry a refund",
+            }
+        )
+        registry = MemoryTypeRegistry(load_schemas=False)
+        registry.load_from_yaml(str(builtin_memory_templates_dir() / "cases.yaml"))
+        operations = ResolvedOperations(
+            upsert_operations=[],
+            delete_file_contents=[],
+            errors=[],
+            resolved_links=[StoredLink(from_uri=case_uri, to_uri=experience_uri)],
+        )
+
+        with (
+            patch("openviking.session.memory.memory_updater.get_viking_fs", return_value=fs),
+            patch(
+                "openviking.session.memory.memory_updater.get_default_registry",
+                return_value=registry,
+            ),
+        ):
+            result = await MemoryUpdater(registry=registry).apply_operations(
+                operations, request_context
+            )
+
+        assert not result.errors
+        case = MemoryFileUtils.read(fs.files[case_uri])
+        assert case.content == body
+        assert case.extra_fields["version"] == 2
+        assert [link["to_uri"] for link in case.links] == [experience_uri]
+        experience = MemoryFileUtils.read(fs.files[experience_uri])
+        assert [link["from_uri"] for link in experience.backlinks] == [case_uri]
+
+    @pytest.mark.asyncio
     async def test_apply_operations_routes_backlinks_to_matching_uri_only(self):
         caroline_uri = (
             "viking://user/Caroline/memories/events/2023/05/08/career_education_planning.md"
