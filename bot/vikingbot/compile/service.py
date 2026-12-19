@@ -47,6 +47,7 @@ from vikingbot.compile.models import (
 )
 from vikingbot.compile.ops.finalize import publish
 from vikingbot.compile.pipeline import Pipeline
+from vikingbot.compile.pipeline_io import completed_jobs
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.sandbox import CompileSandboxManager
 from vikingbot.compile.sources import (
@@ -914,29 +915,25 @@ class BotCompileService:
         source_hashes: dict[str, str] = {}
 
         async def source_batches():
-            """Retain at most one read batch of source bodies while seeding task shards."""
+            """Refill the existing eight source slots as reads are consumed."""
             ordered = await source_inventory()
-            for start in range(0, len(ordered), 8):
-                uris = ordered[start : start + 8]
-                contents = await asyncio.gather(
-                    *(read_source(client, uri) for uri in uris),
-                    return_exceptions=True,
-                )
-                readable = []
-                for uri, content in zip(uris, contents, strict=True):
+            pipeline.source_order = {uri: i for i, uri in enumerate(dict.fromkeys(ordered))}
+            reads = completed_jobs(ordered, lambda uri: read_source(client, uri), concurrency=8)
+            async with aclosing(reads):
+                async for index, content in reads:
+                    uri = ordered[index]
                     if isinstance(content, Exception):
                         pipeline.failures.append(f"Source read failed: {uri}: {str(content)[:400]}")
-                    elif isinstance(content, BaseException):
-                        raise content
                     else:
                         if recovery and isinstance(content, str):
                             source_hashes[uri] = content_hash(content)
-                        readable.append((uri, content))
-                for batch in pack_source_batches(readable, source_limits):
-                    yield batch
+                        for batch in pack_source_batches([(uri, content)], source_limits):
+                            yield batch
+                    del content
 
         try:
-            rendered = await pipeline.run(source_batches())
+            async with aclosing(source_batches()) as batches:
+                rendered = await pipeline.run(batches)
             expected = await source_inventory()
             # Cancellation must stop recovery before any write, including a queued cancel.
             current = await self.store.get(task_id)
