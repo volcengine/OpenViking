@@ -698,6 +698,7 @@ class OpenVikingService:
             vlm_resolver=self._vlm_resolver,
             embedding_provider=self._embedding_provider,
             vector_config_resolver=self._vector_config_resolver,
+            content_cache_config=config.storage.agfs.content_cache,
         )
         if enable_recorder:
             logger.info("VikingFS IO Recorder enabled")
@@ -872,7 +873,7 @@ class OpenVikingService:
             self.compile_config_cleanup = configured_compile_store.delete_config
             compile_store = configured_compile_store
         else:
-            compile_store = CompileStateStore(self._agfs_client)
+            compile_store = CompileStateStore(self._viking_fs._async_agfs)
             self.compile_config_cleanup = compile_store.delete_config
         compile_lifecycle = CompileLifecycle(compile_store, self._viking_fs)
         self._compile_service.configure_lifecycle(compile_lifecycle)

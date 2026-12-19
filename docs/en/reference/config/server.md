@@ -283,10 +283,15 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td>Local data root directory</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="7"><code>storage.agfs</code></td>
+      <td class="ov-group" rowspan="8"><code>storage.agfs</code></td>
       <td class="ov-key"><code>backend</code></td>
       <td class="ov-def"><code>"local"</code></td>
       <td><code>"local"</code>, <code>"local_to_nas"</code> (parallel NAS grep), <code>"s3"</code>, <code>"memory"</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>content_cache</code></td>
+      <td class="ov-def"><code>enabled: false</code></td>
+      <td>Optional per-<code>VikingFS</code> text-body LRU+TTL cache (<code>ttl_seconds: 600</code>, <code>max_entries: 4096</code>, <code>max_entry_bytes: 262144</code>); single-process / single-writer only, never caches ACL/account checks, and <code>with_meta</code> / <code>max_bytes</code> bypass it</td>
     </tr>
     <tr>
       <td class="ov-key"><code>s3.*</code></td>

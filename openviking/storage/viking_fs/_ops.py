@@ -69,6 +69,34 @@ from openviking_cli.exceptions import (
 from openviking_cli.utils.uri import VikingURI
 
 
+def _slice_read_text(text: str, offset: int, limit: int) -> str:
+    """Slice cached full text by lines without changing the legacy semantics."""
+    if offset == 0 and limit == -1:
+        return text
+    lines = text.splitlines(keepends=True)
+    sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
+    return "".join(sliced)
+
+
+def _read_cache_path(self: Any, uri: str, ctx: Optional[RequestContext]) -> str:
+    """Return the canonical AGFS path used as the content-cache key."""
+    return self._uri_to_path(uri, ctx=ctx)
+
+
+def _invalidate_read_cache(self: Any, uri: str, ctx: Optional[RequestContext]) -> int:
+    cache = getattr(self, "_read_cache", None)
+    if cache is None or not cache.enabled:
+        return 0
+    return cache.invalidate(_read_cache_path(self, uri, ctx))
+
+
+def _invalidate_read_cache_prefix(self: Any, uri: str, ctx: Optional[RequestContext]) -> int:
+    cache = getattr(self, "_read_cache", None)
+    if cache is None or not cache.enabled:
+        return 0
+    return cache.invalidate_prefix(_read_cache_path(self, uri, ctx))
+
+
 def _glob_match_uri(entry_uri: str, is_dir: Optional[bool]) -> str:
     """Mark directory matches with a trailing slash.
 
@@ -257,7 +285,12 @@ class _OpsMixin:
 
         # Encryption (when configured) happens inside the ragfs layer keyed by account_id.
         existed = await file_exists_before(self, path)
-        result = await self._async_agfs.write(path, data)
+        try:
+            result = await self._async_agfs.write(path, data)
+        finally:
+            # The backend may fail after changing part of the file. An attempted
+            # write invalidates the previously cached body either way.
+            _invalidate_read_cache(self, uri, ctx)
         emit_file_change(uri, ctx, "modified" if existed else "added" if existed is False else None)
         await self._notify_post_write(uri, ctx)
         return result
@@ -356,6 +389,7 @@ class _OpsMixin:
 
         async def _finish_missing_delete() -> Dict[str, Any]:
             """Clean orphan index records for an idempotent delete."""
+            _invalidate_read_cache_prefix(self, uri, ctx)
             estimated_count = await _delete_vectors()
             logger.info("rm target not found, cleaned orphan index: %s", safe_uri_for_log(str(uri)))
             return {"estimated_deleted_count": estimated_count}
@@ -440,6 +474,11 @@ class _OpsMixin:
                 result = {"estimated_deleted_count": estimated_count}
             return result
         finally:
+            # A failed recursive delete can still have removed part of the tree.
+            if is_dir:
+                _invalidate_read_cache_prefix(self, uri, ctx)
+            else:
+                _invalidate_read_cache(self, uri, ctx)
             if lease_ref is None and lease is not None:
                 await self._async_agfs.pathlock_release(lease)
 
@@ -467,12 +506,18 @@ class _OpsMixin:
         cleanup of already-expired, uniquely-named upload directories).
         """
         path = self._uri_to_path(uri, ctx=ctx)
-        return await self._async_agfs.rm(
-            path,
-            recursive=recursive,
-            fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
-            auto_pathlock=auto_pathlock,
-        )
+        try:
+            return await self._async_agfs.rm(
+                path,
+                recursive=recursive,
+                fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
+                auto_pathlock=auto_pathlock,
+            )
+        finally:
+            if recursive:
+                _invalidate_read_cache_prefix(self, uri, ctx)
+            else:
+                _invalidate_read_cache(self, uri, ctx)
 
     async def cp(
         self,
@@ -614,6 +659,11 @@ class _OpsMixin:
             )
             return result
         finally:
+            # Copy may fail after creating/overwriting part of the target.
+            if is_dir:
+                _invalidate_read_cache_prefix(self, new_uri, ctx)
+            else:
+                _invalidate_read_cache(self, new_uri, ctx)
             await self._async_agfs.pathlock_release(lease)
 
     async def _ensure_transfer_target_type(self, path: str, uri: str, *, is_dir: bool) -> bool:
@@ -1083,6 +1133,13 @@ class _OpsMixin:
                 report_indexed_descendant_moves(manifest, old_uri, ctx)
             return result
         finally:
+            # Move may fail after changing either side; invalidate both scopes.
+            if is_dir:
+                _invalidate_read_cache_prefix(self, old_uri, ctx)
+                _invalidate_read_cache_prefix(self, new_uri, ctx)
+            else:
+                _invalidate_read_cache(self, old_uri, ctx)
+                _invalidate_read_cache(self, new_uri, ctx)
             await self._async_agfs.pathlock_release(lease)
 
     async def _copy_for_mv(
@@ -2576,12 +2633,16 @@ class _OpsMixin:
 
         path = self._uri_to_path(uri, ctx=ctx)
         existed = await file_exists_before(self, path)
-        await self._async_agfs.write(
-            path,
-            content,
-            fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
-            auto_pathlock=auto_pathlock,
-        )
+        try:
+            await self._async_agfs.write(
+                path,
+                content,
+                fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
+                auto_pathlock=auto_pathlock,
+            )
+        finally:
+            # A backend error does not prove that the write had no effect.
+            _invalidate_read_cache(self, uri, ctx)
         emit_file_change(uri, ctx, "modified" if existed else "added" if existed is False else None)
         await self._notify_post_write(uri, ctx)
 
@@ -2692,14 +2753,37 @@ class _OpsMixin:
                     raise NotFoundError(uri, "file") from exc
                 raise
             meta = ReadMeta(timestamp_version=stat.get("timestamp_version"))
-        text = self._decode_bytes(
-            await self._read_bytes(uri, ctx, max_bytes=max_bytes, file_stat=stat)
+        read_cache = getattr(self, "_read_cache", None)
+        cache_allowed = (
+            read_cache is not None
+            and read_cache.enabled
+            and max_bytes is None
+            and not with_meta
         )
-        if offset == 0 and limit == -1:
-            return ReadResult(text, meta) if with_meta else text
-        lines = text.splitlines(keepends=True)
-        sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
-        text = "".join(sliced)
+        if cache_allowed:
+            cache_key = _read_cache_path(self, uri, ctx)
+            cached_text = read_cache.get(cache_key)
+            if cached_text is not None:
+                text = cached_text
+            else:
+                # Only a backend read can publish into the cache. Registering the
+                # in-flight read before that read preserves stale-write protection
+                # while keeping the hot cache-hit path to a single lock acquisition.
+                cache_version = read_cache.begin_read(cache_key)
+                try:
+                    raw = await self._read_bytes(uri, ctx, max_bytes=None, file_stat=stat)
+                    text = self._decode_bytes(raw)
+                    read_cache.put(cache_key, text, cache_version, size_bytes=len(raw))
+                finally:
+                    read_cache.finish_read(cache_key)
+        else:
+            # with_meta and max_bytes must stay on the native path: with_meta
+            # needs a body and timestamp_version from the same read, while a
+            # cached full body cannot enforce the backend max_bytes contract.
+            text = self._decode_bytes(
+                await self._read_bytes(uri, ctx, max_bytes=max_bytes, file_stat=stat)
+            )
+        text = _slice_read_text(text, offset, limit)
         return ReadResult(text, meta) if with_meta else text
 
     async def read_file_bytes(
@@ -2736,12 +2820,15 @@ class _OpsMixin:
         await self._ensure_parent_dirs(path, ctx=ctx, lease_ref=lease_ref)
 
         existed = await file_exists_before(self, path)
-        await self._async_agfs.write(
-            path,
-            content,
-            fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
-            auto_pathlock=auto_pathlock,
-        )
+        try:
+            await self._async_agfs.write(
+                path,
+                content,
+                fs_ctx=self._pathlock_fs_ctx(ctx, lease_ref),
+                auto_pathlock=auto_pathlock,
+            )
+        finally:
+            _invalidate_read_cache(self, uri, ctx)
         emit_file_change(uri, ctx, "modified" if existed else "added" if existed is False else None)
         await self._notify_post_write(uri, ctx)
 
@@ -2786,11 +2873,14 @@ class _OpsMixin:
                 final_text = await sanitizer.sanitize_for_write(final_text, ctx=ctx, uri=uri)
             final_content = final_text.encode("utf-8")
             existed = await file_exists_before(self, path)
-            await self._async_agfs.write(
-                path,
-                final_content,
-                fs_ctx=fs_ctx,
-            )
+            try:
+                await self._async_agfs.write(
+                    path,
+                    final_content,
+                    fs_ctx=fs_ctx,
+                )
+            finally:
+                _invalidate_read_cache(self, uri, ctx)
             emit_file_change(
                 uri, ctx, "modified" if existed else "added" if existed is False else None
             )
@@ -3108,8 +3198,12 @@ class _OpsMixin:
         await self._ensure_access(to_uri, ctx, action=AclAction.WRITE)
         from_path = self._uri_to_path(from_uri, ctx=ctx)
 
-        await self._copy_file_through_vikingfs(from_uri, to_uri, ctx=ctx)
-        await self._async_agfs.rm(from_path)
+        try:
+            await self._copy_file_through_vikingfs(from_uri, to_uri, ctx=ctx)
+            await self._async_agfs.rm(from_path)
+        finally:
+            _invalidate_read_cache(self, from_uri, ctx)
+            _invalidate_read_cache(self, to_uri, ctx)
 
     # ========== Temp File Operations (backward compatible) ==========
 
@@ -3138,13 +3232,16 @@ class _OpsMixin:
         dst_path = self._uri_to_path(target_uri, ctx=ctx)
         fs_ctx = self._pathlock_fs_ctx(ctx, lease_ref)
         await self._ensure_parent_dirs(dst_path, ctx=ctx, lease_ref=lease_ref)
-        await self._async_agfs.cp(
-            src_path,
-            dst_path,
-            recursive=True,
-            fs_ctx=fs_ctx or {"account_id": self._ctx_or_default(ctx).account_id},
-            allow_same_mount_fast_path=True,
-        )
+        try:
+            await self._async_agfs.cp(
+                src_path,
+                dst_path,
+                recursive=True,
+                fs_ctx=fs_ctx or {"account_id": self._ctx_or_default(ctx).account_id},
+                allow_same_mount_fast_path=True,
+            )
+        finally:
+            _invalidate_read_cache_prefix(self, target_uri, ctx)
 
     async def delete_temp(
         self,
@@ -3162,6 +3259,8 @@ class _OpsMixin:
             logger.info(
                 "Failed to delete temp %s: %s", safe_uri_for_log(str(temp_uri)), type(e).__name__
             )
+        finally:
+            _invalidate_read_cache_prefix(self, temp_uri, ctx)
 
     @staticmethod
     def _filter_ls_entries(path: str, entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
