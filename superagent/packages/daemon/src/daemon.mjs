@@ -235,6 +235,7 @@ export class PersonalAgentDaemon {
         store: this.store,
         config: this.config,
         isOwner: (event) => this.connectors?.isOwner(event) === true,
+        taskChoice: () => (this.workerSettings ? this.workerSettings.taskChoice() : this.config.taskWorkerChoice === true),
         logger: this.logger.child({ component: 'onboarding' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
       });
@@ -506,6 +507,7 @@ export class PersonalAgentDaemon {
           available: (id) => this.runtimesAvailableHere()[id]?.available === true,
           modelFor: (id) => this.workerSettings.modelFor(id),
           models: (id) => workerModels(id, this.config),
+          taskChoice: () => this.workerSettings.taskChoice(),
         });
         // The onboarding scan nobody started, half an hour on.
         this.onboarding.watch((seq) => this.actions.startOnboardingScanAfterWait(seq));

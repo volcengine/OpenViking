@@ -199,8 +199,8 @@ export async function writeSoulSubject({ config, subject, readOV, writeOV }) {
 }
 
 export class Onboarding {
-  constructor({ store, config, clock = Date.now, isOwner = () => false, logger = null, recordActivity = () => {} }) {
-    Object.assign(this, { store, config, clock, isOwner, logger, recordActivity });
+  constructor({ store, config, clock = Date.now, isOwner = () => false, taskChoice = null, logger = null, recordActivity = () => {} }) {
+    Object.assign(this, { store, config, clock, isOwner, taskChoiceSetting: taskChoice, logger, recordActivity });
     this.guides = new Map();
     this.watcher = null;
     this.starting = false;
@@ -225,7 +225,10 @@ export class Onboarding {
 
   // runtimeTip for this instance, in Chinese like the guides' lines.
   tip() {
-    return runtimeTip({ taskChoice: this.config.taskWorkerChoice === true, example: this.example ?? '' });
+    const taskChoice = typeof this.taskChoiceSetting === 'function'
+      ? this.taskChoiceSetting() === true
+      : this.config.taskWorkerChoice === true;
+    return runtimeTip({ taskChoice, example: this.example ?? '' });
   }
 
   state() {

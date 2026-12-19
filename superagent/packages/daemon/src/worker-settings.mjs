@@ -282,9 +282,46 @@ export class WorkerSettings {
   }
 
   // agents[].taskWorkerChoice: whether task_create may ask a task's own
-  // runtime, model and effort (actions/service.mjs). The daemon's config has
-  // it on unless the manifest turns it off (config.mjs).
-  taskChoice() {
+  // runtime, model and effort (actions/service.mjs). The /worker card may
+  // persist an explicit 'on' / 'off' override in SQLite; unset follows
+  // config.json (on unless the manifest turns it off, config.mjs).
+  defaultTaskChoice() {
     return this.config.taskWorkerChoice === true;
+  }
+
+  // The stored override: '', 'on', or 'off'.
+  taskChoiceValue() {
+    const value = this.read('task_choice');
+    return value === 'on' || value === 'off' ? value : '';
+  }
+
+  // 'on', 'off', or 'config' (the manifest default).
+  taskChoiceSource() {
+    return this.taskChoiceValue() || 'config';
+  }
+
+  taskChoice() {
+    const value = this.taskChoiceValue();
+    if (value === 'on') return true;
+    if (value === 'off') return false;
+    return this.defaultTaskChoice();
+  }
+
+  // null or '': back to the manifest default; true/'on' or false/'off':
+  // persisted per-instance override.
+  setTaskChoice(value) {
+    if (value === null || value === '') {
+      this.write('task_choice', '');
+      return;
+    }
+    if (value === true || value === 'on') {
+      this.write('task_choice', 'on');
+      return;
+    }
+    if (value === false || value === 'off') {
+      this.write('task_choice', 'off');
+      return;
+    }
+    throw new Error(`invalid task choice: ${value}`);
   }
 }

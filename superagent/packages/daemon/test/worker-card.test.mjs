@@ -94,7 +94,7 @@ describe('worker card', () => {
     assert.equal(card.header.title.content, 'Worker 设置');
     assert.equal(card.header.template, 'indigo');
     assert.deepEqual(selects(card).map(({ name }) => name),
-      ['worker_runtime', 'worker_model', 'worker_effort', 'worker_fallback', 'worker_slots', 'worker_reserved']);
+      ['worker_runtime', 'worker_model', 'worker_effort', 'worker_fallback', 'worker_slots', 'worker_reserved', 'worker_task_choice']);
     assert.doesNotMatch(JSON.stringify(card), /\/runtime/);
 
     const runtime = runtimeSelect(card);
@@ -118,6 +118,12 @@ describe('worker card', () => {
     assert.deepEqual(selectNamed(card, 'worker_reserved').options[0], { value: 'default', label: '默认（1）' });
     assert.deepEqual(selectNamed(card, 'worker_reserved').options.slice(1).map(({ value }) => value),
       ['0', '1', '2', '3', '4']);
+    assert.equal(selectNamed(card, 'worker_task_choice').initial, 'default');
+    assert.deepEqual(selectNamed(card, 'worker_task_choice').options, [
+      { value: 'default', label: '默认（关）' },
+      { value: 'on', label: '开' },
+      { value: 'off', label: '关' },
+    ]);
 
     const text = markdownText(card);
     assert.match(text, /<font color='grey'>常规槽位<\/font>\n\*\*2 \/ 3\*\*/);
@@ -202,6 +208,17 @@ describe('worker card', () => {
     assert.ok(selectNamed(card, 'worker_slots').options.some(({ value }) => value === '20'));
     assert.equal(selectNamed(card, 'worker_reserved').initial, '9');
     assert.ok(selectNamed(card, 'worker_reserved').options.some(({ value }) => value === '9'));
+
+    const withTaskChoiceDefault = settingsOn({ config: { taskWorkerChoice: true } });
+    card = workerCard({ snapshot: snapshotFor(), settings: withTaskChoiceDefault, tasks: tasksMock() });
+    assert.equal(selectNamed(card, 'worker_task_choice').initial, 'default');
+    assert.equal(selectNamed(card, 'worker_task_choice').options[0].label, '默认（开）');
+    assert.match(markdownText(card), /<font color='grey'>按任务指定模型<\/font>　开：router 可为单个任务指定 Runtime、模型和档位/);
+
+    withTaskChoiceDefault.setTaskChoice(false);
+    card = workerCard({ snapshot: snapshotFor(), settings: withTaskChoiceDefault, tasks: tasksMock() });
+    assert.equal(selectNamed(card, 'worker_task_choice').initial, 'off');
+    assert.match(markdownText(card), /<font color='grey'>按任务指定模型<\/font>　关（已在 \/worker 设置中关闭）/);
   });
 
   it('warns when the worker cannot run on the selected runtime or the preferred runtime is paused', () => {
@@ -321,25 +338,28 @@ describe('applying the worker card', () => {
       snapshot, settings, tasks,
       interaction: {
         value: { [WORKER_CARD]: 'apply', draft: { runtime: 'claude' }, seen },
-        form: { worker_model: 'opus', worker_effort: 'high', worker_fallback: 'off', worker_slots: '5', worker_reserved: '2' },
+        form: { worker_model: 'opus', worker_effort: 'high', worker_fallback: 'off', worker_slots: '5', worker_reserved: '2', worker_task_choice: 'on' },
       },
       runWorkers: (name, value) => applyWorkerSetting(name, value, { settings, tasks, router }),
     });
     assert.equal(result.stale, false);
     assert.deepEqual(result.steps.map(({ label, ok }) => [label, ok]),
-      [['worker Runtime', true], ['worker 模型', true], ['worker 推理档位', true], ['worker 备选 Runtime', true], ['worker 槽位', true]]);
+      [['worker Runtime', true], ['worker 模型', true], ['worker 推理档位', true], ['worker 备选 Runtime', true], ['worker 槽位', true], ['按任务指定模型', true]]);
     assert.deepEqual(result.skipped, []);
     assert.equal(settings.preferred(), 'claude');
     assert.deepEqual(settings.own('claude'), { model: 'opus', effort: 'high' });
     assert.equal(settings.modelFor('codex').model, 'gpt-5.6-sol', 'the router runtime keeps following the router');
     assert.deepEqual([settings.fallback(), settings.fallbackSource()], [null, 'off']);
     assert.deepEqual(settings.slotOverrides(), { slots: 5, reservedSlots: 2 });
+    assert.deepEqual([settings.taskChoice(), settings.taskChoiceSource()], [true, 'on']);
     assert.equal(pumped, 1);
 
     const settled = settledWorkerCard({ ...result, snapshot, settings, tasks });
     assert.equal(settled.header.title.content, '设置已应用');
     assert.match(markdownText(settled), /✅ \*\*worker Runtime\*\*/);
+    assert.match(markdownText(settled), /✅ \*\*按任务指定模型\*\*/);
     assert.match(markdownText(settled), /<font color='grey'>新任务 Runtime<\/font>　claude/);
+    assert.match(markdownText(settled), /<font color='grey'>按任务指定模型<\/font>　开：router 可为单个任务指定 Runtime、模型和档位/);
   });
 
   it('clears model, effort, fallback and slot overrides back to their defaults', async () => {
@@ -350,6 +370,7 @@ describe('applying the worker card', () => {
     settings.setEffort('claude', 'high');
     settings.setFallback('traex');
     settings.setSlots(5, 2);
+    settings.setTaskChoice(true);
     let pumped = 0;
     const tasks = tasksMock({ pump: () => { pumped += 1; } });
     const snapshot = snapshotFor();
@@ -358,15 +379,16 @@ describe('applying the worker card', () => {
       snapshot, settings, tasks,
       interaction: {
         value: { [WORKER_CARD]: 'apply', draft: { runtime: 'claude' }, seen },
-        form: { worker_model: 'default', worker_effort: 'default', worker_fallback: 'default', worker_slots: 'default', worker_reserved: 'default' },
+        form: { worker_model: 'default', worker_effort: 'default', worker_fallback: 'default', worker_slots: 'default', worker_reserved: 'default', worker_task_choice: 'default' },
       },
       runWorkers: (name, value) => applyWorkerSetting(name, value, { settings, tasks, router }),
     });
     assert.deepEqual(result.steps.map(({ label, ok }) => [label, ok]),
-      [['worker 模型', true], ['worker 推理档位', true], ['worker 备选 Runtime', true], ['worker 槽位', true]]);
+      [['worker 模型', true], ['worker 推理档位', true], ['worker 备选 Runtime', true], ['worker 槽位', true], ['按任务指定模型', true]]);
     assert.deepEqual(settings.own('claude'), { model: '', effort: '' });
     assert.deepEqual([settings.fallback(), settings.fallbackSource()], ['pi', 'config']);
     assert.deepEqual(settings.slotOverrides(), { slots: null, reservedSlots: null });
+    assert.deepEqual([settings.taskChoice(), settings.taskChoiceSource()], [false, 'config']);
     assert.equal(pumped, 1);
   });
 
@@ -377,7 +399,7 @@ describe('applying the worker card', () => {
     const unchanged = await applyWorkerCard({
       snapshot, settings, tasks: tasksMock(),
       interaction: { value: { [WORKER_CARD]: 'apply', draft: { runtime: 'router' }, seen },
-        form: { worker_model: 'default', worker_effort: 'default', worker_fallback: 'default', worker_slots: 'default', worker_reserved: 'default' } },
+        form: { worker_model: 'default', worker_effort: 'default', worker_fallback: 'default', worker_slots: 'default', worker_reserved: 'default', worker_task_choice: 'default' } },
       runWorkers: () => assert.fail('nothing changed'),
     });
     assert.deepEqual(unchanged, { stale: false, steps: [], skipped: [] });
@@ -390,6 +412,17 @@ describe('applying the worker card', () => {
       runWorkers: () => assert.fail('a stale card must not change anything'),
     });
     assert.deepEqual(stale, { stale: true, steps: [] });
+
+    // taskChoice changed after the card was drawn.
+    const tcSettings = settingsOn({ router: routerObject() });
+    const tcSeen = JSON.stringify(workerCurrent(snapshot, tcSettings));
+    tcSettings.setTaskChoice(true);
+    const tcStale = await applyWorkerCard({
+      snapshot, settings: tcSettings, tasks: tasksMock(),
+      interaction: { value: { [WORKER_CARD]: 'apply', draft: { runtime: 'router' }, seen: tcSeen }, form: { worker_task_choice: 'off' } },
+      runWorkers: () => assert.fail('a stale taskChoice card must not apply'),
+    });
+    assert.deepEqual(tcStale, { stale: true, steps: [] });
 
     // The router moved since the card was drawn.
     const other = settingsOn({ router: routerObject() });
@@ -507,13 +540,14 @@ describe('worker card in the daemon', () => {
     const applyValue = applyButton(card).behaviors[0].value;
     await h.handle({
       value: { ...applyValue, [WORKER_CARD]: 'apply' },
-      form: { worker_model: 'gpt-6-astra', worker_effort: 'high', worker_fallback: 'claude', worker_slots: '5', worker_reserved: '2' },
+      form: { worker_model: 'gpt-6-astra', worker_effort: 'high', worker_fallback: 'claude', worker_slots: '5', worker_reserved: '2', worker_task_choice: 'on' },
     });
     assert.equal(h.edits.length, 1);
     assert.equal(h.edits[0].header.title.content, '设置已应用');
     assert.deepEqual(h.settings.own('codex'), { model: 'gpt-6-astra', effort: 'high' });
     assert.equal(h.settings.fallback(), 'claude');
     assert.deepEqual(h.settings.slotOverrides(), { slots: 5, reservedSlots: 2 });
+    assert.deepEqual([h.settings.taskChoice(), h.settings.taskChoiceSource()], [true, 'on']);
     assert.equal(h.pumped(), 1);
     assert.equal(h.activities.at(-1).summary.startsWith('/worker card →'), true);
     assert.equal(h.activities.at(-1).status, 'OK');
