@@ -1020,6 +1020,41 @@ def test_mount_agfs_backend_raises_mount_error(tmp_path):
         mount_agfs_backend(client, config)
 
 
+@pytest.mark.parametrize(
+    ("encryption_enabled", "expected"),
+    [(True, True), (False, False)],
+)
+def test_mount_agfs_backend_passes_single_backend_encryption_flags(
+    tmp_path, encryption_enabled, expected
+):
+    """Single-backend mounts without backups must still forward the encryption state."""
+    config = AGFSConfig(
+        path=str(tmp_path),
+        backend="s3",
+        s3=S3Config(
+            bucket="my-bucket",
+            region="us-west-1",
+            access_key="fake-access-key-for-testing",
+            secret_key="fake-secret-key-for-testing-12345",
+            endpoint="https://s3.amazonaws.com",
+        ),
+    )
+    root_key = b"\x01" * 32 if encryption_enabled else None
+    binding = RagfsBindingConfig(
+        agfs=config,
+        root_key=root_key,
+        provider_type=1 if encryption_enabled else None,
+    )
+    client = _FakeBindingClient()
+
+    mount_agfs_backend(client, binding)
+
+    mount_config = next(call for call in client.mount_calls if call[0] == "s3fs")[2]
+    assert "backups" not in mount_config
+    assert mount_config.get("server_encryption_enabled") is expected
+    assert mount_config.get("primary_encryption_enabled") is expected
+
+
 def test_ragfs_binding_config_builds_single_binding_dict_for_local_backend(tmp_path):
     agfs_config = AGFSConfig(
         path=str(tmp_path),

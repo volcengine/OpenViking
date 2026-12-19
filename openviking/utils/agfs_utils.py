@@ -558,13 +558,13 @@ def _generate_plugin_config(
 
     # Build the mount config dict for the primary backend
     mount_config: Dict[str, Any] = dict(primary_plugin_config)
+    mount_config["server_encryption_enabled"] = server_encryption_enabled
+    mount_config["primary_encryption_enabled"] = server_encryption_enabled
 
     # Add multi-write fields if backups are configured
     if backups_config is not None:
         # Serialize backups config to dict for FFI JSON passthrough
         mount_config["backups"] = _serialize_backups_config(backups_config, data_path, service_name)
-        mount_config["server_encryption_enabled"] = server_encryption_enabled
-        mount_config["primary_encryption_enabled"] = server_encryption_enabled
 
     # Determine the plugin type name for the primary backend
     plugin_name = _map_backend_to_plugin_name(backend)
