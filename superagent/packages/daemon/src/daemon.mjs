@@ -48,6 +48,7 @@ import { Listen } from './listen.mjs';
 import { createJudge } from './listen-judge.mjs';
 import { OWNER_NOTICE_DIR, OwnerNoticeInbox } from './owner-notices.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
+import { isProgressReviewTurn, TaskProgress } from './extensions/task-progress.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
@@ -371,6 +372,8 @@ export class PersonalAgentDaemon {
           this.actions.resetLoopGuard();
           void this.actions.clearTemporaryReactions('turn_end', this.keepReactions());
           this.tasks?.routerTurnEnded({ receiptIds: info?.receiptIds, ok: false });
+          // A failed optional review must not send a failure notice or switch runtimes.
+          if (isProgressReviewTurn(info)) return;
           void this.failurePolicy.onTurnFailed(info)
             .catch((error) => {
               this.logger.warn('turn_failure_handler_failed', { error: safeError(error) });
@@ -464,6 +467,15 @@ export class PersonalAgentDaemon {
         });
         this.tasks = new TaskManager({
           runtimes: this.workerSettings,
+          progress: this.config.taskProgressEnabled && !this.config.dryRun ? new TaskProgress({
+            intervalMs: this.config.taskProgressIntervalMs,
+            separateThread: this.config.taskProgressDestination === 'separate-thread',
+            eventFor: (seq) => this.store.inboundBySeq(seq),
+            offerReview: (item) => !this.inbox.size && this.inbox.usable()
+              && this.agentRuntime.submit([item], { admission: 'claim-if-idle' }).accepted,
+            deliver: (...args) => this.actions.replyTaskProgress(...args),
+            logger: this.logger.child({ component: 'task-progress' }),
+          }) : null,
           db: this.store.db,
           config: this.config,
           slots: this.config.workerSlots,

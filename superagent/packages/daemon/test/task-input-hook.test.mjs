@@ -31,6 +31,18 @@ describe('task input hook (Claude Code / Codex workers)', () => {
     assert.equal(await taskInputHookOutput(null), null);
   });
 
+  it('adds a progress check after a tool without treating it as a new request or blocking Stop', async () => {
+    const text = '[task progress check]\nAssess verified findings for a new public_progress checkpoint.';
+    const found = async () => ({ text, data: { count: 0, progress_check: { tick: 1 } } });
+    const after = await taskInputHookOutput({ hook_event_name: 'PostToolUse' }, found);
+    assert.deepEqual(after, { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: text } });
+    assert.equal(await taskInputHookOutput({ hook_event_name: 'Stop' }, found), null);
+    const input = await taskInputHookOutput({ hook_event_name: 'Stop' }, async () => ({ text: INPUTS,
+      data: { count: 1, progress_check: { tick: 1 } } }));
+    assert.equal(input.decision, 'block', 'real inputs retain precedence');
+    assert.match(input.reason, /只看上周/);
+  });
+
   it('runs as the hook command a CLI starts, under the worker authority', async (t) => {
     // The daemon's action socket, in its own process: spawnSync blocks this one.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-'));

@@ -104,9 +104,11 @@ describe('Pi worker task inputs', () => {
       request.on('data', (chunk) => { body += chunk; });
       request.on('end', () => {
         calls.push({ ...JSON.parse(body), authority: request.headers['x-agent-authority'] });
-        const text = answers.shift();
+        const answer = answers.shift();
+        const result = answer && typeof answer === 'object' ? answer
+          : answer ? { text: answer, data: { count: 1 } } : { text: 'No new inputs for your task.', data: { count: 0 } };
         response.setHeader('content-type', 'application/json');
-        response.end(JSON.stringify({ ok: true, result: text ? { text, data: { count: 1 } } : { text: 'No new inputs for your task.', data: { count: 0 } } }));
+        response.end(JSON.stringify({ ok: true, result }));
       });
     });
     await new Promise((resolve) => server.listen(socketPath, resolve));
@@ -136,6 +138,25 @@ describe('Pi worker task inputs', () => {
     assert.deepEqual(event.systemPromptOptions, { cwd: WORKER_CWD, appendSystemPrompt: 'policy' });
     assert.match(WORKER_CWD, /the task directory your brief names \("Your directory: …"\); your shell and file tools start there/);
     assert.equal(load({ PERSONAL_AGENT_TASK_INPUTS: undefined }).has('before_agent_start'), false, 'a router keeps its own');
+  });
+
+  it('adds a progress check during work but lets the worker settle without another step', async (t) => {
+    const text = '[task progress check]\nAssess verified findings for a new public_progress checkpoint.';
+    const check = { text, data: { count: 0, progress_check: { tick: 1 } } };
+    const { socketPath, calls } = await actionSocket(t, [check, check, check, check]);
+    const handlers = load({ PERSONAL_AGENT_TASK_INPUTS: '1' });
+    const saved = Object.fromEntries(['PERSONAL_AGENT_SOCKET', 'PERSONAL_AGENT_AUTHORITY'].map((key) => [key, process.env[key]]));
+    Object.assign(process.env, { PERSONAL_AGENT_SOCKET: socketPath, PERSONAL_AGENT_AUTHORITY: 'worker-token' });
+    t.after(() => { for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    } });
+    const onTurnEnd = handlers.get('turn_end');
+    const toolStep = { outcome: 'completed', message: { stopReason: 'toolUse' }, toolResults: [{}] };
+    assert.deepEqual(await onTurnEnd(toolStep), { entries: [{ type: 'custom_message', customType: 'task_progress_check', display: true, content: text }] });
+    assert.equal(await onTurnEnd({ ...toolStep, message: { stopReason: 'length' } }), undefined);
+    assert.equal(await onTurnEnd({ ...toolStep, message: { stopReason: 'stop' }, toolResults: [] }), undefined);
+    assert.equal(await handlers.get('agent_before_settle')({}), undefined, 'a check alone never prevents settlement');
+    assert.deepEqual(calls.map((call) => [call.tool, call.authority]), Array(4).fill(['task_check', 'worker-token']));
   });
 
   it('is off for the router and when the daemon cannot be reached', async () => {
