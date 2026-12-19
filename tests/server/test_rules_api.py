@@ -1,9 +1,13 @@
 import json
+import logging
 
 import pytest
 import yaml
 
+from openviking.observability.log_safety import safe_log_fields
+from openviking.server.identity import RequestContext, Role
 from openviking.service.rule.service import RULE_SCHEMA, SCENARIO_SCHEMA
+from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.vlm_config import VLMConfig
 from tests.server.test_api_resources import _wait_task_terminal
 
@@ -195,3 +199,201 @@ async def test_rule_compile_route_runs_with_real_task_tracker(client, app, monke
     assert rule_text in matched["content"]
     assert result["delivery"]["rule_count"] == 1
     assert rule_text in result["rendered"]
+
+
+@pytest.mark.asyncio
+async def test_task_api_includes_compile_report_before_any_model_call(client, service):
+    ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
+    uri = "viking://resources/retention-policy.md"
+    await service.viking_fs.write_file(uri, "   \n", ctx=ctx)
+    response = await client.post("/api/v1/compile", json={"to": RULES_ROOT, "from": [uri]})
+    assert response.status_code == 202, response.text
+    task = await _wait_task_terminal(client, response.json()["result"]["task_id"])
+    assert task["status"] == "failed"
+    assert task["result"]["corrections"] == {
+        "model_calls": 0,
+        "attempts": [],
+        "corrected_quotes": [],
+    }
+
+
+async def _run_compile_with_answers(client, monkeypatch, answers):
+    remaining = iter(answers)
+
+    async def complete(_vlm, **kwargs):
+        answer = next(remaining)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(VLMConfig, "get_completion_async", complete)
+    response = await client.post(
+        "/api/v1/compile",
+        json={"to": RULES_ROOT, "instruction": "Keep secret-marker\nfor review."},
+    )
+    assert response.status_code == 202, response.text
+    return await _wait_task_terminal(client, response.json()["result"]["task_id"])
+
+
+def _answer_with_quote(quote):
+    return json.dumps({"mutations": [{"operation": "UNCERTAIN", "evidence_spans": [quote]}]})
+
+
+@pytest.mark.asyncio
+async def test_task_result_reports_each_model_answer(client, monkeypatch):
+    answers = [
+        _answer_with_quote(""),
+        _answer_with_quote("Keep secret-marker\nfor review."),
+    ]
+    task = await _run_compile_with_answers(client, monkeypatch, answers)
+    assert task["status"] == "completed"
+    report = task["result"]["corrections"]
+    assert report["model_calls"] == 2
+    first, second = report["attempts"]
+    assert first["problems"] == [{"index": 0, "rule": "", "kind": "quote_not_found"}]
+    assert second["problems"] == []
+    for number, (attempt, answer) in enumerate(zip(report["attempts"], answers, strict=False), 1):
+        assert (attempt["batch"], attempt["attempt"], attempt["mode"]) == (1, number, "full")
+        assert attempt["response_chars"] == len(answer)
+        assert attempt["seconds"] >= 0
+    assert report["corrected_quotes"] == []
+
+
+@pytest.mark.asyncio
+async def test_failed_task_keeps_the_correction_report(client, monkeypatch):
+    mixed = json.dumps(
+        {
+            "mutations": [
+                {
+                    "operation": "UNCERTAIN",
+                    "evidence_spans": ["", "invented-marker"],
+                }
+            ]
+        }
+    )
+    task = await _run_compile_with_answers(client, monkeypatch, [mixed] * 3)
+    assert task["status"] == "failed"
+    report = task["result"]["corrections"]
+    assert report["model_calls"] == len(report["attempts"]) == 3
+    assert report["corrected_quotes"] == []
+    assert all(
+        attempt["problems"][0]["kind"] == "quote_not_found" for attempt in report["attempts"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_correction_log_has_no_document_text(client, monkeypatch, caplog):
+    logger = logging.getLogger("openviking.service.rule.service")
+    monkeypatch.setattr(logger, "propagate", False)
+    monkeypatch.setattr(logger, "handlers", [*logger.handlers, caplog.handler])
+    caplog.set_level(logging.INFO, logger=logger.name)
+    mixed = json.dumps(
+        {
+            "mutations": [
+                {
+                    "operation": "UNCERTAIN",
+                    "evidence_spans": [
+                        "Keep secret-marker for review.",
+                        "invented-marker",
+                    ],
+                }
+            ]
+        }
+    )
+    correction = json.dumps(
+        {
+            "corrections": [
+                {"id": 1, "quote": "Keep secret-marker\nfor review."},
+                {"id": 2, "quote": None, "reason": "explanation-marker"},
+            ]
+        }
+    )
+    task = await _run_compile_with_answers(
+        client, monkeypatch, [mixed, correction, _answer_with_quote("")]
+    )
+    assert task["status"] == "failed"
+    report = task["result"]["corrections"]
+    assert [attempt["mode"] for attempt in report["attempts"]] == ["full", "quotes", "full"]
+    assert len(report["corrected_quotes"]) == 1
+    records = [r for r in caplog.records if r.getMessage() == "Rule compile answer checked"]
+    assert len(records) == 3
+    expected = [
+        ("full", 2, "quote_not_found:2", 0),
+        ("quotes", 2, "no_supporting_quote:1,quote_not_found:1", 1),
+        ("full", 1, "quote_not_found:1", 0),
+    ]
+    for attempt, (record, (mode, count, kinds, changes)) in enumerate(
+        zip(records, expected, strict=True), 1
+    ):
+        fields = safe_log_fields(vars(record))
+        assert fields == {
+            **fields,
+            "task_id": task["task_id"],
+            "batch": 1,
+            "attempt": attempt,
+            "mode": mode,
+            "problem_count": count,
+            "problem_kinds": kinds,
+            "corrected_quote_count": changes,
+        }
+        assert fields["seconds"] >= 0 and fields["response_chars"] > 0
+        assert record.levelno == logging.WARNING
+    for marker in ("secret-marker", "invented-marker", "explanation-marker"):
+        assert marker not in caplog.text
+        assert all(marker not in str(vars(r)) for r in caplog.records if r.name == logger.name)
+
+
+@pytest.mark.asyncio
+async def test_model_error_is_counted_in_failed_task(client, monkeypatch):
+    task = await _run_compile_with_answers(
+        client, monkeypatch, [RuntimeError("provider unavailable")]
+    )
+    assert task["status"] == "failed"
+    report = task["result"]["corrections"]
+    assert report["model_calls"] == 1
+    [attempt] = report["attempts"]
+    assert attempt["response_chars"] == 0 and attempt["seconds"] >= 0
+    assert attempt["error_type"] == "RuntimeError"
+
+
+@pytest.mark.asyncio
+async def test_task_result_shows_a_quote_correction(client, monkeypatch):
+    original, used = "Keep secret-marker for review.", "Keep secret-marker\nfor review."
+    correction = json.dumps({"corrections": [{"id": 1, "quote": used}]})
+    task = await _run_compile_with_answers(
+        client, monkeypatch, [_answer_with_quote(original), correction]
+    )
+    assert task["status"] == "completed"
+    report = task["result"]["corrections"]
+    assert report["model_calls"] == 2
+    assert [attempt["mode"] for attempt in report["attempts"]] == ["full", "quotes"]
+    assert report["attempts"][1]["problems"] == []
+    assert report["corrected_quotes"] == [
+        {
+            "batch": 1,
+            "attempt": 2,
+            "index": 0,
+            "rule": "",
+            "field": "evidence_spans",
+            "original": original,
+            "used": used,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_task_result_counts_failed_quote_call_in_quote_mode(client, monkeypatch):
+    task = await _run_compile_with_answers(
+        client,
+        monkeypatch,
+        [
+            _answer_with_quote("Keep secret-marker for review."),
+            RuntimeError("provider unavailable"),
+        ],
+    )
+    assert task["status"] == "failed"
+    report = task["result"]["corrections"]
+    assert report["model_calls"] == 2
+    assert [attempt["mode"] for attempt in report["attempts"]] == ["full", "quotes"]
+    assert report["attempts"][1]["error_type"] == "RuntimeError"
+    assert report["corrected_quotes"] == []

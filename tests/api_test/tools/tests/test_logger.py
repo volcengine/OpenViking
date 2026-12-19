@@ -437,3 +437,25 @@ def test_cpp_public_logging_uses_common_default(tmp_path):
         pytest.skip("native engine is not built")
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "native.log").exists()
+
+
+def test_log_quote_fields_accept_only_safe_values():
+    from openviking.observability.log_safety import safe_log_fields
+
+    fields = {
+        "mode": "quotes",
+        "corrected_quote_count": 2,
+        "problem_kinds": "no_supporting_quote:1",
+    }
+    assert safe_log_fields(fields) == fields
+    assert (
+        safe_log_fields(
+            {
+                "mode": "private-text",
+                "problem_kinds": "private-text:1",
+                "corrected_quote_count": "private-text",
+                "quote": "private-text",
+            }
+        )
+        == {}
+    )
