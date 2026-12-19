@@ -23,7 +23,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { TONE, factLines, factStrip, heading, markdown, md, note, plain } from './command-cards.mjs';
-import { RUNTIME_IDS, compatibleModelEffort, currentModelEntry, getRuntimeDefinition, isRuntimeDefaultModel, modelIdPattern, staticModelEntries } from './runtime-catalog.mjs';
+import { RUNTIME_IDS, compatibleModelEffort, currentModelEntry, getRuntimeDefinition, isRuntimeDefaultModel, modelIdPattern, piModelEfforts, staticModelEntries } from './runtime-catalog.mjs';
 import { isWorkerRuntime } from './worker-settings.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
 
@@ -89,7 +89,7 @@ function modelsOf(runtime, snapshot) {
       const data = JSON.parse(fs.readFileSync(path.join(directory, 'models.json'), 'utf8'));
       return Object.entries(data.providers ?? {}).flatMap(([provider, config]) =>
         (Array.isArray(config.models) ? config.models : []).filter((model) => typeof model.id === 'string' && model.id).map((model) => ({
-          id: `${provider}/${model.id}`, efforts: model.reasoning ? getRuntimeDefinition('pi').efforts : ['off'],
+          id: `${provider}/${model.id}`, efforts: piModelEfforts(model),
         }))).filter(({ id }) => modelIdPattern('pi').test(id));
     } catch { return []; }
   }

@@ -470,6 +470,18 @@ export function compatibleModelEffort(entry, effort) {
   return entry.efforts.includes('medium') ? 'medium' : entry.efforts[0];
 }
 
+// Pi derives each model's selectable thinking levels from `reasoning` and
+// `thinkingLevelMap`: off..high are enabled unless mapped to null, while
+// xhigh and max appear only when explicitly mapped (pi-ai's rule).
+export function piModelEfforts(model) {
+  if (!model?.reasoning) return ['off'];
+  return RUNTIME_CATALOG.pi.efforts.filter((level) => {
+    const mapped = model.thinkingLevelMap?.[level];
+    if (mapped === null) return false;
+    return (level !== 'xhigh' && level !== 'max') || mapped !== undefined;
+  });
+}
+
 export function isModelUnavailableError(error) {
   return classifyModelError(error).kind === 'unknown-model';
 }
