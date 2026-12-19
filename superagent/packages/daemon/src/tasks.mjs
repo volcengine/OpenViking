@@ -27,9 +27,12 @@ import { PROGRESS_BRIEF } from './extensions/task-progress.mjs';
 // directory.
 // A worker never talks to people. It reports with task_report, and the
 // report reaches the router as a `[task report]` input, which the router
-// relays where the request was made. The optional task-progress extension
-// can send a public checkpoint only after the router approves it. That send
-// is interim and never settles the final task report.
+// relays where the request was made. The router stays the only outlet, so
+// every check on the delivery path (authority, freshness, placement, bot fuse,
+// approvals, outbox) applies to what a worker produced. An interim result a
+// worker files on the way (extensions/task-progress.mjs, opt-in) goes out only
+// as the router words it, as an interim reply to the round's request, through
+// the outbox; it never settles the task's report.
 //
 // Task state lives here, in SQLite (created on first use): the task with its
 // origin, the inputs routed to it (acknowledged after a successful turn), and an
@@ -298,6 +301,13 @@ const COLUMNS = [
   // How the worker that filed a report ran, when that was not what was asked
   // (workerLine); the router is told with the report.
   ['task_reports', 'worker', "TEXT NOT NULL DEFAULT ''"],
+  // Interim updates of a round (extensions/task-progress.mjs): when the last
+  // one reached the router and the last one went out, how many went out, and
+  // the last one's text, so the router knows what it already said.
+  ['task_rounds', 'progress_forwarded_at_ms', 'INTEGER'],
+  ['task_rounds', 'progress_sent_at_ms', 'INTEGER'],
+  ['task_rounds', 'progress_sent', 'INTEGER NOT NULL DEFAULT 0'],
+  ['task_rounds', 'progress_last_sent', 'TEXT'],
 ];
 
 // Lookups on every input line, so that they cost the same with ten thousand
@@ -374,6 +384,8 @@ export class TaskManager {
     // effort new work takes, and where a task goes when its runtime cannot
     // serve. Without them a task keeps the runtime it was created on.
     runtimes = null,
+    // The mid-task progress gate (extensions/task-progress.mjs), when the
+    // instance shares interim results (agents[].taskProgress).
     progress = null,
     // A daemon note for the router on a report, by the round's origin (the
     // onboarding guide on reports that answer the owner's direct chat).
@@ -391,6 +403,7 @@ export class TaskManager {
       if (column === 'settled_at_ms') this.db.exec('UPDATE task_report_deliveries SET settled_at_ms = created_at_ms WHERE inbox_id IS NOT NULL');
     }
     this.db.exec(INDEXES);
+    this.progress?.attach(this);
     this.endBlocked();
     // Tasks from before rounds had one: the request that created them.
     this.db.exec(`INSERT OR IGNORE INTO task_rounds(task_id, round, ${ORIGIN.join(', ')}, opened_at_ms, ended_at_ms, outcome)
@@ -402,9 +415,6 @@ export class TaskManager {
     // Tasks with a turn to run, in the order they asked for it.
     this.pending = [];
     this.running = new Map();
-    // A completed turn no longer holds a worker slot while its last progress
-    // reply is in flight. Only its own report and next turn wait for it.
-    this.progressDraining = new Set();
     this.catchUp = new Map();
     this.retries = new Map();
     this.reportRetry = null;
@@ -894,7 +904,8 @@ export class TaskManager {
         metadata: { task: taskId, round: opened.round, from: task.status, workdir: opened.workdir_state, session: opened.session_state } });
     }
     if (role === 'owner') {
-      this.progress?.invalidate(taskId);
+      // The request changed: an update from before is out of date.
+      this.progress?.drop(taskId, 'request_changed');
       this.request(taskId);
     }
     return this.get(taskId);
@@ -1123,7 +1134,7 @@ export class TaskManager {
     if (!task) throw new Error(`no task ${taskId}`);
     if (ENDED.has(task.status)) return task;
     this.pending = this.pending.filter((id) => id !== taskId);
-    this.progress?.stop(taskId);
+    this.progress?.end(taskId, 'stopped');
     const slot = this.running.get(taskId);
     slot?.handle?.stop?.();
     this.db.prepare("UPDATE tasks SET status = 'stopped', ended_at_ms = ?, updated_at_ms = ? WHERE id = ?").run(this.now(), this.now(), taskId);
@@ -1271,13 +1282,39 @@ export class TaskManager {
 
   allowsPublicCheckpoint(task, event) {
     if (!this.allowsProgressRoute(task, event.chatType)) return false;
-    // A task's inputs, including those from earlier rounds, must belong to
-    // the reply scope. Earlier work is background for a shareable checkpoint.
+    // Every input of the task, in any round, came from the request's own chat
+    // and thread: an update must not carry what was said elsewhere. A task it
+    // follows is background, not an input.
     return !this.db.prepare(`SELECT 1 FROM task_inputs i LEFT JOIN connector_events e ON e.seq = i.seq
       WHERE i.task_id = ? AND i.seq IS NOT ?
         AND (e.seq IS NULL OR e.connector_instance IS NOT ? OR e.tenant_key IS NOT ?
           OR e.chat_id IS NOT ? OR e.thread_id IS NOT ?) LIMIT 1`)
       .get(task.id, event.seq, event.connectorInstance, event.tenantKey, event.chatId, event.threadId ?? null);
+  }
+
+  // Where an interim update of the task's current round would go (the
+  // round's request, as TaskProgress.originFor reads it), or null when the
+  // round takes none: progress is off, the task reports to the owner, or the
+  // request came from elsewhere than one Lark chat (and thread).
+  progressOrigin(task) {
+    if (!this.progress) return null;
+    const origin = this.progress.originFor(this.roundOf(task));
+    return origin && this.allowsPublicCheckpoint(task, origin) ? origin : null;
+  }
+
+  // Whether the task's worker may share an interim result now: its turn is
+  // on, has filed no final report, and has read every follow-up to the
+  // request, and the round takes an update. { task, round, turn, origin },
+  // or { reason } when it may not.
+  progressLive(taskId) {
+    const slot = this.running.get(taskId);
+    const task = this.get(taskId);
+    if (this.stopped || !slot || task?.status !== 'running') return { reason: 'not_running' };
+    if (slot.finalReported) return { reason: 'final_report' };
+    if (this.unseen(taskId).length > 0) return { reason: 'unread_input' };
+    const origin = this.progressOrigin(task);
+    if (!origin) return { reason: 'not_shareable' };
+    return { task, round: this.roundOf(task), turn: slot.turn, origin };
   }
 
   report(taskId, { state, summary = '', draft = '', question = '', artifacts = [], publicProgress = '' }) {
@@ -1294,15 +1331,12 @@ export class TaskManager {
       .run(clip(summary || task.summary, 4_000), state === 'needs_user' ? clip(question, 2_000) : '',
         clip(draft || task.draft, 20_000), JSON.stringify(merged), this.now(), taskId);
     if (state === 'progress') {
-      // The worker must at least have read any change to the request before
-      // we publish an update based on its work.
-      if (this.progress && publicProgress && !this.running.get(taskId)?.finalReported && this.unseen(taskId).length === 0) {
-        this.progress.update(taskId, publicProgress);
-      }
+      if (this.progress && publicProgress) this.progress.submit(taskId, publicProgress);
     } else {
       const slot = this.running.get(taskId);
       if (slot) slot.finalReported = true;
-      this.progress?.stop(taskId);
+      // The result supersedes any update still on its way.
+      this.progress?.drop(taskId, 'final_report');
       this.db.prepare('UPDATE task_input_claims SET reported = 1 WHERE task_id = ?').run(taskId);
     }
     return this.get(taskId);
@@ -1313,7 +1347,7 @@ export class TaskManager {
   // A task with a turn running needs nothing more: what was routed to it
   // meanwhile is still undelivered when the turn ends (afterTurn).
   request(taskId) {
-    if (this.stopped || this.pending.includes(taskId) || this.running.has(taskId) || this.progressDraining.has(taskId)) return;
+    if (this.stopped || this.pending.includes(taskId) || this.running.has(taskId)) return;
     this.pending.push(taskId);
     this.pump();
   }
@@ -1563,10 +1597,9 @@ export class TaskManager {
     const token = randomUUID();
     const fork = this.forkSource(task);
     const inputs = this.undelivered(task.id);
-    const round = this.progress ? this.roundOf(task) : null;
-    const origin = round && this.allowsProgressRoute(task, round.origin_chat_type) ? this.progress.originFor(round) : null;
     const brief = this.brief(task, inputs);
-    const prompt = origin && this.allowsPublicCheckpoint(task, origin) ? `${brief}\n\n${PROGRESS_BRIEF}` : brief;
+    // A round that may take an interim update: the worker learns how to file one.
+    const prompt = this.progressOrigin(task) ? `${brief}\n\n${PROGRESS_BRIEF}` : brief;
     const skillQuery = this.skillQuery(task);
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
@@ -1575,25 +1608,10 @@ export class TaskManager {
       this.claimInputs(this.get(task.id), inputs);
     });
     this.tokens.set(token, task.id);
-    const slot = { handle: null, reserved, startedAt: this.now() };
+    const slot = { handle: null, reserved, startedAt: this.now(), turn: task.turns + 1 };
     this.running.set(task.id, slot);
-    if (origin) {
-      const route = this.db.prepare(`SELECT r.origin_thread FROM tasks t
-        JOIN task_rounds r ON r.task_id = t.id AND r.round = t.round
-        JOIN connector_events e ON e.seq = r.origin_seq AND e.status = 'DONE'
-        WHERE t.id = ? AND t.status = 'running' AND t.round = ? AND r.origin_seq = ?`);
-      this.progress.start(task.id, task.round, task.turns + 1, slot.startedAt, {
-        currentOrigin: () => {
-          if (this.stopped || slot.finalReported || this.running.get(task.id) !== slot) return null;
-          const current = route.get(task.id, task.round, origin.seq);
-          return current ? this.progress.onThread(origin, current.origin_thread) : null;
-        },
-        allowsCheckpoint: (event) => this.allowsPublicCheckpoint(task, event),
-      });
-    }
     this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, round: task.round ?? 1, turn: task.turns + 1, inputs: inputs.length } });
     let result;
-    let sending;
     try {
       slot.handle = this.executor.start({
         task: this.get(task.id), prompt, skillQuery, authority: token, fork,
@@ -1609,27 +1627,17 @@ export class TaskManager {
       result = { text: '', error: safeError(error) };
     } finally {
       this.tokens.delete(token);
-      sending = this.progress?.end(task.id);
-      if (sending) this.progressDraining.add(task.id);
+      this.progress?.end(task.id);
       this.running.delete(task.id);
     }
-    // Persist the completed turn before waiting on the connector. Only the
-    // final report's offer to the router waits for an in-flight progress reply.
-    if (!this.stopped) {
-      try {
-        this.afterTurn(task.id, result ?? {}, reportsBefore, slot);
-      } catch (error) {
-        this.logger?.error('task_after_turn_failed', { task: task.id, error: safeError(error) });
-      }
+    // Shutting down: the task stays `running`, and restore() resumes it.
+    if (this.stopped) return;
+    try {
+      this.afterTurn(task.id, result ?? {}, reportsBefore, slot);
+    } catch (error) {
+      this.logger?.error('task_after_turn_failed', { task: task.id, error: safeError(error) });
     }
     this.pump();
-    if (sending) {
-      await sending.catch(() => {}); // TaskProgress already handles the failure.
-      this.progressDraining.delete(task.id);
-      if (this.stopped) return;
-      this.flushReports();
-      if (this.get(task.id)?.status === 'queued') this.request(task.id);
-    }
   }
 
   afterTurn(taskId, result, reportsBefore, slot) {
@@ -1889,7 +1897,7 @@ export class TaskManager {
   // again: after a failed turn as it was, after a finished one once more,
   // marked undelivered. Past that, it is logged and left.
   routerTurnEnded({ receiptIds = [], ok = true } = {}) {
-    this.progress?.finishReviews(receiptIds);
+    this.progress?.routerTurnEnded(receiptIds);
     const ids = [...new Set(receiptIds.map((value) => RECEIPT.exec(String(value))?.[1]).filter(Boolean).map(Number))];
     let offered = 0;
     for (const id of ids) {
@@ -1916,7 +1924,6 @@ export class TaskManager {
     let failed = false;
     for (const report of this.db.prepare(`SELECT r.* FROM task_report_deliveries d JOIN task_reports r ON r.id = d.report_id
       WHERE d.inbox_id IS NULL AND d.settled_at_ms IS NULL ORDER BY r.id`).all()) {
-      if (this.progressDraining.has(report.task_id)) continue;
       try {
         this.relayReport(this.get(report.task_id), report);
       } catch (error) {

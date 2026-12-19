@@ -481,9 +481,9 @@ export function getConfig() {
     // another Connector (tests) or on an instance used before (trying it
     // out). Decided once, at the first start with this version.
     onboarding: enumEnv('OV_SUPERAGENT_ONBOARDING', 'auto', ['auto', 'on', 'off']),
+    // Workers' interim results told to the requester mid-task (workers
+    // scheduler; agents[].taskProgress, setup's 其他设置). Off by default.
     taskProgressEnabled: boolEnv('OV_SUPERAGENT_TASK_PROGRESS_ENABLED', false),
-    taskProgressDestination: enumEnv('OV_SUPERAGENT_TASK_PROGRESS_DESTINATION', 'origin', ['origin', 'separate-thread']),
-    taskProgressIntervalMs: intEnv('OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS', 300_000, { min: 60_000, max: 86_400_000 }),
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
     // RESERVED_SLOTS these defaults must equal; worker-settings.mjs

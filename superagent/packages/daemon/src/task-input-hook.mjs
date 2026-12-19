@@ -22,13 +22,7 @@ export async function taskInputHookOutput(event, check = () => callTool(actionEn
   if (!TASK_INPUT_EVENTS.includes(name)) return null;
   let result;
   try { result = await check(); } catch { return null; }
-  if (!result?.data?.count) {
-    // A progress check adds context after a tool, but never keeps a finished
-    // worker alive. Only real task inputs may block Stop.
-    return name === 'PostToolUse' && result?.data?.progress_check
-      ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: result.text } }
-      : null;
-  }
+  if (!result?.data?.count) return null;
   const text = `[task input] ${result.text}\nHandle what changes or answers your task; hand back with task_handback what does not belong to it.`;
   return name === 'Stop'
     ? { decision: 'block', reason: text }

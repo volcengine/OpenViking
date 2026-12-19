@@ -98,10 +98,10 @@ work (running or changing code, investigating, research, writing a document)
 becomes a **task** (`packages/daemon/src/tasks.mjs`), and a **worker** does it:
 a separate session, on the runtime the workers' settings name (the router's
 unless the owner set another on the `/runtime` card). The worker never talks to
-people; it reports, and the router relays the final report where the request was
-made. Final reports and external actions go through the router's normal delivery
-checks, including authority, freshness, placement, approvals and outbox idempotency.
-The daemon can send opt-in progress updates in Lark groups and direct chats as described below.
+people; it reports, and the router relays the report where the request was
+made. The router stays the only outlet, so every check on the delivery path
+(authority, freshness fence, thread placement, bot fuse, approvals, outbox
+idempotency) applies to what a worker produced, without a second copy.
 
 ```
 input ─▶ inbox ─▶ router ──task_create / task_route──▶ task (SQLite) ──▶ worker turn
@@ -278,6 +278,7 @@ pull request, a document), and it takes only what is about that result:
 | `task_route` | Lines for a task: `owner` (something on the result it works toward or delivered; for an ended task, a new round) or `context` (background for a task at work). Refused for a stopped task, and `context` for an ended one. |
 | `task_stop` | Stops a task and its worker; only when the requester or the owner asks. |
 | `task_list` | The working set (every live task but the dormant ones, named in one line, and the 32 most recently ended), one task in detail, the tasks one person asked for (`for_event`), or a search over titles, dormant tasks included. Each line says how long a task has been working and whether its latest result was sent (how long ago, as which message). |
+| `send_task_progress` | With `agents[].taskProgress`: a worker's interim result from a `[task progress]` item, in the router's words, as an interim reply to the request (see Interim results). |
 
 Routing an input to a task records it as decided (`decisions`, `silent`), so the
 turn-end check does not ask again; the relayed result records the delivery over
@@ -778,48 +779,56 @@ So a report is neither lost to a failed router turn nor relayed twice after one.
 The settlement records how (`settled_by`: the tool, or `unrelayed`) and, for a
 delivery, its outbox row, which is what `task_list` and `/tasks` show.
 
-**Scheduled worker progress.** Disabled by default. Set `OV_SUPERAGENT_TASK_PROGRESS_ENABLED=true` in the instance's
-`env` to enable it for accepted human requests in Lark groups and direct chats with the workers scheduler. There is no
-per-group allowlist or group-details lookup. The old preview setting `OV_SUPERAGENT_TASK_PROGRESS_GROUPS` does not enable it.
+**Interim results (opt-in).** With `agents[].taskProgress` on (default `false`;
+setup's Other settings, 任务中途进展, shown for an instance on this scheduler),
+a worker's interim result can reach the requester before the task's report
+(`extensions/task-progress.mjs`). Off, nothing of it exists: `task_report` has
+no `public_progress` field (a call with it is refused and told why), the router
+has no `send_task_progress`, and workers' briefs say nothing of it. The
+router's policy is the same either way, so switching it starts no new session.
 
-The default interval is 300,000 ms (`OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS`, 60,000–86,400,000), measured from the
-start of a worker turn. A tick with no new, scope-checked `public_progress` queues one in-memory self-check for the worker,
-delivered by `task_check` and the worker hooks as `[task progress check]` (`data.count` remains 0). It is not a new user
-request, does not wake an idle worker, is not persisted across a restart and never prevents a worker from settling. New
-user inputs take precedence over it. A candidate submitted after a check enters that tick's review immediately; each tick
-admits at most one review. If there is a candidate and the Router is idle with no inputs waiting, it gets a review turn.
-It publishes only a materially new, shareable finding,
-verified milestone or blocker that helps the requester make a decision or take action before the final answer. Minor changes, routine activity, elapsed time and reworded
-updates do not count. No approval means no message, and there is no heartbeat fallback. If the Router is busy, a later
-tick can offer the still-current checkpoint; reviews are never queued or replayed.
+- **Worker.** A turn whose round may take an update (below) ends its brief with
+  when to file one: a verified result the requester would want before the final
+  report (a finding that changes the answer or the next step, a blocker, a
+  milestone such as a pull request opened while its tests run), as
+  `task_report(state="progress", public_progress=...)` in one or two plain
+  sentences for the chat. Never a plan, the current step, elapsed time or
+  "still working". The worker gets the same answer whatever becomes of it, so
+  it never paces itself by the gate.
+- **Gate.** Per round (one request): the first candidate goes to the router at
+  once; a later one waits until 5 minutes after the last one handed over, or
+  after the last one sent when that was later, and a newer one replaces the
+  one waiting; at most 3 go out; a repeat of the last one handed over in the
+  turn is dropped. A candidate counts only while its turn runs, has filed no
+  final report, and has read every follow-up to the request; owner input routed
+  to the task, a final report, a stop or the end of the turn drops what waits.
+  What waits is held in memory; the round's counts and the text of the last
+  update sent are kept in `task_rounds`.
+- **Router.** A candidate reaches the router as a `[task progress]` inbox item
+  with its `progress_id`, how long ago the request was made, how many updates
+  went out and the last one's text. The router tells the requester only when
+  its Soul's rules for showing work in progress call for it, in its own words,
+  with `send_task_progress(progress_id, markdown)`; otherwise it does nothing,
+  and the update is gone when the turn ends. An item the router has not taken
+  up within 10 minutes, or that a newer candidate or the end of the turn made
+  obsolete, is dropped from the inbox; a restart drops them all.
+- **Send.** The daemon checks the gate again and sends the text as an interim
+  reply to the round's request: in its thread when it has one or one was
+  opened on it, text only, no mentions, once per `progress_id` (outbox key). It
+  fences and records no decision, never settles the task's report, and a turn
+  that held only progress items brings no failure notice when it fails. A send
+  whose outcome is unknown counts as sent. Only a text that cannot go out as
+  written (too long, a mention) may be fixed and sent again; any other refusal
+  says why and is final.
 
-By default (`OV_SUPERAGENT_TASK_PROGRESS_DESTINATION=origin`), approved updates reply to the round's original message or
-thread. Set `separate-thread` to post the first approved **group** update as a new root in the same group, then reply in that
-thread on later ticks of the same worker turn. If the first send might have landed but its root cannot be confirmed, further
-updates for that turn are skipped. Direct chats always use the original reply route. Approved progress starts with `【任务中途进展】` on its own line.
-The final report's route and format do not change.
-
-With an explicit progress brief or self-check, the worker should promptly submit a materially new, verified `public_progress`
-with `task_report(state="progress")` when it would help the requester decide or act before the final answer, then continue
-working and finish with the normal final report. If there is no new checkpoint, or it is not safe to share, leave
-`public_progress` out and stay silent; elapsed time and routine activity alone are not a checkpoint. The candidate must be
-safe to share even outside the organization. Only that text can be approved, never the internal `summary` or `draft`.
-Routing notes, memory leads and earlier task context are background for the worker. Following another task does not
-suppress progress; use only shareable findings about the current request. The review does not include the earlier task or
-its artifacts. Workers with cross-scope or unverifiable inputs do not produce eligible candidates.
-Tasks created with `report_to_owner: true` report privately and have no public progress or reminders. Ordinary notes
-do not suppress progress for newly created tasks. Older group tasks with only a routing note and no recorded route
-stay silent for interim progress; their final report still follows the routing note.
-
-The scope check includes earlier rounds because a reopened task can carry their context forward. Reopening the same task
-in another chat or topic, including another topic in the same group, suppresses progress updates even when every new
-input is in the new scope. The final report still follows the new round's normal reply route.
-
-Checkpoints and review approvals are held in memory; the task ledger keeps the same report fields and writes. Oversize
-text is skipped, not replaced with status. New work input, a final report, stop or expiry can invalidate an outstanding
-review before it sends. An already-started connector send has its own short timeout and does not hold a worker slot
-once the worker finishes. Interim sends neither settle the final report nor change user timers.
-Retire only manual per-task progress timers that would duplicate it; leave unrelated timers alone.
+A round may take updates when its request is a person's message the daemon
+accepted in a Lark group or direct chat, every input of the task (earlier
+rounds included) is in that chat and thread, and the task does not report to
+the owner (`task_create` with `report_to_owner: true`, which also keeps the
+origin chat silent). An older group task whose only routing record is a note
+takes none. Each step is a `task.progress` activity (forwarded, held, dropped,
+refused, passed, sent, uncertain, failed, with a reason), so the console shows
+what the gate did.
 
 **Progress questions.** "Is mine done?" is answered from `task_list` without new
 work: `for_event` with the question's `event=` lists what its sender asked for,

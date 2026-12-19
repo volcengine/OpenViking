@@ -66,25 +66,19 @@ export default function personalAgentMcp(pi) {
   // its run settles, new task inputs join the session as one message and the
   // run goes on, so a follow-up never waits for the turn to end.
   if (process.env.PERSONAL_AGENT_TASK_INPUTS === '1') {
-    const pull = async (allowProgress = false) => {
+    const pull = async () => {
       if (stopped) return undefined;
       let result;
       try { result = await callTool(actionEndpoint('mcp'), 'task_check', {}); } catch { return undefined; }
-      if (!result?.data?.count) {
-        // A tool step can carry the check into its next model step, but a
-        // progress check must never request another step by itself.
-        return allowProgress && result?.data?.progress_check ? {
-          entries: [{ type: 'custom_message', customType: 'task_progress_check', display: true, content: result.text }],
-        } : undefined;
-      }
+      if (!result?.data?.count) return undefined;
       return {
         entries: [{ type: 'custom_message', customType: 'task_input', display: true,
           content: `[task input] ${result.text}\nHandle what changes or answers your task; hand back with task_handback what does not belong to it.` }],
         continue: true,
       };
     };
-    pi.on('turn_end', (event) => pull(event?.outcome === 'completed' && event.message?.stopReason !== 'length' && Boolean(event.toolResults?.length)));
-    pi.on('agent_before_settle', () => pull());
+    pi.on('turn_end', pull);
+    pi.on('agent_before_settle', pull);
     // Every worker's system prompt names the same working directory. A task
     // that follows another starts from a copy of that task's session, in its
     // own directory; Pi records the new directory as a later system update,

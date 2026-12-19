@@ -350,12 +350,12 @@ export class LarkClient {
     return parsed.data ?? parsed;
   }
 
-  async deliver(target, content, idempotencyKey, timeoutMs) {
+  async deliver(target, content, idempotencyKey) {
     const suffix = ['--idempotency-key', idempotencyKey, '--format', 'json'];
     let data;
     if (content.type === 'markdown') {
-      const flag = !content.plain_text && larkMessageFormat(content.text) === 'post' ? '--markdown' : '--text';
-      data = await this.im([...target, flag, renderMentions(content.text, content.mentions), ...suffix], 'send message', { timeoutMs });
+      const flag = larkMessageFormat(content.text) === 'post' ? '--markdown' : '--text';
+      data = await this.im([...target, flag, renderMentions(content.text, content.mentions), ...suffix], 'send message');
     } else if (content.type === 'file') {
       if (isLarkVideo(content.path)) return deliveredMessage(await this.deliverVideo(target, content, suffix));
       if (isLarkAudio(content.path)) return deliveredMessage(await this.deliverVoice(target, content, suffix));
@@ -574,18 +574,18 @@ export class LarkClient {
   }
 
   // A chat, or one user's direct chat with the bot (the owner, for a notice).
-  sendMessage({ chat_id: chatId, user_id: userId, content, idempotency_key: idempotencyKey, timeout_ms: timeoutMs }) {
+  sendMessage({ chat_id: chatId, user_id: userId, content, idempotency_key: idempotencyKey }) {
     if (isDocChatId(chatId)) throw new Error('a document takes no new message; reply to one of its comments');
     const target = userId ? ['--user-id', userId] : ['--chat-id', chatId];
-    return this.deliver(['+messages-send', '--as', 'bot', ...target], content, idempotencyKey, timeoutMs);
+    return this.deliver(['+messages-send', '--as', 'bot', ...target], content, idempotencyKey);
   }
 
-  async replyMessage({ message_id: messageId, content, reply_in_thread: inThread = false, idempotency_key: idempotencyKey, timeout_ms: timeoutMs }) {
+  async replyMessage({ message_id: messageId, content, reply_in_thread: inThread = false, idempotency_key: idempotencyKey }) {
     const comment = parseCommentMessageId(messageId);
     if (comment) return this.replyToComment(comment, content);
     const delivered = await this.deliver([
       '+messages-reply', '--as', 'bot', '--message-id', messageId, ...(inThread ? ['--reply-in-thread'] : []),
-    ], content, idempotencyKey, timeoutMs);
+    ], content, idempotencyKey);
     // The reply shortcut may return only a message id. Card callbacks are routed
     // by the delivered thread, so read it back instead of guessing from the root.
     // The card is already sent: a failed lookup only leaves the thread unknown,

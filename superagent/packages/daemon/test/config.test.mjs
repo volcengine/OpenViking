@@ -65,19 +65,12 @@ describe('configuration safety', { concurrency: false }, () => {
     }
   });
 
-  it('defaults task progress off and enables it with an explicit instance setting', () => {
+  it('defaults mid-task updates off and turns them on with the instance switch only', () => {
     setEnv('OV_SUPERAGENT_TASK_PROGRESS_ENABLED', undefined);
-    setEnv('OV_SUPERAGENT_TASK_PROGRESS_DESTINATION', undefined);
-    setEnv('OV_SUPERAGENT_TASK_PROGRESS_GROUPS', 'work:oc_a');
-    assert.equal(getConfig().taskProgressEnabled, false);
-    assert.equal(getConfig().taskProgressDestination, 'origin');
-    setEnv('OV_SUPERAGENT_TASK_PROGRESS_DESTINATION', 'separate-thread');
     assert.equal(getConfig().taskProgressEnabled, false);
     setEnv('OV_SUPERAGENT_TASK_PROGRESS_ENABLED', 'true');
     assert.equal(getConfig().taskProgressEnabled, true);
-    assert.equal(getConfig().taskProgressDestination, 'separate-thread');
-    setEnv('OV_SUPERAGENT_TASK_PROGRESS_DESTINATION', 'wrong-chat');
-    assert.throws(() => getConfig(), /OV_SUPERAGENT_TASK_PROGRESS_DESTINATION/);
+    assert.equal('taskProgressIntervalMs' in getConfig(), false, 'the pace is the gate\'s, not a setting');
   });
 
   it('defaults timer storage to OV and accepts only OV or SQLite', () => {
