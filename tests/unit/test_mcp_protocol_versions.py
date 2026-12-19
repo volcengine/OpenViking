@@ -53,6 +53,9 @@ async def test_proxy_negotiates_http_protocol_and_preserves_credentials(monkeypa
         if request.method == "POST":
             requests.append((json.loads(request.content), request.headers))
 
+    monkeypatch.setattr(
+        "openviking.utils.network_guard._resolve_host_addresses", lambda host: {"8.8.8.8"}
+    )
     async_client = httpx2.AsyncClient
     monkeypatch.setattr(
         "openviking.service.mcp.service.httpx2.AsyncClient",
