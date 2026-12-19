@@ -970,21 +970,6 @@ export class OpenVikingClient {
       body: mergeExtra(body, options.extra),
     });
   }
-  /** Index uri; use fallbackAbstract only when both summaries are absent. */
-  ensureDirectoryIndex(
-    uri: string,
-    fallbackAbstract: string,
-    options: WaitOptions = {},
-  ): Promise<JsonObject> {
-    return this.request("POST", "/api/v1/content/ensure_directory_index", {
-      body: compact({
-        uri: normalizeURI(uri),
-        fallback_abstract: fallbackAbstract,
-        wait: options.wait ?? true,
-        telemetry: options.telemetry,
-      }),
-    });
-  }
   /** Set retrieval tags. */
   setTags(
     uri: string,
@@ -1394,14 +1379,6 @@ export class OpenVikingClient {
       options.signal,
     );
   }
-  /** Submit a ROOT backup and return the accepted task. */
-  backupFullOVPack(options: ExportPackOptions = {}): Promise<JsonObject> {
-    return this.request("POST", "/api/v1/pack/backup", {
-      body: compact({ full: true, wait: false, max_part_size: options.maxPartSize }),
-      ...(options.signal ? { signal: options.signal } : {}),
-    });
-  }
-
   /** Import a local OVPack file or multi-part bundle under a parent URI. */
   async importOVPack(
     source: string,

@@ -118,7 +118,7 @@ def event_context(name):
             "request_id": memory_task_id,
             "task_type": "session_commit",
         }
-    from openviking.service.task_work_index import TaskExecutionContext, get_task_context
+    from openviking.service.task.work_index import TaskExecutionContext, get_task_context
 
     context = get_task_context()
     if context is None:

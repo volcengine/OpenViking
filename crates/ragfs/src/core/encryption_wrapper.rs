@@ -498,8 +498,17 @@ impl FileSystem for EncryptionWrappedFS {
             }
             Ok::<_, Error>(None)
         }).boxed();
-        let before = options.before_context;
-        let after = options.after_context;
+        let before = if options.files_with_matches {
+            0
+        } else {
+            options.before_context
+        };
+        let after = if options.files_with_matches {
+            0
+        } else {
+            options.after_context
+        };
+        let file_limit = if options.files_with_matches { 1 } else { limit };
         let account = Arc::new(OnceLock::new());
         let ctx = FS_CTX.try_with(Arc::clone).ok();
         let root_key = self.root_key;
@@ -555,7 +564,7 @@ impl FileSystem for EncryptionWrappedFS {
                     let lines: Vec<_> = text.lines().collect();
                     let mut result = GrepResult::new();
                     for (index, line) in lines.iter().enumerate() {
-                        if result.count >= limit {
+                        if result.count >= file_limit {
                             break;
                         }
                         if re.is_match(line) {

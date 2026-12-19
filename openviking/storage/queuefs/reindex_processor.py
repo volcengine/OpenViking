@@ -12,8 +12,8 @@ from openviking.observability.log_safety import short_hash
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_tracker import TaskStatus, get_task_tracker
-from openviking.service.task_work_index import bind_task_context_from_message, extract_task_metadata
+from openviking.service.task.tracker import TaskStatus, get_task_tracker
+from openviking.service.task.work_index import bind_task_context_from_message, extract_task_metadata
 from openviking.storage.pathlock_recovery import adopt_or_reacquire, prepare_handoff_retry
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
@@ -138,7 +138,7 @@ class ReindexProcessor(DequeueHandlerBase):
             await tracker.start(
                 msg.task_id, account_id=ctx.account_id, user_id=ctx.user.user_id, stage="queued"
             )
-            from openviking.service.reindex_executor import ReindexExecutor
+            from openviking.service.search.reindex import ReindexExecutor
 
             executor = ReindexExecutor()
             with bind_telemetry(telemetry), bind_dashboard_token_source_type("reindex"):

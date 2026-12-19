@@ -1,4 +1,4 @@
-use crate::cli::{CompileConfigCommands, CompilePage, CompileRunCommands};
+use crate::cli::{CompileConfigCommands, CompilePage, CompileRunCommands, is_rules_target};
 use crate::client::{CompileAccepted, HttpClient};
 use crate::error::{Error, Result};
 use crate::i18n::{Language, copy};
@@ -13,34 +13,36 @@ pub async fn run(
     client: &HttpClient,
     from_uris: Vec<String>,
     to: Option<String>,
-    skill: String,
+    skill: Option<String>,
     instruction: Option<String>,
     args: Option<String>,
     compile_name: Option<String>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
-    let skill = skill.trim().to_string();
-    let memory_mode = skill == MEMORY_COMPILE_SKILL;
+    let skill = skill.as_deref().map(str::trim);
+    let memory_mode = skill == Some(MEMORY_COMPILE_SKILL);
     let to = normalize_target(to, memory_mode)?;
-    let sources = normalize_sources(from_uris, memory_mode)?;
+    let rules_mode = is_rules_target(&to);
+    let sources = normalize_sources(from_uris, memory_mode, rules_mode)?;
     let args = parse_args(args.as_deref())?;
     let instruction = instruction
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty());
     if let Some(compile_name) = compile_name {
-        if memory_mode {
-            return Err(Error::Client(
-                "memory compilation does not support persistent configurations".into(),
-            ));
+        if memory_mode || rules_mode {
+            return Err(Error::Client(format!(
+                "{} compilation does not support persistent configurations",
+                if memory_mode { "memory" } else { "rules" }
+            )));
         }
         let created = client
             .create_compile_task(
                 &compile_name,
                 &sources,
                 to.trim(),
-                &skill,
+                skill.expect("compile create requires --skill"),
                 instruction,
                 args.as_ref(),
             )
@@ -52,9 +54,9 @@ pub async fn run(
         }
     } else {
         let accepted = client
-            .create_compile(&sources, to.trim(), &skill, instruction, args.as_ref())
+            .create_compile(&sources, to.trim(), skill, instruction, args.as_ref())
             .await?;
-        if !memory_mode {
+        if !memory_mode && !rules_mode {
             eprintln!(
                 "{}",
                 copy(
@@ -177,7 +179,7 @@ pub async fn config(
                 ));
             }
             if !changes.from_uris.is_empty() {
-                saved.from_uris = normalize_sources(changes.from_uris, false)?;
+                saved.from_uris = normalize_sources(changes.from_uris, false, false)?;
             }
             saved.to = changes.to;
             saved.skill = changes.skill.unwrap_or(saved.skill);
@@ -254,7 +256,11 @@ pub(crate) fn parse_args(value: Option<&str>) -> Result<Option<Map<String, Value
     Ok((!args.is_empty()).then_some(args))
 }
 
-fn normalize_sources(values: Vec<String>, memory_mode: bool) -> Result<Vec<String>> {
+fn normalize_sources(
+    values: Vec<String>,
+    memory_mode: bool,
+    rules_mode: bool,
+) -> Result<Vec<String>> {
     let mut result = Vec::new();
     for value in values {
         for item in value.split(',') {
@@ -275,7 +281,7 @@ fn normalize_sources(values: Vec<String>, memory_mode: bool) -> Result<Vec<Strin
         }
         return Ok(result);
     }
-    if result.is_empty() {
+    if result.is_empty() && !rules_mode {
         return Err(Error::Client(
             "at least one --from directory is required".into(),
         ));
@@ -302,7 +308,7 @@ fn render_accepted(
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_sources, normalize_target, parse_args};
+    use super::{is_rules_target, normalize_sources, normalize_target, parse_args};
 
     #[test]
     fn only_memory_mode_defaults_the_target() {
@@ -323,6 +329,7 @@ mod tests {
                 "viking://resources/a".into(),
             ],
             false,
+            false,
         )
         .expect("sources should be valid");
         assert_eq!(result, vec!["viking://resources/a", "viking://resources/b"]);
@@ -330,7 +337,7 @@ mod tests {
 
     #[test]
     fn rejects_empty_source_items() {
-        assert!(normalize_sources(vec!["viking://resources/a,".into()], false).is_err());
+        assert!(normalize_sources(vec!["viking://resources/a,".into()], false, false).is_err());
         let args = parse_args(Some(r#"{"model_name":"endpoint-1"}"#))
             .expect("args should be valid")
             .expect("args should not be empty");
@@ -339,13 +346,20 @@ mod tests {
     }
 
     #[test]
+    fn rules_target_matches_only_rules_roots() {
+        assert!(is_rules_target("viking://~/memories/rules"));
+        assert!(is_rules_target("viking://user/alice/memories/rules"));
+        assert!(!is_rules_target("viking://resources/memories/rules"));
+    }
+
+    #[test]
     fn memory_mode_allows_no_sources_but_rejects_any() {
         assert!(
-            normalize_sources(vec![], true)
+            normalize_sources(vec![], true, false)
                 .expect("memory mode allows empty sources")
                 .is_empty()
         );
-        assert!(normalize_sources(vec!["viking://resources/a".into()], true).is_err());
-        assert!(normalize_sources(vec![], false).is_err());
+        assert!(normalize_sources(vec!["viking://resources/a".into()], true, false).is_err());
+        assert!(normalize_sources(vec![], false, false).is_err());
     }
 }

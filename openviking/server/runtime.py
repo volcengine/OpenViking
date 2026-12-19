@@ -68,7 +68,7 @@ class ServerRuntime:
         await initialize_auth_plugin(self.app, self.service, self.config)
         self.service.wire_runtime(self.app.state.api_key_manager)
         await self.service.apply_agent_evolution_config()
-        from openviking.service.deletion import setup_deletion
+        from openviking.service.deletion.service import setup_deletion
 
         self.app.state.deletion_service = await setup_deletion(
             service=self.service,

@@ -10,7 +10,7 @@ from typing import Any, AsyncIterator
 from openviking.core.namespace import is_session_uri
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.acl import AclMode, is_acl_uri
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.ovpack.format import join_uri, sha256_hex

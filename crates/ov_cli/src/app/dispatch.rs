@@ -436,10 +436,25 @@ pub(super) async fn dispatch(
         }
         Commands::Restore {
             file_path,
+            full,
             on_conflict,
             vector_mode,
             wait,
-        } => handlers::handle_restore(file_path, on_conflict, vector_mode, wait, ctx).await,
+        } => {
+            if full {
+                let result = ctx.get_client().restore_full_dump(&file_path).await?;
+                crate::output::output_success(&result, ctx.output_format, ctx.compact);
+                return Ok(());
+            }
+            handlers::handle_restore(
+                file_path,
+                on_conflict,
+                vector_mode,
+                wait.unwrap_or(true),
+                ctx,
+            )
+            .await
+        }
         Commands::Wait => {
             let client = ctx.get_client();
             commands::system::wait(&client, ctx.output_format, ctx.compact).await
@@ -726,7 +741,7 @@ pub(super) async fn dispatch(
                 }) => (
                     from_uris,
                     Some(to),
-                    skill,
+                    Some(skill),
                     instruction,
                     args,
                     Some(compile_name),
@@ -738,19 +753,12 @@ pub(super) async fn dispatch(
                 }) => (
                     Vec::new(),
                     Some(to),
-                    "memory".to_string(),
+                    Some("memory".to_string()),
                     instruction,
                     args,
                     None,
                 ),
-                None => (
-                    from_uris,
-                    to,
-                    skill.expect("--skill is required without --compile-name"),
-                    instruction,
-                    args,
-                    None,
-                ),
+                None => (from_uris, to, skill, instruction, args, None),
             };
             commands::compile::run(
                 &client,
@@ -939,12 +947,13 @@ pub(super) async fn dispatch(
             exclude_uri,
             pattern,
             ignore_case,
-            after_context,
+            tags,
+            files_with_matches,
             before_context,
+            after_context,
+            fields,
             node_limit,
             level_limit,
-            tags,
-            fields,
             strict,
         } => {
             handlers::handle_grep(
@@ -952,12 +961,13 @@ pub(super) async fn dispatch(
                 exclude_uri,
                 pattern,
                 ignore_case,
-                after_context,
+                tags,
+                files_with_matches,
                 before_context,
+                after_context,
+                fields,
                 node_limit,
                 level_limit,
-                tags,
-                fields,
                 strict,
                 ctx,
             )

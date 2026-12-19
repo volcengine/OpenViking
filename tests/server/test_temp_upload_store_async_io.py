@@ -15,8 +15,8 @@ import pytest
 from openviking.server import temp_upload_store
 from openviking.server.config import ServerConfig, TempUploadConfig
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
 from openviking_cli.session.user_id import UserIdentifier
 from tests.utils.watch_fixtures import local_viking_fs
 
@@ -468,10 +468,10 @@ async def test_cleanup_reads_only_tasks_referenced_by_expired_buckets(
     _reset_state()
     vfs = local_viking_fs(tmp_path / "agfs")
     monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: vfs)
-    writer = TaskTracker(PersistentTaskStore(vfs._async_agfs))
-    reader_store = PersistentTaskStore(vfs._async_agfs)
+    writer = TaskTracker(FileTaskWorkStore(vfs._async_agfs))
+    reader_store = FileTaskWorkStore(vfs._async_agfs)
     reader = TaskTracker(reader_store)
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: reader)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: reader)
     task_reads = AsyncMock(wraps=reader_store._read)
     monkeypatch.setattr(reader_store, "_read", task_reads)
 
@@ -507,7 +507,8 @@ async def test_cleanup_reads_only_tasks_referenced_by_expired_buckets(
     upload_id = f"{_bucket_for(now - 3 * 3600)}-{uuid.uuid4().hex}"
     monkeypatch.setattr(temp_upload_store, "_new_shared_upload_id", lambda: upload_id)
     temp_file_id = await upload_store.save_upload(_UploadFile([b"pack"]), "shared", owner)
-    async with store.hold_pack_upload(temp_file_id, owner) as (directory, lease):
+    async with store.hold_pack_uploads([temp_file_id], owner) as leases:
+        ((directory, lease),) = leases
         task = await writer.create(
             "pack_import", directory, account_id=owner.account_id, user_id=owner.user.user_id
         )

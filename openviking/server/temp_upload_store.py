@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from queue import Full, Queue
 from threading import Lock, Thread
-from typing import TYPE_CHECKING, Any, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence
 
 from openviking.resource.shared_source import copy_shared_upload_to_file
 from openviking.server.config import ServerConfig, TempUploadConfig
@@ -287,15 +287,22 @@ class TempUploadStore:
             return await self._save_shared(upload_file, ctx)
         raise InvalidArgumentError("upload_mode must be 'local' or 'shared'.")
 
+    async def save_full_restore_upload(self, upload_file: Any, ctx: RequestContext) -> str:
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Full restore uploads require ROOT.")
+        return await self._save_shared(upload_file, ctx, full_restore=True)
+
     async def resolve_for_consume(
         self,
         temp_file_id: str,
         ctx: RequestContext,
+        *,
+        _shared_meta: dict[str, Any] | None = None,
     ) -> ResolvedTempUpload:
         shared_id = _parse_shared_temp_file_id(temp_file_id)
         if shared_id is None:
             return await asyncio.to_thread(self._resolve_local, temp_file_id)
-        return await self._resolve_shared(temp_file_id, shared_id, ctx)
+        return await self._resolve_shared(temp_file_id, shared_id, ctx, _shared_meta=_shared_meta)
 
     async def resolve_shared_reference(
         self,
@@ -334,8 +341,14 @@ class TempUploadStore:
         )
 
     @asynccontextmanager
-    async def hold_pack_uploads(self, temp_file_ids: Sequence[str], ctx: RequestContext):
-        """Serialize task admission with expiration for one or more shared uploads."""
+    async def hold_pack_uploads(
+        self,
+        temp_file_ids: Sequence[str],
+        ctx: RequestContext,
+        *,
+        check_sizes: Callable[[dict[str, int]], None] | None = None,
+    ):
+        """Hold uploads through admission; check_sizes requires dedicated full restore uploads."""
         if not temp_file_ids:
             raise InvalidArgumentError("At least one temp_file_id is required.")
         bucket_uris: set[str] = set()
@@ -351,23 +364,47 @@ class TempUploadStore:
             bucket_uris.add(f"{_SHARED_UPLOAD_ROOT}/{bucket}")
 
         internal_ctx = self._internal_ctx(ctx)
-        sorted_uris = sorted(bucket_uris)
+        leases: list[tuple[str, dict | None]] = []
         async with AsyncExitStack() as stack:
-            leases: list[tuple[str, dict | None]] = []
-            for uri in sorted_uris:
+            for uri in sorted(bucket_uris):
                 lease = await stack.enter_async_context(
                     self._lock_shared_upload_dir(uri, internal_ctx)
                 )
                 leases.append((uri, lease))
+            sizes = {}
             for temp_file_id in temp_file_ids:
-                await self.resolve_shared_reference(temp_file_id, ctx)
+                if check_sizes is not None:
+                    meta = await self.full_restore_upload_metadata(
+                        temp_file_id, ctx, check_expiry=True
+                    )
+                    sizes[temp_file_id] = meta["size"]
+                else:
+                    await self.resolve_shared_reference(temp_file_id, ctx)
+            if check_sizes is not None:
+                check_sizes(sizes)
             yield leases
 
-    @asynccontextmanager
-    async def hold_pack_upload(self, temp_file_id: str, ctx: RequestContext):
-        """Serialize task admission with expiration of the shared upload."""
-        async with self.hold_pack_uploads([temp_file_id], ctx) as leases:
-            yield leases[0]
+    async def full_restore_upload_metadata(
+        self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
+    ) -> dict[str, Any]:
+        """读取并校验元信息，仅供本次消费复用，不跨任务缓存。"""
+        upload_id = _parse_shared_temp_file_id(temp_file_id)
+        if upload_id is None:
+            raise PermissionDeniedError("A dedicated shared upload is required.")
+        meta = await self._read_shared_meta(upload_id, ctx)
+        self._validate_shared_meta(meta, temp_file_id, ctx)
+        created_at = meta.get("created_at")
+        ttl = self.temp_cfg.ttl_seconds
+        if check_expiry and (
+            type(created_at) not in {int, float} or (ttl and time.time() >= created_at + ttl)
+        ):
+            raise PermissionDeniedError("Temporary upload has expired.")
+        size = meta.get("size")
+        if type(size) is not int or not 0 <= size <= self.temp_cfg.shared_max_size_bytes:
+            raise InvalidArgumentError("Invalid shared upload size.")
+        if meta.get("full_restore") is not True:
+            raise PermissionDeniedError("Full restore requires dedicated admin uploads.")
+        return meta
 
     async def record_pack_task(
         self, uri: str, task_id: str, ctx: RequestContext, *, lease_ref: dict
@@ -429,7 +466,9 @@ class TempUploadStore:
 
         return temp_filename
 
-    async def _save_shared(self, upload_file: Any, ctx: RequestContext) -> str:
+    async def _save_shared(
+        self, upload_file: Any, ctx: RequestContext, *, full_restore: bool = False
+    ) -> str:
         temp_path, total_size = await _stream_upload_to_local_temp(
             upload_file, self.temp_cfg.shared_max_size_bytes
         )
@@ -451,6 +490,9 @@ class TempUploadStore:
             "size": total_size,
             "storage_uri": content_uri,
         }
+        if full_restore:
+            meta["full_restore"] = True
+        meta["created_at"] = time.time()
 
         try:
             chunk_count = await write_shared_upload_from_file(
@@ -626,8 +668,14 @@ class TempUploadStore:
         temp_file_id: str,
         upload_id: str,
         ctx: RequestContext,
+        *,
+        _shared_meta: dict[str, Any] | None = None,
     ) -> ResolvedTempUpload:
-        meta = await self._read_shared_meta(upload_id, ctx)
+        meta = (
+            _shared_meta
+            if _shared_meta is not None
+            else await self._read_shared_meta(upload_id, ctx)
+        )
         self._validate_shared_meta(meta, temp_file_id, ctx)
 
         content_uri = meta["storage_uri"]
@@ -635,7 +683,8 @@ class TempUploadStore:
         vfs = get_viking_fs()
         internal_ctx = self._internal_ctx(ctx)
         probe_uri = f"{content_uri}/0" if chunk_count > 0 else content_uri
-        if not await vfs.exists(probe_uri, ctx=internal_ctx):
+        # 已校验的快照直接读取内容，缺失由下方实际读取处理。
+        if _shared_meta is None and not await vfs.exists(probe_uri, ctx=internal_ctx):
             raise PermissionDeniedError("Temporary upload is invalid: content missing.")
 
         file_ext = meta.get("file_ext") or ".tmp"
@@ -650,9 +699,13 @@ class TempUploadStore:
                 internal_ctx,
                 chunk_count=chunk_count,
             )
-        except Exception:
+        except BaseException as exc:
             with suppress(FileNotFoundError):
                 await asyncio.to_thread(os.unlink, temp_path)
+            if is_not_found_error(exc):
+                raise PermissionDeniedError(
+                    "Temporary upload is invalid: content missing."
+                ) from exc
             raise
         return ResolvedTempUpload(
             mode="shared",
@@ -701,6 +754,10 @@ class TempUploadStore:
             raise PermissionDeniedError("Invalid temp_file_id.")
         if meta.get("account") != ctx.account_id:
             raise PermissionDeniedError("Temporary upload does not belong to current account.")
+        if meta.get("full_restore") is True and (
+            ctx.role != Role.ROOT or meta.get("user") != ctx.user.user_id
+        ):
+            raise PermissionDeniedError("Temporary upload has the wrong owner or role.")
 
     async def _cleanup_shared_uploads(
         self, ctx: RequestContext
@@ -779,7 +836,11 @@ class TempUploadStore:
                 continue
             uri = str(entry.get("uri") or "").rstrip("/")
             name = uri.removeprefix(f"{_SHARED_UPLOAD_ROOT}/")
-            if not uri.startswith(f"{_SHARED_UPLOAD_ROOT}/") or "/" in name:
+            if (
+                not uri.startswith(f"{_SHARED_UPLOAD_ROOT}/")
+                or "/" in name
+                or name == ".full-dump-artifacts"
+            ):
                 continue
             bucket_start = _shared_bucket_start(name)
             if bucket_start is not None:
@@ -880,10 +941,12 @@ class TempUploadStore:
 
     @staticmethod
     async def _task_uses_shared_dir(vfs: Any, uri: str, ctx: RequestContext) -> bool:
-        from openviking.service.task_tracker import get_task_tracker
+        from openviking.service.task.tracker import get_task_tracker
 
         try:
-            references = await vfs.ls(f"{uri}/{_OVPACK_TASK_REFS}", node_limit=LS_ALL_NODES, ctx=ctx)
+            references = await vfs.ls(
+                f"{uri}/{_OVPACK_TASK_REFS}", node_limit=LS_ALL_NODES, ctx=ctx
+            )
         except Exception as exc:
             if is_not_found_error(exc):
                 return False
@@ -896,11 +959,7 @@ class TempUploadStore:
             task = await get_task_tracker()._store.get_durable_task(
                 reference["name"], account_id=ctx.account_id, user_id=user_id
             )
-            if (
-                task is not None
-                and task.is_active()
-                and uri in (task.resource_id or "").split(",")
-            ):
+            if task is not None and task.is_active() and uri in (task.resource_id or "").split(","):
                 return True
         return False
 

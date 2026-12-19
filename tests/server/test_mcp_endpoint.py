@@ -48,7 +48,7 @@ from openviking.server.mcp_endpoint import (
 )
 from openviking.server.mcp_endpoint import ls as list_tool
 from openviking.server.routers import content as content_router
-from openviking.service.fs_service import ListingPage
+from openviking.service.filesystem.service import ListingPage
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     InvalidURIError,

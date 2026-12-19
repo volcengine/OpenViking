@@ -368,7 +368,7 @@ class Pipeline:
         """Prepare inputs, validate a plan, execute selected stages, and retain honest diagnostics."""
         try:
             self.resume = await PipelineResume.from_session(
-                self.loop, self.request, self.session_key.chat_id, self.skill, self.client
+                self.loop, self.request, self.session_key.chat_id, self.skill
             )
 
             def validate(proposal):

@@ -3,7 +3,7 @@
 /**
  * Client-side diagnostics for the hook hosts.
  *
- * Cursor, TRAE, TRAE CN, ZCode and GitHub Copilot are installed by writing into
+ * Cursor, TRAE, TRAE CN, ZCode, GitHub Copilot and MiniMax Code are installed by writing into
  * the host's own configuration files rather than through a plugin marketplace,
  * so what can go wrong is different from Claude Code's and Codex's: the host
  * config may have lost the OpenViking entries, the assembled runtime beside the
@@ -64,6 +64,7 @@ const SKILLS = ["openviking-memory", "openviking-skills", "ov-experience-memory"
 const hostPlugin = (...rest) => resolvePath(PLUGIN_ROOT, "..", "..", ...rest);
 const antigravityPlugin = (...rest) => join(HOME_DIR, ".gemini", "config", "plugins", "openviking-memory", ...rest);
 const copilotHome = (...rest) => join(process.env.COPILOT_HOME || join(HOME_DIR, ".copilot"), ...rest);
+const minimaxHome = (...rest) => join(process.env.MINIMAX_DATA_DIR || join(HOME_DIR, ".minimax"), ...rest);
 // CodeBuddy Code and Qoder CLI run an installed plugin from a versioned copy in
 // their cache. Uninstalling marks that copy orphaned instead of deleting it,
 // and disabling only flips the plugin's enabledPlugins entry.
@@ -144,6 +145,15 @@ const CLIENTS = {
     hooks: () => copilotHome("hooks", "openviking-copilot.json"),
     mcp: () => copilotHome("mcp-config.json"),
     skills: () => copilotHome("skills"),
+  },
+  mcode: {
+    cliName: "mcode",
+    launcherHint: "MiniMax Code",
+    // MiniMax Code passes hook processes a fixed set of environment variables, so OPENVIKING_DEBUG never arrives.
+    debugHint: 'set "debug": true under plugin.mcode in ovcli.conf',
+    hooks: () => minimaxHome("hooks.json"),
+    mcp: () => minimaxHome("mcp.json"),
+    skills: () => minimaxHome("skills"),
   },
   kimicode: {
     cliName: "kimi",
@@ -268,6 +278,7 @@ function checkInstall(report) {
       report.ok(`hooks in ${homeShort(hooksPath)}: ${events.join(", ")}`);
       if (!text.includes("scripts/hook.mjs")) report.warn("the installed hook commands do not name scripts/hook.mjs", "they were written by an older installer", "re-run the installer");
       if (CLIENT === "zcode" && hooks.data.hooks?.enabled !== true) report.fail("ZCode's hook runner is off", "config.json has hooks.enabled != true, so no hook fires", "re-run the installer, or set hooks.enabled = true");
+      if (CLIENT === "mcode" && hooks.data.enabled !== true) report.fail("MiniMax Code's user hooks are off", "hooks.json has enabled != true, so no hook fires", 're-run the installer, or set "enabled": true in hooks.json');
     }
     for (const script of hookScriptPaths(hooks.data, { home: HOME_DIR })) {
       if (!existsPath(script)) report.fail("an installed hook names a script that is not on disk", script, "re-run the installer");
@@ -340,7 +351,7 @@ function checkActivity(report, cfg, connection) {
     report.info(`${states.length} session state file(s) in ${homeShort(dir)}; newest ${fmtAge(newest.mtimeMs)}`);
     const captured = states.filter((state) => (state.data?.capturedHashes?.length || state.data?.capturedTurnIds?.length || 0) > 0);
     if (states.length > 3 && !captured.length) {
-      report.warn("no session has ever captured a turn", "the Stop hook runs but never appends messages", "check the Connection section; set OPENVIKING_DEBUG=1 and read the hook log");
+      report.warn("no session has ever captured a turn", "the Stop hook runs but never appends messages", `check the Connection section; ${SPEC.debugHint || "set OPENVIKING_DEBUG=1"} and read the hook log`);
     }
     if (newest.data?.recallBlock === null) report.info("the last prompt recalled nothing — an empty context space, or a failed request the log will name");
   }
@@ -360,6 +371,7 @@ const HOST = {
   pluginRoot: PLUGIN_ROOT,
   cliName: SPEC.cliName,
   launcherHint: SPEC.launcherHint,
+  debugHint: SPEC.debugHint,
   loadConfig: () => loadAgentHookConfig(CLIENT),
   checkInstall,
   checkConfig,

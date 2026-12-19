@@ -8,9 +8,9 @@ import asyncio
 import json
 from typing import Any, Dict, Optional
 
-from openviking.service.external_task_service import ExternalTaskService
-from openviking.service.task_domain import sanitize_error
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.external_task.service import ExternalTaskService
+from openviking.service.task.domain import sanitize_error
+from openviking.service.task.tracker import get_task_tracker
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessResult
 

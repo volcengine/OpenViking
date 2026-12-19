@@ -276,7 +276,7 @@ test("the thin harnesses resolve the same layers as everyone else", () => {
     // The hyphenated spelling of a harness finds the same override.
     assert.equal(loadAgentHookConfig("trae-cn", workspace).scoreThreshold, 0.8);
     assert.equal(loadAgentHookConfig("trae", workspace).scoreThreshold, 0.35);
-    for (const clientId of ["cursor", "trae", "trae-cn", "zcode", "kimicode"]) {
+    for (const clientId of ["cursor", "trae", "trae-cn", "zcode", "kimicode", "mcode"]) {
       assert.deepEqual(loadAgentHookConfig(clientId, workspace).captureFilters, ["d/secret/"]);
     }
 

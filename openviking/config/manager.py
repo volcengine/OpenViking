@@ -35,7 +35,7 @@ from typing import Any, Awaitable, Callable, Generic, Iterable, Optional, TypeVa
 from openviking.config.merge import apply_three_state_patch, diff_sections
 from openviking.config.scope import ConfigScope, ScopeKind
 from openviking.config.source.base import ConfigSource
-from openviking.service.task_tracker_concurrency import KeyedAsyncLockPool, run_to_completion
+from openviking.service.task.tracker_concurrency import KeyedAsyncLockPool, run_to_completion
 from openviking_cli.utils.config.runtime_field import fallback_of, resolve_fallback
 from openviking_cli.utils.logger import get_logger
 

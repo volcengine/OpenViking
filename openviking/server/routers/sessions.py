@@ -414,7 +414,9 @@ async def get_session(
 
     service = get_service()
     try:
-        session = await service.sessions.get(session_id, _ctx, auto_create=auto_create)
+        session = await service.sessions.get(
+            session_id, _ctx, auto_create=auto_create, load_messages=False
+        )
     except NotFoundError:
         return error_response("NOT_FOUND", f"Session {session_id} not found")
     result = session.meta.to_dict()

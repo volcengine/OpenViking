@@ -14,17 +14,17 @@ from pydantic import ValidationError
 
 from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
-from openviking.service.compile_scheduler import CompileScheduler
-from openviking.service.compile_service import (
+from openviking.service.compile.scheduler import CompileScheduler
+from openviking.service.compile.service import (
     CompileConfigUpdate,
     CompileCreateRequest,
     CompileRequest,
     CompileSessionAccepted,
     CompileSessionStatus,
 )
-from openviking.service.compile_targets import new_record, parse_schedule
-from openviking.service.external_task_service import CompileDependencyFailure
-from openviking.service.task_tracker import get_task_tracker
+from openviking.service.compile.targets import new_record, parse_schedule
+from openviking.service.external_task.service import CompileDependencyFailure
+from openviking.service.task.tracker import get_task_tracker
 from openviking.storage.errors import ResourceBusyError
 from openviking.storage.queuefs import get_queue_manager
 from openviking.storage.queuefs.compile_target_tag_processor import CompileTargetTagProcessor
@@ -172,6 +172,16 @@ def test_named_execution_guides_mixed_requests_before_validating_inputs():
 def test_execution_rejects_invalid_owner(owner, payload):
     with pytest.raises(ValidationError, match="args.owner_user_id"):
         CompileRequest.model_validate({**payload, "args": {"owner_user_id": owner}})
+
+
+def test_rules_execution_accepts_source_objects_without_skill():
+    request = CompileRequest.model_validate(
+        {
+            "to": "viking://~/memories/rules",
+            "from": ["viking://resources/a", {"path": "https://example.com/r.md"}],
+        }
+    )
+    assert request.skill is None and len(request.from_) == 2
 
 
 def test_named_execution_keeps_supported_args():

@@ -8,9 +8,9 @@ import pytest
 from sqlalchemy import func, insert, select, text, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from openviking.service.task_domain import TaskRecord, TaskStatus, WorkState
-from openviking.service.task_store import StoreOperationCode
-from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
+from openviking.service.task.domain import TaskRecord, TaskStatus, WorkState
+from openviking.service.task.store_base import StoreOperationCode
+from openviking.service.task.store_sqlite import SQLiteTaskWorkStore
 
 
 class _LimitedConnection(sqlite3.Connection):

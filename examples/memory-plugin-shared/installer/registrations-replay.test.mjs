@@ -29,12 +29,12 @@ import { hostInvocation, runRegistration } from "./host-shell.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN = path.resolve(HERE, "..", "..", "agent-hook-plugin");
-const HOSTS = ["claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "qoder", "codebuddy", "kimicode",
-  "antigravity", "opencode"];
 const IS_WINDOWS = process.platform === "win32";
 const RUN = IS_WINDOWS || process.env.OPENVIKING_REPLAY_ANY_OS === "1";
 const SKIP = RUN ? false : "win32 only: replays the Windows registrations through cmd.exe and PowerShell";
 const TARGET = IS_WINDOWS ? "win32" : process.platform === "darwin" ? "darwin" : "linux";
+const HOSTS = ["claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "qoder", "codebuddy", "kimicode",
+  "antigravity", "opencode", "mcode"];
 // Both PowerShells on Windows, since which one a host picks depends on the
 // user's machine; elsewhere the shell choice does not apply.
 const SHELLS = IS_WINDOWS ? ["powershell", "pwsh"] : ["powershell"];
@@ -168,6 +168,11 @@ function runEnv(stage, url, extra = {}) {
   };
 }
 
+// MiniMax Code hands its hooks an allowlisted environment without OPENVIKING_*: they find the server through
+// ovcli.conf in the profile. The per-run state directories stay, so two runs of one prompt do not share state.
+const hookEnv = (host, env) => (host !== "mcode" ? env
+  : Object.fromEntries(Object.entries(env).filter(([name]) => !/^OPENVIKING_(URL|HOME|(CLI_)?CONFIG_FILE)$/u.test(name))));
+
 /**
  * The POSIX CodeBuddy manifest names its root unquoted (`node ${CODEBUDDY_PLUGIN_ROOT}/...`),
  * so a home with a space splits it. That is main's behaviour, kept on POSIX by the
@@ -292,7 +297,7 @@ for (const shell of SHELLS) {
         for (const reg of stage.rendered[host].registrations.filter((r) => r.role === "hook" || r.role === "statusline")) {
           await t.test(`${host} ${reg.role} ${reg.event}`, { todo: knownPosixGap(host) }, async () => {
             const result = await runRegistration(reg, { platform, shell, gitBash: GIT_BASH, vars: stage.vars[reg.host] || {},
-              stdin: "{}", env: runEnv(stage, url, { OPENVIKING_MEMORY_ENABLED: "0" }), timeoutMs: HOOK_TIMEOUT_MS });
+              stdin: "{}", env: hookEnv(host, runEnv(stage, url, { OPENVIKING_MEMORY_ENABLED: "0" })), timeoutMs: HOOK_TIMEOUT_MS });
             assert.equal(result.code, 0, describeFailure(result));
             assert.doesNotMatch(result.stderr, /ERR_MODULE_NOT_FOUND|Cannot find module|is not recognized|CommandNotFound/u,
               describeFailure(result));
@@ -328,7 +333,7 @@ for (const shell of SHELLS) {
         await t.test(`${host} ${reg.event}`, { todo: knownPosixGap(host) }, async () => {
           const before = seen.length;
           const result = await runRegistration(reg, { platform, shell, gitBash: GIT_BASH, vars: stage.vars[host] || {},
-            stdin: JSON.stringify(cleaned), env: runEnv(stage, url, { OPENVIKING_MEMORY_ENABLED: "1" }), timeoutMs: HOOK_TIMEOUT_MS });
+            stdin: JSON.stringify(cleaned), env: hookEnv(host, runEnv(stage, url, { OPENVIKING_MEMORY_ENABLED: "1" })), timeoutMs: HOOK_TIMEOUT_MS });
           assert.equal(result.code, 0, describeFailure(result));
           const sent = seen.slice(before).filter((entry) => entry.path.startsWith("/api/v1/search/"));
           assert.ok(sent.some((entry) => JSON.stringify(entry.body || {}).includes(PROMPT)),
@@ -350,7 +355,7 @@ for (const shell of SHELLS) {
         if (!reg) continue;
         await t.test(`${host} ${reg.event}`, { todo: knownPosixGap(host) }, async () => {
           const result = await runRegistration(reg, { platform, shell, gitBash: GIT_BASH, vars: stage.vars[host] || {},
-            stdin: JSON.stringify(fixture.tool.payload), env: runEnv(stage, url), timeoutMs: HOOK_TIMEOUT_MS });
+            stdin: JSON.stringify(fixture.tool.payload), env: hookEnv(host, runEnv(stage, url)), timeoutMs: HOOK_TIMEOUT_MS });
           assert.equal(result.code, 0, describeFailure(result));
           assert.deepEqual(JSON.parse(result.stdout.trim()), fixture.expect, describeFailure(result));
         });
