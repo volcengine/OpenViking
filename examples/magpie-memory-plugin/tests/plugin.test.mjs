@@ -242,12 +242,39 @@ test("recall calls the context API with one consistent identity and leaves input
 test("shared, forwarded and unknown callers cannot receive owner memories", async (t) => {
   const f = await fixture(t);
   for (const origin of ["gateway-key", "remote", "", undefined]) {
-    const ctx = context({ origin });
+    const ctx = context({ origin, key: origin === "gateway-key" ? { id: "key-owner", name: "Owner" } : undefined });
     assert.equal(await recallRequest(body(), ctx, f.env), undefined);
     assert.deepEqual(ctx.reports, [["unbound", 0]]);
   }
   assert.equal(f.calls.length, 0);
   assert.ok(await recallRequest(body(), context({ origin: "magpie-key" }), f.env));
+});
+
+test("explicit allowedGatewayKeyIds opts in only listed gateway-key IDs while keeping other keys and remote origins fail-closed", async (t) => {
+  const f = await fixture(t);
+  await f.save({ plugin: { magpie: { allowedGatewayKeyIds: ["key-owner"] } } });
+
+  const ownerCtx = context({ origin: "gateway-key", key: { id: "key-owner", name: "Owner" }, session: "gw-owner" });
+  assert.ok(await recallRequest(body(), ownerCtx, f.env));
+  assert.equal(ownerCtx.reports[0][0], "ready");
+
+  // Unlisted gateway key, missing key object, and remote origin stay fail-closed.
+  for (const patch of [
+    { origin: "gateway-key", key: { id: "key-friend", name: "Friend" } },
+    { origin: "gateway-key", key: undefined },
+    { origin: "remote", key: { id: "key-owner", name: "Owner" } },
+  ]) {
+    const denied = context({ ...patch, session: "gw-denied" });
+    assert.equal(await recallRequest(body(), denied, f.env), undefined);
+    assert.deepEqual(denied.reports, [["unbound", 0]]);
+  }
+
+  // Host options override also works and rejects malformed entries.
+  const optCtx = context({ origin: "gateway-key", key: { id: "key-via-opt" }, options: { allowedGatewayKeyIds: ["key-via-opt"] }, session: "gw-opt" });
+  assert.ok(await recallRequest(body(), optCtx, f.env));
+  const badCtx = context({ origin: "gateway-key", key: { id: "key-via-opt" }, options: { allowedGatewayKeyIds: [""] }, session: "gw-bad" });
+  assert.equal(await recallRequest(body(), badCtx, f.env), undefined);
+  assert.deepEqual(badCtx.reports, [["invalid", 0]]);
 });
 
 for (const protocol of ["chat", "responses", "anthropic", "gemini"]) {
