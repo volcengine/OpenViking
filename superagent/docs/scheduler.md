@@ -444,8 +444,11 @@ that is another runtime. The one exception is a runtime that cannot serve:
   as before; if it still fails, the task moves.
 
 A task that must move goes to the runtime workers are set to, when that is
-another one, else to the fallback: by default the router's `fallbackRuntime` when workers can run there (none unless configured). Never to a runtime that
-is out itself. One round moves at most twice for failures, so two failing
+another one, else to the fallback (the router's `fallbackRuntime` unless overridden).
+The scheduler skips paused runtimes and runtimes the local probe cannot find.
+If the target CLI disappears or cannot be executed after selection, the task
+stays on its original runtime. The report includes both failures and the
+target enters the worker cooldown. One round moves at most twice for failures, so two failing
 runtimes are not tried back and forth; with nowhere to go, the failure is
 reported as before. A failure another runtime would share (a cancelled turn,
 a rejected key, a bad request) moves nothing. A turn whose worker filed its

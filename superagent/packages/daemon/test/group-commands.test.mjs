@@ -41,6 +41,7 @@ it('shows capacity and the effective worker fallback only to the direct-chat own
   const settings = new WorkerSettings({
     store: { getSetting: (key) => values.get(key), setSetting: (key, value) => values.set(key, value) },
     router: () => ({ runtime: 'pi', model: 'model-a', effort: 'high' }),
+    available: (id) => id === 'traex',
   });
   settings.setFallback('traex');
   settings.setModel('traex', '备用模型');

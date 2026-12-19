@@ -138,7 +138,7 @@ function row(fields = {}) {
     thread_id: null, message_id: `om_${seq}`, chat_type: 'p2p', sender_id: 'ou_owner', content: `line ${seq}`, ...fields };
 }
 
-function setup(t, { router = { runtime: 'codex', model: 'gpt-5.6-sol', effort: 'medium' }, config = { fallbackRuntime: 'pi' } } = {}) {
+function setup(t, { router = { runtime: 'codex', model: 'gpt-5.6-sol', effort: 'medium' }, config = { fallbackRuntime: 'pi' }, available = () => true } = {}) {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'handover-'));
   t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
   const db = new DatabaseSync(':memory:');
@@ -154,7 +154,7 @@ function setup(t, { router = { runtime: 'codex', model: 'gpt-5.6-sol', effort: '
   const map = new Map();
   const store = { getSetting: (key) => map.get(key) ?? null, setSetting: (key, value) => map.set(key, String(value)) };
   const clock = { now: 1_000_000 };
-  const settings = new WorkerSettings({ store, config, router: () => router, now: () => clock.now });
+  const settings = new WorkerSettings({ store, config, router: () => router, now: () => clock.now, available });
   const tasks = new TaskManager({
     db, config: { workspace }, executor, inbox, runtimes: settings, now: () => clock.now,
     lineFor: (input) => `[chat=${input.chat_id} message_id=${input.message_id} event=${input.event_id}] ${input.content}`,
@@ -371,6 +371,42 @@ describe('worker runtime handover', () => {
     assert.deepEqual(executor.turns.map((turn) => turn.task.runtime), ['codex', 'codex', 'codex', 'pi']);
     assert.deepEqual(tasks.handovers('t1').map((row) => row.reason), ['failing']);
     assert.match(executor.turns[3].prompt, /Its turns kept failing on codex/);
+  });
+
+  it('keeps the original failure when the configured backup is missing here', async (t) => {
+    const { tasks, executor, settings, create, relayed } = setup(t, { available: (id) => id !== 'pi' });
+    create('A');
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      executor.turns.at(-1).finish({ error: 'ECONNRESET' });
+      await settle();
+    }
+    assert.equal(tasks.get('t1').runtime, 'codex');
+    assert.equal(tasks.get('t1').status, 'failed');
+    assert.deepEqual(tasks.handovers('t1'), []);
+    assert.match(relayed[0].text, /ECONNRESET/);
+    settings.markUnavailable('codex', 'quota');
+    assert.equal(settings.forNewWork(), 'codex');
+  });
+
+  it('returns a failed handover to its source when the backup disappears after selection', async (t) => {
+    const { tasks, executor, settings, create, relayed } = setup(t);
+    create('A');
+    executor.turns[0].finish({ error: 'usage limit reached', nativeSession: 'th-1' });
+    await settle();
+    assert.equal(executor.turns[1].task.runtime, 'pi');
+    executor.turns[1].finish({ error: 'spawn pi ENOENT', runtimeUnavailable: true });
+    await settle();
+    const task = tasks.get('t1');
+    assert.equal(task.status, 'failed');
+    assert.equal(task.runtime, 'codex');
+    assert.equal(task.model, 'gpt-5.6-sol');
+    assert.equal(task.effort, 'medium');
+    assert.equal(task.last_session, 'th-1');
+    assert.equal(task.native_session, null);
+    assert.equal(tasks.handovers('t1')[0].taken_at_ms, null);
+    assert.match(relayed[0].text, /usage limit reached/);
+    assert.match(relayed[0].text, /spawn pi ENOENT/);
+    assert.ok(settings.unavailable('pi'));
   });
 
   it('reports the failure as before when there is nowhere to go', async (t) => {

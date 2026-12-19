@@ -84,6 +84,14 @@ const AGY_TURN = [
 ];
 
 describe('WorkerExecutor', () => {
+  it('identifies a missing worker command at launch', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.piBin = path.join(dir, 'missing-pi');
+    const result = await new WorkerExecutor({ config }).start({ task: task(), prompt: 'p', authority: 'x' }).done;
+    assert.match(result.error, /ENOENT/);
+    assert.equal(result.runtimeUnavailable, true);
+  });
+
   it('reads the remaining CLI output after process exit before completing a turn', async (t) => {
     const { config, task } = setup(t);
     config.piBin = 'fake-pi';

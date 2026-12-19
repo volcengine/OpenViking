@@ -563,7 +563,9 @@ Older activity-only releases expose their live activity feed. Single-input links
 The instance's `model` selector remains its primary runtime and model. With a
 backup runtime configured (`fallbackRuntime`), recognized model-service failures
 (network errors, timeouts, rate limits, upstream failures, or an empty stream) can
-retry the failed turn once on the backup. There is no backup by default: a switch
+retry the failed turn once on the backup. If the local probe used by `/runtime`
+cannot find the backup, the router reports the original failure without starting
+the fallback cooldown. There is no backup by default: a switch
 spends another runtime's quota, often another account's, so without one the owner
 decides where to go (see below). Backup failures do not recursively switch again.
 Cancellation, denied credentials, tool failures and business errors do not

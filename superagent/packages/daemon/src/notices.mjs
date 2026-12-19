@@ -51,7 +51,7 @@ export class FailurePolicy {
     isOwner = () => false,
     mentionTarget = () => null,
     isStopping = () => false,
-    switchOptions = () => [],
+    switchOptions = () => null,
     switchCard = null,
     clock = () => Date.now(),
     setTimer = setTimeout,
@@ -248,6 +248,10 @@ export class FailurePolicy {
     if (this.fallbackInProgress) return false;
     const now = this.clock();
     if (now - this.lastFallbackAtMs < MODEL_FALLBACK_COOLDOWN_MS) return false;
+    // An empty list means the daemon found no local runtime. A caller
+    // without a probe leaves the list unspecified.
+    const available = this.switchOptions();
+    if (available && !available.includes(backupRuntime)) return false;
     const seqs = (Array.isArray(inboundSeqs) ? inboundSeqs : []).filter((seq) => seq != null);
     const rows = [];
     for (const seq of seqs) {
