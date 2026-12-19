@@ -14,6 +14,7 @@ from vikingbot.compile.renderer import (
     ROOT_INDEX_PATH,
     RenderedBundle,
     declared_frontmatter,
+    normalize_okf_markdown,
     output_path_key,
     render_root_index,
     validate_declared_okf_markdown,
@@ -152,15 +153,20 @@ async def run(runtime, documents):
             raise ValueError(f"Multiple output writers claim {path}")
         seen_paths.add(key)
         draft = await runtime.files.sandbox.read_file_bytes(document.workspace_path)
-        content = draft.decode("utf-8")
-        if not path.lower().endswith(".md") or not content.strip():
+        if not path.lower().endswith(".md") or not draft.strip():
             raise ValueError(f"Output must be nonempty UTF-8 Markdown: {path}")
         uri = safe_join_viking_uri(runtime.target, path)
         if classify_uri(uri).context_type == "resource":
+            try:
+                draft = normalize_okf_markdown(uri, draft)
+            except ValueError as exc:
+                runtime.warnings.append(str(exc))
+                continue
             rejection = _rejection(uri, draft)
             if rejection:
                 runtime.warnings.append(rejection)
                 continue
+        content = draft.decode("utf-8")
         contents[path] = content
         if runtime.resume and (uri, document.workspace_path) in runtime.resume.published_drafts:
             bundle.used_publication_receipt = True
@@ -249,6 +255,7 @@ async def publish(runtime, bundle):
                 if not content or not content.strip():
                     raise ValueError("No merged Markdown was produced")
                 if classify_uri(uri).context_type == "resource":
+                    content = normalize_okf_markdown(uri, content.encode("utf-8")).decode("utf-8")
                     validate_declared_okf_markdown(uri, content.encode("utf-8"))
             receipt = await write(
                 [
