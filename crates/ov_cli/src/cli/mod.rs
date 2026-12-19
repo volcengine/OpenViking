@@ -18,7 +18,10 @@ pub(crate) use config::{
 };
 pub(crate) use mcps::McpCommands;
 pub(crate) use privacy::PrivacyCommands;
-pub(crate) use resources::{AclCommands, AttrsCommands, CompileCommands};
+pub(crate) use resources::{
+    AclCommands, AttrsCommands, CompileCommands, CompileConfigCommands, CompilePage,
+    CompileRunCommands,
+};
 pub(crate) use session::{SessionCommands, SessionConfigCommands};
 pub(crate) use skills::{SkillAddArgs, SkillCommands};
 pub(crate) use system::{
@@ -118,6 +121,27 @@ fn parse_compile_name(value: &str) -> Result<String, &'static str> {
     )
 }
 
+/// Whether --to addresses the caller's rules root; the server re-validates it.
+pub(crate) fn is_rules_target(to: &str) -> bool {
+    let Some(path) = to.trim().trim_end_matches('/').strip_prefix("viking://") else {
+        return false;
+    };
+    let parts: Vec<&str> = path.split('/').collect();
+    parts == ["~", "memories", "rules"]
+        || matches!(parts.as_slice(), ["user", user_id, "memories", "rules"] if !user_id.is_empty())
+}
+
+fn parse_idempotency_key(value: &str) -> Result<String, &'static str> {
+    if (16..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'.' | b'_' | b'-'))
+    {
+        return Ok(value.to_string());
+    }
+    Err("use 16–128 ASCII letters, digits, colons, dots, underscores or hyphens")
+}
+
 fn parse_event_time_decay_protection(value: &str) -> std::result::Result<String, String> {
     if value == "0" {
         return Ok(value.to_string());
@@ -189,7 +213,7 @@ pub(crate) struct Cli {
     #[arg(long = "actor-peer-id", global = true, hide = true)]
     pub(crate) actor_peer_id: Option<String>,
 
-    /// Use root API key for admin, system, reindex, and task status/list commands
+    /// Use root API key for admin, system, reindex, full-dump and task status/list commands
     #[arg(long, global = true, hide = true)]
     pub(crate) sudo: bool,
 
@@ -1005,19 +1029,21 @@ pub(crate) enum Commands {
         /// Case insensitive
         #[arg(short, long, help_heading = "Common options")]
         ignore_case: bool,
-        /// Search filesystem content directly, bypassing index candidates
-        #[arg(long, help_heading = "Common options")]
-        strict: bool,
-        /// Number of lines to show after each match
+        /// Comma-separated k=v retrieval tags; all tags must match
         #[arg(
-            short = 'a',
-            long = "after-context",
-            default_value = "0",
-            value_parser = clap::value_parser!(i32).range(0..),
-            value_name = "n",
+            long = "tags",
+            value_delimiter = ',',
+            value_name = "k=v",
             help_heading = "Common options"
         )]
-        after_context: i32,
+        tags: Vec<String>,
+        /// Print only unique matching file URIs; context and tag display are ignored
+        #[arg(
+            short = 'l',
+            long = "files-with-matches",
+            help_heading = "Output options"
+        )]
+        files_with_matches: bool,
         /// Number of lines to show before each match
         #[arg(
             short = 'b',
@@ -1025,10 +1051,29 @@ pub(crate) enum Commands {
             default_value = "0",
             value_parser = clap::value_parser!(i32).range(0..),
             value_name = "n",
-            help_heading = "Common options"
+            help_heading = "Output options"
         )]
         before_context: i32,
-        /// Maximum number of results
+        /// Number of lines to show after each match
+        #[arg(
+            short = 'a',
+            long = "after-context",
+            default_value = "0",
+            value_parser = clap::value_parser!(i32).range(0..),
+            value_name = "n",
+            help_heading = "Output options"
+        )]
+        after_context: i32,
+        /// Fields to include in output (currently: tags)
+        #[arg(
+            short = 'f',
+            long = "fields",
+            value_delimiter = ',',
+            value_name = "FIELDS",
+            help_heading = "Output options"
+        )]
+        fields: Option<Vec<String>>,
+        /// Maximum results (matching files with -l)
         #[arg(
             short = 'n',
             long = "node-limit",
@@ -1048,23 +1093,9 @@ pub(crate) enum Commands {
             help_heading = "Advanced options"
         )]
         level_limit: i32,
-        /// Comma-separated k=v retrieval tags; all tags must match
-        #[arg(
-            long = "tags",
-            value_delimiter = ',',
-            value_name = "k=v",
-            help_heading = "Common options"
-        )]
-        tags: Vec<String>,
-        /// Fields to include in output (currently: tags)
-        #[arg(
-            short = 'f',
-            long = "fields",
-            value_delimiter = ',',
-            value_name = "FIELDS",
-            help_heading = "Output options"
-        )]
-        fields: Option<Vec<String>>,
+        /// Search filesystem content directly, bypassing index candidates
+        #[arg(long, help_heading = "Common options")]
+        strict: bool,
     },
     /// [Data] Run file glob pattern search
     Glob {
@@ -1164,14 +1195,17 @@ pub(crate) enum Commands {
         )]
         wait: bool,
     },
-    /// [Data] Back up public OpenViking scopes as a restore-only .ovpack
+    /// [Data] Back up public scopes, or all accounts with --full (ROOT only)
     Backup {
-        /// Output .ovpack file path (or bundle directory when --max-part-size is set)
-        #[arg(value_name = "output", required_if_eq("wait", "true"))]
+        /// Output .ovpack path or bundle directory for ordinary backup
+        #[arg(value_name = "output", required_if_eq("wait", "true"), required_unless_present_any(["full", "wait"]), conflicts_with = "full")]
         to: Option<String>,
-        /// Include dense vector snapshot when compatible metadata is available
-        #[arg(long, default_value_t = false, help_heading = "Common options")]
-        include_vectors: bool,
+        /// Submit a full backup of every account and its vectors (ROOT only; stop writers first)
+        #[arg(long, conflicts_with_all = ["include_vectors", "wait", "max_download_mbps"], help_heading = "Common options")]
+        full: bool,
+        /// Include compatible vectors in ordinary backup (default false)
+        #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help_heading = "Common options")]
+        include_vectors: Option<bool>,
         /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
         #[arg(
             long,
@@ -1185,15 +1219,14 @@ pub(crate) enum Commands {
         /// Maximum download MB/s (default: 20; 1 MB = 1,000,000 bytes; 0 = unlimited)
         #[arg(long, default_value_t = 20.0, value_parser = crate::client::parse_download_mbps, value_name = "MB/s", help_heading = "Common options")]
         max_download_mbps: f64,
-        /// Wait for OVPack processing to complete
+        /// Wait for ordinary backup to complete (default true)
         #[arg(
             long,
-            default_value_t = true,
             action = ArgAction::Set,
             value_name = "bool",
             help_heading = "Common options"
         )]
-        wait: bool,
+        wait: Option<bool>,
     },
     /// [Data] Import .ovpack file or multi-part bundle into target URI
     Import {
@@ -1229,11 +1262,14 @@ pub(crate) enum Commands {
         )]
         wait: bool,
     },
-    /// [Data] Restore a backup .ovpack file or multi-part bundle to original public scope roots
+    /// [Data] Restore public scopes, or all saved accounts with --full (ROOT only)
     Restore {
-        /// Input backup .ovpack file, bundle directory, or manifest.json path
+        /// Input .ovpack file, bundle directory, or manifest; --full also accepts full-dump.json
         #[arg(value_name = "path")]
         file_path: String,
+        /// Upload a full backup file or directory and submit a restore (ROOT only)
+        #[arg(long, conflicts_with_all = ["on_conflict", "vector_mode", "wait"], help_heading = "Common options")]
+        full: bool,
         /// Conflict policy: fail, overwrite, or skip
         #[arg(
             long,
@@ -1250,15 +1286,14 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         vector_mode: Option<String>,
-        /// Wait for OVPack processing to complete
+        /// Wait for ordinary restore to complete (default true)
         #[arg(
             long,
-            default_value_t = true,
             action = ArgAction::Set,
             value_name = "bool",
             help_heading = "Common options"
         )]
-        wait: bool,
+        wait: Option<bool>,
     },
     // --- Interactive Tools ---
     /// [Interactive] Interactive TUI file explorer
@@ -1306,15 +1341,27 @@ pub(crate) enum Commands {
         /// Execute this persistent configuration without overriding its inputs
         #[arg(long, value_name = "name", allow_hyphen_values = true, value_parser = parse_compile_name, conflicts_with_all = ["from_uris", "to", "skill", "instruction"])]
         compile_name: Option<String>,
+        /// Reuse the same key when retrying a named run (16–128 characters)
+        #[arg(
+            long,
+            requires = "compile_name",
+            conflicts_with_all = ["from_uris", "to", "skill", "instruction"],
+            value_name = "key",
+            allow_hyphen_values = true,
+            value_parser = parse_idempotency_key
+        )]
+        idempotency_key: Option<String>,
         /// Source file or directory; repeat the flag or separate entries with commas.
-        /// Omitted with `--skill memory`, which consolidates `--to` in place.
+        /// Omitted with `--skill memory`, which consolidates `--to` in place, or when the
+        /// rules target only needs an instruction.
         #[arg(long = "from", value_delimiter = ',', value_name = "uri")]
         from_uris: Vec<String>,
         /// Target directory; required unless --skill memory selects the current user's memories root
         #[arg(long, value_name = "uri")]
         to: Option<String>,
-        /// Skill directory or SKILL.md Viking URI; the literal `memory` runs memory consolidation
-        #[arg(long, value_name = "uri", required_unless_present = "compile_name")]
+        /// Skill directory or SKILL.md Viking URI; the literal `memory` runs memory consolidation.
+        /// Omit for the rules directory target.
+        #[arg(long, value_name = "uri")]
         skill: Option<String>,
         /// Additional instructions for this Compile task
         #[arg(long, value_name = "text")]
@@ -1435,6 +1482,7 @@ impl Commands {
     pub(crate) fn supports_sudo(&self) -> bool {
         match self {
             Self::Admin { .. } | Self::System { .. } | Self::Reindex { .. } => true,
+            Self::Backup { full, .. } | Self::Restore { full, .. } => *full,
             Self::Task { action } => matches!(
                 action,
                 TaskCommands::Status { .. } | TaskCommands::List { .. }

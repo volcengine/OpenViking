@@ -619,15 +619,16 @@ async def build_rnfv_snapshot(
     elif vector_inventory is not None:
         inventory = dict(vector_inventory)
     else:
-        # Include old paths removed from the new source, so a missed record
-        # can still be recovered before the planner builds its delete actions.
-        expected_levels = {base: {2} if root_is_file else {0, 1}}
-        for entries in (target_files, artifact.entries):
-            for path, entry in entries.items():
-                if vector_scope == "self" and path:
-                    continue
-                node_uri = f"{base}/{path}" if path else base
-                expected_levels.setdefault(node_uri, set()).update({0, 1} if entry.is_dir else {2})
+        # Only preexisting formal paths can have missed vector records to
+        # recover; brand-new artifact paths do not exist in V yet.
+        expected_levels: Dict[str, set[int]] = (
+            {base: {2} if root_is_file else {0, 1}} if target_preexisting else {}
+        )
+        for path, entry in target_files.items():
+            if vector_scope == "self" and path:
+                continue
+            node_uri = f"{base}/{path}" if path else base
+            expected_levels.setdefault(node_uri, set()).update({0, 1} if entry.is_dir else {2})
         inventory = await _read_incremental_vector_inventory(
             vikingdb,
             target_uri=target_uri,

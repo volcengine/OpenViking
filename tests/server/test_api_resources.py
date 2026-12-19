@@ -601,13 +601,13 @@ async def test_wait_processed_separates_account_work_from_runtime(client, app, m
         wait_complete=AsyncMock(return_value=queue_status),
     )
     has_work = AsyncMock(side_effect=[True, False, RuntimeError("private storage error")])
-    monkeypatch.setattr("openviking.service.resource_service.get_queue_manager", lambda: manager)
+    monkeypatch.setattr("openviking.service.resource.service.get_queue_manager", lambda: manager)
     monkeypatch.setattr(
-        "openviking.service.task_tracker.get_task_tracker",
+        "openviking.service.task.tracker.get_task_tracker",
         lambda: SimpleNamespace(has_work=has_work),
     )
     monkeypatch.setattr(
-        "openviking.service.resource_service.asyncio", SimpleNamespace(sleep=AsyncMock())
+        "openviking.service.resource.service.asyncio", SimpleNamespace(sleep=AsyncMock())
     )
 
     runtime = await client.post(path, json={})

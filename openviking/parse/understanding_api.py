@@ -51,11 +51,15 @@ from openviking.parse.parsers.media.constants import (
 )
 from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.server.dependencies import get_server_config
-from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.storage.internal_names import WEBDAV_RESERVED_FILENAMES, is_storage_internal_name
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.utils.content_hash import content_md5
-from openviking.utils.path_safety import sanitize_relative_viking_path
+from openviking.utils.path_safety import (
+    normalize_storage_path_segments,
+    sanitize_relative_viking_path,
+)
+from openviking.utils.resource_account import get_resource_account
 from openviking.utils.zip_safe import (
     iter_safe_zip_members,
     normalize_zip_filenames,
@@ -213,7 +217,9 @@ class UnderstandingAPI(BaseParser):
                 response_id = prepared_response_id
             elif prepared_file_id:
                 task_meta["file_id"] = prepared_file_id
-                response_obj = await self._create_response_for_file(file_id=prepared_file_id)
+                response_obj = await self._create_response_for_file(
+                    file_id=prepared_file_id, instruction=instruction
+                )
             elif url is None and local_path is not None:
                 file_obj = await self._create_file(
                     local_path=local_path,
@@ -227,7 +233,9 @@ class UnderstandingAPI(BaseParser):
                     )
                 file_id = str(file_id_value)
                 task_meta["file_id"] = file_id
-                response_obj = await self._create_response_for_file(file_id=file_id)
+                response_obj = await self._create_response_for_file(
+                    file_id=file_id, instruction=instruction
+                )
             else:
                 if url is None:
                     raise RuntimeError("missing url for url mode")
@@ -236,6 +244,7 @@ class UnderstandingAPI(BaseParser):
                     doc_type=doc_type,
                     lark_file=lark_file,
                     parse_options=kwargs,
+                    instruction=instruction,
                 )
 
             if not prepared_response_id:
@@ -454,12 +463,15 @@ class UnderstandingAPI(BaseParser):
         *,
         source_name: Optional[str] = None,
         resolved_extension: str = "",
+        instruction: str = "",
     ) -> str:
         """Upload a local file and submit it without retaining the local artifact."""
         file_id = await self.upload_file(
             source, source_name=source_name, resolved_extension=resolved_extension
         )
-        response_obj = await self._create_response_for_file(file_id=str(file_id))
+        response_obj = await self._create_response_for_file(
+            file_id=str(file_id), instruction=instruction
+        )
         response_id = response_obj.get("id")
         if not response_id:
             raise RuntimeError(
@@ -474,6 +486,7 @@ class UnderstandingAPI(BaseParser):
 
         is_feishu_url = self._is_feishu_url(source)
         lark_file = await self._resolve_lark_file(kwargs) if is_feishu_url else None
+        instruction = kwargs.pop("instruction", "")
 
         parsed = urlparse(source)
         doc_type = Path(parsed.path).suffix.lower().lstrip(".") or "unknown"
@@ -489,6 +502,7 @@ class UnderstandingAPI(BaseParser):
             doc_type=doc_type,
             lark_file=lark_file,
             parse_options=kwargs,
+            instruction=instruction,
         )
         response_id = response_obj.get("id")
         if not response_id:
@@ -543,14 +557,29 @@ class UnderstandingAPI(BaseParser):
             "Authorization": f"Bearer {self._api_key}",
             "x-kb-env": "snake",
         }
-        resource_id = os.environ.get("OV_RESOURCE_ID", "").strip()
-        if not resource_id:
-            # Managed deployments also set the knowledge base ID in the TTL adapter.
-            ttl = getattr(get_server_config(), "ttl_adapter", None)
-            if ttl is not None:
-                value = ttl.config.get("resource_id")
-                if isinstance(value, str):
-                    resource_id = value.strip()
+        server_config = get_server_config()
+        resource_id_source = "environment"
+        resource_id_env = "OV_RESOURCE_ID"
+        reporter = getattr(server_config, "usage_reporter", None)
+        if reporter is not None:
+            # Attribution applies even when usage event reporting is disabled.
+            for sink in reporter.sinks:
+                if sink.type == "file_log":
+                    resource_id_source = sink.config.get("resource_id_source", "environment")
+                    resource_id_env = sink.config.get("resource_id_env", "OV_RESOURCE_ID")
+                    break
+        if resource_id_source == "account":
+            # Only explicit resource ownership may attribute this request.
+            # A Task's ambient owner cannot repair a missing resource binding.
+            resource_id = (get_resource_account() or "").strip()
+            if not resource_id:
+                raise ValueError("account_id is required when resource_id_source is account")
+        elif resource_id_source == "environment":
+            if not isinstance(resource_id_env, str):
+                raise ValueError("resource_id_env must be a string")
+            resource_id = os.environ.get(resource_id_env, "").strip()
+        else:
+            raise ValueError("resource_id_source must be environment or account")
         if resource_id:
             headers["X-OpenViking-Resource-Id"] = resource_id
         if extra:
@@ -682,10 +711,22 @@ class UnderstandingAPI(BaseParser):
                 )
         return self._read_api_response(rsp, context="files api error")
 
-    async def _create_response_for_file(self, *, file_id: str) -> Dict[str, Any]:
+    @staticmethod
+    def _build_user_content(
+        content: Dict[str, Any], instruction: str = ""
+    ) -> List[Dict[str, Any]]:
+        """Append the per-resource instruction as an input_text content part."""
+        messages: List[Dict[str, Any]] = [content]
+        if isinstance(instruction, str) and instruction.strip():
+            messages.append({"type": "input_text", "text": instruction})
+        return messages
+
+    async def _create_response_for_file(
+        self, *, file_id: str, instruction: str = ""
+    ) -> Dict[str, Any]:
         content: Dict[str, Any] = {"type": "file", "file": {"file_id": file_id}}
         payload = {
-            "input": [{"role": "user", "content": [content]}],
+            "input": [{"role": "user", "content": self._build_user_content(content, instruction)}],
             "tools": [{"type": "understanding"}],
             "output_format": "zip",
             "store": True,
@@ -699,6 +740,7 @@ class UnderstandingAPI(BaseParser):
         doc_type: str,
         lark_file: Optional[Dict[str, str]] = None,
         parse_options: Optional[Dict[str, Any]] = None,
+        instruction: str = "",
     ) -> Dict[str, Any]:
         if doc_type in self._video_exts:
             content: Dict[str, Any] = {"type": "input_video", "video_url": url}
@@ -710,8 +752,11 @@ class UnderstandingAPI(BaseParser):
             content = {"type": "input_file", "file_url": url}
         if lark_file:
             content["lark_file"] = dict(lark_file)
+
         payload: Dict[str, Any] = {
-            "input": [{"role": "user", "content": [content]}],
+            "input": [
+                {"role": "user", "content": self._build_user_content(content, instruction)}
+            ],
             "tools": [{"type": "understanding"}],
             "output_format": "zip",
             "store": True,
@@ -991,11 +1036,14 @@ class UnderstandingAPI(BaseParser):
             has_content = False
             for rel_path, member in iter_safe_zip_members(zf):
                 for index, part in enumerate(rel_path.parts):
-                    name = part.strip().casefold()
-                    if (
+                    raw_name = part.strip().casefold()
+                    normalized_name = normalize_storage_path_segments(part).casefold()
+                    if any(
                         name in _ARTIFACT_CONTROL_NAMES
                         or is_storage_internal_name(name)
                         or (name == IMAGE_MAPPINGS_FILENAME and index < len(rel_path.parts) - 1)
+                        or (name == IMAGE_MAPPINGS_FILENAME and raw_name != IMAGE_MAPPINGS_FILENAME)
+                        for name in (raw_name, normalized_name)
                     ):
                         raise ValueError(f"ZIP contains an internal control file: {rel_path}")
                 if (

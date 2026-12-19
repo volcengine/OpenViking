@@ -4,7 +4,6 @@
 
 import asyncio
 import fnmatch
-import inspect
 import math
 import time
 import uuid
@@ -21,7 +20,11 @@ from openviking.core.namespace import (
     uri_leaf_name,
     uri_parts,
 )
-from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
+from openviking.core.namespace_policy import (
+    NamespaceProcessingMode,
+    is_system_context_quotas_uri,
+    namespace_policy_for_uri,
+)
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
 from openviking.observability.reporting.facts import (
     emit_file_change,
@@ -259,33 +262,22 @@ class _OpsMixin:
         await self._notify_post_write(uri, ctx)
         return result
 
+    def _invalidate_strategy_caches(self, uri: str, ctx: Optional[RequestContext]) -> None:
+        if is_system_context_quotas_uri(uri):
+            from openviking.retrieve.context_assembler.quota_config import (
+                invalidate_retrieval_quota_config,
+            )
+
+            real_ctx = self._ctx_or_default(ctx)
+            invalidate_retrieval_quota_config(self, real_ctx.account_id)
+
     async def _notify_post_write(
         self,
         uri: str,
         ctx: Optional[RequestContext],
-        written_at_ms: Optional[int] = None,
     ) -> None:
-        """Best-effort notification for optional product adapters.
-
-        The storage write is already committed when this runs, so observer
-        failures are logged and must not turn a successful write into an API
-        failure. A disabled hook returns before reading the clock or doing I/O.
-        """
-        hook = getattr(self, "_post_write_hook", None)
-        if hook is None:
-            return
-        if written_at_ms is None:
-            written_at_ms = time.time_ns() // 1_000_000
-        try:
-            result = hook(uri, ctx, written_at_ms)
-            if inspect.isawaitable(result):
-                await result
-        except Exception as _log_error:
-            logger.info(
-                "Post-write hook failed for %s error_type=%s",
-                safe_uri_for_log(str(uri)),
-                type(_log_error).__name__,
-            )
+        """Invalidate caches whose keys depend on a committed write."""
+        self._invalidate_strategy_caches(uri, ctx)
 
     async def mkdir(
         self,
@@ -440,6 +432,7 @@ class _OpsMixin:
                     )
                 raise
             # Add estimated_deleted_count to the result
+            self._invalidate_strategy_caches(target_uri, ctx)
             emit_file_change(target_uri, ctx, "deleted", is_dir=is_dir)
             if isinstance(result, dict):
                 result["estimated_deleted_count"] = estimated_count
@@ -609,6 +602,7 @@ class _OpsMixin:
                     "restored": vector_result.restored,
                     "batches": vector_result.batches,
                 }
+            self._invalidate_strategy_caches(new_uri, ctx)
             report_copied_files(
                 manifest, observed_targets, ctx, copy_semantic_sidecars=copy_semantic_sidecars
             )
@@ -898,7 +892,7 @@ class _OpsMixin:
         """Move file/directory while extending an optional outer pathlock lease.
 
         Implemented as cp + rm to avoid lock files being carried by FS mv.
-        On VectorDB update failure the copy is cleaned up so the source stays intact.
+        On VectorDB update failure, keep the source and remove only newly created targets.
         """
 
         old_uri = self._normalize_transfer_uri(old_uri)
@@ -1028,16 +1022,27 @@ class _OpsMixin:
                 elif vector_mode != "none":
                     raise ValueError(f"unsupported move vector mode: {vector_mode}")
             except Exception:
-                try:
-                    await self._cleanup_transfer_target(
-                        new_path, is_dir=is_dir, ctx=ctx, lease_ref=lease
-                    )
-                except Exception as _log_error:
-                    logger.info(
-                        "Failed to clean move target %s error_type=%s",
-                        safe_uri_for_log(str(new_uri)),
-                        type(_log_error).__name__,
-                    )
+                # A merge may have copied into an existing tree. Delete only the
+                # roots of new subtrees, never a pre-existing destination.
+                existing_dirs = {e.target_path for e in manifest if e.is_dir and e.target_exists}
+                for entry in manifest:
+                    if entry.target_exists:
+                        continue
+                    if (
+                        entry.target_path != new_path
+                        and self._transfer_parent_path(entry.target_path) not in existing_dirs
+                    ):
+                        continue
+                    try:
+                        await self._cleanup_transfer_target(
+                            entry.target_path, is_dir=entry.is_dir, ctx=ctx, lease_ref=lease
+                        )
+                    except Exception as cleanup_error:
+                        logger.info(
+                            "Failed to clean move target %s error_type=%s",
+                            safe_uri_for_log(entry.target_uri),
+                            type(cleanup_error).__name__,
+                        )
                 raise
 
             # Old mv semantics: source deletion is the last step, with no copy-back on failure.
@@ -1069,6 +1074,8 @@ class _OpsMixin:
                 type("directory" if is_dir else "file").__name__,
                 safe_path_for_log(str(is_dir)),
             )
+            self._invalidate_strategy_caches(old_uri, ctx)
+            self._invalidate_strategy_caches(new_uri, ctx)
             emit_file_change(
                 new_uri, ctx, "modified", old_uri=old_uri, is_dir=is_dir, operation="move"
             )
@@ -1596,14 +1603,19 @@ class _OpsMixin:
                 collect_file_abstracts[candidate_uri] = file_abs or ""
             return entry
 
-        entries = [
-            e
-            for e in await bounded_map(permitted, _hydrate, concurrency=FILE_TASK_CONCURRENCY)
-            if e is not None
-        ]
+        early_stop = pattern is not None and node_limit is not None and node_limit > 0
         if pattern is not None:
-            entries.sort(key=lambda e: _rel_path_sort_key(str(e["uri"]), uri))
-        else:
+            permitted.sort(key=lambda item: _rel_path_sort_key(item[0], uri))
+        batch_size = max(node_limit, FILE_TASK_CONCURRENCY) if early_stop else len(permitted)
+        entries: List[Dict[str, Any]] = []
+        for start in range(0, len(permitted), batch_size):
+            hydrated = await bounded_map(
+                permitted[start : start + batch_size], _hydrate, concurrency=FILE_TASK_CONCURRENCY
+            )
+            entries.extend(e for e in hydrated if e is not None)
+            if early_stop and len(entries) >= offset + node_limit + 1:
+                break
+        if pattern is None:
             field = "rel_path" if recursive else "name"
             desc = sort_order == "desc"
 
@@ -1763,9 +1775,10 @@ class _OpsMixin:
                 allowed_page = allowed_page[: max(0, fs_node_limit - len(matches))]
             if return_entries and allowed_page:
 
-                async def _stat_entry(
-                    entry_uri: str, entry: Dict[str, Any], permission: AclLevel
+                async def _stat_allowed(
+                    item: tuple[str, str, Dict[str, Any], AclLevel],
                 ) -> Dict[str, Any]:
+                    entry_uri, _, entry, permission = item
                     try:
                         entry_stat = await self.stat_raw(entry_uri, ctx=ctx)
                     except NotFoundError:
@@ -1781,11 +1794,8 @@ class _OpsMixin:
                     return entry_stat
 
                 matches.extend(
-                    await asyncio.gather(
-                        *(
-                            _stat_entry(entry_uri, entry, permission)
-                            for entry_uri, _, entry, permission in allowed_page
-                        )
+                    await bounded_map(
+                        allowed_page, _stat_allowed, concurrency=FILE_TASK_CONCURRENCY
                     )
                 )
             else:
@@ -1921,7 +1931,7 @@ class _OpsMixin:
         if getattr(backend, "enable_path_glob", False) is not True:
             return False
 
-        if not await self._collection_has_glob_uri_field(vector_store, ctx):
+        if not await self._collection_has_glob_uri_field(vector_store, ctx, backend=backend):
             return False
 
         threshold = getattr(glob_config, "switch_to_remote_threshold", 100)
@@ -1939,15 +1949,32 @@ class _OpsMixin:
             return False
         return count >= threshold
 
-    async def _collection_has_glob_uri_field(self, vector_store: Any, ctx: RequestContext) -> bool:
+    async def _collection_has_glob_uri_field(
+        self, vector_store: Any, ctx: RequestContext, backend: Any = None
+    ) -> bool:
+        cache = getattr(self, "_glob_uri_field_available", None)
+        cache_key = (
+            ctx.account_id,
+            str(getattr(backend, "_mode", "")),
+            str(getattr(backend, "collection_name", getattr(backend, "_collection_name", ""))),
+            str(getattr(backend, "index_name", getattr(backend, "_index_name", ""))),
+        )
+        if cache is not None and cache_key in cache:
+            supported, expires_at = cache[cache_key]
+            if expires_at is None or time.monotonic() < expires_at:
+                return supported
+            del cache[cache_key]
         try:
             if not hasattr(vector_store, "get_collection_meta"):
                 return False
             meta = await vector_store.get_collection_meta(ctx=ctx)
             fields = meta.get("Fields", []) if isinstance(meta, dict) else []
-            return any(
+            supported = any(
                 field.get("FieldName") == "uri" for field in fields if isinstance(field, dict)
             )
+            if cache is not None:
+                cache[cache_key] = (supported, None if supported else time.monotonic() + 60.0)
+            return supported
         except Exception as _log_error:
             logger.info(
                 "Failed to check collection uri field, assuming no path_glob support error_type=%s",
@@ -2097,7 +2124,7 @@ class _OpsMixin:
                 entry.clear()
                 entry.update(stat)
 
-            await asyncio.gather(*(_stat_missing(entry) for entry in missing))
+            await bounded_map(missing, _stat_missing, concurrency=FILE_TASK_CONCURRENCY)
         for entry in entries:
             if entry.get("isDir"):
                 entry.pop("id", None)
@@ -2730,7 +2757,6 @@ class _OpsMixin:
         path = self._uri_to_path(uri, ctx=ctx)
 
         owned_lease = None
-        written_at_ms: Optional[int] = None
         try:
             await self._ensure_parent_dirs(path, ctx=ctx, lease_ref=lease_ref)
             lease = lease_ref
@@ -2768,8 +2794,6 @@ class _OpsMixin:
             emit_file_change(
                 uri, ctx, "modified" if existed else "added" if existed is False else None
             )
-            if getattr(self, "_post_write_hook", None) is not None:
-                written_at_ms = time.time_ns() // 1_000_000
 
         except Exception as e:
             logger.debug(
@@ -2782,8 +2806,7 @@ class _OpsMixin:
         finally:
             if owned_lease is not None:
                 await self._async_agfs.pathlock_release(owned_lease)
-        if written_at_ms is not None:
-            await self._notify_post_write(uri, ctx, written_at_ms)
+        await self._notify_post_write(uri, ctx)
 
     async def ls(
         self,
