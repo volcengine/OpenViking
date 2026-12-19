@@ -900,11 +900,14 @@ class BotCompileService:
 
         await self._set_state(task_id, status="running", stage="pipeline")
 
+        notices = []
+
         async def source_inventory():
             """Select inputs once for preparation and the publication coverage check."""
             nonlocal source_files
             if source_files is None:
-                source_files = await self._list_pipeline_source_files(client, request)
+                source_files, deleted = await self._list_pipeline_source_files(client, request)
+                notices.extend(deleted)
             return source_files
 
         source_limits = self.limits.model_copy(
@@ -936,7 +939,7 @@ class BotCompileService:
                     yield batch
 
         try:
-            rendered = await pipeline.run(source_batches())
+            rendered = await pipeline.run(source_batches(), notices=notices)
             expected = await source_inventory()
             # Cancellation must stop recovery before any write, including a queued cancel.
             current = await self.store.get(task_id)
@@ -1288,16 +1291,17 @@ class BotCompileService:
 
     async def _list_pipeline_source_files(
         self, client: VikingClient, request: SanitizedCompileRequest
-    ) -> list[str]:
-        """Select unique full-scan and added/modified inputs; listing errors propagate."""
+    ) -> tuple[list[str], list[dict[str, str]]]:
+        """Select live inputs and explicit deletion notices from a scoped snapshot diff."""
         changes = request.changes
         if not (has_directory_plan(changes) and changes.get("head")):
             execution = (changes or {}).get("execution") or {}
             allow_empty = execution.get("mode", "full") == "full" and not (changes or {}).get(
                 "head"
             )
-            return await self._list_source_files(client, request.from_, allow_empty=allow_empty)
+            return await self._list_source_files(client, request.from_, allow_empty=allow_empty), []
         files = set(await self._list_source_files(client, changes["full_dirs"], allow_empty=True))
+        deleted = set()
         roots = changes["diff_dirs"]
         if roots:
             offset = 0
@@ -1313,13 +1317,16 @@ class BotCompileService:
                         raise ValueError(f"Source inventory returned an out-of-scope URI: {uri}")
                     if change["change_type"] in {"added", "modified"}:
                         files.add(uri)
+                    elif change["change_type"] == "deleted":
+                        deleted.add(uri)
                 if not page["has_more"]:
                     break
                 next_offset = page["next_offset"]
                 if not isinstance(next_offset, int) or next_offset <= offset:
                     raise ValueError("Source inventory pagination did not advance")
                 offset = next_offset
-        return sorted(files)
+        notices = [{"uri": uri, "change_type": "deleted"} for uri in sorted(deleted)]
+        return sorted(files - deleted), notices
 
     async def _list_source_files(
         self,
