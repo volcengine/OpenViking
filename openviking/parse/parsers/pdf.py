@@ -38,6 +38,7 @@ from openviking.parse.base import (
 )
 from openviking.parse.image_rewrite import rewrite_image_targets, unwrap_link_destination
 from openviking.parse.parsers.base_parser import BaseParser
+from openviking.parse.parsers.cjk_radicals import fold_cjk_radicals
 from openviking.utils.time_utils import parse_iso_datetime
 from openviking.utils.zip_safe import iter_safe_zip_members
 from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
@@ -328,10 +329,11 @@ class PDFParser(BaseParser):
                         page_bookmarks = bookmarks_by_page.get(page_num, [])
                         for bm in page_bookmarks:
                             heading_prefix = "#" * bm["level"]
-                            parts.append(f"\n{heading_prefix} {bm['title']}\n")
+                            title = fold_cjk_radicals(bm["title"])
+                            parts.append(f"\n{heading_prefix} {title}\n")
 
                         # Extract text
-                        text = page.extract_text()
+                        text = fold_cjk_radicals(page.extract_text() or "")
                         if text and text.strip():
                             # Add page marker as HTML comment
                             parts.append(f"<!-- Page {page_num} -->\n{text.strip()}")
@@ -948,7 +950,8 @@ class PDFParser(BaseParser):
         def clean_cell(cell):
             if cell is None:
                 return ""
-            return "<br>".join(str(cell).strip().replace("|", "\\|").splitlines())
+            text = fold_cjk_radicals(str(cell))
+            return "<br>".join(text.strip().replace("|", "\\|").splitlines())
 
         lines = []
 
