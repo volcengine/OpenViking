@@ -24,11 +24,13 @@ import {
   whichCommand,
   WORKSPACE_PEER_HINT,
 } from "../agent-hook-plugin/lib/doctor-core.mjs";
+import { homeEnv, withPath } from "./test-home.mjs";
 
 const b64 = (s) => Buffer.from(s).toString("base64url");
 
 test("whichCommand returns the first executable path without a line terminator", () => {
-  const dir = mkdtempSync(join(tmpdir(), "ov-doctor-path-"));
+  // Native: Windows answers with the long form of an 8.3 temp dir.
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "ov-doctor-path-")));
   const originalPath = process.env.PATH;
   const command = `ov-doctor-probe-${process.pid}`;
   const filename = process.platform === "win32" ? `${command}.exe` : command;
@@ -275,7 +277,7 @@ test("assessProbes recognises the docker pending-config stub", () => {
 
 test("checkWorkspace tells a directory that is no workspace what to create", () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "ov-doctor-ws-")));
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: join(dir, ".state") };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: join(dir, ".state") };
 
   const report = createReport();
   const summary = checkWorkspace(report, { cwd: dir, env });
@@ -304,7 +306,7 @@ test("checkWorkspace tells a directory that is no workspace what to create", () 
 // is by never being read: every loader used to leave the client version behind.
 test("checkWorkspace warns when the workspace asks for a newer client", () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "ov-doctor-minver-")));
-  const env = { HOME: "/nonexistent-home", OPENVIKING_STATE_DIR: join(dir, ".state") };
+  const env = { ...homeEnv("/nonexistent-home"), OPENVIKING_STATE_DIR: join(dir, ".state") };
   mkdirSync(join(dir, ".openviking"), { recursive: true });
   writeFileSync(
     join(dir, ".openviking", "config.json"),
@@ -352,7 +354,7 @@ test("the hook hosts' doctor reports no hook-budget overrun at any request timeo
       cwd: home,
       // Only node on PATH, so the doctor's `<client> --version` probe never
       // starts a host editor installed on the machine running the suite.
-      env: { ...env, ...extra, HOME: home, PATH: dirname(process.execPath) },
+      env: withPath({ ...env, ...extra, ...homeEnv(home) }, dirname(process.execPath)),
       encoding: "utf8",
     });
     const config = JSON.parse(run.stdout).sections.find((section) => section.title === "Configuration");
@@ -361,10 +363,29 @@ test("the hook hosts' doctor reports no hook-budget overrun at any request timeo
       .map((finding) => `${finding.title} → ${finding.fix}`);
   };
   try {
-    for (const client of ["cursor", "trae", "trae-cn", "zcode", "antigravity", "kimicode", "codebuddy", "qoder", "copilot"]) {
+    for (const client of ["cursor", "trae", "trae-cn", "zcode", "antigravity", "kimicode", "codebuddy", "qoder", "copilot", "mcode"]) {
       assert.deepEqual(budgetWarnings(client), [], client);
       assert.deepEqual(budgetWarnings(client, { OPENVIKING_TIMEOUT_MS: "35000" }), [], client);
     }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// MiniMax Code runs user hooks only with a top-level "enabled": true.
+test("the MiniMax Code doctor fails a hooks.json that is switched off", () => {
+  const home = mkdtempSync(join(tmpdir(), "ov-doctor-mcode-"));
+  const doctor = fileURLToPath(new URL("../agent-hook-plugin/scripts/ov-memory-doctor.mjs", import.meta.url));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("OPENVIKING_") && key !== "MINIMAX_DATA_DIR"));
+  try {
+    mkdirSync(join(home, ".minimax"), { recursive: true });
+    const hook = { hooks: [{ type: "command", command: "OPENVIKING_INTEGRATION_ID='openviking-memory' node /x/scripts/hook.mjs session-start mcode" }] };
+    writeFileSync(join(home, ".minimax", "hooks.json"), JSON.stringify({ enabled: false, hooks: { SessionStart: [hook] } }));
+    const out = spawnSync(process.execPath, [doctor, "mcode", "--offline", "--json"], {
+      cwd: home, env: withPath({ ...env, ...homeEnv(home) }, dirname(process.execPath)), encoding: "utf8",
+    });
+    const findings = JSON.parse(out.stdout).sections.flatMap((section) => section.findings);
+    assert.ok(findings.some((f) => f.level === "fail" && f.title === "MiniMax Code's user hooks are off"));
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -377,7 +398,7 @@ test("the hook hosts' doctor hands Claude Code and Codex over to their own docto
   const runningFrom = (args, extra = {}) => {
     const run = spawnSync(process.execPath, [doctor, ...args, "--offline", "--json"], {
       cwd: home,
-      env: { ...env, ...extra, HOME: home, PATH: dirname(process.execPath) },
+      env: withPath({ ...env, ...extra, ...homeEnv(home) }, dirname(process.execPath)),
       encoding: "utf8",
     });
     const install = JSON.parse(run.stdout).sections.find((section) => section.title === "Plugin install");

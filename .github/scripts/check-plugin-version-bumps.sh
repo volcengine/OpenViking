@@ -29,6 +29,7 @@ PLUGINS=(
   "examples/opencode-plugin:examples/opencode-plugin/package.json"
   "examples/dsh-memory-plugin:examples/dsh-memory-plugin/package.json"
   "examples/pi-coding-agent-extension:examples/pi-coding-agent-extension/package.json"
+  "examples/hermes-plugin/node:examples/hermes-plugin/node/package.json"
 )
 
 # For the plugins listed above, treat shared library changes as plugin changes.
@@ -63,6 +64,7 @@ PAIRED=(
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/trae/openviking.integration.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/zcode/openviking.integration.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/copilot/openviking.integration.json"
+  "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/mcode/openviking.integration.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/kimicode/openviking.integration.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/kimicode/kimi.plugin.json"
   "examples/agent-hook-plugin/plugin.json:examples/agent-hook-plugin/hosts/codebuddy/plugin.json"
@@ -81,6 +83,25 @@ for entry in "${PAIRED[@]}"; do
     failed=1
   fi
 done
+
+# Hermes installs its Node bridge from npm at the exact version the plugin's
+# package.json pins, and the release publishes the bridge at its own version,
+# so one Hermes plugin version names all four.
+hermes="$(node -e '
+const { readFileSync } = require("node:fs");
+const read = (path) => readFileSync("examples/hermes-plugin/" + path, "utf8");
+const versions = {
+  "plugin.yaml": read("plugin.yaml").match(/^version:\s*"?([^"\s]+)/m)?.[1],
+  "pyproject.toml": read("pyproject.toml").match(/^version\s*=\s*"([^"]+)"/m)?.[1],
+  "package.json dependency": JSON.parse(read("package.json")).dependencies?.["@openviking/hermes-plugin"],
+  "node/package.json": JSON.parse(read("node/package.json")).version,
+};
+if (new Set(Object.values(versions)).size !== 1) console.log(JSON.stringify(versions));
+')"
+if [ -n "$hermes" ]; then
+  echo "::error file=examples/hermes-plugin/plugin.yaml::Hermes plugin versions differ: $hermes"
+  failed=1
+fi
 
 for entry in "${PLUGINS[@]}"; do
   dir="${entry%%:*}"

@@ -38,6 +38,29 @@ async def test_global_write_indexes_shared_file_with_conflict_tags(service):
 
 
 @pytest.mark.asyncio
+async def test_directory_acl_after_synchronous_file_write(service):
+    ctx = RequestContext(user=service.user, role=Role.ADMIN)
+    parent = "viking://resources/team"
+    await service.runtime_config_manager.patch_account(ctx.account_id, {"acl": {"enabled": True}})
+    await service.fs.mkdir(parent, ctx=ctx)
+    await service.resources.wait_processed()
+
+    await service.fs.write(f"{parent}/note.md", "Team note", ctx, mode="create", wait=True)
+    saved = await service.fs.set_acl(parent, [], ctx=ctx, acl_mode=AclMode.RESTRICTED)
+    assert saved["acl_mode"] == "restricted"
+    assert (await service.fs.get_acl(parent, ctx=ctx))["acl_mode"] == "restricted"
+
+    status = await service.resources.wait_processed()
+    assert status["Semantic"]["error_count"] == status["Embedding"]["error_count"] == 0
+    report = await service.fs.get_acl(parent, ctx=ctx)
+    assert report["acl_mode"] == "restricted"
+    assert report["direct_entries"] == []
+    ids = [vector_record_id(ctx.account_id, parent, level) for level in (0, 1)]
+    rows = await service.vikingdb_manager.get_strict(ids, ctx=ctx)
+    assert {row["id"]: row["acl_mode"] for row in rows} == dict.fromkeys(ids, "restricted")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("overview_failure", [False, True])
 async def test_write_updates_memory_file_and_parent_overview(
     service, monkeypatch, overview_failure
@@ -98,6 +121,9 @@ async def test_write_updates_memory_file_and_parent_overview(
             ctx=ctx,
             mode="replace",
             wait=True,
+            expected_timestamp_version=(
+                await service.viking_fs.read_file(memory_uri, ctx=ctx, with_meta=True)
+            ).meta["timestamp_version"],
         )
     finally:
         bus.unregister("content-write-reporting")
@@ -215,21 +241,25 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
     uri = f"{parent_uri}/journal.md"
     everyone = [{"principal": "user:*", "level": "manage"}]
 
-    # Disabled ACL does not change access, but explicit inherited ACL must survive
-    # writes and retain the fixed root grant when the account enables enforcement.
+    # Disabled ACL does not enforce or accept ACL configuration, avoiding
+    # per-record ACL materialization scrolls while enforcement is off.
     off_file = "viking://resources/created_while_disabled.md"
-    await service.fs.write(
-        off_file,
-        "before",
-        ctx=admin,
-        wait=True,
-        acl={"entries": [{"principal": "user:reader", "level": "read"}]},
-    )
-    await service.fs.write(off_file, "after", ctx=admin, wait=True)
+    with pytest.raises(PermissionDeniedError, match="ACL is disabled"):
+        await service.fs.write(
+            off_file,
+            "before",
+            ctx=admin,
+            wait=True,
+            acl={"entries": [{"principal": "user:reader", "level": "read"}]},
+        )
 
-    # Content created with ACL disabled gains default management when enabled.
+    # Content created with ACL disabled gains default management when enabled,
+    # and skips ACL materialization scrolls while enforcement is off.
+    resolve_many = AsyncMock(wraps=service.viking_fs.acl_manager.resolve_many)
+    monkeypatch.setattr(service.viking_fs.acl_manager, "resolve_many", resolve_many)
     await service.fs.mkdir(public_uri, ctx=writer)
     await service.resources.wait_processed()
+    resolve_many.assert_not_awaited()
     with pytest.raises(PermissionDeniedError):
         await service.fs.get_acl(public_uri, ctx=outsider)
     await service.runtime_config_manager.patch_account(
@@ -238,6 +268,14 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
     assert (await service.fs.get_acl("viking://resources", ctx=outsider))[
         "direct_entries"
     ] == everyone
+    await service.fs.write(
+        off_file,
+        "before",
+        ctx=admin,
+        wait=True,
+        acl={"entries": [{"principal": "user:reader", "level": "read"}]},
+    )
+    await service.fs.write(off_file, "after", ctx=admin, wait=True)
     off_acl = await service.fs.get_acl(off_file, ctx=outsider)
     assert off_acl["direct_entries"] == [{"principal": "user:reader", "level": "read"}]
     assert off_acl["inherited_entries"] == everyone
@@ -272,18 +310,19 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
         await service.fs.get_acl(uri, ctx=writer)
     with pytest.raises(PermissionDeniedError):
         await service.fs.set_acl(uri, [], ctx=writer)
+    with pytest.raises(PermissionDeniedError):
+        await service.fs.set_acl(uri, None, acl_mode=AclMode.INHERIT, ctx=reader)
 
-    # MCP keeps full ACL access manage-only and preserves permission errors.
+    with pytest.raises(PermissionDeniedError):
+        await service.fs.get_acl(uri, ctx=reader)
+
+    # MCP writes still enforce permissions and accept an explicit ACL.
     import openviking.server.mcp_endpoint as mcp_endpoint
     from openviking.storage.acl import AclSpec
 
     monkeypatch.setattr(mcp_endpoint, "get_service", lambda: service)
     token = mcp_endpoint._mcp_ctx.set(reader)
     try:
-        with pytest.raises(PermissionDeniedError):
-            await mcp_endpoint.get_acl(uri)
-        with pytest.raises(PermissionDeniedError):
-            await mcp_endpoint.set_acl(uri, AclSpec(acl_mode="inherit"))
         with pytest.raises(PermissionDeniedError, match="write permission required"):
             await mcp_endpoint.write(uri, "denied")
     finally:
@@ -293,10 +332,10 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
         await mcp_endpoint.write(
             uri, "line1\n", wait=True, acl=AclSpec(acl_mode="restricted", entries=inherited_entries)
         )
-        assert (await mcp_endpoint.get_acl(uri))["direct_entries"] == inherited_entries
-        await mcp_endpoint.set_acl(uri, AclSpec(acl_mode="inherit", entries=[]))
     finally:
         mcp_endpoint._mcp_ctx.reset(token)
+    assert (await service.fs.get_acl(uri, ctx=admin))["direct_entries"] == inherited_entries
+    await service.fs.set_acl(uri, [], acl_mode=AclMode.INHERIT, ctx=admin)
 
     imported = await service.resources.add_resource(
         path=str(sample_markdown_file),
@@ -323,6 +362,10 @@ async def test_shared_resource_creation_inherits_acl_and_preserves_plain_append(
     for caller in (writer, reader, outsider):
         with pytest.raises(PermissionDeniedError):
             await service.viking_fs.read_file(children[0], ctx=caller)
+    resolve_many.reset_mock()
+    root_caller = RequestContext(user=UserIdentifier(admin.account_id, "root_ops"), role=Role.ROOT)
+    assert await service.viking_fs.read_file(children[0], ctx=root_caller)
+    resolve_many.assert_not_awaited()
 
     removed_acl = await service.fs.delete_acl(import_root, ctx=admin)
     assert removed_acl["acl_mode"] == "inherit"
@@ -683,9 +726,8 @@ class _FakeVikingFS:
         self.tree_entries = []
         self._async_agfs = _FakePathLock()
 
-    async def stat(self, uri: str, ctx=None, skip_count=False):
-        del ctx
-        assert skip_count is True
+    async def stat_raw(self, uri: str, ctx=None, *, refresh=False):
+        del ctx, refresh
         if uri == self._file_uri or uri in self.content:
             return {"isDir": False}
         if uri == self._root_uri:
@@ -701,6 +743,10 @@ class _FakeVikingFS:
 
     async def _ensure_access_many(self, uris, ctx, *, action):
         del uris, ctx, action
+
+    async def _can_access_many(self, uris, ctx, *, action):
+        del ctx, action
+        return dict.fromkeys(uris, True)
 
     async def delete_temp(self, temp_uri: str, ctx=None):
         del ctx
@@ -831,9 +877,8 @@ class _AnyDirVikingFS:
     def __init__(self, file_uri: str):
         self._file_uri = file_uri
 
-    async def stat(self, uri: str, ctx=None, skip_count=False):
-        del ctx
-        assert skip_count is True
+    async def stat_raw(self, uri: str, ctx=None, *, refresh=False):
+        del ctx, refresh
         return {"isDir": uri != self._file_uri}
 
 
@@ -902,12 +947,12 @@ async def test_set_tags_updates_vector_record(monkeypatch):
         ctx=ctx,
     )
 
-    assert result["tags"] == ["env=prod"]
+    assert result["tags"] == ["Env=Prod", "env=prod"]
     assert result["tags_updated"] is True
     assert "semantic_status" not in result
     assert "vector_status" not in result
     assert "queue_status" not in result
-    assert fake_store.update_calls == [(file_uri, ["env=prod"], "replace")]
+    assert fake_store.update_calls == [(file_uri, ["Env=Prod", "env=prod"], "replace")]
 
 
 @pytest.mark.asyncio
@@ -945,7 +990,7 @@ async def test_set_tags_uses_store_update_api_without_fetch(monkeypatch):
     assert result["skipped_count"] == 0
     assert result["failed_count"] == 0
     assert result["root_uri"] == root_uri
-    assert fake_store.update_calls == [(file_uri, ["env=prod"], "replace")]
+    assert fake_store.update_calls == [(file_uri, ["Env=Prod"], "replace")]
 
 
 @pytest.mark.asyncio
@@ -1052,7 +1097,7 @@ async def test_set_tags_append_merges_existing_tags(monkeypatch):
     assert result["success_count"] == 1
     assert result["skipped_count"] == 0
     assert result["failed_count"] == 0
-    assert fake_store.update_calls == [(file_uri, ["env=prod", "team=search"], "append")]
+    assert fake_store.update_calls == [(file_uri, ["Env=Prod", "team=search"], "append")]
 
 
 @pytest.mark.asyncio
@@ -1171,20 +1216,28 @@ async def test_set_tags_recursive_directory_updates_descendants(monkeypatch):
 
     class _FakeVectorStore:
         def __init__(self):
-            self.update_calls = []
-            self.directory_update_calls = []
+            self.batch_calls = []
 
         async def fetch_by_uri(self, uri: str, ctx=None):
             del uri, ctx
-            raise AssertionError("recursive tag updates should use store update API")
+            raise AssertionError("recursive tag updates should use store batch update API")
 
-        async def update_search_tags(self, uri: str, tags, *, mode: str, levels=None, ctx=None):
-            del ctx
-            if levels is None:
-                self.update_calls.append((uri, list(tags), mode))
-                return [{"uri": uri}]
-            self.directory_update_calls.append((uri, list(tags), mode, list(levels)))
-            return [{"uri": uri}]
+        async def update_search_tags(
+            self, uri, tags, *, mode: str, levels=None, targets=None, ctx=None
+        ):
+            del levels, ctx
+            self.batch_calls.append(
+                (
+                    [
+                        (item_uri, list(lvls) if lvls is not None else None)
+                        for item_uri, lvls in (targets or [])
+                    ],
+                    list(tags),
+                    mode,
+                    uri,
+                )
+            )
+            return [{"uri": item_uri} for item_uri, _ in (targets or [])]
 
     fake_store = _FakeVectorStore()
     fake_vfs.vector_store = fake_store
@@ -1207,16 +1260,17 @@ async def test_set_tags_recursive_directory_updates_descendants(monkeypatch):
         nested_dir_uri,
         nested_file_uri,
     }
-    assert sorted(fake_store.update_calls) == sorted(
+    assert len(fake_store.batch_calls) == 1
+    targets, called_tags, called_mode, called_scope = fake_store.batch_calls[0]
+    assert called_tags == ["env=prod"]
+    assert called_mode == "append"
+    assert called_scope == root_uri
+    assert sorted(targets) == sorted(
         [
-            (file_uri, ["env=prod"], "append"),
-            (nested_file_uri, ["env=prod"], "append"),
-        ]
-    )
-    assert sorted(fake_store.directory_update_calls) == sorted(
-        [
-            (root_uri, ["env=prod"], "append", [0, 1]),
-            (nested_dir_uri, ["env=prod"], "append", [0, 1]),
+            (file_uri, None),
+            (nested_file_uri, None),
+            (root_uri, [0, 1]),
+            (nested_dir_uri, [0, 1]),
         ]
     )
     assert nested_dir_uri in result["updated_uris"]
@@ -1241,14 +1295,13 @@ async def test_set_tags_recursive_directory_all_missing_vector_records_returns_z
 
     class _FakeVectorStore:
         def __init__(self):
-            self.update_calls = []
+            self.batch_calls = []
 
-        async def update_search_tags(self, uri: str, tags, *, mode: str, levels=None, ctx=None):
-            del ctx
-            if levels is None:
-                self.update_calls.append((uri, list(tags), mode))
-                return []
-            self.update_calls.append((uri, list(tags), mode, list(levels)))
+        async def update_search_tags(
+            self, uri, tags, *, mode: str, levels=None, targets=None, ctx=None
+        ):
+            del levels, ctx
+            self.batch_calls.append((list(targets or []), list(tags), mode, uri))
             return []
 
     fake_store = _FakeVectorStore()
@@ -1266,6 +1319,7 @@ async def test_set_tags_recursive_directory_all_missing_vector_records_returns_z
     assert result["failed_count"] == 0
     assert result["updated_uris"] == []
     assert result["tags_updated"] is False
+    assert len(fake_store.batch_calls) == 1
 
 
 @pytest.mark.asyncio

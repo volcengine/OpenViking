@@ -20,8 +20,12 @@
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
 }
 
+.arco-modal.ov-experience-trajectory-detail {
+  width: 1174px;
+  max-width: calc(100vw - 48px);
+}
+
 .ov-experience-trajectory-detail {
-  --ov-ui-modal-width: 1174px;
   --ov-ui-trajectory-detail-border: var(
     --ov-ui-color-border-1,
     var(--ov-ui-border-1-default)
@@ -41,16 +45,16 @@
   box-sizing: border-box;
 }
 
-.ov-experience-trajectory-detail .ov-modal__panel {
+.ov-experience-trajectory-detail {
   border: 0.5px solid var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
   border-radius: 16px;
 }
 
-.ov-experience-trajectory-detail .ov-modal__body {
+.ov-experience-trajectory-detail .arco-modal-content {
   padding: 0;
 }
 
-.ov-experience-trajectory-detail .ov-modal__close {
+.ov-experience-trajectory-detail .arco-modal-close-icon {
   top: 12px;
   inset-inline-end: 24px;
   border-radius: 50%;
@@ -105,7 +109,7 @@
   display: grid;
   height: min(744px, calc(100dvh - 104px));
   min-height: 0;
-  grid-template-columns: minmax(0, 1fr) 440px;
+  grid-template-columns: minmax(0, 1fr) min(440px, 40%);
 }
 
 .ov-experience-trajectory-detail__document,
@@ -157,6 +161,7 @@
   font: inherit;
   font-size: 13px;
   line-height: 22px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -331,11 +336,11 @@
     padding: 12px;
   }
 
-  .ov-experience-trajectory-detail .ov-modal__panel {
+  .ov-experience-trajectory-detail {
     max-height: calc(100dvh - 24px);
   }
 
-  .ov-experience-trajectory-detail .ov-modal__close {
+  .ov-experience-trajectory-detail .arco-modal-close-icon {
     inset-inline-end: 12px;
   }
 
@@ -348,6 +353,7 @@
   }
 
   .ov-experience-trajectory-detail__toolbar {
+    flex-wrap: wrap;
     padding-inline: 8px;
   }
 

@@ -250,7 +250,7 @@ class DirectoryInitializer:
 
         async def create_directory(uri: str) -> bool:
             try:
-                existing = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+                existing = await viking_fs.stat_raw(uri, ctx=ctx)
             except (FileNotFoundError, NotFoundError):
                 await viking_fs.mkdir(uri, exist_ok=True, ctx=ctx, lease_ref=lease_ref)
                 return True

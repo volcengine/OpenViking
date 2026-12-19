@@ -1,5 +1,15 @@
 export * from './console.js';
 export {
+  ConsoleActivationCard,
+  ConsoleActivationStatus,
+  type ConsoleActivationCardProps,
+} from './activation-card/activation-card.js';
+export {
+  ConsoleActivationPanel,
+  type ConsoleActivationErrorPhase,
+  type ConsoleActivationPanelProps,
+} from './activation-card/activation-panel.js';
+export {
   TaskNoticeCenter,
   TaskNoticeHandleContext,
   type TaskNoticeCenterProps,
@@ -43,6 +53,13 @@ export type {
 } from './hitl/types.js';
 
 export {
+  isVikingBotMemoryWriteResult,
+  readVikingBotMemoryWriteResult,
+} from './chat/memory-write-result.js';
+
+export {
   buildVikingBotMessage,
   isVikingBotMessage,
 } from './chat/viking-bot-message.js';
+
+export { readTaskReferences as readVikingBotTaskReferences } from '../../shared/task-tracking/read-references.js';

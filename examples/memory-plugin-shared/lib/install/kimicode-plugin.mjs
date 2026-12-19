@@ -43,6 +43,8 @@ async function install(kimiHome, source) {
   const stagingRoot = await mkdtemp(join(managedDir, `${PLUGIN_ID}-`));
   const previousRoot = `${stagingRoot}-previous`;
   let previousMoved = false;
+  // Whether managedRoot is this run's copy: only then may a failure delete it.
+  let published = false;
   try {
     await cp(sourceRoot, stagingRoot, { recursive: true });
     try {
@@ -52,6 +54,7 @@ async function install(kimiHome, source) {
       if (error.code !== "ENOENT") throw error;
     }
     await rename(stagingRoot, managedRoot);
+    published = true;
     const now = new Date().toISOString();
     const record = {
       ...(existing || {}),
@@ -71,9 +74,11 @@ async function install(kimiHome, source) {
       plugins: [...registry.plugins.filter((plugin) => plugin.id !== PLUGIN_ID), record],
     });
   } catch (error) {
-    await rm(managedRoot, { recursive: true, force: true });
-    if (previousMoved) await rename(previousRoot, managedRoot);
+    // A held install (Windows refuses to rename a directory a process runs
+    // in) is left as it was; the staging copy goes either way.
+    if (published) await rm(managedRoot, { recursive: true, force: true });
     else await rm(stagingRoot, { recursive: true, force: true });
+    if (previousMoved) await rename(previousRoot, managedRoot);
     throw error;
   }
   if (previousMoved) await rm(previousRoot, { recursive: true, force: true }).catch(() => {});

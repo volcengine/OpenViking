@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { failure, fixture, mount, ok, open, tree } from './helpers/acl-dom.mjs';
+import {
+  failure,
+  fixture,
+  mount,
+  ok,
+  open,
+  tree,
+  writes,
+} from './helpers/acl-dom.mjs';
 
 for (const duringLoad of [false, true]) {
   test(`permission downgrade ${duringLoad ? 'during ACL loading' : 'before opening'} removes management`, async () => {
@@ -26,16 +34,16 @@ for (const duringLoad of [false, true]) {
       downgraded = true;
       await open();
       assert.equal(
-        document.querySelector('.ov-file-browser-acl [role="dialog"]'),
+        document.querySelector('.ov-file-browser-acl[role="dialog"]'),
         null,
       );
       assert.match(document.body.textContent, /permissions have changed/);
+      assert.equal(writes(fetch).length, 0);
       if (!duringLoad) {
         assert.match(
           document.querySelector('.ov-file-browser-acl__tag').textContent,
           /read/i,
         );
-        assert.equal(fetch.countOf('/api/v1/acl'), 0);
       }
     } finally {
       await view.unmount();
@@ -58,7 +66,7 @@ test('temporary ACL load failure retains retry and the management dialog', async
   const view = await mount(tree(fetch));
   try {
     await open();
-    assert.ok(document.querySelector('.ov-file-browser-acl [role="dialog"]'));
+    assert.ok(document.querySelector('.ov-file-browser-acl[role="dialog"]'));
     const retry = [...document.querySelectorAll('button')].find(
       (node) => node.textContent.trim() === 'Retry',
     );

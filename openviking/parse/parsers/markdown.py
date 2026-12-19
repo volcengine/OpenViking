@@ -888,8 +888,8 @@ class MarkdownParser(BaseParser):
                         skipped_images += 1
                         continue
 
-                    # Get filename and deduplicate
-                    filename = resolved_path.name
+                    # Normalize whitespace to underscores and deduplicate
+                    filename = normalize_storage_path_segments(resolved_path.name)
                     unique_filename = self._deduplicate_filename(filename, used_names)
                     used_names.add(unique_filename)
 

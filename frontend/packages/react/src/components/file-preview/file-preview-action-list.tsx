@@ -1,6 +1,6 @@
+import { Button, Tooltip } from '@arco-design/web-react';
 import { usePreviewActionExposure } from '../../shared/analytics/preview-actions.js';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Tooltip } from '../../shared/primitives/tooltip/tooltip.js';
+
 import { CheckIcon } from '../../icons/index.js';
 import { CopyFeedbackPopover } from '../../shared/path-copy-button/copy-feedback-popover.js';
 import { useCopyFeedback } from '../../shared/path-copy-button/use-copy-feedback.js';
@@ -65,7 +65,9 @@ export function FilePreviewActionList({
           disabled={disabled || action.disabled}
           aria-busy={pending}
           aria-disabled={pending}
-          onClick={() => void copy(() => execute(action))}
+          onClick={() => {
+            if (!pending) void copy(() => execute(action));
+          }}
           icon={
             <span className="ov-file-preview__action-icon" aria-hidden="true">
               {copied ? <CheckIcon /> : action.icon}
@@ -78,7 +80,7 @@ export function FilePreviewActionList({
   return (
     <>
       {count === 1 ? (
-        <Tooltip content={action.label}>
+        <Tooltip trigger={['hover', 'focus']} escToClose content={action.label}>
           <Button
             ref={exposure}
             size="small"
@@ -88,8 +90,9 @@ export function FilePreviewActionList({
               .filter(Boolean)
               .join(' ')}
             aria-label={action.label}
-            disabled={disabled || action.disabled}
+            disabled={disabled || action.disabled || pending}
             loading={pending}
+            aria-busy={pending || undefined}
             onClick={() => void execute(action)}
             icon={
               <span className="ov-file-preview__action-icon" aria-hidden="true">

@@ -1,5 +1,5 @@
 .ov-file-browser-acl {
-  --ov-ui-modal-width: 492px;
+  max-width: min(492px, calc(100vw - 32px));
 }
 .ov-file-browser-acl,
 .ov-file-browser-acl-picker {
@@ -8,30 +8,36 @@
     var(--ov-ui-secondary-label-default)
   );
 }
-.ov-file-browser-acl .ov-modal__panel {
+.ov-file-browser-acl {
   border-radius: 20px;
   box-shadow:
     0 0 0 1px
       var(--ov-ui-color-dialog-outline, var(--ov-ui-dialog-outline-default)),
     0 15px 35px -2px var(--ov-ui-shadow-control-default);
 }
-.ov-file-browser-acl .ov-modal__body {
+.ov-file-browser-acl .arco-modal-content {
   box-sizing: border-box;
   min-height: min(342px, calc(100dvh - 48px));
-  padding: 32px 24px 20px;
+  padding: 20px 24px 32px;
+}
+.ov-file-browser-acl .arco-modal-close-icon {
+  top: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
 }
 @media (pointer: fine) {
-  .ov-file-browser-acl .ov-modal__close {
-    top: 12px;
+  .ov-file-browser-acl .arco-modal-close-icon {
     right: 14px;
   }
-  .ov-file-browser-acl .ov-modal__close svg {
+  .ov-file-browser-acl .arco-modal-close-icon svg {
     width: 13px;
     height: 13px;
   }
 }
 .ov-file-browser-acl__title {
-  margin: 0 32px 24px 0;
+  margin: 0 32px 20px 0;
   color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
   font-size: 18px;
   font-weight: 500;
@@ -62,6 +68,34 @@
 }
 .ov-file-browser-acl__restricted p {
   margin: 0;
+}
+.ov-file-browser-acl__loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 160px;
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  font-size: 13px;
+}
+.ov-file-browser-acl__spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid
+    color-mix(
+      in srgb,
+      var(--ov-ui-color-primary, var(--ov-ui-primary-default)) 20%,
+      transparent
+    );
+  border-top-color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  border-radius: 50%;
+  animation: ov-acl-spin 0.75s linear infinite;
+}
+@keyframes ov-acl-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .ov-file-browser-acl__info-icon {
   display: inline-block;
@@ -128,21 +162,25 @@
   outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   outline-offset: 2px;
 }
-.ov-file-browser-acl__add .ov-input {
-  --ov-ui-input-height: 31px;
-  --ov-ui-input-border: var(
-    --ov-ui-color-search-input-border,
-    var(--ov-ui-search-input-border-default)
-  );
-  border-width: 0.5px;
+.ov-file-browser-acl__add .arco-input-inner-wrapper {
+  min-height: 32px;
+  border: 0.5px solid
+    var(
+      --ov-ui-color-search-input-border,
+      var(--ov-ui-search-input-border-default)
+    );
 }
-.ov-file-browser-acl__add .ov-input__affix {
+.ov-file-browser-acl__add .arco-input-prefix {
   color: var(--ov-ui-acl-muted);
 }
-.ov-file-browser-acl-picker.ov-dropdown.ov-popover {
-  width: 444px;
+.ov-file-browser-acl-picker.arco-trigger {
+  max-width: min(444px, calc(100vw - 16px));
+  box-sizing: border-box;
   padding: 8px 6px 6px;
+  border: 1px solid var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
   border-radius: 8px;
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+  box-shadow: var(--ov-ui-overlay-shadow-default);
 }
 .ov-file-browser-acl__types {
   display: flex;
@@ -246,7 +284,7 @@
 .ov-file-browser-acl__candidate > label > span:last-child {
   overflow-wrap: anywhere;
 }
-.ov-file-browser-acl__candidate .ov-checkbox__text {
+.ov-file-browser-acl__candidate .arco-checkbox-text {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -264,7 +302,7 @@
   gap: 12px;
   margin: 8px 0 0;
   padding: 8px 0 0;
-  max-height: 280px;
+  max-height: min(384px, max(96px, calc(100dvh - 240px)));
   overflow: auto;
   list-style: none;
 }
@@ -276,6 +314,17 @@
   min-height: 35px;
   box-sizing: border-box;
   padding: 3.5px 0;
+}
+.ov-file-browser-acl__entries .ov-file-browser-acl__entry {
+  flex: none;
+  min-height: 36px;
+  padding: 0;
+}
+.ov-file-browser-acl__entries .ov-file-browser-acl__identity {
+  gap: 2px;
+}
+.ov-file-browser-acl__entries .ov-file-browser-acl__name {
+  line-height: 18px;
 }
 .ov-file-browser-acl__avatar {
   display: flex;
@@ -296,9 +345,25 @@
   line-height: 28px;
 }
 .ov-file-browser-acl__avatar[data-group] {
-  border-radius: 6px;
+  background: var(
+    --ov-ui-color-group-avatar-bg,
+    var(--ov-ui-group-avatar-bg-default)
+  );
+  color: var(
+    --ov-ui-color-group-avatar-text,
+    var(--ov-ui-group-avatar-text-default)
+  );
+}
+.ov-file-browser-acl__avatar[data-system] {
   background: var(--ov-ui-color-bg-3, var(--ov-ui-bg-3-default));
   color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
+}
+.ov-file-browser-acl__avatar svg {
+  width: 16px;
+  height: 16px;
+}
+.ov-file-browser-acl__avatar[data-system] svg path {
+  stroke: currentColor;
 }
 .ov-file-browser-acl__identity {
   display: flex;
@@ -365,11 +430,17 @@
   font-size: 13px;
   white-space: nowrap;
 }
-.ov-file-browser-acl-menu.ov-dropdown.ov-popover {
-  width: 136px;
-  border-radius: 8px;
+.ov-file-browser-acl-menu {
+  width: min(136px, calc(100vw - 16px));
 }
-.ov-file-browser-acl-menu .ov-dropdown__item {
+.ov-file-browser-acl-menu .arco-dropdown-menu {
+  border-radius: 8px;
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+}
+.ov-file-browser-acl-menu .arco-dropdown-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   min-height: 32px;
   padding: 5px 12px;
 }
@@ -393,45 +464,88 @@
 .ov-file-browser-acl__failure p {
   margin: 8px 0;
 }
+.ov-file-browser-acl-confirm.arco-modal {
+  width: 400px;
+  max-width: calc(100vw - 32px);
+  border: 0.5px solid var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
+  border-radius: 16px;
+}
+.ov-file-browser-acl-confirm .arco-modal-content {
+  padding: 20px 24px;
+}
+.ov-file-browser-acl-confirm .arco-modal-close-icon {
+  top: 20px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+}
 .ov-file-browser-acl__confirmation {
-  margin-top: 24px;
   color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
   font-size: 13px;
   line-height: 22px;
 }
-.ov-file-browser-acl__confirmation h3 {
+:is(.ov-file-browser-acl, .ov-file-browser-acl-confirm)
+  .arco-modal-close-icon
+  .arco-btn {
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+}
+.ov-file-browser-acl__confirmation h2 {
+  margin: 0 32px 20px 0;
   font-size: 16px;
   font-weight: 500;
-}
-.ov-file-browser-acl__confirmation li {
-  overflow-wrap: anywhere;
-}
-.ov-file-browser-acl-stop {
-  --ov-ui-modal-width: 400px;
-}
-.ov-file-browser-acl-stop .ov-modal__panel {
-  border: 0.5px solid var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
-  border-radius: 16px;
-}
-.ov-file-browser-acl-stop .ov-modal__body {
-  padding: 20px 24px;
-}
-.ov-file-browser-acl-stop .ov-modal__close {
-  top: 12px;
-  right: 16px;
-}
-.ov-file-browser-acl-stop .ov-file-browser-acl__confirmation {
-  margin: 0;
-}
-.ov-file-browser-acl-stop .ov-file-browser-acl__confirmation h3 {
-  margin: 0 32px 20px 0;
   line-height: 24px;
 }
-.ov-file-browser-acl-stop .ov-file-browser-acl__confirmation p {
+.ov-file-browser-acl__confirmation p {
   margin: 0;
   color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
 }
-.ov-file-browser-acl-stop .ov-file-browser-acl__buttons {
+.ov-file-browser-acl__removed-grants {
+  display: grid;
+  gap: 24px;
+  max-height: min(220px, 32dvh);
+  margin: 12px 0 0;
+  padding: 12px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+  background: var(--ov-ui-color-bg-2, var(--ov-ui-bg-2-default));
+  list-style: none;
+}
+.ov-file-browser-acl__removed-grants .ov-file-browser-acl__entry {
+  min-height: 28px;
+  padding: 0;
+}
+.ov-file-browser-acl__removed-grants .ov-file-browser-acl__name {
+  line-height: 16px;
+}
+.ov-file-browser-acl__removed-grants .ov-file-browser-acl__source {
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+}
+.ov-file-browser-acl__removed-level {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex: 0 1 auto;
+  max-width: 55%;
+  gap: 0 4px;
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  font-size: 12px;
+  line-height: 16px;
+}
+.ov-file-browser-acl__removed-label {
+  color: var(--ov-ui-color-danger, var(--ov-ui-danger-default));
+}
+.ov-file-browser-acl__confirmation .ov-file-browser-acl__buttons .arco-btn {
+  min-height: 32px;
+  padding-inline: 16px;
+}
+.ov-file-browser-acl__confirmation--restore .arco-btn-secondary {
+  border-color: var(--ov-ui-color-border-3, var(--ov-ui-border-3-default));
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+}
+.ov-file-browser-acl__confirmation .ov-file-browser-acl__buttons {
   gap: 13px;
   margin-top: 20px;
 }
@@ -441,9 +555,17 @@
   font-weight: 400;
   line-height: 20px;
 }
-.ov-file-browser-acl-tag-detail.ov-popover {
+.ov-file-browser-acl-tag-detail.arco-popover {
   width: min(244px, calc(100vw - 16px));
+}
+.ov-file-browser-acl-tag-detail .arco-popover-content {
   padding: 12px 16px;
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+  border-color: var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
+}
+.ov-file-browser-acl-tag-detail
+  .arco-popover-content:has(.ov-file-browser-acl__manage) {
+  padding-bottom: 0;
 }
 .ov-file-browser-acl-tag-detail p {
   margin: 0 0 8px;
@@ -454,17 +576,23 @@
 }
 .ov-file-browser-acl-tag-detail .ov-file-browser-acl__manage {
   display: flex;
+  align-items: center;
   justify-content: flex-start;
   gap: 4px;
   width: 100%;
+  height: auto;
   border-top: 1px solid
     var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
   border-radius: 0;
-  padding: 4px 0 0;
+  padding: 8px 0;
+  line-height: 20px;
   color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
 }
+.ov-file-browser-acl__manage > svg {
+  flex: none;
+}
 @media (max-width: 480px) {
-  .ov-file-browser-acl .ov-modal__body {
+  .ov-file-browser-acl .arco-modal-content {
     padding: 20px 16px;
   }
 }
@@ -483,7 +611,7 @@
   font-size: 12px;
   font-weight: 400;
 }
-.ov-file-browser-acl__lookup-error button:not(.ov-button) {
+.ov-file-browser-acl__lookup-error button:not(.arco-btn) {
   border: 0;
   padding: 2px 4px;
   min-height: 24px;
@@ -492,7 +620,7 @@
   font: inherit;
   cursor: pointer;
 }
-.ov-file-browser-acl__lookup-error button:not(.ov-button):focus-visible {
+.ov-file-browser-acl__lookup-error button:not(.arco-btn):focus-visible {
   outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   outline-offset: 2px;
 }

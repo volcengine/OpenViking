@@ -22,7 +22,7 @@ test('slash palette uses the built-in group order without duplicate commands', a
     );
     assert.equal(
       Array.from(labels, (label) => label.textContent).join(' / '),
-      '核心流程 / 文件系统 / 搜索与上下文 / 文件传输 / 会话 / 配置与状态',
+      '核心流程 / 文件系统 / 搜索与上下文 / 文件传输 / 会话 / 隐私 / 配置与状态',
     );
     const names = (group) =>
       [...group.querySelectorAll('.ov-command-console__suggestion-name')].map(
@@ -98,6 +98,7 @@ test('slash palette uses the built-in group order without duplicate commands', a
         '搜索与上下文',
         '文件传输',
         '会话',
+        '隐私',
         '配置与状态',
       ],
     );

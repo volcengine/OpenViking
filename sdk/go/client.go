@@ -15,16 +15,18 @@ const defaultTimeout = 60 * time.Second
 
 // Client is an HTTP client for an OpenViking server.
 type Client struct {
-	baseURL      string
-	httpClient   *http.Client
-	apiKey       string
-	account      string
-	user         string
-	actorPeerID  string
-	extraHeaders map[string]string
-	requestID    string
-	profile      bool
-	uploadMode   string
+	baseURL            string
+	httpClient         *http.Client
+	apiKey             string
+	account            string
+	user               string
+	actorPeerID        string
+	extraHeaders       map[string]string
+	requestID          string
+	requestUser        string
+	requestActorPeerID string
+	profile            bool
+	uploadMode         string
 }
 
 // NewClient creates an OpenViking HTTP client.
@@ -70,6 +72,12 @@ func NewClient(cfg Config) (*Client, error) {
 func (c *Client) WithOptions(opts ClientOptions) *Client {
 	scoped := *c
 	scoped.requestID = strings.TrimSpace(opts.RequestID)
+	if user := strings.TrimSpace(opts.User); user != "" {
+		scoped.requestUser = user
+	}
+	if actorPeerID := strings.TrimSpace(opts.ActorPeerID); actorPeerID != "" {
+		scoped.requestActorPeerID = actorPeerID
+	}
 	return &scoped
 }
 

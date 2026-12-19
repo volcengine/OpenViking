@@ -6,6 +6,13 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 
+import { buildInstallerZip } from "../../.github/scripts/build-installer-zip.mjs";
+import { harness } from "./installer/catalog.mjs";
+import { createContext } from "./installer/context.mjs";
+import { resolveHarnessPaths } from "./installer/detect.mjs";
+import { hostModule } from "./installer/hosts/index.mjs";
+import { createPlatform } from "./installer/platform.mjs";
+
 // `--source dev` installs out of the checkout the installer sits in, and the
 // rest of the suite reads that tree while these installs run, so the installs
 // here get a copy of their own. The `.git` marker is a file, the way a linked
@@ -24,6 +31,8 @@ const installer = join(checkout, "examples", "memory-plugin-shared", "install.sh
 // Copilot's home follows COPILOT_HOME, not HOME, so a value from the machine
 // running the suite would send these installs into the real one.
 delete process.env.COPILOT_HOME;
+// MiniMax Code's data directory follows MINIMAX_DATA_DIR the same way.
+delete process.env.MINIMAX_DATA_DIR;
 const installedNode = spawnSync("bash", ["-c", "command -v node"], { encoding: "utf8" }).stdout.trim();
 
 /** Every `command` string a hooks configuration holds, at any depth. */
@@ -614,7 +623,7 @@ test("combined hook-host install preserves unrelated hooks and is idempotent", (
     assert.equal(cursor.hooks.beforeReadFile.filter((entry) => entry.command.includes("uri-guard.mjs")).length, 1);
     assert.equal(cursor.hooks.afterMCPExecution.filter((entry) => entry.command.includes("scripts/hook.mjs")).length, 1);
     assert.deepEqual(cursor.hooks.beforeShellExecution, [thirdPartyShellHook]);
-    assert.equal(Boolean(cursor.hooks.postToolUse), false);
+    assert.deepEqual(cursor.hooks.postToolUse.map((entry) => /scripts\/hook\.mjs.* postToolUse cursor/u.test(entry.command)), [true]);
 
     for (const [file, label] of [[traeHooks, "trae"], [traeCnHooks, "trae-cn"]]) {
       const config = JSON.parse(readFileSync(file, "utf8"));
@@ -766,7 +775,9 @@ test("combined hook-host install preserves unrelated hooks and is idempotent", (
 // Installing the thin harnesses together lets one client's verification pass
 // against a directory another client happened to create, so each is installed
 // into a HOME of its own.
-for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot"]) {
+// MiniMax Code keeps its files in ~/.minimax.
+const HOST_HOME_DIR = { mcode: ".minimax" };
+for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot", "mcode"]) {
   test(`${client} installs and verifies on its own`, () => {
     const home = mkdtempSync(join(tmpdir(), `openviking-solo-${client}-`));
     try {
@@ -781,7 +792,7 @@ for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot"]) {
       assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
       assert.doesNotMatch(result.stdout, new RegExp(`^!!\\s+${client}:`, "mu"), result.stdout);
       assert.ok(existsSync(join(home, ".openviking", "agent-integrations", client, "scripts", "hook.mjs")));
-      const skills = join(home, `.${client}`, "skills");
+      const skills = join(home, HOST_HOME_DIR[client] || `.${client}`, "skills");
       for (const skill of HOST_SKILLS) assert.ok(existsSync(join(skills, skill, "SKILL.md")), skill);
       const report = doctorInstall(home, join(home, ".openviking", "agent-integrations", client, "scripts", "ov-memory-doctor.mjs"));
       assert.equal(report.client, client);
@@ -841,35 +852,41 @@ test("copilot honours COPILOT_HOME, keeps foreign entries, warns about another O
   }
 });
 
-test("validation fails a hook host whose files are missing or whose hook does not run", () => {
+test("validation fails a hook host whose files are missing or whose hook does not run", async () => {
   const home = mkdtempSync(join(tmpdir(), "openviking-validate-hooks-"));
   try {
-    runInstall(home, "cursor,trae,trae-cn,zcode,copilot");
-    const source = readFileSync(installer, "utf8");
-    const prelude = source.slice(0, source.indexOf("# ---------------------------------------------------------------------------\n# Main\n"));
-    const validate = (client) => spawnSync("bash", [], {
-      env: { ...process.env, HOME: home, OPENVIKING_HOME: join(home, ".openviking") },
-      input: `${prelude}\nNODE_BIN="$(command -v node)"\nvalidate_hook_host ${client}\n`,
-      encoding: "utf8",
-    });
+    runInstall(home, "cursor,trae,trae-cn,zcode,copilot,mcode");
+    // The installer core's validation of one host, run on its own.
+    const validate = async (client) => {
+      let stdout = "";
+      const stream = { write: (text) => { stdout += text; } };
+      const platform = createPlatform({ env: { ...process.env, HOME: home, OPENVIKING_HOME: join(home, ".openviking") } });
+      const ctx = createContext({ platform, lang: "en", io: { stdout: stream, stderr: stream, color: false }, state: {} });
+      // Validation runs after the confirmation.
+      ctx.confirm();
+      const spec = harness(client);
+      const sel = { id: client, publicId: client, spec, bin: null, label: spec.label, paths: resolveHarnessPaths(platform, spec) };
+      const { level } = await hostModule(spec).validate(ctx, sel);
+      return { level, stdout };
+    };
 
-    for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot"]) {
-      const result = validate(client);
-      assert.equal(result.status, 0, `${client}: ${result.stdout}\n${result.stderr}`);
+    for (const client of ["cursor", "trae", "trae-cn", "zcode", "copilot", "mcode"]) {
+      const result = await validate(client);
+      assert.equal(result.level, "ok", `${client}: ${result.stdout}`);
       assert.match(result.stdout, new RegExp(`${client}: hooks, MCP and skills are configured`));
     }
 
     rmSync(join(home, ".trae-cn", "skills", "openviking-rule-search"), { recursive: true });
-    assert.equal(validate("trae-cn").status, 1);
+    assert.equal((await validate("trae-cn")).level, "fail");
 
     rmSync(join(home, ".cursor", "skills", "openviking-skills"), { recursive: true });
-    const incomplete = validate("cursor");
-    assert.equal(incomplete.status, 1);
+    const incomplete = await validate("cursor");
+    assert.equal(incomplete.level, "fail");
     assert.match(incomplete.stdout, /cursor: OpenViking hook or MCP config is incomplete/);
 
     writeFileSync(join(home, ".openviking", "agent-integrations", "zcode", "scripts", "hook.mjs"), "process.exit(3);\n");
-    const broken = validate("zcode");
-    assert.equal(broken.status, 1);
+    const broken = await validate("zcode");
+    assert.equal(broken.level, "fail");
     assert.match(broken.stdout, /zcode: installed Hook runtime failed its smoke test/);
   } finally {
     rmSync(home, { recursive: true, force: true });
@@ -877,9 +894,13 @@ test("validation fails a hook host whose files are missing or whose hook does no
 });
 
 // The documented uninstall pipes install.sh from a URL, so the running script
-// has no lib/ sibling, and the first uninstall drops the assembled copy under
-// $OV_HOME. Nothing left to read is not a reason to abort — and never a reason
-// to fetch sources.
+// has no core beside it and downloads installer.zip, and the first uninstall
+// drops the assembled copy under $OV_HOME. Nothing left there is not a reason
+// to abort — and never a reason to fetch sources.
+const coreBase = mkdtempSync(join(tmpdir(), "openviking-core-base-"));
+process.on("exit", () => rmSync(coreBase, { recursive: true, force: true }));
+await buildInstallerZip(join(coreBase, "memory-plugin-shared", "installer.zip"), "dev");
+
 test("uninstall with no installer runtime on disk removes what it can and fetches nothing", () => {
   const home = mkdtempSync(join(tmpdir(), "openviking-uninstall-sourceless-"));
   try {
@@ -891,15 +912,15 @@ test("uninstall with no installer runtime on disk removes what it can and fetche
       force: true,
     });
     const result = runInstaller(home, ["--harness", "cursor", "--uninstall", "--lang", "en", "--yes"], {
-      OPENVIKING_DOWNLOAD_BASE: "file:///nonexistent",
+      OPENVIKING_DOWNLOAD_BASE: `file://${coreBase}`,
     }, detached);
     const output = `${result.stdout}\n${result.stderr}`;
     assert.equal(result.status, 0, output);
     assert.equal(existsSync(join(home, ".openviking", "memory-plugin-marketplace")), false);
     assert.equal(existsSync(join(home, ".openviking", "agent-integrations", "cursor")), false);
     assert.equal(existsSync(join(home, ".cursor", "rules", "openviking-memory.mdc")), false);
-    // The host's own files could not be edited, so the uninstall has to name them.
-    assert.match(result.stdout, /by hand from:.*\.cursor\/hooks\.json/u, output);
+    // The core carries the runtime that edits the host's own files.
+    assert.deepEqual(hookCommands(JSON.parse(readFileSync(join(home, ".cursor", "hooks.json"), "utf8"))).filter((command) => command.includes("openviking-memory")), []);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -934,6 +955,7 @@ test("cursor installs and uninstalls through a symlinked OPENVIKING_HOME", () =>
 
     const removed = runInstaller(home, ["--harness", "cursor", "--uninstall", "--lang", "en", "--yes"], {
       OPENVIKING_HOME: ovHome,
+      OPENVIKING_DOWNLOAD_BASE: `file://${coreBase}`,
     }, detached);
     assert.equal(removed.status, 0, `${removed.stdout}\n${removed.stderr}`);
     assert.deepEqual(

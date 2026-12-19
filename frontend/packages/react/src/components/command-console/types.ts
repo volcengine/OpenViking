@@ -556,7 +556,7 @@ export interface CommandConsoleProps extends Omit<
   value: string;
   /** Keyboard recall entries in submission order. Defaults to the displayed records. */
   history?: readonly Pick<CommandConsoleRecord, 'command'>[];
-  /** 可选文案语言；继承上层，最终默认英文。Optional locale; inherits or defaults to en-US. */
+  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
   /**
    * 是否禁用命令输入与提交，缺省为 `false`。

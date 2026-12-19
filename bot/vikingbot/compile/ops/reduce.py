@@ -91,18 +91,23 @@ async def resolve_files(runtime, documents):
                 )
                 if not outputs:
                     raise ValueError(f"No Markdown outputs resolve {path}")
-                keys = [output_path_key(doc.path) for doc in outputs]
-                counts = Counter(keys)
-                blocked = {
+                # A file written under another page's path is not this job's to publish.
+                # The job's own files stand without it; they are not written again.
+                foreign = [
                     doc.path
-                    for doc, key in zip(outputs, keys, strict=True)
-                    if counts[key] > 1 or reserved.get(key, path) != path
-                }
-                if not blocked:
-                    reserved.update((output_path_key(doc.path), path) for doc in outputs)
-                    display_paths.update((output_path_key(doc.path), doc.path) for doc in outputs)
-                    return outputs
-            raise ValueError(f"Output paths conflict within or across jobs: {sorted(blocked)}")
+                    for doc in outputs
+                    if reserved.get(output_path_key(doc.path), path) != path
+                ]
+                kept = [doc for doc in outputs if doc.path not in foreign]
+                counts = Counter(output_path_key(doc.path) for doc in kept)
+                blocked = {doc.path for doc in kept if counts[output_path_key(doc.path)] > 1}
+                if kept and not blocked:
+                    reserved.update((output_path_key(doc.path), path) for doc in kept)
+                    display_paths.update((output_path_key(doc.path), doc.path) for doc in kept)
+                    return kept
+            raise ValueError(
+                f"Output paths conflict within or across jobs: {sorted(blocked or foreign)}"
+            )
         except BaseException:
             for ref in refs:
                 runtime.status[ref] = "failed"

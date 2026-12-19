@@ -1,5 +1,3 @@
-import { FileBrowser } from '@openviking/react/modules/file-browser';
-import { OpenVikingProvider } from '@openviking/react/client';
 import {
   act,
   h,
@@ -10,6 +8,8 @@ import {
   click,
   button,
 } from './acl-dom.mjs';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
+import { OpenVikingProvider } from '@openviking/react/client';
 
 const uri = 'viking://resources/guide.md';
 const parent = 'viking://resources';
@@ -35,7 +35,7 @@ const menuItem = (name) =>
     (node) => node.textContent.trim() === name,
   );
 const dialog = () =>
-  document.querySelector('.ov-file-browser-delete [role="dialog"]');
+  document.querySelector('.ov-file-browser-delete[role="dialog"]');
 const openDelete = async () => {
   if (more()) {
     await click(more());

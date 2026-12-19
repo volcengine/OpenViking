@@ -1,6 +1,7 @@
+import { Button } from '@arco-design/web-react';
 import { Exposure } from '../../shared/analytics/exposure.js';
 import type { ReactNode } from 'react';
-import { Button } from '../../shared/primitives/button/button.js';
+
 import { EditIcon } from '../../icons/index.js';
 import { useFilePreviewCommands } from './file-preview-command-state.js';
 import { FilePreviewActionList } from './file-preview-action-list.js';
@@ -36,7 +37,7 @@ export function FilePreviewToolbar({
           <Button
             size="small"
             type="default"
-            className="ov-file-preview__edit-action"
+            className="ov-file-preview__edit-action ov-inline-button"
             icon={
               <span
                 aria-hidden="true"
@@ -52,7 +53,7 @@ export function FilePreviewToolbar({
             <Button
               size="small"
               type="primary"
-              className="ov-file-preview__edit-action"
+              className="ov-file-preview__edit-action ov-inline-button"
               icon={
                 <span
                   aria-hidden="true"

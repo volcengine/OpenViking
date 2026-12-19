@@ -1,51 +1,6 @@
 import { useEffect, useState } from 'react';
-
-type Edges = Pick<DOMRectReadOnly, 'left' | 'right' | 'top' | 'bottom'>;
-
-function intersect(a: Edges, b: Edges): Edges {
-  return {
-    left: Math.max(a.left, b.left),
-    right: Math.min(a.right, b.right),
-    top: Math.max(a.top, b.top),
-    bottom: Math.min(a.bottom, b.bottom),
-  };
-}
-
-function hasArea(rect: Edges) {
-  return rect.right > rect.left && rect.bottom > rect.top;
-}
-
-const clippingOverflow = /^(?:auto|scroll|hidden|clip|overlay)$/;
-
-function getClip(anchor: HTMLElement, viewport: Edges): Edges {
-  const clip = { ...viewport };
-  for (
-    let parent = anchor.parentElement;
-    parent;
-    parent = parent.parentElement
-  ) {
-    const { overflowX, overflowY } = window.getComputedStyle(parent);
-    const clipX = clippingOverflow.test(overflowX);
-    const clipY = clippingOverflow.test(overflowY);
-    if (!clipX && !clipY) continue;
-    const rect = parent.getBoundingClientRect();
-    // Client dimensions exclude borders and scrollbars. Convert to viewport
-    // coordinates so a scaled scroll container clips in the same space as its rows.
-    if (clipX) {
-      const scale = parent.offsetWidth ? rect.width / parent.offsetWidth : 1;
-      const left = rect.left + parent.clientLeft * scale;
-      clip.left = Math.max(clip.left, left);
-      clip.right = Math.min(clip.right, left + parent.clientWidth * scale);
-    }
-    if (clipY) {
-      const scale = parent.offsetHeight ? rect.height / parent.offsetHeight : 1;
-      const top = rect.top + parent.clientTop * scale;
-      clip.top = Math.max(clip.top, top);
-      clip.bottom = Math.min(clip.bottom, top + parent.clientHeight * scale);
-    }
-  }
-  return clip;
-}
+import { hasBlockingModal } from './modal-priority.js';
+import { intersect, hasArea, getClip } from './clipping-rectangle.js';
 
 interface Position {
   top: number;
@@ -59,6 +14,7 @@ interface Position {
   maxWidth: number;
   maxHeight: number;
   layoutHeight: number;
+  blocked: boolean;
 }
 
 export function useTourPosition(
@@ -66,6 +22,7 @@ export function useTourPosition(
   surface: HTMLDivElement | null,
   placement: 'right' | 'left',
   elements: readonly HTMLElement[],
+  alignToTargetTop = false,
 ) {
   const [position, setPosition] = useState<Position>();
   // Subscribe to external browser layout, scroll and DOM removal after both
@@ -74,8 +31,25 @@ export function useTourPosition(
   useEffect(() => {
     if (!surface) return;
     const frameElement = surface.parentElement;
-    frameElement?.showPopover?.();
+    let presented = false;
     const update = () => {
+      if (hasBlockingModal(surface.ownerDocument)) {
+        if (presented) {
+          frameElement?.hidePopover?.();
+          presented = false;
+        }
+        // Hide synchronously, including browsers without the Popover API.
+        if (frameElement && frameElement.style.visibility !== 'hidden')
+          frameElement.style.visibility = 'hidden';
+        setPosition((old) =>
+          old && !old.blocked ? { ...old, blocked: true } : old,
+        );
+        return;
+      }
+      if (!presented) {
+        frameElement?.showPopover?.();
+        presented = true;
+      }
       const a = anchor?.getBoundingClientRect();
       const bounds = elements
         .filter((node) => node.isConnected)
@@ -123,7 +97,7 @@ export function useTourPosition(
             fitsRight && (placement === 'right' || !fitsLeft)
               ? right
               : leftSide;
-          top = reference.top - 16;
+          top = alignToTargetTop ? highlight.top : reference.top - 16;
         } else {
           // On narrow screens, keep the visible highlight clear when possible.
           const row = highlight;
@@ -159,6 +133,7 @@ export function useTourPosition(
           : 0,
         visible,
         missing,
+        blocked: false,
       };
       setPosition((old) =>
         old &&
@@ -183,7 +158,19 @@ export function useTourPosition(
       resize.observe(node);
     for (const element of elements) resize.observe(element);
     const mutation = new MutationObserver(update);
-    mutation.observe(document.body, { childList: true, subtree: true });
+    mutation.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        'class',
+        'style',
+        'hidden',
+        'open',
+        'role',
+        'aria-modal',
+      ],
+    });
     window.addEventListener('scroll', update, true);
     window.addEventListener('resize', update);
     window.visualViewport?.addEventListener('resize', update);
@@ -196,8 +183,8 @@ export function useTourPosition(
       window.removeEventListener('resize', update);
       window.visualViewport?.removeEventListener('resize', update);
       window.visualViewport?.removeEventListener('scroll', update);
-      if (frameElement?.isConnected) frameElement.hidePopover?.();
+      if (presented && frameElement?.isConnected) frameElement.hidePopover?.();
     };
-  }, [anchor, surface, placement, elements]);
+  }, [anchor, surface, placement, elements, alignToTargetTop]);
   return position;
 }

@@ -1,6 +1,8 @@
 export interface FilePreviewLabels {
   previewImage?: string;
   closePreview?: string;
+  previousImage?: string;
+  nextImage?: string;
   expandVideo?: string;
   videoTranscript?: string;
   videoFrames?: (count: number) => string;

@@ -28,6 +28,11 @@ export type VikingBotChatEvent = { sourceEventId?: string } & (
       tasks?: readonly TaskReference[];
     }
   | { type: 'complete'; text?: string }
+  | {
+      type: 'recovered-history';
+      messages: readonly VikingBotMessage[];
+      outcome: 'completed' | 'interrupted' | 'failed';
+    }
   | { type: 'interrupted' }
 );
 
@@ -56,6 +61,17 @@ export interface VikingBotChatService {
     id: string,
     signal: AbortSignal,
   ) => Promise<readonly VikingBotMessage[]>;
+  /** Read history and continue following any turn that was already running. */
+  watchMessages?: (
+    id: string,
+    signal: AbortSignal,
+  ) => AsyncIterable<{
+    messages: readonly VikingBotMessage[];
+    status: 'streaming' | 'idle';
+    responseComplete?: boolean;
+    /** Persisted events confirm the latest historical reply finished normally. */
+    restoredResponseComplete?: boolean;
+  }>;
   /** Enables the built-in attachment picker when Console owns the draft. */
   attachmentUpload?: VikingBotAttachmentUpload;
   /** Omit when the backend already persists chat, as in the commercial service. */
@@ -126,6 +142,8 @@ export interface VikingBotChatState {
   historyKey?: object;
   /** Live reply outcome: true for completion, false while underway or stopped, and undefined for loaded history. */
   responseComplete?: boolean;
+  /** Completion of a reply loaded from history. */
+  restoredResponseComplete?: boolean;
   sessionId?: string;
   messages: readonly VikingBotMessage[];
   streaming?: VikingBotStreamingState;

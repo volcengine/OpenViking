@@ -53,7 +53,7 @@ function normalizeType(value) {
 
 function isToolCallBlock(block) {
   const type = normalizeType(block?.type || block?.kind || block?.role);
-  return TOOL_CALL_TYPES.has(type) || Boolean(block?.tool_calls) || Boolean(block?.function?.name);
+  return TOOL_CALL_TYPES.has(type) || Boolean(block?.function?.name);
 }
 
 function isToolResultBlock(block) {

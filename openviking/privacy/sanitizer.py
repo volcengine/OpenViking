@@ -309,7 +309,13 @@ class PrivacySanitizer:
             ambiguous_references=self._check_ambiguity(matcher, replacements, uri=uri),
         )
 
-    async def settings_for_uri(self, uri: str, ctx: RequestContext) -> ResolvedPrivacyConfig | None:
+    async def settings_for_uri(
+        self,
+        uri: str,
+        ctx: RequestContext,
+        *,
+        user_settings: ResolvedPrivacyConfig | None = None,
+    ) -> ResolvedPrivacyConfig | None:
         """Return settings when automatic matching applies to this content URI."""
         uri = resolve_request_uri(uri, ctx)
         if self._is_privacy_storage_uri(uri, ctx) or PrivacyContent.is_skill_metadata(uri):
@@ -317,7 +323,11 @@ class PrivacySanitizer:
         owner = owner_space_for_uri(uri)
         if owner and owner != ctx.user.user_id:
             return None
-        settings = await self._privacy.get_settings(self._privacy_read_context(ctx))
+        settings = (
+            user_settings
+            if user_settings is not None
+            else await self._privacy.get_settings(self._privacy_read_context(ctx))
+        )
         if settings.mode == "off":
             return None
         if settings.mode != "auto_strict" and self.scope_from_uri(uri, ctx) is None:
@@ -382,7 +392,6 @@ class PrivacySanitizer:
         if cached is not None and now - cached[0] < self._cache_ttl_seconds:
             return cached[1]
         async with self._cache_lock:
-            cache_key, current = await self._matcher_state(ctx, scope, settings_hash, snapshot)
             now = self._monotonic_clock()
             cached = self._cache.get(cache_key)
             if cached is not None and now - cached[0] < self._cache_ttl_seconds:

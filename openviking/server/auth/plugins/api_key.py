@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from typing import Optional
 
@@ -31,6 +32,12 @@ _API_KEY_ROOT_ALLOWED_PREFIXES = (
 
 def _api_key_root_can_access_path(path: str) -> bool:
     if path in _API_KEY_ROOT_ALLOWED_PATHS:
+        return True
+    if re.fullmatch(
+        r"/api/v1/pack/download/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+        r"(?:/manifest|/parts/[0-9]+)?",
+        path,
+    ):
         return True
     if path.startswith(_API_KEY_ROOT_ALLOWED_PREFIXES):
         return True
@@ -177,16 +184,21 @@ class ApiKeyAuthPlugin(AuthPlugin):
     async def initialize(self, app, service, config) -> None:
         if not config.root_api_key or config.root_api_key == "":
             raise RuntimeError("api_key mode requires root_api_key")
+        cluster_config = get_openviking_config()
         manager = build_api_key_manager(
             root_key=config.root_api_key,
             viking_fs=service.viking_fs,
             api_key_hashing_enabled=config.api_key_hashing_enabled,
             service_name=app.state.service_name,
+            workspace=cluster_config.storage.workspace,
             account_store_provider=config.account_store.provider,
             account_store_params=config.account_store.params,
             account_store_watch_enabled=config.api_key_watch_enabled,
             account_store_watch_interval_seconds=config.api_key_watch_interval_seconds,
-            bootstrap_default_account=has_valid_cluster_resources(get_openviking_config()),
+            bootstrap_default_account=(
+                config.account_store.bootstrap_default_account
+                and has_valid_cluster_resources(cluster_config)
+            ),
             issue_user_keys=True,
         )
         await manager.load()

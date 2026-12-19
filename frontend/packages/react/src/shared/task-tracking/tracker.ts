@@ -114,8 +114,11 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
         publish();
         schedule();
       } else {
-        if (owner) existing.owners?.add(owner);
-        else existing.owners = undefined;
+        if (owner) {
+          existing.owners?.add(owner);
+        } else {
+          existing.owners = undefined;
+        }
         if (!existing.snapshot.origins.includes(taskOrigin)) {
           existing.snapshot = {
             ...existing.snapshot,
@@ -162,7 +165,9 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
         return;
       }
       if (owner) {
-        if (!entry.owners?.delete(owner) || entry.owners.size) return;
+        if (!entry.owners?.delete(owner) || entry.owners.size) {
+          return;
+        }
       }
       entry.request?.abort();
       entry.monitoringRelease?.();
@@ -171,12 +176,10 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
       schedule();
     },
     /**
-     * 立即重新查询一个任务，用于查询失败后用户手动重试。清掉失败计数与查询错误，
-     * 让调度重新接纳这条任务；终态任务的业务状态不受影响。
+     * 立即重新查询一个任务。编译通知保留查询错误直到收到新响应，避免重试时展示缓存状态。
      *
-     * Re-queries one task immediately, for a manual retry after a failed query. Clears the
-     * failure count and the query error so the scheduler accepts the task again; a terminal
-     * task keeps its business status.
+     * Re-queries one task immediately. A compile notice keeps its query error until a fresh
+     * response arrives, so retrying does not display a cached execution state.
      */
     requery(key: string) {
       const entry = entries.get(key);
@@ -185,9 +188,10 @@ export function createTaskTracker({ interval = 3000, concurrency = 4 } = {}) {
       }
       entry.failures = 0;
       entry.due = Date.now();
-      if (entry.snapshot.queryError) {
-        const { queryError: _discarded, ...rest } = entry.snapshot;
-        entry.snapshot = rest;
+      if (entry.snapshot.queryError && entry.snapshot.kind !== 'compile') {
+        const snapshot = { ...entry.snapshot };
+        delete snapshot.queryError;
+        entry.snapshot = snapshot;
       }
       publish();
       schedule();
