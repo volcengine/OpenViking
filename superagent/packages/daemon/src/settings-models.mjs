@@ -9,9 +9,16 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { getRuntimeDefinition, modelIdPattern, staticModelEntries } from './runtime-catalog.mjs';
 import { loadPiModels, availableChatModels } from './pi-models.mjs';
+import { prepareAgyGeminiDir } from './ov-isolation.mjs';
+import { discoverQoderModels, qoderToken } from './qoder-runtime.mjs';
 
 const execute = promisify(execFile);
 const cache = new Map();
+const inflight = new Map();
+const SETTINGS_CACHE_TTL_MS = 120_000;
+const WORKER_CACHE_TTL_MS = 30_000;
+const AGY_MODELS_TIMEOUT_MS = 20_000;
+
 // `hidden`: also the models the CLI keeps out of its picker, which it still
 // runs when named.
 export function cachedFileModels(runtime, directory, { hidden = false } = {}) {
@@ -23,6 +30,45 @@ export function cachedFileModels(runtime, directory, { hidden = false } = {}) {
   })).filter((m) => modelIdPattern(runtime).test(m.id ?? ''));
 }
 
+export function parseAgyModelsOutput(stdout) {
+  return String(stdout ?? '').split(/\r?\n/).map((raw) => {
+    const line = raw.trim();
+    if (!line) return null;
+    const tab = line.indexOf('\t');
+    const [id, displayName] = tab >= 0
+      ? [line.slice(0, tab).trim(), line.slice(tab + 1).trim()]
+      : line.split(/\s{2,}/).map((part) => part.trim());
+    if (!modelIdPattern('agy').test(id ?? '')) return null;
+    return { id, ...(displayName ? { displayName } : {}), efforts: [] };
+  }).filter(Boolean);
+}
+
+// `agy models` starts every MCP server in ~/.gemini/config/mcp_config.json and
+// takes no --gemini-dir, which leaks OpenViking servers and can push cold runs
+// past short timeouts. Point HOME at a filtered copy with no MCP servers,
+// falling back to the real environment when login lives outside ~/.gemini.
+async function discoverAgyModels(bin, { env = process.env, timeoutMs = AGY_MODELS_TIMEOUT_MS } = {}) {
+  const runModels = (childEnv) => execute(bin, ['models'], {
+    timeout: timeoutMs, maxBuffer: 2 * 1024 * 1024, cwd: os.homedir(), windowsHide: true, env: childEnv,
+  });
+  let isolated;
+  try {
+    isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-agy-models-'));
+    const gemini = prepareAgyGeminiDir(path.join(isolated, '.gemini'), env);
+    fs.writeFileSync(path.join(gemini, 'config', 'mcp_config.json'), JSON.stringify({ mcpServers: {} }), { mode: 0o600 });
+    const { stdout } = await runModels({ ...env, HOME: isolated, USERPROFILE: isolated });
+    const models = parseAgyModelsOutput(stdout);
+    if (models.length) return models;
+  } catch (error) {
+    if (error?.code === 'ENOENT' || error?.killed) throw error;
+    // Fall through to the real environment for keychain/profile logins.
+  } finally {
+    if (isolated) fs.rmSync(isolated, { recursive: true, force: true });
+  }
+  const { stdout } = await runModels(env);
+  return parseAgyModelsOutput(stdout);
+}
+
 async function discover(runtime, config, { hidden = false } = {}) {
   if (runtime === 'codex') return cachedFileModels(runtime, process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), { hidden });
   if (runtime === 'traex') return cachedFileModels(runtime, path.join(process.env.TRAE_HOME || path.join(os.homedir(), '.trae'), 'cli'), { hidden });
@@ -32,16 +78,28 @@ async function discover(runtime, config, { hidden = false } = {}) {
       id: `${m.provider}/${m.id}`, efforts: m.reasoning ? getRuntimeDefinition(runtime).efforts : ['off'],
     }));
   }
-  if (runtime === 'opencode' || runtime === 'agy') {
-    const bin = runtime === 'opencode' ? config.opencodeBin || 'opencode' : config.agyBin || 'agy';
-    const { stdout } = await execute(bin, runtime === 'opencode' ? ['models', '--pure'] : ['models'], {
+  if (runtime === 'opencode') {
+    const bin = config.opencodeBin || 'opencode';
+    const { stdout } = await execute(bin, ['models', '--pure'], {
       timeout: 8000, maxBuffer: 2 * 1024 * 1024, cwd: os.homedir(), windowsHide: true,
     });
     return stdout.split(/\r?\n/).map((line) => line.trim().split(/\t/)[0])
-      .filter((id) => modelIdPattern(runtime).test(id) && (runtime !== 'opencode' || id.includes('/')))
+      .filter((id) => modelIdPattern(runtime).test(id) && id.includes('/'))
       .map((id) => ({ id, efforts: [] }));
   }
+  if (runtime === 'agy') return discoverAgyModels(config.agyBin || 'agy');
+  if (runtime === 'qoder') return discoverQoderModels(config);
   return staticModelEntries(runtime);
+}
+
+function cacheKey(runtime, config = {}, prefix = '') {
+  const head = prefix ? `${prefix}:${runtime}` : runtime;
+  if (runtime === 'opencode') return `${head}:${config.opencodeBin || ''}`;
+  if (runtime === 'agy') return `${head}:${config.agyBin || ''}`;
+  if (runtime === 'qoder') {
+    return `${head}:${config.qoderBin || ''}:${config.qoderSite || ''}:${config.qoderConfigDir || ''}:${config.qoderHome || ''}:${qoderToken(config) ? '1' : '0'}`;
+  }
+  return head;
 }
 
 export async function settingsModels(snapshot, runtimes, config = {}) {
@@ -51,17 +109,29 @@ export async function settingsModels(snapshot, runtimes, config = {}) {
       catalogs[runtime] = snapshot.models;
       return;
     }
-    const key = `${runtime}:${config.opencodeBin || ''}:${config.agyBin || ''}`;
+    const key = cacheKey(runtime, config);
     const previous = cache.get(key);
-    if (previous && Date.now() - previous.at < 30000) { catalogs[runtime] = previous.models; return; }
-    try {
-      const models = await discover(runtime, config);
-      const unique = [...new Map(models.filter((m) => modelIdPattern(runtime).test(m.id ?? '')).map((m) => [m.id, m])).values()];
-      catalogs[runtime] = unique;
-      cache.set(key, { at: Date.now(), models: unique });
-    } catch {
-      catalogs[runtime] = previous?.models ?? staticModelEntries(runtime);
+    if (previous && Date.now() - previous.at < SETTINGS_CACHE_TTL_MS) { catalogs[runtime] = previous.models; return; }
+    let pending = inflight.get(key);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          const models = await discover(runtime, config);
+          const unique = [...new Map(models.filter((m) => modelIdPattern(runtime).test(m.id ?? '')).map((m) => [m.id, m])).values()];
+          if (unique.length) {
+            cache.set(key, { at: Date.now(), models: unique });
+            return unique;
+          }
+          return previous?.models ?? staticModelEntries(runtime);
+        } catch {
+          return previous?.models ?? staticModelEntries(runtime);
+        } finally {
+          inflight.delete(key);
+        }
+      })();
+      inflight.set(key, pending);
     }
+    catalogs[runtime] = await pending;
   }));
   return { ...snapshot, catalogs };
 }
@@ -82,16 +152,25 @@ const FULL_LISTS = new Set(['codex', 'traex', 'pi', 'agy']);
  */
 export async function workerModels(runtime, config = {}) {
   if (!FULL_LISTS.has(runtime)) return null;
-  const key = `worker:${runtime}:${config.agyBin || ''}`;
+  const key = cacheKey(runtime, config, 'worker');
   const previous = cache.get(key);
-  if (previous && Date.now() - previous.at < 30000) return previous.models;
-  let models = null;
-  try {
-    const found = (await discover(runtime, config, { hidden: true })).filter((m) => modelIdPattern(runtime).test(m.id ?? ''));
-    models = found.length ? [...new Map(found.map((m) => [m.id, { id: m.id, efforts: m.efforts ?? [] }])).values()] : null;
-  } catch {
-    models = null;
+  if (previous && Date.now() - previous.at < WORKER_CACHE_TTL_MS) return previous.models;
+  let pending = inflight.get(key);
+  if (!pending) {
+    pending = (async () => {
+      let models = null;
+      try {
+        const found = (await discover(runtime, config, { hidden: true })).filter((m) => modelIdPattern(runtime).test(m.id ?? ''));
+        models = found.length ? [...new Map(found.map((m) => [m.id, { id: m.id, efforts: m.efforts ?? [] }])).values()] : null;
+      } catch {
+        models = null;
+      } finally {
+        inflight.delete(key);
+      }
+      cache.set(key, { at: Date.now(), models });
+      return models;
+    })();
+    inflight.set(key, pending);
   }
-  cache.set(key, { at: Date.now(), models });
-  return models;
+  return pending;
 }

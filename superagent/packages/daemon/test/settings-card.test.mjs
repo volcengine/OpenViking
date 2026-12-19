@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { applySettings, currentSettings, listenStatusText, nextDraft, redrawn, settingsCard, settledCard, statusCard } from '../src/settings-card.mjs';
-import { settingsModels, workerModels } from '../src/settings-models.mjs';
+import { parseAgyModelsOutput, settingsModels, workerModels } from '../src/settings-models.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 
@@ -519,5 +519,78 @@ describe('the models a task\'s worker may be asked onto', () => {
     // Claude Code and DSH take ids no list here names.
     assert.equal(await workerModels('claude'), null);
     assert.equal(await workerModels('dsh'), null);
+  });
+
+  it('discovers agy and qoder dynamic models for the /runtime card with isolated MCP and display names', async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dynamic-models-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+    assert.deepEqual(parseAgyModelsOutput('gemini-4-neon-high\tGemini Neon (High)\nclaude-opus-5-5-high   Claude Opus 5.5 (High)\n\n'), [
+      { id: 'gemini-4-neon-high', displayName: 'Gemini Neon (High)', efforts: [] },
+      { id: 'claude-opus-5-5-high', displayName: 'Claude Opus 5.5 (High)', efforts: [] },
+    ]);
+
+    const agyProbeFile = path.join(dir, 'agy-home.json');
+    const agyBin = path.join(dir, 'agy');
+    fs.writeFileSync(agyBin, `#!${process.execPath}
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const mcpPath = path.join(process.env.HOME || '', '.gemini', 'config', 'mcp_config.json');
+      const mcp = fs.existsSync(mcpPath) ? JSON.parse(fs.readFileSync(mcpPath, 'utf8')) : null;
+      fs.writeFileSync(${JSON.stringify(agyProbeFile)}, JSON.stringify({ home: process.env.HOME, mcp }));
+      process.stdout.write('gemini-4-neon-high\\tGemini Neon (High)\\nclaude-opus-5-5-high\\tClaude Opus 5.5 (High)\\n');
+    `, { mode: 0o755 });
+
+    const qoderBin = path.join(dir, 'qoderclicn');
+    fs.writeFileSync(qoderBin, `#!${process.execPath}
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        const msg = JSON.parse(line);
+        const type = msg.request?.type;
+        if (type === 'daemon.initialize') {
+          console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { daemon_protocol_version: 2 } } }));
+        } else if (type === 'daemon.get_models') {
+          console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { models: [
+            { value: 'auto', displayName: 'Auto', isDefault: true, serverModel: { key: 'auto' } },
+            { value: 'qmodel_latest', displayName: 'Qwen4-Max', serverModel: { key: 'qmodel_latest' } },
+          ] } } }));
+        }
+      });
+    `, { mode: 0o755 });
+
+    const snapshot = await settingsModels(snapshotFor(), ['agy', 'qoder'], { agyBin, qoderBin });
+    const probed = JSON.parse(fs.readFileSync(agyProbeFile, 'utf8'));
+    assert.notEqual(probed.home, os.homedir(), 'agy models runs in an isolated HOME');
+    assert.deepEqual(probed.mcp, { mcpServers: {} }, 'agy models starts no MCP servers');
+
+    assert.deepEqual(snapshot.catalogs.agy, [
+      { id: 'gemini-4-neon-high', displayName: 'Gemini Neon (High)', efforts: [] },
+      { id: 'claude-opus-5-5-high', displayName: 'Claude Opus 5.5 (High)', efforts: [] },
+    ]);
+    assert.deepEqual(snapshot.catalogs.qoder.map(({ id, displayName }) => ({ id, displayName })), [
+      { id: 'auto', displayName: 'Auto' },
+      { id: 'qmodel_latest', displayName: 'Qwen4-Max' },
+    ]);
+
+    const qoderCard = settingsCard({ snapshot, draft: { router: 'qoder', worker: null } });
+    assert.deepEqual(routerModelOptions(qoderCard).options, [
+      { value: 'default', label: 'Runtime 默认' },
+      { value: 'auto', label: 'auto' },
+      { value: 'qmodel_latest', label: 'qmodel_latest（Qwen4-Max）' },
+    ]);
+    assert.doesNotMatch(JSON.stringify(qoderCard), /暂未读取到模型目录/);
+
+    const agyCard = settingsCard({ snapshot, draft: { router: 'agy', worker: null } });
+    assert.deepEqual(routerModelOptions(agyCard).options, [
+      { value: 'default', label: 'Runtime 默认' },
+      { value: 'gemini-4-neon-high', label: 'gemini-4-neon-high（Gemini Neon (High)）' },
+      { value: 'claude-opus-5-5-high', label: 'claude-opus-5-5-high（Claude Opus 5.5 (High)）' },
+    ]);
+    assert.doesNotMatch(JSON.stringify(agyCard), /暂未读取到模型目录/);
+
+    assert.deepEqual(await workerModels('agy', { agyBin }), [
+      { id: 'gemini-4-neon-high', efforts: [] },
+      { id: 'claude-opus-5-5-high', efforts: [] },
+    ]);
   });
 });
