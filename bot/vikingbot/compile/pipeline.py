@@ -46,8 +46,8 @@ from vikingbot.compile.page_plan import (
     shard_pages,
     split_oversize_pages,
 )
-from vikingbot.compile.pipeline_agent import skipped_sources, write_drafts
-from vikingbot.compile.pipeline_io import PipelineResume, TaskFiles, bounded_jobs
+from vikingbot.compile.pipeline_agent import InvalidDraft, skipped_sources, write_drafts
+from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS, PipelineResume, TaskFiles, bounded_jobs
 from vikingbot.compile.plan import (
     DECLARED_ROUTING,
     PLANNING_RULES,
@@ -117,6 +117,8 @@ class Pipeline:
         self.usage = usage
         self.sources: dict[str, Source] = {}
         self.evidence, self.status = {}, {}
+        # A merge replaces the Map manifest. Keep explicit omissions scoped to their ranges.
+        self.skipped_ranges: dict[str, str] = {}
         self.recovery_evidence: set[str] = set()
         self.failures, self.warnings = [], []
         self.artifacts: list[Document] = []
@@ -371,7 +373,22 @@ class Pipeline:
         return result
 
     async def generate(self, worker, instructions, data, source_refs, *, stage):
-        """Run one file worker and collect only its completed Markdown output directory."""
+        """Retry invalid drafts in fresh workspaces without repeating successful siblings."""
+        correction = ""
+        for attempt in range(MAX_JOB_ATTEMPTS):
+            try:
+                return await self._generate(
+                    worker, instructions, data, source_refs, stage, correction
+                )
+            except InvalidDraft as exc:
+                if attempt + 1 == MAX_JOB_ATTEMPTS:
+                    raise
+                correction = (
+                    f"\nCorrect this output validation error in the fresh draft: {str(exc)[:400]}"
+                )
+
+    async def _generate(self, worker, instructions, data, source_refs, stage, correction):
+        """Record one isolated attempt and expose only validated Markdown to later stages."""
         fields = {
             "source_refs": source_refs,
             "inputs": [d["workspace_path"] for d in data.get("documents", [])],
@@ -430,7 +447,7 @@ class Pipeline:
         try:
             root, summary, revisions = await write_drafts(
                 self,
-                system,
+                system + correction,
                 {
                     **data,
                     "runtime": {"time": self.timestamp, "time_unix": self.time_unix},
@@ -440,7 +457,10 @@ class Pipeline:
                 },
                 **labels,
             )
-            documents, output_hash = await self.collect_drafts(root, source_refs, summary)
+            try:
+                documents, output_hash = await self.collect_drafts(root, source_refs, summary)
+            except ValueError as exc:
+                raise InvalidDraft(str(exc)) from exc
             for doc in documents:
                 doc.target_sha256 = revisions.get(safe_join_viking_uri(self.target, doc.path))
         except (Exception, asyncio.CancelledError) as exc:
@@ -456,6 +476,12 @@ class Pipeline:
                 self.session_key, str(exc) or type(exc).__name__, kind="worker_error", **labels
             )
             raise
+        if stage == "map" and documents:
+            skipped = skipped_sources(documents[0].manifest)
+            for ref in source_refs:
+                uri = self.evidence.get(ref, {}).get("uri")
+                if uri in skipped:
+                    self.skipped_ranges[ref] = skipped[uri]
         if (self.changes or {}).get("recovery_sources"):
             labels["read_all_evidence"] = all(ref in self.recovery_evidence for ref in source_refs)
         await self.loop.record(
@@ -793,7 +819,11 @@ class Pipeline:
             uri = metadata["uri"]
             if self.status.get(ref) != "prepared" or metadata.get("change_type"):
                 continue
-            if uri not in skipped and uri not in text:
+            if ref in self.skipped_ranges and uri not in skipped:
+                self.warnings.append(
+                    f"Source range skipped by a worker: {uri}: {self.skipped_ranges[ref]}"[:400]
+                )
+            elif uri not in skipped and uri not in text:
                 self.status[ref] = "unreferenced"
                 uncited.append(uri)
         for uri, reason in sorted(skipped.items()):

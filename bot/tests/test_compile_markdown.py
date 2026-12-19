@@ -729,9 +729,11 @@ async def test_service_reports_each_source_no_page_cites(pipeline, monkeypatch):
     ]
 
 
-async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
+@pytest.mark.parametrize(
+    "uri", ["viking://resources/source/one.md", "viking://resources/source/a b.md"]
+)
+async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline, uri):
     await give_skill_a_citation_script(pipeline)
-    uri = "viking://resources/source/one.md"
     pipeline.evidence["source"] = {"uri": uri}
     pipeline.titles = {"viking://resources/source": "One"}
     drafts = [
@@ -905,6 +907,25 @@ async def test_complex_recovery_requires_read_evidence_for_unchanged_drafts(
     assert len(task.result.unchanged) == 2
     pipeline.client.batch_write.assert_not_awaited()
     assert task.result.recovery_proof == (expected if read_all else None)
+
+
+async def test_invalid_draft_is_retried_in_a_clean_directory(pipeline, monkeypatch):
+    roots = []
+
+    async def worker(runtime, system, data, *, attempt_id, **kwargs):
+        root = f"__compile_staging__/drafts/{attempt_id}/output"
+        roots.append(root)
+        if len(roots) == 1:
+            await runtime.files.sandbox.write_file(f"{root}/sub/result.json", "{}")
+        else:
+            assert "sub/result.json" in system
+            await runtime.files.sandbox.write_file(f"{root}/topic.md", "# Topic")
+        return root, "Done", {}
+
+    monkeypatch.setattr(compile_pipeline, "write_drafts", worker)
+    [doc] = await pipeline.generate("map-0", "Write Markdown.", {}, [], stage="map")
+    assert len(set(roots)) == 2
+    assert doc.workspace_path == f"{roots[1]}/topic.md"
 
 
 @pytest.mark.parametrize(
@@ -1084,6 +1105,12 @@ async def test_file_worker_cites_or_declares_every_assigned_source(pipeline, ski
         {"skipped": [{"source": uri, "reason": "empty"}]} if skipped else None
     )
     assert pipeline.loop.provider.chat.await_count == len(replies)
+    if skipped:
+        pipeline.status[source.source_id] = "prepared"
+        pipeline.artifacts = [Document("topic.md", "merged.md", [source.source_id])]
+        pipeline.check_citations(["# T"])
+        assert pipeline.status[source.source_id] == "prepared"
+        assert pipeline.warnings == [f"Source range skipped by a worker: {uri}: empty"]
 
 
 def test_empty_conflict_list_is_stored_as_an_empty_comment():

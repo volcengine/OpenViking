@@ -56,7 +56,7 @@ def to_markers(text: str, sources: dict[int, Source]) -> str:
     pages copies short markers instead of long URIs. Links to other targets stay as written.
     """
     by_uri = {source.uri: source for source in sources.values()}
-    link = re.compile(r"\[([^\]\n]*)\]\((viking://[^\s)\]>]+)\)")
+    link = re.compile(r"\[([^\]\n]*)\]\((viking://[^)\r\n]+)\)")
 
     def replace(match: re.Match) -> str:
         source = by_uri.get(match.group(2).rstrip(".,;:"))

@@ -138,7 +138,7 @@ async def test_a_large_group_is_merged_in_batches_without_a_source_list():
         limits=CompileLimits(merge_batch_size=4, merge_concurrency=1),
         evidence={},
         status={},
-        failures=[],
+        failures=["Unrelated worker failed"],
         generate=generate,
     )
     single = [Document("s.md", "s.md", ["s0"], "")]

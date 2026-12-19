@@ -21,6 +21,10 @@ from vikingbot.compile.renderer import normalize_conflict_blocks, validate_resou
 from vikingbot.compile.skill_resources import EvidenceReader
 
 
+class InvalidDraft(ValueError):
+    """A completed worker produced invalid files that can be regenerated in isolation."""
+
+
 class StoredPageTool(Tool):
     """A file tool that refuses a page storage would refuse, so its worker corrects the page at once.
 
@@ -176,7 +180,7 @@ async def worker_tools(runtime, output_root, readonly_paths, data):
 
 _PAGE_LINK = re.compile(r"\]\(<?([a-z0-9_\-./ ]+\.md)(?:#[^)>]*)?>?\)", re.IGNORECASE)
 _CONFLICT_BLOCK = re.compile(r"<!--\s*CONFLICTS_CONTENT\b(.*?)-->", re.DOTALL)
-_SOURCE_LINK = re.compile(r"viking://[^\s)>\]\"']+")
+_SOURCE_LINK = re.compile(r"(?<=\]\()viking://[^)\r\n]+|viking://[^\s)>\]\"']+")
 
 
 def uses_markers(runtime) -> bool:
@@ -208,7 +212,7 @@ async def assigned_sources(runtime, data) -> dict[str, citations.Source]:
         # A merge assignment names no inputs; its sources are those its drafts cite.
         for document in data.get("documents", []):
             draft = await runtime.files.sandbox.read_file(document["workspace_path"])
-            for uri in re.findall(r"viking://[^\s)\]>\"]+", draft):
+            for uri in _SOURCE_LINK.findall(draft):
                 if uri not in uris:
                     uris.append(uri)
     groups: dict[str, list[str]] = {}
@@ -316,10 +320,11 @@ async def output_problems(runtime, output_root, data) -> list[str]:
         )
     if len(data.get("documents", [])) > 1:
         # A merged page keeps every source its drafts cited.
+        cited = await cited_by_drafts(runtime, data["documents"])
         dropped = [
             citations.marker(source.number)
             for source in sources
-            if source.uri in await cited_by_drafts(runtime, data["documents"])
+            if source.uri in cited
             and source.uri not in pages
             and citations.marker(source.number) not in pages
         ]
@@ -364,7 +369,7 @@ async def run_citation_script(runtime, script: str, catalog: str, output_root: s
         output = await runtime.files.sandbox.execute(command, timeout=runtime.limits.script_timeout)
         # The sandbox reports a failed command with its exit code or an Error line.
         if "Exit code:" in output or output.startswith("Error:"):
-            raise ValueError(f"The Skill's citation script failed on {page}: {output[-400:]}")
+            raise InvalidDraft(f"The Skill's citation script failed on {page}: {output[-400:]}")
 
 
 async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
@@ -438,7 +443,8 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             "role": "system",
             "content": system + "\n" + reading + "assignment.json and assigned inputs/ paths "
             "are read-only. Use write_file and edit_file for deliverable Markdown, "
-            "with paths relative to the publication destination. Read and edit your "
+            "with paths relative to the publication destination. Write only .md files and "
+            "the optional result.json at the root. Never prefix paths with to/. Read and edit your "
             "outputs using the same paths. Write one file per response, and only "
             "deliverables, without scratch files. "
             f"The current time is {runtime.timestamp}; do not run a command to read it. "
@@ -485,4 +491,8 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             catalog,
             output_root,
         )
+        # Only resolved citations survive the handoff to the next worker.
+        problems = await output_problems(runtime, output_root, data)
+        if problems:
+            raise InvalidDraft(" ".join(problems))
     return output_root, final, target_reader.target_revisions

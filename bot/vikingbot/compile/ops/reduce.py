@@ -68,10 +68,7 @@ async def run(runtime, node, groups):
                     name=f"{node.name}-{group.group_id}-l{level}",
                 ),
                 concurrency=runtime.limits.merge_concurrency,
-                failures=runtime.failures,
             )
-            if runtime.failures:
-                return []
             documents = [document for job in merged for document in job]
             level += 1
         return await merge_batch(documents, f"{node.name}-{group.group_id}", group.target_uris)
