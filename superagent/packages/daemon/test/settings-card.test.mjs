@@ -521,3 +521,25 @@ describe('the models a task\'s worker may be asked onto', () => {
     assert.equal(await workerModels('dsh'), null);
   });
 });
+
+it('pages long Pi catalogues on redraw, keeping saved models visible and every entry reachable', () => {
+  const models = Array.from({ length: 310 }, (_, i) => ({ id: 'provider/' + 'model-'.repeat(12) + i, efforts: ['low'] }));
+  const snapshot = snapshotFor({ catalogs: { pi: models }, model: models.at(-1).id });
+  const settings = settingsOn(snapshot);
+  settings.setModel('pi', models[290].id);
+  let card = settingsCard({ snapshot, settings });
+  const found = new Set();
+  for (let i = 0; i < 30; i++) {
+    assert.ok(Buffer.byteLength(JSON.stringify(card)) < 30 * 1024);
+    assert.ok(JSON.stringify(card).match(/"tag":/g).length < 200);
+    const router = routerModelOptions(card);
+    assert.equal(router.initial, snapshot.model);
+    assert.equal(selects(card).find(x => x.name === 'worker_model').initial, models[290].id);
+    for (const { value } of router.options) found.add(value);
+    if (found.size === models.length) break;
+    const controls = card.body.elements.find(e => e.columns?.[2]?.elements?.[0]?.text?.content === '下一页');
+    const value = controls.columns[2].elements[0].behaviors[0].value;
+    card = redrawn({ snapshot, settings, interaction: { value } });
+  }
+  assert.equal(found.size, models.length);
+});
