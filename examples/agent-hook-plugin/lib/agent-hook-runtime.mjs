@@ -347,6 +347,15 @@ export async function replayAgentPending(fetchJSON, log = () => {}, options = {}
  * `recallQueryFilters` dropped it, or what they left is shorter than
  * `minQueryLength`.
  */
+/** Surrogate-safe UTF-16 truncation so capping long recall queries never leaves a lone high surrogate. */
+function truncateQuerySafe(value, maxChars) {
+  if (!maxChars || value.length <= maxChars) return value;
+  let end = maxChars;
+  const code = value.charCodeAt(end - 1);
+  if (code >= 0xd800 && code <= 0xdbff) end -= 1;
+  return value.slice(0, end).trimEnd();
+}
+
 export function recallQuery(cfg, prompt, log = () => {}) {
   let query = String(prompt || "").trim();
   const filters = compileInputFilters(cfg.recallQueryFilters);
@@ -358,6 +367,12 @@ export function recallQuery(cfg, prompt, log = () => {}) {
       return "";
     }
     query = verdict.text;
+  }
+  const maxChars = Number(cfg.recallMaxQueryChars) || 0;
+  if (maxChars > 0 && query.length > maxChars) {
+    const originalChars = query.length;
+    query = truncateQuerySafe(query, maxChars);
+    log("truncate_query", { originalChars, maxChars, truncatedChars: query.length });
   }
   if (query.length < cfg.minQueryLength) {
     log("skip", { reason: "short_query" });
