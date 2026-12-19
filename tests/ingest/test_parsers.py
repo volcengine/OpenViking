@@ -316,6 +316,32 @@ def test_hermes_group_username(tmp_path):
     assert msgs[1].peer_id == "hermes__doubao-x"
 
 
+def test_hermes_non_object_first_record_does_not_abort_discovery(tmp_path):
+    root = tmp_path / "sessions"
+    _write_jsonl(
+        root / "good.jsonl",
+        [
+            {"role": "session_meta", "model": "doubao-x"},
+            {"role": "user", "content": "normal message"},
+        ],
+    )
+    for name, first in (("array", [1]), ("string", "text"), ("number", 7)):
+        _write_jsonl(
+            root / f"{name}.jsonl",
+            [
+                first,
+                {"role": "user", "content": f"message from {name}", "timestamp": "2026-06-01"},
+            ],
+        )
+
+    src = HermesSource(_cfg(root), fallback_user="tester")
+    refs = sorted(src.discover_sessions(), key=lambda ref: ref.native_session_id)
+
+    assert [ref.native_session_id for ref in refs] == ["array", "good", "number", "string"]
+    msgs, _ = src.read_messages(refs[0], None)
+    assert [m.text for m in msgs] == ["message from array"]
+
+
 def test_openclaw_assistant_model(tmp_path):
     root = tmp_path / "agents"
     _write_jsonl(
