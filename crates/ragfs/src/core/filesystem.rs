@@ -5,6 +5,8 @@
 //! different storage backends.
 
 use async_trait::async_trait;
+use grep_matcher::Matcher;
+use grep_regex::RegexMatcher;
 use regex::Regex;
 use std::any::Any;
 use std::cmp::Ordering;
@@ -181,7 +183,7 @@ pub(crate) fn relative_depth(rel: &str) -> usize {
 
 /// Compile a grep pattern into a `Regex`, applying the case-insensitive `(?i)` prefix.
 ///
-/// Shared by filesystem grep and the matcher for already-read text.
+/// Used by the binding for matching already-read text.
 pub fn compile_grep_regex(pattern: &str, case_insensitive: bool) -> Result<Regex> {
     let regex_pattern = if case_insensitive {
         format!("(?i){}", pattern)
@@ -520,14 +522,19 @@ pub trait FileSystem: Send + Sync + Any {
     ///
     /// # Errors
     /// * `Error::NotFound` - If the path doesn't exist
-    /// * `Error::Regex` - If the pattern is invalid
+    /// * `Error::InvalidOperation` - If the pattern is invalid for line matching
     async fn grep(
         &self,
         path: &str,
         pattern: &str,
         options: GrepOptions<'_>,
     ) -> Result<GrepResult> {
-        let re = compile_grep_regex(pattern, options.case_insensitive)?;
+        let re = if options.case_insensitive {
+            RegexMatcher::new_line_matcher(&format!("(?i){}", pattern))
+        } else {
+            RegexMatcher::new_line_matcher(pattern)
+        }
+        .map_err(|e| Error::invalid_operation(format!("Invalid regex pattern: {}", e)))?;
 
         let mut result = GrepResult::new();
         let normalized_path = normalize_prefix_path(path);
@@ -554,7 +561,7 @@ pub trait FileSystem: Send + Sync + Any {
         &self,
         base_path: &str,
         current_path: &str,
-        re: &Regex,
+        re: &RegexMatcher,
         options: GrepOptions<'_>,
         result: &mut GrepResult,
     ) -> Result<()> {
@@ -627,12 +634,12 @@ pub trait FileSystem: Send + Sync + Any {
         &self,
         base_path: &str,
         path: &str,
-        re: &Regex,
+        re: &RegexMatcher,
         options: GrepOptions<'_>,
         result: &mut GrepResult,
     ) -> Result<()> {
-        grep_file_with_matcher(self, base_path, path, |line| re.is_match(line), options, result)
-            .await
+        let is_match = |line: &str| re.is_match(line.as_bytes()).unwrap_or(false);
+        grep_file_with_matcher(self, base_path, path, is_match, options, result).await
     }
 
     /// Recursively traverse a directory tree, returning a flat list of TreeEntry nodes.
