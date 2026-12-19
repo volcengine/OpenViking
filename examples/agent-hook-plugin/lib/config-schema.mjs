@@ -18,7 +18,7 @@
  *
  * Declaration fields:
  *   name        canonical key, and the property the loaders read
- *   type        bool | int | number | enum | string | list
+ *   type        bool | int | number | enum | string | template | list | quotas
  *   default     value when no layer supplies one
  *   harness     per-harness default, where one genuinely differs
  *   min/max     clamped, not rejected: a config file must not kill a hook
@@ -77,6 +77,7 @@ export const KNOBS = [
     capability: "recall",
   },
   { name: "recallLimit", type: "int", default: 10, min: 1, max: 50, env: "OPENVIKING_RECALL_LIMIT", workspace: "recall.max_items", sendOnlyWhenConfigured: true, capability: "recall" },
+  { name: "recallQuotas", type: "quotas", default: null, max: 50, workspace: "recall.quotas", capability: "recall" },
   { name: "scoreThreshold", type: "number", default: 0.35, min: 0, max: 1, env: "OPENVIKING_SCORE_THRESHOLD", aliases: ["recallScoreThreshold"], workspace: "recall.score_threshold", capability: "recall" },
   { name: "minQueryLength", type: "int", default: 3, min: 1, max: 64, env: "OPENVIKING_MIN_QUERY_LENGTH", aliases: ["recallMinQueryLength"], capability: "recall" },
   { name: "recallTokenBudget", type: "int", default: 2000, min: 200, max: 50000, env: "OPENVIKING_RECALL_TOKEN_BUDGET", aliases: ["recallBudget"], capability: "recall" },
@@ -344,6 +345,14 @@ export function coerceKnobValue(knob, raw, fallback) {
       }
       const text = String(raw ?? "").trim();
       return text ? text : fallback;
+    }
+    case "quotas": {
+      if (typeof raw !== "object" || Array.isArray(raw)) return fallback;
+      const entries = Object.entries(raw);
+      // Keep explicit zeros and server-defined buckets. Dropping just one bad
+      // entry could silently change which categories the server searches.
+      if (!entries.length || entries.some(([key, n]) => !key.trim() || !Number.isSafeInteger(n) || n < 0)) return fallback;
+      return Object.fromEntries(entries.map(([key, n]) => [key.trim(), Math.min(n, knob.max)]));
     }
     case "list": {
       const items = Array.isArray(raw)

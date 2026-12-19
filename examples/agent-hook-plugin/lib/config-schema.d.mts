@@ -1,6 +1,6 @@
 export interface Knob {
   name: string;
-  type: "bool" | "int" | "number" | "enum" | "string" | "template" | "list";
+  type: "bool" | "int" | "number" | "enum" | "string" | "template" | "list" | "quotas";
   default: any;
   harness?: Record<string, any>;
   min?: number;
