@@ -37,6 +37,7 @@ Saves a named Compile configuration (and optional schedule) and creates `to` if 
 | `to` | Body | string | Yes | `—` | Writable output directory URI disjoint from `from` |
 | `skill` | Body | string | Yes | `—` | Readable Skill directory or `SKILL.md` URI |
 | `instruction` | Body | string \| null | No | `null` | Extra prompt instructions (`null` uses Skill default) |
+| `exclude` | Body | string[] | No | `[]` | Globs relative to each `from` root for **pipeline** source inventory (not simple-mode agent discovery); omitted or `[]` keeps all files. Prefix patterns end with `/`; basename patterns use fnmatch; patterns with `/` or `**` match the relative path. Path globs with `**` are compile-only today; ingest `--exclude` still uses prefix/` and basename patterns only |
 | `args` | Body | object | No | `null` | Runtime args; `owner_user_id` is GLOBAL-only (`403` for users); `auto_update` / `update_schedule` (`frequency`: `"daily"`\|`"weekly"`, `Asia/Shanghai`, optional `weekday` 1–7, `hour` 0–23, `minute` 0–59) require `compile_api.scheduler_enabled=true` and Redis CacheRuntime |
 
 **Request**
