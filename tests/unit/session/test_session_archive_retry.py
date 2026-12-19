@@ -13,7 +13,9 @@ from openviking.message import Message, TextPart
 from openviking.service.task.tracker import TaskStatus
 from openviking.session.archive_store import ArchiveState, ArchiveStore
 from openviking.session.session import Session
+from openviking.storage.queuefs.process_result import ProcessOutcome
 from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
+from openviking.storage.queuefs.session_commit_processor import SessionCommitProcessor
 from openviking_cli.exceptions import FailedPreconditionError, NotFoundError
 
 SESSION_URI = "viking://user/alice/sessions/session"
@@ -49,31 +51,38 @@ class _RecoveryFS:
         del self.files[uri]
 
 
-def _commit_message(task_id="task-1"):
+def _commit_message(task_id="task-1", archive_uri=ARCHIVE_URI):
     return SessionCommitMsg(
         task_id=task_id,
         session_id="session",
         session_uri=SESSION_URI,
-        archive_uri=ARCHIVE_URI,
+        archive_uri=archive_uri,
         user={"account_id": "default", "user_id": "alice"},
     )
 
 
 class _Env:
-    def __init__(self):
+    def __init__(self, archive_id="archive_001", index=1):
+        self.archive_id = archive_id
+        self.archive_uri = f"{SESSION_URI}/history/{archive_id}"
+        self.index = index
         self.fs = _RecoveryFS()
         message = Message(id="message-1", role="user", parts=[TextPart(text="preserve me")])
         raw = json.dumps(message.to_dict(), ensure_ascii=False) + "\n"
         self.messages_sha256 = hashlib.sha256(raw.encode()).hexdigest()
         self.phase1_meta = {
-            "phase1": {"status": "ready", "queue_message": _commit_message().to_dict()}
+            "phase1": {
+                "status": "ready",
+                "queue_message": _commit_message(archive_uri=self.archive_uri).to_dict(),
+            }
         }
-        self.fs.files[f"{ARCHIVE_URI}/messages.jsonl"] = raw
-        self.fs.files[f"{ARCHIVE_URI}/.meta.json"] = json.dumps(self.phase1_meta)
+        self.fs.files[f"{self.archive_uri}/messages.jsonl"] = raw
+        self.fs.files[f"{self.archive_uri}/.meta.json"] = json.dumps(self.phase1_meta)
 
         session = object.__new__(Session)
         session._viking_fs = self.fs
         session._archive_meta_merge_lock = asyncio.Lock()
+        session._privacy_sanitizer = None
         session._session_uri = SESSION_URI
         session.session_id = "session"
         session._archives = ArchiveStore(
@@ -99,12 +108,11 @@ class _Env:
             get_queue=Mock(return_value=self.queue), enqueue=AsyncMock()
         )
 
-    @staticmethod
-    def state(state="pending", failed=None):
+    def state(self, state="pending", failed=None):
         return ArchiveState(
-            archive_id="archive_001",
-            archive_uri=ARCHIVE_URI,
-            index=1,
+            archive_id=self.archive_id,
+            archive_uri=self.archive_uri,
+            index=self.index,
             state=state,
             failed=failed or {},
         )
@@ -116,10 +124,10 @@ class _Env:
             patch("openviking.service.task.tracker.get_task_tracker", return_value=self.tracker),
             patch("openviking.storage.queuefs.get_queue_manager", return_value=self.queue_manager),
         ):
-            return await self.session.retry_archive("archive_001", **kwargs)
+            return await self.session.retry_archive(self.archive_id, **kwargs)
 
     def recovery_message(self, task_id="recovery-task"):
-        msg = _commit_message(task_id)
+        msg = _commit_message(task_id, self.archive_uri)
         msg.recovery = {
             "version": 1,
             "kind": "failed",
@@ -154,6 +162,103 @@ async def test_ownerless_ready_requires_explicit_opt_in(env):
         await env.retry(env.state())
     assert env.fs.files == before
     env.assert_nothing_enqueued()
+
+
+@pytest.mark.parametrize(
+    "predecessor_meta",
+    [
+        None,
+        {"phase1": {"status": "ready"}},
+    ],
+)
+async def test_ownerless_retry_progresses_past_unowned_predecessor(env, predecessor_meta):
+    target = _Env(archive_id="archive_002", index=2)
+    target.phase1_meta["agent_evolution"] = {
+        "enabled": False,
+        "skip_reason": "agent_evolution_disabled",
+    }
+    target.fs.files[f"{target.archive_uri}/.meta.json"] = json.dumps(target.phase1_meta)
+    predecessor_uri = f"{SESSION_URI}/history/archive_001"
+    target.fs.files[predecessor_uri] = ""
+    target.fs.files[f"{predecessor_uri}/messages.jsonl"] = (
+        json.dumps(Message(id="predecessor", role="user", parts=[TextPart(text="older")]).to_dict())
+        + "\n"
+    )
+    if predecessor_meta is not None:
+        target.fs.files[f"{predecessor_uri}/.meta.json"] = json.dumps(predecessor_meta)
+
+    result = await target.retry(target.state(), allow_ownerless_ready=True)
+    assert result["status"] == "accepted"
+    payload = target.queue_manager.enqueue.await_args.args[1]
+    assert payload["recovery"]["kind"] == "ownerless_ready"
+
+    target.session.exists = AsyncMock(return_value=True)
+    target.session._run_memory_extraction = AsyncMock()
+    processor = SessionCommitProcessor(
+        SimpleNamespace(session=lambda *args, **kwargs: target.session)
+    )
+    with (
+        patch(
+            "openviking.storage.queuefs.session_commit_processor.get_task_tracker",
+            return_value=target.tracker,
+        ),
+        patch(
+            "openviking.service.task_tracker.get_task_tracker",
+            return_value=target.tracker,
+        ),
+    ):
+        outcome = await processor.on_dequeue({"data": payload})
+
+    assert outcome.outcome is ProcessOutcome.SUCCESS
+    target.session._run_memory_extraction.assert_awaited_once()
+    if predecessor_meta is not None:
+        failed = json.loads(target.fs.files[f"{predecessor_uri}/.failed.json"])
+        assert failed["stage"] == "queue_missing"
+
+
+async def test_dependency_wait_requeues_with_bounded_backoff(env, monkeypatch):
+    waits = []
+
+    async def fake_sleep(delay):
+        waits.append(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    env.session.exists = AsyncMock(return_value=True)
+    env.session.resume_queued_commit = AsyncMock(return_value=False)
+    processor = SessionCommitProcessor(SimpleNamespace(session=Mock(return_value=env.session)))
+    payload = _commit_message("waiting-task").to_dict()
+
+    with (
+        patch(
+            "openviking.storage.queuefs.session_commit_processor.get_task_tracker",
+            return_value=env.tracker,
+        ),
+        patch(
+            "openviking.service.task_tracker.get_task_tracker",
+            return_value=env.tracker,
+        ),
+    ):
+        for _ in range(8):
+            outcome = await processor.on_dequeue({"data": payload})
+            assert outcome.outcome is ProcessOutcome.RETRY
+
+    assert waits == [1.0, 2.0, 4.0, 8.0, 16.0, 30.0, 30.0, 30.0]
+
+    env.session.resume_queued_commit = AsyncMock(return_value=True)
+    with (
+        patch(
+            "openviking.storage.queuefs.session_commit_processor.get_task_tracker",
+            return_value=env.tracker,
+        ),
+        patch(
+            "openviking.service.task_tracker.get_task_tracker",
+            return_value=env.tracker,
+        ),
+    ):
+        assert (await processor.on_dequeue({"data": payload})).outcome is ProcessOutcome.SUCCESS
+        env.session.resume_queued_commit = AsyncMock(return_value=False)
+        assert (await processor.on_dequeue({"data": payload})).outcome is ProcessOutcome.RETRY
+    assert waits[-1] == 1.0
 
 
 async def test_hash_mismatch_has_no_side_effects(env):
