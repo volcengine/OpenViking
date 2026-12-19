@@ -416,6 +416,8 @@ class AsyncHTTPClient:
     async def initialize(self) -> None:
         if not self._owns_http:
             raise RuntimeError("Request-scoped clients share an initialized parent client")
+        if self._http is not None:
+            return
         headers: Dict[str, str] = {}
         if self._api_key:
             headers["X-API-Key"] = self._api_key
