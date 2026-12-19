@@ -1525,6 +1525,11 @@ class ExtractLoop:
             user_space=user_space,
             extract_context=self._extract_context,
         )
+        if (
+            candidate_uri != source_uri
+            and candidate_uri.rstrip("/").casefold() == source_uri.rstrip("/").casefold()
+        ):
+            return source_uri
         return candidate_uri if candidate_uri != source_uri else source_uri
 
     def _normalize_delete_ids(self, raw_delete_ids: List[Any]) -> List[DeleteId]:
