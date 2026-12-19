@@ -609,7 +609,7 @@ async def test_mixed_sources_skip_only_unsupported_content(pipeline, monkeypatch
 
 
 async def test_page_plan_keeps_oversized_document_in_bounded_ranges(pipeline):
-    pipeline.limits = pipeline.limits.model_copy(update={"shard_chars": 5})
+    pipeline.limits = pipeline.limits.model_copy(update={"shard_chars": 5, "merge_batch_size": 2})
     uri = pipeline.request.from_[0] + "/one.md"
     pipeline.page_plan = compile_pipeline.PagePlan.model_validate(
         {
@@ -625,12 +625,16 @@ async def test_page_plan_keeps_oversized_document_in_bounded_ranges(pipeline):
     )
 
     async def batches():
-        for part in split_source(uri, "abcdefghij", 5):
+        for part in split_source(uri, "abcdefghijk", 5):
             yield [part]
 
     seeded = await pipeline.seed(batches())
     assert pipeline.plan_shards(seeded) == seeded
-    assert [page[0]["path"] for page in pipeline.shard_pages] == ["topic.md", "topic.md"]
+    assert [(p["path"], p["title"], p["part"], p["parts"]) for [p] in pipeline.shard_pages] == [
+        ("topic.md", "Topic", 1, 2),
+        ("topic.md", "Topic", 2, 2),
+        ("topic-part-2.md", "Topic (Part 2)", 1, 1),
+    ]
 
 
 @pytest.mark.parametrize("case", ["normal", "cancelled", "conflict", "source", "worker", "sibling"])

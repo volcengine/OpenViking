@@ -63,6 +63,7 @@ from vikingbot.compile.renderer import (
     RenderedBundle,
     declared_frontmatter,
     is_root_index,
+    output_path_key,
     validate_relative_file_path,
 )
 from vikingbot.compile.results import Document, Source
@@ -672,6 +673,25 @@ class Pipeline:
             else:
                 shards.append(shard)
                 self.shard_pages.append(group)
+        # Every draft in a topic carries citations into the final merge. Bound that
+        # fan-in at planning time, including pages split inside a single document.
+        by_path: dict[str, list[dict]] = {}
+        for group in self.shard_pages:
+            for entry in group:
+                by_path.setdefault(output_path_key(entry["path"]), []).append(entry)
+        limit = self.limits.merge_batch_size
+        for entries in by_path.values():
+            if len(entries) <= limit:
+                continue
+            for start in range(0, len(entries), limit):
+                volume = start // limit + 1
+                batch = entries[start : start + limit]
+                for index, entry in enumerate(batch, 1):
+                    if start:
+                        stem = entry["path"].removesuffix(".md")
+                        entry["path"] = f"{stem}-part-{volume}.md"
+                        entry["title"] += f" (Part {volume})"
+                    entry.update(part=index, parts=len(batch))
         if unplanned:
             self.failures.append(f"Sources without a planned page: {len(unplanned)}")
         return shards
