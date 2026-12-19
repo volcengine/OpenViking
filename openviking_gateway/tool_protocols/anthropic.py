@@ -47,7 +47,7 @@ def escape_invalid_backslashes(arguments):
 class AnthropicProtocol(ToolProtocol):
     id_prefix = "msg_"
     summary_drops = ("stop_sequences", "output_config.format")
-    reply_ends = frozenset({"end_turn", "stop_sequence", "tool_use"})
+    reply_ends = frozenset({"end_turn", "stop_sequence", "tool_use", "max_tokens"})
     signed_thinking = True
     usage_excludes_cache = True
 
