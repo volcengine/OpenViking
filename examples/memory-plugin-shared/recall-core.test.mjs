@@ -383,10 +383,14 @@ test("a request without peer_scope is never retried", async () => {
   assert.equal(sent.length, 1);
 });
 
-test("under actor scope, recall also asks the peer this workspace used before", async () => {
-  const asked = [];
+test("under actor scope, recall probes the legacy peer and merges unique entries into one block", async () => {
+  const calls = [];
   const fetchJSON = async (path, init, options) => {
-    asked.push(options?.actorPeerId || "");
+    const body = init?.body ? JSON.parse(init.body) : null;
+    calls.push({ path, peer: options?.actorPeerId || "", body });
+    if (path.startsWith("/api/v1/fs/stat?")) {
+      return { ok: true, status: 200, result: { isDir: true } };
+    }
     return {
       ok: true,
       result: {
@@ -400,11 +404,231 @@ test("under actor scope, recall also asks the peer this workspace used before", 
   const block = await buildRecallBlock(fetchJSON, { recallPeerScope: "actor" }, "hello", {
     actorPeerId: "github.com-o-r",
     legacyPeerId: "-Users-x-src-r",
+    sessionId: "ses-actor-1",
+    excludeUris: ["viking://~/memories/pinned.md"],
   });
 
-  assert.deepEqual(asked, ["github.com-o-r", "-Users-x-src-r"]);
+  assert.deepEqual(calls.map((c) => [c.path.split("?")[0], c.peer]), [
+    ["/api/v1/search/search", "github.com-o-r"],
+    ["/api/v1/fs/stat", "-Users-x-src-r"],
+    ["/api/v1/search/search", "-Users-x-src-r"],
+  ]);
+  assert.equal(calls[0].body.session_id, "ses-actor-1");
+  assert.equal(calls[2].body.session_id, undefined);
+  assert.equal(calls[2].body.dedup_turns, undefined);
+  assert.equal(calls[2].body.query_expansion, undefined);
+  assert.deepEqual(calls[2].body.exclude_uris, [
+    "viking://~/memories/pinned.md",
+    "viking://~/memories",
+    "viking://~/resources",
+    "viking://~/skills",
+    "viking://resources",
+    "viking://agent/skills",
+    "viking://github.com-o-r/a.md",
+  ]);
+  assert.equal(block.match(/<openviking-context>/g).length, 1);
   assert.match(block, /from github\.com-o-r/);
   assert.match(block, /from -Users-x-src-r/);
+});
+
+test("under actor scope, caller excludeUris keep priority at the 200-entry cap and body links do not suppress legacy entries", async () => {
+  const callerExcludes = Array.from({ length: 200 }, (_, i) => `viking://~/memories/blocked-${i}.md`);
+  const linkedLegacy = "viking://user/default/peers/-Users-x-src-r/memories/linked.md";
+  const bodies = [];
+  const fetchJSON = async (path, init, options) => {
+    if (path.startsWith("/api/v1/fs/stat?")) return { ok: true, status: 200, result: { isDir: true } };
+    const body = JSON.parse(init.body);
+    bodies.push({ peer: options?.actorPeerId, excludeUris: body.exclude_uris });
+    if (options?.actorPeerId === "github.com-o-r") {
+      return {
+        ok: true,
+        result: {
+          rendered: `<memory uri="viking://github.com-o-r/main.md">see ${linkedLegacy}</memory>`,
+          entries: [{ uri: "viking://github.com-o-r/main.md" }],
+          stats: {},
+        },
+      };
+    }
+    const leakedShared = "viking://user/default/memories/leaked-when-cap-full.md";
+    return {
+      ok: true,
+      result: {
+        rendered: [
+          `<memory uri="${leakedShared}">should be dropped</memory>`,
+          `<memory uri="${linkedLegacy}">UNIQUE_LINKED_LEGACY</memory>`,
+        ].join("\n"),
+        entries: [{ uri: leakedShared }, { uri: linkedLegacy }],
+        stats: {},
+      },
+    };
+  };
+
+  const block = await buildRecallBlock(fetchJSON, { recallPeerScope: "actor" }, "hello", {
+    actorPeerId: "github.com-o-r",
+    legacyPeerId: "-Users-x-src-r",
+    excludeUris: callerExcludes,
+  });
+
+  assert.equal(bodies[1].excludeUris.length, 200);
+  assert.equal(bodies[1].excludeUris[199], "viking://~/memories/blocked-199.md");
+  assert.ok(!bodies[1].excludeUris.includes(linkedLegacy));
+  assert.match(block, /UNIQUE_LINKED_LEGACY/);
+  assert.doesNotMatch(block, /should be dropped/);
+
+  for (const mode of ["mixed", "dup", "unique"]) {
+    const leaked = "viking://user/default/memories/shared-digest.md";
+    const digestBlock = await buildRecallBlock(async (path, _init, options) => {
+      if (path.startsWith("/api/v1/fs/stat?")) return { ok: true, status: 200, result: { isDir: true } };
+      if (options?.actorPeerId === "github.com-o-r") {
+        return { ok: true, result: { rendered: '<memory uri="viking://github.com-o-r/p.md">P</memory>', entries: [{ uri: "viking://github.com-o-r/p.md" }], stats: {} } };
+      }
+      if (mode === "dup") {
+        return { ok: true, result: { rendered: `<memory uri="${leaked}">SHARED_XML</memory>`, digest: `- SHARED_DIGEST ${leaked}`, entries: [{ uri: leaked }], stats: { rewrite: "ok" } } };
+      }
+      if (mode === "unique") {
+        return { ok: true, result: { rendered: `<memory uri="${linkedLegacy}">RAW_UNIQUE</memory>`, digest: `- UNIQUE_DIGEST ${linkedLegacy}`, entries: [{ uri: linkedLegacy }], stats: { rewrite: "ok" } } };
+      }
+      return {
+        ok: true,
+        result: {
+          rendered: `<memory uri="${leaked}">SHARED_XML</memory>\n<memory uri="${linkedLegacy}">code\n\n\nUNIQUE_XML</memory>`,
+          digest: `- SHARED_DIGEST ${leaked}\n- UNIQUE_DIGEST ${linkedLegacy}`,
+          entries: [{ uri: leaked }, { uri: linkedLegacy }],
+          stats: { rewrite: "ok" },
+        },
+      };
+    }, { recallPeerScope: "actor", recallRewrite: "server" }, "hello", {
+      actorPeerId: "github.com-o-r",
+      legacyPeerId: "-Users-x-src-r",
+      excludeUris: callerExcludes,
+    });
+
+    assert.doesNotMatch(digestBlock, /SHARED_DIGEST|SHARED_XML/);
+    if (mode === "mixed") assert.match(digestBlock, /code\n\n\nUNIQUE_XML/);
+    if (mode === "unique") {
+      assert.match(digestBlock, /UNIQUE_DIGEST/);
+      assert.doesNotMatch(digestBlock, /RAW_UNIQUE/);
+    }
+  }
+});
+
+test("under actor scope, a missing or forbidden legacy peer directory skips the second search", async () => {
+  for (const status of [404, 403]) {
+    const calls = [];
+    const fetchJSON = async (path, _init, options) => {
+      calls.push([path.split("?")[0], options?.actorPeerId || ""]);
+      if (path.startsWith("/api/v1/fs/stat?")) return { ok: false, status };
+      return {
+        ok: true,
+        result: {
+          rendered: '<memory uri="viking://user/default/memories/style.md">concise</memory>',
+          entries: [{ uri: "viking://user/default/memories/style.md" }],
+          stats: {},
+        },
+      };
+    };
+
+    const first = await buildRecallBlock(fetchJSON, { recallPeerScope: "actor" }, "hello", {
+      actorPeerId: "github.com-o-r",
+      legacyPeerId: "-Users-x-src-r",
+    });
+    await buildRecallBlock(fetchJSON, { recallPeerScope: "actor" }, "hello again", {
+      actorPeerId: "github.com-o-r",
+      legacyPeerId: "-Users-x-src-r",
+    });
+
+    assert.equal(first.match(/<openviking-context>/g).length, 1);
+    assert.deepEqual(
+      calls,
+      status === 404
+        ? [
+          ["/api/v1/search/search", "github.com-o-r"],
+          ["/api/v1/fs/stat", "-Users-x-src-r"],
+          ["/api/v1/search/search", "github.com-o-r"],
+        ]
+        : [
+          ["/api/v1/search/search", "github.com-o-r"],
+          ["/api/v1/fs/stat", "-Users-x-src-r"],
+          ["/api/v1/search/search", "github.com-o-r"],
+          ["/api/v1/fs/stat", "-Users-x-src-r"],
+        ],
+    );
+  }
+});
+
+test("legacy fallback deduplication preserves sibling entries after self-closing tags and drops empty wrappers", async () => {
+  const shared = "viking://user/default/memories/shared.md";
+  const unique = "viking://user/default/peers/-Users-x-src-r/memories/unique.md";
+  let legacyAllDuplicate = false;
+  const events = [];
+
+  const fetchJSON = async (path, _init, options) => {
+    if (path.startsWith("/api/v1/fs/stat?")) return { ok: true, status: 200, result: { isDir: true } };
+    if (path === "/api/v1/search/search") return { ok: false, status: 404 };
+    assert.equal(path, "/api/v1/search/recall");
+    if (options?.actorPeerId === "github.com-o-r") {
+      return {
+        ok: true,
+        result: {
+          rendered: `<memory uri="${shared}" type="entities" score="0.91" detail="overview">\nshared body\n</memory>`,
+          entries: [{ uri: shared }],
+        },
+      };
+    }
+    return {
+      ok: true,
+      result: {
+        rendered: legacyAllDuplicate
+          ? `<memory uri="${shared}" type="entities" score="0.91" detail="uri" />`
+          : [
+            `<memory uri="${shared}" type="entities" score="0.91" detail="uri" />`,
+            `<memory uri="${unique}" type="entities" score="0.88" detail="overview">\n- [memory 90%] ${shared}\n- [memory 90%] UNIQUE_NESTED_LIST_LINE\n</memory>`,
+          ].join("\n"),
+        entries: legacyAllDuplicate ? [{ uri: shared }] : [{ uri: shared }, { uri: unique }],
+      },
+    };
+  };
+
+  const mixed = await buildRecallBlockDetailed(fetchJSON, { recallPeerScope: "actor" }, "hello", {
+    actorPeerId: "github.com-o-r",
+    legacyPeerId: "-Users-x-src-r",
+    log: (stage) => events.push(stage),
+  });
+  assert.equal(mixed.block.match(/<openviking-context>/g).length, 1);
+  assert.match(mixed.block, /UNIQUE_NESTED_LIST_LINE/);
+  assert.ok(events.includes("recall_legacy_peer_hit"));
+
+  events.length = 0;
+  legacyAllDuplicate = true;
+  let compressorCalls = 0;
+  const duplicateOnly = await buildRecallBlockDetailed(fetchJSON, {
+    recallPeerScope: "actor",
+    recallRewrite: "client",
+    recallCompressMinInputChars: 0,
+  }, "hello", {
+    actorPeerId: "github.com-o-r",
+    legacyPeerId: "-Users-x-src-r",
+    digestCachePath: await tempPath("legacy-dup-digest.json"),
+    localCompressorAvailable: true,
+    runCompressor: async () => { compressorCalls += 1; return `- compressed ${shared}`; },
+    log: (stage) => events.push(stage),
+  });
+  assert.equal(compressorCalls, 1, "all-duplicate legacy fallback skips a second local compressor run");
+  assert.equal(duplicateOnly.block.match(/<openviking-context>/g).length, 1);
+  assert.equal(duplicateOnly.block.match(/shared\.md/g).length, 1);
+  assert.ok(!events.includes("recall_legacy_peer_hit"));
+
+  const shortSinglePeer = await buildRecallBlock(async () => ({
+    ok: true,
+    result: {
+      rendered: '<memory uri="viking://user/default/memories/short.md">REAL_SHORT_BODY</memory>',
+      entries: [{ uri: "viking://user/default/memories/short.md", category: "entities", score: 0.9 }],
+    },
+  }), { recallRewrite: "client" }, "short input", {
+    localCompressorAvailable: true,
+    runCompressor: async () => "- should not run below min chars",
+  });
+  assert.match(shortSinglePeer, /REAL_SHORT_BODY/);
 });
 
 test("under the default scope the server's own sweep covers it, so nothing extra is sent", async () => {

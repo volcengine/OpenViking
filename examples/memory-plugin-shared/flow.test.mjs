@@ -5,6 +5,7 @@ import test from "node:test";
 
 import { postRecall } from "../agent-hook-plugin/lib/recall-core.mjs";
 import { loadAgentHookConfig } from "../agent-hook-plugin/lib/agent-hook-runtime.mjs";
+import { deriveWorkspacePeerId } from "../agent-hook-plugin/lib/workspace-peer.mjs";
 import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
 import { mayDetach, runStage, toolCall } from "../agent-hook-plugin/lib/flow/index.mjs";
 import { parseJsonl, resumeTurns } from "../agent-hook-plugin/lib/flow/turns.mjs";
@@ -597,10 +598,17 @@ test("hook and in-process hosts keep their peer headers and message peers across
           const primary = prompt[0];
           assert.equal(primary.headers["x-openviking-actor-peer"], peer);
           assert.equal(primary.body.peer_scope, mode === "actor" ? "actor" : undefined);
-          // Actor recall also checks the pre-git directory peer for existing memories.
+          // Actor recall probes the pre-git directory peer before asking it for memories.
           if (mode === "actor") {
-            assert.equal(prompt.length, 2);
-            assert.equal(prompt[1].headers["x-openviking-actor-peer"], dir.replace(/[^A-Za-z0-9._-]/g, "-"));
+            const legacyPeer = deriveWorkspacePeerId(dir);
+            assert.deepEqual(
+              prompt.map(({ call, headers }) => [call, headers["x-openviking-actor-peer"]]),
+              [
+                ["POST /api/v1/search/search", peer],
+                ["GET /api/v1/fs/stat", legacyPeer],
+                ["POST /api/v1/search/search", legacyPeer],
+              ],
+            );
           } else assert.ok(prompt.every(({ headers }) => headers["x-openviking-actor-peer"] === peer));
           say("user", "what build setting did we choose?");
           say("assistant", "we chose the release build");
