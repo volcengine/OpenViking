@@ -172,7 +172,7 @@ async function fixture(t, { conflict = false, dialogs = false, openviking = fals
   } } }));
   api = await startActionApi({ socketPath, service, logger });
   const config = {
-    piBin: managedPiBin(), piModel: 'fixture/fixture', piEffort: 'off', workspace,
+    piBin: managedPiBin(), piEffort: 'off', workspace,
     dataDir: path.join(root, 'data'), connectors: ['lark'], profile: 'fixture',
     actionSocketPath: socketPath, actionMcpPath: modulePath('../src/actions/mcp.mjs'),
     sendTimeoutMs: 1000,
@@ -182,6 +182,7 @@ async function fixture(t, { conflict = false, dialogs = false, openviking = fals
   let ended;
   const turnEnded = new Promise((resolve) => { ended = resolve; });
   const options = {
+    initialModel: 'fixture/fixture',
     onTurnSucceeded: () => ended(),
     onTurnFailed: (error) => { failures.push(error); ended(); },
     spawn: (bin, args, opts) => spawn(bin, args, { ...opts, env: {

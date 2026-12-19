@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { larkTimestampMs } from './lark-time.mjs';
 import { eventMessage } from './connectors/protocol.mjs';
 
 // Comments on Lark documents, as chat messages. A document is a conversation
@@ -72,11 +73,10 @@ export function parseCommentNotice(raw) {
   if (!FILE_TYPES.has(fileType) || !TOKEN.test(fileToken) || !TOKEN.test(commentId)
     || (replyId && !TOKEN.test(replyId))) throw new Error('invalid document comment event');
   if (!OPEN_ID.test(fromId)) throw new Error('document comment event names no commenter');
-  // Header times are milliseconds; a bare notice timestamp may be seconds.
-  const time = Number.parseInt(text(raw.header?.create_time ?? meta.timestamp ?? event.timestamp ?? event.action_time), 10);
+  const time = raw.header?.create_time ?? meta.timestamp ?? event.timestamp ?? event.action_time;
   return {
     eventId: text(raw.header?.event_id ?? raw.event_id) || null,
-    createTimeMs: Number.isFinite(time) && time > 0 ? (time < 1e12 ? time * 1_000 : time) : Date.now(),
+    createTimeMs: larkTimestampMs(time),
     tenantKey: text(raw.header?.tenant_key ?? event.tenant_key) || null,
     fileType, fileToken, commentId, replyId: replyId || null, fromId,
     mentioned: (event.is_mentioned ?? meta.is_mentioned ?? event.is_mention) === true,

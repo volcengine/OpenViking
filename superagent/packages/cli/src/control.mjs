@@ -27,7 +27,7 @@ import {
 } from '../../console/src/pm2.mjs';
 import { defaultReleaseLink, defaultConsoleEndpoint, loadTargets, readConsoleToken } from '../../console/src/targets.mjs';
 import { JOB_ID, followJob, prepareConsole, runConsoleJob } from './console-client.mjs';
-import { ignoredFieldsNotice, imList, loadInstances } from './instances.mjs';
+import { ignoredFieldsNotice, imList, loadInstances, migratedFieldsNotice } from './instances.mjs';
 import { manifestPath } from './manifest.mjs';
 import { t } from './i18n.mjs';
 import { consentOutdated, consentShown } from './privacy-consent.mjs';
@@ -525,6 +525,8 @@ export async function statusCommand(options = {}) {
   }
   const notice = ignoredFieldsNotice(deployment?.ignoredFields, deployment?.manifestPath);
   if (notice) context.stdout.write(`${s.yellow('⚠')} ${notice}\n`);
+  const migrated = migratedFieldsNotice(deployment?.migratedFields, deployment?.manifestPath);
+  if (migrated) for (const line of migrated.split('\n')) context.stdout.write(`${s.yellow('⚠')} ${line}\n`);
   return 0;
 }
 

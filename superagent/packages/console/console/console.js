@@ -9,6 +9,7 @@ import { clearArkSession, modelSettings } from './quality-settings.js';
 import { defaultDays, historyHref, historyRange, legacyQualityHref, pageRange, rangeFields, returnTaskHref, switchRange, withTask } from './quality-range.js';
 import { routerReviewView } from './router-review.js';
 import { createReviewCasePage, filteredReactionHint, reviewLookup } from './review-cases.js';
+import { createTaskHistoryDrawer, shouldInterceptTaskHistoryClick } from './task-history-drawer.js';
 import { createActivityInspector, renderHighlightedJson } from './activity-inspector.js';
 import { clipPreviewText, parseInboundContent, resolveDecisionPresentation, splitReplySegments } from './activity-card.js';
 import { formatTaskModelSummary, parseTaskInput, resolveTimelineStepMeta } from './task-detail.js';
@@ -25,6 +26,7 @@ import { AVATAR_DECODE_WAIT_MS, AVATAR_WAIT_MS, createAvatarCache, waitBriefly }
 // Everything is built with DOM calls; no server text is ever parsed as HTML.
 
 import { ConsoleError, createConsoleClient } from './client.js';
+import { workerProfilePanel } from './worker-profiles.js';
 import { createServiceControl } from './service.js';
 import { createSetupPage } from './setup.js';
 import { createChannelAddPage } from './channel-add.js';
@@ -649,7 +651,7 @@ function journeyHref(seq, at) {
 function journeyLink(seq,at,numbered=false) {
   const href=journeyHref(seq,at);
   return href && h('a',{class:'activity-journey',href,'data-message-seq':seq,
-    'aria-label':t("打开消息 #{0} 的任务历程",seq),onclick:e=>e.stopPropagation()},
+    'aria-label':t("打开消息 #{0} 的任务历程",seq),onclick:e=>{e.stopPropagation();interceptTaskHistoryLink(e);}},
     numbered ? '#'+seq+' · '+t("任务历程") : t("任务历程"),h('span',{'aria-hidden':'true'},' ↗'));
 }
 
@@ -1517,7 +1519,7 @@ async function renderTasks(seq) {
       savedScroll.set(listEl.dataset.colKey, listEl.scrollTop);
     }
     const matched = query
-      ? currentData.tasks.filter((task) => `${task.id} ${task.title} ${task.requester ?? ''} ${runtimeLabel(task.runtime)} ${task.model ?? ''} ${task.question ?? ''} ${task.summary ?? ''}`.toLowerCase().includes(query))
+      ? currentData.tasks.filter((task) => `${task.id} ${task.title} ${task.workerProfile ?? ''} ${task.requester ?? ''} ${runtimeLabel(task.runtime)} ${task.model ?? ''} ${task.question ?? ''} ${task.summary ?? ''}`.toLowerCase().includes(query))
       : currentData.tasks;
     const allCounts = Object.fromEntries(BOARD.map(([key, , statuses]) => [key, bucketTasks(currentData.tasks, key, statuses).length]));
     if (filter !== 'all' && filter !== 'done' && !allCounts[filter]) filter = 'all';
@@ -1651,6 +1653,9 @@ function taskCard(task, key, { writable = false } = {}) {
     pills.push(h('span', { class: 'card-pill info' }, statusText));
   } else if (key === 'other') {
     pills.push(h('span', { class: `card-pill ${statusTone || ''}`.trim() }, statusText));
+  }
+  if (task.workerProfile) {
+    pills.push(h('span', { class: 'card-pill card-pill-model info', title: task.workerProfile }, 'Profile · ', task.workerProfile));
   }
   if (task.runtime) {
     pills.push(h('span', { class: 'card-pill card-pill-runtime' }, runtimeIcon(task.runtime), h('span', {}, runtimeLabel(task.runtime))));
@@ -1902,6 +1907,9 @@ async function openTask(taskId, card, { confirmStop = false } = {}) {
     if (task.requester) {
       metaItems.push(h('span', { class: 'task-meta-item' },
         svgIcon(ICON_USER, 'task-meta-ico'), h('span', {}, task.requester)));
+    }
+    if (task.workerProfile) {
+      metaItems.push(h('span', { class: 'chip info profile-chip' }, 'Profile · ', task.workerProfile));
     }
     if (task.runtime) {
       metaItems.push(runtimeChip(task.runtime));
@@ -2208,6 +2216,22 @@ function routerChoiceField(label, options, initial, onChange, note = '') {
   return field;
 }
 
+async function followRestart(client, id, form, feedback, refresh) {
+  for (let step = 0; step < 120 && form.isConnected; step++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (!form.isConnected) return;
+    let data;
+    try { data = await client.service.read(); } catch { continue; }
+    if (data.job?.id !== id || data.job.status === 'running') continue;
+    const succeeded = data.job.status === 'succeeded';
+    feedback.classList.add(succeeded ? 'ok' : 'bad');
+    feedback.textContent = succeeded ? t("实例已重启。") : t("配置已保存，但实例重启失败。请在概览查看任务结果和实例日志。");
+    if (succeeded && form.isConnected) void refresh?.();
+    return;
+  }
+  if (form.isConnected) feedback.textContent = t("配置已保存。请到概览查看重启进度。");
+}
+
 function routerSettingsPanel(data, initialRouter, client, onChange) {
   const fallback = { writable: false, restartAvailable: false, configuredScheduler: data.scheduler, live: null };
   let current = fallback;
@@ -2425,7 +2449,7 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
           current = { ...current, configuredScheduler: value };
           draw();
           feedback.textContent = t("配置已保存，正在重启实例…");
-          await followRestart(job.id, form, feedback);
+          await followRestart(client, job.id, form, feedback, refresh);
         } else {
           const live = current.live;
           const result = await client.updateRouter({ command: key, value, generation: live.generation, revision: live.revision });
@@ -2445,22 +2469,6 @@ function routerSettingsPanel(data, initialRouter, client, onChange) {
         if (form.isConnected) void refresh({ preserveStatus: true });
       }
     }
-  }
-
-  async function followRestart(id, form, feedback) {
-    for (let step = 0; step < 120 && form.isConnected; step++) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      if (!form.isConnected) return;
-      let data;
-      try { data = await client.service.read(); } catch { continue; }
-      if (data.job?.id !== id || data.job.status === 'running') continue;
-      const succeeded = data.job.status === 'succeeded';
-      feedback.classList.add(succeeded ? 'ok' : 'bad');
-      feedback.textContent = succeeded ? t("实例已重启。") : t("配置已保存，但实例重启失败。请在概览查看任务结果和实例日志。");
-      if (succeeded && form.isConnected) void refresh();
-      return;
-    }
-    if (form.isConnected) feedback.textContent = t("配置已保存。请到概览查看重启进度。");
   }
 
   draw();
@@ -2527,7 +2535,10 @@ async function renderSettings(seq) {
       effortSource,
     };
   }
+  const profiles = workerProfilePanel({ h, client, data, runtimeLabel, runtimeChip, openDrawer, closeDrawer,
+    followRestart, errors: ROUTER_SETTING_ERRORS, errorText });
   function syncRelated(routerState, mode) {
+    profiles.sync(mode);
     const runtimeId = routerState.runtime;
     runtimeList.replaceChildren(...data.runtimes.map((runtime) => h('div', { class: `item ${runtime.id === runtimeId ? 'current' : ''}`.trim() },
       logo(runtime.id, 'xs'), h('b', {}, runtimeLabel(runtime.id)),
@@ -2579,7 +2590,7 @@ async function renderSettings(seq) {
     h('div', { class: 'settings-bento' },
       h('div', { class: 'settings-col' },
         routerSettingsPanel(data, initialRouter, api(), syncRelated),
-        workerPanel),
+        workerPanel, profiles.panel),
       h('div', { class: 'settings-col' },
         card(t("基本信息"), null,
           kvRow(t("显示名称"), basics.displayName),
@@ -3982,9 +3993,33 @@ async function renderActivityEvents(seq) {
 }
 
 function openReviewCase(kind, value, round) {
-  location.hash = reviewHref(kind, value, round);
+  const href = reviewHref(kind, value, round);
+  if (state.page !== 'task-history') {
+    const active = document.activeElement instanceof Element ? document.activeElement : null;
+    const trigger = active && drawer.contains(active) ? state.drawerReturn : active;
+    if (taskHistoryDrawer.open(href, trigger)) return;
+  }
+  location.hash = href;
 }
 const renderReviewPage = createReviewCasePage({ h, errorText, select: openReviewCase, channelLabel: reviewChannelLabel });
+const taskHistoryDrawer = createTaskHistoryDrawer({
+  h,
+  api,
+  getInstanceId: () => state.instance,
+  getSourceId: () => sourceState.id || 'local',
+  time,
+  errorText,
+  reviewSelectionHref,
+  renderReviewPage,
+  historyView,
+  ruleLabels,
+  datePicker,
+  openRawDrawer: openDrawer,
+  closeRawDrawer: closeDrawer,
+  onStudyListChanged: () => {
+    if (state.page === 'quality') void render();
+  },
+});
 const activityInspector = createActivityInspector({
   h,
   api,
@@ -4034,7 +4069,15 @@ async function renderTaskHistory(seq) {
     }
   }
   function showRecords() {
-    if (!identity) return empty(t("此来源仅支持查看决策记录。请从本机实例或只读归档分析任务。"));
+    if (!identity) {
+      return show(
+        pageHead(t("任务历程"), [instanceName()], back),
+        h('div', { class: 'panel qa-run-body th-fallback-empty', role: 'status' },
+          h('p', {}, t("此来源仅支持查看决策记录。请从活动轨迹、会话或质量分析中选择具体消息，在右侧抽屉查看其任务历程。")),
+          h('div', { class: 'qa-flex' },
+            h('a', { class: 'btn small primary', href: '#/activity' }, t("前往活动轨迹")),
+            h('a', { class: 'btn small', href: '#/quality' }, t("前往质量分析")))));
+    }
     const record=renderReviewPage({instance,identity,alive,initialResult:result,onLoad:({scope,anchor})=>{
       if (scope.connector && scope.chatId && anchor.at) back.href=reviewSelectionHref({
         connector:scope.connector,chat:scope.chatId,thread:scope.threadId,view:scope.threadId?'thread':'all',
@@ -4221,13 +4264,22 @@ const PAGES = localized(() => ({
       h('div',{class:'panel qa-run-body',role:'alert'},message,
         h('a',{class:'qa-link',href:switchRange(defaultDays,query)},t("查看最近 {0} 天",defaultDays))));
     if (!range) return invalid(t("日期范围无效，请检查开始日期和结束日期。"));
-    const data = await api().quality(range);
+    const instance = api();
+    const historyClient = instance.analysis?.history;
+    const [data, savedAnalyses] = await Promise.all([
+      instance.quality(range),
+      historyClient
+        ? historyClient({ action: 'list', ...rangeFields(range) }).catch((err) => (
+          [403, 404, 405].includes(err?.status) ? null : { error: err }
+        ))
+        : Promise.resolve(null),
+    ]);
     if (seq !== state.seq) return;
     if (typeof range === 'object' && !Number.isFinite(data.availableEnd)) {
       return invalid(t("当前实例的控制台版本不支持自定义日期。"));
     }
     show(qualityView({ h, pageHead, instanceName: instanceName(), reviewSelectionHref, time, duration,
-      data, query, range }));
+      data, query, range, savedAnalyses, errorText }));
   }],
   channels: [t("消息渠道"), renderChannels],
   timers: [t("定时任务"), renderTimers],
@@ -4650,8 +4702,18 @@ function drawerFocusables() {
   });
 }
 
+function interceptTaskHistoryLink(event) {
+  const anchor = event.target?.closest?.('a[href^="#/task-history"]');
+  if (!shouldInterceptTaskHistoryClick(event, anchor, { currentPage: state.page })) return;
+  event.preventDefault();
+  const returnFocus = drawer.contains(anchor) ? state.drawerReturn : anchor;
+  taskHistoryDrawer.open(anchor.getAttribute('href'), returnFocus);
+}
+main.addEventListener('click', interceptTaskHistoryLink);
+drawer.addEventListener('click', interceptTaskHistoryLink);
+
 function trapDrawerFocus(event) {
-  if (drawer.hidden || event.key !== 'Tab') return;
+  if (drawer.hidden || event.key !== 'Tab' || drawer.querySelector('dialog[open]')) return;
   const focusables = drawerFocusables();
   if (!focusables.length) {
     event.preventDefault();
@@ -4674,8 +4736,9 @@ function trapDrawerFocus(event) {
 
 backdrop.addEventListener('click', closeDrawer);
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') closeDrawer();
-  else trapDrawerFocus(event);
+  if (event.key === 'Escape') {
+    if (!drawer.querySelector('dialog[open]') && !settingsDialog.open) closeDrawer();
+  } else trapDrawerFocus(event);
 });
 window.addEventListener('hashchange', route);
 

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { larkTimestampMs } from './lark-time.mjs';
 import { spawnDetached } from './platform/index.mjs';
 
 import { spawn } from './platform/index.mjs';
@@ -701,7 +702,7 @@ export class LarkClient {
     const messages = Array.isArray(data.items) ? data.items : [];
     return messages.filter((message) => message.updated === true && !message.deleted
       && message.msg_type === 'text' && typeof message.body?.content === 'string').map((message) => ({
-      id: message.message_id, chatId: message.chat_id, updatedAt: Number(message.update_time),
+      id: message.message_id, chatId: message.chat_id, updatedAt: larkTimestampMs(message.update_time, null),
       text: humanizeContent('text', message.body.content), mentions: normalizeMentions(message.mentions),
     }));
   }

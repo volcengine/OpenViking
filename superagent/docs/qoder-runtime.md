@@ -97,25 +97,25 @@ daemon handshake decides compatibility.
 | `OV_SUPERAGENT_QODER_SITE` | `cn` (default) or `global` |
 | `QODERCN_CONFIG_DIR` / `QODER_CONFIG_DIR` | CLI config home whose login is reused; only the selected site's variable is read |
 | `QODERCN_PERSONAL_ACCESS_TOKEN` / `QODER_PERSONAL_ACCESS_TOKEN` | Personal access token (secret) |
-| `OV_SUPERAGENT_QODER_MODEL` | Initial model id; `/model` changes it at runtime |
 | `OV_SUPERAGENT_QODER_MCP_CONFIG` | Optional JSON file with `mcpServers`; ordinary servers are imported, OpenViking servers are filtered by name or definition, and `personal_agent` remains Core-owned. The source file is never rewritten. Omit it to keep only the Core MCP server. |
 
-In `config.json`, an instance selects the runtime with `"model": "qoder"`;
+In `config.json`, an instance selects the runtime with `"model": "qoder"`, or
+the runtime and its model with `"model": "qoder:auto"` (`/model` changes it at
+runtime);
 `primaryRuntime` and `fallbackRuntime` also accept `qoder` (aliases `qodercli`,
 `qoderclicn`, `qcn`). `/runtime` offers Qoder once the selected site's CLI
 resolves, and the setup wizard additionally requires a login or a token. Being
 signed out is not probed for availability at switch time: the runtime starts and
 reports its own authentication error.
 
-Managed installations forward the site, CLI path, config homes, model and MCP
-file through the deployment manifest's `env` object. For example:
+Managed installations forward the site, CLI path, config homes and MCP file
+through the deployment manifest's `env` object. For example:
 
 ```json
 "env": {
   "OV_SUPERAGENT_QODER_SITE": "global",
   "QODER_BIN": "/opt/qoder/bin/qodercli",
-  "QODER_CONFIG_DIR": "/srv/qoder/global",
-  "OV_SUPERAGENT_QODER_MODEL": "auto"
+  "QODER_CONFIG_DIR": "/srv/qoder/global"
 }
 ```
 

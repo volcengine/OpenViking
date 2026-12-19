@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { reservedOwnerId } from './direct.mjs';
 import { eventMessage } from '../connectors/protocol.mjs';
 
 // DingTalk ids are standard base64, and tool ids take no "/", so each one
@@ -41,7 +42,7 @@ export function normalizeMessage(callback, { botId }) {
   const message = JSON.parse(callback.data);
   if (String(message.conversationType) !== '2' || message.msgtype !== 'text' || message.isInAtList === false) return null;
   const text = String(message.text?.content ?? '').trim();
-  if (!text) return null;
+  if (!text || reservedOwnerId(message.senderStaffId || message.senderId)) return null;
   const id = messageId(message.conversationId, message.msgId);
   return eventMessage('dingtalk', {
     id: `message:${id}`,
@@ -63,7 +64,7 @@ export function normalizeMessage(callback, { botId }) {
 function dwsGroupTime(raw, group) {
   const time = raw?.event_time || raw?.timestamp;
   return ['user_im_message_receive_group', 'user_im_message_receive_group_all'].includes(raw?.type)
-    && raw.conversation_id === group && Boolean(raw.message_id) && Boolean(raw.sender_open_dingtalk_id)
+    && raw.conversation_id === group && Boolean(raw.message_id) && Boolean(raw.sender_open_dingtalk_id) && !reservedOwnerId(raw.sender_open_dingtalk_id)
     && Number.isFinite(time) && time > 0 ? time : null;
 }
 

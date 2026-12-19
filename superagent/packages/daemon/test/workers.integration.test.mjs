@@ -108,6 +108,24 @@ describe('workers scheduler end to end', () => {
     }
   });
 
+  it('runs a Codex router choice on a TraeX worker and relays its report', async () => {
+    const profile = { id: 'review', description: 'Review code', runtime: 'traex', instructions: 'Flag regressions first.' };
+    const env = await startMockEnv({ codex: { behavior: 'workers', workerProfile: 'review' },
+      config: { scheduler: 'workers', workerProfiles: [profile] } });
+    try {
+      env.receive(textMessage({ messageId: 'om-review', text: 'TASK: review this patch', senderId: 'ou_mockOwner12345' }));
+      await env.waitForReply(/worker result for: TASK: review this patch/, 20_000);
+      const task = env.daemon.tasks.get('t1');
+      assert.deepEqual([task.worker_profile, task.runtime, task.status], ['review', 'traex', 'done']);
+      const worker = env.codexSpawnArgs().find((args) => args[0] === 'exec');
+      assert.ok(worker.some((arg) => arg.startsWith('developer_instructions=') && arg.includes('Flag regressions first.')));
+      assert.doesNotMatch(JSON.stringify(env.codexThreadParams()), /Flag regressions first/);
+      assert.equal(env.activities('task.created').length, 1);
+    } finally {
+      await env.stop();
+    }
+  });
+
   it('hands a request to a worker and relays its report where the request was made', async () => {
     const env = await startMockEnv({ codex: { behavior: 'workers' }, config: { scheduler: 'workers' } });
     try {

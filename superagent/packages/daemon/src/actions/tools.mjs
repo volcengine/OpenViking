@@ -233,7 +233,7 @@ export const TOOLS = [
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'A short title, in the request\'s language.' },
       note: { type: 'string', maxLength: 400, description: 'Optional, at most 30 words: routing facts only (who asked, constraints the person stated). Never a plan.' },
       report_to_owner: { type: 'boolean', description: 'Set true for work that must stay silent in its origin chat and be reported privately to the owner. It disables public progress for this task; relay its final report with notify_owner.' },
-      leads: { type: 'string', maxLength: 3000, description: 'What your memory lookups for this request turned up, for the worker to start from: one line per useful hit (its viking:// URI and what it says), then the queries you ran. Omit it when they found nothing.' },
+      leads: { type: 'string', maxLength: 3000, description: 'What your memory lookups for this request turned up, for the worker to start from: one line per useful hit (its viking:// URI and what it says; for a Skill that fits, its name and SKILL.md URI), then the queries you ran. Omit it when they found nothing.' },
       follows: { ...TASK_ID, description: 'The task whose result this separate work builds on: the new worker starts from what that task produced. Not for changing that result itself: that is task_route to that task.' },
       decision_instance: DECISION_INSTANCE,
     }, ['trigger_ids', 'title']),
@@ -545,12 +545,12 @@ export const TOOLS = [
     workerShared: true,
     openviking: true,
     title: 'Find in OpenViking',
-    description: "Semantic search over earlier answers, events, entities, preferences, resources and skills in OpenViking. Returns ranked abstracts and URIs to expand with openviking_read.",
+    description: "Semantic search over earlier answers, events, entities, preferences and resources in OpenViking. Returns ranked abstracts and URIs to expand with openviking_read. Skills (procedures to follow) are searched apart, with context_type=skill; a find may also end with an <openviking_skills> block of Skills that may fit.",
     inputSchema: schema({
       query: { type: 'string', minLength: 1, maxLength: 1000, description: 'The thing itself, not a question: its names, numbers, commands, paths or accounts, and the attribute you want (who owns it, who may change it, which branch); a spoken question as who + action + object ("Alice asked me fix issue open PR repository", not "which repo did Alice want fixed?"). Exact names, numbers and commands go to openviking_search with keywords.' },
       limit: LIMIT(50, 10),
       target_uri: { type: 'string', ...VIKING_URI, description: 'Optional viking:// directory to search within.' },
-      context_type: { type: 'string', enum: ['memory', 'resource', 'skill'], description: 'Optional kind of context to return.' },
+      context_type: { type: 'string', enum: ['memory', 'resource', 'skill'], description: 'Optional kind of context to return. Without it (and without target_uri) the hits are memories and resources; skill finds Skills, one hit per Skill, with the SKILL.md to read.' },
       min_score: { type: 'number', minimum: 0, maximum: 1, description: 'Optional relevance threshold between 0 and 1; drops weaker hits.' },
     }, ['query']),
     annotations: READ,
@@ -565,7 +565,7 @@ export const TOOLS = [
       query: { type: 'string', minLength: 1, maxLength: 1000, description: 'What to look for; with search_type=keywords it is matched literally and must not be empty.' },
       limit: LIMIT(50, 10),
       target_uri: { type: 'string', ...VIKING_URI, description: 'Optional viking:// directory to search within.' },
-      context_type: { type: 'string', enum: ['memory', 'resource', 'skill'], description: 'Optional kind of context to return.' },
+      context_type: { type: 'string', enum: ['memory', 'resource', 'skill'], description: 'Optional kind of context to return. Without it (and without target_uri) the hits are memories and resources; skill finds Skills, one hit per Skill (keywords match their files).' },
       min_score: { type: 'number', minimum: 0, maximum: 1, description: 'Optional relevance threshold between 0 and 1; drops weaker hits.' },
       search_type: { type: 'string', enum: ['semantic', 'keywords'], default: 'semantic', description: 'semantic ranks by meaning; keywords matches terms.' },
     }, ['query']),
@@ -599,6 +599,18 @@ export const TOOLS = [
     annotations: READ,
   },
   {
+    name: 'openviking_download',
+    workerShared: true,
+    openviking: true,
+    title: 'Download OpenViking Skill files',
+    description: 'Copy one file under your OpenViking Skill directory, or synchronize one whole Skill package, into the fixed workspace Skill cache. Use this before a script, template or binary must be consumed locally; execution still uses the normal shell and its permissions.',
+    inputSchema: schema({
+      uri: { type: 'string', ...VIKING_URI, description: 'One file URI under your private OpenViking Skills directory.' },
+      skill: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$', description: 'One private Skill name to synchronize with all of its package files.' },
+    }),
+    annotations: LOCAL_WRITE,
+  },
+  {
     name: 'openviking_add_resource',
     openviking: true,
     title: 'Add an OpenViking resource',
@@ -610,6 +622,26 @@ export const TOOLS = [
       parent: { type: 'string', ...VIKING_URI, description: 'Directory to store under; the leaf name comes from the source, collisions get a suffix. Exclusive with to.' },
       description: { type: 'string', maxLength: 500, description: 'Optional short reason, kept with the resource.' },
     }),
+    annotations: WRITE,
+  },
+  {
+    name: 'openviking_manage_skill',
+    openviking: true,
+    title: 'Manage an OpenViking Skill',
+    description: 'Install (action="add") or remove (action="remove") a Skill in your private OpenViking Skill root. For add, pass exactly one source: full SKILL.md text (data), a supported Git repository URL (git_url), or a workspace .zip/.skill package (file_path). For remove, pass skill with the Skill name. It carries out an undecided owner request in the current turn (see response_to_id).',
+    inputSchema: schema({
+      action: { type: 'string', enum: ['add', 'remove'], description: 'Whether to add (install) or remove (delete) a private Skill.' },
+      skill: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$', description: 'Skill name to remove when action is "remove".' },
+      data: { type: 'string', minLength: 1, maxLength: 100_000, description: 'Full SKILL.md text, including YAML frontmatter (action="add").' },
+      git_url: { type: 'string', maxLength: 4096, pattern: '^https?://\\S+$', description: 'Supported Git repository or subdirectory URL (action="add").' },
+      file_path: { type: 'string', minLength: 1, maxLength: 1024, description: 'Workspace-relative .zip or .skill package path (action="add").' },
+      skills: {
+        type: 'array', minItems: 1, maxItems: 50,
+        items: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' },
+        description: 'Optional Skill names to select from a multi-Skill Git repository or package (action="add").',
+      },
+      ...OWNER_FIELDS,
+    }, ['action', 'decision_id']),
     annotations: WRITE,
   },
   {
@@ -705,17 +737,36 @@ export const WORKER_CHOICE_OFF = 'This agent does not let a task choose its work
 // the schema as optional properties. `workerChoice`: on an instance that lets
 // a task choose its worker, what task_create says of the choice (the
 // runtimes here and the workers' own settings), and its `workerChoiceInput`
-// fields join the schema; otherwise it says WORKER_CHOICE_OFF.
-export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false, workerChoice = null } = {}) {
+// fields join the schema; otherwise it says WORKER_CHOICE_OFF, profiles or
+// not. `workerProfiles`: the profiles offered, with how a setting the person
+// names goes with them.
+export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false, workerChoice = null, workerProfiles = [] } = {}) {
   const botOnly = larkMessageAccess === 'bot';
   const choice = Boolean(tool.workerChoiceInput && workerChoice);
+  const profiles = tool.workerChoiceInput && workers && workerProfiles.length > 0;
   const extra = {
+    ...(profiles ? { worker_profile: {
+      type: 'string', enum: workerProfiles.map((p) => p.id),
+      description: 'Select one approved profile by task fit. Omit for the default worker.',
+    } } : {}),
     ...(workers ? tool.workersInput : {}),
     ...(choice ? tool.workerChoiceInput : {}),
     ...(botOnly && tool.identityInput ? { as: BOT_IDENTITY } : {}),
   };
   const base = (botOnly && tool.botOnlyDescription) || tool.description;
-  const description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
+  let description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
+  if (profiles) {
+    description += [
+      ' For requests from the owner only, independently select the best matching worker_profile by purpose and difficulty, even when no runtime is named.',
+      ' Omit worker_profile for other senders, uncertain matches or unavailable profiles.',
+      ' Never combine worker_profile with runtime, model or effort.',
+      choice
+        ? ' When the owner names a runtime, model or effort, select a matching profile only if each one named is that profile\'s own as listed below; otherwise omit worker_profile and pass what the owner named. When none is named, prefer a matching profile, and adjust model or effort on your own only when no profile matches the owner request.'
+        : ' A runtime, model or effort the person names does not choose the profile: select by the work alone, and unless the selected profile runs each one named as listed below, tell them their choice is not applied here.',
+      ' Profiles (id, purpose, runtime, model and effort when set): ',
+      JSON.stringify(workerProfiles.map(({ id, description, runtime, model, effort }) => ({ id, description, runtime, model, effort }))),
+    ].join('');
+  }
   if (Object.keys(extra).length === 0 && description === tool.description) return tool;
   return { ...tool, description, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...extra } } };
 }
@@ -732,15 +783,17 @@ function typeOf(value) {
 }
 
 // The subset of JSON Schema the tool definitions use. Runtimes do not reliably
-// enforce schemas, so the Core checks every call.
-export function validateInput(definition, value, label = 'input') {
+// enforce schemas, so the Core checks every call. `notes` supplies advice for
+// rejected enum values and fields omitted from the schema.
+export function validateInput(definition, value, label = 'input', notes = null) {
+  const note = (key, item) => notes && Object.hasOwn(notes, key) ? notes[key](item) : null;
   const actual = typeOf(value);
   if (definition.type && actual !== definition.type
     && !(definition.type === 'number' && actual === 'integer')) {
     throw new Error(`${label} must be ${definition.type === 'integer' ? 'an integer' : `a ${definition.type}`}`);
   }
   if (definition.enum && !definition.enum.includes(value)) {
-    throw new Error(`${label} must be one of ${definition.enum.join(', ')}`);
+    throw new Error(note(label, value) ?? `${label} must be one of ${definition.enum.join(', ')}`);
   }
   if (actual === 'string') {
     if (definition.minLength !== undefined && value.length < definition.minLength) throw new Error(`${label} is too short`);
@@ -754,7 +807,7 @@ export function validateInput(definition, value, label = 'input') {
   if (actual === 'array') {
     if (definition.minItems !== undefined && value.length < definition.minItems) throw new Error(`${label} needs at least ${definition.minItems} items`);
     if (definition.maxItems !== undefined && value.length > definition.maxItems) throw new Error(`${label} allows at most ${definition.maxItems} items`);
-    if (definition.items) value.forEach((item, index) => validateInput(definition.items, item, `${label}[${index}]`));
+    if (definition.items) value.forEach((item, index) => validateInput(definition.items, item, `${label}[${index}]`, notes));
   }
   if (actual === 'object') {
     const count = Object.keys(value).length;
@@ -764,16 +817,16 @@ export function validateInput(definition, value, label = 'input') {
       if (value[key] === undefined) throw new Error(`${key} is required`);
     }
     for (const [key, item] of Object.entries(value)) {
-      if (definition.propertyNames) validateInput({ type: 'string', ...definition.propertyNames }, key, `${label} alias`);
+      if (definition.propertyNames) validateInput({ type: 'string', ...definition.propertyNames }, key, `${label} alias`, notes);
       const property = Object.hasOwn(definition.properties ?? {}, key) ? definition.properties[key] : null;
       if (!property) {
-        if (definition.additionalProperties === false) throw new Error(`unknown field: ${key}`);
+        if (definition.additionalProperties === false) throw new Error(note(key, item) ?? `unknown field: ${key}`);
         if (definition.additionalProperties && typeof definition.additionalProperties === 'object') {
-          validateInput(definition.additionalProperties, item, `${label}.${key}`);
+          validateInput(definition.additionalProperties, item, `${label}.${key}`, notes);
         }
         continue;
       }
-      validateInput(property, item, key);
+      validateInput(property, item, key, notes);
     }
   }
 }

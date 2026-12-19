@@ -18,7 +18,7 @@ import { ClaudeUsage } from './claude-usage.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
-import { executeCommand, statusHeadline } from './commands.mjs';
+import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels, workerModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, listenStatusText, nextDraft, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
@@ -52,6 +52,7 @@ import { isProgressReviewTurn, TaskProgress } from './extensions/task-progress.m
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
+import { skillSummary } from './ov-skills.mjs';
 import { loadSoul, rolePrompt } from './conversation-policy.mjs';
 import { TimerConnector, TimerRepository } from './timers.mjs';
 import { Onboarding } from './onboarding.mjs';
@@ -60,6 +61,10 @@ import { updateRuntimePreference } from './runtime-preference.mjs';
 import {
   MeetingPlugin,
 } from './meeting/index.mjs';
+
+// How often the daemon checks that each worker profile can run here: its
+// runtime starts, and lists its model and effort.
+const PROFILE_CHECK_MS = 10 * 60_000;
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -119,6 +124,8 @@ export class PersonalAgentDaemon {
     this.ovContext = null;
     this.ovSyncTimer = null;
     this.ovSyncBusy = false;
+    // Checks whether each worker profile can run here (start).
+    this.profileCheckTimer = null;
     // A soul reload waiting for the router to be idle (reloadSoulWhenIdle).
     this.soulReload = null;
     this.soulStale = false;
@@ -351,6 +358,9 @@ export class PersonalAgentDaemon {
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),
+        // An added or removed Skill: ask OV afresh whether there are any.
+        onSkillsChanged: () => this.recall?.forgetSkills(),
+        skillSection: (query) => this.recall?.skillSection(query) ?? null,
         onSoulChanged: () => { void this.reloadSoulWhenIdle(); },
         // A model that keeps redoing a settled decision: end its turn so the
         // inputs it holds go on (AgentRuntime.breakLoop).
@@ -447,6 +457,7 @@ export class PersonalAgentDaemon {
       // policies, so a changed preference reaches both.
       this.recall = this.config.openVikingConfigPath
         ? new OVRecall({ configPath: this.config.openVikingConfigPath, autoRecall: this.config.ovAutoRecall,
+          skillRecall: this.config.ovSkillRecall,
           store: this.store, logger: this.logger.child({ component: 'ov-recall' }) })
         : null;
       // The workers scheduler: tasks the router hands to worker sessions on
@@ -458,6 +469,13 @@ export class PersonalAgentDaemon {
           logger: this.logger.child({ component: 'worker' }),
           settings: router,
           preferences: (task) => this.workerPreferences(task),
+          // agents[].ovSkillRecall (off by default): Skills that may fit a
+          // task's request, after the brief that starts the task or a round.
+          skills: async (task, query) => {
+            if (!this.recall?.skillRecall) return '';
+            const [skills] = await this.recall.bounded([this.recall.findSkills(query)]);
+            return skillSummary(skills ?? []) ?? '';
+          },
           onAgentSession: (runtime, sessionId) => this.agentInformation.track(runtime, 'worker', sessionId),
           onAgentUsage: (runtime, usage) => this.agentInformation.record(runtime, 'worker', usage),
         });
@@ -708,6 +726,18 @@ export class PersonalAgentDaemon {
         }, `owner-notice:${notice.id}`),
       });
       this.ownerNotices.start();
+      // Whether each worker profile can run here, now and every few minutes:
+      // the router is offered only those that can, and the owner hears once
+      // of each that stops (actions/service.mjs).
+      if (this.config.workerProfiles?.length || this.config.unavailableWorkerProfiles?.length) {
+        const checkProfiles = () => {
+          if (this.shuttingDown) return;
+          this.actions.checkWorkerProfiles().catch((error) => this.logger.warn('worker_profile_check_failed', { error: safeError(error) }));
+        };
+        checkProfiles();
+        this.profileCheckTimer = setInterval(checkProfiles, PROFILE_CHECK_MS);
+        this.profileCheckTimer.unref();
+      }
     } catch (error) {
       this.recordSystemActivity('system.startup_failed', {
         summary: safeError(error),
@@ -761,6 +791,7 @@ export class PersonalAgentDaemon {
         }),
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
         worker: (parsed) => executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, settings: this.workerSettings }),
+        skills: () => this.executeSkillsCommand(event),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
         runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
@@ -993,6 +1024,21 @@ export class PersonalAgentDaemon {
     }
   }
 
+  async executeSkillsCommand(event) {
+    if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !this.connectors?.isOwner(event)) {
+      return { ok: false, text: '仅限已绑定的 owner 在私聊中使用 /skills。' };
+    }
+    if (!this.recall) {
+      return { ok: false, text: '当前实例未配置 OpenViking，无法查看 Skills。' };
+    }
+    try {
+      const { skills } = await this.recall.listSkills();
+      return skillsCommandReply({ skills, recallEnabled: this.recall.skillRecall });
+    } catch (error) {
+      return skillsCommandReply({ recallEnabled: this.recall.skillRecall, error: safeError(error) });
+    }
+  }
+
   runMaintenance() {
     if (!this.store) return;
     const removed = this.store.prune(this.config.retentionMs);
@@ -1087,6 +1133,8 @@ export class PersonalAgentDaemon {
       try { await this.ownerNotices?.stop(); } catch {}
       this.failurePolicy?.stop();
       if (this.ovSyncTimer) clearInterval(this.ovSyncTimer);
+      if (this.profileCheckTimer) clearInterval(this.profileCheckTimer);
+      this.profileCheckTimer = null;
       this.larkMessageEdits?.stop();
       this.timerConnector?.stop();
       this.ovContext?.stop();

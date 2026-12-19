@@ -79,7 +79,8 @@ export function originalDates(study,window,at) {
 }
 
 export function historyView({h,initial,range,time,query,names,client,isCurrent,reviewSelectionHref,
-  renderEvidence,loadSamples,onAnchor,actions}) {
+  renderEvidence,loadSamples,onAnchor,actions,embedded=false,onUrlChange=null,onNavigate=null,
+  onStudyChanged=null,onCleanup=null}) {
   const root=h('div',{class:'th-root'});
   const live=()=>root.isConnected && isCurrent();
   const call=(action,props={})=>client({action,...props});
@@ -113,11 +114,21 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
   function current(id) { return id===modalId && dialog.open && live(); }
   function saveUrl(params) {
     const href=url(params);
-    history.replaceState(history.state,'',href);
+    if (embedded) onUrlChange?.(href);
+    else history.replaceState(history.state,'',href);
   }
+  function navigate(href) {
+    if (embedded && onNavigate) onNavigate(href);
+    else location.hash=href;
+  }
+  onCleanup?.(()=>{ clearTimeout(timer); });
   function showTitle(text) { detail.replaceChildren(h('div',{class:'panel th-blank',role:'status'},text)); }
   function showSheet(...content) {
     detail.replaceChildren(h('article',{class:'panel th-sheet'},...content));
+    if (embedded) {
+      root.closest?.('.th-drawer-body')?.scrollTo?.({top:0});
+      return;
+    }
     const top=detail.getBoundingClientRect().top;
     if (top<0 || top>window.innerHeight-100) detail.scrollIntoView({block:'start'});
   }
@@ -305,7 +316,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
     if (seq) {
       dialog.close();
       if (savedForMessage(items,seq) || triggers[tab]?.some(row=>row.seq===seq)) void select(seq);
-      else location.hash='#/task-history/seq/'+seq;
+      else navigate('#/task-history/seq/'+seq);
     }
   }},search,direct);
   aside.append(h('div',{class:'th-filter'},filters,find),list,pager);
@@ -380,6 +391,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
     if (!live()) return;
     items=r.items;
     drawList();
+    onStudyChanged?.();
   }
 
   function reader(params, input, options) {
@@ -502,7 +514,7 @@ export function historyView({h,initial,range,time,query,names,client,isCurrent,r
               dialog.close();status.replaceChildren();run=null;onAnchor('#/router-review');
               await loadList();
               if (!live() || revision!==selection) return;
-              if (dates) location.hash=preview;
+              if (dates) navigate(preview);
               else void select(active,{fresh:true});
             }catch(e){body.append(onError(e));}
           },'btn small')));

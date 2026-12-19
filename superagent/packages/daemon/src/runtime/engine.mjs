@@ -207,7 +207,6 @@ export class SessionRuntime {
     this.model = options.model
       ?? store.getSetting(`${this.runtime}_model`)
       ?? options.initialModel
-      ?? config[`${this.runtime}Model`]
       ?? '';
     this.effort = this.capabilities.effortControl === 'selectable'
       ? options.effort ?? store.getSetting(`${this.runtime}_effort`) ?? config[`${this.runtime}Effort`] ?? ''
@@ -480,9 +479,9 @@ export class SessionRuntime {
 
   // The ledger's prompt for `items`, or null with the items failed: the
   // catch-up they would carry cannot be composed (cognition.mjs).
-  _compose(items, afterSeq) {
+  _compose(items, afterSeq, options) {
     try {
-      return this.ledger.compose(items, afterSeq);
+      return this.ledger.compose(items, afterSeq, options);
     } catch (error) {
       this._failInputs(items, error);
       return null;
@@ -613,7 +612,8 @@ export class SessionRuntime {
   // with the turn. taken() and dropped() say what the CLI did with it.
   _steer(items) {
     const turn = this.turn;
-    const prompt = this._compose(items, throughSeqOf(promptsOf(turn)));
+    const seenSkills = new Set(promptsOf(turn).flatMap((prompt) => prompt.skillKeys ?? []));
+    const prompt = this._compose(items, throughSeqOf(promptsOf(turn)), { seenSkills });
     if (!prompt) return;
     const steer = { prompt, taken: false };
     turn.steers.push(steer);

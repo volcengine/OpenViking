@@ -211,7 +211,7 @@ function fakeLarkSource(dir) {
 // path. `D:\...` reads as the `d:` scheme to ESM and fails on a Windows host.
 const ACTION_CLIENT = pathToFileURL(fileURLToPath(new URL('../src/actions/client.mjs', import.meta.url))).href;
 
-function fakeCodexSource(dir, { behavior, failBlob }) {
+function fakeCodexSource(dir, { behavior, failBlob, workerProfile }) {
   return `
     import fs from 'node:fs';
     import readline from 'node:readline';
@@ -356,7 +356,7 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
             }
           } else if (/TASK/.test(text)) {
             const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
-            work = callTool(endpoint, 'task_create', { trigger_ids: [decision], title: 'mock task' });
+            work = callTool(endpoint, 'task_create', { trigger_ids: [decision], title: 'mock task', worker_profile: ${JSON.stringify(workerProfile)} });
           }
           work.catch(logError).then(() => complete(turnId));
         } else if (BEHAVIOR === 'inbox' || BEHAVIOR === 'inbox-loop') {
@@ -434,6 +434,7 @@ export async function startMockEnv({
   writeExecutable(fakeLark, fakeLarkSource(dir));
   writeExecutable(fakeCodex, fakeCodexSource(dir, {
     behavior: codex.behavior ?? 'complete',
+    workerProfile: codex.workerProfile,
     failBlob: codex.failBlob ?? '',
   }));
   fs.writeFileSync(path.join(dir, 'events.ndjson'), '');
@@ -460,7 +461,6 @@ export async function startMockEnv({
     traexBin: fakeCodex,
     profile: 'test-profile',
     initialModel: '',
-    claudeModel: '',
     openVikingConfigPath,
     timerStorage: 'sqlite',
     ignoredSenderIds: new Set(),

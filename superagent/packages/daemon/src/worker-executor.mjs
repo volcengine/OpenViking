@@ -467,8 +467,8 @@ export class WorkerExecutor {
   // a model of its own follows on the router's runtime (tasks from before
   // workers had settings of their own). preferences(task): the owner's and
   // the requester's preferences for the turn's policy (daemon.mjs), or null.
-  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, onAgentSession = null, onAgentUsage = null }) {
-    Object.assign(this, { config, logger, settings, spawn, preferences, onAgentSession, onAgentUsage });
+  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, skills = null, onAgentSession = null, onAgentUsage = null }) {
+    Object.assign(this, { config, logger, settings, spawn, preferences, skills, onAgentSession, onAgentUsage });
   }
 
   // Read for every turn, so a preference changed while the task works counts
@@ -520,7 +520,7 @@ export class WorkerExecutor {
     return { model: model && model !== runtime ? model : null, effort: effort || null };
   }
 
-  start({ task, prompt, authority, fork = null, onSession = null }) {
+  start({ task, prompt, skillQuery = '', authority, fork = null, onSession = null }) {
     const definition = RUNTIMES[task.runtime];
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
     let child = null;
@@ -529,7 +529,17 @@ export class WorkerExecutor {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
       fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
       fs.mkdirSync(task.workdir, { recursive: true });
-      const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime });
+      const profile = task.worker_profile && this.config.workerProfiles?.find((p) => p.id === task.worker_profile);
+      if (task.worker_profile && !profile) {
+        // Still configured, but left out at startup for a file it cannot read
+        // (config.mjs), or gone from the configuration.
+        const unread = this.config.unavailableWorkerProfiles?.find((p) => p.id === task.worker_profile);
+        const error = unread
+          ? `Worker profile ${task.worker_profile} cannot be used here: ${unread.reason}. Restore the file and restart, or start a new task.`
+          : `Worker profile ${task.worker_profile} is no longer configured. Restore it or start a new task.`;
+        return { text: '', error, transient: false };
+      }
+      const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime, profile });
       const policyFile = path.join(scratch, 'worker-policy.md');
       const cachedPolicy = (taskId) => {
         try { return fs.readFileSync(path.join(this.config.dataDir, 'workers', taskId, 'worker-policy.md'), 'utf8'); }
@@ -544,7 +554,17 @@ export class WorkerExecutor {
       // its native session predates this fixed policy; do not fork that policy.
       const compatibleFork = fork?.taskId && cachedPolicy(fork.taskId) === policy ? fork : null;
       const preferences = workerPreferencesContext(await this.preferencesFor(task));
-      const turnPrompt = [prompt, preferences].filter(Boolean).join('\n\n');
+      // Skills that may fit the request, pushed after the brief of a turn
+      // that starts the task or a round (TaskManager.skillQuery).
+      let skills = '';
+      if (this.skills && skillQuery) {
+        try {
+          skills = await this.skills(task, skillQuery) || '';
+        } catch (error) {
+          this.logger?.warn?.('worker_skills_failed', { task: task.id, error: safeError(error) });
+        }
+      }
+      const turnPrompt = [prompt, preferences, skills].filter(Boolean).join('\n\n');
       fs.writeFileSync(policyFile, policy, { mode: 0o600 });
       const { model, effort } = this.modelFor(task);
       const { command, args, env } = await definition.command({
