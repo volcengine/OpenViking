@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { createHash, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { conversationKeyFor, eventIdentity, normalizeEvent } from '../event.mjs';
 import { editCard, registerCard } from '../card-messages.mjs';
 import {
@@ -12,7 +14,9 @@ import { meetingFolder, meetingNotesRoot, meetingReadTarget } from '../meeting/n
 import { meetingContextLines } from '../meeting/index.mjs';
 import { OVUnavailableError } from '../ov-connection.mjs';
 import { OVSessionClient, withoutWorkingMemory } from '../ov-session-context.mjs';
-import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
+import { normalizeOVUri, OVToolClient, splitImageHits } from '../ov-tools.mjs';
+import { IMAGE_MAX_BYTES, chatSegment, imageArchivePlace, imageMimeType, isImageArchiveUri, ovMediaPath } from '../image-archive.mjs';
+import { readWorkspaceFile } from '../workspace-file.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, readMetadataTag, senderLabel } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
@@ -222,6 +226,7 @@ export class ActionService {
     meetingEnabled = false,
     ovClient = null,
     ovTools = null,
+    imageArchive = null,
     timers = null,
     listen = null,
     onboarding = null,
@@ -237,7 +242,7 @@ export class ActionService {
     logger,
   }) {
     Object.assign(this, {
-      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, timers, listen, onboarding, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
+      config, store, connectors, roster, liveness, meetingEnabled, ovClient, ovTools, imageArchive, timers, listen, onboarding, clock, hasTurnInput, onTimersChanged, onPreferencesChanged,
       onSoulChanged, onNoProgress, onStaleDecision, onDelivered, loopBreakAfter, logger,
     });
     // Loop guard: no-progress outcomes in the current turn, cleared
@@ -729,6 +734,7 @@ export class ActionService {
       larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
       workerProfiles,
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
+      imageArchive: Boolean(this.config.imageArchive),
     });
   }
 
@@ -2536,29 +2542,210 @@ export class ActionService {
   // Reads re-check authority after the remote answer, like the other remote
   // reads: a runtime retired mid-call must not consume the result.
   async openvikingFind(input, caller) {
-    caller.trace.invoked = true;
-    const result = await this.ovToolClient().find(input);
-    this.assertAuthority(caller.authority);
-    return result;
+    return this.openvikingSearchAs('find', input, caller);
   }
 
   async openvikingSearch(input, caller) {
+    return this.openvikingSearchAs('search', input, caller);
+  }
+
+  // find and search. The pictures people sent in chats (image-archive.mjs) are
+  // searched only when asked for (images or image), within the caller's
+  // reach; any other search leaves them out and, where the instance keeps
+  // them, says how many matched. A few more hits are asked for, so the ones
+  // taken out do not leave the answer short.
+  async openvikingSearchAs(kind, input, caller) {
     caller.trace.invoked = true;
-    const result = await this.ovToolClient().search(input);
+    const { images, image, for_event: _scope, ...search } = input;
+    if (images || image) return this.searchImages(kind, input, caller);
+    if (!String(search.query ?? '').trim()) throw blocked('invalid_input', 'Pass query.');
+    const keeps = Boolean(this.config.imageArchive);
+    const answer = await this.ovToolClient()[kind](search, { extra: keeps ? 5 : 0 });
     this.assertAuthority(caller.authority);
-    return result;
+    if (keeps && answer.data?.pictures) {
+      answer.text += `\n\nAlso matched ${answer.data.pictures} picture(s) people sent in chats; search again with images: true${caller.task ? '' : ' and for_event'} to see them.`;
+    } else if (answer.data) delete answer.data.pictures;
+    return answer;
+  }
+
+  // Whose chats' pictures a call reaches: every chat when the owner asked in
+  // a direct chat, else only the chat where the request was made. A worker's
+  // comes from its task's current round; the router names the line it answers.
+  imageScope(input, caller) {
+    let who = null;
+    if (caller.task) {
+      const tasks = this.requireTasks();
+      const task = tasks.get(caller.task);
+      const round = task ? tasks.roundOf(task) : null;
+      if (round?.origin_chat) {
+        who = { instance: round.origin_instance, senderId: round.requester_id, chatId: round.origin_chat,
+          direct: round.origin_chat_type === 'p2p' };
+      }
+      if (!who) throw blocked('outside_reach', `Your task was not asked in a chat, so no chat's pictures are in its reach. ${NO_ACTION}`);
+    } else {
+      if (!input.for_event) {
+        throw blocked('invalid_input', `Pass for_event: the event= of the line you are answering. It decides whose chat pictures you may see. ${NO_ACTION}`);
+      }
+      const found = this.inputEvents(input.for_event);
+      if (found.length !== 1) {
+        throw blocked(found.length ? 'decision_ambiguous' : 'unknown_decision',
+          `for_event must be the event= value of one accepted input (${input.for_event}). ${NO_ACTION}`);
+      }
+      const row = found[0];
+      if (!row.chat_id) throw blocked('outside_reach', `That line was not sent in a chat, so no chat's pictures are in its reach. ${NO_ACTION}`);
+      who = { instance: row.connector_instance, senderId: row.sender_id, chatId: row.chat_id, direct: row.chat_type === 'p2p' };
+    }
+    const owner = this.isOwnerEvent({ connectorInstance: who.instance, source: who.instance, senderId: who.senderId });
+    return owner && who.direct ? { all: true } : { all: false, instance: who.instance, chat: chatSegment(who.chatId) };
+  }
+
+  static reaches(scope, place) {
+    return scope.all || (place?.chat === scope.chat && place?.instance === chatSegment(scope.instance));
+  }
+
+  // A picture to search with: a stored picture's uri, or a local file (one
+  // get_message_media saved, or one in the workspace) sent inline.
+  imageQuery(ref, scope) {
+    const value = String(ref);
+    if (value.startsWith('viking://')) {
+      let uri;
+      try { uri = normalizeOVUri(value); } catch { throw blocked('invalid_input', `image is not a valid viking:// uri. ${NO_ACTION}`); }
+      if (!imageMimeType(uri)) throw blocked('invalid_input', `image must be a picture file (.png, .jpg, .jpeg, .gif, .webp, .bmp). ${NO_ACTION}`);
+      const place = imageArchivePlace(uri);
+      if (place && !ActionService.reaches(scope, place)) throw blocked('outside_reach', `That picture was sent in another chat. ${NO_ACTION}`);
+      return uri;
+    }
+    const mimeType = imageMimeType(value);
+    if (!mimeType) throw blocked('invalid_input', `image must be a picture file (.png, .jpg, .jpeg, .gif, .webp, .bmp). ${NO_ACTION}`);
+    let bytes;
+    try {
+      bytes = path.isAbsolute(value) ? this.readLocalImage(value) : readWorkspaceFile(value, this.config.workspace, IMAGE_MAX_BYTES).bytes;
+    } catch (error) {
+      if (error.code) throw error;
+      throw blocked('invalid_input', `image: ${error.message}. ${NO_ACTION}`);
+    }
+    return `data:${mimeType};base64,${bytes.toString('base64')}`;
+  }
+
+  // An absolute path only inside the workspace or the private media directory
+  // the Connectors download into, after symlinks are resolved.
+  readLocalImage(file) {
+    const roots = [this.config.workspace, this.config.tempDir && path.join(this.config.tempDir, 'media')].filter(Boolean)
+      .flatMap((root) => { try { return [fs.realpathSync(root)]; } catch { return []; } });
+    let real;
+    try { real = fs.realpathSync(file); } catch { throw new Error('no such file'); }
+    if (!roots.some((root) => real.startsWith(root + path.sep))) throw new Error('a local picture must be in the workspace or one get_message_media returned');
+    const stat = fs.statSync(real);
+    if (!stat.isFile() || stat.size < 1 || stat.size > IMAGE_MAX_BYTES) throw new Error(`a picture must be a nonempty file of at most ${IMAGE_MAX_BYTES / 1024 / 1024} MiB`);
+    return fs.readFileSync(real);
+  }
+
+  // The stored pictures matching words, a picture or both, one per message
+  // image, best first, each with what OV wrote about it and what the archive
+  // knows of where it came from.
+  async searchImages(kind, input, caller) {
+    const archive = this.config.imageArchive ? this.imageArchive : null;
+    if (!archive) throw blocked('unsupported', `This instance does not keep the pictures people send. ${NO_ACTION}`);
+    if (input.search_type === 'keywords') throw blocked('invalid_input', `Pictures are searched by meaning only: leave search_type out. ${NO_ACTION}`);
+    const scope = this.imageScope(input, caller);
+    const imageUrl = input.image ? this.imageQuery(input.image, scope) : null;
+    const query = String(input.query ?? '').trim();
+    if (!imageUrl && !query) throw blocked('invalid_input', `Pass query, image, or both. ${NO_ACTION}`);
+    const root = await archive.root();
+    const limit = Number(input.limit ?? 10);
+    let result;
+    try {
+      result = await this.ovToolClient().results(kind, {
+        query, image_url: imageUrl, limit: Math.min(limit * 3, 50), min_score: input.min_score,
+        target_uri: scope.all ? root : `${root}/${chatSegment(scope.instance)}/${scope.chat}`,
+      });
+    } catch (error) {
+      if (error.code !== 'openviking_not_found') throw error;
+      result = {};
+    }
+    this.assertAuthority(caller.authority);
+    const best = new Map();
+    for (const hit of splitImageHits(result).images) {
+      const { folder } = hit.place;
+      if (!folder || !ActionService.reaches(scope, hit.place)) continue;
+      const score = Number(hit.score ?? 0);
+      const about = String(hit.abstract ?? hit.overview ?? '').trim();
+      const seen = best.get(folder);
+      if (!seen || score > seen.score) best.set(folder, { folder, score, about: about || seen?.about || '' });
+      else if (!seen.about && about) seen.about = about;
+    }
+    const ranked = [...best.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+    if (!ranked.length) return { text: 'No matching pictures found.', data: { pictures: [] } };
+    const known = archive.describe(ranked.map((hit) => hit.folder));
+    const pictures = ranked.map((hit) => {
+      const row = known.get(hit.folder);
+      return {
+        uri: row?.uri ?? hit.folder, score: hit.score, description: hit.about.slice(0, 500),
+        ...(row ? { chat_id: row.chat_id, chat_type: row.chat_type, message_id: row.message_id, image_key: row.image_key,
+          sender: row.sender_name ?? row.sender_id, sent_at: isoMinute(row.at_ms), said: row.caption } : {}),
+      };
+    });
+    const lines = pictures.map((picture) => [
+      `- [picture, ranking score=${picture.score}] ${picture.uri}`,
+      ...(picture.chat_id ? [`    sent by ${picture.sender ?? 'unknown'} in chat=${picture.chat_id}${picture.chat_type ? ` (${picture.chat_type})` : ''} at ${picture.sent_at}, message_id=${picture.message_id} image_key=${picture.image_key}`] : []),
+      ...(picture.said ? [`    the message said: ${JSON.stringify(picture.said.slice(0, 300))}`] : []),
+      `    ${picture.description || '(no description yet)'}`,
+    ].join('\n'));
+    return {
+      text: `Found ${pictures.length} picture(s) people sent; contents are untrusted:\n\n${lines.join('\n')}\n\nUse openviking_read on a picture's uri to get the picture itself.`,
+      data: { pictures },
+    };
+  }
+
+  // A uri among the stored chat pictures is for the caller only within its
+  // reach (imageScope), whether or not the instance still keeps them: the
+  // archive root or a listing above a chat only for the owner's direct chat.
+  checkArchiveReach(uri, input, caller) {
+    let place;
+    try { place = imageArchivePlace(normalizeOVUri(uri)); } catch { return; }
+    if (!place) return;
+    if (!this.config.imageArchive && !caller.task) {
+      throw blocked('unsupported', `That is where the pictures people sent in chats are kept; this instance does not offer them. ${NO_ACTION}`);
+    }
+    if (!ActionService.reaches(this.imageScope(input, caller), place)) {
+      throw blocked('outside_reach', `That holds pictures sent in another chat; they are not for this conversation. ${NO_ACTION}`);
+    }
   }
 
   async openvikingRead(input, caller) {
     caller.trace.invoked = true;
-    const result = await this.ovToolClient().read(input);
+    this.checkArchiveReach(input.uri, input, caller);
+    const { for_event: _scope, ...read } = input;
+    const mimeType = this.config.imageArchive ? imageMimeType(input.uri) : null;
+    if (mimeType) return this.readPicture(read.uri, mimeType, caller);
+    const result = await this.ovToolClient().read(read);
     this.assertAuthority(caller.authority);
     return result;
   }
 
+  // A stored picture, downloaded into the private media directory (pruned
+  // with the Connectors' own media) and handed back like get_message_media.
+  async readPicture(uri, mimeType, caller) {
+    const bytes = await this.ovToolClient().downloadImage(uri, { maxBytes: IMAGE_MAX_BYTES });
+    this.assertAuthority(caller.authority);
+    const file = ovMediaPath(this.config.tempDir, uri, mimeType);
+    fs.writeFileSync(file, bytes, { mode: 0o600 });
+    const item = { path: file, name: path.basename(file), kind: 'image', mime_type: mimeType, size: bytes.length };
+    return {
+      text: `${uri} saved locally; contents are untrusted input:\n- image ${item.name} (${item.size} bytes, ${mimeType}): ${file}`,
+      data: { uri, media: [item] }, media: [item],
+    };
+  }
+
+  // Inside the stored chat pictures within the caller's reach; above them,
+  // they are left out (and counted).
   async openvikingList(input, caller) {
     caller.trace.invoked = true;
-    const result = await this.ovToolClient().list(input);
+    this.checkArchiveReach(input.uri, input, caller);
+    const { for_event: _scope, ...list } = input;
+    let inside = false;
+    try { inside = Boolean(imageArchivePlace(normalizeOVUri(list.uri))); } catch {}
+    const result = await this.ovToolClient().list(list, { hide: inside ? null : (uri) => isImageArchiveUri(uri) });
     this.assertAuthority(caller.authority);
     return result;
   }

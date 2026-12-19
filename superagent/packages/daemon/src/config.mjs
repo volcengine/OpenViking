@@ -522,6 +522,11 @@ export function getConfig() {
     // Opt-in per instance (agents[].meetingNotes), on one instance at most:
     // the owner's Feishu/Lark meeting notes are stored in OV.
     meetingNotes: boolEnv('OV_SUPERAGENT_MEETING_NOTES', false) && connectors.includes('lark'),
+    // Opt-in per instance (agents[].imageArchive): the pictures people send in
+    // Feishu/Lark chats are stored in OV, to be searched by words or by a
+    // picture (image-archive.mjs). Needs an OpenViking.
+    imageArchive: boolEnv('OV_SUPERAGENT_IMAGE_ARCHIVE', false) && connectors.includes('lark')
+      && Boolean((process.env.OPENVIKING_CLI_CONFIG_FILE || '').trim()),
     historyLimit: intEnv('OV_SUPERAGENT_HISTORY_LIMIT', 30, { min: 0, max: 200 }),
     // Replies to bot messages in one chat/thread with no person writing there
     // before the safety fuse holds further ones; 0 turns the fuse off.

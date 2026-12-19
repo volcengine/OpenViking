@@ -351,6 +351,20 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["weixin"]');
     assert.equal(getConfig().meetingNotes, false);
   });
+  it('stores chat pictures only on an instance that opts in and has Feishu/Lark and an OpenViking', () => {
+    setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["lark"]');
+    setEnv('OPENVIKING_CLI_CONFIG_FILE', '/srv/ov/asd.json');
+    setEnv('OV_SUPERAGENT_IMAGE_ARCHIVE', undefined);
+    assert.equal(getConfig().imageArchive, false);
+    setEnv('OV_SUPERAGENT_IMAGE_ARCHIVE', 'true');
+    assert.equal(getConfig().imageArchive, true);
+    setEnv('OPENVIKING_CLI_CONFIG_FILE', undefined);
+    assert.equal(getConfig().imageArchive, false);
+    setEnv('OPENVIKING_CLI_CONFIG_FILE', '/srv/ov/asd.json');
+    setEnv('OV_SUPERAGENT_CHANNEL', 'weixin');
+    setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["weixin"]');
+    assert.equal(getConfig().imageArchive, false);
+  });
   it('takes mailboxes only with private account files, and never as the primary IM', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-email-config-'));
     const accountFile = path.join(directory, 'email.json');

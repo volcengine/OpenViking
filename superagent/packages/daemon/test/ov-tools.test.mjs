@@ -171,6 +171,43 @@ describe('OpenViking tool client', () => {
     assert.deepEqual([tailTrailing.data.lines, tailTrailing.data.next_offset], [1, null]);
   });
 
+  it('leaves the stored chat pictures out of find and search, counts them, and still returns the limit', async (t) => {
+    const ov = await fakeOV(t);
+    const picture = 'viking://user/u/resources/images/lark/oc_a/2026-12/om_a-1';
+    ov.state.searchResult = {
+      memories: [{ uri: 'viking://user/u/memories/a.md', score: 0.5, abstract: 'a fact' }],
+      resources: [
+        { uri: `${picture}/.abstract.md`, score: 0.9, abstract: 'a whiteboard photo' },
+        { uri: `${picture}/image.png`, score: 0.8 },
+        { uri: 'viking://user/u/resources/images/lark/.overview.md', score: 0.7, abstract: 'chat pictures' },
+        { uri: 'viking://user/u/resources/doc.md', score: 0.6, abstract: 'a doc' },
+        { uri: 'viking://user/u/resources/old.md', score: 0.1, abstract: 'an old doc' },
+      ],
+      total: 6,
+    };
+    const found = await client(ov).find({ query: 'whiteboard', limit: 2 }, { extra: 5 });
+    assert.equal(requests(ov, 'POST /api/v1/search/find').at(-1).body.limit, 7);
+    assert.deepEqual(found.data.hits.map((hit) => hit.uri), ['viking://user/u/memories/a.md', 'viking://user/u/resources/doc.md']);
+    assert.equal(found.data.pictures, 1, 'one picture; the archive\'s own overview is none');
+    assert.doesNotMatch(found.text, /whiteboard|chat pictures/);
+    const plain = await client(ov).search({ query: 'whiteboard' });
+    assert.equal(requests(ov, 'POST /api/v1/search/search').at(-1).body.limit, 10, 'nothing extra unless asked');
+    assert.equal(plain.data.hits.length, 3);
+  });
+
+  it('leaves out of a listing what the caller hides, and says so', async (t) => {
+    const ov = await fakeOV(t);
+    ov.state.listings.set('viking://user/owner/resources', {
+      entries: [
+        { name: 'images', isDir: true, uri: 'viking://user/u/resources/images' },
+        { name: 'doc.md', isDir: false, size: 120, uri: 'viking://user/u/resources/doc.md' },
+      ],
+    });
+    const listed = await client(ov).list({ uri: 'viking://~/resources' }, { hide: (uri) => uri.includes('/resources/images') });
+    assert.deepEqual(listed.data.entries.map((entry) => entry.name), ['doc.md']);
+    assert.match(listed.text, /\n1 entry of the pictures people sent in chats left out; search them with images: true\.$/);
+  });
+
   it('lists directory entries and reports has_more', async (t) => {
     const ov = await fakeOV(t);
     ov.state.listings.set('viking://user/owner/resources', {

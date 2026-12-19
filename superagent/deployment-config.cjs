@@ -158,6 +158,7 @@ const AGENT_FIELDS = Object.freeze([
   'dshSkillRoots',
   'dwsAuthMode',
   'meetingNotes',
+  'imageArchive',
   'emailAccounts',
   'privacyConsent',
   'listenJudge',
@@ -507,6 +508,12 @@ function parseAgent(value, index, ignored) {
   if (value.meetingNotes && value.larkMessageAccess === 'bot') {
     throw new Error(`${label}.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have`);
   }
+  if (value.imageArchive !== undefined && typeof value.imageArchive !== 'boolean') {
+    throw new Error(`${label}.imageArchive must be a boolean`);
+  }
+  if (value.imageArchive && !connectors.includes('lark')) {
+    throw new Error(`${label}.imageArchive requires the lark connector`);
+  }
   const privacyConsent = manifestPrivacyConsent(value.privacyConsent, `${label}.privacyConsent`, ignored);
   const listenJudge = manifestListenJudge(value.listenJudge, `${label}.listenJudge`, ignored);
   const dwsAuthMode = value.dwsAuthMode ?? 'isolated';
@@ -570,6 +577,7 @@ function parseAgent(value, index, ignored) {
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     dwsAuthMode,
     meetingNotes: value.meetingNotes ?? false,
+    imageArchive: value.imageArchive ?? false,
     emailAccounts: Object.freeze(emailAccounts),
     privacyConsent,
     listenJudge,
@@ -865,6 +873,7 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   env.OV_SUPERAGENT_WORKER_PROFILES_JSON = JSON.stringify(agent.workerProfiles);
   env.OV_SUPERAGENT_TASK_WORKER_CHOICE = agent.taskWorkerChoice ? 'true' : 'false';
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
+  env.OV_SUPERAGENT_IMAGE_ARCHIVE = agent.imageArchive ? 'true' : 'false';
   // Set or removed, so another instance's consent never leaks in.
   if (agent.privacyConsent) env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON = JSON.stringify(agent.privacyConsent.capabilities);
   else delete env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON;

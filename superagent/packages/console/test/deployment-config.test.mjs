@@ -937,6 +937,34 @@ test('meeting notes are opt-in for one Feishu/Lark instance at most, and always 
   });
 });
 
+test('chat pictures are opt-in per Feishu/Lark instance, and always pinned in the daemon env', () => {
+  const manifest = validManifest();
+  manifest.agents[1].imageArchive = true;
+  // Bot-only is fine: the pictures are downloaded as the bot.
+  manifest.agents[1].larkMessageAccess = 'bot';
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath, OV_SUPERAGENT_IMAGE_ARCHIVE: 'true' };
+    const deployment = loadDeploymentManifest(env);
+    assert.equal(selectDeploymentAgent(deployment, 'alpha').imageArchive, false);
+    assert.equal(selectDeploymentAgent(deployment, 'beta').imageArchive, true);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_IMAGE_ARCHIVE, 'false');
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.equal(env.OV_SUPERAGENT_IMAGE_ARCHIVE, 'true');
+  });
+  const weixin = validManifest();
+  Object.assign(weixin.agents[1], { channel: 'weixin', connectors: ['weixin'], imageArchive: true });
+  delete weixin.agents[1].profile;
+  withManifest(weixin, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[1\]\.imageArchive requires the lark connector/);
+  });
+  const broken = validManifest();
+  broken.agents[0].imageArchive = 'yes';
+  withManifest(broken, (manifestPath) => {
+    assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[0\]\.imageArchive must be a boolean/);
+  });
+});
+
 test('an instance names where its soul is kept; an old role is ignored', () => {
   const manifest = validManifest();
   // role from before the soul moved to OpenViking still loads, and means nothing.
