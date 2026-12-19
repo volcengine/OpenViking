@@ -1226,6 +1226,36 @@ async def test_native_events_arriving_together_leave_together(protocol):
         }
 
 
+def test_anthropic_stream_accumulates_citations_after_null_start():
+    capture = ResponseCapture("anthropic")
+    block = {"type": "text", "text": "Blue", "citations": None}
+    capture.event({"type": "message_start", "message": {"id": "msg_1", "content": []}})
+    capture.event({"type": "content_block_start", "index": 0, "content_block": block})
+    citations = [
+        {
+            "type": "char_location",
+            "document_index": index,
+            "start_char_index": 0,
+            "end_char_index": 4,
+            "cited_text": "Blue",
+        }
+        for index in (0, 1)
+    ]
+    for citation in citations:
+        capture.event(
+            {
+                "type": "content_block_delta",
+                "index": 0,
+                "delta": {"type": "citations_delta", "citation": citation},
+            }
+        )
+    capture.event({"type": "content_block_stop", "index": 0})
+    capture.event({"type": "message_delta", "delta": {"stop_reason": "end_turn"}})
+    capture.event({"type": "message_stop"})
+    assert capture.complete
+    assert capture.output == [{"role": "assistant", "content": [{**block, "citations": citations}]}]
+
+
 def test_streamed_text_append_keeps_the_text_on_a_bad_delta():
     from openviking_gateway.tool_protocols.common import append
 

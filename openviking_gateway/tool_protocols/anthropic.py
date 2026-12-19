@@ -210,7 +210,9 @@ class AnthropicProtocol(ToolProtocol):
                     if key in delta:
                         append(block, key, delta[key])
                 if delta.get("type") == "citations_delta":
-                    block.setdefault("citations", []).append(copy.deepcopy(delta["citation"]))
+                    if block.get("citations") is None:
+                        block["citations"] = []
+                    block["citations"].append(copy.deepcopy(delta["citation"]))
         elif kind == "content_block_stop":
             index = value["index"]
             self.closed.add(index)
