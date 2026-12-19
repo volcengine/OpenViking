@@ -26,8 +26,9 @@ const YOUNG_MS = 5_000;        // a record without a pid this young may still be
 const MUTEX_STALE_MS = 10_000; // a reclaim that died left its directory
 const START_SLACK_MS = 2_000;  // ps reports whole seconds
 
-// Our programs, for a record that names only a pid.
-const OURS = /(?:^|\/)(?:packages\/(?:daemon|console)\/src\/(?:main|server)\.mjs|bin\/ov-(?:super)?agent\.mjs)$/;
+// Our programs, for a record that names only a pid. Windows reports a quoted
+// path with backslash separators when a directory in it has a space.
+const OURS = /(?:^|\/)(?:packages\/(?:daemon|console)\/src\/(?:main|server)\.mjs|bin\/ov-(?:super)?agent\.mjs)"?$/;
 
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
@@ -91,7 +92,7 @@ export function processIdentity({ procRoot = '/proc' } = {}) {
 //   unknown - cannot be told (a record being written, a pid with no identity
 //             to check)
 // and `reason` the evidence, for a log line or `ovsa status`.
-export function inspect(lockPath, { procRoot = '/proc', hostname = os.hostname(), now = Date.now() } = {}) {
+export function inspect(lockPath, { procRoot = '/proc', hostname = os.hostname(), now = Date.now(), describe = describeProcess } = {}) {
   let info;
   try {
     info = fs.lstatSync(lockPath);
@@ -119,7 +120,7 @@ export function inspect(lockPath, { procRoot = '/proc', hostname = os.hostname()
   }
   if (boot && record.bootId && record.bootId !== boot) return verdict('stale', 'lock-from-an-earlier-boot');
   // Without /proc (macOS, Windows) the OS reports the start in wall-clock time.
-  const found = fs.existsSync(procRoot) ? fromProc(pid, procRoot) : describeProcess(pid);
+  const found = fs.existsSync(procRoot) ? fromProc(pid, procRoot) : describe(pid);
   if (found.state === 'gone') return verdict('stale', 'pid-gone');
   if (found.state === 'thread') return verdict('stale', 'pid-is-a-thread', { tgid: found.tgid });
   if (found.state === 'foreign') return verdict('stale', 'pid-belongs-to-another-user');
@@ -139,7 +140,7 @@ export function inspect(lockPath, { procRoot = '/proc', hostname = os.hostname()
     // hands out pids in the same order); otherwise the command line decides.
     if (pid === process.pid) return verdict('stale', 'pid-recycled');
     if (found.cmdline) {
-      return found.cmdline.some((arg) => OURS.test(arg))
+      return found.cmdline.some((arg) => OURS.test(arg.replaceAll('\\', '/')))
         ? verdict('live', 'same-program-this-boot')
         : verdict('stale', 'pid-runs-another-program');
     }
