@@ -3,11 +3,15 @@
 
 import { t } from './i18n.js';
 import { datePicker, periodText } from './quality-dates.js';
+import { matchingGoal } from './quality-history.js';
+import { assessmentStatus } from './quality-history-timeline.js';
 import { historyHref, localDay, qualityHref } from './quality-range.js';
 import { auditLimit, matchesRule, ruleGroup, ruleTree, semanticRules } from './quality-rules.js';
 
 const size = 12;
+const savedPageSize = 24;
 const number = n => n.toLocaleString();
+const ids = seqs => (seqs ?? []).map(s => '#' + s).join(' · ');
 
 export function explain(key, value) {
   switch (key) {
@@ -188,7 +192,8 @@ export function ruleLabels() {
   };
 }
 
-export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, time, duration, data, query, range }) {
+export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, time, duration, data, query, range,
+  savedAnalyses = null, errorText = (e) => String(e) }) {
   const names = ruleLabels();
   const journeyHref = row => ['group','p2p'].includes(row.chatType)
     ? historyHref(range,{seq:row.seq}) : '#/task-history/seq/'+row.seq;
@@ -198,6 +203,9 @@ export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, ti
   const tree = ruleTree(counts,available);
   const rules = tree.flatMap((g) => g.rules);
   const hitCount = data.candidates;
+  const hasSavedTab = savedAnalyses != null;
+  const savedItems = Array.isArray(savedAnalyses?.items) ? savedAnalyses.items : [];
+  let activeTab = hasSavedTab && query.get('tab') === 'saved' ? 'saved' : 'rules';
   function available(key) {
     if (data.unavailable?.includes(key)) return false;
     if (['returned','repeatReturn'].includes(key)) return data.handback;
@@ -207,20 +215,116 @@ export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, ti
   let showEmpty = query.get('empty') === '1';
   if (selected !== 'all' && !counts[selected]) showEmpty = true;
   let page = Math.max(1, Number.parseInt(query.get('page'),10) || 1);
-  const search = h('input', { type:'search', value:query.get('q') ?? '', placeholder:t("搜索序号、会话或消息"), 'aria-label':t("搜索序号、会话或消息") });
+  let savedPage = 1;
+  const search = h('input', { type:'search', value:activeTab === 'rules' ? (query.get('q') ?? '') : '', placeholder:t("搜索序号、会话或消息"), 'aria-label':t("搜索序号、会话或消息") });
+  const savedSearch = h('input', { type:'search', value:activeTab === 'saved' ? (query.get('q') ?? '') : '', placeholder:t("查找目标或消息序号"), 'aria-label':t("查找目标或消息序号") });
   const panel = h('section', { class:'panel qa-panel' });
   const queue = h('section', { class:'panel qa-queue' });
   const results = h('div', {});
   const switches = h('div',{class:'qa-switch'});
   const heading = h('div', { class:'qa-heading', 'aria-live':'polite' });
+  const perf = performancePanel(h,data,duration);
+  const rulesSection = h('div', { class:'qa-section', hidden: activeTab !== 'rules' }, panel, perf, switches, queue);
+  const savedSection = h('section', { class:'panel qa-saved-panel', hidden: activeTab !== 'saved' });
+  const savedHeading = h('div', { class:'qa-heading', 'aria-live':'polite' });
+  const savedResults = h('div', { class:'qa-saved-list' });
+  const viewBar = hasSavedTab ? h('div', { class:'qa-view-bar' }) : null;
 
   function updateUrl() {
     const params = new URLSearchParams();
-    if (selected !== 'all') params.set('rule',selected);
-    if (showEmpty) params.set('empty','1');
-    if (page > 1) params.set('page',page);
-    if (search.value) params.set('q',search.value);
+    if (activeTab === 'saved' && hasSavedTab) {
+      params.set('tab','saved');
+      if (savedSearch.value) params.set('q',savedSearch.value);
+    } else {
+      if (selected !== 'all') params.set('rule',selected);
+      if (showEmpty) params.set('empty','1');
+      if (page > 1) params.set('page',page);
+      if (search.value) params.set('q',search.value);
+    }
     history.replaceState(history.state,'',qualityHref(range,params));
+  }
+  function switchView(nextTab) {
+    if (!hasSavedTab || activeTab === nextTab) return;
+    activeTab = nextTab;
+    rulesSection.hidden = activeTab !== 'rules';
+    savedSection.hidden = activeTab !== 'saved';
+    drawViewBar();
+    if (activeTab === 'saved') drawSaved();
+    else drawRows();
+    updateUrl();
+  }
+  function drawViewBar() {
+    if (!viewBar) return;
+    const items = [
+      ['rules', t("规则筛选"), number(data.candidates)],
+      ['saved', t("分析记录"), savedAnalyses?.error ? '!' : number(savedItems.length)],
+    ];
+    viewBar.replaceChildren(
+      h('div', { class:'seg-pill qa-views', role:'tablist', 'aria-label':t("质量分析视图") },
+        items.map(([id, label, countText]) => h('button', {
+          type:'button',
+          role:'tab',
+          'data-qa-tab':id,
+          'aria-selected':String(activeTab === id),
+          class:activeTab === id ? 'active' : '',
+          onclick:() => switchView(id),
+        }, label, ' ', h('span', { class:'qa-tab-count' }, countText)))),
+      h('span', { class:'muted qa-view-hint' },
+        activeTab === 'saved'
+          ? t("已保存的本机任务历程记录，点击条目可在右侧抽屉展开。")
+          : t("点击任意消息的「任务历程」可在当前页直接展开抽屉。")));
+  }
+  function drawSaved() {
+    if (!hasSavedTab) return;
+    const term = savedSearch.value.trim().toLowerCase();
+    const matched = savedItems.filter((item) => matchingGoal(item, term) >= 0);
+    const pages = Math.max(1, Math.ceil(matched.length / savedPageSize));
+    savedPage = Math.min(pages, Math.max(1, savedPage));
+    savedHeading.replaceChildren(
+      h('h2', {}, t("已保存的任务历程")),
+      h('span', { class:'chip' }, t("{0} 条记录", matched.length)),
+      ...(term ? [h('button', { class:'qa-reset', type:'button', onclick:() => { savedSearch.value = ''; savedPage = 1; drawSaved(); updateUrl(); } }, t("清除筛选"))] : []));
+    if (savedAnalyses?.error) {
+      savedResults.replaceChildren(
+        h('div', { class:'qa-saved-empty' },
+          h('div', { class:'banner bad', role:'alert' }, errorText(savedAnalyses.error))));
+      return;
+    }
+    const slice = matched.slice((savedPage - 1) * savedPageSize, savedPage * savedPageSize);
+    if (!slice.length) {
+      savedResults.replaceChildren(
+        h('div', { class:'empty qa-saved-empty' },
+          term ? t("没有符合筛选条件的分析记录") : t("当前日期范围内还没有已保存的分析记录。"),
+          !term && h('div', { class:'qa-saved-empty-actions' },
+            h('button', { type:'button', class:'btn small', onclick:() => switchView('rules') }, t("回到规则筛选")))));
+      return;
+    }
+    const nodes = slice.map((item) => {
+      const index = Math.max(0, matchingGoal(item, term));
+      const goal = item.goals?.[index];
+      const title = (term ? goal?.name : item.goals?.map((g) => g.name).join(' · ')) || t("未识别到用户任务");
+      const statusText = goal && (term || item.goals?.length === 1) ? assessmentStatus(goal.status) : '';
+      const message = goal?.main?.[0] ?? item.seqs?.[0];
+      const href = historyHref(range, { run:item.id, goal:index || '', message });
+      return h('a', { class:'qa-saved-item', href },
+        h('div', { class:'qa-saved-main' },
+          h('div', { class:'qa-meta' },
+            h('b', {}, ids(item.seqs)),
+            h('span', {}, time(item.createdAt, { date:true })),
+            h('span', { class:'chip' }, t("{0} 个用户目标", item.goals?.length ?? 0)),
+            statusText && h('span', { class:'th-outcome-label ' + goal.status }, statusText)),
+          h('div', { class:'qa-saved-title' }, title),
+          goal?.issue && h('div', { class:'th-list-issue' }, goal.issue)),
+        h('span', { class:'qa-saved-open' }, t("查看历程 ›")));
+    });
+    if (pages > 1) {
+      const goSaved = (n) => { savedPage = n; drawSaved(); savedSection.scrollIntoView?.({ block:'start' }); };
+      nodes.push(h('div', { class:'panel-foot qa-pages' },
+        h('button', { class:'btn small', type:'button', disabled:savedPage === 1, onclick:() => goSaved(savedPage - 1) }, t("上一页")),
+        savedPage + ' / ' + pages,
+        h('button', { class:'btn small', type:'button', disabled:savedPage === pages, onclick:() => goSaved(savedPage + 1) }, t("下一页"))));
+    }
+    savedResults.replaceChildren(...nodes);
   }
   function choose(key) {
     selected = selected === key ? 'all' : key;
@@ -321,8 +425,14 @@ export function qualityView({ h, pageHead, instanceName, reviewSelectionHref, ti
     if (!initial || query.has('page')) updateUrl();
   }
   search.addEventListener('input',() => { page=1; drawRows(); });
+  savedSearch.addEventListener('input',() => { savedPage=1; drawSaved(); updateUrl(); });
   queue.append(h('div',{class:'panel-head'},heading,search),results);
+  savedSection.append(h('div',{class:'panel-head'},savedHeading,savedSearch),savedResults);
   drawTree();
   drawRows(true);
-  return [head,h('div',{class:'qa num'},panel,performancePanel(h,data,duration),switches,queue)];
+  if (hasSavedTab) {
+    drawViewBar();
+    drawSaved();
+  }
+  return [head,h('div',{class:'qa num'},viewBar,rulesSection,hasSavedTab ? savedSection : null)];
 }

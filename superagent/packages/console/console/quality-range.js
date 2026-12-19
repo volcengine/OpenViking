@@ -143,7 +143,12 @@ export function switchRange(range,query,historyPage=false) {
     // view explains missing inputs, or shows the saved review's own dates.
     return historyHref(range,taskSelection(params) ?? {});
   }
-  return qualityHref(range,{rule:params.get('rule'),empty:params.get('empty'),q:params.get('q')});
+  return qualityHref(range,{
+    tab:params.get('tab')==='saved'?'saved':null,
+    rule:params.get('rule'),
+    empty:params.get('empty'),
+    q:params.get('q'),
+  });
 }
 
 // A rule scan or task history uses either a rolling preset or an

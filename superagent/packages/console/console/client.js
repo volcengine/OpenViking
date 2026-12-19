@@ -140,7 +140,7 @@ export class ConsoleError extends Error {
  *   activities are oldest first; focus is set when one message's turn was asked for.
  *
  * @typedef {{ id: string, title: string, status: 'running' | 'waiting' | 'done' | 'blocked' | 'dropped' | 'failed' | 'stopped' | string,
- *   runtime: string | null, model: string | null, effort: string | null, requester: string | null, turns: number,
+ *   runtime: string | null, workerProfile: string | null, model: string | null, effort: string | null, requester: string | null, turns: number,
  *   createdAt: number, updatedAt: number, endedAt: number | null }} TaskSummary
  *
  * @typedef {TaskSummary & {
@@ -403,6 +403,8 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         memoryInput: (activity) => get(`${base}/openviking/input-memory`, { activity }),
         memorySoul: () => get(`${base}/openviking/soul`),
         memoryArchive: (kind, id) => get(`${base}/openviking/archives/${kind}`, { id }),
+        workerProfiles: () => get(`${base}/worker-profiles`),
+        updateWorkerProfiles: (change) => get(`${base}/worker-profiles`, undefined, change),
         routerControls: () => get(`${base}/router`),
         updateRouter: (change) => get(`${base}/router`, undefined, change),
         updateScheduler: (change) => get(`${base}/router/scheduler`, undefined, change),

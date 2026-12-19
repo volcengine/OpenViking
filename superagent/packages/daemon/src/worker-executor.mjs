@@ -529,7 +529,17 @@ export class WorkerExecutor {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
       fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
       fs.mkdirSync(task.workdir, { recursive: true });
-      const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime });
+      const profile = task.worker_profile && this.config.workerProfiles?.find((p) => p.id === task.worker_profile);
+      if (task.worker_profile && !profile) {
+        // Still configured, but left out at startup for a file it cannot read
+        // (config.mjs), or gone from the configuration.
+        const unread = this.config.unavailableWorkerProfiles?.find((p) => p.id === task.worker_profile);
+        const error = unread
+          ? `Worker profile ${task.worker_profile} cannot be used here: ${unread.reason}. Restore the file and restart, or start a new task.`
+          : `Worker profile ${task.worker_profile} is no longer configured. Restore it or start a new task.`;
+        return { text: '', error, transient: false };
+      }
+      const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime, profile });
       const policyFile = path.join(scratch, 'worker-policy.md');
       const cachedPolicy = (taskId) => {
         try { return fs.readFileSync(path.join(this.config.dataDir, 'workers', taskId, 'worker-policy.md'), 'utf8'); }

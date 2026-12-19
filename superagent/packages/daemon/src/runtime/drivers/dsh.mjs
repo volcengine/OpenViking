@@ -9,8 +9,8 @@ import { agentToolEnv } from '../../actions/api.mjs';
 import { agentCliCommands } from '../../agent-clis.mjs';
 import { dshHostHome } from '../../dsh-config.mjs';
 import {
-  assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports,
-  DSH_BRIDGE_DAEMON_METHODS, DSH_DEFAULT_MODEL, DSH_EFFORTS,
+  assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports, isTestedDshVersion,
+  DSH_BRIDGE_DAEMON_METHODS, DSH_DEFAULT_MODEL, DSH_EFFORTS, DSH_TESTED,
   dshProfilePatchHash, dshVersionText, parseDshModel,
   retryDshNotReady, sanitizeDshEnv,
 } from '../../dsh-runtime.mjs';
@@ -182,7 +182,10 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       const invocation = dshInvocation(config.dshBin || 'dsh', ['--version']);
       const answer = await probe(invocation.command, invocation.args, environment());
       version = dshVersionText(answer.stdout, answer.stderr);
-      if (version) assertSupportedDshVersion(version);
+      if (version) {
+        assertSupportedDshVersion(version);
+        if (!isTestedDshVersion(version)) logger.warn('dsh_version_untested', { version, tested: DSH_TESTED.join(', ') });
+      }
       await dshHost(config).prepare();
     },
     launch({ dir, systemPrompt, authorityToken, model, effort }) {

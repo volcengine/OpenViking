@@ -17,6 +17,7 @@ function taskSummary(row) {
     title: row.title,
     status: row.status,
     runtime: row.runtime,
+    workerProfile: row.worker_profile ?? null,
     // '' or NULL: the runtime CLI's own default.
     model: row.model || null,
     effort: row.effort || null,

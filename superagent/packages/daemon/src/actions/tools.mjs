@@ -724,17 +724,36 @@ export const WORKER_CHOICE_OFF = 'This agent does not let a task choose its work
 // the schema as optional properties. `workerChoice`: on an instance that lets
 // a task choose its worker, what task_create says of the choice (the
 // runtimes here and the workers' own settings), and its `workerChoiceInput`
-// fields join the schema; otherwise it says WORKER_CHOICE_OFF.
-export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false, workerChoice = null } = {}) {
+// fields join the schema; otherwise it says WORKER_CHOICE_OFF, profiles or
+// not. `workerProfiles`: the profiles offered, with how a setting the person
+// names goes with them.
+export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false, workerChoice = null, workerProfiles = [] } = {}) {
   const botOnly = larkMessageAccess === 'bot';
   const choice = Boolean(tool.workerChoiceInput && workerChoice);
+  const profiles = tool.workerChoiceInput && workers && workerProfiles.length > 0;
   const extra = {
+    ...(profiles ? { worker_profile: {
+      type: 'string', enum: workerProfiles.map((p) => p.id),
+      description: 'Select one approved profile by task fit. Omit for the default worker.',
+    } } : {}),
     ...(workers ? tool.workersInput : {}),
     ...(choice ? tool.workerChoiceInput : {}),
     ...(botOnly && tool.identityInput ? { as: BOT_IDENTITY } : {}),
   };
   const base = (botOnly && tool.botOnlyDescription) || tool.description;
-  const description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
+  let description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
+  if (profiles) {
+    description += [
+      ' For requests from the owner only, independently select the best matching worker_profile by purpose and difficulty, even when no runtime is named.',
+      ' Omit worker_profile for other senders, uncertain matches or unavailable profiles.',
+      ' Never combine worker_profile with runtime, model or effort.',
+      choice
+        ? ' When the owner names a runtime, model or effort, select a matching profile only if each one named is that profile\'s own as listed below; otherwise omit worker_profile and pass what the owner named. When none is named, prefer a matching profile, and adjust model or effort on your own only when no profile matches the owner request.'
+        : ' A runtime, model or effort the person names does not choose the profile: select by the work alone, and unless the selected profile runs each one named as listed below, tell them their choice is not applied here.',
+      ' Profiles (id, purpose, runtime, model and effort when set): ',
+      JSON.stringify(workerProfiles.map(({ id, description, runtime, model, effort }) => ({ id, description, runtime, model, effort }))),
+    ].join('');
+  }
   if (Object.keys(extra).length === 0 && description === tool.description) return tool;
   return { ...tool, description, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, ...extra } } };
 }
@@ -751,15 +770,17 @@ function typeOf(value) {
 }
 
 // The subset of JSON Schema the tool definitions use. Runtimes do not reliably
-// enforce schemas, so the Core checks every call.
-export function validateInput(definition, value, label = 'input') {
+// enforce schemas, so the Core checks every call. `notes` supplies advice for
+// rejected enum values and fields omitted from the schema.
+export function validateInput(definition, value, label = 'input', notes = null) {
+  const note = (key, item) => notes && Object.hasOwn(notes, key) ? notes[key](item) : null;
   const actual = typeOf(value);
   if (definition.type && actual !== definition.type
     && !(definition.type === 'number' && actual === 'integer')) {
     throw new Error(`${label} must be ${definition.type === 'integer' ? 'an integer' : `a ${definition.type}`}`);
   }
   if (definition.enum && !definition.enum.includes(value)) {
-    throw new Error(`${label} must be one of ${definition.enum.join(', ')}`);
+    throw new Error(note(label, value) ?? `${label} must be one of ${definition.enum.join(', ')}`);
   }
   if (actual === 'string') {
     if (definition.minLength !== undefined && value.length < definition.minLength) throw new Error(`${label} is too short`);
@@ -773,7 +794,7 @@ export function validateInput(definition, value, label = 'input') {
   if (actual === 'array') {
     if (definition.minItems !== undefined && value.length < definition.minItems) throw new Error(`${label} needs at least ${definition.minItems} items`);
     if (definition.maxItems !== undefined && value.length > definition.maxItems) throw new Error(`${label} allows at most ${definition.maxItems} items`);
-    if (definition.items) value.forEach((item, index) => validateInput(definition.items, item, `${label}[${index}]`));
+    if (definition.items) value.forEach((item, index) => validateInput(definition.items, item, `${label}[${index}]`, notes));
   }
   if (actual === 'object') {
     const count = Object.keys(value).length;
@@ -783,16 +804,16 @@ export function validateInput(definition, value, label = 'input') {
       if (value[key] === undefined) throw new Error(`${key} is required`);
     }
     for (const [key, item] of Object.entries(value)) {
-      if (definition.propertyNames) validateInput({ type: 'string', ...definition.propertyNames }, key, `${label} alias`);
+      if (definition.propertyNames) validateInput({ type: 'string', ...definition.propertyNames }, key, `${label} alias`, notes);
       const property = Object.hasOwn(definition.properties ?? {}, key) ? definition.properties[key] : null;
       if (!property) {
-        if (definition.additionalProperties === false) throw new Error(`unknown field: ${key}`);
+        if (definition.additionalProperties === false) throw new Error(note(key, item) ?? `unknown field: ${key}`);
         if (definition.additionalProperties && typeof definition.additionalProperties === 'object') {
-          validateInput(definition.additionalProperties, item, `${label}.${key}`);
+          validateInput(definition.additionalProperties, item, `${label}.${key}`, notes);
         }
         continue;
       }
-      validateInput(property, item, key);
+      validateInput(property, item, key, notes);
     }
   }
 }

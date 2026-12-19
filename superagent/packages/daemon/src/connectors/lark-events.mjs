@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { larkTimestampMs } from '../lark-time.mjs';
 import { normalizeEvent } from '../event.mjs';
 import { eventMessage } from './protocol.mjs';
 import { createHash } from 'node:crypto';
@@ -43,7 +44,7 @@ export function normalizeLarkEvent(input, instance = 'lark') {
     if (JSON.stringify(interaction).length > 12000) throw new Error('card action exceeds the input limit');
     return eventMessage('lark', {
       instance, id, kind: 'message.action',
-      occurred_at: Number(input.header?.create_time ?? raw.timestamp ?? Date.now()),
+      occurred_at: larkTimestampMs(input.header?.create_time ?? raw.timestamp),
       subject: { type: 'message', id: cardId }, actor: { type: 'user', id: operator },
       message: { id: `ca_${createHash('sha256').update(JSON.stringify([instance, id])).digest('hex').slice(0, 40)}`, type: 'card_action' },
       content: { text: '[card action]' }, data: { interaction },
@@ -79,9 +80,9 @@ function normalizeLarkMessageEvent(input, instance) {
   const receiverAppId = valueOrNull(input.header?.app_id);
   const emoji = recall ? null : valueOrNull(raw.reaction_type?.emoji_type);
   if (!recall && (!emoji || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(emoji))) throw new Error('invalid Lark reaction');
-  const at = Number.parseInt(String((recall ? raw.recall_time : raw.action_time) ?? input.header?.create_time ?? Date.now()), 10);
+  const at = (recall ? raw.recall_time : raw.action_time) ?? input.header?.create_time;
   return eventMessage('lark', {
-    instance, id, kind, occurred_at: Number.isFinite(at) ? at : Date.now(),
+    instance, id, kind, occurred_at: larkTimestampMs(at),
     subject: { type: 'message', id: target },
     actor: operator ? { type: operatorType === 'app' ? 'app' : 'user', id: operator }
       : operatorType === 'app' ? { type: 'app', id: 'bot' } : null,
@@ -402,8 +403,8 @@ export function normalizeLarkMessage(input, instance = 'lark') {
   const threadRootId = threadId ? (rootId || (parentId && parentId !== messageId ? parentId : messageId)) : null;
   const tenantKey = valueOrNull(header.tenant_key ?? sender.tenant_key ?? input.tenant_key) ?? '-';
   const createTimeRaw = message.create_time ?? header.create_time ?? input.create_time ?? input.timestamp;
-  const createTimeMs = Number.parseInt(String(createTimeRaw ?? Date.now()), 10);
-  const updatedAt = Number(message.update_time ?? input.update_time);
+  const createTimeMs = larkTimestampMs(createTimeRaw);
+  const updatedAt = larkTimestampMs(message.update_time ?? input.update_time, null);
   const rawContent = message.content ?? input.content ?? '';
   const content = humanizeContent(messageType, rawContent);
   const mentions = normalizeMentions(message.mentions ?? input.mentions);
@@ -417,7 +418,7 @@ export function normalizeLarkMessage(input, instance = 'lark') {
     instance,
     id: eventId || `message:${messageId}`,
     kind: 'message.created',
-    occurred_at: Number.isFinite(createTimeMs) ? createTimeMs : Date.now(),
+    occurred_at: createTimeMs,
     subject: { type: 'conversation', id: chatId },
     actor: senderId ? { id: senderId, type: senderType || 'user' } : null,
     content: { text: content },
