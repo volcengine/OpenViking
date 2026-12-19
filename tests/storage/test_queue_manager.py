@@ -52,6 +52,12 @@ def test_queue_concurrency_uses_separate_configured_values() -> None:
     assert manager._max_concurrent_for_queue(manager.SESSION_COMMIT) == 5
 
 
+def test_queue_manager_poll_interval_is_configurable() -> None:
+    manager = QueueManager(agfs=object(), idle_poll_interval=1.0)
+
+    assert manager._poll_interval == 1.0
+
+
 def test_queue_worker_closes_loop_scoped_clients_before_closing_its_loop() -> None:
     cache = LoopScopedAsyncClientCache()
     stop_event = threading.Event()
