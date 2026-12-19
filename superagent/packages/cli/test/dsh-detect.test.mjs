@@ -42,9 +42,18 @@ test('DSH: requires a supported binary and a successful bridge handshake', async
   assert.doesNotMatch(runtime.label, /实验|experimental/);
   assert.doesNotMatch(runtime.note, /实验|experimental/);
   assert.match(runtime.note, /deepseek-official\/deepseek-flash/);
-  options.execFileImpl = async () => ({ stdout: '0.3.0\n' });
-  assert.equal((await detectDsh(options)).available, false);
+  assert.doesNotMatch(runtime.note, /未经测试|untested/);
+  options.execFileImpl = async () => ({ stdout: '0.2.2-rc.4\n' });
+  const old = await detectDsh(options);
+  assert.equal(old.available, false);
+  assert.match(old.note, /0\.2\.2-rc\.5/);
   assert.equal(probeCalls, 1, 'version gate precedes handshake');
+  // Newer than any tested release: still offered, and labelled as untested.
+  options.execFileImpl = async () => ({ stdout: '0.3.1\n' });
+  const newer = await detectDsh(options);
+  assert.equal(newer.available, true);
+  assert.equal(probeCalls, 2);
+  assert.match(newer.note, /0\.3\.1(，未经测试|, untested)/);
   options.execFileImpl = async () => ({ stdout: '0.2.3-alpha.4\n' });
   options.probe = async () => ({ compatible: false, reason: 'bad bridge' });
   assert.match((await detectDsh(options)).note, /bad bridge/);
