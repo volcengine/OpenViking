@@ -1865,7 +1865,7 @@ def test_vikingdb_requests_tolerate_schema_drift(monkeypatch, collection_type, c
 
     def capture_request(path, payload, **kwargs):
         calls[path] = payload
-        return {}
+        return {"data": [{"id": "rec-1", "score": 0.5, "origin_score": 0.8, "addition_score": 0.2}]}
 
     monkeypatch.setattr(collection, "_data_post", capture_request)
     records = [{"id": "rec-1", "content": "hello"}]
@@ -1873,11 +1873,27 @@ def test_vikingdb_requests_tolerate_schema_drift(monkeypatch, collection_type, c
     collection.upsert_data(records)
     collection.update_data(patch)
     collection.fetch_data(["rec-1"])
-    collection.search_by_vector("default", dense_vector=[0.1, 0.2])
+    result = collection.search_by_vector(
+        "default", dense_vector=[0.1, 0.2], sparse_vector={}, advance={}, return_detail_info=True
+    )
+    assert (result.data[0].score, result.data[0].origin_score, result.data[0].addition_score) == (
+        0.5,
+        0.8,
+        0.2,
+    )
     collection.search_by_id("default", "rec-1")
     collection.search_by_multimodal("default", text="hello")
     collection.search_by_random("default")
-    collection.search_by_keywords("default", query="hello", mode="bm25", fields=["content"])
+    collection.search_by_keywords(
+        "default",
+        keywords=[],
+        query="hello",
+        mode="bm25",
+        fields=["content"],
+        bm25_k1=0.0,
+        bm25_b=0.0,
+        advance={},
+    )
     collection.search_by_scalar("default", field="updated_at")
 
     prefix = "/api/vikingdb/data"
@@ -1904,6 +1920,12 @@ def test_vikingdb_requests_tolerate_schema_drift(monkeypatch, collection_type, c
     assert calls[f"{prefix}/upsert"]["ttl"] == 0
     assert calls[f"{prefix}/update"]["data"] == patch
     keyword_payload = calls[f"{prefix}/search/keywords"]
+    assert keyword_payload["keywords"] == [] and keyword_payload["advance"] == {}
+    assert keyword_payload["bm25_k1"] == keyword_payload["bm25_b"] == 0.0
+    assert all(value is not None for value in keyword_payload.values())
+    vector_payload = calls[f"{prefix}/search/vector"]
+    assert vector_payload["advance"] == {} and vector_payload["return_detail_info"] is True
+    assert "sparse_vector" not in vector_payload and vector_payload["filter"] is None
     assert (keyword_payload["query"], keyword_payload["mode"], keyword_payload["fields"]) == (
         "hello",
         "bm25",
