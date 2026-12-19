@@ -232,7 +232,10 @@ export class PersonalAgentDaemon {
       });
       this.onboarding.init();
       const ovClient = this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath);
-      this.ovContext = new OVSessionContext(this.store, ovClient, this.logger, { dataDir: this.config.dataDir });
+      this.ovContext = new OVSessionContext(this.store, ovClient, this.logger, {
+        dataDir: this.config.dataDir,
+        sessionPrefix: this.config.ovSessionPrefix,
+      });
       this.recordSystemActivity('system.starting', {
         summary: `本机 Personal Agent 正在启动（${this.connectorIds.join('、')}）`,
         status: 'STARTING',

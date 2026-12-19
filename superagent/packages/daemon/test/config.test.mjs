@@ -147,6 +147,32 @@ describe('configuration safety', { concurrency: false }, () => {
     }
   });
 
+  it('names the OpenViking session after the IMs the instance speaks, or after a configured prefix', () => {
+    setEnv('OV_SUPERAGENT_OV_SESSION_PREFIX', undefined);
+    setEnv('OV_SUPERAGENT_INSTANCE_ID', undefined);
+    setEnv('OV_SUPERAGENT_CHANNEL', 'lark');
+    setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["lark","dingtalk"]');
+    assert.equal(getConfig().ovSessionPrefix, 'lark-dingtalk');
+    // An IM you run yourself names the session the same way its lines are tagged.
+    setEnv('OV_SUPERAGENT_CHANNEL', 'mattermost');
+    setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["mattermost"]');
+    setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', JSON.stringify([
+      { id: 'mattermost', command: '/usr/local/bin/ovsa-mattermost' },
+    ]));
+    assert.equal(getConfig().ovSessionPrefix, 'mattermost');
+    setEnv('OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON', undefined);
+    setEnv('OV_SUPERAGENT_CHANNEL', 'lark');
+    setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["lark","dingtalk"]');
+    // An identifier of the owner's own, so two installs in one OV account differ.
+    setEnv('OV_SUPERAGENT_INSTANCE_ID', 'sales');
+    setEnv('OV_SUPERAGENT_OV_SESSION_PREFIX', '{channel}-{instance}');
+    assert.equal(getConfig().ovSessionPrefix, 'lark-sales');
+    setEnv('OV_SUPERAGENT_OV_SESSION_PREFIX', '{im}');
+    assert.throws(() => getConfig(), /no token \{im\}/);
+    setEnv('OV_SUPERAGENT_OV_SESSION_PREFIX', 'Lark Bot');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_OV_SESSION_PREFIX must expand/);
+  });
+
   it('moves temporary files independently of persistent data and ignores TMPDIR', () => {
     setEnv('OV_SUPERAGENT_DATA_DIR', '/root/.local/share/superagent-primary');
     setEnv('OV_SUPERAGENT_WORKSPACE', '/work/superagent-primary');
