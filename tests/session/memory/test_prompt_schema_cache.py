@@ -247,7 +247,7 @@ class TestPromptSchemaCache:
                 viking_fs=object(),
                 ctx=object(),
                 context_provider=provider,
-                isolation_handler=SimpleNamespace(get_read_scope=lambda: _scope()),
+                isolation_handler=SimpleNamespace(get_read_scope=_scope),
             )
             await _stop_after_schema(loop, config)
             loops.append(loop)
@@ -276,7 +276,7 @@ class TestPromptSchemaCache:
                 viking_fs=object(),
                 ctx=object(),
                 context_provider=provider,
-                isolation_handler=SimpleNamespace(get_read_scope=lambda: _scope()),
+                isolation_handler=SimpleNamespace(get_read_scope=_scope),
             )
             await _stop_after_schema(loop, config)
             loops.append((loop, provider))
@@ -360,7 +360,7 @@ class TestPromptSchemaCache:
                 viking_fs=object(),
                 ctx=object(),
                 context_provider=_SchemaListProvider(schemas),
-                isolation_handler=SimpleNamespace(get_read_scope=lambda: _scope()),
+                isolation_handler=SimpleNamespace(get_read_scope=_scope),
             )
 
         async def run_until_prefetch(loop):
