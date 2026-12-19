@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   addMessage,
+  extractErrorMessage,
   interruptChatSession,
   sendChatStream,
   serializeParts,
@@ -853,6 +854,11 @@ export function useChat(options: UseChatOptions): UseChatReturn {
               break
             }
 
+            case 'error': {
+              const detail = streamEventDataToText(event.data)
+              throw new Error(extractErrorMessage(detail, detail))
+            }
+
             case 'interrupt': {
               appendInputRef.current = null
               await timelineTail
@@ -918,20 +924,24 @@ export function useChat(options: UseChatOptions): UseChatReturn {
           )
         }
       } catch (err) {
+        // Stop taking new input, but keep ownership while an already-issued
+        // steer can still be accepted and append its message to the transcript.
+        if (abortRef.current === controller) appendInputRef.current = null
+        await timelineTail
         if (
           discardPartialControllersRef.current.has(controller) ||
           sessionIdRef.current !== sessionId ||
           isSupersededRequest(abortRef.current, controller)
         ) {
-          await timelineTail
           appendPendingUserMessagesToTimeline()
           await persistTimeline(true)
           return
         }
         if (!isCurrent()) return
-        appendInputRef.current = null
-        await timelineTail
         dropStreamingSegment()
+        // Release the failed request before showing the error so retries can
+        // start a new stream without waiting for this turn's persistence.
+        finishActiveRequest()
         if (controller.signal.aborted) {
           setStatus('idle')
           await persistTimeline(true)
