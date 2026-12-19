@@ -14,9 +14,11 @@ import copy
 import html
 import json
 import mimetypes
+import random
 import re
 import shutil
 import tempfile
+import time
 import zipfile
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -1941,20 +1943,34 @@ class FeishuAccessor(DataAccessor):
 
         return RequestOption.builder().user_access_token(feishu_access_token).build()
 
-    def _call_api(self, method, request, feishu_access_token: Optional[str] = None):
-        option = self._user_request_option(feishu_access_token)
-        if option is None and self._require_session().tenant_access_token:
-            from lark_oapi.core.model import RequestOption
+    @staticmethod
+    def _rate_limit_retry_delay(response, attempt: int) -> Optional[float]:
+        if response.code != 99991400 or attempt >= 3:
+            return None
+        delay = 2**attempt + random.uniform(0, 0.5)
+        logger.info("feishu rate limited (99991400); retry %s/3 in %.2fs", attempt + 1, delay)
+        return delay
 
-            option = (
-                RequestOption.builder()
-                .tenant_access_token(self._require_session().tenant_access_token)
-                .build()
-            )
-        if option is not None:
-            return method(request, option)
-        with self._require_session().tenant_token_cache_scope():
-            return method(request)
+    def _call_api(self, method, request, feishu_access_token: Optional[str] = None):
+        for attempt in range(4):
+            option = self._user_request_option(feishu_access_token)
+            if option is None and self._require_session().tenant_access_token:
+                from lark_oapi.core.model import RequestOption
+
+                option = (
+                    RequestOption.builder()
+                    .tenant_access_token(self._require_session().tenant_access_token)
+                    .build()
+                )
+            if option is not None:
+                response = method(request, option)
+            else:
+                with self._require_session().tenant_token_cache_scope():
+                    response = method(request)
+            delay = self._rate_limit_retry_delay(response, attempt)
+            if delay is None:
+                return response
+            time.sleep(delay)
 
     @classmethod
     def _raw_feishu_error(cls, raw_resp: Any) -> Optional[Tuple[int, str]]:
@@ -2045,34 +2061,41 @@ class FeishuAccessor(DataAccessor):
         from lark_oapi.core.http.transport import _build_header, _build_url
         from lark_oapi.core.model import RawResponse
 
-        option = await asyncio.to_thread(
-            self._raw_request_option, client, request, feishu_access_token
-        )
-        raw = RawResponse()
-        async with httpx.AsyncClient(timeout=client._config.timeout, follow_redirects=True) as http:
-            async with http.stream(
-                "GET",
-                _build_url(client._config.domain, request.uri, request.paths),
-                headers=_build_header(request, option),
-                params=request.queries,
-            ) as response:
-                raw.status_code = response.status_code
-                raw.headers = dict(response.headers)
-                success = 200 <= response.status_code < 300
-                length = response.headers.get("Content-Length", "")
-                if success and length.isdigit() and int(length) > max_bytes:
-                    raise _FeishuDownloadLimitError()
-                limit = max_bytes if success else 64 * 1024
-                with BytesIO() as body:
-                    async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
-                        if body.tell() + len(chunk) > limit:
-                            if success:
-                                raise _FeishuDownloadLimitError()
-                            body.write(chunk[: limit - body.tell()])
-                            break
-                        body.write(chunk)
-                    raw.content = body.getvalue()
-        return self._raw_api_response(raw)
+        for attempt in range(4):
+            option = await asyncio.to_thread(
+                self._raw_request_option, client, request, feishu_access_token
+            )
+            raw = RawResponse()
+            async with httpx.AsyncClient(
+                timeout=client._config.timeout, follow_redirects=True
+            ) as http:
+                async with http.stream(
+                    "GET",
+                    _build_url(client._config.domain, request.uri, request.paths),
+                    headers=_build_header(request, option),
+                    params=request.queries,
+                ) as response:
+                    raw.status_code = response.status_code
+                    raw.headers = dict(response.headers)
+                    success = 200 <= response.status_code < 300
+                    length = response.headers.get("Content-Length", "")
+                    if success and length.isdigit() and int(length) > max_bytes:
+                        raise _FeishuDownloadLimitError()
+                    limit = max_bytes if success else 64 * 1024
+                    with BytesIO() as body:
+                        async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+                            if body.tell() + len(chunk) > limit:
+                                if success:
+                                    raise _FeishuDownloadLimitError()
+                                body.write(chunk[: limit - body.tell()])
+                                break
+                            body.write(chunk)
+                        raw.content = body.getvalue()
+            response = self._raw_api_response(raw)
+            delay = self._rate_limit_retry_delay(response, attempt)
+            if delay is None:
+                return response
+            await asyncio.sleep(delay)
 
     def _call_raw_api(
         self,
@@ -2085,12 +2108,17 @@ class FeishuAccessor(DataAccessor):
         """Execute a raw Lark request without JSON-decoding successful file bodies."""
         from lark_oapi.core.http import Transport
 
-        option = self._raw_request_option(client, request, feishu_access_token)
-        if max_bytes is not None:
-            raw_resp = self._stream_download(client._config, request, option, max_bytes)
-        else:
-            raw_resp = Transport.execute(client._config, request, option)
-        return self._raw_api_response(raw_resp)
+        for attempt in range(4):
+            option = self._raw_request_option(client, request, feishu_access_token)
+            if max_bytes is not None:
+                raw_resp = self._stream_download(client._config, request, option, max_bytes)
+            else:
+                raw_resp = Transport.execute(client._config, request, option)
+            response = self._raw_api_response(raw_resp)
+            delay = self._rate_limit_retry_delay(response, attempt)
+            if delay is None:
+                return response
+            time.sleep(delay)
 
     @classmethod
     def _raw_api_response(cls, raw_resp):
