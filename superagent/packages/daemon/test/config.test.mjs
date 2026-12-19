@@ -424,17 +424,29 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.equal(Object.hasOwn(config, 'codexModel'), false);
   });
 
-  it('accepts the Antigravity CLI path and model, defaulting to the session\'s own', () => {
+  it('accepts the Antigravity CLI path', () => {
     setEnv('AGY_BIN', undefined);
-    setEnv('OV_SUPERAGENT_AGY_MODEL', undefined);
     assert.equal(getConfig().agyBin, 'agy');
-    assert.equal(getConfig().agyModel, '');
     setEnv('AGY_BIN', '/opt/agy/bin/agy');
-    setEnv('OV_SUPERAGENT_AGY_MODEL', 'gemini-3.8-flash-low');
     assert.equal(getConfig().agyBin, '/opt/agy/bin/agy');
-    assert.equal(getConfig().agyModel, 'gemini-3.8-flash-low');
     setEnv('AGY_BIN', undefined);
-    setEnv('OV_SUPERAGENT_AGY_MODEL', undefined);
+  });
+
+  it('does not read the retired per-runtime model environment variables', () => {
+    // `"model": "<runtime>:<model>"` replaces them (deployment-config.cjs folds a
+    // manifest that still sets one).
+    setEnv('OV_SUPERAGENT_MODEL', undefined);
+    const names = ['CLAUDE', 'PI', 'OPENCODE', 'AGY', 'QODER', 'COPILOT', 'DROID', 'DEERFLOW'];
+    for (const name of names) setEnv(`OV_SUPERAGENT_${name}_MODEL`, 'some-model');
+    try {
+      const config = getConfig();
+      assert.equal(config.initialModel, '');
+      for (const runtime of ['claude', 'pi', 'opencode', 'agy', 'qoder', 'copilot', 'droid', 'deerflow']) {
+        assert.equal(Object.hasOwn(config, `${runtime}Model`), false, runtime);
+      }
+    } finally {
+      for (const name of names) setEnv(`OV_SUPERAGENT_${name}_MODEL`, undefined);
+    }
   });
 
   it('accepts TraeX CLI path and reasoning effort', () => {
@@ -473,11 +485,9 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('PI_BIN', undefined);
     assert.equal(getConfig().piBin, managedPiBin());
     setEnv('PI_BIN', '/opt/homebrew/bin/pi');
-    setEnv('OV_SUPERAGENT_PI_MODEL', 'openai/gpt-4o');
     setEnv('OV_SUPERAGENT_PI_EFFORT', 'xhigh');
     const config = getConfig();
     assert.equal(config.piBin, '/opt/homebrew/bin/pi');
-    assert.equal(config.piModel, 'openai/gpt-4o');
     assert.equal(config.piEffort, 'xhigh');
     setEnv('OV_SUPERAGENT_PI_EFFORT', 'turbo');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_PI_EFFORT/);

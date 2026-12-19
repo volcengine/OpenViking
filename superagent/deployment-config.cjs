@@ -53,16 +53,9 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_CODEX_EFFORT',
   'OV_SUPERAGENT_TRAEX_EFFORT',
   'OV_SUPERAGENT_CLAUDE_EFFORT',
-  'OV_SUPERAGENT_CLAUDE_MODEL',
   'OV_SUPERAGENT_PI_EFFORT',
-  'OV_SUPERAGENT_PI_MODEL',
-  'OV_SUPERAGENT_OPENCODE_MODEL',
-  'OV_SUPERAGENT_AGY_MODEL',
-  'OV_SUPERAGENT_COPILOT_MODEL',
   'OV_SUPERAGENT_COPILOT_EFFORT',
-  'OV_SUPERAGENT_DROID_MODEL',
   'OV_SUPERAGENT_DROID_EFFORT',
-  'OV_SUPERAGENT_DEERFLOW_MODEL',
   'OV_SUPERAGENT_DEERFLOW_EFFORT',
   'OV_SUPERAGENT_DEERFLOW_SUBAGENTS',
   'OV_SUPERAGENT_DEERFLOW_RECURSION_LIMIT',
@@ -73,7 +66,6 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'DEER_FLOW_CONFIG_PATH',
   'DEER_FLOW_EXTENSIONS_CONFIG_PATH',
   'DF_BASH_SANDBOX',
-  'OV_SUPERAGENT_QODER_MODEL',
   'OV_SUPERAGENT_QODER_MCP_CONFIG',
   'OV_SUPERAGENT_QODER_SITE',
   'QODER_BIN',
@@ -315,6 +307,56 @@ function manifestAbsolutePath(value, name) {
 function optionalManifestString(value, name) {
   if (value === undefined || value === null) return null;
   return manifestString(value, name);
+}
+
+// Retired per-runtime model variables. Each was read only while the instance's
+// `model` named its runtime without a model, and only until /model or a runtime
+// switch stored one, so the same manifest could start on different models.
+// `"model": "<runtime>:<model>"` says the same thing, and it is what a restart
+// compares to decide whether the configured model changed. A value the
+// manifest's `env` still sets for an instance's own runtime is folded into that
+// instance's model here; any other is reported as ignored.
+// TODO(2027-03-31): Remove the fold no later than this date.
+const RETIRED_RUNTIME_MODEL_ENV = Object.freeze({
+  claude: 'OV_SUPERAGENT_CLAUDE_MODEL',
+  pi: 'OV_SUPERAGENT_PI_MODEL',
+  opencode: 'OV_SUPERAGENT_OPENCODE_MODEL',
+  agy: 'OV_SUPERAGENT_AGY_MODEL',
+  qoder: 'OV_SUPERAGENT_QODER_MODEL',
+  copilot: 'OV_SUPERAGENT_COPILOT_MODEL',
+  droid: 'OV_SUPERAGENT_DROID_MODEL',
+  deerflow: 'OV_SUPERAGENT_DEERFLOW_MODEL',
+});
+// The spellings that name those runtimes (runtime-catalog.mjs). Each also
+// names its runtime alone, as setup writes it (`agy`), except `claude`, which
+// only does as `claude:`.
+const RETIRED_MODEL_RUNTIME_ALIASES = Object.freeze({
+  claude: ['claude'],
+  pi: ['pi'],
+  opencode: ['opencode'],
+  agy: ['agy', 'antigravity'],
+  qoder: ['qoder', 'qodercli', 'qoderclicn', 'qcn'],
+  copilot: ['copilot', 'github-copilot'],
+  droid: ['droid', 'factory-droid'],
+  deerflow: ['deerflow', 'deer-flow'],
+});
+
+// `model` with a retired variable folded in, when `model` names only that
+// variable's runtime and nothing else picks the runtime, or null. The spelling
+// of the runtime is kept (`qcn` stays Qoder CN).
+function foldRetiredRuntimeModel(model, primaryRuntime, manifestEnv) {
+  const raw = model.trim();
+  const colon = raw.indexOf(':');
+  if (colon >= 0 && raw.slice(colon + 1).trim()) return null;
+  const alias = colon < 0 ? raw : raw.slice(0, colon);
+  const runtime = Object.keys(RETIRED_MODEL_RUNTIME_ALIASES)
+    .find((id) => RETIRED_MODEL_RUNTIME_ALIASES[id].includes(alias) && (colon >= 0 || id !== 'claude'));
+  if (!runtime || (primaryRuntime && primaryRuntime !== runtime)) return null;
+  const key = RETIRED_RUNTIME_MODEL_ENV[runtime];
+  const value = typeof manifestEnv?.[key] === 'string' ? manifestEnv[key].trim() : '';
+  const folded = `${alias}:${value}`;
+  if (!value || folded.length > 128 || /[\u0000-\u001f\u007f]/.test(folded)) return null;
+  return { model: folded, key };
 }
 
 // An unknown key is dropped, never passed on: this list is also what reaches
@@ -734,7 +776,19 @@ function loadDeploymentManifest(env) {
   }
   const defaultInstance = manifestString(value.defaultInstance, 'deployment manifest defaultInstance');
   const daemonEnv = parseDaemonEnv(value.env, ignored);
-  const agents = value.agents.map((agent, index) => parseAgent(agent, index, ignored));
+  const migrated = [];
+  const agents = value.agents.map((agent, index) => {
+    const parsed = parseAgent(agent, index, ignored);
+    const fold = foldRetiredRuntimeModel(parsed.model, parsed.primaryRuntime, value.env);
+    if (!fold) return parsed;
+    migrated.push(Object.freeze({ field: `agents[${index}].model`, key: fold.key, from: parsed.model, to: fold.model }));
+    return Object.freeze({ ...parsed, model: fold.model });
+  });
+  // A folded variable is still in effect, so it is not reported as ignored.
+  for (const { key } of migrated) {
+    const at = ignored.indexOf(`env.${key}`);
+    if (at >= 0) ignored.splice(at, 1);
+  }
   assertUniqueAgentFields(agents);
   assertIsolatedAgentStorage(agents);
   const deployment = Object.freeze({
@@ -745,6 +799,9 @@ function loadDeploymentManifest(env) {
     manifestPath,
     // Paths such as `env.OV_SUPERAGENT_OLD_SETTING` or `agents[0].oldField`, for a warning.
     ignoredFields: Object.freeze(ignored),
+    // Retired per-runtime model variables folded into an instance's `model`,
+    // for a warning that names the `model` to write instead.
+    migratedFields: Object.freeze(migrated),
   });
   selectDeploymentAgent(deployment);
   return deployment;
@@ -919,6 +976,8 @@ module.exports = {
   DAEMON_SECRET_ENV_FIELDS,
   DAEMON_SHELL_ENV_FIELDS,
   DEPLOYMENT_MANIFEST_MAX_BYTES,
+  RETIRED_MODEL_RUNTIME_ALIASES,
+  RETIRED_RUNTIME_MODEL_ENV,
   TOP_LEVEL_FIELDS,
   applyDeploymentAgentEnv,
   applyDeploymentDaemonEnv,

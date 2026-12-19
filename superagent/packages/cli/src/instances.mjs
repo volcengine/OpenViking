@@ -67,6 +67,16 @@ export function ignoredFieldsNotice(fields, filePath) {
     `Ignored settings this version does not know; you can remove them from ${filePath}: ${list(fields)}`);
 }
 
+// One line per retired per-runtime model variable folded into an instance's
+// `model`, naming the `model` to write instead, or null.
+export function migratedFieldsNotice(fields, filePath) {
+  if (!fields?.length) return null;
+  return fields.map(({ field, key, to }) => t(
+    `${key} 已不再支持，${field} 暂按 "${to}" 运行：把 ${filePath} 里的 model 改成 "${to}"，再删掉 ${key}`,
+    `${key} is no longer supported; ${field} runs as "${to}" for now: set model to "${to}" in ${filePath} and remove ${key}`,
+  )).join('\n');
+}
+
 export function describeInstances(deployment) {
   const width = Math.max(...deployment.agents.map((agent) => agent.id.length));
   return deployment.agents.map((agent) => `  ${agent.id.padEnd(width)}  ${agent.displayName}  ${imList(agent.connectors, agent.emailAccounts?.length)}`).join('\n');

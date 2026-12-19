@@ -20,7 +20,6 @@ const quietLogger = { debug() {}, info() {}, warn() {}, error() {}, child() { re
 
 const baseConfig = {
   claudeBin: 'claude',
-  claudeModel: 'sonnet',
   claudeEffort: 'medium',
   workspace: '/tmp/superagent-workspace',
   projectDir: '/release',
@@ -176,7 +175,7 @@ async function waitFor(predicate, timeoutMs = 500) {
 // spawn, the preflight's runs included. `child(args)` may replace how one
 // behaves.
 function harness({
-  config = baseConfig, loggedIn = true, store = makeStore(), agentOptions = {}, help = helpFlags, child: makeChild = () => new FakeChild(),
+  config = baseConfig, model = 'sonnet', loggedIn = true, store = makeStore(), agentOptions = {}, help = helpFlags, child: makeChild = () => new FakeChild(),
 } = {}) {
   const calls = [];
   const persistent = [];
@@ -202,6 +201,8 @@ function harness({
   const agent = new SessionRuntime(config, store, quietLogger, {
     authorityToken: 'token-claude',
     cognitionEpoch: 1,
+    // The instance's configured model, as AgentRuntime passes it.
+    initialModel: model,
     spawn,
     terminateProcessTree: (child, signal) => child.finish(signal === 'SIGKILL' ? 137 : 0, signal),
     startTimeoutMs: 200,

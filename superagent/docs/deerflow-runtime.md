@@ -17,13 +17,12 @@ No separate DeerFlow Gateway server is required. Sessions persist in a per-insta
 | `DEERFLOW_BIN` | Path or command name for the `deerflow` CLI (its `#!` shebang locates the virtualenv Python) | `deerflow` |
 | `DEERFLOW_CONFIG` / `DEER_FLOW_CONFIG_PATH` | Source DeerFlow `config.yaml` | `<workspace>/config.yaml` |
 | `DEERFLOW_EXTENSIONS_CONFIG` / `DEER_FLOW_EXTENSIONS_CONFIG_PATH` | Source `extensions_config.json` (non-OpenViking MCP servers are preserved) | Sibling `extensions_config.json` next to `config.yaml` |
-| `OV_SUPERAGENT_DEERFLOW_MODEL` | Initial DeerFlow model alias (matching `models[].name` in `config.yaml`) | First model in `config.yaml` |
 | `OV_SUPERAGENT_DEERFLOW_EFFORT` | Initial reasoning effort (`minimal`, `low`, `medium`, `high`, or empty) | `''` (model default) |
 | `OV_SUPERAGENT_DEERFLOW_SUBAGENTS` | Enable DeerFlow's built-in subagent delegation inside turns (`true`/`false`) | `false` |
 | `OV_SUPERAGENT_DEERFLOW_RECURSION_LIMIT` | LangGraph `recursion_limit` per turn (clamped by `max_recursion_limit` in `config.yaml`) | `1000` |
 | `DF_BASH_SANDBOX` | `1` runs the workspace `bash` tool in a bubblewrap sandbox (set it under `env` in `~/.ov-superagent/config.json`, or in the shell that runs `ovsa`; `secrets.env` is not read for it) | unset (no sandbox) |
 
-Switch to DeerFlow in chat with `/runtime deerflow` or `/model deerflow:<model-name>`.
+The model is a DeerFlow model alias (`models[].name` in `config.yaml`); without one, the first model in `config.yaml` runs. Name it in the instance with `"model": "deerflow:<model-name>"`, or switch to DeerFlow in chat with `/runtime deerflow` or `/model deerflow:<model-name>`.
 
 ## How the driver runs it
 
