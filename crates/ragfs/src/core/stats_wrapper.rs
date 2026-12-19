@@ -113,11 +113,12 @@ impl FileSystem for StatsWrappedFS {
         limit: Option<usize>,
         sort_by: Option<crate::core::ListSortBy>,
         sort_order: Option<crate::core::SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
         let timer = OperationTimer::start(FsOperation::ReadDir, Arc::clone(&self.stats));
         let result = self
             .inner
-            .read_dir(path, offset, limit, sort_by, sort_order)
+            .read_dir(path, offset, limit, sort_by, sort_order, detail)
             .await;
         timer.finish(result.as_ref().err().map(|error| error.kind_name())).await;
         result
@@ -199,6 +200,7 @@ impl FileSystem for StatsWrappedFS {
         sort_by: Option<crate::core::ListSortBy>,
         sort_order: Option<crate::core::SortOrder>,
         directories_only: bool,
+        detail: crate::ListDetail,
     ) -> Result<Vec<TreeEntry>> {
         let timer = OperationTimer::start(FsOperation::TreeDir, Arc::clone(&self.stats));
         let result = self
@@ -212,6 +214,7 @@ impl FileSystem for StatsWrappedFS {
                 sort_by,
                 sort_order,
                 directories_only,
+                detail,
             )
             .await;
         timer.finish(result.as_ref().err().map(|error| error.kind_name())).await;

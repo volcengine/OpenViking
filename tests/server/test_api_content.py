@@ -304,7 +304,7 @@ async def test_listing_a_file_returns_one_entry(client, service):
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     file_uri = "viking://resources/directory-type-check/file.md"
     await service.viking_fs.mkdir("viking://resources/directory-type-check", ctx=ctx)
-    await service.viking_fs.write_file(file_uri, "file content", ctx=ctx)
+    await service.viking_fs.write_file(file_uri, "", ctx=ctx)
 
     for endpoint, output in (("ls", "original"), ("tree", "agent")):
         response = await client.get(
@@ -317,6 +317,14 @@ async def test_listing_a_file_returns_one_entry(client, service):
         assert entry["isDir"] is False
         assert entry["name" if endpoint == "ls" else "rel_path"] == "file.md"
         assert body["has_more"] is False
+        assert entry["size"] == 0
+        assert entry["mode"] is not None and entry["modTime"]
+        compact = await client.get(
+            f"/api/v1/fs/{endpoint}", params={"uri": file_uri, "output": output, "detail": "none"}
+        )
+        assert compact.status_code == 200, compact.text
+        (basic,) = compact.json()["result"]
+        assert not {"size", "mode", "modTime", "mtime"} & basic.keys()
 
     next_page = await client.get("/api/v1/fs/tree", params={"uri": file_uri, "offset": 1})
     assert next_page.status_code == 200, next_page.text

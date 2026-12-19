@@ -109,7 +109,7 @@ pub async fn collect_under(
     let account_prefix = format!("/local/{}/", account);
 
     let entries = vfs
-        .tree_directory(&root, true, None, None, None, None, None, false)
+        .tree_directory(&root, true, None, None, None, None, None, false, crate::ListDetail::None)
         .await?;
 
     let mut survivors = Vec::new();
@@ -204,6 +204,7 @@ mod tests {
             _limit: Option<usize>,
             _sort_by: Option<crate::core::ListSortBy>,
             _sort_order: Option<crate::core::SortOrder>,
+            _detail: crate::ListDetail,
         ) -> Result<Vec<FileInfo>> {
             unimplemented!()
         }
@@ -229,6 +230,7 @@ mod tests {
             _sort_by: Option<crate::core::ListSortBy>,
             _sort_order: Option<crate::core::SortOrder>,
             _directories_only: bool,
+            _detail: crate::ListDetail,
         ) -> Result<Vec<TreeEntry>> {
             let raw = self.entries_by_root.get(path).cloned().unwrap_or_default();
 

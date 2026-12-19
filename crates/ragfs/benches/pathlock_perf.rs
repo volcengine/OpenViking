@@ -183,10 +183,11 @@ impl FileSystem for CountingFS {
         limit: Option<usize>,
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
+        detail: ragfs::ListDetail,
     ) -> FsResult<Vec<FileInfo>> {
         self.directory_reads.fetch_add(1, Ordering::Relaxed);
         self.inner
-            .read_dir(path, offset, limit, sort_by, sort_order)
+            .read_dir(path, offset, limit, sort_by, sort_order, detail)
             .await
     }
     async fn read_internal_dir(&self, path: &str) -> FsResult<Vec<FileInfo>> {

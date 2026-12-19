@@ -73,6 +73,10 @@ ov add-resource -m <manifest.yaml> [--args <k:v|json>] [--wait]
 
 ### Directory, File, and Content Commands
 
+`ov ls` and `ov tree` request compact listings by default. Use `--long` to show
+available file sizes, permissions, and modification times, or select the fields
+you need with `--fields size,mode,mtime`.
+
 | Command | Signature & Key Options | Purpose |
 |---|---|---|
 | `ov ls` (`list`) | `ov ls [uri]` (default `viking://`) `[-s/--simple] [-r/--recursive] [-a/--all] [-n/--node-limit 256] [--offset 0] [--limit <n>] [--sort-by name\|mtime] [--sort-order asc\|desc] [--include-abstract[=bool]] [--include-overview[=bool]] [-l/--abs-limit 256] [--overview-limit 4000] [-f/--fields <FIELDS>] [--tags k=v,...]` | List directory entries (`FIELDS`: `name,uri,path,type,size,mode,mtime,locked,id,count,tags,abstract,overview`) |

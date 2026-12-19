@@ -2561,14 +2561,14 @@ async def test_openviking_list_default_memory_expands_current_peer(monkeypatch):
         async def list_resources(self, path=None, recursive=False, node_limit=1000):
             del node_limit
             calls.append((path, recursive))
-            return []
+            return [{"name": "note.md", "uri": f"{path}note.md", "isDir": False}]
 
     async def _fake_get_client(_tool_context):
         return _FakeClient()
 
     monkeypatch.setattr(tool, "_get_client", _fake_get_client)
 
-    await tool.execute(
+    result = await tool.execute(
         # Legacy uid-less spelling: still recognized as "the default memory target" so
         # stored configs / LLM output keep working, but expanded to the ~ home alias.
         SimpleNamespace(workspace_id="workspace", sender_id="sender-0"),
@@ -2579,6 +2579,8 @@ async def test_openviking_list_default_memory_expands_current_peer(monkeypatch):
         ("viking://~/memories/", False),
         ("viking://user/default/peers/sender-0/memories/", False),
     ]
+    assert "note.md" in result
+    assert "'size'" not in result
 
 
 @pytest.mark.asyncio

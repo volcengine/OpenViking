@@ -250,6 +250,7 @@ export async function listDirectory(
   offset = 0,
   limit = 200,
   recursive = false,
+  detail?: 'full',
 ): Promise<LoadedDirectory> {
   const normalized = normalizeVikingUri(uri)
   const response = await getOvClient().instance.get<Envelope<unknown>>(
@@ -259,6 +260,7 @@ export async function listDirectory(
       params: {
         uri: normalized,
         output: 'agent',
+        detail,
         show_all_hidden: true,
         include_abstract: true,
         recursive,

@@ -271,10 +271,11 @@ class VikingListTool(OVFileTool):
             for entry in entries:
                 item = {
                     "name": entry["name"],
-                    "size": entry["size"],
                     "uri": entry["uri"],
                     "isDir": entry["isDir"],
                 }
+                if "size" in entry:
+                    item["size"] = entry["size"]
                 result.append(str(item))
             return "\n".join(result)
         except Exception as e:

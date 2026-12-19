@@ -73,6 +73,9 @@ ov add-resource -m <manifest.yaml> [--args <k:v|json>] [--wait]
 
 ### 目录、文件与内容命令
 
+`ov ls` 和 `ov tree` 默认请求精简列表。用 `--long` 显示可用的大小、权限和修改时间，
+或用 `--fields size,mode,mtime` 选择所需字段。
+
 | 命令 | 语法与主要选项 | 用途 |
 |---|---|---|
 | `ov ls`（`list`） | `ov ls [uri]`（默认 `viking://`） `[-s/--simple] [-r/--recursive] [-a/--all] [-n/--node-limit 256] [--offset 0] [--limit <n>] [--sort-by name\|mtime] [--sort-order asc\|desc] [--include-abstract[=bool]] [--include-overview[=bool]] [-l/--abs-limit 256] [--overview-limit 4000] [-f/--fields <FIELDS>] [--tags k=v,...]` | 列出目录条目（`FIELDS`：`name,uri,path,type,size,mode,mtime,locked,id,count,tags,abstract,overview`） |

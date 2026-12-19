@@ -419,13 +419,14 @@ impl FileSystem for SQLFileSystem {
         limit: Option<usize>,
         sort_by: Option<crate::core::ListSortBy>,
         sort_order: Option<crate::core::SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
         let normalized = Self::normalize_path(path);
 
         // Try cache first
         if let Some(files) = self.cache.get(&normalized).await {
             return Ok(crate::core::filesystem::apply_read_dir_options(
-                files, offset, limit, sort_by, sort_order,
+                files, offset, limit, sort_by, sort_order, detail,
             ));
         }
 
@@ -450,11 +451,10 @@ impl FileSystem for SQLFileSystem {
         for entry in entries {
             files.push(FileInfo {
                 name: Self::file_name(&entry.path),
-                size: entry.size as u64,
-                mode: entry.mode,
+                size: Some(entry.size as u64),
+                mode: Some(entry.mode),
                 mod_time: std::time::UNIX_EPOCH
-                    .checked_add(std::time::Duration::from_secs(entry.mod_time as u64))
-                    .unwrap_or(std::time::UNIX_EPOCH),
+                    .checked_add(std::time::Duration::from_secs(entry.mod_time as u64)),
                 is_dir: entry.is_dir,
             });
         }
@@ -463,7 +463,7 @@ impl FileSystem for SQLFileSystem {
         self.cache.put(normalized.clone(), files.clone()).await;
 
         Ok(crate::core::filesystem::apply_read_dir_options(
-            files, offset, limit, sort_by, sort_order,
+            files, offset, limit, sort_by, sort_order, detail,
         ))
     }
 
@@ -476,11 +476,11 @@ impl FileSystem for SQLFileSystem {
         {
             Some(meta) => Ok(FileInfo {
                 name: Self::file_name(&normalized),
-                size: meta.size as u64,
-                mode: meta.mode,
-                mod_time: std::time::UNIX_EPOCH
+                size: Some(meta.size as u64),
+                mode: Some(meta.mode),
+                mod_time: Some(std::time::UNIX_EPOCH
                     .checked_add(std::time::Duration::from_secs(meta.mod_time as u64))
-                    .unwrap_or(std::time::UNIX_EPOCH),
+                    .unwrap_or(std::time::UNIX_EPOCH)),
                 is_dir: meta.is_dir,
             }),
             None => Err(Error::not_found(&normalized)),
@@ -795,7 +795,7 @@ mod tests {
 
         // Stat
         let info = fs.stat("/test.txt").await.unwrap();
-        assert_eq!(info.size, 5);
+        assert_eq!(info.size, Some(5));
         assert!(!info.is_dir);
     }
 
@@ -811,7 +811,7 @@ mod tests {
 
         // List directory
         let entries = fs
-            .read_dir("/testdir", None, None, None, None)
+            .read_dir("/testdir", None, None, None, None, crate::ListDetail::None)
             .await
             .unwrap();
         assert_eq!(entries.len(), 1);
@@ -876,7 +876,7 @@ mod tests {
         write_file(&fs, "/a/b/file.txt", b"nested").await;
 
         // List /a should only show /a/b
-        let entries = fs.read_dir("/a", None, None, None, None).await.unwrap();
+        let entries = fs.read_dir("/a", None, None, None, None, crate::ListDetail::None).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].name, "b");
         assert!(entries[0].is_dir);
@@ -913,6 +913,6 @@ mod tests {
         fs.chmod("/perm.txt", 0o600).await.unwrap();
 
         let info = fs.stat("/perm.txt").await.unwrap();
-        assert_eq!(info.mode, 0o600);
+        assert_eq!(info.mode, Some(0o600));
     }
 }

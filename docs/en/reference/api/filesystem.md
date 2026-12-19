@@ -26,6 +26,7 @@ Lists direct children of a directory (excluding itself), or returns one entry wh
 | `simple` | Query | `boolean` | No | `false` | Return URI/relative-path strings only (omits `access` and metadata) |
 | `recursive` | Query | `boolean` | No | `false` | Recurse subdirectories (adds `rel_path`) |
 | `output` | Query | `string` | No | HTTP: `"agent"`; SDK: `"original"` | Output format: `agent` or `original` |
+| `detail` | Query | `string` | No | `full` | Use `none` to omit file size, mode, and modification time |
 | `include_abstract` | Query | `boolean` | No | Unset | Include dir `.abstract.md` and file L2 abstracts (unset: `agent`=`true`, `original`=`false`) |
 | `abs_limit` | Query | `integer` | No | `256` | Max returned abstract length |
 | `include_overview` | Query | `boolean` | No | Unset | Include directory L1 `.overview.md` (empty for files; unset = omitted) |
@@ -74,7 +75,9 @@ curl -G "http://localhost:1933/api/v1/fs/ls" \
 
 **Response fields**: `result[]` entries contain `name`, `size`, `mode`, `modTime`, `isDir`, `uri`, `access`, plus optional `rel_path` (`recursive=true`), `tags`, `abstract`/`overview`, `expires_at` (when TTL is set), and requested `extra_fields` (`isLocked`, `id`, `count`). Top-level `has_more` indicates truncation by `limit`/`node_limit`. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.ls(uri, simple=..., recursive=..., output=..., offset=..., limit=...)` / `client.ls_page(uri, offset=..., limit=...)` · TypeScript `client.list(uri, options)` / `client.listPage(uri, options)` · Go `client.List(ctx, uri, opts)` / `client.ListPage(ctx, uri, opts)`
+For both `ls` and `tree`, `detail` does not change pagination or summary options. In full output, `original` preserves the backend's directory size, `agent` uses `0`, and an empty file has size `0` in either format. Sorting `ls` with `sort_by=mtime` uses full detail even with `detail=none`. An invalid `detail` returns HTTP 400 (`INVALID_ARGUMENT`).
+
+**SDK**: Python `client.ls(uri, detail="none")` / `client.ls_page(uri, offset=..., limit=...)` · TypeScript `client.list(uri, { detail: "none" })` / `client.listPage(uri, options)` · Go `client.List(ctx, uri, &openviking.ListOptions{Detail: "none"})` / `client.ListPage(ctx, uri, opts)`. Omitting the option (including Python `detail=None`) uses the HTTP default.
 
 ### List Directory Tree
 
@@ -90,6 +93,7 @@ Returns directory descendants as a flat node array with `rel_path`, or a single 
 | `directories_only` | Query | `boolean` | No | `false` | Return directory nodes only (applied before pagination) |
 | `level_limit` | Query | `integer` | No | `3` | Max directory depth to traverse |
 | `output` | Query | `string` | No | HTTP: `"agent"`; SDK: `"original"` | Output format: `agent` or `original` |
+| `detail` | Query | `string` | No | `full` | Use `none` to omit file size, mode, and modification time |
 | `include_abstract` | Query | `boolean` | No | Unset | Include dir `.abstract.md` and file L2 abstracts (unset: `agent`=`true`, `original`=`false`) |
 | `abs_limit` | Query | `integer` | No | HTTP: `256`; SDK: `128` | Max returned abstract length |
 | `include_overview` | Query | `boolean` | No | Unset | Include directory L1 `.overview.md` (unset = omitted) |
@@ -136,7 +140,7 @@ curl -G "http://localhost:1933/api/v1/fs/tree" \
 
 **Response fields**: Same entry fields as [List Directory or Entry](#list-directory-or-entry), plus `rel_path` relative to `uri` (filename for single-file targets) and top-level `has_more`. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.tree(uri, output=..., level_limit=..., directories_only=...)` / `client.tree_page(uri, offset=..., limit=...)` · TypeScript `client.tree(uri, options)` / `client.treePage(uri, options)` · Go `client.Tree(ctx, uri, opts)` / `client.TreePage(ctx, uri, opts)`
+**SDK**: Python `client.tree(uri, detail="none")` / `client.tree_page(uri, offset=..., limit=...)` · TypeScript `client.tree(uri, { detail: "none" })` / `client.treePage(uri, options)` · Go `client.Tree(ctx, uri, &openviking.TreeOptions{Detail: "none"})` / `client.TreePage(ctx, uri, opts)`
 
 ## Inspect & Tag
 

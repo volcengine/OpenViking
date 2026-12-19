@@ -580,7 +580,7 @@ async def test_build_rfv_snapshot_non_recursive_directory_reads_only_direct_chil
     )
 
     fs.tree.assert_not_awaited()
-    fs.ls.assert_awaited_once_with(root, node_limit=None, show_all_hidden=True, ctx=ANY)
+    fs.ls.assert_awaited_once_with(root, detail="full", node_limit=None, show_all_hidden=True, ctx=ANY)
     assert set(snapshot.formal.entries) == {"", "docs", "a.md"}
     assert snapshot.input_only_paths == frozenset({"docs", "a.md"})
     assert db.get_incremental_inventory_under_uri.await_args.kwargs["recursive"] is False

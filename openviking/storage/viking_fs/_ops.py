@@ -40,6 +40,7 @@ from openviking.pyagfs.exceptions import (
     AGFSHTTPError,
     AGFSIsADirectoryError,
 )
+from openviking.pyagfs.protocols import ListDetail, effective_list_detail
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import AccessDecision, RequestContext, Role
@@ -67,6 +68,24 @@ from openviking_cli.exceptions import (
     ResourceExhaustedError,
 )
 from openviking_cli.utils.uri import VikingURI
+
+
+_LIST_METADATA = ("size", "mode", "modTime", "mtime", "timestamp_version")
+
+
+def _listing_mtime(entry: Dict[str, Any]) -> datetime | None:
+    """Return the actual modification time from a listing row, if available."""
+    for key in ("modTime", "mtime"):
+        value = entry.get(key)
+        try:
+            if isinstance(value, (int, float)):
+                return datetime.fromtimestamp(value, tz=timezone.utc)
+            if isinstance(value, str) and value:
+                parsed = parse_iso_datetime(value)
+                return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+        except (ValueError, OverflowError, OSError):
+            continue
+    return None
 
 
 def _slice_read_text(text: str, offset: int, limit: int) -> str:
@@ -1635,9 +1654,12 @@ class _OpsMixin:
                     if is_not_found_error(exc):
                         return None
                     raise
-            stat_data = dict(raw_stat) if isinstance(raw_stat, dict) else {}
-            is_dir = bool(stat_data.get("isDir", False))
-            name = str(stat_data.get("name") or uri_leaf_name(candidate_uri))
+            entry = dict(raw_stat) if isinstance(raw_stat, dict) else {}
+            mode = entry.get("mode")
+            is_dir = bool(entry.get("isDir")) or (
+                isinstance(mode, int) and (mode & 0o170000) == 0o040000
+            )
+            name = str(entry.get("name") or uri_leaf_name(candidate_uri))
             entry_tags = dir_tags if is_dir else file_tags
             if (
                 (directories_only and not is_dir)
@@ -1645,10 +1667,10 @@ class _OpsMixin:
                 or not required_tags.issubset(entry_tags)
             ):
                 return None
-            entry = self._normalize_ls_entry(stat_data)
             permission = permissions[candidate_uri]
             entry.update(
                 name=name,
+                isDir=is_dir,
                 uri=candidate_uri,
                 access=permission.value if permission is not None else "read",
             )
@@ -1680,16 +1702,18 @@ class _OpsMixin:
                 v = str(e.get(field) or e.get("uri") or "")
                 return (v.lower(), v)
 
+            def _mtime_key(entry: Dict[str, Any]) -> float:
+                """Sort unknown times last in either direction."""
+                mtime = _listing_mtime(entry)
+                return float("inf") if mtime is None else mtime.timestamp() * (-1 if desc else 1)
+
             if sort_by in {"name", "mtime"}:
                 ordered: List[Dict[str, Any]] = []
                 for is_dir in (True, False):
                     grp = [e for e in entries if bool(e.get("isDir", False)) is is_dir]
                     if sort_by == "mtime":
                         grp.sort(key=lambda e: _name_key(e)[0])
-                        grp.sort(
-                            key=lambda e: str(e.get("modTime") or e.get("mtime") or ""),
-                            reverse=desc,
-                        )
+                        grp.sort(key=_mtime_key)
                     else:
                         grp.sort(key=_name_key, reverse=desc)
                     ordered.extend(grp)
@@ -1774,6 +1798,11 @@ class _OpsMixin:
                     )
                 else:
                     if return_entries:
+                        for entry in entries:
+                            if entry["isDir"]:
+                                entry.setdefault("size", 0)
+                                if not entry.get("modTime") and entry.get("mtime") is None:
+                                    entry["modTime"] = format_iso8601(datetime.now(timezone.utc))
                         await self._augment_entries_extra_fields(entries, aug_fields, ctx=ctx)
                         return {"matches": entries, "count": len(entries)}
                     return {
@@ -2353,7 +2382,6 @@ class _OpsMixin:
         if output != "agent":
             raise ValueError(f"Invalid output format: {output}")
 
-        fallback_time = datetime.now(timezone.utc)
         result: List[Dict[str, Any]] = []
         for entry in entries:
             is_dir = bool(entry.get("isDir", False))
@@ -2368,23 +2396,16 @@ class _OpsMixin:
                 else:
                     item["name"] = entry.get("name", "")
             else:
-                raw_time = entry.get("modTime", "")
-                parsed_time = fallback_time
-                if isinstance(raw_time, (int, float)):
-                    parsed_time = datetime.fromtimestamp(raw_time, tz=timezone.utc)
-                elif raw_time:
-                    if len(raw_time) > 26 and "+" in raw_time:
-                        parts = raw_time.split("+")
-                        raw_time = parts[0][:26] + "+" + parts[1]
-                    parsed_time = parse_iso_datetime(raw_time)
-                elif isinstance(entry.get("mtime"), (int, float)):
-                    parsed_time = datetime.fromtimestamp(entry["mtime"], tz=timezone.utc)
                 item = {
                     "uri": entry.get("uri", ""),
-                    "size": 0 if is_dir else entry.get("size", 0),
                     "isDir": is_dir,
-                    "modTime": format_iso8601(parsed_time),
                 }
+                if entry.get("size") is not None:
+                    item["size"] = 0 if is_dir else entry["size"]
+                if entry.get("mode") is not None:
+                    item["mode"] = entry["mode"]
+                if (mtime := _listing_mtime(entry)) is not None:
+                    item["modTime"] = format_iso8601(mtime)
                 if recursive:
                     item["rel_path"] = entry.get("rel_path", "")
             item["access"] = entry["access"]
@@ -2421,6 +2442,7 @@ class _OpsMixin:
         include_abstract: Optional[bool] = None,
         include_overview: bool = False,
         overview_limit: int = 4000,
+        detail: ListDetail | None = None,
     ) -> List[Dict[str, Any]]:
         """
         Recursively list all contents (includes rel_path).
@@ -2433,6 +2455,7 @@ class _OpsMixin:
             node_limit: int | None = 1000 (maximum number of nodes to list, None means unlimited)
             level_limit: int | None = 3 (maximum depth level to traverse, None means unlimited)
             extra_fields: optional list of extra fields to include: "locked", "id", "count"
+            detail: Whether to include available listing metadata.
 
         output="original"
         [{'name': '.abstract.md', 'size': 100, 'mode': 420, 'modTime': '2026-02-11T16:52:16.256334192+08:00', 'isDir': False, 'rel_path': '.abstract.md', 'uri': 'viking://resources...'}]
@@ -2442,6 +2465,7 @@ class _OpsMixin:
         """
         if offset < 0:
             raise ValueError("offset must be non-negative")
+        detail = effective_list_detail(detail, sort_by)
         ctx = self.authorize_read(self._ctx_or_default(ctx), [uri])
         await self._ensure_traversable(uri, ctx)
         extra_fields = extra_fields or []
@@ -2457,6 +2481,7 @@ class _OpsMixin:
             sort_by=sort_by,
             sort_order=sort_order,
             ctx=ctx,
+            detail=detail,
         )
         return await self._finalize_listing_entries(
             entries,
@@ -2481,6 +2506,7 @@ class _OpsMixin:
         sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
         directories_only: bool = False,
+        detail: ListDetail | None = None,
     ) -> List[Dict[str, Any]]:
         """Recursively list all contents (original format)."""
         result = []
@@ -2494,6 +2520,7 @@ class _OpsMixin:
             sort_by=sort_by,
             sort_order=sort_order,
             ctx=ctx,
+            detail=detail,
         ):
             info = entry["info"]
             if entry.get("access") == "denied":
@@ -2507,20 +2534,18 @@ class _OpsMixin:
                     }
                 )
                 continue
-            new_entry = dict(entry.get("extra", {}))
+            new_entry = {k: v for k, v in entry.get("extra", {}).items() if k not in _LIST_METADATA}
             new_entry.update(
                 {
                     "name": info["name"],
-                    "size": info["size"],
-                    "mode": info["mode"],
-                    "modTime": info["modTime"],
                     "isDir": info["isDir"],
                     "rel_path": entry["rel_path"],
                     "uri": entry_uri,
                     "access": entry["access"],
                 }
             )
-            result.append(new_entry)
+            new_entry.update((k, info[k]) for k in ("size", "mode", "modTime", "mtime") if k in info)
+            result.append(self._normalize_ls_entry(new_entry, detail))
         return result
 
     # ========== Parent Directory Creation ==========
@@ -2913,6 +2938,7 @@ class _OpsMixin:
         ctx: Optional[RequestContext] = None,
         extra_fields: Optional[List[str]] = None,
         offset: int = 0,
+        detail: ListDetail | None = None,
     ) -> List[Dict[str, Any]]:
         """
         List directory contents (URI version).
@@ -2929,6 +2955,7 @@ class _OpsMixin:
             sort_by: Optional sort field, "name" or "mtime"
             sort_order: Sort direction, "asc" or "desc"
             extra_fields: optional list of extra fields to include: "locked", "id", "count"
+            detail: Whether to include available listing metadata.
 
         output="original"
         [{'name': '.abstract.md', 'size': 100, 'mode': 420, 'modTime': '2026-02-11T16:52:16.256334192+08:00', 'isDir': False, 'meta': {'Name': 'localfs', 'Type': 'local', 'Content': None}, 'uri': 'viking://resources/.abstract.md'}]
@@ -2936,6 +2963,7 @@ class _OpsMixin:
         output="agent"
         [{'name': '.abstract.md', 'size': 100, 'modTime': '2026-02-11T08:52:16.256Z', 'isDir': False, 'uri': 'viking://resources/.abstract.md', 'abstract': "..."}]
         """
+        detail = effective_list_detail(detail, sort_by)
         ctx = self.authorize_read(self._ctx_or_default(ctx), [uri])
         await self._ensure_traversable(uri, ctx)
         extra_fields = extra_fields or []
@@ -2953,6 +2981,7 @@ class _OpsMixin:
             sort_by=sort_by,
             sort_order=sort_order,
             ctx=ctx,
+            detail=detail,
         )
         return await self._finalize_listing_entries(
             entries,
@@ -2975,6 +3004,7 @@ class _OpsMixin:
         sort_by: Optional[str] = None,
         sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
+        detail: ListDetail | None = None,
     ) -> List[Dict[str, Any]]:
         """List directory contents (URI version)."""
         entry_items = await self._ls_browsable_items(
@@ -2985,6 +3015,7 @@ class _OpsMixin:
             sort_by=sort_by,
             sort_order=sort_order,
             ctx=ctx,
+            detail=detail,
         )
         # AGFS returns read-only structure, need to create new dict
         all_entries = []
@@ -2998,7 +3029,7 @@ class _OpsMixin:
                     "access": "denied",
                 }
             else:
-                new_entry = self._normalize_ls_entry(dict(entry))
+                new_entry = self._normalize_ls_entry(dict(entry), detail)
                 new_entry["uri"] = entry_uri
             if new_entry.get("isDir"):
                 all_entries.append(new_entry)
@@ -3009,23 +3040,17 @@ class _OpsMixin:
         return all_entries
 
     @staticmethod
-    def _normalize_ls_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
-        """Fill synthetic metadata for virtual directory rows (#4859).
-
-        S3/TOS CommonPrefixes under ``directory_marker_mode=none`` may omit
-        ``modTime`` / ``size``. Keep those rows listable instead of letting
-        downstream WebDAV/CLI paths treat them as incomplete and drop them.
-        """
+    def _normalize_ls_entry(entry: Dict[str, Any], detail: ListDetail | None = None) -> Dict[str, Any]:
+        """Normalize the row's type and return the requested listing metadata."""
         is_dir = bool(entry.get("isDir", False))
         mode = entry.get("mode")
         # Some backends omit isDir but still advertise a directory mode bit.
         if not is_dir and isinstance(mode, int) and (mode & 0o170000) == 0o040000:
             is_dir = True
             entry["isDir"] = True
-        if is_dir:
-            entry.setdefault("size", 0)
-            if not entry.get("modTime") and entry.get("mtime") is None:
-                entry["modTime"] = format_iso8601(datetime.now(timezone.utc))
+        for key in _LIST_METADATA:
+            if detail != "full" or entry.get(key) in (None, ""):
+                entry.pop(key, None)
         return entry
 
     async def _ls_browsable_items(
@@ -3037,6 +3062,7 @@ class _OpsMixin:
         sort_by: Optional[str] = None,
         sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
+        detail: ListDetail | None = None,
     ) -> List[tuple[Dict[str, Any], str]]:
         """Return one visible page while preserving RagFS ordering."""
         if offset < 0:
@@ -3059,6 +3085,7 @@ class _OpsMixin:
                 sort_by=sort_by,
                 sort_order=sort_order,
                 ctx=ctx,
+                detail=detail,
             )
             entry_items = [
                 item
@@ -3279,6 +3306,7 @@ class _OpsMixin:
         sort_order: str = "asc",
         filter_internal: bool = True,
         ctx: Optional[RequestContext] = None,
+        detail: ListDetail | None = None,
     ) -> List[Dict[str, Any]]:
         """List directory entries, filtering out internal directories.
 
@@ -3291,5 +3319,6 @@ class _OpsMixin:
             limit=limit,
             sort_by=sort_by,
             sort_order=sort_order,
+            detail=detail,
         )
         return self._filter_ls_entries(path, entries) if filter_internal else entries

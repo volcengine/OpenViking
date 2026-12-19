@@ -48,6 +48,7 @@ from openviking.pyagfs.exceptions import (
     AGFSNotADirectoryError,
     AGFSNotFoundError,
 )
+from openviking.pyagfs.protocols import ListDetail, effective_list_detail
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import RequestContext, Role
@@ -353,6 +354,7 @@ class FSService:
         node_limit: Optional[int],
         recursive: bool = False,
         directories_only: bool = False,
+        detail: ListDetail | None = None,
     ) -> List[Dict[str, Any]]:
         """Accept file targets at the public boundary, preserving core directory reads."""
         retry_directory = False
@@ -389,7 +391,7 @@ class FSService:
         entry.setdefault("name", uri_leaf_name(uri))
         if recursive:
             entry["rel_path"] = entry["name"]
-        return [entry]
+        return [viking_fs._normalize_ls_entry(entry, detail)]
 
     async def ls(
         self,
@@ -413,8 +415,10 @@ class FSService:
         offset: int = 0,
         *,
         directories_only: bool = False,
+        detail: ListDetail | None = None,
     ) -> ListingPage:
-        """List directory entries (or descendants when recursive=True), or return one file entry."""
+        """List descendants or one file, optionally including file metadata."""
+        detail = effective_list_detail(detail, sort_by)
         viking_fs = self._ensure_initialized()
         fields = extra_fields or []
         if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
@@ -458,6 +462,7 @@ class FSService:
                 collect_file_abstracts=prefetched_abstracts,
                 vector_store=self._vikingdb,
             )
+            selected = [viking_fs._normalize_ls_entry(entry, detail) for entry in selected]
         else:
             fetch_limit = node_limit + 1 if node_limit > 0 else node_limit
             raw_kwargs: Dict[str, Any] = {
@@ -471,6 +476,7 @@ class FSService:
                 "node_limit": fetch_limit,
                 "offset": offset,
                 "extra_fields": None,
+                "detail": detail,
             }
             if recursive:
                 raw_kwargs["level_limit"] = level_limit
@@ -492,6 +498,7 @@ class FSService:
                 node_limit=fetch_limit,
                 recursive=recursive,
                 directories_only=directories_only,
+                detail=detail,
             )
             has_more = node_limit > 0 and len(entries) > node_limit
             selected = entries[:node_limit] if node_limit > 0 else entries
@@ -1157,6 +1164,7 @@ class FSService:
         include_abstract: Optional[bool] = None,
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
+        detail: ListDetail | None = None,
     ) -> ListingPage:
         """List directory descendants or return a file as a single-node tree."""
         return await self.ls(
@@ -1176,6 +1184,7 @@ class FSService:
             include_abstract=include_abstract,
             include_overview=include_overview,
             overview_limit=overview_limit,
+            detail=detail,
         )
 
     async def stat(

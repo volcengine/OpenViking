@@ -26,6 +26,7 @@ description: 浏览、查看、打标、创建、复制、移动、删除 viking
 | `simple` | Query | `boolean` | 否 | `false` | 仅返回 URI/相对路径字符串列表（省略 `access` 与元数据） |
 | `recursive` | Query | `boolean` | 否 | `false` | 递归列出子目录（附带 `rel_path`） |
 | `output` | Query | `string` | 否 | HTTP：`"agent"`；SDK：`"original"` | 输出格式：`agent` 或 `original` |
+| `detail` | Query | `string` | 否 | `full` | 传 `none` 时省略大小、权限和修改时间 |
 | `include_abstract` | Query | `boolean` | 否 | 未设置 | 返回目录 `.abstract.md` 与文件 L2 摘要（未设置时 `agent`=`true`、`original`=`false`） |
 | `abs_limit` | Query | `integer` | 否 | `256` | 返回摘要的最大长度 |
 | `include_overview` | Query | `boolean` | 否 | 未设置 | 返回目录 L1 `.overview.md`（文件恒为空；未设置则省略） |
@@ -74,7 +75,9 @@ curl -G "http://localhost:1933/api/v1/fs/ls" \
 
 **返回字段**：`result[]` 条目包含 `name`、`size`、`mode`、`modTime`、`isDir`、`uri`、`access`，按参数可选附带 `rel_path`（`recursive=true`）、`tags`、`abstract`/`overview`、`expires_at`（设置 TTL 时）及 `extra_fields` 请求的 `isLocked`/`id`/`count`。顶层 `has_more` 表示是否受 `limit`/`node_limit` 截断。常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.ls(uri, simple=..., recursive=..., output=..., offset=..., limit=...)` / `client.ls_page(uri, offset=..., limit=...)` · TypeScript `client.list(uri, options)` / `client.listPage(uri, options)` · Go `client.List(ctx, uri, opts)` / `client.ListPage(ctx, uri, opts)`
+`ls` 和 `tree` 的 `detail` 不改变分页和摘要选项。详情模式下，`original` 保留后端返回的目录大小，`agent` 使用 `0`；两种格式的空文件大小都是 `0`。`ls` 按 `sort_by=mtime` 排序时，即使传入 `detail=none` 也会读取详情。无效的 `detail` 返回 HTTP 400（`INVALID_ARGUMENT`）。
+
+**SDK**：Python `client.ls(uri, detail="none")` / `client.ls_page(uri, offset=..., limit=...)` · TypeScript `client.list(uri, { detail: "none" })` / `client.listPage(uri, options)` · Go `client.List(ctx, uri, &openviking.ListOptions{Detail: "none"})` / `client.ListPage(ctx, uri, opts)`。省略该选项（包括 Python 的 `detail=None`）时使用 HTTP 默认值。
 
 ### 获取目录树
 
@@ -90,6 +93,7 @@ curl -G "http://localhost:1933/api/v1/fs/ls" \
 | `directories_only` | Query | `boolean` | 否 | `false` | 仅返回目录节点（分页前过滤） |
 | `level_limit` | Query | `integer` | 否 | `3` | 最大目录遍历深度 |
 | `output` | Query | `string` | 否 | HTTP：`"agent"`；SDK：`"original"` | 输出格式：`agent` 或 `original` |
+| `detail` | Query | `string` | 否 | `full` | 传 `none` 时省略大小、权限和修改时间 |
 | `include_abstract` | Query | `boolean` | 否 | 未设置 | 返回目录 `.abstract.md` 与文件 L2 摘要（未设置时 `agent`=`true`、`original`=`false`） |
 | `abs_limit` | Query | `integer` | 否 | HTTP：`256`；SDK：`128` | 返回摘要的最大长度 |
 | `include_overview` | Query | `boolean` | 否 | 未设置 | 返回目录 L1 `.overview.md`（未设置则省略） |
@@ -136,7 +140,7 @@ curl -G "http://localhost:1933/api/v1/fs/tree" \
 
 **返回字段**：条目结构与[列出目录或条目](#列出目录或条目)一致，另含相对 `uri` 的 `rel_path`（单文件时为文件名）及顶层 `has_more`。常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.tree(uri, output=..., level_limit=..., directories_only=...)` / `client.tree_page(uri, offset=..., limit=...)` · TypeScript `client.tree(uri, options)` / `client.treePage(uri, options)` · Go `client.Tree(ctx, uri, opts)` / `client.TreePage(ctx, uri, opts)`
+**SDK**：Python `client.tree(uri, detail="none")` / `client.tree_page(uri, offset=..., limit=...)` · TypeScript `client.tree(uri, { detail: "none" })` / `client.treePage(uri, options)` · Go `client.Tree(ctx, uri, &openviking.TreeOptions{Detail: "none"})` / `client.TreePage(ctx, uri, opts)`
 
 ## 状态查看与标签
 

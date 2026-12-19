@@ -229,7 +229,7 @@ function ArrangerWorkbench() {
         uri,
         directoryLimits[uri] || 200,
       ],
-      queryFn: () => listDirectory(uri, 0, directoryLimits[uri] || 200),
+      queryFn: () => listDirectory(uri, 0, directoryLimits[uri] || 200, false, 'full'),
       refetchInterval: 15_000,
     })),
   })

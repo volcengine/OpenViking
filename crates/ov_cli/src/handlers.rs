@@ -1927,6 +1927,7 @@ pub fn print_command_echo(command: &str, params: &str, echo_enabled: bool) {
 pub async fn handle_ls(
     uri: String,
     simple: bool,
+    long: bool,
     recursive: bool,
     abs_limit: i32,
     include_abstract: Option<bool>,
@@ -1949,6 +1950,9 @@ pub async fn handle_ls(
     ];
     if simple {
         params.push("-s".to_string());
+    }
+    if long {
+        params.push("--long".to_string());
     }
     if recursive {
         params.push("-r".to_string());
@@ -2007,6 +2011,7 @@ pub async fn handle_ls(
         &client,
         &uri,
         simple,
+        long,
         recursive,
         api_output,
         abs_limit,
@@ -2040,6 +2045,7 @@ pub async fn handle_tree(
     limit: Option<i32>,
     level_limit: i32,
     simple: bool,
+    long: bool,
     fields: Option<Vec<String>>,
     tags: Vec<String>,
     ctx: CliContext,
@@ -2067,6 +2073,9 @@ pub async fn handle_tree(
     }
     if simple {
         params.push("-s".to_string());
+    }
+    if long {
+        params.push("--long".to_string());
     }
     if offset != 0 {
         params.push(format!("--offset {}", offset));
@@ -2117,6 +2126,7 @@ pub async fn handle_tree(
         ctx.output_format,
         ctx.compact,
         simple,
+        long,
         fields,
         &tags,
     )

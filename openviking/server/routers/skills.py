@@ -337,6 +337,7 @@ async def _list_skill_files(
             ctx=ctx,
             output="agent",
             abs_limit=1024,
+            detail="full",
             show_all_hidden=True,
             node_limit=child_limit,
         )

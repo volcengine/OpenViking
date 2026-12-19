@@ -116,7 +116,7 @@ class _FakeAgfs:
             return data[offset : offset + size]
         return data[offset:]
 
-    def ls(self, path: str = "/"):
+    def ls(self, path: str = "/", detail=None):
         prefix = path.rstrip("/") or "/"
         if prefix not in self.dirs:
             return []

@@ -218,6 +218,7 @@ impl FileSystem for ServerInfoFileSystem {
         limit: Option<usize>,
         sort_by: Option<crate::core::ListSortBy>,
         sort_order: Option<crate::core::SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
         if path != "/" {
             return Err(Error::NotADirectory(path.to_string()));
@@ -252,7 +253,7 @@ impl FileSystem for ServerInfoFileSystem {
             FileInfo::new("stats".to_string(), stats.len() as u64, 0o444, now, false),
         ];
         Ok(crate::core::filesystem::apply_read_dir_options(
-            entries, offset, limit, sort_by, sort_order,
+            entries, offset, limit, sort_by, sort_order, detail,
         ))
     }
 

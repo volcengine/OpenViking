@@ -227,6 +227,7 @@ mod tests {
                     _limit: Option<usize>,
                     _sort_by: Option<crate::core::ListSortBy>,
                     _sort_order: Option<crate::core::SortOrder>,
+                    _detail: crate::ListDetail,
                 ) -> Result<Vec<FileInfo>> {
                     Ok(vec![])
                 }

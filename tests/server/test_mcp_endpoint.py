@@ -1182,6 +1182,7 @@ async def test_list_renders_summaries_and_preserves_page_options(
             "name": "note.md",
             "uri": f"{uri}/guide/note.md",
             "isDir": False,
+            "size": 12,
             "abstract": "File summary",
         },
         {"name": "missing.md", "uri": f"{uri}/missing.md", "isDir": False},
@@ -1203,7 +1204,7 @@ async def test_list_renders_summaries_and_preserves_page_options(
         recursive=recursive,
         offset=2,
         limit=4,
-        sort_by="name",
+        sort_by="mtime",
         sort_order="desc",
         tags=tags,
         include_tags=include_tags,
@@ -1226,11 +1227,12 @@ async def test_list_renders_summaries_and_preserves_page_options(
         recursive=recursive,
         output="original",
         include_abstract=True,
+        detail=None,
         tags=tags,
         include_tags=include_tags,
         offset=2,
         node_limit=4,
-        sort_by="name",
+        sort_by="mtime",
         sort_order="desc",
     )
 
@@ -2672,6 +2674,8 @@ async def test_tree_renders_indented_hierarchy(service):
 
     shallow = await tree(uri=root, level_limit=1)
     assert shallow.splitlines()[1:] == ["sub/", "top.md (4 B)"]
+    compact = await tree(uri=root, level_limit=1, detail="none")
+    assert compact.splitlines()[1:] == ["sub/", "top.md"]
     assert await tree(uri=root, node_limit=5) == result
     partial = await tree(uri=root, node_limit=1)
     assert partial.splitlines()[1] == "sub/"
@@ -2856,6 +2860,7 @@ async def test_tree_renders_summaries_with_tags_and_pagination(
         uri,
         ctx=DEFAULT_CTX,
         output="agent",
+        detail="full",
         abs_limit=1024,
         node_limit=2,
         level_limit=3,

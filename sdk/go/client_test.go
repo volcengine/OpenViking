@@ -350,6 +350,7 @@ func TestListAndTreePreserveOptionsAndPagination(t *testing.T) {
 			if listCalls == 0 {
 				want = map[string][]string{
 					"node_limit": {"200"}, "offset": {"4"}, "limit": {"5"},
+					"detail": {"full"},
 					"sort_by": {"mtime"}, "sort_order": {"desc"},
 					"tags": {"env=prod", "team=search"}, "extra_fields": {"locked", "id"},
 					"include_abstract": {"false"}, "include_overview": {"true"},
@@ -357,20 +358,21 @@ func TestListAndTreePreserveOptionsAndPagination(t *testing.T) {
 				}
 			} else {
 				want = map[string][]string{"overview_limit": {"4000"}}
-				omitted = []string{"include_abstract", "include_overview", "include_tags"}
+				omitted = []string{"include_abstract", "include_overview", "include_tags", "detail"}
 			}
 			listCalls++
 		case "/api/v1/fs/tree":
 			if treeCalls == 0 {
 				want = map[string][]string{
 					"level_limit": {"0"}, "offset": {"6"}, "limit": {"7"},
+					"detail": {"none"},
 					"tags": {"env=prod"}, "extra_fields": {"count"},
 					"include_abstract": {"false"}, "include_overview": {"true"},
 					"overview_limit": {"512"}, "directories_only": {"true"}, "include_tags": {"true"},
 				}
 			} else {
 				want = map[string][]string{"level_limit": {"3"}, "overview_limit": {"4000"}}
-				omitted = []string{"offset", "limit", "include_abstract", "include_overview"}
+				omitted = []string{"offset", "limit", "include_abstract", "include_overview", "detail"}
 			}
 			treeCalls++
 		default:
@@ -397,6 +399,7 @@ func TestListAndTreePreserveOptionsAndPagination(t *testing.T) {
 	defer closeServer()
 
 	listPage, err := client.ListPage(context.Background(), "viking://~/sessions", &ListOptions{
+		Detail:          "full",
 		NodeLimit:       200,
 		Offset:          4,
 		Limit:           5,
@@ -421,6 +424,7 @@ func TestListAndTreePreserveOptionsAndPagination(t *testing.T) {
 		t.Fatalf("list = %#v, err = %v", sessionList, err)
 	}
 	treePage, err := client.TreePage(context.Background(), "viking://resources/docs", &TreeOptions{
+		Detail:          "none",
 		NodeLimit:       200,
 		LevelLimit:      Int(0),
 		Offset:          6,
