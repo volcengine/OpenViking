@@ -574,6 +574,8 @@ class _OpsMixin:
                         ctx=copy_ctx,
                     )
                 except Exception:
+                    if not is_dir and manifest[0].target_exists:
+                        raise
                     try:
                         await self._cleanup_transfer_target(
                             new_path, is_dir=is_dir, ctx=copy_ctx, lease_ref=lease
