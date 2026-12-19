@@ -711,7 +711,7 @@ target group and require a confirmed DWS delivery receipt.
 `message_id=dtm_<group>.<message>` carries both base64url DingTalk IDs. Owner notices and
 email approvals go to the primary IM.
 
-The optional [bound private chat](installation-reference.md#bound-dingtalk-private-chat)
+The optional, experimental [bound private chat](installation-reference.md#bound-dingtalk-private-chat)
 uses DWS user transport and emits `conversation.type=p2p`, a
 `chat_id=dtd_<conversation>` and a `message_id=dtp_<conversation>.<message>`
 with canonical, unpadded base64url components. The [DWS 1.0.70 event
@@ -720,6 +720,8 @@ supplies the private sender and conversation identifiers separately, and
 `event_time` and `timestamp` in milliseconds. The connector accepts only
 nonempty text up to 16 KiB in UTF-8 and rejects events more than five minutes
 old or more than one minute in the future.
+Its configuration, owner address and receipt rules may change incompatibly
+in a later release.
 
 A private reply must refer to a receipt for that exact binding and message ID.
 If owner delivery is explicitly enabled, the connector reports a

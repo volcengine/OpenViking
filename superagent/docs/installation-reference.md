@@ -386,6 +386,16 @@ in both modes. DWS reconnect does not establish missed-event replay.
 
 #### Bound DingTalk private chat
 
+**Experimental.** This binding covers private chat only when DWS both
+receives and sends as the user (`sendAs: "user"`). Private chat with the
+Stream robot, or with DWS receiving and the robot sending, is not supported.
+A later release may change this binding incompatibly, for example to support
+owner binding for those setups. The `directPeerOpenId`,
+`directConversationId` and `directPeerIsOwner` fields, the binding-specific
+owner ID and the seven-day receipt requirement may not remain. You may then
+need to bind again, and private tasks, pending approvals and personal
+preferences tied to the current owner ID may not carry over.
+
 With the DWS user transport enabled, opt in to one private chat alongside
 the existing group routes. Add these fields to the existing `dws` object in
 `<dataDir>/dingtalk-policy.json` (values below are placeholders; keep the
