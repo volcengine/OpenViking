@@ -148,7 +148,7 @@ openviking-server --config /path/to/ov.conf
       <td>有序主备凭据数组（索引 <code>0</code> 最高优先；支持 <code>encoding_format</code>、<code>extra_body</code>）</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="8"><code>vlm</code><br><code>query_planner</code></td>
+      <td class="ov-group" rowspan="9"><code>vlm</code><br><code>query_planner</code></td>
       <td class="ov-key"><code>provider</code></td>
       <td class="ov-def">—</td>
       <td><code>volcengine</code>、<code>openai</code>、<code>openai-codex</code>、<code>kimi</code>、<code>glm</code>、<code>litellm</code></td>
@@ -182,6 +182,11 @@ openviking-server --config /path/to/ov.conf
       <td class="ov-key"><code>credentials</code> / <code>backup</code></td>
       <td class="ov-def"><code>[]</code> / <code>null</code></td>
       <td>有序主备凭据（回切 <code>600s</code> / <code>50</code> 次）；单层备用 VLM</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>credentials[].context_window</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>可选的正整数，表示该凭据所用模型的总上下文窗口大小，单位为 token</td>
     </tr>
     <tr>
       <td class="ov-key"><code>media.*</code></td>
@@ -232,6 +237,10 @@ openviking-server --config /path/to/ov.conf
   }
 }
 ```
+
+例如，为小模型设置 `context_window: 32768`，为排在后面的大模型设置 `context_window: 200000`。输入过长时，只尝试后续声明了更大窗口的凭据。如果当前失败的凭据未声明窗口，请求直接报错。
+
+当前模型仅因输入过长而失败时，只为本次请求切换到更大的模型，下一次请求仍从原模型开始。凭据故障的常规切换规则保持不变。各模型的分词和输出预留量不同，窗口大小仅供路由参考。
 
 <details>
 <summary><b>其他模型提供商速查（OpenAI、Azure、Codex、Gemini、Kimi、GLM、Ollama 等）</b></summary>

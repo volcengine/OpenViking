@@ -295,6 +295,33 @@ async def test_retry_async_does_not_retry_quota_exceeded():
         (
             400,
             openai.BadRequestError,
+            {
+                "error": {
+                    "code": 400,
+                    "type": "exceed_context_size_error",
+                    "message": (
+                        "request (42062 tokens) exceeds the available context size "
+                        "(32768 tokens), try increasing it"
+                    ),
+                }
+            },
+        ),
+        (
+            400,
+            openai.BadRequestError,
+            {
+                "error": {
+                    "code": 400,
+                    "message": (
+                        "request (42062 tokens) exceeds the available context size "
+                        "(32768 tokens), try increasing it"
+                    ),
+                }
+            },
+        ),
+        (
+            400,
+            openai.BadRequestError,
             {"code": 20015, "message": "The parameter is invalid.", "data": None},
         ),
     ],
@@ -325,3 +352,19 @@ def test_input_too_large_does_not_retry_or_trip_breaker(status_code, sdk_cls, bo
 
     assert attempts["count"] == 5
     breaker.check()
+
+
+def test_unrelated_structured_400_stays_invalid_request():
+    error = openai.BadRequestError(
+        "Bad parameter",
+        response=httpx.Response(400, request=httpx.Request("POST", "https://example.test")),
+        body={"error": {"code": 400, "message": "unknown parameter temperature"}},
+    )
+
+    @model_error_boundary
+    def call():
+        raise error
+
+    with pytest.raises(ModelError) as raised:
+        call()
+    assert raised.value.kind is ModelErrorKind.INVALID_REQUEST

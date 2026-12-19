@@ -148,7 +148,7 @@ All four blocks validate independently; omitting `query_planner` falls back to `
       <td>Ordered failover array (index <code>0</code> highest priority; also supports <code>encoding_format</code>, <code>extra_body</code>)</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="8"><code>vlm</code><br><code>query_planner</code></td>
+      <td class="ov-group" rowspan="9"><code>vlm</code><br><code>query_planner</code></td>
       <td class="ov-key"><code>provider</code></td>
       <td class="ov-def">—</td>
       <td><code>volcengine</code>, <code>openai</code>, <code>openai-codex</code>, <code>kimi</code>, <code>glm</code>, <code>litellm</code></td>
@@ -182,6 +182,11 @@ All four blocks validate independently; omitting `query_planner` falls back to `
       <td class="ov-key"><code>credentials</code> / <code>backup</code></td>
       <td class="ov-def"><code>[]</code> / <code>null</code></td>
       <td>Ordered failover credentials (failback <code>600s</code> / <code>50</code> reqs); single-level fallback VLM</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>credentials[].context_window</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Optional positive integer giving this model’s total context window in tokens</td>
     </tr>
     <tr>
       <td class="ov-key"><code>media.*</code></td>
@@ -232,6 +237,10 @@ All four blocks validate independently; omitting `query_planner` falls back to `
   }
 }
 ```
+
+For example, set `context_window` to `32768` on a small model and `200000` on a later, larger model. On an input-too-large error, only later credentials with a declared window larger than the failing one qualify. Without a declared window on the failing credential, the request stops.
+
+When the active model fails only because of input size, the larger model handles just that request. Subsequent requests start on the original model. Normal failover for credential failures is unchanged. The window is a routing hint, as tokenization and output reservations vary.
 
 <details>
 <summary><b>Other Model Providers (OpenAI, Azure, Codex, Gemini, Kimi, GLM, Ollama, etc.)</b></summary>
