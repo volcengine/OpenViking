@@ -268,6 +268,20 @@ def test_credentials_with_conflicting_dimensions_raise():
         )
 
 
+def test_ollama_failover_checks_inherited_and_overridden_model_dimensions():
+    import pytest
+
+    with pytest.raises(ValueError, match="primary=768, backup=1024"):
+        EmbeddingModelConfig(
+            provider="ollama",
+            model="nomic-embed-text",
+            credentials=[
+                EmbeddingCredential(id="primary"),
+                EmbeddingCredential(id="backup", model="mxbai-embed-large"),
+            ],
+        )
+
+
 def test_credentials_same_dimension_via_provider_and_model_pass():
     """Two credentials with identical provider+model resolve to same dimension."""
     cfg = EmbeddingModelConfig(
