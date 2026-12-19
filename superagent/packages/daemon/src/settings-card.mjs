@@ -373,7 +373,8 @@ export function listenStatusText(listen) {
 
 // /status as a card: what the agent is doing, what it runs on, its tasks, and
 // what wakes it in groups.
-export function statusCard({ headline, snapshot, settings = null, queued = 0, tasksLine = '', slots = null, listen = null }) {
+export function statusCard({ headline, snapshot, soulLoad, settings = null, queued = 0, tasksLine = '', slots = null, listen = null }) {
+  const roleStatus = soulStatusLine(soulLoad);
   const working = /工作中|切换/.test(headline);
   const facts = queued > 0 ? [['排队消息', String(queued)]] : [];
   if (settings) {
@@ -385,11 +386,19 @@ export function statusCard({ headline, snapshot, settings = null, queued = 0, ta
     schema: '2.0', config: { update_multi: true },
     header: { template: /未连接/.test(headline) ? TONE.failed : working ? TONE.neutral : TONE.done, title: plain(headline) },
     body: { elements: [
+      ...(roleStatus ? [note(roleStatus)] : []),
       nowStrip(snapshot, settings),
       ...(facts.length ? [factLines(facts)] : []),
       note(`私聊 /runtime 修改配置${settings ? ' · /tasks 查看任务' : ''}`),
     ] },
   };
+}
+
+// Explain when a failed read left the instance on its default role.
+export function soulStatusLine(soulLoad) {
+  if (soulLoad === 'unavailable') return '角色：当前按默认角色运行（soul 没读到，恢复后用 /new、重启或切 Runtime 再读）';
+  if (soulLoad === 'refused') return '角色：当前按默认角色运行（读 soul 被拒绝，检查配置与权限）';
+  return '';
 }
 
 // The workers' line /status adds to its text.

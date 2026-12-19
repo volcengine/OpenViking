@@ -292,6 +292,7 @@ export async function loadSoul(config, client, {
   if (isLocalSoul(uri)) {
     let text = '';
     let missing = false;
+    let refused = false;
     try {
       const file = resolveLocalSoulPath(uri);
       text = fs.readFileSync(file, 'utf8');
@@ -299,22 +300,25 @@ export async function loadSoul(config, client, {
       missing = text.trim() === '';
     } catch (error) {
       missing = error?.code === 'ENOENT';
+      refused = ['EACCES', 'EPERM'].includes(error?.code);
       if (!missing) {
         logger?.warn('soul_file_unreadable', { error: safeError(error) });
-        if (keepLastOnError) return false;
+        if (keepLastOnError && config.soulText?.trim()) return false;
       }
     }
     config.soulText = text;
     config.soulMissing = missing;
+    config.soulLoad = missing ? 'missing' : text.trim() ? 'loaded' : refused ? 'refused' : 'unavailable';
     return text.trim() !== '';
   }
   const read = typeof client?.read === 'function' ? (candidate) => client.read(candidate, 0, -1) : null;
   const result = await readOpenVikingSoul(uri, read, { logger, attempts, delayMs, sleep });
-  if (result.unavailable && keepLastOnError) return false;
+  if (result.unavailable && keepLastOnError && config.soulText?.trim()) return false;
   const loaded = result.text.trim() !== '';
   if (loaded) config.soulUri = result.uri;
   config.soulText = result.text;
-  config.soulMissing = result.missing;
+  config.soulMissing = result.missing && !result.unavailable;
+  config.soulLoad = loaded ? 'loaded' : result.refused ? 'refused' : config.soulMissing ? 'missing' : 'unavailable';
   return loaded;
 }
 
@@ -329,7 +333,8 @@ export async function readOpenVikingSoul(uri, read, {
   let text = '';
   let readUri = null;
   let missing = false;
-  let unavailable = false;
+  let unavailable = typeof read !== 'function';
+  let refused = false;
   for (const candidate of candidates) {
     for (let attempt = 1; typeof read === 'function'; attempt += 1) {
       try {
@@ -347,6 +352,7 @@ export async function readOpenVikingSoul(uri, read, {
         if (lasting || attempt >= attempts) {
           logger?.warn('ov_soul_unavailable', { attempts: attempt, error: safeError(error) });
           unavailable = true;
+          refused = lasting;
           break;
         }
         await sleep(delayMs * attempt);
@@ -354,7 +360,7 @@ export async function readOpenVikingSoul(uri, read, {
     }
     if (unavailable || !missing) break;
   }
-  return { uri: readUri, text, missing, unavailable };
+  return { uri: readUri, text, missing, unavailable, refused };
 }
 
 // Every input gets a decision. This protocol defines how silence is recorded;
