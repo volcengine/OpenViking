@@ -106,32 +106,28 @@ def collect_read_experience_uris(
     ctx: RequestContext,
 ) -> list[str]:
     """Collect Experiences successfully read in a committed session message set."""
-    message_list = list(messages or [])
-    tool_inputs: dict[tuple[str, str], dict[str, Any]] = {}
-    for message in message_list:
-        for part in message.parts:
-            if (
-                isinstance(part, ToolPart)
-                and part.tool_id
-                and isinstance(part.tool_input, dict)
-                and part.tool_input
-            ):
-                tool_inputs[(part.tool_id, part.tool_name)] = part.tool_input
-
+    pending_inputs: dict[tuple[str, str], dict[str, Any]] = {}
     result: list[str] = []
     seen: set[str] = set()
-    for message in message_list:
+    for message in messages or ():
         for part in message.parts:
             if not isinstance(part, ToolPart):
                 continue
             operation = _read_operation(part.tool_name)
-            if operation is None or part.tool_status != "completed":
+            if operation is None:
                 continue
+            # Call IDs can be reused across turns. Match each result only to a preceding call.
+            key = (part.tool_id, part.tool_name)
             tool_input = part.tool_input if isinstance(part.tool_input, dict) else {}
-            if not tool_input and part.tool_id:
-                tool_input = tool_inputs.get((part.tool_id, part.tool_name), {})
+            if part.tool_status in {"pending", "running"}:
+                if part.tool_id and tool_input:
+                    pending_inputs[key] = tool_input
+                continue
+            call_input = pending_inputs.pop(key, {})
+            if part.tool_status != "completed":
+                continue
             output = _load_value(part.tool_output)
-            candidates = list(_iter_named_uris(tool_input))
+            candidates = list(_iter_named_uris(tool_input or call_input))
             if not candidates:
                 candidates.extend(_iter_named_uris(output))
             statuses = _read_result_statuses(output) if operation == "multi_read" else {}
