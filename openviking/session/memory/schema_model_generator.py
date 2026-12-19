@@ -7,6 +7,7 @@ Generates type-safe Pydantic models at runtime from MemoryTypeSchema
 definitions, with discriminator support for polymorphic fields.
 """
 
+import json
 import re
 from typing import Annotated, Any, Dict, List, Optional, Tuple, Type, Union
 
@@ -194,6 +195,15 @@ class SchemaModelGenerator:
                     Field(None, description=desc),
                 )
 
+        string_fields = [
+            field.name for field in memory_type.fields if field.field_type == FieldType.STRING
+        ]
+        patch_string_fields = {
+            field.name
+            for field in memory_type.fields
+            if field.field_type == FieldType.STRING
+            and field.merge_op in (MergeOp.PATCH, MergeOp.REPLACE)
+        }
         replace_string_fields = [
             field.name
             for field in memory_type.fields
@@ -206,6 +216,24 @@ class SchemaModelGenerator:
             del cls
             if not isinstance(data, dict):
                 return data
+            # Models occasionally emit a Python dict/list for a string-typed
+            # field whose description says "JSON object string". Serialize it
+            # instead of failing the whole extraction. A patch-shaped dict
+            # ("blocks") must stay a patch for existing items.
+            copied = False
+            for name in string_fields:
+                value = data.get(name)
+                if name in patch_string_fields and isinstance(value, dict) and "blocks" in value:
+                    continue
+                if isinstance(value, (dict, list)):
+                    try:
+                        serialized = json.dumps(value, ensure_ascii=False)
+                    except (TypeError, ValueError):
+                        continue
+                    if not copied:
+                        data = dict(data)
+                        copied = True
+                    data[name] = serialized
             try:
                 is_new = memory_type.operation_mode == "add_only" or int(data.get("page_id")) >= 100
             except (TypeError, ValueError):
