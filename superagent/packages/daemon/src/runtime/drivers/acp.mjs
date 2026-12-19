@@ -74,7 +74,7 @@ const promptRefused = (error) => !Number.isInteger(error.code) || PROMPT_REFUSED
 //   1.5.21 refuses a prompt with -32603 while a cancel settles).
 // - The turn ends when no prompt is open, and only then does the CLI take a
 //   new one, so that is also when cancel() resolves.
-export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
+export function createAcpDriver(dialect, { config, logger, host, timeouts, probe }) {
   const { id, normalizeError = (error) => error, turnEndError = () => null } = dialect;
   const reportUsage = dialect.usage === 'reported' ? host.usage : () => {};
   // What lives and dies with one process: its peer, the session it serves, the
@@ -247,11 +247,20 @@ export function createAcpDriver(dialect, { config, logger, host, timeouts }) {
 
   // ---- the driver ------------------------------------------------------------
 
+  // What one dialect reads before its launch and uses in it: OpenCode's major
+  // version decides its arguments and how its config is handed over
+  // (opencode.mjs). Empty when the dialect has no preflight.
+  const state = {};
+
   return {
     id,
     policyVersion: dialect.policyVersion,
 
-    launch: (launch) => dialect.launch({ config, logger, ...launch }),
+    ...(dialect.preflight
+      ? { async preflight() { await dialect.preflight({ config, logger, probe, state }); } }
+      : {}),
+
+    launch: (launch) => dialect.launch({ config, logger, state, ...launch }),
 
     attach(io) {
       link = {

@@ -35,11 +35,11 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 // A driver attached to a scripted CLI. `seen` is everything the driver told
 // the engine, in order: host events as [name, value], handle calls as [name]
 // or [name, outcome]. `cli` is the other end of the pipe.
-function attachDriver(dialect = opencodeDialect) {
+function attachDriver(dialect = opencodeDialect, { probe } = {}) {
   const seen = [];
   const host = Object.fromEntries(HOST_EVENTS.map((name) => [name, (value) => seen.push([name, value])]));
   const driver = createAcpDriver(dialect, {
-    config, logger: quietLogger, host, timeouts: { startTimeoutMs: 1_000, controlTimeoutMs: 1_000 },
+    config, logger: quietLogger, host, timeouts: { startTimeoutMs: 1_000, controlTimeoutMs: 1_000 }, probe,
   });
   const written = [];
   let writable = true;
@@ -125,6 +125,56 @@ describe('OpenCode dialect', () => {
     }
   });
 
+  it('launches 2.x without --cwd, its merged config named by OPENCODE_CONFIG_DIR', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-driver-home-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-driver-test-'));
+    const previous = process.env.XDG_CONFIG_HOME;
+    process.env.XDG_CONFIG_HOME = home;
+    try {
+      fs.mkdirSync(path.join(home, 'opencode'), { recursive: true });
+      fs.writeFileSync(path.join(home, 'opencode', 'opencode.json'), JSON.stringify({
+        providers: { mine: { models: { one: {} } } },
+        mcp: { theirs: { type: 'local', command: ['/bin/echo'] } },
+      }));
+      const { driver } = attachDriver(opencodeDialect, {
+        probe: async (command, args) => {
+          assert.equal(command, 'opencode');
+          assert.deepEqual(args, ['--version']);
+          return { stdout: 'opencode v2.5.1\n' };
+        },
+      });
+      await driver.preflight();
+      const { command, args, env } = driver.launch({ dir, authorityToken: 'oc-token', systemPrompt: 'THE POLICY' });
+      assert.equal(command, 'opencode');
+      // 2.x prints its help and exits on `acp --cwd <dir>`: the workspace
+      // reaches the session through session/new instead.
+      assert.deepEqual(args, ['acp']);
+      assert.equal(env.OPENCODE_CONFIG, undefined);
+      assert.equal(env.OPENCODE_CONFIG_DIR, path.join(env.XDG_CONFIG_HOME, 'opencode'));
+      assert.equal(fs.existsSync(path.join(dir, 'opencode.json')), false);
+      const written = JSON.parse(fs.readFileSync(path.join(env.OPENCODE_CONFIG_DIR, 'opencode.json'), 'utf8'));
+      // The owner's own config is kept: providers, and their MCP servers.
+      assert.deepEqual(written.providers, { mine: { models: { one: {} } } });
+      assert.deepEqual(written.mcp.theirs, { type: 'local', command: ['/bin/echo'] });
+      assert.deepEqual(written.mcp.personal_agent, {
+        type: 'local',
+        command: [
+          process.execPath, '/release/packages/daemon/src/actions/mcp.mjs',
+          '--socket', '/tmp/superagent-data/actions.sock', '--authority', 'oc-token',
+        ],
+        enabled: true,
+        timeout: 10_000,
+      });
+      assert.equal(fs.readFileSync(written.instructions[0], 'utf8'), 'THE POLICY');
+      assert.deepEqual(written.permission, { external_directory: 'allow' });
+    } finally {
+      if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = previous;
+      fs.rmSync(home, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('connects as an unattended client and reads who answered: OpenCode, and whether this version folds prompts', async () => {
     const connect = (agentInfo) => {
       const { driver, cli } = attachDriver();
@@ -142,6 +192,10 @@ describe('OpenCode dialect', () => {
     assert.deepEqual(await current.connected, { version: '1.19.6', steer: true });
     assert.deepEqual(await connect({ name: 'OpenCode', version: '1.15.7' }).connected, { version: '1.15.7', steer: true });
     assert.deepEqual(await connect({ name: 'OpenCode', version: '1.15.6' }).connected, { version: '1.15.6', steer: false });
+    // 2.x turns a second session/prompt away while a turn runs, so input waits
+    // for the next turn until its `_session/steering` request is wired.
+    assert.deepEqual(await connect({ name: 'OpenCode', version: '2.0.15' }).connected, { version: '2.0.15', steer: false });
+    assert.deepEqual(await connect({ name: 'OpenCode', version: '2.5.1' }).connected, { version: '2.5.1', steer: false });
     await assert.rejects(connect({ name: 'SomeoneElse', version: '1.19.6' }).connected, /unrecognised ACP agent/);
   });
 
