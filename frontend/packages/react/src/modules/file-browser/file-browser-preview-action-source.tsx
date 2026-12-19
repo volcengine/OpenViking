@@ -1,4 +1,5 @@
 import { markPreviewAction } from '../../shared/analytics/preview-actions.js';
+import { writeTextToClipboard } from '../../shared/clipboard.js';
 import { CopyIcon } from '../../icons/index.js';
 import type {
   FilePreviewAction,
@@ -39,7 +40,7 @@ export function previewActionContext(
             ]),
           },
           className: 'ov-file-browser__preview-action--copy-content',
-          onClick: () => navigator.clipboard.writeText(content),
+          onClick: () => writeTextToClipboard(content),
         },
         'copyContent',
       ),

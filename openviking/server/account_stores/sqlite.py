@@ -10,15 +10,27 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncGenerator
 
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError
 from sqlalchemy import event, exists, func, literal, select, text
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.pool import AsyncAdaptedQueuePool
 
+from openviking.concurrency import AsyncSemaphore
+from openviking.server.account_stores.credential_codec import (
+    legacy_credential_lookup,
+    validate_legacy_argon2,
+)
 from openviking.server.account_stores.sql import _DEFAULT_ACCOUNT_ID, SQLAccountStore
 from openviking.server.account_stores.sql_schema import Account, Base
+from openviking.server.api_keys.key_mgr import parse_api_key
+from openviking.storage.sql_runtime import wait_sql_cleanup
 from openviking_cli.exceptions import InvalidArgumentError
+
+# At most two 64-MiB legacy verifications across stores, including cancelled calls.
+_LEGACY_ARGON2_SLOTS = AsyncSemaphore(2)
 
 
 class SQLiteAccountStore(SQLAccountStore):
@@ -27,6 +39,42 @@ class SQLiteAccountStore(SQLAccountStore):
     provider_name = "SQLite"
     dependency_extra = "sqlite"
     SCHEMA_VERSION = 1
+
+    def _credential_lookup_candidates(
+        self, api_key: str, account_id_hint: str | None, user_id_hint: str | None
+    ) -> tuple[str, ...]:
+        candidates = super()._credential_lookup_candidates(api_key, account_id_hint, user_id_hint)
+        try:
+            account_id, user_id, _ = parse_api_key(api_key)
+        except (ValueError, UnicodeError):
+            return candidates
+        if (
+            not account_id
+            or not user_id
+            or (account_id_hint is not None and account_id_hint != account_id)
+            or (user_id_hint is not None and user_id_hint != user_id)
+        ):
+            return candidates
+        return (*candidates, legacy_credential_lookup(account_id, user_id))
+
+    async def _matches_credential(
+        self, account_id: str, user_id: str, material: str, api_key: str
+    ) -> bool:
+        if not material.startswith("$argon2"):
+            return await super()._matches_credential(account_id, user_id, material, api_key)
+        validate_legacy_argon2(material)
+        async with _LEGACY_ARGON2_SLOTS:
+            # Keep the slot until the underlying thread stops on cancellation.
+            return await wait_sql_cleanup(
+                asyncio.to_thread(self._verify_legacy_argon2, material, api_key)
+            )
+
+    @staticmethod
+    def _verify_legacy_argon2(material: str, api_key: str) -> bool:
+        try:
+            return PasswordHasher().verify(material, api_key)
+        except VerificationError:
+            return False
 
     @staticmethod
     def _connection_options(values: dict[str, object]) -> tuple[URL, dict[str, object]]:

@@ -46,8 +46,8 @@ const TARGET = IS_WINDOWS ? "win32" : "linux";
 const PROFILE_NAME = "Jane O'Doe 张三";
 
 // Every agent install.ps1 installs, and the OpenViking CLI.
-const HARNESSES = ["claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "kimicode", "codebuddy", "qoder",
-  "antigravity", "opencode", "pi", "dsh", "cli"];
+const HARNESSES = ["claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "mcode", "kimicode", "codebuddy",
+  "qoder", "antigravity", "opencode", "pi", "dsh", "cli"];
 const FAKES = {
   claude: true, codex: true, kimi: true, codebuddy: true, qodercli: true, qoderclicn: true, agy: true,
   opencode: true, pi: true, npm: true,
@@ -55,8 +55,8 @@ const FAKES = {
   dsh: { responses: [{ prefix: ["--profile", "web", "--dump-config"], stdout: "plugins:\n  - openviking-memory-runtime\n" }] },
 };
 // The agents' own config directories, as a machine with every agent has them.
-const HOST_DIRS = [".claude", ".codex", ".cursor", ".trae", ".trae-cn", ".zcode", ".copilot", ".kimi-code", ".codebuddy",
-  ".qoder", ".gemini", path.join(".config", "opencode"), path.join(".pi", "agent"), ".dsh"];
+const HOST_DIRS = [".claude", ".codex", ".cursor", ".trae", ".trae-cn", ".zcode", ".copilot", ".minimax", ".kimi-code",
+  ".codebuddy", ".qoder", ".gemini", path.join(".config", "opencode"), path.join(".pi", "agent"), ".dsh"];
 const APPDATA_DIRS = IS_WINDOWS ? [path.join("AppData", "Roaming", "Trae", "User"), path.join("AppData", "Roaming", "Trae CN", "User")] : [];
 // What a re-install or an uninstall must find of ours: a hook or MCP script path, or our plugin's name.
 const OURS = /scripts[\\/]+(hook|uri-guard)\.mjs|mcp-proxy\.mjs|openviking-memory/iu;
@@ -151,6 +151,7 @@ function homeFileLocations(host) {
     "trae-cn": { hooks: "~/.trae-cn/hooks.json", mcp: trae },
     copilot: { hooks: "~/.copilot/hooks/openviking-copilot.json", mcp: "~/.copilot/mcp-config.json" },
     zcode: { hooks: "~/.zcode/hooks.json", mcp: "~/.zcode/mcp.json", config: "~/.zcode/cli/config.json" },
+    mcode: { hooks: "~/.minimax/hooks.json", mcp: "~/.minimax/mcp.json" },
     claude: { settings: "~/.claude/settings.json", statuslineLauncher: "~/.openviking/agent-integrations/claude-code/statusline-launch.mjs" },
     codex: {},
     kimicode: { manifest: "~/.kimi-code/plugins/managed/openviking-memory/kimi.plugin.json" },
@@ -161,7 +162,7 @@ function homeFileLocations(host) {
     opencode: { config: "~/.config/opencode/opencode.json" },
   }[host];
 }
-const HOSTS = ["claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "qoder", "codebuddy", "kimicode", "antigravity", "opencode"];
+const HOSTS = ["claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "mcode", "qoder", "codebuddy", "kimicode", "antigravity", "opencode"];
 
 /** Every home file the renderer makes for this OS, per host, as absolute paths. */
 function homeFiles(home) {
@@ -196,6 +197,8 @@ test("every agent: install, re-install and uninstall through the engine in a CJK
     for (const [host, files] of Object.entries(written)) {
       for (const file of files) assert.ok(existsSync(file), `${host}: ${file} was not written`);
     }
+    // MiniMax Code runs user hooks only with the top-level "enabled": true.
+    assert.equal(JSON.parse(readFileSync(written.mcode[0], "utf8")).enabled, true);
     for (const file of filesUnder(home, (name) => /\.jsonl?$/u.test(name))) {
       const bytes = readFileSync(file);
       assert.ok(!(bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf), `${file} has a BOM`);

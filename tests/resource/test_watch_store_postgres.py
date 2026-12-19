@@ -149,7 +149,7 @@ def test_configuration_builds_postgres_watch_store(tmp_path):
 
 def test_watch_and_legacy_mysql_stores_share_one_sql_runtime():
     from openviking.server.account_stores.mysql import MySQLAccountStore
-    from openviking.service.task_store_mysql import MySQLTaskWorkStore
+    from openviking.service.task.store_mysql import MySQLTaskWorkStore
     from openviking.storage.mysql_session import MySQLAsyncSession
     from openviking.storage.sql_session import SQLAsyncSession
 

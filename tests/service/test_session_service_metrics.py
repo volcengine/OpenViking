@@ -6,13 +6,13 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-import openviking.service.session_service as session_service_module
+import openviking.service.session.service as session_service_module
 from openviking.message import TextPart
 from openviking.metrics.datasources.session import SessionLifecycleDataSource
 from openviking.server.config import UserSettingsPatch
 from openviking.server.identity import RequestContext, Role
 from openviking.server.user_config import patch_user_config
-from openviking.service.session_service import SessionService
+from openviking.service.session.service import SessionService
 from openviking.storage.queuefs import get_queue_manager
 from openviking_cli.session.user_id import UserIdentifier
 

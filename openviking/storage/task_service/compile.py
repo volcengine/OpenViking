@@ -5,7 +5,7 @@
 from collections.abc import AsyncIterator, Mapping
 from typing import Any
 
-from openviking.service.compile_targets import CompileConfigKey
+from openviking.service.compile.targets import CompileConfigKey
 from openviking.storage.internal_http import InternalServiceError, Route, WireModel
 
 from .http_client import HTTPTaskService
