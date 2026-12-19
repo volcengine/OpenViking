@@ -81,6 +81,7 @@ Supported sources: Documents (`.pdf`, `.md`, `.html`, `.doc`/`.docx`/`.odt`/`.rt
 **Contract rules**:
 - **Target scopes**: Accepts `viking://resources/...`, home alias `viking://~/resources/...`, `viking://user/{user_id}/resources/...`, and `viking://user/{user_id}/peers/{peer_id}/resources/...` (`user_id`/`peer_id` must be safe single segments without `/`, `.`, `..`, `:`, `+`; uid-less `viking://user/resources/...` is rejected). Omitting both `to` and `parent` falls back to user/server `add_targets.resource_uri`. Write access is checked before enqueue; unreadable collisions auto-suffix `_1`, `_2`.
 - **Feishu & credentials**: Mindnote requires `mindnote:node:read` (and `docs:document.media:download` for images; missing media scope preserves text and original image links); Slides export to PPTX (120s timeout); custom domains require `feishu.oauth_base_url`. Watch credentials are stored server-side in private watch state (encrypted at rest only when VikingFS file encryption is enabled). For direct plain-text edits, use [Content API](content.md).
+- When OpenViking converts a Feishu/Lark docx to Markdown, embedded Bitables and references to synced blocks appear as placeholders. The importer does not fetch their contents.
 - **Partial first imports**: Under `strict=false`, only a genuinely empty, newly reserved native target commits partial results; zero successful files, root/auth failures, or existing-target update failures reject the round. Nested ZIP failures report archive-qualified paths (`bundle.zip/path/to/file`).
 
 **Request**

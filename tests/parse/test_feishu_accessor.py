@@ -1807,6 +1807,42 @@ def test_parse_bitable_uses_user_token_and_formats_records(monkeypatch):
     assert all(call.args[1].user_access_token == "u-test" for call in list_records.call_args_list)
 
 
+@pytest.mark.parametrize(
+    "bitable, reference",
+    [
+        ({"block_type": 18}, {"block_type": 50}),
+        (
+            {"bitable": SimpleNamespace(token="base-token")},
+            {"reference_synced": SimpleNamespace(source_document_id="doc", source_block_id="src")},
+        ),
+    ],
+)
+def test_docx_marks_unsupported_embeds_in_place(monkeypatch, bitable, reference):
+    accessor = FeishuAccessor()
+
+    def block(block_id, **attrs):
+        return SimpleNamespace(block_id=block_id, parent_id="doc", page=None, **attrs)
+
+    def paragraph(content):
+        run = SimpleNamespace(content=content, text_element_style=None)
+        return SimpleNamespace(elements=[SimpleNamespace(text_run=run)])
+
+    blocks = [
+        block("a", block_type=2, text=paragraph("Before")),
+        block("b", **bitable),
+        block("c", block_type=2, text=paragraph("Between")),
+        block("d", **reference),
+        block("e", block_type=2, text=paragraph("After")),
+    ]
+    monkeypatch.setattr(accessor, "_fetch_all_blocks", MagicMock(return_value=blocks))
+
+    doc = asyncio.run(accessor._fetch_document("https://example.feishu.cn/docx/doc"))
+    assert doc.markdown_content == (
+        "Before\n\n*Embedded Bitable not imported*\n\nBetween\n\n"
+        "*Synced block content not imported*\n\nAfter"
+    )
+
+
 def test_embedded_sheet_uses_same_user_token(monkeypatch):
     _install_fake_lark_modules(monkeypatch)
     inspect_block = MagicMock(
