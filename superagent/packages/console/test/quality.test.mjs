@@ -15,8 +15,13 @@ import { qualityReader } from '../src/console/quality.mjs';
 
 function fixture(t) {
   const dataDir = mkdtempSync(join(tmpdir(),'quality-'));
-  t.after(() => rmSync(dataDir, { recursive:true, force:true }));
   const db = new DatabaseSync(join(dataDir,'superagent.sqlite3'));
+  // Windows cannot remove the directory while the SQLite handle is open.
+  // Some tests close the database themselves, so only close it when needed.
+  t.after(() => {
+    if (db.isOpen) db.close();
+    rmSync(dataDir, { recursive:true, force:true });
+  });
   db.exec(`
     CREATE TABLE connector_events(seq INTEGER PRIMARY KEY, kind TEXT, event_id, connector_instance, chat_type, sender_type,
       thread_id, received_at_ms, chat_id, create_time_ms, content, mentions_json, message_type);
