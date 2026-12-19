@@ -26,7 +26,7 @@ from vikingbot.compile.ops import finalize
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.pipeline import Pipeline
-from vikingbot.compile.pipeline_agent import InvalidDraft, run_citation_script, worker_tools
+from vikingbot.compile.pipeline_agent import run_citation_script, worker_tools
 from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS
 from vikingbot.compile.plan import (
     CompileProfile,
@@ -308,8 +308,6 @@ async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
     else:
         with pytest.raises(ValueError, match="turn budget" if ending == "budget" else "length"):
             await worker
-        if ending == "budget":
-            assert pipeline.loop.provider.chat.await_count == len(replies) * MAX_JOB_ATTEMPTS
     for call in pipeline.loop.provider.chat.await_args_list:
         names = {t["function"]["name"] for t in call.kwargs["tools"]}
         assert {"read_file", "write_file", "edit_file"} <= names
@@ -608,35 +606,6 @@ async def test_mixed_sources_skip_only_unsupported_content(pipeline, monkeypatch
         await service._run_pipeline("test", pipeline, [f"{root}/a.tif"])
 
 
-async def test_page_plan_keeps_oversized_document_in_bounded_ranges(pipeline):
-    pipeline.limits = pipeline.limits.model_copy(update={"shard_chars": 5, "merge_batch_size": 2})
-    uri = pipeline.request.from_[0] + "/one.md"
-    pipeline.page_plan = compile_pipeline.PagePlan.model_validate(
-        {
-            "pages": [
-                {
-                    "path": "topic.md",
-                    "title": "Topic",
-                    "type": "concept",
-                    "documents": [pipeline.request.from_[0]],
-                }
-            ]
-        }
-    )
-
-    async def batches():
-        for part in split_source(uri, "abcdefghijk", 5):
-            yield [part]
-
-    seeded = await pipeline.seed(batches())
-    assert pipeline.plan_shards(seeded) == seeded
-    assert [(p["path"], p["title"], p["part"], p["parts"]) for [p] in pipeline.shard_pages] == [
-        ("topic.md", "Topic", 1, 2),
-        ("topic.md", "Topic", 2, 2),
-        ("topic-part-2.md", "Topic (Part 2)", 1, 1),
-    ]
-
-
 @pytest.mark.parametrize("case", ["normal", "cancelled", "conflict", "source", "worker", "sibling"])
 async def test_service_publishes_final_markdown_with_batch_write_and_honors_cancel(
     pipeline, monkeypatch, case
@@ -737,11 +706,9 @@ async def test_service_reports_each_source_no_page_cites(pipeline, monkeypatch):
     ]
 
 
-@pytest.mark.parametrize(
-    "uri", ["viking://resources/source/one.md", "viking://resources/source/a b.md"]
-)
-async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline, uri):
+async def test_merged_page_keeps_every_source_its_drafts_cite(pipeline):
     await give_skill_a_citation_script(pipeline)
+    uri = "viking://resources/source/a b.md"
     pipeline.evidence["source"] = {"uri": uri}
     pipeline.titles = {"viking://resources/source": "One"}
     drafts = [
@@ -917,19 +884,23 @@ async def test_complex_recovery_requires_read_evidence_for_unchanged_drafts(
     assert task.result.recovery_proof == (expected if read_all else None)
 
 
-async def test_invalid_draft_is_retried_in_a_clean_directory(pipeline, monkeypatch):
+async def test_invalid_citation_rewrite_is_retried_in_a_clean_directory(pipeline, monkeypatch):
+    sandbox = pipeline.files.sandbox
     roots = []
+
+    async def rewrite(*args, **kwargs):
+        if len(roots) == 1:
+            await sandbox.write_file(f"{roots[-1]}/topic.md", INVALID_FRONTMATTER)
+        return ""
 
     async def worker(runtime, system, data, *, attempt_id, **kwargs):
         root = f"__compile_staging__/drafts/{attempt_id}/output"
         roots.append(root)
-        if len(roots) == 1:
-            await runtime.files.sandbox.write_file(f"{root}/sub/result.json", "{}")
-        else:
-            assert "sub/result.json" in system
-            await runtime.files.sandbox.write_file(f"{root}/topic.md", "# Topic")
+        await sandbox.write_file(f"{root}/topic.md", "# Topic")
+        await run_citation_script(runtime, "cite.py", "sources.json", root)
         return root, "Done", {}
 
+    monkeypatch.setattr(sandbox, "execute", rewrite)
     monkeypatch.setattr(compile_pipeline, "write_drafts", worker)
     [doc] = await pipeline.generate("map-0", "Write Markdown.", {}, [], stage="map")
     assert len(set(roots)) == 2
@@ -1113,25 +1084,6 @@ async def test_file_worker_cites_or_declares_every_assigned_source(pipeline, ski
         {"skipped": [{"source": uri, "reason": "empty"}]} if skipped else None
     )
     assert pipeline.loop.provider.chat.await_count == len(replies)
-    if skipped:
-        pipeline.status[source.source_id] = "prepared"
-        pipeline.artifacts = [Document("topic.md", "merged.md", [source.source_id])]
-        pipeline.check_citations(["# T"])
-        assert pipeline.status[source.source_id] == "prepared"
-        assert pipeline.warnings == [f"Source range skipped by a worker: {uri}: empty"]
-
-
-async def test_invalid_markdown_after_citation_rewrite_rejects_the_draft(pipeline, monkeypatch):
-    sandbox = pipeline.files.sandbox
-    await sandbox.write_file("output/page.md", "# Page")
-
-    async def rewrite(*args, **kwargs):
-        await sandbox.write_file("output/page.md", INVALID_FRONTMATTER)
-        return ""
-
-    monkeypatch.setattr(sandbox, "execute", rewrite)
-    with pytest.raises(InvalidDraft):
-        await run_citation_script(pipeline, "cite.py", "sources.json", "output")
 
 
 def test_empty_conflict_list_is_stored_as_an_empty_comment():

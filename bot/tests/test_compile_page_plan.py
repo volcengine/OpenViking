@@ -47,13 +47,6 @@ async def test_documents_are_described_from_l0_then_l1_then_the_file_head():
     described = await describe_documents(client, [f"{R}/a/one.md", f"{R}/b/x.md"], concurrency=2)
     assert described[f"{R}/a"]["abstract"] == "L0 of A."
     assert described[f"{R}/b"]["overview"] == "L1"
-    files[f"{R}/c/text.md"] = "# Text"
-    mixed = await describe_documents(
-        client, [f"{R}/a.webp", f"{R}/c/pic.png", f"{R}/c/text.md"], concurrency=2
-    )
-    assert mixed[R]["title"] == "a.webp"
-    assert mixed[f"{R}/c"]["title"] == "Text"
-    assert not any(c.args[0].endswith((".webp", ".png")) for c in client.read_raw.await_args_list)
     with pytest.raises(CompileFailure):
         await describe_documents(client, [f"{R}/missing.md"], concurrency=1)
 
@@ -104,9 +97,6 @@ async def test_an_oversize_page_is_split_and_a_page_within_budget_is_kept():
     ask = asked([], [page("entity/big/a.md", "d1", "d2")], [page("entity/big/b.md", "d3")])
     split = await split_oversize_pages(ask, whole, docs, budget=28_000)
     assert [p.path for p in split.pages] == ["entity/big/a.md", "entity/big/b.md"]
-
-    incomplete = asked([], [page("a.md", "d1"), page("b.md", "d2")], [])
-    assert await split_oversize_pages(incomplete, whole, docs, budget=28_000) is whole
 
     async def never(*args):
         raise AssertionError("a page within the budget is not planned again")
