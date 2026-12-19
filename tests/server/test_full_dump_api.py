@@ -40,6 +40,14 @@ TENANT_HEADERS = {
 }
 
 
+def full_dump_manifest(**overrides):
+    part = {"size": len(CONTENT), "sha256": hashlib.sha256(CONTENT).hexdigest()}
+    return json.dumps(
+        {"kind": "openviking.full-dump", "version": 2, "accounts": [], "files": {PART: part}}
+        | overrides
+    )
+
+
 def pack_app(role=Role.ROOT, *, auth_mode="api_key"):
     identity = (
         None
@@ -126,16 +134,11 @@ async def test_full_dump_http_boundary(monkeypatch, role):
         if role == Role.ROOT:
             assert (await client.post("/api/v1/pack/backup", json={})).status_code == 403
             # Auth runs before multipart parsing: reject ROOT on tenant uploads and missing creds.
-            resp = await client.post(
-                "/api/v1/resources/temp_upload", headers=mp_headers, content=unread_multipart()
-            )
-            assert resp.status_code == 403 and not body_read
-            resp = await client.post(
-                "/api/v1/resources/temp_upload",
-                headers={**mp_headers, "X-API-Key": ""},
-                content=unread_multipart(),
-            )
-            assert resp.status_code == 401 and not body_read
+            for headers, status in [(mp_headers, 403), ({**mp_headers, "X-API-Key": ""}, 401)]:
+                resp = await client.post(
+                    "/api/v1/resources/temp_upload", headers=headers, content=unread_multipart()
+                )
+                assert resp.status_code == status and not body_read
         else:
             handler.submit.assert_not_awaited()
             handler.submit_full_restore.assert_not_awaited()
@@ -153,6 +156,7 @@ async def test_full_dump_http_boundary(monkeypatch, role):
 
 @pytest.mark.asyncio
 async def test_full_backup_task_download_and_trusted_isolation(full_runtime, monkeypatch):
+    monkeypatch.setattr(pack_tasks, "_CHUNK_SIZE", 32)
     handler, tracker, queued, vfs = (
         full_runtime.handler,
         full_runtime.tracker,
@@ -164,15 +168,7 @@ async def test_full_backup_task_download_and_trusted_isolation(full_runtime, mon
         part = Path(directory) / PART
         part.parent.mkdir(parents=True)
         part.write_bytes(CONTENT)
-        (Path(directory) / MANIFEST).write_text(
-            json.dumps(
-                {
-                    "files": {
-                        PART: {"size": len(CONTENT), "sha256": hashlib.sha256(CONTENT).hexdigest()}
-                    }
-                }
-            )
-        )
+        (Path(directory) / MANIFEST).write_text(full_dump_manifest())
 
     handler.full_dump_factory = lambda: SimpleNamespace(backup=backup)
     async with pack_client(app=pack_app(auth_mode="trusted")) as client:
@@ -195,10 +191,16 @@ async def test_full_backup_task_download_and_trusted_isolation(full_runtime, mon
         files = (await client.get(download_path)).json()["result"]["files"]
         assert [item["path"] for item in files] == [MANIFEST, PART]
         for item in files:
-            blob = (await client.get(item["download_path"])).content
+            response = await client.get(item["download_path"])
+            assert response.status_code == 200
+            blob = response.content
             assert len(blob) == item["size"] and hashlib.sha256(blob).hexdigest() == item["sha256"]
             if item["path"] == PART:
                 assert blob == CONTENT
+            else:
+                assert response.headers["content-type"] == "application/json"
+                assert int(response.headers["content-length"]) == len(blob)
+                assert response.headers["content-disposition"].endswith(MANIFEST)
 
         assert (await client.get(task_path, headers={"X-API-Key": "wrong"})).status_code == 401
         assert (
@@ -225,13 +227,42 @@ class InterruptedRestore(BaseException):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"version": 1}, "Unsupported full dump version"),
+        ({"kind": "wrong-kind"}, "Invalid full dump manifest"),
+    ],
+)
+async def test_full_restore_rejects_invalid_manifest_before_queueing(
+    full_runtime, overrides, message
+):
+    full_runtime.handler.full_dump_factory = SimpleNamespace
+    async with pack_client() as client:
+        upload = await client.post(
+            "/api/v1/admin/full-restore/upload",
+            files={"file": (MANIFEST, full_dump_manifest(**overrides))},
+        )
+        assert upload.status_code == 200, upload.text
+        response = await client.post(
+            "/api/v1/admin/full-restore",
+            json={
+                "manifest_temp_file_id": upload.json()["result"]["temp_file_id"],
+                "part_temp_file_ids": ["unavailable-part"],
+            },
+        )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "INVALID_ARGUMENT"
+    assert message in error["message"]
+    assert not full_runtime.queued
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("interrupted", [False, True])
 async def test_full_restore_upload_isolation_and_replay(full_runtime, interrupted):
     handler, tracker, queued = full_runtime.handler, full_runtime.tracker, full_runtime.queued
-    expected = {
-        MANIFEST: json.dumps({"files": {PART: {"size": len(CONTENT)}}}).encode(),
-        PART: CONTENT,
-    }
+    expected = {MANIFEST: full_dump_manifest().encode(), PART: CONTENT}
     sources = []
 
     async def restore(manifest_path, ctx, *, maintenance, before_write, file_paths):

@@ -383,26 +383,15 @@ async def test_import_ovpack_conflict_returns_structured_conflict(
     assert body["error"]["details"]["resource"] == "viking://resources/imported/pkg"
 
 
-async def test_import_ovpack_rejects_direct_file_path_field(client: httpx.AsyncClient):
+@pytest.mark.parametrize(
+    "field,value",
+    [("file_path", "/tmp/demo.ovpack"), ("temp_path", "upload_pack.ovpack")],
+    ids=["direct-file-path", "legacy-temp-path"],
+)
+async def test_import_ovpack_rejects_legacy_path_fields(client: httpx.AsyncClient, field, value):
     resp = await client.post(
         "/api/v1/pack/import",
-        json={
-            "file_path": "/tmp/demo.ovpack",
-            "parent": "viking://resources/imported",
-        },
-    )
-    assert resp.status_code == 400
-    body = resp.json()
-    assert body["error"]["code"] == "INVALID_ARGUMENT"
-
-
-async def test_import_ovpack_rejects_legacy_temp_path_field(client: httpx.AsyncClient):
-    resp = await client.post(
-        "/api/v1/pack/import",
-        json={
-            "temp_path": "upload_pack.ovpack",
-            "parent": "viking://resources/imported",
-        },
+        json={field: value, "parent": "viking://resources/imported"},
     )
     assert resp.status_code == 400
     body = resp.json()

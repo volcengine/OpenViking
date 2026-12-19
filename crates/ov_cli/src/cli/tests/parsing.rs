@@ -251,6 +251,42 @@ fn cli_parses_grep_context_lines() {
 }
 
 #[test]
+fn cli_grep_parses_matching_files_and_preserves_defaults() {
+    for option in ["-l", "--files-with-matches"] {
+        let cli = Cli::try_parse_from([
+            "ov",
+            "grep",
+            "needle",
+            "--uri",
+            "viking://resources",
+            option,
+            "-n",
+            "2",
+        ])
+        .expect("matching files should parse");
+        assert!(matches!(
+            cli.command,
+            Commands::Grep {
+                files_with_matches: true,
+                node_limit: 2,
+                strict: false,
+                ..
+            }
+        ));
+    }
+    let cli = Cli::try_parse_from(["ov", "grep", "needle", "--uri", "viking://resources"]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Grep {
+            files_with_matches: false,
+            node_limit: 256,
+            strict: false,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn cli_find_and_search_reject_removed_peer_id_flag() {
     assert!(Cli::try_parse_from(["ov", "find", "invoice", "--peer-id", "peer-a"]).is_err());
     assert!(Cli::try_parse_from(["ov", "search", "invoice", "--peer-id", "peer-a"]).is_err());
@@ -320,17 +356,15 @@ fn cli_compile_requires_skill_and_expands_source_flags() {
         _ => panic!("expected compile command"),
     }
 
-    assert!(
-        Cli::try_parse_from([
-            "ov",
-            "compile",
-            "--from",
-            "viking://resources/a",
-            "--to",
-            "viking://resources/wiki",
-        ])
-        .is_err()
+    let parse = |to| {
+        let args = crate::cli::tests::os_args(&["ov", "compile", "--to", to]);
+        crate::cli::preprocess::CliInvocation::parse(args).cli
+    };
+    assert_eq!(
+        parse("viking://resources/wiki").err().unwrap().exit_code(),
+        2
     );
+    assert!(parse("viking://~/memories/rules").is_ok());
 }
 
 #[test]
@@ -399,7 +433,6 @@ fn cli_compile_memory_modes_accept_optional_target_and_reject_conflicts() {
         }
     }
     for options in [
-        vec![],
         vec!["unknown"],
         vec!["memory", "--skill", "memory"],
         vec!["--skill", "memory", "memory"],

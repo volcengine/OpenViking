@@ -174,6 +174,16 @@ def test_execution_rejects_invalid_owner(owner, payload):
         CompileRequest.model_validate({**payload, "args": {"owner_user_id": owner}})
 
 
+def test_rules_execution_accepts_source_objects_without_skill():
+    request = CompileRequest.model_validate(
+        {
+            "to": "viking://~/memories/rules",
+            "from": ["viking://resources/a", {"path": "https://example.com/r.md"}],
+        }
+    )
+    assert request.skill is None and len(request.from_) == 2
+
+
 def test_named_execution_keeps_supported_args():
     selection = {"owner_user_id": "alice", "session-id": "cmp_first", "loop_turn": 300}
     request = CompileRequest.model_validate(

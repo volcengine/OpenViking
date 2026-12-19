@@ -1,4 +1,5 @@
 import { getResourceLinkHref as getCommandConsoleSafeHref } from '../../shared/resource-uri.js';
+import { writeTextToClipboard } from '../../shared/clipboard.js';
 
 export { getCommandConsoleSafeHref };
 
@@ -23,15 +24,11 @@ export function readCommandConsoleProseUris(text: string): string[] {
 /** 复制文本到剪贴板；不可用时返回 `false`，不抛出。 */
 export async function copyCommandConsoleText(text: string): Promise<boolean> {
   try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
+    await writeTextToClipboard(text);
+    return true;
   } catch {
     return false;
   }
-
-  return false;
 }
 
 /** Validate JSON, then indent its original tokens without rewriting values. */

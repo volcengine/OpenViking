@@ -1396,7 +1396,12 @@ class TaskTracker:
                 missing = wanted.difference(works)
                 if missing:
                     raise KeyError(f"Work not found for Task {task_id}: {sorted(missing)}")
-                if all(work.state in TERMINAL_WORK_STATES for work in works.values()):
+                wanted = {
+                    work_id
+                    for work_id, work in works.items()
+                    if work.state not in TERMINAL_WORK_STATES
+                }
+                if not wanted:
                     return
                 if stop_waiting is not None and stop_waiting():
                     raise asyncio.CancelledError("Worker stopped with queued Work")
