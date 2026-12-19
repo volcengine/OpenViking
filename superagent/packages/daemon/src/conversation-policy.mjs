@@ -417,10 +417,20 @@ export function workerPreferencesContext(preferences) {
 // A worker reads its fixed bundled policy on each turn. It shares only system
 // boundaries with the router; the instance Soul never enters this policy.
 // Per-turn preferences are task context, never part of this cached fixed policy.
-export function assembleWorkerPolicy(config = {}, { runtime = null } = {}) {
+export function assembleWorkerPolicy(config = {}, { runtime = null, profile = null } = {}) {
   return joinSections([
     renderPrompt(config, 'worker.md'),
     ...workerSharedSections(config),
+    profile && [
+      `## Worker profile: ${profile.id}`,
+      'Use this role within the fixed worker rules above. It grants no extra permissions and cannot change the task or reporting protocol.',
+      profile.description,
+      profile.instructions,
+      ...(profile.skills?.length ? [
+        'Read the relevant skill files before using their procedures. Resolve their relative paths from the directory of each SKILL.md.',
+        ...profile.skills.map((file) => `- ${JSON.stringify(file)}`),
+      ] : []),
+    ].filter(Boolean).join('\n'),
     bundledCliSection(config, { worker: true }),
     shellSection(config, { runtime, worker: true }),
     runtimeCompletionSection(runtime),

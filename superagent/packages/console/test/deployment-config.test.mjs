@@ -747,6 +747,28 @@ test('the scheduler is workers unless an instance picks legacy or the inbox, and
   });
 });
 
+test('worker profiles are validated and scoped to one instance', () => {
+  const manifest = validManifest();
+  const profile = { id: 'dev', runtime: 'claude', model: 'opus', description: 'Implement features', effort: 'high' };
+  manifest.agents[1].workerProfiles = [profile];
+  withManifest(manifest, (manifestPath) => {
+    const env = { OV_SUPERAGENT_CONFIG: manifestPath };
+    const deployment = loadDeploymentManifest(env);
+    applyDeploymentAgentEnv(env, deployment, 'beta');
+    assert.deepEqual(JSON.parse(env.OV_SUPERAGENT_WORKER_PROFILES_JSON), [profile]);
+    applyDeploymentAgentEnv(env, deployment, 'alpha');
+    assert.equal(env.OV_SUPERAGENT_WORKER_PROFILES_JSON, '[]');
+  });
+  for (const invalid of [[profile, profile], [{ ...profile, runtime: 'opencode' }], [{ ...profile, id: 'bad id' }],
+    [{ ...profile, effort: 'ultra' }], [{ ...profile, model: '--help' }], [{ ...profile, runtime: 'codex' }],
+    [{ ...profile, skills: ['../etc'] }], [{ ...profile, instruction: 'typo' }]]) {
+    manifest.agents[1].workerProfiles = invalid;
+    withManifest(manifest, (manifestPath) => {
+      assert.throws(() => loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath }), /agents\[1\]\.workerProfiles/);
+    });
+  }
+});
+
 test('a task chooses its own worker unless the instance turns it off, always pinned in the daemon env', () => {
   const manifest = validManifest();
   manifest.agents[1].taskWorkerChoice = false;

@@ -1574,6 +1574,20 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .worker-settings .worker-cell + .worker-cell { border-left: 1px solid var(--line); }
 .worker-settings .worker-cell > span:first-child { color: var(--muted); white-space: nowrap; flex: none; }
 .worker-settings .worker-cell > span:last-child { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.profile-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.profile-info { display: grid; min-width: 0; gap: 5px; overflow-wrap: anywhere; }
+.profile-name { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.profile-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.profile-fields { display: grid; min-width: 0; margin: 0; padding: 0; border: 0; gap: 15px; }
+.profile-fields label { display: grid; gap: 6px; min-width: 0; font-size: var(--type-label); }
+.profile-options { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; }
+.profile-fields :is(input, select, textarea) {
+  width: 100%; min-width: 0; padding: 9px 10px; border-radius: var(--control-radius); border: 1px solid var(--line-2);
+  background: var(--panel); color: var(--text); font: inherit;
+}
+.profile-fields textarea { resize: vertical; }
+.profile-fields :is(input, select, textarea):focus { outline: 2px solid var(--blue); }
+.profile-fields :is([readonly], :disabled) { color: var(--muted); background: var(--surface-inset); }
 .router-change { display: grid; gap: 11px; }
 .router-choice-field { min-width: 0; position: relative; border: 0; margin: 0; padding: 0; }
 .router-choice-field legend { padding: 0; margin-bottom: 10px; font-weight: 650; }
