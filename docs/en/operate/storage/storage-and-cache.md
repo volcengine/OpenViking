@@ -148,6 +148,21 @@ Query results live in HASH buckets (`{<service_name>}:ov:cache:v1:<path_key>:<op
 
 ---
 
+## VikingFS Content Body Cache
+
+`storage.agfs.content_cache` is an opt-in, process-local LRU+TTL cache for complete text bodies read through `VikingFS.read_file`. It runs only after URI resolution and ACL/namespace checks, so authorization and account results are never cached. Reads with `with_meta=True` or `max_bytes` always bypass it, and writes, deletes, copies, moves, snapshots, account cleanup, and direct AGFS mutations invalidate affected entries.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | Enable the text-body cache for each `VikingFS` instance |
+| `ttl_seconds` | `600` | Cache entry lifetime in seconds (finite positive float) |
+| `max_entries` | `4096` | Maximum number of cached entries per instance |
+| `max_entry_bytes` | `262144` | Maximum UTF-8 body size eligible for caching |
+
+> **Single-process / single-writer only:** The cache lives in the current Python process and is never synchronized across processes or replicas. Enable it only for single-process, single-writer deployments without external writes that bypass OpenViking. Keep it disabled for multi-replica deployments or when writes must be immediately consistent everywhere.
+
+---
+
 ## PostgreSQL QueueFS
 
 PostgreSQL QueueFS persists queues, messages, and consumer leases in PostgreSQL so multiple server/worker instances sharing a writable primary and `service_name` can compete to consume the same queue.
