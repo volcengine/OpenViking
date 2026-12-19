@@ -6,7 +6,9 @@
 from openviking.message import Message, TextPart
 from openviking.session.archive_store import ArchiveStore
 from openviking.utils.token_estimation import (
+    estimate_text_token_units,
     estimate_text_tokens,
+    fit_prefix_length,
     truncate_text_to_token_budget,
 )
 
@@ -18,6 +20,15 @@ def test_message_estimated_tokens_is_cjk_aware():
     assert msg.estimated_tokens == 6
     assert estimate_text_tokens("abcd") == 1
     assert estimate_text_tokens("\U0001f600") == 2
+
+
+def test_astral_cjk_boundaries_use_the_same_weights_for_estimation_and_truncation():
+    text = "\U0001ffff\U00020000\U0002ebef\U0002ebf0"
+    assert [estimate_text_token_units(c) for c in text] == [8, 6, 6, 8]
+    assert estimate_text_token_units("a" + text) == 29
+    assert estimate_text_tokens("a" + text) == 8
+    assert fit_prefix_length(text, 5) == 3
+    assert fit_prefix_length(text, 5, reverse=True) == 3
 
 
 def test_truncate_text_to_token_budget_preserves_head_and_tail():
