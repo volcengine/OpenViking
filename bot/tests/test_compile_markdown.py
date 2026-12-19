@@ -27,6 +27,7 @@ from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.pipeline_agent import worker_tools
+from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS
 from vikingbot.compile.plan import (
     CompileProfile,
     Contract,
@@ -287,7 +288,8 @@ async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
             [LLMResponse("Done", finish_reason="length")] * (2 if ending == "truncated" else 0)
             + ([] if ending == "truncated" else [LLMResponse("Done", finish_reason="stop")])
         )
-    pipeline.loop.provider.chat = AsyncMock(side_effect=replies)
+    attempts = MAX_JOB_ATTEMPTS if ending == "budget" else 1
+    pipeline.loop.provider.chat = AsyncMock(side_effect=replies * attempts)
     pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": len(replies)})
     refs = [f"{index:064x}" for index in range(138)]
     inputs = [{"payload": {"source_ranges": refs}}]
@@ -306,6 +308,8 @@ async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
     else:
         with pytest.raises(ValueError, match="turn budget" if ending == "budget" else "length"):
             await worker
+        if ending == "budget":
+            assert pipeline.loop.provider.chat.await_count == len(replies) * MAX_JOB_ATTEMPTS
     for call in pipeline.loop.provider.chat.await_args_list:
         names = {t["function"]["name"] for t in call.kwargs["tools"]}
         assert {"read_file", "write_file", "edit_file"} <= names

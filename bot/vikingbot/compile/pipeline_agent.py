@@ -22,7 +22,7 @@ from vikingbot.compile.skill_resources import EvidenceReader
 
 
 class InvalidDraft(ValueError):
-    """A completed worker produced invalid files that can be regenerated in isolation."""
+    """An invalid or unfinished worker draft that can be regenerated in isolation."""
 
 
 class StoredPageTool(Tool):
@@ -464,7 +464,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     # still holds the sources in its context.
     for _ in range(2):
         if final is None:
-            raise ValueError(f"{stage}: worker exhausted its turn budget before completion")
+            raise InvalidDraft(f"{stage}: worker exhausted its turn budget before completion")
         problems = await output_problems(runtime, output_root, data) if sources is not None else []
         if not problems:
             break
@@ -482,7 +482,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             stage, registry, worker=worker, attempt_id=attempt_id, messages=messages
         )
     if final is None:
-        raise ValueError(f"{stage}: worker exhausted its turn budget before completion")
+        raise InvalidDraft(f"{stage}: worker exhausted its turn budget before completion")
     if sources is not None:
         # The pages are complete: the Skill's script now turns their markers into links.
         await run_citation_script(

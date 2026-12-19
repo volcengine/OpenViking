@@ -69,7 +69,15 @@ async def run(runtime, node, groups):
                 ),
                 concurrency=runtime.limits.merge_concurrency,
             )
-            documents = [document for job in merged for document in job]
+            next_level = [document for job in merged for document in job]
+            if len(next_level) >= len(documents):
+                # A Skill can keep distinct subjects on separate pages indefinitely.
+                # Finalization resolves any remaining same-path drafts, but cannot
+                # apply historical edits reserved for the final merge.
+                if group.target_uris:
+                    raise ValueError("Merge made no progress before applying historical edits")
+                return next_level
+            documents = next_level
             level += 1
         return await merge_batch(documents, f"{node.name}-{group.group_id}", group.target_uris)
 
