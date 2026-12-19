@@ -196,14 +196,10 @@ class VikingURI:
     def normalize(uri: str) -> str:
         if not uri:
             return uri
-        if uri.startswith("viking://"):
-            return uri
-        if uri == "/":
-            return "viking://"
         cleaned = uri.strip()
-        if cleaned.startswith("/"):
-            cleaned = cleaned[1:]
-        return f"viking://{cleaned}"
+        if cleaned.startswith("viking://"):
+            return cleaned
+        return f"viking://{cleaned.lstrip('/')}"
 
     @staticmethod
     def normalize_file_reference(uri_or_id: str) -> str:
@@ -211,7 +207,7 @@ class VikingURI:
         cleaned = uri_or_id.strip()
         if len(cleaned) == 32 and all(char in "0123456789abcdef" for char in cleaned):
             return cleaned
-        return VikingURI.normalize(uri_or_id)
+        return VikingURI.normalize(cleaned)
 
 
 class Session:
