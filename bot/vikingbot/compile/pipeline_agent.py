@@ -120,7 +120,7 @@ class StoredPageTool(Tool):
         return result
 
 
-async def worker_tools(runtime, output_root, readonly_paths, data):
+async def worker_tools(runtime, output_root, readonly_paths, data, sources=None):
     """Return the tools of one worker and its target reader.
 
     The target reader is returned as well because it records the revisions of the target
@@ -129,8 +129,6 @@ async def worker_tools(runtime, output_root, readonly_paths, data):
     """
     if not runtime.skill_dir:
         raise ValueError("The compile pipeline must prepare the Skill before it starts workers")
-    numbered = await assigned_sources(runtime, data) if uses_markers(runtime) else {}
-    sources = {source.number: source for source in numbered.values()} or None
     registry = ToolRegistry(config=runtime.loop.config)
     # The task prepared the Skill once, so every worker reads its attachments from that copy.
     read_roots = (runtime.skill_dir,)
@@ -196,25 +194,18 @@ def uses_markers(runtime) -> bool:
     )
 
 
-async def assigned_sources(runtime, data) -> dict[str, citations.Source]:
+def assigned_sources(runtime, inputs, drafts) -> dict[str, citations.Source]:
     """Return the sources of one assignment keyed by URI, each with its citation number.
 
     Ranges of one file share a number, so a page cites a file once however many ranges the
     file was read in. The number follows the order of the assignment. The label of a file is
     its document's title, with the file's position when the document has several files.
     """
-    uris: list[str] = []
-    for item in data.get("inputs", []):
-        source = await runtime.files.get(f"sources/{item['id']}") if "id" in item else None
-        if source is not None and source["uri"] not in uris:
-            uris.append(source["uri"])
+    # Map supplies source metadata. Reduce inherits the links in its read-only drafts.
+    uris = [item["payload"]["uri"] for item in inputs if "id" in item]
     if not uris:
-        # A merge assignment names no inputs; its sources are those its drafts cite.
-        for document in data.get("documents", []):
-            draft = await runtime.files.sandbox.read_file(document["workspace_path"])
-            for uri in _SOURCE_LINK.findall(draft):
-                if uri not in uris:
-                    uris.append(uri)
+        uris = [uri for draft in drafts for uri in _SOURCE_LINK.findall(draft)]
+    uris = list(dict.fromkeys(uris))
     groups: dict[str, list[str]] = {}
     for uri in uris:
         groups.setdefault(document_id(uri), []).append(uri)
@@ -226,15 +217,13 @@ async def assigned_sources(runtime, data) -> dict[str, citations.Source]:
     return citations.sources_of(uris, labels)
 
 
-async def _write_bundle(runtime, root, data) -> str | None:
+async def _write_bundle(runtime, root, inputs, sources) -> str | None:
     """Write a shard's text sources into one line-numbered file, so a worker reads its shard once.
 
     Image sources cannot be bundled; the file names the read_evidence ID that shows each one.
     """
-    inputs = data.get("inputs", [])
     if not inputs or not all("id" in item for item in inputs):
         return None
-    sources = await assigned_sources(runtime, data)
     sections = []
     for number, item in enumerate(inputs, 1):
         source = await runtime.files.get(f"sources/{item['id']}")
@@ -276,19 +265,11 @@ def skipped_sources(manifest) -> dict:
     return skipped
 
 
-async def cited_by_drafts(runtime, drafts) -> set[str]:
-    """Return the URIs cited by the drafts a merge worker was given."""
-    cited = set()
-    for draft in drafts:
-        text = await runtime.files.sandbox.read_file(draft["workspace_path"])
-        cited.update(_SOURCE_LINK.findall(text))
-    return {uri.rstrip(".,;:") for uri in cited}
+async def output_problems(runtime, output_root, sources, *, merging: bool) -> list[str]:
+    """Check the worker's pages against its source catalog and local link targets.
 
-
-async def output_problems(runtime, output_root, data) -> list[str]:
-    """Return what a worker must still correct in its output: sources no page cites, markers
-    the Skill's script has not turned into links, sources a merge dropped, and links to pages
-    that do not exist when the target has no pages."""
+    Map workers can explain skipped sources. A merge must retain every cited source.
+    """
     sandbox = runtime.files.sandbox
     pages, manifest, texts = "", None, {}
     for entry in await sandbox.list_files(output_root, max_entries=None):
@@ -302,8 +283,7 @@ async def output_problems(runtime, output_root, data) -> list[str]:
             pages += content
             texts[entry.path[len(output_root) + 1 :]] = content
     problems = []
-    skipped = skipped_sources(manifest)
-    sources = (await assigned_sources(runtime, data)).values()
+    skipped = {} if merging else skipped_sources(manifest)
     # Before the citation script runs a page cites by marker; after it, by link.
     uncited = [
         citations.marker(source.number)
@@ -316,24 +296,12 @@ async def output_problems(runtime, output_root, data) -> list[str]:
         problems.append(
             "No page you wrote cites these assigned sources: "
             + ", ".join(uncited)
-            + ". Cite each with its marker or list it under skipped in result.json."
-        )
-    if len(data.get("documents", [])) > 1:
-        # A merged page keeps every source its drafts cited.
-        cited = await cited_by_drafts(runtime, data["documents"])
-        dropped = [
-            citations.marker(source.number)
-            for source in sources
-            if source.uri in cited
-            and source.uri not in pages
-            and citations.marker(source.number) not in pages
-        ]
-        if dropped:
-            problems.append(
-                "The drafts you merged cite these sources but your pages do not: "
-                + ", ".join(dropped)
-                + ". Keep a claim that cites each of them."
+            + (
+                ". Keep each citation."
+                if merging
+                else ". Cite each or list it under skipped in result.json."
             )
+        )
     if not runtime.target_has_content:
         missing = set()
         for path, text in texts.items():
@@ -386,11 +354,16 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     assignment = dict(data)
     assignment["documents"] = []
     readonly_paths = {"assignment.json": f"{root}/assignment.json"}
-    numbered = await assigned_sources(runtime, data) if uses_markers(runtime) else {}
-    sources = {source.number: source for source in numbered.values()} or None
-    for index, document in enumerate(data.get("documents", [])):
+    inputs = data.get("inputs", [])
+    documents = data.get("documents", [])
+    drafts = [await sandbox.read_file(doc["workspace_path"]) for doc in documents]
+    markers = uses_markers(runtime)
+    numbered = assigned_sources(runtime, inputs, drafts) if markers or inputs else {}
+    sources = (
+        {source.number: source for source in numbered.values()} if markers and numbered else None
+    )
+    for index, (document, draft) in enumerate(zip(documents, drafts, strict=True)):
         path = f"inputs/{index}.md"
-        draft = await sandbox.read_file(document["workspace_path"])
         if sources is not None:
             # A merge copies short markers; the Sources list is rebuilt after the merge.
             draft = citations.to_markers(draft, sources).split("\n## Sources", 1)[0].rstrip() + "\n"
@@ -428,14 +401,14 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
                 ensure_ascii=False,
             ),
         )
-    bundle = await _write_bundle(runtime, root, data) if stage == "map" else None
-    if stage == "map" and data.get("pages"):
-        assignment["pages"] = data["pages"]
+    bundle = await _write_bundle(runtime, root, inputs, numbered) if stage == "map" else None
     if bundle:
         assignment["bundle"] = bundle
         readonly_paths[bundle] = f"{root}/{bundle}"
     await sandbox.write_file(f"{root}/assignment.json", json.dumps(assignment, ensure_ascii=False))
-    registry, target_reader = await worker_tools(runtime, output_root, readonly_paths, data)
+    registry, target_reader = await worker_tools(
+        runtime, output_root, readonly_paths, data, sources
+    )
     reading = (
         "Read assignment.json with read_file, then read the whole shard bundle it names with "
         "one read_file call. View image sources with read_evidence. "
@@ -468,20 +441,20 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     )
     # A page the pipeline would drop for a missing citation is corrected while the worker
     # still holds the sources in its context.
+    merging = len(documents) > 1
     for _ in range(2):
         if final is None:
             raise InvalidDraft(f"{stage}: worker exhausted its turn budget before completion")
-        problems = await output_problems(runtime, output_root, data) if sources is not None else []
+        if not sources:
+            break
+        problems = await output_problems(runtime, output_root, numbered.values(), merging=merging)
         if not problems:
             break
         messages = runtime.loop.context.add_assistant_message(messages, final, [])
         messages.append(
             {
                 "role": "user",
-                "content": " ".join(problems)
-                + ". Read each uncited source and add what it states to the page about its "
-                "subject, citing its URI, or list it under skipped in result.json with the "
-                "reason. Then finish with a brief completion message.",
+                "content": " ".join(problems) + " Then finish with a brief completion message.",
             }
         )
         final = await runtime.run_agent(
@@ -498,7 +471,7 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             output_root,
         )
         # Only resolved citations survive the handoff to the next worker.
-        problems = await output_problems(runtime, output_root, data)
+        problems = await output_problems(runtime, output_root, numbered.values(), merging=merging)
         if problems:
             raise InvalidDraft(" ".join(problems))
     return output_root, final, target_reader.target_revisions

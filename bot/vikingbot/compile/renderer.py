@@ -167,6 +167,11 @@ def output_path_key(path: str) -> str:
     return unicodedata.normalize("NFC", validate_relative_file_path(path)).casefold()
 
 
+def output_title_key(title: str) -> str:
+    """Identify titles that Shuffle groups together regardless of case or punctuation."""
+    return " ".join(character for character in title.casefold() if character.isalnum())
+
+
 def is_root_index(path: str) -> bool:
     """Whether an output path is the root index page, under case and Unicode aliases."""
     return output_path_key(path) == ROOT_INDEX_PATH
@@ -249,6 +254,7 @@ __all__ = [
     "declared_frontmatter",
     "is_root_index",
     "output_path_key",
+    "output_title_key",
     "render_root_index",
     "validate_declared_okf_markdown",
     "validate_relative_file_path",

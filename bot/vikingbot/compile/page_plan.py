@@ -17,7 +17,11 @@ from vikingbot.agent.tools.ov_file import VikingMultiReadTool
 from vikingbot.compile.hashing import digest
 from vikingbot.compile.models import CompileFailure
 from vikingbot.compile.pipeline_io import bounded_jobs
-from vikingbot.compile.renderer import output_path_key, validate_relative_file_path
+from vikingbot.compile.renderer import (
+    output_path_key,
+    output_title_key,
+    validate_relative_file_path,
+)
 
 # Characters of a document's first file kept when the document has no L0 or L1.
 HEAD_CHARS = 600
@@ -74,7 +78,8 @@ class Page(BaseModel):
     @field_validator("path")
     @classmethod
     def _path(cls, value: str) -> str:
-        return validate_relative_file_path(value.strip("/"))
+        path = value.strip("/")
+        return validate_relative_file_path(path if path.lower().endswith(".md") else path + ".md")
 
     @field_validator("type")
     @classmethod
@@ -355,6 +360,39 @@ def shard_pages(
     return shards
 
 
+def assign_volumes(shards: list[list[dict]], limit: int) -> None:
+    """Number drafts in place, reserving planned paths and titles before naming extra volumes."""
+    by_path: dict[str, list[dict]] = {}
+    titles = set()
+    for shard in shards:
+        for page in shard:
+            by_path.setdefault(output_path_key(page["path"]), []).append(page)
+            titles.add(output_title_key(page["title"]))
+
+    reserved = set(by_path)
+    for entries in by_path.values():
+        stem = entries[0]["path"].rsplit(".", 1)[0]
+        volume = 1
+        for start in range(0, len(entries), limit):
+            batch = entries[start : start + limit]
+            if start:
+                while True:
+                    volume += 1
+                    path = f"{stem}-part-{volume}.md"
+                    title = f"{entries[0]['title']} (Part {volume})"
+                    if (
+                        output_path_key(path) not in reserved
+                        and output_title_key(title) not in titles
+                    ):
+                        break
+                reserved.add(output_path_key(path))
+                titles.add(output_title_key(title))
+                for entry in batch:
+                    entry.update(path=path, title=title)
+            for index, entry in enumerate(batch, 1):
+                entry.update(part=index, parts=len(batch))
+
+
 def oversize_pages(plan: PagePlan, sizes: dict[str, int], budget: int) -> list[Page]:
     """Return the planned pages whose documents hold more source text than the budget."""
     return [
@@ -380,10 +418,16 @@ async def split_oversize_pages(
     alone can exceed the budget.
     """
     sizes = {key: int(details.get("size") or 0) for key, details in documents.items()}
-    replaced: dict[str, list[Page]] = {}
+    candidates = {
+        page.path for page in oversize_pages(plan, sizes, budget) if len(page.documents) > 1
+    }
+    if not candidates:
+        return plan
 
     async def split_batch(page: Page) -> list[Page]:
         """Keep the original assignment unless the split covers each document exactly once."""
+        if page.path not in candidates or len(page.documents) == 1:
+            return [page]
         numbers = {f"d{index}": key for index, key in enumerate(page.documents, 1)}
         parts: list[Page] = []
         for _ in range(2):
@@ -417,28 +461,17 @@ async def split_oversize_pages(
             return parts
         return [page]
 
-    async def split(page: Page) -> None:
-        """Bound each request even when many planning batches share one output path."""
-        parts = []
+    # bounded_jobs preserves plan order even when batches finish out of order.
+    batches = []
+    for page in plan.pages:
+        if page.path not in candidates:
+            batches.append(page)
+            continue
         for start in range(0, len(page.documents), PLAN_BATCH):
-            batch = page.model_copy(
-                update={"documents": page.documents[start : start + PLAN_BATCH]}
-            )
-            parts.extend(await split_batch(batch) if len(batch.documents) > 1 else [batch])
-        if len(parts) > 1:
-            replaced[page.path] = parts
-
-    # Only multi-document pages can be subdivided by the planner. Independent pages
-    # share the same worker budget as the Map stage.
-    candidates = [p for p in oversize_pages(plan, sizes, budget) if len(p.documents) > 1]
-    if not candidates:
-        return plan
-    await bounded_jobs(candidates, split, concurrency=concurrency)
-    if not replaced:
-        return plan
-    return PagePlan.model_validate(
-        {"pages": [part for page in plan.pages for part in replaced.get(page.path, [page])]}
-    )
+            documents_in_batch = page.documents[start : start + PLAN_BATCH]
+            batches.append(page.model_copy(update={"documents": documents_in_batch}))
+    groups = await bounded_jobs(batches, split_batch, concurrency=concurrency)
+    return PagePlan(pages=[part for group in groups for part in group])
 
 
 def plan_digest(ids: list[str], described: dict[str, dict[str, str]]) -> str:

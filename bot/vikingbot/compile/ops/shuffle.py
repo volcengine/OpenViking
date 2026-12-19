@@ -18,7 +18,7 @@ from openviking_cli.exceptions import OpenVikingError
 from vikingbot.agent.tools.filesystem import ReadFileTool
 from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.pipeline_io import bounded_jobs
-from vikingbot.compile.renderer import declared_frontmatter, output_path_key
+from vikingbot.compile.renderer import declared_frontmatter, output_path_key, output_title_key
 from vikingbot.compile.results import Group, RouteResponse
 
 
@@ -300,11 +300,7 @@ class Shuffle:
         seen = {}
         for index, (document, body) in enumerate(zip(documents, bodies, strict=True)):
             frontmatter = declared_frontmatter(document.path, body.encode("utf-8")) or {}
-            title = " ".join(
-                character
-                for character in str(frontmatter.get("title") or "").casefold()
-                if character.isalnum()
-            )
+            title = output_title_key(str(frontmatter.get("title") or ""))
             for key in (output_path_key(document.path), title or None):
                 if key and key in seen:
                     parent[root(index)] = root(seen[key])

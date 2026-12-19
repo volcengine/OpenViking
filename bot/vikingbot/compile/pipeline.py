@@ -36,6 +36,7 @@ from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.page_plan import (
     PagePlan,
+    assign_volumes,
     covers,
     describe_documents,
     document_id,
@@ -63,7 +64,6 @@ from vikingbot.compile.renderer import (
     RenderedBundle,
     declared_frontmatter,
     is_root_index,
-    output_path_key,
     validate_relative_file_path,
 )
 from vikingbot.compile.results import Document, Source
@@ -133,7 +133,6 @@ class Pipeline:
         self.timestamp, self.time_unix = None, None
         self.page_plan: PagePlan | None = None
         self.titles: dict[str, str] = {}
-        self.page_sizes: dict[str, int] = {}
         self.shard_pages: list[list[dict[str, Any]]] = []
 
     async def prepare_skill(self) -> None:
@@ -550,7 +549,6 @@ class Pipeline:
         neither, and from the pages the target already holds.
         """
         self.page_plan = None
-        self.page_sizes = {}
         if not uris or classify_uri(self.target).context_type != "resource":
             return None
         profile = CompileProfile.from_skill(self.skill)
@@ -628,72 +626,43 @@ class Pipeline:
         multiple shards contributes to the same planned page in each of them.
         """
         assert self.page_plan is not None
-        by_document: dict[str, list[Source]] = {}
-        unplanned: list[Source] = []
         assignment = self.page_plan.assignment
-        for source in (item for batch in seeded for item in batch):
-            document = document_id(source.metadata["uri"])
-            if document not in assignment:
-                unplanned.append(source)
-            else:
-                by_document.setdefault(document, []).append(source)
-        sizes = {
-            document: sum(
-                source.metadata["end_char"]
-                - source.metadata["start_char"]
-                + source.metadata.get("context_chars", 0)
-                for source in members
-            )
-            for document, members in by_document.items()
-        }
-        self.page_sizes = sizes
-        seed_index = {item.source_id: index for index, batch in enumerate(seeded) for item in batch}
-        shards: list[list[Source]] = []
+        by_document: dict[str, list[tuple[int, Source]]] = {}
+        sizes = Counter()
+        media = set()
+        unplanned = 0
+        for index, batch in enumerate(seeded):
+            for source in batch:
+                meta = source.metadata
+                doc = document_id(meta["uri"])
+                if doc not in assignment:
+                    unplanned += 1
+                    continue
+                by_document.setdefault(doc, []).append((index, source))
+                sizes[doc] += meta["end_char"] - meta["start_char"] + meta.get("context_chars", 0)
+                if meta.get("media_kind"):
+                    media.add(doc)
+
+        shards = []
         self.shard_pages = []
-        for group in shard_pages(self.page_plan.pages, sizes, self.limits.shard_chars):
-            shard = [
-                source
-                for page in group
-                for document in page["documents"]
-                for source in by_document[document]
-            ]
-            if any(
-                sizes[document_id(item.metadata["uri"])] > self.limits.shard_chars
-                or item.metadata.get("media_kind")
-                for item in shard
-            ):
-                parts: dict[int, list[Source]] = {}
-                for item in shard:
-                    parts.setdefault(seed_index[item.source_id], []).append(item)
-                for batch in parts.values():
-                    shards.append(batch)
-                    self.shard_pages.append(
-                        pages_for(self.page_plan, [item.metadata["uri"] for item in batch])
-                    )
-            else:
-                shards.append(shard)
-                self.shard_pages.append(group)
-        # Every draft in a topic carries citations into the final merge. Bound that
-        # fan-in at planning time, including pages split inside a single document.
-        by_path: dict[str, list[dict]] = {}
-        for group in self.shard_pages:
-            for entry in group:
-                by_path.setdefault(output_path_key(entry["path"]), []).append(entry)
-        limit = self.limits.merge_batch_size
-        for entries in by_path.values():
-            if len(entries) <= limit:
-                continue
-            for start in range(0, len(entries), limit):
-                volume = start // limit + 1
-                batch = entries[start : start + limit]
-                for index, entry in enumerate(batch, 1):
-                    if start:
-                        stem = entry["path"].removesuffix(".md")
-                        entry["path"] = f"{stem}-part-{volume}.md"
-                        entry["title"] += f" (Part {volume})"
-                    entry.update(part=index, parts=len(batch))
+        limit = self.limits.shard_chars
+        for group in shard_pages(self.page_plan.pages, sizes, limit):
+            docs = [doc for page in group for doc in page["documents"]]
+            keep_seeds = any(doc in media or sizes[doc] > limit for doc in docs)
+            parts: dict[int, list[Source]] = {}
+            for doc in docs:
+                for index, source in by_document[doc]:
+                    parts.setdefault(index if keep_seeds else 0, []).append(source)
+            for batch in parts.values():
+                shards.append(batch)
+                self.shard_pages.append(
+                    pages_for(self.page_plan, [item.metadata["uri"] for item in batch])
+                    if len(parts) > 1
+                    else group
+                )
+        assign_volumes(self.shard_pages, self.limits.merge_batch_size)
         if unplanned:
-            self.failures.append(f"Sources without a planned page: {len(unplanned)}")
+            self.failures.append(f"Sources without a planned page: {unplanned}")
         return shards
 
     async def run(self, batches) -> RenderedBundle:

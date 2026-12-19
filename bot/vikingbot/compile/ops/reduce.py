@@ -12,7 +12,7 @@ async def run(runtime, node, groups):
     """Produce Markdown per group; failed groups never contribute partial scratch files."""
     transform = getattr(runtime.contract, node.task)
 
-    async def merge_batch(batch, name, historical_files=()):
+    async def merge_batch(batch, name, historical_files=(), *, feedback=""):
         """Merge the drafts of one batch into finished pages."""
         refs = sorted({ref for doc in batch for ref in doc.source_refs})
         try:
@@ -21,7 +21,8 @@ async def run(runtime, node, groups):
                 transform.instructions
                 + "\nMerge duplicate facts and retain unique details, citations, "
                 "conditions, conflicting claims and applicability. One group may produce multiple files. "
-                "Read selected historical files before updating; preserve unrelated content.",
+                "Read selected historical files before updating; preserve unrelated content."
+                + feedback,
                 # A merge works from the drafts, which carry their citations, so the
                 # worker gets no source list and no tool that opens the sources.
                 {
@@ -40,10 +41,10 @@ async def run(runtime, node, groups):
                 runtime.status[ref] = "unreferenced"
         return outputs
 
-    async def merge_batch_of(item, name):
+    async def merge_batch_of(item, name, feedback):
         """Merge one numbered batch of a large group."""
         index, batch = item
-        return await merge_batch(batch, f"{name}-b{index}")
+        return await merge_batch(batch, f"{name}-b{index}", feedback=feedback)
 
     async def merge(group):
         """Combine compatible facts without erasing version, applicability or source differences.
@@ -61,22 +62,30 @@ async def run(runtime, node, groups):
             batches = [
                 documents[start : start + limit] for start in range(0, len(documents), limit)
             ]
-            merged = await bounded_jobs(
-                enumerate(batches),
-                partial(
-                    merge_batch_of,
-                    name=f"{node.name}-{group.group_id}-l{level}",
-                ),
-                concurrency=runtime.limits.merge_concurrency,
-            )
-            next_level = [document for job in merged for document in job]
-            if len(next_level) >= len(documents):
-                # A Skill can keep distinct subjects on separate pages indefinitely.
-                # Finalization resolves any remaining same-path drafts, but cannot
-                # apply historical edits reserved for the final merge.
-                if group.target_uris:
-                    raise ValueError("Merge made no progress before applying historical edits")
-                return next_level
+            feedback = ""
+            for attempt in range(1, MAX_JOB_ATTEMPTS + 1):
+                merged = await bounded_jobs(
+                    enumerate(batches),
+                    partial(
+                        merge_batch_of,
+                        name=f"{node.name}-{group.group_id}-l{level}",
+                        feedback=feedback,
+                    ),
+                    concurrency=runtime.limits.merge_concurrency,
+                )
+                next_level = [document for job in merged for document in job]
+                if len(next_level) < len(documents):
+                    break
+                # Only the final merge can update existing pages.
+                if not group.target_uris:
+                    return next_level
+                feedback = (
+                    f"\nAttempt {attempt} did not reduce the group: {len(documents)} input pages "
+                    f"produced {len(next_level)} pages across all batches. Consolidate related "
+                    "drafts in this batch into fewer pages without losing facts or citations."
+                )
+            else:
+                raise ValueError("Merge made no progress before applying historical edits")
             documents = next_level
             level += 1
         return await merge_batch(documents, f"{node.name}-{group.group_id}", group.target_uris)
