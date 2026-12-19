@@ -1,7 +1,11 @@
+import type { ConsoleCommandOptions } from './types.js';
 import type { getBuiltInLabels } from './built-in-labels.js';
 import { OV_PATH_BUILDERS, OV_PATHS } from '../../client/paths.js';
 import type { OvRequestSpec } from '../../client/types.js';
-import type { CommandConsoleSkeletonKind } from '../../components/command-console/index.js';
+import type {
+  CommandConsoleCommandDefinition,
+  CommandConsoleSkeletonKind,
+} from '../../components/command-console/index.js';
 import { CORE_COMMAND_SPECS } from './core-command-specs.js';
 import { FILESYSTEM_COMMAND_SPECS } from './filesystem-command-specs.js';
 import { PRIVACY_COMMAND_SPECS } from './privacy-command-specs.js';
@@ -13,6 +17,7 @@ import type { Argument, ArgumentValues } from './command-parser.js';
 
 export interface CommandSpec {
   name: keyof ReturnType<typeof getBuiltInLabels>['commands'];
+  aliases?: readonly string[];
   admin?: boolean;
   positional?: readonly Argument[];
   flags?: readonly Argument[];
@@ -103,3 +108,76 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     }),
   },
 ];
+
+const nativeNames = new Set<string>(COMMAND_SPECS.map((spec) => spec.name));
+const nativeAliases = new Set(
+  COMMAND_SPECS.flatMap((spec) => spec.aliases ?? []),
+);
+
+function commandKey(label: string) {
+  return label.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+// Reserve host names before aliases, including commands hidden by the host.
+// A built-in command always handles its own arguments.
+export function hostCommandCatalog(options?: ConsoleCommandOptions) {
+  const reserved = new Set<string>();
+  function claim(label: string) {
+    const key = commandKey(label);
+    if (!key || reserved.has(key)) return false;
+    const words = key.split(' ');
+    for (let i = 1; i <= words.length; i++) {
+      if (nativeNames.has(words.slice(0, i).join(' '))) return false;
+    }
+    reserved.add(key);
+    return true;
+  }
+
+  const hosts = (options?.hostCommands ?? []).filter((host) =>
+    claim(host.name),
+  );
+  const commands = hosts.map((host) => {
+    const input = host.inputText?.trim().replace(/^ov[ \t]+/i, '');
+    const aliases = [...(host.aliases ?? []), ...(input ? [input] : [])].filter(
+      claim,
+    );
+    const labels = [host.name, ...aliases];
+    const ownsInput =
+      input && labels.some((label) => commandKey(label) === commandKey(input));
+    const overlaps = labels.some((label) =>
+      nativeAliases.has(commandKey(label).split(' ')[0]),
+    );
+    // A bare completion like "archive" still accepts "ov delete -r".
+    let inputText = ownsInput ? host.inputText : undefined;
+    if (!inputText && overlaps) inputText = `ov ${host.name}`;
+    return {
+      ...host,
+      aliases,
+      inputText,
+      inputAliases: labels
+        .map((label) => `ov ${label}`)
+        .filter((label) => label !== inputText),
+    };
+  });
+  return { commands, reserved };
+}
+
+// A space after "/delete" may start the host command "delete -r". Keep that
+// alias matchable for URI links and examples without completing it to "rm".
+export function preserveSharedPrefixes(
+  commands: readonly CommandConsoleCommandDefinition[],
+  reserved: ReadonlySet<string>,
+): readonly CommandConsoleCommandDefinition[] {
+  const prefixes = new Set<string>();
+  for (const label of reserved) {
+    const words = label.split(' ');
+    while (words.length > 1) {
+      words.pop();
+      prefixes.add(words.join(' '));
+    }
+  }
+  if (!prefixes.size) return commands;
+  const preserveInputPrefix = (prefix: string) =>
+    prefixes.has(commandKey(prefix).replace(/^(?:ov |\/)/, ''));
+  return commands.map((command) => ({ ...command, preserveInputPrefix }));
+}

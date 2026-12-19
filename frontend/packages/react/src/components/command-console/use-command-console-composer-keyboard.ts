@@ -3,6 +3,7 @@ import type { KeyboardEvent, RefObject } from 'react';
 import {
   getCommandConsoleCommandInputText,
   matchCommandConsoleCommandInput,
+  shouldPreserveMatchedInputPrefix,
 } from './command-input.js';
 import type { CommandConsoleInlineCompletion } from './command-completion.js';
 import type { CommandConsoleCompletion } from './use-command-console-completion.js';
@@ -113,10 +114,12 @@ export function useCommandConsoleComposerKeyboard({
           );
           return;
         }
-        const spaceCommand =
+        const spaceMatch =
           event.key === ' ' && atEnd
-            ? matchCommandConsoleCommandInput(value, options)?.command
+            ? matchCommandConsoleCommandInput(value, options)
             : undefined;
+        if (spaceMatch && shouldPreserveMatchedInputPrefix(spaceMatch)) return;
+        const spaceCommand = spaceMatch?.command;
         if (
           event.key === 'Tab' ||
           (event.key === 'Enter' && !event.shiftKey) ||

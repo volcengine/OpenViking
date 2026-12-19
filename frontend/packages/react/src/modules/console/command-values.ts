@@ -1,10 +1,23 @@
 import { ConsoleCommandError } from './command-messages.js';
 import type { Argument, ArgumentValue } from './command-parser.js';
 
+// The CLI parses -n as a nonnegative signed 32-bit integer.
+export const nodeLimit: Argument = {
+  name: 'node-limit',
+  alias: '-n',
+  aliases: ['--node_limit', '--limit'],
+  kind: 'integer',
+  min: 0,
+  max: 2_147_483_647,
+  placeholder: 'n',
+  valueKey: 'node_limit',
+  defaultValue: 256,
+};
+
 function parseNumber(argument: Argument, value: string, integer: boolean) {
   const number = Number(value);
   const valid = integer
-    ? /^-?\d+$/.test(value) && Number.isSafeInteger(number)
+    ? /^[+-]?\d+$/.test(value) && Number.isSafeInteger(number)
     : value.trim() !== '' && Number.isFinite(number);
   if (
     !valid ||

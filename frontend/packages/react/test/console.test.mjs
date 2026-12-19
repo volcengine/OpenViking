@@ -25,7 +25,7 @@ test('Console uses native requests, validates before sending and resubmits after
   try {
     assert.equal(calls.length, 0);
     await host.execute(
-      'ov write "viking://resources/a b.md" "hello world" --mode create',
+      'ov write "viking://resources/a b.md" --content "hello world" --mode create',
     );
     assert.equal(calls[0].url.pathname, '/gateway/api/v1/content/write');
     assert.equal(calls[0].init.headers['x-openviking-user'], 'local');
@@ -39,7 +39,7 @@ test('Console uses native requests, validates before sending and resubmits after
       'ov rm file:///tmp/test',
       'ov read',
       'ov ls --unknown',
-      'ov ls --limit 0',
+      'ov ls --limit -1',
       'ov ls --limit 2 --limit 3',
       'ov health extra',
       'ov read "unterminated',

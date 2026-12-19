@@ -108,13 +108,11 @@ export const CONTENT_COMMAND_SPECS: readonly CommandSpec[] = [
   })),
   {
     name: 'write',
-    positional: [uri, { name: 'legacy-content', optional: true }],
-    preferredPositional: [uri],
+    positional: [uri],
     flags: writeFlags,
     skeleton: 'write',
     execute: async (
       {
-        'legacy-content': legacy,
         'from-file': source,
         content,
         append,
@@ -127,10 +125,7 @@ export const CONTENT_COMMAND_SPECS: readonly CommandSpec[] = [
       request,
       execution,
     ) => {
-      if (
-        [legacy, content, source].filter((value) => value !== undefined)
-          .length > 1
-      )
+      if (content !== undefined && source !== undefined)
         throw new ConsoleCommandError(
           'duplicateArgument',
           '--content / --from-file',
@@ -140,7 +135,7 @@ export const CONTENT_COMMAND_SPECS: readonly CommandSpec[] = [
       const text =
         typeof source === 'string'
           ? await (await selectCommandFile(execution, source)).text()
-          : (content ?? legacy);
+          : content;
       if (text === undefined)
         throw new ConsoleCommandError(
           'missingArgument',
