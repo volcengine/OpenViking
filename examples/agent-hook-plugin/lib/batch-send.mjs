@@ -1,4 +1,4 @@
-import { drainSessionPending, enqueue } from "./pending-queue.mjs";
+import { drainSessionPending, enqueue, listPending } from "./pending-queue.mjs";
 import { isRetryableWriteFailure } from "./retryable.mjs";
 
 export const BATCH_LIMIT = 100;
@@ -99,6 +99,16 @@ export async function sendSessionMessages(fetchJSON, sessionId, payloads, opts =
   const result = makeResult();
   const messages = Array.isArray(payloads) ? payloads : [];
   if (messages.length === 0) return result;
+
+  // Startup replay owns delivery while live handlers only persist new turns.
+  // Include timestamps already on disk so this prefix stays behind the backlog.
+  if (opts.queueOnly) {
+    const pending = (await listPending(opts)).filter(({ entry }) => entry.sessionId === sessionId);
+    const createdAfter = pending.reduce((latest, { entry }) => Math.max(latest, Number(entry.createdAt) || 0), opts.createdAfter || 0);
+    return enqueueRemainder(sessionId, messages, 0, result, true,
+      { status: 0, error: { message: "startup replay is pending" } }, messages.length,
+      { ...opts, createdAfter });
+  }
 
   // Earlier turns of this session may still be queued. Replay them first so the
   // new turns follow them; queue the new turns behind them only if they stay queued.
