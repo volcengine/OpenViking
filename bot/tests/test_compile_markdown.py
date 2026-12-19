@@ -26,7 +26,7 @@ from vikingbot.compile.ops import finalize
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.pipeline import Pipeline
-from vikingbot.compile.pipeline_agent import worker_tools
+from vikingbot.compile.pipeline_agent import InvalidDraft, run_citation_script, worker_tools
 from vikingbot.compile.pipeline_io import MAX_JOB_ATTEMPTS
 from vikingbot.compile.plan import (
     CompileProfile,
@@ -1119,6 +1119,19 @@ async def test_file_worker_cites_or_declares_every_assigned_source(pipeline, ski
         pipeline.check_citations(["# T"])
         assert pipeline.status[source.source_id] == "prepared"
         assert pipeline.warnings == [f"Source range skipped by a worker: {uri}: empty"]
+
+
+async def test_invalid_markdown_after_citation_rewrite_rejects_the_draft(pipeline, monkeypatch):
+    sandbox = pipeline.files.sandbox
+    await sandbox.write_file("output/page.md", "# Page")
+
+    async def rewrite(*args, **kwargs):
+        await sandbox.write_file("output/page.md", INVALID_FRONTMATTER)
+        return ""
+
+    monkeypatch.setattr(sandbox, "execute", rewrite)
+    with pytest.raises(InvalidDraft):
+        await run_citation_script(pipeline, "cite.py", "sources.json", "output")
 
 
 def test_empty_conflict_list_is_stored_as_an_empty_comment():

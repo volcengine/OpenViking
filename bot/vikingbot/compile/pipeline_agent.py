@@ -370,6 +370,12 @@ async def run_citation_script(runtime, script: str, catalog: str, output_root: s
         # The sandbox reports a failed command with its exit code or an Error line.
         if "Exit code:" in output or output.startswith("Error:"):
             raise InvalidDraft(f"The Skill's citation script failed on {page}: {output[-400:]}")
+        # Replacing markers can invalidate a conflict record's exact match in the body.
+        rejection = validate_resource_markdown(
+            page, await runtime.files.sandbox.read_file_bytes(page)
+        )
+        if rejection:
+            raise InvalidDraft(rejection)
 
 
 async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
