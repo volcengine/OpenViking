@@ -204,6 +204,12 @@ class ResponsesProtocol(ToolProtocol):
             self.finish = self.envelope.get("status")
             self.usage = self.envelope.get("usage") or {}
             self.output = self.envelope.get("output") or []
+            # Both relay capture and the tool loop need the full reply. Prefer terminal
+            # output for opaque fields, falling back only to a complete set of done items.
+            if not self.output and self.items and self.finish in {"completed", "incomplete"}:
+                indexes = set(self.items)
+                if indexes == set(range(len(indexes))) and self.closed == indexes:
+                    self.output = [self.items[index] for index in range(len(indexes))]
             self.completed = True
         elif kind in {"response.output_item.added", "response.output_item.done"}:
             index = value["output_index"]
@@ -257,7 +263,6 @@ class ResponsesProtocol(ToolProtocol):
         self.completed = True
 
     def assembled(self):
-        # Only the terminal response carries the whole output.
         if not self.completed:
             return None, None
         text = "\n".join(text_content(item) for item in self.output)
@@ -273,12 +278,6 @@ class ResponsesProtocol(ToolProtocol):
                 "Incomplete Responses event stream", code="tool_upstream_incomplete"
             )
         if self.body.get("stream"):
-            # Prefer terminal output for opaque fields; done events are complete
-            # items when a sparse terminal omits the entire output.
-            if not self.output and self.items:
-                indexes = set(self.items)
-                if indexes == set(range(len(indexes))) and self.closed == indexes:
-                    self.output = [self.items[index] for index in range(len(indexes))]
             if set(self.items) != set(range(len(self.output))) or self.closed != set(self.items):
                 raise ToolLoopError("Responses output items are missing")
             for index, item in enumerate(self.output):
