@@ -104,6 +104,31 @@ def test_missing_runtime_warns_once_and_leaves_mcp_tools(external_provider, monk
     assert provider.get_tool_schemas() == []
 
 
+def test_bridge_diagnostic_warns_once_but_keeps_profile_context(external_provider, monkeypatch, caplog):
+    home, provider, bridge = wired(external_provider)
+    monkeypatch.setattr(bridge, "find_node", lambda: executable(home, """
+import sys
+print("profile context")
+print("OpenViking auto recall failed (HTTP 400): body.events_time_decay_protection: "
+      "Extra inputs are not permitted", file=sys.stderr)
+"""))
+    assert provider._flow.run("prompt", {"query": "tea"}) == "profile context"
+    assert provider._flow.run("prompt", {"query": "tea"}) == "profile context"
+    warnings = [record.getMessage() for record in caplog.records
+                if "bridge reported a problem" in record.getMessage()]
+    assert len(warnings) == 1
+    assert "events_time_decay_protection" in warnings[0]
+
+
+def test_bridge_nonzero_exit_without_diagnostic_warns(external_provider, monkeypatch, caplog):
+    home, provider, bridge = wired(external_provider)
+    monkeypatch.setattr(bridge, "find_node", lambda: executable(home, "import sys; sys.exit(3)"))
+    assert provider._flow.run("prompt", {"query": "tea"}) == ""
+    warnings = [record.getMessage() for record in caplog.records
+                if "bridge reported a problem" in record.getMessage()]
+    assert len(warnings) == 1 and "exit code 3" in warnings[0]
+
+
 def test_timeout_kills_child_before_manager_deadline(external_provider, monkeypatch):
     home, provider, bridge = wired(external_provider)
     pid_file = home / "child.pid"
