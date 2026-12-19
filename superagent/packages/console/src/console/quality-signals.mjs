@@ -71,11 +71,14 @@ function toolSignals(messages, flag) {
     const error = String(d.error ?? '').split(/Received arguments:|\n\s*at /)[0].slice(0,512);
     const evidence = {id:a.id,tool};
     if (!/^Delivery blocked:/i.test(error)) flag(seq,'toolFailure',evidence);
-    const invalid = /^(?:Validation failed|Invalid (?:arguments|parameters|input)|OpenViking rejected the input)|must (?:be|not have)|schema validation|missing required (?:argument|parameter|field)/i.test(error);
+    const ov = /^OpenViking request failed \((network|HTTP \d+)\)/.exec(error)?.[1];
+    const invalid = ov === 'HTTP 400' || ov === 'HTTP 422' || /^(?:Validation failed|Invalid (?:arguments|parameters|input)|OpenViking rejected the input)|must (?:be|not have)|schema validation|missing required (?:argument|parameter|field)/i.test(error);
     if (invalid) flag(seq,'toolArgs',evidence);
-    if (/permission denied|access denied|unauthorized|forbidden|no permission|insufficient scope|lacks? (?:the )?permission|权限不足|无权限|EACCES|\b403\b/i.test(error)) flag(seq,'toolDenied',evidence);
-    if (/tool (?:not found|unavailable|does not exist)|unknown tool|temporarily unavailable|command not found|ECONNREFUSED|MCP server.*disconnected/i.test(error)) flag(seq,'toolUnavailable',evidence);
-    if (timedOut(error)) flag(seq,'toolTimeout',evidence);
+    if (ov === 'HTTP 401' || /permission denied|access denied|unauthorized|forbidden|no permission|insufficient scope|lacks? (?:the )?permission|权限不足|无权限|EACCES|\b403\b/i.test(error)) flag(seq,'toolDenied',evidence);
+    const timeout = ov === 'HTTP 408' || timedOut(error);
+    const ovFailure = !timeout && (ov === 'network' || ov === 'HTTP 429' || ov?.startsWith('HTTP 5'));
+    if (ovFailure || /tool (?:not found|unavailable|does not exist)|unknown tool|temporarily unavailable|command not found|ECONNREFUSED|MCP server.*disconnected/i.test(error)) flag(seq,'toolUnavailable',evidence);
+    if (timeout) flag(seq,'toolTimeout',evidence);
     if (/^You have used your own tools|tool budget (?:exhausted|exceeded)/i.test(error)) flag(seq,'toolBudget',evidence);
     if (invalid && isSearch(tool)) flag(seq,'searchArgs',evidence);
     if (['openviking_remember','openviking_write','openviking_add_resource','openviking_forget'].includes(tool)) flag(seq,'writeFailed',evidence);
