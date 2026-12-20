@@ -80,14 +80,14 @@ export const SUBJECT_END = '<!-- /onboarding:subject -->';
 // the owner's work clearly heavy or light it picks the model and effort.
 export function runtimeTip({ english = false, taskChoice = false, example = '' } = {}) {
   if (english) {
-    const base = 'You can choose the agent and model I use in the foreground and in the background with /runtime';
+    const base = 'You can choose the agent and model I use in the foreground with /runtime and in the background with /worker';
     if (!taskChoice) return `${base}.`;
     const named = example
       ? `${base}, or name them for one piece of work in plain words, like "use ${example} to look at this MR".`
       : `${base}, or name them for one piece of work in plain words.`;
     return `${named} Only your own naming counts; when work you give me is clearly heavy or light, I also adjust its model and effort myself.`;
   }
-  const base = '你可以通过 /runtime 来指定前后台使用的 agent 和模型';
+  const base = '你可以通过 /runtime 指定前台使用的 agent 和模型，通过 /worker 指定后台使用的 agent 和模型';
   if (!taskChoice) return base;
   const named = example
     ? `${base}，也可以用自然语言给某个任务指定，比如「用 ${example} 看下这个 MR」`
@@ -199,8 +199,8 @@ export async function writeSoulSubject({ config, subject, readOV, writeOV }) {
 }
 
 export class Onboarding {
-  constructor({ store, config, clock = Date.now, isOwner = () => false, logger = null, recordActivity = () => {} }) {
-    Object.assign(this, { store, config, clock, isOwner, logger, recordActivity });
+  constructor({ store, config, clock = Date.now, isOwner = () => false, taskChoice = null, logger = null, recordActivity = () => {} }) {
+    Object.assign(this, { store, config, clock, isOwner, taskChoiceSetting: taskChoice, logger, recordActivity });
     this.guides = new Map();
     this.watcher = null;
     this.starting = false;
@@ -225,7 +225,10 @@ export class Onboarding {
 
   // runtimeTip for this instance, in Chinese like the guides' lines.
   tip() {
-    return runtimeTip({ taskChoice: this.config.taskWorkerChoice === true, example: this.example ?? '' });
+    const taskChoice = typeof this.taskChoiceSetting === 'function'
+      ? this.taskChoiceSetting() === true
+      : this.config.taskWorkerChoice === true;
+    return runtimeTip({ taskChoice, example: this.example ?? '' });
   }
 
   state() {

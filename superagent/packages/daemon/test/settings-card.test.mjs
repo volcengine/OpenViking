@@ -8,7 +8,6 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { applySettings, currentSettings, listenStatusText, nextDraft, redrawn, settingsCard, settledCard, statusCard } from '../src/settings-card.mjs';
 import { discoverAgyModels, parseAgyModelsOutput, settingsModels, workerModels } from '../src/settings-models.mjs';
-import { WorkerSettings } from '../src/worker-settings.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 
 const CATALOG = [{ id: 'ollama/deepseek-v4.1-flash:1017', efforts: ['off', 'low', 'medium', 'high', 'max'] }];
@@ -19,15 +18,6 @@ function snapshotFor(overrides = {}) {
     catalogs: { pi: CATALOG },
     ...overrides,
   };
-}
-
-function settingsOn(router, stored = {}) {
-  const values = new Map(Object.entries(stored));
-  const store = {
-    getSetting: (key) => values.get(`worker_${key}`) ?? '',
-    setSetting: (key, value) => values.set(`worker_${key}`, value),
-  };
-  return new WorkerSettings({ store, router: () => router });
 }
 
 // Every select on the card, by name, with its options and initial value.
@@ -72,7 +62,6 @@ function factBlocks(card) {
 }
 
 const routerModelOptions = (card) => selects(card).find((select) => select.name === 'router_model');
-const workerModelOptions = (card) => selects(card).find((select) => select.name === 'worker_model');
 const runtimeOptions = (card, name = 'router_runtime') => selects(card).find((select) => select.name === name);
 
 // What runtime-availability.mjs reports for an install that has the bundled
@@ -92,18 +81,19 @@ const ONE_MACHINE = {
 };
 
 describe('runtime settings card', () => {
-  it('keeps setting scope and action labels without explaining the dropdown mechanics', () => {
-    const card = settingsCard({ snapshot: snapshotFor(), settings: settingsOn({ runtime: 'pi', model: 'pi', effort: 'max' }) });
-    assert.equal(card.header.subtitle, undefined);
-    const json = JSON.stringify(card);
-    assert.doesNotMatch(json, /改选后|刷新下面|①|②/);
-    assert.match(json, /复开任务/);
-    assert.match(json, /"content":"应用"/);
+  it('draws only the router controls', () => {
+    const card = settingsCard({ snapshot: snapshotFor({ runtime: 'claude', model: 'sonnet', effort: '' }) });
+    assert.equal(card.header.title.content, 'Runtime 与模型');
+    assert.deepEqual(selects(card).map(({ name }) => name), ['router_runtime', 'router_model', 'router_effort']);
+    assert.doesNotMatch(JSON.stringify(card), /worker_|并发 worker|跟进预留|备选 Runtime/);
+    assert.match(JSON.stringify(card), /"content":"应用"/);
+    assert.match(JSON.stringify(card), /"content":"取消"/);
   });
+
   it('never offers the runtime default selector as a model', () => {
     // Pi with no model chosen reports "pi", its canonical default: the
     // manifest's runtime selector, not an id (agent-runtime model getter).
-    const card = settingsCard({ snapshot: snapshotFor(), settings: settingsOn({ runtime: 'pi', model: 'pi', effort: 'max' }) });
+    const card = settingsCard({ snapshot: snapshotFor() });
 
     assert.deepEqual(routerModelOptions(card).options.map((option) => option.value),
       ['default', 'ollama/deepseek-v4.1-flash:1017']);
@@ -113,55 +103,41 @@ describe('runtime settings card', () => {
 
     // The table names the model the session runs on, not the selector.
     assert.deepEqual(nowFacts(card).Router, { runtime: 'pi', detail: '默认（ollama/deepseek-v4.1-flash:1017） · high' });
-    // The worker follows the router, so its default says so instead of
-    // repeating the selector as if it were a model someone had set.
-    assert.deepEqual(workerModelOptions(card).options.map((option) => option.label),
-      ['CLI 默认', 'ollama/deepseek-v4.1-flash:1017']);
+    assert.equal(nowFacts(card).Worker, undefined);
     // What the card compares a submission against has no model either.
-    assert.equal(currentSettings(snapshotFor(), null).router.model, '');
+    assert.equal(currentSettings(snapshotFor()).router.model, '');
   });
 
   it("lists Claude's own default model once, as the leading option", () => {
     // Claude's catalogue has a model whose id is `default`, the value the card
     // already uses for "no model chosen".
     const catalogs = { claude: [{ id: 'default', efforts: [] }, { id: 'sonnet', efforts: [] }] };
-    const card = settingsCard({ snapshot: snapshotFor({ runtime: 'claude', model: 'claude', resolvedModel: '', catalogs }),
-      settings: settingsOn({ runtime: 'claude', model: 'claude', effort: '' }) });
+    const card = settingsCard({ snapshot: snapshotFor({ runtime: 'claude', model: 'claude', resolvedModel: '', catalogs }) });
 
     assert.deepEqual(routerModelOptions(card).options, [{ value: 'default', label: 'Runtime 默认' }, { value: 'sonnet', label: 'sonnet' }]);
-    assert.deepEqual(workerModelOptions(card).options.map((option) => option.value), ['default', 'sonnet']);
   });
 
-  it('offers a model the router does have, and labels the worker with it', () => {
-    const card = settingsCard({ snapshot: snapshotFor({ model: 'ollama/deepseek-v4.1-flash:1017' }),
-      settings: settingsOn({ runtime: 'pi', model: 'ollama/deepseek-v4.1-flash:1017', effort: 'max' }) });
+  it('offers a model the router does have', () => {
+    const card = settingsCard({ snapshot: snapshotFor({ model: 'ollama/deepseek-v4.1-flash:1017' }) });
 
     assert.deepEqual(routerModelOptions(card).options.map((option) => option.value),
       ['ollama/deepseek-v4.1-flash:1017']);
     assert.equal(routerModelOptions(card).initial, 'ollama/deepseek-v4.1-flash:1017');
     assert.deepEqual(nowFacts(card).Router, { runtime: 'pi', detail: 'ollama/deepseek-v4.1-flash:1017 · high' });
-    // A worker on the router's runtime takes the router's model, so the
-    // inherited option says which one.
-    assert.deepEqual(workerModelOptions(card).options.map((option) => option.label),
-      ['ollama/deepseek-v4.1-flash:1017', 'ollama/deepseek-v4.1-flash:1017']);
-    assert.equal(workerModelOptions(card).initial, 'default');
   });
 
-  it('leaves an unmatched saved worker model out of the frozen catalogue options', () => {
-    const models = Object.freeze(Array.from({ length: 14 }, (_, i) => ({ id: `model-${i}`, efforts: [] })));
-    const snapshot = snapshotFor({ runtime: 'traex', model: 'traex', resolvedModel: '', models, catalogs: { traex: models } });
-    const settings = settingsOn(snapshot);
-    settings.setModel('traex', 'saved-model');
-    const card = settingsCard({ snapshot, settings });
+  it('leaves an unmatched saved router model out of the frozen catalogue options', () => {
+    const models = Object.freeze(Array.from({ length: 14 }, (_, i) => Object.freeze({ id: `model-${i}`, efforts: [] })));
+    const snapshot = snapshotFor({ runtime: 'traex', model: 'saved-model', resolvedModel: '', models, catalogs: { traex: models } });
+    const card = settingsCard({ snapshot });
 
-    assert.equal(workerModelOptions(card).initial, undefined);
-    assert.deepEqual(workerModelOptions(card).options.map(({ value }) => value),
-      ['default', ...models.map(({ id }) => id)]);
+    assert.equal(routerModelOptions(card).initial, undefined);
     assert.deepEqual(routerModelOptions(card).options.map(({ value }) => value),
-      ['default', ...models.map(({ id }) => id)]);
+      models.map(({ id }) => id));
+    assert.match(JSON.stringify(card), /router 已保存的模型 saved-model 无法匹配当前目录/);
   });
 
-  it('shows the saved TraeX model and its live ID as one option for each role', async () => {
+  it('shows a saved TraeX model and its live ID as one option', async () => {
     const saved = 'GPT-5.6-Sol';
     const models = Object.freeze([
       Object.freeze({ id: 'gpt-5.6-sol', resolvedModel: saved, efforts: ['medium'] }),
@@ -170,26 +146,20 @@ describe('runtime settings card', () => {
     const snapshot = await settingsModels(snapshotFor({
       runtime: 'traex', model: saved, resolvedModel: saved, effort: 'medium', models,
     }), ['traex']);
-    const settings = settingsOn(snapshot);
-    settings.setModel('traex', saved);
-    const card = settingsCard({ snapshot, settings });
+    const card = settingsCard({ snapshot });
     const router = routerModelOptions(card);
-    const worker = workerModelOptions(card);
 
     assert.equal(router.initial, saved);
-    assert.equal(worker.initial, saved);
     assert.deepEqual(router.options.map(({ value }) => value), [saved, 'gpt-5.6-terra']);
-    assert.deepEqual(worker.options.map(({ value }) => value), ['default', saved, 'gpt-5.6-terra']);
     assert.equal(router.options[0].label, 'gpt-5.6-sol');
-    assert.equal(worker.options[1].label, 'gpt-5.6-sol');
     assert.equal(models[0].id, 'gpt-5.6-sol');
 
     const failIfCalled = () => assert.fail('applying the selected values should leave settings alone');
     const result = await applySettings({
-      snapshot, settings, run: failIfCalled, runWorkers: failIfCalled,
+      snapshot, run: failIfCalled,
       interaction: {
-        value: { draft: { router: 'traex', worker: 'router' }, seen: JSON.stringify(currentSettings(snapshot, settings)) },
-        form: { router_model: router.initial, worker_model: worker.initial },
+        value: { draft: { router: 'traex' }, seen: JSON.stringify(currentSettings(snapshot)) },
+        form: { router_model: router.initial },
       },
     });
     assert.deepEqual(result, { stale: false, steps: [], skipped: [] });
@@ -212,136 +182,82 @@ describe('runtime settings card', () => {
       runtime: 'codex', model, effort: 'low',
       catalogs: { codex: [{ id: model }], traex: [{ id: 'Seed-Evolving' }, { id: 'GPT-5.6-Sol' }] },
     });
-    const settings = settingsOn(snapshot);
-    settings.setModel('traex', model);
-    const seen = JSON.stringify(currentSettings(snapshot, settings));
+    const seen = JSON.stringify(currentSettings(snapshot));
     const card = redrawn({
-      snapshot, settings, saved: () => ({ model, effort: 'low' }),
-      interaction: { option: 'traex', value: { side: 'router', draft: { router: 'codex', worker: 'router' }, seen } },
+      snapshot, saved: () => ({ model, effort: 'low' }),
+      interaction: { option: 'traex', value: { side: 'router', draft: { router: 'codex' }, seen } },
     });
     const router = routerModelOptions(card);
-    const worker = workerModelOptions(card);
     assert.deepEqual(router.options.map(({ value }) => value), ['Seed-Evolving', 'GPT-5.6-Sol']);
-    assert.deepEqual(worker.options.map(({ value }) => value), ['default', 'Seed-Evolving', 'GPT-5.6-Sol']);
     assert.equal(router.initial, undefined);
-    assert.equal(worker.initial, undefined);
 
     const applied = await applySettings({
-      snapshot, settings,
-      interaction: { value: { draft: { router: 'traex', worker: 'router' }, seen }, form: {} },
+      snapshot,
+      interaction: { value: { draft: { router: 'traex' }, seen }, form: {} },
       run: (name, arg) => {
         assert.deepEqual([name, arg], ['runtime', 'traex']);
         return { ok: true };
       },
-      runWorkers: () => assert.fail('the form has no worker selection'),
     });
     assert.deepEqual(applied.steps.map(({ label }) => label), ['router Runtime']);
   });
 
-  it('leaves router and following worker settings alone when the router runtime fails to start', async () => {
+  it('leaves the router settings alone when the runtime fails to start', async () => {
     const snapshot = snapshotFor({ runtime: 'traex', model: 'GPT-5.6-Sol', effort: 'medium' });
-    const settings = settingsOn(snapshot);
-    settings.setModel('traex', 'GPT-5.6-Sol');
     const interaction = {
-      value: { draft: { router: 'codex', worker: 'router' }, seen: JSON.stringify(currentSettings(snapshot, settings)) },
-      form: { router_model: 'gpt-5.6-sol', router_effort: 'low', worker_model: 'gpt-5.6-sol', worker_effort: 'default' },
+      value: { draft: { router: 'codex' }, seen: JSON.stringify(currentSettings(snapshot)) },
+      form: { router_model: 'gpt-5.6-sol', router_effort: 'low' },
     };
     const result = await applySettings({
-      snapshot, settings, interaction,
+      snapshot, interaction,
       run: (name, value) => {
         assert.deepEqual([name, value], ['runtime', 'codex']);
         return { ok: false, text: 'spawn codex ENOENT' };
       },
-      runWorkers: () => assert.fail('the following worker has not reached the requested runtime'),
     });
 
     assert.deepEqual(result, { stale: false, steps: [{ label: 'router Runtime', ok: false, text: 'spawn codex ENOENT' }], skipped: [] });
-    const settled = settledCard({ ...result, snapshot, settings });
+    const settled = settledCard({ ...result, snapshot });
     assert.deepEqual(settled.header, { template: 'orange', title: { tag: 'plain_text', content: '设置未应用' } });
     assert.deepEqual(settled.body.elements[0], { tag: 'markdown', content: '❌ **router Runtime**　spawn codex ENOENT' });
     assert.equal(nowFacts(settled).Router.runtime, 'traex', 'what is set now is still the old runtime');
   });
 
-  it('keeps applying to a separately selected worker runtime after a router switch fails', async () => {
-    const snapshot = snapshotFor();
-    const settings = settingsOn(snapshot);
-    settings.setRuntime('traex');
-    const interaction = {
-      value: { draft: { router: 'codex', worker: 'traex' }, seen: JSON.stringify(currentSettings(snapshot, settings)) },
-      form: { worker_effort: 'medium' },
-    };
-    const result = await applySettings({
-      snapshot, settings, interaction,
-      run: () => ({ ok: false, text: 'spawn codex ENOENT' }),
-      runWorkers: (name, value) => {
-        assert.deepEqual([name, value], ['effort', 'medium']);
-        settings.setEffort('traex', value);
-        return { ok: true };
-      },
-    });
-
-    assert.deepEqual(result.steps.map(({ ok }) => ok), [false, true]);
-    assert.equal(settings.own('traex').effort, 'medium');
-  });
-
   it('applies the runtime chosen last when the form is submitted before its redraw, without the old form values', async () => {
     const snapshot = snapshotFor({ runtime: 'codex', model: '', effort: 'medium',
       catalogs: { codex: [{ id: 'gpt-6.2-astra', efforts: ['low', 'medium'] }] } });
-    const settings = settingsOn(snapshot);
     // The card was drawn for codex; agy was then chosen above the form.
-    const drawn = settingsCard({ snapshot, settings });
+    const drawn = settingsCard({ snapshot });
     const choice = JSON.parse(JSON.stringify(drawn)).body.elements[1].columns[0].elements[1].behaviors[0].value;
-    const latest = nextDraft({ value: choice, option: 'agy' }, settings);
-    assert.deepEqual(latest, { router: 'agy', worker: 'router' });
+    const latest = nextDraft({ value: choice, option: 'agy' });
+    assert.deepEqual(latest, { router: 'agy' });
     const runs = [];
     const result = await applySettings({
-      snapshot, settings, latest,
+      snapshot, latest,
       interaction: { value: { ...choice, superagent_settings: 'apply' },
-        form: { router_model: 'default', router_effort: 'medium', worker_model: 'default', worker_effort: 'default' } },
+        form: { router_model: 'default', router_effort: 'medium' } },
       run: (name, value) => { runs.push([name, value]); return { ok: true, text: `ok ${value}` }; },
-      runWorkers: () => assert.fail('a following worker needs no change'),
     });
 
     assert.deepEqual(runs, [['runtime', 'agy']], 'the codex effort from the old form is not applied to agy');
     assert.deepEqual(result.steps.map(({ label, ok }) => [label, ok]), [['router Runtime', true]]);
     assert.deepEqual(result.skipped, ['router']);
-    assert.match(JSON.stringify(settledCard({ ...result, snapshot, settings })), /router 的模型和推理档位没有改/);
+    assert.match(JSON.stringify(settledCard({ ...result, snapshot })), /router 的模型和推理档位没有改/);
     // A second choice builds on the first, whether or not its redraw arrived.
-    assert.deepEqual(nextDraft({ value: { ...choice, side: 'worker' }, option: 'codex' }, settings, latest), { router: 'agy', worker: 'codex' });
-  });
-
-  it('skips worker model and effort when its runtime change fails', async () => {
-    const snapshot = snapshotFor();
-    const settings = settingsOn(snapshot);
-    const interaction = {
-      value: { draft: { router: 'pi', worker: 'traex' }, seen: JSON.stringify(currentSettings(snapshot, settings)) },
-      form: { worker_model: 'gpt-5.6-sol', worker_effort: 'medium' },
-    };
-    const result = await applySettings({
-      snapshot, settings, interaction,
-      run: () => assert.fail('router settings should not change'),
-      runWorkers: (name, value) => {
-        assert.deepEqual([name, value], ['runtime', 'traex']);
-        return { ok: false, text: 'runtime is unavailable' };
-      },
-    });
-
-    assert.deepEqual(result.steps.map(({ ok }) => ok), [false]);
-    assert.equal(settings.preferred(), 'pi');
+    assert.deepEqual(nextDraft({ value: choice, option: 'claude' }, latest), { router: 'claude' });
+    // The router card no longer has a worker side.
+    assert.equal(nextDraft({ value: { ...choice, side: 'worker' }, option: 'codex' }, latest), null);
   });
 
   it('offers only the runtimes this machine can start', () => {
-    const card = settingsCard({ snapshot: snapshotFor(), settings: settingsOn({ runtime: 'pi', model: 'pi', effort: 'max' }),
-      availability: ONE_MACHINE });
+    const card = settingsCard({ snapshot: snapshotFor(), availability: ONE_MACHINE });
 
     // The catalogue has eleven runtimes; this machine runs three, and the dropdown
     // says so instead of offering eight that would fail to start.
     assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['pi', 'dsh']);
-    // The workers run on a subset of the same catalogue; Pi is the router's runtime
-    // here, so the worker list offers following it, and DSH, which workers also run on.
-    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['router', 'dsh']);
     // What was left out is not listed under the row either.
     assert.doesNotMatch(JSON.stringify(card.body), /codex|volc/);
+    assert.equal(runtimeOptions(card, 'worker_runtime'), undefined);
 
     // Drawn without a probe (older callers), the card keeps the whole catalogue.
     const unprobed = settingsCard({ snapshot: snapshotFor() });
@@ -349,41 +265,47 @@ describe('runtime settings card', () => {
       ['codex', 'traex', 'claude', 'pi', 'dsh', 'opencode', 'qoder', 'agy', 'copilot', 'droid', 'deerflow']);
   });
 
-  it('keeps the runtimes in use listed even when the probe no longer finds them', () => {
-    // Runtimes that disappeared from PATH after the daemon started are still where
-    // the agent and its workers run: the card has to name them rather
-    // than draw a dropdown that omits them.
-    const values = new Map([['worker_runtime', 'codex']]);
-    const settings = new WorkerSettings({ router: () => ({ runtime: 'claude', model: 'sonnet', effort: '' }),
-      store: { getSetting: (key) => values.get(key) ?? '', setSetting: (key, value) => values.set(key, value) } });
-    const card = settingsCard({ snapshot: snapshotFor({ runtime: 'claude', model: 'sonnet' }), settings,
-      availability: ONE_MACHINE });
+  it('keeps the runtime in use listed even when the probe no longer finds it', () => {
+    // A runtime that disappeared from PATH after the daemon started is still
+    // where the agent runs: the card has to name it rather than draw a
+    // dropdown that omits it.
+    const present = settingsCard({ snapshot: snapshotFor({ runtime: 'claude', model: 'sonnet' }), availability: ONE_MACHINE });
+    assert.deepEqual(runtimeOptions(present).options.map((option) => option.value), ['claude', 'pi', 'dsh']);
+    assert.equal(runtimeOptions(present).initial, 'claude');
 
-    // Catalogue order: the keep list is what the instance is set to, not where it is.
-    assert.deepEqual(runtimeOptions(card).options.map((option) => option.value), ['codex', 'claude', 'pi', 'dsh']);
-    assert.equal(runtimeOptions(card).initial, 'claude');
-    assert.deepEqual(runtimeOptions(card, 'worker_runtime').options.map((option) => option.value), ['codex', 'claude', 'pi', 'dsh']);
-    assert.equal(runtimeOptions(card, 'worker_runtime').initial, 'codex');
+    const gone = settingsCard({ snapshot: snapshotFor({ runtime: 'codex', model: '', resolvedModel: '', catalogs: { codex: [] } }),
+      availability: ONE_MACHINE });
+    assert.deepEqual(runtimeOptions(gone).options.map((option) => option.value), ['codex', 'pi', 'dsh']);
+    assert.equal(runtimeOptions(gone).initial, 'codex');
   });
 
   it('does not turn a submitted selector into a model change', async () => {
     const snapshot = snapshotFor();
-    const settings = settingsOn({ runtime: 'pi', model: 'pi', effort: 'max' });
-    const value = { draft: { router: 'pi', worker: 'router' }, seen: JSON.stringify(currentSettings(snapshot, settings)) };
+    const value = { draft: { router: 'pi' }, seen: JSON.stringify(currentSettings(snapshot)) };
     const ran = [];
     const run = async (name, arg) => { ran.push(['router', name, arg]); return { ok: true, text: 'ok' }; };
-    const runWorkers = async (name, value) => { ran.push(['workers', name, value]); return { ok: true, text: 'ok' }; };
 
-    const unchanged = await applySettings({ interaction: { value, form: {} }, snapshot, settings, run, runWorkers });
+    const unchanged = await applySettings({ interaction: { value, form: {} }, snapshot, run });
     assert.equal(unchanged.stale, false);
     assert.deepEqual(unchanged.steps, []);
     assert.deepEqual(ran, []);
 
     // The one thing the form can send for the router's model is a real id.
     const applied = await applySettings({ interaction: { value, form: { router_model: 'ollama/deepseek-v4.1-flash:1017' } },
-      snapshot, settings, run, runWorkers });
+      snapshot, run });
     assert.deepEqual(applied.steps.map((step) => [step.label, step.ok]), [['router 模型', true]]);
     assert.deepEqual(ran, [['router', 'model', 'ollama/deepseek-v4.1-flash:1017']]);
+  });
+
+  it('does not apply when the router changed since the card was drawn', async () => {
+    const snapshot = snapshotFor();
+    const seen = JSON.stringify(currentSettings(snapshot));
+    const result = await applySettings({
+      snapshot: snapshotFor({ runtime: 'claude', model: 'sonnet', effort: '' }),
+      run: () => assert.fail('a stale card must not run anything'),
+      interaction: { value: { draft: { router: 'codex' }, seen }, form: { router_model: 'gpt-5' } },
+    });
+    assert.deepEqual(result, { stale: true, steps: [] });
   });
 });
 
@@ -434,7 +356,7 @@ describe('runtime settings card in the daemon', () => {
     openFirst();
     await first;
     assert.equal(h.edits.length, 1, 'the earlier choice does not draw over the later one');
-    assert.equal(applyDraft(h.edits[0]), JSON.stringify({ router: 'claude', worker: null }));
+    assert.equal(applyDraft(h.edits[0]), JSON.stringify({ router: 'claude' }));
 
     // Applied from the card as first drawn (its button still says codex).
     await h.handle({ value: { ...choice, superagent_settings: 'apply' }, form: { router_model: 'default', router_effort: 'medium' } });
@@ -495,6 +417,15 @@ describe('listen in /status', () => {
   it('says nothing about listen where it has no part (a non-owner direct chat)', () => {
     assert.equal(listenStatusText(null), '');
     assert.equal(factBlocks(statusCard({ headline: '状态：空闲', snapshot: snapshotFor() })).length, 0);
+  });
+
+  it('points the status hint at /worker for worker settings once workers are configured', () => {
+    const settings = { preferred: () => 'codex', modelFor: () => ({ model: null, effort: null }) };
+    const card = statusCard({ headline: '状态：空闲', snapshot: snapshotFor(), settings });
+    assert.match(JSON.stringify(card), /私聊 \/runtime 修改配置 · \/worker 修改 Worker 设置 · \/tasks 查看任务/);
+    const bare = statusCard({ headline: '状态：空闲', snapshot: snapshotFor() });
+    assert.match(JSON.stringify(bare), /私聊 \/runtime 修改配置/);
+    assert.doesNotMatch(JSON.stringify(bare), /\/worker/);
   });
 });
 
@@ -662,21 +593,18 @@ describe('the models a task\'s worker may be asked onto', () => {
 it('pages long Pi catalogues on redraw, keeping saved models visible and every entry reachable', () => {
   const models = Array.from({ length: 310 }, (_, i) => ({ id: 'provider/' + 'model-'.repeat(12) + i, efforts: ['low'] }));
   const snapshot = snapshotFor({ catalogs: { pi: models }, model: models.at(-1).id });
-  const settings = settingsOn(snapshot);
-  settings.setModel('pi', models[290].id);
-  let card = settingsCard({ snapshot, settings });
+  let card = settingsCard({ snapshot });
   const found = new Set();
   for (let i = 0; i < 30; i++) {
     assert.ok(Buffer.byteLength(JSON.stringify(card)) < 30 * 1024);
     assert.ok(JSON.stringify(card).match(/"tag":/g).length < 200);
     const router = routerModelOptions(card);
     assert.equal(router.initial, snapshot.model);
-    assert.equal(selects(card).find(x => x.name === 'worker_model').initial, models[290].id);
     for (const { value } of router.options) found.add(value);
     if (found.size === models.length) break;
     const controls = card.body.elements.find(e => e.columns?.[2]?.elements?.[0]?.text?.content === '下一页');
     const value = controls.columns[2].elements[0].behaviors[0].value;
-    card = redrawn({ snapshot, settings, interaction: { value } });
+    card = redrawn({ snapshot, interaction: { value } });
   }
   assert.equal(found.size, models.length);
 });

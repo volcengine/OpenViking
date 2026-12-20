@@ -154,7 +154,7 @@ function helpContent(snapshot, publicView) {
       ]],
       ['后台任务与 Skills · 仅限 owner 私聊', [
         ['/skills', '查看已安装的 OpenViking Skills'],
-        ['/worker', '查看 Worker 配置、槽位和排队情况'],
+        ['/worker', '打开 Worker 设置卡片；/worker slots <n> [reserved <m>] 设置全范围槽位'],
         ['/tasks [编号 | stop 编号]', '查看或停止后台任务'],
         ['/task <编号>', '查看后台任务详情'],
       ]],

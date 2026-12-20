@@ -169,32 +169,121 @@ describe('WorkerSettings', () => {
     settings.clearUnavailable('codex');
     assert.equal(settings.forNewWork('opencode'), 'codex');
     // agents[].taskWorkerChoice as the config has it: the daemon's config
-    // carries it on unless the manifest turns it off (config.mjs).
+    // carries it on unless the manifest turns it off (config.mjs), and a
+    // persisted /worker override wins across restarts until reset.
+    assert.equal(settings.defaultTaskChoice(), false);
+    assert.equal(settings.taskChoiceValue(), '');
+    assert.equal(settings.taskChoiceSource(), 'config');
     assert.equal(settings.taskChoice(), false);
     assert.equal(settingsWith({ config: { taskWorkerChoice: true } }).settings.taskChoice(), true);
+
+    const persisted = settingsWith({ config: { taskWorkerChoice: false } });
+    persisted.settings.setTaskChoice(true);
+    assert.deepEqual([persisted.settings.taskChoice(), persisted.settings.taskChoiceValue(), persisted.settings.taskChoiceSource()], [true, 'on', 'on']);
+    const restarted = new WorkerSettings({ store: persisted.store, config: { taskWorkerChoice: false }, router: () => persisted.state.router });
+    assert.deepEqual([restarted.taskChoice(), restarted.taskChoiceValue(), restarted.taskChoiceSource()], [true, 'on', 'on']);
+    restarted.setTaskChoice('off');
+    assert.deepEqual([restarted.taskChoice(), restarted.taskChoiceValue(), restarted.taskChoiceSource()], [false, 'off', 'off']);
+    restarted.setTaskChoice(null);
+    assert.deepEqual([restarted.taskChoice(), restarted.taskChoiceValue(), restarted.taskChoiceSource()], [false, '', 'config']);
+    assert.throws(() => restarted.setTaskChoice('maybe'), /invalid task choice/);
   });
 });
 
-describe('worker settings from the runtime card', () => {
-  const tasks = { overview: () => ({ live: [{ runtime: 'codex' }, { runtime: 'pi' }] }) };
-  const router = { runtime: 'codex', snapshot: async () => ({ runtime: 'codex', models: [{ id: 'gpt-6-astra' }] }) };
+describe('worker settings actions', () => {
+  it('persists slot overrides, clears them back to instance defaults and pumps queued work', async () => {
+    const { settings } = settingsWith({ config: { workerSlots: 3, workerReservedSlots: 1 } });
+    let pumped = 0;
+    const tasks = {
+      slots: 3, reservedSlots: 1, pump: () => { pumped += 1; },
+      overview: () => ({ live: [], slots: { used: 0, of: 3, reserved: 0, reservedOf: 1 } }),
+    };
+    assert.deepEqual(settings.slotOverrides(), { slots: null, reservedSlots: null });
+    assert.deepEqual(settings.limits({ slots: 3, reservedSlots: 1 }), { slots: 3, reservedSlots: 1 });
 
-  it('applies the worker runtime, model and effort independently of the router', async () => {
-    const { settings, state } = settingsWith();
-    const apply = (name, value) => applyWorkerSetting(name, value, { settings, tasks, router });
-    const result = await applySettings({
-      interaction: {
-        value: { draft: { router: 'codex', worker: 'pi' }, seen: JSON.stringify(currentSettings(state.router, settings)) },
-        form: { worker_model: 'volcengine-ark/ep-2', worker_effort: 'high' },
-      },
-      snapshot: state.router, settings, run: () => assert.fail('router settings should not change'), runWorkers: apply,
-    });
-    assert.equal(result.stale, false);
-    assert.deepEqual(result.steps.map(({ ok }) => ok), [true, true, true]);
-    assert.equal(settings.preferred(), 'pi');
-    assert.deepEqual(settings.own('pi'), { model: 'volcengine-ark/ep-2', effort: 'high' });
-    assert.equal((await apply('runtime', 'router')).ok, true);
-    assert.equal((await apply('model', 'gpt-6-astra')).ok, true);
-    assert.equal(settings.modelFor('codex').model, 'gpt-6-astra');
+    const set = await applyWorkerSetting('limits', { slots: '5', reservedSlots: '2' }, { settings, tasks });
+    assert.equal(set.ok, true);
+    assert.match(set.text, /常规 5、跟进预留 2/);
+    assert.deepEqual(settings.slotOverrides(), { slots: 5, reservedSlots: 2 });
+    assert.deepEqual(settings.limits({ slots: 3, reservedSlots: 1 }), { slots: 5, reservedSlots: 2 });
+    assert.equal(pumped, 1, 'a raised limit starts queued tasks at once');
+
+    const cleared = await applyWorkerSetting('limits', { slots: 'default', reservedSlots: '0' }, { settings, tasks });
+    assert.equal(cleared.ok, true);
+    assert.deepEqual(settings.slotOverrides(), { slots: null, reservedSlots: 0 });
+    assert.deepEqual(settings.limits({ slots: 3, reservedSlots: 1 }), { slots: 3, reservedSlots: 0 });
+    assert.equal(pumped, 2);
+
+    for (const [value, pattern] of [
+      [{ slots: '0' }, /槽位数要是 1 到 64 的整数/],
+      [{ slots: '65' }, /槽位数要是 1 到 64 的整数/],
+      [{ slots: 'many' }, /槽位数要是 1 到 64 的整数/],
+      [{ reservedSlots: '-1' }, /跟进预留要是 0 到 64 的整数/],
+      [{ reservedSlots: '65' }, /跟进预留要是 0 到 64 的整数/],
+      [{ slots: '4', reservedSlots: 'x' }, /跟进预留要是 0 到 64 的整数/],
+    ]) {
+      const bad = await applyWorkerSetting('limits', value, { settings, tasks });
+      assert.equal(bad.ok, false, JSON.stringify(value));
+      assert.match(bad.text, pattern);
+    }
+    // A rejected pair changes neither count.
+    assert.deepEqual(settings.slotOverrides(), { slots: null, reservedSlots: 0 });
+    assert.equal(pumped, 2);
+  });
+
+  it('sets the worker fallback runtime, turns it off, and restores the config default', async () => {
+    const { settings } = settingsWith({ config: { fallbackRuntime: 'pi' } });
+    assert.match((await applyWorkerSetting('fallback', 'off', { settings })).text, /关闭/);
+    assert.deepEqual([settings.fallback(), settings.fallbackSource(), settings.fallbackValue()], [null, 'off', 'off']);
+
+    settings.markUnavailable('traex', 'quota');
+    assert.equal((await applyWorkerSetting('fallback', 'tra', { settings })).ok, true);
+    assert.deepEqual([settings.fallback(), settings.fallbackSource(), settings.fallbackValue()], ['traex', 'set', 'traex']);
+    assert.equal(settings.unavailable('traex'), null, 'choosing a fallback by hand clears its pause');
+
+    assert.match((await applyWorkerSetting('fallback', 'router', { settings })).text, /恢复默认：pi/);
+    assert.deepEqual([settings.fallback(), settings.fallbackSource(), settings.fallbackValue()], ['pi', 'config', '']);
+
+    const bad = await applyWorkerSetting('fallback', 'opencode', { settings });
+    assert.equal(bad.ok, false);
+    assert.match(bad.text, /worker 不能运行在 opencode 上/);
+    assert.equal(settings.fallback(), 'pi');
+  });
+
+  it('toggles taskChoice and restores the config default', async () => {
+    const { settings, store, state } = settingsWith({ config: { taskWorkerChoice: false } });
+    const on = await applyWorkerSetting('taskChoice', 'on', { settings });
+    assert.equal(on.ok, true);
+    assert.match(on.text, /已开启并持久化/);
+    assert.deepEqual([settings.taskChoice(), settings.taskChoiceValue(), settings.taskChoiceSource()], [true, 'on', 'on']);
+
+    // Survives a new WorkerSettings reading the same store.
+    const reloaded = new WorkerSettings({ store, config: { taskWorkerChoice: false }, router: () => state.router });
+    assert.equal(reloaded.taskChoice(), true);
+
+    const off = await applyWorkerSetting('taskChoice', 'off', { settings: reloaded });
+    assert.equal(off.ok, true);
+    assert.match(off.text, /已关闭并持久化/);
+    assert.deepEqual([reloaded.taskChoice(), reloaded.taskChoiceValue(), reloaded.taskChoiceSource()], [false, 'off', 'off']);
+
+    const reset = await applyWorkerSetting('taskChoice', 'default', { settings: reloaded });
+    assert.equal(reset.ok, true);
+    assert.match(reset.text, /已恢复默认（关，来自 config\.json）/);
+    assert.deepEqual([reloaded.taskChoice(), reloaded.taskChoiceValue(), reloaded.taskChoiceSource()], [false, '', 'config']);
+
+    const bad = await applyWorkerSetting('taskChoice', 'maybe', { settings: reloaded });
+    assert.equal(bad.ok, false);
+    assert.match(bad.text, /不支持的按任务指定模型选项/);
+  });
+
+  it('says worker settings are owner-only and points at the /worker card', async () => {
+    const ownerOnly = await applyWorkerSetting('runtime', 'pi', { settings: null });
+    assert.equal(ownerOnly.ok, false);
+    assert.match(ownerOnly.text, /\/worker/);
+    const { settings } = settingsWith();
+    const bad = await applyWorkerSetting('runtime', 'opencode', { settings });
+    assert.equal(bad.ok, false);
+    assert.match(bad.text, /worker 不能运行在 opencode 上/);
+    assert.match((await applyWorkerSetting('runtime', 'pi', { settings })).text, /后台 worker 的 Runtime 已设为 pi/);
   });
 });
