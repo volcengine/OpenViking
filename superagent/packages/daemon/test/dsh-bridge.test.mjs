@@ -8,9 +8,8 @@ import { readFile } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
 import { test } from './dsh-node-gate.mjs';
 import {
-  createBridgeHandlers, DshBridgeFramer, MAX_FRAME_BYTES, wireDshBridge,
+  createBridgeHandlers, DshBridgeFramer, MAX_FRAME_BYTES, bridgeErrorFrame, wireDshBridge,
 } from '../src/dsh-bridge/protocol.mjs';
-import { bridgeErrorFrame } from '../src/dsh-bridge/handlers.mjs';
 import { DSH_BRIDGE_VERSION } from '../src/dsh-contract.mjs';
 
 function createUserMessage({ content, source }) {

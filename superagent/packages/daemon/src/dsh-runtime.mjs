@@ -22,21 +22,17 @@ import {
 } from './dsh-contract.mjs';
 
 const RUNTIME = getRuntimeDefinition('dsh');
-// The active profile; every settings document is stored per profile.
 export const DSH_PROFILE = 'sdk-preset';
 // The 0.2.x host profile; only the settings migration reads it.
 export const DSH_LEGACY_PROFILE = 'sdk';
-// The effort names DSH understands; a model answers which it offers.
 export const DSH_EFFORTS = RUNTIME?.efforts
   ?? Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
-// The built-in route the adapter falls back on when a requested one is unknown.
 export const DSH_DEFAULT_MODEL = 'deepseek-official/deepseek-flash';
 
 // DSH's settings service writes this file; the daemon only ever reads it.
 const DSH_PROFILE_PATCH_FILE = 'cordis.patch.yml';
 const PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/** The `llm-pi-ai` settings document of one profile in one instance. */
 export function dshProfilePatchPath({ dataDir, dshHomeMode = 'isolated', homeDir, profile = DSH_PROFILE } = {}) {
   if (typeof profile !== 'string' || !PROFILE_NAME.test(profile)) {
     throw new Error(`invalid DSH profile name: ${String(profile)}`);
@@ -56,9 +52,8 @@ export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir
 }
 
 // The bridge protocol version, the methods each caller depends on, the bind
-// spec, the error taxonomy and the version policy all live in dsh-contract.mjs.
-// They are re-exported here because this module is the daemon's DSH entry
-// point; the bridge and the sessions plugin import the contract directly.
+// spec, the error taxonomy and the version policy all live in dsh-contract.mjs;
+// they are re-exported here because this module is the daemon's DSH entry
 export {
   DSH_NODE_MINIMUM, DSH_SUPPORTED_VERSIONS,
   assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports,
@@ -78,14 +73,8 @@ export function parseDshModel(value) {
   return { provider, model };
 }
 
-/**
- * The `session/model/select` params for one turn: an explicit route with an
- * optional effort, or only an effort over the process's own default route.
- * @param options.model - `provider/model`; empty asks for the process default.
- * @param options.effort - a DSH effort name; empty leaves the route's own.
- * @param fallback - the handshake's `{ provider, model }` default route.
- * @returns the request params, or null when there is nothing to apply.
- */
+// optional effort, or only an effort over the process's own default route;
+// `fallback` is the handshake's `{ provider, model }` default route.
 export function dshModelSelection({ model = '', effort = '' } = {}, fallback = null) {
   if (model) return { ...parseDshModel(model), ...(effort ? { reasoningEffort: effort } : {}) };
   if (!effort || !fallback?.model) return null;
@@ -102,7 +91,6 @@ export function prepareDshEnvironment(dataDir, { dshHomeMode = 'isolated', homeD
   return {
     root,
     // Never chmod or create the host's shared configuration roots. They belong
-    // to DSH and the other agent CLIs, not to this instance.
     home: dshHomeMode === DSH_HOME_SHARED ? home : preparePrivateDirectory(home),
     agents: dshHomeMode === DSH_HOME_SHARED ? agents : preparePrivateDirectory(agents),
     run: preparePrivateDirectory(path.join(root, 'run')),
@@ -114,8 +102,6 @@ export function sanitizeDshEnv(environment, {
   dshHomeMode = 'isolated', homeDir = dshHostHome(environment),
 } = {}) {
   const safeEnv = sanitizeAgentChildEnv(environment, { profile, actions, cliBins });
-  // The daemon's own authority and task inputs are not DSH's: a shell in the
-  // DSH process could print them into a tool result and from there into the
   // model's context (§5.7.1). Neither prefix may be inherited.
   for (const key of Object.keys(safeEnv)) if (/^(?:DSH_|PERSONAL_AGENT_)/i.test(key)) delete safeEnv[key];
   if (!dataDir) throw new Error('dsh dataDir is required');
@@ -136,7 +122,6 @@ export function escapeDshTemplate(text) {
   return String(text ?? '').replaceAll('{{', '{\u2060{');
 }
 
-/** The launch arguments of one DSH process, without the executable. */
 export function dshLaunchArgs({ profile = DSH_PROFILE, patchPath } = {}) {
   if (!patchPath) throw new Error('dsh patchPath is required');
   if (typeof profile !== 'string' || !PROFILE_NAME.test(profile)) {
@@ -151,12 +136,7 @@ export function dshCommand({ bin = 'dsh', profile = DSH_PROFILE, patchPath }) {
 
 // JSON is a YAML subset. Keeping this file generated and private prevents a
 // policy or action authority token from becoming editable shell/YAML syntax.
-//
-// The patch deliberately carries no `llm-pi-ai` entry: model routes live in
-// `<DSH_HOME>/profiles/<profile>/cordis.patch.yml`, which DSH's own settings service
-// writes (design §1). A provider section here would make `superagent/settings/mutate`
-// answer "overridden by a home patch or command-line overlay", so the CLI would
-// be editing a document nothing reads.
+// writes (design §1).
 export function buildDshPatch({
   policy = '', bridgePath = DSH_BRIDGE_PATH, mcp = null,
   skillDirs = [], includeDefaultSkillRoots = true,
@@ -178,9 +158,6 @@ export function buildDshPatch({
   });
   if (insert.length > 0) patch.push({ insert });
   // Setup owns the six/four standard roots. Default discovery must be off when
-  // it supplies a selection, including an empty one; otherwise DSH would put
-  // unchecked project/user roots straight back. Older callers keep the original
-  // additive customSkillDirs behaviour by leaving includeDefaultSkillRoots on.
   if (skillDirs.length > 0 || !includeDefaultSkillRoots) {
     patch.push({ id: 'skill-filesystem', config: {
       ...(!includeDefaultSkillRoots ? { includeDefaultRoots: false } : {}),
