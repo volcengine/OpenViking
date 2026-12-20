@@ -39,6 +39,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 |---|---|---|
 | **OpenClaw** | [OpenClaw](openclaw.md) | 共享流程上下文，历史与压缩由 OpenClaw 原生管理 |
 | **Hermes Agent** | [Hermes](hermes.md) | 共享流程提供方，支持 HTTP MCP 工具与 Quick Local（旧版含内置提供方） |
+| **QwenPaw** | [QwenPaw](qwenpaw.md) | 长期记忆后端插件，支持自动召回、`memory_search` 工具和两种提交策略 |
 | **pi** | [pi](pi.md) | 原生扩展，支持 `/viking`、可选压缩接管与密钥封存 |
 | **LangChain / LangGraph** | [LangChain / LangGraph](langchain-langgraph.md) | `langchain-openviking` 检索器、工具、Store、中间件与会话记录器 |
 | **VikingBot** | [VikingBot](vikingbot.md) | OpenViking 内置 Agent，提供 `openviking_rule_search` 等工具 |
