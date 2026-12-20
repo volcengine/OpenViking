@@ -788,13 +788,16 @@ has no `send_task_progress`, and workers' briefs say nothing of it. The
 router's policy is the same either way, so switching it starts no new session.
 
 - **Worker.** A turn whose round may take an update (below) ends its brief with
-  when to file one: a verified result the requester would want before the final
-  report (a finding that changes the answer or the next step, a blocker, a
-  milestone such as a pull request opened while its tests run), as
+  when to file one, at once, before working on: a verified result the requester
+  would want now (a finding that changes the answer or the next step, such as a
+  wrong premise or a cause confirmed or ruled out; a blocker; a milestone such
+  as a pull request opened while its tests run), as
   `task_report(state="progress", public_progress=...)` in one or two plain
   sentences for the chat. Never a plan, the current step, elapsed time or
-  "still working". The worker gets the same answer whatever becomes of it, so
-  it never paces itself by the gate.
+  "still working". The worker's fixed policy says only that an interim result
+  its brief asks for can reach the requester, as the agent passes it on, which
+  holds with the switch on or off. The worker gets the same answer whatever
+  becomes of its report, so it never paces itself by the gate.
 - **Gate.** Per round (one request): the first candidate goes to the router at
   once; a later one waits until 5 minutes after the last one handed over, or
   after the last one sent when that was later, and a newer one replaces the
@@ -806,10 +809,12 @@ router's policy is the same either way, so switching it starts no new session.
   update sent are kept in `task_rounds`.
 - **Router.** A candidate reaches the router as a `[task progress]` inbox item
   with its `progress_id`, how long ago the request was made, how many updates
-  went out and the last one's text. The router tells the requester only when
-  its Soul's rules for showing work in progress call for it, in its own words,
-  with `send_task_progress(progress_id, markdown)`; otherwise it does nothing,
-  and the update is gone when the turn ends. An item the router has not taken
+  went out and the last one's text, and says how to treat it: the one exception
+  to saying nothing of substance about a tasked input, so `workers.md` has no
+  line for it. The router tells the requester only when its Soul's rules for
+  showing work in progress call for it, in its own words, with
+  `send_task_progress(progress_id, markdown)`; otherwise it does nothing, and
+  the update is gone when the turn ends. An item the router has not taken
   up within 10 minutes, or that a newer candidate or the end of the turn made
   obsolete, is dropped from the inbox; a restart drops them all.
 - **Send.** The daemon checks the gate again and sends the text as an interim

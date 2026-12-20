@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { ActionService } from '../src/actions/service.mjs';
-import { assembleWorkerPolicy } from '../src/conversation-policy.mjs';
+import { assembleConversationPolicy, assembleWorkerPolicy } from '../src/conversation-policy.mjs';
 import { isProgressOnlyTurn, PROGRESS_BRIEF, TaskProgress } from '../src/extensions/task-progress.mjs';
 import { MessageInbox } from '../src/inbox.mjs';
 import { Store } from '../src/store.mjs';
@@ -119,9 +119,12 @@ test('off: a worker cannot file an interim result, the router has no tool to sen
   await assert.rejects(s.send('task-progress:t1:1:1'), (error) => error.code === 'unknown_tool');
   assert.equal(s.waiting().length, 0);
 
-  // The worker's fixed policy is the same either way: only its brief and
-  // tool differ, so switching never breaks a worker session.
+  // Both fixed policies are the same either way: only briefs, inputs and
+  // tools differ, so switching never starts a new session.
   assert.equal(assembleWorkerPolicy({ taskProgressEnabled: true }), assembleWorkerPolicy({ taskProgressEnabled: false }));
+  const router = assembleConversationPolicy({ scheduler: 'workers', taskProgressEnabled: true });
+  assert.equal(router, assembleConversationPolicy({ scheduler: 'workers', taskProgressEnabled: false }));
+  assert.doesNotMatch(router, /task progress|send_task_progress/);
 });
 
 test('on: the brief says when to file one, and task_report and the router\'s tools carry it', async (t) => {
@@ -156,6 +159,7 @@ test('the first interim result reaches the router at once, with nothing the work
   // One line, quoted, a credential redacted.
   assert.match(lines[4], /^\| Verified: the install command fails in CI without --accept-capabilities /);
   assert.doesNotMatch(offer.text, /sk-abcdefghijklmnop1234/);
+  assert.match(lines[5], /^This is the one exception to saying nothing of substance about a tasked input: /);
   assert.match(lines[5], /Soul's rules for showing work in progress[\s\S]*send_task_progress and this progress_id/);
   assert.doesNotMatch(offer.text, /Router-only dispatch note|Private memory lead|private evidence|not public/);
   assert.equal(s.tasks.get(id).draft, 'not public', 'the task record is as before');
