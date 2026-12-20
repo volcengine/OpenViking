@@ -49,6 +49,7 @@ function scriptedWorkerClient() {
     failResume: null,
     failAuthority: null,
     loseOnOpen: false,
+    resumed: [],
     lease(spec) {
       counter += 1;
       const lease = {
@@ -66,6 +67,7 @@ function scriptedWorkerClient() {
           return { sessionId: lease.sessionId, cwd: spec.cwd };
         },
         async resume(id) {
+          client.resumed.push(id);
           if (client.failResume) { lease.state = 'failed'; throw client.failResume; }
           lease.sessionId = id;
           lease.state = 'open';
@@ -107,7 +109,12 @@ const poolConfig = { workspace: '/tmp/w', dataDir: '/tmp/prop-data', actionSocke
 
 const TURN_OUTCOMES = ['success', 'transientResume', 'transientAuthority', 'sessionLost', 'connectionLost', 'stopped'];
 
-function checkpointCase(rng) {
+function checkpointCase(rng, run) {
+  // Two seeded crash-window cases: a pre-ledger projection whose first turn
+  // reports the session gone (the ledger row becomes authoritative and empty)
+  // must be followed by a fresh session, not by the stale projection.
+  if (run === 0) return { preLedger: true, outcomes: ['sessionLost', 'success'] };
+  if (run === 1) return { preLedger: true, outcomes: ['sessionLost', 'transientResume'] };
   const outcomes = [];
   const length = rng.int(1, 4);
   for (let i = 0; i < length; i += 1) outcomes.push(rng.pick(TURN_OUTCOMES));
@@ -174,6 +181,16 @@ test('property: a pre-ledger checkpoint survives until a turn really runs', asyn
           if (outcome === 'stopped') handle.stop();
           const result = await handle.done;
           const row = store.getScopedSession('task:t1');
+          // The resume target is the book's answer, not a stale projection: an
+          // empty authoritative row must open a fresh session, never resume the
+          // task's old projection. A stopped turn never acquires a lease.
+          if (outcome === 'stopped') {
+            assert.deepEqual(client.resumed, [], 'a stopped turn resumes nothing');
+          } else if (expectedTarget === null) {
+            assert.deepEqual(client.resumed, [], 'an empty authoritative row opens a new session');
+          } else {
+            assert.deepEqual(client.resumed, [expectedTarget], 'the turn resumes the authoritative target');
+          }
 
           if (effective === 'success') {
             assert.equal(result.error, null, `turn ${index} succeeded`);

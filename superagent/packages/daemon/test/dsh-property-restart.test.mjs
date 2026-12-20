@@ -107,6 +107,11 @@ async function bootDaemon(t) {
   const workspace = path.join(root, 'workspace');
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(workspace, { recursive: true, mode: 0o700 });
+  // A one-shot dsh that only answers the version probe: nothing of DSH itself
+  // runs in this property.
+  const fakeDsh = path.join(root, 'fake-dsh.sh');
+  fs.writeFileSync(fakeDsh, '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "0.3.0-rc.1"; exit 0; fi\nexit 1\n');
+  fs.chmodSync(fakeDsh, 0o700);
   const config = {
     dataDir, workspace,
     databasePath: path.join(dataDir, 'state.sqlite3'),
@@ -120,7 +125,7 @@ async function bootDaemon(t) {
     scheduler: 'legacy', workerSlots: 3, workerReservedSlots: 1,
     listenFile: path.join(dataDir, 'listen.json'),
     agentName: 'Property', projectDir: root,
-    dshBin: '/tmp/fake-dsh-version.sh', dshHomeMode: 'isolated', dshSkillRoots: [],
+    dshBin: fakeDsh, dshHomeMode: 'isolated', dshSkillRoots: [],
   };
   const client = fakeDshClient();
   const daemon = new PersonalAgentDaemon(config, logger, {
