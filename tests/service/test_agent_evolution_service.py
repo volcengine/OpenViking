@@ -7,6 +7,7 @@ import pytest
 
 from openviking.server.identity import RequestContext, Role
 from openviking.service.agent_evolution.evolution import AgentEvolutionService
+from openviking.storage.expr import TimeRange
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -41,6 +42,39 @@ async def test_list_trajectories_by_experience_rejects_invalid_date_range():
             start_date="2026-08-11",
             end_date="2026-08-10",
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("start", "end", "expected"),
+    [
+        (
+            "2026-12-31",
+            "2026-12-31",
+            [TimeRange("created_at", "2026-12-31T00:00:00+00:00", "2027-01-01T00:00:00+00:00")],
+        ),
+        ("2026-12-31", "9999-12-31", [TimeRange("created_at", "2026-12-31T00:00:00+00:00")]),
+        (None, "9999-12-31", []),
+    ],
+)
+async def test_experience_queries_include_the_last_day(start, end, expected):
+    fs = Mock(stat_raw=AsyncMock(return_value={"isDir": False}))
+    db = Mock(filter=AsyncMock(return_value=[]), count=AsyncMock(return_value=0))
+    service = AgentEvolutionService(viking_fs=fs, vikingdb=db)
+    for query in (
+        service.list_trajectories_by_experience,
+        service.get_experience_outcome_distribution,
+    ):
+        await query(
+            experience_uri="viking://user/alice/memories/experiences/exchange.md",
+            ctx=_ctx(),
+            start_date=start,
+            end_date=end,
+        )
+
+    for call in db.filter.await_args_list + db.count.await_args_list:
+        ranges = [c for c in call.kwargs["filter"].conds if isinstance(c, TimeRange)]
+        assert ranges == expected
 
 
 @pytest.mark.asyncio
