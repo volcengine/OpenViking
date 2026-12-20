@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import ClientDisconnect
 
-from . import host_metrics
+from . import host_metrics, metric_recovery
 from .client import VikingError
 from .storage import STORE_ERRORS
 from .tool_protocols.common import ToolLoopError
@@ -224,6 +224,7 @@ class RequestRecord:
         # Set right before the first upstream request, a compaction summary included.
         self.attempted = self.streaming = False
         self.main_forwarded = self.host_metrics = False
+        self.recovery_scope = None
         self.summary_seconds = 0.0
         self.summary_attempted = False
         self.stats = getattr(getattr(app, "state", None), "stats", None) if recorded else None
@@ -246,6 +247,9 @@ class RequestRecord:
         self.metrics.update(method=request.method, endpoint=endpoint(path))
         if app.state.config.trusted_host_headers:
             self.host_metrics = request.headers.get("x-openviking-request-metrics") == "1"
+            scope = request.headers.get(metric_recovery.HEADER, "")
+            if self.host_metrics and metric_recovery.SCOPE.fullmatch(scope):
+                self.recovery_scope = scope
             for field, (name, pattern) in HOST_HEADERS.items():
                 if (value := request.headers.get(name)) and pattern.fullmatch(value):
                     self.metrics[field] = value
@@ -352,6 +356,9 @@ class RequestRecord:
             )
             if self.main_forwarded and hasattr(self, "main_send_us"):
                 self.metrics["main_send_us"] = self.main_send_us
+            # Independent of the response stream and the management log sink.
+            if writer := getattr(self.app.state, "metric_recovery", None):
+                writer.offer(self)
         if stats := self.stats:
             stats.inflight_requests -= 1
             stats.inflight_streams -= self.streaming

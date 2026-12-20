@@ -159,3 +159,11 @@ What losing each piece means:
 - [Access matrix](../api/25-gateway.md#credentials-and-account-scope): every operation and the credential it needs.
 
 For a trusted host requesting metrics with a valid attempt ID, the gateway logs `metric_attempt`, `forwarded`, `summary_attempted` and, when sent, `main_send_us`. Host metrics include `upstream_status` only when a primary upstream response matches the final status. A 401 without provider evidence requires separate attribution. Validate the attempt ID and strip internal measurement headers from external responses.
+
+## Recovering measurements after lost response headers
+
+Recovery is off by default. Use it only behind a trusted host with `trusted_host_headers` enabled and a host that validates and deduplicates attempts. Install `openviking[expiry]` and inject `OPENVIKING_GATEWAY_METRIC_REDIS_URL` through a secret manager. Use the same logical Redis database as the host. Limit the gateway account to required connection commands and `SET` on `ov:metrics:gateway:fact:v1:*`. Session correlation requires a stable `OPENVIKING_GATEWAY_SESSION_HMAC_KEY` of at least 32 bytes.
+
+The host strips external copies of the internal headers and supplies the metrics opt-in, a valid attempt ID and `X-OpenViking-Metric-Recovery`. The last header is a 64-character lowercase hex identifier bound to the tenant, request and attempt. The gateway cannot tell whether the host received its response. It queues a write at the end of every eligible request. The key appends the identifier to the prefix above. The JSON value contains `scope` and `metrics`, the allowlisted measurements encoded as in the response header. It excludes request bodies, credentials and raw session IDs.
+
+Entries expire after 15 minutes with `SET NX EX 900`. Budget for peak requests per second times 900 keys. A full queue, exhausted write retries or a process crash can lose measurements. The host should validate both the scope and the attempt ID, preserve the actual client outcome and treat missing measurements as unknown.

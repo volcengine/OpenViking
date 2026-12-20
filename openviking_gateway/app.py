@@ -32,6 +32,7 @@ from .management import (
     register_management,
     request_credential,
 )
+from .metric_recovery import recovery_writer
 from .observe import VIKING_DETAILS, GatewayError, RequestRecord, degrade
 from .protocols import configure_rules
 from .proxy import ProxyRequest, filtered_headers, resolve_binding
@@ -159,12 +160,15 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
         try:
             await store.initialize()
             await management.initialize()
-            async with aiohttp.ClientSession(
-                auto_decompress=False,
-                trace_configs=[forwarding_trace()],
-                trust_env=False,
-                connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512),
-            ) as http:
+            async with (
+                recovery_writer(app),
+                aiohttp.ClientSession(
+                    auto_decompress=False,
+                    trace_configs=[forwarding_trace()],
+                    trust_env=False,
+                    connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512),
+                ) as http,
+            ):
                 app.state.http = http
                 app.state.viking = VikingClient(
                     http,

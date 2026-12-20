@@ -159,3 +159,11 @@ sqlite3 management.sqlite3 ".backup management.backup.sqlite3"
 - [权限矩阵](../api/25-gateway.md#credentials-and-account-scope)：每项操作及其所需的凭证。
 
 在可信宿主请求测量且尝试标识有效时，网关请求日志保留 `metric_attempt`、`forwarded`、`summary_attempted` 和实际主发送时间 `main_send_us`（若已发送）。宿主响应中的 `upstream_status` 仅在主转发取得与最终状态一致的模型服务状态时提供。缺少该字段的 401 需结合网关错误来源判断。调用方应验证尝试标识，并在外部响应中剥离内部测量头。
+
+## 响应头丢失时恢复测量数据
+
+默认关闭。仅在网关只接受可信宿主请求、已启用 `trusted_host_headers` 且宿主能按尝试校验并去重时使用。安装 `openviking[expiry]`，通过密钥管理注入 `OPENVIKING_GATEWAY_METRIC_REDIS_URL`。使用与宿主相同的逻辑 Redis 库，为网关分配独立账号，仅允许必要的连接命令和对 `ov:metrics:gateway:fact:v1:*` 的 `SET`。会话关联还需稳定的 `OPENVIKING_GATEWAY_SESSION_HMAC_KEY`（至少 32 字节）。
+
+宿主应清除外部同名头，传入测量请求头、有效尝试 ID 和 `X-OpenViking-Metric-Recovery`。后者是与租户、请求及本次尝试绑定的 64 位小写十六进制标识。网关无法确认宿主是否收到响应，因而在每个符合条件的请求结束时异步写入一次。键名为上述前缀加标识，值为 JSON，包含 `scope` 和 `metrics`（与响应头相同编码的白名单测量）。不写入请求正文、凭证或原始会话 ID。
+
+记录使用 `SET NX EX 900`，保留 15 分钟。容量规划需考虑峰值每秒请求数乘 900。队列已满、写入重试用尽或进程异常退出均可能导致测量丢失。宿主应校验标识和尝试 ID，保留实际客户端结果，将缺失数据标记为未知。
