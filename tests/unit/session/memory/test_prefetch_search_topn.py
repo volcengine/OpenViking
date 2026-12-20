@@ -53,7 +53,8 @@ class _IsolationHandler:
 async def test_prefetch_search_workload(
     topn, eager_prefetch, missing_first, monkeypatch, caplog, request
 ):
-    provider = SessionExtractContextProvider(messages=[], isolation_handler=_IsolationHandler())
+    provider = SessionExtractContextProvider(messages=[])
+    monkeypatch.setattr(provider, "_isolation_handler", _IsolationHandler())
     monkeypatch.setattr(
         provider, "_build_conversation_message", lambda: {"role": "user", "content": ""}
     )
