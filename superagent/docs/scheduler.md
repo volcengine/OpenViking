@@ -278,6 +278,7 @@ pull request, a document), and it takes only what is about that result:
 | `task_route` | Lines for a task: `owner` (something on the result it works toward or delivered; for an ended task, a new round) or `context` (background for a task at work). Refused for a stopped task, and `context` for an ended one. |
 | `task_stop` | Stops a task and its worker; only when the requester or the owner asks. |
 | `task_list` | The working set (every live task but the dormant ones, named in one line, and the 32 most recently ended), one task in detail, the tasks one person asked for (`for_event`), or a search over titles, dormant tasks included. Each line says how long a task has been working and whether its latest result was sent (how long ago, as which message). |
+| `send_task_progress` | With `agents[].taskProgress`: a worker's interim result from a `[task progress]` item, in the router's words, as an interim reply to the request (see Interim results). |
 
 Routing an input to a task records it as decided (`decisions`, `silent`), so the
 turn-end check does not ask again; the relayed result records the delivery over
@@ -794,6 +795,64 @@ runtimes return when a router turn ends:
 So a report is neither lost to a failed router turn nor relayed twice after one.
 The settlement records how (`settled_by`: the tool, or `unrelayed`) and, for a
 delivery, its outbox row, which is what `task_list` and `/tasks` show.
+
+**Interim results (opt-in).** With `agents[].taskProgress` on (default `false`;
+setup's Other settings, 任务中途进展, shown for an instance on this scheduler),
+a worker's interim result can reach the requester before the task's report
+(`extensions/task-progress.mjs`). Off, nothing of it exists: `task_report` has
+no `public_progress` field (a call with it is refused and told why), the router
+has no `send_task_progress`, and workers' briefs say nothing of it. The
+router's policy is the same either way, so switching it starts no new session.
+
+- **Worker.** A turn whose round may take an update (below) ends its brief with
+  when to file one, at once, before working on: a verified result the requester
+  would want now (a finding that changes the answer or the next step, such as a
+  wrong premise or a cause confirmed or ruled out; a blocker; a milestone such
+  as a pull request opened while its tests run), as
+  `task_report(state="progress", public_progress=...)` in one or two plain
+  sentences for the chat. Never a plan, the current step, elapsed time or
+  "still working". The worker's fixed policy says only that an interim result
+  its brief asks for can reach the requester, as the agent passes it on, which
+  holds with the switch on or off. The worker gets the same answer whatever
+  becomes of its report, so it never paces itself by the gate.
+- **Gate.** Per round (one request): the first candidate goes to the router at
+  once; a later one waits until 5 minutes after the last one handed over, or
+  after the last one sent when that was later, and a newer one replaces the
+  one waiting; at most 3 go out; a repeat of the last one handed over in the
+  turn is dropped. A candidate counts only while its turn runs, has filed no
+  final report, and has read every follow-up to the request; owner input routed
+  to the task, a final report, a stop or the end of the turn drops what waits.
+  What waits is held in memory; the round's counts and the text of the last
+  update sent are kept in `task_rounds`.
+- **Router.** A candidate reaches the router as a `[task progress]` inbox item
+  with its `progress_id`, how long ago the request was made, how many updates
+  went out and the last one's text, and says how to treat it: the one exception
+  to saying nothing of substance about a tasked input, so `workers.md` has no
+  line for it. The router tells the requester only when its Soul's rules for
+  showing work in progress call for it, in its own words, with
+  `send_task_progress(progress_id, markdown)`; otherwise it does nothing, and
+  the update is gone when the turn ends. An item the router has not taken
+  up within 10 minutes, or that a newer candidate or the end of the turn made
+  obsolete, is dropped from the inbox; a restart drops them all.
+- **Send.** The daemon checks the gate again and sends the text as an interim
+  reply to the round's request: in its thread when it has one or one was
+  opened on it, text only, no mentions, once per `progress_id` (outbox key). It
+  fences and records no decision, never settles the task's report, and a turn
+  that held only progress items brings no failure notice when it fails. A send
+  whose outcome is unknown counts as sent. Only a text that cannot go out as
+  written (too long, a mention) may be fixed and sent again; any other refusal
+  says why and is final.
+
+A round may take updates when its request is a person's message the daemon
+accepted in a Lark group or direct chat, every input of the task (earlier
+rounds included) is in that chat, and the task does not report to the owner
+(`task_create` with `report_to_owner: true`, which also keeps the origin chat
+silent). The chat's threads have the same members, so an input in another of
+them, such as a follow-up under the agent's reply that reopened the task, holds
+nothing back; the update still goes to the round's request. An older group task
+whose only routing record is a note takes none. Each step is a `task.progress`
+activity (forwarded, held, dropped, refused, passed, sent, uncertain, failed,
+with a reason), so the console shows what the gate did.
 
 **Progress questions.** "Is mine done?" is answered from `task_list` without new
 work: `for_event` with the question's `event=` lists what its sender asked for,

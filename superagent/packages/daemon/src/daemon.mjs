@@ -49,6 +49,7 @@ import { Listen } from './listen.mjs';
 import { createJudge } from './listen-judge.mjs';
 import { OWNER_NOTICE_DIR, OwnerNoticeInbox } from './owner-notices.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
+import { isProgressOnlyTurn, TaskProgress } from './extensions/task-progress.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
@@ -383,6 +384,9 @@ export class PersonalAgentDaemon {
           this.actions.resetLoopGuard();
           void this.actions.clearTemporaryReactions('turn_end', this.keepReactions());
           this.tasks?.routerTurnEnded({ receiptIds: info?.receiptIds, ok: false });
+          // A turn that held only interim updates leaves nobody waiting: no
+          // failure notice, and no runtime fallback for it.
+          if (isProgressOnlyTurn(info)) return;
           void this.failurePolicy.onTurnFailed(info)
             .catch((error) => {
               this.logger.warn('turn_failure_handler_failed', { error: safeError(error) });
@@ -448,7 +452,8 @@ export class PersonalAgentDaemon {
         logger: this.logger.child({ component: 'inbox' }),
         recordActivity: (kind, fields) => this.recordSystemActivity(kind, fields),
         maxAgeMs: this.config.maxEventAgeMs,
-        isObsolete: (entry) => entry.meta.undecided && Boolean(this.store.decisionOutcome(entry.item.seq)),
+        isObsolete: (entry) => (entry.meta.undecided && Boolean(this.store.decisionOutcome(entry.item.seq)))
+          || Boolean(this.tasks?.progress?.obsolete(entry)),
       }) : null;
       this.actions.attachInbox(this.inbox);
       // Preferences are always shown; the per-line search only with ovAutoRecall.
@@ -484,6 +489,12 @@ export class PersonalAgentDaemon {
         });
         this.tasks = new TaskManager({
           runtimes: this.workerSettings,
+          // agents[].taskProgress: workers' interim results, gated here and
+          // sent as the router words them (extensions/task-progress.mjs).
+          progress: this.config.taskProgressEnabled ? new TaskProgress({
+            eventFor: (seq) => this.store.inboundBySeq(seq),
+            logger: this.logger.child({ component: 'task-progress' }),
+          }) : null,
           db: this.store.db,
           config: this.config,
           slots: this.config.workerSlots,

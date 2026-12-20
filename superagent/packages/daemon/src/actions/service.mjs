@@ -69,6 +69,7 @@ const HANDLERS = {
   task_check: 'taskCheck',
   task_report: 'taskReport',
   task_handback: 'taskHandback',
+  send_task_progress: 'sendTaskProgress',
   list_chats: 'listChats',
   list_chat_members: 'listChatMembers',
   list_chat_messages: 'listChatMessages',
@@ -105,6 +106,29 @@ const SETTLING = new Set(['send_message', 'notify_owner', 'reply_message', 'stay
 // At most `count` names of a list, and how many there are in all.
 function someOf(names, count = 20) {
   return names.length > count ? `${names.slice(0, count).join(', ')}, … (${names.length} in all)` : names.join(', ');
+}
+
+// Why send_task_progress refused an update (TaskProgress.claim).
+function progressRefusal(reason, progress) {
+  return {
+    unknown: 'Not sent: no such interim update is waiting.',
+    replaced: 'Not sent: a newer interim result of this task replaced it.',
+    passed: 'Not sent: it lapsed when the turn that received it ended.',
+    in_progress: 'Not sent: it is being sent already.',
+    sent: 'Not sent again: it went out already.',
+    uncertain: 'Not sent again: it may have gone out already.',
+    failed: 'Not sent: sending it failed already.',
+    expired: 'Not sent: it is out of date.',
+    not_running: 'Not sent: the task is no longer at work on this request.',
+    stopped: 'Not sent: the task was stopped.',
+    turn_ended: 'Not sent: the worker turn it came from has ended.',
+    final_report: 'Not sent: the task has filed its result, which comes as a [task report].',
+    unread_input: 'Not sent: the requester added to the request, and the worker has not read it yet.',
+    request_changed: 'Not sent: the requester added to the request since.',
+    not_shareable: 'Not sent: the request\'s conversation takes no interim update now.',
+    limit: `Not sent: ${progress.maxPerRound} interim updates went out for this request already; its result comes as a [task report].`,
+    too_soon: `Not sent: an interim update went out for this request less than ${Math.round(progress.gapMs / 60_000)} minutes ago.`,
+  }[reason] ?? 'Not sent.';
 }
 
 // A refusal the model can act on; `code` is what logs and activities record.
@@ -529,7 +553,8 @@ export class ActionService {
       throw blocked('unknown_task', `No task ${input.follows} to follow. ${NO_ACTION} Use a task ID from task_list or omit follows for independent work.`);
     }
     const requester = senderLabel(this.store.inboundBySeq(rows[0].seq));
-    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
+    const task = tasks.create({ rows, title: input.title, note: input.note ?? '', reportToOwner: input.report_to_owner === true,
+      leads: input.leads ?? '', requester, runtime, parent: input.follows ?? null,
       model: model || null, effort: effort || null, askedRuntime: askedRuntime || null, workerProfile: profile?.id ?? null });
     this.routedDecisions(rows);
     // What was asked, and how the worker starts when that is not it: off a
@@ -538,8 +563,11 @@ export class ActionService {
       task.asked_effort && `effort ${task.asked_effort}`].filter(Boolean);
     const unlike = tasks.workerLine(task);
     const instead = notRun ? ` Worker profile ${input.worker_profile} cannot run here now (${notRun.reason}), so the default worker takes this task. The owner is told why; mention it only if they asked for that role.` : '';
+    const delivery = tasks.reportsToOwner(task)
+      ? ' Keep its origin chat silent, including reactions. Relay the [task report] privately with notify_owner.'
+      : `${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`;
     return {
-      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${instead}${unlike ? ` Its worker starts ${unlike}: tell the person.` : ''} Acknowledge at most once if the active Soul calls for it. The result comes back as a [task report] input.`,
+      text: `Created ${task.id}${task.parent_id ? `, following ${task.parent_id}` : ''}${asked.length ? ` (${asked.join(', ')})` : ''}: ${task.status === 'running' ? 'a worker is on it' : 'it waits for a free worker'}.${instead}${delivery}`,
       data: { task_id: task.id, status: task.status, ...(profile ? { worker_profile: profile.id } : {}) },
     };
   }
@@ -629,9 +657,13 @@ export class ActionService {
   }
 
   async taskReport(input, caller) {
+    if (input.public_progress !== undefined && input.state !== 'progress') {
+      throw blocked('invalid_input', `public_progress goes only with state="progress": file this report again without it. ${NO_ACTION}`);
+    }
     try {
       this.requireTasks().report(caller.task, {
         state: input.state, summary: input.summary ?? '', draft: input.draft ?? '', question: input.question ?? '', artifacts: input.artifacts ?? [],
+        publicProgress: input.public_progress ?? '',
       });
     } catch (error) {
       throw blocked('invalid_input', `${error.message}. ${NO_ACTION}`);
@@ -641,6 +673,72 @@ export class ActionService {
         : 'Recorded. End your turn now: the agent relays your report.',
       data: { state: input.state },
     };
+  }
+
+  // send_task_progress: a worker's interim result, in the router's words, as
+  // an interim reply to the request of the task's round. The progress gate
+  // (extensions/task-progress.mjs) says whether it may go out now and where:
+  // the router names no target, no decision is fenced or recorded, and the
+  // task's report stays to be relayed. Nothing is retried.
+  async sendTaskProgress(input, caller) {
+    const progress = this.requireTasks().progress;
+    if (!progress) throw blocked('unsupported', `This agent does not share interim results. ${NO_ACTION}`);
+    caller.trace.progress = input.progress_id;
+    const claim = progress.claim(input.progress_id);
+    if (claim.refusal) {
+      caller.trace.reason = claim.refusal;
+      throw blocked('progress_not_sent', `${progressRefusal(claim.refusal, progress)} Do not retry, and do not send it with another tool. ${NO_ACTION}`);
+    }
+    const { task, origin } = claim.live;
+    const connector = origin.connectorInstance;
+    Object.assign(caller.trace, { connector, action: 'message.reply' });
+    const spec = this.actionSpec(connector, 'message.reply', origin.chatId);
+    // In the request's thread when it has one, or one was opened on it.
+    const inThread = Boolean(origin.threadId || origin.threadRootId);
+    if (!spec || !spec.content?.includes('markdown') || (inThread && !spec.thread)) {
+      progress.settle(claim, { outcome: 'failed' });
+      throw blocked('unsupported', `Not sent: the request's conversation takes no interim reply. Do not retry, and do not send it with another tool. ${NO_ACTION}`);
+    }
+    let content;
+    try {
+      // Lark would turn an <at> tag into a mention: an update pings no one.
+      if (/<at\b/i.test(input.markdown)) throw new Error('An interim update mentions no one: write it without <at> tags');
+      content = resolveContent({ markdown: input.markdown }, { workspace: this.config.workspace, tempDir: this.config.tempDir,
+        maxTextChars: Math.min(this.config.maxReplyChars, spec.max_text_chars ?? Infinity) });
+    } catch (error) {
+      // The router's own text: it may fix it and send again.
+      progress.unclaim(claim);
+      throw blocked('invalid_content', `${error.message}. Fix the text and call send_task_progress again with the same progress_id. ${NO_ACTION}`);
+    }
+    caller.trace.contentType = content.type;
+    let outcome = 'failed';
+    let messageId = null;
+    try {
+      const result = await this.deliver({
+        caller, connector, action: 'message.reply',
+        input: { message_id: origin.messageId, content: content.payload, reply_in_thread: inThread },
+        key: actionKey('agent', 'task-progress', connector, input.progress_id),
+        summary: content.summary,
+        scope: { chatId: origin.chatId, threadId: origin.threadId ?? null, convKey: origin.conversationKey },
+        inboundSeq: origin.seq,
+        metadata: { interim: true, task: task.id },
+        final: false,
+      });
+      outcome = 'sent';
+      messageId = result.message_id ?? null;
+      if (result.dry_run) return { text: `Dry run only: no interim update on ${task.id} was delivered.`, data: { sent: false, dry_run: true } };
+      return {
+        text: `Sent: an interim reply to the request of ${task.id}${messageId ? ` (message_id=${messageId})` : ''}. Its result still comes as a [task report].`,
+        data: { sent: true, task_id: task.id, ...(messageId ? { message_id: messageId } : {}) },
+      };
+    } catch (error) {
+      // An attempt with no known outcome counts as sent: it may be there.
+      if (caller.trace.invoked) outcome = 'uncertain';
+      throw error;
+    } finally {
+      content.cleanup();
+      progress.settle(claim, { outcome, text: input.markdown, messageId });
+    }
   }
 
   // message_check: the waiting inputs, oldest first, as the model's next input.
@@ -709,7 +807,7 @@ export class ActionService {
     // onboarding_scan only where onboarding has a reading (Onboarding.reads).
     if (tool.onboarding) return this.onboarding?.isOpen() === true && (tool.onboarding !== 'scan' || this.onboarding.reads());
     if (tool.inbox) return ['inbox', 'workers'].includes(this.config.scheduler);
-    if (tool.router) return this.config.scheduler === 'workers';
+    if (tool.router) return this.config.scheduler === 'workers' && (!tool.taskProgress || Boolean(this.tasks?.progress));
     if (tool.worker) return false;
     return true;
   }
@@ -739,6 +837,10 @@ export class ActionService {
   // whether the schema lists others or none. Instances without profiles keep
   // the normal unknown-field error.
   inputNotes(tool) {
+    // agents[].taskProgress off: task_report takes no public_progress.
+    if (tool.progressInput && !this.tasks?.progress) {
+      return { public_progress: () => `This agent does not share interim results: file the report again without public_progress. ${NO_ACTION}` };
+    }
     if (!tool.workerChoiceInput || !this.configuredProfiles().length) return null;
     return { worker_profile: (value) =>
       `worker_profile "${oneLine(String(value))}" is not offered here. Create the task without worker_profile for the default worker. ${NO_ACTION}` };
@@ -752,6 +854,7 @@ export class ActionService {
     if (tool.workerChoiceInput) workerProfiles = accepting ? this.configuredProfiles() : this.workerProfiles();
     return toolDefinition(tool, {
       larkMessageAccess: larkMessageReads(this.config), workers: this.config.scheduler === 'workers' && Boolean(this.tasks),
+      taskProgress: Boolean(this.tasks?.progress),
       workerProfiles,
       workerChoice: tool.workerChoiceInput ? this.workerChoiceNote() : null,
     });

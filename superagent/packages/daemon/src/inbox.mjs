@@ -163,8 +163,10 @@ export class MessageInbox {
     const rows = this.db.prepare('SELECT * FROM inbox_pending ORDER BY id').all();
     for (const row of rows) {
       const meta = JSON.parse(row.meta_json);
-      // A finished task's result must survive a long outage too.
-      if (row.created_at_ms < cutoff && meta.kind !== 'task.report') {
+      // A finished task's result must survive a long outage too. A worker's
+      // interim result (task.progress) never does: what it answered to lived
+      // in the previous generation's memory.
+      if ((row.created_at_ms < cutoff && meta.kind !== 'task.report') || meta.kind === 'task.progress') {
         this.deleteRow.run(row.id);
         continue;
       }

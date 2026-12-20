@@ -718,7 +718,7 @@ async function askMailboxes(ctx, state) {
 // push of its Skills does (agents[].ovSkillRecall). Nor does the per-task
 // worker choice (agents[].taskWorkerChoice, on unless config.json turns it
 // off): a value already saved stays as written.
-const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false, ovSkillRecall: false });
+const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false, ovSkillRecall: false, taskProgress: false });
 // Switching one of these changes the model's policy: a new session.
 const POLICY_SWITCHES = new Set(['meetingNotes']);
 
@@ -889,6 +889,11 @@ const SWITCHES = () => [
   { key: 'ovSkillRecall', label: t('Skill 自动推送', 'Skill push'),
     hint: t('找它的消息和交给 worker 的任务自动附上可能用得上的 OpenViking Skill；关着时查记忆也会带出',
       'lines that ask for it, and tasks handed to workers, come with the OpenViking Skills that may fit; off, lookups still show them') },
+  // agents[].taskProgress: the worker's task_report takes public_progress
+  // only when it is on; the router's policy is the same either way.
+  { key: 'taskProgress', workers: true, label: t('任务中途进展', 'Mid-task updates'),
+    hint: t('交给 worker 的任务做到一半有了确定的结论，先在原对话里说一声；最终结果照常',
+      'when a worker\'s task reaches a verified result halfway, the requester hears it in the original chat first; the final result is unchanged') },
 ];
 
 // The switches an instance has: one marked `workers` only where it runs the

@@ -25,6 +25,10 @@ import { CONTENT_PROPERTIES } from './content.mjs';
 // the fields a delivery gains with the workers scheduler (the tasks it
 // answers for), and `workerChoiceInput` those task_create gains on an
 // instance that lets a task choose its worker (agents[].taskWorkerChoice).
+// Where the instance shares interim results (agents[].taskProgress), the
+// router's tool marked `taskProgress` is offered, and task_report gains its
+// `progressInput` fields and `progressDescription`; elsewhere a call with
+// them is refused like any unknown field.
 
 const ID = '^[A-Za-z0-9_.:@=+-]{1,256}$';
 const SOURCE = {
@@ -232,6 +236,7 @@ export const TOOLS = [
         description: 'event= values of the input lines that make up the request, oldest first; the first is the one the result answers.' },
       title: { type: 'string', minLength: 1, maxLength: 120, description: 'A short title, in the request\'s language.' },
       note: { type: 'string', maxLength: 400, description: 'Optional, at most 30 words: routing facts only (who asked, constraints the person stated). Never a plan.' },
+      report_to_owner: { type: 'boolean', description: 'Set true for work that must stay silent in its origin chat and be reported privately to the owner: relay its [task report] with notify_owner. Such a task shares no interim results.' },
       leads: { type: 'string', maxLength: 3000, description: 'What your memory lookups for this request turned up, for the worker to start from: one line per useful hit (its viking:// URI and what it says; for a Skill that fits, its name and SKILL.md URI), then the queries you ran. Omit it when they found nothing.' },
       follows: { ...TASK_ID, description: 'The task whose result this separate work builds on: the new worker starts from what that task produced. Not for changing that result itself: that is task_route to that task.' },
       decision_instance: DECISION_INSTANCE,
@@ -282,6 +287,20 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
+    name: 'send_task_progress',
+    router: true,
+    taskProgress: true,
+    title: 'Tell the requester a worker\'s interim result',
+    description: 'Tell the requester an interim result from a [task progress] input, in your own words, as an interim reply to their request: pass its progress_id once. The daemon chooses where it goes (the request, in its thread when it has one) and whether it may go out now. Use it only when your Soul\'s rules for showing work in progress call for it; otherwise do nothing for that input. It is not the task\'s result: the [task report] still follows and is relayed as usual. Text only: no mentions, files or cards.',
+    inputSchema: schema({
+      progress_id: { type: 'string', pattern: '^task-progress:t[0-9]{1,6}:[0-9]{1,9}:[0-9]{1,9}$',
+        description: 'progress_id= of the [task progress] input, copied exactly.' },
+      markdown: { type: 'string', minLength: 1, maxLength: 1000,
+        description: 'The update in your words and the requester\'s language, short: what is now known or done, and what is still running if that matters.' },
+    }, ['progress_id', 'markdown']),
+    annotations: WRITE,
+  },
+  {
     // Only a worker's authority sees these two.
     name: 'task_check',
     worker: true,
@@ -314,6 +333,11 @@ export const TOOLS = [
       artifacts: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 300 },
         description: 'What you created or changed: pull request or issue URLs, branch names, file paths, document links. Include absolute paths to complete external-output handoff and payload files for the Router.' },
     }, ['state']),
+    progressInput: {
+      public_progress: { type: 'string', maxLength: 600,
+        description: 'Only with state=progress, and only when your brief asks for interim results: a verified result the requester would want before your final report, in one or two plain sentences for the chat where the request was made. The agent decides whether and how to tell them.' },
+    },
+    progressDescription: 'With state=progress, public_progress carries an interim result the agent may pass on to the requester (your brief says when).',
     annotations: LOCAL_WRITE,
   },
   {
@@ -727,8 +751,9 @@ export const WORKER_CHOICE_OFF = 'This agent does not let a task choose its work
 // fields join the schema; otherwise it says WORKER_CHOICE_OFF, profiles or
 // not. `workerProfiles`: the profiles offered, with how a setting the person
 // names goes with them.
-export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false, workerChoice = null, workerProfiles = [] } = {}) {
+export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = false, taskProgress = false, workerChoice = null, workerProfiles = [] } = {}) {
   const botOnly = larkMessageAccess === 'bot';
+  const progress = Boolean(tool.progressInput && taskProgress);
   const choice = Boolean(tool.workerChoiceInput && workerChoice);
   const profiles = tool.workerChoiceInput && workers && workerProfiles.length > 0;
   const extra = {
@@ -737,11 +762,13 @@ export function toolDefinition(tool, { larkMessageAccess = 'owner', workers = fa
       description: 'Select one approved profile by task fit. Omit for the default worker.',
     } } : {}),
     ...(workers ? tool.workersInput : {}),
+    ...(progress ? tool.progressInput : {}),
     ...(choice ? tool.workerChoiceInput : {}),
     ...(botOnly && tool.identityInput ? { as: BOT_IDENTITY } : {}),
   };
   const base = (botOnly && tool.botOnlyDescription) || tool.description;
   let description = tool.workerChoiceInput ? `${base} ${choice ? workerChoice : WORKER_CHOICE_OFF}` : base;
+  if (progress) description += ` ${tool.progressDescription}`;
   if (profiles) {
     description += [
       ' For requests from the owner only, independently select the best matching worker_profile by purpose and difficulty, even when no runtime is named.',
