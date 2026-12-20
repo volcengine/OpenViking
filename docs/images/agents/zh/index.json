@@ -164,6 +164,14 @@
       "summary": "Kimi Code 原生插件，自动召回上下文、捕获对话，并提供 OpenViking MCP 工具",
       "detailPath": "https://docs.openviking.net/agents/zh/kimi-code.md"
     },
+    },
+    {
+      "id": "codebuddy",
+      "name": "CodeBuddy Code",
+      "tags": ["Hook", "MCP"],
+      "logo": "https://docs.openviking.net/agents/image/agent-connect/codebuddy.svg",
+      "summary": "为 CodeBuddy Code 提供跨项目、跨会话的持久上下文，自动召回并捕获对话记忆。",
+      "detailPath": "https://docs.openviking.net/agents/zh/codebuddy.md"
     {
       "id": "qoder",
       "name": "Qoder CLI",
