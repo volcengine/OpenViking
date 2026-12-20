@@ -18,7 +18,7 @@ import { PROGRESS_BRIEF } from './extensions/task-progress.mjs';
 // longer work to a task with task_create. Each task gets a worker: its own
 // session, run one turn at a time (worker-executor.mjs), on the runtime,
 // model and effort the workers' settings name when the task starts, or
-// reopens with no session to go on in (worker-settings.mjs, /runtime card). A task
+// reopens with no session to go on in (worker-settings.mjs, /worker card). A task
 // keeps them while it works, and in every round its session goes on in.
 // It moves to another runtime only when it must: its runtime's quota ran out,
 // or its turns keep failing there. The move is a handover (task_handovers):

@@ -154,7 +154,7 @@ function helpContent(snapshot, publicView) {
       ]],
       ['后台任务与 Skills · 仅限 owner 私聊', [
         ['/skills', '查看已安装的 OpenViking Skills'],
-        ['/worker', '查看 Worker 配置、槽位和排队情况'],
+        ['/worker', '打开 Worker 设置卡片；/worker slots <n> [reserved <m>] 设置全范围槽位'],
         ['/tasks [编号 | stop 编号]', '查看或停止后台任务'],
         ['/task <编号>', '查看后台任务详情'],
       ]],
@@ -268,12 +268,17 @@ export function statusText(snapshot, nowMs = Date.now()) {
   return lines.join('\n');
 }
 
-// What a catalogue entry looks like in a menu: its id, plus any name and
-// resolved version that add information the id does not already carry.
+// What a catalogue entry looks like in a menu: its display name first when it
+// adds information beyond the id, with the selectable id (and resolved version
+// if distinct) in parentheses so text `/model` callers can still type the id.
 function modelEntryLabel(entry) {
-  const details = [entry.displayName, entry.resolvedModel]
-    .filter((value) => value && value !== entry.id);
-  return entry.id + (details.length ? `（${[...new Set(details)].join(' · ')}）` : '');
+  const name = typeof entry.displayName === 'string' ? entry.displayName.trim() : '';
+  if (name && name.toLowerCase() !== entry.id.toLowerCase()) {
+    const details = [...new Set([entry.id, entry.resolvedModel].filter((value) => value && value !== name))];
+    return `${name}（${details.join(' · ')}）`;
+  }
+  const details = [...new Set([entry.resolvedModel].filter((value) => value && value !== entry.id))];
+  return entry.id + (details.length ? `（${details.join(' · ')}）` : '');
 }
 
 function displayModelIdChar(char) {

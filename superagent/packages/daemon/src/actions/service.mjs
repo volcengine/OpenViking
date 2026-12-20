@@ -314,14 +314,19 @@ export class ActionService {
   // which new tasks run: `supports` whether workers run on a runtime,
   // `available` whether it can start on this machine, `modelFor` the model
   // and effort workers take on it, `models` (async) the models it lists here
-  // with their effort levels, or null where there is no full list.
-  attachTasks(tasks, { runtime = () => null, supports = () => false, available = () => true, modelFor = () => null, models = async () => null } = {}) {
+  // with their effort levels, or null where there is no full list, and
+  // `taskChoice` whether per-task worker overrides are enabled now.
+  attachTasks(tasks, {
+    runtime = () => null, supports = () => false, available = () => true,
+    modelFor = () => null, models = async () => null, taskChoice = null,
+  } = {}) {
     this.tasks = tasks;
     this.taskRuntime = runtime;
     this.taskRuntimeSupported = supports;
     this.taskRuntimeAvailable = available;
     this.taskModelFor = modelFor;
     this.taskModels = models;
+    this.taskChoiceSetting = taskChoice;
   }
 
   // The runtimes a task's worker may be asked onto: ones workers run on
@@ -417,10 +422,14 @@ export class ActionService {
       `Worker Profile「${id}」暂时用不了：${problem.notice}。这期间本该用它的任务改用默认 worker。${problem.recovery}`);
   }
 
-  // agents[].taskWorkerChoice: whether task_create may choose a task's own
-  // runtime, model and effort. Off, its schema has none of them.
+  // agents[].taskWorkerChoice (and any persisted /worker override): whether
+  // task_create may choose a task's own runtime, model and effort. Off, its
+  // schema has none of them.
   choosesWorker() {
-    return this.config.taskWorkerChoice === true && Boolean(this.tasks);
+    const allowed = typeof this.taskChoiceSetting === 'function'
+      ? this.taskChoiceSetting() === true
+      : this.config.taskWorkerChoice === true;
+    return allowed && Boolean(this.tasks);
   }
 
   // An example of naming a task's worker for the owner (onboarding.mjs
