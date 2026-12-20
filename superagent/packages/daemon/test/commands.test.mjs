@@ -457,7 +457,7 @@ describe('executeCommand', () => {
     const agent = fakeCodex({ runtime: 'claude', model: 'sonnet',
       listModels: async () => [{ id: 'sonnet', displayName: 'Sonnet 5.5', resolvedModel: 'claude-sonnet-5-5' }] });
     const listing = await executeCommand({ name: 'model', arg: '' }, agent);
-    assert.match(listing.text, /Sonnet 5.5/);
+    assert.match(listing.text, /可选：Sonnet 5\.5（sonnet · claude-sonnet-5-5）/);
     assert.match(listing.text, /实际模型：claude-sonnet-5-5/);
     const result = await executeCommand({ name: 'model', arg: 'claude-sonnet-5-5' }, agent);
     assert.equal(result.ok, true);

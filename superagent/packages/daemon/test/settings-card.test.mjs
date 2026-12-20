@@ -575,18 +575,39 @@ describe('the models a task\'s worker may be asked onto', () => {
     const qoderCard = settingsCard({ snapshot, draft: { router: 'qoder', worker: null } });
     assert.deepEqual(routerModelOptions(qoderCard).options, [
       { value: 'default', label: 'Runtime 默认' },
-      { value: 'auto', label: 'auto' },
-      { value: 'qmodel_latest', label: 'qmodel_latest（Qwen4-Max）' },
+      { value: 'auto', label: 'Auto' },
+      { value: 'qmodel_latest', label: 'Qwen4-Max' },
     ]);
     assert.doesNotMatch(JSON.stringify(qoderCard), /暂未读取到模型目录/);
 
     const agyCard = settingsCard({ snapshot, draft: { router: 'agy', worker: null } });
     assert.deepEqual(routerModelOptions(agyCard).options, [
       { value: 'default', label: 'Runtime 默认' },
-      { value: 'gemini-4-neon-high', label: 'gemini-4-neon-high（Gemini Neon (High)）' },
-      { value: 'claude-opus-5-5-high', label: 'claude-opus-5-5-high（Claude Opus 5.5 (High)）' },
+      { value: 'gemini-4-neon-high', label: 'Gemini Neon (High)' },
+      { value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },
     ]);
     assert.doesNotMatch(JSON.stringify(agyCard), /暂未读取到模型目录/);
+
+    // Duplicate display names append their id in parentheses after the name.
+    const dupCard = settingsCard({
+      snapshot: snapshotFor({
+        runtime: 'qoder', model: 'qoder', resolvedModel: '',
+        catalogs: {
+          qoder: [
+            { id: 'prov-a/ds', displayName: 'DeepSeek', efforts: [] },
+            { id: 'prov-b/ds', displayName: 'DeepSeek', efforts: [] },
+            { id: 'raw-only', efforts: [] },
+          ],
+        },
+      }),
+      draft: { router: 'qoder', worker: null },
+    });
+    assert.deepEqual(routerModelOptions(dupCard).options, [
+      { value: 'default', label: 'Runtime 默认' },
+      { value: 'prov-a/ds', label: 'DeepSeek（prov-a/ds）' },
+      { value: 'prov-b/ds', label: 'DeepSeek（prov-b/ds）' },
+      { value: 'raw-only', label: 'raw-only' },
+    ]);
 
     assert.deepEqual(await workerModels('agy', { agyBin }), [
       { id: 'gemini-4-neon-high', efforts: [] },

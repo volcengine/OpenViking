@@ -268,12 +268,17 @@ export function statusText(snapshot, nowMs = Date.now()) {
   return lines.join('\n');
 }
 
-// What a catalogue entry looks like in a menu: its id, plus any name and
-// resolved version that add information the id does not already carry.
+// What a catalogue entry looks like in a menu: its display name first when it
+// adds information beyond the id, with the selectable id (and resolved version
+// if distinct) in parentheses so text `/model` callers can still type the id.
 function modelEntryLabel(entry) {
-  const details = [entry.displayName, entry.resolvedModel]
-    .filter((value) => value && value !== entry.id);
-  return entry.id + (details.length ? `（${[...new Set(details)].join(' · ')}）` : '');
+  const name = typeof entry.displayName === 'string' ? entry.displayName.trim() : '';
+  if (name && name.toLowerCase() !== entry.id.toLowerCase()) {
+    const details = [...new Set([entry.id, entry.resolvedModel].filter((value) => value && value !== name))];
+    return `${name}（${details.join(' · ')}）`;
+  }
+  const details = [...new Set([entry.resolvedModel].filter((value) => value && value !== entry.id))];
+  return entry.id + (details.length ? `（${details.join(' · ')}）` : '');
 }
 
 function displayModelIdChar(char) {
