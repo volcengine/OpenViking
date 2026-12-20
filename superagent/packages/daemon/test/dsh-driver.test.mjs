@@ -267,6 +267,10 @@ test('a missing cache reading invalidates the whole turn even after later measur
     f.event('assistant/message', { usage: { inputTokens: 10, cacheReadTokens, outputTokens: 1 } });
   }
   const usages = f.seen.filter(([name]) => name === 'usage').map(([, data]) => data);
+  // The quality panel reads the paired 'turn' totals: a step that does not
+  // report its cache reads leaves the subset unknown for the whole turn, and a
+  // later measured read cannot fill that earlier gap.
+  assert.deepEqual(usages.map(u => u.inputScope), ['turn', 'turn', 'turn']);
   assert.deepEqual(usages.map(u => u.cachedInputTokens), [0, undefined, undefined]);
   assert.deepEqual(usages.map(u => u.inputTokens), [10, 20, 33]);
 });

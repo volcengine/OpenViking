@@ -384,7 +384,10 @@ test('the captured prompt turn reduces to the same text, usage and session', () 
 
   assert.equal(outcome.text, 'Hello! Nice to meet you.');
   assert.equal(outcome.nativeSession, sessionId);
-  assert.deepEqual(outcome.usage, { inputTokens: 128, cachedInputTokens: 0, outputTokens: 9, reasoningTokens: 0 });
+  // The captured turn reports no cache reading, so the whole-turn cache subset
+  // is unknown rather than a measured zero.
+  assert.deepEqual(outcome.usage, { inputTokens: 128, outputTokens: 9, reasoningTokens: 0 });
+  assert.equal(Object.hasOwn(outcome.usage, 'cachedInputTokens'), false);
   assert.equal(outcome.error, null);
   assert.equal(outcome.failure, null);
   assert.equal(outcome.terminal.kind, 'completed');
@@ -483,7 +486,7 @@ test('the captured steer turn ends the real driver with the same text and usage'
   assert.deepEqual(seen.filter(([name]) => name === 'note').map(([, value]) => value), ['Goodbye! See you next time.']);
   const usage = seen.find(([name]) => name === 'usage')[1];
   assert.equal(usage.inputTokens, 128);
-  assert.equal(usage.cachedInputTokens, 0);
+  assert.equal(Object.hasOwn(usage, 'cachedInputTokens'), false);
   assert.equal(usage.outputTokens, 9);
   assert.equal(usage.reasoningTokens, 0);
   assert.equal(seen.some(([name]) => name === 'fatal'), false);
@@ -495,7 +498,7 @@ test('the captured steer turn ends the real driver with the same text and usage'
     prompt: 'Now say goodbye in one short sentence.', config, workdir: dir, taskId: 'steer',
   });
   assert.equal(worker.text, 'Goodbye! See you next time.');
-  assert.deepEqual(worker.usage, { inputTokens: 128, cachedInputTokens: 0, outputTokens: 9, reasoningTokens: 0 });
+  assert.deepEqual(worker.usage, { inputTokens: 128, outputTokens: 9, reasoningTokens: 0 });
   assert.equal(worker.nativeSession, sessionId);
   assert.equal(worker.error, null);
   assert.equal(worker.truncated, false);
@@ -528,7 +531,7 @@ test('the captured prompt turn reduces through the worker consumer too', async t
     frames, sessionId, messageId, prompt: promptText, config, workdir: dir, taskId: 'prompt',
   });
   assert.equal(result.text, 'Hello! Nice to meet you.');
-  assert.deepEqual(result.usage, { inputTokens: 128, cachedInputTokens: 0, outputTokens: 9, reasoningTokens: 0 });
+  assert.deepEqual(result.usage, { inputTokens: 128, outputTokens: 9, reasoningTokens: 0 });
   assert.equal(result.nativeSession, sessionId);
   assert.equal(result.error, null);
   assert.equal(result.truncated, false);
