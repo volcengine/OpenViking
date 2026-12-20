@@ -217,6 +217,9 @@ def _index_state(
             (str(record.fields.get("md5") or "") for record in records if record.level == 2),
             "",
         )
+        # A restored file has no prior body to compare against a legacy vector.
+        if not record_md5 and content_state is ContentState.RESTORE:
+            return IndexState.STALE
         if record_md5 and record_md5 != md5:
             return IndexState.STALE
     return IndexState.COMPLETE
