@@ -53,8 +53,6 @@ export function defaultDshSkillRoots(mode = DSH_HOME_ISOLATED) {
   return dshSkillRootChoices(normalized).filter(id => normalized === DSH_HOME_SHARED || !id.startsWith('host-'));
 }
 
-// The nearest .git ancestor is DSH's project root. A .git file is accepted too
-// (worktrees and submodules); without either, the workspace itself is the root.
 export function dshProjectRoot(workspace) {
   const resolved = path.resolve(workspace);
   let current = resolved;
@@ -86,7 +84,6 @@ export function dshSkillDirectories({
 }
 
 // The bind spec a DSH session is created with (SPEC §5.2): the role and owner
-// differ per caller, the skill roots and action socket come from the instance.
 export function dshBindSpec({ config = {}, role, owner, workspace, policy, authority }) {
   const skillDirs = dshSkillDirectories({
     workspace, dataDir: config.dataDir, mode: config.dshHomeMode, selected: config.dshSkillRoots, homeDir: dshHostHome(),

@@ -28,10 +28,9 @@ import { dshBindSpec } from '../src/dsh-config.mjs';
 import { buildDshOverlay, dshOverlayPath } from '../src/dsh-profile.mjs';
 import { DshWorkerPool } from '../src/dsh-worker.mjs';
 import { DSH_SETTINGS_HEADER, createDshSettingsApi } from '../src/dsh-settings-api.mjs';
-import { DSH_SETTINGS_NS as SETTINGS_NAMESPACE, dshSettingsRequest } from '../src/dsh-settings.mjs';
+import { DSH_SETTINGS_NS as SETTINGS_NAMESPACE, dshSettingsRequest } from '../src/dsh-contract.mjs';
 import { DshSettingsClient } from '../src/dsh-settings-api.mjs';
-import { MAX_FRAME_BYTES, DshBridgeFramer, createBridgeHandlers } from '../src/dsh-bridge/protocol.mjs';
-import { NOT_READY_CODE } from '../src/dsh-bridge/handlers.mjs';
+import { MAX_FRAME_BYTES, DshBridgeFramer, NOT_READY_CODE, createBridgeHandlers } from '../src/dsh-bridge/protocol.mjs';
 import { applyDshTurnEvent, dshTurnState, dshTurnTerminal, dshTurnOutcome } from '../src/dsh-turn.mjs';
 import { DshLeaseTransport, createDshDriver } from '../src/runtime/drivers/dsh.mjs';
 import { MODEL_ERROR_KINDS, classifyModelError } from '../src/runtime-catalog.mjs';
@@ -94,16 +93,12 @@ const DSH_WIRE_FILES = Object.freeze([
   'packages/daemon/src/dsh-client.mjs',
   'packages/daemon/src/dsh-control.mjs',
   'packages/daemon/src/dsh-profile.mjs',
-  'packages/daemon/src/dsh-settings.mjs',
   'packages/daemon/src/dsh-settings-api.mjs',
   'packages/daemon/src/dsh-settings-migrate.mjs',
   'packages/daemon/src/dsh-turn.mjs',
   'packages/daemon/src/dsh-worker.mjs',
   'packages/daemon/src/dsh-bridge.mjs',
   'packages/daemon/src/dsh-bridge/protocol.mjs',
-  'packages/daemon/src/dsh-bridge/handlers.mjs',
-  'packages/daemon/src/dsh-bridge/framer.mjs',
-  'packages/daemon/src/dsh-bridge/specifier.mjs',
   'packages/daemon/src/dsh-plugin/index.mjs',
   'packages/daemon/src/runtime/drivers/dsh.mjs',
   // The setup probe speaks the same handshake from the CLI package.
@@ -281,7 +276,7 @@ test('every frame-limit consumer reads the contract constant', () => {
     ['packages/daemon/src/dsh-client.mjs', /maxFrameBytes: DSH_FRAME_LIMIT_BYTES/],
     ['packages/daemon/src/runtime/drivers/dsh.mjs', /maxFrameBytes: DSH_FRAME_LIMIT_BYTES/],
     ['packages/daemon/src/runtime/drivers/dsh.mjs', /> DSH_FRAME_LIMIT_BYTES\)/],
-    ['packages/daemon/src/dsh-bridge/framer.mjs', /MAX_FRAME_BYTES = DSH_FRAME_LIMIT_BYTES/],
+    ['packages/daemon/src/dsh-bridge/protocol.mjs', /MAX_FRAME_BYTES = DSH_FRAME_LIMIT_BYTES/],
   ];
   for (const [file, pattern] of consumers) assert.match(sourceText(file), pattern, file);
 });

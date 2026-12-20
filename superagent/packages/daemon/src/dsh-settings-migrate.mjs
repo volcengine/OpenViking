@@ -1,28 +1,27 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// One-time model-route migration from the 0.2.x host profile (`sdk`) to the
-// native one (`sdk-preset`). The legacy document is only read and stays as the
-// rollback source; the new profile is written through DSH's settings service.
+// One-time model-route migration from the 0.2.x profile (`sdk`) to the native
+// one (`sdk-preset`). The legacy document is only read (it stays the rollback
+// source); the new profile is written through DSH's settings service.
 
 import fs from 'node:fs';
 import { parse as parseYaml } from 'yaml';
 import { dshProfilePatchPath, DSH_LEGACY_PROFILE, DSH_PROFILE } from './dsh-runtime.mjs';
 import { DSH_HOME_SHARED } from './dsh-config.mjs';
-import { DSH_SETTINGS_NS, DshSettingsFailure, dshSettingsRequest } from './dsh-settings.mjs';
-import { DSH_ERROR_CODES } from './dsh-contract.mjs';
+import {
+  DSH_ERROR_CODES, DSH_SETTINGS_NS, DshSettingsFailure, dshSettingsRequest,
+} from './dsh-contract.mjs';
 
 // R6's command; the daemon only names it in a hint or an error.
 export const DSH_SETTINGS_MIGRATE_COMMAND = 'ovsa dsh model migrate';
 
-/** The settings or legacy document could not be read as this profile's routes. */
 export class DshSettingsError extends DshSettingsFailure {
   constructor(message, { cause } = {}) {
     super(message, { code: 'DSH_SETTINGS_UNREADABLE', cause });
   }
 }
 
-/** The routes a legacy document defines, without touching it. */
 export function readDshRoutes({ dataDir, dshHomeMode = 'isolated', homeDir, profile = DSH_LEGACY_PROFILE } = {}) {
   const file = dshProfilePatchPath({ dataDir, dshHomeMode, homeDir, profile });
   const none = exists => ({ path: file, exists, providers: null, routes: [] });
@@ -41,8 +40,6 @@ export function readDshRoutes({ dataDir, dshHomeMode = 'isolated', homeDir, prof
   return { path: file, exists: true, providers, routes: Object.keys(providers) };
 }
 
-// Migrate legacy routes into the active profile through the settings service;
-// a profile that already has any route is left alone.
 export async function migrateDshSettings({ client, config, logger = null }) {
   const report = (status, extra = {}) => ({ status, routes: [], wrote: [], missing: [], ...extra });
   const mode = config?.dshHomeMode;
@@ -59,7 +56,6 @@ export async function migrateDshSettings({ client, config, logger = null }) {
   const present = new Set(Object.keys(current.value?.providers ?? {}));
   const missing = legacy.routes.filter(route => !present.has(route));
   if (present.size > 0) {
-    // Any route at all means this profile was configured after the upgrade (or
     // a previous run migrated it): never merge behind the user's back.
     logger?.info?.('dsh_settings_migrate_current', { routes: [...present], missing });
     return report('current', { routes: legacy.routes, missing });
@@ -74,7 +70,6 @@ export async function migrateDshSettings({ client, config, logger = null }) {
   return { status: 'migrated', routes: legacy.routes, wrote: legacy.routes, missing: [], legacyPath: legacy.path };
 }
 
-// One settings bridge call on the client the caller has open.
 function bridge(client, name, args) {
   const { method, params } = dshSettingsRequest(name, args);
   return client.request(method, params);
@@ -89,8 +84,6 @@ async function describeRoutes(client) {
   return descriptor;
 }
 
-// A concurrent writer moves the revision between describe and mutate; one retry
-// re-reads it.
 async function mutateWithRetry(client, ops, revision) {
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -133,11 +126,7 @@ function migrationRefused(routes, reason) {
   );
 }
 
-// The patch document reader.
-//
-// DSH writes YAML, and the daemon already ships a parser for it, so only the
-// failure shape is ours: a malformed document names its line and the repair
-// command instead of surfacing a half-migrated profile.
+// DSH writes YAML and the daemon already ships a parser for it, so only the
 export function parseDshPatch(text, source = 'dsh patch') {
   const value = String(text ?? ''); if (!value.trim()) return null;
   try {
