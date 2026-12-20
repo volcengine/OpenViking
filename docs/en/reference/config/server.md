@@ -516,6 +516,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
   "glob": { "engine": "fs", "switch_to_remote_threshold": 100 },
   "memory": {
     "extraction_enabled": true,
+    "event_chatlog_max_chars": 0,
     "eager_prefetch": true,
     "session_skill_extraction_enabled": false,
     "session_auto_commit": { "enabled": false, "idle_backend": "local" }
@@ -565,10 +566,15 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td><code>"auto"</code> switches to remote <code>path_glob</code> on supporting backends</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="4"><code>memory</code><br><code>expiry</code></td>
+      <td class="ov-group" rowspan="5"><code>memory</code><br><code>expiry</code></td>
       <td class="ov-key"><code>extraction_enabled</code> / <code>skill_extraction</code></td>
       <td class="ov-def"><code>true</code> / <code>false</code></td>
       <td>Extract long-term memories / reusable Skills on commit</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>event_chatlog_max_chars</code></td>
+      <td class="ov-def"><code>0</code></td>
+      <td>Keep the first N Unicode characters of the selected dialogue or summary in new Event ChatLogs. <code>0</code> keeps the full text. The separate Summary and archived messages stay intact.</td>
     </tr>
     <tr>
       <td class="ov-key"><code>eager_prefetch</code> / <code>prefetch_search_topn</code></td>

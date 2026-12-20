@@ -516,6 +516,7 @@ openviking-server --config /path/to/ov.conf
   "glob": { "engine": "fs", "switch_to_remote_threshold": 100 },
   "memory": {
     "extraction_enabled": true,
+    "event_chatlog_max_chars": 0,
     "eager_prefetch": true,
     "session_skill_extraction_enabled": false,
     "session_auto_commit": { "enabled": false, "idle_backend": "local" }
@@ -565,10 +566,15 @@ openviking-server --config /path/to/ov.conf
       <td><code>"auto"</code> 在支持远端 <code>path_glob</code> 的后端按阈值切换</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="4"><code>memory</code><br><code>expiry</code></td>
+      <td class="ov-group" rowspan="5"><code>memory</code><br><code>expiry</code></td>
       <td class="ov-key"><code>extraction_enabled</code> / <code>skill_extraction</code></td>
       <td class="ov-def"><code>true</code> / <code>false</code></td>
       <td>会话提交时抽取长期记忆 / 可复用 Skill</td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>event_chatlog_max_chars</code></td>
+      <td class="ov-def"><code>0</code></td>
+      <td>新生成的 Event ChatLog 保留所选对话或摘要的前 N 个 Unicode 字符。<code>0</code> 保留全文。独立的 Summary 段和归档消息不变。</td>
     </tr>
     <tr>
       <td class="ov-key"><code>eager_prefetch</code> / <code>prefetch_search_topn</code></td>

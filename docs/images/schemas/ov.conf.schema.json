@@ -2933,6 +2933,13 @@
           "title": "Eager Prefetch",
           "type": "boolean"
         },
+        "event_chatlog_max_chars": {
+          "default": 0,
+          "description": "Maximum characters in rendered event ChatLogs; 0 keeps the full content.",
+          "minimum": 0,
+          "title": "Event Chatlog Max Chars",
+          "type": "integer"
+        },
         "experimental_memory_switch": {
           "default": false,
           "description": "Experimental memory switch for experimental testing. When enabled, experimental memory templates are loaded.",
