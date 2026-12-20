@@ -428,9 +428,11 @@ export function getConfig() {
     // Process recycling (SPEC §5.3, D3): once this many released sessions are
     // still resident, the shared process is replaced at an idle boundary.
     dshRecycleSealedSessions: intEnv('OV_SUPERAGENT_DSH_RECYCLE_SEALED_SESSIONS', 64, { min: 1, max: 10_000 }),
-    // DSH worker turns running at once (D5): 6 by default, 16 is the ceiling the
-    // 0.3.0 measurements support. dsh-worker.mjs clamps it again.
-    dshWorkerConcurrency: intEnv('OV_SUPERAGENT_DSH_WORKER_CONCURRENCY', 6, { min: 1, max: 16 }),
+    // DSH worker turns running at once: 0 (absent) leaves them to the scheduler's
+    // own slots, as for every other runtime; a positive value is an optional cap
+    // bounded at 16, the ceiling the 0.3.0 measurements support. dsh-worker.mjs
+    // clamps it again.
+    dshWorkerConcurrency: intEnv('OV_SUPERAGENT_DSH_WORKER_CONCURRENCY', 0, { min: 0, max: 16 }),
     // Every backup, Codex included, keeps its own saved/configured model and
     // effort unless explicitly overridden (notices.mjs tryModelFallback).
     fallbackModel: process.env.FALLBACK_MODEL || '',

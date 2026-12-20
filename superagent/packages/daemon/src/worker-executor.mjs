@@ -567,7 +567,8 @@ export class WorkerExecutor {
         try { onSession?.(sessionId); } catch { /* best-effort live visibility */ }
       };
       // A DSH turn is a lease on the instance's one process, not a CLI run:
-      // the pool caps how many run at once (D5) and keeps each task's session.
+      // the pool keeps each task's session and, when configured, caps how many
+      // run at once; the scheduler's slots remain the concurrency gate.
       if (task.runtime === 'dsh' && this.dshPool) {
         const turn = this.dshPool.start({ task, prompt: turnPrompt, authority, policy, model, effort, onSession: notifySession });
         stopTurn = () => turn.stop();
