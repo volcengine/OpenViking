@@ -143,6 +143,10 @@ def build_event(event_name: str, payload: dict[str, Any] | None = None) -> Obser
         tasks = get_observability_context().extra.get("metric_tasks", {})
         if tasks:
             normalized_payload["metric_tasks"] = list(tasks.values())
+    if needs_execution_id(event_name):
+        from openviking.observability.reporting.fact_context import execution_context
+
+        normalized_payload.update(execution_context(event_name))
     metadata = _metadata_from_context(normalized_payload)
     return ObservabilityEvent(
         event_name=str(event_name),

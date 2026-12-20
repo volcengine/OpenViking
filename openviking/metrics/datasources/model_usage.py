@@ -27,6 +27,7 @@ from __future__ import annotations
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
+from datetime import date
 from typing import Any, Callable
 from uuid import uuid4
 
@@ -156,6 +157,23 @@ def model_attempt():
         _attempt.reset(token)
 
 
+def _dated_release(model: str) -> bool:
+    if model.lower().startswith("ep-") or not re.fullmatch(
+        r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,240}-(?:[0-9]{6}|[0-9]{8})", model
+    ):
+        return False
+    version = model.rsplit("-", 1)[1]
+    try:
+        date(
+            int(version[:-4]) + (2000 if len(version) == 6 else 0),
+            int(version[-4:-2]),
+            int(version[-2:]),
+        )
+    except ValueError:
+        return False
+    return True
+
+
 def _execution_fields(provider, api_base, response_model):
     """Only emit allowlisted dimensions. Base URLs may contain credentials."""
     fields = {}
@@ -166,8 +184,7 @@ def _execution_fields(provider, api_base, response_model):
     if (
         provider == "volcengine"
         and isinstance(response_model, str)
-        and not response_model.lower().startswith("ep-")
-        and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,240}-(?:[0-9]{6}|[0-9]{8})", response_model)
+        and _dated_release(response_model)
     ):
         fields["model_id"] = response_model
         fields["model_id_source"] = "provider_response"
@@ -196,6 +213,7 @@ def record_missing_usage(kind, provider, model, response, api_base, duration_sec
             "duration_seconds": duration_seconds,
             "source_type": get_ingestion_source_type(),
             "usage_missing": True,
+            "error_code": "OK",
             **_execution_fields(provider, api_base, getattr(response, "model", None)),
         },
     )

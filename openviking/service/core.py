@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
 from openviking.core.directories import DirectoryInitializer
 from openviking.core.namespace import canonical_user_root
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log
+from openviking.observability.reporting.fact_context import bind_system_task
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.privacy.service import UserPrivacyConfigService
@@ -726,7 +727,7 @@ class OpenVikingService:
                 "viking://resources/.abstract.md", ctx=default_ctx
             )
             source_type = "create_collection" if new_workspace else "workspace_init"
-            with bind_dashboard_token_source_type(source_type):
+            with bind_dashboard_token_source_type(source_type), bind_system_task(source_type):
                 (
                     account_count,
                     user_count,

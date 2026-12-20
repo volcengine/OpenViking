@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Union
 
 from openviking.config.vlm import VLMHandle
+from openviking.observability.reporting.fact_context import bind_vlm_purpose
 from openviking.prompts import render_prompt
 from openviking_cli.utils.extractor import ImageInfo, TableInfo
 from openviking_cli.utils.llm import parse_json_from_response
@@ -78,10 +79,11 @@ class VLMProcessor:
         )
 
         try:
-            response = await self._get_vlm().get_vision_completion_async(
-                prompt=prompt,
-                images=[image],
-            )
+            with bind_vlm_purpose("resource_parse"):
+                response = await self._get_vlm().get_vision_completion_async(
+                    prompt=prompt,
+                    images=[image],
+                )
 
             data = parse_json_from_response(response)
             if data:
@@ -173,10 +175,11 @@ class VLMProcessor:
         )
 
         try:
-            response = await self._get_vlm().get_vision_completion_async(
-                prompt=prompt,
-                images=[table.path],
-            )
+            with bind_vlm_purpose("resource_parse"):
+                response = await self._get_vlm().get_vision_completion_async(
+                    prompt=prompt,
+                    images=[table.path],
+                )
 
             data = parse_json_from_response(response)
             if data:
@@ -215,10 +218,11 @@ class VLMProcessor:
         )
 
         try:
-            response = await self._get_vlm().get_vision_completion_async(
-                prompt=prompt,
-                images=[image],
-            )
+            with bind_vlm_purpose("resource_parse"):
+                response = await self._get_vlm().get_vision_completion_async(
+                    prompt=prompt,
+                    images=[image],
+                )
 
             data = parse_json_from_response(response)
             if data:
@@ -294,10 +298,11 @@ class VLMProcessor:
             },
         )
 
-        response = await self._get_vlm().get_vision_completion_async(
-            prompt=prompt,
-            images=images,
-        )
+        with bind_vlm_purpose("resource_parse"):
+            response = await self._get_vlm().get_vision_completion_async(
+                prompt=prompt,
+                images=images,
+            )
 
         data = parse_json_from_response(response)
         if not data or "pages" not in data:
@@ -422,14 +427,16 @@ class VLMProcessor:
 
         try:
             if all_images:
-                response = await self._get_vlm().get_vision_completion_async(
-                    prompt=prompt,
-                    images=all_images,
-                )
+                with bind_vlm_purpose("resource_parse"):
+                    response = await self._get_vlm().get_vision_completion_async(
+                        prompt=prompt,
+                        images=all_images,
+                    )
             else:
-                response = await self._get_vlm().get_completion_async(
-                    prompt=prompt,
-                )
+                with bind_vlm_purpose("resource_parse"):
+                    response = await self._get_vlm().get_completion_async(
+                        prompt=prompt,
+                    )
 
             data = parse_json_from_response(response)
             if data:
@@ -496,9 +503,10 @@ Please output in JSON format:
 }}"""
 
         try:
-            response = await self._get_vlm().get_completion_async(
-                prompt=simplified_prompt,
-            )
+            with bind_vlm_purpose("resource_parse"):
+                response = await self._get_vlm().get_completion_async(
+                    prompt=simplified_prompt,
+                )
 
             data = parse_json_from_response(response)
             if data:
@@ -652,10 +660,11 @@ Please output in JSON format:
         )
 
         try:
-            response = await self._get_vlm().get_vision_completion_async(
-                prompt=prompt,
-                images=image_data_list,
-            )
+            with bind_vlm_purpose("resource_parse"):
+                response = await self._get_vlm().get_vision_completion_async(
+                    prompt=prompt,
+                    images=image_data_list,
+                )
 
             data = parse_json_from_response(response)
             if data and "results" in data:
@@ -710,10 +719,11 @@ Please output in JSON format:
         )
 
         try:
-            response = await self._get_vlm().get_vision_completion_async(
-                prompt=prompt,
-                images=[img_data],
-            )
+            with bind_vlm_purpose("resource_parse"):
+                response = await self._get_vlm().get_vision_completion_async(
+                    prompt=prompt,
+                    images=[img_data],
+                )
 
             data = parse_json_from_response(response)
             if data:

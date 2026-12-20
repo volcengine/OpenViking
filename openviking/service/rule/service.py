@@ -20,6 +20,7 @@ from openviking.core.namespace import classify_uri
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.models.vlm.llm import parse_json_from_response
 from openviking.observability.log_safety import safe_uri_for_log
+from openviking.observability.reporting.fact_context import bind_vlm_purpose
 from openviking.parse.parsers.media.constants import MEDIA_EXTENSIONS
 from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext
@@ -1733,7 +1734,8 @@ class RuleService:
         material = "\n".join((instruction, source_text))
         current_prompt = prompt
         for attempt in range(MAX_COMPILE_REPAIR_ATTEMPTS + 1):
-            response = await compiler.get_completion_async(prompt=current_prompt, thinking=True)
+            with bind_vlm_purpose("rule_compile"):
+                response = await compiler.get_completion_async(prompt=current_prompt, thinking=True)
             try:
                 parsed = parse_json_from_response(response)
                 if parsed is None:

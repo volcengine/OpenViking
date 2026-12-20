@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from openviking.models.vlm.base import ToolCall, VLMBase
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
+from openviking.observability.reporting.fact_context import bind_vlm_purpose
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext
 from openviking.session.memory.agent_file import is_static_agent_memory
@@ -1686,13 +1687,14 @@ class ExtractLoop:
             tools = self._tool_schemas
             tool_choice = "auto"
         with bind_telemetry_stage("memory_extract"):
-            response = await self.vlm.get_completion_async(
-                messages=messages,
-                tools=tools,
-                tool_choice=tool_choice,
-                thinking=self.thinking,
-                max_tokens=self._effective_max_output_tokens,
-            )
+            with bind_vlm_purpose("memory_extract"):
+                response = await self.vlm.get_completion_async(
+                    messages=messages,
+                    tools=tools,
+                    tool_choice=tool_choice,
+                    thinking=self.thinking,
+                    max_tokens=self._effective_max_output_tokens,
+                )
         self._last_llm_failure_kind = None
         self._last_llm_failure_content = ""
         self._last_parse_error = None

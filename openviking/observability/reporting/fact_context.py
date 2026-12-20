@@ -157,3 +157,39 @@ def event_context(name):
     if name == "embedding.call":
         fields["usage_purpose"] = _embedding_purpose.get()
     return fields
+
+
+# These bindings are internal to the executing code. A caller-supplied source
+# label or a missing member is never evidence of a library system task.
+_vlm_purpose = ContextVar("execution_vlm_purpose", default=None)
+_system_task = ContextVar("execution_system_task", default=None)
+
+
+@contextmanager
+def bind_vlm_purpose(purpose: str):
+    token = _vlm_purpose.set(purpose)
+    try:
+        yield
+    finally:
+        _vlm_purpose.reset(token)
+
+
+@contextmanager
+def bind_system_task(task: str):
+    token = _system_task.set(task)
+    try:
+        yield
+    finally:
+        _system_task.reset(token)
+
+
+def execution_context(name: str) -> dict:
+    purpose = _embedding_purpose.get() if name.startswith("embedding.") else _vlm_purpose.get()
+    if not purpose and (_memory_batch_context.get() or _memory_task_id.get()):
+        purpose = "memory_extract" if name.startswith("vlm.") else "memory"
+    result = {}
+    if purpose and purpose != "unknown":
+        result["execution_purpose"] = purpose
+    if task := _system_task.get():
+        result["execution_system_task"] = task
+    return result

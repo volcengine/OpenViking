@@ -37,6 +37,8 @@ def encode(record):
             outcome = "timeout"
         elif "recall_failed" in m.get("degradations", ()):
             outcome = "error"
+        elif reason == "disabled":
+            outcome = "skipped"
         else:
             outcome = "empty"
         out.update(recall_count=count, recall_outcome=outcome)

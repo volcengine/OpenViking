@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from openviking.config.vlm import VLMResolver
 from openviking.message import Message, TextPart
+from openviking.observability.reporting.fact_context import bind_vlm_purpose
 from openviking.session.train.context import ExecutionContext
 from openviking.session.train.domain import Case, ExperienceSet, Rollout
 from openviking.telemetry import tracer
@@ -65,7 +66,8 @@ class SingleTurnLLMRolloutExecutor:
         rollouts: list[Rollout] = []
         for case in cases:
             prompt = self._build_prompt(case, policy_set, context)
-            response = await vlm.get_completion_async(prompt=prompt, thinking=self.thinking)
+            with bind_vlm_purpose("rollout"):
+                response = await vlm.get_completion_async(prompt=prompt, thinking=self.thinking)
             assistant_text = _response_text(response)
             rollouts.append(
                 Rollout(

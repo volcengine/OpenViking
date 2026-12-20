@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from openviking.core.path_variables import CalendarVariableProvider
 from openviking.observability.log_safety import safe_log_fields, safe_path_for_log, safe_uri_for_log
+from openviking.observability.reporting.fact_context import bind_vlm_purpose
 from openviking.parse.parsers.constants import TYPESCRIPT_MPEG_TS_EXTENSION
 from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.prompts import render_prompt
@@ -306,15 +307,16 @@ async def generate_image_summary(
 
         # Call VLM
         async with llm_sem or asyncio.Semaphore(1):
-            response = await vlm.get_vision_completion_async(
-                prompt=prompt,
-                images=[
-                    prepare_image_bytes_for_model(
-                        image_bytes,
-                        config=getattr(config, "image", None),
-                    )
-                ],
-            )
+            with bind_vlm_purpose("resource_parse"):
+                response = await vlm.get_vision_completion_async(
+                    prompt=prompt,
+                    images=[
+                        prepare_image_bytes_for_model(
+                            image_bytes,
+                            config=getattr(config, "image", None),
+                        )
+                    ],
+                )
 
         logger.debug("Image summary received length=%d", len(response))
         return {"name": file_name, "summary": response.strip()}

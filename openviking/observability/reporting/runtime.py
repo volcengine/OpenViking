@@ -247,6 +247,34 @@ def _execution_usage(payload, source):
     if source.get("model_id"):
         payload["model_id"] = source["model_id"]
         payload["model_id_source"] = source.get("model_id_source", "unknown")
+    purpose = source.get("execution_purpose")
+    if purpose:
+        payload["usage_purpose"] = purpose
+    payload["purpose_source"] = (
+        "call_site"
+        if purpose
+        else ("unknown" if payload["usage_purpose"] == "unknown" else "inferred")
+    )
+    system_task = source.get("execution_system_task")
+    if system_task:
+        payload["system_task"] = system_task
+    payload["actor_type"] = (
+        "system" if system_task else ("user" if payload.get("ov_user_id") else "unknown")
+    )
+    if not payload.get("account_id") or not payload.get("resource_id"):
+        payload["scope_type"] = "unknown"
+    elif payload.get("ov_account_id"):
+        payload["scope_type"] = "space"
+    elif system_task:
+        payload["scope_type"] = "library_system"
+        payload["ov_user_id"] = None
+    else:
+        payload["scope_type"] = "unknown"
+    payload["model_id_status"] = "reported" if payload.get("model_id") else "missing"
+    code = payload.get("error_code")
+    payload["execution_status"] = (
+        "success" if code == "OK" else ("failed" if code and code != "unknown" else "unknown")
+    )
     # Compile-triggered extraction is an OV subcall, never a managed main execution.
     if not embedding and payload["usage_purpose"] == "compile":
         payload["usage_purpose"] = "compile_subcall"
@@ -288,7 +316,7 @@ def _usage_purpose(name, payload):
 
 
 async def _start_execution_reporting(settings):
-    """Use a distinct bounded writer. Legacy files and their collectors remain unchanged."""
+    """Use a separate bounded writer. Sharing the collector requires explicit opt-in."""
     global _execution_reporter
     section = settings.telemetry.get("execution", {})
     if not isinstance(section, dict) or section.get("enabled") is not True:
@@ -301,14 +329,20 @@ async def _start_execution_reporting(settings):
 
     if not isinstance(path, str) or not path.strip():
         raise ValueError("execution reporting requires a path")
-    if legacy:
+    reuse = section.get("reuse_metric_ingest") is True
+    if reuse:
+        if not settings.enabled or not legacy or path != legacy:
+            raise ValueError("reuse requires the active collector path")
+    elif legacy:
         target, original = resolved(path), resolved(legacy)
         if target == original or (
             target.exists() and original.exists() and target.samefile(original)
         ):
             raise ValueError("execution reporting requires a separate file")
     config = {
-        "file_log": {"path": path},
+        # The process-safe rotating handler coordinates both writers. Keep
+        # rotation, permissions and retention identical, but never share queues.
+        "file_log": dict(settings.file_log) if reuse else {"path": path},
         "telemetry": {
             "queue_capacity": section.get("queue_capacity", 1024),
             "deployment": settings.telemetry.get("deployment", {}),

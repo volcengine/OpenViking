@@ -38,6 +38,7 @@ from openviking.core.peer_id import normalize_peer_id, safe_peer_id
 from openviking.message import Message, Part
 from openviking.message.part import TextPart, ToolPart
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
+from openviking.observability.reporting.fact_context import bind_vlm_purpose
 from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.privacy.service import UserPrivacyConfigService
 from openviking.privacy.session_extractor import extract_and_store_session_privacy
@@ -3891,14 +3892,15 @@ class Session:
             if output_budget <= 0:
                 raise ValueError("Working Memory prompt exceeds session_window_context")
             output_budget = _limit_summary_output_tokens(vlm, output_budget)
-            return await vlm.get_completion_async(
-                prompt=prompt,
-                messages=messages,
-                tools=tools,
-                max_tokens=output_budget,
-                **completion_kwargs,
-                **kwargs,
-            )
+            with bind_vlm_purpose("session_summary"):
+                return await vlm.get_completion_async(
+                    prompt=prompt,
+                    messages=messages,
+                    tools=tools,
+                    max_tokens=output_budget,
+                    **completion_kwargs,
+                    **kwargs,
+                )
 
         async def _fit_summary(
             *,
@@ -3989,21 +3991,22 @@ class Session:
             third_user = truncate_text_to_token_budget(
                 third_user, material_budget, marker="", head_ratio=0.5
             )
-            third = str(
-                await vlm.get_completion_async(
-                    messages=[
-                        {"role": "system", "content": third_system},
-                        {"role": "user", "content": third_user},
-                    ],
-                    max_tokens=third_limit,
-                    **(
-                        {"reasoning_effort": reasoning_effort}
-                        if reasoning_effort is not None
-                        else {}
-                    ),
+            with bind_vlm_purpose("session_summary"):
+                third = str(
+                    await vlm.get_completion_async(
+                        messages=[
+                            {"role": "system", "content": third_system},
+                            {"role": "user", "content": third_user},
+                        ],
+                        max_tokens=third_limit,
+                        **(
+                            {"reasoning_effort": reasoning_effort}
+                            if reasoning_effort is not None
+                            else {}
+                        ),
+                    )
+                    or ""
                 )
-                or ""
-            )
             third_tokens = estimate_text_tokens(third)
             if third_tokens > summary_budget_tokens:
                 logger.info(
@@ -4304,7 +4307,8 @@ class Session:
         }
         if reasoning_effort is not None:
             kwargs["reasoning_effort"] = reasoning_effort
-        return await vlm.get_completion_async(**kwargs)
+        with bind_vlm_purpose("session_summary"):
+            return await vlm.get_completion_async(**kwargs)
 
     async def _write_to_agfs_async(
         self,

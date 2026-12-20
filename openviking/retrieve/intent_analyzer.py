@@ -10,6 +10,7 @@ from typing import List, Optional
 
 from openviking.config.vlm import VLMHandle
 from openviking.message import Message
+from openviking.observability.reporting.fact_context import bind_vlm_purpose
 from openviking.observability.reporting.token_sources import bind_dashboard_token_source_type
 from openviking.prompts import render_prompt
 from openviking_cli.retrieve.types import ContextType, QueryPlan, TypedQuery
@@ -88,7 +89,8 @@ class IntentAnalyzer:
         )
 
         with bind_dashboard_token_source_type("semantic_search"):
-            response = await query_planner.get_completion_async(prompt)
+            with bind_vlm_purpose("search_query"):
+                response = await query_planner.get_completion_async(prompt)
 
         # Parse result
         parsed = parse_json_from_response(response)

@@ -228,3 +228,109 @@ def test_attempt_retry_replay_and_alias(monkeypatch):
     assert all("model_id" not in fact for fact in facts)
     assert all(fact["usage_purpose"] == "compile_subcall" for fact in facts)
     assert all(e["usage_purpose"] == "compile" and "attempt_id" not in e for e in legacy)
+
+
+@pytest.mark.asyncio
+async def test_reuse_ingest_preserves_legacy_and_purpose(tmp_path):
+    import json
+
+    from openviking.observability.events import try_publish_event
+    from openviking.observability.reporting import runtime
+    from openviking.observability.reporting.fact_context import (
+        bind_embedding_purpose,
+        bind_system_task,
+        bind_vlm_purpose,
+    )
+
+    path = tmp_path / "metric.jsonl"
+    settings = SimpleNamespace(
+        enabled=True,
+        file_log={"path": str(path), "file_mode": "0600"},
+        telemetry={
+            "deployment": {"account_id": "cloud", "resource_id": "lib", "region": "cn"},
+            "queue_capacity": 256,
+            "execution": {
+                "enabled": True,
+                "path": str(path),
+                "reuse_metric_ingest": True,
+                "queue_capacity": 256,
+            },
+        },
+    )
+    try:
+        original = await runtime.start_reporting(settings)
+        second = runtime._execution_reporter
+        assert second and original.queue is not second.queue
+        for i in range(30):
+            with bind_vlm_purpose("resource_summary"):
+                try_publish_event(
+                    "vlm.call",
+                    {
+                        "event_id": f"summary{i}",
+                        "source_type": "compile",
+                        "account_id": "space",
+                        "user_id": "a",
+                        "prompt_tokens": 12,
+                        "completion_tokens": 3,
+                        "error_code": "filtered",
+                    },
+                )
+            with bind_system_task("workspace_init"), bind_embedding_purpose("resource"):
+                try_publish_event(
+                    "embedding.call",
+                    {"event_id": f"init{i}", "prompt_tokens": 5, "error_code": "OK"},
+                )
+            try_publish_event(
+                "vlm.usage_missing",
+                {"event_id": f"unknown{i}", "usage_missing": True, "source_type": "workspace_init"},
+            )
+    finally:
+        await runtime.stop_reporting()
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    old = [r for r in rows if r["schema_version"] == "1.0"]
+    new = [r for r in rows if r["schema_version"] == "2.0"]
+    assert original.sent == len(old) == 60
+    assert second.sent == len(new) == 90
+    assert {row["producer_seq"] for row in new} == set(range(1, 91))
+    assert len({row["producer_shard"] for row in new}) == 1
+    assert all("producer_seq" not in row for row in old)
+    assert all(r["usage_purpose"] == "compile" for r in old if r["event_name"] == "vlm_call")
+    assert sum(r["call_count"] for r in old) == 60
+    assert len({r["event_id"] for r in new}) == 90
+    for r in new:
+        if r["event_id"].startswith("summary"):
+            assert (r["scope_type"], r["actor_type"], r["usage_purpose"], r["purpose_source"]) == (
+                "space",
+                "user",
+                "resource_summary",
+                "call_site",
+            )
+            assert r["execution_status"] == "failed" and r["prompt_tokens"] == 12
+        elif r["event_id"].startswith("init"):
+            assert (r["scope_type"], r["actor_type"], r["usage_purpose"]) == (
+                "library_system",
+                "system",
+                "resource",
+            )
+            assert r["cache_status"] == "not_applicable"
+        else:
+            assert r["scope_type"] == "unknown" and r["usage_status"] == "missing"
+            assert r["actor_type"] == "unknown" and r["purpose_source"] != "call_site"
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("ep-deploy-260201", False),
+        ("latest", False),
+        ("test-999999", False),
+        ("seed-20250229", False),
+        ("seed-20240229", True),
+        ("model-260301", True),
+    ],
+)
+def test_actual_model_version(name, expected):
+    from openviking.metrics.datasources.model_usage import _execution_fields
+
+    fields = _execution_fields("volcengine", None, name)
+    assert (fields.get("model_id") == name) == expected

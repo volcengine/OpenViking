@@ -581,14 +581,17 @@ OpenViking 仓库里已经提供了可直接导入的 dashboard JSON：
 逐次模型用量单独设置 `server.observability.reporting.telemetry.execution`。
 将 `enabled` 设为 `true` 并为 `path` 指定独立的 JSONL 文件。
 该写入器默认关闭，独立队列的 `queue_capacity` 默认为 1024。
-请把文件采集到独立的下游主题，并从旧采集器的文件匹配范围中排除。
+默认使用独立采集目标。复用已有采集通道时，需先启用原文件上报，将
+`execution.reuse_metric_ingest` 设为 `true`，并使 `execution.path` 与原文件路径相同。
+两个写入器使用独立队列和相同轮转配置。按事件名分开统计，避免重复累计同一模型调用。
+`producer_shard`、`producer_seq`、`producer_dropped` 和 `producer_failed` 可用于排查写入缺口，序号连续无法证明整日覆盖。
 它只输出 `model_execution_usage`。聊天调用成功但缺少用量时，记录
 `usage_status=missing` 和 `call_count=1`，旧文件不会新增 `vlm_call`。
 Token 汇总只累加已知用量，全部未知时
 保留 `null`。`resources` 和 `agent` 范围内的新文件通过 `first_contributor_user_id`
 记录创建文件的用户。
 
-方舟聊天与向量适配器在每次 SDK 调用前生成 `execution_id`。重投沿用原 ID，应用层重试生成新 ID。SDK 内部透明重试无法单独识别。其他来源回退到事件 ID，使用 `execution_id_source=event` 标记。先按租户、库、执行命名空间和执行 ID 取最新修订再汇总。仅采信方舟响应中带六位或八位数字版本后缀的模型名，接入点和未解析别名保留缺失。向量调用返回 `cache_status=not_applicable`，聊天调用区分已知零、缺失及非法值。带 Compile 用途的内核 VLM 调用在独立文件中标为 `compile_subcall`，不改变旧文件。
+方舟聊天与向量适配器在每次 SDK 调用前生成 `execution_id`。重投沿用原 ID，应用层重试生成新 ID。SDK 内部透明重试无法单独识别。其他来源回退到事件 ID，使用 `execution_id_source=event` 标记。先按租户、库、执行命名空间和执行 ID 取最新修订再汇总。仅采信方舟响应中带六位或八位数字版本后缀的模型名，接入点和未解析别名保留缺失。向量调用返回 `cache_status=not_applicable`，聊天调用区分已知零、缺失及非法值。逐次事件优先使用实际调用点的 `usage_purpose`，`purpose_source` 区分 `call_site`、`inferred` 和 `unknown`。Compile 触发的摘要仍按摘要归因，缺少明确用途时保留 `compile_subcall` 作为推断。已知空间记为 `space`，只有受信任的系统任务在库已知、空间缺失时才可记为 `library_system`。其他无法确认归属的事件标记为 `unknown`。
 
 部署可在 `reporting.telemetry.deployment` 中设置 `account_id`、`resource_id` 和 `region`。
 `OV_METRICS_ACCOUNT_ID`、`OV_RESOURCE_ID` 和 `OV_REGION` 仍可用作后备值。

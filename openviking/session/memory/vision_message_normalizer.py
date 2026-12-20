@@ -8,6 +8,7 @@ from typing import Any, Dict, List
 from openviking.message import Message
 from openviking.message.part import ImagePart, TextPart
 from openviking.observability.log_safety import short_hash
+from openviking.observability.reporting.fact_context import bind_vlm_purpose
 
 IMAGE_DESCRIPTION_PROMPT = (
     "Describe this image for later memory extraction. Focus on durable, user-relevant "
@@ -64,10 +65,11 @@ async def describe_image_message(
         return fallback_image_description(message)
 
     try:
-        response = await vlm.get_vision_completion_async(
-            messages=build_vision_description_messages(message),
-            thinking=False,
-        )
+        with bind_vlm_purpose("memory_extract"):
+            response = await vlm.get_vision_completion_async(
+                messages=build_vision_description_messages(message),
+                thinking=False,
+            )
         description = normalize_vision_response(response)
         return description or fallback_image_description(message)
     except Exception as exc:

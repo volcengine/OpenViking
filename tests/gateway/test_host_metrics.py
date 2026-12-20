@@ -117,3 +117,18 @@ def test_attempt_scope_and_summary_only():
     assert "metric_attempt" not in decode(record(attempt="bad"))
     assert "metric_attempt" not in record(trusted=False, attempt=attempt).metrics
     assert not filtered_headers({"X-OpenViking-Metric-Attempt": attempt}, request=True)
+
+
+def test_recall_outcomes_never_imply_a_session_or_a_hit():
+    r = record()
+    assert "recall_outcome" not in decode(r)
+    for reason, degradation, outcome in (
+        ("disabled", [], "skipped"),
+        ("recall_timeout", ["recall_failed"], "timeout"),
+        ("openviking_error", ["recall_failed"], "error"),
+        ("empty", [], "empty"),
+    ):
+        r.metrics.update(recall_reason=reason, recall_count=0, degradations=degradation)
+        facts = decode(r)
+        assert facts["recall_outcome"] == outcome and facts["recall_count"] == 0
+        assert "session_key" not in facts
