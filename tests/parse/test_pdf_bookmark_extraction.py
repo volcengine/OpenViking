@@ -589,3 +589,59 @@ class TestExtractImages:
             )
             is None
         )
+
+
+class TestPDFRadicalNormalization:
+    """Verify CJK radical-block code points are normalized in local PDF extraction."""
+
+    def test_convert_local_sync_normalizes_radicals_in_headings_text_and_tables(self):
+        from openviking.parse.parsers.markdown import MarkdownParser
+
+        # Chromium-printed PDFs emit Kangxi Radicals (U+2F00-U+2FD5) and
+        # CJK Radicals Supplement (U+2E80-U+2EF3) for common Han characters.
+        radical_heading = "\u2f00\u3001\u2f45\u6848 \u2ed4\u2f3e Agent \u4ecb\u7ecd"
+        radical_body = (
+            "\u2f83\u2f30 \u7684 \u2f45\u6848\uff0c\u2ed4\u7981 and \u2ed3\u2eda too. "
+            "Keep full-width \uff08x\u00b2\uff09 intact."
+        )
+        radical_table = [
+            ["\u9636\u6bb5 \u2f00", "\u8bf4\u660e \u2f42\u5b57"],
+            ["\u2f45\u6848 \u8bc4\u5ba1", "\u2ed4\u7981 \u901a\u8fc7"],
+        ]
+
+        class _RadicalPage(_FakePage):
+            def extract_tables(self):
+                return [radical_table]
+
+        fake_pdf = MagicMock()
+        fake_pdf.pages = [_RadicalPage(radical_body)]
+        fake_pdf.__enter__ = MagicMock(return_value=fake_pdf)
+        fake_pdf.__exit__ = MagicMock(return_value=False)
+
+        parser = PDFParser()
+        fake_pdfplumber = SimpleNamespace(open=lambda *_args, **_kwargs: fake_pdf)
+        with (
+            patch("openviking.parse.parsers.pdf.lazy_import", return_value=fake_pdfplumber),
+            patch.object(
+                parser,
+                "_extract_bookmarks",
+                return_value=[{"level": 1, "title": radical_heading, "page_num": 1}],
+            ),
+        ):
+            md, _meta = parser._convert_local_sync(
+                Path("sample.pdf"), storage=MagicMock(), resource_name="sample"
+            )
+
+        assert not any(0x2E80 <= ord(ch) <= 0x2FDF for ch in md)
+        assert "\u65b9\u6848" in md  # 方案
+        assert "\u95e8\u7981" in md  # 门禁
+        assert "\u81ea\u5df1" in md  # 自己
+        assert "\u957f\u9875" in md  # 长页
+        assert "| \u9636\u6bb5 \u4e00 | \u8bf4\u660e \u6587\u5b57 |" in md
+        assert "| \u65b9\u6848 \u8bc4\u5ba1 | \u95e8\u7981 \u901a\u8fc7 |" in md
+        # Non-radical full-width punctuation and superscripts must remain untouched.
+        assert "\uff08x\u00b2\uff09" in md
+        # Heading sanitization should preserve normalized Han characters.
+        sanitized = MarkdownParser()._sanitize_for_path(md.splitlines()[1].lstrip("# "))
+        assert "\u65b9\u6848" in sanitized
+        assert "\u95e8" in sanitized
