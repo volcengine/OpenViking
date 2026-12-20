@@ -35,6 +35,7 @@ IMAGE_MAPPINGS_FILENAME = ".image_mappings.json"
 # with the parser so ingestion and rewriting see the same references.
 HTML_IMG_PATTERN = re.compile(r"""(<img\s[^>]*?src=["'])([^"']+)(["'][^>]*>)""", re.IGNORECASE)
 _FENCE_PATTERN = re.compile(r"^(\s{0,3})(`{3,}|~{3,})")
+_BLOCKQUOTE_PREFIX = re.compile(r"^(?: {0,3}>[ \t]?)+")
 _LIST_ITEM_PATTERN = re.compile(r"^(\s{0,3})([-*+]|\d{1,9}[.)])(\s+)")
 
 
@@ -161,7 +162,7 @@ def _protected_ranges(content: str):
     """
     ranges = []
     offset = 0
-    in_fence = False
+    fence_depth = None
     fence_char = ""
     fence_len = 0
     in_indent_code = False
@@ -177,22 +178,32 @@ def _protected_ranges(content: str):
         stripped = line_content.strip()
         is_blank = stripped == ""
 
-        if in_fence:
+        # A fence ends with its containing quote. Extra '>' markers inside it
+        # are literal code, so only a fence at the opening depth can close it.
+        quote = _BLOCKQUOTE_PREFIX.match(line_content)
+        depth = quote.group().count(">") if quote else 0
+        fence_line = line_content[quote.end() :] if quote else line_content
+        if fence_depth is not None and depth < fence_depth:
+            fence_depth = None
+
+        m = _FENCE_PATTERN.match(fence_line)
+        if fence_depth is not None:
             ranges.append((start, end))
-            m = _FENCE_PATTERN.match(line_content)
             if (
-                m
+                depth == fence_depth
+                and m
                 and m.group(2)[0] == fence_char
                 and len(m.group(2)) >= fence_len
-                and stripped == m.group(2)
+                and fence_line.strip() == m.group(2)
             ):
-                in_fence = False
+                fence_depth = None
             prev_blank = is_blank
             continue
 
-        m = _FENCE_PATTERN.match(line_content)
-        if m:
-            in_fence = True
+        # A quoted inline span can start with three backticks. A backtick
+        # fence's info string cannot itself contain a backtick.
+        if m and (not quote or m.group(2)[0] == "~" or "`" not in fence_line[m.end() :]):
+            fence_depth = depth
             in_indent_code = False
             fence_char = m.group(2)[0]
             fence_len = len(m.group(2))

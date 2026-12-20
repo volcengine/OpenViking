@@ -17,13 +17,24 @@ from openviking.parse.parsers.markdown import MarkdownParser, _RewriteContext
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "other_content",
-    ["", "[example](./linked.md#section\ncontinued)", "[example](./linked.md?query\ncontinued)"],
+    [
+        "",
+        "[example](./linked.md#section\ncontinued)",
+        "[example](./linked.md?query\ncontinued)",
+        "> ~~~markdown\n> [example](./linked.md)\n> ~~~",
+        "> ```markdown\n> [example](./linked.md)\n> ```",
+        "> > ```markdown\n> > [example](./linked.md)",
+        "> ```[example](./linked.md)```",
+    ],
 )
 async def test_parse_rewrites_rendered_links_and_preserves_examples(tmp_path, other_content):
     (tmp_path / "linked.md").write_text("# Linked\n", encoding="utf-8")
     code = f"```markdown\n[example](./linked.md)\n```\n\n`[inline](./linked.md)`\n\n{other_content}"
     source = tmp_path / "guide.md"
-    source.write_text(f"# Guide\n\n{code}\n\n[Open `linked.md`](./linked.md)", encoding="utf-8")
+    source.write_text(
+        f"# Guide\n\n{code}\n> [Read](./linked.md)\n\n[Open `linked.md`](./linked.md)",
+        encoding="utf-8",
+    )
     output = tmp_path / "parsed"
 
     await MarkdownParser().parse(
@@ -37,7 +48,7 @@ async def test_parse_rewrites_rendered_links_and_preserves_examples(tmp_path, ot
     [document] = list(output.rglob("*.md"))
     assert (
         document.read_text(encoding="utf-8")
-        == f"# Guide\n\n{code}\n\n[Open `linked.md`](../linked/)"
+        == f"# Guide\n\n{code}\n> [Read](../linked/)\n\n[Open `linked.md`](../linked/)"
     )
 
 
