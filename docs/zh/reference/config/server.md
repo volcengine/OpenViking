@@ -620,6 +620,28 @@ openviking-server --config /path/to/ov.conf
   </tbody>
 </table>
 
+### `parsers.webfeed`
+
+要将每次 sitemap、RSS 或 Atom 导入限制在 50 页以内，在 `ov.conf` 中添加以下配置。
+
+```json
+{"parsers": {"webfeed": {"max_pages": 50}}}
+```
+
+| 字段 | 类型 | 默认值 | 作用 |
+|---|---|---|---|
+| `max_pages` | integer | `200` | 过滤后单个 feed 最多镜像的页面数 |
+| `max_concurrency` | integer | `5` | 最大并发页面抓取数 |
+| `request_timeout` | number | `30.0` | feed、robots.txt 或页面的单次请求超时时间，单位为秒 |
+| `politeness_delay` | number | `0.2` | 每个镜像页面处理前的延迟秒数；并发抓取可重叠 |
+| `same_host_only` | boolean | `true` | 跳过不属于 feed 所在 host 的条目 |
+| `respect_robots` | boolean | `true` | 镜像页面前查询 robots.txt |
+| `max_depth` | integer | `2` | sitemap index 的最大递归深度 |
+| `suggest_feed` | boolean | `true` | 在 MCP 单个首页导入响应中启用可选的 feed 发现提示 |
+| `suggest_timeout` | number | `2.5` | 该提示探测的总超时秒数；超时不影响导入结果 |
+
+数量和超时必须为正数，`politeness_delay` 可以为零。要单独设置一次导入的页数上限，调用 `add_resource` 时传入 `args={"max_pages": 50}`。MCP 提示不会自动启动导入。站点发现与刷新方式见[资源管理](../api/resources.md)。
+
 ## 加密与日志（`encryption` / `log`）
 
 ```json

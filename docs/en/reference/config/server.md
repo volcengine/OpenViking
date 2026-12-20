@@ -620,6 +620,28 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
   </tbody>
 </table>
 
+### `parsers.webfeed`
+
+To limit each sitemap, RSS or Atom import to 50 pages, add this to `ov.conf`.
+
+```json
+{"parsers": {"webfeed": {"max_pages": 50}}}
+```
+
+| Field | Type | Default | Purpose |
+|---|---|---|---|
+| `max_pages` | integer | `200` | Maximum pages mirrored from a feed after filtering |
+| `max_concurrency` | integer | `5` | Maximum concurrent page fetches |
+| `request_timeout` | number | `30.0` | Timeout in seconds for each feed, robots.txt, or page request |
+| `politeness_delay` | number | `0.2` | Delay in seconds before each mirrored page; concurrent fetches can overlap |
+| `same_host_only` | boolean | `true` | Skip entries outside the feed's host |
+| `respect_robots` | boolean | `true` | Consult robots.txt before mirroring pages |
+| `max_depth` | integer | `2` | Maximum sitemap-index recursion depth |
+| `suggest_feed` | boolean | `true` | Enable optional feed-discovery hints for MCP single-homepage imports |
+| `suggest_timeout` | number | `2.5` | Total time budget in seconds for that best-effort hint probe |
+
+Counts and timeouts must be positive. `politeness_delay` can be zero. To override the page limit for one import, pass `args={"max_pages": 50}` to `add_resource`. The MCP hint never starts an import. See [Resources](../api/resources.md) for site discovery and refreshes.
+
 ## Encryption and Logging (`encryption` / `log`)
 
 ```json
