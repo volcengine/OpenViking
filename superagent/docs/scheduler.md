@@ -828,12 +828,14 @@ router's policy is the same either way, so switching it starts no new session.
 
 A round may take updates when its request is a person's message the daemon
 accepted in a Lark group or direct chat, every input of the task (earlier
-rounds included) is in that chat and thread, and the task does not report to
-the owner (`task_create` with `report_to_owner: true`, which also keeps the
-origin chat silent). An older group task whose only routing record is a note
-takes none. Each step is a `task.progress` activity (forwarded, held, dropped,
-refused, passed, sent, uncertain, failed, with a reason), so the console shows
-what the gate did.
+rounds included) is in that chat, and the task does not report to the owner
+(`task_create` with `report_to_owner: true`, which also keeps the origin chat
+silent). The chat's threads have the same members, so an input in another of
+them, such as a follow-up under the agent's reply that reopened the task, holds
+nothing back; the update still goes to the round's request. An older group task
+whose only routing record is a note takes none. Each step is a `task.progress`
+activity (forwarded, held, dropped, refused, passed, sent, uncertain, failed,
+with a reason), so the console shows what the gate did.
 
 **Progress questions.** "Is mine done?" is answered from `task_list` without new
 work: `for_event` with the question's `event=` lists what its sender asked for,

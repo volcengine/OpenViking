@@ -397,11 +397,6 @@ for (const [label, prepare] of [
     s.tasks.pump();
     return id;
   }],
-  ['a request made in two threads', (s) => {
-    const other = s.store.ingest(chatEvent({ eventId: 'evt-other-thread', messageId: 'om-other-thread', chatId: GROUP,
-      chatType: 'group', threadId: 'omt-other', createTimeMs: s.time.now() })).inbound;
-    return s.start({ trigger_ids: [s.accepted.eventId, other.eventId] });
-  }],
   ['a task given context from a private chat', async (s) => {
     const id = await s.start();
     const line = s.store.ingest(chatEvent({ eventId: 'evt-private', messageId: 'om-private', chatId: 'oc_private',
@@ -426,6 +421,42 @@ for (const [label, prepare] of [
     assert.deepEqual(s.outcomes(), ['dropped:not_shareable']);
   });
 }
+
+test('an input from another thread of the request\'s chat holds no update back; it goes to the request', async (t) => {
+  const s = setup(t);
+  const other = s.store.ingest(chatEvent({ eventId: 'evt-other-thread', messageId: 'om-other-thread', chatId: GROUP,
+    chatType: 'group', threadId: 'omt-other', createTimeMs: s.time.now() })).inbound;
+  await s.start({ trigger_ids: [s.accepted.eventId, other.eventId] });
+  assert.match(s.turns[0].prompt, /Interim results/);
+  await s.report({ state: 'progress', public_progress: 'Verified a finding' });
+  const [offer] = s.take();
+  assert.match(offer.text, /^origin: chat=oc_test_oncall thread=omt_test_oncall /m);
+  await s.send(offer.id);
+  const [reply] = s.replies();
+  assert.deepEqual([reply.input.message_id, reply.input.reply_in_thread], [s.accepted.messageId, true]);
+});
+
+test('a round reopened from a thread under the agent\'s reply takes updates, in that thread', async (t) => {
+  // As in a direct chat: the request in the main chat, the follow-up that
+  // reopens the task in a thread on the agent's result.
+  const s = setup(t, { eventFields: { chatId: 'oc_dm', chatType: 'p2p', threadId: null } });
+  const id = await s.start();
+  await s.report({ state: 'done', draft: 'Done' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  const followUp = chatEvent({ eventId: 'evt-follow-up', chatId: 'oc_dm', chatType: 'p2p', messageId: 'om_follow_up',
+    threadId: 'omt_under_reply', createTimeMs: s.time.now() + 1, content: 'Now merge it' });
+  s.store.ingest(followUp);
+  await s.call('task_route', { task_id: id, trigger_ids: [followUp.eventId], role: 'owner' });
+  assert.equal(s.tasks.get(id).round, 2);
+  assert.match(s.turns.at(-1).prompt, /Interim results/);
+  await s.report({ state: 'progress', public_progress: 'Approved; merging now' });
+  const [offer] = s.take();
+  assert.match(offer.text, /^origin: chat=oc_dm thread=omt_under_reply source=lark chat_type=p2p message_id=om_follow_up /m);
+  await s.send(offer.id);
+  const [reply] = s.replies();
+  assert.deepEqual([reply.input.message_id, reply.input.reply_in_thread], ['om_follow_up', true]);
+});
 
 test('a direct chat takes them too, on the request\'s own reply', async (t) => {
   const s = setup(t, { eventFields: { chatId: 'oc_dm', chatType: 'p2p', threadId: null } });

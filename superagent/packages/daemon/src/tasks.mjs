@@ -1282,20 +1282,21 @@ export class TaskManager {
 
   allowsPublicCheckpoint(task, event) {
     if (!this.allowsProgressRoute(task, event.chatType)) return false;
-    // Every input of the task, in any round, came from the request's own chat
-    // and thread: an update must not carry what was said elsewhere. A task it
-    // follows is background, not an input.
+    // Every input of the task, in any round, came from the request's own
+    // chat: an update must not carry what was said to other people. The
+    // chat's threads have the same members, so they count as one place. A task
+    // it follows is background, not an input.
     return !this.db.prepare(`SELECT 1 FROM task_inputs i LEFT JOIN connector_events e ON e.seq = i.seq
       WHERE i.task_id = ? AND i.seq IS NOT ?
-        AND (e.seq IS NULL OR e.connector_instance IS NOT ? OR e.tenant_key IS NOT ?
-          OR e.chat_id IS NOT ? OR e.thread_id IS NOT ?) LIMIT 1`)
-      .get(task.id, event.seq, event.connectorInstance, event.tenantKey, event.chatId, event.threadId ?? null);
+        AND (e.seq IS NULL OR e.connector_instance IS NOT ? OR e.tenant_key IS NOT ? OR e.chat_id IS NOT ?) LIMIT 1`)
+      .get(task.id, event.seq, event.connectorInstance, event.tenantKey, event.chatId);
   }
 
   // Where an interim update of the task's current round would go (the
   // round's request, as TaskProgress.originFor reads it), or null when the
-  // round takes none: progress is off, the task reports to the owner, or the
-  // request came from elsewhere than one Lark chat (and thread).
+  // round takes none: progress is off, the task reports to the owner, the
+  // request is not a person's Lark chat message, or an input of the task came
+  // from another chat.
   progressOrigin(task) {
     if (!this.progress) return null;
     const origin = this.progress.originFor(this.roundOf(task));

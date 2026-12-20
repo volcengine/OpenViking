@@ -46,7 +46,7 @@ export const PROGRESS_BRIEF = [
   'Interim results: the requester can hear a verified result before your final report.',
   'As soon as you reach one they would want now, file it with task_report(state="progress", public_progress=...) and keep working: a finding that changes the answer or the next step (the request rests on a wrong premise, the main cause is confirmed or ruled out), a blocker, or a milestone they are waiting on (a pull request opened while its tests still run).',
   'Write public_progress as one or two plain sentences for the chat where the request was made: what is now known or done, and what is still running if that matters.',
-  'Leave public_progress out for a plan, the step you are on, elapsed time or "still working" on their own, for a repeat of an earlier update, and for anything private to the owner or from another conversation.',
+  'Leave public_progress out for a plan, the step you are on, elapsed time or "still working" on their own, for a repeat of an earlier update, and for anything private to the owner or from another chat.',
   'The agent decides whether and how to tell the requester; your final report must still stand on its own.',
 ].join(' ');
 
