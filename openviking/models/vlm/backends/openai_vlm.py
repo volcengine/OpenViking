@@ -252,8 +252,13 @@ class OpenAIVLM(VLMBase):
                     ),
                 }
 
+            reasoning_content = getattr(message, "reasoning_content", None)
+            if not reasoning_content and isinstance(getattr(message, "model_extra", None), dict):
+                reasoning_content = message.model_extra.get("reasoning_content")
+
             return VLMResponse(
                 content=message.content,
+                reasoning_content=reasoning_content,
                 tool_calls=self._parse_tool_calls(message),
                 finish_reason=choice.finish_reason or "stop",
                 usage=usage,
