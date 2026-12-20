@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 // converges the task to a truthful failed result. 0 turns the mechanism off.
 export const WORKER_HEARTBEAT_TIMEOUT_MS = 120_000;
 export const WORKER_STARTUP_GRACE_MS = 15 * 60_000;
+export const WORKER_GROUP_STOP_MS = 10_000;
 
 export function workerHeartbeatTimeoutMs(config = {}) {
   const value = config.workerHeartbeatTimeoutMs;
@@ -121,7 +122,7 @@ export async function stopWorkerGroup(pid, identity, { abort } = {}) {
   let forced = false;
   while (inspect()) {
     const elapsed = performance.now() - started;
-    if (elapsed >= 10_000) throw new Error(`Worker process group ${pid} did not exit within 10 seconds`);
+    if (elapsed >= WORKER_GROUP_STOP_MS) throw new Error(`Worker process group ${pid} did not exit within 10 seconds`);
     if (!forced && elapsed >= 4_000) {
       if (!signal('SIGKILL')) break;
       forced = true;

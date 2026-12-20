@@ -608,4 +608,19 @@ describe('release-owned prompts and the instance role', () => {
     }
     setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', undefined);
   });
+
+  it('reads worker startup grace independently of the heartbeat timeout', () => {
+    const name = 'OV_SUPERAGENT_WORKER_STARTUP_GRACE_MS';
+    setEnv(name, undefined);
+    assert.equal(getConfig().workerStartupGraceMs, 900_000);
+    for (const value of ['0', '1200000']) {
+      setEnv(name, value);
+      assert.equal(getConfig().workerStartupGraceMs, Number(value));
+    }
+    for (const invalid of ['-1', 'abc', '86400001']) {
+      setEnv(name, invalid);
+      assert.throws(() => getConfig(), new RegExp(name));
+    }
+    setEnv(name, undefined);
+  });
 });

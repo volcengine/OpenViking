@@ -11,7 +11,7 @@ import { isCompactTools } from './actions/tools.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
 import { classifyWorkerFailure, refusedSetting } from './worker-settings.mjs';
 import { listedModel } from './worker-profiles.mjs';
-import { stopWorkerGroup, WORKER_STARTUP_GRACE_MS, workerHeartbeatSweepMs, workerHeartbeatTimeoutMs } from './worker-heartbeat.mjs';
+import { stopWorkerGroup, WORKER_GROUP_STOP_MS, WORKER_STARTUP_GRACE_MS, workerHeartbeatSweepMs, workerHeartbeatTimeoutMs } from './worker-heartbeat.mjs';
 import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
 import { PROGRESS_BRIEF } from './extensions/task-progress.mjs';
 
@@ -119,6 +119,7 @@ const ENDED_STATUSES = Object.freeze(['done', 'blocked', 'dropped', 'failed', 's
 const ENDED = new Set(ENDED_STATUSES);
 const ENDED_SQL = `(${ENDED_STATUSES.map((status) => `'${status}'`).join(', ')})`;
 const STATUS_FOR = { done: 'done', needs_user: 'waiting', blocked: 'blocked', dropped: 'dropped', failed: 'failed' };
+const WORKER_CLEANUP_ATTEMPTS = 3;
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS tasks (
@@ -318,6 +319,7 @@ const COLUMNS = [
   ['tasks', 'worker_owner', 'TEXT'],
   ['tasks', 'worker_pid', 'INTEGER'],
   ['tasks', 'worker_start', 'TEXT'],
+  ['tasks', 'worker_cleanup_pending', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 // Lookups on every input line, so that they cost the same with ten thousand
@@ -908,6 +910,9 @@ export class TaskManager {
   route(taskId, rows, role, { requester = null } = {}) {
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
+    if (role === 'owner' && task.worker_cleanup_pending) {
+      throw Object.assign(new Error(`${taskId} is blocked until its previous worker process group stops`), { code: 'task_blocked' });
+    }
     const ended = ENDED.has(task.status);
     if (task.status === 'stopped') {
       const createCall = isCompactTools(this.config) ? 'task(action="create")' : 'task_create';
@@ -1376,7 +1381,8 @@ export class TaskManager {
   // meanwhile is still undelivered when the turn ends (afterTurn).
   request(taskId) {
     if (this.stopped || this.pending.includes(taskId) || this.running.has(taskId)) return;
-    if (this.get(taskId)?.status === 'running') return;
+    const task = this.get(taskId);
+    if (task?.status === 'running' || task?.worker_cleanup_pending) return;
     this.pending.push(taskId);
     this.pump();
   }
@@ -1408,7 +1414,7 @@ export class TaskManager {
       if (index < 0) return;
       const [taskId] = this.pending.splice(index, 1);
       const task = this.get(taskId);
-      if (!task || task.status === 'stopped') continue;
+      if (!task || task.status === 'stopped' || task.worker_cleanup_pending) continue;
       void this.runTurn(task, { reserved: normal >= slots });
     }
   }
@@ -1638,13 +1644,48 @@ export class TaskManager {
 
   // Stop a process only when its current identity is still the recorded one.
   // A different process on a recycled pid is left alone.
-  async stopOrphan(task) {
+  async stopOrphan(task, abort = this.orphanCleanup.signal) {
     try {
-      return await stopWorkerGroup(task.worker_pid, task.worker_start, { abort: this.orphanCleanup.signal });
+      return await stopWorkerGroup(task.worker_pid, task.worker_start, { abort });
     } catch (error) {
       this.logger?.warn('worker_orphan_stop_failed', { task: task.id, pid: task.worker_pid, error: safeError(error) });
       throw error;
     }
+  }
+
+  holdForWorkerCleanup(task, error) {
+    this.transaction(() => {
+      this.db.prepare('UPDATE tasks SET worker_cleanup_pending = 1, native_session = NULL WHERE id = ?').run(task.id);
+      this.db.prepare('DELETE FROM task_input_claims WHERE task_id = ?').run(task.id);
+      if (task.status === 'stopped') return;
+      this.setStatus(task.id, 'blocked');
+      const summary = clip(`Could not confirm the previous worker stopped. The task is blocked until its process group is gone. ${safeError(error)}`, 4_000);
+      const report = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round)
+        VALUES (?, 'blocked', ?, '', '', 0, ?, ?)`).run(task.id, summary, this.now(), task.round ?? 1);
+      this.db.prepare('INSERT INTO task_report_deliveries(report_id, created_at_ms) VALUES (?, ?)').run(report.lastInsertRowid, this.now());
+    });
+    this.pending = this.pending.filter((id) => id !== task.id);
+    this.catchUp.delete(task.id);
+    this.retries.delete(task.id);
+  }
+
+  async reconcileWorkerGroups(tasks) {
+    const abort = AbortSignal.any([this.orphanCleanup.signal, AbortSignal.timeout(WORKER_GROUP_STOP_MS)]);
+    await Promise.all(tasks.map(async (task) => {
+      let stopped;
+      try {
+        stopped = await this.stopOrphan(task, abort);
+      } catch (error) {
+        if (!this.stopped && !task.worker_cleanup_pending) this.holdForWorkerCleanup(this.get(task.id), error);
+        return;
+      }
+      if (this.stopped) return;
+      if (stopped) this.logger?.warn('worker_orphan_stopped', { task: task.id, pid: task.worker_pid });
+      if (task.worker_cleanup_pending) {
+        this.db.prepare(`UPDATE tasks SET worker_cleanup_pending = 0, worker_owner = NULL, worker_pid = NULL, worker_start = NULL
+          WHERE id = ?`).run(task.id);
+      }
+    }));
   }
 
   // A running task whose durable heartbeat outlived its lease has no live
@@ -1661,6 +1702,7 @@ export class TaskManager {
       const rows = this.db.prepare(`SELECT * FROM tasks WHERE status = 'running'
         AND (heartbeat_at_ms IS NULL OR heartbeat_at_ms < ?) ORDER BY id`).all(cutoff);
       const candidates = new Set(rows.map((row) => row.id));
+      const held = this.db.prepare('SELECT * FROM tasks WHERE worker_cleanup_pending = 1').all();
       for (const [id, slot] of this.running) if (slot.cancelled) candidates.add(id);
       const converged = [];
       let freed = false;
@@ -1670,9 +1712,10 @@ export class TaskManager {
         const slot = this.running.get(id);
         if (!task || (task.status !== 'running' && !slot?.cancelled)) continue;
         const heartbeatAt = Number(task.heartbeat_at_ms ?? slot?.startedAt ?? task.updated_at_ms ?? task.created_at_ms);
-        if (!slot?.cancelled && heartbeatAt >= cutoff) continue;
+        const preparing = slot?.handle?.starting?.();
+        const startupGrace = this.config.workerStartupGraceMs ?? WORKER_STARTUP_GRACE_MS;
+        if (!slot?.cancelled && (preparing ? this.now() - slot.startedAt < startupGrace : heartbeatAt >= cutoff)) continue;
         if (slot && !slot.cancelled) {
-          if (slot.handle?.starting?.() && this.now() - slot.startedAt < WORKER_STARTUP_GRACE_MS) continue;
           // A live in-process process renews its own lease. A blocked event
           // loop can delay that timer, so a probe saying alive always wins
           // over an old heartbeat.
@@ -1699,7 +1742,22 @@ export class TaskManager {
         }
         let killed;
         try { killed = await this.stopOrphan(task); }
-        catch { continue; }
+        catch (error) {
+          if (this.stopped) break;
+          if (slot) {
+            slot.cleanupFailures = (slot.cleanupFailures ?? 0) + 1;
+            if (slot.cleanupFailures < WORKER_CLEANUP_ATTEMPTS) continue;
+          }
+          this.holdForWorkerCleanup(this.get(task.id), error);
+          if (slot) {
+            this.tokens.delete(slot.token);
+            this.running.delete(task.id);
+          }
+          this.flushReports();
+          this.pump();
+          converged.push(task.id);
+          continue;
+        }
         if (this.stopped) break;
         if (slot) {
           this.tokens.delete(slot.token);
@@ -1738,7 +1796,9 @@ export class TaskManager {
           // Claimed inputs were never acknowledged by a successful turn: drop
           // the claims so handBackUnseen gives them back to the router.
           this.db.prepare('DELETE FROM task_input_claims WHERE task_id = ?').run(task.id);
-          const summary = `Worker lost contact at ${new Date(heartbeatAt).toISOString()} (heartbeat older than ${Math.round(timeout / 1000)}s).${killed ? ' Its surviving process was stopped.' : ''} The task ended without a result. Check what it left in ${task.workdir} before retrying.`;
+          const reason = preparing ? `Worker did not start within its ${Math.round(startupGrace / 1000)}s startup grace.`
+            : `Worker lost contact at ${new Date(heartbeatAt).toISOString()} (heartbeat older than ${Math.round(timeout / 1000)}s).`;
+          const summary = `${reason}${killed ? ' Its surviving process was stopped.' : ''} The task ended without a result. Check what it left in ${task.workdir} before retrying.`;
           reportId = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round)
             VALUES (?, 'failed', ?, '', '', 0, ?, ?)`).run(task.id, clip(summary, 4_000), this.now(), task.round ?? 1).lastInsertRowid;
           this.pending = this.pending.filter((id) => id !== task.id);
@@ -1761,6 +1821,7 @@ export class TaskManager {
         converged.push(task.id);
       }
       if (freed) this.pump();
+      if (held.length && !this.stopped) await this.reconcileWorkerGroups(held);
       return converged;
     })().finally(() => { this.sweepingWorkers = null; });
     return this.sweepingWorkers;
@@ -2203,10 +2264,9 @@ export class TaskManager {
     // gets a fresh turn in recovery mode, not an endless wait for a heartbeat.
     this.restoring = true;
     try {
-      for (const task of this.db.prepare("SELECT * FROM tasks WHERE status = 'running'").all()) {
-        if (await this.stopOrphan(task)) this.logger?.warn('worker_orphan_stopped', { task: task.id, pid: task.worker_pid });
-        if (this.stopped) return;
-      }
+      const interrupted = this.db.prepare("SELECT * FROM tasks WHERE status = 'running' OR worker_cleanup_pending = 1").all();
+      if (interrupted.length) await this.reconcileWorkerGroups(interrupted);
+      if (this.stopped) return;
       this.transaction(() => {
         this.db.exec('DELETE FROM task_input_claims');
         // Also recover final reports left unmarked by versions before the
@@ -2249,7 +2309,8 @@ export class TaskManager {
   heldDirs() {
     const ids = [...this.running.keys()];
     const rows = this.db.prepare(`SELECT t.workdir AS own, p.workdir AS parent FROM tasks t LEFT JOIN tasks p ON p.id = t.parent_id
-      WHERE t.status NOT IN ${ENDED_SQL}${ids.length ? ` OR t.id IN (${ids.map(() => '?').join(', ')})` : ''}`).all(...ids);
+      WHERE t.status NOT IN ${ENDED_SQL} OR t.worker_cleanup_pending = 1
+      ${ids.length ? `OR t.id IN (${ids.map(() => '?').join(', ')})` : ''}`).all(...ids);
     return new Set(rows.flatMap((row) => [row.own, row.parent]).filter(Boolean));
   }
 

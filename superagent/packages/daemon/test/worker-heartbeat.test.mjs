@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { MessageInbox } from '../src/inbox.mjs';
 import { TaskManager } from '../src/tasks.mjs';
 import {
-  processIdentity, processMatches, WORKER_HEARTBEAT_TIMEOUT_MS, WORKER_STARTUP_GRACE_MS,
+  processIdentity, processMatches, WORKER_HEARTBEAT_TIMEOUT_MS,
   workerHeartbeatEveryMs, workerHeartbeatSweepMs, workerHeartbeatTimeoutMs,
 } from '../src/worker-heartbeat.mjs';
 
@@ -96,7 +96,7 @@ function fakeExecutor() {
   };
 }
 
-function setup(t, { timeout = 10_000, executor = fakeExecutor(), ...options } = {}) {
+function setup(t, { timeout = 10_000, startupGrace, executor = fakeExecutor(), ...options } = {}) {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-'));
   t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
   const db = new DatabaseSync(':memory:');
@@ -111,7 +111,7 @@ function setup(t, { timeout = 10_000, executor = fakeExecutor(), ...options } = 
   inbox.publish = (entry) => { relayed.push({ item: entry.item, meta: entry.meta }); return publish(entry); };
   const tasks = new TaskManager({
     db,
-    config: { workspace, workerHeartbeatTimeoutMs: timeout },
+    config: { workspace, workerHeartbeatTimeoutMs: timeout, workerStartupGraceMs: startupGrace },
     executor,
     inbox,
     lineFor: (input) => `[chat=${input.chat_id} msg=${input.message_id} event=${input.event_id}] ${input.content}`,
@@ -305,12 +305,15 @@ test.describe('worker heartbeat lease', () => {
   });
 
   test('a worker that never spawns is stopped after the startup grace', async (t) => {
-    const { tasks, executor, advance } = setup(t);
+    const { tasks, executor, advance, relayed } = setup(t, { startupGrace: 5_000 });
     const { task } = await createTask(tasks);
     executor.turns[0].setStarting(true);
-    advance(WORKER_STARTUP_GRACE_MS);
+    advance(4_999);
+    assert.deepEqual(await tasks.sweepStaleWorkers(), []);
+    advance(1);
     assert.deepEqual(await tasks.sweepStaleWorkers(), [task.id]);
     assert.equal(tasks.get(task.id).status, 'failed');
+    assert.match(relayed[0].item.text, /did not start within its 5s startup grace/);
   });
 
   test('an in-process worker whose process is gone converges and late exit output is ignored', async (t) => {
@@ -375,6 +378,38 @@ test.describe('worker heartbeat lease', () => {
     assert.equal(tasks.running.has(task.id), false);
     assert.equal(tasks.get(task.id).status, 'stopped');
     assert.equal(db.prepare('SELECT COUNT(*) n FROM task_reports WHERE task_id = ?').get(task.id).n, 0);
+  });
+
+  test('three failed cleanups block only the affected task and let a queued task use its slot', async (t) => {
+    const { tasks, executor, db, advance, relayed } = setup(t, { slots: 1, reservedSlots: 0 });
+    const { task: stuck } = await createTask(tasks);
+    const { task: next } = await createTask(tasks);
+    const turn = executor.turns[0];
+    turn.setAlive(false);
+    turn.onHeartbeat({ pid: 4242, start: 'boot:1' });
+    advance(20_000);
+    tasks.stopOrphan = async () => { throw new Error('group still alive'); };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      assert.deepEqual(await tasks.sweepStaleWorkers(), []);
+      assert.equal(executor.turns.length, 1);
+    }
+    assert.deepEqual(await tasks.sweepStaleWorkers(), [stuck.id]);
+    assert.deepEqual(executor.turns.map(({ task }) => task.id), [stuck.id, next.id]);
+    assert.equal(tasks.get(stuck.id).status, 'blocked');
+    assert.equal(tasks.get(stuck.id).worker_pid, 4242);
+    assert.ok(tasks.heldDirs().has(stuck.workdir));
+    assert.throws(() => tasks.route(stuck.id, [row()], 'owner'), { code: 'task_blocked' });
+    assert.match(relayed[0].item.text, /state=blocked/);
+    turn.finish({ text: 'late output' });
+    await settle();
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM task_reports WHERE task_id = ?').get(stuck.id).n, 1);
+    tasks.stopOrphan = async () => true;
+    await tasks.sweepStaleWorkers();
+    assert.equal(tasks.get(stuck.id).status, 'blocked');
+    assert.equal(tasks.get(stuck.id).worker_cleanup_pending, 0);
+    assert.equal(tasks.get(stuck.id).worker_pid, null);
+    assert.equal(executor.turns.length, 2, 'cleanup does not replay the blocked task');
+    assert.equal(tasks.route(stuck.id, [row()], 'owner').status, 'queued');
   });
 
   test('inputs routed to a lost worker are handed back to the router', async (t) => {
@@ -449,19 +484,39 @@ test.describe('worker heartbeat lease', () => {
     assert.equal(next.get(task.id).worker_start, null);
   });
 
-  test('restore refuses to requeue a verified live process outside its detached group', { skip: process.platform !== 'linux' }, async (t) => {
+  test('restore isolates an unverifiable live group and requeues another running task', { skip: process.platform !== 'linux' }, async (t) => {
     const child = spawn('/bin/sleep', ['120'], { stdio: 'ignore' });
     t.after(() => child.kill('SIGKILL'));
     await once(child, 'spawn');
     const warnings = [];
     const { db, tasks, executor, now } = setup(t, { slots: 0, reservedSlots: 0, logger: { warn: (...args) => warnings.push(args) } });
     const { task } = await createTask(tasks);
+    const { task: recoverable } = await createTask(tasks);
+    db.prepare("UPDATE tasks SET status = 'running' WHERE id = ?").run(recoverable.id);
     db.prepare("UPDATE tasks SET status = 'running', heartbeat_at_ms = ?, worker_pid = ?, worker_start = ? WHERE id = ?")
       .run(now() - 20_000, child.pid, processIdentity(child.pid), task.id);
-    await assert.rejects(tasks.restore(), /not a detached process group leader/);
-    assert.equal(executor.turns.length, 0);
-    assert.equal(tasks.get(task.id).status, 'running');
+    tasks.slots = 1;
+    await tasks.restore();
+    assert.deepEqual(executor.turns.map(({ task }) => task.id), [recoverable.id]);
+    assert.equal(tasks.get(task.id).status, 'blocked');
+    assert.equal(tasks.get(task.id).worker_cleanup_pending, 1);
     assert.ok(executing(child.pid));
     assert.ok(warnings.some(([event]) => event === 'worker_orphan_stop_failed'));
+  });
+
+  test('restore starts all orphan checks under one shared startup deadline', async (t) => {
+    const { db, tasks, executor } = setup(t, { slots: 0, reservedSlots: 0 });
+    for (let index = 0; index < 5; index += 1) await createTask(tasks);
+    db.exec("UPDATE tasks SET status = 'running'");
+    const checks = [];
+    tasks.stopOrphan = (task, signal) => new Promise((resolve) => checks.push({ signal, resolve }));
+    tasks.slots = 5;
+    const restore = tasks.restore();
+    assert.equal(checks.length, 5);
+    assert.equal(new Set(checks.map(({ signal }) => signal)).size, 1);
+    assert.equal(executor.turns.length, 0);
+    for (const { resolve } of checks) resolve(false);
+    await restore;
+    assert.equal(executor.turns.length, 5);
   });
 });

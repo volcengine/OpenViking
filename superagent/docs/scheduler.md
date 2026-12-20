@@ -414,8 +414,11 @@ outside actions are not guaranteed to run exactly once.
 #### Worker loss and recovery
 
 The daemon starts recording a heartbeat when the worker process spawns.
-Preparation has a separate 15-minute grace period, so slow configuration,
-session creation or authentication does not expire a lease before spawn.
+Preparation has a separate grace period controlled by
+`OV_SUPERAGENT_WORKER_STARTUP_GRACE_MS` (default `900000`, 15 minutes).
+Its range is `0` to `86400000` milliseconds. A value of `0` gives preparation
+no extra grace at the first sweep. Slow configuration, session creation or
+authentication does not expire the execution lease before spawn.
 `OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS` defaults to 120000 (two minutes),
 with 30-second heartbeats and 60-second sweeps. Set it to `0` to disable
 periodic expiry checks. A live local worker survives delayed heartbeat timers.
@@ -429,13 +432,24 @@ Recovery runs while the daemon holds its per-instance lock (including the
 process-identity checks in #9303). On Linux it verifies the recorded boot ID,
 start time and detached group before sending SIGTERM to the group. If any
 members still execute after four seconds, it sends SIGKILL to the same verified
-group and waits for all members to stop executing (up to ten seconds total per
-group). Zombies have exited and cannot execute. Only then can recovery requeue
-the task. If a surviving group cannot be verified or stopped, recovery fails
-with a log entry and keeps the task record for another attempt; it cannot start
-a replacement over that group. Existing rows without a recorded process
-identity, and platforms without a supported identity probe, retain the former
-recovery behavior. Setting the timeout to `0` does not disable restart cleanup.
+group and waits for all members to stop executing. Zombies have exited and
+cannot execute. Startup checks the groups concurrently under one ten-second
+budget, then requeues only tasks whose previous execution was reconciled.
+If a group's verification or termination fails, the daemon logs the failure,
+blocks that task and starts normally. The live-daemon sweep likewise releases
+the task's slot after three consecutive cleanup failures.
+
+A blocked task keeps its recorded process identity and work directory while
+cleanup is pending. Subsequent sweeps and restarts retry cleanup. Once the
+previous group is gone, a requester follow-up can open a new round. Pending
+cleanup prevents a follow-up from restarting the same task. The scheduler's
+`request()` also skips tasks already marked `running`; startup moves recovered
+tasks to `queued` before requesting a new turn.
+
+Existing rows without a recorded process identity and platforms without a
+supported identity probe retain the former recovery behavior. Setting the
+heartbeat timeout to `0` disables the periodic sweeps (including their cleanup
+retries). Restart cleanup still runs.
 
 
 ### Runtime, model and effort
