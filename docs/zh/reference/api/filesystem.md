@@ -25,6 +25,7 @@ description: 浏览、查看、打标、创建、复制、移动、删除 viking
 | `uri` | Query | `string` | 是 | — | 文件或目录的 `viking://` URI |
 | `simple` | Query | `boolean` | 否 | `false` | 仅返回 URI/相对路径字符串列表（省略 `access` 与元数据） |
 | `recursive` | Query | `boolean` | 否 | `false` | 递归列出子目录（附带 `rel_path`） |
+| `level_limit` | Query | `integer` | 否 | `3` | 仅 HTTP。使用 `recursive=true` 时可设置 `level_limit=10`，列出 `events/YYYY/MM/DD/file.md` 等深层路径。`has_more` 只反映该深度内的分页情况。 |
 | `output` | Query | `string` | 否 | HTTP：`"agent"`；SDK：`"original"` | 输出格式：`agent` 或 `original` |
 | `include_abstract` | Query | `boolean` | 否 | 未设置 | 返回目录 `.abstract.md` 与文件 L2 摘要（未设置时 `agent`=`true`、`original`=`false`） |
 | `abs_limit` | Query | `integer` | 否 | `256` | 返回摘要的最大长度 |
@@ -46,6 +47,8 @@ description: 浏览、查看、打标、创建、复制、移动、删除 viking
 curl -G "http://localhost:1933/api/v1/fs/ls" \
   --data-urlencode "uri=viking://resources/" \
   --data-urlencode "output=original" \
+  --data-urlencode "recursive=true" \
+  --data-urlencode "level_limit=10" \
   --data-urlencode "limit=100" \
   --data-urlencode "include_tags=true" \
   -H "X-API-Key: your-key"
