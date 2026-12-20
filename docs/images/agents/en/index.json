@@ -163,6 +163,14 @@
       "logo": "https://docs.openviking.net/agents/image/kimi-code/logo.png",
       "summary": "A native Kimi Code plugin for automatic context recall and turn capture, with OpenViking MCP tools.",
       "detailPath": "https://docs.openviking.net/agents/en/kimi-code.md"
+    },
+    {
+      "id": "qoder",
+      "name": "Qoder CLI",
+      "tags": ["Hook", "MCP"],
+      "logo": "https://docs.openviking.net/agents/image/agent-connect/qoder.svg",
+      "summary": "Give Qoder CLI persistent context across projects and sessions with automatic recall and turn capture.",
+      "detailPath": "https://docs.openviking.net/agents/en/qoder.md"
     }
   ]
 }
