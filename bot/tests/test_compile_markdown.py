@@ -838,8 +838,24 @@ async def run_simple_compile(pipeline, calls, *replies, request=None):
         pipeline.session_key,
         None,
         AsyncMock(),
-        {},
+        pipeline.usage,
     )
+
+
+async def test_simple_compile_keeps_usage_when_turn_fails_before_writing(pipeline):
+    pipeline.usage["prompt_tokens"] = 7
+    response = LLMResponse(
+        content="partial",
+        finish_reason="length",
+        usage={"prompt_tokens": 23, "completion_tokens": 5, "cache_read_input_tokens": 3},
+    )
+
+    with pytest.raises(ValueError, match="did not complete its turn"):
+        await run_simple_compile(pipeline, [], response, request=pipeline.request)
+
+    assert pipeline.usage["prompt_tokens"] == 30
+    assert pipeline.usage["completion_tokens"] == 5
+    assert pipeline.usage["cache_read_input_tokens"] == 3
 
 
 @pytest.mark.parametrize(

@@ -711,7 +711,7 @@ async def run(
         return None
 
     captured_turns = []
-    turn_usage: dict[str, int] = {}
+    tokens: dict[str, int] = {}
     runtime = None
     exec_tool = loop.tools.get("exec") if exec_enabled else None
     try:
@@ -757,7 +757,7 @@ async def run(
             messages.append({"role": "user", "content": assignment_text})
             final, reasoning, calls, tokens, _ = await loop._run_agent_loop(
                 messages=messages,
-                token_usage=turn_usage,
+                token_usage=tokens,
                 session_key=session_key,
                 tool_registry=registry,
                 skill_runtime=runtime,
@@ -775,17 +775,16 @@ async def run(
         ):
             raise
         calls = [call for turn in captured_turns for call in turn["tool_calls"]]
-        # The loop keeps its totals in turn_usage, so a turn that ends in a model
-        # error still reports what it spent.
-        final, tokens = f"INCOMPLETE: {str(exc) or type(exc).__name__}", turn_usage
+        final = f"INCOMPLETE: {str(exc) or type(exc).__name__}"
     else:
         if final is not None:
             await loop.record(session_key, final, reasoning_content=reasoning, token_usage=tokens)
     finally:
+        # The loop records each response even when the turn later raises.
+        for name, value in tokens.items():
+            usage[name] = usage.get(name, 0) + value
         if runtime is not None:
             await runtime.close()
-    for name, value in tokens.items():
-        usage[name] = usage.get(name, 0) + value
     result = CompileResult(from_=request.from_, to=request.to, skill=request.skill)
     for uri, outcome in writer.outcomes.items():
         getattr(result, outcome).append(uri)
