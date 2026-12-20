@@ -52,7 +52,7 @@ curl -X POST http://localhost:1933/api/v1/search/find \
 
 | 分组 | 核心字段 |
 | --- | --- |
-| `summary.tokens` | `total`、`llm.{input,output,total}`、`embedding.total` |
+| `summary.tokens` | `total`、`llm.{input,output,total}`、`embedding.total`。模型服务返回用量明细时，`llm.prompt_cached` 表示命中缓存的输入 token 数，`llm.completion_reasoning` 表示用于推理的输出 token 数。两者均已计入 `llm.total`。 |
 | `summary.vector` | `searches`、`scored`、`passed`、`returned`、`scanned`、`scan_reason`；启用 cuVS 时另含 `vector.cuvs`（算法、dtype、`routes`、`filter_kinds`、`micro_batching_*`、`memory.{estimated_peak,free,usable}_bytes_*`、`timings_ms.<stage>.{sum,max}`） |
 | `summary.search` | `target_abstract`、`intent_analysis`、`embed_query`、`vector_retrieval`（`duration_ms`）、`typed_queries_count` |
 | `summary.resource` | 各阶段耗时（`source_execute`、`source_prepare`、`parse_artifact`、`target_resolve`、`update_plan.*`、`content_commit`、`derived_enqueue`、`semantic.{queue_wait,execute}`、`embedding.{queue_wait,execute}`）及 `flags.{wait,build_index,summarize,watch_enabled}` |

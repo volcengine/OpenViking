@@ -52,7 +52,7 @@ Always present: `summary.operation`, `summary.status`, `summary.duration_ms`. Op
 
 | Group | Key fields |
 | --- | --- |
-| `summary.tokens` | `total`, `llm.{input,output,total}`, `embedding.total` |
+| `summary.tokens` | `total`, `llm.{input,output,total}`, `embedding.total`. When reported, `llm.prompt_cached` counts cached input tokens and `llm.completion_reasoning` counts reasoning output tokens. Both are already included in `llm.total`. |
 | `summary.vector` | `searches`, `scored`, `passed`, `returned`, `scanned`, `scan_reason`; plus `vector.cuvs` (algorithm, dtype, `routes`, `filter_kinds`, `micro_batching_*`, `memory.{estimated_peak,free,usable}_bytes_*`, `timings_ms.<stage>.{sum,max}`) |
 | `summary.search` | `target_abstract`, `intent_analysis`, `embed_query`, `vector_retrieval` (`duration_ms`), `typed_queries_count` |
 | `summary.resource` | Stage timings (`source_execute`, `source_prepare`, `parse_artifact`, `target_resolve`, `update_plan.*`, `content_commit`, `derived_enqueue`, `semantic.{queue_wait,execute}`, `embedding.{queue_wait,execute}`) and `flags.{wait,build_index,summarize,watch_enabled}` |
