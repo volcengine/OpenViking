@@ -36,9 +36,47 @@ export function readMetadataTag(value) {
   return decodeURIComponent(value);
 }
 
+// Connectors whose platform ids and file names are plain facts everyone in
+// the chat can see (a QQ number, a file's name), so the line carries them.
+const PLAIN_FACTS = new Set(['onebot']);
+export const plainFacts = (source) => PLAIN_FACTS.has(source);
+
+// A person's platform id beside the name they chose: the name is a label
+// anyone can change, the id is what the Connector authenticated.
+export function userIdTag(source, senderType, senderId, key = 'user_id') {
+  return PLAIN_FACTS.has(source) && senderId && !BOT_SENDERS.has(senderType) ? ` ${key}=${metadataTag(senderId)}` : '';
+}
+
+function replyToUserIdTag(source, replyTo) {
+  return replyTo?.kind === 'user' ? userIdTag(source, replyTo.message?.senderType, replyTo.senderId, 'reply_to_user_id') : '';
+}
+
+// Whom the @s in the text call, in text order. A OneBot chat's tenant is the
+// account itself, already told apart by mention=me.
+function mentionedUserIdsTag(message) {
+  if (!PLAIN_FACTS.has(message.source)) return '';
+  const ids = [...new Set((message.mentions ?? []).map((mention) => mention?.id)
+    .filter((id) => typeof id === 'string' && id && id !== message.tenantKey))];
+  return ids.length ? ` mentioned_user_ids=${ids.map((id) => metadataTag(id).replaceAll(',', '%2C')).join(',')}` : '';
+}
+
+const ATTACHMENT_NAME_CHARS = 200;
+
+function attachmentMarker(item, plain) {
+  const fields = [`type=${metadataTag(item.type)}`, `id=${metadataTag(item.id)}`];
+  if (plain && typeof item.name === 'string') {
+    // Control characters would become spaces on the line and split the tag.
+    const name = [...item.name.replace(/[\u0000-\u001f\u007f]/g, ' ')].slice(0, ATTACHMENT_NAME_CHARS).join('');
+    if (name.trim()) fields.push(`name=${metadataTag(name)}`);
+  }
+  if (plain && Number.isSafeInteger(item.size) && item.size >= 0) fields.push(`size=${item.size}`);
+  return `[attachment ${fields.join(' ')}]`;
+}
+
 function eventContent(event) {
+  const plain = PLAIN_FACTS.has(event.source);
   return [event.title, event.content,
-    ...(event.attachments ?? []).map((item) => `[attachment type=${metadataTag(item.type)} id=${metadataTag(item.id)}]`),
+    ...(event.attachments ?? []).map((item) => attachmentMarker(item, plain)),
   ].filter(Boolean).join('\n');
 }
 
@@ -279,7 +317,7 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
       ? 'me'
       : replyTo.kind === 'user'
         ? fromLabel(replyTo.chatId ?? message.chatId, replyTo.senderId, resolveName, message.source, replyTo.senderName)
-        : metadataTag(replyTo.id ?? 'unknown')}${quote ? ` quote=${quote}` : ''}`
+        : metadataTag(replyTo.id ?? 'unknown')}${replyToUserIdTag(message.source, replyTo)}${quote ? ` quote=${quote}` : ''}`
     : '';
   const bots = authenticated?.botsSinceHuman;
   const botsTag = Number.isSafeInteger(bots) && bots > 0 ? ` bots_since_human=${bots}` : '';
@@ -289,8 +327,10 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
     + ` message_id=${metadataTag(message.messageId)} event=${metadataTag(message.eventId)}`
     + (message.messageType === 'card_action' ? ` card=${message.parentId}` : '')
     + (['recall', 'reaction'].includes(message.messageType) ? ` target=${metadataTag(message.parentId)}` : '')
-    + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}${ownerTag}`
-    + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
+    + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}`
+    + `${userIdTag(message.source, message.senderType, message.senderId)}${ownerTag}`
+    + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${mentionedUserIdsTag(message)}`
+    + `${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
   const edit = larkEditNotice(message);
   return edit ? `${edit} ${line}` : line;
 }
@@ -353,15 +393,19 @@ function contextLine(store, item, isOwner) {
   try {
     message = item.metadata?.event ? normalizeEvent(item.metadata.event) : null;
   } catch { /* an older row: its text and sender still do */ }
-  if (!message) return `- ${time} from=${fromLabel(item.chatId, item.actor)}: ${clipped(item.text)}`;
+  if (!message) {
+    const userId = item.actor === 'unknown' ? '' : userIdTag(item.metadata?.source, item.metadata?.event?.actor?.type, item.actor);
+    return `- ${time} from=${fromLabel(item.chatId, item.actor)}${userId}: ${clipped(item.text)}`;
+  }
   const replyTo = resolveReplyTarget(store, message);
   const replyTag = replyTo?.kind === 'me'
     ? ' reply_to=me'
     : replyTo?.kind === 'user'
       ? ` reply_to=${fromLabel(replyTo.chatId ?? message.chatId, replyTo.senderId, null, message.source, replyTo.senderName)}`
+        + replyToUserIdTag(message.source, replyTo)
       : '';
   return `- ${time} from=${fromLabel(message.chatId, message.senderId, null, message.source, message.senderName)}`
-    + `${isOwner(message) ? ' owner=1' : ''}${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${replyTag}`
+    + `${userIdTag(message.source, message.senderType, message.senderId)}${isOwner(message) ? ' owner=1' : ''}${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${replyTag}`
     + `${message.messageId ? ` message_id=${metadataTag(message.messageId)}` : ''}`
     + `: ${clipped(quotedContent(message))}`;
 }

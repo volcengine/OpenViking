@@ -137,6 +137,22 @@ it('preserves standard event context through the journal and its history', (t) =
   assert.doesNotMatch(prefix, /chat=unknown/);
 });
 
+it('syncs a OneBot line to OpenViking with the sender\'s QQ number, so a renamed card stays one person', (t) => {
+  const { store } = setup(t);
+  const line = (messageId, senderName) => {
+    store.ingest(chatEvent({ source: 'onebot', chatType: 'group', chatId: 'group:123456789', messageId, tenantKey: '10001',
+      senderId: '30003', senderName, content: 'hi' }));
+    return formatCognitionJournalLine(store.cognitionJournal().at(-1));
+  };
+  assert.match(line('ob:group:123456789:1', 'Alice'), / from=Alice user_id=30003\] hi$/);
+  assert.match(line('ob:group:123456789:2', '新名字'), / from=新名字 user_id=30003\] hi$/);
+  // A row stored without its event still names the number.
+  const legacy = { kind: 'inbound', atMs: Date.parse('2026-12-01T09:00:00Z'), chatId: 'group:123456789', messageId: 'ob:group:123456789:3',
+    actor: '30003', text: 'old', metadata: { source: 'onebot' } };
+  assert.match(formatCognitionJournalLine(legacy), / from=30003 user_id=30003\] old$/);
+  assert.doesNotMatch(formatCognitionJournalLine({ ...legacy, metadata: { source: 'lark' } }), /user_id=/);
+});
+
 it('retains non-chat inputs during closed admission and drains them with chat inputs', async (t) => {
   const { harness, delivered } = setup(t);
   let ready = false;

@@ -6,6 +6,9 @@
 // (NapCat, LLOneBot, Lagrange.OneBot). One connection carries the events and
 // the action calls; each call carries an `echo` that its response repeats.
 export const ONEBOT_VERSION = 'onebot-v11';
+// get_message_media may ask for each attachment several ways and download
+// up to ten files of 20 MiB: it has this long, not one send's budget.
+export const ONEBOT_MEDIA_MS = 120_000;
 
 // NapCat accepts frames up to 50 MB; anything larger is not a OneBot frame.
 const FRAME_BYTES = 48 * 1024 * 1024;

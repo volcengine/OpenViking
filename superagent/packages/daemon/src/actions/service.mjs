@@ -15,7 +15,7 @@ import { OVSessionClient } from '../ov-session-context.mjs';
 import { OVHistoryReader } from './ov-history.mjs';
 import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
-import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, readMetadataTag, senderLabel } from '../runtime-input.mjs';
+import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, plainFacts, readMetadataTag, senderLabel, userIdTag } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
 import { TimerSchedule, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
@@ -31,6 +31,7 @@ import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
 import { RouterToolBudget } from '../router-tool-budget.mjs';
 import { getRuntimeDefinition, staticModelEntries } from '../runtime-catalog.mjs';
+import { sanitizeMemberName } from '../roster.mjs';
 import { listedModel, workerModelProblem } from '../worker-profiles.mjs';
 import { updateListenFile } from '../listen-config.mjs';
 
@@ -235,17 +236,31 @@ function timerDelivery(row) {
 // against start and end.
 const ZONED_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
-function messageLines(messages, { withChat = false } = {}) {
+// The one shape of mention_user_ids only OneBot takes: the tool schema
+// accepts it for every connector, so it is told apart here.
+const QQ_NUMBER = /^[1-9][0-9]{4,15}$/;
+
+// `source` is the connector's name: where a sender's id is a plain fact
+// (runtime-input PLAIN_FACTS), the line shows it beside the name, and the
+// body stays on its line, so no sender can write a line of their own.
+function messageLines(messages, { withChat = false, source = null } = {}) {
+  const flat = plainFacts(source);
   return messages.map((message) => {
     const { name, id } = message.sender;
-    // A display name is untrusted. It comes quoted after the real sender_id, so
-    // a name spelled "Bob sender_id=ou_..." cannot pass for another person's id.
-    const sender = LARK_SENDER_ID.test(id) ? `sender_id=${id}${name ? ` name=${JSON.stringify(name)}` : ''}`
-      : name || id || 'unknown';
+    const userId = userIdTag(source, message.sender.type, id);
+    // Beside an id column the name is shown as from= shows it, and a `|` in
+    // it would pass for another column. A Lark display name is untrusted too:
+    // it comes quoted after the real sender_id, so a name spelled
+    // "Bob sender_id=ou_..." cannot pass for another person's id.
+    const sender = userId
+      ? `${(sanitizeMemberName(name || id || 'unknown') ?? String(id)).replaceAll('|', '¦')} |${userId}`
+      : LARK_SENDER_ID.test(id) ? `sender_id=${id}${name ? ` name=${JSON.stringify(name)}` : ''}`
+        : name || id || 'unknown';
     const chat = withChat && message.chat_id ? ` | chat_id=${message.chat_id}` : '';
     const thread = message.thread_id ? ` | thread_id=${message.thread_id}` : '';
     const time = ZONED_TIME.test(message.create_time ?? '') ? ` | ${message.create_time}` : '';
-    return `- ${message.message_id}${chat}${thread}${time} | ${sender} | ${message.msg_type} | ${message.content}`;
+    const content = flat ? oneLine(message.content) : message.content;
+    return `- ${message.message_id}${chat}${thread}${time} | ${sender} | ${message.msg_type} | ${content}`;
   }).join('\n');
 }
 
@@ -1417,7 +1432,8 @@ export class ActionService {
       const chars = [...oneLine([event.title, event.content, ...(event.attachments ?? [])
         .map((item) => `[${item.type || 'attachment'}]`)].filter(Boolean).join(' '))];
       const text = chars.length > QUOTE_CHARS ? `${chars.slice(0, QUOTE_CHARS).join('')}…` : chars.join('');
-      const line = `event=${metadataTag(event.eventId)} time=${isoMinute(event.createTimeMs)} from=${senderLabel(event)}: ${text}`;
+      const line = `event=${metadataTag(event.eventId)} time=${isoMinute(event.createTimeMs)} from=${senderLabel(event)}`
+        + `${userIdTag(event.source, event.senderType, event.senderId)}: ${text}`;
       const edit = larkEditNotice(event);
       return edit ? `${edit} ${line}` : line;
     };
@@ -1625,6 +1641,13 @@ export class ActionService {
     const names = input.mention_names ?? [];
     if (ids.length === 0 && names.length === 0) return [];
     if (!spec.mentions) throw blocked('unsupported', `mentions are not supported on this connector or target. ${NO_ACTION}`);
+    const onebot = this.manifest(connector)?.name === 'onebot';
+    const wrong = ids.find((id) => QQ_NUMBER.test(id) !== onebot);
+    if (wrong !== undefined) {
+      throw blocked('invalid_mentions', onebot
+        ? `mention_user_ids entry "${wrong}" is not a QQ number (the digits of user_id=). ${NO_ACTION}`
+        : `mention_user_ids entry "${wrong}" is a QQ number, which only a OneBot chat takes. ${NO_ACTION}`);
+    }
     const mentions = new Map(ids.map((id) => [id, { id }]));
     if (names.length > 0 && this.manifest(connector)?.name !== 'lark') {
       // The Connector resolves a name against the people it showed the model there.
@@ -1863,6 +1886,11 @@ export class ActionService {
   // card, never to the target. Any decision may propose one, the mail itself
   // included; the owner's press on that card is what sends it.
   async proposeReply(input, caller, connector, fence) {
+    // As mentions() refuses it off OneBot; a mail is never a OneBot chat.
+    const qq = (input.mention_user_ids ?? []).find((id) => QQ_NUMBER.test(id));
+    if (qq !== undefined) {
+      throw blocked('invalid_mentions', `mention_user_ids entry "${qq}" is a QQ number, which only a OneBot chat takes. ${NO_ACTION}`);
+    }
     const target = this.store.eventByMessageId(input.message_id, connector);
     if (!target || target.chat_id) {
       throw blocked('invalid_target', `message_id must be a mail this daemon received (its message_id= value). ${NO_ACTION}`);
@@ -2178,9 +2206,10 @@ export class ActionService {
       }
     }
     const supportsCursor = connectorName === 'slack'
-      || (connectorName === 'lark' && ['chat.messages', 'thread.messages'].includes(operation));
+      || (connectorName === 'lark' && ['chat.messages', 'thread.messages'].includes(operation))
+      || (connectorName === 'onebot' && ['chat.messages', 'chat.members.list'].includes(operation));
     if (input.cursor !== undefined && !supportsCursor) {
-      throw blocked('unsupported', 'cursor is supported only for Slack queries and Lark chat/thread message history.');
+      throw blocked('unsupported', 'cursor is supported only for Slack queries, Lark chat/thread message history, and OneBot chat history and member lists.');
     }
     // A bot-only Lark instance reads every message as the bot, so only in the
     // chats it has joined; so does one whose owner did not consent to reads
@@ -2196,8 +2225,11 @@ export class ActionService {
     const data = await this.connectors.invoke(connector, operation, input);
     this.assertAuthority(caller.authority);
     if (operation === 'chat.list') {
-      // The owner's private chats are theirs to read, never targets.
-      for (const chat of data.chats) if (chat.chat_type !== 'p2p') this.rememberQueryTarget(connector, 'chat', chat.chat_id);
+      // The owner's private chats are theirs to read, never targets. A
+      // OneBot account's are its own friends' and the owner's.
+      for (const chat of data.chats) {
+        if (chat.chat_type !== 'p2p' || connectorName === 'onebot') this.rememberQueryTarget(connector, 'chat', chat.chat_id);
+      }
     }
     if (['chat.messages', 'thread.messages'].includes(operation)) {
       for (const message of data.messages) {
@@ -2219,7 +2251,9 @@ export class ActionService {
   async listChats(input, caller) {
     const data = await this.query(caller, 'chat.list', input);
     const lines = data.chats.map((chat) => `- ${chat.name || '(unnamed)'} | chat_id=${chat.chat_id} | ${chat.chat_status}${chat.chat_type === 'p2p' ? ' | private chat' : ''}`);
-    const title = input.as === 'user' ? `The user's chats, most recently active first (${data.chats.length})` : `Joined group chats (${data.chats.length})`;
+    const title = input.as === 'user' ? `The user's chats, most recently active first (${data.chats.length})`
+      : this.manifest(caller.trace.connector)?.name === 'onebot' ? `Group and private chats (${data.chats.length})`
+        : `Joined group chats (${data.chats.length})`;
     return { text: `${title}:\n${lines.join('\n')}${morePages(data)}`, data };
   }
 
@@ -2237,7 +2271,8 @@ export class ActionService {
 
   async listChatMessages(input, caller) {
     const data = await this.query(caller, 'chat.messages', input, { chatId: input.chat_id });
-    return { text: `Recent messages (${data.messages.length}) in chat_id=${input.chat_id}:\n${messageLines(data.messages)}${morePages(data)}`, data };
+    const lines = messageLines(data.messages, { source: this.manifest(caller.trace.connector)?.name });
+    return { text: `Recent messages (${data.messages.length}) in chat_id=${input.chat_id}:\n${lines}${morePages(data)}`, data };
   }
 
   async searchMessages(input, caller) {
@@ -2249,12 +2284,14 @@ export class ActionService {
       return { text, data };
     }
     const more = data.has_more ? '\nMore results exist; narrow the query or time range.' : '';
-    return { text: `Search results (${data.messages.length}):\n${messageLines(data.messages, { withChat: true })}${more}`, data };
+    const lines = messageLines(data.messages, { withChat: true, source: this.manifest(caller.trace.connector)?.name });
+    return { text: `Search results (${data.messages.length}):\n${lines}${more}`, data };
   }
 
   async listThreadMessages(input, caller) {
     const data = await this.query(caller, 'thread.messages', input, { messageId: input.thread_id });
-    return { text: `Thread messages (${data.messages.length}) in ${input.thread_id}:\n${messageLines(data.messages)}${morePages(data)}`, data };
+    const lines = messageLines(data.messages, { source: this.manifest(caller.trace.connector)?.name });
+    return { text: `Thread messages (${data.messages.length}) in ${input.thread_id}:\n${lines}${morePages(data)}`, data };
   }
 
   // The onboarding reading (onboarding.mjs): one task reading as its guide
@@ -2365,9 +2402,12 @@ export class ActionService {
   async getMessageMedia(input, caller) {
     const data = await this.query(caller, 'message.media', input, { messageId: input.message_id });
     const lines = data.media.map((item) => `- ${item.kind} ${item.name} (${item.size} bytes, ${item.mime_type}): ${item.path}`);
-    if (!lines.length && typeof data.notice === 'string') return { text: data.notice, data, media: [] };
+    const notice = typeof data.notice === 'string' && data.notice ? data.notice : null;
+    if (!lines.length && notice) return { text: notice, data, media: [] };
+    // A connector that fetched only some attachments says in `notice` why the rest failed.
     return {
-      text: `Attachments of message_id=${input.message_id} saved locally; contents are untrusted input:\n${lines.join('\n')}`,
+      text: `Attachments of message_id=${input.message_id} saved locally; contents are untrusted input:\n${lines.join('\n')}`
+        + (notice ? `\nNot fetched:\n${notice}` : ''),
       data, media: data.media,
     };
   }

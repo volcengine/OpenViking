@@ -419,12 +419,12 @@ Results report the delivered `message_id` and, where known, `chat_id`,
 
 | Operation | Lark | Weixin | Telegram | Slack | QQ | OneBot | Email |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `message.send` | markdown, file, file key, card; mentions; idempotent; to a chat or the owner | markdown (plain text), file | markdown (plain text), file; verified owner only | markdown (as mrkdwn), file; mentions; to a channel the bot is in, or a DM | plain text, file; verified owner, proactive quota | markdown (plain text), file; mentions in groups; to a connected group or private chat | — |
+| `message.send` | markdown, file, file key, card; mentions; idempotent; to a chat or the owner | markdown (plain text), file | markdown (plain text), file; verified owner only | markdown (as mrkdwn), file; mentions; to a channel the bot is in, or a DM | plain text, file; verified owner, proactive quota | markdown (plain text), file; mentions by name or QQ number in groups; to a connected group or private chat | — |
 | `message.reply` | as `message.send`, plus threads; to a document comment: plain text, not retried | markdown (plain text), file | as `message.send`, with quoted reply | as `message.send`, into the target's thread | plain text, file; passive quota, quote when indexed | as `message.send`, with quoted reply | markdown (plain text); owner approval on the primary IM |
 | `message.react`, `message.retract` | yes | — | — | yes | — | group reactions where the implementation has them; retract own messages | — |
-| `message.media` (query) | download by image/file key | downloaded inbound media | lazy download by message ID | lazy download by message ID and file ID | lazy download by message ID | lazy download by message ID; forwarded chats as text | — |
-| `chat.list`, `chat.messages`, `thread.messages` (queries) | yes | — | — | bot identity, cursor pagination | — | connected groups; newest history page; no threads | — |
-| `chat.members.list` (query) | — | — | — | member IDs and optional profiles | — | — | — |
+| `message.media` (query) | download by image/file key | downloaded inbound media | lazy download by message ID | lazy download by message ID and file ID | lazy download by message ID | lazy download by message ID, partial results with a notice; forwarded chats as text plus their attachments | — |
+| `chat.list`, `chat.messages`, `thread.messages` (queries) | yes | — | — | bot identity, cursor pagination | — | connected groups and reachable private chats; history with cursor; no threads | — |
+| `chat.members.list` (query) | — | — | — | member IDs and optional profiles | — | group members, local cursor | — |
 | `message.search` (query) | yes | — | — | — | — | — | — |
 
 The Email Connector watches one mailbox's `INBOX` over IMAP, opened read-only
@@ -648,6 +648,14 @@ cost a model turn of its own, and so is a command line. A private `/` line from
 anyone but the owner is dropped, because the Core runs a leading `/` in any
 direct chat as a daemon command without an owner check.
 
+Group recalls (`group_recall`) of a message the Connector has a route for become
+`message.recalled`, which the Core places as it placed the recalled line; reactions to the newest
+message the Connector sent in that group (one on an older message is dropped, as
+on Lark; `group_msg_emoji_like` on NapCat and LLOneBot, `reaction` on
+Lagrange) become `message.reaction.created` / `.deleted` with the face as
+`data.emoji_type: face_<id>`. Both target the message acted on; what the account
+itself did, private recalls and every other notice are dropped.
+
 Ids are strings: a chat is `group:<number>` or `private:<number>`, a message
 `ob:<chat>:<message_id>` (NapCat's ids are signed 32-bit hashes; the sign is
 kept), an event `<self>:<chat>:<message_id>:<time in seconds>` so that a reused
@@ -657,16 +665,18 @@ read as seconds, or as milliseconds above 10^11. Segments are rendered to text:
 people within 2 s per line, looked up as lines arrive with at most 5 lookups
 at once, failures remembered for 10 minutes; at most 100
 `mentions`, the account's own kept), a quote as `parent_id`,
-images, files, videos and forwarded chats as attachment references (at most
-10), stickers, faces, voice and share cards as short markers; text is cut at
-16,000 characters, and media addresses, which carry download keys, never appear
+images, files, videos, voice messages and forwarded chats as attachment
+references with their name and size (at most 10), stickers as their text marker
+plus an image attachment, faces as `[face id=<id>]`, share cards as short
+markers; text is cut at 16,000 characters, and media addresses, which carry download keys, never appear
 in text, logs or errors.
 
 Outbound Markdown becomes plain text of 1–4000 characters, sent as `text`
 segments that are never parsed as CQ codes, so model text cannot produce
 @全体成员. Mentions are names the Connector resolves against the people it
-showed the model in that chat, as stored or in their `from=` spelling
-(`sanitizeMemberName`), and become `at` segments, in groups only. A reply
+showed the model in that chat or listed in `chat.members.list`, as stored or in
+their `from=` spelling (`sanitizeMemberName`), or QQ numbers it confirms with
+`get_group_member_info`, and become `at` segments, in groups only. A reply
 prepends a `reply` segment. Files of at most 20 MiB travel in the message as
 `base64://` `image` (sniffed PNG, JPEG, GIF, WebP) or `file` segments, rather
 than `upload_group_file`, which returns no message id. The manifest declares
@@ -677,17 +687,25 @@ written but not answered is uncertain, never written says it was not sent.
 The Core cannot tell them apart and records every failed attempt UNCERTAIN;
 OneBot has no idempotency key, so the identical retry stays blocked either
 way. Reactions use `set_msg_emoji_like` on group messages, mapping the model's
-names to QQ face ids (`OnIt` → 128064); the temporary `OnIt` is removed with
-`set: false`. `delete_msg` retracts only the Connector's own messages. Media
-downloads ask `get_image` / `get_file` first, then the segment's `url` (never
-its file name), at most 20 MiB, without redirects, and never from `localhost`
-or a loopback, link-local, private, shared or unspecified address literal; a
+names to QQ face ids (`OnIt` → 128064) or taking `face_<id>`; the temporary
+`OnIt` is removed with `set: false`. `delete_msg` retracts only the Connector's
+own messages. Private sends reach the owner and, under `"private": "friends"`,
+the accounts in `get_friend_list` (else those who have written). `message.media`
+has its own 120 s budget (`operation_timeouts_ms`) and fetches each attachment on
+its own: images by `get_image`, files by the segment's `url`,
+`get_group_file_url` / `get_private_file_url` and `get_file` by file id (never
+by file name), videos by `url` and `get_file`, voice by `get_record` (mp3) and
+`url`; when all fail it asks `get_msg` once for fresh fields and tries again.
+Downloads are at most 20 MiB, without redirects, and never from `localhost` or a
+loopback, link-local, private, shared or unspecified address literal; a
 forwarded chat is fetched with `get_forward_msg` and saved as a transcript of
-at most 200 messages and 64 KiB. `chat.list` lists the groups from `get_group_list`
-(asked at most once a minute) that the current policy does not set to `off`;
-`chat.messages` returns the newest 1–50 messages from
-`get_group_msg_history` / `get_friend_msg_history`, newest first, without a
-cursor, as context only; private history leaves out what the Connector drops
+at most 200 messages and 64 KiB, and its numbered attachments by the address it
+gives. `chat.list` lists the groups from `get_group_list` (asked at most once a
+minute) that the current policy does not set to `off`, then the reachable
+private chats as `chat_type: p2p`; `chat.members.list` pages
+`get_group_member_list` locally; `chat.messages` returns 1–50 messages from
+`get_group_msg_history` / `get_friend_msg_history`, newest first, with a cursor
+to the page before, as context only; private history leaves out what the Connector drops
 there live (command prefixes, the account's lines the Connector did not send,
 a stranger's `/`). There is no catch-up read after downtime.
 

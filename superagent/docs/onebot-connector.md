@@ -73,9 +73,13 @@ In NapCat's WebUI, under network configuration, add a **WebSocket server** (`web
 `reportSelfMessage` applies to this connection only, so another program connected to the same NapCat keeps its own
 setting.
 
-For received files (not images), also turn on NapCat's top-level `enableLocalFile2Url`. NapCat then returns the
-file's bytes when OpenViking SuperAgent asks for them. Without it, a file can be downloaded only when NapCat put a download address
-in the message event, which it does not always do.
+For received videos, also turn on NapCat's top-level `enableLocalFile2Url`. NapCat then returns their bytes when
+OpenViking SuperAgent asks for them (`get_file`). Without it, NapCat offers only a path on its own machine, which
+OpenViking SuperAgent never reads: the fetch fails with an error that says so and names `enableLocalFile2Url`. A
+received file (not an image or a video) is also fetched through `get_group_file_url` / `get_private_file_url`, which
+give QQ's own download address, so files do not depend on the switch unless that fails too. NapCat's file-url actions,
+and the file address in its events, need a working `packetBackend`; without one, a file comes only through `get_file`
+with `enableLocalFile2Url`.
 
 ### LLOneBot
 
@@ -171,6 +175,17 @@ Core as an event:
 | Group, sent from this account by another program or by hand | context, shown as `sender=bot` |
 | Group, starts with a command prefix | context |
 | Any other message | event |
+| Group recall (`group_recall`) of a message the Connector has a route for, not by the account itself | event, `message.recalled`: the Core gives it the verdict of the line it withdraws |
+| Group reaction to the agent's newest message in that group, not by the account itself | event, `message.reaction.created` / `.deleted` |
+| Any other notice, a private recall (`friend_recall`), a request | dropped |
+
+A recall reads `[recalled a message]`, or `[recalled a message by QQ <author>]` when an admin recalled someone
+else's message; its actor is whoever recalled it, and `target=` is the recalled message, whose earlier line stays as it
+was. As on Lark, the Core treats a recall as it treated the line it withdraws: the agent is told of the recall of a
+line it was given, and the recall of a line held as context stays unseen (the `[daemon context]` block leaves recalls out).
+A reaction reads `[reaction face id=<id>]` or `[removed reaction face id=<id>]`, with `target=` the agent's message;
+NapCat and LLOneBot send it as `group_msg_emoji_like`, Lagrange as `reaction`. Recalls and reactions in private chats
+are not delivered.
 
 A context line is an event marked `data.context_only`: the Core stores it, syncs it to OpenViking and shows it in the
 context of the agent's next wake in that chat, but it never wakes the agent. An event goes to the Core as any line
@@ -225,31 +240,72 @@ would answer.
 
 | Tool | On OneBot |
 | --- | --- |
-| `send_message` | To a group that is not `"off"`, the owner, or under `"private": "friends"` a friend who has written to the account. Never to an arbitrary QQ number |
-| `reply_message` | Quote-reply (a `reply` segment). QQ has no threads. A file other than an image goes out unquoted, as its own message |
+| `send_message` | To a group that is not `"off"`, the owner, or under `"private": "friends"` any friend of the account (`get_friend_list`, asked at most once a minute). Where the friend list cannot be read within 5 s, or the implementation has none, a friend is someone who has written to the account in a private chat. Never to a QQ number that is not a friend: QQ would reach it only through a temporary session, which this Connector never opens |
+| `reply_message` | Quote-reply (a `reply` segment): QQ shows the quoted message above the reply. QQ has no threads. A file other than an image goes out unquoted, as its own message |
 | Text | Plain text, 1–4000 characters; the Core refuses longer text before anything is sent. Markdown markers are removed: emphasis, heading `#`s, backticks and code fences go (the code stays), and `[label](url)` becomes `label (url)`. Longer output should be split or sent as a file |
 | Files | Workspace files up to 20 MiB. PNG, JPEG, GIF and WebP (detected from the file's bytes) are sent as images; anything else as a file. The bytes travel in the message (`base64://`), so the implementation never opens a path or an address the model chose |
-| `mention_names` | Groups only. A name must match exactly one person this Connector has shown the model in that chat (as a sender, an @mention or a history entry), as stored or as the model sees it in `from=` (brackets and `=` become spaces, spaces become `_`, at most 40 characters). `@Name` in the text, in either spelling, becomes the @ at that point; otherwise the @ goes in front. In a private chat the name stays text. `mention_user_ids` is not available, and @全体成员 is never sent |
-| `react_to_message` | Group messages only, on NapCat and LLOneBot (`set_msg_emoji_like`). Names: `OK`, `THUMBSUP`, `LGTM`, `THANKS`, `OnIt`, `SMILE`, `HEART`, `CLAP`, `MUSCLE`, `FIRE`, `PARTY`, `SOB`. The temporary `OnIt` is removed after the final answer |
+| `mention_names` | Groups only. A name must match exactly one person this Connector has shown the model in that chat (as a sender, an @mention, a history entry or a `list_chat_members` entry), as stored or as the model sees it in `from=` (brackets and `=` become spaces, spaces become `_`, at most 40 characters). A name that matches several people fails and lists up to 10 of them as `Name (user_id=<QQ number>)`. `@Name` in the text, in either spelling, becomes the @ at that point; otherwise the @ goes in front. In a private chat the name stays text, and @全体成员 is never sent |
+| `mention_user_ids` | Groups only. QQ numbers (5–16 digits; the Core refuses another shape before anything is sent). Each is confirmed a member of the group with `get_group_member_info` before the send: Lagrange's refusal (retcode -1) fails the send as "not a member"; another refusal (NapCat and LLOneBot answer every failure with 1200) or an answer about someone else as "did not confirm", no answer as "could not confirm", and nothing is sent either way. `@Name` in the text with the member's group card (else nickname) becomes the @ at that point; otherwise it goes in front. In a private chat nothing is looked up and no @ is sent |
+| `react_to_message` | Group messages only, on NapCat and LLOneBot (`set_msg_emoji_like`). Names: `OK`, `THUMBSUP`, `LGTM`, `THANKS`, `OnIt`, `SMILE`, `HEART`, `CLAP`, `MUSCLE`, `FIRE`, `PARTY`, `SOB`, or `face_<id>` with any QQ face id (up to 6 digits), the id an inbound `[face id=<id>]` shows. Other names, `DONE` and `THINKING` among them, are refused with the list. The temporary `OnIt` is removed after the final answer |
 | `retract_message` | Only messages this Connector sent (`delete_msg`). QQ allows a recall for about two minutes |
-| `get_message_media` | Every attachment of a message, by its `message_id=` id: images, files and videos, up to 20 MiB each. A forwarded chat comes back as a text transcript (`name: text` per message, at most 200 messages and 64 KiB) |
-| `list_chats` | The groups the account is in that are not `"off"`, filtered by name. The group list is asked for at most once a minute; a policy change shows at once. Private chats are not listed |
-| `list_chat_messages` | The newest 1–50 messages (default 20) of a connected chat, newest first, including the account's own as `sender.type: bot`. A private chat's history leaves out what its live messages leave out, attachments included: lines that start with a `commandPrefixes` entry, what the account sent there other than through this Connector, and a `/` line from anyone but the owner. Such a page can hold fewer messages than asked for. There is no cursor and no older page. History is context only and never a decision |
+| `get_message_media` | Every attachment of a message, by its `message_id=` id: images, stickers, files, videos and voice messages, up to 20 MiB each, each fetched on its own (see [Fetching attachments](#fetching-attachments)). What could be fetched is returned; the rest are listed under "Not fetched" with the reason for each. A forwarded chat comes back as a text transcript plus the attachments it numbers |
+| `list_chats` | The groups the account is in that are not `"off"`, then the private chats it reaches: the owner's, and under `"private": "friends"` every friend (by remark, else nickname; where the implementation has no friend list, those who have written). Filtered by name. The group and friend lists are asked for at most once a minute; a policy change shows at once. A listed private chat is a `send_message` target |
+| `list_chat_members` | One page (1–200, default 100) of a connected group's members from `get_group_member_list`: QQ number, group card (else nickname), whether it is a QQ official bot account where the implementation says (NapCat, LLOneBot; the account itself always), else unknown, and whether it is the account. The list is asked for at most once a minute per group, at most 5,000 members, and paged locally with `next_cursor`. Each listed person can then be named in `mention_names`. A private chat has no member list |
+| `list_chat_messages` | 1–50 messages (default 20) of a connected chat, newest first, including the account's own as `sender.type: bot`. `next_cursor` (the oldest message read, with its time) passed back as `cursor` reads the page before it; `has_more` is true when the implementation returned a full page. An implementation that ignores the anchor and answers with newer messages fails the call with "Older history is not available on this OneBot implementation". A private chat's history leaves out what its live messages leave out, attachments included: lines that start with a `commandPrefixes` entry, what the account sent there other than through this Connector, and a `/` line from anyone but the owner. Such a page can hold fewer messages than asked for. History is context only and never a decision |
 
-Inbound messages are rendered as text. An @ shows the person's group card or nickname; an unknown name is looked
+Inbound messages are rendered as text. Every line from a person carries `user_id=<QQ number>`, the sender the
+implementation reported on the checked connection, beside `from=`, the group card or nickname anyone can change; a
+quote of someone's message carries `reply_to_user_id=`, and the @s of a line `mentioned_user_ids=` (the account's own
+left out). The same `user_id=` appears in `[daemon context]` lines, `list_chat_messages` results and the lines synced
+to OpenViking, so a renamed card stays one person. A QQ number is visible to everyone in a group, so the model is told
+it may say and write one. Lines the account sent (`sender=bot`) carry none. An @ shows the person's group card or nickname; an unknown name is looked
 up with `get_group_member_info`, for at most 5 people and within 2 s per line, and the rest stay QQ numbers. Lines
 are looked up side by side as they arrive, with at most 5 lookups under way at once, so lookups that go unanswered
 hold the lines after them back by 2 s, not by 2 s each. A failed lookup is not repeated for 10 minutes. At most 100 @mentions of a message reach the Core, the agent's own
-among them; the text still shows every one. A quote becomes `parent_id`, so a reply to the agent carries `reply_to=me` and a reply to a message the Core has seen carries its sender and a `quote=` excerpt. A quoted message the Core has not seen (older than its history) shows only its full id, `reply_to=<message id>`. Images, files, videos and forwarded chats
-become attachment references, at most 10 per message. Stickers, faces, voice messages and share cards become short
-markers (`[sticker]`, `[face]`, `[voice message]`, `[card] <title> <link>`); a card's JSON is never shown. Text is
-cut at 16,000 characters. Media addresses carry download keys and never appear in text, logs or errors.
+among them; the text still shows every one. A quote becomes `parent_id`, so a reply to the agent carries `reply_to=me` and a reply to a message the Core has seen carries its sender and a `quote=` excerpt. A quoted message the Core has not seen (older than its history) shows only its full id, `reply_to=<message id>`. Images, files, videos, voice messages and forwarded chats
+become attachment references, at most 10 per message: `[attachment type=image|file|video|audio id=<n> name=<name>
+size=<bytes>]`, the name percent-encoded as the sender gave it, and the size where the implementation reports one. A
+sticker keeps its text marker (`[动画表情]`, `[sticker]`) and is also listed as an image attachment named `sticker`,
+after the real attachments; a message of stickers alone is still a text message. A QQ face becomes `[face id=<id>]`,
+with the face's text where NapCat gives it (`[face id=14 /微笑]`). Dice and rock-paper-scissors show their result
+where the implementation gives one (`[dice 3]`; Lagrange gives none: `[dice]`, `[rps]`), a location its title, address
+and coordinates, a markdown segment its text, and a share card `[card] <title> <link>`; a card's JSON is never shown.
+A `contact` segment would show its type and number and a `music` segment its title and link, but NapCat, LLOneBot and
+Lagrange send neither inbound: QQ's contact and music shares arrive as `[card] <title> <link>`.
+Text is cut at 16,000 characters. Media addresses carry download keys and never appear in text, logs or errors.
 
-Not available: threads, cards and `choices`, message search, member lists, editing, sending voice or video as such,
-reactions in private chats, and reading chats that are not connected.
+Not available: threads, cards and `choices`, message search, editing, sending voice or video as such, reactions in
+private chats, temporary sessions, and reading chats that are not connected.
 
 Ids: a chat is `group:<number>` or `private:<number>`. A message is `ob:<chat>:<message_id>`, keeping the sign of
 NapCat's signed message ids. An actor is a QQ number.
+
+### Fetching attachments
+
+Each kind is fetched in order, and the first way that gives bytes wins:
+
+| Kind | Ways, in order |
+| --- | --- |
+| Image, sticker | `get_image`, then the event's address |
+| File | The event's address, then `get_group_file_url` (group) or `get_private_file_url` (private, with the file hash where the implementation gave one) and its address, then `get_file` by file id. Never by the file's name, which the sender chooses |
+| Video | The event's address, then `get_file` |
+| Voice | The event's address (QQ's original, often SILK); after `get_msg` only, then `get_record` converted to mp3 (saved as `voice.mp3`) |
+
+A video's and a voice message's `file` is QQ's file name, which NapCat and LLOneBot resolve across the whole account
+(the newest file of that name, or a search), not within the message. An answer to `get_file` or `get_record` by that
+name must therefore have the size the message gave, where both give one, or it is refused as another file. A voice
+message is asked for by name only after `get_msg`, which on NapCat binds the name to this message again.
+
+When every way fails, the message is asked for again once (`get_msg`), since QQ's download keys expire, and every way
+is tried once more with its fresh fields. The error then lists each way and why it failed, without addresses or
+paths, and says when the implementation offered only a file on its own machine. A call has 120 s on the Connector's
+side for all of a message's attachments; files larger than 20 MiB are not fetched.
+
+A forwarded chat is read with `get_forward_msg` and saved as a transcript: one `Name (QQ <id>): text` line per message,
+at most 200 messages and 64 KiB, with each attachment where it stands (`[image #n]`, `[file #n "<name>"]`,
+`[video #n]`, `[voice]`, `[forwarded chat]`). The numbered images, files and videos that carry a download address are
+then fetched by that address alone, named `#<n> <name>`, within 10 files per call. Names and QQ numbers inside a
+forwarded chat are what the forwarding client wrote; QQ does not check them, and neither does the Connector.
 
 ## Implementations
 
@@ -259,9 +315,18 @@ NapCat's signed message ids. An actor is a QQ number.
 | Own messages | `message_sent`, per connection (`reportSelfMessage`) | `message_sent`, per connection | `message` from the account itself, for all connections (`IgnoreSelf: false`) |
 | Sending files other than images | Yes | Yes | No: its `file` segment only forwards a file it already knows |
 | Reactions (group messages) | Yes | Yes | No (`Reactions are not available on this OneBot implementation`) |
+| Reaction notices | `group_msg_emoji_like` | `group_msg_emoji_like` | `reaction` |
+| Face text in `[face id=…]` | Yes | No | No |
 | Received images | `get_image`, else the event's address | `get_image`, else the event's address | The event's address only |
-| Received files and videos | `get_file` (the bytes only with `enableLocalFile2Url`), else the event's address | Videos through `get_file`. Other files cannot be fetched: `get_file` gives neither their bytes nor an address, and the event's file address is a local `file://` path or empty | The event's address only |
-| Forwarded chats, history, member names | Yes | Yes | Yes |
+| Received files | The file-url actions, with `packetBackend`; `get_file` gives the bytes only with `enableLocalFile2Url` | The file-url actions; `get_file` gives neither bytes nor an address, and the event's file address is a local `file://` path or empty | The file-url actions (with the file hash the event carries) |
+| Received videos | `get_file`, the bytes only with `enableLocalFile2Url` | `get_file` | The event's address only |
+| Received voice | The event's address, then `get_record` as mp3 | The event's address (`get_record`'s mp3 is refused when the message gives a size, since its size is the mp3's) | The event's address only |
+| Bot flag in member lists | QQ official bots only | QQ official bots only | No (shown as unknown) |
+| Friend list, member lists, forwarded chats, history and its cursor, member names | Yes | Yes | Yes |
+
+Only NapCat has run live (4.18.42). The file-url actions, the history cursor and the notices follow each
+implementation's source and the simulated server; the direction NapCat pages history in has not been checked live, and
+an implementation that pages the wrong way fails the call rather than returning the newest page as older history.
 
 Event addresses carry a key that expires, so an old attachment may no longer download. NapCat forgets which file
 belongs to which message when it restarts. The address is the segment's `url`, never its file name, which the sender
@@ -288,8 +353,9 @@ link-local, private, shared (`100.64.0.0/10`) or unspecified range; host names a
 - **No catch-up.** Messages that arrive while the worker is down or disconnected are not delivered later; OneBot has
   no replay. The agent can read what it missed with `list_chat_messages`.
 - **Private chats.** Under `"private": "owner"`, every private chat but the owner's is ignored. Temporary sessions,
-  strangers and anonymous group messages are always ignored. Notices (joins, recalls, pokes) are not delivered: a
-  recalled message stays in the agent's context. What you or another program send from the account itself in a
+  strangers and anonymous group messages are always ignored. Of the notices only group recalls and reactions to the
+  agent's newest message in a group are delivered; joins, pokes and private recalls are not. A recall does not remove
+  the recalled message's own line from the agent's context. What you or another program send from the account itself in a
   private chat is never shown to the agent, so it does not know what was said there on the account's behalf.
 - **One account per instance**, and one OneBot Connector per instance.
 - **Failed sends are not resent.** A send whose request went out but got no answer within `OV_SUPERAGENT_SEND_TIMEOUT_MS`
@@ -300,8 +366,12 @@ link-local, private, shared (`100.64.0.0/10`) or unspecified range; host names a
   chat it is dropped.
 - **Pacing.** Sends go out one at a time, at most one every 1.2 s per chat. A burst to one chat queues behind that
   chat's pace; sends to other chats do not wait for it.
-- **Reactions.** The face ids exist in the QQ face table NapCat and LLOneBot ship. Whether QQ accepts every one of them
-  as a reaction has not been tested. `DONE` and `THINKING` have no face there and are refused.
-- **History** is the newest page only, at most 50 messages.
+- **Reactions.** The face ids of the named reactions exist in the QQ face table NapCat and LLOneBot ship. Whether QQ
+  accepts every one of them, or every `face_<id>`, as a reaction has not been tested. `DONE` and `THINKING` have no face
+  there and are refused. A reaction to the agent's newest message in a group wakes it, as a reply would; one to an older message is dropped.
+- **History** pages go back as far as the implementation still knows the anchor message: an old cursor can end in the
+  implementation's own error. A page of exactly `limit` messages says `has_more` once, and the next page is empty.
+- **Attachment time.** `get_message_media` has 120 s on the Connector's side, but the runtimes cap one tool call at the
+  send timeout plus 5 s (35 s by default), so a slow download can finish after the agent has stopped waiting.
 - Routes, names, sent ids and downloaded media are pruned after `OV_SUPERAGENT_RETENTION_MS` (90 days by default). Media lives in
   `<dataDir>/onebot/media`.
