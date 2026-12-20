@@ -159,17 +159,18 @@ class TestMemoryTools:
         assert "limit" in tool.parameters["properties"]
 
     @pytest.mark.asyncio
-    async def test_search_tool_uses_request_context(self):
-        """Test MemorySearchTool passes RequestContext into VikingFS search."""
+    async def test_search_tool_filters_only_generated_sidecars(self):
+        root = "viking://user/test-account/test-user/memories"
 
         class MockSearchResult:
             def to_dict(self):
                 return {
                     "memories": [
-                        {
-                            "uri": "viking://user/test-account/test-user/memories/profile.md",
-                            "score": 0.9,
-                        }
+                        {"uri": f"{root}/.overview.md", "score": 1.0},
+                        {"uri": f"{root}/.abstract.md", "score": 0.95},
+                        {"uri": f"{root}/project.overview.md", "score": 0.9},
+                        {"uri": f"{root}/paper.abstract.md", "score": 0.8},
+                        {"uri": f"{root}/profile.md", "score": 0.7},
                     ],
                     "resources": [],
                     "skills": [],
@@ -199,7 +200,7 @@ class TestMemoryTools:
         tool_ctx = ToolContext(
             viking_fs=viking_fs,
             request_ctx=request_ctx,
-            default_search_uris=["viking://user/test-account/test-user/memories"],
+            default_search_uris=[root],
             read_file_contents={},
         )
 
@@ -210,7 +211,8 @@ class TestMemoryTools:
         )
 
         assert result == [
-            {"uri": "viking://user/test-account/test-user/memories/profile.md", "score": 0.9}
+            {"uri": f"{root}/project.overview.md", "score": 0.9},
+            {"uri": f"{root}/paper.abstract.md", "score": 0.8},
         ]
         assert viking_fs.received_ctx is request_ctx
         assert viking_fs.received_target_uri == tool_ctx.default_search_uris
