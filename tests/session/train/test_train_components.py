@@ -1092,7 +1092,10 @@ async def test_patch_merge_policy_optimizer_keeps_distinct_output_source_links_s
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("supersedes", [None, "", "older_pattern"])
+@pytest.mark.parametrize(
+    "supersedes",
+    [None, "", "older_pattern", ["older_pattern", "missing", "prior", "older_pattern"]],
+)
 async def test_patch_merge_policy_optimizer_single_canonical_output_inherits_all_source_links(
     monkeypatch, supersedes
 ):
@@ -1113,10 +1116,33 @@ async def test_patch_merge_policy_optimizer_single_canonical_output_inherits_all
             content="old insight",
             status="production",
             links=[
-                StoredLink(from_uri=old_uri, to_uri=old_history, link_type="derived_from").model_dump()
+                StoredLink(
+                    from_uri=old_uri, to_uri=old_history, link_type="derived_from"
+                ).model_dump()
             ],
         )
     )
+    prior_uri = f"{root}/prior.md"
+    prior_history = "viking://user/u/memories/trajectories/prior.md"
+    policy_set.policies.append(
+        Experience(
+            name="prior",
+            uri=prior_uri,
+            version=1,
+            content="prior insight",
+            status="production",
+            links=[
+                StoredLink(
+                    from_uri=prior_uri, to_uri=prior_history, link_type="derived_from"
+                ).model_dump()
+            ],
+        )
+    )
+    expected_uris = [old_uri] if supersedes else []
+    expected_history = {old_history} if supersedes else set()
+    if isinstance(supersedes, list):
+        expected_uris.append(prior_uri)
+        expected_history.add(prior_history)
     gradients = [
         _patch_gradient(
             name="重复预订处理",
@@ -1156,8 +1182,10 @@ async def test_patch_merge_policy_optimizer_single_canonical_output_inherits_all
     class FakeExtractLoop:
         def __init__(self, **kwargs):
             provider = kwargs["context_provider"]
+            for uri in expected_uris:
+                assert uri in provider.required_file_uris
+                assert uri in provider.read_file_contents
             if supersedes:
-                assert old_uri in provider.required_file_uris
                 assert provider.read_file_contents[old_uri].content == "old insight"
 
         async def run(self):
@@ -1194,10 +1222,11 @@ async def test_patch_merge_policy_optimizer_single_canonical_output_inherits_all
     deletes = [item for item in plan.items if item.kind == "delete"]
     assert deletes == []
     assert len(upserts) == 1
+    assert upserts[0].metadata["superseded_experience_uris"] == expected_uris
     assert {link.to_uri for link in upserts[0].links} == {
         "viking://user/u/memories/trajectories/traj1.md",
         "viking://user/u/memories/trajectories/traj2.md",
-    } | ({old_history} if supersedes else set())
+    } | expected_history
 
 
 @pytest.mark.asyncio
