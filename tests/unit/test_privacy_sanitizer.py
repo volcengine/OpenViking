@@ -3,6 +3,7 @@
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -70,6 +71,27 @@ class _PrivacyCatalog:
         self.version_reads += 1
         values = self.history.get((category, target_key), {}).get(version)
         return None if values is None else SimpleNamespace(values=values, version=version)
+
+    @asynccontextmanager
+    async def enroll_lock(self, _ctx):
+        yield None
+
+    async def insert_values(
+        self,
+        _ctx,
+        category,
+        target_key,
+        values,
+        *,
+        updated_by="",
+        change_reason="",
+        labels=None,
+        owner_lease_ref=None,
+    ):
+        self.configs.setdefault(category, {})[target_key] = dict(values)
+        if labels:
+            self.labels[(category, target_key)] = dict(labels)
+        self.credentials_revision += 1
 
 
 def _ctx(user_id="alice"):
@@ -475,3 +497,83 @@ async def test_seal_matcher_prefers_current_and_earlier_credential_values_over_a
     # A Credential value, current or earlier, wins over an auto one, without ambiguity.
     assert result["texts"][0]["text"] == f"{named} {named}"
     assert [item["temporary"] for item in result["texts"][0]["replaced"]] == [False, False]
+
+
+async def test_auto_strict_applies_custom_rules_on_unscoped_resources_and_memories():
+    token = "corp_abcdef123456"
+    catalog = _PrivacyCatalog()
+    catalog.settings = ResolvedPrivacyConfig(
+        mode="auto_strict",
+        custom_rules=[{"id": "corp", "prefix": "corp_", "min_length": 12}],
+    )
+    sanitizer = PrivacySanitizer(catalog)
+
+    # First write to an unscoped resource enrolls and replaces the custom-rule match.
+    resource_out = await sanitizer.sanitize_for_write(
+        f"api_token={token}",
+        ctx=_ctx(),
+        uri="viking://~/resources/notes.md",
+    )
+    assert token not in resource_out
+    auto_targets = list(catalog.configs.get("auto", {}))
+    assert len(auto_targets) == 1 and auto_targets[0].startswith("corp-")
+    assert catalog.labels[("auto", auto_targets[0])] == {"ov.rule": "corp"}
+    expected_ref = build_privacy_field_reference("alice", "auto", auto_targets[0], "token")
+    assert resource_out == f"api_token={expected_ref}"
+
+    # Subsequent write to an unscoped memory reuses the same enrolled auto reference.
+    memory_out = await sanitizer.sanitize_for_write(
+        f"remember {token}",
+        ctx=_ctx(),
+        uri="viking://user/alice/memories/fact.md",
+    )
+    assert memory_out == f"remember {expected_ref}"
+    assert list(catalog.configs.get("auto", {})) == auto_targets
+
+
+async def test_auto_strict_custom_rules_respects_never_mask_credentials_and_json_structure():
+    custom_token = "corp_abcdef123456"
+    ignored_token = "corp_public_exempt"
+    registered_secret = "registered-secret-value"
+    catalog = _PrivacyCatalog({"credential": {"svc": {"key": registered_secret}}})
+    catalog.settings = ResolvedPrivacyConfig(
+        mode="auto_strict",
+        custom_rules=[{"id": "corp", "prefix": "corp_", "min_length": 12}],
+        never_mask=[ignored_token],
+    )
+    sanitizer = PrivacySanitizer(catalog)
+
+    payload = json.dumps(
+        {
+            custom_token: custom_token,
+            "ignored": ignored_token,
+            "registered": registered_secret,
+        }
+    )
+    sanitized = await sanitizer.sanitize_for_write(
+        payload,
+        ctx=_ctx(),
+        uri="viking://~/resources/config.json",
+    )
+    parsed = json.loads(sanitized)
+    [auto_target] = list(catalog.configs.get("auto", {}))
+    auto_ref = build_privacy_field_reference("alice", "auto", auto_target, "token")
+    cred_ref = build_privacy_field_reference("alice", "credential", "svc", "key")
+    assert parsed == {
+        custom_token: auto_ref,
+        "ignored": ignored_token,
+        "registered": cred_ref,
+    }
+
+    # In non-auto_strict modes, unscoped URIs remain untouched.
+    for mode in ("auto", "registered", "off"):
+        catalog.settings = ResolvedPrivacyConfig(
+            mode=mode,
+            custom_rules=[{"id": "corp", "prefix": "corp_", "min_length": 12}],
+        )
+        unchanged = await sanitizer.sanitize_for_write(
+            f"token={custom_token}",
+            ctx=_ctx(),
+            uri="viking://~/resources/notes.md",
+        )
+        assert unchanged == f"token={custom_token}"

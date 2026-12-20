@@ -353,14 +353,28 @@ class PrivacySanitizer:
             return content
         reason = "match_limit_exceeded"
         try:
-            result = await self.sanitize(
-                content,
-                ctx=ctx,
-                uri=uri,
-                settings=settings,
-                fail_on_match_limit=False,
-                lease_ref=lease_ref,
-            )
+            if (
+                settings.mode == "auto_strict"
+                and settings.custom_rules
+                and self.scope_from_uri(uri, ctx) is None
+            ):
+                result = await self._sanitize_unscoped_with_custom_rules(
+                    content,
+                    ctx=ctx,
+                    uri=uri,
+                    settings=settings,
+                    fail_on_match_limit=False,
+                    lease_ref=lease_ref,
+                )
+            else:
+                result = await self.sanitize(
+                    content,
+                    ctx=ctx,
+                    uri=uri,
+                    settings=settings,
+                    fail_on_match_limit=False,
+                    lease_ref=lease_ref,
+                )
             if not result.match_limit_exceeded:
                 return result.content
         except InvalidArgumentError as exc:
@@ -376,6 +390,178 @@ class PrivacySanitizer:
             extra={"degraded": True, "target_id": target_id, "error_code": reason},
         )
         return content
+
+    async def _sanitize_unscoped_with_custom_rules(
+        self,
+        content: str,
+        *,
+        ctx: RequestContext,
+        uri: str,
+        settings: ResolvedPrivacyConfig,
+        fail_on_match_limit: bool,
+        lease_ref: dict[str, Any] | None = None,
+    ) -> PrivacySanitizationResult:
+        """Apply registered credentials and custom_rules to unscoped writes in auto_strict."""
+        if (
+            not content
+            or self._is_privacy_storage_uri(uri, ctx)
+            or PrivacyContent.is_skill_metadata(uri)
+        ):
+            return PrivacySanitizationResult(content=content)
+        custom_rule_ids = frozenset(
+            rule["id"]
+            for rule in settings.custom_rules
+            if isinstance(rule, Mapping) and isinstance(rule.get("id"), str) and rule["id"]
+        )
+        if not custom_rule_ids:
+            return await self.sanitize(
+                content,
+                ctx=ctx,
+                uri=uri,
+                settings=settings,
+                fail_on_match_limit=fail_on_match_limit,
+                lease_ref=lease_ref,
+            )
+        ctx = self._privacy_read_context(ctx)
+        content_bytes = len(content.encode("utf-8"))
+        if content_bytes > self._max_content_bytes:
+            raise ResourceExhaustedError(
+                "Content exceeds the Privacy sanitizer size limit",
+                details={
+                    "uri": uri,
+                    "size_bytes": content_bytes,
+                    "max_bytes": self._max_content_bytes,
+                },
+            )
+        from openviking.privacy.rules import prepare_privacy_extractor
+        from openviking.privacy.seal import SEAL_MAX_ENROLLMENTS, _enroll
+        from openviking.privacy.validation import PRIVACY_MAX_STRING_BYTES
+
+        def _detect_custom_spans() -> tuple[
+            PrivacyContent, dict[int, list[tuple[int, int, str]]], dict[str, str]
+        ]:
+            document = PrivacyContent(content, uri, preserve_skill_metadata=True)
+            detect = prepare_privacy_extractor(settings=settings)
+            never_mask = set(settings.never_mask)
+            spans_by_string: dict[int, list[tuple[int, int, str]]] = {}
+            detected_values: dict[str, str] = {}
+            for index, item in enumerate(document.strings):
+                matches: list[tuple[int, int, str]] = []
+                for match in detect(item.value):
+                    if match.detector_id not in custom_rule_ids:
+                        continue
+                    value = item.value[match.start : match.end]
+                    if (
+                        len(value) < MIN_PROTECTED_VALUE_CHARS
+                        or len(value.encode("utf-8")) > PRIVACY_MAX_STRING_BYTES
+                        or value in never_mask
+                    ):
+                        continue
+                    matches.append((match.start, match.end, match.detector_id))
+                    detected_values.setdefault(value, match.detector_id)
+                if matches:
+                    spans_by_string[index] = matches
+            return document, spans_by_string, detected_values
+
+        document, spans_by_string, detected_values = await asyncio.to_thread(_detect_custom_spans)
+        if not spans_by_string:
+            return await self.sanitize(
+                content,
+                ctx=ctx,
+                uri=uri,
+                settings=settings,
+                fail_on_match_limit=fail_on_match_limit,
+                lease_ref=lease_ref,
+            )
+
+        seal_matcher = await self.prepare_seal_matcher(ctx, settings=settings)
+        candidates = {
+            value: rule for value, rule in detected_values.items() if not seal_matcher.find(value)
+        }
+        if len(candidates) > SEAL_MAX_ENROLLMENTS:
+            raise ResourceExhaustedError(
+                "Content contains more new custom-rule values than one write may enroll",
+                details={"uri": uri, "max_enrollments": SEAL_MAX_ENROLLMENTS},
+            )
+        if candidates:
+            await _enroll(self._privacy, self, ctx, settings, candidates)
+            seal_matcher = await self.prepare_seal_matcher(ctx, settings=settings)
+
+        custom_refs: dict[str, str] = {}
+        for value in detected_values:
+            for found in seal_matcher.find(value):
+                if found.start == 0 and found.end == len(value):
+                    custom_refs[value] = found.reference
+                    break
+
+        cred_matcher = await self._matcher(
+            ctx, scope=None, settings=settings, lease_ref=lease_ref
+        )
+
+        def _render() -> PrivacySanitizationResult:
+            replacements: list[PrivacyReplacement] = []
+            rewritten: dict[int, str] = {}
+            total = 0
+            for index, item in enumerate(document.strings):
+                cred_spans: list[tuple[int, int, str]] = []
+                if cred_matcher.has_values:
+                    found_cred, _, exceeded = cred_matcher.native.find_limited(
+                        item.value, self._max_replacements, self._max_content_bytes
+                    )
+                    if exceeded:
+                        if fail_on_match_limit:
+                            raise ResourceExhaustedError(
+                                "Content exceeds the Privacy sanitizer replacement limit",
+                                details={"uri": uri, "max_replacements": self._max_replacements},
+                            )
+                        return PrivacySanitizationResult(content=content, match_limit_exceeded=True)
+                    cred_spans = [(start, end, ref) for start, end, ref in found_cred]
+                combined: list[tuple[int, int, str]] = list(cred_spans)
+                for start, end, _detector_id in spans_by_string.get(index, ()):
+                    if any(start < c_end and c_start < end for c_start, c_end, _ in cred_spans):
+                        continue
+                    ref = custom_refs.get(item.value[start:end])
+                    if ref is not None:
+                        combined.append((start, end, ref))
+                if not combined:
+                    continue
+                combined.sort(key=lambda span: (span[0], -span[1]))
+                selected: list[tuple[int, int, str]] = []
+                last_end = -1
+                for start, end, ref in combined:
+                    if start < last_end:
+                        continue
+                    selected.append((start, end, ref))
+                    last_end = end
+                total += len(selected)
+                if total > self._max_replacements:
+                    if fail_on_match_limit:
+                        raise ResourceExhaustedError(
+                            "Content exceeds the Privacy sanitizer replacement limit",
+                            details={"uri": uri, "max_replacements": self._max_replacements},
+                        )
+                    return PrivacySanitizationResult(content=content, match_limit_exceeded=True)
+                chunks: list[str] = []
+                cursor = 0
+                for start, end, ref in selected:
+                    chunks.extend((item.value[cursor:start], ref))
+                    cursor = end
+                    replacements.append(
+                        PrivacyReplacement(
+                            start=item.start if item.quoted else item.start + start,
+                            end=item.end if item.quoted else item.start + end,
+                            reference=ref,
+                        )
+                    )
+                chunks.append(item.value[cursor:])
+                rewritten[item.start] = "".join(chunks)
+            return PrivacySanitizationResult(
+                content=document.render(lambda item: rewritten.get(item.start, item.value)),
+                replacements=tuple(replacements),
+                ambiguous_references=self._check_ambiguity(cred_matcher, replacements, uri=uri),
+            )
+
+        return await asyncio.to_thread(_render)
 
     async def _matcher(
         self,
