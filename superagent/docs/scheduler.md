@@ -410,6 +410,22 @@ repeating outside actions. A preallocated session ID or turn counter alone is
 never evidence that Claude can resume a session. Recovery can repeat work;
 outside actions are not guaranteed to run exactly once.
 
+#### Worker loss and recovery
+
+The daemon starts recording a heartbeat when the worker process spawns.
+Preparation has a separate grace period controlled by
+`OV_SUPERAGENT_WORKER_STARTUP_GRACE_MS` (default `900000`, 15 minutes).
+Its range is `0` to `86400000` milliseconds. A value of `0` gives preparation
+no extra grace at the first sweep. Slow configuration, session creation or
+authentication does not expire the execution lease before spawn.
+`OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS` defaults to 120000 (two minutes),
+with 30-second heartbeats and 60-second sweeps. Set it to `0` to disable
+periodic expiry checks. A live local worker survives delayed heartbeat timers.
+
+An expired worker settles through the normal report delivery path, preserving
+a final report already filed by that turn. Late completion of the same turn
+is ignored at the call site; normal stopped, handover and fallback settlement
+keep their existing rules. This change leaves restart recovery unchanged.
 
 ### Runtime, model and effort
 

@@ -570,4 +570,33 @@ describe('release-owned prompts and the instance role', () => {
       setEnv(name, undefined);
     }
   });
+
+  it('reads the worker heartbeat timeout with 0 turning the lease off', () => {
+    setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', undefined);
+    assert.equal(getConfig().workerHeartbeatTimeoutMs, 120_000);
+    setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', '0');
+    assert.equal(getConfig().workerHeartbeatTimeoutMs, 0);
+    setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', '45000');
+    assert.equal(getConfig().workerHeartbeatTimeoutMs, 45_000);
+    for (const invalid of ['-1', 'abc', '86400001']) {
+      setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', invalid);
+      assert.throws(() => getConfig(), /OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS/);
+    }
+    setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', undefined);
+  });
+
+  it('reads worker startup grace independently of the heartbeat timeout', () => {
+    const name = 'OV_SUPERAGENT_WORKER_STARTUP_GRACE_MS';
+    setEnv(name, undefined);
+    assert.equal(getConfig().workerStartupGraceMs, 900_000);
+    for (const value of ['0', '1200000']) {
+      setEnv(name, value);
+      assert.equal(getConfig().workerStartupGraceMs, Number(value));
+    }
+    for (const invalid of ['-1', 'abc', '86400001']) {
+      setEnv(name, invalid);
+      assert.throws(() => getConfig(), new RegExp(name));
+    }
+    setEnv(name, undefined);
+  });
 });

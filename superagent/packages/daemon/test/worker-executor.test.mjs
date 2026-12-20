@@ -811,4 +811,47 @@ describe('WorkerExecutor', () => {
     setTimeout(() => handle.stop(), 300);
     assert.equal((await handle.done).error, 'stopped');
   });
+
+  it('reports a heartbeat after the worker spawns and catches callback failures', async (t) => {
+    const { config, task } = setup(t);
+    config.piBin = 'fake-pi';
+    const children = [];
+    const spawn = () => {
+      const child = new EventEmitter();
+      child.pid = 43210;
+      child.exitCode = null;
+      child.signalCode = null;
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
+      children.push(child);
+      return child;
+    };
+    const seen = [];
+    let prepared;
+    const preferences = () => new Promise((resolve) => { prepared = resolve; });
+    const executor = new WorkerExecutor({ config, spawn, preferences });
+    const handle = executor.start({
+      task: task(), prompt: 'p', authority: 'x',
+      onHeartbeat: () => {
+        seen.push(true);
+        if (seen.length === 1) throw new Error('cannot persist beat');
+      },
+    });
+    assert.equal(handle.starting(), true);
+    assert.equal(children.length, 0);
+    assert.equal(seen.length, 0);
+    prepared(null);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(handle.starting(), false);
+    assert.equal(handle.alive(), true);
+    assert.equal(seen.length, 1);
+    children[0].exitCode = 0;
+    children[0].stdout.end();
+    children[0].stderr.end();
+    children[0].emit('close', 0, null);
+    const result = await handle.done;
+    assert.equal(result.error, null);
+    assert.equal(handle.alive(), false);
+    assert.equal(handle.starting(), false);
+  });
 });
