@@ -11,12 +11,16 @@ import { getRuntimeDefinition, modelIdPattern, staticModelEntries } from './runt
 import { loadPiModels, availableChatModels } from './pi-models.mjs';
 import { prepareAgyGeminiDir } from './ov-isolation.mjs';
 import { discoverQoderModels, qoderToken } from './qoder-runtime.mjs';
+import { spawn as spawnProcess, spawnDetached, terminateProcessTree } from './platform/index.mjs';
 
 const execute = promisify(execFile);
 const cache = new Map();
 const inflight = new Map();
 const SETTINGS_CACHE_TTL_MS = 120_000;
 const WORKER_CACHE_TTL_MS = 30_000;
+// How long an empty or failed probe is remembered before trying again, so a
+// runtime that keeps returning nothing is not re-probed on every card redraw.
+const NEGATIVE_CACHE_TTL_MS = 30_000;
 const AGY_MODELS_TIMEOUT_MS = 20_000;
 
 // `hidden`: also the models the CLI keeps out of its picker, which it still
@@ -47,10 +51,57 @@ export function parseAgyModelsOutput(stdout) {
 // takes no --gemini-dir, which leaks OpenViking servers and can push cold runs
 // past short timeouts. Point HOME at a filtered copy with no MCP servers,
 // falling back to the real environment when login lives outside ~/.gemini.
-async function discoverAgyModels(bin, { env = process.env, timeoutMs = AGY_MODELS_TIMEOUT_MS } = {}) {
-  const runModels = (childEnv) => execute(bin, ['models'], {
-    timeout: timeoutMs, maxBuffer: 2 * 1024 * 1024, cwd: os.homedir(), windowsHide: true, env: childEnv,
+//
+// execFile's timeout only signals the agy leader, leaving the MCP servers it
+// spawned running. Run it in its own process group and tear the whole tree down
+// on timeout, error or exit so no grandchild outlives the probe.
+function runAgyModels(bin, childEnv, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      child = spawnProcess(bin, ['models'], {
+        cwd: os.homedir(), env: childEnv, windowsHide: true, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (error) { reject(error); return; }
+    let stdout = '';
+    let settled = false;
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { terminateProcessTree(child); } catch { try { child.kill(); } catch { /* already gone */ } }
+      if (error) reject(error); else resolve({ stdout });
+    };
+    const timer = setTimeout(() => {
+      const error = new Error(`agy models timed out after ${timeoutMs}ms`);
+      error.killed = true;
+      finish(error);
+    }, timeoutMs);
+    timer.unref?.();
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+      if (stdout.length > 2 * 1024 * 1024) {
+        const error = new Error('agy models output exceeded the buffer');
+        error.code = 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+        error.killed = true;
+        finish(error);
+      }
+    });
+    child.stderr.on('data', () => { /* drain so a chatty child cannot block on a full pipe */ });
+    child.once('error', finish);
+    child.once('exit', (code, signal) => {
+      if (code === 0) { finish(null); return; }
+      const error = new Error(`agy models exited with ${code ?? signal}`);
+      error.code = code;
+      error.killed = signal != null;
+      finish(error);
+    });
   });
+}
+
+export async function discoverAgyModels(bin, { env = process.env, timeoutMs = AGY_MODELS_TIMEOUT_MS } = {}) {
+  const runModels = (childEnv) => runAgyModels(bin, childEnv, timeoutMs);
   let isolated;
   try {
     isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-agy-models-'));
@@ -111,10 +162,21 @@ export async function settingsModels(snapshot, runtimes, config = {}) {
     }
     const key = cacheKey(runtime, config);
     const previous = cache.get(key);
-    if (previous && Date.now() - previous.at < SETTINGS_CACHE_TTL_MS) { catalogs[runtime] = previous.models; return; }
+    const now = Date.now();
+    if (previous?.models?.length && now - previous.at < SETTINGS_CACHE_TTL_MS) { catalogs[runtime] = previous.models; return; }
+    // Remember an empty or failed probe briefly so a runtime that keeps returning
+    // nothing is not re-probed on every card redraw; keep the last good list meanwhile.
+    if (previous?.emptyAt && now - previous.emptyAt < NEGATIVE_CACHE_TTL_MS) {
+      catalogs[runtime] = previous.models ?? staticModelEntries(runtime);
+      return;
+    }
     let pending = inflight.get(key);
     if (!pending) {
       pending = (async () => {
+        const rememberEmpty = () => {
+          cache.set(key, { at: previous?.at ?? 0, models: previous?.models, emptyAt: Date.now() });
+          return previous?.models ?? staticModelEntries(runtime);
+        };
         try {
           const models = await discover(runtime, config);
           const unique = [...new Map(models.filter((m) => modelIdPattern(runtime).test(m.id ?? '')).map((m) => [m.id, m])).values()];
@@ -122,9 +184,9 @@ export async function settingsModels(snapshot, runtimes, config = {}) {
             cache.set(key, { at: Date.now(), models: unique });
             return unique;
           }
-          return previous?.models ?? staticModelEntries(runtime);
+          return rememberEmpty();
         } catch {
-          return previous?.models ?? staticModelEntries(runtime);
+          return rememberEmpty();
         } finally {
           inflight.delete(key);
         }

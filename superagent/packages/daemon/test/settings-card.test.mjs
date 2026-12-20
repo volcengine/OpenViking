@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { applySettings, currentSettings, listenStatusText, nextDraft, redrawn, settingsCard, settledCard, statusCard } from '../src/settings-card.mjs';
-import { parseAgyModelsOutput, settingsModels, workerModels } from '../src/settings-models.mjs';
+import { discoverAgyModels, parseAgyModelsOutput, settingsModels, workerModels } from '../src/settings-models.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 
@@ -613,5 +613,48 @@ describe('the models a task\'s worker may be asked onto', () => {
       { id: 'gemini-4-neon-high', efforts: [] },
       { id: 'claude-opus-5-5-high', efforts: [] },
     ]);
+  });
+
+  it('tears down the agy process tree on timeout, leaving no MCP grandchild behind', { skip: process.platform === 'win32' }, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-tree-'));
+    const pidFile = path.join(dir, 'grandchild.pid');
+    const bin = path.join(dir, 'agy');
+    fs.writeFileSync(bin, `#!${process.execPath}
+      const fs = require('node:fs');
+      const { spawn } = require('node:child_process');
+      const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      fs.writeFileSync(${JSON.stringify(pidFile)}, String(grandchild.pid));
+      setInterval(() => {}, 1000); // the leader hangs and lists nothing
+    `, { mode: 0o755 });
+    let grandchildPid;
+    t.after(() => {
+      if (grandchildPid) { try { process.kill(grandchildPid, 'SIGKILL'); } catch { /* already gone */ } }
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    await assert.rejects(discoverAgyModels(bin, { timeoutMs: 1500 }), (error) => error.killed === true);
+    grandchildPid = Number(fs.readFileSync(pidFile, 'utf8'));
+    assert.ok(grandchildPid > 0, 'the leader spawned a grandchild before hanging');
+    const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const deadline = Date.now() + 3000;
+    while (alive(grandchildPid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(alive(grandchildPid), false, 'the MCP grandchild dies with the leader instead of leaking');
+  });
+
+  it('does not re-probe a runtime that keeps listing nothing on every card redraw', async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-empty-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const counter = path.join(dir, 'probes');
+    const bin = path.join(dir, 'agy');
+    fs.writeFileSync(bin, `#!${process.execPath}
+      require('node:fs').appendFileSync(${JSON.stringify(counter)}, 'x');
+    `, { mode: 0o755 });
+    const probes = () => (fs.existsSync(counter) ? fs.readFileSync(counter, 'utf8').length : 0);
+    const config = { agyBin: bin };
+    await settingsModels(snapshotFor(), ['agy'], config);
+    const afterFirst = probes();
+    assert.ok(afterFirst > 0, 'the first card probes agy');
+    await settingsModels(snapshotFor(), ['agy'], config);
+    await settingsModels(snapshotFor(), ['agy'], config);
+    assert.equal(probes(), afterFirst, 'redraws inside the negative-cache window do not re-probe');
   });
 });
