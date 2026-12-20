@@ -491,7 +491,10 @@ async function workerSlotsText(arg, { tasks, settings }) {
   return applyWorkerSetting('limits', value, { settings, tasks });
 }
 
-export function executeWorkerCommand(command, { event, connectors, tasks, settings, snapshot = null, availability = null, defaults = null }) {
+// `snapshot` may be a thunk: the catalogue refresh and model probes it stands
+// for run only once the owner check and the text path have passed, so a
+// refused caller or a /worker slots call never starts a probe.
+export async function executeWorkerCommand(command, { event, connectors, tasks, settings, snapshot = null, availability = null, defaults = null }) {
   if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !connectors.isOwner(event)) {
     return { ok: false, text: '仅限已绑定的 owner 在私聊中使用 /worker。' };
   }
@@ -501,7 +504,8 @@ export function executeWorkerCommand(command, { event, connectors, tasks, settin
       card: commandSummary('Worker 概览', [['调度', '未启用 workers']]) };
   }
   const router = settings.router?.() ?? {};
-  const state = snapshot ?? { runtime: settings.preferred(), model: router.model ?? '', effort: router.effort ?? '' };
+  const probed = typeof snapshot === 'function' ? await snapshot() : snapshot;
+  const state = probed ?? { runtime: settings.preferred(), model: router.model ?? '', effort: router.effort ?? '' };
   const overview = workerOverview({ snapshot: state, settings, tasks });
   const footer = '/tasks 查看任务 · /worker 修改设置';
   return {

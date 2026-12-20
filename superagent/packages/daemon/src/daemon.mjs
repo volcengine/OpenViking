@@ -789,10 +789,13 @@ export class PersonalAgentDaemon {
           if (!this.tasks || !this.workerSettings) {
             return executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: null, settings: null });
           }
-          let snapshot = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
-          snapshot = await settingsModels(snapshot, [snapshot.runtime, this.workerSettings.configuredRuntime(), this.workerSettings.preferred()], this.config);
           return executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks,
-            settings: this.workerSettings, snapshot, availability: this.runtimesAvailableHere(), defaults: this.workerDefaults?.() ?? null });
+            settings: this.workerSettings,
+            snapshot: async () => {
+              const fresh = await this.agentRuntime.snapshot({ catalog: 'refresh' }).catch(() => this.agentRuntime.snapshot({ catalog: 'cached' }));
+              return settingsModels(fresh, [fresh.runtime, this.workerSettings.configuredRuntime(), this.workerSettings.preferred()], this.config);
+            },
+            availability: this.runtimesAvailableHere(), defaults: this.workerDefaults?.() ?? null });
         },
         skills: () => this.executeSkillsCommand(event),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),

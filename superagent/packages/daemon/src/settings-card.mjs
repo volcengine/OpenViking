@@ -144,7 +144,8 @@ export function modelOptions(models, unset, selected, saved) {
 
 // Option labels count towards the shared card element limit. Bound both
 // dropdowns, including on redraw, and leave space for long provider/model ids.
-function pageModels(options, initial, side, draft, value, controls) {
+// The /worker card reuses this for its own model dropdown (side 'worker').
+export function pageModels(options, initial, side, draft, value, controls) {
   const unique = [...new Map(options.map(pair => [pair[0], pair])).values()];
   const pinned = unique.filter(([id]) => id === DEFAULT || id === initial);
   const pages = [[]];

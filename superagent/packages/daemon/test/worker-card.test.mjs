@@ -232,10 +232,11 @@ describe('worker card', () => {
     assert.deepEqual(none.routing.find(([label]) => label === 'Worker Profiles'),
       ['Worker Profiles', '未配置（控制台 Instance settings → Worker Profiles 添加）']);
 
+    // A profile whose file could not load sits only in unavailableWorkerProfiles:
+    // the two lists are mutually exclusive (config.mjs).
     const settings = settingsOn({ config: {
       workerProfiles: [
         { id: 'backend', description: 'Server changes.', runtime: 'claude' },
-        { id: 'data', description: 'Metrics analysis.', runtime: 'codex' },
       ],
       unavailableWorkerProfiles: [{ id: 'data', reason: 'instructions file not found' }],
     } });
@@ -244,6 +245,18 @@ describe('worker card', () => {
       ['Worker Profiles', 'backend、data（暂不可用）']);
     const card = workerCard({ snapshot: snapshotFor(), settings, tasks: tasksMock() });
     assert.match(markdownText(card), /<font color='grey'>Worker Profiles<\/font>　backend、data（暂不可用）/);
+
+    // Every profile failing to load still names them all, not 未配置.
+    const allFailed = settingsOn({ config: {
+      workerProfiles: [],
+      unavailableWorkerProfiles: [
+        { id: 'data', reason: 'instructions file not found' },
+        { id: 'ml', reason: 'instructions file not found' },
+      ],
+    } });
+    const failedOverview = workerOverview({ snapshot: snapshotFor(), settings: allFailed, tasks: tasksMock() });
+    assert.deepEqual(failedOverview.routing.find(([label]) => label === 'Worker Profiles'),
+      ['Worker Profiles', 'data（暂不可用）、ml（暂不可用）']);
   });
 
   it('pages a long model catalog, pinning the default and the saved model', () => {
@@ -263,9 +276,10 @@ describe('worker card', () => {
     assert.ok(next, 'a next page button');
     const callback = next.behaviors[0].value;
     assert.equal(callback[WORKER_CARD], 'runtime');
+    assert.equal(callback.side, 'worker');
     assert.equal(callback.page, 1);
     const draft = nextWorkerDraft({ value: callback }, null);
-    assert.deepEqual(draft, { runtime: 'router', page: 1 });
+    assert.deepEqual(draft, { runtime: 'router', workerPage: 1 });
     const second = workerCard({ snapshot, settings, tasks: tasksMock(), draft, seen: callback.seen });
     const secondModel = selectNamed(second, 'worker_model');
     assert.ok(secondModel.options.length <= 32);
@@ -275,16 +289,16 @@ describe('worker card', () => {
     // Previous from the first page wraps to the last; a page value out of range clamps.
     const prev = findControl(card, (node) => node.tag === 'button' && node.text?.content === '上一页');
     assert.equal(prev.behaviors[0].value.page, 10);
-    const last = workerCard({ snapshot, settings, tasks: tasksMock(), draft: { runtime: 'router', page: 99 }, seen: callback.seen });
+    const last = workerCard({ snapshot, settings, tasks: tasksMock(), draft: { runtime: 'router', workerPage: 99 }, seen: callback.seen });
     assert.match(markdownText(last), /Worker 模型 11\/11/);
   });
 
   it('keeps the runtime selection and page transitions in the draft', () => {
-    assert.deepEqual(nextWorkerDraft({ value: { draft: { runtime: 'router' }, page: 2 } }), { runtime: 'router', page: 2 });
+    assert.deepEqual(nextWorkerDraft({ value: { draft: { runtime: 'router' }, page: 2 } }), { runtime: 'router', workerPage: 2 });
     assert.deepEqual(nextWorkerDraft({ value: { draft: { runtime: 'router' } }, option: 'router' }), { runtime: 'router' });
     assert.equal(nextWorkerDraft({ value: { draft: { runtime: 'router' } }, option: 'opencode' }), null);
     assert.equal(nextWorkerDraft({ value: { draft: { runtime: 'router' }, page: -1 } }), null);
-    assert.deepEqual(nextWorkerDraft({ value: { draft: { runtime: 'router' } }, option: 'pi' }, { runtime: 'codex', page: 3 }), { runtime: 'pi' });
+    assert.deepEqual(nextWorkerDraft({ value: { draft: { runtime: 'router' } }, option: 'pi' }, { runtime: 'codex', workerPage: 3 }), { runtime: 'pi' });
   });
 });
 

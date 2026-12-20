@@ -12,7 +12,7 @@ import { TONE, commandCard, factLines, factStrip, heading, markdown, md, note, p
 import { isRuntimeDefaultModel } from './runtime-catalog.mjs';
 import { isWorkerRuntime } from './worker-settings.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
-import { listedModel, modelOptions, modelsOf, offeredRuntimes } from './settings-card.mjs';
+import { listedModel, modelOptions, modelsOf, offeredRuntimes, pageModels } from './settings-card.mjs';
 import { RESERVED_SLOTS, WORKER_SLOTS } from './tasks.mjs';
 
 // The callback value key on the /worker card's controls.
@@ -88,11 +88,12 @@ export function workerOverview({ snapshot, settings, tasks }) {
   const preference = settings.configuredRuntime() ? preferred : `跟随 Router（${preferred ?? '—'}）`;
   // Profiles are owner-approved roles the router picks per task; they are
   // edited in the console, not here, and the task-choice toggle does not
-  // affect them.
+  // affect them. A profile whose file could not load sits only in
+  // unavailableWorkerProfiles, and is still named here as 暂不可用.
   const profiles = settings.config?.workerProfiles ?? [];
-  const unread = new Set((settings.config?.unavailableWorkerProfiles ?? []).map((p) => p.id));
-  const profilesLine = profiles.length
-    ? profiles.map((p) => (unread.has(p.id) ? `${p.id}（暂不可用）` : p.id)).join('、')
+  const unavailable = settings.config?.unavailableWorkerProfiles ?? [];
+  const profilesLine = profiles.length || unavailable.length
+    ? [...profiles.map((p) => p.id), ...unavailable.map((p) => `${p.id}（暂不可用）`)].join('、')
     : '未配置（控制台 Instance settings → Worker Profiles 添加）';
   const routing = [
     ['新任务 Runtime', effective === preferred ? preference : effective ?? '—'],
@@ -111,38 +112,6 @@ export function workerOverview({ snapshot, settings, tasks }) {
   const warning = !supported ? '请为 Worker 选择可用的 Runtime。'
     : paused ? (effective === preferred ? '首选 Runtime 暂停接单，目前没有可用备选。' : '首选 Runtime 暂停接单，新任务优先使用备选。') : '';
   return { live, slots, preferred, effective, fallback, supported, model, paused, preference, routing, counts, warning };
-}
-
-// A model dropdown's options page so a long catalogue stays under Lark's
-// element size limit: the leading default and the saved model stay pinned,
-// the rest move by page buttons that redraw the card.
-function pagedOptions(options, initial, draft, value, controls) {
-  const unique = [...new Map(options.map((pair) => [pair[0], pair])).values()];
-  const pinned = unique.filter(([id]) => id === DEFAULT || id === initial);
-  const pages = [[]];
-  let bytes = 0;
-  for (const pair of unique) {
-    if (pinned.includes(pair)) continue;
-    const size = Buffer.byteLength(JSON.stringify(pair)) + 64;
-    if (pages.at(-1).length && (pages.at(-1).length >= 30 || bytes + size > 7500)) {
-      pages.push([]);
-      bytes = 0;
-    }
-    pages.at(-1).push(pair);
-    bytes += size;
-  }
-  if (pages.length === 1) return unique;
-  const page = Math.max(0, Math.min(draft.page ?? 0, pages.length - 1));
-  const move = (text, delta) => ({
-    tag: 'button', type: 'default', width: 'fill', text: plain(text),
-    behaviors: [{ type: 'callback', value: value('runtime', { page: (page + delta + pages.length) % pages.length }) }],
-  });
-  controls.push(row([
-    [2, [label(`Worker 模型 ${page + 1}/${pages.length}`)]],
-    [1, [move('上一页', -1)]],
-    [1, [move('下一页', 1)]],
-  ]));
-  return [...pinned, ...pages[page]];
 }
 
 function slotOptions(base, current) {
@@ -183,7 +152,7 @@ export function workerCard({ snapshot, settings, tasks = null, draft = null, see
   const unsetEffort = inheritedEffort || 'CLI 默认';
   const initialModel = own.model || DEFAULT;
   const controls = [];
-  const modelChoices = pagedOptions(modelOptions(models, unsetModel, selection, own.model), initialModel, draft, value, controls);
+  const modelChoices = pageModels(modelOptions(models, unsetModel, selection, own.model), initialModel, 'worker', draft, value, controls);
 
   const keep = [snapshot.runtime, draft.runtime === FOLLOW ? null : draft.runtime,
     settings.configuredRuntime(), settings.fallbackValue() === 'off' ? null : settings.fallbackValue()].filter(Boolean);
@@ -258,11 +227,11 @@ export function nextWorkerDraft(interaction, base = null) {
   const { draft, page } = interaction.value ?? {};
   const from = base ?? draft;
   if (!from) return null;
-  if (Number.isSafeInteger(page) && page >= 0) return { ...from, page };
+  if (Number.isSafeInteger(page) && page >= 0) return { ...from, workerPage: page };
   const option = interaction.option;
   if (![FOLLOW, ...WORKER_RUNTIMES].includes(option)) return null;
   const next = { ...from, runtime: option };
-  delete next.page;
+  delete next.workerPage;
   return next;
 }
 

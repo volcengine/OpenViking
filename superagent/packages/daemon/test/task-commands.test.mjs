@@ -415,6 +415,21 @@ describe('/worker slots text path', () => {
     assert.equal(stranger.ok, false);
   });
 
+  it('probes the model catalogue only for the owner card, never for a refused caller or the text path', async () => {
+    const { settings, tasks } = workerSetup();
+    let probes = 0;
+    const snapshot = async () => { probes += 1; return { runtime: 'codex', model: '', effort: '' }; };
+    const ask = (arg, event) => executeWorkerCommand({ name: 'worker', arg }, { event, connectors, tasks, settings, snapshot });
+    assert.equal((await ask('', { chatType: 'group', senderType: 'user', senderId: 'ou_owner' })).ok, false);
+    assert.equal((await ask('', { chatType: 'p2p', senderType: 'user', senderId: 'ou_alice' })).ok, false);
+    assert.equal((await ask('slots 16', OWNER_DM)).ok, true);
+    assert.equal(probes, 0, 'no probe before the owner check passes and the card is actually drawn');
+    const cardTasks = { ...tasks, overview: () => ({ live: [], slots: { used: 0, of: 3, reserved: 0, reservedOf: 1 } }) };
+    const card = await executeWorkerCommand({ name: 'worker', arg: '' }, { event: OWNER_DM, connectors, tasks: cardTasks, settings, snapshot });
+    assert.equal(card.ok, true);
+    assert.equal(probes, 1);
+  });
+
   it('says so when the instance has no worker scheduler', async () => {
     const result = await executeWorkerCommand({ name: 'worker', arg: 'slots 16' }, { event: OWNER_DM, connectors, tasks: null, settings: null });
     assert.equal(result.ok, false);
