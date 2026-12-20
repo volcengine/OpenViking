@@ -259,7 +259,7 @@ test('unobserved accepted input kills the lease instead of claiming success or r
   assert.equal(f.seen.some(([name]) => name === 'end'), false);
 });
 
-test('an omitted cache reading counts as zero for its step while the turn total keeps accumulating', async t => {
+test('a missing cache reading invalidates the whole turn even after later measured reads', async t => {
   const f = await fixture(t);
   f.driver.prompt('input', f.turn);
   await f.acknowledge();
@@ -267,10 +267,11 @@ test('an omitted cache reading counts as zero for its step while the turn total 
     f.event('assistant/message', { usage: { inputTokens: 10, cacheReadTokens, outputTokens: 1 } });
   }
   const usages = f.seen.filter(([name]) => name === 'usage').map(([, data]) => data);
-  // DSH 0.3 reports per-message usage; an omitted cache reading is a step with
-  // no cache hit, not an unknown total, so the paired 'turn' counts stay whole.
+  // The quality panel reads the paired 'turn' totals: a step that does not
+  // report its cache reads leaves the subset unknown for the whole turn, and a
+  // later measured read cannot fill that earlier gap.
   assert.deepEqual(usages.map(u => u.inputScope), ['turn', 'turn', 'turn']);
-  assert.deepEqual(usages.map(u => u.cachedInputTokens), [0, 0, 3]);
+  assert.deepEqual(usages.map(u => u.cachedInputTokens), [0, undefined, undefined]);
   assert.deepEqual(usages.map(u => u.inputTokens), [10, 20, 33]);
 });
 

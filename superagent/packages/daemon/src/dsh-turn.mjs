@@ -8,6 +8,7 @@
 // cannot disagree about what a turn meant.
 import { DSH_METHODS } from './dsh-contract.mjs';
 import { turnFailure } from './runtime-input.mjs';
+import { addInputUsage } from './runtime/usage.mjs';
 
 // The error taxonomy lives in the wire contract; this module re-exports the
 // classifier for its turn consumers.
@@ -29,11 +30,15 @@ export const DSH_FORKED_WAIT_ROUNDS = 3;
 
 const finite = value => (Number.isFinite(value) ? value : 0);
 
-/** Add one step's usage to a turn's running total, cache reads folded into input. */
+/**
+ * Add one step's usage to a turn's running total. `inputTokens` keeps including
+ * cache reads, and `cachedInputTokens` is the measured read subset; a step that
+ * does not report its cache reads makes that subset unknown for the whole turn
+ * (the shared `addInputUsage` rule), so the quality panel never reads a 0 it
+ * cannot prove.
+ */
 export function addDshUsage(target, usage = {}) {
-  const cacheRead = finite(usage.cacheReadTokens);
-  target.inputTokens += finite(usage.inputTokens) + cacheRead;
-  target.cachedInputTokens += cacheRead;
+  addInputUsage(target, usage.inputTokens, usage.cacheReadTokens);
   target.outputTokens += finite(usage.outputTokens);
   target.reasoningTokens += finite(usage.reasoningTokens);
   return target;

@@ -127,7 +127,7 @@ test('unknown terminal kinds fail as errors with the kind in the message', () =>
   assert.match(terminal.error.message, /dsh turn ended: bogus/);
 });
 
-test('text is the last assistant message, usage is summed per step with cache reads folded in', () => {
+test('text is the last assistant message; usage is summed and an unreported cache reading voids the subset', () => {
   const turn = dshTurnState();
   applyDshTurnEvent(turn, event('assistant/message', {
     message: { content: [{ type: 'reasoning', text: 'think' }, { type: 'text', text: 'first' }] },
@@ -139,7 +139,11 @@ test('text is the last assistant message, usage is summed per step with cache re
   }));
   assert.equal(turn.text, 'final');
   assert.equal(turn.reasoning, 'think');
-  assert.deepEqual(turn.usage, { inputTokens: 15, cachedInputTokens: 4, outputTokens: 5, reasoningTokens: 7 });
+  // Input still includes the measured cache reads; the step without a cache
+  // reading leaves the turn's cache subset unknown, so it is removed instead of
+  // keeping a number the panel cannot trust.
+  assert.deepEqual(turn.usage, { inputTokens: 15, outputTokens: 5, reasoningTokens: 7 });
+  assert.equal(Object.hasOwn(turn.usage, 'cachedInputTokens'), false);
 });
 
 test('effects carry text, reasoning, usage, tool calls and results for the driver to forward', () => {
