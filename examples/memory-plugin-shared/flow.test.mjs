@@ -3,6 +3,7 @@ import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync
 import { join } from "node:path";
 import test from "node:test";
 
+import kilo from "../agent-hook-plugin/hosts/kilo/plugin.mjs";
 import { postRecall } from "../agent-hook-plugin/lib/recall-core.mjs";
 import { loadAgentHookConfig } from "../agent-hook-plugin/lib/agent-hook-runtime.mjs";
 import { turnMessages } from "../agent-hook-plugin/lib/flow/capture.mjs";
@@ -908,4 +909,118 @@ test("aborting an event awaiting its first batch ACK prevents the remaining batc
       assert.equal(calls("/config").length, 0);
     }, { as });
   }
+});
+
+test("Kilo carries memory only into model requests, captures once and drains idle before disposal", async (t) => {
+  const recall = { rendered: "remember the yellow bird", entries: [], stats: {} };
+  await withFlow(t, {
+    "/content/read": "- prefers short answers", "/search/recall": recall, "/search/search": recall,
+  }, async ({ dir, calls, sentTexts }) => {
+    mkdirSync(join(dir, ".git"));
+    writeFileSync(join(dir, ".git", "config"), '[remote "origin"]\n  url = https://example.org/team/app.git\n');
+    const sessionID = "s1";
+    const messages = [];
+    const client = { session: { messages: async ({ path }) => {
+      assert.equal(path.id, sessionID);
+      return { data: structuredClone(messages) };
+    } } };
+    const hooks = await kilo.server({ directory: dir, client });
+    const config = { mcp: { other: { enabled: false } } };
+    await hooks.config(config);
+    const { command, environment } = config.mcp.openviking;
+    assert.match(command[1], /mcp-proxy\.mjs$/);
+    assert.equal(environment.OPENVIKING_HOOK_SOURCE, "kilo");
+    assert.ok(environment.OPENVIKING_PEER_ID);
+    assert.equal(environment.OPENVIKING_API_KEY, undefined);
+    assert.deepEqual(config.mcp.other, { enabled: false });
+    const existing = { mcp: { openviking: { enabled: false } } };
+    await hooks.config(existing);
+    assert.deepEqual(existing.mcp.openviking, { enabled: false });
+
+    const event = (type) => hooks.event({ event: { type, properties: { sessionID, info: { id: sessionID } } } });
+    const prompt = async (id, text) => {
+      const message = { id, sessionID, role: "user" };
+      const parts = [{ type: "text", text }, { type: "text", text: "host reminder", synthetic: true }];
+      await hooks["chat.message"]({ sessionID }, { message, parts });
+      messages.push({ info: message, parts });
+      const output = { messages: structuredClone(messages) };
+      await hooks["experimental.chat.messages.transform"]({}, output);
+      await hooks["experimental.chat.messages.transform"]({}, output);
+      assert.equal(parts[0].text, text);
+      return output.messages.at(-1).parts.map((p) => p.text).join("\n");
+    };
+    await event("session.created");
+    const first = await prompt("u1", "Which logo did we choose for the new application?");
+    assert.match(first, /prefers short answers/);
+    assert.equal(first.match(/remember the yellow bird/g)?.length, 1);
+    const searches = [...calls("/search/recall"), ...calls("/search/search")];
+    assert.ok(searches.some(({ body }) => body.session_id === "kilo-s1"));
+    assert.doesNotMatch(JSON.stringify(searches), /host reminder/);
+    const output = { args: { action: "overview" } };
+    await hooks["tool.execute.before"]({ sessionID, tool: "openviking_session_history" }, output);
+    assert.equal(output.args.session, "kilo-s1");
+    messages.push({ info: { role: "assistant", id: "a1" }, parts: [{ type: "text", text: "A bird." }] });
+    await Promise.all([event("session.idle"), event("session.idle")]);
+    assert.equal(calls("/messages/batch").length, 1);
+    assert.equal(calls("/messages/batch")[0].body.messages[0].peer_id, environment.OPENVIKING_PEER_ID);
+    await hooks["experimental.session.compacting"]({ sessionID }, { context: [] });
+    assert.equal(calls("/kilo-s1/commit").length, 1);
+    messages.push({ info: { role: "assistant", id: "s", summary: true }, parts: [{ type: "text", text: "Summary" }] });
+    const next = await prompt("u2", "What colour was that bird again?");
+    assert.match(next, /openviking_session_history/);
+    assert.match(next, /prefers short answers/);
+    // Kilo dispatches events without waiting for the callback before dispose.
+    const idle = event("session.idle");
+    await hooks.dispose();
+    assert.equal(calls("/kilo-s1/commit").length, 2);
+    await idle;
+    assert.deepEqual(sentTexts(), ["Which logo did we choose for the new application?", "A bird.", "What colour was that bird again?"]);
+  });
+});
+
+test("Kilo retries a failed SDK read on resume without losing the parent or duplicating commits", async (t) => {
+  await withFlow(t, {}, async ({ dir, calls, sentTexts }) => {
+    let reads = 0;
+    const client = { session: {
+      get: async () => ({ data: { id: "child", parentID: "parent" } }),
+      messages: async () => {
+        if (++reads === 1) throw new Error("temporarily unavailable");
+        return { data: [{ info: { id: "u1", role: "user" }, parts: [{ type: "text", text: "question" }] }] };
+      },
+    } };
+    const hooks = await kilo.server({ client, directory: dir });
+    const event = (type) => hooks.event({ event: { type, properties: { sessionID: "child" } } });
+    await event("session.idle");
+    assert.deepEqual(sentTexts(), []);
+    await event("session.idle");
+    const args = { session: "another" };
+    await hooks["tool.execute.before"]({ sessionID: "child", tool: "openviking_session_history" }, { args });
+    assert.equal(args.session, "another");
+    await event("session.deleted");
+    await hooks.dispose();
+    assert.equal(reads, 2);
+    assert.deepEqual(sentTexts(), ["question"]);
+    assert.equal(calls("/kilo-parent__subagent-child/commit").length, 1);
+  });
+});
+
+test("Kilo honours plugin.kilo switches and does not read skipped subagent transcripts", async (t) => {
+  await withFlow(t, {}, async ({ dir, seen }) => {
+    const config = (kilo) => writeFileSync(process.env.OPENVIKING_CLI_CONFIG_FILE, JSON.stringify({ plugin: { kilo } }));
+    config({ enabled: false });
+    assert.deepEqual(await kilo.server({ directory: dir }), {});
+    config({ mcpEnabled: false, skipSubagentSessions: true });
+    let reads = 0;
+    const client = { session: { messages: async () => { reads += 1; return { data: [] }; } } };
+    const hooks = await kilo.server({ directory: dir, client });
+    const hostConfig = {};
+    await hooks.config(hostConfig);
+    assert.deepEqual(hostConfig, {});
+    const properties = { sessionID: "child", info: { id: "child", parentID: "parent" } };
+    await hooks.event({ event: { type: "session.created", properties } });
+    await hooks.event({ event: { type: "session.idle", properties } });
+    await hooks.dispose();
+    assert.equal(reads, 0);
+    assert.deepEqual(seen, []);
+  });
 });

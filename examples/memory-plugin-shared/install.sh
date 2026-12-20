@@ -2,7 +2,7 @@
 #
 # OpenViking Memory Plugin shared installer for Claude Code, Codex, Cursor,
 # TRAE / TRAE CN, TraeCode CLI 2.0, ZCode, Kimi Code, CodeBuddy Code,
-# Qoder CLI, GitHub Copilot CLI, MiniMax Code, OpenCode, pi, DeepSeek Harness (dsh)
+# Qoder CLI, GitHub Copilot CLI, MiniMax Code, Kilo Code, OpenCode, pi, DeepSeek Harness (dsh)
 # and DeepSeek Harness Desktop.
 #
 # In short:
@@ -79,6 +79,7 @@
 #   copilot    $COPILOT_HOME (default ~/.copilot): hooks/openviking-copilot.json,
 #              mcp-config.json, skills
 #   mcode      $MINIMAX_DATA_DIR (default ~/.minimax): hooks.json, mcp.json, skills
+#   kilo       $XDG_CONFIG_HOME/kilo (default ~/.config/kilo): plugin/openviking.js and skills
 #   opencode   ~/.config/opencode/plugins/openviking, openviking.js, opencode.json(c)
 #   pi         ~/.pi/agent/extensions/openviking
 #   dsh        dsh plugin add into the chosen profile
@@ -87,8 +88,8 @@
 #   cli        npm install -g @openviking/cli: ov in npm's global bin directory,
 #              or in ~/.local/bin when that needs sudo
 # Cursor, TRAE, TRAE CN, ZCode, Antigravity, GitHub Copilot and MiniMax Code run their hooks from
-# ~/.openviking/agent-integrations, where Kimi Code keeps its uninstall helper and
-# CodeBuddy Code and Qoder CLI their managed marketplaces.
+# ~/.openviking/agent-integrations. This directory also holds Kilo Code's plugin,
+# Kimi Code's uninstall helper and the managed CodeBuddy Code and Qoder CLI marketplaces.
 # The plugin bundle is unpacked to ~/.openviking/memory-plugin-marketplace when
 # a harness installs from it.
 #
@@ -100,7 +101,7 @@
 # names it.
 #
 # Uninstall: Cursor, TRAE, TRAE CN, ZCode, Kimi Code, CodeBuddy Code, Qoder CLI,
-# GitHub Copilot and MiniMax Code with
+# GitHub Copilot, MiniMax Code and Kilo Code with
 #   curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harness <list>
 # The other harnesses with the commands the install prints at the end, such as
 #   claude plugin uninstall openviking-memory@openviking && claude plugin marketplace remove openviking

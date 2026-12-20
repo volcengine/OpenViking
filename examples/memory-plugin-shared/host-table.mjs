@@ -71,6 +71,7 @@ const HOOK_HOSTS = ["claude-code", "codex", "cursor", "trae", "antigravity", "zc
 const IN_PROCESS = ["opencode-plugin", "dsh-memory-plugin", "pi-coding-agent-extension"];
 const MODULES = [
   ...HOOK_HOSTS.map((dir) => ({ path: join(HOOK_PLUGIN, "hosts", dir, "host.mjs"), dir })),
+  { path: join(HOOK_PLUGIN, "hosts", "kilo", "host.mjs"), dir: null },
   ...IN_PROCESS.map((dir) => ({ path: join(EXAMPLES, dir, "host.mjs"), dir: null })),
   { path: join(EXAMPLES, "magpie-memory-plugin", "host.mjs"), dir: null },
   { path: join(EXAMPLES, "openclaw-plugin", "host.mjs"), dir: null },
@@ -89,6 +90,7 @@ const NAMES = {
   qoder: "Qoder CLI",
   copilot: "GitHub Copilot",
   mcode: "MiniMax Code",
+  kilo: "Kilo Code",
   opencode: "OpenCode",
   dsh: "DSH",
   pi: "pi",

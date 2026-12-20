@@ -9,7 +9,7 @@ This guide defines the shared capability contract across OpenViking agent integr
 <a id="shared-baseline"></a>
 ## Shared Capability Baseline {#capability-baseline}
 
-One shared OpenViking pipeline in `examples/agent-hook-plugin/lib/flow/` handles recall, profiles, capture, commits, and offline retries across coding agents (Claude Code, Codex, Cursor, TRAE, OpenCode, DSH, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code, ZCode, Kimi Code, Antigravity, and pi) as well as [OpenClaw](openclaw.md), the [Hermes catalog plugin](hermes.md), and [magpie](#magpie) (which retain their own installation, identity, and tool connections; older Hermes releases with a bundled provider retain legacy behavior):
+One shared OpenViking pipeline in `examples/agent-hook-plugin/lib/flow/` handles recall, profiles, capture, commits, and offline retries across coding agents (Claude Code, Codex, Cursor, TRAE, OpenCode, DSH, CodeBuddy Code, Qoder CLI, GitHub Copilot, MiniMax Code, Kilo Code, ZCode, Kimi Code, Antigravity, and pi) as well as [OpenClaw](openclaw.md), the [Hermes catalog plugin](hermes.md), and [magpie](#magpie) (which retain their own installation, identity, and tool connections; older Hermes releases with a bundled provider retain legacy behavior):
 
 | Lifecycle Event | Shared Behavior | Default |
 |---|---|---|
@@ -42,6 +42,7 @@ Blank cells match the baseline. Generated from host modules and hook manifests (
 | Qoder CLI |  |  |  |  |  |  |
 | GitHub Copilot |  |  |  | session required |  |  |
 | MiniMax Code |  |  |  | session required |  |  |
+| Kilo Code |  |  | first prompt |  |  |  |
 | OpenCode |  |  | first prompt |  |  | no write guard |
 | DSH |  |  |  |  |  |  |
 | pi |  |  |  |  |  |  |
@@ -56,7 +57,7 @@ Notes not captured by the table:
 - **OpenClaw**: Requires `allowConversationAccess` for recall; MCP tools require a requester with a sender and are unavailable in CLI backends.
 - **Hermes**: Requires Node.js for automatic recall/capture (HTTP MCP tools work without it); server commit threshold defaults to 20,000 tokens.
 - **magpie**: No session-end or compaction event; tools are discovered at plugin load and require a plugin reload after failed discovery.
-- **Subagents**: Claude Code, OpenCode, and DSH capture subagents (`skipSubagentSessions` disables); Hermes cron, subagent, and flush contexts can recall and invoke MCP tools (including writes) while skipping automatic capture, commits, and mirroring; OpenClaw keeps separate flow state per session ID (filtered by `bypassSessionPatterns`) with no MCP tools on sender-less runs. Hosts without session-end commits rely on server idle commit (`memory.session_auto_commit.enabled=true`).
+- **Subagents**: Claude Code, OpenCode, Kilo Code, and DSH capture subagents (`skipSubagentSessions` disables); Hermes cron, subagent, and flush contexts can recall and invoke MCP tools (including writes) while skipping automatic capture, commits, and mirroring; OpenClaw keeps separate flow state per session ID (filtered by `bypassSessionPatterns`) with no MCP tools on sender-less runs. Hosts without session-end commits rely on server idle commit (`memory.session_auto_commit.enabled=true`).
 
 ### magpie {#magpie}
 
@@ -142,7 +143,7 @@ Task: <describe the plugin addition, fix, or maintenance change>
 | Host Constraints | Recommended Form | Reference |
 |---|---|---|
 | Hook commands configured in files | Directory under `examples/agent-hook-plugin/hosts/<id>/` | [`examples/agent-hook-plugin`](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin) |
-| In-process host SDK callbacks | Extension package with `host.mjs` calling `runStage()` | OpenCode, DSH, pi, OpenClaw, magpie |
+| In-process host SDK callbacks | Extension package with `host.mjs` calling `runStage()` | OpenCode, [Kilo Code](kilo.md), DSH, pi, OpenClaw, magpie |
 | Native tools only, no MCP client | Official MCP client registering `tools/list` as `openviking_*` | [`examples/pi-coding-agent-extension`](https://github.com/volcengine/OpenViking/tree/main/examples/pi-coding-agent-extension) |
 | MCP only, no usable hooks | Portable package with documented limits | [`agent-plugins/`](https://github.com/volcengine/OpenViking/tree/main/agent-plugins) |
 
@@ -161,7 +162,7 @@ examples/agent-hook-plugin/
 examples/memory-plugin-shared/   # installer/ (run by install.sh & install.ps1), sync.mjs, host-table.mjs, release tooling & tests
 ```
 
-`hook.mjs <event> <host>` loads the host and delegates process handling to `runHookProcess(host)` in `lib/flow/entry.mjs` (event in `argv[2]`, payload on stdin, output via `host.emit(...)`); Hermes calls this entry from its Node.js bridge without detached writes. Keeping the process entry separate from `flow/index.mjs` keeps subprocess handling out of in-process hosts (OpenCode, DSH, pi, OpenClaw, and magpie), which call `runStage(host, event, payload, { cfg, outcome })` directly from their generated `shared/` copy.
+`hook.mjs <event> <host>` loads the host and delegates process handling to `runHookProcess(host)` in `lib/flow/entry.mjs` (event in `argv[2]`, payload on stdin, output via `host.emit(...)`); Hermes calls this entry from its Node.js bridge without detached writes. Keeping the process entry separate from `flow/index.mjs` keeps subprocess handling out of in-process hosts (OpenCode, DSH, pi, OpenClaw, and magpie), which call `runStage(host, event, payload, { cfg, outcome })` directly from their generated `shared/` copy. Kilo Code calls the same entry directly from the installed agent-hook runtime.
 
 For `counterpart` hosts, `Turn.peer` is the sole source of message attribution and `EventRead.peer` is the sole source of read identity (never falling back to cwd or config); failed actor-scoped recall returns no context rather than broadening the query; profile injection and recall caches track peers separately. Hosts can isolate state, queue, and recall-cache directories via `cfg` (including `cfg.stateDir`), as OpenClaw, Hermes, and magpie do. `Outcome.error` reports unaccepted work (such as capture lock failures or unavailable transcripts); OpenClaw acknowledges `commitTurn` only when there is no error and no held capture.
 
@@ -196,6 +197,7 @@ Generated from host modules (`node examples/memory-plugin-shared/host-table.mjs 
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | yes |
 | copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | workspace | yes |
 | mcode | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | no |
+| kilo | `session.created` | `chat.message` | `session.idle` | `experimental.session.compacting` | `session.deleted`, `dispose` | `tool.execute.before` | workspace | in-process |
 | opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | workspace | in-process |
 | dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | workspace | in-process |
 | pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | workspace | in-process |

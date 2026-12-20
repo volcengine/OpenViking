@@ -5,7 +5,7 @@ import { publicNames } from "./selection.mjs";
 
 // The order the bash installer printed host entries in; the two markers are its shared lines.
 export const PLAN_ORDER = Object.freeze([
-  "claude", "codex", "@bundle", "cursor", "trae", "trae-cn", "zcode", "copilot", "antigravity", "mcode", "@shared",
+  "claude", "codex", "@bundle", "cursor", "trae", "trae-cn", "zcode", "copilot", "antigravity", "mcode", "kilo", "@shared",
   "kimicode", "codebuddy", "qoder", "opencode", "pi", "dsh", "dsh-desktop", "cli",
 ]);
 

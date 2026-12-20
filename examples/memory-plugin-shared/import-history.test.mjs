@@ -890,7 +890,7 @@ test("--input: session ids, live ids and peers follow each host's plugin", async
   // Peers, against the plugin loader with each host's harness name.
   const ovcli = (body) => writeFileSync(join(root, "ovcli.conf"), JSON.stringify(body));
   const hosts = [["cursor", "cursor"], ["trae", "trae"], ["trae-cn", "trae_cn"], ["trae-cli", "trae_cli", "codex"], ["zcode", "zcode"],
-    ["kimicode", "kimicode"], ["codebuddy", "codebuddy"], ["qoder", "qoder"], ["copilot", "copilot"],
+    ["kimicode", "kimicode"], ["codebuddy", "codebuddy"], ["qoder", "qoder"], ["copilot", "copilot"], ["kilo", "kilo"],
     ["opencode", "opencode"], ["pi", "pi"], ["dsh", "dsh"]];
   for (const [name, key, pluginName = name] of hosts) {
     const scenarios = [
@@ -914,12 +914,13 @@ test("--input: session ids, live ids and peers follow each host's plugin", async
   assert.equal(resolvePeer({ cwd: repo, harness: "trae_cn", connection: scriptConnection("trae-cn", { env }), env }).peerId, "trae-cn-repo");
 });
 
-test("--input end to end for opencode, pi and kimicode: ids, the plugin's capture, the peer", async (t) => {
+test("--input end to end for opencode, pi, kilo and kimicode: ids, the plugin's capture, the peer", async (t) => {
   const root = tempRoot(t);
   const server = await fakeServer(t);
   const { home, repo } = inputHome(root, server.url);
   const cases = [
     ["opencode", "ses_4f2a9c", "oc-ses_4f2a9c"],
+    ["kilo", "ses_1a2b", "kilo-ses_1a2b"],
     ["pi", "0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee", "pi-0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"],
     ["kimicode", "k1:sess 7", "kc-k1-sess-7"],
   ];
