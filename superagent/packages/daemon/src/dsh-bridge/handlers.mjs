@@ -1,32 +1,25 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-export const BRIDGE_ID = 'superagent-dsh-bridge';
-export const BRIDGE_VERSION = 2;
+import {
+  DSH_BRIDGE_ID, DSH_BRIDGE_VERSION, DSH_ERROR_CODES, DSH_METHODS, DSH_NOT_READY_CODE,
+  DSH_SESSION_SERVICE, DSH_SETTINGS_METHOD_PREFIX, DSH_SETTINGS_NS,
+} from '../dsh-contract.mjs';
 
-// The only settings namespace OpenViking SuperAgent may write. The models page owns the same
-// namespace, so a narrower bridge surface keeps both on one document.
-const SETTINGS_NS = 'llm-pi-ai';
+export const BRIDGE_ID = DSH_BRIDGE_ID;
+export const BRIDGE_VERSION = DSH_BRIDGE_VERSION;
 
-// A single provider query may hit the network when the route follows an
-// endpoint listing (deepseek-official does by default). The list is best-effort
-// per route, so one hung provider must not hold the whole answer.
+// One provider query may hit the network, so one hung route must not hold the list.
 const MODELS_ROUTE_TIMEOUT_MS = 10_000;
-// One model's capability metadata is a local lookup in DSH, but the adapter
-// behind it is not: a route whose endpoint never answers would otherwise leave
-// this handler pending forever and write a late response onto the wire after the
-// caller gave up. Same order of magnitude as one route of the list above.
+// Capability metadata is local in DSH, but the adapter behind it is not.
 const MODEL_INFO_TIMEOUT_MS = 10_000;
 
-// Mirrors @deepseek-ai/dsh-credentials `REF_PATTERN` (credentialRef). The
-// bridge validates before writing because credentials-local's own set() does
-// not, and an invalid reference would corrupt the document on its next read.
+// Mirrors @deepseek-ai/dsh-credentials `REF_PATTERN`; credentials-local does not
+// validate, and an invalid reference would corrupt the document on its next read.
 const CREDENTIAL_REF = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-// JSON-RPC -32002: the requested service is not mounted yet. The bridge is
-// wired before some DSH services finish activating (credentials observed
-// ~1s after the first request), so callers retry this code only.
-export const NOT_READY_CODE = -32002;
+// JSON-RPC -32002: the service is not mounted yet; callers retry this code only.
+export const NOT_READY_CODE = DSH_NOT_READY_CODE;
 
 export class DshBridgeError extends Error {
   constructor(code, message, data = undefined) {
@@ -41,45 +34,35 @@ function invalid(message) {
 }
 
 function notReady(service) {
-  return new DshBridgeError(NOT_READY_CODE, `${service} is not ready`, { code: 'NOT_READY', service });
+  return new DshBridgeError(NOT_READY_CODE, `${service} is not ready`, { code: DSH_ERROR_CODES.notReady, service });
 }
 
-// DSH reports settings failures two ways: plain `Error`s whose only signal is
-// the message (overridden patch, non-configurable entry, schema refusal), and
-// `SettingsConflictError`, which carries a string code plus expected/actual.
-// Both fold into one closed code surface so callers route on `data.code` and
-// never on message text (design §4.2.1).
-const SETTINGS_METHOD_PREFIX = 'superagent/settings/';
+// DSH reports settings failures either as plain `Error`s whose only signal is
+// the message, or as `SettingsConflictError` with a string code. Both fold into
+// one closed code surface so callers route on `data.code` (design §4.2.1).
+const SETTINGS_METHOD_PREFIX = DSH_SETTINGS_METHOD_PREFIX;
 
 const SETTINGS_MESSAGE_CODES = Object.freeze([
-  [/overridden by a home patch/i, 'SETTINGS_OVERRIDDEN'],
+  [/overridden by a home patch/i, DSH_ERROR_CODES.settingsOverridden],
   [
     /no configurable plugin entry|no longer configurable|is not configurable|is no longer available|is no longer active|no volatile fields/i,
-    'SETTINGS_NOT_CONFIGURABLE',
+    DSH_ERROR_CODES.settingsNotConfigurable,
   ],
-  [/changed since it was read|changed during reload/i, 'SETTINGS_CONFLICT'],
+  [/changed since it was read|changed during reload/i, DSH_ERROR_CODES.settingsConflict],
 ]);
 
 function settingsErrorCode(error, message) {
   for (const [pattern, code] of SETTINGS_MESSAGE_CODES) {
     if (pattern.test(message)) return code;
   }
-  // An already machine-routable code is better reported as-is than folded into
-  // SETTINGS_INVALID; the remainder — notably schema refusals — carries none.
-  return typeof error?.code === 'string' && error.code ? error.code : 'SETTINGS_INVALID';
+  // Keep an already machine-routable code; schema refusals carry none.
+  return typeof error?.code === 'string' && error.code ? error.code : DSH_ERROR_CODES.settingsInvalid;
 }
 
 /**
- * Project a thrown value onto a JSON-RPC error object. Numeric JSON-RPC codes
- * pass through untouched, with their structured detail preserved. DSH's own
- * errors carry a string code (`HarnessError`/`LlmError`, `SettingsConflictError`)
- * that is not a JSON-RPC code: the frame keeps -32603 and moves the code into
- * `data.code`, so the failure class survives the wire and callers stay off
- * message matching.
- * @param error - the thrown value.
- * @param method - the handler that failed; settings failures are translated to
- *   the closed SETTINGS_* surface only under `superagent/settings/*`.
- * @returns a JSON-RPC error object.
+ * Project a thrown value onto a JSON-RPC error object. Numeric codes pass
+ * through; a string code moves into `data.code` under -32603, so callers stay
+ * off message matching. Settings methods map to the closed SETTINGS_* surface.
  */
 export function bridgeErrorFrame(error, method = '') {
   const message = error instanceof Error ? error.message : String(error);
@@ -88,20 +71,16 @@ export function bridgeErrorFrame(error, method = '') {
   }
   const stringCode = typeof error?.code === 'string' && error.code ? error.code : undefined;
   const mapped = method.startsWith(SETTINGS_METHOD_PREFIX) ? settingsErrorCode(error, message) : stringCode;
-  // The classified code is authoritative over one already sitting in `data`:
-  // DSH's own contract is to route on `Error.code`, and this is the single place
-  // that decides the wire taxonomy.
+  // The classified code wins over one already in `data`.
   const detail = error?.data;
   const data = detail !== null && typeof detail === 'object' && !Array.isArray(detail) ? { ...detail } : {};
   if (mapped !== undefined) data.code = mapped;
-  // Re-reading the form and retrying is the caller's only recovery, so carry
-  // both revisions that make the retry one round trip shorter.
-  if (mapped === 'SETTINGS_CONFLICT') {
+  // Carry both revisions so the caller's retry is one round trip shorter.
+  if (mapped === DSH_ERROR_CODES.settingsConflict) {
     if (Number.isSafeInteger(error?.expected)) data.expected = error.expected;
     if (Number.isSafeInteger(error?.actual)) data.actual = error.actual;
   }
-  // A non-object detail cannot be merged with the code, so it is kept beside it
-  // rather than silently dropped.
+  // A non-object detail is kept beside the code, not dropped.
   if (detail !== undefined && (detail === null || typeof detail !== 'object' || Array.isArray(detail))) {
     data.detail = detail;
   }
@@ -125,9 +104,22 @@ function sessionAgent(agents, sessionId) {
   return agent;
 }
 
-// Model selection belongs to a root session. Children spawned by the delegating
-// agent share the process, and steering one onto another route would leave the
-// parent's turn on a route its own selection no longer names.
+// The provider/model of one model request, both non-empty.
+function route(params) {
+  const provider = text(params?.provider);
+  const model = text(params?.model);
+  if (!provider || !model) throw invalid('provider and model must be non-empty strings');
+  return { provider, model };
+}
+
+// The one settings namespace OpenViking SuperAgent may write.
+function settingsNamespace(params) {
+  const ns = text(params?.ns) || DSH_SETTINGS_NS;
+  if (ns !== DSH_SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
+  return ns;
+}
+
+// Model selection belongs to a root session: a subagent shares its parent's route.
 function rootSessionAgent(agents, sessionId) {
   const agent = sessionAgent(agents, sessionId);
   if (agent?.session?.header?.origin === 'subagent') {
@@ -161,18 +153,12 @@ function withTimeout(promise, ms, label) {
   return Promise.race([guarded, expired]).finally(() => clearTimeout(timer));
 }
 
-/**
- * Configured credential reference per provider route. Read from the same
- * settings document the Models page writes, so the bridge reports what the
- * adapter will actually resolve instead of guessing from environment names.
- * @param settings - the `settings` service, when it has activated.
- * @returns route id → `apiKeyEnv` reference.
- */
+/** Route id → its configured `apiKeyEnv` reference, from the settings document. */
 function credentialRefs(settings) {
   const refs = new Map();
   if (!settings) return refs;
   try {
-    const descriptor = settings.describe({ redactSecrets: true }).find(row => row.ns === SETTINGS_NS);
+    const descriptor = settings.describe({ redactSecrets: true }).find(row => row.ns === DSH_SETTINGS_NS);
     const providers = descriptor?.value?.providers;
     if (!providers || typeof providers !== 'object') return refs;
     for (const [route, profile] of Object.entries(providers)) {
@@ -186,16 +172,7 @@ function credentialRefs(settings) {
   return refs;
 }
 
-/**
- * Three-state credential state for one reference. A `null` presence alone could
- * not distinguish "the credentials service has not activated yet" from "this
- * route has no credential", and the catalogue is exactly what explains a route
- * whose models are hidden; so the read never fails the list and instead says
- * whether the answer is known.
- * @param credentials - the `credentials` service, when it has activated.
- * @param ref - the route's `apiKeyEnv` reference.
- * @returns `{present, known}`; `known:false` means retry the field later.
- */
+/** `{present, known}` for one reference; `known:false` means retry later. */
 async function credentialPresence(credentials, ref) {
   if (!credentials) return { present: null, known: false };
   try {
@@ -206,22 +183,39 @@ async function credentialPresence(credentials, ref) {
   }
 }
 
-/**
- * Bridge request handlers. Methods are the whole routing surface: `superagent/hello`
- * advertises every key except itself, so the advertised list cannot drift from
- * what the bridge actually answers.
- * @param options.ctx - DSH plugin context; services are resolved per request so
- *   a handler installed before a service activates still answers once it does.
- * @param options.agents - the agent registry (`ctx.agents`).
- * @param options.createUserMessage - DSH's user-message factory.
- */
+// Bridge request handlers. `superagent/hello` advertises every other key, so the
+// advertised list cannot drift from what the bridge answers.
 export function createBridgeHandlers({
   ctx = {}, agents, createUserMessage,
   modelsTimeoutMs = MODELS_ROUTE_TIMEOUT_MS,
   modelInfoTimeoutMs = MODEL_INFO_TIMEOUT_MS,
 }) {
   const handlers = {
-    'session/steer'(params) {
+    // The sessions plugin owns the bind table; the bridge only carries the request.
+    [DSH_METHODS.bind](params) {
+      const sessions = requireService(ctx, DSH_SESSION_SERVICE);
+      if (typeof params?.sessionId !== 'string') throw invalid('sessionId must be a non-empty string');
+      return sessions.bind(params);
+    },
+    [DSH_METHODS.abandon](params) {
+      const sessions = requireService(ctx, DSH_SESSION_SERVICE);
+      const sessionId = text(params?.sessionId);
+      if (!sessionId) throw invalid('sessionId must be a non-empty string');
+      return sessions.abandon(sessionId, params?.attempt);
+    },
+    // A reused session keeps its MCP closure; the token moves per turn.
+    [DSH_METHODS.authority](params) {
+      const sessions = requireService(ctx, DSH_SESSION_SERVICE);
+      if (typeof params?.sessionId !== 'string') throw invalid('sessionId must be a non-empty string');
+      return sessions.setAuthority(params);
+    },
+    [DSH_METHODS.release](params) {
+      const sessions = requireService(ctx, DSH_SESSION_SERVICE);
+      const sessionId = text(params?.sessionId);
+      if (!sessionId) throw invalid('sessionId must be a non-empty string');
+      return sessions.release(sessionId);
+    },
+    [DSH_METHODS.steer](params) {
       const agent = sessionAgent(agents, params.sessionId);
       if (!Array.isArray(params.contentBlocks) || params.contentBlocks.length === 0) {
         throw invalid('session/steer requires a non-empty contentBlocks array');
@@ -233,26 +227,22 @@ export function createBridgeHandlers({
       agent.steer(message);
       return { messageId: message.id };
     },
-    'session/cancel'(params) {
+    [DSH_METHODS.cancel](params) {
       const agent = sessionAgent(agents, params.sessionId);
       if (params.keepInbox !== undefined && typeof params.keepInbox !== 'boolean') {
         throw invalid('session/cancel keepInbox must be a boolean');
       }
-      // 0.2.2-rc.1 declares `Agent.cancel(cause, options): void`
-      // (@deepseek-ai/dsh-agent lib/types/runtime-types.d.ts), so there is no
-      // result to forward; `cancelled` means "was work live when called", which
-      // is the `AgentStatus` value read before the call.
+      // `cancel` returns void; `cancelled` is the status read before the call.
       const cancelled = agent.status === 'running';
       agent.cancel({ kind: 'user' }, { keepInbox: params.keepInbox ?? false });
       return { cancelled };
     },
-    async 'superagent/llm/models'() {
+    async [DSH_METHODS.models]() {
       const llm = requireService(ctx, 'llm');
       const settings = ctx?.get?.('settings') ?? null;
       const credentials = ctx?.get?.('credentials') ?? null;
       const refs = credentialRefs(settings);
-      // Routes are queried together: each carries its own bound, so N routes
-      // cannot multiply into a wait longer than the caller's request timeout.
+      // Routes are queried together; each carries its own bound.
       return {
         providers: await Promise.all(llm.listProviders().map(async (route) => {
           const entry = {
@@ -280,23 +270,17 @@ export function createBridgeHandlers({
         })),
       };
     },
-    async 'superagent/llm/model/info'(params) {
-      const provider = text(params.provider);
-      const model = text(params.model);
-      if (!provider || !model) throw invalid('provider and model must be non-empty strings');
+    async [DSH_METHODS.modelInfo](params) {
+      const { provider, model } = route(params);
       const llm = requireService(ctx, 'llm');
-      // Bounded locally: an adapter that never answers must fail this one
-      // request instead of holding the caller until its own timeout, and no
-      // response is written after the caller stopped waiting.
+      // Bounded locally so a hung adapter fails this request, not the caller.
       return withTimeout(
         llm.resolveModelInfo(provider, model), modelInfoTimeoutMs, `resolveModelInfo(${provider}/${model})`,
       );
     },
-    async 'superagent/session/model/select'(params) {
+    async [DSH_METHODS.modelSelect](params) {
       const agent = rootSessionAgent(agents, params.sessionId);
-      const provider = text(params.provider);
-      const model = text(params.model);
-      if (!provider || !model) throw invalid('provider and model must be non-empty strings');
+      const { provider, model } = route(params);
       const effort = params.reasoningEffort;
       if (effort !== undefined && (typeof effort !== 'string' || effort.length === 0)) {
         throw invalid('reasoningEffort must be a non-empty string');
@@ -305,25 +289,20 @@ export function createBridgeHandlers({
         throw new DshBridgeError(-32603, 'session does not expose model selection');
       }
       const llm = requireService(ctx, 'llm');
-      // Validation and recording are separate: resolveCallConfig materializes
-      // adapter defaults (an effort, maxTokens), and recording those would pin a
-      // default as the caller's choice — the selection DSH stores must be the
-      // request (core/agent/src/model-selection.ts, runtime-types.ts `select`).
+      // resolveCallConfig materializes adapter defaults; record only the request.
       const selection = { provider, model, ...(effort === undefined ? {} : { reasoningEffort: effort }) };
       await llm.resolveCallConfig(selection);
       agent.model.select(selection);
       return { provider, model, reasoningEffort: effort ?? null };
     },
-    'superagent/settings/describe'(params) {
-      const ns = text(params.ns) || SETTINGS_NS;
-      if (ns !== SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
+    [DSH_METHODS.settingsDescribe](params) {
+      const ns = settingsNamespace(params);
       const settings = requireService(ctx, 'settings');
       const descriptor = settings.describe({ redactSecrets: true }).find(row => row.ns === ns);
       return { ns, descriptor: descriptor ?? null };
     },
-    async 'superagent/settings/mutate'(params) {
-      const ns = text(params.ns) || SETTINGS_NS;
-      if (ns !== SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
+    async [DSH_METHODS.settingsMutate](params) {
+      const ns = settingsNamespace(params);
       if (!Array.isArray(params.ops) || params.ops.length === 0) {
         throw invalid('ops must be a non-empty array');
       }
@@ -331,7 +310,7 @@ export function createBridgeHandlers({
       await settings.mutate(ns, params.ops, params.expectedRevision);
       return { ok: true };
     },
-    async 'superagent/credentials/set'(params) {
+    async [DSH_METHODS.credentialsSet](params) {
       const ref = text(params.ref);
       if (!CREDENTIAL_REF.test(ref)) throw invalid('ref must be a POSIX shell identifier');
       if (typeof params.value !== 'string' || params.value.length === 0) {
@@ -342,7 +321,7 @@ export function createBridgeHandlers({
       await credentials.set(ref, params.value);
       return { ok: true };
     },
-    async 'superagent/credentials/unset'(params) {
+    async [DSH_METHODS.credentialsUnset](params) {
       const ref = text(params.ref);
       if (!CREDENTIAL_REF.test(ref)) throw invalid('ref must be a POSIX shell identifier');
       const credentials = requireService(ctx, 'credentials');
@@ -352,10 +331,10 @@ export function createBridgeHandlers({
   };
 
   // Installed last so the advertised method list is the handlers themselves.
-  handlers['superagent/hello'] = () => ({
+  handlers[DSH_METHODS.hello] = () => ({
     bridge: BRIDGE_ID,
     version: BRIDGE_VERSION,
-    methods: Object.keys(handlers).filter(name => name !== 'superagent/hello'),
+    methods: Object.keys(handlers).filter(name => name !== DSH_METHODS.hello),
   });
   return handlers;
 }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
-import { dshWorkerCommand, dshWorkerReader } from './dsh-worker.mjs';
+import { DshWorkerPool, dshWorkerConcurrency } from './dsh-worker.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
@@ -39,14 +39,10 @@ function codexTaskInputHookArgs() {
     ...TASK_INPUT_EVENTS.flatMap((event) => ['-c', `hooks.${event}=[{hooks=[{type="command",command=${JSON.stringify(command)}}]}]`])];
 }
 
-// One worker turn is one run of the router's own runtime CLI in its
-// non-interactive mode, resuming the task's own session: `pi --mode json -p`,
-// `codex exec --json [resume]`, `claude --print --resume`,
-// `agy -p --output-format stream-json [--conversation]`. Nothing runs
-// between turns, so an idle task holds no process, and a crash or restart
-// loses at most the turn in flight. The worker reaches the Core through the
-// same MCP adapter as the router, with an authority that allows only its task
-// tools and reads (ActionService.workerTools).
+// One worker turn is one run of the router's own CLI in its non-interactive
+// mode, resuming the task's session. Nothing runs between turns, so an idle
+// task holds no process; the worker reaches the Core through the router's MCP
+// adapter with an authority limited to its task tools (ActionService.workerTools).
 
 export const WORKER_RUNTIMES = Object.freeze(RUNTIME_IDS.filter((id) => RUNTIME_CATALOG[id].capabilities.worker));
 const MAX_OUTPUT_BYTES = 20_000_000;
@@ -59,6 +55,18 @@ const SESSION_LOST = /No conversation found with session ID|Invalid session iden
 function tail(text, chars = 1_500) {
   const value = String(text ?? '').trim();
   return value.length > chars ? value.slice(-chars) : value;
+}
+
+// A failed turn the scheduler should retry on the same runtime.
+function isTransient(error, failure, connectionLost, stopped) {
+  return Boolean(!stopped && error && (connectionLost || TRANSIENT.test(error) || classifyModelError(failure).retryable));
+}
+
+// The MCP server a CLI worker turn reaches the Core through, private to the turn.
+function writeMcpConfig(scratch, config, authority) {
+  const file = path.join(scratch, 'mcp-config.json');
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { personal_agent: agentToolServer(config, authority) } }), { mode: 0o600 });
+  return file;
 }
 
 // Read a CLI's JSON-lines stdout as it arrives.
@@ -80,18 +88,11 @@ function jsonLines(stream, onLine) {
   });
 }
 
-// A task that follows another starts from a copy of that task's own session
-// (its whole conversation, and so the provider's prefix cache) unless the
-// session is this large or gone; then the brief's summary of it is the start.
-// Pi copies the file (--fork), Claude Code forks a session it keeps
-// (--resume --fork-session), Codex and TraeX a thread they keep (exec fork).
-// Claude Code records the new directory as an update after the copied
-// history; for Pi, whose providers may fold that update into the first system
-// message, the worker's system prompt names one directory for every task
-// (pi-mcp-extension.mjs). TraeX keeps the copy cached. Codex keys its prompt
-// cache by thread, so a fork there starts with the copied history uncached;
-// resuming a task's own thread (a later turn or round) does not. agy cannot
-// fork a conversation: its first turn starts from the brief.
+// A task that follows another starts from a copy of that task's session (and
+// so its provider prefix cache) unless the session is this large or gone: Pi
+// copies the file, Claude Code/Codex/TraeX fork a session or thread they keep.
+// Codex keys its prompt cache by thread, so a fork there starts uncached; agy
+// cannot fork and starts from the brief.
 export const FORK_MAX_BYTES = 4 * 1024 * 1024;
 
 // A Pi worker session's file in its task's session directory, if it is there.
@@ -102,22 +103,8 @@ function piSessionFile(config, taskId, sessionId) {
   return name ? path.join(config.dataDir, 'workers', taskId, name) : null;
 }
 
-// Claude Code keeps a session as projects/<its directory, encoded>/<id>.jsonl.
-function claudeSessionFile(env, sessionId) {
-  const root = path.join(env.CLAUDE_CONFIG_DIR || path.join(env.HOME || os.homedir(), '.claude'), 'projects');
-  let dirs;
-  try { dirs = fs.readdirSync(root); } catch { return null; }
-  for (const dir of dirs) {
-    const file = path.join(root, dir, `${sessionId}.jsonl`);
-    if (fs.existsSync(file)) return file;
-  }
-  return null;
-}
-
-// Qoder sessions are scoped to the selected site's config home and cwd.
-function qoderSessionFile(config, env, sessionId) {
-  const home = config.qoderConfigDir || env[qoderConfigDirEnv(config)] || qoderDefaultConfigDir(config, env);
-  const root = path.join(home, 'projects');
+// A CLI that indexes sessions as projects/<its directory, encoded>/<id>.jsonl.
+function projectSessionFile(root, sessionId) {
   let dirs;
   try { dirs = fs.readdirSync(root); } catch { return null; }
   for (const dir of dirs) {
@@ -155,10 +142,9 @@ function rolloutFile(root, threadId) {
   return walk(root, 3);
 }
 
-// agy keeps a conversation's transcript in its own home, which a worker's
-// config home links (prepareAgyGeminiDir). When a worker created its own
-// antigravity-cli directory before ~/.gemini/antigravity-cli existed, check
-// the task's isolated config home as well.
+// agy keeps a transcript in its own home, linked by a worker's config home;
+// a worker that created one before ~/.gemini/antigravity-cli existed keeps it
+// under the task's isolated home.
 function agySessionFile(config, env, taskId, conversationId) {
   const roots = [path.join(env.HOME || os.homedir(), '.gemini', 'antigravity-cli')];
   if (config?.dataDir && taskId) roots.push(path.join(config.dataDir, 'workers', taskId, 'gemini', 'antigravity-cli'));
@@ -185,13 +171,19 @@ function agyRuleParts(policy) {
 
 // Where a runtime keeps one of a task's sessions, if it is still there.
 export function sessionFile(config, env, runtime, taskId, sessionId) {
-  if (runtime === 'dsh') return null; // SDK persistence is not a Pi JSONL file.
-  if (runtime === 'claude') return claudeSessionFile(env, sessionId);
-  if (runtime === 'qoder') return qoderSessionFile(config, env, sessionId);
-  if (runtime === 'codex') return codexSessionFile(env, sessionId);
-  if (runtime === 'traex') return traexSessionFile(env, sessionId);
-  if (runtime === 'agy') return agySessionFile(config, env, taskId, sessionId);
-  return piSessionFile(config, taskId, sessionId);
+  const home = (key, fallback, ...rest) => path.join(env[key] || path.join(env.HOME || os.homedir(), fallback), ...rest);
+  switch (runtime) {
+    case 'dsh': return null; // SDK persistence is not a Pi JSONL file.
+    case 'claude': return projectSessionFile(home('CLAUDE_CONFIG_DIR', '.claude', 'projects'), sessionId);
+    case 'codex': return codexSessionFile(env, sessionId);
+    case 'traex': return traexSessionFile(env, sessionId);
+    case 'qoder': {
+      const qoderHome = config.qoderConfigDir || env[qoderConfigDirEnv(config)] || qoderDefaultConfigDir(config, env);
+      return projectSessionFile(path.join(qoderHome, 'projects'), sessionId);
+    }
+    case 'agy': return agySessionFile(config, env, taskId, sessionId);
+    default: return piSessionFile(config, taskId, sessionId);
+  }
 }
 
 // The session file of the task a new one follows, when it can be forked.
@@ -202,9 +194,56 @@ export function forkableSession(config, fork, env = process.env) {
   try { return fs.statSync(file).size <= FORK_MAX_BYTES ? file : null; } catch { return null; }
 }
 
+// One CLI turn's result, accumulated from its events.
+function cliReader(read, extra = {}) {
+  const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null, ...extra };
+  return { state, line: event => read(state, event) };
+}
+
+function addUsage(state, input = 0, cached = 0, output = 0) {
+  state.usage.inputTokens += Number(input ?? 0);
+  state.usage.cachedInputTokens += Number(cached ?? 0);
+  state.usage.outputTokens += Number(output ?? 0);
+}
+
+function readCodexEvent(state, event, runtime = 'codex') {
+  if (event.type === 'thread.started' && event.thread_id) state.nativeSession = String(event.thread_id);
+  if (event.type === 'item.completed' && event.item?.type === 'agent_message' && event.item.text) state.text = String(event.item.text).trim();
+  if (event.type === 'turn.completed' && event.usage) {
+    addUsage(state, event.usage.input_tokens, event.usage.cached_input_tokens, event.usage.output_tokens);
+  }
+  if (event.type === 'turn.failed' || event.type === 'error') {
+    state.error = String(event.error?.message ?? event.message ?? `${runtime} turn failed`);
+  }
+}
+
+function readPiEvent(state, event) {
+  const message = event.type === 'message_end' ? event.message : null;
+  if (message?.role !== 'assistant') return;
+  const text = (message.content ?? []).filter((part) => part.type === 'text').map((part) => part.text).join('').trim();
+  if (text) state.text = text;
+  // Pi retries a failed model call itself (auto_retry_start), so an error is
+  // the turn's only if no assistant message got past it. JSON print mode also
+  // exits zero on aborted or truncated responses; neither is a recovery.
+  state.error = ['error', 'aborted', 'length'].includes(message.stopReason)
+    ? String(message.errorMessage || `pi turn ${message.stopReason}`) : null;
+  addUsage(state, message.usage?.input, message.usage?.cacheRead, message.usage?.output);
+}
+
+function readAgyEvent(state, event) {
+  if (event.event === 'init' && event.conversation_id) state.nativeSession = String(event.conversation_id);
+  const result = event.event === 'result' ? event.result : null;
+  if (!result) return;
+  state.text = String(result.response ?? '').trim();
+  state.error = result.status === 'SUCCESS' ? null : String(result.error || result.finished_reason || 'agy turn failed');
+  // A failed agent loop may end with only this line (agy-runtime.mjs).
+  if (!state.error && state.text.endsWith(AGENT_TERMINATED)) state.error = 'agy agent execution terminated due to error';
+  addUsage(state, result.usage?.input_tokens, result.usage?.cache_read_tokens, result.usage?.output_tokens);
+}
+
 // A turn of Codex or TraeX: `exec --json`, then `exec resume <thread>`; the
-// first turn of a task that follows one on the same runtime forks its thread.
-// New task inputs reach the run through -c hook overrides (task-input-hook.mjs).
+// first turn of a following task forks its thread. New inputs arrive through
+// -c hook overrides (task-input-hook.mjs).
 function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 0 }) {
   return {
     async command({ config, task, prompt, authority, model, effort, policy, fork }) {
@@ -229,28 +268,15 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
       ];
       return { command: config[bin], args, env: sanitizeEnv(process.env, config.profile, agentToolEnv(config, authority), config) };
     },
-    reader() {
-      const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null, nativeSession: null };
-      return {
-        state,
-        line(event) {
-          if (event.type === 'thread.started' && event.thread_id) state.nativeSession = String(event.thread_id);
-          if (event.type === 'item.completed' && event.item?.type === 'agent_message' && event.item.text) state.text = String(event.item.text).trim();
-          if (event.type === 'turn.completed' && event.usage) {
-            state.usage.inputTokens += Number(event.usage.input_tokens ?? 0);
-            state.usage.cachedInputTokens += Number(event.usage.cached_input_tokens ?? 0);
-            state.usage.outputTokens += Number(event.usage.output_tokens ?? 0);
-          }
-          if (event.type === 'turn.failed' || event.type === 'error') state.error = String(event.error?.message ?? event.message ?? `${runtime} turn failed`);
-        },
-      };
-    },
+    reader: () => cliReader((state, event) => readCodexEvent(state, event, runtime), { nativeSession: null }),
   };
 }
 
 // Each runtime: how to build one turn's command, and how to read its result.
 const RUNTIMES = {
-  dsh: { command: dshWorkerCommand, reader: dshWorkerReader },
+  // A DSH task runs as a lease on the daemon's shared client (dshPool);
+  // one turn never spawns a DSH process of its own.
+  dsh: { command: () => { throw new Error('a dsh task requires the daemon DSH client'); } },
   pi: {
     async command({ config, task, prompt, authority, model, effort, policyFile, fork }) {
       const env = sanitizePiEnv(process.env, config.profile, agentToolEnv(config, authority), config);
@@ -280,44 +306,20 @@ const RUNTIMES = {
         ...(model ? ['--model', model] : []),
         prompt,
       ];
-      const command = piCommand(config.piBin, args);
-      return { ...command, env };
+      return { ...piCommand(config.piBin, args), env };
     },
-    reader() {
-      const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null };
-      return {
-        state,
-        line(event) {
-          const message = event.type === 'message_end' ? event.message : null;
-          if (message?.role !== 'assistant') return;
-          const text = (message.content ?? []).filter((part) => part.type === 'text').map((part) => part.text).join('').trim();
-          if (text) state.text = text;
-          // Pi retries a failed model call itself (auto_retry_start), so an
-          // error is the turn's only if no assistant message got past it.
-          // JSON print mode also exits zero on aborted or truncated responses;
-          // neither is a successful recovery from the earlier model error.
-          state.error = ['error', 'aborted', 'length'].includes(message.stopReason)
-            ? String(message.errorMessage || `pi turn ${message.stopReason}`) : null;
-          state.usage.inputTokens += Number(message.usage?.input ?? 0);
-          state.usage.cachedInputTokens += Number(message.usage?.cacheRead ?? 0);
-          state.usage.outputTokens += Number(message.usage?.output ?? 0);
-        },
-      };
-    },
+    reader: () => cliReader(readPiEvent),
   },
   codex: appServerExec({ runtime: 'codex', bin: 'codexBin', configFile: codexConfigFile, sanitizeEnv: sanitizeCodexEnv }),
-  // TraeX's exec is Codex's: the same flags, events, hooks and thread files,
-  // its own binary, config and home. Unlike Codex it waits for a command to
-  // end, so one that never ends would hold the task: each is stopped after the
-  // longest a Pi worker's may run (its policy says so).
+  // TraeX's exec is Codex's, with its own binary and home; unlike Codex it
+  // waits for a command to end, so each is bounded like a Pi worker's.
   traex: appServerExec({ runtime: 'traex', bin: 'traexBin', configFile: traexConfigFile, sanitizeEnv: sanitizeTraexEnv, shellTimeoutS: PI_SHELL_MAX_S }),
   claude: {
     async command({ config, task, prompt, authority, model, effort, policyFile, scratch, fork }) {
       // The first turn of a task that follows a Claude Code task forks that
       // task's session under this task's own id.
       const forked = !task.native_session && fork?.runtime === 'claude' && forkableSession(config, fork) ? fork.sessionId : null;
-      const mcpConfig = path.join(scratch, 'mcp-config.json');
-      fs.writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { personal_agent: agentToolServer(config, authority) } }), { mode: 0o600 });
+      const mcpConfig = writeMcpConfig(scratch, config, authority);
       const args = [
         '--print', '--dangerously-skip-permissions', '--permission-prompts', 'none', '--verbose', '--output-format', 'stream-json',
         '--mcp-config', mcpConfig,
@@ -350,18 +352,13 @@ const RUNTIMES = {
       };
     },
   },
-  // A Qoder worker is one `qoderclicn --print` turn of the CLI's own session,
-  // resumed with --resume after the first. Session lookup is per working
-  // directory (the CLI searches only the current project), so it cannot resume
-  // a session another task's directory started: a task that follows one starts
-  // from the brief, as an Antigravity one does. The launch isolation is the
-  // router's: no settings sources, so neither the owner's
-  // OpenViking plugin nor an MCP server of theirs joins the turn, and the only
-  // server is this turn's Core tools.
+  // A Qoder worker is one `qoderclicn --print` turn of the CLI's own session.
+  // Session lookup is per working directory, so a following task starts from
+  // the brief; the launch isolation is the router's, with only this turn's
+  // Core tools as an MCP server.
   qoder: {
     async command({ config, task, prompt, authority, model, policyFile, scratch }) {
-      const mcpConfig = path.join(scratch, 'mcp-config.json');
-      fs.writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { personal_agent: agentToolServer(config, authority) } }), { mode: 0o600 });
+      const mcpConfig = writeMcpConfig(scratch, config, authority);
       const args = [
         '--print', '--output-format', 'stream-json',
         '--dangerously-skip-permissions',
@@ -413,12 +410,9 @@ const RUNTIMES = {
       };
     },
   },
-  // agy takes its MCP servers and rules only from its config home, so each
-  // turn builds its own, as the router's is built, and adds this turn's tools
-  // and the worker policy (always-on rules). Print mode spells the flag
-  // --gemini_dir. The conversation id is the CLI's own; the first turn reports
-  // it. No task-input hook is attached: new task inputs reach the worker when
-  // it calls task_check, or on its next turn.
+  // agy takes MCP servers and rules only from its config home, so each turn
+  // builds one with this turn's tools and the worker policy. The conversation
+  // id is the CLI's own; no task-input hook is attached.
   agy: {
     async command({ config, task, prompt, authority, model, policy, scratch }) {
       const home = prepareAgyGeminiDir(path.join(scratch, 'gemini'), process.env);
@@ -441,34 +435,31 @@ const RUNTIMES = {
       ];
       return { command: config.agyBin, args, env: sanitizeRuntimeEnv(process.env, config.profile, agentToolEnv(config, authority), config) };
     },
-    reader() {
-      const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null, nativeSession: null };
-      return {
-        state,
-        line(event) {
-          if (event.event === 'init' && event.conversation_id) state.nativeSession = String(event.conversation_id);
-          const result = event.event === 'result' ? event.result : null;
-          if (!result) return;
-          state.text = String(result.response ?? '').trim();
-          state.error = result.status === 'SUCCESS' ? null : String(result.error || result.finished_reason || 'agy turn failed');
-          // A failed agent loop may end with only this line (agy-runtime.mjs).
-          if (!state.error && state.text.endsWith(AGENT_TERMINATED)) state.error = 'agy agent execution terminated due to error';
-          state.usage.inputTokens += Number(result.usage?.input_tokens ?? 0);
-          state.usage.cachedInputTokens += Number(result.usage?.cache_read_tokens ?? 0);
-          state.usage.outputTokens += Number(result.usage?.output_tokens ?? 0);
-        },
-      };
-    },
+    reader: () => cliReader(readAgyEvent, { nativeSession: null }),
   },
 };
 
 export class WorkerExecutor {
-  // settings(): the router's { runtime, model, effort }, which a task without
-  // a model of its own follows on the router's runtime (tasks from before
-  // workers had settings of their own). preferences(task): the owner's and
-  // the requester's preferences for the turn's policy (daemon.mjs), or null.
-  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, skills = null, onAgentSession = null, onAgentUsage = null }) {
-    Object.assign(this, { config, logger, settings, spawn, preferences, skills, onAgentSession, onAgentUsage });
+  // settings(): the router's { runtime, model, effort }, followed by a task
+  // without a model of its own; preferences(task): the turn's policy context;
+  // skills: agents[].ovSkillRecall lookups pushed with a turn's brief;
+  // onAgentSession/onAgentUsage: instance usage reporting for a CLI worker;
+  // dshClient: the shared DSH client a DSH turn leases (SPEC §5.3).
+  constructor({
+    config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null,
+    skills = null, onAgentSession = null, onAgentUsage = null, dshClient = null, sessionBook = null,
+  }) {
+    Object.assign(this, { config, logger, settings, spawn, preferences, skills, onAgentSession, onAgentUsage, sessionBook });
+    this.dshWorkerLimit = dshWorkerConcurrency(config);
+    this.dshPool = dshClient
+      ? new DshWorkerPool({ client: dshClient, config, limit: this.dshWorkerLimit, logger, book: sessionBook })
+      : null;
+  }
+
+  // Stop the shared-client sessions a worker kept: the leases are sealed, so
+  // later turns of those tasks restore their sessions on a fresh client.
+  async close() {
+    await this.dshPool?.close();
   }
 
   // Read for every turn, so a preference changed while the task works counts
@@ -497,9 +488,7 @@ export class WorkerExecutor {
   }
 
   // Whether a task's last session can go on into a new round: 'kept',
-  // 'deleted' (no longer on disk) or 'large'. Pi's sessions are files the
-  // daemon keeps (and the sweep deletes); Claude Code and Codex keep their own,
-  // and clean them up themselves (Claude Code after 30 days by default).
+  // 'deleted' or 'large'. Each CLI keeps its own sessions and cleans them up.
   sessionState(task, { maxBytes = FORK_MAX_BYTES } = {}) {
     if (!task.native_session || !WORKER_RUNTIMES.includes(task.runtime)) return 'kept';
     // DSH owns its persistence layout; session/resume is the existence check.
@@ -509,10 +498,8 @@ export class WorkerExecutor {
     try { return fs.statSync(file).size > maxBytes ? 'large' : 'kept'; } catch { return 'deleted'; }
   }
 
-  // The model and effort a task took when it started, reopened or moved to
-  // another runtime (worker-settings.mjs; '' is the CLI's own default). A
-  // task from before that follows the router's, when it runs on the router's
-  // runtime.
+  // The model and effort a task took when it started ('' is the CLI default);
+  // a task from before that follows the router's on the router's runtime.
   modelFor(task) {
     if (task.model != null || task.effort != null) return { model: task.model || null, effort: task.effort || null };
     const { runtime, model, effort } = this.settings();
@@ -525,6 +512,7 @@ export class WorkerExecutor {
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
     let child = null;
     let stopped = false;
+    let stopTurn = null;
     const done = (async () => {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
       fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
@@ -547,7 +535,11 @@ export class WorkerExecutor {
       };
       // Native resume keeps the original developer/system prompt. Rebuild from
       // the task ledger rather than silently resume a different or legacy policy.
-      if (task.native_session && cachedPolicy(task.id) !== policy) {
+      // The ledger is authoritative for a dsh task: after the crash window
+      // between its publish and settleInputs the projection is still empty.
+      const ledgerRecord = task.runtime === 'dsh' ? this.sessionBook?.taskSession?.(task.id) ?? null : null;
+      const resumeSession = ledgerRecord ? ledgerRecord.sessionId ?? null : task.native_session ?? null;
+      if (resumeSession && cachedPolicy(task.id) !== policy) {
         return { text: '', error: 'The fixed Worker policy changed; rebuild this session from the task record.', sessionLost: true, policyChanged: true };
       }
       // A followed task is still useful through its brief and artifacts when
@@ -567,11 +559,6 @@ export class WorkerExecutor {
       const turnPrompt = [prompt, preferences, skills].filter(Boolean).join('\n\n');
       fs.writeFileSync(policyFile, policy, { mode: 0o600 });
       const { model, effort } = this.modelFor(task);
-      const { command, args, env } = await definition.command({
-        config: this.config, task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,
-      });
-      if (stopped) return { text: '', error: 'stopped' };
-      const reader = definition.reader(this.onAgentUsage && ((usage) => this.onAgentUsage(task.runtime, usage)));
       let reportedSession = task.native_session || null;
       const notifySession = (sessionId) => {
         if (!sessionId || sessionId === reportedSession) return;
@@ -579,6 +566,20 @@ export class WorkerExecutor {
         this.onAgentSession?.(task.runtime, sessionId);
         try { onSession?.(sessionId); } catch { /* best-effort live visibility */ }
       };
+      // A DSH turn is a lease on the instance's one process, not a CLI run:
+      // the pool caps how many run at once (D5) and keeps each task's session.
+      if (task.runtime === 'dsh' && this.dshPool) {
+        const turn = this.dshPool.start({ task, prompt: turnPrompt, authority, policy, model, effort, onSession: notifySession });
+        stopTurn = () => turn.stop();
+        if (stopped) { turn.stop(); return { text: '', error: 'stopped' }; }
+        const result = await turn.done;
+        return { ...result, transient: isTransient(result.error, result.failure, result.connectionLost, stopped) };
+      }
+      const { command, args, env } = await definition.command({
+        config: this.config, task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,
+      });
+      if (stopped) return { text: '', error: 'stopped' };
+      const reader = definition.reader(this.onAgentUsage && ((usage) => this.onAgentUsage(task.runtime, usage)));
       if (!task.native_session && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) {
         notifySession(task.session_id);
       }
@@ -601,7 +602,7 @@ export class WorkerExecutor {
           reader.close?.();
           const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? reader.incompleteError ?? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
           const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
-          resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && (TRANSIENT.test(failed) || classifyModelError(reader.failure).retryable)), ...(sessionLost ? { sessionLost } : {}) });
+          resolve({ ...reader.state, error: failed, transient: isTransient(failed, reader.failure, false, stopped), ...(sessionLost ? { sessionLost } : {}) });
         });
       });
     })();
@@ -609,6 +610,7 @@ export class WorkerExecutor {
       done,
       stop: () => {
         stopped = true;
+        stopTurn?.();
         if (child && child.exitCode === null) terminateProcessTree(child, 'SIGTERM');
       },
     };

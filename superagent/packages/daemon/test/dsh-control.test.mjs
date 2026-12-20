@@ -5,7 +5,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from '../src/platform/index.mjs';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { supportsFileModes } from '../src/platform/index.mjs';
@@ -13,195 +12,7 @@ import {
   CONTROL_PATCH_FILE, DshControlClient, DshControlError, controlPatchPath,
   withDshControl, writeControlPatch,
 } from '../src/dsh-control.mjs';
-import { installNodeCommand } from './fake-executable.mjs';
-
-// A stand-in for `dsh`: it speaks the superagent bridge surface this client uses,
-// keeps its state in FAKE_DSH_STATE, and appends every frame it receives so a
-// test can assert what was asked for (and, just as important, what was not).
-// It is a separate process on purpose: the client's job is a real subprocess
-// protocol, so the test exercises spawn, LF framing, and process teardown.
-const FAKE_DSH = `#!/usr/bin/env node
-import fs from 'node:fs';
-import path from 'node:path';
-
-const stateDir = process.env.FAKE_DSH_STATE;
-if (!stateDir) { process.stderr.write('fake dsh: FAKE_DSH_STATE is not set\\n'); process.exit(2); }
-const statePath = path.join(stateDir, 'state.json');
-const callsPath = path.join(stateDir, 'calls.jsonl');
-const markerPath = path.join(stateDir, 'conflicted');
-const mode = process.env.FAKE_DSH_MODE || 'normal';
-
-const METHODS = [
-  'session/steer', 'session/cancel',
-  'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
-  'superagent/settings/describe', 'superagent/settings/mutate',
-  'superagent/credentials/set', 'superagent/credentials/unset',
-];
-
-function load() {
-  try { return JSON.parse(fs.readFileSync(statePath, 'utf8')); }
-  catch { return { revision: 0, providers: {}, credentials: {}, notReady: 0 }; }
-}
-function save(state) { fs.writeFileSync(statePath, JSON.stringify(state) + '\\n'); }
-function record(entry) { fs.appendFileSync(callsPath, JSON.stringify(entry) + '\\n'); }
-function send(frame) { process.stdout.write(JSON.stringify(frame) + '\\n'); }
-function respond(id, result) { send({ jsonrpc: '2.0', id, result }); }
-function fail(id, code, message) { send({ jsonrpc: '2.0', id, error: { code, message } }); }
-function setPath(root, keys, value) {
-  let node = root;
-  for (const key of keys.slice(0, -1)) {
-    if (!node[key] || typeof node[key] !== 'object' || Array.isArray(node[key])) node[key] = {};
-    node = node[key];
-  }
-  node[keys[keys.length - 1]] = value;
-}
-function unsetPath(root, keys) {
-  let node = root;
-  for (const key of keys.slice(0, -1)) node = node && node[key];
-  if (node && typeof node === 'object') delete node[keys[keys.length - 1]];
-}
-
-record({ event: 'start', pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd(),
-  home: process.env.DSH_HOME || '', permission: process.env.DSH_PERMISSION_MODE || '',
-  telemetry: process.env.DSH_TELEMETRY_DISABLED || '' });
-
-function handle(frame) {
-  record({ method: frame.method, params: frame.params === undefined ? null : frame.params });
-  const state = load();
-  if (mode === 'silent') return;
-  if (frame.method === 'shutdown') { respond(frame.id, {}); process.exit(0); }
-  if (state.notReady > 0 && frame.method !== 'superagent/hello' && frame.method !== 'shutdown') {
-    state.notReady -= 1;
-    save(state);
-    fail(frame.id, -32002, 'settings is not ready');
-    return;
-  }
-  switch (frame.method) {
-    case 'superagent/hello':
-      respond(frame.id, mode === 'old-bridge'
-        ? { bridge: 'superagent-dsh-bridge', version: 1, methods: ['superagent/llm/models'] }
-        : { bridge: 'superagent-dsh-bridge', version: 2, methods: METHODS });
-      return;
-    case 'superagent/settings/describe':
-      respond(frame.id, { ns: 'llm-pi-ai', descriptor: {
-        ns: 'llm-pi-ai', autoGenerate: false, applies: 'live', schema: {},
-        revision: state.revision,
-        value: { providers: state.providers || {} },
-        user: { providers: state.userProviders || {} },
-        secrets: [],
-      } });
-      return;
-    case 'superagent/settings/mutate': {
-      if (mode === 'overridden') {
-        fail(frame.id, -32603, 'Configuration for "llm-pi-ai" is overridden by a home patch or command-line overlay');
-        return;
-      }
-      if (mode === 'no-entry') { fail(frame.id, -32603, 'No configurable plugin entry "llm-pi-ai"'); return; }
-      if (mode === 'conflict-once' && !fs.existsSync(markerPath)) {
-        fs.writeFileSync(markerPath, '1');
-        fail(frame.id, -32603, 'Configuration entry is no longer available');
-        return;
-      }
-      if (mode === 'exit-on-mutate') { process.stderr.write('fake dsh: cannot mutate\\n'); process.exit(9); }
-      const expected = frame.params ? frame.params.expectedRevision : undefined;
-      if (typeof expected === 'number' && expected !== state.revision) {
-        fail(frame.id, -32603, 'settings namespace "llm-pi-ai" changed since it was read (expected revision '
-          + expected + ', now ' + state.revision + ')');
-        return;
-      }
-      for (const op of (frame.params && frame.params.ops) || []) {
-        const keys = Array.isArray(op.path) ? op.path.slice(1) : [];
-        if (op.op === 'set') setPath(state.providers, keys, op.value);
-        else if (op.op === 'unset') unsetPath(state.providers, keys);
-      }
-      state.revision += 1;
-      save(state);
-      respond(frame.id, { ok: true });
-      return;
-    }
-    case 'superagent/credentials/set':
-      state.credentials[frame.params.ref] = frame.params.value;
-      save(state);
-      respond(frame.id, { ok: true });
-      return;
-    case 'superagent/credentials/unset':
-      delete state.credentials[frame.params.ref];
-      save(state);
-      respond(frame.id, { ok: true });
-      return;
-    case 'superagent/llm/models': {
-      const providers = Object.entries(state.providers || {}).map(([route, profile]) => {
-        const ref = profile && typeof profile.apiKeyEnv === 'string' ? profile.apiKeyEnv : null;
-        const present = ref ? Object.hasOwn(state.credentials, ref) : null;
-        const declared = Array.isArray(profile && profile.models) ? profile.models : [];
-        return {
-          provider: route,
-          name: (profile && profile.displayName) || route,
-          models: ref && !present ? [] : declared.map((model) => ({
-            id: model.id,
-            name: model.name || model.id,
-            inputModalities: Array.isArray(model.input) ? model.input : ['text'],
-          })),
-          error: null,
-          credential: ref ? { ref, present } : null,
-        };
-      });
-      respond(frame.id, { providers });
-      return;
-    }
-    default:
-      fail(frame.id, -32601, 'method not found: ' + frame.method);
-  }
-}
-
-let buffer = '';
-process.stdin.on('data', (chunk) => {
-  buffer += chunk;
-  for (let index; (index = buffer.indexOf('\\n')) >= 0;) {
-    const line = buffer.slice(0, index);
-    buffer = buffer.slice(index + 1);
-    if (!line.trim()) continue;
-    let frame;
-    try { frame = JSON.parse(line); } catch { continue; }
-    handle(frame);
-  }
-});
-process.stdin.on('end', () => process.exit(0));
-`;
-
-function readJsonLines(file) {
-  try {
-    return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
-  } catch {
-    return [];
-  }
-}
-
-function fakeDsh(t, { mode = 'normal', state = {} } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-dsh-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  // A stand-in the product can start: a shebang script on POSIX, a Node
-  // entrypoint on Windows, where CreateProcess cannot run the former.
-  const script = installNodeCommand(dir, 'dsh', { body: FAKE_DSH });
-  const stateDir = path.join(dir, 'state');
-  fs.mkdirSync(stateDir, { mode: 0o700 });
-  const statePath = path.join(stateDir, 'state.json');
-  fs.writeFileSync(statePath, `${JSON.stringify({ revision: 0, providers: {}, credentials: {}, notReady: 0, ...state })}\n`);
-  return {
-    dir, script, stateDir,
-    env: { ...process.env, FAKE_DSH_STATE: stateDir, FAKE_DSH_MODE: mode },
-    calls: () => readJsonLines(path.join(stateDir, 'calls.jsonl')),
-    state: () => JSON.parse(fs.readFileSync(statePath, 'utf8')),
-    writeState: (value) => fs.writeFileSync(statePath, `${JSON.stringify(value)}\n`),
-  };
-}
-
-function instanceDataDir(t) {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-dsh-control-'));
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  fs.chmodSync(dataDir, 0o700);
-  return dataDir;
-}
+import { createDshControlFixture as fakeDsh, instanceDataDir } from './dsh-control-fixture.mjs';
 
 function isAlive(pid) {
   try {
@@ -286,7 +97,7 @@ test('the client verifies the bridge, edits settings and credentials, and takes 
 
   const calls = fake.calls();
   const started = calls.find((call) => call.event === 'start');
-  assert.deepEqual(started.argv.slice(0, 2), ['--profile', 'sdk']);
+  assert.deepEqual(started.argv.slice(0, 2), ['--profile', 'sdk-preset']);
   assert.equal(started.argv[3], controlPatchPath(dataDir));
   assert.equal(started.cwd, dataDir);
   assert.equal(started.home, path.join(dataDir, 'dsh', 'home'));
@@ -305,7 +116,7 @@ test('a bridge without the configuration methods is refused and its process stop
   const fake = fakeDsh(t, { mode: 'old-bridge' });
   await assert.rejects(
     DshControlClient.open({ dataDir, bin: fake.script, env: fake.env }),
-    (error) => error instanceof DshControlError && /bridge v2/.test(error.message),
+    (error) => error instanceof DshControlError && /does not expose the superagent bridge/.test(error.message),
   );
   const pid = fake.calls().find((call) => call.event === 'start').pid;
   await waitUntil(() => !isAlive(pid), 'the refused process to exit');

@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { managedDshBin, dshInvocation } from '../../../managed-dsh.cjs';
+import { dshInvocation } from '../../../managed-dsh.cjs';
+import { resolveCheckDshBin } from './dsh-check-bin.mjs';
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,7 +14,7 @@ import { spawn, supportsFileModes } from '../src/platform/index.mjs';
 import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH, DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE,
   assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports, dshCommand, isDshNotReady,
-  retryDshNotReady, sanitizeDshEnv, writeDshPatch,
+  dshProfilePatchPath, retryDshNotReady, sanitizeDshEnv, writeDshPatch,
 } from '../src/dsh-runtime.mjs';
 import { DshBridgeFramer } from '../src/dsh-bridge/protocol.mjs';
 import { terminateProcessTree } from '../src/process-utils.mjs';
@@ -27,11 +28,12 @@ const workspace = path.join(dataDir, 'workspace');
 fs.mkdirSync(workspace);
 // The two documents the DSH services own; ov-superagent neither writes nor parses the
 // YAML, so the check asserts presence and content, never a second read path.
-const profilePatch = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
+const profilePatch = dshProfilePatchPath({ dataDir });
 const credentialsFile = path.join(dataDir, 'dsh', 'home', '.credentials.yaml');
 const CREDENTIAL_REF = 'CHECK_ROUTE_KEY';
 const CREDENTIAL_VALUE = 'check-route-secret';
-const bin = process.env.DSH_BIN || managedDshBin();
+const { bin, skipped } = resolveCheckDshBin();
+if (skipped) process.stderr.write(`${skipped}; checking the dsh on PATH instead\n`);
 let child;
 let stderr = '';
 let server;
@@ -79,7 +81,7 @@ async function finish(error = null) {
     process.stderr.write(`${error.message}\n${stderr.slice(-4000)}\n`);
     process.exitCode = 1;
   } else {
-    process.stdout.write('DSH bridge v2: hello, settings, credentials, models, select, initialize, steer (incl. U+2028/U+2029), cancel and shutdown passed.\n');
+    process.stdout.write('DSH bridge: hello, settings, credentials, models, select, initialize, steer (incl. U+2028/U+2029), cancel and shutdown passed.\n');
   }
 }
 

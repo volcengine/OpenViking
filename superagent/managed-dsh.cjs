@@ -36,9 +36,21 @@ function installedDshBin(root, version) {
 function managedDshBin(version = versions[0].version, env = process.env) {
   assertManagedDshNode(version);
   const root = dshInstallRoot(version, env);
-  // Old installs remain readable until setup prepares the fixed directory.
+  // Old installs remain readable until setup prepares the fixed directory. A
+  // fixed directory that holds another version is as unusable as a missing
+  // one: check the versioned layout before reporting the mismatch, so an
+  // upgrade does not strand the versioned install beside a stale fixed one.
   const current = path.join(root, 'node_modules', '@deepseek-ai', 'dsh');
-  return installedDshBin(fs.existsSync(current) ? root : path.join(root, version), version);
+  if (fs.existsSync(current)) {
+    try {
+      return installedDshBin(root, version);
+    } catch (error) {
+      const versioned = path.join(root, version);
+      if (!fs.existsSync(path.join(versioned, 'node_modules'))) throw error;
+      return installedDshBin(versioned, version);
+    }
+  }
+  return installedDshBin(path.join(root, version), version);
 }
 function dshInvocation(bin, args) {
   // CLI scripts use OVSA's Node on every platform, never a shebang's PATH lookup.

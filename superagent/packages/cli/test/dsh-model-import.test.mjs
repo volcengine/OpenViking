@@ -32,11 +32,8 @@
 // agree on one endpoint, which is exactly the boundary these tests draw.
 
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import { deriveKeyRef, importPlan } from '../src/dsh-model.mjs';
@@ -45,9 +42,15 @@ import { deriveKeyRef, importPlan } from '../src/dsh-model.mjs';
 // missing symbol instead of taking every other case down with a load error.
 import * as dshModelModule from '../src/dsh-model.mjs';
 import { setLanguage } from '../src/i18n.mjs';
-import { installNodeCommand } from '../../daemon/test/fake-executable.mjs';
+import { createDshModelFixture, output, runDshModel } from './dsh-model-fixture.mjs';
 
-const BIN = fileURLToPath(new URL('../bin/ov-superagent.mjs', import.meta.url));
+// The migration suite is the end-to-end installation plus the two pieces of
+// state an import reads: the credential document it must not overwrite, and the
+// plan a real competing CLI process uses to write in the middle of a run.
+const fixture = (t, options = {}) => createDshModelFixture(t, {
+  credentialDocument: true, competitor: true, ...options,
+});
+const run = runDshModel;
 
 // English diagnostics, so an assertion names the sentence it means.
 setLanguage('en');
@@ -612,279 +615,8 @@ test('a variable the child does inherit stays silent', () => {
   assert.ok(!notes(plan).includes('withhold'), notes(plan));
 });
 
-// ---------------------------------------------------------------------------
-// End to end through the real CLI and a protocol-speaking stand-in for `dsh`:
-// the ordering of the writes is what P1-2 is about, and only a process run
-// shows it.
-// ---------------------------------------------------------------------------
-
-const FAKE_DSH = `#!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
-import fs from 'node:fs';
-import path from 'node:path';
-
-const stateDir = process.env.FAKE_DSH_STATE;
-const statePath = path.join(stateDir, 'state.json');
-const callsPath = path.join(stateDir, 'calls.jsonl');
-const competitorMarker = path.join(stateDir, 'competitor-ran');
-const mode = process.env.FAKE_DSH_MODE || 'normal';
-
-function load() {
-  try { return JSON.parse(fs.readFileSync(statePath, 'utf8')); }
-  catch { return { revision: 0, providers: {}, credentials: {} }; }
-}
-function save(state) { fs.writeFileSync(statePath, JSON.stringify(state) + '\\n'); }
-function record(entry) { fs.appendFileSync(callsPath, JSON.stringify(entry) + '\\n'); }
-function send(frame) { process.stdout.write(JSON.stringify(frame) + '\\n'); }
-
-// The real credentials service persists into <DSH_HOME>/.credentials.yaml, and
-// the import reads that document so it never overwrites a value nothing
-// resolves. The fake mirrors it, so what it stores is what the CLI can see.
-const credentialsFile = path.join(process.env.DSH_HOME || '', '.credentials.yaml');
-function writeCredentialDocument(state) {
-  if (!process.env.DSH_HOME) return;
-  fs.mkdirSync(path.dirname(credentialsFile), { recursive: true, mode: 0o700 });
-  const rows = Object.entries(state.credentials || {}).map(([ref, value]) => '  ' + ref + ': ' + value);
-  fs.writeFileSync(credentialsFile, 'version: 1\\nrefs:\\n' + rows.map((row) => row + '\\n').join(''), { mode: 0o600 });
-}
-
-// A real second CLI process writing through the same settings service, used to
-// make a conflict real: it commits a route and a credential while the import
-// sits between its read and its mutate. The child speaks this same fake, in the
-// plain mode, so its writes land.
-//
-// The environment comes from a file the test wrote: this process runs as the
-// DSH child, whose environment the daemon has already sanitized (OV_SUPERAGENT_CONFIG and
-// DSH_BIN are stripped there), so re-deriving them here would run a different
-// instance — or a real dsh.
-function runCompetitor() {
-  if (fs.existsSync(competitorMarker)) return null;
-  fs.writeFileSync(competitorMarker, '1');
-  const plan = JSON.parse(fs.readFileSync(path.join(stateDir, 'competitor-plan.json'), 'utf8'));
-  const env = { ...process.env, ...plan.env, FAKE_DSH_MODE: 'normal' };
-  // A real second CLI process writing through the same settings service. The
-  // add subcommand is gone, so the competitor migrates a one-route models.json:
-  // it commits a route and its credential like the add wizard would.
-  const run = (args, input) => spawnSync(process.execPath, [plan.cli, 'dsh', 'model', ...args], {
-    env, input, encoding: 'utf8', timeout: 120_000,
-  });
-  fs.writeFileSync(plan.models, JSON.stringify({ providers: {
-    [plan.route]: {
-      api: 'openai-completions', baseUrl: 'http://extra.test/v1', apiKey: 'sk-COMPETITOR', models: [{ id: 'm-under' }],
-    },
-  } }));
-  const imported = run(['import', plan.models]);
-  fs.writeFileSync(path.join(stateDir, 'competitor.json'), JSON.stringify({
-    addStatus: imported.status, addOut: imported.stdout + imported.stderr,
-    keyStatus: imported.status, keyOut: imported.stdout + imported.stderr,
-    stateAfter: (() => { try { return fs.readFileSync(statePath, 'utf8'); } catch { return ''; } })(),
-  }) + '\\n');
-  return imported.status === 0;
-}
-function setPath(root, keys, value) {
-  let node = root;
-  for (const key of keys.slice(0, -1)) {
-    if (!node[key] || typeof node[key] !== 'object' || Array.isArray(node[key])) node[key] = {};
-    node = node[key];
-  }
-  node[keys[keys.length - 1]] = value;
-}
-
-function handle(frame) {
-  const state = load();
-  record({ method: frame.method, params: frame.params ?? null });
-  if (frame.method === 'shutdown') { send({ jsonrpc: '2.0', id: frame.id, result: {} }); process.exit(0); }
-  if (frame.method === 'superagent/settings/mutate' && mode === 'mutate-refused') {
-    send({ jsonrpc: '2.0', id: frame.id, error: { code: -32603, message: 'the llm-pi-ai entry is not configurable',
-      data: { code: 'SETTINGS_NOT_CONFIGURABLE' } } });
-    return;
-  }
-  if (frame.method === 'superagent/settings/mutate' && mode === 'mutate-uncertain') {
-    // The frame reached the service and was applied, but the answer never
-    // arrives: from the CLI's side the commit is unknowable.
-    for (const op of (frame.params && frame.params.ops) || []) {
-      if (op.op === 'set') setPath(state.providers, op.path.slice(1), op.value);
-      else if (op.op === 'unset') delete state.providers[op.path[1]];
-    }
-    state.revision += 1;
-    save(state);
-    process.exit(0);
-  }
-  if (frame.method === 'superagent/settings/mutate' && mode === 'conflict-always') {
-    send({ jsonrpc: '2.0', id: frame.id, error: { code: -32603,
-      message: 'Configuration entry is no longer available',
-      data: { code: 'SETTINGS_CONFLICT' } } });
-    return;
-  }
-  if (frame.method === 'superagent/settings/mutate' && mode === 'conflict-after-competitor') {
-    // The competitor writes exactly once, so the retry faces a clean service:
-    // what it does with the new state is the behaviour under test.
-    if (runCompetitor() !== null) {
-      send({ jsonrpc: '2.0', id: frame.id, error: { code: -32603,
-        message: 'Configuration entry is no longer available',
-        data: { code: 'SETTINGS_CONFLICT' } } });
-      return;
-    }
-  }
-  switch (frame.method) {
-    case 'superagent/hello':
-      send({ jsonrpc: '2.0', id: frame.id, result: { bridge: 'superagent-dsh-bridge', version: 2,
-        methods: ['session/steer', 'session/cancel', 'superagent/llm/models', 'superagent/llm/model/info',
-          'superagent/session/model/select', 'superagent/settings/describe', 'superagent/settings/mutate',
-          'superagent/credentials/set', 'superagent/credentials/unset'] } });
-      return;
-    case 'superagent/settings/describe':
-      send({ jsonrpc: '2.0', id: frame.id, result: { ns: 'llm-pi-ai', descriptor: {
-        ns: 'llm-pi-ai', autoGenerate: false, applies: 'live', schema: {}, revision: state.revision,
-        value: { providers: state.providers || {} }, user: { providers: {} }, secrets: [],
-      } } });
-      return;
-    case 'superagent/settings/mutate': {
-      // A stale plan is detectable: the revision it was built from is fenced
-      // here, exactly as the real settings service does.
-      const expected = frame.params ? frame.params.expectedRevision : undefined;
-      if (typeof expected === 'number' && expected !== state.revision) {
-        send({ jsonrpc: '2.0', id: frame.id, error: { code: -32603,
-          message: 'settings namespace "llm-pi-ai" changed since it was read (expected revision '
-            + expected + ', now ' + state.revision + ')',
-          data: { code: 'SETTINGS_CONFLICT' } } });
-        return;
-      }
-      for (const op of (frame.params && frame.params.ops) || []) {
-        if (op.op === 'set') setPath(state.providers, op.path.slice(1), op.value);
-        else if (op.op === 'unset') delete state.providers[op.path[1]];
-      }
-      state.revision += 1;
-      save(state);
-      send({ jsonrpc: '2.0', id: frame.id, result: { ok: true } });
-      return;
-    }
-    case 'superagent/credentials/set':
-      // Matched as a prefix: the import allocates suffixed references, and a
-      // service refusing a value refuses it under whatever name it is written.
-      if (mode === 'credential-refused' && frame.params.ref.startsWith(process.env.FAKE_DSH_REFUSE_REF)) {
-        send({ jsonrpc: '2.0', id: frame.id, error: { code: -32603,
-          message: 'credentials service refused ' + frame.params.ref } });
-        return;
-      }
-      state.credentials[frame.params.ref] = frame.params.value;
-      save(state);
-      writeCredentialDocument(state);
-      send({ jsonrpc: '2.0', id: frame.id, result: { ok: true } });
-      return;
-    case 'superagent/credentials/unset':
-      delete state.credentials[frame.params.ref];
-      save(state);
-      writeCredentialDocument(state);
-      send({ jsonrpc: '2.0', id: frame.id, result: { ok: true } });
-      return;
-    default:
-      send({ jsonrpc: '2.0', id: frame.id, error: { code: -32601, message: 'method not found: ' + frame.method } });
-  }
-}
-
-let buffer = '';
-process.stdin.on('data', (chunk) => {
-  buffer += chunk;
-  for (let index; (index = buffer.indexOf('\\n')) >= 0;) {
-    const line = buffer.slice(0, index);
-    buffer = buffer.slice(index + 1);
-    if (!line.trim()) continue;
-    let frame;
-    try { frame = JSON.parse(line); } catch { continue; }
-    handle(frame);
-  }
-});
-process.stdin.on('end', () => process.exit(0));
-`;
-
-function readJsonLines(file) {
-  try {
-    return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
-  } catch {
-    return [];
-  }
-}
-
-function fixture(t, { state = null } = {}) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-dsh-migrate-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
-  const config = path.join(home, '.ov-superagent', 'config.json');
-  fs.mkdirSync(path.dirname(config), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(config, `${JSON.stringify({
-    version: 1,
-    defaultInstance: 'primary',
-    env: {},
-    agents: [{
-      id: 'primary',
-      displayName: 'Primary',
-      channel: 'telegram',
-      port: 3738,
-      dataDir: path.join(home, 'data', 'primary'),
-      workspace: path.join(home, 'workspace', 'primary'),
-      ovConfig: path.join(home, 'ov', 'primary.json'),
-      model: 'dsh',
-    }],
-  }, null, 2)}\n`);
-  const fakeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-dsh-'));
-  t.after(() => fs.rmSync(fakeDir, { recursive: true, force: true }));
-  const script = installNodeCommand(fakeDir, 'dsh', { body: FAKE_DSH });
-  const stateDir = path.join(fakeDir, 'state');
-  fs.mkdirSync(stateDir, { mode: 0o700 });
-  const statePath = path.join(stateDir, 'state.json');
-  fs.writeFileSync(statePath, `${JSON.stringify({
-    revision: 0, providers: {}, credentials: {}, ...(state ?? {}),
-  })}\n`);
-  // The credential document the import reads, seeded from the fixture state so
-  // "this reference already holds a value" is visible before the first write.
-  const credentialsFile = path.join(home, 'data', 'primary', 'dsh', 'home', '.credentials.yaml');
-  fs.mkdirSync(path.dirname(credentialsFile), { recursive: true, mode: 0o700 });
-  const seeded = Object.entries(state?.credentials ?? {});
-  fs.writeFileSync(credentialsFile, 'version: 1\nrefs:\n' + seeded.map(([ref, value]) => `  ${ref}: ${value}\n`).join(''), { mode: 0o600 });
-  // What a competing CLI process needs to reach this same instance and this
-  // same fake: written out because the fake runs with the daemon's sanitized
-  // environment, which no longer carries OV_SUPERAGENT_CONFIG or DSH_BIN.
-  fs.writeFileSync(path.join(stateDir, 'competitor-plan.json'), `${JSON.stringify({
-    cli: BIN,
-    route: 'foo_bar_extra',
-    models: path.join(home, 'competitor-models.json'),
-    env: { HOME: home, OV_SUPERAGENT_CONFIG: config, OV_SUPERAGENT_LANG: 'en', DSH_BIN: script, FAKE_DSH_STATE: stateDir },
-  })}\n`);
-  return {
-    home,
-    statePath,
-    stateDir,
-    env: {
-      ...process.env,
-      HOME: home,
-      OV_SUPERAGENT_CONFIG: config,
-      OV_SUPERAGENT_LANG: 'en',
-      DSH_BIN: script,
-      FAKE_DSH_STATE: stateDir,
-    },
-    competitor: () => {
-      try { return JSON.parse(fs.readFileSync(path.join(stateDir, 'competitor.json'), 'utf8')); }
-      catch { return null; }
-    },
-    calls: () => readJsonLines(path.join(stateDir, 'calls.jsonl')),
-    state: () => JSON.parse(fs.readFileSync(statePath, 'utf8')),
-    stateBytes: () => fs.readFileSync(statePath),
-  };
-}
-
-function run(f, args, { env = {}, input = '' } = {}) {
-  return spawnSync(process.execPath, [BIN, 'dsh', 'model', ...args], {
-    encoding: 'utf8',
-    env: { ...f.env, ...env },
-    input,
-    timeout: 120_000,
-  });
-}
-
-function output(result) {
-  return `${result.stdout}${result.stderr}`;
-}
-
+// End to end through the real CLI: the ordering of the writes is what these
+// cases are about, and only a process run shows it.
 function writeModels(f, providers) {
   const file = path.join(f.home, 'models.json');
   fs.writeFileSync(file, JSON.stringify({ providers }));

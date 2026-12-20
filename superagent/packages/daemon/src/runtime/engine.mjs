@@ -47,10 +47,43 @@ function frameTrace(file, runtime, logger, authorityToken) {
   };
 }
 
+// The transport every CLI driver runs in today: one child process, the
+// RuntimeProcess of runtime-process.mjs, seen by the engine only through the
+// seam in contract.mjs. It is made where the engine makes it (before the
+// driver is attached and started), and the engine assigns the two callbacks
+// before start().
+export class RuntimeProcessTransport {
+  constructor({ runtime, logger, cwd, startTimeoutMs, startStabilityMs, spawn, terminateProcessTree }) {
+    this.onStdout = () => {};
+    this.onExit = () => {};
+    this.process = new RuntimeProcess({
+      runtime, logger, cwd, startTimeoutMs, startStabilityMs, spawn, terminateProcessTree,
+      onStdout: (chunk) => this.onStdout(chunk),
+      onExit: (exit) => this.onExit(exit),
+    });
+  }
+
+  get starting() { return this.process.starting; }
+
+  get running() { return this.process.running; }
+
+  start(launch, handshake) { return this.process.start(launch, handshake); }
+
+  write(text) { this.process.write(text); }
+
+  stop() { return this.process.terminate(); }
+
+  kill(error) { this.process.kill(error); }
+}
+
 // What a turn-end callback reports for `items`.
-function outcomeOf(items, error = null) {
+function outcomeOf(items, error = null, { truncated = false } = {}) {
   return withReceiptIds(
-    withFailure({ inboundSeqs: inboundSeqsOf(items), ...(error ? { error: safe(error) } : {}) }, error),
+    withFailure({
+      inboundSeqs: inboundSeqsOf(items),
+      ...(error ? { error: safe(error) } : {}),
+      ...(!error && truncated ? { truncated: true } : {}),
+    }, error),
     receiptIds(items),
   );
 }
@@ -112,10 +145,11 @@ function outcomeOf(items, error = null) {
  *
  * @typedef {object} TurnHandle  made by the engine for one prompt; dead once its turn is over
  * @property {() => void} acknowledged  the CLI has the prompt in its transcript
- * @property {(outcome?: {error?: Error, refused?: boolean}) => void} ended  exactly once, and not
- *   while a steer may still be read or dropped. `refused`: turned away without running. An
- *   `error.failure` (runtime-input.mjs turnFailure) is what the CLI reported of the model request
- *   the turn died on
+ * @property {(outcome?: {error?: Error, refused?: boolean, truncated?: boolean}) => void} ended
+ *   exactly once, and not while a steer may still be read or dropped. `refused`: turned away
+ *   without running. `truncated`: the answer hit the CLI's output limit (`max-tokens`); the turn
+ *   still succeeded. An `error.failure` (runtime-input.mjs turnFailure) is what the CLI reported of
+ *   the model request the turn died on
  *
  * @typedef {object} SteerHandle
  * @property {() => void} taken  the CLI was seen to have the steer. Before `ended` for every steer
@@ -124,6 +158,11 @@ function outcomeOf(items, error = null) {
  *
  * `host` is `_host()` below: what happens inside a turn, for the activity log and `/status`, plus
  * `settingsChanged`, `openVikingLoaded` and `fatal`.
+ *
+ * A driver never touches the process: it is given `attach({write, trace})`, `receive` and
+ * `detach`, and the engine puts those on a `RuntimeTransport` (contract.mjs). One that owns a
+ * child process (every CLI but DSH) gets `RuntimeProcessTransport`, the default; DSH, which runs
+ * each session as a lease on one shared native client, is given one over its lease.
  */
 
 // The agent runtime contract (contract.mjs) over one CLI driver: everything
@@ -148,7 +187,10 @@ function outcomeOf(items, error = null) {
 export class SessionRuntime {
   // `createDriver({ config, logger, host, timeouts })` is one of
   // drivers/<cli>.mjs. `options` is the contract's, plus the test seams:
-  // `spawn`, `terminateProcessTree` and the five timings.
+  // `spawn`, `terminateProcessTree`, `createTransport` (contract.mjs
+  // RuntimeTransport, default RuntimeProcessTransport), the five timings, and
+  // `turnWatchdog` (`{ idleMs, totalMs }`, from `config.turnWatchdog`; absent
+  // or zero = off).
   constructor(config, store, logger, options, createDriver) {
     this.config = config;
     this.logger = logger;
@@ -169,6 +211,11 @@ export class SessionRuntime {
     this.reconnectBaseMs = options.reconnectBaseMs ?? RECONNECT_BASE_MS;
     this.reconnectCapMs = options.reconnectCapMs ?? RECONNECT_CAP_MS;
     this.controlTimeoutMs = options.controlTimeoutMs ?? CONTROL_TIMEOUT_MS;
+    // A turn that stops producing output, or runs past its budget, is taken
+    // down: `transport.kill`, and fallback 6 resumes the session. Off unless
+    // the instance asks for it (`{ idleMs, totalMs }`, either may be absent).
+    this.turnWatchdog = options.turnWatchdog ?? config.turnWatchdog ?? null;
+    this.watchdog = null;
 
     this.driver = createDriver({
       config,
@@ -185,6 +232,14 @@ export class SessionRuntime {
     this.definition = getRuntimeDefinition(this.driver.id);
     this.runtime = this.definition.id;
     this.trace = frameTrace(config.runtimeTraceFile, this.runtime, logger, () => this.ledger.authorityToken);
+    // The transport a driver runs in: a child process of its own by default.
+    // A caller that shares one native client (DSH) passes one over a lease.
+    this.createTransport = options.createTransport ?? (() => new RuntimeProcessTransport({
+      ...this.processOptions,
+      runtime: this.runtime,
+      logger,
+      cwd: config.workspace,
+    }));
     this.capabilities = this.definition.capabilities;
     // The policy names the runtime where its shell or its turns have rules of their own.
     this.systemPrompt = assembleConversationPolicy(config, { runtime: this.runtime, logger });
@@ -355,25 +410,23 @@ export class SessionRuntime {
       systemPrompt: this.systemPrompt,
       authorityToken: this.ledger.authorityToken,
     };
-    const runtimeProcess = new RuntimeProcess({
-      ...this.processOptions,
-      runtime: this.runtime,
-      logger: this.logger,
-      cwd: this.config.workspace,
-      onStdout: (chunk) => this.driver.receive(chunk),
-      onExit: (exit) => this._processExited(exit),
-    });
-    this.process = runtimeProcess;
-    this.driver.attach({ write: (text) => runtimeProcess.write(text), trace: this.trace });
+    const transport = this.createTransport();
+    this.process = transport;
+    transport.onStdout = (chunk) => {
+      this._heardFromTransport();
+      this.driver.receive(chunk);
+    };
+    transport.onExit = (exit) => this._processExited(exit);
+    this.driver.attach({ write: (text, timeoutMs) => transport.write(text, timeoutMs), trace: this.trace });
     let opened;
     try {
-      await runtimeProcess.start(
+      await transport.start(
         (dir) => this.driver.launch({ dir, resume, ...params }),
-        async () => { opened = await this._handshake(runtimeProcess, resume, params); },
+        async () => { opened = await this._handshake(transport, resume, params); },
       );
     } catch (error) {
       // Unless stop() has let this process go already.
-      if (this.process === runtimeProcess) {
+      if (this.process === transport) {
         this.process = null;
         this.driver.detach(new Error(`${this.runtime} connection lost`));
       }
@@ -383,19 +436,19 @@ export class SessionRuntime {
     return opened;
   }
 
-  // The protocol start of one process: who the CLI is, its session, its
+  // The protocol start of one transport: who the CLI is, its session, its
   // settings. The ledger is not touched: this start can still fail, and the
   // next one resumes what the ledger held before.
-  async _handshake(runtimeProcess, resumeId, params) {
+  async _handshake(transport, resumeId, params) {
     // A start that has failed (timed out, its child gone, stopped) goes no
-    // further: the driver serves whichever process is attached now, maybe the
+    // further: the driver serves whichever transport is attached now, maybe the
     // next start's, and this one's settings are not that one's.
     const current = (value) => {
-      if (!runtimeProcess.starting) throw new Error(`${this.runtime} start abandoned`);
+      if (!transport.starting) throw new Error(`${this.runtime} start abandoned`);
       return value;
     };
     const { version, steer } = current(await this.driver.connect());
-    let session = resumeId ? current(await this._resume(runtimeProcess, resumeId, params)) : null;
+    let session = resumeId ? current(await this._resume(transport, resumeId, params)) : null;
     const resumed = session !== null;
     session ??= current(await this.driver.open(params));
 
@@ -413,7 +466,7 @@ export class SessionRuntime {
 
   // Fallback 1. Null when the transcript is gone: a fresh session, with the
   // full catch-up, takes its place.
-  async _resume(runtimeProcess, sessionId, params) {
+  async _resume(transport, sessionId, params) {
     try {
       const session = await this.driver.resume(sessionId, params);
       // agy 1.5.3 answers the load of an unknown id with success and no
@@ -427,7 +480,7 @@ export class SessionRuntime {
       // A process that is finished says nothing about the transcript; an
       // account that is not signed in would not get a fresh session either.
       if (error.relaunch) throw Object.assign(error, { relaunch: 'fresh' });
-      if (!runtimeProcess.starting || error.kind === 'auth') throw error;
+      if (!transport.starting || error.kind === 'auth') throw error;
       this.logger.warn(`${this.runtime}_session_load_failed_fresh_start`, { error: safe(error) });
       return null;
     }
@@ -465,9 +518,9 @@ export class SessionRuntime {
   }
 
   // The end of a live turn, in the activity log and to the coordinator.
-  _reportTurn(items, error) {
-    this.telemetry.turnCompleted(inboundSeqsOf(items), error);
-    this._notify(error ? 'onTurnFailed' : 'onTurnSucceeded', outcomeOf(items, error));
+  _reportTurn(items, error, { truncated = false } = {}) {
+    this.telemetry.turnCompleted(inboundSeqsOf(items), error, { truncated });
+    this._notify(error ? 'onTurnFailed' : 'onTurnSucceeded', outcomeOf(items, error, { truncated }));
   }
 
   // Inputs that never reached a turn.
@@ -575,6 +628,7 @@ export class SessionRuntime {
     const turn = { prompt, steers: [], acknowledged: false, cancelling: false };
     this.turn = turn;
     this.phase = 'turn';
+    this._armWatchdog();
     // The model is the id that was asked for, as `/model` takes it and the gate
     // gave it to the session, not the name the catalogue or the CLI has for it
     // (TraeX lists `gpt-6-luna` as `GPT-6-Luna`); with none asked for, what the
@@ -644,7 +698,7 @@ export class SessionRuntime {
     }
   }
 
-  _endTurn(turn, { error = null, refused = false }) {
+  _endTurn(turn, { error = null, refused = false, truncated = false }) {
     // The engine alone names the ending: a turn it cancelled is cancelled,
     // whatever the CLI answered (OpenCode 1.19.5 answers end_turn to a cancel
     // that lands while it retries a provider error).
@@ -661,11 +715,13 @@ export class SessionRuntime {
     }
     // A steer never seen taken lost the race with the end of the turn.
     this._requeue(turn.steers.filter((steer) => !steer.taken));
+    this._stopWatchdog();
     this.turn = null;
     this.phase = 'idle';
     // The callback runs before the queue drains: an input submitted inside it
     // joins the turn the queue opens.
-    this._reportTurn(itemsOf(prompts), failure);
+    // A cancelled turn is not a cut-short answer, whatever the CLI reported.
+    this._reportTurn(itemsOf(prompts), failure, { truncated: !failure && truncated });
     this._advance();
   }
 
@@ -702,6 +758,7 @@ export class SessionRuntime {
 
   _abandonTurn() {
     const abandoned = outcomeOf(itemsOf(promptsOf(this.turn)));
+    this._stopWatchdog();
     this.turn = null;
     this.phase = 'settling';
     this.telemetry.turnAbandoned();
@@ -724,6 +781,58 @@ export class SessionRuntime {
     deadline.unref();
     // A turn with neither a seq nor a receipt has nothing to report.
     if (abandoned.inboundSeqs.length > 0 || abandoned.receiptIds) this._notify('onTurnAbandoned', abandoned);
+  }
+
+  // ---- the turn watchdog ------------------------------------------------------
+
+  // The live turn's two limits: no output from the CLI for `idleMs`, and the
+  // whole turn past `totalMs`. A driver's silence is not proof of work: a model
+  // step, a tool and a child job all print as the CLI reports them.
+  _armWatchdog() {
+    const limits = this.turnWatchdog;
+    if (!limits || this.phase !== 'turn') return;
+    this._stopWatchdog();
+    const idleMs = Number.isFinite(limits.idleMs) && limits.idleMs > 0 ? limits.idleMs : 0;
+    const totalMs = Number.isFinite(limits.totalMs) && limits.totalMs > 0 ? limits.totalMs : 0;
+    if (!idleMs && !totalMs) return;
+    this.watchdog = { idleMs, idle: null, total: null };
+    if (idleMs) this._watchIdle();
+    if (totalMs) {
+      this.watchdog.total = setTimeout(() => this._watchdogFired(`turn exceeded ${totalMs} ms`), totalMs);
+      this.watchdog.total.unref?.();
+    }
+  }
+
+  _watchIdle() {
+    const watchdog = this.watchdog;
+    if (!watchdog?.idleMs) return;
+    watchdog.idle = setTimeout(() => this._watchdogFired(`no output for ${watchdog.idleMs} ms`), watchdog.idleMs);
+    watchdog.idle.unref?.();
+  }
+
+  // The CLI said something: the turn is still alive, so the idle limit starts again.
+  _heardFromTransport() {
+    const watchdog = this.watchdog;
+    if (!watchdog || this.phase !== 'turn') return;
+    clearTimeout(watchdog.idle);
+    this._watchIdle();
+  }
+
+  _watchdogFired(why) {
+    if (this.phase !== 'turn' || !this.turn) return;
+    this._stopWatchdog();
+    const error = new Error(`${this.runtime} turn watchdog: ${why}`);
+    error.code = 'TURN_WATCHDOG';
+    this.logger.warn(`${this.runtime}_turn_watchdog`, { reason: why });
+    // The turn ends through the transport's exit, with this error: fallback 6.
+    this.process?.kill(error);
+  }
+
+  _stopWatchdog() {
+    if (!this.watchdog) return;
+    clearTimeout(this.watchdog.idle);
+    clearTimeout(this.watchdog.total);
+    this.watchdog = null;
   }
 
   // ---- losing the process ----------------------------------------------------
@@ -753,6 +862,7 @@ export class SessionRuntime {
 
   // Fallback 6. A process the engine had not let go is gone.
   _processExited({ code, signal, error }) {
+    this._stopWatchdog();
     this.process = null;
     this.driver.detach(new Error(`${this.runtime} connection lost`));
     this.logger.warn(`${this.runtime}_disconnected`, { code, signal, error: error ? safe(error) : undefined });
@@ -820,14 +930,14 @@ export class SessionRuntime {
     }, this.backoffMs);
   }
 
-  // The engine lets its process go: the driver's pending work is rejected and
+  // The engine lets its transport go: the driver's pending work is rejected and
   // the child's tree is terminated.
   async _dropProcess() {
-    const runtimeProcess = this.process;
-    if (!runtimeProcess) return;
+    const transport = this.process;
+    if (!transport) return;
     this.process = null;
     this.driver.detach(new Error(`${this.runtime} process replaced`));
-    await runtimeProcess.terminate();
+    await transport.stop();
   }
 
   // ---- stop ------------------------------------------------------------------
@@ -838,6 +948,7 @@ export class SessionRuntime {
   }
 
   _stop() {
+    this._stopWatchdog();
     const turn = this.turn;
     this.turn = null;
     this.phase = 'stopped';

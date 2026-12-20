@@ -144,6 +144,41 @@ export function prepareLiveDshRoot({ prefix = 'superagent-dsh-live-' } = {}) {
 }
 
 /**
+ * The layout a live *worker* fixture needs: an instance dataDir, its workspace
+ * and task directory, and a temporary HOME, all under one removable root.
+ * @param options.prefix - temp-directory prefix.
+ * @param options.taskId - task whose directory the worker session opens in.
+ */
+export function prepareLiveWorkerRoot({ prefix = 'ovsa-dsh-worker-', taskId = 't1' } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const dataDir = path.join(root, 'data');
+  const workspace = path.join(root, 'workspace');
+  const home = path.join(root, 'home');
+  const taskDir = path.join(workspace, 'tasks', taskId);
+  for (const directory of [dataDir, workspace, home, taskDir]) {
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  }
+  return { root, dataDir, workspace, home, taskDir };
+}
+
+/**
+ * The daemon options the live worker cases share: one isolated DSH process, a
+ * test-owned action socket, and the worker pools' copy of the instance roots.
+ * @param options.dataDir - the instance dataDir.
+ * @param options.workspace - the instance workspace.
+ * @param options.socketPath - the action API socket the session reports to.
+ * @param options.bin - the real `dsh` executable.
+ */
+export function liveWorkerDaemonConfig({ dataDir, workspace, socketPath, bin }) {
+  return {
+    dataDir, workspace, lockPath: path.join(dataDir, 'daemon.lock'), connectors: [],
+    profile: '', actionSocketPath: socketPath, dshBin: bin, dshHomeMode: 'isolated',
+    dshStartTimeoutMs: 120_000, dshRecycleSealedSessions: 64, dshWorkerConcurrency: 6,
+    dshSkillRoots: ['workspace-dsh', 'data-dsh'],
+  };
+}
+
+/**
  * The environment a live fixture starts dsh with: no operator DEEPSEEK_* (a
  * real key would change what the catalogue lists) or DSH_* (the fixture owns
  * the home), and a temporary HOME so nothing lands in the user's dotfiles. The
@@ -169,9 +204,12 @@ export function dshHomePath(root) {
   return path.join(root, 'dsh', 'home');
 }
 
-/** The only model-configuration document: `<DSH_HOME>/profiles/sdk/cordis.patch.yml`. */
-export function profilePatchPath(root) {
-  return path.join(dshHomePath(root), 'profiles', 'sdk', 'cordis.patch.yml');
+/**
+ * The only model-configuration document: `<DSH_HOME>/profiles/<profile>/cordis.patch.yml`.
+ * @param options.profile - profile name; defaults to the active one (`sdk-preset`).
+ */
+export function profilePatchPath(root, { profile = 'sdk-preset' } = {}) {
+  return path.join(dshHomePath(root), 'profiles', profile, 'cordis.patch.yml');
 }
 
 /** `<DSH_HOME>/.credentials.yaml`. */

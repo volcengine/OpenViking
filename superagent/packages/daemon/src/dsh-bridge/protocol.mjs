@@ -27,7 +27,7 @@ function requestParams(params) {
  * pass-through stream to the stock server. Requests whose method the handlers
  * own are answered here; everything else is forwarded byte-for-byte.
  *
- * A v2 bridge additionally exposes the model catalogue and selection, the
+ * The bridge additionally exposes the model catalogue and selection, the
  * `llm-pi-ai` settings document, and credential writes under the `superagent/`
  * namespace. Those method names deliberately do not shadow DSH's own SDK
  * methods, so a future upstream implementation cannot be intercepted by
@@ -63,10 +63,8 @@ export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, inpu
       console.error(`[${BRIDGE_ID}] response write failed`, error);
     }
   };
-  const respond = (id, { result, error }) => {
-    if (error) writeFrame({ jsonrpc: '2.0', id, error });
-    else writeFrame({ jsonrpc: '2.0', id, result: result === undefined ? null : result });
-  };
+  const respond = (id, { result, error }) => writeFrame({ jsonrpc: '2.0', id,
+    ...(error ? { error } : { result: result === undefined ? null : result }) });
   const forward = line => {
     if (forwarded.writableEnded || forwarded.destroyed) return;
     try {

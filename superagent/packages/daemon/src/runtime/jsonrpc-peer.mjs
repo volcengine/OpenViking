@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { safeError as safe } from '../logger.mjs';
+import { StringDecoder } from 'node:string_decoder';
 
 const DEFAULT_MAX_FRAME_BYTES = 5_000_000;
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -17,10 +18,11 @@ const MAX_HEADER_BYTES = 8_192;
 // the process is attached and closes it when the process is gone, so a reply
 // can never be matched to a request made to another process.
 //
-// `write(text)` puts one encoded frame on the process's stdin and throws when
-// it cannot. `trace(dir, frame)` is told of every frame sent ('out', once
-// written) and received ('in', before it is parsed) as its JSON text, without
-// the framing. Both come from the `io` the engine gives a driver's `attach`,
+// `write(text, timeoutMs)` puts one encoded frame on the process's stdin and
+// throws when it cannot; `timeoutMs` is the deadline the caller asked for, so a
+// transport that reissues the frame (a shared client) can keep it.
+// `trace(dir, frame)` is told of every frame sent ('out', once written) and
+// received ('in', before it is parsed) as its JSON text, without the framing. Both come from the `io` the engine gives a driver's `attach`,
 // which the driver passes on whole (`...io`), so no driver can leave a frame
 // out of the trace (engine.mjs, OV_SUPERAGENT_RUNTIME_TRACE). `framing` is how a message is delimited on the pipe: 'ndjson'
 // (one JSON object per line: ACP, Factory stream-jsonrpc) or 'content-length'
@@ -63,15 +65,17 @@ export class JsonRpcPeer {
     this.pending = new Map();
     this.seq = 0;
     this.text = '';
+    // A chunk can end inside a multi-byte character: decode across chunks.
+    this.decoder = new StringDecoder('utf8');
     this.bytes = Buffer.alloc(0);
     this.closed = false;
   }
 
-  _send(frame, kind) {
+  _send(frame, kind, timeoutMs) {
     const body = JSON.stringify(this.envelope({ jsonrpc: '2.0', ...frame }, kind));
     this.write(this.framing === 'ndjson'
       ? `${body}\n`
-      : `Content-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`);
+      : `Content-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`, timeoutMs);
     this.trace('out', body);
   }
 
@@ -91,13 +95,17 @@ export class JsonRpcPeer {
       const timer = Number.isFinite(timeoutMs)
         ? setTimeout(() => {
           this.pending.delete(id);
-          reject(new Error(`${this.label} rpc timed out: ${method}`));
+          const error = new Error(`${this.label} rpc timed out: ${method}`);
+          error.rpcTimeout = true;
+          error.method = method;
+          error.timeoutMs = timeoutMs;
+          reject(error);
         }, timeoutMs)
         : null;
       timer?.unref();
       this.pending.set(id, { resolve, reject, timer });
       try {
-        this._send({ id, method, ...(params !== undefined ? { params } : {}) }, 'request');
+        this._send({ id, method, ...(params !== undefined ? { params } : {}) }, 'request', timeoutMs);
       } catch (error) {
         clearTimeout(timer);
         this.pending.delete(id);
@@ -132,7 +140,7 @@ export class JsonRpcPeer {
 
   // A chunk of the process's stdout, as a string or a Buffer.
   read(chunk) {
-    if (this.framing === 'ndjson') this._readLines(String(chunk));
+    if (this.framing === 'ndjson') this._readLines(chunk);
     else this._readFramed(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'));
   }
 
@@ -143,7 +151,7 @@ export class JsonRpcPeer {
   }
 
   _readLines(chunk) {
-    this.text += chunk;
+    this.text += Buffer.isBuffer(chunk) ? this.decoder.write(chunk) : String(chunk);
     let index;
     while ((index = this.text.indexOf('\n')) >= 0) {
       const line = this.text.slice(0, index);

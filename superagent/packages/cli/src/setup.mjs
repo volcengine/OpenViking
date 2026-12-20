@@ -1822,7 +1822,7 @@ async function ensureRuntime({ prompter, env, detect, connect, live }, runtimes)
 // ---------------------------------------------------------------------------
 
 // DSH serves the model routes in its own settings document
-// (`<dataDir>/dsh/home/profiles/sdk/cordis.patch.yml`). A fresh instance has
+// (`<dataDir>/dsh/home/profiles/sdk-preset/cordis.patch.yml`). A fresh instance has
 // none, and `dsh` alone resolves to the built-in `deepseek-official` route,
 // which serves zero models without DEEPSEEK_API_KEY: setup accepting that
 // runtime silently is how the owner's first instance ended in a restart loop

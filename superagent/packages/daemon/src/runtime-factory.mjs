@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { createDshDriver } from './runtime/drivers/dsh.mjs';
+import { createDshDriver, DshLeaseTransport } from './runtime/drivers/dsh.mjs';
 import { RUNTIME_IDS, getRuntimeDefinition } from './runtime-catalog.mjs';
 import { SessionRuntime } from './runtime/engine.mjs';
 import { createAgyDriver } from './runtime/drivers/agy.mjs';
@@ -45,6 +45,12 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
         onAgentUsage: overrides.onAgentUsage,
         ...(definition.id === 'dsh' && !backendOptions.startTimeoutMs && runtimeConfig.dshStartTimeoutMs
           ? { startTimeoutMs: runtimeConfig.dshStartTimeoutMs } : {}),
+        // DSH runs each session as a lease on the instance's shared native
+        // client, which starts (and migrates its routes) before the first bind;
+        // every other runtime keeps the default per-session process.
+        ...(definition.id === 'dsh' && overrides.dshClient
+          ? { createTransport: () => new DshLeaseTransport(overrides.dshClient, overrides.dshClientReady, overrides.dshSessions) }
+          : {}),
       }, createDriver);
     }];
   }));
