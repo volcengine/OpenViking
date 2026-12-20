@@ -506,6 +506,8 @@ openviking-server --config /path/to/ov.conf
 
 ## 检索、记忆与解析器（`retrieval` / `grep` / `memory` / `parsers`）
 
+记忆抽取的 `memory.extraction_output_format` 默认为 `"python"`，使用记忆 SDK 的受限语法。要让模型输出结构化 JSON，在 `ov.conf` 中设置 `{"memory": {"extraction_output_format": "json"}}`。两种格式都要求正确转义字符串。新设置只影响后续抽取，不会重试此前失败的归档。
+
 ```json
 {
   "retrieval": {
