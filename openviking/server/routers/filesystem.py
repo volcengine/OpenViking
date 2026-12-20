@@ -9,7 +9,7 @@ from pydantic import BaseModel, StrictBool, model_validator
 
 from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
-from openviking.core.uri_validation import validate_request_viking_uri
+from openviking.core.uri_validation import validate_request_viking_uri, validate_visible_uri
 from openviking.pyagfs.exceptions import AGFSClientError, AGFSNotFoundError
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
@@ -19,6 +19,7 @@ from openviking.server.models import ListingResponse, Response
 from openviking.server.routers.content import SetTagsRequest
 from openviking.server.routers.content import set_tags as content_set_tags
 from openviking.server.skill_history import reject_generic_skill_mutation
+from openviking.service.view.operations import check_options
 from openviking.storage.acl import AclSpec
 from openviking.storage.vector_ids import is_vector_record_id
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
@@ -71,9 +72,10 @@ async def ls(
 ):
     """List a directory's children or return the file itself."""
     service = get_service()
+    check_options(_ctx, tags=tags, include_tags=include_tags, extra_fields=extra_fields)
     actual_node_limit = limit if limit is not None else node_limit
     # Resolve path variables
-    uri = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
+    uri = validate_visible_uri(resolve_path_variables(uri), _ctx)
     try:
         page = await service.fs.ls(
             uri,
@@ -130,9 +132,10 @@ async def tree(
 ):
     """List directory descendants or return a file as a single-node tree."""
     service = get_service()
+    check_options(_ctx, tags=tags, include_tags=include_tags, extra_fields=extra_fields)
     actual_node_limit = limit if limit is not None else node_limit
     # Resolve path variables
-    uri = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
+    uri = validate_visible_uri(resolve_path_variables(uri), _ctx)
     try:
         page = await service.fs.tree(
             uri,
@@ -173,7 +176,7 @@ async def stat(
     if is_vector_record_id(uri):
         resolved = uri
     else:
-        resolved = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
+        resolved = validate_visible_uri(resolve_path_variables(uri), _ctx)
     try:
         result = await service.fs.stat(resolved, ctx=_ctx, extra_fields=("id", "count", "locked"))
         # URI requests use the canonical validated URI. ID requests are resolved

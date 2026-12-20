@@ -238,6 +238,7 @@ class TrustedAuthPlugin(AuthPlugin):
             account_id=effective_account_id,
             user_id=effective_user_id,
             group_ids=group_ids,
+            view_owner=snapshot.get("user_pk") if snapshot else None,
         )
         if auto_register and not is_admin_path and effective_account_id and effective_user_id:
             await self._queue_trusted_identity(
@@ -288,7 +289,9 @@ class TrustedAuthPlugin(AuthPlugin):
         request: Request,
     ) -> bool:
         """Return whether this trusted request's identity should be batch registered."""
-        return self._flush_interval_seconds > 0
+        from openviking.service.view.management import view_request
+
+        return self._flush_interval_seconds > 0 and not view_request(request)
 
     async def _queue_trusted_identity(
         self,

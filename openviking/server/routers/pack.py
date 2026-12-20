@@ -131,6 +131,7 @@ def _validate_pack_upload_input(body: ImportRequest | RestoreRequest) -> bool:
 
 async def _require_single_admin_account(request: Request, ctx: RequestContext) -> None:
     """Restrict backup/restore endpoints to accounts with a single active admin."""
+    ctx.require_no_view()
     manager = get_api_key_manager_or_raise(request)
     account = await manager.get_account(ctx.account_id)
     if account is None or account.get("user_count") != 1:

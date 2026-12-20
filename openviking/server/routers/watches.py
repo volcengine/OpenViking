@@ -225,6 +225,18 @@ async def get_watch(
     return Response(status="ok", result=task.to_dict())
 
 
+def _check_watch_target(target: WatchTask, ctx: RequestContext) -> None:
+    if ctx.view:
+        if (target.account_id, target.user_id) != (ctx.account_id, ctx.user.user_id):
+            raise PermissionDeniedError("Watch belongs to a different user than the view owner")
+        # The stored destination, not the optional query cross-check, is authoritative.
+        if not target.to_uri:
+            raise PermissionDeniedError("Watch has no fixed destination")
+        for uri in (target.to_uri, target.parent_uri):
+            if uri:
+                ctx.require_native(uri)
+
+
 async def _patch_impl(target: WatchTask, body: UpdateWatchRequest, ctx: RequestContext):
     """Forward to WatchManager.update_task.
 
@@ -239,6 +251,7 @@ async def _patch_impl(target: WatchTask, body: UpdateWatchRequest, ctx: RequestC
     `_resolve_task` pre-check (e.g. another caller deleted the task). We map
     it to 404 to stay consistent with the pre-check behavior.
     """
+    _check_watch_target(target, ctx)
     wm = _wm()
     account_id, user_id, role = _identity(ctx)
     try:
@@ -294,6 +307,7 @@ async def patch_watch_by_uri(
 
 
 async def _delete_impl(target: WatchTask, ctx: RequestContext):
+    _check_watch_target(target, ctx)
     wm = _wm()
     account_id, user_id, role = _identity(ctx)
     try:
@@ -339,8 +353,9 @@ async def delete_watch_by_uri(
     return await _delete_impl(task, _ctx)
 
 
-async def _trigger_impl(target: WatchTask):
+async def _trigger_impl(target: WatchTask, ctx: RequestContext):
     """Report whether an ingestion Task was submitted or reused."""
+    _check_watch_target(target, ctx)
     receipt = await _wm().trigger(target.task_id)
     return Response(
         status="ok",
@@ -375,7 +390,7 @@ async def trigger_watch_by_id(
     ``GET /watches/{task_id}`` for the recorded execution outcome.
     """
     task = await _resolve_task(task_id, to_uri, _ctx)
-    return await _trigger_impl(task)
+    return await _trigger_impl(task, _ctx)
 
 
 @router.post("/watches/trigger")
@@ -385,4 +400,4 @@ async def trigger_watch_by_uri(
 ):
     """Submit or reuse a Watch by to_uri; see the by-id variant for semantics."""
     task = await _resolve_task(None, to_uri, _ctx)
-    return await _trigger_impl(task)
+    return await _trigger_impl(task, _ctx)

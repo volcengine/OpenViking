@@ -58,6 +58,7 @@ from openviking.core.search_args import validate_search_args
 from openviking.core.uri_validation import (
     validate_content_target_uri,
     validate_request_viking_uri,
+    validate_visible_uri,
 )
 from openviking.parse.mode import ParseMode, normalize_parse_mode
 from openviking.pyagfs.exceptions import AGFSClientError, AGFSNotFoundError
@@ -91,6 +92,8 @@ from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import download_token_store, upload_token_store
 from openviking.service.filesystem.service import binary_file_read_error, is_binary_read_error
 from openviking.service.skill.sources import GIT_SKILL_SOURCE_PREFIXES
+from openviking.service.view.ingest import check_ingest
+from openviking.service.view.operations import check_options
 from openviking.session import history as _history
 from openviking.storage.abstract_overview import ABSTRACT_OVERVIEW_FILENAMES
 from openviking.storage.acl import AclSpec
@@ -140,7 +143,7 @@ def _get_ctx() -> RequestContext:
 
 def _resolve_mcp_workspace_uri(uri: str, ctx: RequestContext) -> str:
     """Resolve MCP workspace URIs, expanding the viking://~ home alias, at its boundary."""
-    return validate_request_viking_uri(resolve_path_variables(uri), ctx)
+    return validate_visible_uri(resolve_path_variables(uri), ctx)
 
 
 def _scope_to_origin(scope: Scope) -> Optional[str]:
@@ -555,7 +558,10 @@ async def find(
     args: Optional[dict[str, Any]] = None,
     filter: Optional[Dict[str, Any]] = None,
 ) -> str:
-    """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, tags, and score. On commercial VikingDB, pass search_as_item=true to return declared Item roots without summary/content reads; aggregation supports max (default) and sum. Item mode rejects read_content and event-time decay. Outside Item mode, context_type="skill" returns one hit per skill package, pointing at its SKILL.md. Without target_uri, skill-only queries search both the user's own and the account-shared skills. read_content only expands stored content; use read explicitly to execute a Live Context node."""
+    """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, tags, and score. On commercial VikingDB, pass search_as_item=true to return declared Item roots without summary/content reads; aggregation supports max (default) and sum. Item mode rejects read_content and event-time decay. Outside Item mode, context_type="skill" returns one hit per skill package, pointing at its SKILL.md. Without target_uri, skill-only queries search both the user's own and the account-shared skills. read_content only expands stored content; use read explicitly to execute a Live Context node.
+
+    With a selected view, choose a narrow target_uri. Tag filtering and tag display are
+    unavailable. Removing a tag filter can widen the scope."""
     try:
         validate_event_time_decay_request(events_time_decay_protection)
         if search_as_item:
@@ -573,6 +579,7 @@ async def find(
     ctx = _get_ctx()
     if not search_as_item and min_score is None:
         min_score = 0.35
+    check_options(ctx, tags=tags, filter=filter)
     context_filter = resolve_search_filter(
         request_filter=filter,
         context_type=context_type,
@@ -715,6 +722,9 @@ async def search(
 ) -> str:
     """Retrieval with optional session context and intent analysis.
 
+    With a selected view, choose a narrow target_uri in list mode. Tag filtering and tag display
+    are unavailable. Removing a tag filter can widen the scope.
+
     ``mode="list"`` returns ranked memories, resources, and skills with URI,
     abstract, and score. ``mode="context"`` returns an injection-ready,
     token-budgeted context block. List results include matched tags; assembled
@@ -747,6 +757,7 @@ async def search(
         raise InvalidArgumentError(str(exc)) from exc
     service = get_service()
     ctx = _get_ctx()
+    check_options(ctx, tags=tags, filter=filter)
     context_filter = resolve_search_filter(
         request_filter=filter,
         context_type=context_type,
@@ -1109,12 +1120,25 @@ async def read(
     ctx = _get_ctx()
     semaphore = asyncio.Semaphore(10)
 
-    async def _preflight_one(
-        uri: str,
-    ) -> tuple[str, Optional[int], Optional[_MCPToolFailure]]:
-        """Resolve a URI and stat media before any binary bytes are loaded."""
+    from openviking.service.view.traversal import read_groups, read_window
+
+    # Resolution is local. A media stat, like a text read, can authorize a source user.
+    resolved: list[str | None] = []
+    failures = {}
+    for i, item in enumerate(uri_list):
         try:
-            resolved_uri = _resolve_mcp_workspace_uri(uri, ctx)
+            resolved.append(_resolve_mcp_workspace_uri(item, ctx))
+        except OpenVikingError as exc:
+            resolved.append(None)
+            failures[i] = _mcp_failure(exc)
+
+    async def _preflight_one(
+        index: int,
+    ) -> tuple[str, Optional[int], Optional[_MCPToolFailure]]:
+        uri, resolved_uri = uri_list[index], resolved[index]
+        if resolved_uri is None:
+            return uri, None, failures[index]
+        try:
             is_image = _is_mcp_image_uri(resolved_uri)
             is_audio = _is_mcp_audio_uri(resolved_uri)
             is_video = _is_mcp_video_uri(resolved_uri)
@@ -1154,26 +1178,6 @@ async def read(
             return resolved_uri, size, None
         except OpenVikingError as exc:
             return uri, None, _mcp_failure(exc)
-
-    preflight = await asyncio.gather(*[_preflight_one(uri) for uri in uri_list])
-    checked: list[tuple[str, Optional[int], Optional[_MCPToolFailure]]] = []
-    media_total = 0
-    for uri, (resolved_uri, size, error) in zip(uri_list, preflight, strict=True):
-        if error is None and size is not None:
-            if size > _MCP_MEDIA_MAX_BYTES:
-                error = _mcp_failure(
-                    f"Media file is too large to inline through MCP ({size} bytes; limit "
-                    f"{_MCP_MEDIA_MAX_BYTES} bytes). {_mcp_download_hint(uri)}"
-                )
-            elif media_total + size > _MCP_MEDIA_MAX_BYTES:
-                error = _mcp_failure(
-                    f"Cannot inline {uri}: combined media size would exceed the MCP tool-call "
-                    f"limit of {_MCP_MEDIA_MAX_BYTES} bytes. Read fewer media files at once. "
-                    f"{_mcp_download_hint(uri)}"
-                )
-            else:
-                media_total += size
-        checked.append((resolved_uri, size, error))
 
     async def _read_one(
         uri: str, prepared: tuple[str, Optional[int], Optional[_MCPToolFailure]]
@@ -1222,17 +1226,40 @@ async def read(
                     return _mcp_failure(binary_file_read_error(uri, hint=_mcp_download_hint(uri)))
                 return _mcp_failure(exc)
 
+    results = []
+    media_total = 0
+    checked: list[tuple[str, Optional[int], Optional[_MCPToolFailure]]] = []
+    for indices in read_groups(ctx, resolved):
+        preflight = await read_window(ctx, indices, _preflight_one)
+        for index, (resolved_uri, size, error) in zip(indices, preflight, strict=True):
+            uri = uri_list[index]
+            if error is None and size is not None:
+                if size > _MCP_MEDIA_MAX_BYTES:
+                    error = _mcp_failure(
+                        f"Media file is too large to inline through MCP ({size} bytes; limit "
+                        f"{_MCP_MEDIA_MAX_BYTES} bytes). {_mcp_download_hint(uri)}"
+                    )
+                elif media_total + size > _MCP_MEDIA_MAX_BYTES:
+                    error = _mcp_failure(
+                        f"Cannot inline {uri}: combined media size would exceed the MCP tool-call "
+                        f"limit of {_MCP_MEDIA_MAX_BYTES} bytes. Read fewer media files at once. "
+                        f"{_mcp_download_hint(uri)}"
+                    )
+                else:
+                    media_total += size
+            checked.append((resolved_uri, size, error))
+        results.extend(
+            await read_window(ctx, indices, lambda i: _read_one(uri_list[i], checked[i]))
+        )
+
     if len(uri_list) == 1:
-        result = await _read_one(uri_list[0], checked[0])
+        result = results[0]
         if isinstance(result, CallToolResult):
             return result
         if isinstance(result, str):
             return result
         return [TextContent(type="text", text=f"Source: {uri_list[0]}"), result]
 
-    results = await asyncio.gather(
-        *[_read_one(uri, prepared) for uri, prepared in zip(uri_list, checked, strict=True)]
-    )
     if any(not isinstance(result, str) for result in results):
         blocks: list[ContentBlock] = []
         has_tool_result = False
@@ -1282,6 +1309,7 @@ async def download(uri: str) -> str:
     ctx = _get_ctx()
     resolved_uri = _resolve_mcp_workspace_uri(uri, ctx)
     server_config = get_server_config()
+    ctx.require_native(resolved_uri)
     stat_ctx = ctx
     if (
         server_config is not None
@@ -1314,6 +1342,7 @@ async def download(uri: str) -> str:
         ctx.user.account_id,
         ctx.user.user_id,
         ttl_seconds=ttl_seconds,
+        view_name=ctx.view.table.name if ctx.view else None,
         role=ctx.role,
         from_oauth=ctx.from_oauth,
         actor_peer_id=ctx.actor_peer_id or "",
@@ -1387,6 +1416,9 @@ async def ls(
 ) -> str:
     """List one sorted directory page or return the requested file itself.
 
+    With a selected view, choose a narrow URI. Tag filtering and tag display are unavailable.
+    Removing a tag filter can widen the scope.
+
     Args:
         uri: File or directory URI; defaults to viking:// like tree and glob.
         recursive: Whether to recursively list descendants.
@@ -1403,18 +1435,20 @@ async def ls(
     if limit is not None and limit <= 0:
         raise InvalidArgumentError("limit must be greater than 0")
 
+    check_options(_get_ctx(), tags=tags, include_tags=include_tags)
     tags = _strict_tag_filter(tags)
 
     service = get_service()
     ctx = _get_ctx()
     resolved_uri = _resolve_mcp_workspace_uri(uri, ctx)
 
+    mount = ctx.view.table.lookup(resolved_uri) if ctx.view else None
     options: dict[str, Any] = {
         "ctx": ctx,
         "recursive": recursive,
         "output": "original",
         "include_abstract": (
-            namespace_policy_for_uri(resolved_uri).processing_mode
+            namespace_policy_for_uri(mount.source if mount else resolved_uri).processing_mode
             is NamespaceProcessingMode.INDEXED
         ),
         "tags": tags,
@@ -1427,6 +1461,8 @@ async def ls(
     if sort_by is not None:
         options["sort_by"] = sort_by
         options["sort_order"] = sort_order
+    if ctx.view:
+        options["auto_abstract"] = True
     page = await service.fs.ls(resolved_uri, **options)
     entries = page.entries
     if not entries:
@@ -1463,6 +1499,13 @@ _TREE_ABSTRACT_LIMIT = 1024
 
 
 def _listing_abstract(entry: Dict[str, Any]) -> str:
+    from openviking.service.view.traversal import MissingAbstract, SavedAbstract
+
+    if isinstance(entry.get("abstract"), MissingAbstract):
+        return ""
+
+    if isinstance(entry.get("abstract"), SavedAbstract):
+        return " ".join(entry["abstract"].split())
     abstract = (entry.get("abstract") or "").strip()
     # A directory with no generated .abstract.md (a skill's scripts/, say) comes back as a
     # placeholder that carries no summary.
@@ -1495,6 +1538,9 @@ async def tree(
 ) -> str:
     """Show one directory-tree page or a file as a single-node tree.
 
+    With a selected view, choose a narrow URI. Tag filtering and tag display are unavailable.
+    Removing a tag filter can widen the scope.
+
     Args:
         uri: File or directory URI to traverse.
         level_limit: Maximum traversal depth.
@@ -1512,6 +1558,7 @@ async def tree(
     if limit is not None and limit <= 0:
         raise InvalidArgumentError("limit must be greater than 0")
 
+    check_options(_get_ctx(), tags=tags, include_tags=include_tags)
     tags = _strict_tag_filter(tags)
 
     service = get_service()
@@ -1698,6 +1745,8 @@ async def edit(
     ctx = _get_ctx()
     uri = _resolve_mcp_workspace_uri(uri, ctx)
 
+    if ctx.view:
+        await ctx.view.bind(uri, ctx, write=True)
     if not old_string:
         raise InvalidArgumentError("old_string must not be empty")
     try:
@@ -2003,6 +2052,7 @@ async def add_resource(
     if to and parent:
         return _mcp_failure("Error: Cannot specify both 'to' and 'parent' at the same time.")
 
+    resolved = await check_ingest(ctx, to=to, parent=parent, watch_interval=watch_interval)
     # Branch 1: ingest by temp_file_id. Kept for backward compat / REST-style use — the
     # signed upload now auto-ingests server-side, so agents no longer need this second leg.
     if temp_file_id:
@@ -2117,6 +2167,8 @@ async def add_resource(
         return message
 
     # Branch 4: local path — mint token, return upload instruction
+    if resolved and not to and not parent:
+        parent = resolved
     if as_item:
         try:
             await service.resources.require_item_support(ctx)
@@ -2133,6 +2185,7 @@ async def add_resource(
         ctx.user.account_id,
         ctx.user.user_id,
         ttl_seconds=ttl_seconds,
+        view_name=ctx.view.table.name if ctx.view else None,
         role=ctx.role,
         from_oauth=ctx.from_oauth,
         to=to,
@@ -2283,6 +2336,7 @@ async def add_skill(
     except (InvalidArgumentError, PermissionDeniedError) as exc:
         return _mcp_failure(exc)
 
+    target = await check_ingest(ctx, to=target, skill=True, list_only=list_only) or target
     if data.strip() or is_git:
         try:
             result = await install_skills(
@@ -2313,6 +2367,7 @@ async def add_skill(
         ctx.user.account_id,
         ctx.user.user_id,
         ttl_seconds=ttl_seconds,
+        view_name=ctx.view.table.name if ctx.view else None,
         role=ctx.role,
         from_oauth=ctx.from_oauth,
         actor_peer_id=ctx.actor_peer_id or "",
@@ -2394,6 +2449,9 @@ async def grep(
 ) -> str:
     """Search content in viking:// files using regex patterns (like grep).
 
+    With a selected view, use one starting URI, including viking:// or a virtual parent. Tag
+    filtering and tag display are unavailable. Removing a tag filter can widen the scope.
+
     Each file heading includes its complete size in bytes after decryption
     when available, to help choose full or partial reads. Unknown sizes are omitted.
 
@@ -2408,6 +2466,7 @@ async def grep(
     """
     import asyncio
 
+    check_options(_get_ctx(), tags=tags, include_tags=include_tags)
     tags = _strict_tag_filter(tags)
 
     service = get_service()
@@ -2451,7 +2510,11 @@ async def grep(
                 code = exc.code if isinstance(exc, OpenVikingError) else type(exc).__name__
                 return (p, [], False, False, None, f"{code}: {exc}")
 
-    results = await asyncio.gather(*[_grep_one(p) for p in patterns])
+    results = (
+        [await _grep_one(p) for p in patterns]
+        if getattr(ctx, "view", None) is not None
+        else await asyncio.gather(*[_grep_one(p) for p in patterns])
+    )
 
     merged: dict[str, list[tuple]] = {}
     tags_by_uri: dict[str, List[str]] = {}
@@ -2609,7 +2672,10 @@ async def session_history(
 @_mcp_error_results()
 @mcp.tool(annotations=_READ_ONLY_TOOL_ANNOTATIONS)
 async def glob(pattern: str, uri: str = "viking://", node_limit: int = 100) -> str:
-    """Find viking:// files matching a glob pattern (e.g. **/*.md, *.py). Use this for filename matching; use the search tool for content-based retrieval."""
+    """Find viking:// files matching a glob pattern (e.g. **/*.md, *.py). Use this for filename matching; use the search tool for content-based retrieval.
+
+    With a selected view, use one starting URI, including viking:// or a virtual parent. Tag
+    filtering and tag display are unavailable. Removing a tag filter can widen the scope."""
     service = get_service()
     ctx = _get_ctx()
     resolved_uri = _resolve_mcp_workspace_uri(uri, ctx)
@@ -2641,7 +2707,7 @@ def _resolve_mcp_mutation_uri(uri: str, ctx: RequestContext) -> str:
         validate_safe_viking_uri_path(uri)
     except ValueError as exc:
         raise InvalidURIError(uri, str(exc)) from exc
-    return _resolve_mcp_workspace_uri(uri, ctx)
+    return validate_request_viking_uri(resolve_path_variables(uri), ctx)
 
 
 def _resolve_mcp_move_uri(uri: str, ctx: RequestContext) -> str:
