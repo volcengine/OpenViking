@@ -41,6 +41,53 @@ async def test_parse_rewrites_rendered_links_and_preserves_examples(tmp_path, ot
     )
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fence", ["~~~", "```"])
+async def test_parse_preserves_link_examples_in_blockquoted_fences(tmp_path, fence):
+    (tmp_path / "linked.md").write_text("# Linked\n", encoding="utf-8")
+    source = tmp_path / "guide.md"
+    source.write_text(
+        "# Guide\n\n"
+        f"> {fence}markdown\n"
+        "> [sample](./linked.md)\n"
+        f"> {fence}\n"
+        ">\n"
+        "> [read](./linked.md)\n"
+        "\n"
+        f"{fence}markdown\n"
+        "[plain](./linked.md)\n"
+        f"{fence}\n"
+        "\n"
+        "[more](./linked.md)",
+        encoding="utf-8",
+    )
+    output = tmp_path / "parsed"
+
+    await MarkdownParser().parse(
+        source,
+        split_content=False,
+        enable_link_rewrite=True,
+        link_rewrite_root=str(tmp_path),
+        parse_output_store=LocalParseOutputStore(str(output)),
+    )
+
+    [document] = list(output.rglob("*.md"))
+    assert document.read_text(encoding="utf-8") == (
+        "# Guide\n\n"
+        f"> {fence}markdown\n"
+        "> [sample](./linked.md)\n"
+        f"> {fence}\n"
+        ">\n"
+        "> [read](../linked/)\n"
+        "\n"
+        f"{fence}markdown\n"
+        "[plain](./linked.md)\n"
+        f"{fence}\n"
+        "\n"
+        "[more](../linked/)"
+    )
+
+
 class TestRewriteRelativeLinks:
     def _parser(self) -> MarkdownParser:
         return MarkdownParser()

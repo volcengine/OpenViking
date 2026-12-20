@@ -35,6 +35,7 @@ IMAGE_MAPPINGS_FILENAME = ".image_mappings.json"
 # with the parser so ingestion and rewriting see the same references.
 HTML_IMG_PATTERN = re.compile(r"""(<img\s[^>]*?src=["'])([^"']+)(["'][^>]*>)""", re.IGNORECASE)
 _FENCE_PATTERN = re.compile(r"^(\s{0,3})(`{3,}|~{3,})")
+_BLOCKQUOTE_PREFIX = re.compile(r"^(?:[ \t]{0,3}>[ \t]?)+")
 _LIST_ITEM_PATTERN = re.compile(r"^(\s{0,3})([-*+]|\d{1,9}[.)])(\s+)")
 
 
@@ -153,6 +154,14 @@ def _inline_code_ranges(line: str):
             i = j
 
 
+def _strip_blockquote(line: str) -> tuple[str, int]:
+    """Return the text after any blockquote markers and the quote depth."""
+    match = _BLOCKQUOTE_PREFIX.match(line)
+    if not match:
+        return line, 0
+    return line[match.end() :], match.group(0).count(">")
+
+
 def _protected_ranges(content: str):
     """Compute character ranges that must not be rewritten.
 
@@ -164,6 +173,7 @@ def _protected_ranges(content: str):
     in_fence = False
     fence_char = ""
     fence_len = 0
+    fence_quote_depth = 0
     in_indent_code = False
     in_list = False
     prev_blank = True  # start of document behaves like "after a blank line"
@@ -177,25 +187,30 @@ def _protected_ranges(content: str):
         stripped = line_content.strip()
         is_blank = stripped == ""
 
-        if in_fence:
-            ranges.append((start, end))
-            m = _FENCE_PATTERN.match(line_content)
-            if (
-                m
-                and m.group(2)[0] == fence_char
-                and len(m.group(2)) >= fence_len
-                and stripped == m.group(2)
-            ):
-                in_fence = False
-            prev_blank = is_blank
-            continue
+        fence_line, quote_depth = _strip_blockquote(line_content)
+        m = _FENCE_PATTERN.match(fence_line)
 
-        m = _FENCE_PATTERN.match(line_content)
+        if in_fence:
+            if quote_depth < fence_quote_depth:
+                in_fence = False
+            else:
+                ranges.append((start, end))
+                if (
+                    m
+                    and m.group(2)[0] == fence_char
+                    and len(m.group(2)) >= fence_len
+                    and fence_line.strip() == m.group(2)
+                ):
+                    in_fence = False
+                prev_blank = is_blank
+                continue
+
         if m:
             in_fence = True
             in_indent_code = False
             fence_char = m.group(2)[0]
             fence_len = len(m.group(2))
+            fence_quote_depth = quote_depth
             ranges.append((start, end))
             prev_blank = is_blank
             continue
