@@ -424,7 +424,7 @@ test('Antigravity: an installed, compatible and logged-in CLI is offered', async
     agyProbe: async (command) => { probes.push(command); return { compatible: true }; },
     execFileImpl: async (command, args) => {
       if (command.endsWith('agy')) seen.push(args);
-      return { stdout: args[0] === '--version' ? '1.5.3\n' : '' };
+      return { stdout: args[0] === '--version' ? '1.6.1\n' : '' };
     },
   })).find(({ id }) => id === 'agy');
   assert.equal(runtime.installed, true);
@@ -432,7 +432,7 @@ test('Antigravity: an installed, compatible and logged-in CLI is offered', async
   assert.equal(runtime.bin, path.join(bin, 'agy'));
   assert.equal(runtime.binEnv, 'AGY_BIN');
   assert.equal(runtime.label, 'Antigravity');
-  assert.match(runtime.note, /1\.5\.3/);
+  assert.match(runtime.note, /1\.6\.1/);
   assert.deepEqual(probes, [path.join(bin, 'agy')]);
   assert.deepEqual(seen, [['--version'], ['models']]);
 });
@@ -444,7 +444,7 @@ test('Antigravity: not logged in is reported and not offered', async (t) => {
     agyProbe: async () => ({ compatible: true }),
     execFileImpl: async (command, args) => {
       if (command.endsWith('agy') && args[0] === 'models') throw Object.assign(new Error('exit 1'), { stdout: '', stderr: 'Error: Please sign in to view available models.\n' });
-      return { stdout: '1.5.3\n' };
+      return { stdout: '1.6.1\n' };
     },
   })).find(({ id }) => id === 'agy');
   assert.equal(runtime.installed, true);
@@ -460,7 +460,7 @@ test('Antigravity: a model listing that fails for another reason is not reported
     agyProbe: async () => ({ compatible: true }),
     execFileImpl: async (command, args) => {
       if (command.endsWith('agy') && args[0] === 'models') throw Object.assign(new Error('exit 1'), { stdout: '', stderr: 'starting\nError: timed out waiting for available models\n' });
-      return { stdout: '1.5.3\n' };
+      return { stdout: '1.6.1\n' };
     },
   })).find(({ id }) => id === 'agy');
   assert.equal(runtime.available, false);
@@ -490,7 +490,7 @@ test('Antigravity: the login check runs agy models with OpenViking filtered out'
           token: fs.readFileSync(path.join(dir, 'antigravity-cli', 'antigravity-oauth-token'), 'utf8'),
         };
       }
-      return { stdout: args[0] === '--version' ? '1.5.3\n' : '' };
+      return { stdout: args[0] === '--version' ? '1.6.1\n' : '' };
     },
   })).find(({ id }) => id === 'agy');
   assert.equal(runtime.available, true);
@@ -515,7 +515,7 @@ test('Antigravity: a sign-in only the real home can see still counts as logged i
           throw Object.assign(new Error('exit 1'), { stdout: '', stderr: 'Error: Please sign in to view available models.\n' });
         }
       }
-      return { stdout: args[0] === '--version' ? '1.5.3\n' : '' };
+      return { stdout: args[0] === '--version' ? '1.6.1\n' : '' };
     },
   })).find(({ id }) => id === 'agy');
   assert.equal(runtime.available, true);
@@ -531,7 +531,7 @@ test('Antigravity: another ACP agent behind agy is reported and not offered', as
     agyProbe: async () => ({ compatible: false, reason: 'ACP unrecognised ACP agent' }),
     execFileImpl: async (command, args) => {
       if (args[0] === 'models') assert.fail('login is checked only after the handshake');
-      return { stdout: '1.5.3\n' };
+      return { stdout: '1.6.1\n' };
     },
   })).find(({ id }) => id === 'agy');
   assert.equal(runtime.available, false);
@@ -543,7 +543,7 @@ test('Antigravity: AGY_BIN is authoritative, and a bare name is a PATH lookup', 
   const located = (await detectRuntimes({
     env: { PATH: bin, AGY_BIN: 'agy-custom' }, piBin: '/managed/pi.js',
     agyProbe: async () => ({ compatible: true }),
-    execFileImpl: async () => ({ stdout: '1.5.3\n' }),
+    execFileImpl: async () => ({ stdout: '1.6.1\n' }),
   })).find(({ id }) => id === 'agy');
   assert.equal(located.bin, path.join(bin, 'agy-custom'));
   assert.equal(located.available, true);
@@ -554,6 +554,38 @@ test('Antigravity: AGY_BIN is authoritative, and a bare name is a PATH lookup', 
   assert.equal(missing.bin, null);
   assert.equal(missing.available, false);
   assert.match(missing.note, /agy-absent/);
+});
+
+test('Antigravity: an agy older than 1.5.26 is refused before the handshake and the login check', async (t) => {
+  const bin = agyFixture(t);
+  const seen = [];
+  const runtime = (await detectRuntimes({
+    env: { PATH: bin }, piBin: '/managed/pi.js',
+    agyProbe: async () => assert.fail('an old agy is refused before the handshake'),
+    execFileImpl: async (command, args) => {
+      if (command.endsWith('agy')) seen.push(args);
+      return { stdout: '1.5.25\n' };
+    },
+  })).find(({ id }) => id === 'agy');
+  assert.equal(runtime.installed, true);
+  assert.equal(runtime.available, false);
+  assert.match(runtime.note, /1\.5\.25/);
+  assert.match(runtime.note, /1\.5\.26/);
+  assert.match(runtime.note, /agy update/);
+  assert.deepEqual(seen, [['--version']]);
+});
+
+test('Antigravity: a version agy does not print readably is left to the handshake', async (t) => {
+  const bin = agyFixture(t);
+  const probes = [];
+  const runtime = (await detectRuntimes({
+    env: { PATH: bin }, piBin: '/managed/pi.js',
+    agyProbe: async (command) => { probes.push(command); return { compatible: false, reason: 'ACP cannot read the agy version' }; },
+    execFileImpl: async () => ({ stdout: '' }),
+  })).find(({ id }) => id === 'agy');
+  assert.equal(runtime.available, false);
+  assert.equal(probes.length, 1);
+  assert.match(runtime.note, /cannot read the agy version/);
 });
 
 test('OpenCode: an unsupported 2.x CLI is reported and not offered', async (t) => {

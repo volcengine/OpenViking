@@ -11,6 +11,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { cleanPm2ControlEnv } from '../../console/src/pm2.mjs';
 import { safeError } from '../../daemon/src/logger.mjs';
+import { AGY_MINIMUM, AGY_UPDATE_COMMAND, agyVersionProblem } from '../../daemon/src/agy-runtime.mjs';
 import { prepareAgyGeminiDir } from '../../daemon/src/ov-isolation.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
 import { assertSupportedOpencodeVersion } from '../../daemon/src/opencode-runtime.mjs';
@@ -487,6 +488,14 @@ async function detectAgy({ env, execFileImpl, probe }) {
     result.note = t(`无法执行：${bin}`, `Cannot execute: ${bin}`);
     return result;
   }
+  // The handshake refuses an old agy too; asking --version first says so
+  // without calling it a handshake failure. Unreadable output is left to it.
+  const versionLabel = version.stdout.trim();
+  const tooOld = /\d+\.\d+\.\d+/.test(versionLabel) ? agyVersionProblem(versionLabel) : '';
+  if (tooOld) {
+    result.note = t(`agy 版本太旧（${versionLabel}）：需要 ${AGY_MINIMUM} 或更新，更早的版本会把超出提示词预算的工具裁掉。先运行 ${AGY_UPDATE_COMMAND}`, tooOld);
+    return result;
+  }
   const handshake = await probe(bin, { env });
   if (!handshake.compatible) {
     result.note = t(`ACP 握手失败：${handshake.reason}`, `ACP handshake failed: ${handshake.reason}`);
@@ -503,7 +512,6 @@ async function detectAgy({ env, execFileImpl, probe }) {
     return result;
   }
   result.available = true;
-  const versionLabel = version.stdout.trim();
   result.note = t(`protocol 兼容（${versionLabel}），已登录`,
     `ACP compatible (${versionLabel}), logged in`);
   return result;

@@ -76,8 +76,8 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   dropped like a stale event. Legacy keeps its known gap: an input inside the
   400 ms group window when the process dies is not delivered.
 - **Runtimes.** The inbox needs the Core tools (`message_check`). A runtime that cannot take input mid-turn
-  (`activeInput: queue-next-turn` in its snapshot: an `agy` older than 1.5.20
-  reports it once connected) gets no notices; its waiting inputs start its
+  (`activeInput: queue-next-turn` in its snapshot: an OpenCode older than
+  1.15.7 reports it once connected) gets no notices; its waiting inputs start its
   next turn.
 - **Slash commands, approvals, meeting notes.** Slash commands and approval
   replies are handled by the Core before the inbox. Daemon notes about a chat

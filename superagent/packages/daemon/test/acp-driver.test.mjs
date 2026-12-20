@@ -229,7 +229,7 @@ describe('Antigravity dialect', () => {
     assert.equal(driver.policyVersion, 'agy-acp-v1');
   });
 
-  it('accepts only an Antigravity that appends a system prompt, and steers from 1.5.20 on', async () => {
+  it('accepts only an Antigravity that appends a system prompt, from 1.5.26 on, with no upper bound', async () => {
     const connect = (agentInfo, agentCapabilities = { _meta: { antigravity: { systemPrompt: { append: true } } } }) => {
       const { driver, cli } = attachDriver(agyDialect);
       const connected = driver.connect();
@@ -237,13 +237,18 @@ describe('Antigravity dialect', () => {
       return connected;
     };
     const agy = (version) => ({ name: 'Antigravity ACP Server', version });
-    assert.deepEqual(await connect(agy('1.5.21')), { version: '1.5.21', steer: true });
-    assert.deepEqual(await connect(agy('1.5.20')), { version: '1.5.20', steer: true });
-    assert.deepEqual(await connect(agy('1.6.0')), { version: '1.6.0', steer: true });
-    assert.deepEqual(await connect(agy('1.5.19')), { version: '1.5.19', steer: false });
-    assert.deepEqual(await connect({ name: 'Antigravity ACP Server' }), { version: '', steer: false });
-    await assert.rejects(connect({ name: 'SomeoneElse', version: '1.5.21' }), /unrecognised ACP agent/);
-    await assert.rejects(connect(agy('1.5.21'), {}), /this agy cannot append a system prompt; update Antigravity/);
+    assert.deepEqual(await connect(agy('1.5.26')), { version: '1.5.26', steer: true });
+    assert.deepEqual(await connect(agy('1.6.1')), { version: '1.6.1', steer: true });
+    assert.deepEqual(await connect(agy('2.0.0')), { version: '2.0.0', steer: true });
+    // Before 1.5.26 the Core's tools went into the prompt eagerly, and the
+    // largest (send_message, reply_message) were dropped past its budget.
+    const tooOld = /agy 1\.5\.25 is too old; OpenViking SuperAgent requires agy 1\.5\.26 or newer, older releases drop tools past their prompt budget; run agy update/;
+    await assert.rejects(connect(agy('1.5.25')), tooOld);
+    await assert.rejects(connect(agy('1.4.12')), /agy 1\.4\.12 is too old/);
+    await assert.rejects(connect(agy('0.9.99')), /agy 0\.9\.99 is too old/);
+    await assert.rejects(connect({ name: 'Antigravity ACP Server' }), /cannot read the agy version; .* run agy update/);
+    await assert.rejects(connect({ name: 'SomeoneElse', version: '1.6.1' }), /unrecognised ACP agent/);
+    await assert.rejects(connect(agy('1.6.1'), {}), /this agy cannot append a system prompt; update Antigravity/);
   });
 
   it('carries the Core\'s MCP server and the appended policy in session/new and session/load', async () => {
