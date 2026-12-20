@@ -242,6 +242,7 @@ export function workerCard({ snapshot, settings, tasks = null, draft = null, see
         }]], [2, []]]),
       ],
     },
+    note('槽位下拉只列常用值；要设更大范围，用文本 /worker slots <1–64> [reserved <0–64>]，default 恢复实例默认。'),
     note('Worker 设置用于新任务，以及无法续接原会话的复开任务；槽位调整对排队任务立即生效，不中断运行中的任务。'),
     note('/tasks 查看任务 · /worker 修改设置'),
   ];

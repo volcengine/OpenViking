@@ -621,7 +621,12 @@ makes every slot equal. Both are daemon env, read at start: `env` in
 The environment sets the instance defaults. The owner changes the concurrent
 worker count and follow-up reserved slots on the `/worker` card in a direct
 chat; those per-instance overrides are stored in SQLite, survive restart and
-take precedence over the environment. A changed count applies to queued tasks
+take precedence over the environment. The card's two slot dropdowns list only
+the common values (1–8 concurrent, 0–4 reserved) plus the current value and the
+instance default, to stay short; the full validated range is 1–64 concurrent and
+0–64 reserved, and any value in it is set by the text command
+`/worker slots <n> [reserved <m>]` (`default` clears an override back to the
+instance default). A changed count applies to queued tasks
 at once by starting what now fits; running turns are not interrupted, and a
 lowered count drains as they finish. `/tasks` and `/worker` show the counts in
 force. The `/workers` command, including its settings subcommands, is no

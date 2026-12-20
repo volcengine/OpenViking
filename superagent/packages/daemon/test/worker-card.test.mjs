@@ -127,6 +127,7 @@ describe('worker card', () => {
     assert.match(text, /<font color='grey'>推理档位<\/font>　medium/);
     assert.match(text, /<font color='grey'>按任务指定模型<\/font>　关/);
     assert.match(text, /\/tasks 查看任务 · \/worker 修改设置/);
+    assert.match(text, /槽位下拉只列常用值；要设更大范围，用文本 \/worker slots <1–64> \[reserved <0–64>\]/);
     assert.equal(applyButton(card).behaviors[0].value[WORKER_CARD], 'apply');
   });
 
