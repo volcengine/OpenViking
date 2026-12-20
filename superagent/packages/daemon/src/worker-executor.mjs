@@ -24,6 +24,7 @@ import { RUNTIME_CATALOG, RUNTIME_IDS, classifyModelError } from './runtime-cata
 import { turnFailure } from './runtime-input.mjs';
 import { traexModelProvider } from './traex-models.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
+import { processIdentity, workerHeartbeatEveryMs } from './worker-heartbeat.mjs';
 
 // The hooks that bring new task inputs into a running Claude Code or Codex
 // worker (task-input-hook.mjs), in the format both CLIs share.
@@ -526,11 +527,13 @@ export class WorkerExecutor {
     return { model: model && model !== runtime ? model : null, effort: effort || null };
   }
 
-  start({ task, prompt, skillQuery = '', authority, fork = null, onSession = null }) {
+  start({ task, prompt, skillQuery = '', authority, fork = null, onSession = null, onHeartbeat = null }) {
     const definition = RUNTIMES[task.runtime];
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
     let child = null;
     let stopped = false;
+    let beatTimer = null;
+    const stopBeat = () => { if (beatTimer) clearInterval(beatTimer); beatTimer = null; };
     const done = (async () => {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
       fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
@@ -593,6 +596,20 @@ export class WorkerExecutor {
         child = this.spawn(command, args, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
+        // A heartbeat says the spawned worker process is still alive, not just
+        // that this promise is pending. The daemon persists its pid identity
+        // too, so a later daemon can stop a surviving orphan safely.
+        const beat = () => {
+          if (stopped || !child || child.exitCode !== null || child.signalCode !== null) return;
+          try { onHeartbeat?.({ pid: child.pid, start: processIdentity(child.pid) }); }
+          catch (error) { this.logger?.warn('worker_heartbeat_failed', { task: task.id, error: safeError(error) }); }
+        };
+        beat();
+        const beatEvery = workerHeartbeatEveryMs(this.config);
+        if (beatEvery && onHeartbeat) {
+          beatTimer = setInterval(beat, beatEvery);
+          beatTimer.unref?.();
+        }
         if (task.native_session) this.onAgentSession?.(task.runtime, task.native_session);
         jsonLines(child.stdout, (event) => {
           reader.line(event);
@@ -600,11 +617,12 @@ export class WorkerExecutor {
         });
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });
-        child.once('error', (error) => resolve({ ...reader.state, error: safeError(error), transient: false }));
+        child.once('error', (error) => { stopBeat(); resolve({ ...reader.state, error: safeError(error), transient: false }); });
         // exit can precede the last stdout/stderr data. Wait for both pipes
         // to close so the final result or model error is included.
         child.once('close', (code, signal) => {
           reader.close?.();
+          stopBeat();
           const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? reader.incompleteError ?? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
           const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
           resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && (TRANSIENT.test(failed) || classifyModelError(reader.failure).retryable)), ...(sessionLost ? { sessionLost } : {}) });
@@ -613,8 +631,10 @@ export class WorkerExecutor {
     })();
     return {
       done,
+      alive: () => Boolean(child && child.exitCode === null && child.signalCode === null),
       stop: () => {
         stopped = true;
+        stopBeat();
         if (child && child.exitCode === null) terminateProcessTree(child, 'SIGTERM');
       },
     };

@@ -594,4 +594,18 @@ describe('release-owned prompts and the instance role', () => {
       setEnv(name, undefined);
     }
   });
+
+  it('reads the worker heartbeat timeout with 0 turning the lease off', () => {
+    setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', undefined);
+    assert.equal(getConfig().workerHeartbeatTimeoutMs, 600_000);
+    setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', '0');
+    assert.equal(getConfig().workerHeartbeatTimeoutMs, 0);
+    setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', '45000');
+    assert.equal(getConfig().workerHeartbeatTimeoutMs, 45_000);
+    for (const invalid of ['-1', 'abc', '86400001']) {
+      setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', invalid);
+      assert.throws(() => getConfig(), /OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS/);
+    }
+    setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', undefined);
+  });
 });

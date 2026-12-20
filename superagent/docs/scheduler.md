@@ -411,6 +411,19 @@ repeating outside actions. A preallocated session ID or turn counter alone is
 never evidence that Claude can resume a session. Recovery can repeat work;
 outside actions are not guaranteed to run exactly once.
 
+The daemon records a heartbeat and process identity for each running worker.
+It checks for expired leases and settles a lost worker as failed through the
+normal report delivery path, preserving a final report already filed by that
+turn. `OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS` defaults to 600000 (ten
+minutes). Set it to `0` to disable periodic lease expiry checks. A live local
+worker is not failed merely because the daemon's heartbeat timer was delayed.
+
+On Linux, when the daemon restarts, it signals a surviving worker process
+group whose recorded boot ID and process start time still match before
+requeuing the task. Existing rows without a recorded process identity, and
+platforms without a supported identity probe, retain the existing recovery
+behavior; the daemon cannot safely signal those processes by PID alone.
+
 
 ### Runtime, model and effort
 
