@@ -129,11 +129,27 @@ function listedModel(models, saved) {
 // A model dropdown's options, led by "no model chosen" (DEFAULT, labelled
 // `unset`) when given one. Claude's own catalogue lists a model whose id is
 // `default` as well: the same choice under the same value, so it is folded into
-// that leading option instead of appearing twice.
+// that leading option instead of appearing twice. Prefer each model's display
+// name when present, appending its id in parentheses only when another option
+// shares the same display name.
 function modelOptions(models, unset, selected, saved) {
+  const visible = unset === null ? models : models.filter((entry) => entry.id !== DEFAULT);
+  const nameCounts = new Map();
+  for (const entry of visible) {
+    const name = typeof entry.displayName === 'string' ? entry.displayName.trim().toLowerCase() : '';
+    if (name) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+  }
+  const labelOf = (entry) => {
+    const name = typeof entry.displayName === 'string' ? entry.displayName.trim() : '';
+    if (!name) return entry.id;
+    if ((nameCounts.get(name.toLowerCase()) ?? 0) > 1 && name.toLowerCase() !== entry.id.toLowerCase()) {
+      return `${name}（${entry.id}）`;
+    }
+    return name;
+  };
   // A proven alias keeps the saved form value while displaying the catalogue entry.
-  const options = models.map((entry) => [entry === selected ? saved : entry.id, entry.id]);
-  return unset === null ? options : [[DEFAULT, unset], ...options.filter(([id]) => id !== DEFAULT)];
+  const options = visible.map((entry) => [entry === selected ? saved : entry.id, labelOf(entry)]);
+  return unset === null ? options : [[DEFAULT, unset], ...options];
 }
 
 // Option labels count towards the shared card element limit. Bound both

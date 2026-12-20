@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { applySettings, currentSettings, listenStatusText, nextDraft, redrawn, settingsCard, settledCard, statusCard } from '../src/settings-card.mjs';
-import { settingsModels, workerModels } from '../src/settings-models.mjs';
+import { discoverAgyModels, parseAgyModelsOutput, settingsModels, workerModels } from '../src/settings-models.mjs';
 import { WorkerSettings } from '../src/worker-settings.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 
@@ -519,6 +519,143 @@ describe('the models a task\'s worker may be asked onto', () => {
     // Claude Code and DSH take ids no list here names.
     assert.equal(await workerModels('claude'), null);
     assert.equal(await workerModels('dsh'), null);
+  });
+
+  it('discovers agy and qoder dynamic models for the /runtime card with isolated MCP and display names', async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dynamic-models-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+    assert.deepEqual(parseAgyModelsOutput('gemini-4-neon-high\tGemini Neon (High)\nclaude-opus-5-5-high   Claude Opus 5.5 (High)\n\n'), [
+      { id: 'gemini-4-neon-high', displayName: 'Gemini Neon (High)', efforts: [] },
+      { id: 'claude-opus-5-5-high', displayName: 'Claude Opus 5.5 (High)', efforts: [] },
+    ]);
+
+    const agyProbeFile = path.join(dir, 'agy-home.json');
+    const agyBin = path.join(dir, 'agy');
+    fs.writeFileSync(agyBin, `#!${process.execPath}
+      const fs = require('node:fs');
+      const path = require('node:path');
+      const mcpPath = path.join(process.env.HOME || '', '.gemini', 'config', 'mcp_config.json');
+      const mcp = fs.existsSync(mcpPath) ? JSON.parse(fs.readFileSync(mcpPath, 'utf8')) : null;
+      fs.writeFileSync(${JSON.stringify(agyProbeFile)}, JSON.stringify({ home: process.env.HOME, mcp }));
+      process.stdout.write('gemini-4-neon-high\\tGemini Neon (High)\\nclaude-opus-5-5-high\\tClaude Opus 5.5 (High)\\n');
+    `, { mode: 0o755 });
+
+    const qoderBin = path.join(dir, 'qoderclicn');
+    fs.writeFileSync(qoderBin, `#!${process.execPath}
+      const rl = require('node:readline').createInterface({ input: process.stdin });
+      rl.on('line', (line) => {
+        const msg = JSON.parse(line);
+        const type = msg.request?.type;
+        if (type === 'daemon.initialize') {
+          console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { daemon_protocol_version: 2 } } }));
+        } else if (type === 'daemon.get_models') {
+          console.log(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id, response: { models: [
+            { value: 'auto', displayName: 'Auto', isDefault: true, serverModel: { key: 'auto' } },
+            { value: 'qmodel_latest', displayName: 'Qwen4-Max', serverModel: { key: 'qmodel_latest' } },
+          ] } } }));
+        }
+      });
+    `, { mode: 0o755 });
+
+    const snapshot = await settingsModels(snapshotFor(), ['agy', 'qoder'], { agyBin, qoderBin });
+    const probed = JSON.parse(fs.readFileSync(agyProbeFile, 'utf8'));
+    assert.notEqual(probed.home, os.homedir(), 'agy models runs in an isolated HOME');
+    assert.deepEqual(probed.mcp, { mcpServers: {} }, 'agy models starts no MCP servers');
+
+    assert.deepEqual(snapshot.catalogs.agy, [
+      { id: 'gemini-4-neon-high', displayName: 'Gemini Neon (High)', efforts: [] },
+      { id: 'claude-opus-5-5-high', displayName: 'Claude Opus 5.5 (High)', efforts: [] },
+    ]);
+    assert.deepEqual(snapshot.catalogs.qoder.map(({ id, displayName }) => ({ id, displayName })), [
+      { id: 'auto', displayName: 'Auto' },
+      { id: 'qmodel_latest', displayName: 'Qwen4-Max' },
+    ]);
+
+    const qoderCard = settingsCard({ snapshot, draft: { router: 'qoder', worker: null } });
+    assert.deepEqual(routerModelOptions(qoderCard).options, [
+      { value: 'default', label: 'Runtime 默认' },
+      { value: 'auto', label: 'Auto' },
+      { value: 'qmodel_latest', label: 'Qwen4-Max' },
+    ]);
+    assert.doesNotMatch(JSON.stringify(qoderCard), /暂未读取到模型目录/);
+
+    const agyCard = settingsCard({ snapshot, draft: { router: 'agy', worker: null } });
+    assert.deepEqual(routerModelOptions(agyCard).options, [
+      { value: 'default', label: 'Runtime 默认' },
+      { value: 'gemini-4-neon-high', label: 'Gemini Neon (High)' },
+      { value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },
+    ]);
+    assert.doesNotMatch(JSON.stringify(agyCard), /暂未读取到模型目录/);
+
+    // Duplicate display names append their id in parentheses after the name.
+    const dupCard = settingsCard({
+      snapshot: snapshotFor({
+        runtime: 'qoder', model: 'qoder', resolvedModel: '',
+        catalogs: {
+          qoder: [
+            { id: 'prov-a/ds', displayName: 'DeepSeek', efforts: [] },
+            { id: 'prov-b/ds', displayName: 'DeepSeek', efforts: [] },
+            { id: 'raw-only', efforts: [] },
+          ],
+        },
+      }),
+      draft: { router: 'qoder', worker: null },
+    });
+    assert.deepEqual(routerModelOptions(dupCard).options, [
+      { value: 'default', label: 'Runtime 默认' },
+      { value: 'prov-a/ds', label: 'DeepSeek（prov-a/ds）' },
+      { value: 'prov-b/ds', label: 'DeepSeek（prov-b/ds）' },
+      { value: 'raw-only', label: 'raw-only' },
+    ]);
+
+    assert.deepEqual(await workerModels('agy', { agyBin }), [
+      { id: 'gemini-4-neon-high', efforts: [] },
+      { id: 'claude-opus-5-5-high', efforts: [] },
+    ]);
+  });
+
+  it('tears down the agy process tree on timeout, leaving no MCP grandchild behind', { skip: process.platform === 'win32' }, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-tree-'));
+    const pidFile = path.join(dir, 'grandchild.pid');
+    const bin = path.join(dir, 'agy');
+    fs.writeFileSync(bin, `#!${process.execPath}
+      const fs = require('node:fs');
+      const { spawn } = require('node:child_process');
+      const grandchild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+      fs.writeFileSync(${JSON.stringify(pidFile)}, String(grandchild.pid));
+      setInterval(() => {}, 1000); // the leader hangs and lists nothing
+    `, { mode: 0o755 });
+    let grandchildPid;
+    t.after(() => {
+      if (grandchildPid) { try { process.kill(grandchildPid, 'SIGKILL'); } catch { /* already gone */ } }
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    await assert.rejects(discoverAgyModels(bin, { timeoutMs: 1500 }), (error) => error.killed === true);
+    grandchildPid = Number(fs.readFileSync(pidFile, 'utf8'));
+    assert.ok(grandchildPid > 0, 'the leader spawned a grandchild before hanging');
+    const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const deadline = Date.now() + 3000;
+    while (alive(grandchildPid) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(alive(grandchildPid), false, 'the MCP grandchild dies with the leader instead of leaking');
+  });
+
+  it('does not re-probe a runtime that keeps listing nothing on every card redraw', async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-empty-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const counter = path.join(dir, 'probes');
+    const bin = path.join(dir, 'agy');
+    fs.writeFileSync(bin, `#!${process.execPath}
+      require('node:fs').appendFileSync(${JSON.stringify(counter)}, 'x');
+    `, { mode: 0o755 });
+    const probes = () => (fs.existsSync(counter) ? fs.readFileSync(counter, 'utf8').length : 0);
+    const config = { agyBin: bin };
+    await settingsModels(snapshotFor(), ['agy'], config);
+    const afterFirst = probes();
+    assert.ok(afterFirst > 0, 'the first card probes agy');
+    await settingsModels(snapshotFor(), ['agy'], config);
+    await settingsModels(snapshotFor(), ['agy'], config);
+    assert.equal(probes(), afterFirst, 'redraws inside the negative-cache window do not re-probe');
   });
 });
 
