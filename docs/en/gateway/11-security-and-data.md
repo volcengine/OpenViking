@@ -75,7 +75,7 @@ A trusted host can send `X-OpenViking-Request-Metrics: 1` to receive URL-safe ba
 
 `main_send_us` is the first primary send time in Unix microseconds. Use it for ingress latency only with synchronized clocks, a matching attempt and a timestamp within the request. `added_ms` measures gateway preparation only. `summary_attempted` flags summary work and `summary_ms` includes network time. If a metric excludes inference only, omit samples with summary work until pure inference time is known. Treat absent recall and session fields as unknown.
 
-To correlate sessions, supply the same random `OPENVIKING_GATEWAY_SESSION_HMAC_KEY` of at least 32 bytes to all replicas through a secure runtime environment. The gateway returns an HMAC as `session_key` and omits the raw session ID. Without this key it omits session fields. Rotation changes the correlation key.
+To correlate sessions, supply the same random `OPENVIKING_GATEWAY_SESSION_HMAC_KEY` of at least 32 bytes to all replicas through a secure runtime environment. The gateway returns an HMAC as `session_key` and omits the raw session ID. When the key is absent or too short, both trusted response headers and recovery receipts omit `session_key`. If a session was identified, they can still report `session_source` as `header`, `new`, or `reply_match` to flag gaps in coverage. Rotation changes the correlation key.
 
 ## Retention {#retention}
 

@@ -64,7 +64,10 @@ def encode(record):
             m["session"],
         ]
         out["session_key"] = hmac.digest(key, orjson.dumps(scope), "sha256").hex()
-        out["session_source"] = m.get("session_source")
+    # Retain the bounded source even when no scoped digest can be issued.
+    # The host can report missing session coverage without receiving a raw ID.
+    if m.get("session") and m.get("session_source") in ("header", "new", "reply_match"):
+        out["session_source"] = m["session_source"]
     return base64.urlsafe_b64encode(orjson.dumps(out)).decode("ascii")
 
 

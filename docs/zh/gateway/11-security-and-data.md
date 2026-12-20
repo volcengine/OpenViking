@@ -75,7 +75,7 @@ SQLite 文件只有运行网关的系统用户能读取；Redis 由网络和 ACL
 
 `main_send_us` 为首次主发送的 Unix 微秒时间。只有宿主与网关时钟已校准、标识匹配、时间落在请求内时，才能用它计算入口到主发送的耗时。`added_ms` 只覆盖网关内耗时。`summary_attempted` 表示尝试过摘要，`summary_ms` 包含网络等待。若指标要求扣除纯推理耗时且缺少该值，排除含摘要的样本。召回结果和会话字段缺失时按未知处理。
 
-如需统计跨请求会话，请通过安全的运行环境为同一部署的所有副本提供至少 32 字节的随机 `OPENVIKING_GATEWAY_SESSION_HMAC_KEY`。网关只返回经 HMAC 处理的 `session_key`，不返回原始会话 ID。密钥缺失时省略会话字段。轮换密钥将改变关联标识。
+如需统计跨请求会话，请通过安全的运行环境为同一部署的所有副本提供至少 32 字节的随机 `OPENVIKING_GATEWAY_SESSION_HMAC_KEY`。网关用 HMAC 生成 `session_key`，不传递原始会话 ID。密钥缺失或长度不足时，可信响应头和异步补报都省略 `session_key`。已识别会话时仍可返回 `session_source`（`header`、`new`、`reply_match`），用于识别统计缺口。轮换密钥将改变关联标识。
 
 ## 保留期限 {#retention}
 

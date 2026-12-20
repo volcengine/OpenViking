@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking_gateway.host_metrics import HEADER as METRICS_HEADER
 from openviking_gateway.metric_recovery import HEADER, PREFIX, RecoveryWriter, recovery_writer
 from openviking_gateway.observe import RequestRecord
 from openviking_gateway.proxy import filtered_headers
@@ -121,3 +122,30 @@ async def test_saturation_and_redis_failure_are_isolated():
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.parametrize("length", [0, 31, 32])
+def test_session_coverage_on_headers_and_recovery(monkeypatch, length):
+    monkeypatch.setenv("OPENVIKING_GATEWAY_SESSION_HMAC_KEY", "x" * length)
+    writer = RecoveryWriter(None)
+    keys = []
+    for session, source in (("one", "new"), ("one", "reply_match"), ("two", "header")):
+        r = request(application())
+        r.metrics.update(session="private-" + session, session_source=source)
+        header = r.headers()[METRICS_HEADER]
+        writer.offer(r)
+        _, data = writer.queue.get_nowait()
+        receipt = json.loads(data)["metrics"]
+        for encoded in (header, receipt):
+            raw = base64.urlsafe_b64decode(encoded)
+            assert b"private-" not in raw
+            facts = json.loads(raw)
+            assert facts["session_source"] == source
+            if length < 32:
+                assert "session_key" not in facts
+            else:
+                assert len(facts["session_key"]) == 64
+                keys.append(facts["session_key"])
+    if keys:
+        assert len(set(keys[:4])) == len(set(keys[4:])) == 1
+        assert keys[0] != keys[-1]
