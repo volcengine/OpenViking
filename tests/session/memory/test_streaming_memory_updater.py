@@ -2053,6 +2053,36 @@ async def test_classify_memory_merge_mode_forces_cross_extraction_merge():
     assert reason == "cross_extraction_batch"
 
 
+async def test_remerging_a_shared_memory_propagates_merge_failures(monkeypatch):
+    inputs = ResolvedOperations(
+        upsert_operations=[
+            _note_op_with_source("a", "extract_a"),
+            _note_op_with_source("b", "extract_b"),
+        ],
+        delete_file_contents=[],
+        errors=[],
+    )
+    combined = ResolvedOperations(
+        upsert_operations=[_note_op("combined")], delete_file_contents=[], errors=[]
+    )
+    monkeypatch.setattr(
+        "openviking.session.memory.streaming_memory_updater.merge_one_memory_type_operations",
+        AsyncMock(side_effect=[combined, RuntimeError("merge failed")]),
+    )
+
+    merged = await merge_memory_operations(
+        operations=inputs, messages=[], ctx=_ctx(), registry=_registry()
+    )
+    assert merged is not None
+    fields = merged.upsert_operations[0].memory_fields
+    assert fields["source_extraction_ids"] == ["extract_a", "extract_b"]
+
+    with pytest.raises(RuntimeError, match="merge failed"):
+        await merge_memory_operations(
+            operations=merged, messages=[], ctx=_ctx(), registry=_registry(), force_merge=True
+        )
+
+
 async def test_classify_memory_merge_mode_treats_noop_str_patch_as_unchanged():
     old_file = MemoryFile(
         uri="viking://user/u/memories/notes/note.md",
