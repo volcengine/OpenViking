@@ -6,6 +6,7 @@ import { assembleConversationPolicy, policyHashOf } from '../conversation-policy
 import { safeError as safe } from '../logger.mjs';
 import { compatibleModelEffort, currentModelEntry, getRuntimeDefinition } from '../runtime-catalog.mjs';
 import { deliveryItem, receiptIds, unstartedInfo, withFailure, withReceiptIds } from '../runtime-input.mjs';
+import { NO_TRACE } from './jsonrpc-peer.mjs';
 import { RuntimeProcess, probeProcess } from './runtime-process.mjs';
 import { SessionLedger, inboundSeqsOf } from './session-ledger.mjs';
 import { Telemetry } from './telemetry.mjs';
@@ -32,7 +33,7 @@ const throughSeqOf = (prompts) => Math.max(...prompts.map((prompt) => prompt.thr
 // session frame carries the authority token (the tool server's --authority):
 // the file is its owner's alone, and the token's value is left out of it.
 function frameTrace(file, runtime, logger, authorityToken) {
-  if (!file) return () => {};
+  if (!file) return NO_TRACE;
   let failed = false;
   return (dir, frame) => {
     if (failed) return;
@@ -76,11 +77,13 @@ export class RuntimeProcessTransport {
   kill(error) { this.process.kill(error); }
 }
 
-// What a turn-end callback reports for `items`.
-function outcomeOf(items, error = null, { truncated = false } = {}) {
+// What a turn-end callback reports for `items`. `inboundSeqs` lets a caller
+// that already computed the set (the telemetry report does) hand it over
+// instead of walking the inputs twice.
+function outcomeOf(items, error = null, { truncated = false, inboundSeqs = null } = {}) {
   return withReceiptIds(
     withFailure({
-      inboundSeqs: inboundSeqsOf(items),
+      inboundSeqs: inboundSeqs ?? inboundSeqsOf(items),
       ...(error ? { error: safe(error) } : {}),
       ...(!error && truncated ? { truncated: true } : {}),
     }, error),
@@ -412,12 +415,28 @@ export class SessionRuntime {
     };
     const transport = this.createTransport();
     this.process = transport;
-    transport.onStdout = (chunk) => {
+    // The transport's optional second argument is the frame it already parsed
+    // (a shared client hands notifications over as values): the driver routes
+    // it without parsing the same JSON again. A child process passes one
+    // argument and the driver's peer parses the text, as before.
+    transport.onStdout = (chunk, frame) => {
       this._heardFromTransport();
-      this.driver.receive(chunk);
+      this.driver.receive(chunk, frame);
     };
     transport.onExit = (exit) => this._processExited(exit);
-    this.driver.attach({ write: (text, timeoutMs) => transport.write(text, timeoutMs), trace: this.trace });
+    // A driver that routes already-parsed frames (the DSH driver over a shared
+    // client) opens the structured seam in both directions: the transport
+    // hands values to `receive` instead of text, and the driver's peer hands
+    // its frames to `write` instead of encoding them for nothing.
+    const structured = this.driver.structuredFrames === true;
+    transport.structured = structured;
+    // `frame` (when the driver's peer hands its value along) lets a transport
+    // that reissues frames to a runtime we own skip parsing the text back.
+    this.driver.attach({
+      write: (text, timeoutMs, frame) => transport.write(text, timeoutMs, frame),
+      trace: this.trace,
+      structured,
+    });
     let opened;
     try {
       await transport.start(
@@ -519,15 +538,17 @@ export class SessionRuntime {
 
   // The end of a live turn, in the activity log and to the coordinator.
   _reportTurn(items, error, { truncated = false } = {}) {
-    this.telemetry.turnCompleted(inboundSeqsOf(items), error, { truncated });
-    this._notify(error ? 'onTurnFailed' : 'onTurnSucceeded', outcomeOf(items, error, { truncated }));
+    const inboundSeqs = inboundSeqsOf(items);
+    this.telemetry.turnCompleted(inboundSeqs, error, { truncated });
+    this._notify(error ? 'onTurnFailed' : 'onTurnSucceeded', outcomeOf(items, error, { truncated, inboundSeqs }));
   }
 
   // Inputs that never reached a turn.
   _failInputs(items, error) {
     if (items.length === 0) return;
-    this.telemetry.inputsFailed(inboundSeqsOf(items), error);
-    this._notify('onTurnFailed', outcomeOf(items, error));
+    const inboundSeqs = inboundSeqsOf(items);
+    this.telemetry.inputsFailed(inboundSeqs, error);
+    this._notify('onTurnFailed', outcomeOf(items, error, { inboundSeqs }));
   }
 
   // The ledger's prompt for `items`, or null with the items failed: the
@@ -666,8 +687,9 @@ export class SessionRuntime {
   // with the turn. taken() and dropped() say what the CLI did with it.
   _steer(items) {
     const turn = this.turn;
-    const seenSkills = new Set(promptsOf(turn).flatMap((prompt) => prompt.skillKeys ?? []));
-    const prompt = this._compose(items, throughSeqOf(promptsOf(turn)), { seenSkills });
+    const prompts = promptsOf(turn);
+    const seenSkills = new Set(prompts.flatMap((prompt) => prompt.skillKeys ?? []));
+    const prompt = this._compose(items, throughSeqOf(prompts), { seenSkills });
     if (!prompt) return;
     const steer = { prompt, taken: false };
     turn.steers.push(steer);
@@ -730,8 +752,12 @@ export class SessionRuntime {
   hasTurnInput(seq) {
     const turn = this.turn;
     if (this.phase !== 'turn' || !turn || turn.cancelling) return false;
-    const prompts = [turn.prompt, ...turn.steers.filter((steer) => steer.taken).map((steer) => steer.prompt)];
-    return itemsOf(prompts).some((item) => item.seq === seq);
+    // The prompt and every steer the CLI took; no arrays per queued input.
+    if (turn.prompt.items.some((item) => item.seq === seq)) return true;
+    for (const steer of turn.steers) {
+      if (steer.taken && steer.prompt.items.some((item) => item.seq === seq)) return true;
+    }
+    return false;
   }
 
   cancelTurn() {
@@ -969,10 +995,11 @@ export class SessionRuntime {
     // journal into a fresh one, as every runtime did before this existed.
     const owes = this.ledger.catchUpOwed || queued.length > 0;
     if (turn) {
-      this._reportTurn(itemsOf(promptsOf(turn)), new Error(`${this.runtime} stopped during an active turn`));
+      const prompts = promptsOf(turn);
+      this._reportTurn(itemsOf(prompts), new Error(`${this.runtime} stopped during an active turn`));
       const delivered = this.ledger.published && !owes && this._sessionSurvives()
         ? this._deliveredPrompts(turn) : [];
-      if (delivered.length > 0 && delivered.length === promptsOf(turn).length) {
+      if (delivered.length > 0 && delivered.length === prompts.length) {
         this.ledger.accept(throughSeqOf(delivered));
       } else {
         this.ledger.markUnresumable();
