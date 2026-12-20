@@ -164,7 +164,6 @@
       "summary": "A native Kimi Code plugin for automatic context recall and turn capture, with OpenViking MCP tools.",
       "detailPath": "https://docs.openviking.net/agents/en/kimi-code.md"
     },
-    },
     {
       "id": "codebuddy",
       "name": "CodeBuddy Code",
@@ -172,6 +171,7 @@
       "logo": "https://docs.openviking.net/agents/image/agent-connect/codebuddy.svg",
       "summary": "Give CodeBuddy Code persistent context across projects and sessions with automatic recall and turn capture.",
       "detailPath": "https://docs.openviking.net/agents/en/codebuddy.md"
+    },
     {
       "id": "qoder",
       "name": "Qoder CLI",
