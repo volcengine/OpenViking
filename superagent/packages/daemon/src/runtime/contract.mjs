@@ -85,11 +85,22 @@ export const RUNTIME_PROPERTIES = Object.freeze({
 //     sends (an unreadable frame, a turn that will not let go): the exit report
 //     carries `error`
 //   running / starting        states
-//   onStdout(chunk)           what it printed
+//   onStdout(chunk, frame?)   what it printed; a transport that already parsed
+//     the JSON-RPC value (a shared client) hands it over as the optional second
+//     argument, and the driver routes it instead of parsing the text again
 //   onExit({code, signal, error})  it is gone, once, and never for `stop()`
 //
 // `kill` is the eighth member beside the seven of the v2 design (§5.3): the
 // engine's fault path needs the process down and that reported as its exit.
+//
+// A driver may declare `structuredFrames: true`: its `receive(chunk, frame)`
+// routes the parsed JSON-RPC value a transport already has (a shared client),
+// and the engine tells the transport (`transport.structured = true`) that it
+// need not encode the same frame to text for the seam. The same flag reaches
+// `attach` as `io.structured`; a driver whose peer then writes frame values
+// (`write(text, timeoutMs, frame)`) spares the encode in both directions. A
+// text-only transport and every driver without the flag behave exactly as
+// before.
 /**
  * @typedef {object} RuntimeTransport
  * @property {(launch: (dir: string) => {command: string, args: string[], env: object},
@@ -99,7 +110,7 @@ export const RUNTIME_PROPERTIES = Object.freeze({
  * @property {(error: Error) => void} kill
  * @property {boolean} running
  * @property {boolean} starting
- * @property {(chunk: string) => void} onStdout
+ * @property {(chunk: string, frame?: object) => void} onStdout
  * @property {(exit: {code: number|null, signal: string|null, error: Error|null}) => void} onExit
  */
 export const RUNTIME_TRANSPORT_MEMBERS = Object.freeze([

@@ -189,9 +189,12 @@ export class DshWorkerPool {
     const off = lease.onNotification(({ method, params }) => {
       if (method === DSH_NOTIFICATIONS.sessionEvent) applyDshTurnEvent(state, params);
     });
-    const finish = (error = null, extra = {}) => {
+    // `knownOutcome` is the verdict a caller already took: the success path
+    // needs it before `finish` is reached (`outcome.error`, `failure`), and
+    // computing the terminal verdict twice per turn is pure duplicate work.
+    const finish = (error = null, extra = {}, knownOutcome = null) => {
       off();
-      const outcome = dshTurnOutcome(state);
+      const outcome = knownOutcome ?? dshTurnOutcome(state);
       // 'stopped' is a daemon shutdown: the task keeps the session it is in.
       if (error && error !== 'stopped') {
         // A turn that failed records no session to resume: clear the ledger
@@ -260,7 +263,7 @@ export class DshWorkerPool {
       const outcome = dshTurnOutcome(state);
       return finish(outcome.error?.message ?? null, {
         ...(outcome.failure ? { failure: outcome.failure } : {}),
-      });
+      }, outcome);
     } catch (error) {
       if (cancellation.requested) { await cancellation.promise; return finish('stopped'); }
       const lost = isDshConnectionLost(error);

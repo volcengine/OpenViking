@@ -291,20 +291,34 @@ export class DshSessionClient {
         }
       }
       const sealed = this.sealed.size;
-      this._close(new DshConnectionLostError('dsh client stopped'));
+      // The error only reaches a live lease or a request still waiting; with
+      // neither, building it (it captures a stack) is work nothing reads.
+      this._close(this.leases.size > 0 || (this.peer?.pending.size ?? 0) > 0
+        ? new DshConnectionLostError('dsh client stopped') : null);
       return { sealed };
     });
   }
 
   _waitForExit(timeoutMs) {
     if (!this.exitPromise) return Promise.resolve(true);
-    return Promise.race([this.exitPromise.then(() => true), delay(timeoutMs).then(() => false)]);
+    // The losing timer is cleared: a stop that exits at once must not leave a
+    // grace-period timer running (one per stop, held until it fires).
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), timeoutMs);
+      timer.unref?.();
+      this.exitPromise.then(() => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+    });
   }
 
   _sealed(lease) {
     this.leases.delete(lease.sessionId);
     this.sealed.add(lease.sessionId);
-    void this._recycleIfIdle();
+    // The recycle decision is checked here first: `_recycleIfIdle` is async and
+    // on almost every release returns null at its first guard.
+    if (this.leases.size === 0 && this.sealed.size >= this.recycleSealedSessions) void this._recycleIfIdle();
   }
 
   // The idle boundary: no live lease, no request in flight, enough remnants.
@@ -466,7 +480,11 @@ export class SessionLease {
     return this.client.request(method, body, timeoutMs);
   }
 
-  /** Notifications of this session and its subagents. `fn({ method, params })`. */
+  /**
+   * Notifications of this session and its subagents. `fn(frame)` gets the
+   * parsed JSON-RPC notification the client already holds (`method`, `params`,
+   * `jsonrpc`); it is shared between handlers and must be read, not changed.
+   */
   onNotification(fn) {
     if (typeof fn !== 'function') throw new TypeError('onNotification requires a function');
     this.notifications.add(fn);
@@ -474,8 +492,13 @@ export class SessionLease {
   }
 
   _notify(frame) {
+    // The frame the client already parsed is handed on as it is: a transport
+    // that can route structured frames avoids re-encoding it, and the JSON-RPC
+    // envelope stays intact for a trace. Only a missing `params` is defaulted,
+    // as `{ method, params }` promised.
+    const event = frame.params == null ? { ...frame, params: {} } : frame;
     for (const fn of this.notifications) {
-      try { fn({ method: frame.method, params: frame.params ?? {} }); } catch (error) {
+      try { fn(event); } catch (error) {
         this.client.logger?.warn?.('dsh_notification_handler_failed', { error: error.message });
       }
     }
