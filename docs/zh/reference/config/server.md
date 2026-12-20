@@ -565,7 +565,7 @@ openviking-server --config /path/to/ov.conf
       <td><code>"auto"</code> 在支持远端 <code>path_glob</code> 的后端按阈值切换</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="4"><code>memory</code><br><code>expiry</code></td>
+      <td class="ov-group" rowspan="5"><code>memory</code><br><code>expiry</code></td>
       <td class="ov-key"><code>extraction_enabled</code> / <code>skill_extraction</code></td>
       <td class="ov-def"><code>true</code> / <code>false</code></td>
       <td>会话提交时抽取长期记忆 / 可复用 Skill</td>
@@ -574,6 +574,11 @@ openviking-server --config /path/to/ov.conf
       <td class="ov-key"><code>eager_prefetch</code> / <code>prefetch_search_topn</code></td>
       <td class="ov-def"><code>true</code> / <code>5</code></td>
       <td>抽取前预取已有记忆；另支持 <code>custom_templates_dir</code>、<code>link_enabled</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>prefetch_triage</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>启用主动预取后，可设为 <code>{"candidate_limit": 20, "min_score": 0.6}</code>，让抽取模型先筛选文件的索引摘要。<code>candidate_limit</code> 范围为 1–50，默认为 20。<code>min_score</code> 可选，范围为 0–1。搜索结果的全文读取上限仍由 <code>prefetch_search_topn</code> 控制。若没有可用摘要或模型筛选失败，则读取符合条件且排序最靠前的文件。</td>
     </tr>
     <tr>
       <td class="ov-key"><code>session_auto_commit</code></td>

@@ -565,7 +565,7 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td><code>"auto"</code> switches to remote <code>path_glob</code> on supporting backends</td>
     </tr>
     <tr>
-      <td class="ov-group" rowspan="4"><code>memory</code><br><code>expiry</code></td>
+      <td class="ov-group" rowspan="5"><code>memory</code><br><code>expiry</code></td>
       <td class="ov-key"><code>extraction_enabled</code> / <code>skill_extraction</code></td>
       <td class="ov-def"><code>true</code> / <code>false</code></td>
       <td>Extract long-term memories / reusable Skills on commit</td>
@@ -574,6 +574,11 @@ Single-host deployments use `local` file/vector storage with a unified `storage.
       <td class="ov-key"><code>eager_prefetch</code> / <code>prefetch_search_topn</code></td>
       <td class="ov-def"><code>true</code> / <code>5</code></td>
       <td>Prefetch existing memories before extraction; also supports <code>custom_templates_dir</code>, <code>link_enabled</code></td>
+    </tr>
+    <tr>
+      <td class="ov-key"><code>prefetch_triage</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>With eager prefetch enabled, set <code>{"candidate_limit": 20, "min_score": 0.6}</code> to screen indexed file abstracts using the extraction model. <code>candidate_limit</code> accepts 1–50 and defaults to 20. <code>min_score</code> is optional and accepts 0–1. Full reads of search hits stay capped by <code>prefetch_search_topn</code>. If no usable abstracts are available or model selection fails, the highest-ranked eligible files are read.</td>
     </tr>
     <tr>
       <td class="ov-key"><code>session_auto_commit</code></td>
