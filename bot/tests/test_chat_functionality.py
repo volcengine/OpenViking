@@ -132,3 +132,105 @@ def test_history_includes_reasoning_only_for_deepseek(provider):
         {"role": "user", "content": "hello"},
         assistant,
     ]
+
+
+@pytest.mark.parametrize(
+    ("backend", "model", "expected"),
+    [
+        ("openai", "deepseek-chat", "deepseek"),
+        ("openai", "deepseek-reasoner", "deepseek"),
+        ("litellm", "deepseek/deepseek-reasoner", "deepseek"),
+        ("openai", "gpt-4o-mini", "openai"),
+    ],
+)
+def test_config_get_provider_name_maps_deepseek_models(monkeypatch, backend, model, expected):
+    from vikingbot.config.schema import Config
+
+    cfg = Config()
+    cfg.agents.model = model
+    monkeypatch.setattr(cfg, "_match_provider", lambda _m=None: (None, backend))
+
+    assert cfg.get_provider_name(model) == expected
+    assert cfg.get_provider_name() == expected
+
+
+def test_openai_vlm_build_vlm_response_preserves_reasoning_content():
+    from types import SimpleNamespace
+
+    from openviking.models.vlm.backends.openai_vlm import OpenAIVLM
+
+    vlm = OpenAIVLM.__new__(OpenAIVLM)
+    msg_direct = SimpleNamespace(content="answer", reasoning_content="step 1", tool_calls=None)
+    resp_direct = SimpleNamespace(
+        choices=[SimpleNamespace(message=msg_direct, finish_reason="stop")],
+        usage=None,
+    )
+    out_direct = vlm._build_vlm_response(resp_direct, has_tools=True)
+    assert out_direct.reasoning_content == "step 1"
+
+    msg_extra = SimpleNamespace(
+        content="answer",
+        model_extra={"reasoning_content": "step 2"},
+        tool_calls=None,
+    )
+    resp_extra = SimpleNamespace(
+        choices=[SimpleNamespace(message=msg_extra, finish_reason="stop")],
+        usage=None,
+    )
+    out_extra = vlm._build_vlm_response(resp_extra, has_tools=True)
+    assert out_extra.reasoning_content == "step 2"
+
+
+@pytest.mark.asyncio
+async def test_subagent_preserves_reasoning_content_across_tool_rounds(tmp_path):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from vikingbot.agent.subagent import SubagentManager
+    from vikingbot.config.schema import Config
+    from vikingbot.providers.base import LLMResponse, ToolCallRequest
+
+    recorded_messages = []
+
+    class FakeProvider:
+        def __init__(self):
+            self.calls = 0
+
+        async def chat(self, messages, tools=None, model=None, temperature=None, **_kwargs):
+            self.calls += 1
+            recorded_messages.append([dict(m) for m in messages])
+            if self.calls == 1:
+                return LLMResponse(
+                    content="",
+                    reasoning_content="need to read file first",
+                    tool_calls=[
+                        ToolCallRequest(
+                            id="call_1",
+                            name="list_dir",
+                            arguments={"path": str(tmp_path)},
+                            tokens=0,
+                        )
+                    ],
+                )
+            return LLMResponse(content="done", reasoning_content="finished")
+
+    bus = MagicMock()
+    bus.publish_inbound = AsyncMock()
+    manager = SubagentManager(
+        provider=FakeProvider(),
+        workspace=tmp_path,
+        bus=bus,
+        config=Config(),
+        model="deepseek-reasoner",
+    )
+    session_key = SessionKey(type="cli", channel_id="default", chat_id="subagent-test")
+    await manager._run_subagent(
+        task_id="t1",
+        task="inspect workspace",
+        label="test",
+        session_key=session_key,
+    )
+
+    assert len(recorded_messages) == 2
+    assistant_turns = [m for m in recorded_messages[1] if m.get("role") == "assistant"]
+    assert len(assistant_turns) == 1
+    assert assistant_turns[0].get("reasoning_content") == "need to read file first"
