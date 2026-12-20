@@ -877,7 +877,9 @@ describe('WorkerExecutor', () => {
       return child;
     };
     const seen = [];
-    const executor = new WorkerExecutor({ config, spawn });
+    let prepared;
+    const preferences = () => new Promise((resolve) => { prepared = resolve; });
+    const executor = new WorkerExecutor({ config, spawn, preferences });
     const handle = executor.start({
       task: task(), prompt: 'p', authority: 'x',
       onHeartbeat: (beat) => {
@@ -885,7 +887,12 @@ describe('WorkerExecutor', () => {
         if (seen.length === 1) throw new Error('cannot persist beat');
       },
     });
+    assert.equal(handle.starting(), true);
+    assert.equal(children.length, 0);
+    assert.equal(seen.length, 0);
+    prepared(null);
     await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(handle.starting(), false);
     assert.equal(handle.alive(), true);
     assert.equal(seen.length, 1);
     assert.equal(seen[0].pid, 43210);
@@ -896,5 +903,6 @@ describe('WorkerExecutor', () => {
     const result = await handle.done;
     assert.equal(result.error, null);
     assert.equal(handle.alive(), false);
+    assert.equal(handle.starting(), false);
   });
 });

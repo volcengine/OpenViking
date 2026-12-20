@@ -6,16 +6,49 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { MessageInbox } from '../src/inbox.mjs';
 import { TaskManager } from '../src/tasks.mjs';
 import {
-  processIdentity, processMatches, WORKER_HEARTBEAT_TIMEOUT_MS,
+  processIdentity, processMatches, WORKER_HEARTBEAT_TIMEOUT_MS, WORKER_STARTUP_GRACE_MS,
   workerHeartbeatEveryMs, workerHeartbeatSweepMs, workerHeartbeatTimeoutMs,
 } from '../src/worker-heartbeat.mjs';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 let sequence = 0;
+
+function executing(pid) {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return !['Z', 'X'].includes(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0]);
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+async function detachedWorker(t, { stubbornChild = false } = {}) {
+  const worker = spawn(process.execPath, ['-e', `
+    const { spawn } = require('node:child_process');
+    const child = spawn('/bin/sh', ['-c', ${JSON.stringify(`${stubbornChild ? 'trap "" TERM; ' : ''}printf ready; exec sleep 120`)}]);
+    child.stdout.once('data', () => console.log(child.pid));
+    child.on('exit', () => process.exit(0));
+    setInterval(() => {}, 1000);
+  `], { detached: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  let child, childIdentity;
+  const workerIdentity = processIdentity(worker.pid);
+  t.after(() => {
+    if (!processMatches(worker.pid, workerIdentity) && !processMatches(child, childIdentity)) return;
+    try { process.kill(-worker.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+  });
+  const [data] = await once(worker.stdout, 'data');
+  child = Number(data.toString().trim());
+  childIdentity = processIdentity(child);
+  assert.ok(child > 0 && executing(child));
+  return { worker, child };
+}
 
 function row(fields = {}) {
   sequence += 1;
@@ -41,17 +74,20 @@ function fakeExecutor() {
     turns,
     start({ task, prompt, authority, onHeartbeat = null, onSession = null }) {
       let alive = true;
+      let starting = false;
       let resolveDone = null;
       const done = new Promise((resolve) => { resolveDone = resolve; });
       const handle = {
         done,
         alive: () => alive,
+        starting: () => starting,
         stops: 0,
         stop() { this.stops += 1; },
       };
       const turn = {
         task, prompt, authority, onHeartbeat, onSession, handle,
         setAlive(value) { alive = value; },
+        setStarting(value) { starting = value; alive = !value; },
         finish(result = { text: '' }) { alive = false; resolveDone(result); },
       };
       turns.push(turn);
@@ -101,6 +137,9 @@ async function createTask(tasks, fields = {}, extra = {}) {
 test.describe('worker heartbeat helpers', () => {
   test('timeouts, renewal and sweep intervals stay bounded and disabled by zero', () => {
     assert.equal(workerHeartbeatTimeoutMs({}), WORKER_HEARTBEAT_TIMEOUT_MS);
+    assert.equal(WORKER_HEARTBEAT_TIMEOUT_MS, 120_000);
+    assert.equal(workerHeartbeatEveryMs({}), 30_000);
+    assert.equal(workerHeartbeatSweepMs({}), 60_000);
     assert.equal(workerHeartbeatTimeoutMs({ workerHeartbeatTimeoutMs: 0 }), 0);
     assert.equal(workerHeartbeatTimeoutMs({ workerHeartbeatTimeoutMs: -100 }), 0);
     assert.equal(workerHeartbeatTimeoutMs({ workerHeartbeatTimeoutMs: 5000 }), 5000);
@@ -208,36 +247,28 @@ test.describe('worker heartbeat lease', () => {
     assert.equal(lost.metadata.killed, false);
   });
 
-  test('stops a surviving orphan only when its recorded identity matches', async (t) => {
-    if (process.platform !== 'linux') return;
-    const identity = processIdentity(process.pid);
+  test('stops a surviving orphan process group with TERM', { skip: process.platform !== 'linux' }, async (t) => {
+    const { worker, child } = await detachedWorker(t);
+    const identity = processIdentity(worker.pid);
     assert.ok(identity);
-    const calls = [];
-    const { db, tasks, now } = setup(t, {
-      slots: 0, reservedSlots: 0,
-      terminate: (child, signal) => { calls.push({ pid: child.pid, signal }); },
-    });
+    const { db, tasks, now } = setup(t, { slots: 0, reservedSlots: 0 });
     const { task } = await createTask(tasks, {}, { slots: 0, reservedSlots: 0 });
     db.prepare("UPDATE tasks SET status = 'running', heartbeat_at_ms = ?, worker_pid = ?, worker_start = ? WHERE id = ?")
-      .run(now() - 20_000, process.pid, identity, task.id);
+      .run(now() - 20_000, worker.pid, identity, task.id);
 
     assert.deepEqual(await tasks.sweepStaleWorkers(), [task.id]);
-    assert.deepEqual(calls, [{ pid: process.pid, signal: 'SIGKILL' }]);
+    assert.equal(executing(worker.pid), false);
+    assert.equal(executing(child), false);
     const report = db.prepare('SELECT summary FROM task_reports WHERE task_id = ?').get(task.id);
     assert.match(report.summary, /surviving process was stopped/);
   });
 
   test('a recycled pid is never signalled', async (t) => {
-    const calls = [];
-    const { db, tasks, now, activities } = setup(t, {
-      slots: 0, reservedSlots: 0,
-      terminate: (child, signal) => { calls.push({ pid: child.pid, signal }); },
-    });
+    const { db, tasks, now, activities } = setup(t, { slots: 0, reservedSlots: 0 });
     const { task } = await createTask(tasks, {}, { slots: 0, reservedSlots: 0 });
     db.prepare("UPDATE tasks SET status = 'running', heartbeat_at_ms = ?, worker_pid = ?, worker_start = ? WHERE id = ?")
-      .run(now() - 20_000, process.pid, 'boot:other', task.id);
+      .run(now() - 20_000, process.pid, processIdentity(process.pid)?.replace(/:\d+$/, ':0') ?? 'boot:other', task.id);
     assert.deepEqual(await tasks.sweepStaleWorkers(), [task.id]);
-    assert.deepEqual(calls, []);
     const lost = activities.find((entry) => entry.kind === 'task.worker_lost');
     assert.equal(lost.metadata.killed, false);
   });
@@ -251,6 +282,35 @@ test.describe('worker heartbeat lease', () => {
     assert.equal(tasks.get(turn.task.id).status, 'running');
     assert.equal(turn.handle.stops, 0);
     turn.finish({ text: '' });
+  });
+
+  test('a worker preparing for 12 minutes keeps its slot and begins its lease on spawn', async (t) => {
+    const { tasks, executor, advance, now } = setup(t, { timeout: WORKER_HEARTBEAT_TIMEOUT_MS });
+    const { task } = await createTask(tasks);
+    const turn = executor.turns[0];
+    turn.setStarting(true);
+    for (let minute = 1; minute <= 12; minute += 1) {
+      advance(60_000);
+      assert.deepEqual(await tasks.sweepStaleWorkers(), []);
+      assert.equal(tasks.get(task.id).status, 'running');
+      assert.equal(tasks.get(task.id).heartbeat_at_ms, null);
+    }
+    turn.setStarting(false);
+    turn.onHeartbeat({ pid: 4242, start: 'boot:1' });
+    assert.equal(tasks.get(task.id).heartbeat_at_ms, now());
+    turn.setAlive(false);
+    advance(WORKER_HEARTBEAT_TIMEOUT_MS + workerHeartbeatSweepMs({}));
+    assert.deepEqual(await tasks.sweepStaleWorkers(), [task.id]);
+    assert.equal(tasks.get(task.id).status, 'failed');
+  });
+
+  test('a worker that never spawns is stopped after the startup grace', async (t) => {
+    const { tasks, executor, advance } = setup(t);
+    const { task } = await createTask(tasks);
+    executor.turns[0].setStarting(true);
+    advance(WORKER_STARTUP_GRACE_MS);
+    assert.deepEqual(await tasks.sweepStaleWorkers(), [task.id]);
+    assert.equal(tasks.get(task.id).status, 'failed');
   });
 
   test('an in-process worker whose process is gone converges and late exit output is ignored', async (t) => {
@@ -299,6 +359,24 @@ test.describe('worker heartbeat lease', () => {
     assert.match(lost.summary, /final report was kept/);
   });
 
+  test('an explicit stop during a failed cleanup keeps the slot until reconciliation succeeds', async (t) => {
+    const { tasks, executor, db, advance } = setup(t);
+    const { task } = await createTask(tasks);
+    executor.turns[0].setAlive(false);
+    advance(20_000);
+    tasks.stopOrphan = async () => { throw new Error('group still alive'); };
+    assert.deepEqual(await tasks.sweepStaleWorkers(), []);
+    tasks.stop(task.id);
+    executor.turns[0].finish({ text: '', error: 'stopped' });
+    await settle();
+    assert.ok(tasks.running.has(task.id));
+    tasks.stopOrphan = async () => true;
+    assert.deepEqual(await tasks.sweepStaleWorkers(), []);
+    assert.equal(tasks.running.has(task.id), false);
+    assert.equal(tasks.get(task.id).status, 'stopped');
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM task_reports WHERE task_id = ?').get(task.id).n, 0);
+  });
+
   test('inputs routed to a lost worker are handed back to the router', async (t) => {
     const { db, tasks, executor, relayed, now } = setup(t);
     const { task } = await createTask(tasks, {}, { slots: 10 });
@@ -334,17 +412,22 @@ test.describe('worker heartbeat lease', () => {
     assert.equal(tasks.heartbeatTimers, null);
   });
 
-  test('restore stops a matching orphan then requeues the task for a new worker', (t) => {
-    if (process.platform !== 'linux') return;
-    const identity = processIdentity(process.pid);
-    const calls = [];
+  test('restore waits for the TERM-resistant child before starting a replacement turn', { skip: process.platform !== 'linux' }, async (t) => {
+    const { worker, child } = await detachedWorker(t, { stubbornChild: true });
+    const identity = processIdentity(worker.pid);
     const { db, tasks: old, now } = setup(t, { slots: 0, reservedSlots: 0 });
     const { task } = { task: old.create({ rows: [row()], title: 'orphan', runtime: 'pi' }) };
     db.prepare("UPDATE tasks SET status = 'running', heartbeat_at_ms = ?, worker_pid = ?, worker_start = ?, turns = 0 WHERE id = ?")
-      .run(now() - 20_000, process.pid, identity, task.id);
+      .run(now() - 20_000, worker.pid, identity, task.id);
     old.shutdown();
 
     const executor = fakeExecutor();
+    const start = executor.start.bind(executor);
+    executor.start = (args) => {
+      assert.equal(executing(worker.pid), false);
+      assert.equal(executing(child), false);
+      return start(args);
+    };
     const next = new TaskManager({
       db,
       config: { workspace: fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-restore-')), workerHeartbeatTimeoutMs: 10_000 },
@@ -353,14 +436,32 @@ test.describe('worker heartbeat lease', () => {
       lineFor: (input) => input.content,
       now: () => now(),
       slots: 2,
-      terminate: (child, signal) => { calls.push({ pid: child.pid, signal }); },
     });
     t.after(() => next.shutdown());
-    next.restore();
-    assert.deepEqual(calls, [{ pid: process.pid, signal: 'SIGKILL' }]);
+    const started = performance.now();
+    const restoring = next.restore();
+    assert.equal(executor.turns.length, 0);
+    await restoring;
+    assert.ok(performance.now() - started >= 4_000);
     assert.equal(executor.turns.length, 1);
     assert.equal(next.get(task.id).status, 'running');
     assert.equal(next.get(task.id).worker_pid, null);
     assert.equal(next.get(task.id).worker_start, null);
+  });
+
+  test('restore refuses to requeue a verified live process outside its detached group', { skip: process.platform !== 'linux' }, async (t) => {
+    const child = spawn('/bin/sleep', ['120'], { stdio: 'ignore' });
+    t.after(() => child.kill('SIGKILL'));
+    await once(child, 'spawn');
+    const warnings = [];
+    const { db, tasks, executor, now } = setup(t, { slots: 0, reservedSlots: 0, logger: { warn: (...args) => warnings.push(args) } });
+    const { task } = await createTask(tasks);
+    db.prepare("UPDATE tasks SET status = 'running', heartbeat_at_ms = ?, worker_pid = ?, worker_start = ? WHERE id = ?")
+      .run(now() - 20_000, child.pid, processIdentity(child.pid), task.id);
+    await assert.rejects(tasks.restore(), /not a detached process group leader/);
+    assert.equal(executor.turns.length, 0);
+    assert.equal(tasks.get(task.id).status, 'running');
+    assert.ok(executing(child.pid));
+    assert.ok(warnings.some(([event]) => event === 'worker_orphan_stop_failed'));
   });
 });

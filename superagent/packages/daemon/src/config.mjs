@@ -16,6 +16,7 @@ import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
 import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
 import { loadUsableWorkerProfiles } from './worker-profiles.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
+import { WORKER_HEARTBEAT_TIMEOUT_MS } from './worker-heartbeat.mjs';
 
 // A deployment manifest may name its storage directories with POSIX paths even
 // when setup reads it on Windows. Only those manifest settings keep POSIX
@@ -505,8 +506,8 @@ export function getConfig() {
     taskDormantDays: intEnv('OV_SUPERAGENT_TASK_DORMANT_DAYS', 5, { min: 0, max: 3_650 }),
     // Worker heartbeat lease (tasks.mjs, worker-executor.mjs): a running
     // worker's lease expires when its heartbeat is older than this budget.
-    // 0 disables periodic expiry checks; the default is 10 minutes.
-    workerHeartbeatTimeoutMs: intEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', 600_000, { min: 0, max: 86_400_000 }),
+    // 0 disables periodic expiry checks; the default is two minutes.
+    workerHeartbeatTimeoutMs: intEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', WORKER_HEARTBEAT_TIMEOUT_MS, { min: 0, max: 86_400_000 }),
     // agents[].larkMessageAccess: `bot` keeps every Lark read (history and
     // search) inside the chats the bot has joined, read as the bot.
     larkMessageAccess: enumEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', 'owner', ['owner', 'bot']),

@@ -532,6 +532,7 @@ export class WorkerExecutor {
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
     let child = null;
     let stopped = false;
+    let settled = false;
     let beatTimer = null;
     const stopBeat = () => { if (beatTimer) clearInterval(beatTimer); beatTimer = null; };
     const done = (async () => {
@@ -600,7 +601,7 @@ export class WorkerExecutor {
         // that this promise is pending. The daemon persists its pid identity
         // too, so a later daemon can stop a surviving orphan safely.
         const beat = () => {
-          if (stopped || !child || child.exitCode !== null || child.signalCode !== null) return;
+          if (stopped || !Number.isInteger(child?.pid) || child.exitCode !== null || child.signalCode !== null) return;
           try { onHeartbeat?.({ pid: child.pid, start: processIdentity(child.pid) }); }
           catch (error) { this.logger?.warn('worker_heartbeat_failed', { task: task.id, error: safeError(error) }); }
         };
@@ -628,9 +629,10 @@ export class WorkerExecutor {
           resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && (TRANSIENT.test(failed) || classifyModelError(reader.failure).retryable)), ...(sessionLost ? { sessionLost } : {}) });
         });
       });
-    })();
+    })().finally(() => { settled = true; stopBeat(); });
     return {
       done,
+      starting: () => !child && !settled && !stopped,
       alive: () => Boolean(child && child.exitCode === null && child.signalCode === null),
       stop: () => {
         stopped = true;

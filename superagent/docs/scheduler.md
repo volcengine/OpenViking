@@ -411,18 +411,31 @@ repeating outside actions. A preallocated session ID or turn counter alone is
 never evidence that Claude can resume a session. Recovery can repeat work;
 outside actions are not guaranteed to run exactly once.
 
-The daemon records a heartbeat and process identity for each running worker.
-It checks for expired leases and settles a lost worker as failed through the
-normal report delivery path, preserving a final report already filed by that
-turn. `OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS` defaults to 600000 (ten
-minutes). Set it to `0` to disable periodic lease expiry checks. A live local
-worker is not failed merely because the daemon's heartbeat timer was delayed.
+#### Worker loss and recovery
 
-On Linux, when the daemon restarts, it signals a surviving worker process
-group whose recorded boot ID and process start time still match before
-requeuing the task. Existing rows without a recorded process identity, and
-platforms without a supported identity probe, retain the existing recovery
-behavior; the daemon cannot safely signal those processes by PID alone.
+The daemon starts recording a heartbeat when the worker process spawns.
+Preparation has a separate 15-minute grace period, so slow configuration,
+session creation or authentication does not expire a lease before spawn.
+`OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS` defaults to 120000 (two minutes),
+with 30-second heartbeats and 60-second sweeps. Set it to `0` to disable
+periodic expiry checks. A live local worker survives delayed heartbeat timers.
+
+An expired worker settles through the normal report delivery path, preserving
+a final report already filed by that turn. Late completion of the same turn
+is ignored at the call site; normal stopped, handover and fallback settlement
+keep their existing rules.
+
+Recovery runs while the daemon holds its per-instance lock (including the
+process-identity checks in #9303). On Linux it verifies the recorded boot ID,
+start time and detached group before sending SIGTERM to the group. If any
+members still execute after four seconds, it sends SIGKILL to the same verified
+group and waits for all members to stop executing (up to ten seconds total per
+group). Zombies have exited and cannot execute. Only then can recovery requeue
+the task. If a surviving group cannot be verified or stopped, recovery fails
+with a log entry and keeps the task record for another attempt; it cannot start
+a replacement over that group. Existing rows without a recorded process
+identity, and platforms without a supported identity probe, retain the former
+recovery behavior. Setting the timeout to `0` does not disable restart cleanup.
 
 
 ### Runtime, model and effort

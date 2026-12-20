@@ -597,7 +597,7 @@ describe('release-owned prompts and the instance role', () => {
 
   it('reads the worker heartbeat timeout with 0 turning the lease off', () => {
     setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', undefined);
-    assert.equal(getConfig().workerHeartbeatTimeoutMs, 600_000);
+    assert.equal(getConfig().workerHeartbeatTimeoutMs, 120_000);
     setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', '0');
     assert.equal(getConfig().workerHeartbeatTimeoutMs, 0);
     setEnv('OV_SUPERAGENT_WORKER_HEARTBEAT_TIMEOUT_MS', '45000');
