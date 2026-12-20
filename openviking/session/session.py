@@ -3961,26 +3961,30 @@ class Session:
                 "open issues, concrete decisions, dates, numbers, file paths, and user "
                 f"corrections. The final output must fit within {summary_budget_tokens} tokens."
             )
-            second = str(
-                await _complete(
-                    messages=[
-                        {"role": "system", "content": second_system},
-                        {"role": "user", "content": overview},
-                    ],
+            # A merged summary plus the two message envelopes can fill the whole window.
+            # In that case go straight to the bounded fallback with the original summary.
+            retry_tokens = estimate_text_tokens(second_system) + actual_tokens + 8
+            if retry_tokens < session_window_context:
+                overview = str(
+                    await _complete(
+                        messages=[
+                            {"role": "system", "content": second_system},
+                            {"role": "user", "content": overview},
+                        ],
+                    )
+                    or ""
                 )
-                or ""
-            )
-            actual_tokens = estimate_text_tokens(second)
-            if actual_tokens <= summary_budget_tokens:
-                logger.info(
-                    "working memory compact retry succeeded actual_tokens=%s budget_tokens=%s",
-                    actual_tokens,
-                    summary_budget_tokens,
-                )
-                return second
+                actual_tokens = estimate_text_tokens(overview)
+                if actual_tokens <= summary_budget_tokens:
+                    logger.info(
+                        "working memory compact retry succeeded actual_tokens=%s budget_tokens=%s",
+                        actual_tokens,
+                        summary_budget_tokens,
+                    )
+                    return overview
 
             logger.info(
-                "working memory compact retry exceeded budget; using final fallback actual_tokens=%s budget_tokens=%s overage_tokens=%s",
+                "working memory summary exceeded budget; using final fallback actual_tokens=%s budget_tokens=%s overage_tokens=%s",
                 actual_tokens,
                 summary_budget_tokens,
                 actual_tokens - summary_budget_tokens,
@@ -3996,7 +4000,7 @@ class Session:
             third_user = (
                 f"<summary_budget_tokens>{summary_budget_tokens}</summary_budget_tokens>\n"
                 "<previous_output>\n"
-                f"{second}\n"
+                f"{overview}\n"
                 "</previous_output>\n\n"
                 "<source_material>\n"
                 f"{input_material}\n"

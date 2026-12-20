@@ -907,6 +907,32 @@ async def test_wm_creation_retries_over_budget_summary_with_reasoning_effort(
     assert "tools" not in calls[2]
 
 
+async def test_wm_creation_uses_bounded_fallback_when_rewrite_prompt_cannot_fit(monkeypatch):
+    from openviking.utils.token_estimation import estimate_text_tokens
+
+    session = Session(viking_fs=AsyncMock(spec=VikingFS))
+    vlm = SimpleNamespace(
+        is_available=lambda: True,
+        get_completion_async=AsyncMock(side_effect=["部署" * 3300, "compact summary"]),
+    )
+    session._vlm_resolver = SimpleNamespace(get_vlm=AsyncMock(return_value=vlm))
+    monkeypatch.setattr(
+        "openviking.session.session.get_openviking_config",
+        lambda: SimpleNamespace(vlm=vlm, memory=SimpleNamespace(summary_budget_retry_enabled=True)),
+    )
+
+    result = await session._generate_archive_summary_async(
+        [_text_message("u1", "user", "deploy version 42")],
+        session_window_context=10000,
+    )
+
+    assert result == "compact summary"
+    fallback = vlm.get_completion_async.await_args.kwargs
+    prompt_tokens = sum(estimate_text_tokens(m["content"]) + 4 for m in fallback["messages"])
+    assert prompt_tokens + fallback["max_tokens"] <= 10000
+    assert "deploy version 42" in fallback["messages"][-1]["content"]
+
+
 async def test_wm_update_returns_two_products_in_one_model_call(
     client,
     monkeypatch,
