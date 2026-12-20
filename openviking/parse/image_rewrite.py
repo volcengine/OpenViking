@@ -11,6 +11,7 @@ images themselves are stored next to the markdown file referencing them).
 import json
 import re
 from collections.abc import Callable
+from io import StringIO
 from pathlib import Path
 from typing import Any, Dict, Optional, Set
 from urllib.parse import unquote
@@ -34,7 +35,7 @@ IMAGE_MAPPINGS_FILENAME = ".image_mappings.json"
 # HTML <img src="..."> embeds, common in markdown for sizing control. Shared
 # with the parser so ingestion and rewriting see the same references.
 HTML_IMG_PATTERN = re.compile(r"""(<img\s[^>]*?src=["'])([^"']+)(["'][^>]*>)""", re.IGNORECASE)
-_FENCE_PATTERN = re.compile(r"^(\s{0,3})(`{3,}|~{3,})")
+_FENCE_PATTERN = re.compile(r"^([ \t]{0,3})(`{3,}|~{3,})")
 _BLOCKQUOTE_PREFIX = re.compile(r"^(?: {0,3}>[ \t]?)+")
 _LIST_ITEM_PATTERN = re.compile(r"^(\s{0,3})([-*+]|\d{1,9}[.)])(\s+)")
 
@@ -169,7 +170,8 @@ def _protected_ranges(content: str):
     in_list = False
     prev_blank = True  # start of document behaves like "after a blank line"
 
-    for line in content.splitlines(keepends=True):
+    # Only CR, LF and CRLF end Markdown lines. Preserve their widths for offsets.
+    for line in StringIO(content, newline=""):
         start = offset
         end = offset + len(line)
         offset = end
@@ -194,7 +196,7 @@ def _protected_ranges(content: str):
                 and m
                 and m.group(2)[0] == fence_char
                 and len(m.group(2)) >= fence_len
-                and fence_line.strip() == m.group(2)
+                and fence_line.strip(" \t") == m.group(2)
             ):
                 fence_depth = None
             prev_blank = is_blank
