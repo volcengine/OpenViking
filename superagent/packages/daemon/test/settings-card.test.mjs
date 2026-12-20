@@ -418,6 +418,15 @@ describe('listen in /status', () => {
     assert.equal(listenStatusText(null), '');
     assert.equal(factBlocks(statusCard({ headline: '状态：空闲', snapshot: snapshotFor() })).length, 0);
   });
+
+  it('points the status hint at /worker for worker settings once workers are configured', () => {
+    const settings = { preferred: () => 'codex', modelFor: () => ({ model: null, effort: null }) };
+    const card = statusCard({ headline: '状态：空闲', snapshot: snapshotFor(), settings });
+    assert.match(JSON.stringify(card), /私聊 \/runtime 修改配置 · \/worker 修改 Worker 设置 · \/tasks 查看任务/);
+    const bare = statusCard({ headline: '状态：空闲', snapshot: snapshotFor() });
+    assert.match(JSON.stringify(bare), /私聊 \/runtime 修改配置/);
+    assert.doesNotMatch(JSON.stringify(bare), /\/worker/);
+  });
 });
 
 describe('the models a task\'s worker may be asked onto', () => {

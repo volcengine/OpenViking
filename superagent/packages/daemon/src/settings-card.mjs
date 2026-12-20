@@ -388,7 +388,7 @@ export function statusCard({ headline, snapshot, settings = null, queued = 0, ta
     body: { elements: [
       nowStrip(snapshot, settings),
       ...(facts.length ? [factLines(facts)] : []),
-      note(`私聊 /runtime 修改配置${settings ? ' · /tasks 查看任务' : ''}`),
+      note(`私聊 /runtime 修改配置${settings ? ' · /worker 修改 Worker 设置 · /tasks 查看任务' : ''}`),
     ] },
   };
 }
