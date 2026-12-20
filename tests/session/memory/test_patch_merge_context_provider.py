@@ -521,3 +521,13 @@ def test_patch_merge_context_provider_ignores_before_file_language(monkeypatch):
     )
 
     assert provider.get_output_language() == "en"
+
+
+def test_patch_merge_experiences_enforces_target_language_and_replace():
+    patch = PatchMergePatch(
+        before_file=None, after_file=_memory_file(name="en_exp", uri="viking://u/e.md", content="English")
+    )
+    provider = PatchMergeContextProvider(memory_type="experiences", patches=[patch], output_language="zh")
+    assert provider.get_output_language() == "zh-CN"
+    assert "never write `obj.experience_name = ...`" in provider.instruction()
+    assert "instead use Replace" in provider.instruction()

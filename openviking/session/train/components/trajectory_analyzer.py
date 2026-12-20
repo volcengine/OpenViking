@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from openviking.config.generation import get_output_language_override
 from openviking.config.vlm import VLMResolver
 from openviking.core.context import Context
 from openviking.message import Message, TextPart
@@ -34,6 +35,7 @@ from openviking.session.memory.memory_updater import (
     MemoryUpdateError,
     MemoryUpdateResult,
 )
+from openviking.session.memory.utils.language import normalize_output_language
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.session.skill.session_skill_context_provider import (
     SESSION_SKILL_MEMORY_TYPE,
@@ -84,6 +86,7 @@ class TrajectoryRolloutAnalyzer:
     vlm: Any = None
     evaluator: RolloutEvaluator | None = None
     vlm_resolver: VLMResolver | None = None
+    runtime_config_manager: Any = None
 
     @tracer("train.rollout_analyzer.trajectory.analyze", ignore_result=True, ignore_args=True)
     async def analyze(
@@ -191,6 +194,9 @@ class TrajectoryRolloutAnalyzer:
                 )
             vlm_config = await self.vlm_resolver.get_vlm(ctx.account_id)
 
+        resolved_language_override = await get_output_language_override(
+            self.runtime_config_manager, ctx.account_id
+        )
         provider = AgentTrajectoryContextProvider(
             messages=messages,
             latest_archive_overview=latest_archive_overview,
@@ -200,6 +206,7 @@ class TrajectoryRolloutAnalyzer:
             source_archive_uri=source_archive_uri,
             case_candidates=case_candidates,
             extraction_scope=extraction_scope,
+            output_language_override=resolved_language_override,
         )
         consumed_experience_uris = collect_read_experience_uris(messages, ctx=ctx)
         phase_result = await self._run_trajectory_extract_phase(
@@ -298,6 +305,17 @@ class TrajectoryRolloutAnalyzer:
                 case_candidates=provider.case_candidates,
             )
             _apply_trajectory_source_archive_uri(traj_ops, source_archive_uri)
+            override_lang = provider.get_output_language()
+            inferred_lang = override_lang
+            for op in traj_ops.upsert_operations:
+                if lang := override_lang or normalize_output_language(
+                    op.memory_fields.get("output_language")
+                ):
+                    op.memory_fields["output_language"] = lang
+                    inferred_lang = inferred_lang or lang
+            if inferred_lang:
+                for gradient in skill_gradients:
+                    gradient.metadata.setdefault("output_language", inferred_lang)
             traj_ops.resolved_links.extend(
                 StoredLink(
                     from_uri=case_uri,

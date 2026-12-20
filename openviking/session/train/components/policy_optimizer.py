@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -21,6 +21,7 @@ from openviking.session.memory.patch_merge_context_provider import (
     PatchMergeContextProvider,
     PatchMergePatch,
 )
+from openviking.session.memory.utils.language import normalize_output_language
 from openviking.session.train.domain import (
     Policy,
     PolicyPlanItem,
@@ -152,7 +153,13 @@ class PatchMergePolicyOptimizer:
         output_language_override = await get_output_language_override(
             self.runtime_config_manager, context.request_context.account_id
         )
+        languages = [
+            lang
+            for gradient in gradients
+            if (lang := normalize_output_language((gradient.metadata or {}).get("output_language")))
+        ]
         provider = PatchMergeContextProvider(
+            output_language=Counter(languages).most_common(1)[0][0] if languages else None,
             output_language_override=output_language_override,
             memory_type=self.memory_type,
             memory_registry=self.memory_registry,

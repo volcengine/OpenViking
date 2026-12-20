@@ -230,6 +230,7 @@ def _model_response(rows, output_format, *, skill=False):
     operations = {"trajectories": []}
     for index, (name, ids) in enumerate(rows):
         fields = {
+            "output_language": "en",
             "trajectory_name": name,
             "outcome": "success",
             "task_query": "Book and cancel",

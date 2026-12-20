@@ -376,6 +376,17 @@ def _detect_language_from_text(user_text: str, fallback_language: str) -> str:
     return fallback
 
 
+def normalize_output_language(value: str | None) -> str | None:
+    """Normalize a language tag or locale string to OpenViking's canonical code."""
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    key = raw.split(".", 1)[0].split("@", 1)[0].lower().replace("_", "-")
+    if key in {"zh-tw", "zh-hk", "zh-mo", "zh-hant", "zh-hant-tw", "zh-hant-hk"}:
+        return "zh-TW" if key.endswith("tw") else ("zh-HK" if key.endswith("hk") else "zh-Hant")
+    return _language_from_locale_value(raw) or raw
+
+
 def resolve_with_override(
     config, detect: Callable[[], str], *, output_language_override: str | None = None
 ) -> str:

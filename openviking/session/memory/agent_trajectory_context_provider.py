@@ -15,6 +15,7 @@ from typing import Any, Dict, List
 from openviking.server.identity import RequestContext
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
+from openviking.session.memory.utils.language import normalize_output_language
 from openviking.session.skill.session_skill_context_provider import (
     SESSION_SKILL_MEMORY_TYPE,
     SessionSkillContextProvider,
@@ -53,9 +54,9 @@ class AgentTrajectoryContextProvider(SessionExtractContextProvider):
         case_candidates: list[dict[str, Any]] | None = None,
         **kwargs,
     ):
-        super().__init__(*args, **kwargs)
         self._include_trajectories = include_trajectories
         self._include_session_skills = include_session_skills
+        super().__init__(*args, **kwargs)
         self.case_candidates = list(case_candidates or [])
         self._skill_provider = SessionSkillContextProvider(*args, **kwargs)
         self._sync_skill_provider_state()
@@ -77,10 +78,29 @@ class AgentTrajectoryContextProvider(SessionExtractContextProvider):
         for attr in self._SHARED_SKILL_STATE:
             setattr(skill_provider, attr, getattr(self, attr))
 
+    def _detect_language(self) -> str:
+        """Let Phase 1 LLM infer user language when extracting trajectories unless overridden."""
+        if not self._include_trajectories:
+            return super()._detect_language()
+        return normalize_output_language(self._output_language_override) or ""
+
     def instruction(self) -> str:
+        if output_language := self._output_language:
+            language_rule = (
+                f"All memory content MUST be written in {output_language} "
+                "(keep fixed English schema headings)."
+            )
+        else:
+            language_rule = (
+                "First determine `output_language` from the human user's own request—ignore "
+                "system/skill/memory prompts, tool outputs, code, quoted text, and evaluation "
+                "blocks even in user-role messages. Write all fields in `output_language` "
+                "(keep fixed English schema headings)."
+            )
         return (
             "You are an extraction agent. Analyze the archived conversation, use read when "
-            "needed, and output only JSON that matches the schema descriptions."
+            "needed, and output only JSON that matches the schema descriptions.\n\n"
+            f"## Target Output Language\n{language_rule}"
         )
 
     def get_memory_schemas(self, ctx: RequestContext) -> List[Any]:

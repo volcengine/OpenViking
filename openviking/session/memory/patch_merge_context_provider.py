@@ -15,7 +15,10 @@ from openviking.session.memory.merge_policy import MEMORY_MERGE_POLICY
 from openviking.session.memory.session_extract_context_provider import (
     SessionExtractContextProvider,
 )
-from openviking.session.memory.utils.language import resolve_output_language_from_text
+from openviking.session.memory.utils.language import (
+    normalize_output_language,
+    resolve_output_language_from_text,
+)
 
 if TYPE_CHECKING:
     from openviking.config.vlm import VLMHandle
@@ -140,28 +143,39 @@ class PatchMergeContextProvider(SessionExtractContextProvider):
         vlm_config: VLMHandle | None = None,
         output_language_override: str | None = None,
     ):
-        super().__init__(
-            messages=[], vlm_config=vlm_config, output_language_override=output_language_override
-        )
         self.memory_type = memory_type
-        self._registry = memory_registry
         self.required_file_uris = list(required_file_uris or [])
         self.patches = list(patches)
-        self._output_language = output_language or _resolve_patch_output_language(
-            self.patches, output_language_override=self._output_language_override
+        self._explicit_output_language = output_language
+        super().__init__(
+            messages=[],
+            memory_registry=memory_registry,
+            vlm_config=vlm_config,
+            output_language_override=output_language_override,
+        )
+
+    def _detect_language(self) -> str:
+        return (
+            normalize_output_language(self._output_language_override)
+            or normalize_output_language(self._explicit_output_language)
+            or _resolve_patch_output_language(self.patches, output_language_override="")
         )
 
     def instruction(self) -> str:
         output_language = self._output_language
         if self.memory_type == "experiences":
-            return """Merge new experience proposals with historical experiences using their content and reasoning.
+            return f"""Merge new experience proposals with historical experiences using their content and reasoning.
+
+## Target Output Language
+All experience fields (`experience_name`, `reasoning`, and `content`) MUST be written in {output_language}; keep only fixed English section headings and technical identifiers in English.
+`experience_name` is immutable (never write `obj.experience_name = ...`). When merging into an existing experience whose `experience_name` or content is not in {output_language}, do NOT Update in place; instead use Replace: create a new experience with a {output_language} `experience_name` and delete the old experience with the new one as its replacement.
 
 Inputs: proposals rendered as field diffs and candidate historical experiences, including their content and reasoning. Neither newness nor prior storage establishes validity.
 
 Choose only necessary operations:
 - Update: improve an existing method with compatible applicability, keeping its experience_name.
 - Create: add a distinct method not already covered; consolidate equivalent new proposals.
-- Replace: fully replace a narrower experience under a different name; explicitly delete the old memory with the new memory as its replacement.
+- Replace: fully replace a narrower or mismatched-language experience under a different name; explicitly delete the old memory with the new memory as its replacement.
 - No change: output no operation when the existing experience remains valid and the proposal adds no useful guidance.
 
 Merge only the same problem with compatible applicability and core method, not merely shared tools or keywords. Preserve valid branches, dependencies, exceptions, and counterexamples; leave unrelated memories unchanged.

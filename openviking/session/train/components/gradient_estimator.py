@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from openviking.config.generation import get_output_language_override
 from openviking.config.vlm import VLMResolver
 from openviking.message import Message
 from openviking.server.identity import RequestContext
@@ -18,6 +19,7 @@ from openviking.session.memory.agent_experience_context_provider import (
 from openviking.session.memory.dataclass import MemoryFile, StoredLink
 from openviking.session.memory.extract_loop import ExtractLoop
 from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
+from openviking.session.memory.utils.language import normalize_output_language
 from openviking.session.train.components.session_commit import _evaluation_payload
 from openviking.session.train.domain import (
     ExperienceSet,
@@ -58,6 +60,7 @@ class ExperienceGradientEstimator:
     viking_fs: Any = None
     vlm: Any = None
     vlm_resolver: VLMResolver | None = None
+    runtime_config_manager: Any = None
 
     @tracer(
         "train.gradient_estimator.experience.estimate",
@@ -76,8 +79,9 @@ class ExperienceGradientEstimator:
         extract_context = replace(context, messages=[], evaluation=_task_evaluation(analysis))
 
         async def estimate_one(trajectory: Trajectory) -> list[PatchSemanticGradient]:
+            scoped_trajectory = replace(trajectory, metadata=dict(trajectory.metadata))
             try:
-                operations = await self._run_extract_loop(trajectory, extract_context)
+                operations = await self._run_extract_loop(scoped_trajectory, extract_context)
             except Exception:
                 logger.debug("experience gradient estimation failed")
                 if context.strict_extract_errors:
@@ -87,7 +91,7 @@ class ExperienceGradientEstimator:
                 return []
             return _operations_to_gradients(
                 operations=operations,
-                trajectory=trajectory,
+                trajectory=scoped_trajectory,
                 analysis=analysis,
                 experience_set=experience_set,
             )
@@ -121,35 +125,40 @@ class ExperienceGradientEstimator:
         if viking_fs is None:
             raise RuntimeError("VikingFS is required for experience gradient estimation")
 
-        if vlm_config is None:
-            provider = AgentExperienceContextProvider(
-                messages=[],
-                trajectory_summary=trajectory.content,
-                trajectory_uri=trajectory.uri,
-                trajectory_case_uris=trajectory.metadata.get("case_uris", []),
-                trajectory_source_archive_uri=trajectory.metadata.get("source_archive_uri", ""),
-                trajectory_outcome=trajectory.outcome,
-                trajectory_task_query=trajectory.metadata.get("task_query", ""),
-                trajectory_retrieval_anchor=trajectory.retrieval_anchor,
-                trajectory_evaluation=_missing_trajectory_evaluation(
-                    trajectory, context.evaluation
-                ),
+        language_override = (
+            await get_output_language_override(
+                self.runtime_config_manager, context.request_context.account_id
             )
-        else:
-            provider = AgentExperienceContextProvider(
-                messages=[],
-                trajectory_summary=trajectory.content,
-                trajectory_uri=trajectory.uri,
-                trajectory_case_uris=trajectory.metadata.get("case_uris", []),
-                trajectory_source_archive_uri=trajectory.metadata.get("source_archive_uri", ""),
-                trajectory_outcome=trajectory.outcome,
-                trajectory_task_query=trajectory.metadata.get("task_query", ""),
-                vlm_config=vlm_config,
-                trajectory_retrieval_anchor=trajectory.retrieval_anchor,
-                trajectory_evaluation=_missing_trajectory_evaluation(
-                    trajectory, context.evaluation
+            if self.runtime_config_manager is not None
+            else None
+        )
+        optional_kwargs = {
+            k: v
+            for k, v in {
+                "vlm_config": vlm_config,
+                "output_language": normalize_output_language(
+                    trajectory.metadata.get("output_language")
                 ),
-            )
+                "output_language_override": language_override,
+            }.items()
+            if v is not None
+        }
+        provider = AgentExperienceContextProvider(
+            messages=[],
+            trajectory_summary=trajectory.content,
+            trajectory_uri=trajectory.uri,
+            trajectory_case_uris=trajectory.metadata.get("case_uris", []),
+            trajectory_source_archive_uri=trajectory.metadata.get("source_archive_uri", ""),
+            trajectory_outcome=trajectory.outcome,
+            trajectory_task_query=trajectory.metadata.get("task_query", ""),
+            trajectory_retrieval_anchor=trajectory.retrieval_anchor,
+            trajectory_evaluation=_missing_trajectory_evaluation(trajectory, context.evaluation),
+            **optional_kwargs,
+        )
+        if callable(get_lang := getattr(provider, "get_output_language", None)) and (
+            lang := get_lang()
+        ):
+            trajectory.metadata["output_language"] = lang
         if hasattr(provider, "get_extract_context"):
             extract_context = provider.get_extract_context()
         else:
@@ -249,6 +258,7 @@ def _operations_to_gradients(
     analysis: RolloutAnalysis,
     experience_set: ExperienceSet,
 ) -> list[PatchSemanticGradient]:
+    output_language = normalize_output_language(trajectory.metadata.get("output_language"))
     gradients: list[PatchSemanticGradient] = []
     for op in getattr(operations, "upsert_operations", []) or []:
         if getattr(op, "memory_type", None) != "experiences":
@@ -304,6 +314,7 @@ def _operations_to_gradients(
                     "supersedes": fields.get("supersedes"),
                     "training_category": _trajectory_training_category(trajectory, analysis),
                     "case_uris": list(trajectory.metadata.get("case_uris", [])),
+                    **({"output_language": output_language} if output_language else {}),
                 },
             )
         )

@@ -267,3 +267,15 @@ async def test_experience_history_falls_back_to_recent_records_and_bounds_reads(
         for idx in range(count - 1, max(-1, count - 3), -1)
     ]
     assert provider._viking_fs.read_file.await_count == 1 + min(count, 20)
+
+
+def test_experience_provider_language_inheritance_and_fallback(monkeypatch):
+    monkeypatch.setenv("TZ", "Asia/Shanghai")
+    p2 = AgentExperienceContextProvider(
+        messages=[], trajectory_summary="HTTP 504", trajectory_uri="viking://u/t1.md", output_language="zh"
+    )
+    assert p2.get_output_language() == "zh-CN" and "MUST be written in zh-CN" in p2.instruction()
+    p2_legacy = AgentExperienceContextProvider(
+        messages=[], trajectory_summary="ok", trajectory_task_query="Fix 504", trajectory_uri="viking://u/t2.md"
+    )
+    assert p2_legacy.get_output_language() == "en"

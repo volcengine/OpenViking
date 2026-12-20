@@ -281,6 +281,7 @@ class SessionCompressorV3:
             viking_fs=get_viking_fs(),
             vikingdb=vikingdb,
             vlm_resolver=vlm_resolver,
+            runtime_config_manager=runtime_config_manager,
         )
         self.streaming_trainer_config = streaming_trainer_config or StreamingPolicyTrainerConfig()
         self.streaming_memory_updater_config = (
@@ -1082,6 +1083,7 @@ class SessionCompressorV3:
                 gradient_estimator=ExperienceGradientEstimator(
                     viking_fs=viking_fs,
                     vlm_resolver=self.vlm_resolver,
+                    runtime_config_manager=self.runtime_config_manager,
                 ),
                 policy_optimizer=PatchMergePolicyOptimizer(
                     viking_fs=viking_fs,
@@ -1319,6 +1321,7 @@ class SessionCompressorV3:
             gradients = await ExperienceGradientEstimator(
                 viking_fs=viking_fs,
                 vlm_resolver=self.vlm_resolver,
+                runtime_config_manager=self.runtime_config_manager,
             ).estimate(analysis, trainer.policy_set, gradient_context)
         if not gradients:
             return _trajectory_only_training_result(
