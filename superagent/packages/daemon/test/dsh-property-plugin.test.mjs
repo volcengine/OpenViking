@@ -197,7 +197,6 @@ test('property: a resume is never repaired by selecting a preset', async (t) => 
     ],
     async check({ role, recorded, source }) {
       const id = nextSession('preset');
-      if (recorded === null && source === 'resume') return; // a missing record has no binding to set first
       h.sessions.bind({ sessionId: id, spec: h.spec(role) });
       if (recorded !== null) h.recorded.set(id, recorded);
       const expected = role === 'router' ? 'ovsa-router' : 'ovsa-worker';
@@ -205,7 +204,10 @@ test('property: a resume is never repaired by selecting a preset', async (t) => 
       h.selections.length = 0;
       if (source === 'resume') {
         if (recorded !== expected) {
-          await assert.rejects(h.dispatch('agent/created', { agent: agent.agent, source }), /preset/);
+          // A missing record is refused with its own reason; a different
+          // recorded preset is a mismatch. Both are refusals, never a select.
+          await assert.rejects(h.dispatch('agent/created', { agent: agent.agent, source }),
+            recorded === null ? /has no stored preset/ : /preset/);
           assert.deepEqual(h.selections, [], 'resume never selects a preset');
           assert.equal(h.sessions.get(id).agent, null);
         } else {

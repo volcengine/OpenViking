@@ -72,30 +72,28 @@ test('property: the endpoint is reused per client and replaced with the client',
       const clients = [];
       let current = null;
       let handle = null;
-      const open = [];
-      t.after(async () => {
-        for (const item of open) await item.close().catch(() => {});
-      });
+      // Every endpoint this case starts is closed, including one an assertion
+      // rejects before it is adopted.
+      const open = new Set();
+      const track = (value) => { if (value) open.add(value); return value; };
       try {
         for (let index = 0; index < steps.length; index += 1) {
           const step = steps[index];
           if (step === 'ensureCurrent') {
             if (!current) { current = fakeClient(); clients.push(current); }
-            handle = await ensureDshSettingsApi({ current: handle, client: current, config: { dataDir: dir }, logger: quiet });
+            handle = track(await ensureDshSettingsApi({ current: handle, client: current, config: { dataDir: dir }, logger: quiet }));
             assert.equal(handle.client, current);
-            if (!open.includes(handle)) open.push(handle);
             continue;
           }
           if (step === 'ensureSame') {
             if (!current) { current = fakeClient(); clients.push(current); }
             const before = handle;
-            handle = await ensureDshSettingsApi({ current: handle, client: current, config: { dataDir: dir }, logger: quiet });
+            handle = track(await ensureDshSettingsApi({ current: handle, client: current, config: { dataDir: dir }, logger: quiet }));
             if (before) {
               assert.equal(handle, before, 'the same live client keeps its endpoint');
               assert.equal(handle.closed, false);
             } else {
               assert.equal(handle.client, current);
-              open.push(handle);
             }
             continue;
           }
@@ -103,13 +101,12 @@ test('property: the endpoint is reused per client and replaced with the client',
             const previous = handle;
             current = fakeClient();
             clients.push(current);
-            handle = await ensureDshSettingsApi({ current: handle, client: current, config: { dataDir: dir }, logger: quiet });
+            handle = track(await ensureDshSettingsApi({ current: handle, client: current, config: { dataDir: dir }, logger: quiet }));
             assert.equal(handle.client, current, 'a replaced client gets an endpoint of its own');
             if (previous) {
               assert.equal(previous.closed, true, 'the replaced client endpoint is closed');
               assert.notEqual(handle, previous);
             }
-            open.push(handle);
             continue;
           }
           // lose: the DSH connection drops; the endpoint must survive it.
