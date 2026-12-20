@@ -80,6 +80,7 @@ description: 导入资源、临时文件上传、共享资源操作、索引重�
 
 **契约规则**：
 - **目标作用域**：支持 `viking://resources/...`、个人目录别名 `viking://~/resources/...`、`viking://user/{user_id}/resources/...` 与 `viking://user/{user_id}/peers/{peer_id}/resources/...`（`user_id`/`peer_id` 须为安全单段标识，禁止 `/`, `.`, `..`, `:`, `+`；拒绝无 uid 的 `viking://user/resources/...`）。省略 `to` 与 `parent` 时回退用户或服务端 `add_targets.resource_uri`。写权限在入队前校验；不可读同名冲突自动追加 `_1`、`_2`。
+- **Markdown 本地图片**：将 Markdown 文件和图片放在同一目录或 ZIP 包中上传。内置解析器按相对路径从导入目录或解出的媒体目录读取图片，将通过校验的图片复制到解析后文档所在的目录。存储后，对应的 Markdown 图片引用和 HTML `<img>` 来源会改写为 `viking://` URI。此步骤跳过远程 URL、data URI 和已有的 `viking://` URI。
 - **飞书与凭据**：Mindnote 需 `mindnote:node:read`（图片下载需 `docs:document.media:download`，无权限时保留正文与原图链接）；Slides 导出为 PPTX（超时 120 秒）；私有域名须配置 `feishu.oauth_base_url`。Watch 私有凭据保存在服务端私有 Watch 状态中（仅在开启 VikingFS 文件加密时静态加密）。直接编辑纯文本请使用[内容 API](content.md)。
 - **非严格首次导入**：`strict=false` 下仅全新空预占的原生目标允许部分提交；零成功文件、根节点/鉴权失败或已有目标更新的任意失败均拒绝整轮导入。嵌套 ZIP 失败以 `bundle.zip/path/to/file` 形式上报。
 
