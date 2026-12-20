@@ -35,7 +35,7 @@ function fixture() {
     dshHomeMode: 'isolated',
     dshStartTimeoutMs: 12_345,
     dshRecycleSealedSessions: 7,
-    dshWorkerConcurrency: 6,
+    dshWorkerConcurrency: 0,
     dshSkillRoots: ['workspace-dsh', 'data-dsh'],
   };
   const daemon = new PersonalAgentDaemon(config, createLogger('error'));

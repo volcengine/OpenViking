@@ -173,7 +173,7 @@ export function liveWorkerDaemonConfig({ dataDir, workspace, socketPath, bin }) 
   return {
     dataDir, workspace, lockPath: path.join(dataDir, 'daemon.lock'), connectors: [],
     profile: '', actionSocketPath: socketPath, dshBin: bin, dshHomeMode: 'isolated',
-    dshStartTimeoutMs: 120_000, dshRecycleSealedSessions: 64, dshWorkerConcurrency: 6,
+    dshStartTimeoutMs: 120_000, dshRecycleSealedSessions: 64, dshWorkerConcurrency: 0,
     dshSkillRoots: ['workspace-dsh', 'data-dsh'],
   };
 }

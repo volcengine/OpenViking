@@ -4,7 +4,7 @@
 // A DSH worker turn is a lease on the instance's shared session client (SPEC
 // §5.3), not a per-turn process. These tests drive the executor and the pool
 // through the lease interface R3 owns: bind spec, create/resume, session
-// events, seal, connection loss, and D5's concurrency cap. The client itself
+// events, seal, connection loss, and the optional pool cap. The client itself
 // is tested beside it (dsh-client*), so this file stands in for it.
 
 import assert from 'node:assert/strict';
@@ -717,11 +717,11 @@ describe('DshWorkerPool', () => {
     assert.equal(client.leases[0].releases, 1);
   });
 
-  it('caps turns at D5’s default and hard ceiling', async (t) => {
-    assert.equal(dshWorkerConcurrency({}), 6);
+  it('leaves turns to the scheduler by default, with an optional cap', async (t) => {
+    assert.equal(dshWorkerConcurrency({}), Number.POSITIVE_INFINITY);
     assert.equal(dshWorkerConcurrency({ dshWorkerConcurrency: 4 }), 4);
     assert.equal(dshWorkerConcurrency({ dshWorkerConcurrency: 99 }), DSH_WORKER_MAX_CONCURRENCY);
-    assert.equal(dshWorkerConcurrency({ dshWorkerConcurrency: 0 }), 6);
+    assert.equal(dshWorkerConcurrency({ dshWorkerConcurrency: 0 }), Number.POSITIVE_INFINITY);
     const { config, task } = setup(t);
     const gates = [];
     const client = fakeClient({
@@ -763,7 +763,7 @@ describe('WorkerExecutor over the shared DSH client', () => {
     assert.equal(client.leases.length, 1);
     assert.equal(result.nativeSession, client.leases[0].sessionId);
     assert.deepEqual(seen, [result.nativeSession]);
-    assert.equal(executor.dshWorkerLimit, 6);
+    assert.equal(executor.dshWorkerLimit, Number.POSITIVE_INFINITY);
   });
 
   it('marks a lost shared connection transient, so the turn runs again', async (t) => {
@@ -832,6 +832,6 @@ describe('WorkerExecutor over the shared DSH client', () => {
   it('creates no worker pool when no shared client is handed over', () => {
     const executor = new WorkerExecutor({ config: {} });
     assert.equal(executor.dshPool, null);
-    assert.equal(executor.dshWorkerLimit, 6);
+    assert.equal(executor.dshWorkerLimit, Number.POSITIVE_INFINITY);
   });
 });

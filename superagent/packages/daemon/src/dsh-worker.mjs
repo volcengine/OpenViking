@@ -15,16 +15,16 @@ import {
 // a sealed one can neither be bound nor resumed), and a failed turn drops it so
 // the next turn starts a new session from the task record.
 //
-// D5: at most this many worker turns run at once on the one process; the
-// scheduler's own slots still gate above it.
-export const DSH_WORKER_DEFAULT_CONCURRENCY = 6;
+// The scheduler's own slots are the concurrency gate, as they are for every
+// other worker runtime; this is only an optional safety cap on the pool.
+export const DSH_WORKER_DEFAULT_CONCURRENCY = 0;
 export const DSH_WORKER_MAX_CONCURRENCY = 16;
 
-/** The worker-turn cap for a configuration, D5's default bounded by its ceiling. */
+/** The worker-turn cap for a configuration; 0/absent leaves it to the scheduler. */
 export function dshWorkerConcurrency(config = {}) {
   const wanted = Number(config?.dshWorkerConcurrency);
-  const limit = Number.isInteger(wanted) && wanted > 0 ? wanted : DSH_WORKER_DEFAULT_CONCURRENCY;
-  return Math.min(limit, DSH_WORKER_MAX_CONCURRENCY);
+  if (!Number.isInteger(wanted) || wanted <= 0) return Number.POSITIVE_INFINITY;
+  return Math.min(wanted, DSH_WORKER_MAX_CONCURRENCY);
 }
 
 // What the DSH plugin decorates this session with before its first turn (§5.2).
