@@ -658,3 +658,5 @@ Token 汇总只累加已知用量，全部未知时
 - [操作级 Telemetry 参考](07-operation-telemetry.md) - 请求级结构化追踪
 - [系统 API](../api/07-system.md) - 系统与 observer 接口参考
 - [指标](../concepts/12-metrics.md) - 时序指标与配置
+
+V2 模型事件通过 `input_status`、`output_status`、`cache_status` 分别记录输入、输出和缓存的完整性。明确返回零时为 `complete`，未提供为 `missing`，无效计数为 `invalid`。Embedding 的输出与缓存为 `not_applicable`。一次调用失败时，保留已知用量，缺失分项不补零。旧版日志里没有来源标记的失败零值无法仅靠历史记录判断是否为真实用量。

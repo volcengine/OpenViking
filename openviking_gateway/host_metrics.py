@@ -26,8 +26,16 @@ def encode(record):
     if protocol := m.get("protocol"):
         out["protocol"] = protocol
     if record.main_forwarded:
-        out["added_ms"] = getattr(record, "main_send_ms", m["added_ms"])
-        out["summary_ms"] = m["pre_forward_summary_ms"]
+        # Preserve the send fact even if an early error prevented a timing update.
+        if (elapsed := getattr(record, "main_send_ms", m.get("added_ms"))) is not None:
+            out["added_ms"] = elapsed
+        if "pre_forward_summary_ms" in m:
+            out["summary_ms"] = m["pre_forward_summary_ms"]
+        # Only a completed main-hop response can establish provider attribution.
+        # A summary, a local refusal and a failed connection carry no provider status.
+        status = m.get("upstream_status")
+        if type(status) is int and 200 <= status <= 599 and status == m.get("status"):
+            out["upstream_status"] = status
     if "recall_reason" in m:
         reason = m["recall_reason"]
         count = m.get("recall_count", 0)

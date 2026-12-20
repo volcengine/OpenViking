@@ -132,3 +132,65 @@ def test_recall_outcomes_never_imply_a_session_or_a_hit():
         facts = decode(r)
         assert facts["recall_outcome"] == outcome and facts["recall_count"] == 0
         assert "session_key" not in facts
+
+
+def test_upstream_evidence_excludes_local_and_summary_failures():
+    r = record(attempt="a" * 32 + "." + "b" * 32)
+    r.summary_attempted = True
+    r.metrics.update(status=401, upstream_status=401)
+    assert "upstream_status" not in decode(r)
+    r.main_forwarded = True
+    assert decode(r)["upstream_status"] == 401
+    r.metrics.update(status=502)
+    assert "upstream_status" not in decode(r)
+    assert decode(r)["forwarded"]
+    assert "added_ms" not in decode(r)
+
+
+async def test_trusted_gateway_log_agrees_with_host_header():
+    from unittest.mock import AsyncMock
+
+    for enabled in (True, False):
+        r = record(enabled=enabled, attempt="a" * 32 + "." + "b" * 32)
+        r.app.state.management = SimpleNamespace(log=AsyncMock())
+        r.account = "tenant"
+        r.main_forwarded = True
+        r.main_send_us = 1777000000000000
+        r.metrics.update(status=200, upstream_status=200)
+        await r.emit()
+        logged = r.app.state.management.log.await_args.args[1]
+        for field in ("forwarded", "summary_attempted", "main_send_us"):
+            if enabled:
+                assert logged[field] == decode(r)[field]
+            else:
+                assert field not in logged
+
+
+async def test_gateway_provider_response_and_local_rejection(tmp_path, gateway_backend, capsys):
+    from conftest import serve_gateway
+
+    config = {"trusted_host_headers": True, "request_log_sink": "stdout"}
+    async with serve_gateway(tmp_path, gateway_backend, config) as gateway:
+        _, client, _, issued, captured, _ = gateway
+        for valid, status in ((False, 401), (True, 429)):
+            capsys.readouterr()
+            attempt = ("a" if valid else "b") * 32 + "." + "c" * 32
+            before = len(captured)
+            response = await client.post(
+                "/v1/chat/completions",
+                headers={
+                    "Authorization": "Bearer " + (issued["key"] if valid else "ovgw_unknown"),
+                    HEADER: "1",
+                    "X-OpenViking-Metric-Attempt": attempt,
+                },
+                json={"model": "error", "messages": [{"role": "user", "content": "hello"}]},
+            )
+            assert response.status_code == status and len(captured) == before + int(valid)
+            facts = json.loads(base64.urlsafe_b64decode(response.headers[HEADER]))
+            assert facts["metric_attempt"] == attempt and facts["forwarded"] is valid
+            assert facts.get("upstream_status") == (status if valid else None)
+            records = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+            logged = [row for row in records if row.get("metric_attempt") == attempt]
+            assert len(logged) == 1
+            assert logged[0]["forwarded"] is valid
+            assert logged[0].get("main_send_us") == facts.get("main_send_us")

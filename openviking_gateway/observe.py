@@ -345,6 +345,13 @@ class RequestRecord:
             upstream_attempted=self.attempted,
             total_ms=elapsed_ms(self.started),
         )
+        if self.host_metrics and self.metrics.get("metric_attempt"):
+            self.metrics.update(
+                forwarded=self.main_forwarded,
+                summary_attempted=self.summary_attempted,
+            )
+            if self.main_forwarded and hasattr(self, "main_send_us"):
+                self.metrics["main_send_us"] = self.main_send_us
         if stats := self.stats:
             stats.inflight_requests -= 1
             stats.inflight_streams -= self.streaming

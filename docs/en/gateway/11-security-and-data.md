@@ -157,3 +157,5 @@ What losing each piece means:
 - [Delete a user's gateway data](09-gateway-keys.md#delete-a-users-gateway-data): the Studio steps for removing one user.
 - [Routine checks](../guides/22-gateway-operations.md#day-to-day-operations): what to check regularly, including backups.
 - [Access matrix](../api/25-gateway.md#credentials-and-account-scope): every operation and the credential it needs.
+
+For a trusted host requesting metrics with a valid attempt ID, the gateway logs `metric_attempt`, `forwarded`, `summary_attempted` and, when sent, `main_send_us`. Host metrics include `upstream_status` only when a primary upstream response matches the final status. A 401 without provider evidence requires separate attribution. Validate the attempt ID and strip internal measurement headers from external responses.

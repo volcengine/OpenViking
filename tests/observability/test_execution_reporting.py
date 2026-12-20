@@ -334,3 +334,47 @@ def test_actual_model_version(name, expected):
 
     fields = _execution_fields("volcengine", None, name)
     assert (fields.get("model_id") == name) == expected
+
+
+def test_failed_embedding_and_partial_vlm_keep_distinct_component_states(monkeypatch):
+    from openviking.models.embedder.volcengine_embedders import _record_failed_embedding_call
+
+    legacy, facts = [], []
+    first = make_subscriber(SimpleNamespace(report=legacy.append), {})
+    second = make_subscriber(SimpleNamespace(report=facts.append), {}, execution=True)
+
+    def emit(name, fields):
+        event = ObservabilityEvent(event_name=name, payload=fields)
+        first(event)
+        second(event)
+
+    monkeypatch.setattr(EventMetricDataSource, "_emit", emit)
+    monkeypatch.setattr(
+        "openviking.models.embedder.volcengine_embedders.extract_metric_error_code",
+        lambda exc: "404",
+    )
+    _record_failed_embedding_call(
+        SimpleNamespace(model_name="ep-example"), duration_seconds=0.01, error=RuntimeError()
+    )
+    assert legacy[0]["prompt_tokens"] == legacy[0]["completion_tokens"] == 0
+    assert "input_status" not in legacy[0]
+    assert facts[0]["error_code"] == "404" and facts[0]["prompt_tokens"] is None
+    assert facts[0]["input_status"] == "missing"
+    assert facts[0]["output_status"] == facts[0]["cache_status"] == "not_applicable"
+    for value in (0, None, -1):
+        emit(
+            "vlm.call",
+            {
+                "prompt_tokens": 9,
+                "cached_input_tokens": 0,
+                "completion_tokens": value,
+                "error_code": "400",
+                "source_type": "session_commit",
+            },
+        )
+    assert [e["output_status"] for e in facts[1:]] == ["complete", "missing", "invalid"]
+    assert [e["completion_tokens"] for e in facts[1:]] == [0, None, None]
+    for event in facts[1:]:
+        assert event["input_status"] == event["cache_status"] == "complete"
+        assert event["prompt_tokens"] == 9 and event["cached_input_tokens"] == 0
+        assert event["execution_status"] == "failed"

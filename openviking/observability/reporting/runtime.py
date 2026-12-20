@@ -232,15 +232,29 @@ def _execution_usage(payload, source):
     embedding = payload["event_name"] == "embedding_call"
     inputs = payload.get("prompt_tokens")
     outputs = payload.get("completion_tokens")
-    valid = type(inputs) is int and inputs >= 0
-    if not embedding:
-        valid = valid and type(outputs) is int and outputs >= 0
+
+    # Keep each known component independently. Absence of a provider measurement
+    # is distinct from an explicit 0, including on failed calls.
+    def component(value):
+        if value is None:
+            return "missing"
+        return "complete" if type(value) is int and 0 <= value < 2**53 else "invalid"
+
+    input_status = component(inputs)
+    output_status = "not_applicable" if embedding else component(outputs)
+    if input_status != "complete":
+        payload["prompt_tokens"] = None
+    if not embedding and output_status != "complete":
+        payload["completion_tokens"] = None
+    valid = input_status == "complete" and (embedding or output_status == "complete")
     payload.update(
         execution_namespace="ov",
         execution_id=source.get("attempt_id") or payload["event_id"],
         execution_id_source="attempt" if source.get("attempt_id") else "event",
         usage_revision=1,
         scene="embedding" if embedding else "knowledge_memory",
+        input_status=input_status,
+        output_status=output_status,
         usage_status="complete" if valid else "missing",
         channel=source.get("channel", "unknown"),
     )
@@ -282,7 +296,7 @@ def _execution_usage(payload, source):
         payload["cache_status"] = "not_applicable"
     else:
         cached = source.get("cached_input_tokens")
-        if type(cached) is int and type(inputs) is int and 0 <= cached <= inputs:
+        if type(cached) is int and input_status == "complete" and 0 <= cached <= inputs:
             payload.update(cached_input_tokens=cached, cache_status="complete")
         else:
             payload["cache_status"] = "missing" if cached is None else "invalid"

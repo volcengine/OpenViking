@@ -157,3 +157,5 @@ sqlite3 management.sqlite3 ".backup management.backup.sqlite3"
 - [删除用户的网关数据](09-gateway-keys.md#delete-a-users-gateway-data)：在 Studio 中删除单个用户数据的步骤。
 - [例行检查](../guides/22-gateway-operations.md#day-to-day-operations)：需要定期检查的事项，包括备份。
 - [权限矩阵](../api/25-gateway.md#credentials-and-account-scope)：每项操作及其所需的凭证。
+
+在可信宿主请求测量且尝试标识有效时，网关请求日志保留 `metric_attempt`、`forwarded`、`summary_attempted` 和实际主发送时间 `main_send_us`（若已发送）。宿主响应中的 `upstream_status` 仅在主转发取得与最终状态一致的模型服务状态时提供。缺少该字段的 401 需结合网关错误来源判断。调用方应验证尝试标识，并在外部响应中剥离内部测量头。
