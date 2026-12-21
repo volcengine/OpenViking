@@ -166,6 +166,7 @@ class PackTasks(DequeueHandlerBase):
             task = await tracker.create(
                 f"pack_{operation}",
                 resource_id=resource_id,
+                meta={"parent": args["parent"]} if ctx.view and operation == "import" else None,
                 **owner,
             )
             payload = {

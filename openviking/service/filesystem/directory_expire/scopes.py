@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
+from openviking.core.namespace import canonical_session_root, canonical_user_root
+from openviking.server.identity import RequestContext
 from openviking.service.task.domain import sanitize_error
 from openviking.utils.time_decay import parse_duration_ms
 from openviking_cli.exceptions import InvalidArgumentError
@@ -90,6 +92,18 @@ def resolve_scopes(scope: DirectoryTaskScope | str) -> tuple[DirectoryTaskScope,
             details={"scope": normalized.value},
         )
     return (normalized,)
+
+
+def directory_task_roots(ctx: RequestContext, scope: DirectoryTaskScope | str) -> list[str]:
+    """Roots scanned by the worker, both for submission and persisted task access."""
+    scopes = resolve_scopes(scope)
+    roots = []
+    if DirectoryTaskScope.EVENTS in scopes:
+        user = canonical_user_root(ctx)
+        roots.extend((f"{user}/memories/events", f"{user}/peers"))
+    if DirectoryTaskScope.SESSIONS in scopes:
+        roots.append(canonical_session_root(ctx))
+    return roots
 
 
 def parse_older_than_days(value: str) -> int:

@@ -220,15 +220,61 @@ async def summary(service, native, ctx, *, uri):
     return summary_text(value, bound.mount)
 
 
+def check_task_record(ctx, task):
+    """Authorize persisted targets using the task owner and the current view."""
+    if getattr(ctx, "view", None) is None:
+        return
+    from openviking.core.namespace import canonical_session_uri
+    from openviking.service.filesystem.directory_expire.scopes import (
+        DIRECTORY_EXPIRE_TASK_TYPE,
+        directory_task_roots,
+    )
+
+    if (task.account_id, task.user_id) != (ctx.account_id, ctx.user.user_id):
+        raise PermissionDeniedError("Task belongs to another identity")
+    # All native roots cover the owner's tasks, including older rows without a target.
+    if ctx.view.table.has_native_roots:
+        return
+    target = task.resource_id
+    if task.task_type == DIRECTORY_EXPIRE_TASK_TYPE:
+        try:
+            roots = directory_task_roots(ctx, task.meta.get("scope"))
+        except InvalidArgumentError as exc:
+            raise PermissionDeniedError("Unknown directory task scope") from exc
+        ctx.require_native(*roots)
+        return
+    if task.task_type == "session_commit" and target:
+        target = canonical_session_uri(ctx, target)
+    elif task.task_type == "pack_import":
+        # The resource ID tracks temporary upload leases, not the import destination.
+        target = None
+    elif task.task_type == "snapshot_restore_reindex" and target == "*":
+        ctx.require_native_roots()
+        return
+    check_task(ctx, target, task.meta, task.meta.get("request"), task.result)
+
+
 def check_task(ctx, resource_id, *records):
-    """Check persisted operation paths before publishing or acting on a task by ID."""
+    """Check actual targets before submitting a job or exposing its persisted record."""
     if getattr(ctx, "view", None) is None:
         return
     paths = [resource_id]
     for record in records:
         if not isinstance(record, dict):
             continue
-        for field in ("from", "to", "parent", "skill", "uri", "root_uri", "to_uri", "target_uri"):
+        for field in (
+            "from",
+            "to",
+            "parent",
+            "skill",
+            "uri",
+            "root_uri",
+            "to_uri",
+            "target_uri",
+        ):
             value = record.get(field)
             paths.extend(value if isinstance(value, list) else [value])
-    ctx.require_native(*(p for p in paths if isinstance(p, str) and p.startswith(ROOT)))
+    targets = [p for p in paths if isinstance(p, str) and p.startswith(ROOT)]
+    if not targets:
+        raise PermissionDeniedError("Task has no verifiable target")
+    ctx.require_native(*targets)

@@ -3160,3 +3160,193 @@ async def test_mcp_mount_and_batch_mount_require_tools_root(users, service, monk
     assert ok_batch_res["failed"] == []
     for node in (ok_single, ok_batch):
         await api("GET", "/fs/stat", view=False, params={"uri": node}, status=200)
+
+
+@pytest.mark.asyncio
+async def test_directory_expire_checks_targets_before_task_creation(users, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from openviking.service.filesystem import service as fs
+
+    api, create = users
+    await create([])
+    tracker = fs.get_task_tracker()
+    start = AsyncMock(side_effect=fs.TaskAlreadyActive("directory_expire", None))
+    monkeypatch.setattr(tracker, "create", start)
+
+    async def emit(scope, status, view=True):
+        body = {"task_type": "directory_expire", "args": {"scope": scope, "older_than": "1d"}}
+        await api("POST", "/tasks/emit", json=body, status=status, view=view)
+
+    for scope in ("events", "sessions", "all"):
+        await emit(scope, 403)
+    await create([{"From": "viking://user", "Access": "ro"}])
+    await emit("all", 403)
+    start.assert_not_awaited()
+
+    await create([OWN])
+    await emit("all", 409)
+    await emit("all", 409, view=False)
+    assert start.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["sessions", "events", "all"])
+async def test_directory_task_access_follows_replaced_view(users, scope):
+    from openviking.service.task.tracker import get_task_tracker
+
+    api, create = users
+    tracker = get_task_tracker()
+    owner = {"account_id": "team", "user_id": "assistant"}
+    sessions = ["sessions"]
+    events = ["memories/events", "peers"]
+    for state in ("pending", "running"):
+        for roots, allowed in [
+            ([], False),
+            (sessions, scope == "sessions"),
+            (events, scope == "events"),
+            (sessions + events, True),
+        ]:
+            # The persisted record predates the replacement and has no URI.
+            task = await tracker.create(
+                "directory_expire", "directory_task", meta={"scope": scope}, **owner
+            )
+            if state == "running":
+                await tracker.start(task.task_id, **owner)
+            await create([{"From": f"viking://user/assistant/{p}"} for p in roots])
+            status = 200 if allowed else 403
+            path = "/tasks/" + task.task_id
+            await api("GET", path, status=status, params={"include_events": True})
+            for page in ({}, {"pagination": "cursor", "limit": 1}):
+                await api(
+                    "GET", "/tasks", params={"task_type": task.task_type, **page}, status=status
+                )
+            await api("POST", path + "/cancel", status=status)
+            actual = (await api("GET", path, view=False))["status"]
+            if allowed:
+                assert actual in ("cancelling", "cancelled")
+            else:
+                assert actual == state
+
+
+@pytest.mark.asyncio
+async def test_task_targets_without_uri_resource_ids(users):
+    from openviking.service.task.tracker import get_task_tracker
+
+    api, create = users
+    tracker = get_task_tracker()
+    owner = {"account_id": "team", "user_id": "assistant"}
+    for kind, resource, meta, result in [
+        ("session_commit", "s1", {}, None),
+        ("pack_import", "viking://upload/tmp", {}, {"uri": HOME}),
+        ("pack_import", "viking://upload/tmp", {}, None),
+        ("add_resource", None, {"source_path": "file"}, None),
+        ("add_skill", None, {}, None),
+        ("snapshot_restore_reindex", "*", {}, None),
+        ("directory_expire", "directory_task", {"scope": "invalid"}, None),
+        ("directory_expire", "directory_task", {}, None),
+    ]:
+        task = await tracker.create(kind, resource, meta=meta, **owner)
+        if result:
+            await tracker.complete(task.task_id, result, **owner)
+        path = "/tasks/" + task.task_id
+        await create([])
+        await api("GET", path, status=403)
+        await create([OWN])
+        visible = kind == "session_commit" or result is not None
+        await api("GET", path, status=200 if visible else 403)
+        await api("GET", path, view=False)
+        await create(ROOTS)
+        await api("GET", path)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["add_resource", "add_skill", "pack_import"])
+@pytest.mark.parametrize("full", [False, True])
+async def test_task_progress_uses_submitted_scope(users, service, monkeypatch, kind, full):
+    import asyncio
+    import threading
+
+    from openviking.server.temp_upload_store import TempUploadStore
+    from tests.utils.ovpack import build_ovpack_bytes
+
+    api, create = users
+    parent = "viking://resources/project"
+    await api(
+        "POST",
+        "/content/write",
+        view=False,
+        json={"uri": parent + FILE, "mode": "create", "content": "seed", "wait": True},
+    )
+    if kind == "add_skill":
+        parent = "viking://user/assistant/skills"
+        endpoint = "/skills"
+        body = {"data": "---\nname: demo\ndescription: A demo\n---\n# Demo\n", "wait": False}
+        worker, method = service.resources._skill_processor, "process_skill"
+    else:
+        if kind == "pack_import":
+            service.pack_tasks.upload_store = TempUploadStore.build(api.state.config)
+            endpoint, file = "/pack/import", ("demo.ovpack", build_ovpack_bytes())
+            worker, method = service.pack, "import_ovpack"
+        else:
+            endpoint, file = "/resources", ("guide.md", b"# Guide")
+            worker, method = service.resources, "execute_add_resource_job"
+        upload = await api(
+            "POST",
+            "/resources/temp_upload",
+            view=False,
+            files={"file": file},
+            data={"upload_mode": "shared"},
+        )
+        body = {"temp_file_id": upload["temp_file_id"], "parent": parent, "wait": False}
+        if kind == "add_resource":
+            body["args"] = {"parse_mode": "no_split"}
+
+    scope = [{"From": parent}]
+    await create(ROOTS if full else scope)
+    params = {"task_type": kind}
+    if kind == "add_skill" and not full:
+        await api("POST", endpoint, json=body, status=403)
+        assert not await api("GET", "/tasks", view=False, params=params)
+        return
+
+    started, release = threading.Event(), threading.Event()
+    process = getattr(worker, method)
+
+    async def held(*args, **kwargs):
+        started.set()
+        assert await asyncio.to_thread(release.wait, 15)
+        return await process(*args, **kwargs)
+
+    monkeypatch.setattr(worker, method, held)
+    submit = asyncio.create_task(api("POST", endpoint, json=body, status=None))
+    try:
+        assert await asyncio.to_thread(started.wait, 10)
+        (task,) = await api("GET", "/tasks", view=False, params=params)
+        path = "/tasks/" + task["task_id"]
+
+        async def poll(status):
+            await api("GET", path, status=status)
+            for page in ({}, {"pagination": "cursor", "limit": 1}):
+                await api("GET", "/tasks", params={**params, **page}, status=status)
+
+        await poll(200)
+        await create([])
+        await poll(403)
+        await api("POST", path + "/cancel", status=403)
+        await create(scope)
+        await poll(200)
+        if kind == "pack_import":
+            # The native task type does not support cancellation.
+            await api("POST", path + "/cancel", status=412)
+    finally:
+        release.set()
+        status, _, _ = await submit
+    assert status in (200, 202)
+    for _ in range(200):
+        task = await api("GET", path)
+        if task["status"] in ("completed", "failed", "cancelled"):
+            break
+        await asyncio.sleep(0.05)
+    assert task["status"] == "completed"
+    await poll(200)

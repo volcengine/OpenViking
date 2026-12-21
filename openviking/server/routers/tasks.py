@@ -22,7 +22,7 @@ from openviking.service.pack.full_dump import FULL_DUMP_TASK_TYPES
 from openviking.service.task.domain import TaskRecord, TaskStatus
 from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID, SYSTEM_TASK_USER_ID
 from openviking.service.task.tracker import get_task_tracker
-from openviking.service.view.operations import check_task
+from openviking.service.view.operations import check_task_record
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
@@ -54,13 +54,9 @@ async def _list_user_tasks(tracker, ctx, *, before=None, limit, **filters):
     return visible
 
 
-def _check_task_view_access(ctx: RequestContext, task: TaskRecord):
-    check_task(ctx, task.resource_id, task.meta, task.meta.get("request"), task.result)
-
-
 def _list_item(task: TaskRecord, ctx: RequestContext) -> dict:
     """Return a task list entry with Compile rollback bookkeeping reserved for task details."""
-    _check_task_view_access(ctx, task)
+    check_task_record(ctx, task)
     item = task.to_dict()
     if task.task_type == "compile":
         item["meta"].pop("rollback_lock_retries", None)
@@ -166,7 +162,7 @@ async def get_task(
             code="NOT_FOUND",
             details={"resource": task_id, "type": "task"},
         )
-    _check_task_view_access(_ctx, task)
+    check_task_record(_ctx, task)
     return Response(status="ok", result=task.to_dict(include_events=include_events))
 
 
@@ -183,7 +179,7 @@ async def cancel_task(
     if existing is not None and existing.task_type in FULL_DUMP_TASK_TYPES:
         raise OpenVikingError("Task not found or expired", code="NOT_FOUND")
     if existing is not None:
-        _check_task_view_access(_ctx, existing)
+        check_task_record(_ctx, existing)
     try:
         task = await tracker.cancel(
             task_id,
