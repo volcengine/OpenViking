@@ -21,6 +21,7 @@ On first run, `ov` requires a display language (`ov language en` or `ov language
 | `--account` | `<account>` | `ovcli.conf` `account` | Override `X-OpenViking-Account` header for this invocation |
 | `--user` | `<user>` | `ovcli.conf` `user` | Override `X-OpenViking-User` header for this invocation |
 | `--actor-peer-id` | `<id>` | `ovcli.conf` `actor_peer_id` | Send `X-OpenViking-Actor-Peer` scope header |
+| `--view` | `<name>` | `ovcli.conf` `view` | Select a view for this command (`X-OpenViking-View`); see [Views](../../features/views.md) |
 | `--sudo` | flag | `false` | Authenticate with `root_api_key` from `ovcli.conf`; supported **only** for `admin`, `system`, `reindex`, `task status`, and `task list` |
 | `--profile` | flag | `false` | Request server cProfile output (`profile=1`; requires `server.profile_enabled: true`) |
 | `-V`, `--version` | flag | — | Print CLI version |
@@ -231,6 +232,17 @@ Run or save VikingBot Skill compilation jobs (see [Context Compilation](../../fe
 | `ov acl grant` | `ov acl grant <uri> --principal <principal> --level <level>` | Grant permission to a principal |
 | `ov acl revoke` | `ov acl revoke <uri> --principal <principal>` | Revoke a principal's direct grant |
 | `ov acl rm` | `ov acl rm <uri>` | Remove explicit ACL overrides on a URI |
+
+### `ov view`
+
+Manage the current user's view definitions; no view selection is needed. See [Views](../../features/views.md) for the definition format.
+
+| Command | Signature & Key Options | Purpose |
+|---|---|---|
+| `ov view create` | `ov view create -f <file> [--source-key env:<NAME> \| -]...` | Create or replace a view from a YAML or JSON definition; pass `--source-key` once per source user, `-` reads one stdin line |
+| `ov view list` | `ov view list` | List view names |
+| `ov view get` | `ov view get <name>` | Show a view definition |
+| `ov view delete` | `ov view delete <name>` | Delete a view definition and keep source data |
 
 ### `ov privacy`
 

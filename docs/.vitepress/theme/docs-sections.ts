@@ -84,6 +84,7 @@ export const sections: DocSection[] = [
       g('Tenancy, access, and privacy', '多租户、权限与隐私', [
         p('features/tenancy-and-peers'),
         p('features/access-control'),
+        p('features/views'),
         p('features/privacy')
       ]),
       g('Templates', '模板自定义', [
@@ -226,6 +227,7 @@ export const sections: DocSection[] = [
         p('reference/api/ovpack'),
         p('reference/api/admin'),
         p('reference/api/acl'),
+        p('reference/api/views'),
         p('reference/api/privacy'),
         p('reference/api/system-and-ops'),
         p('reference/api/gateway'),

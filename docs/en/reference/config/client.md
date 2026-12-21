@@ -100,6 +100,11 @@ Omit fields you do not need; a local server in `dev` mode usually needs only `ur
       <td>User identity header (<code>X-OpenViking-User</code>) for trusted deployments</td>
     </tr>
     <tr>
+      <td class="ov-key"><code>view</code></td>
+      <td class="ov-def"><code>null</code></td>
+      <td>Default view name. Omit or set to null to clear. (<code>X-OpenViking-View</code>)</td>
+    </tr>
+    <tr>
       <td class="ov-key"><code>actor_peer_id</code></td>
       <td class="ov-def"><code>null</code></td>
       <td>Default Actor Peer header (<code>X-OpenViking-Actor-Peer</code>)</td>
