@@ -906,9 +906,8 @@ impl LocalFileSystem {
         let Ok(file) = fs::File::open(file_path) else {
             return Ok(());
         };
-        let Ok(metadata) = file.metadata() else {
-            return Ok(());
-        };
+        let matches_start = result.matches.len();
+        let count_start = result.count;
         let searcher = searcher.get_or_insert_with(|| {
             SearcherBuilder::new()
                 .line_number(true)
@@ -919,7 +918,8 @@ impl LocalFileSystem {
         });
         let sink = LocalGrepSink::new(
             file_virtual,
-            metadata.len(),
+            // Fill the size only if this file produces matches.
+            0,
             options.before_context,
             options.after_context,
             limit,
@@ -927,6 +927,19 @@ impl LocalFileSystem {
         );
         // File-level errors are not fatal here.
         let _ = searcher.search_file(matcher, &file, sink);
+
+        if result.matches.len() == matches_start {
+            return Ok(());
+        }
+        let Ok(metadata) = file.metadata() else {
+            // Preserve the per-file skip behavior without disturbing earlier matches.
+            result.matches.truncate(matches_start);
+            result.count = count_start;
+            return Ok(());
+        };
+        for matched in &mut result.matches[matches_start..] {
+            matched.size = metadata.len();
+        }
         Ok(())
     }
 
@@ -2524,6 +2537,114 @@ mod tests {
         assert_eq!(out.count, 1);
         assert_eq!(out.matches.len(), 1);
         assert_eq!(out.matches[0].file, "ok/y.txt");
+    }
+
+    #[tokio::test]
+    async fn test_localfs_grep_sizes_with_sparse_matches() {
+        let dir = TempDir::new().unwrap();
+        let first = "before\nhit first\nhit second\nafter\n";
+        let second = "hit third\n";
+        write_file(dir.path(), "iops_first.txt", first);
+        write_file(dir.path(), "sub/iops_second.txt", second);
+        for i in 0..64 {
+            write_file(dir.path(), &format!("iops_quiet_{i:02}.txt"), "no match\n");
+        }
+
+        for parallel in [false, true] {
+            let fs = LocalFileSystem::new(dir.path().to_str().unwrap())
+                .unwrap()
+                .with_parallel_grep(parallel);
+            let result = fs
+                .grep(
+                    "/",
+                    "hit",
+                    GrepOptions {
+                        recursive: true,
+                        before_context: 1,
+                        after_context: 1,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .unwrap();
+
+            assert_eq!(result.count, 3);
+            assert_eq!(result.matches.len(), 3);
+            for matched in &result.matches {
+                let expected_size = match matched.file.as_str() {
+                    "iops_first.txt" => first.len(),
+                    "sub/iops_second.txt" => second.len(),
+                    file => panic!("unexpected matched file: {file}"),
+                };
+                assert_eq!(matched.size, expected_size as u64);
+            }
+            let first_match = result
+                .matches
+                .iter()
+                .find(|matched| matched.file == "iops_first.txt" && matched.line == 2)
+                .unwrap();
+            assert_eq!(
+                first_match.before_context.as_ref().unwrap()[0].content,
+                "before"
+            );
+            assert_eq!(
+                first_match.after_context.as_ref().unwrap()[0].content,
+                "hit second"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn test_localfs_grep_size_after_early_stop() {
+        let dir = TempDir::new().unwrap();
+        let content = format!(
+            "before\nhit first\nafter\n{}",
+            "unsearched tail\n".repeat(8192)
+        );
+        write_file(dir.path(), "iops_large.txt", &content);
+
+        for parallel in [false, true] {
+            let fs = LocalFileSystem::new(dir.path().to_str().unwrap())
+                .unwrap()
+                .with_parallel_grep(parallel);
+            for scope in ["/", "/iops_large.txt"] {
+                for files_with_matches in [false, true] {
+                    let result = fs
+                        .grep(
+                            scope,
+                            "hit",
+                            GrepOptions {
+                                recursive: true,
+                                node_limit: Some(1),
+                                files_with_matches,
+                                before_context: 1,
+                                after_context: 1,
+                                ..Default::default()
+                            },
+                        )
+                        .await
+                        .unwrap();
+
+                    assert_eq!(result.count, 1);
+                    assert_eq!(result.matches.len(), 1);
+                    assert_eq!(result.matches[0].size, content.len() as u64);
+                    assert_eq!(result.matches[0].line, 2);
+                    if files_with_matches {
+                        assert!(result.matches[0].before_context.is_none());
+                        assert!(result.matches[0].after_context.is_none());
+                    } else {
+                        assert_eq!(
+                            result.matches[0].before_context.as_ref().unwrap()[0].content,
+                            "before"
+                        );
+                        assert_eq!(
+                            result.matches[0].after_context.as_ref().unwrap()[0].content,
+                            "after"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[tokio::test]
