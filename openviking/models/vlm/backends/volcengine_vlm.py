@@ -150,7 +150,7 @@ class VolcEngineVLM(OpenAIVLM):
                 import volcenginesdkarkruntime
             except ImportError:
                 raise ImportError(
-                    "Please install volcenginesdkarkruntime: pip install volcenginesdkarkruntime"
+                    "Please install volcengine-ark-runtime: pip install volcengine-ark-runtime"
                 )
             kwargs = {
                 "api_key": self.api_key,
@@ -173,7 +173,7 @@ class VolcEngineVLM(OpenAIVLM):
             import volcenginesdkarkruntime
         except ImportError:
             raise ImportError(
-                "Please install volcenginesdkarkruntime: pip install volcenginesdkarkruntime"
+                "Please install volcengine-ark-runtime: pip install volcengine-ark-runtime"
             )
         kwargs = {
             "api_key": self.api_key,

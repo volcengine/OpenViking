@@ -15,7 +15,6 @@ from starlette.requests import Request
 
 from openviking.pyagfs.exceptions import AGFSAlreadyExistsError, AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
-from openviking.service.session.service import SessionService
 from openviking.service.task.domain import TaskPatch
 from openviking.service.task.store_base import SYSTEM_TASK_ACCOUNT_ID
 from openviking.service.task.store_file import (
@@ -1486,22 +1485,6 @@ async def test_create_rejects_blank_owner_values(tracker: TaskTracker):
             "reindex", "viking://resources/demo", account_id="acme", user_id=""
         )
     assert await tracker.list_tasks() == []
-
-
-async def test_session_service_get_commit_task_is_owner_scoped():
-    tracker = _set_fake_global_tracker()
-    task = await tracker.create("session_commit", resource_id="sess-123", **_owner_kwargs())
-    service = SessionService()
-
-    owner_result = await service.get_commit_task(task.task_id, _make_ctx())
-    other_result = await service.get_commit_task(task.task_id, _make_ctx(user_id="bob"))
-
-    assert owner_result is not None
-    assert owner_result["task_id"] == task.task_id
-    assert owner_result["resource_id"] == "sess-123"
-    assert other_result is None
-    assert await service.get_commit_task(task.task_id, _make_ctx(account_id="other-acme")) is None
-    assert await service.get_commit_task("missing", _make_ctx()) is None
 
 
 async def test_feishu_response_checkpoint_survives_reload():

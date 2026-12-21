@@ -202,6 +202,7 @@ class SemanticProcessor(DequeueHandlerBase):
         options: IngestOptions,
         ctx: RequestContext,
         lease: dict,
+        file_content: bytes | None = None,
     ) -> None:
         uri = refresh.file_uri
         executor = SemanticTreeExecutor(
@@ -221,6 +222,10 @@ class SemanticProcessor(DequeueHandlerBase):
             file_vector_actions={uri: "upsert"} if created else {},
             ingest_options=options,
             file_ingest_options={uri: options},
+            source_contents={(uri.rstrip("/"), 2): file_content}
+            if file_content is not None
+            else None,
+            materialize_content=file_content is not None,
         )
 
         breaker = self._account_breaker(ctx.account_id)
@@ -1674,6 +1679,7 @@ class SemanticProcessor(DequeueHandlerBase):
         action: str = "merge",
         telemetry_id: str | None = None,
         write_embedding: EmbeddingWriter | None = None,
+        use_content: bool = False,
     ) -> bool:
         """Vectorize a single file using its content or summary."""
         from openviking.utils.embedding_utils import vectorize_file
@@ -1696,4 +1702,5 @@ class SemanticProcessor(DequeueHandlerBase):
             action=action,
             write_embedding=write_embedding,
             telemetry_id=telemetry_id,
+            use_content=use_content,
         )

@@ -101,7 +101,7 @@ def test_chat_adapter_distinguishes_missing_usage_and_zero_cache(monkeypatch):
 
 
 def test_parallel_reporting_preserves_legacy(monkeypatch):
-    from openviking.models.embedder.volcengine_embedders import _record_embedding_usage
+    from openviking.models.embedder.volcengine_embedders import _update_embedding_token_usage
     from openviking.models.vlm.backends.volcengine_vlm import VolcEngineVLM
 
     def replay(enabled):
@@ -119,7 +119,9 @@ def test_parallel_reporting_preserves_legacy(monkeypatch):
         vlm = VolcEngineVLM({"api_key": "unused", "model": "ep-test"})
         for usage in (SimpleNamespace(prompt_tokens=5, completion_tokens=3), None):
             vlm._handle_chat_completion(SimpleNamespace(usage=usage, choices=[]), 0.02)
-        _record_embedding_usage(SimpleNamespace(model_name="m"), SimpleNamespace(usage=None), 0.03)
+        _update_embedding_token_usage(
+            SimpleNamespace(model_name="m"), SimpleNamespace(usage=None), duration_seconds=0.03
+        )
         EmbeddingEventDataSource.record_call(
             provider="volcengine",
             model_name="m",
@@ -378,3 +380,64 @@ def test_failed_embedding_and_partial_vlm_keep_distinct_component_states(monkeyp
         assert event["input_status"] == event["cache_status"] == "complete"
         assert event["prompt_tokens"] == 9 and event["cached_input_tokens"] == 0
         assert event["execution_status"] == "failed"
+
+
+@pytest.mark.parametrize("kind", ["Dense", "Sparse", "Hybrid"])
+def test_ark_embedding_one_report_per_sdk_response(monkeypatch, kind):
+    from unittest.mock import Mock
+
+    from openviking.models.embedder import volcengine_embedders as ark
+    from openviking.telemetry.backends.memory import MemoryOperationTelemetry
+    from openviking.telemetry.context import bind_telemetry
+
+    legacy, executions = [], []
+    first = make_subscriber(SimpleNamespace(report=legacy.append), {})
+    second = make_subscriber(SimpleNamespace(report=executions.append), {}, execution=True)
+
+    def emit(name, fields):
+        event = ObservabilityEvent(event_name=name, payload=fields)
+        first(event)
+        second(event)
+
+    monkeypatch.setattr(EventMetricDataSource, "_emit", emit)
+    data = SimpleNamespace(embedding=[1.0, 0.0], sparse_embedding=[{"index": 3, "value": 0.5}])
+    model = "ark-embedding-260905"
+    create = Mock(
+        side_effect=[
+            SimpleNamespace(model=model, data=data, usage=u)
+            for u in (
+                {"prompt_tokens": 5, "total_tokens": 5},
+                SimpleNamespace(prompt_tokens=7),
+                None,
+            )
+        ]
+    )
+    client = SimpleNamespace(multimodal_embeddings=SimpleNamespace(create=create))
+    monkeypatch.setattr(ark, "_create_sync_ark", lambda kwargs: client)
+    # Dense probes the model during construction unless its dimension is known.
+    options = {"dimension": 2} if kind != "Sparse" else {}
+    embedder = getattr(ark, f"Volcengine{kind}Embedder")(
+        model_name="ep-test", api_key="unused", api_base="https://example.test/api/v3", **options
+    )
+    telemetry = MemoryOperationTelemetry(operation="search.find", enabled=True)
+    with bind_telemetry(telemetry):
+        for _ in range(3):
+            result = embedder.embed("text")
+            if kind != "Sparse":
+                assert result.dense_vector == [1.0, 0.0]
+            if kind != "Dense":
+                assert result.sparse_vector == {"3": 0.5}
+
+    assert create.call_count == 3
+    assert telemetry.finish().summary["tokens"]["embedding"]["total"] == 12
+    assert [(e["event_name"], e["prompt_tokens"]) for e in legacy] == [
+        ("embedding_call", 5),
+        ("embedding_call", 7),
+    ]
+    assert [(e["usage_status"], e["prompt_tokens"]) for e in executions] == [
+        ("complete", 5),
+        ("complete", 7),
+        ("missing", None),
+    ]
+    assert len({e["execution_id"] for e in executions}) == 3
+    assert all(e["model_id"] == model and e["channel"] == "endpoint" for e in executions)

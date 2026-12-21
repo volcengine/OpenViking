@@ -781,6 +781,7 @@ class FileTaskWorkStore(TaskWorkStore):
         before: tuple[float, str] | None = None,
         include_internal: bool = True,
         q: Optional[str] = None,
+        statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]:
         """List matching Tasks.
 
@@ -802,6 +803,7 @@ class FileTaskWorkStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                statuses=statuses,
             )
         if account_id:
             users = [user_id] if user_id else await self._owner_users(account_id)
@@ -834,6 +836,7 @@ class FileTaskWorkStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                statuses=statuses,
             )
         ]
         tasks.sort(key=lambda task: (task.created_at, task.task_id), reverse=True)
@@ -880,6 +883,7 @@ class FileTaskWorkStore(TaskWorkStore):
         resource_id: Optional[str],
         include_internal: bool,
         q: Optional[str],
+        statuses: Optional[Collection[str]] = None,
     ) -> List[TaskRecord]:
         from openviking.service.task.pagination import matches
 
@@ -915,6 +919,7 @@ class FileTaskWorkStore(TaskWorkStore):
                 resource_id=resource_id,
                 include_internal=include_internal,
                 q=q,
+                statuses=statuses,
             ):
                 continue
             candidate = (*key, record)

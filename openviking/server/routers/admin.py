@@ -3,7 +3,7 @@
 """Admin endpoints for OpenViking multi-tenant HTTP Server."""
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from typing import Annotated, Any, Literal, Optional
 
@@ -267,13 +267,26 @@ async def _reject_non_root_global_target(
     user_id: str,
 ) -> None:
     """Only ROOT may manage a GLOBAL identity; other roles may only observe it."""
+    await _reject_non_root_global_targets(request, ctx, account_id, [user_id])
+
+
+async def _reject_non_root_global_targets(
+    request: Request,
+    ctx: RequestContext,
+    account_id: str,
+    user_ids: Sequence[str],
+) -> None:
+    """Reject any GLOBAL identity among ``user_ids`` for non-ROOT callers."""
     if ctx.role == Role.ROOT:
+        return
+    targets = list(dict.fromkeys(user_ids))
+    if not targets:
         return
     manager = getattr(request.app.state, "api_key_manager", None)
     if manager is None:
         return
-    user = await manager.get_user_membership(account_id, user_id)
-    if user is not None and user["role"] == Role.GLOBAL:
+    memberships = await manager.get_user_memberships(account_id, targets)
+    if any(user["role"] == Role.GLOBAL for user in memberships.values()):
         raise PermissionDeniedError("Only ROOT can manage GLOBAL identities")
 
 
@@ -286,7 +299,7 @@ async def _reject_global_role_change_target(
     manager = getattr(request.app.state, "api_key_manager", None)
     if manager is None:
         return
-    user = await manager.get_user_membership(account_id, user_id)
+    user = (await manager.get_user_memberships(account_id, [user_id])).get(user_id)
     if user is not None and user["role"] == Role.GLOBAL:
         raise InvalidArgumentError(
             "GLOBAL identities cannot change roles; delete and recreate instead."
@@ -1112,7 +1125,9 @@ async def get_user(
     ``api_key`` or ``key_prefix``.
     """
     _check_account_access(ctx, account_id)
-    user = await _get_api_key_manager(request).get_user_membership(account_id, user_id)
+    user = (await _get_api_key_manager(request).get_user_memberships(account_id, [user_id])).get(
+        user_id
+    )
     if user is None:
         raise NotFoundError(user_id, "user")
     return Response(status="ok", result={"user_id": user_id, "role": user["role"]})
@@ -1142,23 +1157,23 @@ async def get_user_descriptions(
     fs = get_service().viking_fs
     if fs is None:
         raise FailedPreconditionError("OpenViking service is not initialized.")
+    # A historical row can outlive its user. Check current membership once per batch.
+    user_ids = list(dict.fromkeys(body.user_ids))
+    members = await manager.get_user_memberships(account_id, user_ids)
     slots = asyncio.Semaphore(8)
     descriptions: dict[str, str] = {}
 
     async def read_one(user_id: str) -> None:
+        member = members.get(user_id)
+        if member is None or member["role"] == Role.GLOBAL:
+            return
         async with slots:
-            # Historical reporting rows may outlive the user or its workspace.
-            member = await manager.get_user_membership(account_id, user_id)
-            if member is None or member["role"] == Role.GLOBAL:
-                return
             user_ctx = RequestContext(user=UserIdentifier(account_id, user_id), role=Role.USER)
             config = await read_user_config(fs, user_ctx)
             if isinstance(config.description, str) and config.description:
                 descriptions[user_id] = config.description
 
-    results = await asyncio.gather(
-        *(read_one(uid) for uid in dict.fromkeys(body.user_ids)), return_exceptions=True
-    )
+    results = await asyncio.gather(*(read_one(uid) for uid in user_ids), return_exceptions=True)
     # A malformed settings file should not hide the other members' descriptions.
     failures = sum(isinstance(result, Exception) for result in results)
     if failures:
@@ -1418,8 +1433,9 @@ async def delete_group(
 ):
     _check_account_access(ctx, account_id)
     manager = _get_api_key_manager(request, for_write=True)
-    for member_id in await manager.get_group_members(account_id, group_id):
-        await _reject_non_root_global_target(request, ctx, account_id, member_id)
+    if ctx.role != Role.ROOT:
+        members = await manager.get_group_members(account_id, group_id)
+        await _reject_non_root_global_targets(request, ctx, account_id, members)
     await manager.delete_group(account_id, group_id)
     return Response(status="ok", result={"deleted": True})
 
@@ -1448,8 +1464,7 @@ async def add_group_members(
 ):
     """Add one or more users atomically; existing memberships are a no-op."""
     _check_account_access(ctx, account_id)
-    for member_id in body.user_ids:
-        await _reject_non_root_global_target(request, ctx, account_id, member_id)
+    await _reject_non_root_global_targets(request, ctx, account_id, body.user_ids)
     added = await _get_api_key_manager(request, for_write=True).add_group_members(
         account_id, group_id, body.user_ids
     )
@@ -1467,8 +1482,7 @@ async def remove_group_members(
 ):
     """Remove users atomically; return whether any membership was removed."""
     _check_account_access(ctx, account_id)
-    for member_id in body.user_ids:
-        await _reject_non_root_global_target(request, ctx, account_id, member_id)
+    await _reject_non_root_global_targets(request, ctx, account_id, body.user_ids)
     removed = await _get_api_key_manager(request, for_write=True).remove_group_members(
         account_id, group_id, body.user_ids
     )

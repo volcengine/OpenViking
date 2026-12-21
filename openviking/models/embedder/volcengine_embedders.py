@@ -36,7 +36,7 @@ VOLCENGINE_CLIENT_REQUEST_ID = "ToB-direct,OpenViking_Service,openviking-service
 T = TypeVar("T")
 
 
-def _record_embedding_usage(embedder, response, duration_seconds: float) -> None:
+def _update_embedding_token_usage(embedder, response, *, duration_seconds: float) -> None:
     """Report the provider result once for dense, sparse and hybrid calls."""
     usage = getattr(response, "usage", None)
 
@@ -265,7 +265,7 @@ class VolcengineDenseEmbedder(DenseEmbedderBase):
         return self.input_type == "multimodal"
 
     def _update_telemetry_token_usage(self, response, *, duration_seconds: float) -> None:
-        _record_embedding_usage(self, response, duration_seconds)
+        _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
 
     @model_error_boundary
     def embed(self, content: "EmbeddingInput", is_query: bool = False) -> EmbedResult:
@@ -420,7 +420,7 @@ class VolcengineSparseEmbedder(SparseEmbedderBase):
         self._async_client_cache = LoopScopedAsyncClientCache()
 
     def _update_telemetry_token_usage(self, response, *, duration_seconds: float) -> None:
-        _record_embedding_usage(self, response, duration_seconds)
+        _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
 
     @model_error_boundary
     def embed(self, content: "EmbeddingInput", is_query: bool = False) -> EmbedResult:
@@ -562,7 +562,7 @@ class VolcengineHybridEmbedder(HybridEmbedderBase):
         self._dimension = dimension or 2048
 
     def _update_telemetry_token_usage(self, response, *, duration_seconds: float) -> None:
-        _record_embedding_usage(self, response, duration_seconds)
+        _update_embedding_token_usage(self, response, duration_seconds=duration_seconds)
 
     @property
     def supports_multimodal(self) -> bool:

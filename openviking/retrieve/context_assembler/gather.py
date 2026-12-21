@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, replace
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from openviking.core.directories import preset_directory_uris
 from openviking.core.namespace import AGENT_SKILLS_ROOT, canonical_user_root, classify_uri
@@ -349,11 +349,12 @@ async def gather_candidates(
         *,
         query: str,
         find_ctx: RequestContext,
-        target_uri: str,
+        target_uri: Union[str, List[str]],
         find_limit: int,
         find_filter: Optional[Dict[str, Any]] = None,
         find_threshold: Optional[float] = recall_threshold,
         ignore_not_found: bool = False,
+        decay_protection: Optional[str] = None,
     ) -> Any:
         return _safe_find(
             service,
@@ -369,17 +370,17 @@ async def gather_candidates(
             image_url=image_url,
             search_type=search_type,
             level=None,
-            events_time_decay_protection=events_time_decay_protection,
+            events_time_decay_protection=decay_protection,
         )
 
     async def gather_bucket(
         bucket: str,
-        quota: int,
         width: int,
         *,
         targets_override: Optional[Sequence[str]] = None,
         threshold_override: Optional[float] = None,
         ignore_not_found: bool = False,
+        peer_future: Optional[asyncio.Future[Any]] = None,
     ) -> List[Candidate]:
         if targets_override is not None:
             targets = list(targets_override)
@@ -410,6 +411,7 @@ async def gather_candidates(
             "skills": ContextType.SKILL,
         }.get(bucket, ContextType.MEMORY)
         bucket_filter = merge_context_type_filter(filter, context_type)
+        bucket_decay = events_time_decay_protection if bucket == "events" else None
         if bucket == "skills":
             # Package retrieval pages until it holds `limit` distinct packages
             # and spans every root in one call, so one search per query is
@@ -436,57 +438,48 @@ async def gather_candidates(
                         )
                     )
                 elif filter:
-                    searches.extend(
+                    searches.append(
                         _find(
                             query=query,
                             find_ctx=ctx,
-                            target_uri=target,
+                            target_uri=targets if len(targets) > 1 else targets[0],
                             find_limit=_overfetch(width),
                             find_filter=bucket_filter,
                             find_threshold=bucket_threshold,
                             ignore_not_found=ignore_not_found,
                         )
-                        for target in targets
                     )
         else:
+            bucket_target: Union[str, List[str]] = targets if len(targets) > 1 else targets[0]
             searches = [
                 _find(
                     query=query,
                     find_ctx=ctx,
-                    target_uri=target,
+                    target_uri=bucket_target,
                     find_limit=_overfetch(width),
                     find_filter=bucket_filter,
                     find_threshold=bucket_threshold,
                     ignore_not_found=ignore_not_found,
+                    decay_protection=bucket_decay,
                 )
                 for query in planned
-                for target in targets
             ]
-        peer_offset = len(searches)
-        if peer_scope == "all" and bucket in MEMORY_CATEGORIES:
-            searches.extend(
-                _find(
-                    query=query,
-                    find_ctx=open_ctx,
-                    target_uri=f"{user_root}/peers",
-                    find_limit=_overfetch(max(quota * OTHER_PEER_OVERFETCH, width)),
-                    find_filter=bucket_filter,
-                    find_threshold=bucket_threshold,
-                    ignore_not_found=ignore_not_found,
-                )
-                for query in planned
-            )
 
-        results = await asyncio.gather(*searches)
+        if peer_future is not None:
+            results, peer_results = await asyncio.gather(asyncio.gather(*searches), peer_future)
+        else:
+            results = await asyncio.gather(*searches)
+            peer_results = ()
         found: List[Any] = []
-        for result in results[:peer_offset]:
+        for result in results:
             found.extend(_extract(result, bucket))
-        for result in results[peer_offset:]:
+        for result in peer_results:
             found.extend(
                 item
                 for item in _extract(result, bucket)
                 if f"/memories/{bucket}/" in _uri(item)
                 and origin_for_uri(_uri(item), ctx.actor_peer_id, user_root) == "other_peer"
+                and (bucket_threshold is None or _score(item) >= bucket_threshold)
             )
         found = dedupe_keep_best(found)
         searched[bucket] = len(found)
@@ -506,6 +499,7 @@ async def gather_candidates(
                 find_ctx=ctx,
                 target_uri="",
                 find_limit=_overfetch(width),
+                decay_protection=events_time_decay_protection,
             )
             for query in planned
         ]
@@ -517,6 +511,7 @@ async def gather_candidates(
                     find_ctx=open_ctx,
                     target_uri=f"{user_root}/peers",
                     find_limit=_overfetch(max(limit * OTHER_PEER_OVERFETCH, limit)),
+                    decay_protection=events_time_decay_protection,
                 )
                 for query in planned
             )
@@ -564,6 +559,7 @@ async def gather_candidates(
                 find_limit=_overfetch(custom_width),
                 find_threshold=None if reranker is not None else threshold,
                 ignore_not_found=True,
+                decay_protection=events_time_decay_protection,
             )
             for query in planned
             for target_uri in bucket.uris
@@ -619,11 +615,51 @@ async def gather_candidates(
     used_flat = False
 
     def bucket_width(quota: int, total_quota: int) -> int:
-        # The quota total is already the over-fetch; a dominant bucket still
-        # needs room past its own quota for rerank to promote hits.
+        # The quota total is already the over-fetch; with rerank enabled a
+        # bucket may also backfill the rerank pool up to total * multiplier.
         if reranker is None:
             return total_quota
-        return max(total_quota, quota * RERANK_CANDIDATE_MULTIPLIER)
+        return total_quota * RERANK_CANDIDATE_MULTIPLIER
+
+    def _start_peer_search(
+        memory_entries: Sequence[Tuple[str, int]],
+        total_quota: int,
+        *,
+        thresholds: Optional[Sequence[Optional[float]]] = None,
+        ignore_not_found: bool = False,
+    ) -> Optional[asyncio.Future[Any]]:
+        if peer_scope != "all" or not memory_entries:
+            return None
+        peer_limit = max(
+            _overfetch(max(q * OTHER_PEER_OVERFETCH, bucket_width(q, total_quota)))
+            for _, q in memory_entries
+        )
+        peer_threshold = (
+            recall_threshold
+            if thresholds is None
+            else (None if any(t is None for t in thresholds) else min(thresholds))
+        )
+        return asyncio.ensure_future(
+            asyncio.gather(
+                *(
+                    _find(
+                        query=query,
+                        find_ctx=open_ctx,
+                        target_uri=f"{user_root}/peers",
+                        find_limit=peer_limit,
+                        find_filter=merge_context_type_filter(filter, ContextType.MEMORY),
+                        find_threshold=peer_threshold,
+                        ignore_not_found=ignore_not_found,
+                        decay_protection=(
+                            events_time_decay_protection
+                            if any(b == "events" for b, _ in memory_entries)
+                            else None
+                        ),
+                    )
+                    for query in planned
+                )
+            )
+        )
 
     if configured_buckets is not None:
         cat_buckets = [b for b in configured_buckets if b.limit > 0 and b.name in CATEGORY_KEYS]
@@ -635,16 +671,28 @@ async def gather_candidates(
         custom_thresholds = [
             score_threshold if score_threshold is not None else b.min_score for b in custom_buckets
         ]
+        memory_cat_buckets = [b for b in cat_buckets if b.name in MEMORY_CATEGORIES]
+        peer_future = _start_peer_search(
+            [(b.name, b.limit) for b in memory_cat_buckets],
+            total,
+            thresholds=[
+                None
+                if reranker is not None
+                else (score_threshold if score_threshold is not None else b.min_score)
+                for b in memory_cat_buckets
+            ],
+            ignore_not_found=True,
+        )
 
         gathered = await asyncio.gather(
             *(
                 gather_bucket(
                     b.name,
-                    b.limit,
                     bucket_width(b.limit, total),
                     targets_override=b.uris,
                     threshold_override=b.min_score,
                     ignore_not_found=True,
+                    peer_future=peer_future if b.name in MEMORY_CATEGORIES else None,
                 )
                 for b in cat_buckets
             ),
@@ -679,9 +727,20 @@ async def gather_candidates(
     else:
         active = [(bucket, quota) for bucket, quota in quotas.items() if quota > 0]
         total = sum(quota for _, quota in active)
+        peer_future = _start_peer_search(
+            [(b, q) for b, q in active if b in MEMORY_CATEGORIES],
+            total,
+        )
 
         buckets = await asyncio.gather(
-            *(gather_bucket(b, q, bucket_width(q, total)) for b, q in active)
+            *(
+                gather_bucket(
+                    b,
+                    bucket_width(q, total),
+                    peer_future=peer_future if b in MEMORY_CATEGORIES else None,
+                )
+                for b, q in active
+            )
         )
         if reranker is not None:
             rerank_groups, capped = _cap_rerank_pool(active, buckets)

@@ -52,27 +52,32 @@ from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error, map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.server.user_config import ResolvedPrivacyConfig
-from openviking.service.task.domain import (
-    collect_queue_work_errors,
-    resolve_queue_status_error_code,
+from openviking.service.filesystem.directory_expire.calendar import CalendarCleanup
+from openviking.service.filesystem.directory_expire.message import DirectoryTaskMessage
+from openviking.service.filesystem.directory_expire.scopes import (
+    DIRECTORY_EXPIRE_TASK_TYPE,
+    DIRECTORY_TASK_RESOURCE_ID,
+    DirectoryTaskScope,
+    ScopeStats,
+    compute_cutoff_ms,
+    normalize_scope,
+    parse_older_than_days,
+    resolve_scopes,
 )
+from openviking.service.filesystem.directory_expire.sessions import SessionCleanup
 from openviking.service.task.tracker import (
+    TaskAlreadyActive,
+    TaskRecord,
     get_task_tracker,
     run_tracked_operation,
 )
 from openviking.service.task.tracker_concurrency import run_to_completion
-from openviking.service.task.work_index import (
-    bind_task_context,
-    detach_task_context,
-    get_enqueued_work_ids,
-    get_task_context,
-)
+from openviking.service.task.work_index import bind_task_context, detach_task_context
 from openviking.session.memory.account_templates import (
     validate_account_memory_template_transfer,
 )
 from openviking.session.memory.utils.content_visibility import visible_content
 from openviking.storage.abstract_overview import (
-    AbstractOverviewFormatError,
     body_for_preview,
     is_abstract_overview_uri,
     render_abstract_overview,
@@ -86,7 +91,6 @@ from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.manual_conflicts import conflict_tags_from_content
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs import SemanticMsg, get_queue_manager
-from openviking.storage.queuefs.content_write_msg import ContentWriteMsg
 from openviking.storage.queuefs.semantic_msg import build_semantic_coalesce_key
 from openviking.storage.queuefs.semantic_ops.directory_refresh import enqueue_directory_refresh
 from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
@@ -102,7 +106,6 @@ from openviking.utils.path_safety import validate_safe_viking_uri_path
 from openviking.utils.tags import normalize_search_tags
 from openviking_cli.exceptions import (
     ConflictError,
-    DeadlineExceededError,
     InvalidArgumentError,
     NotFoundError,
     NotInitializedError,
@@ -110,6 +113,7 @@ from openviking_cli.exceptions import (
     PermissionDeniedError,
     ResourceExhaustedError,
 )
+from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import VikingURI, get_logger
 
 logger = get_logger(__name__)
@@ -118,9 +122,6 @@ INDEXED_GREP_NOTICE = (
     "For strict search, call grep again with the same parameters and set strict=true."
 )
 _COMPILE_TARGET_LOCK_OWNER_PREFIX = "compile-target-"
-
-_DIRECTORY_INDEX_VISIBILITY_TIMEOUT_SECONDS = 60.0
-_DIRECTORY_INDEX_VISIBILITY_POLL_SECONDS = 3.0
 
 WATCH_BUSY_WAIT_SECONDS = 10.0
 WATCH_BUSY_POLL_SECONDS = 0.5
@@ -181,6 +182,7 @@ def _visible_grep_content(content: str, uri: str) -> str:
 
 if TYPE_CHECKING:
     from openviking.resource.watch_manager import WatchManager
+    from openviking.service.session.service import SessionService
     from openviking.storage import VikingDBManager
     from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 
@@ -196,6 +198,7 @@ class FSService:
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
         watch_manager: Optional["WatchManager"] = None,
         semantic_processor: Optional["SemanticProcessor"] = None,
+        sessions: Optional["SessionService"] = None,
     ):
         self._viking_fs = viking_fs
         self._vikingdb = vikingdb
@@ -205,6 +208,7 @@ class FSService:
         )
         self._watch_manager = watch_manager
         self._semantic_processor = semantic_processor
+        self._sessions = sessions
 
     def set_dependencies(
         self,
@@ -214,6 +218,7 @@ class FSService:
         privacy_sanitizer: Optional[PrivacySanitizer] = None,
         watch_manager: Optional["WatchManager"] = None,
         semantic_processor: Optional["SemanticProcessor"] = None,
+        sessions: Optional["SessionService"] = None,
     ) -> None:
         """Set service dependencies (for deferred initialization)."""
         self._viking_fs = viking_fs
@@ -224,6 +229,7 @@ class FSService:
         )
         self._watch_manager = watch_manager
         self._semantic_processor = semantic_processor
+        self._sessions = sessions
 
     def _ensure_initialized(self) -> VikingFS:
         """Ensure VikingFS is initialized."""
@@ -808,27 +814,6 @@ class FSService:
         )
         await semantic_queue.enqueue(msg)
         return "queued"
-
-    async def _wait_for_refresh(self) -> Dict[str, Any]:
-        context = get_task_context()
-        if context is None:
-            raise RuntimeError("TaskContext is required for request-scoped queue waiting")
-        work_ids = get_enqueued_work_ids()
-        tracker = get_task_tracker()
-        try:
-            if context.work_id is None:
-                await tracker.wait_for_task_work(context.task_id, timeout=None)
-            elif work_ids:
-                await tracker.wait_for_work(
-                    context.task_id,
-                    work_ids,
-                    timeout=None,
-                )
-        except (TimeoutError, asyncio.TimeoutError) as exc:
-            raise DeadlineExceededError("queue processing", None) from exc
-        return await tracker.build_queue_status(
-            context.task_id, work_ids if context.work_id is not None else None
-        )
 
     async def cp(
         self,
@@ -1599,6 +1584,8 @@ class FSService:
         before_context: int = 0,
         after_context: int = 0,
         strict: bool = False,
+        # Keep legacy positional arguments stable; new output options follow.
+        files_with_matches: bool = False,
     ) -> Dict:
         """Content search; strict bypasses full-text candidate retrieval."""
         viking_fs = self._ensure_initialized()
@@ -1611,13 +1598,17 @@ class FSService:
         kwargs = {
             "exclude_uri": exclude_uri,
             "case_insensitive": case_insensitive,
-            "node_limit": node_limit,
-            "level_limit": level_limit,
             "tag_filter": tag_filter,
-            "include_tags": include_tags or bool(normalized_tags),
-            "before_context": before_context,
-            "after_context": after_context,
         }
+        if files_with_matches:
+            kwargs["files_with_matches"] = True
+        kwargs.update(
+            before_context=0 if files_with_matches else before_context,
+            after_context=0 if files_with_matches else after_context,
+            include_tags=include_tags or bool(normalized_tags),
+            node_limit=node_limit,
+            level_limit=level_limit,
+        )
 
         async def grep_batch(scopes: list[str], scope_ctx: RequestContext) -> Dict | None:
             memory_flags = {_may_include_memory_content(s) for s in scopes}
@@ -1643,7 +1634,9 @@ class FSService:
             validate_scope=lambda scope, scope_ctx: viking_fs._validate_grep_scope(
                 scope, scope_ctx
             ),
-            match_key=lambda match: (match["uri"], match["line"]),
+            match_key=lambda match: (
+                match["uri"] if files_with_matches else (match["uri"], match["line"])
+            ),
             node_limit=node_limit,
             uses_tags=bool(tags or include_tags),
             run_batch=grep_batch,
@@ -1671,6 +1664,17 @@ class FSService:
             result["notice"] = INDEXED_GREP_NOTICE
         if node_limit is not None and node_limit > 0 and len(matches) >= node_limit:
             result["limit_reached"] = True
+        if files_with_matches:
+            files = list(dict.fromkeys(match["uri"] for match in matches))
+            return {
+                **{
+                    key: value
+                    for key, value in result.items()
+                    if key not in {"matches", "count", "match_count"}
+                },
+                "files": files,
+                "count": len(files),
+            }
         return result
 
     async def glob(
@@ -1980,236 +1984,6 @@ class FSService:
                 f"Duplicate directory index records: {uri}", code="FAILED_PRECONDITION"
             )
         return records
-
-    async def _wait_for_directory_index(
-        self, uri: str, ctx: RequestContext, expected_levels: set[int]
-    ) -> set[int]:
-        """Return visible levels once expected_levels are searchable; raise on timeout or read error."""
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + _DIRECTORY_INDEX_VISIBILITY_TIMEOUT_SECONDS
-        while True:
-            indexed = {record["level"] for record in await self._directory_index_records(uri, ctx)}
-            if expected_levels <= indexed:
-                return indexed
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                raise OpenVikingError(
-                    f"Directory index is not readable: {uri}",
-                    code="PROCESSING_ERROR",
-                    details={
-                        "expected_levels": sorted(expected_levels),
-                        "actual_levels": sorted(indexed),
-                    },
-                )
-            await asyncio.sleep(min(_DIRECTORY_INDEX_VISIBILITY_POLL_SECONDS, remaining))
-
-    async def ensure_directory_index(
-        self,
-        uri: str,
-        ctx: RequestContext,
-        fallback_abstract: str,
-        wait: bool = True,
-    ) -> Dict[str, Any]:
-        """Preserve summaries; create fallback L0 only when both are absent.
-        Return readable levels with wait=True, otherwise queued work; invalid summaries fail.
-        """
-        return await self._ensure_directory_index(uri, ctx, fallback_abstract, wait=wait)
-
-    async def _ensure_directory_index(
-        self,
-        uri: str,
-        ctx: RequestContext,
-        fallback_abstract: str,
-        wait: bool = True,
-        *,
-        require_abstract: bool = False,
-    ) -> Dict[str, Any]:
-        """Index required summaries, rechecking missing content/indexes under the parent lock.
-        Complete indexes return without a Task; busy locks or invalid summaries raise.
-        ``require_abstract`` ensures Compile's L0 and marks its bookkeeping Task internal.
-        """
-        viking_fs = self._ensure_initialized()
-        uri = validate_safe_viking_uri_path(uri)
-        self._reject_storage_internal_target(uri)
-        if (
-            namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY
-            or context_type_for_uri(uri) not in {"resource", "memory", "skill"}
-            or is_session_uri(uri)
-        ):
-            raise InvalidArgumentError(f"directory indexing is not supported for namespace: {uri}")
-        if not isinstance(fallback_abstract, str) or not fallback_abstract.strip():
-            raise InvalidArgumentError("fallback_abstract must not be empty")
-        await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
-        if not (await viking_fs.stat_raw(uri, ctx=ctx)).get("isDir"):
-            raise InvalidArgumentError(f"directory index target must be a directory: {uri}")
-
-        async def read_summaries() -> Dict[int, str]:
-            """Read and validate existing sidecars by level."""
-            summaries: Dict[int, str] = {}
-            names = [".abstract.md"] if require_abstract else [".abstract.md", ".overview.md"]
-            for level, name in enumerate(names):
-                try:
-                    raw = await viking_fs.read_file(f"{uri}/{name}", ctx=ctx)
-                except Exception as exc:
-                    if is_not_found_error(exc):
-                        continue
-                    raise
-                try:
-                    body = body_for_preview(raw)
-                except AbstractOverviewFormatError as exc:
-                    raise InvalidArgumentError(
-                        f"Invalid directory summary {uri}/{name}: {exc}"
-                    ) from exc
-                if not body.strip():
-                    raise InvalidArgumentError(f"Directory summary is empty: {uri}/{name}")
-                summaries[level] = raw
-            return summaries
-
-        summaries = await read_summaries()
-        records = await self._directory_index_records(uri, ctx)
-        indexed = {record["level"] for record in records}
-        required = {0} if require_abstract else set(summaries)
-        if required and required <= summaries.keys() & indexed:
-            return {
-                "uri": uri,
-                "created_abstract": False,
-                "indexed_levels": sorted(required),
-                "vector_status": "complete",
-            }
-
-        async def execute() -> Dict[str, Any]:
-            context = get_task_context()
-            assert context is not None
-            with bind_task_context(
-                context.task_id, context.account_id, context.user_id, enqueued_work=[]
-            ):
-                guard = PathLockGuard(viking_fs._async_agfs)
-                try:
-                    # Lock the parent to avoid recreating a deleted target.
-                    parent_uri = VikingURI(uri).parent.uri
-                    try:
-                        lease = await guard.acquire(
-                            lambda: viking_fs._async_agfs.pathlock_acquire_tree(
-                                viking_fs._uri_to_path(parent_uri, ctx=ctx)
-                            )
-                        )
-                    except LockAcquisitionError as exc:
-                        raise ResourceBusyError(
-                            f"Directory is being processed: {uri}", uri=uri
-                        ) from exc
-                    stat = await viking_fs.stat_raw(uri, ctx=ctx)
-                    if not stat.get("isDir"):
-                        raise InvalidArgumentError(
-                            f"directory index target must be a directory: {uri}"
-                        )
-                    await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
-                    summaries = await read_summaries()
-                    created_abstract = 0 not in summaries if require_abstract else not summaries
-                    if created_abstract:
-                        summaries[0] = render_abstract_overview(
-                            ContextLevel.ABSTRACT,
-                            uri,
-                            fallback_abstract,
-                            {
-                                "generated_by": {
-                                    "component": "FSService",
-                                    "trigger": "ensure_directory_index",
-                                }
-                            },
-                        )
-                        await viking_fs.write_file(
-                            f"{uri}/.abstract.md", summaries[0], ctx=ctx, lease_ref=lease
-                        )
-                    records = await self._directory_index_records(uri, ctx)
-                    indexed = {record["level"] for record in records}
-                    required = {0} if require_abstract else set(summaries)
-                    missing = required - indexed
-                    if created_abstract:
-                        missing.add(0)
-                        indexed.discard(0)
-                    if missing:
-                        enqueued = await vectorize_directory_meta(
-                            uri=uri,
-                            abstract=summaries.get(0, ""),
-                            overview=summaries.get(1, ""),
-                            context_type=context_type_for_uri(uri),
-                            ctx=content_owner_context_for_uri(uri, ctx),
-                            include_abstract=0 in missing,
-                            include_overview=1 in missing,
-                            scalar_overrides={
-                                record["level"]: {"_record_id": record["id"]}
-                                for record in records
-                                if record["level"] in missing
-                            },
-                        )
-                        if enqueued != missing:
-                            raise OpenVikingError(
-                                f"Failed to enqueue directory index: {uri}", code="PROCESSING_ERROR"
-                            )
-                    if missing and wait:
-                        queue_status = await self._wait_for_refresh()
-                        if (queue_status.get("Embedding") or {}).get("error_count", 0):
-                            work_errors = collect_queue_work_errors({"queue_status": queue_status})
-                            raise OpenVikingError(
-                                f"Directory index processing failed: {uri}",
-                                code=resolve_queue_status_error_code(queue_status),
-                                details={"errors": work_errors} if work_errors else None,
-                            )
-                        indexed = await self._wait_for_directory_index(uri, ctx, required)
-                    result = {
-                        "uri": uri,
-                        "created_abstract": created_abstract,
-                        "indexed_levels": sorted(required & indexed),
-                        "vector_status": "queued" if missing and not wait else "complete",
-                    }
-                    if missing and not wait:
-                        queue_manager = get_queue_manager()
-                        handoff = await guard.to_handoff()
-                        msg = ContentWriteMsg(
-                            task_id=context.task_id,
-                            operation="ensure_directory_index",
-                            resource_id=uri,
-                            result=result,
-                            refresh={
-                                "kind": "none",
-                                "uri": parent_uri,
-                                "indexed_levels": sorted(summaries),
-                            },
-                            account_id=ctx.account_id,
-                            user_id=ctx.user.user_id,
-                            role=str(ctx.role),
-                            group_ids=list(ctx.group_ids),
-                            actor_peer_id=ctx.actor_peer_id,
-                            bypass_acl=ctx.bypass_acl,
-                            lock_handoff=handoff,
-                        )
-                        await guard.handoff_and_dispatch(
-                            handoff,
-                            lambda: queue_manager.enqueue(
-                                queue_manager.CONTENT_WRITE, msg.to_dict()
-                            ),
-                        )
-                    return result
-                finally:
-                    try:
-                        work_ids = get_enqueued_work_ids("Embedding")
-                        if guard.lease is not None and work_ids:
-                            await run_to_completion(
-                                lambda: get_task_tracker().wait_for_work(context.task_id, work_ids)
-                            )
-                    finally:
-                        await guard.close()
-
-        result, _ = await run_tracked_operation(
-            "ensure_directory_index",
-            account_id=ctx.account_id,
-            user_id=ctx.user.user_id,
-            operation=execute,
-            resource_id=uri,
-            meta={"internal": True} if require_abstract else None,
-            wait=wait,
-        )
-        return result
 
     async def _validate_compile_target_nesting(self, uri: str, ctx: RequestContext) -> None:
         """Reject tagged ancestors or descendants of canonical ``uri`` visible to ``ctx``.
@@ -2745,3 +2519,116 @@ class FSService:
         .ovgitignore; missing is success."""
         viking_fs = self._ensure_initialized()
         await viking_fs.delete_gitignore(ctx=ctx)
+
+    async def emit_directory_expire(
+        self,
+        ctx: RequestContext,
+        *,
+        scope: DirectoryTaskScope | str,
+        older_than: str,
+    ) -> TaskRecord:
+        """Create one durable directory expiration task and enqueue its Work."""
+        self._ensure_initialized()
+        try:
+            queue_manager = get_queue_manager()
+        except RuntimeError as exc:
+            raise NotInitializedError("QueueManager") from exc
+
+        selected_scope = normalize_scope(scope)
+        days = parse_older_than_days(older_than)
+        cutoff_ms = compute_cutoff_ms(int(time.time() * 1000), days)
+        tracker = get_task_tracker()
+
+        try:
+            task = await tracker.create(
+                DIRECTORY_EXPIRE_TASK_TYPE,
+                DIRECTORY_TASK_RESOURCE_ID,
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+                meta={
+                    "scope": selected_scope.value,
+                    "older_than": older_than,
+                    "older_than_days": days,
+                    "cutoff_ms": cutoff_ms,
+                },
+                reject_if_active=True,
+            )
+        except TaskAlreadyActive as exc:
+            raise ConflictError(
+                "A directory task is already active",
+                details={"task_type": DIRECTORY_EXPIRE_TASK_TYPE},
+            ) from exc
+
+        message = DirectoryTaskMessage(
+            task_id=task.task_id,
+            scope=selected_scope.value,
+            older_than_days=days,
+            cutoff_ms=cutoff_ms,
+            account_id=ctx.account_id,
+            user_id=ctx.user.user_id,
+        )
+        try:
+            with bind_task_context(
+                task.task_id,
+                ctx.account_id,
+                ctx.user.user_id,
+                task_type=DIRECTORY_EXPIRE_TASK_TYPE,
+            ):
+                await queue_manager.enqueue(
+                    queue_manager.DIRECTORY_TASK,
+                    message.to_dict(),
+                )
+        except BaseException:
+            if not await tracker.has_work(
+                task.task_id,
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+            ):
+                await tracker.fail(
+                    task.task_id,
+                    "Failed to enqueue directory task",
+                    account_id=ctx.account_id,
+                    user_id=ctx.user.user_id,
+                )
+            raise
+
+        return (
+            await tracker.get(
+                task.task_id,
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+            )
+            or task
+        )
+
+    async def execute_directory_expire(self, message: DirectoryTaskMessage) -> dict[str, Any]:
+        """Run one queue message without mutating its enqueue-time cutoff."""
+        viking_fs = self._ensure_initialized()
+        sessions = self._sessions
+        if sessions is None:
+            raise NotInitializedError("SessionService")
+
+        ctx = RequestContext(
+            user=UserIdentifier(message.account_id, message.user_id),
+            role=Role.USER,
+        )
+        calendar = CalendarCleanup(self)
+        session_cleanup = SessionCleanup(self, viking_fs, sessions)
+
+        requested_scope = normalize_scope(message.scope)
+        result: dict[str, Any] = {
+            "scope": requested_scope.value,
+            "older_than_days": message.older_than_days,
+            "cutoff_ms": message.cutoff_ms,
+            "scopes": {},
+        }
+        for scope in resolve_scopes(requested_scope):
+            stats = ScopeStats()
+            if scope is DirectoryTaskScope.EVENTS:
+                await calendar.clean(ctx, message.cutoff_ms, stats)
+            elif scope is DirectoryTaskScope.SESSIONS:
+                await session_cleanup.clean(ctx, message.cutoff_ms, stats)
+            else:  # pragma: no cover - resolve_scopes rejects additions first
+                raise NotInitializedError(f"DirectoryTaskScope:{scope.value}")
+            result["scopes"][scope.value] = stats.to_dict()
+        return result

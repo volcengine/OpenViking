@@ -425,6 +425,26 @@ async def test_delete_account_files_disables_automatic_pathlock(monkeypatch):
     await deletion._delete_account_files("account-to-delete")
 
     agfs.rm.assert_awaited_once_with(path, recursive=True, auto_pathlock=False)
+    service.viking_fs._read_cache.invalidate_prefix.assert_called_once_with(path)
+
+
+async def test_delete_account_files_clears_cache_after_partial_failure():
+    agfs = Mock()
+    agfs.rm = AsyncMock(side_effect=RuntimeError("rm failed after partial mutation"))
+    service = Mock()
+    service.viking_fs._async_agfs = agfs
+    deletion = DeletionService(
+        service=service,
+        manager=Mock(),
+        service_loop=asyncio.get_running_loop(),
+    )
+
+    with pytest.raises(RuntimeError, match="partial mutation"):
+        await deletion._delete_account_files("account-to-delete")
+
+    service.viking_fs._read_cache.invalidate_prefix.assert_called_once_with(
+        "/local/account-to-delete"
+    )
 
 
 async def test_delete_account_snapshots_removes_git_storage():
@@ -2301,9 +2321,7 @@ async def test_user_settings_preserve_policy_inheritance_backup_and_sparse_updat
         "resource_uri": "viking://resources/default",
         "skill_uri": "viking://user/bob/skills",
     }
-    assert (await read_user_config(fs, user_ctx)).add_targets.model_dump(
-        exclude_none=True
-    ) == {}
+    assert (await read_user_config(fs, user_ctx)).add_targets.model_dump(exclude_none=True) == {}
     assert cleared.json()["result"]["memory_policy"] == settings["memory_policy"]
 
     lightweight_admin_app.state.config.user_config_defaults = UserConfig(
@@ -2712,9 +2730,7 @@ async def test_delete_account_retries_cleanup_after_provider_failure(
     assert resp.status_code == 202
     failed = await _wait_for_task(admin_client, resp.json()["result"]["task_id"])
     assert failed["status"] == "failed" and "provider unavailable" in failed["error"]
-    denied = await admin_client.get(
-        "/api/v1/fs/ls?uri=viking://", headers={"X-API-Key": user_key}
-    )
+    denied = await admin_client.get("/api/v1/fs/ls?uri=viking://", headers={"X-API-Key": user_key})
     assert denied.status_code == 401
     assert await admin_app.state.api_key_manager.get_deletion(acct) is not None
     conflict = await admin_client.post(
@@ -2984,19 +3000,20 @@ async def test_global_identity_is_created_and_managed_by_root_only(
         headers=root_headers(),
     )
     assert root_role_change.status_code == 400
-    assert (await manager.get_user_membership(acct, "agent"))["role"] == Role.GLOBAL
+    assert (await manager.get_user_memberships(acct, ["agent"]))["agent"]["role"] == Role.GLOBAL
 
     await lightweight_admin_client.post(
         f"/api/v1/admin/accounts/{acct}/groups",
         json={"group_id": "engineering"},
         headers=root_headers(),
     )
-    add_member = await lightweight_admin_client.put(
-        f"/api/v1/admin/accounts/{acct}/groups/engineering/members",
-        json={"user_ids": ["agent"]},
-        headers={"X-API-Key": alice_key},
-    )
-    assert add_member.status_code == 403
+    for user_ids in (["agent"], ["alice", "agent"]):
+        add_member = await lightweight_admin_client.put(
+            f"/api/v1/admin/accounts/{acct}/groups/engineering/members",
+            json={"user_ids": user_ids},
+            headers={"X-API-Key": alice_key},
+        )
+        assert add_member.status_code == 403
 
     rotated = await lightweight_admin_client.post(
         f"/api/v1/admin/accounts/{acct}/users/agent/key",
@@ -4756,7 +4773,9 @@ async def test_acl_principals_are_account_scoped(acl_account_client, monkeypatch
         await fs.read(uri, ctx=other)
 
 
-async def test_dashboard_user_descriptions(lightweight_admin_client, template_account):
+async def test_dashboard_user_descriptions(
+    lightweight_admin_app, lightweight_admin_client, template_account, monkeypatch
+):
     client = lightweight_admin_client
     account, admin_headers = template_account
     base = f"/api/v1/admin/accounts/{account}"
@@ -4772,7 +4791,11 @@ async def test_dashboard_user_descriptions(lightweight_admin_client, template_ac
     r = await client.patch(settings, json=patch, headers=admin_headers)
     assert r.json()["result"]["description"] == patch["description"]
     await client.patch(settings, json={"team_compile_status": "closed"}, headers=admin_headers)
+    manager = lightweight_admin_app.state.api_key_manager
+    lookup = AsyncMock(wraps=manager.get_user_memberships)
+    monkeypatch.setattr(manager, "get_user_memberships", lookup)
     r = await client.post(batch, json=query, headers=root_headers())
+    lookup.assert_awaited_once_with(account, ["alice", "removed"])
     assert r.json()["result"] == {"account_id": account, "descriptions": {"alice": "数据分析组"}}
     assert (
         await client.post(batch, json={"user_ids": ["x"] * 101}, headers=root_headers())

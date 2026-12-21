@@ -2,7 +2,7 @@ import fs from "node:fs";
 
 // Kept from the bash installer: Antigravity validates before CodeBuddy and Qoder although it installs after them.
 export const VALIDATION_ORDER = Object.freeze([
-  "claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "kimicode", "antigravity",
+  "claude", "codex", "cursor", "trae", "trae-cn", "zcode", "copilot", "mcode", "kimicode", "antigravity",
   "codebuddy", "qoder", "opencode", "pi", "dsh", "dsh-desktop", "cli",
 ]);
 

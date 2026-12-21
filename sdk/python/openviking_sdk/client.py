@@ -1828,26 +1828,6 @@ class AsyncHTTPClient:
         )
         return self._handle_response_data(response).get("result", {})
 
-    async def ensure_directory_index(
-        self,
-        uri: str,
-        fallback_abstract: str,
-        wait: bool = True,
-    ) -> Dict[str, Any]:
-        """Preserve summaries; fallback_abstract seeds L0 only when both are absent.
-        Return readable levels, or a queued task with wait=False.
-        """
-        response = await self._request(
-            "POST",
-            "/api/v1/content/ensure_directory_index",
-            json={
-                "uri": VikingURI.normalize(uri),
-                "fallback_abstract": fallback_abstract,
-                "wait": wait,
-            },
-        )
-        return self._handle_response_data(response).get("result", {})
-
     async def set_tags(
         self,
         uri: str,
@@ -2040,24 +2020,29 @@ class AsyncHTTPClient:
         include_tags: bool = False,
         level_limit: Optional[int] = None,
         strict: bool = False,
+        # New output options are keyword-only to preserve positional compatibility.
+        *,
+        files_with_matches: bool = False,
     ) -> Dict[str, Any]:
         """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         request_json = {
             "uri": self._normalize_target_uri(uri),
             "pattern": pattern,
             "case_insensitive": case_insensitive,
-            "node_limit": node_limit,
         }
-        if strict:
-            request_json["strict"] = True
-        if level_limit is not None:
-            request_json["level_limit"] = level_limit
         if exclude_uri is not None:
             request_json["exclude_uri"] = VikingURI.normalize(exclude_uri)
         if tags is not None:
             request_json["tags"] = list(tags)
+        if files_with_matches:
+            request_json["files_with_matches"] = True
         if include_tags:
             request_json["include_tags"] = True
+        request_json["node_limit"] = node_limit
+        if level_limit is not None:
+            request_json["level_limit"] = level_limit
+        if strict:
+            request_json["strict"] = True
         response = await self._request("POST", "/api/v1/search/grep", json=request_json)
         return self._handle_response(response)
 
@@ -2295,10 +2280,14 @@ class AsyncHTTPClient:
             else:
                 sources.append({"path": value})
 
-        payload = {"instruction": instruction, "sources": sources}
+        payload = {
+            "to": "viking://~/memories/rules",
+            "instruction": instruction,
+            "from": sources,
+        }
         response = await self._request(
             "POST",
-            "/api/v1/rules/compile",
+            "/api/v1/compile",
             json=self._compact_request_body(payload),
         )
         return self._handle_response(response)
@@ -2484,7 +2473,11 @@ class AsyncHTTPClient:
         to: str,
         max_part_size: int,
     ) -> str:
-        if isinstance(max_part_size, bool) or not isinstance(max_part_size, int) or max_part_size <= 0:
+        if (
+            isinstance(max_part_size, bool)
+            or not isinstance(max_part_size, int)
+            or max_part_size <= 0
+        ):
             raise ValueError("max_part_size must be a positive integer")
         out_dir = Path(to)
         if out_dir.is_file():
@@ -3792,17 +3785,6 @@ class SyncHTTPClient:
             )
         )
 
-    def ensure_directory_index(
-        self,
-        uri: str,
-        fallback_abstract: str,
-        wait: bool = True,
-    ) -> Dict[str, Any]:
-        """Index uri; use fallback_abstract only when both summaries are absent."""
-        return run_async(
-            self._async_client.ensure_directory_index(uri, fallback_abstract, wait=wait)
-        )
-
     def set_tags(
         self,
         uri: str,
@@ -3923,17 +3905,21 @@ class SyncHTTPClient:
         include_tags: bool = False,
         level_limit: Optional[int] = None,
         strict: bool = False,
+        # New output options are keyword-only to preserve positional compatibility.
+        *,
+        files_with_matches: bool = False,
     ) -> Dict[str, Any]:
         """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         return run_async(
             self._async_client.grep(
                 uri=uri,
                 pattern=pattern,
-                case_insensitive=case_insensitive,
-                node_limit=node_limit,
                 exclude_uri=exclude_uri,
+                case_insensitive=case_insensitive,
                 tags=tags,
+                files_with_matches=files_with_matches,
                 include_tags=include_tags,
+                node_limit=node_limit,
                 level_limit=level_limit,
                 strict=strict,
             )

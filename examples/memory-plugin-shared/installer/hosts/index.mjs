@@ -20,6 +20,7 @@ import copilot from "./copilot.mjs";
 import cursor from "./cursor.mjs";
 import dsh from "./dsh.mjs";
 import kimicode from "./kimicode.mjs";
+import mcode from "./mcode.mjs";
 import opencode from "./opencode.mjs";
 import pi from "./pi.mjs";
 import qoder from "./qoder.mjs";
@@ -27,7 +28,7 @@ import trae from "./trae.mjs";
 import zcode from "./zcode.mjs";
 
 export const HOST_MODULES = Object.freeze({
-  antigravity, claude, cli, codebuddy, codex, copilot, cursor, dsh, kimicode, opencode, pi, qoder, trae, zcode,
+  antigravity, claude, cli, codebuddy, codex, copilot, cursor, dsh, kimicode, mcode, opencode, pi, qoder, trae, zcode,
 });
 
 export function hostModule(spec) {
