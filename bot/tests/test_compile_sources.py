@@ -38,6 +38,7 @@ from vikingbot.sandbox.backends.direct import DirectBackend
 from vikingbot.session.manager import SessionManager
 
 from openviking.models.model_error import ModelError, ModelErrorKind
+from openviking.utils import model_aimd
 from openviking.utils.image_input import (
     MAX_COMPILE_IMAGE_DOWNLOAD_BYTES,
     MAX_IMAGE_INPUT_DOWNLOAD_BYTES,
@@ -71,10 +72,11 @@ async def runtime(request, tmp_path):
     manager = SimpleNamespace(
         get_sandbox=AsyncMock(return_value=sandbox), to_workspace_id=lambda key: "compile-image"
     )
+    queue = model_aimd.OfflineModelQueue(4)
     loop = CompileLoop(
         conversation_key=key,
         bus=MessageBus(),
-        provider=_CompileProvider(provider, asyncio.Semaphore(1)),
+        provider=_CompileProvider(provider, queue),
         workspace=tmp_path,
         model="vision-test",
         config=config,
@@ -111,6 +113,7 @@ async def runtime(request, tmp_path):
     try:
         yield pipeline, png
     finally:
+        queue.close()
         await sandbox.stop()
 
 
@@ -143,7 +146,8 @@ def image_assignment(source):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "backend,status", [("volcengine", 200), ("openai", 200), ("openai", 400), ("openai", 413)]
+    "backend,status",
+    [("volcengine", 200), ("openai", 200), ("openai", 400), ("openai", 413), ("openai", 429)],
 )
 async def test_compile_image_reaches_chat_completion_wire(
     runtime, tmp_path, monkeypatch, backend, status
@@ -187,12 +191,20 @@ async def test_compile_image_reaches_chat_completion_wire(
         {"role": "assistant", "content": json.dumps(answer)},
     ]
     requests = []
+    queue = pipeline.loop.provider._queue
+    monkeypatch.setattr(model_aimd, "MODEL_RATE_LIMIT_COOLDOWN_SECONDS", 0)
+    limited = False
 
     def handle(request):
+        nonlocal limited
+        assert queue.active == 1
+        if status == 429 and not limited:
+            limited = True
+            return httpx.Response(429, json={"error": {"message": "rate limited"}})
         body = json.loads(request.content)
         assert str(request.url) == f"{api_base}/chat/completions" and body["model"] == model
         requests.append(body)
-        if len(requests) == 2 and status != 200:
+        if len(requests) == 2 and status not in (200, 429):
             message = "Image too large" if status == 413 else "Model does not support image inputs"
             return httpx.Response(status, json={"error": {"message": message}})
         reply = replies[len(requests) - 1]
@@ -232,8 +244,9 @@ async def test_compile_image_reaches_chat_completion_wire(
             worker="image-reader",
             reader=EvidenceReader(pipeline.files, image_assignment(image)),
         )
-        if status == 200:
+        if status in (200, 429):
             assert (await response).answer == URI
+            assert queue.window.limit == (2 if status == 429 else 4)
         else:
             with pytest.raises(ModelError, match="Image too large|does not support image") as error:
                 await response

@@ -528,6 +528,7 @@ async def test_agent_loop_gates_multimodal_result_by_provider(make_loop, monkeyp
 
         from openviking.models.vlm import VLMFactory
         from openviking.models.vlm.base import ToolCall, VLMResponse
+        from openviking.utils.model_aimd import OfflineModelQueue
 
         vlm = VLMFactory.create({"provider": "kimi", "model": "kimi-k2"})
         completion = AsyncMock(
@@ -539,7 +540,7 @@ async def test_agent_loop_gates_multimodal_result_by_provider(make_loop, monkeyp
         monkeypatch.setattr(vlm, "get_completion_async", completion)
         adapter = VLMProviderAdapter(vlm, "kimi-k2", langfuse_client=LangfuseClient())
         provider = (
-            _CompileProvider(adapter, asyncio.Semaphore(1)) if scope == "compile" else adapter
+            _CompileProvider(adapter, OfflineModelQueue(1)) if scope == "compile" else adapter
         )
     else:
         provider = _MediaProvider([[_image_call("call-1")]], supports_media=scope == "native")

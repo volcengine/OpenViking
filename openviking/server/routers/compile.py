@@ -22,6 +22,7 @@ from openviking.service.compile.service import (
     CompileRequest,
 )
 from openviking.service.compile.targets import CompileName
+from openviking.utils.model_aimd import model_admission_scope
 from openviking_cli.exceptions import InvalidArgumentError
 
 router = APIRouter(prefix="/api/v1", tags=["compile"])
@@ -217,7 +218,7 @@ async def compile_embeddings(
     # Small chunks also bound providers whose embed_async implementation has no limiter.
     vectors = []
     for start in range(0, len(request.texts), 4):
-        with bind_dashboard_token_source_type("compile"):
+        with model_admission_scope(), bind_dashboard_token_source_type("compile"):
             batch = await asyncio.gather(
                 *(embed_compat(embedder, text) for text in request.texts[start : start + 4])
             )

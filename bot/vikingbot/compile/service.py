@@ -20,6 +20,8 @@ from loguru import logger
 
 from openviking.core.namespace import classify_uri, relative_uri_path, uri_parts
 from openviking.core.skill_loader import validate_skill_format
+from openviking.models.model_error import ModelError, ModelErrorKind
+from openviking.utils.model_aimd import OfflineModelQueue
 from openviking.utils.path_safety import (
     safe_join_viking_uri,
     sanitize_relative_viking_path,
@@ -153,27 +155,53 @@ class CompileCapabilities:
     exec_enabled: bool
 
 
+class _FailedResponse(ModelError):
+    """Keep a provider error response intact without granting AIMD success credit."""
+
+    def __init__(self, response: LLMResponse):
+        super().__init__(response.error_kind or ModelErrorKind.UNKNOWN, response.content or "")
+        self.response = response
+
+
 class _CompileProvider(LLMProvider):
     """Record outgoing compile prompts and share model-call capacity across tasks."""
 
-    def __init__(self, provider: LLMProvider, slots: asyncio.Semaphore):
+    def __init__(self, provider: LLMProvider, queue: OfflineModelQueue):
         super().__init__()
         self._provider = provider
-        self._slots = slots
+        self._queue = queue
+
+    async def _call(self, invoke, *args, **kwargs) -> LLMResponse:
+        """Record the prompt once and let the queue retry only rate-limited requests."""
+        await record_system_prompts(args[0] if args else kwargs["messages"])
+
+        async def attempt():
+            response = await invoke(*args, **kwargs)
+            if response.error_kind or response.finish_reason == "error":
+                raise _FailedResponse(response)
+            return response
+
+        try:
+            return await self._queue.call(attempt)
+        except _FailedResponse as exc:
+            return exc.response
 
     async def chat(self, *args: Any, **kwargs: Any) -> LLMResponse:
-        """Forward a request under the shared capacity limit."""
-        async with self._slots:
-            await record_system_prompts(args[0] if args else kwargs["messages"])
-            return await self._provider.chat(*args, **kwargs)
+        return await self._call(self._provider.chat, *args, **kwargs)
 
     async def chat_stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[LLMStreamEvent]:
-        """Hold capacity until the stream closes."""
-        async with self._slots:
-            await record_system_prompts(args[0] if args else kwargs["messages"])
-            async with aclosing(self._provider.chat_stream(*args, **kwargs)) as stream:
-                async for event in stream:
-                    yield event
+        """Compile publishes no deltas. Only expose the final response of a completed attempt."""
+        response = await self._call(self._read_stream, *args, **kwargs)
+        yield LLMStreamEvent(type="response", response=response)
+
+    async def _read_stream(self, *args, **kwargs) -> LLMResponse:
+        """Hold the queue slot through stream closure and the agent's missing-response fallback."""
+        response = None
+        async with aclosing(self._provider.chat_stream(*args, **kwargs)) as stream:
+            async for event in stream:
+                if event.type == "response":
+                    response = event.response
+        return response if response is not None else await self._provider.chat(*args, **kwargs)
 
     def should_inline_tool_result_media(self, model: str | None = None) -> bool:
         """Send original evidence; model capability is decided by the endpoint."""
@@ -210,7 +238,12 @@ class BotCompileService:
             # the service-wide limit instead of the per-task worker limit.
             io_concurrency=model_concurrency,
         )
-        self._model_slots = asyncio.Semaphore(model_concurrency)
+        self._model_queue = OfflineModelQueue(
+            model_concurrency,
+            resource_id="bot-compile",
+            model_type="vlm",
+            model_name=agent_loop.model,
+        )
         # Includes submissions writing their first message and active runners.
         self._conversation_users: Counter[SessionKey] = Counter()
         self._tasks: set[asyncio.Task[Any]] = set()
@@ -231,6 +264,7 @@ class BotCompileService:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        self._model_queue.close()
 
     async def create_task(
         self,
@@ -786,7 +820,7 @@ class BotCompileService:
                 "conversation_key": task.conversation_key,
                 "session_manager": self.agent_loop.sessions,
                 "bus": self.agent_loop.bus,
-                "provider": _CompileProvider(self.agent_loop.provider, self._model_slots),
+                "provider": _CompileProvider(self.agent_loop.provider, self._model_queue),
                 "workspace": workspace,
                 "model": self.agent_loop.model,
                 "temperature": self.agent_loop.temperature,
