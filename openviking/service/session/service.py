@@ -600,15 +600,6 @@ class SessionService:
                 }
         return None
 
-    async def get_commit_task(self, task_id: str, ctx: RequestContext) -> Optional[Dict[str, Any]]:
-        """Query background commit task status by task_id for the calling owner."""
-        task = await get_task_tracker().get(
-            task_id,
-            account_id=ctx.account_id,
-            user_id=ctx.user.user_id,
-        )
-        return task.to_dict() if task else None
-
     @staticmethod
     def effective_auto_commit_policy(session: Session) -> Optional[Dict[str, Any]]:
         """Return the resolved auto-commit policy (defaults filled), or None when disabled."""

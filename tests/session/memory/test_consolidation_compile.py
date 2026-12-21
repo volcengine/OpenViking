@@ -9,6 +9,10 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from openviking.server.identity import RequestContext, Role
+from openviking.service.compile.consolidation_context_provider import (
+    ConsolidationExtractContextProvider,
+    build_consolidation_isolation_handler,
+)
 from openviking.service.compile.memory import (
     MemoryCompileRunner,
     _discover_memory_types,
@@ -19,10 +23,6 @@ from openviking.service.compile.service import MEMORY_COMPILE_SKILL, CompileRequ
 from openviking.service.task.store_file import FileTaskWorkStore
 from openviking.service.task.tracker import TaskStatus, TaskTracker
 from openviking.service.task.work_index import get_task_context
-from openviking.session.memory.consolidation_context_provider import (
-    ConsolidationExtractContextProvider,
-    build_consolidation_isolation_handler,
-)
 from openviking.session.memory.dataclass import (
     MemoryField,
     MemoryFile,

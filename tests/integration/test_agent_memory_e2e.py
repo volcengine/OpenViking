@@ -151,9 +151,18 @@ def _wait_for_task(
     task_id: str,
     timeout_s: int = 600,
 ) -> None:
+    from openviking.service.task.tracker import get_task_tracker
+
     deadline = time.time() + timeout_s
     while time.time() < deadline:
-        task = run_async(service.sessions.get_commit_task(task_id, ctx)) or {}
+        task_record = run_async(
+            get_task_tracker().get(
+                task_id,
+                account_id=ctx.account_id,
+                user_id=ctx.user.user_id,
+            )
+        )
+        task = task_record.to_dict() if task_record else {}
         status = task.get("status") if isinstance(task, dict) else getattr(task, "status", None)
         if status in {"completed", "failed", "cancelled"}:
             if status != "completed":
