@@ -11,7 +11,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import resolve_citations  # noqa: E402
 
 _MANUAL_FIX_PLAN = "用户手动解决内容冲突，修正后的内容如正文所示"
 _JSON_WHITESPACE = re.compile(r"[ \t\r\n]*")
@@ -97,6 +96,8 @@ def prepare_page(content: str) -> tuple[str, int, int]:
 
 def load_sources(path: str) -> dict[int, dict]:
     """Return the sources a plan_pages.py catalog lists, keyed by marker number."""
+    import resolve_citations
+
     with open(path, encoding="utf-8") as handle:
         catalog = json.load(handle)
     sources = {}
@@ -134,6 +135,8 @@ def main() -> int:
         help="write mode; append counts conflicts in submitted content only",
     )
     args = parser.parse_args()
+
+    import resolve_citations
 
     try:
         original = (
