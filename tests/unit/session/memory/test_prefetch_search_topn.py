@@ -92,7 +92,9 @@ async def test_prefetch_search_topn_reaches_configured_value(monkeypatch, read_c
 @pytest.mark.parametrize(
     ("triage_response", "expected"),
     [
-        ('{"candidate_ids": [11, 11, 1, 3]}', [11, 1]),
+        pytest.param(
+            '{"candidate_ids": [11, 11, 1, 3]}', [11, 1], id="rank-12-sidecar-like-filename"
+        ),
         ('{"candidate_ids": []}', []),
         ('{"candidate_ids": [18]}', [0, 1]),
         ('{"candidate_ids": ["11"]}', [0, 1]),
@@ -104,9 +106,10 @@ async def test_prefetch_search_topn_reaches_configured_value(monkeypatch, read_c
 )
 async def test_abstract_first_prefetch_limits_full_reads(monkeypatch, triage_response, expected):
     prefix = "viking://u/memories/"
+    target_uri = f"{prefix}paper.abstract.md"
     cards = [
         {
-            "uri": f"{prefix}f{i}.md",
+            "uri": target_uri if i == 11 else f"{prefix}f{i}.md",
             "score": (
                 0.5 if triage_response == "all-below-threshold" or i >= 18 else 0.95 - i * 0.01
             ),
@@ -118,7 +121,14 @@ async def test_abstract_first_prefetch_limits_full_reads(monkeypatch, triage_res
         }
         for i in range(20)
     ]
-    search = AsyncMock(return_value=SimpleNamespace(to_dict=lambda: {"memories": cards}))
+    if triage_response != "no-indexed-abstracts":
+        cards[11]["abstract"] = "The client still uses the retired proxy."
+    search_hits = [
+        {"uri": f"{prefix}.overview.md", "score": 1.0, "abstract": "Generated overview"},
+        {"uri": f"{prefix}.abstract.md", "score": 0.99, "abstract": "Generated abstract"},
+        *cards,
+    ]
+    search = AsyncMock(return_value=SimpleNamespace(to_dict=lambda: {"memories": search_hits}))
     vfs = SimpleNamespace(search=search)
     complete = AsyncMock(
         return_value=triage_response,
@@ -147,7 +157,10 @@ async def test_abstract_first_prefetch_limits_full_reads(monkeypatch, triage_res
 
     body = "x" * 4096
 
+    read_attempts = []
+
     async def fake_read_file(uri):
+        read_attempts.append(uri)
         return {"uri": uri, "content": body}
 
     monkeypatch.setattr(provider, "read_file", fake_read_file)
@@ -160,6 +173,7 @@ async def test_abstract_first_prefetch_limits_full_reads(monkeypatch, triage_res
     search_result, *read_results = [json.loads(message["content"]) for message in messages[1:]]
     expected_uris = [cards[index]["uri"] for index in expected]
     assert search_result["result"] == expected_uris
+    assert read_attempts == expected_uris
     assert [item["result"]["uri"] for item in read_results] == expected_uris
     assert sum(len(item["result"]["content"]) for item in read_results) == 4096 * len(expected)
     if triage_response in {"vlm-unavailable", "no-indexed-abstracts", "all-below-threshold"}:
@@ -171,4 +185,5 @@ async def test_abstract_first_prefetch_limits_full_reads(monkeypatch, triage_res
         prompt_data = json.loads(completion.args[0].split("\n\n", 1)[1])
         assert prompt_data["session"] == "Proxy was retired"
         assert [card["id"] for card in prompt_data["candidates"]] == list(range(18))
+        assert prompt_data["candidates"][11]["abstract"] == cards[11]["abstract"]
         assert all(len(card["abstract"]) <= 512 for card in prompt_data["candidates"])
