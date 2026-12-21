@@ -113,7 +113,6 @@ if TYPE_CHECKING:
     from openviking.resource.shared_source import SharedSource
     from openviking.resource.staged_source import StagedSource
     from openviking.resource.watch_manager import WatchManager, WatchTask
-    from openviking.service.resource.memory_link import ResourceMemoryLinkService
 
 logger = get_logger(__name__)
 
@@ -243,7 +242,6 @@ class ResourceService:
         viking_fs: Optional[VikingFS] = None,
         resource_processor: Optional[ResourceProcessor] = None,
         skill_processor: Optional[SkillProcessor] = None,
-        resource_memory_link_service: Optional["ResourceMemoryLinkService"] = None,
         runtime_config_manager: Optional[Any] = None,
         watch_manager: Optional["WatchManager"] = None,
     ):
@@ -252,7 +250,6 @@ class ResourceService:
         self._resource_processor = resource_processor
         self._skill_processor = skill_processor
         self._watch_manager = watch_manager
-        self._resource_memory_link_service = resource_memory_link_service
         self._runtime_config_manager = runtime_config_manager
         self._background_tasks: set[asyncio.Task[Any]] = set()
         self._connector_delegate: Optional["ConnectorDelegate"] = None
@@ -263,7 +260,6 @@ class ResourceService:
         viking_fs: VikingFS,
         resource_processor: ResourceProcessor,
         skill_processor: SkillProcessor,
-        resource_memory_link_service: Optional["ResourceMemoryLinkService"] = None,
         runtime_config_manager: Optional[Any] = None,
         watch_manager: Optional["WatchManager"] = None,
     ) -> None:
@@ -273,7 +269,6 @@ class ResourceService:
         self._resource_processor = resource_processor
         self._skill_processor = skill_processor
         self._watch_manager = watch_manager
-        self._resource_memory_link_service = resource_memory_link_service
         self._runtime_config_manager = runtime_config_manager
 
     def _get_watch_manager(self) -> Optional["WatchManager"]:
@@ -2712,36 +2707,6 @@ class ResourceService:
             if deferred_lock is not None:
                 await self._release_lock_ref(deferred_lock)
 
-    async def _link_resource_reason_memory(
-        self,
-        *,
-        result: Dict[str, Any],
-        ctx: RequestContext,
-        reason: str,
-        source_name: Optional[str],
-    ) -> None:
-        if not self._resource_memory_link_service:
-            return
-        if not (reason or "").strip():
-            return
-        root_uri = result.get("root_uri")
-        if not root_uri:
-            return
-        try:
-            link_result = await self._resource_memory_link_service.on_resource_added(
-                ctx=ctx,
-                resource_uri=root_uri,
-                reason=reason,
-                source_name=source_name,
-            )
-            result["memory_linking"] = link_result
-        except Exception as exc:
-            logger.info(
-                "Resource ingestion completed without reason memory linking",
-                extra={"error_type": type(exc).__name__, "degraded": True},
-            )
-            result.setdefault("warnings", []).append(f"Memory linking failed: {exc}")
-
     @staticmethod
     def _raise_queue_status_errors(status: Dict[str, Any]) -> None:
         failed = {
@@ -2769,10 +2734,7 @@ class ResourceService:
         if self._connector_delegate is None:
             from openviking.connector.delegate import ConnectorDelegate
 
-            self._connector_delegate = ConnectorDelegate(
-                viking_fs=self._viking_fs,
-                resource_memory_link_service=self._resource_memory_link_service,
-            )
+            self._connector_delegate = ConnectorDelegate(viking_fs=self._viking_fs)
         return self._connector_delegate
 
     async def _handle_watch_task_creation(
