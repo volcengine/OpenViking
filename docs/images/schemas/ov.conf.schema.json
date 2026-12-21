@@ -3146,7 +3146,7 @@
           "type": "integer"
         },
         "connection_pool_min_size": {
-          "default": 1,
+          "default": 32,
           "maximum": 64,
           "minimum": 1,
           "title": "Connection Pool Min Size",
@@ -3459,7 +3459,7 @@
           "type": "integer"
         },
         "connection_pool_min_size": {
-          "default": 1,
+          "default": 32,
           "minimum": 1,
           "title": "Connection Pool Min Size",
           "type": "integer"

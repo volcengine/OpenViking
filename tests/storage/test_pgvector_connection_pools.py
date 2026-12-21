@@ -16,7 +16,7 @@ from openviking.storage.vectordb_adapters.opengauss.connection import (
     _ReadWriteConnectionProxy,
     read_operation,
 )
-from openviking_cli.utils.config.vectordb_config import PgvectorConfig
+from openviking_cli.utils.config.vectordb_config import OpenGaussConfig, PgvectorConfig
 
 
 class _SingleConnectionPool:
@@ -254,7 +254,8 @@ def test_split_initialization_preserves_error_and_closes_created_pools(
 
 
 @pytest.mark.parametrize("backend", ["pgvector", "pgvector-split", "opengauss"])
-def test_psycopg2_pool_reuses_burst_connections_without_eager_growth(monkeypatch, backend):
+@pytest.mark.parametrize("minimum", [None, 1])
+def test_psycopg2_pool_prewarms_and_reuses_burst_connections(monkeypatch, backend, minimum):
     driver = pytest.importorskip("psycopg2.pool")
     psycopg2 = pytest.importorskip("psycopg2")
 
@@ -266,19 +267,23 @@ def test_psycopg2_pool_reuses_burst_connections_without_eager_growth(monkeypatch
 
     factory = Mock(side_effect=connect)
     monkeypatch.setattr(psycopg2, "connect", factory)
+    settings = {} if minimum is None else {"connection_pool_min_size": minimum}
     if backend.startswith("pgvector"):
         monkeypatch.setattr(pgvector_adapter, "_ensure_meta_table", Mock())
         adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
             pgvector_adapter.PgvectorCollectionAdapter
         )
         adapter._config = PgvectorConfig(
-            host="localhost", connection_pool_write_size=2 if backend == "pgvector-split" else 0
+            host="localhost",
+            connection_pool_write_size=2 if backend == "pgvector-split" else 0,
+            **settings,
         )
         adapter._connect()
         pools = [adapter._pool]
         if backend == "pgvector-split":
             pools.insert(0, adapter._conn._read._pool)
     else:
+        config = OpenGaussConfig(**settings)
         pools = [
             _create_connection_pool(
                 host="localhost",
@@ -286,12 +291,12 @@ def test_psycopg2_pool_reuses_burst_connections_without_eager_growth(monkeypatch
                 user="test",
                 password="test",
                 db_name="test",
-                min_size=1,
-                max_size=32,
+                min_size=config.connection_pool_min_size,
+                max_size=config.connection_pool_max_size,
             )
         ]
     try:
-        assert factory.call_count == len(pools)
+        assert factory.call_count == (32 if minimum is None else len(pools))
         connections = [[pool.getconn() for _ in range(pool.maxconn)] for pool in pools]
         assert factory.call_count == 32
         for pool, borrowed in zip(pools, connections, strict=True):

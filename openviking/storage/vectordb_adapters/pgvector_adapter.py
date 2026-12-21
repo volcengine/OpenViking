@@ -648,8 +648,8 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
                 options="-c client_encoding=UTF8 -c search_path=public",
                 **connection_kwargs,
             )
-            # minconn also caps retained idle connections. Grow on demand, then
-            # retain healthy connections instead of closing them after each burst.
+            # minconn also caps retained idle connections. Keep healthy connections
+            # even when a smaller startup minimum is explicitly configured.
             pool.minconn = pool.maxconn
             pools.append(pool)
             return pool

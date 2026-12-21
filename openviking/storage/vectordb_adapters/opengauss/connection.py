@@ -275,7 +275,7 @@ def _create_connection_pool(
         options="-c client_encoding=UTF8 -c search_path=public",
         connect_timeout=10,
     )
-    # Keep startup prewarming small while retaining connections grown on demand.
+    # Retain connections grown beyond a configured lower startup minimum.
     pool.minconn = pool.maxconn
     return pool
 
