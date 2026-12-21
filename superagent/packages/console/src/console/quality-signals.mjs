@@ -35,6 +35,28 @@ function ovFailure(error) {
   };
 }
 
+// Only use the provider's reply error. A number in a tool argument or
+// another connector's response is not evidence of a withdrawn Lark message.
+function withdrawnReply(o) {
+  if (o.action !== 'message.reply' || !o.last_error || (o.connector && o.connector !== 'lark')) return false;
+  if (o.last_error.startsWith('Lark rejected the reply (230011):')) return true;
+  // Older versions stored the CLI failure, sometimes after an upload notice.
+  if (!/^lark-cli send (?:message|card|attachment|video) failed:/.test(o.last_error)) return false;
+  const result = parseJson(o.last_error.slice(o.last_error.indexOf('{')));
+  return result?.ok === false && String(result.error?.code) === '230011';
+}
+
+// The daemon may report just the field name. Runtime validators can
+// return a list of paths. An unknown key alone doesn't identify its parent.
+function timerArgumentErrors(error) {
+  const fields = [...error.matchAll(/^\s*(?:-\s*)?(\w+)(?=[.:\[]| (?:must |is required|has an invalid format|is too |needs |allows ))/gm)]
+    .map(match => match[1]);
+  const schedule = fields.some(key => ['schedule','type','run_at','run_at_ms','anchor_at','anchor_at_ms','interval_ms',
+    'every_ms','time','timezone','days','days_of_week','day_of_week'].includes(key));
+  const delivery = fields.some(key => ['delivery','mode','chat_id','source'].includes(key));
+  return schedule || delivery ? {schedule,delivery} : null;
+}
+
 function toolSignals(messages, flag) {
   const pending = new Map(), failures = new Map(), streaks = new Map();
   const emptySearches = new Map(), completed = new Map(), compacted = new Map();
@@ -90,8 +112,16 @@ function toolSignals(messages, flag) {
     const evidence = {id:a.id,tool};
     if (!/^Delivery blocked:/i.test(error)) flag(seq,'toolFailure',evidence);
     const ov = ovFailure(error);
-    const invalid = ov ? ov.invalid : /^(?:Validation failed|Invalid (?:arguments|parameters|input)|OpenViking rejected the input)|must (?:be|not have)|schema validation|missing required (?:argument|parameter|field)/i.test(error);
+    const timer = tool === 'create_timer' && timerArgumentErrors(error);
+    const invalid = ov ? ov.invalid : Boolean(timer) || /^(?:Validation failed|Invalid (?:arguments|parameters|input)|OpenViking rejected the input)|must (?:be|not have)|schema validation|missing required (?:argument|parameter|field)/i.test(error);
     if (invalid) flag(seq,'toolArgs',evidence);
+    if (timer?.schedule) flag(seq,'timerSchedule',evidence);
+    if (timer?.delivery) flag(seq,'timerDelivery',evidence);
+    if (['list_chat_messages','list_thread_messages','search_messages'].includes(tool)) {
+      const prefix = 'lark-cli '+tool.replaceAll('_',' ');
+      if (error.startsWith(prefix+' exceeded the output limit.')) flag(seq,'queryLimit',evidence);
+      if (error.startsWith(prefix+' returned invalid JSON')) flag(seq,'queryJson',evidence);
+    }
     if (ov ? ov.denied : /permission denied|access denied|unauthorized|forbidden|no permission|insufficient scope|lacks? (?:the )?permission|权限不足|无权限|EACCES|\b403\b/i.test(error)) flag(seq,'toolDenied',evidence);
     if (ov ? ov.unavailable : /tool (?:not found|unavailable|does not exist)|unknown tool|temporarily unavailable|command not found|ECONNREFUSED|MCP server.*disconnected/i.test(error)) flag(seq,'toolUnavailable',evidence);
     if (ov ? ov.timeout : timedOut(error)) flag(seq,'toolTimeout',evidence);
@@ -123,11 +153,13 @@ export function activitySignals(messages,flag) {
     if (['agent.tool_called','agent.tool_completed','agent.context_compacted'].includes(a.kind)) tool(a,d);
     if (a.kind === 'delivery.silent' && a.status === 'SUPERSEDED') {
       const m = messages.get(d.decisionSeq ?? a.seq);
-      if (m) m.covered = true;
+      if (m) m.superseded = true;
     }
     if (a.kind === 'delivery.blocked') {
       const seq = d.decisionSeq ?? a.seq;
       if (d.code === 'stale_decision') {
+        const m = messages.get(seq);
+        if (m && (d.tool === 'reply_message' || d.tool === 'send_message')) m.blockedReply = a.id;
         const count = (stale.get(seq) ?? 0)+1;
         stale.set(seq,count);
         if (count >= 2) flag(seq,'stale',{ count,id:a.id });
@@ -137,6 +169,12 @@ export function activitySignals(messages,flag) {
       }
     }
     if (a.kind === 'agent.turn_completed' && a.status === 'completed') {
+      if (Array.isArray(d.inboundSeqs) && d.inboundSeqs.length > 1) {
+        for (const seq of d.inboundSeqs) {
+          const m = messages.get(seq);
+          if (m?.mention) m.batch = {seqs:d.inboundSeqs,end:a.at};
+        }
+      }
       const batch = Array.isArray(d.inboundSeqs) ? d.inboundSeqs.length : 1;
       if (d.durationMs >= 5*minute) flag(a.seq,'slow',{ id:a.id, seconds:Math.round(d.durationMs/1000), batch });
     }
@@ -218,6 +256,30 @@ export function taskSignals({db,columns,start,end,flag,tasks,reports,unavailable
   }
 }
 
+// Only an explicit covered_by establishes shared handling. A reply to a
+// neighbouring input can help a reviewer, but cannot settle this message.
+function mentionSignals(messages,decisions,tasks,responded,end,flag) {
+  for (const m of messages.values()) {
+    if (!m.mention || m.chat_type !== 'group' || m.sender_type !== 'user' || end-m.received < 10*minute) continue;
+    const decision = decisions.get(m.seq);
+    if (m.shared) {
+      flag(m.seq,'sharedMention',m.shared);
+      continue;
+    }
+    if (m.superseded || responded.has(m.seq) || tasks.has(m.seq) || decision === 'delivered') continue;
+    if (decision === 'silent') {
+      flag(m.seq,'silentMention',m.mention);
+      continue;
+    }
+    const later = m.batch?.seqs.find(seq => {
+      const other = messages.get(seq);
+      return seq > m.seq && other?.replyAt >= m.received && other.replyAt <= m.batch.end
+        && m.conv_key && m.conv_key === other.conv_key && m.connector === other.connector;
+    });
+    flag(m.seq,m.blockedReply ? 'blockedReply' : 'unanswered',{id:m.blockedReply ?? m.mention,later});
+  }
+}
+
 export function deliverySignals({db,columns,start,end,flag,messages,decisions,tasks,flags,blocks}) {
   const sent = new Map(), responded = new Set(), duplicates = new Map();
   const targets = new Map();
@@ -230,6 +292,9 @@ export function deliverySignals({db,columns,start,end,flag,messages,decisions,ta
     const quoted = payload?.message_id && targets.get(JSON.stringify([o.connector,payload.message_id]));
     const target = sameDestination(o,quoted) ? quoted : null;
     const m = messages.get(o.seq);
+    if ((o.status === 'FAILED' || o.status === 'UNCERTAIN') && withdrawnReply(o)) {
+      flag(o.seq,'withdrawnReply',{outbox:o.id,status:o.status});
+    }
     if (o.status === 'UNCERTAIN') {
       if (textAction) {
         flag(o.seq,'uncertain',o.id);
@@ -254,6 +319,7 @@ export function deliverySignals({db,columns,start,end,flag,messages,decisions,ta
       flag(m.seq,'thread',{id:block.id,sent:o.id});
       blocks.delete(m.seq);
     }
+    if (o.caller === 'agent') m.replyAt ??= o.at;
     sent.set(m.seq,o.id);
     const text = payload?.content?.text;
     if (typeof text !== 'string' || !text.trim()) continue;
@@ -269,16 +335,13 @@ export function deliverySignals({db,columns,start,end,flag,messages,decisions,ta
     }
     duplicates.set(key,{ id:o.id, remote:o.remote_message_id, at:o.at });
   }
+  mentionSignals(messages,decisions,tasks,responded,end,flag);
   const prior = new Map();
   for (const m of messages.values()) {
     const decision = decisions.get(m.seq);
     if (sent.has(m.seq) && (decision === 'missing' || flags.get(m.seq)?.missing)) flag(m.seq,'sentMissing',sent.get(m.seq));
     if (BOT_SENDERS.has(m.sender_type) && m.botDepth >= 3 && sent.has(m.seq)) flag(m.seq,'bots',m.botDepth);
     if (m.sender_type !== 'user') continue;
-    if (m.mention && m.chat_type === 'group' && end-m.received >= 10*minute && !m.covered
-        && !responded.has(m.seq) && !tasks.has(m.seq) && decision !== 'delivered') {
-      flag(m.seq,'unanswered',m.mention);
-    }
     if (!m.sender_id || !m.scope_key) continue;
     const key = scopeOf(m);
     const previous = prior.get(key);

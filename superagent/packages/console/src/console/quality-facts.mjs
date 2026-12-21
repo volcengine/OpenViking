@@ -50,9 +50,17 @@ export function sourceFacts(reader,start,end) {
   }
   const decisions = new Map();
   const covered = columns('decisions').has('covered_by') ? ',covered_by' : '';
+  // A decision may use an edit or reaction as its event, outside the message index.
+  const scope = ['tenant_key','chat_id','thread_id','scope_key'].filter(k=>eventFields.has(k));
+  const link = covered && db.prepare(`SELECT seq FROM connector_events
+    WHERE connector_instance=? AND event_id=? AND received_at_ms>=? AND received_at_ms<?
+    ${scope.map(k=>'AND '+k+' IS ?').join(' ')}`);
   for (const row of db.prepare('SELECT seq,outcome'+covered+' FROM decisions WHERE decided_at_ms>=? AND decided_at_ms<?').iterate(start,end)) {
     decisions.set(row.seq,row.outcome);
-    if (row.covered_by && messages.has(row.seq)) messages.get(row.seq).covered = true;
+    const m = messages.get(row.seq);
+    if (m && row.covered_by) {
+      m.shared = {decision:row.outcome,seq:link.get(m.connector,row.covered_by,start,end,...scope.map(k=>m[k]))?.seq};
+    }
   }
   // Prefer the time index over the kind index. Otherwise SQLite scans each
   // kind's full history and sorts large input/tool payloads in a temp table.
@@ -64,6 +72,8 @@ export function sourceFacts(reader,start,end) {
        'agent.tool_called','agent.tool_completed','message.received','agent.turn_started','agent.steered')
       ORDER BY occurred_at_ms,id`).iterate(start,end);
   const unavailable = [];
+  if (!columns('outbox').has('last_error')) unavailable.push('withdrawnReply');
+  if (!covered) unavailable.push('sharedMention');
   if (!assigned) unavailable.push('multi','handoffs');
   if (!eventFields.has('sender_id') || !eventFields.has('scope_key')) unavailable.push('chase','repeatCorrection');
   return {columns,messages,tasks,handback,reports,decisions,activities,unavailable};
@@ -73,6 +83,7 @@ export function* deliveriesFor(db,columns,start,end) {
   const fields = columns('outbox');
   const optional = ['caller','chat_id','payload_json','remote_message_id','connector','conv_key'].map((key) =>
     fields.has(key) ? key : 'NULL AS '+key);
+  if (fields.has('last_error')) optional.push("CASE WHEN action='message.reply' AND status IN ('FAILED','UNCERTAIN') THEN last_error END AS last_error");
   const timestamp = fields.has('created_at_ms') ? 'coalesce(sent_at_ms,created_at_ms)' : 'sent_at_ms';
   for (const o of db.prepare('SELECT id,inbound_seq AS seq,action,status,sent_at_ms AS at,'+optional.join(',')
     + " FROM outbox WHERE action IN ('message.reply','message.send','message.react') AND "+timestamp+'>=? AND '+timestamp+'<? ORDER BY sent_at_ms,id').iterate(start,end)) {
