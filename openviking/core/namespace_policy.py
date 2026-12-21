@@ -94,7 +94,7 @@ def is_system_context_quotas_uri(uri: str) -> bool:
 
 def namespace_policy_for_uri(uri: str) -> NamespacePolicy:
     """Return processing and capability policy for uri's namespace."""
-    if is_system_uri(uri) or is_buckets_uri(uri):
+    if is_system_uri(uri) or is_buckets_uri(uri) or uri_parts(uri)[:1] == ["upload"]:
         return _SYSTEM_NAMESPACE_POLICY
     return _INDEXED_NAMESPACE_POLICY
 
