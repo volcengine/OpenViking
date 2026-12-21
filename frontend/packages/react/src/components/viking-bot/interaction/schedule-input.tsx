@@ -1,16 +1,11 @@
-import { useId, useRef } from 'react';
+import { Radio, Select } from '@arco-design/web-react';
+import { useId, useRef, useState } from 'react';
 import { resolveCompileScheduleWeekday } from '../../../client/compile-schedule.js';
-import { Radio } from '../../../shared/primitives/radio/radio.js';
 import { InteractionField } from './interaction-field.js';
 import type { VikingBotInteractionFields } from './field-types.js';
 import type { FieldErrors } from './field-validation.js';
-import {
-  Select,
-  SelectOption,
-} from '../../../shared/primitives/select/index.js';
 import { ScheduleTimeInput } from './schedule-time-input.js';
 import { defaultScheduleTime, type FormError } from './form-value.js';
-import type { Locale } from '../../../shared/locale.js';
 import type { InteractionLabels } from './labels.js';
 import type {
   VikingBotInteractionRequest,
@@ -21,7 +16,6 @@ export function ScheduleInput({
   request,
   value,
   labels,
-  locale,
   disabled,
   invalid,
   fields,
@@ -31,7 +25,6 @@ export function ScheduleInput({
   request: Extract<VikingBotInteractionRequest, { kind: 'schedule' }>;
   value: VikingBotScheduleValue;
   labels: InteractionLabels;
-  locale: Locale;
   disabled: boolean;
   invalid?: FormError;
   fields?: VikingBotInteractionFields;
@@ -39,6 +32,8 @@ export function ScheduleInput({
   onChange: (value: VikingBotScheduleValue) => void;
 }) {
   const id = useId();
+  const [weekdayOpen, setWeekdayOpen] = useState(false);
+  if (disabled && weekdayOpen) setWeekdayOpen(false);
   const previous = useRef({
     time: value.mode === 'none' ? '' : value.time,
     weekday: resolveCompileScheduleWeekday(
@@ -88,19 +83,25 @@ export function ScheduleInput({
             role="radiogroup"
             className="ov-viking-bot__schedule-modes"
           >
-            {modes.map(([mode, label]) => (
-              <Radio
-                key={mode}
-                className="ov-viking-bot__schedule-mode"
-                name={`${id}-mode`}
-                value={mode}
-                checked={value.mode === mode}
-                disabled={disabled}
-                onChange={() => changeMode(mode)}
-              >
-                {label}
-              </Radio>
-            ))}
+            <Radio.Group
+              name={`${id}-mode`}
+              value={value.mode}
+              disabled={disabled}
+              className="ov-viking-bot__schedule-modes"
+              onChange={(mode) =>
+                changeMode(mode as VikingBotScheduleValue['mode'])
+              }
+            >
+              {modes.map(([mode, label]) => (
+                <Radio
+                  key={mode}
+                  className="ov-viking-bot__schedule-mode"
+                  value={mode}
+                >
+                  {label}
+                </Radio>
+              ))}
+            </Radio.Group>
           </div>
         )}
       </InteractionField>
@@ -121,21 +122,33 @@ export function ScheduleInput({
           >
             {(field) => (
               <Select
-                {...field}
-                value={[value.weekday]}
+                id={field.id}
+                aria-labelledby={field['aria-labelledby']}
+                aria-describedby={field['aria-describedby']}
+                aria-invalid={field['aria-invalid']}
+                status={field['aria-invalid'] ? 'error' : undefined}
+                unmountOnExit
+                className="ov-viking-bot__schedule-weekday"
+                value={value.weekday}
+                popupVisible={!disabled && weekdayOpen}
+                onVisibleChange={(next) => {
+                  if (!disabled) setWeekdayOpen(next);
+                }}
+                dropdownRender={(menu) =>
+                  !disabled && weekdayOpen ? menu : null
+                }
                 onChange={(selected) =>
                   change({
                     ...value,
-                    weekday: selected[0],
+                    weekday: selected as typeof value.weekday,
                   })
                 }
                 disabled={disabled}
-                locale={locale}
               >
                 {weekdays.map((option) => (
-                  <SelectOption key={option.value} value={option.value}>
+                  <Select.Option key={option.value} value={option.value}>
                     {option.label}
-                  </SelectOption>
+                  </Select.Option>
                 ))}
               </Select>
             )}

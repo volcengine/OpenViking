@@ -35,12 +35,12 @@ test('a deep-linked file keeps its preview when the restored tree discovers it',
   const view = await mount(
     h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test' },
+      { fetch, baseUrl: 'https://ov.test' },
       h(FileBrowser, {
         rootUri: root,
         uri: file,
-        defaultExpandedUri: directory,
-        dashboardKinds: [],
+        defaultExpansion: directory,
+        slots: { dashboard: null },
       }),
     ),
   );

@@ -1,0 +1,82 @@
+.ov-wiki-dashboard .ov-wiki-dashboard__severity-filter.arco-select {
+  width: auto;
+  min-width: 0;
+}
+
+.ov-wiki-dashboard__severity-filter .arco-select-view {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  flex: none;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  color: var(
+    --ov-ui-color-dashboard-muted,
+    var(--ov-ui-dashboard-muted-default)
+  );
+  font-size: 13px;
+  line-height: 22px;
+}
+.ov-wiki-dashboard__severity-filter .arco-select-view:hover,
+.ov-wiki-dashboard__severity-filter.arco-select-popup-visible
+  .arco-select-view {
+  background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
+}
+.ov-wiki-dashboard__severity-filter svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+}
+.ov-wiki-dashboard__filter-value {
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+}
+.ov-wiki-dashboard__severity-filter .arco-select-view-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ov-wiki-dashboard__severity-popover {
+  width: min(160px, calc(100vw - 16px));
+  box-sizing: border-box;
+  padding: 4px;
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+  border-color: var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
+}
+.ov-wiki-dashboard__severity-popover .arco-select-popup-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+}
+.ov-wiki-dashboard__severity-popover .arco-select-option {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
+  font: inherit;
+  font-size: 13px;
+  line-height: 22px;
+  text-align: start;
+  cursor: pointer;
+}
+.ov-wiki-dashboard__severity-popover .arco-select-option-selected {
+  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  background: var(
+    --ov-ui-color-primary-light,
+    var(--ov-ui-primary-light-default)
+  );
+}
+.ov-wiki-dashboard__severity-popover .arco-select-option:is(:hover, :focus) {
+  background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
+}
+.ov-wiki-dashboard__severity-popover .arco-select-option:focus-visible {
+  outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
+  outline-offset: -2px;
+}

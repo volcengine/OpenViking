@@ -1,18 +1,15 @@
 import {
   WikiDashboard,
   type WikiDashboardProps,
-} from '../../components/wiki-dashboard/index.js';
+} from './wiki-dashboard/index.js';
 import { useContext } from 'react';
 import { FilePreviewEditContext } from '../../components/file-preview/file-preview-edit-context.js';
 import type { OvRequestOptions } from '../../client/types.js';
 import { useWikiDashboard } from './use-wiki-dashboard.js';
 import type { WikiDashboardResult } from './use-wiki-dashboard.js';
-import type { DashboardQuery } from './use-dashboard-query.js';
+import type { DashboardQuery } from '../../shared/dashboard/use-dashboard-query.js';
 
-type Props = Pick<
-  WikiDashboardProps,
-  'locale' | 'labels' | 'className' | 'style'
-> & {
+type Props = Pick<WikiDashboardProps, 'labels' | 'className' | 'style'> & {
   uri: string;
   kind: 'directory' | 'file';
   onOpenUri?: (uri: string) => void;
@@ -59,7 +56,7 @@ export function WikiDashboardView({
         key={uri}
         kind="file"
         data={query.data?.kind === 'file' ? query.data.data : undefined}
-        onOpenUri={onOpenUri && (() => onOpenUri(uri))}
+        onOpenFile={onOpenUri && (() => onOpenUri(uri))}
         onEditConflict={
           editConflict &&
           ((record) =>
@@ -79,8 +76,7 @@ export function WikiDashboardView({
       key={uri}
       kind="directory"
       data={query.data?.kind === 'directory' ? query.data.data : undefined}
-      onOpenUri={onOpenUri}
-      onOpenDashboard={onOpenDashboard}
+      onOpenDashboard={onOpenDashboard ?? onOpenUri}
       onRepairFile={repairFile}
     />
   );

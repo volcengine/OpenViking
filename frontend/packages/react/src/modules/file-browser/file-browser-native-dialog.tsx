@@ -53,7 +53,7 @@ export function FileBrowserNativeDialog({
     <ScopedModal
       open
       title={title}
-      locale={props.locale}
+
       triggerRef={triggerRef}
       onClose={props.onClose}
       className={

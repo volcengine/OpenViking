@@ -1,34 +1,25 @@
 export * from './console.js';
 export {
-  ConsoleActivationCard,
-  ConsoleActivationStatus,
-  type ConsoleActivationCardProps,
-} from './activation-card/activation-card.js';
-export {
   ConsoleActivationPanel,
   type ConsoleActivationErrorPhase,
   type ConsoleActivationPanelProps,
+  type ConsoleActivationPanelSlots,
 } from './activation-card/activation-panel.js';
 export {
   TaskNoticeCenter,
   TaskNoticeHandleContext,
   type TaskNoticeCenterProps,
 } from './task-notice-center.js';
-export {
-  ConsoleSkeleton,
-  type ConsoleSkeletonProps,
-} from './console-skeleton.js';
 export type {
   ConsoleChatOptions,
+  ConsoleChatService,
   ConsoleBotActivation,
   ConsoleBotActivationStatus,
-  ConsoleCommandProps,
   ConsoleCommandOptions,
-  ConsoleCommandFiles,
-  ConsoleLabels,
   ConsoleMode,
   ConsoleProps,
   ConsoleSlots,
+  ConsoleTaskOptions,
   ConsoleTaskService,
   ConsoleTaskSnapshot,
   ConsoleTrackedTask,
@@ -48,14 +39,12 @@ export type {
 
 export type {
   ConsoleHitlOptions,
+  ConsoleSourceTagSlotProps,
   ConsoleHitlCard,
   ConsoleHitlCardOptions,
 } from './hitl/types.js';
 
-export {
-  isVikingBotMemoryWriteResult,
-  readVikingBotMemoryWriteResult,
-} from './chat/memory-write-result.js';
+export { readVikingBotMemoryWriteResult } from './chat/memory-write-result.js';
 
 export {
   buildVikingBotMessage,
@@ -63,3 +52,10 @@ export {
 } from './chat/viking-bot-message.js';
 
 export { readTaskReferences as readVikingBotTaskReferences } from '../../shared/task-tracking/read-references.js';
+
+export type { ErrorFallbackSlotProps } from '../../shared/error-boundary/types.js';
+
+export type {
+  ManagedView as ConsoleManagedConversation,
+  HostView as ConsoleHostConversation,
+} from './managed-view.js';

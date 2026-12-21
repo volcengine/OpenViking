@@ -159,7 +159,7 @@
   flex-direction: column;
   gap: 16px;
 }
-.ov-viking-bot__schedule > .ov-interaction-field > .arco-form-label-item {
+.ov-viking-bot__schedule > .ov-form-field > .ov-form-field__label {
   width: fit-content;
   max-width: 100%;
 }
@@ -214,17 +214,14 @@
 .ov-viking-bot__schedule-modes
   .ov-viking-bot__schedule-mode.arco-radio-disabled:not([aria-busy='true'] *) {
   background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default));
-  color: var(--ov-ui-color-text-4, var(--ov-ui-text-4-default));
+  color: var(--ov-ui-color-text-4, var(--ov-ui-text-disabled-default));
 }
 .ov-viking-bot__schedule .arco-select,
-.ov-viking-bot__schedule .arco-input-inner-wrapper,
-.ov-viking-bot__schedule .ov-viking-bot__schedule-time-picker.arco-picker {
+.ov-viking-bot__schedule .ov-viking-bot__schedule-time {
   width: 100%;
   min-width: 0;
 }
-/* The enclosing custom row owns the one focus ring. The input's own hover rule
-   (.ov-input:not(.ov-input--disabled):not(:focus-within):hover) is more specific,
-   so repeat the class to outrank it. */
+/* The enclosing custom row owns the one focus ring. */
 .ov-viking-bot__interaction-custom
   .ov-viking-bot__interaction-custom-input.arco-input-inner-wrapper:is(
     :hover,

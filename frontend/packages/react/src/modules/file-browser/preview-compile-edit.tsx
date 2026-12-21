@@ -50,16 +50,16 @@ export function PreviewCompileEdit({
   });
   const [invalidWeekday, setInvalidWeekday] = useState(false);
   const [instruction, setInstruction] = useState(initial.instruction ?? '');
-  const [selection, setSelection] = useState<ContextPickerEntry[]>(
-    (field === 'from' ? initial.from : [initial.skill]).map((uri) => ({
-      uri,
-      name: displayNameFromUri(uri),
-      type: 'directory',
-    })),
-  );
+  const initialSelection: readonly ContextPickerEntry[] = (
+    field === 'from' ? initial.from : [initial.skill]
+  ).map((uri) => ({
+    uri,
+    name: displayNameFromUri(uri),
+    type: 'directory',
+  }));
   const anchor = useRef<HTMLElement>(null);
   const mutation = usePreviewMutation(props.uri, props.requestOptions);
-  const save = (items = selection) => {
+  const save = (items = initialSelection) => {
     if (!props.canWrite) return;
     const next = {
       ...initial,
@@ -80,7 +80,7 @@ export function PreviewCompileEdit({
       return;
     }
     clearMessages();
-    void mutation.run(
+    return mutation.run(
       (api, options) => updateCompileConfig(api, options, next),
       () => onSaved(next),
       'file_browser_compile_config_save',
@@ -98,9 +98,9 @@ export function PreviewCompileEdit({
     <PreviewMutationError
       error={mutation.error}
       title={text.failureTitle(text.save)}
-      locale={props.locale}
     />
   );
+  const loadingFallback = <PreviewLoading label={props.loadingText} />;
   return (
     <>
       {' '}
@@ -109,7 +109,7 @@ export function PreviewCompileEdit({
         <ScopedModal
           open
           title={title}
-          locale={props.locale}
+
           className="ov-file-browser-workflow ov-compile-config"
           triggerRef={anchor}
           onClose={mutation.pending ? undefined : onCancel}
@@ -126,7 +126,7 @@ export function PreviewCompileEdit({
                 setInvalidWeekday(true);
                 return;
               }
-              save();
+              void save();
             }}
           >
             {field === 'instruction' ? (
@@ -179,23 +179,20 @@ export function PreviewCompileEdit({
       ) : (
         <PreviewCompilePicker
           open
-          loadingFallback={<PreviewLoading label={props.loadingText} />}
+          slots={{ loadingFallback }}
           title={title}
-          locale={props.locale}
-          value={selection}
+
+          defaultValue={initialSelection}
           multiple={field === 'from'}
           field={field}
           requestOptions={props.requestOptions}
           error={error}
           confirming={mutation.pending}
-          onChange={(items) => {
-            setSelection(items);
-            mutation.reset();
-          }}
+          onChange={mutation.reset}
           onCancel={onCancel}
-          onConfirm={(items) => save([...items])}
+          onConfirm={save}
         />
-      )}{' '}
+      )}
     </>
   );
 }

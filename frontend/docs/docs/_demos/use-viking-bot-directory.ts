@@ -158,7 +158,7 @@ export function useVikingBotDirectory(
     onSelectionChange: setPermissionUri,
     query,
     onQueryChange: setQuery,
-    isReady,
+    treeLoading: !isReady,
     loading,
     error: failed
       ? isZh

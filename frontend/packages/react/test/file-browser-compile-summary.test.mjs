@@ -55,19 +55,13 @@ for (const [rule, english, chinese] of [
       assert.equal(summary('更新时间'), `${chinese}${time}`);
       assert.equal(fetch.calls.length, calls);
       if (rule?.frequency === 'weekly') {
-        await view.render(
-          tree(fetch, target, {
-            locale: 'zh-CN',
-            labels: { workflows: { weeklySchedule: (day) => `Host ${day}` } },
+        await act(() =>
+          initI18n('zh', {
+            file_browser_preview_workflow_weekly_schedule: 'Host {weekday}',
           }),
         );
-        assert.match(summary('更新时间'), /^Host 星期.+ 02:33$/);
-        await view.render(
-          tree(fetch, target, {
-            locale: 'zh-CN',
-            labels: { workflows: { weeklySchedule: undefined } },
-          }),
-        );
+        assert.equal(summary('更新时间'), 'Host ' + chinese.slice(1) + time);
+        await act(() => initI18n('zh'));
         assert.equal(summary('更新时间'), `${chinese}${time}`);
         assert.equal(fetch.calls.length, calls);
       }
