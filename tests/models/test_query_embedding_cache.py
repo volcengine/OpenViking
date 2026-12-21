@@ -120,6 +120,7 @@ async def test_account_query_cache_isolated_by_account_and_config(mock_openai_tr
     mock_openai_transport(respond)
     base = OpenVikingConfig.from_dict(
         {
+            "vlm": {"provider": "openai", "model": "vlm", "api_key": "cluster-key"},
             "embedding": {
                 "dense": {
                     "model": "shared-name",
@@ -128,7 +129,7 @@ async def test_account_query_cache_isolated_by_account_and_config(mock_openai_tr
                     "api_key": "cluster-key",
                     "api_base": "https://provider.example.test/v1",
                 }
-            }
+            },
         }
     )
     set_openviking_config(base)
@@ -174,6 +175,12 @@ async def test_account_query_cache_isolated_by_account_and_config(mock_openai_tr
             assert (await embed_compat(first, "same-text", is_query=True)).dense_vector == [3.0]
             assert (await embed_compat(second, "same-text", is_query=True)).dense_vector == [2.0]
             assert requests == ["Bearer cluster-key", "Bearer cluster-key", "Bearer rotated-key"]
+
+        # Outside the request scope, embed again without preparing a cache key.
+        uncached = AsyncMock(spec=first, wraps=first)
+        assert (await embed_compat(uncached, "same-text", is_query=True)).dense_vector == [4.0]
+        uncached.query_embedding_cache_key.assert_not_awaited()
+        assert requests[-1] == "Bearer rotated-key"
     finally:
         await provider.close()
         OpenVikingConfigSingleton.reset_instance()

@@ -187,18 +187,20 @@ async def _embed_compat_impl(
     from openviking.config.embedding import AccountBoundEmbedder
     from openviking.telemetry import bind_telemetry_stage
 
+    # Building a key can resolve an account resource or serialize a multimodal input.
+    cache = query_embed_cache_var.get() if is_query else None
     if isinstance(embedder, AccountBoundEmbedder):
-        if is_query:
+        if cache is not None:
             key = await embedder.query_embedding_cache_key(content)
-            return await _embed_from_request_cache(
+            return await cache.run(
                 key,
                 lambda: embedder.embed_compatible(content, is_query=True),
             )
         return await embedder.embed_compatible(content, is_query=is_query)
     stage = "embed_query" if is_query else "embed_resource"
     embedding_input = embedder.prepare_embedding_input(content)
-    if is_query:
-        return await _embed_from_request_cache(
+    if cache is not None:
+        return await cache.run(
             _query_cache_key(embedder, embedding_input),
             lambda: _embed_with_stage(embedder, embedding_input, stage),
         )
@@ -217,16 +219,6 @@ async def embedder_supports_multimodal(embedder: Any) -> bool:
     if isinstance(embedder, AccountBoundEmbedder):
         return await embedder.supports_multimodal_async()
     return bool(getattr(embedder, "supports_multimodal", False))
-
-
-async def _embed_from_request_cache(
-    key: Any, factory: Callable[[], Awaitable["EmbedResult"]]
-) -> "EmbedResult":
-    """Run a query embed directly or through the current request cache."""
-    cache = query_embed_cache_var.get()
-    if cache is None:
-        return await factory()
-    return await cache.run(key, factory)
 
 
 async def _embed_with_stage(
