@@ -16,7 +16,7 @@ import { normalizeOVUri, OVToolClient } from '../ov-tools.mjs';
 import { opaqueRef, redactSensitive, safeError } from '../logger.mjs';
 import { BOT_SENDERS, isoMinute, larkEditNotice, metadataTag, oneLine, readMetadataTag, senderLabel } from '../runtime-input.mjs';
 import { personDirectory, personId } from '../ov-person.mjs';
-import { TimerSchedule, deferredTaskText, timerRecordUri } from '../timers.mjs';
+import { TimerSchedule, deferredTaskText, timerRecordUri, zonedDateTime } from '../timers.mjs';
 import {
   APPROVAL_SECONDS, approvalCard, approvalMessage, approvalNote, approvalQuestion, approvalStatusText, approvedText,
   parseApprovalReply, settledApprovalCard,
@@ -217,14 +217,6 @@ function eventRef(row) {
 function deliveryRef(row) {
   const occurrenceId = timerDelivery(row) && JSON.parse(row.event_json).data.timer.occurrence_id;
   return occurrenceId ? ['timer', `timer:${occurrenceId}`] : eventRef(row);
-}
-
-function localTimeWithOffset(date) {
-  const offset = -date.getTimezoneOffset();
-  const minutes = Math.abs(offset);
-  const pad = value => String(value).padStart(2, '0');
-  const local = new Date(date.getTime() + offset * 60_000).toISOString().replace(/(?:\.000)?Z$/, '');
-  return `${local}${offset < 0 ? '-' : '+'}${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 }
 
 function timerDelivery(row) {
@@ -843,8 +835,10 @@ export class ActionService {
 
   // Advice for a worker_profile that names no profile configured here,
   // whether the schema lists others or none. Instances without profiles keep
-  // the normal unknown-field error.
+  // the normal unknown-field error. A tool may also carry fixed notes of its
+  // own (create_timer).
   inputNotes(tool) {
+    if (tool.inputNotes) return tool.inputNotes;
     // agents[].taskProgress off: task_report takes no public_progress.
     if (tool.progressInput && !this.tasks?.progress) {
       return { public_progress: () => `This agent does not share interim results: file the report again without public_progress. ${NO_ACTION}` };
@@ -2472,7 +2466,9 @@ export class ActionService {
     const data = {
       now_ms: now.getTime(),
       now: now.toISOString(),
-      local_time: localTimeWithOffset(now),
+      // Read in `timezone` (ICU), the zone timers default to, rather than the
+      // libc offset: a POSIX TZ such as GMT+8 means opposite offsets to the two.
+      local_time: zonedDateTime(now.getTime(), timezone),
       timezone,
     };
     return { text: JSON.stringify(data), data };
@@ -2517,15 +2513,17 @@ export class ActionService {
     }
     const nowMs = this.clock();
     const timezone = input.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const normalized = TimerSchedule.normalize(input.schedule, {
-      nowMs,
-      timezone,
-    });
+    let normalized;
+    try {
+      normalized = TimerSchedule.normalize(input.schedule, { nowMs, timezone });
+    } catch (error) {
+      throw blocked('invalid_input', error.message);
+    }
     if (check && normalized.nextRunAtMs <= nowMs) throw blocked('invalid_input', 'Choose a future time for the deferred reminder.');
     const definition = {
       title: check ? check.event.content.title : input.title,
       text: check ? deferredTaskText(check.event) : input.text,
-      timezone: normalized.schedule.timezone ?? timezone,
+      timezone: normalized.timezone,
       schedule: normalized.schedule,
       nextRunAtMs: normalized.nextRunAtMs,
       maxRuns,

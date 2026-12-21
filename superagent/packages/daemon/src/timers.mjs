@@ -95,11 +95,32 @@ function localDayOfWeek({ year, month, day }) {
   return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
 }
 
+function zonedWallMs(ms, timezone) {
+  const actual = zonedParts(ms, timezone);
+  return Date.UTC(actual.year, actual.month - 1, actual.day, actual.hour, actual.minute, actual.second);
+}
+
+// The instant a wall-clock time in `timezone` names. The second pass corrects
+// a first guess that fell on the other side of a daylight saving change. Like
+// Date.parse for local time, a time skipped by the change reads as the later
+// instant and a repeated time as the earlier one.
 function zonedTimeToUtcMs({ year, month, day, hour = 0, minute = 0, second = 0 }, timezone) {
-  const guess = Date.UTC(year, month - 1, day, hour, minute, second);
-  const actual = zonedParts(guess, timezone);
-  const actualAsUtc = Date.UTC(actual.year, actual.month - 1, actual.day, actual.hour, actual.minute, actual.second);
-  return guess - (actualAsUtc - guess);
+  const wall = Date.UTC(year, month - 1, day, hour, minute, second);
+  const guess = wall - (zonedWallMs(wall, timezone) - wall);
+  const corrected = guess - (zonedWallMs(guess, timezone) - wall);
+  return zonedWallMs(corrected, timezone) === wall ? corrected : Math.max(guess, corrected);
+}
+
+// An instant as wall time in `timezone` with that zone's offset then, e.g.
+// 2030-01-02T09:00:00+08:00 (milliseconds only when there are any).
+export function zonedDateTime(ms, timezone) {
+  const millis = ((ms % 1000) + 1000) % 1000;
+  const wall = zonedWallMs(ms, timezone);
+  const offset = Math.round((wall - (ms - millis)) / 60_000);
+  const pad = (value) => String(value).padStart(2, '0');
+  const local = new Date(wall + millis).toISOString().replace(/(?:\.000)?Z$/, '');
+  const minutes = Math.abs(offset);
+  return `${local}${offset < 0 ? '-' : '+'}${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 }
 
 function nextDaily(schedule, afterMs) {
@@ -159,31 +180,63 @@ function timestamp(value, label) {
   return parsed;
 }
 
+// run_at and anchor_at: an ISO 8601 date and time. With Z or an offset it is
+// that instant. Without one it is wall time in the schedule's time zone, as a
+// daily time is, so daylight saving on that date applies. The create_timer
+// schema pattern accepts the same strings.
+const DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:([Zz])|([+-])(\d{2}):?(\d{2}))?$/;
+
+function instant(value, timezone, label) {
+  const invalid = () => new Error(`${label} must be a valid ISO 8601 date and time, e.g. 2030-01-02T09:00:00 (local to the schedule time zone) or 2030-01-02T09:00:00+08:00`);
+  const match = typeof value === 'string' ? DATE_TIME.exec(value) : null;
+  if (!match) throw invalid();
+  const [, year, month, day, hour, minute, second = '0', fraction = '', zulu, sign, offsetHours = '0', offsetMinutes = '0'] = match;
+  const parts = { year: Number(year), month: Number(month), day: Number(day), hour: Number(hour), minute: Number(minute), second: Number(second) };
+  const monthDays = new Date(Date.UTC(parts.year, parts.month, 0)).getUTCDate();
+  if (parts.month < 1 || parts.month > 12 || parts.day < 1 || parts.day > monthDays || parts.hour > 23
+    || parts.minute > 59 || parts.second > 59 || Number(offsetHours) > 23 || Number(offsetMinutes) > 59) {
+    throw invalid();
+  }
+  const millis = Number(fraction.padEnd(3, '0').slice(0, 3));
+  if (!zulu && !sign) return zonedTimeToUtcMs(parts, timezone) + millis;
+  const offsetMs = (sign === '-' ? -1 : 1) * (Number(offsetHours) * 60 + Number(offsetMinutes)) * 60_000;
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second, millis) - offsetMs;
+}
+
 export class TimerSchedule {
+  // The schedule is read in its own timezone, else `timezone`; that zone is
+  // returned as the timer's.
   static normalize(input, { nowMs = Date.now(), timezone = null } = {}) {
     const schedule = { ...object(input, 'schedule') };
     const type = schedule.type;
-    if (type === 'once') {
-      const runAtMs = timestamp(schedule.run_at ?? schedule.run_at_ms, 'schedule.run_at');
-      return { schedule: { type: 'once', run_at_ms: runAtMs, run_at: new Date(runAtMs).toISOString() }, nextRunAtMs: runAtMs };
-    }
     const tz = validateTimezone(schedule.timezone ?? timezone);
+    if (type === 'once') {
+      if (schedule.run_at === undefined && schedule.run_at_ms === undefined) throw new Error('a once schedule needs run_at');
+      const runAtMs = schedule.run_at === undefined
+        ? timestamp(schedule.run_at_ms, 'schedule.run_at_ms')
+        : instant(schedule.run_at, tz, 'schedule.run_at');
+      return {
+        schedule: { type: 'once', run_at_ms: runAtMs, run_at: new Date(runAtMs).toISOString() },
+        nextRunAtMs: runAtMs,
+        timezone: tz,
+      };
+    }
     if (type === 'daily') {
       const normalized = { type: 'daily', time: String(schedule.time), timezone: tz };
-      return { schedule: normalized, nextRunAtMs: nextDaily(normalized, nowMs) };
+      return { schedule: normalized, nextRunAtMs: nextDaily(normalized, nowMs), timezone: tz };
     }
     if (type === 'weekly') {
       const normalized = { type: 'weekly', time: String(schedule.time), days: weeklyDays(schedule), timezone: tz };
-      return { schedule: normalized, nextRunAtMs: nextWeekly(normalized, nowMs) };
+      return { schedule: normalized, nextRunAtMs: nextWeekly(normalized, nowMs), timezone: tz };
     }
     if (type === 'interval') {
       const interval = Number(schedule.interval_ms ?? schedule.every_ms);
       if (!Number.isSafeInteger(interval) || interval <= 0) throw new Error('schedule.interval_ms must be a positive integer');
       const anchorAtMs = schedule.anchor_at_ms === undefined
-        ? (schedule.anchor_at ? timestamp(schedule.anchor_at, 'schedule.anchor_at') : nowMs)
+        ? (schedule.anchor_at ? instant(schedule.anchor_at, tz, 'schedule.anchor_at') : nowMs)
         : timestamp(schedule.anchor_at_ms, 'schedule.anchor_at_ms');
       const normalized = { type: 'interval', interval_ms: interval, anchor_at_ms: anchorAtMs, timezone: tz };
-      return { schedule: normalized, nextRunAtMs: nextInterval(normalized, nowMs) };
+      return { schedule: normalized, nextRunAtMs: nextInterval(normalized, nowMs), timezone: tz };
     }
     throw new Error('schedule.type must be once, interval, daily, or weekly');
   }
