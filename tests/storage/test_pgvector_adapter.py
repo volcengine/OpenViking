@@ -251,7 +251,10 @@ def test_4096_flat_roundtrip():
     ],
 )
 def test_invalid_pgvector_settings(settings):
-    with pytest.raises(ValueError):
+    message = "write pool size" if "connection_pool_write_size" in settings else None
+    if settings.get("connection_pool_write_size", 0) < 0:
+        message = "greater than or equal to 0"
+    with pytest.raises(ValueError, match=message):
         PgvectorConfig(**settings)
 
 
