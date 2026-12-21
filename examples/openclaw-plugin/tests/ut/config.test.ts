@@ -59,9 +59,9 @@ describe("OpenClaw configuration migration", () => {
     expect(() => parse({ headers: { token: 123 } })).toThrow("headers.token must be a string");
     expect(parse({ timeoutMs: 100, autoRecallTimeoutMs: 100, recallLimit: 0, recallScoreThreshold: -1,
       captureMaxLength: 10, recallMaxContentChars: 1 })).toMatchObject({ timeoutMs: 1000,
-      autoRecallTimeoutMs: 1000, recallLimit: 1, recallScoreThreshold: 0, captureMaxLength: 200, recallMaxContentChars: 50 });
+      autoRecallTimeoutMs: 1000, recallLimit: 1, recallScoreThreshold: -1, captureMaxLength: 200, recallMaxContentChars: 50 });
     expect(parse({ autoRecallTimeoutMs: 999999, recallScoreThreshold: 2, captureMaxLength: 999999,
-      recallMaxContentChars: 99999 })).toMatchObject({ autoRecallTimeoutMs: 300000, recallScoreThreshold: 1,
+      recallMaxContentChars: 99999 })).toMatchObject({ autoRecallTimeoutMs: 300000, recallScoreThreshold: 2,
       captureMaxLength: 200000, recallMaxContentChars: 10000 });
     expect(parse({ baseUrl: "http://server:1933///" }).baseUrl).toBe("http://server:1933");
   });

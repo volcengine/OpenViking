@@ -489,6 +489,38 @@ test("an empty recall says whether the server had nothing or the threshold took 
   assert.equal(await buildRecallBlock(fallbackFetch([]), {}, "hello"), null);
 });
 
+test("configured negative reranker scores survive the find fallback and keep their rank", async () => {
+  const cfg = resolveKnobs({ env: { OPENVIKING_SCORE_THRESHOLD: "-8" } }).settings;
+  assert.equal(cfg.scoreThreshold, -8);
+  assert.equal(buildContextSearchBody(cfg).score_threshold, -8);
+  assert.equal(buildRecallEndpointBody(cfg).min_score, -8);
+
+  const memories = [
+    { uri: "viking://user/default/memories/entities/low.md", score: -6, abstract: "low", level: 1 },
+    { uri: "viking://user/default/memories/entities/high.md", score: -4, abstract: "high", level: 1 },
+  ];
+  const findThresholds = [];
+  const events = [];
+  const result = await buildRecallBlockDetailed(async (path, init) => {
+    if (path === "/api/v1/search/find") {
+      const threshold = JSON.parse(init.body).score_threshold;
+      findThresholds.push(threshold);
+      return { ok: true, result: { memories: memories.filter((item) => item.score >= threshold), skills: [] } };
+    }
+    return { ok: false, status: 404 };
+  }, { ...cfg, recallLimit: 1, recallPreferAbstract: true }, "hello", {
+    log: (event, data) => events.push({ event, data }),
+  });
+
+  assert.ok(findThresholds.length > 0);
+  assert.ok(findThresholds.every((threshold) => threshold === -8));
+  assert.equal(result.stage, "ranked");
+  assert.match(result.block, /\[memory -4\]/);
+  assert.match(result.block, /high\.md/);
+  assert.doesNotMatch(result.block, /low\.md/);
+  assert.equal(events.find(({ event }) => event === "recall_picked").data.items[0].score, -4);
+});
+
 for (const source of ["context", "legacy"]) {
   test(`${source} recall keeps a server digest in client mode without recompressing`, async () => {
     const paths = [];

@@ -285,7 +285,7 @@ export const memoryOpenVikingConfigSchema = {
       autoRecallTimeoutMs: integer(cfg.autoRecallTimeoutMs, 15000, 1000, 300000),
       recallCompress: compress,
       recallLimit: integer(cfg.recallLimit, 6, 1),
-      recallScoreThreshold: Math.min(1, Math.max(0, toNumber(cfg.recallScoreThreshold, 0.15))),
+      recallScoreThreshold: toNumber(cfg.recallScoreThreshold, 0.15),
       recallMaxContentChars: integer(cfg.recallMaxContentChars, 5000, 50, 10000),
       recallPreferAbstract: cfg.recallPreferAbstract === true,
       recallTokenBudget: integer(cfg.recallTokenBudget, 2000, 200, 50000),
