@@ -17,7 +17,7 @@ import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
 import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText, substitutePromptPlaceholders } from '../../daemon/src/conversation-policy.mjs';
 import { LarkCli } from './lark-cli.mjs';
 import {
-  COMMENT_EVENT, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, readApp,
+  COMMENT_EVENT, MEETING_EVENTS, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, readApp,
   scanApp, tenantToken,
 } from './lark-app.mjs';
 import {
@@ -191,7 +191,8 @@ function needsShown({ missing, login }) {
     ...(scopes ? [t(`${scopes} 个权限`, `${scopes} ${scopes === 1 ? 'permission' : 'permissions'}`)] : []),
     ...(missing.events?.includes(MESSAGE_EVENT) ? [t('接收消息事件', 'the message event')] : []),
     ...(missing.events?.includes(COMMENT_EVENT) ? [t('文档评论事件', 'the document comment event')] : []),
-    ...(missing.events?.some((event) => ![MESSAGE_EVENT, COMMENT_EVENT].includes(event))
+    ...(missing.events?.some((event) => MEETING_EVENTS.includes(event)) ? [t('会议机器人事件', 'the meeting bot events')] : []),
+    ...(missing.events?.some((event) => ![MESSAGE_EVENT, COMMENT_EVENT, ...MEETING_EVENTS].includes(event))
       ? [t('撤回和表情回复事件', 'the recall and reaction events')] : []),
     ...(missing.callbacks.length ? [t('卡片回调', 'the card callback')] : []),
     ...(login.length ? [t('你的授权', 'your authorization')] : []),
@@ -1281,7 +1282,12 @@ export function reportApp(prompter, scopes, inspected, { manual = false } = {}) 
     prompter.warn(t(`没有订阅文档评论事件（${COMMENT_EVENT}）：在飞书文档的评论里 @ 机器人，它收不到`,
       `The document comment event (${COMMENT_EVENT}) is not subscribed: the bot misses @mentions in document comments`));
   }
-  const others = missing.events?.filter((event) => ![MESSAGE_EVENT, COMMENT_EVENT].includes(event)) ?? [];
+  const meeting = missing.events?.filter((event) => MEETING_EVENTS.includes(event)) ?? [];
+  if (meeting.length) {
+    prompter.warn(t(`没有订阅会议机器人事件（${list(meeting)}）：邀请机器人入会它收不到，会中事件和会议结束也不知道`,
+      `The meeting bot events (${list(meeting)}) are not subscribed: the bot misses meeting invitations, in-meeting activity and meeting ends`));
+  }
+  const others = missing.events?.filter((event) => ![MESSAGE_EVENT, COMMENT_EVENT, ...MEETING_EVENTS].includes(event)) ?? [];
   if (others.length) {
     prompter.warn(t(`没有订阅撤回和表情回复事件（${list(others)}）：消息被撤回、被点表情，机器人都不知道`,
       `The recall and reaction events (${list(others)}) are not subscribed: the bot does not notice recalled messages or reactions`));

@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
   CALLBACKS, EVENTS, LarkCredentialsError, LarkPolicyError, grantedUserScopes, inspectApp, lacksAny, missingConfig, missingScopes, scanApp,
 } from '../src/lark-app.mjs';
+import { SUBSCRIBED_EVENT_TYPES } from '../../daemon/src/lark.mjs';
 
 const SCOPES = { tenant: ['im:message:send_as_bot', 'im:message.group_msg'], user: ['search:message'] };
 
@@ -81,12 +82,17 @@ function platform({ app = {}, version = null, token = { code: 0, tenant_access_t
       return { json: async () => (version ?? { code: 0, data: { app_version: { event_infos: [
         { event_type: 'im.message.receive_v1' }, { event_type: 'drive.notice.comment_add_v1' },
         { event_type: 'im.message.recalled_v1' }, { event_type: 'im.message.reaction.created_v1' }, { event_type: 'im.message.reaction.deleted_v1' },
+        { event_type: 'vc.bot.meeting_invited_v1' }, { event_type: 'vc.bot.meeting_activity_v1' }, { event_type: 'vc.bot.meeting_ended_v1' },
       ] } } }) };
     }
     return { json: async () => ({ code: 0, bot: { activate_status: 2, app_name: '小助手' } }) };
   };
   return { calls, fetchImpl };
 }
+
+test('the app gets every event and callback the daemon subscribes to', () => {
+  assert.deepEqual(SUBSCRIBED_EVENT_TYPES.filter((type) => !EVENTS.includes(type) && !CALLBACKS.includes(type)), []);
+});
 
 test('reads back what the app has and names what is missing', async () => {
   const { calls, fetchImpl } = platform();
@@ -97,7 +103,8 @@ test('reads back what the app has and names what is missing', async () => {
   assert.equal(inspected.botActive, true);
   assert.equal(inspected.botName, '小助手');
   assert.deepEqual(inspected.events, ['im.message.receive_v1', 'drive.notice.comment_add_v1',
-    'im.message.recalled_v1', 'im.message.reaction.created_v1', 'im.message.reaction.deleted_v1']);
+    'im.message.recalled_v1', 'im.message.reaction.created_v1', 'im.message.reaction.deleted_v1',
+    'vc.bot.meeting_invited_v1', 'vc.bot.meeting_activity_v1', 'vc.bot.meeting_ended_v1']);
   assert.ok(calls.slice(1).every(({ auth }) => auth === 'Bearer t-1'));
   assert.ok(calls.some(({ url }) => url === 'https://open.feishu.cn/open-apis/application/v6/applications/me?lang=zh_cn'));
   assert.deepEqual(missingScopes(SCOPES, inspected.granted), { tenant: ['im:message.group_msg'], user: [] });
