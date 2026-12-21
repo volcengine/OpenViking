@@ -23,11 +23,28 @@ def truncate_embedding_input(
     if len(text) <= max_tokens:
         return text
 
+    end = _prefix_length(text, max_tokens)
+    return text if end == len(text) else text[:end].rstrip() + suffix
+
+
+def memory_sections(text: str, max_tokens: int):
+    """Yield lossless sections using the same budget as the provider input guard."""
+    if max_tokens <= 0:
+        raise ValueError("max_tokens must be positive")
+    offset = 0
+    while offset < len(text):
+        window = text[offset : offset + 4 * max_tokens]
+        size = _prefix_length(window, max_tokens)
+        yield window[:size]
+        offset += size
+
+
+def _prefix_length(text: str, max_tokens: int) -> int:
     # Quarter-token units preserve the original estimate without rounding each
     # run. No prefix longer than 4 * max_tokens can fit, even with only ASCII.
     max_units = max_tokens * 4
     if text.isascii():
-        return text if len(text) <= max_units else text[:max_units].rstrip() + suffix
+        return min(len(text), max_units)
     scan_end = min(len(text), max_units + 1)
     units = position = 0
     for match in _CJK_RUN.finditer(text, 0, scan_end):
@@ -35,18 +52,18 @@ def truncate_embedding_input(
         # Ordinary characters preceding the CJK run cost one unit each.
         if units + start - position > max_units:
             prefix_end = position + max_units - units
-            return text[:prefix_end].rstrip() + suffix
+            return prefix_end
         units += start - position
         if units + (end - start) * 4 > max_units:
             prefix_end = start + (max_units - units) // 4
-            return text[:prefix_end].rstrip() + suffix
+            return prefix_end
         units += (end - start) * 4
         position = end
 
     if units + scan_end - position <= max_units:
-        return text
+        return len(text)
     prefix_end = position + max_units - units
-    return text[:prefix_end].rstrip() + suffix
+    return prefix_end
 
 
 def resolve_embedding_max_input_tokens(

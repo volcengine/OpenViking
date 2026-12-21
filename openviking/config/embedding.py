@@ -13,11 +13,12 @@ from dataclasses import dataclass, field
 from openviking.concurrency import AsyncSemaphore
 from openviking.config.scope import ScopeKind
 from openviking.config.vector import AccountVectorConfigResolver, VectorRuntimeSettings
-from openviking.models.embedder.base import EmbedderBase
+from openviking.models.embedder.base import EmbedderBase, EmbedResult
 from openviking.models.embedder.retry_embedder import RetryEmbedder
 from openviking.models.vlm.token_usage import TokenUsageTracker
 from openviking.service.task.tracker_concurrency import KeyedAsyncLockPool
 from openviking.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
+from openviking.utils.embedding_input import memory_sections
 from openviking.utils.model_aimd import OfflineModelQueue, offline_model_calls
 from openviking_cli.utils.logger import get_logger
 
@@ -242,14 +243,53 @@ class AccountEmbeddingProvider:
         resource = await self._resource_for(account_id)
         return bool(resource.embedder.supports_multimodal)
 
-    async def embed(self, account_id: str, content, *, is_query: bool = False):
+    async def embed(
+        self, account_id: str, content, *, is_query: bool = False, memory: bool = False
+    ):
         resource = await self._borrow(account_id)
         try:
-            prepared = resource.embedder.prepare_embedding_input(content)
-            if offline_model_calls.get():
-                queue = self._offline_queue_for(resource)
-                return await queue.call(self._execute, resource, prepared, is_query)
-            return await self._execute(resource, prepared, is_query)
+
+            async def encode(value):
+                prepared = resource.embedder.prepare_embedding_input(value)
+                if offline_model_calls.get():
+                    queue = self._offline_queue_for(resource)
+                    return await queue.call(self._execute, resource, prepared, is_query)
+                return await self._execute(resource, prepared, is_query)
+
+            if memory and not is_query and isinstance(content, str) and content:
+                budget = resource.settings.embedding.max_input_tokens
+                if len(content) > budget:
+                    # Keep one record per memory. Use a running weighted mean
+                    # so the last, possibly short, section gets proportional weight.
+                    total = 0
+                    dense = None
+                    sparse = None
+                    for section in memory_sections(content, budget):
+                        if len(section) == len(content):
+                            return await encode(content)
+                        if not section.strip():
+                            continue
+                        result = await encode(section)
+                        weight = len(section)
+                        total += weight
+                        if result.dense_vector is not None:
+                            if dense is None:
+                                dense = [0.0] * len(result.dense_vector)
+                            for index, value in enumerate(result.dense_vector):
+                                dense[index] += value * weight
+                        if result.sparse_vector is not None:
+                            if sparse is None:
+                                sparse = {}
+                            for term, value in result.sparse_vector.items():
+                                sparse[term] = sparse.get(term, 0.0) + value * weight
+                    if dense is not None or sparse is not None:
+                        return EmbedResult(
+                            dense_vector=[x / total for x in dense] if dense is not None else None,
+                            sparse_vector={k: v / total for k, v in sparse.items()}
+                            if sparse is not None
+                            else None,
+                        )
+            return await encode(content)
         finally:
             resource.release()
             self._discard_retired(resource)

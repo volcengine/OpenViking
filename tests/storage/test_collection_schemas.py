@@ -1396,6 +1396,63 @@ async def test_embedding_handler_propagates_account_id_on_error(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("tail", ["TAIL", "NONE", "FAIL", "short"])
+async def test_long_memory_indexes_tail_in_one_record(monkeypatch, tail):
+    records = []
+    inputs = []
+
+    class Store:
+        is_closing = False
+
+        async def upsert(self, data, *, ctx, options=UpsertOptions()):
+            records.append(data)
+            return data["id"]
+
+    class Encoder(_DummyEmbedder):
+        max_input_tokens = 100
+
+        def prepare_embedding_input(self, content):
+            from openviking.utils.embedding_input import truncate_embedding_input
+
+            return truncate_embedding_input(content, self.max_input_tokens)
+
+        def embed(self, text, is_query=False):
+            inputs.append(text)
+            if "FAIL" in text:
+                raise ValueError("section failed")
+            return EmbedResult(
+                dense_vector=[1.0, float("TAIL" in text)], sparse_vector={"term": 1.0}
+            )
+
+    encoder = Encoder()
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.get_openviking_config",
+        lambda: _DummyConfig(encoder, max_input_tokens=100),
+    )
+    handler = TextEmbeddingHandler(Store())
+    text = tail if tail == "short" else "A" * 396 + "中文" + "B" * 396 + tail
+    msg = EmbeddingMsg(
+        message=text,
+        context_data={
+            "id": "id-1",
+            "uri": "viking://user/default/memories/preferences/example.md",
+            "account_id": "default",
+            "context_type": "memory",
+            "is_leaf": True,
+        },
+    )
+    await handler.on_dequeue({"data": json.dumps(msg.to_dict())})
+    assert "".join(inputs) == text
+    if tail == "FAIL":
+        assert not records
+        return
+    assert len(records) == 1
+    assert records[0]["vector"][0] == pytest.approx(1.0)
+    assert records[0]["sparse_vector"]["term"] == pytest.approx(1.0)
+    assert (records[0]["vector"][1] > 0) == (tail == "TAIL")
+
+
+@pytest.mark.asyncio
 async def test_embedding_handler_truncates_queue_input_before_embed(monkeypatch):
     class _CapturingVikingDB:
         is_closing = False

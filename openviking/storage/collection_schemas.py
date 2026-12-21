@@ -817,11 +817,17 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             bind_embedding_purpose(purpose),
                             bind_dashboard_token_source_type(embedding_msg.dashboard_source_type),
                         ):
-                            result = await embed_compat(
-                                embedder,
-                                embedding_msg.message,
-                                is_query=False,
-                            )
+                            if (
+                                purpose == ContextType.MEMORY.value
+                                and embedding_msg.context_data.get("is_leaf")
+                            ):
+                                result = await provider.embed(
+                                    account_id, embedding_msg.message, memory=True
+                                )
+                            else:
+                                result = await embed_compat(
+                                    embedder, embedding_msg.message, is_query=False
+                                )
                         self._breaker_open_last_log_at.pop(account_id, None)
                         _embed_elapsed = _time.monotonic() - _embed_t0
                         try:
