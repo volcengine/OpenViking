@@ -19,9 +19,11 @@ from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence
 
 from openviking.resource.shared_source import copy_shared_upload_to_file
 from openviking.server.config import ServerConfig, TempUploadConfig
+from openviking.server.dependencies import get_service_or_none
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import RequestContext, Role
 from openviking.server.local_input_guard import _read_upload_meta
+from openviking.service.filesystem.directory_expire.scopes import DirectoryTaskScope
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import get_viking_fs
 from openviking_cli.exceptions import (
@@ -574,11 +576,6 @@ class TempUploadStore:
                 return
             await vfs.write_file(marker_uri, today, ctx=ctx, auto_pathlock=False)
             try:
-                from openviking.server.dependencies import get_service_or_none
-                from openviking.service.filesystem.directory_expire.scopes import (
-                    DirectoryTaskScope,
-                )
-
                 service = get_service_or_none()
                 if service is None or getattr(service, "fs", None) is None:
                     raise RuntimeError("OpenViking service is unavailable")

@@ -175,7 +175,7 @@ class TempBucketCleanup:
             try:
                 raw = await self._viking_fs.read(reference["uri"], ctx=ctx)
                 user_id = raw.decode() if isinstance(raw, bytes) else str(raw)
-                task = await tracker._store.get_durable_task(
+                task = await tracker.get_durable_task(
                     reference["name"],
                     account_id=ctx.account_id,
                     user_id=user_id,

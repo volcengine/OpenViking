@@ -219,10 +219,7 @@ async def test_upload_triggers_cleanup_once_per_day(
 
     service = SimpleNamespace(fs=SimpleNamespace(emit_directory_expire=AsyncMock()))
     monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: _FakeVfs())
-    monkeypatch.setattr(
-        "openviking.server.dependencies.get_service_or_none",
-        lambda: service,
-    )
+    monkeypatch.setattr(temp_upload_store, "get_service_or_none", lambda: service)
     store = temp_upload_store.TempUploadStore(
         ServerConfig(temp_upload=TempUploadConfig(ttl_seconds=2 * 24 * 3600))
     )

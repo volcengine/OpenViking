@@ -495,7 +495,7 @@ class _OpsMixin:
 
         Unlike :meth:`rm`, this never touches the vector store. Use it for URIs
         that carry no vector-index records — e.g. raw temporary uploads under
-        ``viking://upload`` — so cleanup avoids pointless ``delete_by_filter``
+        ``viking://buckets/temp`` — so cleanup avoids pointless ``delete_by_filter``
         round-trips. Despite the plural name it deletes a single URI (a file or,
         with ``recursive=True``, a directory subtree). URI safety and account
         isolation are still enforced by ``_uri_to_path``; this method performs no
