@@ -84,6 +84,9 @@ export class DshSessionClient {
     this.queue = Promise.resolve();
     this.expectedExit = false;
     this.recycling = null;
+    // Set by an explicit stop(); the idle recycle reads it before starting a
+    // process again, so a stop that landed while it was draining wins.
+    this.stopRequested = false;
     // Removes the listeners of the child this client last attached; a child
     // that was replaced must not settle the connection that replaced it.
     this.detachChild = null;
@@ -128,6 +131,9 @@ export class DshSessionClient {
   }
 
   start() {
+    // An explicit start clears a stop intent: a later explicit stop() sets it
+    // again, and a recycle in flight only reads it before its own restart.
+    this.stopRequested = false;
     return this._serial(async () => {
       if (this.state === 'running') return this;
       if (this.state === 'starting') throw new Error('dsh client is already starting');
@@ -311,8 +317,19 @@ export class DshSessionClient {
 
   /** Ask the process to drain, then end its tree; every lease is marked lost. */
   stop({ graceMs = this.timeouts.recycleGraceMs } = {}) {
+    // A stop requested while a recycle is draining owns the final state: the
+    // recycle checks this before it starts a process again.
+    this.stopRequested = true;
+    return this._stop({ graceMs });
+  }
+
+  // `recycle` is the idle boundary's own stop: it re-checks the boundary at the
+  // serialization point, where a lease handed out after the decision is
+  // visible, and it leaves `stopRequested` alone.
+  _stop({ graceMs = this.timeouts.recycleGraceMs, recycle = false } = {}) {
     return this._serial(async () => {
       if (this.state === 'stopped') return;
+      if (recycle && !this._recycleReady()) return null;
       const child = this.child;
       this.state = 'stopping';
       this.expectedExit = true;
@@ -333,6 +350,14 @@ export class DshSessionClient {
         ? new DshConnectionLostError('dsh client stopped') : null);
       return { sealed };
     });
+  }
+
+  // The idle boundary as it must hold when the recycle actually runs.
+  _recycleReady() {
+    return this.state === 'running'
+      && this.leases.size === 0
+      && this.sealed.size >= this.recycleSealedSessions
+      && !(this.peer?.pending.size);
   }
 
   _waitForExit(timeoutMs) {
@@ -359,12 +384,16 @@ export class DshSessionClient {
 
   // The idle boundary: no live lease, no request in flight, enough remnants.
   async _recycleIfIdle() {
-    if (this.state !== 'running' || this.recycling) return null;
-    if (this.leases.size > 0 || this.sealed.size < this.recycleSealedSessions) return null;
-    if (this.peer?.pending.size) return null;
+    if (this.recycling || !this._recycleReady()) return null;
     this.recycling = (async () => {
       try {
-        await this.stop({ graceMs: this.timeouts.recycleGraceMs });
+        const stopped = await this._stop({
+          graceMs: this.timeouts.recycleGraceMs, recycle: true,
+        });
+        // A lease handed out between the decision and the stop aborted it (the
+        // re-check returned null); a stop() requested meanwhile also wins over
+        // the restart, so the client stays down until someone starts it again.
+        if (!stopped || this.stopRequested || this.state !== 'stopped') return false;
         await this.start();
         return true;
       } catch (error) {
@@ -433,9 +462,23 @@ export class SessionLease {
       await this._bind();
       bound = true;
       const result = await run();
+      // A release() (or a lost process) that arrived while this open was in
+      // flight already ended the lease. A terminal state never goes back to
+      // open, and the caller must not receive a lease it cannot use.
+      if (this.state === 'sealed' || this.state === 'lost') throw this._terminalOpenError();
       this.state = 'open';
       return result;
     } catch (error) {
+      // A terminal state reached during the open is final: overwriting it with
+      // failed (or lost) would resurrect a lease the caller already released.
+      if (this.state === 'sealed') {
+        this.client.leases.delete(this.sessionId);
+        // release() already sealed the session; abandon also rolls back a bind
+        // that landed after the release request, and is attempt-fenced.
+        if (bound || (bindAttempted && error?.rpcTimeout === true)) await this._abandon(error);
+        throw error;
+      }
+      if (this.state === 'lost') throw error;
       this.state = isDshConnectionLost(error) ? 'lost' : 'failed';
       this.client.leases.delete(this.sessionId);
       // A timeout may have applied the bind before the answer was lost; the
@@ -445,6 +488,17 @@ export class SessionLease {
       if (bound || (bindAttempted && error?.rpcTimeout === true)) await this._abandon(error);
       throw error;
     }
+  }
+
+  // The error an open/resume reports when a release or a lost connection
+  // settled the lease while it was still in flight.
+  _terminalOpenError() {
+    if (this.state === 'lost') {
+      return new DshConnectionLostError(`dsh session ${this._sessionId} was lost while opening`);
+    }
+    const error = new Error(`dsh session ${this._sessionId} was sealed while opening`);
+    error.code = DSH_ERROR_CODES.sessionNotOpen;
+    return error;
   }
 
   // The bind may have been applied before its answer was lost. The attempt id

@@ -218,7 +218,7 @@ describe('client lifecycle (CL)', () => {
     assert.equal(losses.length, 1, 'the live child’s exit is the only loss');
   });
 
-  it('COUNTEREXAMPLE CL5: a recycle in flight restarts the client after stop() resolved', async (t) => {
+  it('CL5: a recycle in flight does not restart the client after stop() resolved', async (t) => {
     const { client, spawned, losses } = clientHarness(t, {
       recycleSealedSessions: 0, behaviors: [{ shutdownDelayMs: 25 }, {}],
     });
@@ -230,21 +230,33 @@ describe('client lifecycle (CL)', () => {
     await client.stop();
     assert.equal(client.stateName, 'stopped');
     await delay(120);
-    assert.equal(client.stateName, 'running', 'the recycle started a process after stop() returned');
+    assert.equal(client.stateName, 'stopped', 'the recycle did not start a process after stop() resolved');
+    assert.equal(spawned.length, 1, 'no second process was spawned');
+    assert.equal(losses.length, 0, 'and no loss was reported');
+    // A stopped client still starts on an explicit request.
+    await client.start();
+    assert.equal(client.stateName, 'running');
     assert.equal(spawned.length, 2);
-    assert.equal(losses.length, 0, 'and counted it as an expected exit');
   });
 
-  it('COUNTEREXAMPLE CL6: a lease handed out as the recycle commits is settled lost', async (t) => {
-    const { client } = clientHarness(t, { recycleSealedSessions: 0, behaviors: [{}, {}] });
+  it('CL6: a lease handed out as the recycle commits keeps the process alive', async (t) => {
+    const { client, spawned } = clientHarness(t, { recycleSealedSessions: 0, behaviors: [{}, {}] });
     await client.start();
     const seed = client.lease(bindSpec());
     const releasing = seed.release();
     const fresh = client.lease(bindSpec());
     assert.equal(fresh.state, 'new', 'the client still reported running');
     await releasing;
-    await tick();
-    assert.equal(fresh.state, 'lost', 'the recycle settled a lease that never ran');
+    await delay(30);
+    assert.equal(fresh.state, 'new', 'the recycle did not settle a lease handed out before it stopped');
+    assert.equal(client.stateName, 'running', 'the live lease kept the process');
+    assert.equal(client.sessionCount, 1);
+    assert.equal(spawned.length, 1, 'no process was recycled while a lease was live');
+    // The next idle boundary does recycle.
+    await fresh.release();
+    await delay(120);
+    assert.equal(client.stateName, 'running');
+    assert.equal(spawned.length, 2, 'the idle boundary recycles after the lease is released');
     assert.equal(client.sessionCount, 0);
   });
 
@@ -468,7 +480,7 @@ describe('lease state machine (LS)', () => {
       'a refused bind may belong to another retry and is never rolled back');
   });
 
-  it('COUNTEREXAMPLE LS6: release() during open() is not final, and open() resurrects the lease', async () => {
+  it('LS6: release() during open() is final, and open() rejects instead of resurrecting the lease', async () => {
     let openGate;
     const client = new StubLeaseClient({
       responder: (method) => {
@@ -485,18 +497,19 @@ describe('lease state machine (LS)', () => {
     await lease.release();
     assert.equal(lease.state, 'sealed', 'release() moved the lease to its terminal state');
     openGate({ cwd: '/tmp' });
-    await opening;
-    assert.equal(lease.state, 'open', 'the resolved open() overwrote sealed with open');
-    assert.equal(client.leases.size, 0, 'and the lease is no longer in the dispatch table');
+    await assert.rejects(opening, /sealed while opening/);
+    assert.equal(lease.state, 'sealed', 'the resolved open() did not overwrite sealed');
+    assert.equal(client.leases.size, 0, 'and the lease is not in the dispatch table');
     assert.equal(client.sealed.size, 1, 'while it counts as a sealed session');
-    // Not registered means a later connection loss never settles it: `_settle`
-    // walks the map, so this lease stays `open` across the loss of its process.
+    const abandons = client.calls.filter((call) => call.method === DSH_SESSION_ABANDON_METHOD);
+    assert.equal(abandons.length, 1, 'the bind made by the aborted open is rolled back');
+    assert.equal(abandons[0].params.attempt, lease.attempt);
+    // A later connection loss leaves the terminal state where it is.
     client.settle();
-    assert.equal(lease.state, 'open', 'an unregistered open lease survives the loss of its process');
-    // Its requests still go out on a session the plugin sealed at release time.
-    await lease.setAuthority('token-2');
-    assert.ok(client.calls.some((call) => call.method === 'ovsa/session/authority'),
-      'the revived lease sends requests for a sealed session');
+    assert.equal(lease.state, 'sealed', 'a sealed lease stays sealed across the loss of its process');
+    await assert.rejects(lease.setAuthority('token-2'), /is sealed/);
+    assert.equal(client.calls.some((call) => call.method === 'ovsa/session/authority'), false,
+      'the sealed lease sends no authority request');
   });
 
   it('BOUNDARY LS7: resume() onto an id that already has a live lease leaves this lease registered', async () => {
@@ -739,7 +752,7 @@ describe('worker session reuse and stop (SR)', () => {
     assert.equal(store.getScopedSession('task:task-1').sessionId, session);
   });
 
-  it('COUNTEREXAMPLE SR3: a stop while the lease is opening leaves an empty claim row that shadows a pre-ledger projection', async (t) => {
+  it('SR3: a stop while the lease is opening leaves no claim row to shadow a pre-ledger projection', async (t) => {
     const store = ledgerStore(t);
     const client = workerClient({ holdOpen: true });
     const { start, startHandle } = workerPool(t, { client, store });
@@ -754,16 +767,20 @@ describe('worker session reuse and stop (SR)', () => {
     client.leases[0].resolveOpen();
     const stopped = await handle.done;
     assert.equal(stopped.error, 'stopped', 'the turn reports a stop, not a failure');
-    const row = store.getScopedSession('task:task-1');
-    assert.ok(row, 'the claim row survives the stop');
-    assert.equal(row.sessionId, null, 'and it is empty');
-    // The next turn reads the ledger row as authoritative over the projection:
-    // the recorded session is not resumed and the pre-ledger checkpoint is lost.
+    assert.equal(store.getScopedSession('task:task-1'), null,
+      'the empty claim row is released so it cannot shadow the projection');
+    // The lease that restored the projection is not sealed by the stop; the
+    // next turn reuses it and the projection stays the resume target.
+    assert.equal(client.leases[0].calls.includes('release'), false, 'the restored session was not sealed');
     client.blockOpen = false;
     const next = await start({ native_session: 'pre-ledger-session' }, { authority: 'token-2' });
     assert.equal(next.error, null);
-    assert.notEqual(client.leases.at(-1).sessionId, 'pre-ledger-session', 'the projection was not resumed');
-    assert.equal(client.leases.at(-1).calls.includes('open'), true);
+    assert.equal(next.nativeSession, 'pre-ledger-session', 'the projection was resumed');
+    assert.equal(client.leases.length, 1, 'the restored lease was kept for the next turn');
+    assert.equal(client.leases[0].sessionId, 'pre-ledger-session');
+    assert.equal(client.leases[0].calls.includes('resume'), true);
+    assert.equal(client.leases[0].calls.includes('open'), false);
+    assert.equal(store.getScopedSession('task:task-1').sessionId, 'pre-ledger-session');
   });
 });
 
@@ -844,7 +861,10 @@ function workerClient({ holdPrompt = false, sealOnRelease = false, holdOpen = fa
               this.emit({ type: 'turn/end', data: { reason: { kind: 'completed' } } });
               return { messageId };
             };
-            if (holdPrompt) return new Promise((resolve) => { this.resolvePrompt = () => resolve(finish()); });
+          if (holdPrompt) return new Promise((resolve, reject) => {
+            this.resolvePrompt = () => { this.promptDone = true; resolve(finish()); };
+            this.rejectPrompt = (error) => { this.promptDone = true; reject(error); };
+          });
             return Promise.resolve().then(finish);
           }
           if (method === DSH_METHODS.wait) return Promise.resolve({});
@@ -870,6 +890,13 @@ function workerClient({ holdPrompt = false, sealOnRelease = false, holdOpen = fa
       });
       client.running = false;
       client.stateName = 'stopped';
+      // The real client closes its peer: requests still waiting fail with the
+      // lost connection, and the leases are gone with the process.
+      for (const lease of client.leases) {
+        lease.state = 'lost';
+        lease.rejectPrompt?.(error);
+        lease.rejectPrompt = null;
+      }
       for (const fn of lostHandlers) fn(error);
       return error;
     },
@@ -1216,7 +1243,7 @@ describe('worker pool admission (WP)', () => {
     assert.equal(pool.queued <= 2, true);
   });
 
-  it('COUNTEREXAMPLE WP4: a connection loss wakes queued turns and underflows the slot counter', async (t) => {
+  it('WP4: a connection loss wakes queued turns without underflowing the slot counter', async (t) => {
     const client = workerClient({ holdPrompt: true });
     const { pool, start } = workerPool(t, { client, limit: 1 });
     void start({ id: 'task-0' });
@@ -1225,22 +1252,22 @@ describe('worker pool admission (WP)', () => {
     assert.deepEqual([pool.running, pool.queued], [1, 3]);
     client.lose();
     await delay(20);
-    assert.equal(pool.running, -2, 'three woken turns each released a place they never held');
-    assert.equal(pool.queued, 0);
+    assert.equal(pool.running, 0, 'the admitted turn released its place; the woken turns held none');
+    assert.equal(pool.queued, 0, 'the queue is drained by the loss');
     // The shared client is restarted by the daemon on demand; the counter that
-    // is supposed to cap the pool is now negative, so the cap no longer holds.
+    // caps the pool is exact again, so the cap still holds.
     client.running = true;
     client.stateName = 'running';
-    const live = () => client.leases.filter((lease) => lease.promptStarted && !lease.promptDone).length + 1;
-    let liveBefore = live();
+    const live = () => client.leases.filter((lease) => lease.promptStarted && !lease.promptDone).length;
+    const before = client.leases.length;
     for (let index = 10; index < 14; index += 1) {
       void start({ id: `task-${index}` });
     }
     await tick();
-    const liveNow = live() - 1;
-    assert.ok(liveNow > 1, `the cap of 1 admits ${liveNow} turns while it reports ${pool.running}`);
-    assert.equal(pool.running, 1, 'the counter hides the over-admission');
-    void liveBefore;
+    assert.equal(client.leases.length - before, 1, 'the cap of 1 admitted one turn');
+    assert.equal(live(), 1, 'exactly one prompt is in flight');
+    assert.equal(pool.running, 1, 'the counter agrees with the live turns');
+    assert.equal(pool.queued, 3, 'the remaining turns wait for a place');
   });
 });
 

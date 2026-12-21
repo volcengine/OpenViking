@@ -82,15 +82,17 @@ export class DshWorkerPool {
   _acquire() {
     if (this.active < this.limit) {
       this.active += 1;
-      return Promise.resolve();
+      return Promise.resolve(true);
     }
     return new Promise((resolve) => { this.waiting.push(resolve); });
   }
 
   _release() {
     const next = this.waiting.shift();
-    if (next) next();
-    else this.active -= 1;
+    // The place is handed on: the waiter owns it from here, so `active` stays
+    // the same. Only a released place with no waiter lowers the count.
+    if (next) next(true);
+    else this.active = Math.max(0, this.active - 1);
   }
 
   _connectionLost(error) {
@@ -98,8 +100,11 @@ export class DshWorkerPool {
     // a new lease and restores the session it recorded (0.3.0 can resume in a
     // fresh process).
     this.book.lost();
-    // A turn waiting for a place checks the client state when it enters.
-    for (const wait of this.waiting.splice(0)) wait();
+    // A turn waiting for a place is woken without one: it checks the client
+    // state when it enters and returns, and must not release a place it never
+    // held (that underflowed the optional cap). The admitted turns still hold
+    // theirs and release them when their requests fail with the loss.
+    for (const wait of this.waiting.splice(0)) wait(false);
     this.logger?.warn?.('dsh_worker_connection_lost', { error: error?.message ?? String(error) });
   }
 
@@ -150,9 +155,14 @@ export class DshWorkerPool {
   }
 
   async _turn({ task, prompt, authority, policy, model, effort, onSession, control }) {
-    await this._acquire();
+    const admitted = await this._acquire();
     try {
       if (control.stopped) return { text: '', error: 'stopped' };
+      if (!admitted) {
+        // A connection loss woke this turn without handing it a place: the
+        // process it was queued for is gone. It never runs without a place.
+        return { text: '', error: 'dsh connection lost while the turn waited for a place', connectionLost: true };
+      }
       // A stopped client is a process that is gone (or being restarted): the
       // same passing failure as a lost connection, not the task's verdict.
       if (!this.client.running) {
@@ -182,10 +192,18 @@ export class DshWorkerPool {
         return { text: '', error: error?.message ?? String(error), connectionLost: isDshConnectionLost(error) };
       }
       // A stop that arrived while the session was being opened sends no input.
-      if (control.stopped) return { text: '', error: 'stopped' };
+      if (control.stopped) {
+        // Drop the claim row this turn created so a pre-ledger projection stays
+        // the resume target. Keep a lease that holds a recorded session open:
+        // releasing it would seal the session in DSH. A fresh session with
+        // nothing recorded is closed.
+        this.book.releaseTaskClaim(opened.claim);
+        if (!opened.reused && !opened.restored) await this.book.close(opened.entry);
+        return { text: '', error: 'stopped' };
+      }
       return await this._run({ task, ...opened, prompt, model, effort, onSession, control });
     } finally {
-      this._release();
+      if (admitted) this._release();
     }
   }
 
@@ -221,6 +239,10 @@ export class DshWorkerPool {
           sessionId: state.nativeSession ?? lease.sessionId,
           policyHash: null,
         });
+      } else if (!promptSent) {
+        // A stopped turn that never sent its input does not change the ledger's
+        // resume target: release only the empty row this turn's claim created.
+        this.book.releaseTaskClaim(claim);
       }
       return {
         text: state.text,
