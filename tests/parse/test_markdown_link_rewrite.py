@@ -316,7 +316,7 @@ class FakeVikingFS:
             content = content.encode("utf-8")
         self.files[uri] = content
 
-    async def write_file_bytes(self, uri, content):
+    async def write_file_bytes(self, uri, content, *, auto_pathlock=True):
         self.files[uri] = content
 
     async def read(self, uri, offset=0, size=-1):
@@ -477,7 +477,7 @@ class TestDirectoryEndToEnd:
     async def test_no_split_flat_markdown_keeps_cross_file_link_valid(self, tmp_path: Path):
         kb = tmp_path / "knowledge"
         kb.mkdir()
-        (kb / "target.md").write_text("# 目标\n\n内容", encoding="utf-8")
+        (kb / "target.md").write_bytes("# 目标\n\n内容".encode("utf-8"))
         (kb / "source.md").write_text(
             "见 [目标](target.md#目标)",
             encoding="utf-8",
