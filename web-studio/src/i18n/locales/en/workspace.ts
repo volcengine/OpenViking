@@ -373,6 +373,8 @@ const workspace = {
     },
     title: 'Agent Experience',
     refresh: 'Refresh',
+    todayInjections: 'Injections today (UTC)',
+    todayRecalls: 'Recalls today (UTC)',
     searchPlaceholder: 'Search experiences',
     searchNoResults: 'No matching experiences',
     settings: {

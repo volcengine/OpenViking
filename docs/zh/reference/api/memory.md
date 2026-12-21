@@ -17,6 +17,7 @@ description: 长期记忆存储结构、记忆提取变更审计、旧版召回�
 | `POST` | `/api/v1/rules/search` | `USER / ADMIN` | 检索适用于当前任务的 active 规则（[规则 API](rules.md)） |
 | `GET` | `/api/v1/agent-evolution/experiences/trajectories?experience_uri={experience_uri}` | `USER / ADMIN` | 分页列出显式读取过指定 Experience 的轨迹 |
 | `GET` | `/api/v1/agent-evolution/experiences/outcomes?experience_uri={experience_uri}` | `USER / ADMIN` | 统计关联轨迹的结果分布 |
+| `GET` | `/api/v1/agent-evolution/experiences/usage?experience_uri={experience_uri}` | `USER / ADMIN` | 统计指定 Experience 的自动召回与注入次数 |
 
 ## 记忆存储与提取变更审计
 
@@ -295,6 +296,44 @@ curl "http://localhost:1933/api/v1/agent-evolution/experiences/outcomes?experien
 ```
 
 **返回字段**：`outcome_distribution[]` 固定返回全部五个分桶（`success`、`failure`、`partial`、`unknown`、`unfinished`）。旧版创建且尚未重新索引的 Trajectory 不含 outcome 标签，不计入统计。常见错误：`400 INVALID_URI` / `INVALID_ARGUMENT`、`403 PERMISSION_DENIED`。
+**SDK**：仅 HTTP（无 Python / TypeScript / Go 封装）
+
+### 查询 Experience 使用次数
+
+`GET /api/v1/agent-evolution/experiences/usage?experience_uri={experience_uri}` · 权限：`USER / ADMIN`
+
+统计指定 Experience 的自动召回与 hook 注入事件。使用次数包含未发生显式 `read` 的自动服务行为，与上面的应用 Trajectory 数量相互独立。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `experience_uri` | Query | string | 是 | — | 当前用户命名空间内的 Experience 文件 URI |
+| `start_date` | Query | string | 否 | `null` | 使用事件日期下界，闭区间（UTC `YYYY-MM-DD`） |
+| `end_date` | Query | string | 否 | `null` | 使用事件日期上界，闭区间（UTC `YYYY-MM-DD`） |
+
+**请求示例**
+
+```bash
+curl "http://localhost:1933/api/v1/agent-evolution/experiences/usage?experience_uri=viking://user/default/memories/experiences/exchange.md&start_date=2026-08-01&end_date=2026-08-10" \
+  -H "X-API-Key: your-key"
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "experience_uri": "viking://user/default/memories/experiences/exchange.md",
+    "available": true,
+    "recall_count": 7,
+    "inject_count": 2
+  }
+}
+```
+
+**返回字段**：未配置 Usage/Audit 存储时，`available` 为 `false`，`recall_count` 与 `inject_count` 均为 `0`（表示服务端未持久化使用事件，不代表 Experience 从未被使用）。常见错误：`400 INVALID_URI` / `INVALID_ARGUMENT`、`403 PERMISSION_DENIED`。
 **SDK**：仅 HTTP（无 Python / TypeScript / Go 封装）
 
 ## 相关文档
