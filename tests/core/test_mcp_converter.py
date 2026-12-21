@@ -13,9 +13,7 @@ class TestMcpToSkill:
             "description": "Perform mathematical calculations",
             "inputSchema": {
                 "type": "object",
-                "properties": {
-                    "expression": {"type": "string", "description": "Expression"}
-                },
+                "properties": {"expression": {"type": "string", "description": "Expression"}},
                 "required": ["expression"],
             },
         }
