@@ -20,6 +20,145 @@ _PEER_CONTENT_SEGMENTS = frozenset({"memories", "resources"})
 _USER_RELATIVE_ROOT_SEGMENTS = frozenset({"peers", "privacy", "sessions"})
 _CONTENT_SEGMENT_BY_KIND = {"resource": "resources", "skill": "skills"}
 
+# ---------------------------------------------------------------------------
+# Buckets subpath registry
+# ---------------------------------------------------------------------------
+# Each planned viking://buckets/<subpath> maps to a pair of handlers:
+#   - resolve_fn(parts) -> ResolvedNamespace   (parses ownership + shape)
+#   - access_fn(parts, ctx) -> bool             (authorizes read access)
+# The registry keeps all buckets-specific semantics in one place so that
+# resolve_uri / is_accessible stay scope-agnostic dispatchers.
+
+
+def _resolve_buckets_subpath_temp(parts: list[str]) -> ResolvedNamespace:
+    """viking://buckets/temp/{user_id}/...  — per-user private, day-bucket TTL."""
+    if len(parts) < 3:
+        # viking://buckets/temp  itself: container, no owner yet.
+        return ResolvedNamespace(
+            uri=f"viking://{'/'.join(parts)}", scope="buckets", is_container=True
+        )
+    user_id = parts[2]
+    validation_error = validate_user_id(user_id)
+    if validation_error:
+        raise NamespaceShapeError(f"Invalid user_id: {validation_error}")
+    return ResolvedNamespace(
+        uri=f"viking://{'/'.join(parts)}",
+        scope="buckets",
+        owner_user_id=user_id,
+    )
+
+
+def _resolve_buckets_subpath_resources(parts: list[str]) -> ResolvedNamespace:
+    """viking://buckets/resources/{resource_id}/... — ACL-aligned with viking://resources.
+
+    Placeholder for future impl: treat as resource-owned namespace.
+    """
+    return ResolvedNamespace(
+        uri=f"viking://{'/'.join(parts)}",
+        scope="buckets",
+        is_container=len(parts) == 2,
+    )
+
+
+def _resolve_buckets_subpath_users(parts: list[str]) -> ResolvedNamespace:
+    """viking://buckets/users/{user_id}/... — per-user private storage.
+
+    Placeholder for future impl.
+    """
+    if len(parts) < 3:
+        return ResolvedNamespace(
+            uri=f"viking://{'/'.join(parts)}", scope="buckets", is_container=True
+        )
+    user_id = parts[2]
+    validation_error = validate_user_id(user_id)
+    if validation_error:
+        raise NamespaceShapeError(f"Invalid user_id: {validation_error}")
+    return ResolvedNamespace(
+        uri=f"viking://{'/'.join(parts)}",
+        scope="buckets",
+        owner_user_id=user_id,
+    )
+
+
+def _resolve_buckets_subpath_public_ttl(parts: list[str]) -> ResolvedNamespace:
+    """viking://buckets/public_ttl/... — account-wide readable, TTL-managed.
+
+    Placeholder for future impl.
+    """
+    return ResolvedNamespace(
+        uri=f"viking://{'/'.join(parts)}",
+        scope="buckets",
+        is_container=len(parts) == 2,
+    )
+
+
+_BUCKETS_SUBPATH_RESOLVERS = {
+    "temp": _resolve_buckets_subpath_temp,
+    "resources": _resolve_buckets_subpath_resources,
+    "users": _resolve_buckets_subpath_users,
+    "public_ttl": _resolve_buckets_subpath_public_ttl,
+}
+
+
+def _access_buckets_subpath_temp(parts: list[str], ctx: RequestContext) -> bool:
+    """Access control for buckets/temp: owner-only below user bucket."""
+    if len(parts) <= 2:
+        # viking://buckets  or  viking://buckets/temp  — visible container
+        return True
+    # viking://buckets/temp/{user_id}/...
+    return parts[2] == ctx.user.user_id
+
+
+def _access_buckets_subpath_resources(parts: list[str], ctx: RequestContext) -> bool:
+    """ACL-aligned with viking://resources — placeholder (not yet implemented)."""
+    return False
+
+
+def _access_buckets_subpath_users(parts: list[str], ctx: RequestContext) -> bool:
+    """Owner-only — placeholder."""
+    if len(parts) <= 2:
+        return True
+    return parts[2] == ctx.user.user_id
+
+
+def _access_buckets_subpath_public_ttl(parts: list[str], ctx: RequestContext) -> bool:
+    """Account-wide readable — placeholder."""
+    return True
+
+
+_BUCKETS_SUBPATH_ACCESSORS = {
+    "temp": _access_buckets_subpath_temp,
+    "resources": _access_buckets_subpath_resources,
+    "users": _access_buckets_subpath_users,
+    "public_ttl": _access_buckets_subpath_public_ttl,
+}
+
+
+def _resolve_buckets_uri(parts: list[str]) -> ResolvedNamespace:
+    """Dispatch buckets URI parsing to the registered subpath handler."""
+    if len(parts) == 1:
+        return ResolvedNamespace(uri="viking://buckets", scope="buckets", is_container=True)
+    handler = _BUCKETS_SUBPATH_RESOLVERS.get(parts[1])
+    if handler is None:
+        # Unknown subpath: accept but resolve as generic container; callers that
+        # need stricter shape (e.g. future path validation) can add handlers.
+        return ResolvedNamespace(
+            uri=f"viking://{'/'.join(parts)}", scope="buckets", is_container=len(parts) == 2
+        )
+    return handler(parts)
+
+
+def _is_buckets_accessible(uri: str, ctx: RequestContext) -> bool:
+    """Dispatch buckets access control to the registered subpath handler."""
+    parts = uri_parts(uri)
+    if len(parts) == 1:
+        return True
+    accessor = _BUCKETS_SUBPATH_ACCESSORS.get(parts[1])
+    if accessor is None:
+        # Unknown subpath: fail closed until a handler is registered.
+        return False
+    return accessor(parts, ctx)
+
 
 class NamespaceShapeError(ValueError):
     """Raised when a URI does not match the supported namespace shape."""
@@ -261,17 +400,7 @@ def resolve_uri(
     if scope == "agent":
         return ResolvedNamespace(uri=canonical_uri, scope=scope)
     if scope == "buckets":
-        if len(parts) >= 3 and parts[1] == "temp":
-            user_id = parts[2]
-            validation_error = validate_user_id(user_id)
-            if validation_error:
-                raise NamespaceShapeError(f"Invalid user_id: {validation_error}")
-            return ResolvedNamespace(
-                uri=canonical_uri,
-                scope=scope,
-                owner_user_id=user_id,
-            )
-        return ResolvedNamespace(uri=canonical_uri, scope=scope)
+        return _resolve_buckets_uri(parts)
     if scope == "~":
         # The home alias is expanded at the request boundary only. Reaching the
         # canonical parser with it (internal callers or storage paths) means no
@@ -356,14 +485,7 @@ def is_accessible(uri: str, ctx: RequestContext) -> bool:
     if target.scope == "upload":
         return False
     if target.scope == "buckets":
-        parts = uri_parts(uri)
-        if len(parts) == 1:
-            return True
-        if parts[1] != "temp":
-            return False
-        if len(parts) == 2:
-            return True
-        return target.owner_user_id == ctx.user.user_id
+        return _is_buckets_accessible(uri, ctx)
     if target.scope == "user":
         if target.owner_user_id and target.owner_user_id != ctx.user.user_id:
             return False

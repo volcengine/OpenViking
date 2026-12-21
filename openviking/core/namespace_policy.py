@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from openviking.core import namespace_constants as _namespace_constants
-from openviking.core.namespace import uri_parts
+from openviking.core.namespace import is_buckets_uri, uri_parts
 
 SYSTEM_ROOT_URI = _namespace_constants.SYSTEM_ROOT_URI
 SYSTEM_COMPILE_ROOT = _namespace_constants.SYSTEM_COMPILE_ROOT
@@ -90,11 +90,6 @@ def is_system_strategy_asset_uri(uri: str) -> bool:
 def is_system_context_quotas_uri(uri: str) -> bool:
     """Return whether uri is the account-level context search quotas config file."""
     return tuple(uri_parts(uri)) == tuple(uri_parts(SYSTEM_CONTEXT_QUOTAS_URI))
-
-
-def is_buckets_uri(uri: str) -> bool:
-    """Return whether uri is under the user-domain buckets namespace."""
-    return uri_parts(uri)[:1] == ["buckets"]
 
 
 def namespace_policy_for_uri(uri: str) -> NamespacePolicy:
