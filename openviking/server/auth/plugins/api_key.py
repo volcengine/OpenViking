@@ -28,12 +28,15 @@ _API_KEY_ROOT_ALLOWED_PREFIXES = (
     "/api/v1/console",
     "/api/v1/tasks",
 )
+# Paths under a root-allowed prefix that remain user-scoped and must stay
+# unavailable to control-plane ROOT API keys.
+_API_KEY_ROOT_EXCLUDED_PATHS = {
+    "/api/v1/tasks/emit",
+}
 
 
 def _api_key_root_can_access_path(path: str) -> bool:
-    if path.rstrip("/") == "/api/v1/tasks/emit":
-        # Task emission is user-scoped even though task reads are control-plane
-        # endpoints. Keep ROOT keys out of this write path.
+    if path.rstrip("/") in _API_KEY_ROOT_EXCLUDED_PATHS:
         return False
     if path in _API_KEY_ROOT_ALLOWED_PATHS:
         return True
