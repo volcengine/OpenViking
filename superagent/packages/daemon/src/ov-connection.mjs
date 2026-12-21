@@ -28,6 +28,15 @@ function networkReason(cause) {
   return cause?.message === 'bad port' ? 'bad port' : 'connection failed';
 }
 
+// A request that got no answer, or lost it while reading, reports the
+// transport cause. Anything else failed after OV answered: null.
+function transportFailure(error, response) {
+  const timedOut = error?.name === 'TimeoutError';
+  if (!timedOut && response && !error?.cause) return null;
+  const reason = timedOut ? 'timed out' : networkReason(error?.cause);
+  return Object.assign(new OVUnavailableError(`OpenViking request failed (network): ${reason}`, response?.status), { timedOut });
+}
+
 export class OVUnavailableError extends Error {
   constructor(message, httpStatus) {
     super(message);
@@ -120,10 +129,9 @@ export class OVConnection {
       }
       return Buffer.concat(chunks, size);
     } catch (error) {
-      throw Object.assign(new OVUnavailableError(
-        `OpenViking request failed${response ? ` (HTTP ${response.status})` : ' or timed out'}`,
-        response?.status,
-      ), { timedOut: error?.name === 'TimeoutError' });
+      // A refused status or an oversized file is reported by its status alone.
+      throw transportFailure(error, response)
+        ?? new OVUnavailableError(`OpenViking request failed (HTTP ${response.status})`, response.status);
     }
   }
 
@@ -139,11 +147,8 @@ export class OVConnection {
       if (text.length <= 8_000_000) data = JSON.parse(text);
     } catch (error) {
       // A JSON parser error can quote the response body. Only expose transport causes.
-      const timedOut = error?.name === 'TimeoutError';
-      if (timedOut || !response || error?.cause) {
-        const reason = timedOut ? 'timed out' : networkReason(error?.cause);
-        throw Object.assign(new OVUnavailableError(`OpenViking request failed (network): ${reason}`, response?.status), { timedOut });
-      }
+      const failure = transportFailure(error, response);
+      if (failure) throw failure;
     }
     if (!response.ok || data?.status !== 'ok') {
       const reason = diagnostic(data?.error, key);

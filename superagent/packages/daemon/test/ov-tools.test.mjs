@@ -788,6 +788,28 @@ describe('OpenViking tool client', () => {
     }
   });
 
+  it('reports a Skill file download that failed in transport by its cause, and a refused one by its status', async (t) => {
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'ov-download-failure-'));
+    t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+    const root = 'viking://user/owner/skills/report';
+    const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:6666'), { code: 'ECONNREFUSED' });
+    for (const [download, code, message] of [
+      [() => { throw new TypeError('fetch failed', { cause: new Error('bad port') }); }, 'openviking_unavailable', '(network): bad port'],
+      [() => { throw new TypeError('fetch failed', { cause: refused }); }, 'openviking_unavailable', '(network): ECONNREFUSED'],
+      [hangingFetch(), 'openviking_unavailable', '(network): timed out'],
+      [async () => Response.json({ status: 'error', error: { code: 'NOT_FOUND', message: 'private body' } }, { status: 404 }),
+        'openviking_not_found', '(HTTP 404)'],
+    ]) {
+      const tools = new OVToolClient({
+        configPath: configFile({ url: 'http://ov.test' }), timeoutMs: 100,
+        fetch: async (url, init) => (String(url).includes('/api/v1/content/download') ? download(url, init)
+          : Response.json({ status: 'ok', result: { root_uri: root, files: [{ path: 'SKILL.md', uri: `${root}/SKILL.md`,
+            sha256: 'b6ce788d9786917c9d19adaa0d904213365607c7f683d7277f508dcf142b4cc2' }] } })),
+      });
+      await assert.rejects(tools.download({ skill: 'report', workspace }), { code, message: `OpenViking request failed ${message}` });
+    }
+  });
+
   it('keeps the OV service code without echoing the source URL in its message or details', async () => {
     const source = 'https://ov.test/file?signature=private';
     const error = { code: 'UNAVAILABLE', message: `Source URL returned HTTP 503: ${source}`, details: { source } };
