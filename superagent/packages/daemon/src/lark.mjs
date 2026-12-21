@@ -420,6 +420,7 @@ export class LarkClient {
         return await this.im([...target, '--video', `./${path.basename(content.path)}`,
           '--video-cover', `./${path.relative(dir, cover).split(path.sep).join('/')}`, ...suffix], 'send video', { cwd: dir });
       } catch (error) {
+        if (error.code === 'message_recalled') throw error;
         throw new Error(`${error.message}; if it keeps failing, upload the video to Drive and send the link instead`);
       }
     } finally {
@@ -494,6 +495,7 @@ export class LarkClient {
     try {
       return await this.im([...target, '--audio', audio, ...suffix], 'send voice message', { cwd: dir });
     } catch (error) {
+      if (error.code === 'message_recalled') throw error;
       throw new Error(`${error.message}; Lark shows a voice message only for Ogg Opus (.opus, or Ogg Opus .ogg), `
         + 'so convert the audio to .opus and retry; to send the bytes unchanged, attach them in a document instead');
     }
