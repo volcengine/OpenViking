@@ -4,7 +4,8 @@ DSH runtime 用 OpenViking SuperAgent 的常驻会话、历史同步、Agent 工
 
 ## 安装与选择
 
-- 自行安装 `dsh` `0.3.0-rc.1`，建议用 Node 24.22.3：`npm i -g @deepseek-ai/dsh@0.3.0-rc.1 --registry https://registry.npmjs.org`。和 Claude Code、Codex 一样，`ovsa setup` 不下载 DSH。当前只接受这个版本，其他版本会在启动或握手时被拒绝。用官方 registry：镜像源可能滞后，装这个版本时报 `notarget`。
+- 自行安装 `dsh`，装 npm 上的当前版本即可，建议用 Node 24.22.3：`npm i -g @deepseek-ai/dsh`（用官方 registry：镜像源可能滞后，装新版本时报 `notarget`）。和 Claude Code、Codex 一样，`ovsa setup` 不下载 DSH。最低要求 `0.3.0-rc.1`，更老的版本会被拒绝；没有上限。实测通过的是 `0.3.0-rc.1`、`0.3.0-rc.3`，其他版本照常启动，setup 标成“未经测试”，daemon 日志记一条 `dsh_version_untested`。
+- 如果新版 DSH 的 SDK 桥接握手对不上（`superagent/hello` 缺少本次发布需要的方法或版本），启动会立刻失败并给出 DSH 的原因，不会等满启动超时。遇到这种情况先换回其中一个实测过的版本，例如 `npm i -g @deepseek-ai/dsh@0.3.0-rc.3`。
 - setup 在 PATH 里找 `dsh`，也可以用 `DSH_BIN` 指定（manifest 的 `env` 或 shell 导出，shell 优先）。找不到或握手不通过时不能选 DSH。选好后用 `/runtime dsh` 也能切换。
 - 控制台保留一个独立的 DSH 配置 API（`/api/instances/<id>/dsh`），它会把固定版本下载到 `~/.ov-superagent/runtimes/dsh`，并在实例上写 `agents[].dshVersion`。之后再用 `ovsa setup` 保存这个实例会去掉 `dshVersion`，改用本机 dsh。
 - 每个实例使用独立的 DSH home（`<dataDir>/dsh/home`），不读 `~/.dsh` 里的路由和凭据。
@@ -30,7 +31,7 @@ ovsa dsh model --instance <实例>
 
 ## 什么时候生效
 
-`/model` 和 `/effort` 在当前会话里直接切换，不重启。改了模型路由后，router 在下一轮重连；如果还有 worker 在跑，会等它们结束再换新宿主，不会打断。改密钥不需要重启。
+`/model` 和 `/effort` 在当前会话里直接切换，不重启。改了模型路由后，改动写进 daemon 正在持有的 DSH 进程，下一轮生效；没有 daemon 应答时由临时 DSH 进程写盘，实例下次启动生效。改密钥不需要重启。
 
 ## 会话、回收与 Worker
 
