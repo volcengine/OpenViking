@@ -1430,6 +1430,73 @@ def test_pgvector_split_fields_and_explicit_dsn_env_are_mutually_exclusive():
         PgvectorConfig(dsn_env="MY_PG_DSN", host="pg.example.com", sslmode="require")
 
 
+@pytest.mark.parametrize(
+    "pgvector",
+    [
+        {"dsn_env": "OV_POSTGRES_DSN"},
+        {
+            "host": "postgres",
+            "port": 5432,
+            "user": "u",
+            "password": "p",
+            "db_name": "openviking",
+            "sslmode": "disable",
+        },
+        {},
+    ],
+    ids=["dsn_env", "split_fields", "bare"],
+)
+def test_resolve_effective_vectordb_pgvector_config_styles(pgvector):
+    from openviking.config.vector import resolve_effective_vectordb
+
+    config = VectorDBBackendConfig(
+        backend="pgvector",
+        name="context",
+        dimension=1024,
+        pgvector=pgvector,
+    )
+    resolved = resolve_effective_vectordb(config, None)
+    assert resolved.backend == "pgvector"
+    assert resolved.name == "context"
+    assert resolved.dimension == 1024
+    assert resolved.pgvector is not None
+    assert resolved.pgvector.model_dump() == config.pgvector.model_dump()
+    assert resolved.pgvector.model_fields_set == config.pgvector.model_fields_set
+
+
+def test_resolve_account_vector_settings_accepts_cluster_pgvector_config(tmp_path):
+    from openviking.config.account_config import AccountConfig
+    from openviking.config.vector import resolve_account_vector_settings
+
+    cluster = OpenVikingConfig.from_dict(
+        {
+            "storage": {
+                "workspace": str(tmp_path),
+                "vectordb": {
+                    "backend": "pgvector",
+                    "name": "context",
+                    "dimension": 1024,
+                    "distance_metric": "cosine",
+                    "pgvector": {"dsn_env": "OV_POSTGRES_DSN", "index_type": "flat"},
+                },
+            },
+            "embedding": {
+                "dense": {
+                    "provider": "openai",
+                    "model": "test-embedding",
+                    "dimension": 1024,
+                    "api_key": "test-key",
+                }
+            },
+        }
+    )
+    resolved = resolve_account_vector_settings(AccountConfig(), cluster)
+    assert resolved.vectordb.backend == "pgvector"
+    assert resolved.vectordb.pgvector.dsn_env == "OV_POSTGRES_DSN"
+    assert resolved.vectordb.pgvector.index_type == "flat"
+    assert resolved.vectordb.dimension == 1024
+
+
 def test_vectordb_volcengine_api_key_auth_requires_host_or_region():
     try:
         VectorDBBackendConfig(
