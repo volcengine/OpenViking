@@ -7,7 +7,7 @@ import sys
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 
-from openviking.core.namespace import is_session_uri
+from openviking.core.namespace import is_buckets_uri, is_session_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.pyagfs import compile_grep_pattern
 from openviking.pyagfs.exceptions import AGFSNotSupportedError
@@ -71,6 +71,9 @@ class _GrepMixin:
         self, target: str | Sequence[str], ctx: Optional[RequestContext]
     ) -> tuple[RequestContext, Dict[str, bool]]:
         uris = [target] if isinstance(target, str) else list(dict.fromkeys(target))
+        for uri in uris:
+            if is_buckets_uri(uri):
+                raise InvalidArgumentError(f"grep is not supported for namespace: {uri}")
         ctx = self.authorize_read(self._ctx_or_default(ctx), uris)
         await self._ensure_traversable(uris, ctx)
         stats = await asyncio.gather(*(self.stat_raw(u, ctx=ctx) for u in uris))

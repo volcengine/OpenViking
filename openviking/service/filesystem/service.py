@@ -65,6 +65,7 @@ from openviking.service.filesystem.directory_expire.scopes import (
     resolve_scopes,
 )
 from openviking.service.filesystem.directory_expire.sessions import SessionCleanup
+from openviking.service.filesystem.directory_expire.temp import TempBucketCleanup
 from openviking.service.task.tracker import (
     TaskAlreadyActive,
     TaskRecord,
@@ -2605,15 +2606,14 @@ class FSService:
         """Run one queue message without mutating its enqueue-time cutoff."""
         viking_fs = self._ensure_initialized()
         sessions = self._sessions
-        if sessions is None:
-            raise NotInitializedError("SessionService")
 
         ctx = RequestContext(
             user=UserIdentifier(message.account_id, message.user_id),
             role=Role.USER,
         )
         calendar = CalendarCleanup(self)
-        session_cleanup = SessionCleanup(self, viking_fs, sessions)
+        session_cleanup = SessionCleanup(self, viking_fs, sessions) if sessions is not None else None
+        temp_cleanup = TempBucketCleanup(viking_fs)
 
         requested_scope = normalize_scope(message.scope)
         result: dict[str, Any] = {
@@ -2627,7 +2627,11 @@ class FSService:
             if scope is DirectoryTaskScope.EVENTS:
                 await calendar.clean(ctx, message.cutoff_ms, stats)
             elif scope is DirectoryTaskScope.SESSIONS:
+                if session_cleanup is None:
+                    raise NotInitializedError("SessionService")
                 await session_cleanup.clean(ctx, message.cutoff_ms, stats)
+            elif scope is DirectoryTaskScope.TEMP:
+                await temp_cleanup.clean(ctx, message.cutoff_ms, stats)
             else:  # pragma: no cover - resolve_scopes rejects additions first
                 raise NotInitializedError(f"DirectoryTaskScope:{scope.value}")
             result["scopes"][scope.value] = stats.to_dict()

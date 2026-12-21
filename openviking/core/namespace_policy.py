@@ -92,8 +92,13 @@ def is_system_context_quotas_uri(uri: str) -> bool:
     return tuple(uri_parts(uri)) == tuple(uri_parts(SYSTEM_CONTEXT_QUOTAS_URI))
 
 
+def is_buckets_uri(uri: str) -> bool:
+    """Return whether uri is under the user-domain buckets namespace."""
+    return uri_parts(uri)[:1] == ["buckets"]
+
+
 def namespace_policy_for_uri(uri: str) -> NamespacePolicy:
     """Return processing and capability policy for uri's namespace."""
-    if is_system_uri(uri):
+    if is_system_uri(uri) or is_buckets_uri(uri):
         return _SYSTEM_NAMESPACE_POLICY
     return _INDEXED_NAMESPACE_POLICY

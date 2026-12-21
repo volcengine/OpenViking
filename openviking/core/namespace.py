@@ -159,6 +159,11 @@ def context_type_for_uri(uri: str) -> str:
     return classify_uri(uri).context_type
 
 
+def is_buckets_uri(uri: str) -> bool:
+    """Return whether uri belongs to the user-domain buckets namespace."""
+    return uri_parts(uri)[:1] == ["buckets"]
+
+
 def canonical_user_root(ctx: RequestContext) -> str:
     return f"viking://user/{user_space_fragment(ctx)}"
 
@@ -255,6 +260,18 @@ def resolve_uri(
         return _resolve_user_uri(parts)
     if scope == "agent":
         return ResolvedNamespace(uri=canonical_uri, scope=scope)
+    if scope == "buckets":
+        if len(parts) >= 3 and parts[1] == "temp":
+            user_id = parts[2]
+            validation_error = validate_user_id(user_id)
+            if validation_error:
+                raise NamespaceShapeError(f"Invalid user_id: {validation_error}")
+            return ResolvedNamespace(
+                uri=canonical_uri,
+                scope=scope,
+                owner_user_id=user_id,
+            )
+        return ResolvedNamespace(uri=canonical_uri, scope=scope)
     if scope == "~":
         # The home alias is expanded at the request boundary only. Reaching the
         # canonical parser with it (internal callers or storage paths) means no
@@ -338,6 +355,15 @@ def is_accessible(uri: str, ctx: RequestContext) -> bool:
         return True
     if target.scope == "upload":
         return False
+    if target.scope == "buckets":
+        parts = uri_parts(uri)
+        if len(parts) == 1:
+            return True
+        if parts[1] != "temp":
+            return False
+        if len(parts) == 2:
+            return True
+        return target.owner_user_id == ctx.user.user_id
     if target.scope == "user":
         if target.owner_user_id and target.owner_user_id != ctx.user.user_id:
             return False

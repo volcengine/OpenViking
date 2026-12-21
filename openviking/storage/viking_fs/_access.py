@@ -76,6 +76,7 @@ class _AccessMixin:
             "temp",
             "queue",
             "upload",
+            "buckets",
             ".path.ovlock",
         }
     )

@@ -26,12 +26,14 @@ class DirectoryTaskScope(str, Enum):
 
     EVENTS = "events"
     SESSIONS = "sessions"
+    TEMP = "temp"
     ALL = "all"
 
 
 AVAILABLE_SCOPES: tuple[DirectoryTaskScope, ...] = (
     DirectoryTaskScope.EVENTS,
     DirectoryTaskScope.SESSIONS,
+    DirectoryTaskScope.TEMP,
 )
 
 
