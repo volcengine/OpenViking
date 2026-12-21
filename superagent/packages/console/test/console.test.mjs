@@ -332,7 +332,7 @@ test('report handling, outbox receipts, and input rounds use their own records',
         UPDATE task_report_deliveries SET outbox_id = 1 WHERE report_id = 1`);
       const task = async () => (await get('/api/instances/alpha/tasks/t1')).body;
       const update = db.prepare('UPDATE outbox SET status = ?, updated_at_ms = ?, sent_at_ms = ? WHERE id = 1');
-      for (const [state, receipt] of [['PENDING', null], ['UNCERTAIN', 'task.report_uncertain'], ['SENT', 'task.report_sent']]) {
+      for (const [state, receipt] of [['PENDING', null], ['UNCERTAIN', 'task.report_uncertain'], ['FAILED', 'task.report_failed'], ['SENT', 'task.report_sent']]) {
         update.run(state, NOW, state === 'SENT' ? NOW : null);
         const result = await task();
         assert.equal(result.inputs[0].round, 4);

@@ -343,6 +343,20 @@ export class LarkClient {
     let parsed = null;
     try { parsed = JSON.parse(result.stdout); } catch {}
     if (result.code !== 0 || parsed?.ok === false) {
+      // lark-cli writes API errors to stderr on non-zero exit. Only a
+      // structured rejection of the reply itself proves it wasn't sent.
+      const reply = (args[0] === 'im' && args[1] === '+messages-reply')
+        || (args[0] === 'api' && args[1] === 'POST' && args[2]?.endsWith('/reply'));
+      if (reply) {
+        let failure = parsed;
+        if (!failure) {
+          try { failure = JSON.parse(result.stderr); } catch {}
+        }
+        if (failure?.ok === false && String(failure.error?.code) === '230011') {
+          throw Object.assign(new Error('Lark rejected the reply (230011): the message was withdrawn. Do not retry this target.'),
+            { code: 'message_recalled' });
+        }
+      }
       const detail = parsed?.error?.message || result.stderr.trim() || result.stdout.trim() || `exit ${result.code}`;
       throw new Error(`lark-cli ${label} failed: ${redactSensitive(detail).slice(-2_000)}`);
     }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { randomUUID } from 'node:crypto';
+import { safeError } from '../logger.mjs';
 import { normalizeEvent } from '../event.mjs';
 
 export const CONNECTOR_PROTOCOL_VERSION = '0.2';
@@ -78,7 +79,7 @@ export function requestMessage(operation, payload = {}, id = randomUUID()) {
 export function resultMessage(requestId, result = {}, error = null) {
   const errorText = error === null
     ? null
-    : String(error).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 4_000) || 'connector request failed';
+    : safeError(error).replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 4_000) || 'connector request failed';
   return {
     protocol_version: CONNECTOR_PROTOCOL_VERSION,
     type: 'RESULT',
@@ -86,7 +87,7 @@ export function resultMessage(requestId, result = {}, error = null) {
     ok: error === null,
     ...(error === null
       ? { result: result === undefined ? null : result }
-      : { error: errorText }),
+      : { error: errorText, ...(error?.code === 'message_recalled' ? { code: error.code } : {}) }),
   };
 }
 

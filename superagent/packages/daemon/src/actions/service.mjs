@@ -733,7 +733,7 @@ export class ActionService {
       };
     } catch (error) {
       // An attempt with no known outcome counts as sent: it may be there.
-      if (caller.trace.invoked) outcome = 'uncertain';
+      if (caller.trace.invoked && !caller.trace.rejected) outcome = 'uncertain';
       throw error;
     } finally {
       content.cleanup();
@@ -1663,6 +1663,9 @@ export class ActionService {
         this.settleDecision(caller, fence, final);
         return { ...reservation.result, duplicate: true };
       }
+      if (reservation.status === 'FAILED') {
+        throw blocked('delivery_failed', `Delivery blocked: this identical action was rejected. Do not retry it. ${NO_ACTION}`);
+      }
       throw reservation.status === 'PENDING'
         ? blocked('in_progress', `Delivery blocked: this identical action is still in progress. ${NO_ACTION}`)
         : blocked('uncertain_not_retried', `Delivery blocked: this identical action was already attempted and its outcome is uncertain. ${NO_ACTION}`);
@@ -1674,7 +1677,10 @@ export class ActionService {
     try {
       result = await this.connectors.invoke(connector, action, { ...input, idempotency_key: key });
     } catch (error) {
-      this.store.settleOutbox(reservation.id, 'UNCERTAIN', { error: safeError(error) });
+      // A rejection on retry cannot rule out delivery on an earlier timeout.
+      const rejected = action === 'message.reply' && error?.code === 'message_recalled' && reservation.attempt === 1;
+      if (rejected) caller.trace.rejected = true;
+      this.store.settleOutbox(reservation.id, rejected ? 'FAILED' : 'UNCERTAIN', { error: safeError(error) });
       throw error;
     }
     this.store.settleOutbox(reservation.id, 'SENT', { result });
