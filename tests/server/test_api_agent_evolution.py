@@ -223,9 +223,12 @@ async def test_auto_recall_is_counted_end_to_end(client, app, service, monkeypat
     from openviking.retrieve.context_assembler.models import AssembledEntry, AssembleResult
     from openviking.server.config import ServerConfig
     from openviking.server.routers import search as search_router
+    from openviking.usage_reporter.config import build_usage_reporter
 
     config = ServerConfig()
     config.observability.usage_audit.sqlite_path = str(tmp_path / "usage.sqlite3")
+    # The in-process ASGI fixture does not run the server runtime setup.
+    service.sessions.set_usage_reporter(build_usage_reporter(config.usage_reporter))
     runtime = await init_usage_audit_from_server_config(config, app=app, service=service)
     uri = "viking://user/default/memories/experiences/exchange.md"
 
