@@ -45,6 +45,9 @@ const IMAGE_TYPES = {
 export const LARK_STICKER_KEY = /^[A-Za-z0-9_-]{8,}$/;
 export const isLarkStickerKey = (key) => LARK_STICKER_KEY.test(key) && !/^(?:img|file)_/.test(key);
 const MAX_CHAT_PAGES = 10;
+// A page can contain large cards. Parse the whole JSON before cleanMessage
+// limits the content of each message returned to the model.
+const MESSAGE_PAGE_STDOUT_LIMIT = 4_000_000;
 
 // A downloaded sticker's image type from its magic bytes (lark-cli reports
 // only saved_path/size_bytes), or null.
@@ -335,11 +338,14 @@ export class LarkClient {
     return this.cli(['im', ...args], label, options);
   }
 
-  async cli(args, label, { cwd = this.config.projectDir, timeoutMs = this.config.sendTimeoutMs } = {}) {
+  async cli(args, label, { cwd = this.config.projectDir, timeoutMs = this.config.sendTimeoutMs, messagePage = false } = {}) {
     const result = await this.registry.run(this.config.larkCliBin, ['--profile', this.profile, ...args], {
-      cwd, timeoutMs,
+      cwd, timeoutMs, stdoutLimit: messagePage ? MESSAGE_PAGE_STDOUT_LIMIT : undefined,
     });
     if (result.timedOut) throw new Error(`lark-cli ${label} timed out after ${timeoutMs}ms`);
+    if (messagePage && result.stdoutTruncated && result.code === 0) {
+      throw new Error(`lark-cli ${label} exceeded the output limit. Retry with a smaller limit.`);
+    }
     let parsed = null;
     try { parsed = JSON.parse(result.stdout); } catch {}
     if (result.code !== 0 || parsed?.ok === false) {
@@ -683,11 +689,12 @@ export class LarkClient {
     return { chats: matched.slice(0, limit), has_more: hasMore || matched.length > limit };
   }
 
-  async listChatMessages({ chat_id: chatId, limit = 20, as = 'bot', cursor }) {
+  async listChatMessages({ chat_id: chatId, start, end, limit = 20, as = 'bot', cursor }) {
     const data = await this.im([
       '+chat-messages-list', '--as', as, '--chat-id', chatId, '--sort', 'desc', '--page-size', String(limit), '--format', 'json',
+      ...(start ? ['--start', start] : []), ...(end ? ['--end', end] : []),
       ...(cursor ? ['--page-token', cursor] : []),
-    ], 'list chat messages');
+    ], 'list chat messages', { messagePage: true });
     return { messages: messageList(data), has_more: Boolean(data.has_more),
       next_cursor: data.has_more && typeof data.page_token === 'string' ? data.page_token : '' };
   }
@@ -726,11 +733,12 @@ export class LarkClient {
 
   // As the owner by default; as the bot, the search covers only the chats it
   // has joined (needs the app's own search:message).
-  async searchMessages({ query, chat_id: chatId, start, end, limit = 20, as = 'user' }) {
+  async searchMessages({ query, sender_id: senderId, chat_id: chatId, start, end, limit = 20, as = 'user' }) {
     const data = await this.im([
-      '+messages-search', '--as', as, '--query', query, '--page-size', String(limit), '--format', 'json',
+      '+messages-search', '--as', as, '--page-size', String(limit), '--format', 'json',
+      ...(query ? ['--query', query] : []), ...(senderId ? ['--sender', senderId] : []),
       ...(chatId ? ['--chat-id', chatId] : []), ...(start ? ['--start', start] : []), ...(end ? ['--end', end] : []),
-    ], 'search messages');
+    ], 'search messages', { messagePage: true });
     return { messages: messageList(data).slice(0, limit), has_more: Boolean(data.has_more) };
   }
 
@@ -738,7 +746,7 @@ export class LarkClient {
     const data = await this.im([
       '+threads-messages-list', '--as', as, '--thread', threadId, '--order', 'asc', '--page-size', String(limit), '--format', 'json',
       ...(cursor ? ['--page-token', cursor] : []),
-    ], 'list thread messages');
+    ], 'list thread messages', { messagePage: true });
     return { messages: messageList(data), has_more: Boolean(data.has_more),
       next_cursor: data.has_more && typeof data.page_token === 'string' ? data.page_token : '' };
   }

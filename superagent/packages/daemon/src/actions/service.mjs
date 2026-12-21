@@ -24,7 +24,7 @@ import {
 import { resolveContent } from './content.mjs';
 import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
-import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
+import { LARK_SENDER_ID, TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
 import { larkMessageReads } from '../conversation-policy.mjs';
 import { SCAN_TITLE, cleanSubject, scanStartLines, writeSoulSubject } from '../onboarding.mjs';
@@ -231,7 +231,8 @@ function timerDelivery(row) {
 
 function messageLines(messages, { withChat = false } = {}) {
   return messages.map((message) => {
-    const sender = message.sender.name || message.sender.id || 'unknown';
+    const { name, id } = message.sender;
+    const sender = LARK_SENDER_ID.test(id) ? [name, `sender_id=${id}`].filter(Boolean).join(' ') : name || id || 'unknown';
     const chat = withChat && message.chat_id ? ` | chat_id=${message.chat_id}` : '';
     const thread = message.thread_id ? ` | thread_id=${message.thread_id}` : '';
     return `- ${message.message_id}${chat}${thread} | ${sender} | ${message.msg_type} | ${message.content}`;
@@ -2136,6 +2137,17 @@ export class ActionService {
   async query(caller, operation, { source, ...input }, ids = {}) {
     const connector = this.route(caller, operation, 'queries', source, ids);
     const connectorName = this.manifest(connector).name;
+    if (input.sender_id && connectorName !== 'lark') {
+      throw blocked('unsupported', 'sender_id is supported only for Lark message search.');
+    }
+    if (operation === 'chat.messages' && (input.start || input.end) && connectorName !== 'lark') {
+      throw blocked('unsupported', 'Only Lark supports start and end for chat history.');
+    }
+    if (operation === 'chat.messages' || operation === 'message.search') {
+      const start = input.start ? Date.parse(input.start) : -Infinity;
+      const end = input.end ? Date.parse(input.end) : Infinity;
+      if (!(start < end)) throw blocked('invalid_input', 'Use valid timestamps with start earlier than end.');
+    }
     const supportsCursor = connectorName === 'slack'
       || (connectorName === 'lark' && ['chat.messages', 'thread.messages'].includes(operation));
     if (input.cursor !== undefined && !supportsCursor) {
@@ -2200,6 +2212,9 @@ export class ActionService {
   }
 
   async searchMessages(input, caller) {
+    if (!input.query?.trim() && !input.sender_id) {
+      throw blocked('invalid_input', 'Provide a search query or a Lark sender_id.');
+    }
     const data = await this.query(caller, 'message.search', input, { chatId: input.chat_id });
     if (data.messages.length === 0) {
       // An incomplete page need not contain any matching messages.

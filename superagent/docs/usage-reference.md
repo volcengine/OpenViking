@@ -389,6 +389,8 @@ Setup asks whether to search/read Feishu messages as your user (`agents[].larkMe
 - **Allow** (default `owner`): the second scan authorizes `search:message`, `im:message:readonly`, `im:message.group_msg:get_as_user`, and `im:message.p2p_msg:get_as_user`. `search_messages` uses your identity; history can use `as: "user"`, including your direct chats and groups the bot has not joined.
 - **Deny** (`bot`): neither scan requests those four user scopes; the app requests bot `search:message` instead. Search/history return only the bot's joined groups and its own direct chats.
 
+On Feishu, `list_chat_messages` and `search_messages` accept `start`, `end` or both. Include the time zone and keep the same range when paging through chat history. For example, pass `{"chat_id":"oc_example","start":"2026-12-01T09:00:00+08:00","end":"2026-12-01T12:00:00+08:00"}` to `list_chat_messages` to read a morning's messages. To search by author, copy the full `sender_id` from a message into `search_messages`. You can combine it with a keyword, chat and time range. Thread history supports pagination only.
+
 Feishu retains previous app grants. Disabling user scopes later blocks history but may leave user-identity search available. The choice therefore follows the app and is asked only for creation/replacement. To restrict a previously allowed app to bot-only conversations, create a new bot. Setup warns if you choose denial for an app previously authorized to read messages.
 
 ### Privacy consent

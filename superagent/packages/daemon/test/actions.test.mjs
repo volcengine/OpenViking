@@ -200,6 +200,61 @@ describe('agent tools', () => {
     assert.equal(service.queryTargets.size, 0);
   });
 
+  it('passes time bounds to Lark chat history on every page and rejects unsupported filters', async (t) => {
+    const connectors = larkConnectors({ tempDir: os.tmpdir(), run: async () => ({
+      code: 0, stdout: JSON.stringify({ ok: true, data: { messages: [], has_more: true, page_token: 'next' } }), stderr: '',
+    }) });
+    const { call } = setup(t, { connectors });
+    const chat_id = 'oc_test12345678';
+    const start = '2026-12-01T09:00:00+08:00';
+    const end = '2026-12-01T02:00:00Z';
+    for (const range of [{ start }, { end }, { start, end }, { start, end, cursor: 'next' }]) {
+      await call('list_chat_messages', { chat_id, ...range });
+      const { args } = connectors.calls.at(-1);
+      for (const [flag, value] of [['--start', range.start], ['--end', range.end], ['--page-token', range.cursor]]) {
+        if (value) assert.equal(args[args.indexOf(flag) + 1], value);
+        else assert.ok(!args.includes(flag));
+      }
+    }
+    for (const range of [{ start: end, end: start }, { start: '2026-12-01T09:00:00' }, { end: '2026-13-01T00:00:00Z' }]) {
+      await assert.rejects(call('list_chat_messages', { chat_id, ...range }), { code: 'invalid_input' });
+    }
+    await assert.rejects(call('search_messages', { query: 'release', start, end: start }), { code: 'invalid_input' });
+    await assert.rejects(call('list_thread_messages', { thread_id: 'omt_test12345678', start }), { code: 'invalid_input' });
+    assert.equal(connectors.calls.length, 4);
+    const slack = setup(t, { ids: ['slack'] });
+    await assert.rejects(slack.call('list_chat_messages', { source: 'slack', chat_id: 'C12345678', start }), /Only Lark/);
+    assert.equal(slack.connectors.calls.length, 0);
+  });
+
+  it('filters by sender on Lark before pagination, with or without a keyword', async (t) => {
+    const sender_id = 'ou_0123456789abcdef0123456789abcdef';
+    const connectors = larkConnectors({ tempDir: os.tmpdir(), run: async () => ({
+      code: 0, stdout: JSON.stringify({ ok: true, data: { messages: [
+        { message_id: 'om_test12345678', sender: { name: 'Alice', id: sender_id }, content: 'release' },
+      ] } }), stderr: '',
+    }) });
+    const { call } = setup(t, { connectors });
+    const page = await call('list_chat_messages', { chat_id: 'oc_test12345678' });
+    const reported = page.text.match(/Alice sender_id=(\S+)/)?.[1];
+    assert.equal(reported, sender_id);
+    for (const filter of [{}, { query: 'release', start: '2026-12-01T09:00:00+08:00' }]) {
+      await call('search_messages', { sender_id: reported, chat_id: 'oc_test12345678', ...filter });
+      const { args } = connectors.calls.at(-1);
+      assert.equal(args[args.indexOf('--sender') + 1], sender_id);
+      assert.equal(args.includes('--query'), !!filter.query);
+      if (filter.start) assert.equal(args[args.indexOf('--start') + 1], filter.start);
+      assert.ok(args.includes('oc_test12345678'));
+    }
+    for (const input of [{}, { query: ' ' }, { sender_id: 'ou_12345678' }, { sender_id: 'Alice' }]) {
+      await assert.rejects(call('search_messages', input), { code: 'invalid_input' });
+    }
+    assert.equal(connectors.calls.length, 3);
+    const ding = setup(t, { ids: ['dingtalk'] });
+    await assert.rejects(ding.call('search_messages', { source: 'dingtalk', sender_id, query: 'release' }), /only for Lark/);
+    assert.equal(ding.connectors.calls.length, 0);
+  });
+
   it('pages Lark chat and thread history through the tool and CLI without changing identity', async (t) => {
     for (const [tool, target, command, order] of [
       ['list_chat_messages', { chat_id: 'oc_test12345678' }, '+chat-messages-list', 'desc'],
