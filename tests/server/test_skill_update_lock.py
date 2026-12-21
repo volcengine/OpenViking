@@ -8,7 +8,7 @@ import asyncio
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.service import resource_service as resource_service_module
+from openviking.service.resource import service as resource_service_module
 from openviking.storage.errors import LockAcquisitionError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_api_skills import _add_skill, _skill_md

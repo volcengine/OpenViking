@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import posixpath
+from collections.abc import Iterable
 from copy import deepcopy
 from typing import Any, Mapping
 
@@ -77,6 +78,8 @@ class CompileChildTool(Tool):
     checkpoints and task-specific output requirements are supplied in the prompt.
     readonly_paths maps explicit input aliases to task-owned files outside that
     output directory. Only read_file can access them; inputs/ is reserved for aliases.
+    read_roots name directories outside the output directory that read_file may read
+    read-only, such as the Skill package the task already prepared.
     """
 
     def __init__(
@@ -86,6 +89,7 @@ class CompileChildTool(Tool):
         *,
         merge_only: bool = False,
         readonly_paths: Mapping[str, str] | None = None,
+        read_roots: Iterable[str] = (),
     ):
         if merge_only and tool.name not in {"read_file", "write_file", "edit_file"}:
             raise ValueError("Merge children accept only bound file tools")
@@ -93,6 +97,7 @@ class CompileChildTool(Tool):
         self.draft_root = draft_root
         self.merge_only = merge_only
         self.readonly_paths = dict(readonly_paths or {})
+        self.read_roots = tuple(_normalize_workspace_path(root) for root in read_roots if root)
 
     @property
     def name(self) -> str:
@@ -114,16 +119,25 @@ class CompileChildTool(Tool):
                     "to write, read and edit an output. assignment.json and the assigned "
                     "inputs/ paths are read-only inputs; other workspace paths are unavailable."
                 )
-                return parameters
-            parameters["properties"][field]["description"] = (
-                "File path relative to the current working directory; use a relative path within this directory."
-            )
-            if self.name == "read_file":
-                parameters["properties"][field]["description"] += (
-                    " Only files in this directory are readable. Read Skill references with "
-                    "openviking_multi_read and source text with read_evidence when available. "
-                    "Use offset/limit for large files."
+            else:
+                parameters["properties"][field]["description"] = (
+                    "File path relative to the current working directory; use a relative path within this directory."
                 )
+                if self.name == "read_file":
+                    parameters["properties"][field]["description"] += (
+                        " Only files in this directory are readable. Read Skill references with "
+                        "openviking_multi_read and source text with read_evidence when available. "
+                        "Use offset/limit for large files."
+                    )
+            if self.read_roots:
+                if self.name == "read_file":
+                    parameters["properties"][field]["description"] += (
+                        " The Skill directory named in the task is readable read-only."
+                    )
+                elif self.name in {"write_file", "edit_file"}:
+                    parameters["properties"][field]["description"] += (
+                        " The Skill directory named in the task is read-only."
+                    )
             return parameters
         parameters["properties"][field]["description"] = (
             "Relative to your draft root, which is the current directory. "
@@ -139,6 +153,10 @@ class CompileChildTool(Tool):
                 f"{TOOL_RESULT_DIRECTORY}/ paths also address the task root. These paths are read-only."
             )
         return parameters
+
+    def _in_read_root(self, relative: str) -> bool:
+        """Report whether a path stays inside one of the read-only roots."""
+        return any(relative == root or relative.startswith(root + "/") for root in self.read_roots)
 
     async def execute(self, tool_context: ToolContext, **kwargs: Any) -> str:
         """Bind file access to the child and enforce private reads for isolated transforms."""
@@ -157,6 +175,11 @@ class CompileChildTool(Tool):
             return await self.tool.execute(tool_context, **kwargs)
         if COMPILE_STAGING_ROOT.casefold() in relative.casefold().split("/"):
             raise ValueError("Use paths relative to your draft root, without staging directories")
+        if field == "path" and self.read_roots and self._in_read_root(relative):
+            if self.name != "read_file":
+                raise ValueError(f"Skill file is read-only: {relative}")
+            kwargs[field] = relative
+            return await self.tool.execute(tool_context, **kwargs)
         if self.readonly_paths:
             if relative in self.readonly_paths:
                 if self.name != "read_file":

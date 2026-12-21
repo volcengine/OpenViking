@@ -570,11 +570,10 @@ async def test_canonical_config_loads_explicit_sqlite_path(tmp_path):
     ("provider", "leader_provider", "watch_store", "expected_provider"),
     [
         pytest.param(None, "cache", None, "cache", id="legacy-explicit-cache"),
-        pytest.param(None, "auto", "mysql", "cache", id="legacy-auto-external-watch-store"),
-        pytest.param(None, None, "mysql", "cache", id="legacy-default-auto"),
+        pytest.param("cache", None, "mysql", "cache", id="explicit-shared-watch-store"),
         pytest.param(None, None, None, "memory", id="legacy-default-file-store"),
         pytest.param("memory", "cache", None, "memory", id="explicit-memory-wins"),
-        pytest.param("sqlite", "auto", "mysql", "sqlite", id="explicit-sqlite-wins"),
+        pytest.param("sqlite", "cache", "mysql", "sqlite", id="explicit-sqlite-wins"),
     ],
 )
 async def test_canonical_legacy_watch_cache_and_explicit_provider_priority(

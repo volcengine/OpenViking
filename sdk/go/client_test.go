@@ -1183,9 +1183,13 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	partBytes := []byte("PART-1-DATA")
 	manifestBytes := []byte(`{"kind":"openviking.ovpack.bundle","format_version":3,"parts":[{"part_index":1,"filename":"part-0001.ovpack"}]}`)
 	var importBody map[string]any
+	var backupBody map[string]any
 	uploadSeq := 0
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/v1/pack/backup":
+			backupBody = readJSONBody(t, r)
+			_, _ = w.Write([]byte("OVPACK"))
 		case "/api/v1/pack/export":
 			body := readJSONBody(t, r)
 			if body["uri"] != "viking://resources/docs" {
@@ -1235,7 +1239,7 @@ func TestExportOVPackWritesFile(t *testing.T) {
 				"status": "ok",
 				"result": map[string]any{"temp_file_id": fmt.Sprintf("shared_%d", uploadSeq)},
 			})
-		case "/api/v1/pack/import":
+		case "/api/v1/pack/import", "/api/v1/pack/restore":
 			importBody = readJSONBody(t, r)
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -1267,6 +1271,13 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	if matches, err := filepath.Glob(filepath.Join(directory, ".docs.ovpack-*.tmp")); err != nil || len(matches) != 0 {
 		t.Fatalf("temporary files = %v, err = %v", matches, err)
 	}
+	if _, err := client.BackupOVPack(context.Background(), outPath, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantBackup := map[string]any{"include_vectors": false}
+	if !reflect.DeepEqual(backupBody, wantBackup) {
+		t.Fatalf("backup body = %v, want %v", backupBody, wantBackup)
+	}
 
 	// Multi-part bundle export + auto-detected bundle import.
 	bundleDir := filepath.Join(directory, "docs-bundle")
@@ -1290,6 +1301,12 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	}
 	if importBody["manifest_temp_file_id"] != "shared_1" {
 		t.Fatalf("importBody = %#v", importBody)
+	}
+	if _, err := client.RestoreOVPack(context.Background(), outPath, &ImportPackOptions{OnConflict: "skip", VectorMode: "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	if importBody["type"] != nil || importBody["on_conflict"] != "skip" || importBody["vector_mode"] != "auto" {
+		t.Fatalf("restore body = %v", importBody)
 	}
 
 	// Path traversal in manifest.json must be rejected before uploading.

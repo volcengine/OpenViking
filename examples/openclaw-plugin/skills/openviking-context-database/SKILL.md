@@ -20,10 +20,11 @@ Use the tools actually registered by OpenClaw. This plugin connects to the serve
 | Read exact search-result content | `openviking__read` |
 | Browse siblings or directory structure | `openviking__list` |
 | Submit an explicit fact/preference for memory extraction | `openviking__remember` |
-| Check applicable rules | `openviking__rule_search` |
 | Search/read original conversation messages | `openviking__session_history` |
 | Import documents, URLs, or repositories | `openviking__add_resource` |
 | Install/update a skill | `openviking__add_skill` |
+
+For Rule checks, follow the bundled `openviking-rule-search` skill. Use only a Python SDK or trusted HTTP client already authorized for the same server and requester. With built-in MCP alone, report the check as unavailable. Never substitute general search.
 
 For search, use `target_uri` to scope a list-mode query. Read exact `viking://` result URIs through the server; these are not local paths. For session history, supply the explicit OpenViking session ID from the injected context. Native MCP does not fill it automatically.
 

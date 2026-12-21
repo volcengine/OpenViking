@@ -16,12 +16,12 @@ from types import SimpleNamespace
 import pytest
 
 from openviking.pyagfs.async_client import AsyncAGFSClient
-from openviking.service import task_tracker as tracker_module
-from openviking.service.reindex_executor import ReindexExecutor
-from openviking.service.task_domain import TaskStatus, WorkState
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker
-from openviking.service.task_work_index import extract_task_metadata, get_task_context
+from openviking.service.search.reindex import ReindexExecutor
+from openviking.service.task import tracker as tracker_module
+from openviking.service.task.domain import TaskStatus, WorkState
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker
+from openviking.service.task.work_index import extract_task_metadata, get_task_context
 from openviking.storage.errors import (
     HandoffRecoveryBlocked,
     HandoffRecoveryRequired,
@@ -138,9 +138,9 @@ _BACKLOG_PRODUCER = """
 import asyncio, json, sys, time
 from pathlib import Path
 from openviking.pyagfs.async_client import AsyncAGFSClient
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskTracker, set_task_tracker
-from openviking.service.task_work_index import bind_task_context
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskTracker, set_task_tracker
+from openviking.service.task.work_index import bind_task_context
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.queue_manager import QueueManager
 from openviking.storage.queuefs.reindex_msg import ReindexMsg
@@ -153,7 +153,7 @@ async def main():
         queuefs={"backend": "sqlite", "recover_stale_sec": 0},
     )))
     agfs = AsyncAGFSClient(client)
-    tracker = TaskTracker(PersistentTaskStore(client))
+    tracker = TaskTracker(FileTaskWorkStore(client))
     set_task_tracker(tracker)
     manager = QueueManager(client)
     queue = manager.get_queue(manager.REINDEX, allow_create=True)
@@ -281,7 +281,7 @@ async def test_sqlite_backlog_migrates_to_redis_and_is_consumed(
     client = create_agfs_client(config)
     agfs = AsyncAGFSClient(client)
     fs = VikingFS(client)
-    tracker = TaskTracker(PersistentTaskStore(client))
+    tracker = TaskTracker(FileTaskWorkStore(client))
     manager = QueueManager(client)
     monkeypatch.setattr(tracker_module, "_instance", tracker)
     monkeypatch.setattr(manager_module, "_instance", manager)
@@ -383,7 +383,7 @@ async def test_sqlite_backlog_migrates_to_redis_and_is_consumed(
         restarted_queue = QueueManager(reopened).get_queue(QueueManager.REINDEX, allow_create=True)
         assert await restarted_queue.snapshot() == []
         assert (await restarted_queue.get_status()).is_complete
-        restarted_tracker = TaskTracker(PersistentTaskStore(reopened))
+        restarted_tracker = TaskTracker(FileTaskWorkStore(reopened))
         for item in expected:
             task = await restarted_tracker.get(
                 item["task_id"], account_id="migration", user_id="tester"
@@ -451,7 +451,7 @@ async def test_two_queue_managers_recover_same_backlog_coverage(tmp_path, monkey
     clients = [create_agfs_client(config) for _ in range(2)]
     filesystems = [VikingFS(client) for client in clients]
     managers = [QueueManager(client, max_concurrent_reindex=1) for client in clients]
-    tracker = TaskTracker(PersistentTaskStore(clients[0]))
+    tracker = TaskTracker(FileTaskWorkStore(clients[0]))
     monkeypatch.setattr(tracker_module, "_instance", tracker)
     monkeypatch.setattr(manager_module, "_instance", managers[0])
     queues = []
@@ -624,7 +624,7 @@ async def test_recovery_retry_exhaustion_fails_task_and_drains_queue(tmp_path, m
     )
     fs = VikingFS(client)
     agfs = fs._async_agfs
-    tracker = TaskTracker(PersistentTaskStore(client))
+    tracker = TaskTracker(FileTaskWorkStore(client))
     manager = QueueManager(client)
     monkeypatch.setattr(tracker_module, "_instance", tracker)
     monkeypatch.setattr(manager_module, "_instance", manager)

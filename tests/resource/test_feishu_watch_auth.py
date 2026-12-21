@@ -188,6 +188,13 @@ def test_assertion_watch_refresh_uses_sdk(monkeypatch):
     )
     refresh.assert_called_once_with(refresh_token="refresh-old")
 
+    with pytest.raises(FeishuTokenRefreshError) as blank_exc:
+        FeishuOAuthClient.from_auth_state(
+            {"app_id": "req-app", "app_secret": "   "},
+            config=FeishuConfig(app_id="cfg-app", app_secret="cfg-secret"),
+        )
+    assert blank_exc.value.permanent is True
+
 
 def test_refresh_user_token_keeps_legacy_endpoint_for_ur_tokens(monkeypatch):
     response = MagicMock()

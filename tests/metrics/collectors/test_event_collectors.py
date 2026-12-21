@@ -16,6 +16,7 @@ from openviking.metrics.datasources.model_usage import (
     RerankEventDataSource,
     VLMEventDataSource,
 )
+from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource
 from openviking.metrics.datasources.retrieval import RetrievalStatsDataSource
 from openviking.metrics.datasources.session import SessionLifecycleDataSource
 from openviking.metrics.global_api import init_metrics_from_server_config, shutdown_metrics
@@ -52,6 +53,21 @@ def test_cache_events_reach_prometheus(samples):
     CacheEventDataSource.record_miss("L2")
     assert samples("cache_hits_total", level="L1") == 1
     assert samples("cache_misses_total", level="L2") == 1
+
+
+def test_summary_degraded_event_reaches_prometheus(samples):
+    ResourceIngestionEventDataSource.record_summary_degraded(
+        summary_type="file", error_code="timeout"
+    )
+    assert (
+        samples(
+            "semantic_summary_degraded_total",
+            account_id="__unknown__",
+            summary_type="file",
+            error_code="timeout",
+        )
+        == 1
+    )
 
 
 def test_queue_duration_collector_records_processing_and_end_to_end_histograms(

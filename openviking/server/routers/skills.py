@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi import Path as ApiPath
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from openviking.concurrency import run_to_completion
 from openviking.core.namespace import canonical_user_root
 from openviking.core.namespace_constants import SYSTEM_EXAMPLE_SKILLS_ROOT
 from openviking.core.path_variables import resolve_path_variables
@@ -36,7 +37,6 @@ from openviking.server.skill_source_metadata import (
 )
 from openviking.server.telemetry import run_operation
 from openviking.server.temp_upload_store import TempUploadStore
-from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.telemetry import TelemetryRequest
 from openviking.utils.skill_processor import validate_skill_name
 from openviking_cli.exceptions import (

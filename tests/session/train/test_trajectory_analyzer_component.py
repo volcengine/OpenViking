@@ -23,6 +23,7 @@ from openviking.session.train.components.trajectory_analyzer import (
     TrajectoryAnalyzerContext,
     TrajectoryRolloutAnalyzer,
 )
+from openviking.utils.model_aimd import offline_model_calls
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -61,6 +62,7 @@ class FakeExtractLoop:
         FakeExtractLoop.created.append(self)
 
     async def run(self):
+        assert offline_model_calls.get()
         provider = self.kwargs["context_provider"]
         # Exercise context rebuilding before rendering filenames: provenance
         # must survive message preparation as well as initial construction.
@@ -231,6 +233,7 @@ async def test_trajectory_rollout_analyzer_extracts_and_persists_trajectory(monk
 
     analysis = await analyzer.analyze(rollout, context)
 
+    assert not offline_model_calls.get()
     assert FakeExtractLoop.created
     created_loop = FakeExtractLoop.created[0]
     assert created_loop._transaction_handle is None

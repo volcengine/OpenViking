@@ -181,7 +181,6 @@ async def test_non_api_route_access(roles):
         for path in (
             "/this/route/does/not/exist",
             "/api/v1/tasks",
-            "/api/v1/admin/ttl/configuration",
             "/mcp",
             "/docs",
             "/redoc",

@@ -379,6 +379,12 @@ def bind_log_request_id(request_id: str) -> Iterator[None]:
         _request_id_context.reset(token)
 
 
+def get_log_request_id() -> str:
+    """Return the current correlation ID used by logs and outbound requests."""
+    root = get_observability_context().root
+    return _request_id_context.get() or (root.request_id if root is not None else "")
+
+
 def _get_log_context() -> dict[str, Any]:
     """
     Build the log context dynamically for the current context.
@@ -441,8 +447,9 @@ def _get_log_context() -> dict[str, Any]:
     if not context["span_id"]:
         context["span_id"] = obs_ctx.get_span_id()
 
-    if _request_id_context.get():
-        context["request_id"] = _request_id_context.get()
+    request_id = get_log_request_id()
+    if request_id:
+        context["request_id"] = request_id
     return context
 
 

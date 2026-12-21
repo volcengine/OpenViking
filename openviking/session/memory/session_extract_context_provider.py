@@ -7,7 +7,6 @@ Session Extract Context Provider - 会话提取 Provider 实现
 """
 
 import json
-import re
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, create_model
@@ -63,9 +62,6 @@ _PREFETCH_SEARCH_QUERY_MAX_CHARS = 5000
 _PREFETCH_SEARCH_TEXT_PART_MAX_CHARS = 1000
 _PREFETCH_SEARCH_ASSISTANT_TEXT_PART_MAX_CHARS = 500
 _PREFETCH_SEARCH_TOOL_FIELD_MAX_CHARS = 500
-_RESOURCE_REASON_LANGUAGE_RE = re.compile(
-    r"(?im)^\s*(?:User reason|用户说明|用户原因|用户理由)[:：]\s*(.+?)\s*$"
-)
 
 
 class SessionExtractContextProvider(ExtractContextProvider):
@@ -198,10 +194,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
         for message in self.messages or []:
             for part in getattr(message, "parts", []):
                 if isinstance(part, TextPart) and part.text:
-                    text = self._language_signal_text(
-                        part.text,
-                        strip_language_detection_noise=strip_language_detection_noise,
-                    )
+                    text = strip_language_detection_noise(part.text)
                     all_text_parts.append(text)
                     if getattr(message, "role", "") == "user":
                         user_text_parts.append(text)
@@ -210,18 +203,6 @@ class SessionExtractContextProvider(ExtractContextProvider):
         return resolve_output_language(
             "\n".join(text_parts), output_language_override=self._output_language_override
         )
-
-    @staticmethod
-    def _language_signal_text(text: str, *, strip_language_detection_noise) -> str:
-        """Keep user-authored language signal and drop machine-oriented URI noise."""
-        reason_lines = [
-            match.group(1).strip()
-            for match in _RESOURCE_REASON_LANGUAGE_RE.finditer(text or "")
-            if match.group(1).strip()
-        ]
-        if reason_lines:
-            return "\n".join(reason_lines)
-        return strip_language_detection_noise(text)
 
     def get_output_language(self) -> str:
         return self._output_language
@@ -265,8 +246,6 @@ class SessionExtractContextProvider(ExtractContextProvider):
 ## Resource URI Handling
 - If the conversation contains a resource URI (`viking://resources/...`, `viking://user/{user_id}/resources/...`, or `viking://user/{user_id}/peers/{peer_id}/resources/...`) and the user says a durable fact, judgment, preference, or event about it, extract that memory into whichever enabled memory type its schema best fits.
 - Preserve resource references as markdown links in visible memory content when useful. Example: user said "The user saved a Ryoma Echizen photo viking://resources/images/ryoma" -> write "The user saved a [Ryoma Echizen photo](viking://resources/images/ryoma)".
-- For `## Resource Addition` blocks, use `User reason` as the user's intent and `Resource abstract` only as optional context. Do not copy raw fields such as `Resource URI`, `Added at`, `Resource abstract`, or `User reason` into visible memory content.
-- For `## Resource Deletion` blocks, update existing mutable memories that mention or depend on the deleted resource. Do not create a new event solely for this maintenance action.
 - Use descriptive link text such as `[Ryoma Echizen photo](viking://resources/...)`; avoid visible wording like `resource URI is` or `Resource URI`.
 - If the user already wrote a markdown link to a resource URI, keep the same resource link intent.
 - Do NOT claim you inspected, summarized, OCRed, or opened the resource file unless the conversation explicitly provides that fact.
@@ -274,16 +253,11 @@ class SessionExtractContextProvider(ExtractContextProvider):
             if contains_resource_uri
             else ""
         )
-        resource_deletion_read_source = (
-            ", or listed under the system-generated `## Resource Deletion` block's `Affected memory URIs`"
-            if contains_resource_uri
-            else ""
-        )
         read_rule = ""
         if not (directory_maintenance and self._eager_prefetch):
             read_rule = (
-                "\n- ONLY read URIs that are explicitly listed in ls/search tool results, "
-                f"returned by previous tool calls{resource_deletion_read_source}"
+                "\n- ONLY read URIs that are explicitly listed in ls/search tool results "
+                "or returned by previous tool calls."
             )
         goal = f"""You are a memory extraction and maintenance agent. Analyze the conversation together with the pre-fetched existing memories, then produce a single atomic plan to create, update, delete, or reorganize memories so that the final memory collection conforms to all enabled memory schemas.
 

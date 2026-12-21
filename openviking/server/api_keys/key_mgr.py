@@ -191,6 +191,13 @@ class APIKeyManager:
             raise UnauthenticatedError("Invalid API key format") from None
         return account_id, user_id
 
+    async def create_restore_account(self, account_id: str, admin_user_id: str) -> None:
+        """Credential-free maintenance creation; retries use authoritative registry state."""
+        self.require_writable()
+        state = await self.export_account_state(account_id)
+        if state is None:
+            await self._store.create_account(account_id, admin_user_id)
+
     async def create_account(
         self,
         account_id: str,
@@ -419,8 +426,8 @@ class APIKeyManager:
     async def get_user(self, account_id, user_id):
         return await self._store.get_user(account_id, user_id)
 
-    async def get_user_membership(self, account_id, user_id):
-        return await self._store.get_user_membership(account_id, user_id)
+    async def get_user_memberships(self, account_id, user_ids):
+        return await self._store.get_user_memberships(account_id, user_ids)
 
     async def export_account_state(self, account_id: str) -> AccountStateExport | None:
         return await self._store.export_account_state(account_id)

@@ -10,8 +10,8 @@ import pytest
 
 from openviking.message import Message, TextPart, ToolPart
 from openviking.pyagfs.exceptions import AGFSConnectionError
-from openviking.service.task_store import PersistentTaskStore
-from openviking.service.task_tracker import TaskStatus, TaskTracker, set_task_tracker
+from openviking.service.task.store_file import FileTaskWorkStore
+from openviking.service.task.tracker import TaskStatus, TaskTracker, set_task_tracker
 from openviking.session.memory_policy import MemoryPolicy
 from openviking.session.session import Session, SessionMeta
 from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
@@ -51,7 +51,7 @@ def test_legacy_queued_work_keeps_old_default_without_migrating_user_policy():
     assert message.memory_policy["memory_types"] == policy["memory_types"]
 
 
-class _TaskStore(PersistentTaskStore):
+class _TaskStore(FileTaskWorkStore):
     def __init__(self):
         super().__init__(_FakeAgfs())
 
@@ -126,7 +126,7 @@ async def test_commit_retention_boundary_and_pending_tokens_after_reload(
     storage = VikingFS(agfs=agfs)
     tracker = TaskTracker(_TaskStore())
     monkeypatch.setattr("openviking.session.session._enabled_memory_types", lambda: set())
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     queue_manager = SimpleNamespace(enqueue=AsyncMock())
     monkeypatch.setattr(
         "openviking.storage.queuefs.get_queue_manager",
@@ -196,7 +196,7 @@ async def test_phase2_cancellation_marks_archive_only_when_requested(
     else:
         await tracker.start("task-1", account_id="default", user_id="default")
 
-    monkeypatch.setattr("openviking.service.task_tracker.get_task_tracker", lambda: tracker)
+    monkeypatch.setattr("openviking.service.task.tracker.get_task_tracker", lambda: tracker)
     files = {}
     session = Session(
         viking_fs=_MemoryVikingFS(files),
@@ -267,7 +267,7 @@ async def test_resume_queued_commit_preserves_live_state_when_statistics_are_una
     # Neither persisted statistics nor a stale instance may supply the fallback.
     session.meta.llm_token_usage["total_tokens"] = 999
     tracker = TaskTracker(_TaskStore())
-    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    monkeypatch.setattr("openviking.service.task.tracker._instance", tracker)
     monkeypatch.setattr(session, "_generate_archive_summary_async", summarize)
     monkeypatch.setattr(
         "openviking.session.session.get_openviking_config",

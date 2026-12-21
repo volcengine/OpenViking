@@ -22,6 +22,37 @@ from openviking_sdk.errors import ConflictError, NotFoundError
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
+@pytest.mark.parametrize("files_with_matches", [False, True])
+async def test_grep_matching_files_forwards_optional_output(client_type, files_with_matches):
+    expected = (
+        {"files": ["viking://resources/a.md"], "count": 1}
+        if files_with_matches
+        else {"matches": [], "count": 0}
+    )
+
+    def handle(request):
+        assert request.url.path == "/api/v1/search/grep"
+        body = json.loads(request.content)
+        assert body.get("files_with_matches") is (True if files_with_matches else None)
+        assert "strict" not in body
+        return httpx.Response(200, json={"status": "ok", "result": expected})
+
+    client = client_type(url="http://localhost:1933")
+    async_client = client if client_type is AsyncHTTPClient else client._async_client
+    async_client._http = httpx.AsyncClient(
+        base_url="http://localhost:1933", transport=httpx.MockTransport(handle)
+    )
+    try:
+        result = client.grep("viking://resources", "needle", files_with_matches=files_with_matches)
+        if client_type is AsyncHTTPClient:
+            result = await result
+        assert result == expected
+    finally:
+        await async_client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
 async def test_add_mcp_preserves_native_connection_payload(client_type):
     headers = {"Authorization": "Bearer native-token", "Accept": "application/json"}
 
@@ -753,6 +784,12 @@ async def test_import_ovpack_uploads_local_file_even_when_url_is_localhost(tmp_p
             "temp_file_id": "upload_pack.ovpack",
         },
     )
+    await client.restore_ovpack(str(pack_file), on_conflict="skip", vector_mode="auto")
+    assert fake_http.post.call_args.kwargs["json"] == {
+        "on_conflict": "skip",
+        "vector_mode": "auto",
+        "temp_file_id": "upload_pack.ovpack",
+    }
 
     # Multi-part bundle directory auto-detects manifest.json and uploads manifest + all parts.
     bundle_dir = tmp_path / "demo-bundle"
@@ -1145,6 +1182,7 @@ async def test_export_and_backup_ovpack_append_default_suffixes(tmp_path):
     assert Path(export_path).read_bytes() == b"exported"
     assert backup_path.endswith("backup-dir.ovpack")
     assert Path(backup_path).read_bytes() == b"backup"
+    assert fake_http.post.call_args.kwargs["json"] == {"include_vectors": False}
 
 
 @pytest.mark.asyncio

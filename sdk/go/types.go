@@ -346,12 +346,6 @@ type BatchWriteOptions struct {
 	Extra          map[string]any
 }
 
-// EnsureDirectoryIndexOptions controls readiness waiting.
-type EnsureDirectoryIndexOptions struct {
-	Wait      *bool // Nil waits for indexes to become readable.
-	Telemetry any
-}
-
 // SetTagsOptions controls SetTags.
 type SetTagsOptions struct {
 	Mode      string
@@ -633,6 +627,7 @@ type MatchedContext struct {
 	Score       float64  `json:"score,omitempty"`
 	MatchReason string   `json:"match_reason,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
+	Size        *int64   `json:"size"`
 }
 
 // QueryPlan describes search query expansion details when the server returns them.

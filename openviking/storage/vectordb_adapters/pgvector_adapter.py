@@ -23,7 +23,11 @@ from openviking.storage.vectordb.collection.result import SearchItemResult, Sear
 from openviking.storage.vectordb_adapters.base import CollectionAdapter
 from openviking_cli.exceptions import FailedPreconditionError
 from openviking_cli.utils import get_logger
-from openviking_cli.utils.config.vectordb_config import FilteredKnnOptions, PgvectorConfig
+from openviking_cli.utils.config.vectordb_config import (
+    PGVECTOR_SPLIT_CONNECTION_FIELDS,
+    FilteredKnnOptions,
+    PgvectorConfig,
+)
 
 from .opengauss.catalog import _create_collection_table, _ensure_meta_table, _load_collection_meta
 from .opengauss.collection import OpenGaussCollection, _PgIndex
@@ -611,9 +615,20 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
         self._connect()
 
     def _connect(self):
-        dsn = os.environ.get(self._config.dsn_env)
-        if not dsn:
-            raise ValueError(f"Set PostgreSQL DSN environment variable {self._config.dsn_env}")
+        if PGVECTOR_SPLIT_CONNECTION_FIELDS & self._config.model_fields_set:
+            connection_kwargs = dict(
+                host=self._config.host,
+                port=self._config.port,
+                user=self._config.user,
+                password=self._config.password,
+                dbname=self._config.db_name,
+                sslmode=self._config.sslmode,
+            )
+        else:
+            dsn = os.environ.get(self._config.dsn_env)
+            if not dsn:
+                raise ValueError(f"Set PostgreSQL DSN environment variable {self._config.dsn_env}")
+            connection_kwargs = {"dsn": dsn}
         try:
             driver = _import_psycopg2()
         except ImportError as error:
@@ -629,9 +644,9 @@ class PgvectorCollectionAdapter(OpenGaussCollectionAdapter):
             pool = driver.pool.ThreadedConnectionPool(
                 minimum,
                 maximum,
-                dsn=dsn,
                 connect_timeout=10,
                 options="-c client_encoding=UTF8 -c search_path=public",
+                **connection_kwargs,
             )
             pools.append(pool)
             return pool
