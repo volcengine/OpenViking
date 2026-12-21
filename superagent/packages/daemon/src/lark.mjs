@@ -45,8 +45,10 @@ const IMAGE_TYPES = {
 export const LARK_STICKER_KEY = /^[A-Za-z0-9_-]{8,}$/;
 export const isLarkStickerKey = (key) => LARK_STICKER_KEY.test(key) && !/^(?:img|file)_/.test(key);
 const MAX_CHAT_PAGES = 10;
-// A page can contain large cards. Parse the whole JSON before cleanMessage
-// limits the content of each message returned to the model.
+// lark-cli attaches each listed message's thread replies (up to 500 a page)
+// and its reactions. A 50-message page of a busy group came to about a million
+// characters, mostly replies that cleanMessage drops. Parse the whole JSON
+// before cleanMessage limits the content of each message returned to the model.
 const MESSAGE_PAGE_STDOUT_LIMIT = 4_000_000;
 
 // A downloaded sticker's image type from its magic bytes (lark-cli reports
@@ -94,13 +96,26 @@ function oneLineLabel(value, max = 200) {
   return String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
+// lark-cli prints a message's create_time as "YYYY-MM-DD HH:mm" in this host's
+// local time (Go's time.Local, which reads the same TZ as Node) and drops the
+// zone. Restore the zone as UTC so it compares with the start and end the
+// model passes. Any other shape passes through as given.
+function larkMessageTime(value) {
+  const text = String(value ?? '');
+  const match = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(text);
+  if (!match) return text;
+  const [year, month, day, hour, minute] = match.slice(1).map(Number);
+  const local = new Date(year, month - 1, day, hour, minute);
+  return Number.isNaN(local.getTime()) ? text : `${local.toISOString().slice(0, 16)}Z`;
+}
+
 function cleanMessage(message) {
   const content = typeof message?.content === 'string' ? message.content : JSON.stringify(message?.content ?? '');
   return {
     message_id: String(message?.message_id ?? ''),
     chat_id: String(message?.chat_id ?? ''),
     msg_type: String(message?.msg_type ?? 'unknown').slice(0, 80),
-    create_time: String(message?.create_time ?? ''),
+    create_time: larkMessageTime(message?.create_time),
     sender: {
       id: String(message?.sender?.id ?? message?.sender?.sender_id ?? '').slice(0, 200),
       name: oneLineLabel(message?.sender?.name),
@@ -736,7 +751,7 @@ export class LarkClient {
   async searchMessages({ query, sender_id: senderId, chat_id: chatId, start, end, limit = 20, as = 'user' }) {
     const data = await this.im([
       '+messages-search', '--as', as, '--page-size', String(limit), '--format', 'json',
-      ...(query ? ['--query', query] : []), ...(senderId ? ['--sender', senderId] : []),
+      ...(query?.trim() ? ['--query', query] : []), ...(senderId ? ['--sender', senderId] : []),
       ...(chatId ? ['--chat-id', chatId] : []), ...(start ? ['--start', start] : []), ...(end ? ['--end', end] : []),
     ], 'search messages', { messagePage: true });
     return { messages: messageList(data).slice(0, limit), has_more: Boolean(data.has_more) };

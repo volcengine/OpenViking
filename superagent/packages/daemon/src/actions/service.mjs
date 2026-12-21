@@ -229,13 +229,22 @@ function timerDelivery(row) {
   }
 }
 
+// A message's time is shown only when the connector gives it with a zone
+// (Lark's, made in lark.mjs, and DingTalk's), so the model can check it
+// against start and end.
+const ZONED_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
 function messageLines(messages, { withChat = false } = {}) {
   return messages.map((message) => {
     const { name, id } = message.sender;
-    const sender = LARK_SENDER_ID.test(id) ? [name, `sender_id=${id}`].filter(Boolean).join(' ') : name || id || 'unknown';
+    // A display name is untrusted. It comes quoted after the real sender_id, so
+    // a name spelled "Bob sender_id=ou_..." cannot pass for another person's id.
+    const sender = LARK_SENDER_ID.test(id) ? `sender_id=${id}${name ? ` name=${JSON.stringify(name)}` : ''}`
+      : name || id || 'unknown';
     const chat = withChat && message.chat_id ? ` | chat_id=${message.chat_id}` : '';
     const thread = message.thread_id ? ` | thread_id=${message.thread_id}` : '';
-    return `- ${message.message_id}${chat}${thread} | ${sender} | ${message.msg_type} | ${message.content}`;
+    const time = ZONED_TIME.test(message.create_time ?? '') ? ` | ${message.create_time}` : '';
+    return `- ${message.message_id}${chat}${thread}${time} | ${sender} | ${message.msg_type} | ${message.content}`;
   }).join('\n');
 }
 
@@ -2148,6 +2157,16 @@ export class ActionService {
       const end = input.end ? Date.parse(input.end) : Infinity;
       if (!(start < end)) throw blocked('invalid_input', 'Use valid timestamps with start earlier than end.');
     }
+    // Lark searches by any filter alone. A chat and a time range with no
+    // keyword read every message in them, thread replies included, which chat
+    // history leaves out. Other connectors need a keyword.
+    if (operation === 'message.search') {
+      const lark = connectorName === 'lark';
+      const filters = lark ? [input.query?.trim(), input.sender_id, input.chat_id, input.start, input.end] : [input.query?.trim()];
+      if (!filters.some(Boolean)) {
+        throw blocked('invalid_input', lark ? 'Provide a query, sender_id, chat_id, start or end.' : 'Provide a search query.');
+      }
+    }
     const supportsCursor = connectorName === 'slack'
       || (connectorName === 'lark' && ['chat.messages', 'thread.messages'].includes(operation));
     if (input.cursor !== undefined && !supportsCursor) {
@@ -2212,9 +2231,6 @@ export class ActionService {
   }
 
   async searchMessages(input, caller) {
-    if (!input.query?.trim() && !input.sender_id) {
-      throw blocked('invalid_input', 'Provide a search query or a Lark sender_id.');
-    }
     const data = await this.query(caller, 'message.search', input, { chatId: input.chat_id });
     if (data.messages.length === 0) {
       // An incomplete page need not contain any matching messages.
