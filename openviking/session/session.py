@@ -3523,18 +3523,19 @@ class Session:
         meta = await self._archives.read_meta(predecessor_uri)
         phase1 = meta.get("phase1")
         if not isinstance(phase1, dict) or not phase1:
-            return False
+            # Archives created by older OpenViking versions have no Phase 1
+            # metadata and keep their previous processing contract, matching
+            # _ensure_phase1_ready(); no queue work can make them terminal.
+            return True
         if phase1.get("status") != "ready":
             return not await self._ensure_phase1_ready(predecessor_uri)
 
         task_id = self._archive_owner_task_id(meta)
-        if not task_id:
-            return False
 
         from openviking.service.task.tracker import get_task_tracker
 
         tracker = get_task_tracker()
-        if await tracker.has_work(str(task_id)):
+        if task_id and await tracker.has_work(str(task_id)):
             return False
 
         # A ready archive can still be between Task creation and QueueFS
@@ -3555,7 +3556,7 @@ class Session:
             return False
 
         try:
-            if await tracker.has_work(str(task_id)):
+            if task_id and await tracker.has_work(str(task_id)):
                 return False
 
             error = "Session commit queue work is missing"
@@ -3564,12 +3565,13 @@ class Session:
                 stage="queue_missing",
                 error=error,
             )
-            await tracker.fail(
-                str(task_id),
-                error,
-                account_id=self.ctx.account_id,
-                user_id=self.ctx.user.user_id,
-            )
+            if task_id:
+                await tracker.fail(
+                    str(task_id),
+                    error,
+                    account_id=self.ctx.account_id,
+                    user_id=self.ctx.user.user_id,
+                )
             logger.info(
                 "orphaned session archive skipped uri=%s",
                 safe_uri_for_log(predecessor_uri),
