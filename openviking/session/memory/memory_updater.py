@@ -1099,17 +1099,14 @@ class MemoryUpdater:
             if source_uri not in invalid_replacement_sources
         }
         operations.delete_replacements = active_uri_remap
-        active_split_replacements = {
-            source_uri: [target for target in targets if target not in failed_upsert_uris]
-            for source_uri, targets in split_replacements.items()
-        }
+        # A split is only complete when every planned derived file was written.
+        # Migrating to a partial subset would silently drop facts from the
+        # source before deleting it.
         active_split_replacements = {
             source_uri: targets
-            for source_uri, targets in active_split_replacements.items()
-            if targets
+            for source_uri, targets in split_replacements.items()
+            if all(target not in failed_upsert_uris for target in targets)
         }
-        # A detected split whose derived files all failed to write must not lose
-        # its source: without any live replacement, deleting it would dangle.
         failed_split_sources = set(split_replacements) - set(active_split_replacements)
         upserted_uris = set(result.written_uris + result.edited_uris)
         upserts_by_case_key: dict[str, set[str]] = {}

@@ -165,6 +165,124 @@ async def test_n_way_split_migrates_source_links_to_derived_files():
     }
 
 
+@pytest.mark.asyncio
+async def test_partial_split_failure_keeps_source_and_existing_links():
+    """A split missing any planned child must retain the source and its links."""
+    (
+        updater,
+        operations,
+        files,
+        source_uri,
+        new_uris,
+        profile_uri,
+        event_uri,
+    ) = _build_split_operations()
+    operations.resolved_links = [
+        StoredLink(
+            from_uri=uri,
+            to_uri=source_uri,
+            link_type="derived_from",
+            weight=0.9,
+        )
+        for uri in new_uris
+    ]
+    files.pop(new_uris[1])
+    updater._apply_upsert.side_effect = [None, OSError("simulated"), None]
+
+    result = await updater.apply_operations(operations, MagicMock())
+
+    assert result.deleted_uris == []
+    updater._apply_delete.assert_not_awaited()
+    assert set(result.written_uris) == {new_uris[0], new_uris[2]}
+    assert any(uri == new_uris[1] for uri, _error in result.errors)
+    assert any(uri == source_uri for uri, _error in result.errors)
+
+    # The retained source's neighbors keep pointing at the original.
+    profile = MemoryFileUtils.read(files[profile_uri], uri=profile_uri)
+    assert {(link["from_uri"], link["to_uri"]) for link in profile.backlinks} == {
+        (source_uri, profile_uri)
+    }
+    event = MemoryFileUtils.read(files[event_uri], uri=event_uri)
+    assert {(link["from_uri"], link["to_uri"]) for link in event.links} == {
+        (event_uri, source_uri)
+    }
+    assert source_uri in files
+
+
+@pytest.mark.asyncio
+async def test_partial_split_failure_does_not_block_independent_complete_split():
+    """An incomplete split must not prevent another complete split from applying."""
+    (
+        updater,
+        operations,
+        files,
+        failed_source,
+        failed_targets,
+        profile_uri,
+        event_uri,
+    ) = _build_split_operations()
+    complete_source = "viking://user/u/memories/preferences/Evan/name_preferences.md"
+    complete_targets = [
+        "viking://user/u/memories/preferences/Evan/name_part_1.md",
+        "viking://user/u/memories/preferences/Evan/name_part_2.md",
+    ]
+    files[complete_source] = MemoryFileUtils.write(
+        MemoryFile(
+            uri=complete_source,
+            content="old name preferences",
+            memory_type="preferences",
+        )
+    )
+    for index, uri in enumerate(complete_targets, start=1):
+        files[uri] = MemoryFileUtils.write(
+            MemoryFile(uri=uri, content=f"name part {index}", memory_type="preferences")
+        )
+    operations.delete_file_contents.append(
+        MemoryFile(uri=complete_source, content="old name preferences", memory_type="preferences")
+    )
+    operations.upsert_operations.extend(
+        ResolvedOperation(
+            memory_fields={"name": f"name_part_{index}"},
+            memory_type="preferences",
+            uris=[uri],
+        )
+        for index, uri in enumerate(complete_targets, start=1)
+    )
+    operations.resolved_links = [
+        StoredLink(
+            from_uri=uri,
+            to_uri=source,
+            link_type="derived_from",
+            weight=0.9,
+        )
+        for source, targets in (
+            (failed_source, failed_targets),
+            (complete_source, complete_targets),
+        )
+        for uri in targets
+    ]
+    files.pop(failed_targets[1])
+    updater._apply_upsert.side_effect = [None, OSError("simulated"), None, None, None]
+
+    result = await updater.apply_operations(operations, MagicMock())
+
+    assert result.deleted_uris == [complete_source]
+    assert failed_source not in result.deleted_uris
+    assert set(result.written_uris) == {
+        failed_targets[0],
+        failed_targets[2],
+        *complete_targets,
+    }
+    profile = MemoryFileUtils.read(files[profile_uri], uri=profile_uri)
+    assert {(link["from_uri"], link["to_uri"]) for link in profile.backlinks} == {
+        (failed_source, profile_uri)
+    }
+    event = MemoryFileUtils.read(files[event_uri], uri=event_uri)
+    assert {(link["from_uri"], link["to_uri"]) for link in event.links} == {
+        (event_uri, failed_source)
+    }
+
+
 def _build_replacement_operations(delete_replacements, deleted_uris_with_links=None):
     """1:1 replacement batch: delete S (and M when chained), upsert F.
 
