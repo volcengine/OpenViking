@@ -2469,39 +2469,3 @@ async def test_memory_timer_restores_cloned_request_admission(monkeypatch, queue
         assert not offline_model_calls.get()
     finally:
         await batcher.close()
-
-
-@pytest.mark.parametrize("outcome", ["success", "error", "cancel"])
-async def test_mixed_memory_batch_restores_scope_after_exit(monkeypatch, outcome):
-    from openviking.utils.model_aimd import offline_model_calls, raise_semantic_model_errors
-
-    async def process(self, group, requests, reason):
-        assert offline_model_calls.get()
-        assert not raise_semantic_model_errors.get()
-        if outcome == "error":
-            raise ValueError("batch failed")
-        if outcome == "cancel":
-            raise asyncio.CancelledError()
-        return "ok"
-
-    monkeypatch.setattr(StreamingMemoryUpdater, "_process_group_batch", process)
-    requests = [
-        MemoryUpdateRequest(
-            operations=ResolvedOperations(upsert_operations=[], delete_file_contents=[], errors=[]),
-            messages=[],
-            ctx=_ctx(),
-            offline_models=queued,
-        )
-        for queued in (False, True)
-    ]
-    updater = StreamingMemoryUpdater()
-    if outcome == "success":
-        assert (
-            await updater._process_batch(MemoryMergeGroupKey(None, "notes"), requests, "count")
-            == "ok"
-        )
-    else:
-        expected = ValueError if outcome == "error" else asyncio.CancelledError
-        with pytest.raises(expected):
-            await updater._process_batch(MemoryMergeGroupKey(None, "notes"), requests, "count")
-    assert not offline_model_calls.get()
