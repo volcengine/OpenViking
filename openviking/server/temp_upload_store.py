@@ -40,7 +40,7 @@ _CHUNK_SIZE = 1024 * 1024
 _SHARED_STORAGE_CHUNK_SIZE = 8 * 1024 * 1024
 _BUCKET_TEMP_ROOT = "viking://buckets/temp"
 _ADMIN_FULL_RESTORE_ROOT = "viking://upload/.full-restore"
-_TEMP_TTL_MARKER = ".ttl-scan"
+_TEMP_TTL_MARKER = ".scan.ovttl"
 _OVPACK_TASK_REFS = ".ovpack-tasks"
 _FULL_RESTORE_PREFIX = "full_restore_"
 

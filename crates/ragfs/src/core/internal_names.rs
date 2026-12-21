@@ -10,7 +10,7 @@ pub const PATH_LOCK_FILE: &str = ".path.ovlock";
 pub const EXACT_LOCK_FILE_PREFIX: &str = ".exact.ovlock.";
 
 /// Per-user marker recording the last day the temp-bucket TTL scan was triggered.
-pub const TEMP_TTL_SCAN_MARKER_FILE: &str = ".ttl-scan";
+pub const TEMP_TTL_SCAN_MARKER_FILE: &str = ".scan.ovttl";
 
 /// Returns `true` when `name` is a runtime path-lock file (`.path.ovlock` or `.exact.ovlock.*`).
 pub fn is_hidden_runtime_lock_name(name: &str) -> bool {

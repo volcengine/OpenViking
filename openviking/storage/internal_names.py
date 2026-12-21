@@ -6,7 +6,7 @@ MULTIWRITE_PATH_LOCK_FILE = ".path.ovlock"
 MULTIWRITE_EXACT_LOCK_FILE_PREFIX = ".exact.ovlock."
 MULTIWRITE_REDIRECT_FILE = ".redirect.json"
 MULTIWRITE_SYNC_LOG_FILE = ".sync_log.json"
-TEMP_TTL_SCAN_MARKER_FILE = ".ttl-scan"
+TEMP_TTL_SCAN_MARKER_FILE = ".scan.ovttl"
 
 MULTIWRITE_INTERNAL_FILE_NAMES = frozenset(
     {
