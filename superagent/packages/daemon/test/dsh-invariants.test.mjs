@@ -15,10 +15,10 @@
 //   SE  settings endpoint lifecycle
 //   RS  connection loss and the restart budget
 //
-// A `COUNTEREXAMPLE` test asserts the current (violating) behaviour on purpose:
-// it pins a real gap so a fix flips it and is noticed. A `BOUNDARY` test pins a
-// gap whose impact is argued to be nil with today's wiring. No product code is
-// changed here, and nothing spawns a real `dsh`.
+// The nine former `COUNTEREXAMPLE` tests now assert the fixed semantics (see
+// dsh-counterexample-fix-report.md): they pin the correct behaviour so a
+// regression fails them. A `BOUNDARY` test pins a gap whose impact is argued to
+// be nil with today's wiring. Nothing here spawns a real `dsh`.
 
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
