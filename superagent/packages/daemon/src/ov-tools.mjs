@@ -59,6 +59,7 @@ function toolError(error) {
   const status = error?.httpStatus;
   const message = error instanceof OVUnavailableError ? error.message : 'OpenViking request failed';
   if (error?.keywordsUnavailable) {
+    // Console quality signals recognize this suffix: no argument error.
     return ovError('openviking_keywords_unavailable', `${message} For semantic matches use openviking_find.`);
   }
   if (status === 400 || status === 422) return ovError('openviking_invalid_input', message);

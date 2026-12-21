@@ -543,6 +543,34 @@ test('OV transport and HTTP failures remain visible separately from tool timeout
   assert.deepEqual(hits('writeFailed'),[8,6,5,4,3,2,1]);
 });
 
+test('OV failures are classified by status or network cause, never by the server wording after it', async (t) => {
+  const {db,agent} = fixture(t);
+  const add = activities(db);
+  const keywords = '(HTTP 400): INVALID_ARGUMENT: Keyword search is not supported by the configured vector backend, '
+    + 'or full-text indexing is not enabled for the content field. For semantic matches use openviking_find.';
+  const errors = [
+    [1,'openviking_search',keywords],
+    [2,'openviking_find','(HTTP 500): INTERNAL: value must be a string'],
+    [3,'openviking_find','(HTTP 503): UNAVAILABLE: Storage backend unavailable: operation timed out: read'],
+    [4,'openviking_find','(HTTP 504)'],
+    [5,'openviking_read','(HTTP 503): UNAVAILABLE: Storage backend unavailable: permission denied'],
+    [6,'openviking_read','(HTTP 403): PERMISSION_DENIED: Access to viking://user/other is denied'],
+    [8,'openviking_search','(HTTP 422)'],
+  ];
+  for (const [seq,tool,message] of errors) {
+    const info = {runtime:'pi',toolId:'t'+seq,toolName:tool};
+    add(seq,'agent.tool_called','RUNNING',info);
+    add(seq,'agent.tool_completed','FAILED',{...info,error:`OpenViking request failed ${message}`});
+  }
+  const hits = await check(db,agent);
+  assert.deepEqual(hits('toolFailure'),[8,6,5,4,3,2,1]);
+  assert.deepEqual(hits('toolArgs'),[8]);
+  assert.deepEqual(hits('searchArgs'),[8]);
+  assert.deepEqual(hits('toolDenied'),[6]);
+  assert.deepEqual(hits('toolTimeout'),[4]);
+  assert.deepEqual(hits('toolUnavailable'),[5,3,2]);
+});
+
 test('first response excludes daemon notices and reactions, feedback requires a direct address', async (t) => {
   const {db,agent} = fixture(t);
   db.exec(`
