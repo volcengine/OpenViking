@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { RecallManager } from "../recall.ts";
@@ -225,4 +225,34 @@ test("ledger file is written atomically with owner-only permissions", async () =
   const data = JSON.parse(readFileSync(join(dir, "session-7.json"), "utf-8"));
   assert.equal(data.version, 1);
   assert.equal(data.entries.length, 1);
+});
+
+test("flush uses unique per-write temp files instead of a fixed .tmp path", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ov-ledger-"));
+  try {
+    const ledger = new RecallLedger(dir);
+    ledger.open("session-unique-tmp");
+
+    // Pre-existing temp file at the legacy fixed `${filePath}.tmp` path
+    // simulates another flusher or leftover temp file in the same directory.
+    const fixedTmpPath = `${ledger.filePath()}.tmp`;
+    writeFileSync(fixedTmpPath, "concurrent-writer-sentinel");
+
+    ledger.record(ledgerKey("entry-1", "u1"), "- b1");
+    ledger.flush();
+
+    assert.equal(
+      readFileSync(fixedTmpPath, "utf-8"),
+      "concurrent-writer-sentinel",
+      "flush must not overwrite or rename away an unrelated fixed .tmp file",
+    );
+    const files = readdirSync(dir).sort();
+    assert.deepEqual(files, ["session-unique-tmp.json", "session-unique-tmp.json.tmp"]);
+
+    const reopened = new RecallLedger(dir);
+    reopened.open("session-unique-tmp");
+    assert.equal(reopened.get(ledgerKey("entry-1", "u1")), "- b1");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
