@@ -24,7 +24,7 @@ from typing import Any, Dict, List
 
 from rapidfuzz.distance import Levenshtein
 
-from openviking.session.memory.merge_op.base import DeleteBlock, StrPatch
+from openviking.session.memory.merge_op.base import DeleteBlock, SearchReplaceBlock, StrPatch
 from openviking.session.memory.utils.line_numbers import (
     add_line_numbers,
     every_line_has_line_numbers,
@@ -226,25 +226,18 @@ def unescape_markers(content: str) -> str:
 # ============================================================================
 
 
-def _has_unique_match(content: str, search_content: str) -> bool:
-    match_count = content.count(search_content)
-    if match_count > 1:
-        raise PatchParseError(
-            f"SEARCH content matched {match_count} locations; "
-            "The re-generated SEARCH string may contain additional lines "
-            "to make sure it is unique."
-        )
-    return match_count == 1
+def _search_text(block: DeleteBlock | SearchReplaceBlock) -> str:
+    text = block.search
+    if isinstance(block, DeleteBlock):
+        # The line remover already consumes one adjacent line ending.
+        text = text.strip("\r\n")
+        if not text:
+            raise PatchParseError("DELETE must contain more than line endings")
+    return text
 
 
-def _try_exact_delete(content: str, delete_content: str) -> str | None:
-    """Tolerate copied line endings only for exact DELETE, never for fuzzy search."""
-    delete_content = delete_content.strip("\r\n")
-    if not delete_content:
-        raise PatchParseError("DELETE must contain more than line endings")
-    if not _has_unique_match(content, delete_content):
-        return None
-
+def _delete_complete_lines(content: str, delete_content: str) -> str:
+    """Delete a unique block of complete lines, including one adjacent line ending."""
     start = content.index(delete_content)
     end = start + len(delete_content)
 
@@ -287,24 +280,32 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
     all_applied = True
 
     for block in patch.blocks:
-        search_content = unescape_markers(block.search)
-        if isinstance(block, DeleteBlock):
-            updated = _try_exact_delete(result_content, search_content)
-            if updated is None:
-                all_applied = False
-                break
-            result_content = updated
-            continue
-
+        search_content = unescape_markers(_search_text(block))
         replace_content = unescape_markers(block.replace)
+
         if search_content == replace_content:
             continue
 
-        if not search_content or not _has_unique_match(result_content, search_content):
+        if not search_content:
             all_applied = False
             break
 
-        result_content = result_content.replace(search_content, replace_content, 1)
+        if search_content not in result_content:
+            all_applied = False
+            break
+
+        match_count = result_content.count(search_content)
+        if match_count > 1:
+            raise PatchParseError(
+                f"SEARCH content matched {match_count} locations; "
+                "The re-generated SEARCH string may contain additional lines "
+                "to make sure it is unique."
+            )
+
+        if isinstance(block, DeleteBlock):
+            result_content = _delete_complete_lines(result_content, search_content)
+        else:
+            result_content = result_content.replace(search_content, replace_content, 1)
 
     if all_applied:
         return result_content
@@ -320,11 +321,8 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
         matches.append(
             {
                 "startLine": start_line,
-                "searchContent": block.search,
+                "searchContent": _search_text(block),
                 "replaceContent": block.replace,
-                "wrappedDelete": (
-                    isinstance(block, DeleteBlock) and block.delete != block.delete.strip("\r\n")
-                ),
             }
         )
 
@@ -343,7 +341,6 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
             "startLine": int(m.get("startLine", 0)),
             "searchContent": m.get("searchContent", ""),
             "replaceContent": m.get("replaceContent", ""),
-            "wrappedDelete": m["wrappedDelete"],
         }
         for m in matches
     ]
@@ -357,15 +354,6 @@ def apply_str_patch(original_content: str, patch: StrPatch) -> str:
         # Unescape markers
         search_content = unescape_markers(search_content)
         replace_content = unescape_markers(replace_content)
-
-        # Batch fallback replays every block. Do not let an exact DELETE consume
-        # an adjacent line just because a different block needed fuzzy matching.
-        if len(replacements) > 1 and replacement["wrappedDelete"]:
-            updated = _try_exact_delete(line_ending.join(result_lines), search_content)
-            if updated is not None:
-                result_lines = re.split(r"\r?\n", updated)
-                applied_count += 1
-                continue
 
         # Strip line numbers if present
         has_all_line_numbers = (
